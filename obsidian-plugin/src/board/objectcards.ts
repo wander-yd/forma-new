@@ -1,29 +1,19 @@
 // Edits made from one object's board. A row is the scope's own tasks or one lane, and its parent is a real topic.
 import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
-import { addChild, contains, floatTopic, moveTopic, parentOf } from '../edit';
-import { type Status, STATUSES, isLane, isLeafTask, isReference, laneFlagOf, rolledStatus, setManual, setStatus, taskOf, today } from './model';
+import { addChild, contains, moveTopic } from '../edit';
+import { type Status, STATUSES, isReference, setStatus, taskOf, today } from './model';
 import { displayOf } from './display';
-import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } from './projection';
+import { type Card, type Grouping, type Subtasks } from './projection';
 import { insertAt, preserveSourceOrder, writeCard } from './cards';
+import { DIRECT, cardTakesSubtask, changeLevel, rowsOf, takeStatus, wouldBeLane } from './level';
 import { isNoteAt } from '../note/model';
 import { turnIntoCard } from '../note/convert';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 
-/** The row of tasks directly under the scope. Every other row is named by its lane's topic id. */
-export const DIRECT = 'direct';
-
-interface Row { parent: RawTopic; columns: Columns }
-
-function rowsOf(root: RawTopic, scopeId: string, grouping: Grouping, subtasks: Subtasks): Map<string, Row> | null {
-  const board = objectBoard(root, scopeId, grouping, subtasks);
-  if (!board) return null;
-  const rows = new Map<string, Row>([[DIRECT, { parent: board.scope, columns: board.direct }]]);
-  for (const lane of board.lanes) rows.set(lane.area.id, { parent: lane.area, columns: lane.columns });
-  return rows;
-}
+export { DIRECT };
 
 /**
  * Another column sets the status, another row moves the whole branch under that row's topic.
@@ -43,7 +33,7 @@ export function moveObjectCard(
   if (fromId === undefined) return null;
   const from = rows.get(fromId)!;
   // Under the scope a card with tasks is a lane, not a direct task, unless lanes are off.
-  if (from !== dest && rowId === DIRECT && isLane(t, grouping === 'all') && grouping !== 'none') return null;
+  if (from !== dest && wouldBeLane(t, rowId, grouping)) return null;
   const slotIn = (cards: Card[]): number => beforeId === null ? cards.length : cards.findIndex(c => c.topic.id === beforeId);
   const current = dest.columns[status];
   let rest = current.filter(c => c.topic !== t);
@@ -61,9 +51,7 @@ export function moveObjectCard(
     rest = rowsOf(root, scopeId, grouping, subtasks)!.get(rowId)!.columns[status].filter(c => c.topic !== t);
     slot = slotIn(rest);
   }
-  // A card with tasks has its status from its tasks, unless it is moved to another column: then the status is set by hand.
-  if (isLeafTask(t)) setStatus(t, status, today());
-  else if (status !== rolledStatus(t)) setManual(t, status);
+  takeStatus(t, status);
   insertAt(rest, slot, t);
   return id;
 }
@@ -90,14 +78,7 @@ export function subtaskToCard(
   const lists = (c: RawTopic): boolean => !isReference(c) && !taskOf(c).hidden;
   const drawn = (from: RawTopic): boolean => attached(from).some(c => lists(c) && (c === t || (contains(c, id) && drawn(c))));
   if (!cards.some(c => contains(c.topic, id) && drawn(c.topic))) return null;
-  if (rowId === DIRECT && grouping !== 'none' && isLane(t, grouping === 'all')) return null;
-  if (!moveTopic(root, id, dest.parent.id, attached(dest.parent).length)) return null;
-  if (isLeafTask(t)) setStatus(t, status, today());
-  else if (status !== rolledStatus(t)) setManual(t, status);
-  const rest = rowsOf(root, scopeId, grouping, subtasks)!.get(rowId)!.columns[status].filter(c => c.topic !== t);
-  const slot = beforeId === null ? rest.length : rest.findIndex(c => c.topic.id === beforeId);
-  insertAt(rest, slot < 0 ? rest.length : slot, t);
-  return id;
+  return changeLevel(root, { id: scopeId, grouping, subtasks }, id, { to: 'cell', row: rowId, status, before: beforeId });
 }
 
 /**
@@ -120,23 +101,8 @@ export function addSubtask(root: RawTopic, parentId: string, text: string): stri
 export function canNestCard(root: RawTopic, scopeId: string, id: string, ontoId: string, grouping: Grouping = 'auto'): boolean {
   const scope = findTopic(root, scopeId);
   const t = findTopic(root, id);
-  const onto = findTopic(root, ontoId);
-  if (!scope || !t || !onto || t === scope || onto === scope || t === onto) return false;
-  if (!contains(scope, id) || !contains(scope, ontoId) || contains(t, ontoId) || attached(onto).includes(t)) return false;
-  if (isReference(onto) || taskOf(onto).hidden || hasFileKey(onto) || isNoteAt(root, ontoId) || isSprintBox(onto) || displayOf(onto).open) return false;
-  // A Node right under the board's Node may be a lane: a row, not a card. A card of Direct tasks would turn into a lane
-  // with its first task while lanes are shown, so it takes none then (only a leftover "show as card" mark keeps it a card).
-  const up = parentOf(root, ontoId);
-  if (up?.parent === scope && grouping !== 'none') {
-    if (isLane(onto, grouping === 'all') || (isLeafTask(onto) && laneFlagOf(onto) !== false)) return false;
-  }
-  // Every Node between the board's Node and the target is drawn on this board as a card or a row (nothing hidden or
-  // reference above it, no note box, Sprint box or board of its own).
-  for (let at = up; at && at.parent !== scope; at = parentOf(root, at.parent.id)) {
-    const p = at.parent;
-    if (isReference(p) || taskOf(p).hidden || hasFileKey(p) || isNoteAt(root, p.id) || isSprintBox(p) || displayOf(p).open) return false;
-  }
-  return true;
+  if (!scope || !t || t === scope || !contains(scope, id)) return false;
+  return cardTakesSubtask(root, { id: scopeId, grouping, subtasks: 'inside' }, t, ontoId);
 }
 
 /**
@@ -147,9 +113,7 @@ export function canNestCard(root: RawTopic, scopeId: string, id: string, ontoId:
  */
 export function nestCard(root: RawTopic, scopeId: string, id: string, ontoId: string, grouping: Grouping = 'auto'): string | null {
   if (!canNestCard(root, scopeId, id, ontoId, grouping)) return null;
-  if (!moveTopic(root, id, ontoId, attached(findTopic(root, ontoId)!).length)) return null;
-  delete findTopic(root, id)!.growSide;
-  return id;
+  return changeLevel(root, { id: scopeId, grouping, subtasks: 'inside' }, id, { to: 'card', onto: ontoId });
 }
 
 export function addObjectCard(
@@ -196,12 +160,7 @@ export function reorderLane(root: RawTopic, scopeId: string, laneId: string, tar
 export function dragOutCard(
   root: RawTopic, scopeId: string, id: string, pos: { x: number; y: number }, under: string | null = null,
 ): string | null {
-  const scope = findTopic(root, scopeId);
-  if (!scope || id === scopeId || !contains(scope, id)) return null;
-  if (under === null) return floatTopic(root, id, pos);
-  const parent = findTopic(root, under);
-  if (!parent || contains(scope, under)) return null;
-  return moveTopic(root, id, under, attached(parent).length);
+  return changeLevel(root, { id: scopeId, grouping: 'auto', subtasks: 'inside' }, id, { to: 'map', pos, under });
 }
 
 /**
@@ -229,7 +188,7 @@ export function canDropIntoBoard(
     const t = findTopic(root, id);
     return !!t && t !== root && !contains(t, scopeId) && !contains(scope, id) && !isNoteAt(root, id) && !isSprintBox(t) && (!hasFileKey(t) || childPicture(t) !== null)
       && !isReference(t) && !taskOf(t).hidden && !holdsBoard(t)
-      && !(rowId === DIRECT && grouping !== 'none' && isLane(t, grouping === 'all'));
+      && !wouldBeLane(t, rowId, grouping);
   });
 }
 
@@ -244,19 +203,11 @@ export function dropIntoBoard(
   beforeId: string | null, subtasks: Subtasks = 'inside',
 ): string | null {
   if (!canDropIntoBoard(root, scopeId, grouping, ids, rowId, subtasks)) return null;
-  const parent = rowsOf(root, scopeId, grouping, subtasks)!.get(rowId)!.parent;
+  const scope = { id: scopeId, grouping, subtasks };
   let previous: string | null = null;
   for (const id of ids) {
     // Checked above, so this holds; if not, what moved so far is still one change to record.
-    if (!moveTopic(root, id, parent.id, attached(parent).length)) return previous;
-    const t = findTopic(root, id)!;
-    delete t.growSide; // a floating Node's side, as a map drop forgets it
-    if (isLeafTask(t)) setStatus(t, status, today());
-    else if (status !== rolledStatus(t)) setManual(t, status);
-    const rest = rowsOf(root, scopeId, grouping, subtasks)!.get(rowId)!.columns[status].filter(c => c.topic !== t);
-    const at = (x: string | null) => x === null ? -1 : rest.findIndex(c => c.topic.id === x);
-    const slot = previous !== null ? at(previous) + 1 : beforeId !== null && at(beforeId) >= 0 ? at(beforeId) : rest.length;
-    insertAt(rest, slot, t);
+    if (changeLevel(root, scope, id, { to: 'cell', row: rowId, status, before: beforeId, after: previous }) === null) return previous;
     previous = id;
   }
   return previous;
