@@ -1,6 +1,6 @@
 # Typing tags and priority, and quick keys on hover
 
-Status: design 2026-12-15, docs only. Two owner choices open (below). Nothing built. PRs I1-I3 after the owner's answers and go.
+Status: design 2026-12-15. I1 (hover keys) built, PR open 2026-12-15. Two owner choices open (below) for I2 and I3, not built.
 
 ## What the owner asked
 
