@@ -100,6 +100,18 @@ export function subtaskToCard(
   return id;
 }
 
+/**
+ * Add subtask on a card (Tab, right-click): [text] becomes a new last child of the card's Node, in Backlog. Nothing is
+ * written for empty text. The card's own status then follows its tasks, as for any Node that gains a task.
+ */
+export function addSubtask(root: RawTopic, parentId: string, text: string): string | null {
+  if (!text.trim()) return null;
+  const id = addChild(root, parentId);
+  if (!id) return null;
+  writeCard(root, id, text);
+  return id;
+}
+
 export function addObjectCard(
   root: RawTopic, scopeId: string, grouping: Grouping, rowId: string, status: Status, text: string,
   subtasks: Subtasks = 'inside',

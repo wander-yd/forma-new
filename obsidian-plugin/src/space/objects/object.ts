@@ -12,7 +12,7 @@ import type { Box, BranchPanels } from '../../layout';
 import type { Command, MenuEntry } from '../../viewhost';
 
 /** What a key pressed while a Node drawn inside an object is selected does (see [SpaceObject.keyOn]). */
-export type ObjectKey = 'edit' | 'stop' | 'pass';
+export type ObjectKey = 'edit' | 'subtask' | 'stop' | 'pass';
 
 /**
  * K2, where an object sits.
@@ -76,6 +76,8 @@ export interface SpaceObject<Drop extends object = object> {
   reveal?(root: RawTopic, id: string): boolean;
   /** Opens the editor over Node [id] when this kind draws it inside (a card). False when it does not. */
   edit?(id: string): boolean;
+  /** Add subtask: opens an empty editor for a new child of Node [id] when this kind draws it inside (a card). False when it does not. */
+  addChild?(id: string): boolean;
 
   // Menus and keys (N7): what the view used to decide by asking which kind a Node is.
   /**

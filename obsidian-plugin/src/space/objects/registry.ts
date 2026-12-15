@@ -108,6 +108,11 @@ export class SpaceObjects {
     return this.kinds.some((k) => k.edit?.(id) ?? false);
   }
 
+  /** Add subtask on [id]: the kind that draws it inside opens the editor for the new child. */
+  addChild(id: string): boolean {
+    return this.kinds.some((k) => k.addChild?.(id) ?? false);
+  }
+
   /** A desktop right-click at (x, y) on [b] (null: blank space): the first kind's own menu there, or null. */
   menuAt(b: Box | null, x: number, y: number): MenuEntry[] | null {
     for (const k of this.kinds) {

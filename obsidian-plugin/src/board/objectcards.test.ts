@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { noteText } from '../note';
 import { objectBoard } from './projection';
-import { addObjectCard, canDropIntoBoard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, reorderLane, subtaskToCard } from './objectcards';
+import { addObjectCard, addSubtask, canDropIntoBoard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, reorderLane, subtaskToCard } from './objectcards';
 import { isNoteAt, textToNote } from '../note/model';
 import { branchLines } from '../note/write';
 import { turnIntoNote } from '../note/convert';
@@ -140,6 +140,22 @@ const row = (root: RawTopic, id: string, scope = 'project') => {
   assert.deepEqual(objectBoard(root, 'project', 'none')!.direct.wip.map(c => c.topic.id), ['review', 'ethics']);
   assert.equal(moveObjectCard(root, 'project', 'none', 'read', 'direct', 'wip', null), null, 'not a card without lanes');
   assert.equal(moveObjectCard(root, 'project', 'none', 'ethics', 'review', 'wip', null), null, 'no such row without lanes');
+}
+
+{
+  // Add subtask: a new last child of the card, in Backlog; empty text writes nothing.
+  const root = make();
+  const before = JSON.stringify(root);
+  assert.equal(addSubtask(root, 'read', ' \n'), null);
+  assert.equal(addSubtask(root, 'missing', 'x'), null);
+  assert.equal(JSON.stringify(root), before);
+  const id = addSubtask(root, 'read', 'Skim abstracts\nfirst')!;
+  const sub = findTopic(root, id)!;
+  assert.equal(attached(findTopic(root, 'read')!).slice(-1)[0], sub, 'the subtask is the last child of the card');
+  assert.equal(sub.title, 'Skim abstracts');
+  assert.equal(statusOf(sub), 'backlog');
+  const again = addSubtask(root, 'read', 'Second')!;
+  assert.deepEqual(attached(findTopic(root, 'read')!).map(t => t.id), [id, again], 'the next one goes after it');
 }
 
 {

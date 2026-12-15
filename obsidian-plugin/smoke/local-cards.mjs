@@ -126,7 +126,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.keyboard.press('Escape');
     same(await m(() => map.canUndo()), true, 'history is unchanged by an edit without changes');
     const untouched = await m(() => map.current());
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('ArrowDown');
     same(await m(() => map.current()), untouched, 'map structure keys do nothing on a card');
     same(await m(() => map.selected()), ['Read ten papers'], 'arrows do not leave the card');
@@ -163,7 +163,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await card('contact').click({ button: 'right' });
     same(await m(() => map.selected()), ['Contact Dr J'], 'a right click selects the card');
     const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
-    same(titles, ['Edit', '---', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Status', 'Priority', 'Reference', 'Make lane'], 'the card menu uses the shared items');
+    same(titles, ['Edit', 'Add subtask', '---', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Status', 'Priority', 'Reference', 'Make lane'], 'the card menu uses the shared items');
     await m(() => map.pick(['Status', 'Done']));
     same(await cards('project', 'direct', 'done'), ['contact', (await topic('project')).children.attached[3].id], 'the menu changes the column, in map order');
     await card('contact').click({ button: 'right' });
@@ -1402,6 +1402,45 @@ export async function localCardChecks({ part, open, same, ok }) {
     same((await topic('project')).formaKanban, { open: true, grouping: 'all' }, 'Inside is the unwritten default');
     same(await card('psyc').count(), 0, 'Inside: a subtask is no card');
     same(await card('search').locator('.fk-sub').count() > 0, true, 'Inside: it is listed in its card');
+  });
+
+  await scenario('Add subtask: Tab and the card menu, Inside and Cards', async ({ m, page, board, card, convert, topic, children, view, stable }) => {
+    await seed(m);
+    const before = await view();
+    await convert('Research Project');
+    // Inside: Tab on a selected card adds a child and opens it for typing.
+    await card('read').click();
+    await page.keyboard.press('Tab');
+    ok(await m(() => map.noteEditorOpen()), 'Tab on a card opens the new subtask for typing');
+    same(await m(() => map.editing()), '', 'the editor is empty');
+    await page.keyboard.press('Escape');
+    same(await children('read'), [], 'nothing typed, nothing added');
+    await page.keyboard.press('Tab');
+    await page.keyboard.insertText('Skim abstracts');
+    await page.keyboard.press('Escape');
+    same(await children('read'), ['Skim abstracts'], 'the subtask is a child Node of the card');
+    same(await page.locator('[data-local-board="project"] [data-sub]').filter({ hasText: 'Skim abstracts' }).count(), 1, 'Inside: it is listed in its card');
+    await page.keyboard.press('Control+z');
+    same(await children('read'), [], 'one undo takes it away');
+    await page.keyboard.press('Control+y');
+    // The card menu does the same.
+    await card('criteria').click({ button: 'right' });
+    await m(() => map.pick(['Add subtask']));
+    ok(await m(() => map.noteEditorOpen()), 'Add subtask in the menu opens the new subtask');
+    await page.keyboard.insertText('Write rules');
+    await page.keyboard.press('Escape');
+    same(await children('criteria'), ['Write rules'], 'the menu adds a subtask too');
+    // Cards: the subtask is a card of its own, and Tab works on it.
+    const b = board('project');
+    await b.getByRole('button', { name: 'Display', exact: true }).click();
+    await b.locator('.fk-display').getByRole('button', { name: 'Cards', exact: true }).click();
+    await card('read').click();
+    await page.keyboard.press('Tab');
+    await page.keyboard.insertText('Second pass');
+    await page.keyboard.press('Escape');
+    same(await children('read'), ['Skim abstracts', 'Second pass'], 'Cards: Tab adds a subtask after the others');
+    same(await page.locator('[data-local-board="project"] [data-task]').filter({ hasText: 'Second pass' }).count(), 1, 'Cards: it is a card of its own');
+    await stable(before, 'add subtask');
   });
 
   await part('phone draws a saved board as a list', async () => {
