@@ -159,12 +159,21 @@ export class BoardDrag {
 
   /**
    * The card the pointer over client point ([x], [y]) rests on. A lit card stays lit anywhere on it (its label makes
-   * it taller, so its middle moves), unless the pointer is on another card inside it that could take the carried card.
+   * it taller, so its middle moves); a card inside it that could take the carried card is rested on (and lights up
+   * after its own rest).
    */
   private under(x: number, y: number): HTMLElement | null {
     if (!this.marks.nestTarget) return null;
     const next = this.nestAt(x, y);
     return this.armed && this.onArmed(x, y) && (next === null || next === this.armed) ? this.armed : next;
+  }
+
+  /** The lit card goes dark. */
+  private disarm(): void {
+    if (!this.armed) return;
+    this.armed.classList.remove(this.marks.prefix + '-onto');
+    delete this.armed.dataset.nest;
+    this.armed = null;
   }
 
   /** Is client point ([x], [y]) on the lit card? */
@@ -187,19 +196,18 @@ export class BoardDrag {
   private rest(card: HTMLElement | null): void {
     // The same card: the light stays; the timer starts again if the pointer moved on (a slow pass is no rest).
     const still = Math.hypot(this.x - this.restX, this.y - this.restY) < 8;
-    if (card === this.resting && (this.armed || still)) return;
+    if (card === this.resting && (this.armed === card || still)) return;
     window.clearTimeout(this.restTimer);
     this.restX = this.x;
     this.restY = this.y;
     this.resting = card;
-    if (this.armed) {
-      this.armed.classList.remove(this.marks.prefix + '-onto');
-      delete this.armed.dataset.nest;
-      this.armed = null;
-    }
-    if (!card) return;
+    // A lit card keeps its light while the pointer rests on a card inside it, until that one lights up instead.
+    if (this.armed !== card && !(card && this.armed?.contains(card))) this.disarm();
+    if (!card || card === this.armed) return;
     this.restTimer = window.setTimeout(() => {
-      if (this.resting !== card || !this.ghost || !card.isConnected) return;
+      // Still the card under the pointer (the board may have changed under a still pointer).
+      if (this.resting !== card || !this.ghost || !card.isConnected || this.nestAt(this.x, this.y) !== card) return;
+      this.disarm();
       this.armed = card;
       this.clearTarget();
       card.classList.add(this.marks.prefix + '-onto');

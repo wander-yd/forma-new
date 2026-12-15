@@ -1376,17 +1376,19 @@ export async function localCardChecks({ part, open, same, ok }) {
 
     // Lit on a card, then rested on a subtask inside it: the subtask takes over the light and the drop.
     const sr = await card('search').boundingBox();
-    const pr = await sub('psyc').boundingBox();
-    let outer = null, inner = null;
+    let outer = null, handover = null, inner = null;
     await drag(card('read'), { x: sr.x + sr.width / 2, y: sr.y + 18 }, async () => {
       await page.waitForTimeout(600);
       outer = await lit(card('search'));
+      const pr = await sub('psyc').boundingBox();
       await page.mouse.move(pr.x + pr.width / 2, pr.y + pr.height / 2, { steps: 3 });
+      handover = (await lit(card('search')))[0];
       await page.waitForTimeout(600);
       inner = [await lit(card('search')), await lit(sub('psyc'))];
       await page.mouse.up();
     });
     same(outer, [true, 'Make subtask of Search papers'], 'the card lights up first');
+    same(handover, true, 'and stays lit until the subtask has rested');
     same(inner, [[false, null], [true, 'Make subtask of PsycINFO']], 'then the subtask inside it');
     same(await children('psyc'), ['Read papers'], 'and takes the drop');
     await page.keyboard.press('Control+z');
