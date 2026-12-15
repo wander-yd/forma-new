@@ -1224,6 +1224,14 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.mouse.click(700, 60); await settle();
     same(await m(() => map.titleHandle('se')), null, 'a click elsewhere: no handles');
 
+    // A pick does not outlive its selection: picking, then selecting another Node by key and back, shows no handles.
+    await page.mouse.click(p1.x, p1.y); await settle();
+    ok(await m(() => map.titleHandle('se')) !== null, 'picked again');
+    await m(() => map.selectIds(['two'])); await settle();
+    await m(() => map.selectIds(['one'])); await settle();
+    same(await m(() => map.titleHandle('se')), null, 'selected again without a click on the picture: no handles');
+    await page.mouse.click(700, 60); await settle();
+
     // Two pictures of one Node, picked together (Ctrl): one dashed box, one ratio, one undo step.
     const [a, b] = await drawn('two');
     await page.mouse.click(a.x, a.y); await settle();

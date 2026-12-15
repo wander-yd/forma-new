@@ -10,7 +10,7 @@
 import type { Box, TitlePicture } from '../layout';
 import type { ViewHost } from '../viewhost';
 import { type RawTopic, findTopic } from '../xmind';
-import { resizeTitlePictures } from '../note/titletext';
+import { resizeTitlePictures, titlePictureCount } from '../note/titletext';
 import type { Grip } from '../attach/free';
 import { DEFAULT_WRAP } from '../wrap';
 import { dragResize } from '../ui/resize-drag';
@@ -43,8 +43,12 @@ export interface TitlePictureSurface {
 interface Member { key: string; box: Box; index: number; rect: { x: number; y: number; w: number; h: number } }
 
 export class TitlePictures {
-  /** The pictures picked: "<Node id>:<number in its title>". */
-  private picked = new Set<string>();
+  /** The pictures picked: "<Node id>:<number in its title>" and the file each was (a pick that no longer matches its picture is let go). */
+  private picked = new Map<string, string>();
+  /** A press on a picture is still down: its Node may not be selected yet, so the pick is kept. */
+  private pressing = false;
+  /** The members worked out for the boxes and selection of the last draw. */
+  private cache: { boxes: readonly Box[]; ids: readonly string[]; members: Member[] } | null = null;
   private stop: (() => void) | null = null;
   private frame = 0;
   private soon = 0;
@@ -71,13 +75,25 @@ export class TitlePictures {
 
   /** Makes picture [index] of Node [id] listen for the press that picks it (called as render.ts draws it). */
   attach(img: Element, b: Box, index: number): void {
-    (img as Element).addEventListener('pointerdown', (e) => {
+    img.addEventListener('pointerdown', (e) => {
       const ev = e as PointerEvent;
       if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-      const key = `${b.id}:${index}`;
+      const key = `${b.id}:${index}`, target = b.pictures?.[index]?.target ?? '';
       if (ev.ctrlKey || ev.metaKey || ev.shiftKey) {
-        if (!this.picked.delete(key)) this.picked.add(key);
-      } else this.picked = new Set([key]);
+        if (!this.picked.delete(key)) this.picked.set(key, target);
+      } else this.picked = new Map([[key, target]]);
+      this.cache = null;
+      // Until the button is up the Node is not selected yet (the map selects on the release): the pick waits for it.
+      this.pressing = true;
+      const win = img.ownerDocument.defaultView;
+      const up = (): void => {
+        win?.removeEventListener('pointerup', up, true);
+        win?.removeEventListener('pointercancel', up, true);
+        this.pressing = false;
+        this.redrawSoon();
+      };
+      win?.addEventListener('pointerup', up, true);
+      win?.addEventListener('pointercancel', up, true);
       this.redrawSoon();
     });
   }
@@ -88,19 +104,30 @@ export class TitlePictures {
     this.soon = this.s.timers.requestAnimationFrame(() => { this.soon = 0; this.s.render(); });
   }
 
-  /** The picked pictures of the selected Nodes, in the order the Nodes are drawn; those whose size is a guess have no handles yet. */
+  /**
+   * The picked pictures of the selected Nodes, in the order the Nodes are drawn; those whose size is a guess have no
+   * handles yet. A pick whose Node is no longer selected (after the press that made it), whose Node has no such picture
+   * now (it is being typed in, or the title changed) or whose picture is another file is let go.
+   */
   private members(): Member[] {
     if (this.picked.size === 0) return [];
-    const out: Member[] = [];
-    for (const b of this.s.boxes()) {
-      if (!b.pictures || !this.s.host.selectedIds.includes(b.id)) continue;
-      b.pictures.forEach((p: TitlePicture, index) => {
-        const key = `${b.id}:${index}`;
-        if (!this.picked.has(key) || p.guess) return;
-        const f = font(b.depth);
-        out.push({ key, box: b, index, rect: { x: b.x + f.padX + p.x, y: b.y + f.padY + p.y, w: p.w, h: p.h } });
-      });
+    const boxes = this.s.boxes(), ids = this.s.host.selectedIds;
+    if (this.cache && this.cache.boxes === boxes && this.cache.ids === ids) return this.cache.members;
+    const byId = new Map(boxes.map((b) => [b.id, b]));
+    const found = new Map<string, Member>();
+    for (const [key, target] of [...this.picked]) {
+      const id = key.slice(0, key.lastIndexOf(':')), index = Number(key.slice(key.lastIndexOf(':') + 1));
+      const b = byId.get(id), p = b?.pictures?.[index];
+      if (!b || !p || p.target !== target) { this.picked.delete(key); continue; }
+      if (!ids.includes(id)) { if (!this.pressing) this.picked.delete(key); continue; }
+      if (p.guess) continue;
+      const f = font(b.depth);
+      found.set(key, { key, box: b, index, rect: { x: b.x + f.padX + p.x, y: b.y + f.padY + p.y, w: p.w, h: p.h } });
     }
+    // In the order the Nodes are drawn, then the order in the title.
+    const order = new Map(boxes.map((b, i) => [b.id, i]));
+    const out = [...found.values()].sort((a, c) => (order.get(a.box.id)! - order.get(c.box.id)!) || a.index - c.index);
+    this.cache = { boxes, ids, members: out };
     return out;
   }
 
@@ -151,8 +178,12 @@ export class TitlePictures {
   /** A press on a handle: the Nodes follow the pointer; the drop writes the titles once. */
   private press(ev: PointerEvent, grip: Grip): void {
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    const members = this.members();
     const host = this.s.host, root = host.doc?.sheets[0].rootTopic;
+    // A picture is numbered by the layout and by the title the same way; if the two ever disagree nothing is written.
+    const members = this.members().filter((m) => {
+      const t = root ? findTopic(root, m.box.id) : null;
+      return !!t && titlePictureCount(t.title ?? '') === m.box.pictures?.length;
+    });
     if (members.length === 0 || !root) return;
     ev.preventDefault();
     this.stop?.();
