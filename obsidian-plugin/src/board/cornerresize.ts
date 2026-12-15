@@ -32,17 +32,24 @@ export function dragCorner(down: PointerEvent, el: HTMLElement, o: CornerResizeO
   return dragResize(el.ownerDocument, down, {
     zoom: el.getBoundingClientRect().width / el.offsetWidth || 1,
     move: ({ dx, dy }) => {
-      if (o.axis === 'y') dx = 0;
-      if (o.axis === 'x') dy = 0;
-      const width = o.width(start.width + dx);
-      el.style.width = width + 'px';
-      o.widthChanged?.(width);
-      el.style.minHeight = '';
-      const natural = el.offsetHeight;
-      const wanted = Math.round(start.height + dy);
-      const height = wanted > natural + 1 ? (o.height ? o.height(wanted) : wanted) : null;
-      o.sized?.(height !== null);
-      if (height !== null) el.style.minHeight = height + 'px';
+      // An edge changes one of the two: the other is left as it is, on the page and in the result.
+      const width = o.axis === 'y' ? start.width : o.width(start.width + dx);
+      if (o.axis !== 'y') {
+        el.style.width = width + 'px';
+        o.widthChanged?.(width);
+      }
+      let height: number | null;
+      if (o.axis === 'x') {
+        // Whatever the height was (set or automatic) stays; the content may need more room at the new width.
+        height = o.wasSized ? start.height : null;
+      } else {
+        el.style.minHeight = '';
+        const natural = el.offsetHeight;
+        const wanted = Math.round(start.height + dy);
+        height = wanted > natural + 1 ? (o.height ? o.height(wanted) : wanted) : null;
+        o.sized?.(height !== null);
+        if (height !== null) el.style.minHeight = height + 'px';
+      }
       result = { width, height };
     },
     end: ({ commit }) => {

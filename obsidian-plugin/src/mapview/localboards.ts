@@ -406,7 +406,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // A phone's list scrolls and pans with the map: only its buttons (the ticks, the folds) are its own.
     if (!this.fx.desktop) return !!target.closest('button');
     // The title bar moves the board like any Node: the map takes a press on it, except on its buttons.
-    if (target.closest('.fk-bar') && !target.closest('button')) return false;
+    if (target.closest('.fk-bar') && !target.closest('button, input, select, textarea, [contenteditable]')) return false;
     return !ctrl;
   }
 
