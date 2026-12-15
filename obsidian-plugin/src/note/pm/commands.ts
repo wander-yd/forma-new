@@ -238,12 +238,13 @@ export function selectedLines(state: { doc: Node; selection: Selection }): { nod
  */
 function linesToChange(state: EditorState): { tr: Transaction; lines: { node: Node; pos: number }[] } {
   const tr = state.tr;
-  const breaks: { block: Node; pos: number }[] = [];
-  for (const b of selectedLines(state)) breaks.push({ block: b.node, pos: b.pos });
   // Last block first, last break first: the positions still to do stay as they were.
-  for (const { block, pos } of breaks.reverse()) {
+  for (const { node: block, pos } of selectedLines(state).reverse()) {
     const at: number[] = [];
     block.forEach((c, off) => { if (c.type === nodes.hard_break) at.push(pos + 1 + off); });
+    if (!at.length) continue;
+    // Every piece is a new line: none keeps the text this block was read from (its first piece would, split alone).
+    tr.setNodeMarkup(pos, undefined, { ...block.attrs, src: null });
     const attrs = { ...block.attrs, src: null, ...(block.type === nodes.item && block.attrs.checked !== null ? { checked: false } : {}) };
     for (const p of at.reverse()) {
       // Split after the break, then take the break away: a position before it stays at the end of its line.

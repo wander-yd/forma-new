@@ -317,6 +317,12 @@ function type(e: Ed, s: string): Ed {
   u = press(u, keys['Mod-z']);
   assert.equal(u.state.doc.childCount, 1, 'one undo: back to one block with soft breaks');
 
+  // A block read from a file carries its source text: no piece of a split block may keep it.
+  let r = soft('milk\neg‸gs\nbread');
+  r = { ...r, state: r.state.apply(r.state.tr.setNodeMarkup(0, undefined, { depth: 0, src: { text: 'milk\neggs\nbread' } as never })) };
+  r = press(r, toggleList('bullet'));
+  r.state.doc.forEach((n) => assert.equal(n.attrs.src, null, 'no piece of a split block keeps the old source text'));
+
   // Part of the lines: only the lines the selection touches.
   let p = soft('mi‸lk\neg‸gs\nbread');
   p = press(p, toggleList('bullet'));
