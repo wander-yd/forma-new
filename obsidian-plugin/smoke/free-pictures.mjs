@@ -514,6 +514,17 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(() => map.undo()); await m(() => map.undo()); await settle();
     same(await m(([i]) => map.noteSource(i), [note]), '![[pic.png|200x100]]', 'two undos: the note as it was');
     same((await m(() => map.freePictures())).length, 2, '…and no extra free picture');
+    // Turn into one node on a note that is only a picture shows the picture (not the raw ![[…]] line), where it was drawn.
+    const [lone] = await m(() => map.addNotes([{ text: '![[pic.png|200x100]]', x: 640, y: 700 }]));
+    await settle();
+    const loneDrawn = await imgRect(lone);
+    ok((await menu(lone)).includes('Turn into one node'), 'a note that is only a picture offers Turn into one node');
+    await m(() => map.pick(['Turn into one node'])); await settle();
+    const loneFree = (await m(() => map.freePictures())).find((f) => f.id === lone);
+    ok(!!loneFree && loneFree.image, 'Turn into one node: the picture is drawn, not its line of text');
+    near(ok, loneFree.rect.x, loneDrawn.x, '…it did not move (x)', 1); near(ok, loneFree.rect.y, loneDrawn.y, '…(y)', 1);
+    await m(() => map.undo()); await settle();
+    same(await m(([i]) => map.noteSource(i), [lone]), '![[pic.png|200x100]]', 'one undo: the note as it was');
     // A note with words is not offered it.
     ok(!(await menu(words)).includes('Take out of note box'), 'a note with other text is not offered Take out of note box');
     await m(() => map.closeMenu());
@@ -864,6 +875,20 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     same((await pic(pdf)).title, '![[Report.pdf]]', '…and the card is still a card (no child)');
     same((await card(pdf)).card?.name, 'Report.pdf', '…drawn as a card');
     await m(() => map.undo()); await settle();
+
+    // A screen recording copied in Snipping Tool (a file on the clipboard, no text): Ctrl+V on empty space makes a video card.
+    await m(() => map.selectIds([]));
+    await m(() => map.setClipboardFiles([{ name: 'Screen Recording.mp4', type: 'video/mp4', bytes: [0, 0, 0, 24, 102, 116, 121, 112] }])); await m(() => map.focus());
+    const cardsWas = (await m(() => map.freePictures())).length;
+    await m(() => map.key('Mod', 'V'));
+    for (let i = 0; i < 30 && (await m(() => map.freePictures())).length === cardsWas; i++) await page.waitForTimeout(100);
+    await settle();
+    const pasted = (await m(() => map.freePictures())).filter((f) => f.card?.name === 'Screen Recording.mp4');
+    same(pasted.length, 1, 'a video copied in Snipping Tool, pasted with Ctrl+V on empty space, is a video card');
+    same(pasted[0]?.card?.play, 'Screen Recording.mp4', '…that plays');
+    await m(() => map.undo()); await settle();
+    same((await m(() => map.freePictures())).length, cardsWas, 'one undo takes it away');
+    await m(() => map.setClipboard(''));
 
     // A video: a double click plays it over its card, 16:9, as wide as the card; the player follows the map; Escape closes it.
     const pv = await mid(vid);

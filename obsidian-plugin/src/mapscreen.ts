@@ -6,11 +6,13 @@
 // around it (a FileView); a browser or desktop app gives it another.
 import { LocalBoards } from './mapview/localboards';
 import { SprintBoxes } from './mapview/sprintboxes';
+import type { CardEditorEffects } from './space/cardeditor';
 import { RawTopic, RawSheet, detachedOf, findTopic } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses } from './note';
+import { wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
@@ -60,6 +62,8 @@ import { NotePictures } from './mapview/notepictures';
 import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './vault/linkfiles';
 import { MapCapture, capture, uncapture } from './capture';
+import { openSearch } from './mapview/searchbox';
+import { entriesIn } from './search/entries';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
 import { isMasterMap } from './sprint/master';
@@ -241,8 +245,18 @@ export class MapScreen {
     otherLineIds: (id) => this.otherLineIds(id),
   });
 
-  private readonly localBoards = new LocalBoards(this.host, {
+  /** What a card editor needs, shared by the in-place boards and the Sprint boxes (space/cardeditor.ts). */
+  private readonly cardEditing: CardEditorEffects = {
     container: this.contentEl, pictures: this.pictures,
+    editor: editor => this.editing.lend(editor),
+    openLink: (href, newTab) => this.links.open(href, newTab),
+    ownFile: () => this.shell.file()?.path ?? null,
+    links: this.linkFiles,
+    pastePictures: files => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+  };
+
+  private readonly localBoards = new LocalBoards(this.host, {
+    ...this.cardEditing,
     show: (src, alt) => this.viewer.open(src, alt),
     desktop: !this.shell.platform.isPhone,
     corner: id => { const b = this.boxes.find(x => x.id === id); return b ? { x: b.x, y: b.y } : null; },
@@ -266,11 +280,6 @@ export class MapScreen {
       this.run({ do: 'note', key: 'note', id });
     },
     redraw: () => { this.render(); this.contentEl.focus({ preventScroll: true }); },
-    editor: editor => this.editing.lend(editor),
-    openLink: (href, newTab) => this.links.open(href, newTab),
-    ownFile: () => this.shell.file()?.path ?? null,
-    links: this.linkFiles,
-    pastePictures: files => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     // A board card let go on a Sprint box is pinned there (Sprint module M4).
     sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),
     openCard: id => this.openBoardCard(id),
@@ -279,7 +288,7 @@ export class MapScreen {
 
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
   private readonly sprintBoxes = new SprintBoxes(this.host, {
-    container: this.contentEl, desktop: !this.shell.platform.isPhone, colours: BRANCH_COLOURS,
+    ...this.cardEditing, desktop: !this.shell.platform.isPhone, colours: BRANCH_COLOURS,
     master: () => isMasterMap(this.shell.file()?.path),
     redraw: () => { this.render(); this.contentEl.focus({ preventScroll: true }); },
     render: () => this.render(),
@@ -534,6 +543,9 @@ export class MapScreen {
           this.host.selectedIds = kept;
           if (key !== 'V' && kept.length === 0) { this.render(); return false; }
         }
+        // Ctrl+V with the map focused is left to the browser: its paste event shows the files on the clipboard (a video
+        // from Snipping Tool), which the clipboard read cannot (AttachTool.onPaste).
+        if (key === 'V' && this.attachTool && this.contentEl.contains(this.contentEl.ownerDocument.activeElement)) return true;
         run();
         return false;
       } });
@@ -708,6 +720,7 @@ export class MapScreen {
     switch (c.do) {
       case 'board-open': this.showTopic(c.id); break;
       case 'link-back': this.links.goBack(); break;
+      case 'search': this.searchSpace(); break;
       case 'backlinks': this.showBacklinks(c.id); break;
       case 'add-child': this.addChildTopic(); break;
       case 'add-sibling': this.addSiblingTopic(false); break;
@@ -719,6 +732,8 @@ export class MapScreen {
       case 'note': {
         const a = NOTE_ACTIONS.find((x) => x.key === c.key);
         if (!a || !this.host.doc) break;
+        // A note that is only a picture turned into one node is a picture Node, drawn where it was (a plain Node would show the raw ![[…]] line).
+        if (a.key === 'topic' && this.notePictures.takeOut(c.id)) break;
         // A board folded back into a note keeps its top-left corner, as the note did when it became the board (6b).
         const board = a.key === 'note' ? this.boxes.find((b) => b.id === c.id && b.panel && b.floating) : undefined;
         const corner = board ? { x: board.x, y: board.y } : null;
@@ -734,6 +749,21 @@ export class MapScreen {
         break;
       }
     }
+  }
+
+  /** Search (Ctrl+F, the Search command): a box to find a note or Node by its words; choosing one goes there like a link (docs/design/search.md). */
+  searchSpace(): void {
+    if (!this.host.doc) return;
+    this.host.finishEditing?.(true);
+    const entries = entriesIn(this.host.doc.sheets[0].rootTopic);
+    openSearch(this.contentEl.ownerDocument, entries, () => this.linkFiles.searchEntries(), (to) => {
+      // A note of another Forma file opens that file at the note, as a link to it does.
+      if (to.file !== undefined) this.links.open(wikiHref(`${to.file}#^${to.id}`));
+      else {
+        if (!this.links.goTo(to.id)) this.shell.platform.notice('Forma: cannot find that');
+        this.contentEl.focus(); // Alt+← goes back from here
+      }
+    });
   }
 
   /**
@@ -1434,6 +1464,13 @@ export class MapScreen {
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */
   private onKey(e: KeyboardEvent): void {
+    // Ctrl+F (Cmd+F) searches the space, also while a title or a note is being typed (that ends first).
+    if (this.host.doc && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && (e.key.toLowerCase() === 'f' || e.code === 'KeyF')) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.searchSpace();
+      return;
+    }
     if (!this.host.doc || typingIn(e.target)) return;
     if (e.code && e.key !== 'Enter' && e.key !== 'Backspace') this.editing.hardwareKey();
     const ctrl = e.ctrlKey || e.metaKey;

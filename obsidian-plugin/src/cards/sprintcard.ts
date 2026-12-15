@@ -1,12 +1,15 @@
 // One Sprint card as drawn by the Sprint box (mapview/sprintboxes.ts): its title, priority, path, Progress and carried count, with the colour of its area.
 import { type SprintCard, subRows } from '../sprint/cards';
-import type { Display } from '../board/display';
+import { type Display, fieldShown } from '../board/display';
 import { type Status, STATUS_TITLES } from '../board/model';
 import type { SprintRecord } from '../sprint/end';
 import { button, part } from './dom';
 import { priorityBadge, progressText } from './badges';
 
-/** How a card lists its subtasks: the choices the box draws with, and what a click on one does (the box writes; this only draws). */
+/**
+ * How a card of a Sprint box is drawn: the box's Display choices (which fields, compact, the done tasks folded), and what a
+ * click on a task does (the box writes; this only draws).
+ */
 export interface SubContext {
   display: Display;
   /** Tasks folded (false) or opened (true) by hand, by id; open when absent. */
@@ -27,6 +30,8 @@ export interface SubContext {
  */
 export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: string[], add?: () => void, subs?: SubContext): HTMLElement {
   const card = part(parent, add ? 'fs-card fs-cand' : 'fs-card');
+  const shows = (f: 'subtasks' | 'priority' | 'progress'): boolean => !subs || fieldShown(subs.display, f);
+  if (subs?.display.compact) card.classList.add('fs-compact');
   card.style.setProperty('--fs-color', c.area >= 0 ? colours[c.area % colours.length] : '#929ba9');
   // A card folded into a note has no Node to select, drag or open: it is shown, and End Sprint moves it.
   if (c.folded) card.dataset.folded = '';
@@ -41,10 +46,10 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
     plus.setAttribute('aria-label', 'Add ' + c.title);
     plus.title = 'Add to Sprint';
   }
-  if (subs && c.subs.length > 0) drawSubs(card, c, subs);
+  if (subs && c.subs.length > 0 && shows('subtasks')) drawSubs(card, c, subs);
   const foot = part(card, 'fs-foot');
-  if (c.priority) priorityBadge(foot, c.priority);
-  const where = [c.path, c.progress ? progressText(c.progress) : ''].filter(Boolean).join(' · ');
+  if (c.priority && shows('priority')) priorityBadge(foot, c.priority);
+  const where = [c.path, c.progress && shows('progress') ? progressText(c.progress) : ''].filter(Boolean).join(' · ');
   if (where) part(foot, 'fs-path', where).title = c.path;
   if (c.carried > 0) part(foot, 'fs-carried', `carried ${c.carried}×`);
   return card;

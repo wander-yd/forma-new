@@ -100,6 +100,7 @@ export class XmindView extends FileView {
   askSprint(pin: boolean, here = false): void { this.screen.askSprint(pin, here); }
   showSprint(id?: string): void { this.screen.showSprint(id); }
   moveTo(): void { this.screen.moveTo(); }
+  searchSpace(): void { this.screen.searchSpace(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
   noteSizeReport(): string { return this.screen.noteSizeReport(); }
   branchItems(): BranchItem[] | null { return this.screen.branchItems(); }

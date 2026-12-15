@@ -42,11 +42,13 @@ let clip = '';
 let clipHtml = '';
 /** A picture on the system clipboard (a screenshot): text and a picture are not both set. */
 let clipImage: { type: string; bytes: Uint8Array } | null = null;
+/** Files on the system clipboard, as a file manager or Snipping Tool copies them: only a paste event shows them (the async API does not). */
+let clipFiles: { name: string; type: string; bytes: Uint8Array }[] = [];
 let lastCapture: (() => boolean) | null = null;
 Object.defineProperty(navigator, 'clipboard', {
   value: {
     readText: async () => clip,
-    writeText: async (t: string) => { clip = t; clipHtml = ''; },
+    writeText: async (t: string) => { clip = t; clipHtml = ''; clipFiles = []; },
     // The async clipboard API: one item, either the picture or the text.
     read: async () => {
       if (clipImage) { const i = clipImage; return [{ types: [i.type], getType: async () => new Blob([i.bytes.slice()], { type: i.type }) }]; }
@@ -58,7 +60,7 @@ Object.defineProperty(navigator, 'clipboard', {
       const item = items[0];
       clip = item.types.includes('text/plain') ? await (await item.getType('text/plain')).text() : '';
       clipHtml = item.types.includes('text/html') ? await (await item.getType('text/html')).text() : '';
-      clipImage = null;
+      clipImage = null; clipFiles = [];
     },
   },
 });
@@ -123,6 +125,23 @@ const v = view as unknown as Record<string, unknown> & FileView & { scope: Scope
 function scopeEvent(mods: string[], key: string): KeyboardEvent {
   const mod = mods.includes('Mod') || mods.includes('Ctrl');
   return new KeyboardEvent('keydown', { key: key.length === 1 ? key.toLowerCase() : key, ctrlKey: mod, shiftKey: mods.includes('Shift'), altKey: mods.includes('Alt'), bubbles: true, cancelable: true });
+}
+/** Runs a scope key; true when the view handled it (false when it let the key through). */
+function runScopeKey(k: { mods: string[]; key: string; run: (e: KeyboardEvent) => unknown }): boolean {
+  const handled = k.run(scopeEvent(k.mods, k.key));
+  if (handled !== true || k.key !== 'V') return handled === false;
+  // A box being typed in keeps Ctrl+V for itself: the view let the key through.
+  const at = document.activeElement as HTMLElement | null;
+  if (at && (at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement || at.isContentEditable)) return false;
+  // The view left Ctrl+V to the browser: its default action is a paste event with what the clipboard holds.
+  const dt = new DataTransfer();
+  if (clip) dt.setData('text/plain', clip);
+  if (clipHtml) dt.setData('text/html', clipHtml);
+  if (clipImage) dt.items.add(new File([clipImage.bytes.slice()], 'image.png', { type: clipImage.type }));
+  for (const f of clipFiles) dt.items.add(new File([f.bytes.slice()], f.name, { type: f.type }));
+  const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+  (document.activeElement ?? document.body).dispatchEvent(e);
+  return e.defaultPrevented;
 }
 Object.assign(v.containerEl.style, { position: 'fixed', inset: '0' });
 v.contentEl.style.height = '100%';
@@ -390,25 +409,30 @@ const map = {
   key(mod: string, key: string): boolean {
     const k = v.scope.keys.find((x) => x.mods.includes(mod as never) && x.key === key);
     if (!k) throw new Error(`no scope key ${mod}+${key}`);
-    return k.run(scopeEvent(k.mods, key)) === false;
+    return runScopeKey(k);
   },
   /** Presses a scope key with exactly these modifiers (none for a bare Tab); false if the view let it through. */
   scopeKey(mods: string[], key: string): boolean {
     const k = v.scope.keys.find((x) => x.key === key && x.mods.length === mods.length && mods.every((m) => x.mods.includes(m as never)));
     if (!k) throw new Error(`no scope key ${mods.join('+')} ${key}`);
-    return k.run(scopeEvent(k.mods, key)) === false;
+    return runScopeKey(k);
   },
   /** The view's undo, however it is reached (the Undo button hides while a box is open, Ctrl+Z goes to the box). */
   undo(): void { host.undo(); },
   redo(): void { host.redo(); },
   /** Gives the map the keyboard, as a click on it does. */
   focus(): void { v.contentEl.focus(); },
-  setClipboard(t: string): void { clip = t; clipHtml = ''; clipImage = null; },
+  setClipboard(t: string): void { clip = t; clipHtml = ''; clipImage = null; clipFiles = []; },
+  /** Puts files on the system clipboard (a screen recording copied in Snipping Tool): no text, nothing the async API can read. */
+  setClipboardFiles(files: { name: string; type: string; bytes: number[] }[]): void {
+    clip = ''; clipHtml = ''; clipImage = null;
+    clipFiles = files.map((f) => ({ ...f, bytes: new Uint8Array(f.bytes) }));
+  },
   /** Puts text and its HTML on the system clipboard, as OneNote, Word or a browser copies. */
-  setClipboardHtml(html: string, text: string): void { clip = text; clipHtml = html; clipImage = null; },
+  setClipboardHtml(html: string, text: string): void { clip = text; clipHtml = html; clipImage = null; clipFiles = []; },
   clipboardHtml: (): string => clipHtml,
   /** Puts a picture on the system clipboard, as a screenshot would (base64 of the file). */
-  setClipboardImage(type: string, base64: string): void { clipImage = { type, bytes: Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)) }; clip = ''; },
+  setClipboardImage(type: string, base64: string): void { clipImage = { type, bytes: Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)) }; clip = ''; clipFiles = []; },
   /** The vault's files: path → size. */
   vaultFiles: (): Record<string, number> => Object.fromEntries([...vault.files].map(([p, b]) => [p, b.length])),
   /** Puts a file in the vault (as if it were synced in). */
@@ -884,6 +908,13 @@ const map = {
   selectedIds: (): string[] => [...host.selectedIds],
   backButton(): { x: number; y: number; w: number; h: number } | null {
     const b = v.contentEl.querySelector('[aria-label="Back (Alt+Left)"]') as HTMLElement | null;
+    if (!b || !shown(b) || !shown(b.parentElement as HTMLElement)) return null;
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  },
+  /** The search button (top right): its screen centre and size, null when it is not shown. */
+  searchButton(): { x: number; y: number; w: number; h: number } | null {
+    const b = v.contentEl.querySelector('[data-fn-search]') as HTMLElement | null;
     if (!b || !shown(b) || !shown(b.parentElement as HTMLElement)) return null;
     const r = b.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };

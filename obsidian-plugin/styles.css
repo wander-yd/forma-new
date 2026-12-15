@@ -475,6 +475,9 @@ body {
 .fk-add.fk-before { background: color-mix(in srgb, var(--forma-interactive-accent) 18%, transparent); }
 /* A picture let go on a card becomes part of it (F3b). */
 .fk-task.fk-onto, .fk-sub.fk-onto { box-shadow: inset 0 0 0 2px var(--forma-interactive-accent); }
+/* A card the carried card rests on (B2): it lights up and says what a drop does. */
+.fk-task[data-nest], .fk-sub[data-nest] { background: color-mix(in srgb, var(--forma-interactive-accent) 12%, var(--forma-background-primary, transparent)); }
+.fk-task[data-nest]::after, .fk-sub[data-nest]::after { content: attr(data-nest); display: block; margin-top: 4px; font-size: 0.85em; font-weight: 600; color: var(--forma-interactive-accent); }
 /* A picture card (F3b): the picture itself, as wide as its line says but never wider than the cell. */
 .fk-task.fk-picture { padding: 4px; }
 .fk-sub.fk-picture { margin-top: 4px; }
@@ -603,6 +606,19 @@ body {
   .fsb .fs-sublist button.fs-subtick, .fsb .fs-sublist button.fs-subarrow { width: 44px; height: 44px; margin: -13px -13px -13px -13px; }
   .fsb .fs-sublist button.fs-subdone { min-height: 44px; }
 }
+/* The Display panel of a Sprint box (src/cards/displaypanel.ts, the board's own drawing): the board's look inside the box. */
+.fsb .fk-display { --fk-line: var(--fb-line); --fk-soft: var(--fb-soft); display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px 0 2px; border-top: 1px solid var(--fb-line); cursor: default; font-size: 12px; }
+.fsb .fk-choice { display: flex; align-items: center; gap: 10px; }
+.fsb .fk-choicename { flex: none; width: 96px; color: var(--forma-text-muted); }
+.fsb .fk-modes { display: flex; padding: 3px; background: var(--fb-soft); border-radius: 8px; }
+.fsb .fk-modes button { height: 26px; padding: 0 9px; border: 0; border-radius: 5px; font: 500 12px/1.2 var(--forma-font-interface); }
+.fsb .fk-modes button[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-base); box-shadow: 0 1px 4px #0002; }
+.fsb-display[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-soft); }
+.fsb-display::after { content: ' ▾'; margin-left: 4px; }
+/* Compact cards: a one-line title, no task list (the Display choice). */
+.fs-compact .fs-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fsb-compact .fs-card { padding-top: 5px; padding-bottom: 5px; }
+.fsb-compact .fs-foot { margin-top: 2px; }
 /* The tasks listed under a Sprint card (src/cards/sprintcard.ts): an arrow, a tick or a dot, and the title; indented by --fs-depth. */
 .fs-sublist { margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--fb-line); cursor: default; }
 .fs-sub { display: flex; align-items: flex-start; gap: 4px; padding-left: calc(var(--fs-depth, 0) * 14px); font-size: 12px; font-weight: 400; color: var(--forma-text-muted); }
@@ -630,6 +646,14 @@ body {
 .fs-before::before { content: ""; position: absolute; top: -7px; left: 0; right: 0; height: 3px; background: var(--fb-accent); border-radius: 2px; }
 .fs-add { position: relative; height: 4px; }
 .fs-dragging { opacity: .35; }
+/* S-3: a subtask on a Sprint card is selected and carried as a card is; a card or subtask rested on lights up, and let go
+   there the carried one becomes its subtask (src/mapview/sprintboxes.ts). */
+.fsb .fs-sub { border-radius: 4px; cursor: default; }
+.fsb .fs-sub[data-selected=true] { box-shadow: 0 0 0 2px var(--fb-accent); }
+.fs-card.fs-onto, .fs-sub.fs-onto { box-shadow: inset 0 0 0 2px var(--fb-accent); }
+.fs-card[data-nest], .fs-sub[data-nest] { background: color-mix(in srgb, var(--fb-accent) 12%, var(--fb-soft)); }
+.fs-sub[data-nest] { flex-wrap: wrap; }
+.fs-card[data-nest]::after, .fs-sub[data-nest]::after { content: attr(data-nest); display: block; flex-basis: 100%; margin-top: 4px; font-size: .85em; font-weight: 600; color: var(--fb-accent); }
 .fs-ghost { position: fixed; pointer-events: none; top: 0; left: 0; z-index: 20; max-width: 260px; box-shadow: 0 6px 20px #0003; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .fs-record { display: flex; flex-direction: column; gap: 14px; }
 .fs-rec { background: var(--fb-soft); border-radius: 11px; padding: 12px 16px; }
@@ -804,6 +828,14 @@ body {
 .fk-board { position: relative; }
 .fk-resize { display: none; position: absolute; z-index: 2; right: 3px; bottom: 3px; width: 12px; height: 12px; border: 1px solid var(--forma-text-muted); background: var(--forma-background-primary); cursor: nwse-resize; user-select: none; }
 .fk-board:hover > .fk-resize { display: block; }
+/* The right and bottom edges resize one way: thin strips in the board's padding (16 px), so no card is under them. They stop short of the corner, which has its own handle. */
+.fk-edge { position: absolute; z-index: 1; user-select: none; }
+.fk-edge[data-edge="right"] { top: 0; bottom: 12px; right: 0; width: 8px; cursor: ew-resize; }
+.fk-edge[data-edge="bottom"] { left: 0; right: 12px; bottom: 0; height: 8px; cursor: ns-resize; }
+.fk-edge:hover { background: var(--forma-interactive-accent); opacity: .35; }
+/* The title bar moves the board: its blank part is a grab. */
+.fk-bar { cursor: grab; }
+.fk-bar button, .fk-bar select, .fk-bar input { cursor: pointer; }
 .fk-sized { display: flex; flex-direction: column; }
 .fk-sized > .fk-row { flex: 1 1 auto; }
 .fk-sized .fk-cell { align-self: stretch; }
@@ -830,6 +862,20 @@ body {
 .forma-picker-list { display: flex; flex-direction: column; max-height: 50vh; overflow: auto; }
 .forma-picker-row { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .forma-picker-row.is-selected { background: var(--forma-background-modifier-hover); }
+.forma-search .forma-picker-list { max-height: min(60vh, 520px); }
+/* A phone: the search box is the width of the screen, rows are fingers tall. */
+@media (max-width: 700px) { .forma-search.forma-picker { min-width: 0; width: 100%; box-sizing: border-box; max-width: 100%; } }
+.forma-search-scope { display: flex; gap: 6px; }
+.forma-search-scope button { min-height: 44px; padding: 0 14px; border-radius: 999px; box-shadow: none; background: transparent; border: 1px solid var(--forma-background-modifier-border, rgba(128, 128, 128, 0.4)); }
+.forma-search-scope button.is-on { background: var(--forma-background-modifier-hover); font-weight: 600; }
+.forma-picker-list.is-busy { opacity: 0.5; }
+.forma-picker-empty { padding: 8px; color: var(--forma-text-muted); }
+/* Search (docs/design/search.md): a row is the title, the line that matched and the nodes above it. */
+.forma-search-row { min-height: 44px; display: flex; flex-direction: column; gap: 2px; }
+.forma-search-title { font-weight: 600; overflow-wrap: anywhere; }
+.forma-search-line { overflow-wrap: anywhere; color: var(--forma-text-muted); font-size: 0.9em; }
+.forma-search-trail { color: var(--forma-text-faint); font-size: 0.8em; }
+.forma-search-row mark { background: rgba(255, 208, 0, 0.4); color: inherit; border-radius: 2px; }
 
 /* A conflict copy is never saved (file sync FS16): one line at the top says so. */
 .forma-copy-bar {
