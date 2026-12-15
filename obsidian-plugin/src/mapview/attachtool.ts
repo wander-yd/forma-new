@@ -11,7 +11,7 @@ import { pasteFloating, textToNoteClip } from '../paste';
 import { placeClear } from '../placement';
 import { incomingFiles, linesFor, pastedFiles } from '../attach/lines';
 import type { AttachServices, Incoming } from '../attach/lines';
-import { addPictures, splitFree } from '../attach/free';
+import { addChildPictures, addPictures, pictureLine, splitFree, takesPictureChild } from '../attach/free';
 import { extensionOfMime } from '../attach/imagesize';
 import { pastedName } from '../attach/names';
 import { boxAt, sheetPoint, whereTo } from '../attach/place';
@@ -58,7 +58,7 @@ export class AttachTool {
     if (all.length > 0 && all.every((f) => f.size === 0)) return; // only a folder (a file manager gives it as an empty file): nothing to add, and its name is no Node
     const files = dt ? pastedFiles(all, dt.getData('text/plain')) : [];
     if (files.length === 0) { h.view.send({ do: 'paste' }); return; }
-    void this.add(incomingFiles(files, new Date()), h.view.selectedIds.length === 1 ? h.view.selected : null, pastePoint(h));
+    void this.add(incomingFiles(files, new Date()), h.view.selectedIds.length === 1 ? h.view.selected : null, pastePoint(h), true);
   }
 
   /**
@@ -79,7 +79,7 @@ export class AttachTool {
     }
     if (files.length === 0) return false;
     const h = this.host;
-    await this.add(files, h.view.selectedIds.length === 1 ? h.view.selected : null, pastePoint(h));
+    await this.add(files, h.view.selectedIds.length === 1 ? h.view.selected : null, pastePoint(h), true);
     return true;
   }
 
@@ -96,8 +96,11 @@ export class AttachTool {
     return linesFor(this.svc, files, (m) => this.host.platform.notice(m));
   }
 
-  /** Saves [files] and puts their lines where [id] (the note or node they belong to; null: empty space) and [point] say. */
-  private async add(files: Incoming[], id: string | null, point: Point): Promise<void> {
+  /**
+   * Saves [files] and puts their lines where [id] (the note or node they belong to; null: empty space) and [point] say.
+   * [asChild]: a paste with a Node selected puts its pictures under it, like a free picture dragged onto it (a drop on a Node still makes a free picture beside it).
+   */
+  private async add(files: Incoming[], id: string | null, point: Point, asChild = false): Promise<void> {
     const h = this.host;
     const doc = h.view.doc;
     if (files.length === 0 || !doc) return;
@@ -107,10 +110,10 @@ export class AttachTool {
     if (h.view.doc !== doc) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
     // Dropped on the note open for typing: at its caret, and it stays open.
     if (id !== null && h.view.insertInEditor(id, lines.join('\n'))) return;
-    this.place(lines, id, point);
+    this.place(lines, id, point, asChild);
   }
 
-  private place(lines: string[], id: string | null, point: Point): void {
+  private place(lines: string[], id: string | null, point: Point, asChild: boolean): void {
     const h = this.host;
     // A note open for typing is saved first: closing it later would write its text over the new line.
     if (h.view.typing) h.view.send({ do: 'done-editing' });
@@ -118,13 +121,21 @@ export class AttachTool {
       const sheet = h.view.doc!.sheets[0];
       const where = whereTo(sheet.rootTopic as RawTopic, h.boxes, id, point);
       if (where.kind === 'into-note') return pasteIntoNote(sheet, where.id, lines.join('\n')) ? where.id : null;
+      // Pasted with a Node selected: its pictures are its children; a video, PDF or other file is still a card beside it.
+      let rest = lines;
+      let kids: string[] = [];
+      if (asChild && where.kind === 'beside' && takesPictureChild(sheet.rootTopic, where.id)) {
+        const pics = lines.filter((l) => pictureLine(l));
+        kids = addChildPictures(sheet, pics, where.id);
+        rest = lines.filter((l) => !pictureLine(l));
+      }
       // The pictures and files are one row of free pictures and file cards from the spot; anything else (a note), one new note there.
-      const { free: pictures, other: others } = splitFree(lines);
+      const { free: pictures, other: others } = splitFree(rest);
       const groups: string[][] = [];
       if (pictures.length > 0) groups.push(addPictures(sheet, pictures, where.at));
       if (others.length > 0) groups.push(pasteFloating(sheet, textToNoteClip(others.join('\n')), where.at));
-      placeClear(sheet, groups, () => h.layout());
-      return groups[0]?.[0] ?? null;
+      if (groups.length > 0) placeClear(sheet, groups, () => h.layout());
+      return kids[0] ?? groups[0]?.[0] ?? null;
     });
   }
 }

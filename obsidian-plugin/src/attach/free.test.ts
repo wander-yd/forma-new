@@ -11,7 +11,7 @@ import { takesPriority, canMarkReference, takesStatus, noteItems } from '../view
 import { canPin } from '../sprint/model';
 import { moreMenu } from '../mapview/menus';
 import { pictureMenu } from '../space/objects/filemenu';
-import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, NO_CROP, addPictures, cropEdge, cropOf, defaultRect, childPicture, freePicture, isCropped, newPicture, pictureBox, pictureLine, resizeRect, restoreCrop, rowPositions, scaleGroup, setPictureCrop, setPictureRect } from './free';
+import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, NO_CROP, addChildPictures, addPictures, cropEdge, cropOf, defaultRect, childPicture, freePicture, isCropped, newPicture, pictureBox, pictureLine, takesPictureChild, resizeRect, restoreCrop, rowPositions, scaleGroup, setPictureCrop, setPictureRect } from './free';
 
 const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'p', title, position: { x: 10, y: 20 }, formaFile: {}, ...extra });
 
@@ -279,6 +279,29 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
   // No move: the same rectangles. One picture alone: the same as resizeRect.
   assert.equal(scaleGroup([a, b], 'se', 0, 0).ratio, 1);
   assert.deepEqual(scaleGroup([a], 'se', 100, 0).rects.get('a'), resizeRect(a.rect, 'se', 100, 0));
+}
+
+// A picture pasted with a Node selected (the owner, 12-15): a picture child, as when a free picture is dragged onto it.
+{
+  const sheet = (): RawSheet => ({ id: 's', rootTopic: { id: 'r', title: 'Root', children: {
+    attached: [{ id: 'a', title: 'A', branch: 'folded', children: { attached: [{ id: 'a1', title: 'A1' }] } }, { id: 'p', title: '![[x.png|10x10]]', formaFile: {} }],
+    detached: [{ id: 'f', title: '![[y.png|10x10]]', position: { x: 0, y: 0 }, formaFile: {} }, textToNote('Note') ] } } });
+  const s = sheet();
+  assert.equal(takesPictureChild(s.rootTopic, 'a'), true, 'a Node takes a picture child');
+  assert.equal(takesPictureChild(s.rootTopic, 'r'), true, 'so does the central Node');
+  assert.equal(takesPictureChild(s.rootTopic, 'p'), false, 'a picture child takes none');
+  assert.equal(takesPictureChild(s.rootTopic, 'f'), false, 'nor a free picture');
+  assert.equal(takesPictureChild(s.rootTopic, detachedOf(s.rootTopic)[1].id), false, 'nor a note box (it takes it into itself)');
+  assert.equal(takesPictureChild(s.rootTopic, 'gone'), false);
+  const made = addChildPictures(s, ['![[new.png|300x169]]', '![[two.png|40x40]]'], 'a');
+  assert.equal(made.length, 2);
+  const a = findTopic(s.rootTopic, 'a')!;
+  assert.deepEqual(a.children!.attached!.map((t) => t.title), ['A1', '![[new.png|300x169]]', '![[two.png|40x40]]'], 'after its other children, in order');
+  assert.equal(a.branch, undefined, 'a folded Node opens to show them');
+  const c = findTopic(s.rootTopic, made[0])!;
+  assert.equal(c.position, undefined, 'the tree places it');
+  assert.ok(hasFileKey(c) && childPicture(c), 'it is a picture child');
+  assert.deepEqual(addChildPictures(s, ['![[a.png]]'], 'gone'), [], 'no such Node: nothing');
 }
 
 console.log('free pictures ok');
