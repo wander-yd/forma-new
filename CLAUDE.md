@@ -76,6 +76,7 @@ The repo copies are the source of truth (Claude artifacts are reading copies for
 | [docs/design/sprint-view.md](docs/design/sprint-view.md) | Decided 2026-12-14 (10 answers). S1 (#95) and S2 (#102) merged, S3 (End Sprint, past Sprints) in progress. Next: S4 after go. Research: [docs/sprint-findings.md](docs/sprint-findings.md) |
 | [docs/design/sprint-module.md](docs/design/sprint-module.md) | Decided 2026-12-14: Sprint as a box in the Forma space (one box per Sprint), the full-screen tab goes. M1 merged (#114); next M1b (rows by area), then M2. |
 | [docs/design/search.md](docs/design/search.md) | Decided 2026-12-15: find a Node or note box by its words and go there (Ctrl+F, phone toolbar button), this space first. S1-S4 built (core, Ctrl+F box, phone button, all Forma files); check progress for what is next. |
+| [docs/design/tags.md](docs/design/tags.md) | Proposed 2026-12-15: Tags on Nodes for filtering search (XMind `labels` field); four choices wait on the owner, then T1-T4. |
 | [docs/design/year-view.md](docs/design/year-view.md) | Decided, not started |
 | [docs/design/planner-views.md](docs/design/planner-views.md) | Decided 2026-12-14: one date range per Node (`formaDate`), read by all future planner views; R8 keeps 3 hooks (K1-K3). No code yet; the rest is decided when built. |
 | [docs/design/code-architecture.md](docs/design/code-architecture.md) | Decided 2026-12-14: small-step refactor. Current code map, target module layout, PR order R0-R10 (section 7). |
