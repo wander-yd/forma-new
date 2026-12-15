@@ -8,6 +8,7 @@ import { displayOf } from './board/display';
 import { parentOf } from './edit';
 import { PRIORITIES, priorityOf } from './board/priority';
 import type { Command, MenuEntry } from './viewhost';
+import type { MenuItem } from './core/platform';
 import { isSprintBox } from './sprintboxkey';
 import { hasFileKey } from './filekey';
 import { linkable } from './note/lines';
@@ -126,6 +127,15 @@ export function noteItems(root: RawTopic, id: string): MenuEntry[] {
     COPY_OUTLINE,
     COPY_LINK,
   ];
+}
+
+/** [entries] as the app's menu items (core/platform.ts): a picked item runs [run] with its command. */
+export function menuItems(entries: MenuEntry[], run: (c: Command) => void): MenuItem[] {
+  return entries.map((e): MenuItem => {
+    if (e === '-') return { separator: true };
+    if ('sub' in e) return { title: e.title, icon: e.icon, items: menuItems(e.sub, run) };
+    return { title: e.title, icon: e.icon, checked: e.checked, onClick: () => run(e.cmd) };
+  });
 }
 
 /** Fills Obsidian menu [m] with [entries]; a picked item runs [run] with its command. */

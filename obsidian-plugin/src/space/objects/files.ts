@@ -22,9 +22,9 @@ import {
 } from '../../attach/free';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
-import type { MenuEntry } from '../../viewhost';
+import type { Command, MenuEntry } from '../../viewhost';
 import { goesInNote } from '../../attach/intonote';
-import { pictureMenu } from './filemenu';
+import { pictureMenu, pictureMoreMenu } from './filemenu';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const BLUE = '#2f80ed';
@@ -68,6 +68,14 @@ export interface FreeFileSurface {
   play(card: HTMLElement): void;
   /** Opens vault file [target] in Obsidian (a PDF or other file of a card). */
   openFile(target: string): void;
+  /** The vault path of file [target] (a link text), null when the vault has no such file. */
+  vaultPath(target: string): string | null;
+  /** Opens the vault file at [path] in a new tab, as the app's own link to it does (a picture, a video the app cannot play). */
+  openPath(path: string): void;
+  /** Free picture [id] goes into a new note box that holds only it (F2, mapview/notepictures.ts). */
+  putIntoNote(id: string): void;
+  /** Note box [id], only one picture, gives the picture back as a free picture (F2). */
+  takeOut(id: string): void;
   /** Says something to the person (a notice). */
   notice(message: string): void;
   /** The time now, for the double press on a handle. */
@@ -467,6 +475,39 @@ export class FreeFiles implements SpaceObject {
     if (!this.s.host.selectedIds.includes(b.id)) this.s.host.selected = b.id;
     const floating = detachedOf(root).some((x) => x.id === b.id);
     return pictureMenu(this.s.host.selectedIds, b.id, this.resizable(b.id), goesInNote(findTopic(root, b.id), floating));
+  }
+
+  /**
+   * A free picture's own items (S5): Crop, Reset size, Put into note box, Open in Obsidian; and Take out of note box on a
+   * note box that is only one picture.
+   */
+  run(c: Command): boolean {
+    if (c.do !== 'file') return false;
+    const { key, id } = c;
+    if (key === 'crop') this.startCrop(id);
+    else if (key === 'reset-size') void this.resetSize(id);
+    else if (key === 'to-note') this.s.putIntoNote(id);
+    else if (key === 'take-out') { this.s.host.finishEditing?.(true); this.s.takeOut(id); }
+    else {
+      const target = this.targetOf(id);
+      const path = target ? this.s.vaultPath(target) : null;
+      if (!target || !path) this.s.notice('Forma: the file is not in the vault.');
+      // A picture or PDF opens as a file; any other (a document, a video Obsidian cannot play) as Obsidian's own link does.
+      else if (isCard(target)) this.s.openFile(target);
+      else this.s.openPath(path);
+    }
+    return true;
+  }
+
+  /**
+   * The phone's ⋮ menu on a free picture (not a picture child of a Node, which stays a Node): its own list, no status,
+   * priority or Move to. Crop is only here, as a phone has no edge bars to drag.
+   */
+  moreMenu(id: string, multi: boolean): MenuEntry[] | null {
+    const root = this.s.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, id) : null;
+    if (!root || !t || !this.floats(id)) return null;
+    return pictureMoreMenu(multi, id, { crop: this.canCrop(id), resizable: this.resizable(id), intoNote: goesInNote(t, detachedOf(root).includes(t)) });
   }
 
   /** Does Reset size mean something for Node [id] (see hasResetSize)? */

@@ -5,7 +5,7 @@
 import type { RawTopic } from '../../xmind';
 import type { Box, BranchPanels } from '../../layout';
 import type { ObjectKey, SpaceObject } from './object';
-import type { MenuEntry } from '../../viewhost';
+import type { Command, MenuEntry } from '../../viewhost';
 
 /** Where dragged Nodes would land: in which kind, and what that kind said (K3). */
 export interface ObjectDrop {
@@ -134,6 +134,20 @@ export class SpaceObjects {
   /** Arrow navigation landed on [ids]: every kind puts what shows a Node in its place. */
   owners(ids: string[]): string[] {
     return this.kinds.reduce((at, k) => k.owners?.(at) ?? at, ids);
+  }
+
+  /** A command that is one kind's own: the first kind that takes it runs it (true); false when none does (the map's). */
+  run(c: Command): boolean {
+    return this.kinds.some((k) => k.run?.(c) ?? false);
+  }
+
+  /** The phone's ⋮ menu for Node [id]: the first kind's own list, or null (the map's menu). */
+  moreMenu(id: string, multi: boolean): MenuEntry[] | null {
+    for (const k of this.kinds) {
+      const m = k.moreMenu?.(id, multi);
+      if (m) return m;
+    }
+    return null;
   }
 
   /**

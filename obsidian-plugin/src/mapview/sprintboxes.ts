@@ -6,26 +6,31 @@
 // it keeps its top-left corner and moves only on its own. On a phone (M5) it is one list: the cards under each other,
 // grouped by status, a tick on each; nothing is planned or dragged there.
 import type { Box, BranchPanels } from '../layout';
+import type { Dialogs } from '../core/platform';
+import type { Pan } from '../space/viewport';
 import type { RawSheet } from '../xmind';
-import type { ViewHost } from '../viewhost';
+import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
 import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
 import { BoardDrag, type DragMarks, clearCells, markCell } from '../board/drag';
 import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
-import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
+import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
 import { type CandidateFilter, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintColumns, sprintRows, sprintTally } from '../sprint/cards';
-import { type Sprint, openSprints } from '../sprint/model';
-import { recordOf, recordText } from '../sprint/end';
+import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
+import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint } from '../sprint/drop';
 import { drawSprintCard, drawSprintRecord } from '../cards/sprintcard';
 import { drawPhoneCard } from '../cards/phonecard';
-import { PHONE_WIDTH, groupTitle, phoneGroups, tickedStatus } from '../sprint/phonelist';
+import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '../sprint/phonelist';
 import { takesStatus } from '../viewmenu';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import type { SpaceObject } from '../space/objects/object';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
+import { masterMapPath } from '../sprint/master';
+import { openSprintDialog } from '../sprint/sprintdialog';
+import { openEndSprintDialog } from '../sprint/endsprintdialog';
 
 export interface SprintBoxEffects {
   container: HTMLElement;
@@ -37,8 +42,27 @@ export interface SprintBoxEffects {
   colours: string[];
   /** Draw the map again and give it the keys. */
   redraw(): void;
-  /** The End Sprint window for Sprint [id]. */
-  end(id: string): void;
+  /** Draw the map again (the keys stay where they are). */
+  render(): void;
+  /** What draws the New Sprint and End Sprint windows (core/platform.ts). */
+  dialogs(): Dialogs;
+  /** Says something to the person (a notice). */
+  notice(message: string): void;
+  /** The Nodes, notes and panels as drawn now. */
+  drawn(): Box[];
+  /** Where the right-click on blank space was, in map units (New Sprint here…, Show Sprint ▸); null when none. */
+  here(): { x: number; y: number } | null;
+  /** Bring the selected Node on screen in a moment (explicit navigation). */
+  revealSoon(): void;
+  /**
+   * The phone's Show Sprint: the view leaves what it showed for the box. The note page closes (and forgets where to go
+   * back to), nothing waits to be brought on screen, the last blank tap is forgotten.
+   */
+  leave(): void;
+  /** The view's width in px. */
+  viewWidth(): number;
+  /** The view jumps to [pan] (no animation). */
+  jumpTo(pan: Pan): void;
   /** Select Node [id] on the map and bring it on screen. */
   openMap(id: string): void;
   /** Puts [text] on the clipboard. */
@@ -141,6 +165,141 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** Is the box Node [id] drawn as a Sprint box now? */
   has(id: string | null | undefined): boolean {
     return !!id && this.boxes.has(id);
+  }
+
+  // ------------------------------------------------------------ the Sprint commands (S5)
+
+  /** Show Sprint and End Sprint, from a menu, the phone's Sprint button or a box. */
+  run(c: Command): boolean {
+    if (c.do === 'sprint-show') this.show(c.id, c.here);
+    else if (c.do === 'sprint-end') this.askEnd(c.id);
+    else return false;
+    return true;
+  }
+
+  /** The Sprints open in this file for the menus' Add to Sprint, or null when this file is not the master map. */
+  forMenu(): Sprint[] | null {
+    const doc = this.host.doc;
+    return doc && this.fx.master() ? openSprints(doc.sheets[0]) : null;
+  }
+
+  /** Is there a Sprint box to show: the master map, a Sprint that runs. A phone shows it too (a list, M5). */
+  get canShow(): boolean {
+    const doc = this.host.doc;
+    return !!doc && this.fx.master() && openSprints(doc.sheets[0]).length > 0;
+  }
+
+  /**
+   * The New Sprint window (command, and the menu when there is no Sprint yet). Sprints live in the master map. The new
+   * Sprint's box goes where the right-click was with [here] (New Sprint here…), else beside the other boxes; the view
+   * then moves to it.
+   */
+  askNew(pin: boolean, here = false): void {
+    const doc = this.host.doc;
+    if (!doc) return;
+    if (!this.fx.master()) {
+      this.fx.notice(masterMapPath() === ''
+        ? 'Forma: pick your Master map in the settings first. Sprints live there.'
+        : `Forma: Sprints live in your Master map (${masterMapPath()}). Open it to make one.`);
+      return;
+    }
+    const week = weekOf(today());
+    // The Nodes selected now, not when Create is pressed: the map stays alive behind the window.
+    const pinIds = pin ? [...this.host.selectedIds] : [];
+    // Where the box goes is decided now too: the right-click spot, or beside the boxes as the map is now.
+    // A phone draws no box (yet): the Sprint is made without one, and Show Sprint on a desktop puts it in.
+    const spot = this.fx.here();
+    const at = !this.fx.desktop ? undefined : here && spot ? { ...spot } : this.newBoxCorner();
+    openSprintDialog(this.fx.dialogs(), {
+      start: week.start, end: week.end, namePlaceholder: nextSprintName(doc.sheets[0]),
+      onSubmit: (input) => {
+        if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
+        const r = this.host.createSprint(input, pinIds, today(), at);
+        if ('sprint' in r) {
+          if (!here && at) this.show(r.sprint.id);
+          return null;
+        }
+        return r.error === 'dates' ? 'The end day is before the start day, or a day is not a real date.'
+          : 'A Sprint is running and the next one is made already.';
+      },
+    });
+  }
+
+  /**
+   * Show Sprint: the view moves to the box of Sprint [id] (the one that runs when left out) and selects it. A Sprint with
+   * no box gets one first, as one undo step: where the right-click was with [here], else beside the other boxes.
+   */
+  show(id?: string, here = false): void {
+    const doc = this.host.doc;
+    if (!doc || !this.fx.master()) return;
+    const sheet = doc.sheets[0];
+    const sprint = id ?? openSprints(sheet)[0]?.id;
+    if (!sprint) return;
+    this.host.finishEditing?.(true);
+    const box = boxOfSprint(sheet, sprint);
+    if (!this.fx.desktop) {
+      // A phone: the view goes to the box, zoomed so the list is as wide as the screen. A Sprint with no box gets one (one undo step).
+      if (!box && !this.host.addSprintBox(sprint, this.newBoxCorner())) return;
+      this.goTo(sprint);
+      return;
+    }
+    if (box) {
+      this.host.selected = box.id;
+      this.fx.render();
+    } else {
+      const spot = this.fx.here();
+      const at = here && spot ? { ...spot } : this.newBoxCorner();
+      if (!this.host.addSprintBox(sprint, at)) return;
+    }
+    if (!here) this.fx.revealSoon();
+  }
+
+  /** The phone's Show Sprint: nothing selected, the view jumps to box of Sprint [id] with its width filling the screen (docs/design/sprint-module.md, M5). */
+  private goTo(id: string): void {
+    const doc = this.host.doc;
+    const node = doc ? boxOfSprint(doc.sheets[0], id) : null;
+    if (!node) return;
+    this.fx.leave();
+    this.host.selectedIds = [];
+    this.fx.render();
+    const b = this.fx.drawn().find((x) => x.id === node.id);
+    const W = this.fx.viewWidth();
+    if (!b || W <= 0) return;
+    this.fx.jumpTo(phonePan(b, W));
+    this.fx.render();
+  }
+
+  /**
+   * Where a new Sprint box goes when no spot was picked: to the right of the rightmost box, level with its top; with no
+   * box yet, to the right of everything on the map, level with the central Node's top.
+   */
+  private newBoxCorner(): { x: number; y: number } {
+    const drawn = this.fx.drawn();
+    const boxes = drawn.filter((b) => this.has(b.id));
+    const gap = 40;
+    if (boxes.length) {
+      const last = boxes.reduce((a, b) => (b.x + b.w > a.x + a.w ? b : a));
+      return { x: last.x + last.w + gap, y: last.y };
+    }
+    const root = drawn.find((b) => b.depth === 0 && !b.floating);
+    const right = drawn.length ? Math.max(...drawn.map((b) => b.x + b.w)) : 0;
+    return { x: right + 2 * gap, y: root?.y ?? 0 };
+  }
+
+  /** The End Sprint window: what was done, and where each card that is not done goes (src/sprint/end.ts). */
+  private askEnd(id: string): void {
+    const doc = this.host.doc;
+    const plan = doc ? endPlan(doc.sheets[0], id, today()) : null;
+    if (!plan) return;
+    openEndSprintDialog(this.fx.dialogs(), {
+      plan,
+      onSubmit: (input) => {
+        if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
+        const r = this.host.endSprint(id, input);
+        if ('ended' in r) return null;
+        return r.error === 'next' ? 'The next Sprint could not be made.' : 'This Sprint is not the one that runs.';
+      },
+    });
   }
 
   /** The ids of the boxes drawn now. */
@@ -375,7 +534,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const count = part(title, 'fs-tally', `${tally.done} of ${tally.total} done`);
       count.dataset.tally = `${tally.done}/${tally.total}`;
       // Only the Sprint that runs can end: the one made ahead waits for its turn.
-      if (open[0]?.id === sprint.id) button(title, 'End Sprint', () => this.fx.end(sprint.id)).className = 'fs-end';
+      if (open[0]?.id === sprint.id) button(title, 'End Sprint', () => this.askEnd(sprint.id)).className = 'fs-end';
       else part(title, 'fsb-next', 'Next');
       const add = button(title, 'Add cards', () => this.toggleAdd(id));
       add.className = 'fsb-add';

@@ -105,7 +105,8 @@ leaf.openFile = (file, state) => openFileFromLink(file, state, false);
 (leaf.app as unknown as { workspace: unknown }).workspace = {
   openLinkText: (l: string) => { vaultLinks.push(l); },
   getLeaf: () => ({ openFile: (file: TFile, state?: { eState?: unknown }) => openFileFromLink(file, state, true) }),
-  on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return {}; },
+  on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return { name, f }; },
+  offref: (ref: { name?: string; f?: () => void }) => { const i = cssChange.indexOf(ref.f!); if (ref.name === 'css-change' && i >= 0) cssChange.splice(i, 1); },
 };
 const vault = leaf.app.vault as Vault;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
@@ -113,7 +114,9 @@ const stores = new MapStores(new ObsidianFiles(vault as never), (_p, m) => { not
 const view = new XmindView(leaf as never, stores);
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
-const host = (view as unknown as { host: ViewHost }).host;
+/** The map screen inside the view (src/mapscreen.ts): its insides, for the checks. */
+const sc = view.screen as unknown as Record<string, unknown>;
+const host = (sc as unknown as { host: ViewHost }).host;
 const v = view as unknown as Record<string, unknown> & FileView & { scope: Scope };
 
 /** The key event Obsidian's keymap hands a scope handler. */
@@ -200,7 +203,7 @@ const map = {
     // formaKanban: null is a fresh one, which gets the default for a new board.
     const seeded = items.map((t) => t.formaKanban === undefined ? { ...t, formaKanban: {} } : t.formaKanban === null ? (({ formaKanban, ...rest }) => rest)(t) : t);
     r.children.detached = [...((r.children.detached ?? []) as RawTopic[]), ...seeded];
-    (v.render as () => void)();
+    (sc.render as () => void)();
   },
   /** Marks the Node [id] as one whose board was saved before Lanes All, so turning it into a board keeps it Auto. */
   legacyBoard(id: string): void {
@@ -244,7 +247,7 @@ const map = {
    * Empty when everything on the canvas keeps clear of everything else.
    */
   overlaps(): string[] {
-    const boxes = v.boxes as { id: string; parentId: string | null; x: number; y: number; w: number; h: number }[];
+    const boxes = sc.boxes as { id: string; parentId: string | null; x: number; y: number; w: number; h: number }[];
     const byId = new Map(boxes.map((b) => [b.id, b]));
     const group = (b: { id: string; parentId: string | null }): string => {
       let t = b;
@@ -260,7 +263,7 @@ const map = {
     return [...out];
   },
   /** The map's pan and zoom, to see whether a drag moved it. */
-  viewport: (): { tx: number; ty: number; scale: number } => ({ tx: v.tx as number, ty: v.ty as number, scale: v.scale as number }),
+  viewport: (): { tx: number; ty: number; scale: number } => ({ tx: sc.tx as number, ty: sc.ty as number, scale: sc.scale as number }),
   /**
    * Opens the quick capture panel for this open map, as the plugin does when the master map is open: saving goes
    * through the view (one undo step). [recent]: branch ids used lately.
@@ -346,7 +349,7 @@ const map = {
   /** Xmind's multi-select mode (the bar is open while it is on). */
   multiMode: (): boolean => host.multiMode,
   /** Turns the multi-select mode on or off, as ⋮ › Multi-select does. */
-  setMulti(on: boolean): void { host.multiMode = on; (v.render as () => void)(); },
+  setMulti(on: boolean): void { host.multiMode = on; (sc.render as () => void)(); },
   /** The multi-select bar's visible button labels, or null when it is not shown. */
   selectBar(): string[] | null {
     const e = v.contentEl.querySelector('[aria-label="Multi-select bar"]') as HTMLElement | null;
@@ -354,9 +357,9 @@ const map = {
     return [...e.querySelectorAll('button')].filter((b) => b.style.display !== 'none').map((b) => b.textContent ?? '');
   },
   /** Selects topics by title, as a menu's Select does. */
-  select(titles: string[]): void { host.selectedIds = titles.map(idOf); (v.render as () => void)(); },
+  select(titles: string[]): void { host.selectedIds = titles.map(idOf); (sc.render as () => void)(); },
   /** Selects Nodes by id (a free picture has no title to find it by). */
-  selectIds(ids: string[]): void { host.selectedIds = ids; (v.render as () => void)(); },
+  selectIds(ids: string[]): void { host.selectedIds = ids; (sc.render as () => void)(); },
   selected: (): string[] => host.selectedIds.map(titleOf),
   menu: (): unknown[] | null => { const m = openMenu(); return m ? menuData(m) : null; },
   menuCount: (): number => menus.length,
@@ -593,13 +596,13 @@ const map = {
   /** The text in the open editor with the focus: a title's text box, or the note editor (its note text). */
   editing: (): string | null => {
     if (document.activeElement instanceof HTMLTextAreaElement) return document.activeElement.value;
-    const ed = (v as unknown as { editing: { editor: { text: string; view: { dom: Element } } | null } }).editing.editor;
+    const ed = (sc as unknown as { editing: { editor: { text: string; view: { dom: Element } } | null } }).editing.editor;
     return ed && ed.view.dom === document.activeElement ? ed.text : null;
   },
   /** Is the note editor open (the formatted one, desktop)? */
   noteEditorOpen: (): boolean => document.querySelector('.fn-editor') !== null,
   async saved(): Promise<string> {
-    await (v.store as MapStore | null)?.idle();
+    await (sc.store as MapStore | null)?.idle();
     const d = readMap(vault.files.get('Map.forma')!);
     return JSON.stringify(d.sheets);
   },
@@ -618,8 +621,8 @@ const map = {
     s.file = new TFile(path) as never;
     await second.onLoadFile(s.file as never);
     // The first tab is half as wide now: it fits the map again, as a resized tab does.
-    (v.viewport as Viewport).unfit();
-    (v.render as () => void)();
+    (sc.viewport as Viewport).unfit();
+    (sc.render as () => void)();
     await frames();
   },
   /** Closes the second tab, as Obsidian does when the tab is closed. */
@@ -685,9 +688,9 @@ const map = {
   /** The files in the vault whose names have [part]. */
   filesNamed: (part: string): string[] => [...vault.files.keys()].filter((p) => p.includes(part)),
   /** The tab coming back to front, as Obsidian says it (the view checks the file). */
-  tabShown(): void { (v.store as MapStore | null)?.check(); },
+  tabShown(): void { (sc.store as MapStore | null)?.check(); },
   /** Waits until the map's file work (saves, checks) is done. */
-  async settled(): Promise<void> { await (v.store as MapStore | null)?.idle(); },
+  async settled(): Promise<void> { await (sc.store as MapStore | null)?.idle(); },
   /** How many times the vault wrote a file. */
   writes: (): number => vault.writes,
   /** Makes the open file the master map (Sprints live there), or not. */
@@ -710,7 +713,7 @@ const map = {
     else throw new Error('no command ' + id);
   },
   /** Draws the map again, as a file change would. */
-  render(): void { (v.render as () => void)(); },
+  render(): void { (sc.render as () => void)(); },
   /** The Nodes that wear a Sprint pin on the drawn map, by title. */
   pins(): string[] {
     return [...v.contentEl.querySelectorAll('g[data-pin]')].map((b) => titleOf((b.parentElement as SVGGElement).dataset.id!)).sort();
@@ -756,7 +759,7 @@ const map = {
   },
   current: (): string => JSON.stringify(host.doc!.sheets),
   /** How big text [text] is as a plain note (what older Forma drew). */
-  plainSize: (text: string): { w: number; h: number } => (v.plainNote as (t: string) => { w: number; h: number })(text),
+  plainSize: (text: string): { w: number; h: number } => (sc.plainNote as (t: string) => { w: number; h: number })(text),
   /** Links opened from notes (window.open), in order. */
   opened: (): string[] => [...opened],
   /** The debug note size report (command "Debug: copy note size report"). */
@@ -773,7 +776,7 @@ const map = {
     const r = root();
     r.children ??= {};
     const list = (r.children.detached ?? []) as RawTopic[];
-    const plain = v.plainNote as (t: string, w?: number) => { w: number; h: number };
+    const plain = sc.plainNote as (t: string, w?: number) => { w: number; h: number };
     const ids = notes.map((n, i) => {
       const t = textToNote(n.text);
       t.id = `n${list.length + i}`;
@@ -784,7 +787,7 @@ const map = {
     });
     list.push(...ids);
     r.children.detached = list;
-    (v.render as () => void)();
+    (sc.render as () => void)();
     return ids.map((t) => t.id);
   },
   /** Puts free pictures on the space: file name, size and top-left corner (map units). The files themselves are put with vaultPut. */
@@ -795,7 +798,7 @@ const map = {
     const made = pics.map((p, i) => ({ id: `pic${list.length + i}`, title: p.w === undefined ? `![[${p.file}]]` : `![[${p.file}|${p.w}x${p.h}]]`, position: { x: p.x, y: p.y }, formaFile: {} }) as RawTopic);
     list.push(...made);
     r.children.detached = list;
-    (v.render as () => void)();
+    (sc.render as () => void)();
     return made.map((t) => t.id);
   },
   /** The free picture [id]'s stored corner and line. */
@@ -811,7 +814,7 @@ const map = {
   },
   /** Note [id] as drawn: its box (map units), its formatted HTML and how it sits in the box (screen px). */
   note(id: string) {
-    const box = (v.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((b) => b.id === id)!;
+    const box = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((b) => b.id === id)!;
     const g = document.querySelector(`g[data-id="${id}"]`)!;
     const fo = g.querySelector('foreignObject');
     const html = fo?.querySelector('.fn-note') as HTMLElement | null;
@@ -925,23 +928,23 @@ const map = {
     return { view: { x: c.left + c.width / 2, y: c.top + c.height / 2 }, box: { x: r.left + r.width / 2, y: r.top + r.height / 2 } };
   },
   /** How many notes are drawn, hidden off screen, and built (mapview/noterender.ts). */
-  noteCounts: () => (v.notes as { counts(): { drawn: number; hidden: number; built: number } }).counts(),
+  noteCounts: () => (sc.notes as { counts(): { drawn: number; hidden: number; built: number } }).counts(),
   /** Zooms to [scale] with map point [x, y] (map units) at the view's top-left corner. */
   look(x: number, y: number, scale: number): void {
-    (v.viewport as Viewport).jumpTo({ tx: -x * scale, ty: -y * scale, scale });
-    (v.applyTransform as () => void)();
+    (sc.viewport as Viewport).jumpTo({ tx: -x * scale, ty: -y * scale, scale });
+    (sc.applyTransform as () => void)();
   },
   /** Times every redraw and every move of the map from now on, until stopTiming (ms each). */
   startTiming(): void {
     timed = { render: [], move: [] };
     for (const [name, into] of [['render', timed.render], ['applyTransform', timed.move]] as const) {
-      const f = (Object.getPrototypeOf(view) as Record<string, () => void>)[name];
-      v[name] = function (this: unknown) { const s = performance.now(); try { f.call(this); } finally { into.push(performance.now() - s); } };
+      const f = (Object.getPrototypeOf(view.screen) as Record<string, () => void>)[name];
+      sc[name] = function (this: unknown) { const s = performance.now(); try { f.call(this); } finally { into.push(performance.now() - s); } };
     }
   },
   stopTiming(): { render: number[]; move: number[] } {
-    delete v.render;
-    delete v.applyTransform;
+    delete sc.render;
+    delete sc.applyTransform;
     return timed;
   },
   /** Other Forma files and opening them from a link. */
@@ -962,7 +965,7 @@ const map = {
   async saveNow(): Promise<void> {
     // Through the map's one save path (src/store/mapstore.ts): a file written behind its back reads as a newer version
     // from another device.
-    const store = v.store as MapStore;
+    const store = sc.store as MapStore;
     store.saver.save(host.doc!);
     await store.idle();
   },
@@ -986,8 +989,8 @@ const map = {
   /** Opens the map again from its saved file with nothing measured yet, as opening it does; the time it took (ms). */
   async timeOpen(): Promise<number> {
     vault.files.set('Map.forma', writeMap(host.doc!, 'forma'));
-    (v.notes as { reset(): void }).reset();
-    (v.viewport as Viewport).unfit();
+    (sc.notes as { reset(): void }).reset();
+    (sc.viewport as Viewport).unfit();
     const s = performance.now();
     await view.onLoadFile(v.file as never);
     await frames();
@@ -995,7 +998,7 @@ const map = {
   },
   defaultPaste: (): string | null => localStorage.getItem('forma-paste-default'),
   clearDefault: (): void => localStorage.removeItem('forma-paste-default'),
-  scale: (): number => v.scale as number,
+  scale: (): number => sc.scale as number,
   /** Makes the open file an .xmind (or a .forma again), to see what the view does with it. */
   setExtension(ext: string): void { v.file = new TFile(`Map.${ext}`) as never; },
   frames,
