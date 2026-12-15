@@ -48,12 +48,15 @@ const clipNote = (clip: Clip, t: RawTopic): boolean => (clip.notes ? clip.notes.
 /**
  * A pasted Node whose whole title is one picture embed (a picture cut out of a note, or copied as its line) is a picture
  * Node (attach/free.ts childPicture), which shows the picture; without the mark it would show the raw ![[...]] text.
- * Only a Node with no child Nodes, no note text and no mark yet is marked: anything else stays a plain Node.
+ * Only a Node with no child Nodes of any kind, no note text and no mark yet is marked: anything else stays as it was.
+ * Left on empty space ([floating]) a note box that holds only a picture stays a note box (it draws the picture itself);
+ * under a Node a note box is a plain Node, so it is marked like any other.
  */
-function markPictures(topics: RawTopic[]): void {
+function markPictures(clip: Clip, topics: RawTopic[], floating: boolean): void {
   for (const top of topics) {
     for (const t of walk(top)) {
-      if (!hasFileKey(t) && !t.notes && attached(t).length === 0 && pictureLine(t.title ?? '')) t[FILE_KEY] = {};
+      const bare = !Object.values(t.children ?? {}).some((list) => Array.isArray(list) && list.length > 0);
+      if (!hasFileKey(t) && !t.notes && bare && !(floating && (clipNote(clip, t) || isNoteBox(t, true))) && pictureLine(t.title ?? '')) t[FILE_KEY] = {};
     }
   }
 }
@@ -194,7 +197,7 @@ export function paste(sheet: RawSheet, ids: string[], clip: Clip): string[] {
     const target = pasteParent(root, sel);
     const fresh = materialize(clip, sheet);
     if (fresh.topics.length === 0) continue;
-    markPictures(fresh.topics);
+    markPictures(clip, fresh.topics, false);
     target.children ??= {};
     target.children.attached ??= [];
     target.children.attached.push(...fresh.topics);
@@ -216,6 +219,7 @@ export const DUPLICATE_FLOATING_OFFSET = 80;
 export function pasteFloating(sheet: RawSheet, clip: Clip, point: { x: number; y: number }): string[] {
   const root = sheet.rootTopic;
   const fresh = materialize(clip, sheet);
+  markPictures(clip, fresh.topics, true);
   // Xmind (viewer-kit zA): the first lands on [point]; the others keep their
   // offset from it (their own position, else i * 20 in x and y).
   const own = fresh.topics.map((t, i) => {
