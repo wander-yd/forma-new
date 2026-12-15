@@ -12,7 +12,7 @@ import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
-import { wikiHref } from './note/wikilink';
+import { plainTitle, wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
@@ -74,6 +74,7 @@ import { openSearch } from './mapview/searchbox';
 import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
 import { takesTags } from './viewmenu';
+import { hoverChange, hoverKeyOf, targetIds } from './hoverkeys';
 import { entriesIn } from './search/entries';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
@@ -157,6 +158,8 @@ export class MapScreen {
   private get scale(): number { return this.viewport.scale; }
   /** While the ⋮ menu is open, and just after: map taps belong to the menu. */
   private menuOpen = false;
+  /** The mouse's place in the window while it is over the map (null: not over it, or a finger). */
+  private mouseAt: { x: number; y: number } | null = null;
   private menuHiddenAt = 0;
   /** The rectangle of a selection box being dragged (made when the view opens). */
   private selectBox: SelectBoxView | null = null;
@@ -488,11 +491,18 @@ export class MapScreen {
     width: this.widthDrag,
   });
 
+  /** The page icon of a card the mouse was last on (anchors its note window). */
+  private iconOver: HTMLElement | null = null;
+
   /** The window that shows a Node's note when the mouse rests on it (mapview/notepreview.ts). */
   private readonly preview = new NotePreview({
     contentEl: this.contentEl,
     pictures: this.pictures,
     target: (e) => {
+      // The page icon of a card (Kanban or Sprint, NP1b): cards open it from the icon only.
+      // (duck-typed: a node of a pop-out window is not an `Element` of this window)
+      const icon = (e.target as Element | null)?.closest?.<HTMLElement>('[data-note-icon]') ?? null;
+      if (icon?.dataset.noteIcon) { this.iconOver = icon; return { id: icon.dataset.noteIcon, via: 'icon' }; }
       const p = this.gestures.local(e);
       const b = this.gestures.hit(p);
       if (!b?.noteMark) return null;
@@ -502,10 +512,18 @@ export class MapScreen {
     node: (id) => {
       const b = this.boxes.find((x) => x.id === id);
       const doc = this.host.doc;
-      const t = b?.noteMark && doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
-      if (!b || !t || !hasNote(t)) return null;
+      const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
+      if (!t || !hasNote(t)) return null;
       const note = noteOf(t);
-      return { title: b.lines.join(' ').trim(), note, rect: this.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
+      if (b?.noteMark) return { title: b.lines.join(' ').trim(), note, rect: this.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
+      // A card of a board or a Sprint box: beside the card (its page icon is what the mouse is on), to the right first.
+      // The icon the mouse is on (the same Node can be a card in a board and in a Sprint box); after a redraw, the first with its id.
+      const over = this.iconOver?.isConnected && this.iconOver.dataset.noteIcon === id ? this.iconOver : null;
+      const icon = over ?? [...this.contentEl.querySelectorAll<HTMLElement>('[data-note-icon]')].find((x) => x.dataset.noteIcon === id);
+      const at = (icon?.closest<HTMLElement>('[data-task],[data-scard],[data-cand],[data-sub]') ?? icon)?.getBoundingClientRect();
+      if (!at) return null;
+      const origin = this.contentEl.getBoundingClientRect();
+      return { title: plainTitle(t.title ?? '').trim(), note, rect: { x: at.left - origin.left, y: at.top - origin.top, w: at.width, h: at.height }, side: 1 };
     },
     // Not while a button is down, a Node is dragged or its border pulled, a title or note is typed in, a menu or the list
     // of who links here is open, or a note page covers the map.
@@ -572,6 +590,9 @@ export class MapScreen {
     this.listen(el, 'pointerleave', (e) => this.gestures.pointerLeave(e.buttons !== 0));
     // The note window of a Node (mapview/notepreview.ts): opens when the mouse rests, closes on a press, the wheel or leaving.
     this.listen(el, 'pointermove', (e) => this.preview.move(e));
+    // Where the mouse is, for the quick keys on hover (hoverkeys.ts); a finger is never hovering.
+    this.listen(el, 'pointermove', (e) => { this.mouseAt = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY }; });
+    this.listen(el, 'pointerleave', () => { this.mouseAt = null; });
     this.listen(el, 'pointerdown', () => this.preview.close('press'));
     this.listen(el, 'wheel', () => this.preview.close(), { passive: true });
     this.listen(el, 'pointerleave', () => this.preview.away());
@@ -804,6 +825,7 @@ export class MapScreen {
     if (this.objects.run(c)) return;
     switch (c.do) {
       case 'board-open': this.showTopic(c.id); break;
+      case 'show-note': this.openNotePage(c.id); break;
       case 'link-back': this.links.goBack(); break;
       case 'search': this.searchSpace(); break;
       case 'recentre': this.recentre(); break;
@@ -858,11 +880,11 @@ export class MapScreen {
    * (design 2026-12-15, docs/design/tags.md). A click gives the tag to all of them or takes it from all, one undo step each;
    * the box stays open to tick several. The tags of the other Forma files are listed after this file's, once read.
    */
-  openTags(): void {
+  openTags(from: readonly string[] = this.host.selectedIds): void {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
     const root0 = this.host.doc.sheets[0].rootTopic;
-    const ids = this.host.selectedIds.filter((x) => takesTags(root0, findTopic(root0, x) ?? null));
+    const ids = from.filter((x) => takesTags(root0, findTopic(root0, x) ?? null));
     if (ids.length === 0) { this.shell.platform.notice('Select a node or note to tag'); return; }
     let others: string[] = [];
     openTagBox(this.contentEl.ownerDocument, {
@@ -1484,13 +1506,20 @@ export class MapScreen {
   /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
   private makeNotePage(): NotePage {
     const note = (id: string): Box | undefined => this.boxes.find((b) => b.id === id && b.noteLines);
+    // A Node (or a card) that holds a note, for the page opened from its icon or menu (NP3): read only.
+    const holder = (id: string): RawTopic | null => {
+      const root = this.host.doc?.sheets[0].rootTopic;
+      const t = root && !note(id) ? findTopic(root, id) : null;
+      return t && hasNote(t) ? t : null;
+    };
     const editing = (): Editing => this.editing;
     return new NotePage({
       contentEl: this.contentEl,
       pictures: this.pictures,
       filePath: () => this.shell.file()?.path ?? null,
-      text: (id) => (this.host.doc ? note(id)?.noteText ?? null : null),
-      title: (id) => (note(id)?.title ?? '').split('\n')[0].trim(),
+      text: (id) => (this.host.doc ? note(id)?.noteText ?? (holder(id) ? noteOf(holder(id)!) : null) : null),
+      title: (id) => (note(id)?.title ?? plainTitle(holder(id)?.title ?? '')).split('\n')[0].trim(),
+      nodeTitle: (id) => { const t = holder(id); return t ? plainTitle(t.title ?? '').trim() : null; },
       order: () => readingOrder(this.boxes.filter((b) => b.noteLines)),
       show: (id) => {
         this.host.selected = id;
@@ -1685,6 +1714,7 @@ export class MapScreen {
     const k = e.key;
     const root = this.host.doc.sheets[0].rootTopic;
     let run: (() => void) | null = null;
+    const hover = ctrl ? null : this.hoverAction(e);
     // Asked once: what the key does to a Node drawn inside an object (Delete and Backspace always delete).
     const objectKey = this.host.selected && !['Delete', 'Backspace'].includes(k) ? this.objects.keyOn(this.host.selected, k) : undefined;
     if (ctrl && k.toLowerCase() === 'z') run = e.shiftKey ? () => this.host.redo() : () => this.host.undo();
@@ -1696,6 +1726,7 @@ export class MapScreen {
     else if (ctrl && k === '-') run = () => this.zoomCentre(zoomOutLevel(this.scale));
     else if (ctrl && k === '0') run = () => this.zoomCentre(1);
     else if (ctrl) return;
+    else if (hover) run = hover;
     else if (e.altKey && k === 'ArrowLeft') run = () => this.links.goBack();
     else if (k === 'Escape' && [this.gestures.escape(), this.objects.cancelDrag()].includes(true)) run = () => {}; // both: a Node lifted over a board ends in each
     else if (k === 'Escape') {
@@ -1729,6 +1760,36 @@ export class MapScreen {
     e.preventDefault();
     e.stopPropagation();
     run();
+  }
+
+  /**
+   * A quick key on hover (hoverkeys.ts, design typing-tags-priority.md I1): what to do now, or null when [e] is not one, or
+   * nothing under the mouse (else the selection) can take it. Desktop only; not while a title or note is typed, a menu or
+   * the note page is open, or a press or drag is going on.
+   */
+  private hoverAction(e: KeyboardEvent): (() => void) | null {
+    const key = hoverKeyOf(e);
+    const root = this.host.doc?.sheets[0].rootTopic;
+    // The mouse must be over the map: a phone or a tablet's finger has no hover, and a keyboard alone never changes Nodes.
+    if (!key || !root || this.shell.platform.isPhone || !this.mouseAt) return null;
+    if (this.menuOpen || this.host.typing || this.gestures.pressing || this.nodeDrag.active || this.widthDrag.active || this.notePage.isOpen) return null;
+    const change = hoverChange(root, key, targetIds(this.hoveredId(), this.host.selectedIds));
+    if (!change) return null;
+    switch (change.do) {
+      case 'priority': return () => this.host.setPriorityOf(change.ids, change.priority);
+      case 'status': return () => this.host.setStatusOf(change.ids, change.status);
+      case 'tags': return () => this.openTags(change.ids);
+    }
+  }
+
+  /** The Node under the mouse: a card, lane title or subtask of an object, else a map Node or note box (not a whole board or Sprint box). */
+  private hoveredId(): string | null {
+    const m = this.mouseAt;
+    if (!m) return null;
+    const inside = this.objects.nodeAt(m.x, m.y);
+    if (inside) return inside;
+    const b = this.gestures.hit(this.gestures.local({ clientX: m.x, clientY: m.y }));
+    return b && !b.panel ? b.id : null;
   }
 
   /** This view stops showing its file's store (a file shown again without closing first lets go of the old one). */

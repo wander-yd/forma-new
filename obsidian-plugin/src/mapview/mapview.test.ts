@@ -162,6 +162,21 @@ assert.ok(shape(onBoard).includes('Turn into Mind Map'), '⋮ on a board offers 
 assert.deepEqual(item(onBoard, 'Turn into Mind Map'), { do: 'toggle-kanban', id: 'a' });
 assert.ok(!shape(onBoard).includes('Fold'), 'a board has no branches to fold');
 
+// Show note (NP3): a phone's ⋮ menu and a card's menu offer the note of a Node that holds one, first; not for a Node with no
+// note, not for a note box (its text is in view), and not on a desktop's right-click.
+{
+  const withNote = map();
+  findTopic(withNote, 'a1')!.notes = { plain: { content: 'The note of A1' } };
+  const more = moreMenu(withNote, findTopic(withNote, 'a1')!, false);
+  assert.equal(names(more)[0], 'Show note', 'the ⋮ menu of a Node with a note starts with Show note');
+  assert.deepEqual(item(more, 'Show note'), { do: 'show-note', id: 'a1' });
+  assert.ok(!names(moreMenu(withNote, findTopic(withNote, 'a2')!, false)).includes('Show note'), 'a Node with no note has none');
+  assert.ok(!names(moreMenu(withNote, findTopic(withNote, 'note')!, false)).includes('Show note'), 'a note box has none');
+  assert.deepEqual(item(cardMenu(withNote, ['a1'], null, false), 'Show note'), { do: 'show-note', id: 'a1' }, 'a card on a phone\'s list offers it');
+  assert.ok(!names(cardMenu(withNote, ['a1'])).includes('Show note'), 'a desktop card has the hover window instead');
+  assert.ok(!names(cardMenu(withNote, ['a1', 'a2'], null, false)).includes('Show note'), 'one card at a time');
+}
+
 // drawMenu fills an Obsidian menu: items, separators, ticks, a submenu, and the older Obsidian with no submenus.
 class FakeItem {
   title = ''; icon = ''; checked: boolean | null = null; disabled = false; click: (() => void) | null = null; sub: FakeMenu | null = null;

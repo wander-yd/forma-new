@@ -3,6 +3,7 @@
 // with lanes is a section per lane that folds. The same rows as the Sprint box's list (cards/phonecard.ts). Nothing here
 // changes the file: it calls back through its hooks, and keeps nothing. mapview/localboards.ts listens.
 import type { RawTopic } from '../xmind';
+import { noteOf } from '../note';
 import { plainTitle } from '../note/wikilink';
 import { fk, fkButton } from '../cards/dom';
 import { drawPhoneRow } from '../cards/phonecard';
@@ -88,6 +89,7 @@ export function buildPhoneBoard(doc: Document, scope: RawTopic, state: PhonePref
           id: t.id, attr: 'data-task', status: rolledStatus(t), title: picture ? baseName(picture.target) : plainTitle(t.title ?? '') || 'Untitled',
           tag: picture ? null : boardTag(t, display.hidden, card.parent),
           tags: picture || display.hidden.includes('tags') ? [] : tagsOf(t), tick: !picture && isLeafTask(t), colour: s.area ? colour : DIRECT_COLOUR,
+          note: !picture && noteOf(t).trim() !== '', // a phone's row never shows the note text
           ...(picture ? { picture: { url: hooks.pictures?.url(picture.target) ?? null, target: picture.target } } : {}),
         });
         hooks.card(row, t);

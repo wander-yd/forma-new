@@ -453,6 +453,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return this.fx.boxMenu(b);
   }
 
+  /** The subtask or card under the mouse (the quick keys act on it). */
+  nodeAt(x: number, y: number): string | null {
+    return this.subAt(x, y) ?? this.cardAt(x, y)?.card ?? null;
+  }
+
   /** One box per Sprint: a box is never cut, copied, duplicated or pasted into, nor moved by a Node's menu. */
   staysOut(id: string): boolean {
     return this.has(id);

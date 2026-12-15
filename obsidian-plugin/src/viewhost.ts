@@ -24,6 +24,8 @@ import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 export type Command =
   | { do: 'toggle-kanban'; id: string }
   | { do: 'board-open'; id: string }
+  /** A phone: open the note of Node or card [id] in the note page (read only; NP3). */
+  | { do: 'show-note'; id: string }
   /** Split by line on a board that came from a note, on or off (Kanban 6c, note/convert.ts splitBoard). */
   | { do: 'split-lines'; id: string; on: boolean }
   | { do: 'cut' | 'copy' | 'duplicate' | 'delete' | 'fold' | 'edit' | 'reset-width' | 'multi-select' }
@@ -294,8 +296,12 @@ export class ViewHost implements StoreView {
    * as one undo step. The selection stays as it is.
    */
   private setPrioritySelected(priority: Priority): void {
+    this.setPriorityOf(this.selectedIds, priority);
+  }
+
+  /** Gives [priority] to the Nodes [ids] that can take one, as one undo step. The selection stays as it is. */
+  setPriorityOf(ids: readonly string[], priority: Priority): void {
     if (!this.doc) return;
-    const ids = this.selectedIds;
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       let any = false;
@@ -303,7 +309,7 @@ export class ViewHost implements StoreView {
         const t = findTopic(root, id);
         if (takesPriority(root, t) && setPriority(t, priority)) any = true;
       }
-      return any ? this.selected : null;
+      return any ? this.selected ?? '' : null; // a Node under the mouse may be the only one touched, with nothing selected
     }, false, true);
   }
 

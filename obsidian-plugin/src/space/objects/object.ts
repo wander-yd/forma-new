@@ -85,6 +85,8 @@ export interface SpaceObject<Drop extends object = object> {
    * null when it has none (the map's menu then shows). It first makes the selection the menu acts on; the view draws.
    */
   menuAt?(b: Box | null, x: number, y: number): MenuEntry[] | null;
+  /** The Node this kind draws inside itself (a card, a lane title, a subtask) at window point (x, y), or null: the quick keys act on it (I1). */
+  nodeAt?(x: number, y: number): string | null;
   /** Is Node [id] left out when Nodes are cut, copied, duplicated, pasted into or moved by a Node's menu (a Sprint box)? */
   staysOut?(id: string): boolean;
   /**

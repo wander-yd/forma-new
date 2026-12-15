@@ -212,6 +212,11 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return card ? this.fx.cardMenu(this.host.selectedIds) : laneMenu(root, this.host.selectedIds);
   }
 
+  /** The card or lane title under the mouse (the quick keys act on it). */
+  nodeAt(x: number, y: number): string | null {
+    return this.cardAt(x, y) ?? this.laneAt(x, y);
+  }
+
   /** The board's own commands (S5): Turn into Kanban and back (a Node, a Note Box), and Split by line. */
   run(c: Command): boolean {
     if (c.do === 'toggle-kanban') this.act(c.id, true);
