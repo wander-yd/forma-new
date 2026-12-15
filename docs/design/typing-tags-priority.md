@@ -1,6 +1,6 @@
 # Typing tags and priority, and quick keys on hover
 
-Status: design 2026-12-15, docs only. Two owner choices open (below). Nothing built. PRs I1-I3 after the owner's answers and go.
+Status: design 2026-12-15. Owner answered both choices (2026-12-15 20:16): `@` only, and the picked word leaves the text. **I2 built** (typing `@tag` and `!1` in a Node's title). I1 (hover keys) and I3 (note box, card, phone list, search box) not built.
 
 ## What the owner asked
 
@@ -97,7 +97,7 @@ In a Node's title, a note box and a card (and Sprint subtasks):
 - Status is not typed (no app does); it has the hover keys `B` `W` `D` and the menus.
 - The search box takes `@` as well as `#` for a tag, so one habit works everywhere (small add to T3). Quick capture's `@tag` (T4) uses the same list code.
 
-## Owner choices (for the :50 round)
+## Owner choices (answered 2026-12-15: 1 = A `@` only, 2 = A the word leaves the text)
 
 1. **Which symbol makes a tag while typing?** A. `@` only, `#` stays text (recommended: `#` is the branch in quick capture, so `@` means tag in every place you type; `#1` and Obsidian habits stay plain text). B. Both `@` and `#` (the Obsidian habit works; `#` then means tag in Nodes, note boxes, cards and search, but branch in quick capture).
 
@@ -116,8 +116,19 @@ The owner's own question "should I do hover keys?": yes, recommended; the key se
 
 I1 does not wait for the choices. I2 and I3 do.
 
+## I2 as built (Node title)
+
+- `src/tokens.ts` (pure): `findTrigger` and `takeOut`. `src/space/titletokens.ts`: the watcher on the title's text box, the picks, Backspace. `src/ui/inlinelist.ts`: the list that hangs at the caret. `space/editing.ts` starts it for a title that can take a tag or a priority (`takesTags`, `takesPriority`); `viewhost.setTitle(id, title, picked)` writes title, tags and priority as one undo step.
+- A pick shows at once: `EditPreview.tags` and `.priority` make the map draw the chips and the priority mark while the title is still open.
+- Tested: `src/tokens.test.ts`, the "typed tags" block in `src/space/editing.test.ts`, smoke parts `typed tags and priority (desktop)` and `(phone)` in `smoke/tags.mjs` (real keyboard, real touch).
+
 ## Deviations
 
 - Note boxes: `@tag` tags the whole note box, not the line (a line is not a Node). Conservative: no new storage.
 - Status by typing left out (no reference app does it); hover keys and menus cover it.
 - Hover keys read `e.code`, not the letter, so a Chinese keyboard or a non-English layout still works; the letters are named for an English keyboard.
+- I2: no ✕ on the pending chip yet (the design drew one). The pick is undone by Backspace right after it, or by Esc (drops the whole edit); a tag picked by mistake and typed on can still be taken off with Tags… after the title closes. Conservative: the chips are drawn by the map's SVG, which has no buttons.
+- I2: the list's tags are narrowed with "contains", and the word typed is the last row ("New tag") unless it is already a tag, which then comes first; Enter picks the first row.
+- I2: a Node that cannot take a priority (the central Node) opens no list for `!1`; one that cannot take tags (a table title, an open board) opens none for `@`. The words stay text.
+- I2: the list hangs above the caret on a phone and under it on a desktop; where it would leave the view it goes to the other side or is moved in.
+- I2: on a phone the soft keyboard's Enter inserts a line break as before, so a tag or priority is picked by a tap on its row there.

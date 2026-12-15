@@ -22,6 +22,11 @@ import { RawTopic, findTopic } from '../xmind';
 import type { ViewHost } from '../viewhost';
 import { font } from './font';
 import { TAG } from '../tagrow';
+import { tagsOf } from '../tags';
+import { tagRows } from '../tagpick';
+import { takesPriority, takesTags } from '../viewmenu';
+import type { Priority } from '../board/priority';
+import { TitleTokens } from './titletokens';
 import type { RevealReason, Viewport } from './viewport';
 
 /** The Node or note being typed in and its text so far: the map is laid out with it, live (Xmind's editing preview). */
@@ -32,6 +37,10 @@ export interface EditPreview {
   note?: boolean;
   /** A note's top-left corner when the edit began: it stays there while the note grows right and down. */
   anchor?: { x: number; y: number };
+  /** The Node's tags with the ones picked while typing "@word" (only set once one was picked): the map shows them at once. */
+  tags?: string[];
+  /** The priority picked while typing "!1" (only set once one was picked). */
+  priority?: Priority;
 }
 
 /** A note just made by a double tap and not typed in yet: how the sheet was before, for one undo step. */
@@ -61,6 +70,8 @@ export interface EditingSurface {
   typeInPage(id: string): void;
   /** Px at the top of the view that the format bar covers (0 when it is not there): the editors' own bars keep below it. */
   topInset(): number;
+  /** The tags of the other Forma files, for the list that "@" opens in a title. */
+  otherTags(): Promise<string[]>;
   /** The boxes as drawn now. */
   boxes(): readonly Box[];
   /** The map laid out from [root] as it is saved (no text being typed). */
@@ -337,6 +348,8 @@ export class Editing {
     }
     const initial = box.title;
     const f = font(box.depth);
+    const topicRoot = host.doc?.sheets[0].rootTopic;
+    const topic = topicRoot ? findTopic(topicRoot, box.id) : null;
     const doc = this.view.page;
     // Reuse the editor handed over by the typing bar, else make a new one.
     const reused = this.handoffInput;
@@ -390,9 +403,16 @@ export class Editing {
       } as Partial<CSSStyleDeclaration>);
     };
     // Each change re-lays out the map with the typed text, then re-places the editor.
+    let tokens: TitleTokens | null = null;
     const update = (): void => {
       if (this.editingPreview?.id !== box.id) return;
       this.editingPreview.text = input.value;
+      // What was picked from "@word" and "!1" shows at once, and is written with the title when it closes.
+      const picks = tokens?.picks;
+      if (picks && picks.tags.length > 0) this.editingPreview.tags = [...tagsOf(topic!), ...picks.tags];
+      else delete this.editingPreview.tags;
+      if (picks?.priority !== undefined) this.editingPreview.priority = picks.priority;
+      else delete this.editingPreview.priority;
       this.view.render(); // ends with the view's applyTransform, which calls place
     };
     const insertNewline = (): void => {
@@ -400,8 +420,8 @@ export class Editing {
       update();
       this.view.revealSoon('caret');
     };
-    // A title has nothing to indent, but Tab must not leave the box.
-    const indent = (): void => undefined;
+    // A title has nothing to indent, but Tab must not leave the box (and picks what the list offers).
+    const indent = (back: boolean): void => { if (!back) tokens?.pickCurrent(); };
     input.addEventListener('input', () => {
       update();
       this.view.revealSoon('caret'); // Keep the caret visible as the text grows.
@@ -432,7 +452,22 @@ export class Editing {
       input.inputMode = '';
     }, { signal: listeners.signal });
     if (!reused) container.appendChild(input);
-    this.placeEditor = place;
+    // "@word" and "!1" in the title (docs/design/typing-tags-priority.md, I2): not in a title that cannot take either.
+    const can = topicRoot && topic ? { tag: takesTags(topicRoot, topic), priority: takesPriority(topicRoot, topic) } : null;
+    if (can && (can.tag || can.priority)) {
+      tokens = new TitleTokens(input, {
+        parent: container,
+        can,
+        rows: (query, others) => tagRows(host.doc!.sheets[0].rootTopic, [topic!], others, query),
+        others: () => this.view.otherTags(),
+        has: (name) => tagsOf(topic!).some((x) => x.toLowerCase() === name.toLowerCase()),
+        changed: () => { update(); this.view.revealSoon('caret'); },
+        caret: () => this.caret(),
+        above: this.view.mobile(),
+      }, listeners.signal);
+    }
+    const placeAll = tokens ? () => { place(); tokens?.place(); } : place;
+    this.placeEditor = placeAll;
     update();
     // preventScroll: otherwise the browser scrolls the whole view to the
     // box and every button slides off-screen.
@@ -450,15 +485,17 @@ export class Editing {
       this.editorNewline = null;
       this.editorIndent = null;
       if (this.editingPreview?.id === box.id) this.editingPreview = null;
-      if (this.placeEditor === place) this.placeEditor = null;
+      if (this.placeEditor === place || this.placeEditor === placeAll) this.placeEditor = null;
       const text = input.value;
+      const picked = tokens?.any ? { tags: [...tokens.picks.tags], priority: tokens.picks.priority } : undefined;
+      tokens?.destroy();
       if (this.handoffInput !== input) {
         input.remove();
         // Give the keys back to the map (Tab / Enter after typing a title).
         container.focus({ preventScroll: true });
       }
       this.view.updateChrome();
-      if (save && text !== box.title) host.setTitle(box.id, text);
+      if (save && (text !== box.title || picked)) host.setTitle(box.id, text, picked);
       else this.view.render(); // show the topic's own text again
     };
     // Enter, as in Xmind (the XMind research notes (not published)): hardware Enter finishes,
@@ -469,10 +506,11 @@ export class Editing {
     // Scope (enterKey); Shift+Enter also inserts a line break.
     input.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
+      if (tokens?.key(e)) { e.stopPropagation(); return; } // the list or a pick takes it back
       if (e.key === 'Tab') {
         e.preventDefault();
         e.stopPropagation(); // before other plugins' Tab hotkeys
-        indent();
+        indent(e.shiftKey);
       } else if (e.key === 'Enter') {
         e.preventDefault();
         const hardware = !this.view.mobile() || this.hardwareKeyboard || !this.view.keyboardOpen();
