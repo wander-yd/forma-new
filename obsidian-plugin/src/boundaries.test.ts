@@ -151,7 +151,7 @@ const CALC = computeCalc();
   for (const f of CALC.filter((x) => x.startsWith('src/board/'))) for (const to of runtimeDeps(f)) assert.ok(!inDir(to, 'src/sprint'), `${f} imports ${to}: board calculations do not know Sprint`);
   // The anchor: files that must stay calculation files. Regenerating the list cannot drop them (a page use in one of
   // them is a real violation, not a list change): move that part to a screen file instead.
-  for (const known of ['src/board/model.ts', 'src/board/projection.ts', 'src/sprint/model.ts', 'src/sprint/master.ts', 'src/edit.ts', 'src/forma.ts', 'src/xmind.ts', 'src/note/parse.ts', 'src/note/write.ts', 'src/note/model.ts', 'src/placement.ts']) assert.ok(CALC.includes(known), `${known} must stay a calculation file (no page, no Obsidian at run time, imports only calculation files)`);
+  for (const known of ['src/board/model.ts', 'src/board/projection.ts', 'src/sprint/model.ts', 'src/sprint/master.ts', 'src/edit.ts', 'src/forma.ts', 'src/xmind.ts', 'src/note/parse.ts', 'src/note/write.ts', 'src/note/model.ts', 'src/placement.ts', 'src/store/mapstore.ts', 'src/store/registry.ts']) assert.ok(CALC.includes(known), `${known} must stay a calculation file (no page, no Obsidian at run time, imports only calculation files)`);
   // A board file that is not a calculation file may use Sprint only if it is a screen: a new one that imports Sprint
   // is a calculation file (and so under its rules) or is named here.
   for (const f of under('board')) {
@@ -165,10 +165,6 @@ const CALC = computeCalc();
 // The files that import 'obsidian' at run time. A new file is not allowed to; the list may only shrink: when a file
 // stops importing it, delete its line here (this test fails until you do), and never add one.
 const OBSIDIAN_RUNTIME = [
-  'src/mapview/attachtool.ts',
-  'src/mapview/clipboard.ts',
-  'src/mapview/toolbar.ts',
-  'src/mapview/ui.ts',
   'src/obsidian/attach.ts',
   'src/obsidian/capture.ts',
   'src/obsidian/capturepanel.ts',

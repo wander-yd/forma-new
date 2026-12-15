@@ -1,12 +1,13 @@
-// FileView owns one ViewHost for the open document. Map drawing, placement and the menus stay here; the pointers
+// FileView owns one ViewHost for the open document (its file's MapStore is shared with the other views of that file). Map drawing, placement and the menus stay here; the pointers
 // are space/gestures.ts. The modules in mapview/ share the host through MapHost.
 
-import { EventRef, FileView, TFile, WorkspaceLeaf, Notice, Menu, Platform, Scope, Modifier } from 'obsidian';
+import { EventRef, FileView, TFile, WorkspaceLeaf, Notice, Menu, Platform, Scope, Modifier, setIcon } from 'obsidian';
 import { LocalBoards } from './mapview/localboards';
 import { SprintBoxes } from './mapview/sprintboxes';
 import { RawTopic, RawSheet, detachedOf, findTopic } from './xmind';
-import { MAP_EXTENSIONS, readMap, writeMap } from './forma';
-import { SaveQueue } from './core/files';
+import { MAP_EXTENSIONS } from './forma';
+import type { MapStore } from './store/mapstore';
+import type { MapStores } from './store/registry';
 import { ObsidianFiles } from './obsidian/files';
 import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
 import { canTurnIntoBoard, keptProgress, lineStatuses, splitBoard, turnIntoBoard } from './note';
@@ -17,7 +18,7 @@ import { zoomInLevel, zoomOutLevel } from './zoom';
 import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } from './edit';
 import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
-import type { MapHost } from './mapview/host';
+import type { MapHost, MapPlatform } from './mapview/host';
 import { drawMenu, laneMenu } from './viewmenu';
 import { blankMenu, cardMenu, moreMenu, pictureMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
@@ -32,9 +33,10 @@ import { fileKind } from './attach/embed';
 import { isCard } from './attach/card';
 import { ObsidianAttachHost } from './obsidian/attach';
 import { askLargeFiles } from './ui/largefiles';
+import { plainDialogs } from './ui/dialogs';
 import { VaultPictures } from './obsidian/pictures';
 import { PlayerLayer } from './mapview/playerlayer';
-import { openBranchPicker } from './mapview/branchpicker';
+import { pickBranch } from './mapview/branchpicker';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Pan, RevealReason, RevealTarget, Viewport } from './space/viewport';
@@ -49,12 +51,13 @@ import { WidthDrag } from './space/widthdrag';
 import { SpaceObjects } from './space/objects/registry';
 import { NoteBoxes } from './space/objects/notes';
 import { FreeFiles } from './space/objects/files';
+import { NotePictures } from './mapview/notepictures';
+import { goesInNote } from './attach/intonote';
 import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './obsidian/links';
 import { MapCapture, capture, uncapture } from './capture';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
-import { plainDialogs } from './ui/dialogs';
 import { openSprintDialog } from './sprint/sprintdialog';
 import { openEndSprintDialog } from './sprint/endsprintdialog';
 import { endPlan } from './sprint/end';
@@ -97,7 +100,8 @@ export class XmindView extends FileView {
   /** The rectangle of a selection box being dragged (made when the view opens). */
   private selectBox: SelectBoxView | null = null;
   private files = new ObsidianFiles(this.app.vault);
-  private saves = new SaveQueue((e) => { new Notice(`Forma: save failed: ${e.message}`); });
+  /** The open file's document, undo and saving, shared by every view of the file (src/store/mapstore.ts). */
+  private store: MapStore | null = null;
   private measureCtx = document.createElement('canvas').getContext('2d')!;
   private toolbar: Toolbar | null = null;
   private pasteTool: PasteTool | null = null;
@@ -117,7 +121,6 @@ export class XmindView extends FileView {
     newSprint: (pin, here) => this.askSprint(pin, here),
     cancelReveal: () => this.cancelReveal(),
     render: () => this.render(),
-    save: () => this.save(),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
     notice: (message) => { new Notice(message); },
     edit: (id) => {
@@ -259,6 +262,21 @@ export class XmindView extends FileView {
     now: () => Date.now(),
   });
 
+  /** Pictures going into a note box and out of it (mapview/notepictures.ts, F2). */
+  private readonly notePictures = new NotePictures({
+    host: this.host,
+    viewport: this.viewport,
+    boxes: () => this.boxes,
+    world: () => this.world,
+    viewRect: () => this.svg.getBoundingClientRect(),
+    scale: () => this.scale,
+    lineSpans: (text, width) => this.notes.lineSpans(text, width),
+    plain: (text, width, id) => this.plainNote(text, width, id),
+    contentEl: this.contentEl,
+    draggingPicture: () => this.editing.draggingPicture,
+    takePictureOut: () => this.editing.takePictureOut(),
+  });
+
   /**
    * Every kind of space object, registered once (space/objects/): the drawing, the pointers and the Node drag ask these,
    * never which kind a Node is. The view still keeps the boards and Sprint boxes above for their own commands and menus.
@@ -279,7 +297,7 @@ export class XmindView extends FileView {
       pageTyping: () => this.notePage.isTyping,
       progress: (id) => this.noteProgress(id),
       marks: (b) => this.noteMarks(b),
-    }),
+    }, this.notePictures.surface),
   ]);
 
   /** A selected Node's side border dragged to set its width (space/widthdrag.ts). */
@@ -347,7 +365,8 @@ export class XmindView extends FileView {
     width: this.widthDrag,
   });
 
-  constructor(leaf: WorkspaceLeaf) {
+  /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
+  constructor(leaf: WorkspaceLeaf, private readonly stores: MapStores) {
     super(leaf);
   }
 
@@ -494,11 +513,25 @@ export class XmindView extends FileView {
     this.drawFrame = window.setTimeout(() => { this.drawFrame = 0; if (this.host.doc) this.render(); }, 50);
   }
 
+  /** What the map modules use of the app (core/platform.ts), here made from Obsidian's own pieces. */
+  private platformSlice: MapPlatform | null = null;
+  private mapPlatform(): MapPlatform {
+    if (this.platformSlice) return this.platformSlice;
+    return this.platformSlice = {
+      notice: (message, ms) => { new Notice(message, ms); },
+      icon: setIcon,
+      isPhone: Platform.isMobile,
+      // Plain-page dialogs in this view's own document (pop-out windows have their own), not Obsidian's Modal.
+      dialogs: plainDialogs(this.contentEl.ownerDocument),
+    };
+  }
+
   /** The bars, the paste tool and the commands this view runs itself. */
   private buildModules(): void {
     const view = this;
     const host: MapHost = {
       view: this.host,
+      platform: this.mapPlatform(),
       contentEl: this.contentEl,
       svg: this.svg,
       get boxes() { return view.boxes; },
@@ -530,7 +563,7 @@ export class XmindView extends FileView {
         this.pictures.remember(saved.path);
         return saved;
       },
-      askLarge: (files) => askLargeFiles(plainDialogs(this.contentEl.ownerDocument), files),
+      askLarge: (files) => askLargeFiles(this.mapPlatform().dialogs, files),
     });
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
@@ -691,7 +724,7 @@ export class XmindView extends FileView {
     const ids = this.host.selectedIds.filter((x) => { const t = findTopic(root, x); return x !== root.id && !(t && hasFileKey(t)); });
     if (ids.length === 0) { new Notice('Select a node or note to move'); return; }
     const items = branchList(root, ids);
-    openBranchPicker(this.contentEl.ownerDocument, this.file?.path ?? '', items, (item) => {
+    void pickBranch(this.mapPlatform().dialogs, this.file?.path ?? '', items, (item) => {
       if (!this.host.doc) return;
       const r = this.host.doc.sheets[0].rootTopic;
       const before = JSON.stringify(this.host.doc.sheets);
@@ -832,7 +865,7 @@ export class XmindView extends FileView {
     // Where the box goes is decided now too: the right-click spot, or beside the boxes as the map is now.
     // A phone draws no box (yet): the Sprint is made without one, and Show Sprint on a desktop puts it in.
     const at = Platform.isMobile ? undefined : here && this.gestures.floatingPoint ? { ...this.gestures.floatingPoint } : this.newBoxCorner();
-    openSprintDialog(plainDialogs(this.contentEl.ownerDocument), {
+    openSprintDialog(this.mapPlatform().dialogs, {
       start: week.start, end: week.end, namePlaceholder: nextSprintName(doc.sheets[0]),
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
@@ -920,7 +953,7 @@ export class XmindView extends FileView {
     const doc = this.host.doc;
     const plan = doc ? endPlan(doc.sheets[0], id, today()) : null;
     if (!plan) return;
-    openEndSprintDialog(plainDialogs(this.contentEl.ownerDocument), {
+    openEndSprintDialog(this.mapPlatform().dialogs, {
       plan,
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
@@ -974,7 +1007,7 @@ export class XmindView extends FileView {
       this.host.finishEditing?.(true);
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       this.render();
-      entries = pictureMenu(this.host.selectedIds, box.id, this.freeFiles.resizable(box.id));
+      entries = pictureMenu(this.host.selectedIds, box.id, this.freeFiles.resizable(box.id), goesInNote(findTopic(root, box.id)));
     } else if (box) {
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       // A Sprint box is not cut, copied, duplicated or moved by a Node's menu: the menu acts on the Nodes.
@@ -993,8 +1026,10 @@ export class XmindView extends FileView {
   }
 
   /** A free picture's own menu items: Open in Obsidian, Reset size. */
-  private runFileAction(key: 'open' | 'reset-size', id: string): void {
+  private runFileAction(key: 'open' | 'reset-size' | 'to-note' | 'take-out', id: string): void {
     if (key === 'reset-size') { void this.freeFiles.resetSize(id); return; }
+    if (key === 'to-note') { this.notePictures.putIntoNote(id); return; }
+    if (key === 'take-out') { this.host.finishEditing?.(true); this.notePictures.takeOut(id); return; }
     const target = this.freeFiles.targetOf(id);
     const file = target ? this.pictures.file(target) : null;
     if (!target || !file) { new Notice('Forma: the file is not in the vault.'); return; }
@@ -1068,10 +1103,16 @@ export class XmindView extends FileView {
     this.sprintReturn = null;
     this.gestures.reset();
     this.viewer.close();
+    this.letGo();
     try {
       this.objects.reset();
       this.pins.clear();
-      this.host.open(readMap(await this.files.readBytes(file.path)));
+      const store = await this.stores.open(file.path);
+      // Another file was shown while this one was read: this one is not wanted any more.
+      if (this.file !== file) { this.stores.release(store, this.host); return; }
+      this.letGo();
+      this.store = store;
+      this.host.attach(store);
     } catch (e) {
       this.host.open(null);
       this.contentEl.setText(`Cannot open ${file.name}: ${(e as Error).message}`);
@@ -1137,8 +1178,8 @@ export class XmindView extends FileView {
     this.sprintReturn = null;
     this.notePage.close();
     this.viewer.close();
-    await this.saves.idle();
-    this.host.open(null);
+    // The store saves on by itself: nobody waits for it here (a closing pop-out window must not, FS14).
+    this.letGo();
     this.gestures.reset();
     this.objects.reset();
     this.pins.clear();
@@ -1390,11 +1431,12 @@ export class XmindView extends FileView {
     run();
   }
 
-  private save(): void {
-    if (!this.host.doc || !this.file) return;
-    const file = this.file;
-    const bytes = writeMap(this.host.doc, file.extension);
-    this.saves.add(() => this.files.writeBytes(file.path, bytes));
+  /** This view stops showing its file's store (a file shown again without closing first lets go of the old one). */
+  private letGo(): void {
+    const store = this.store;
+    this.store = null;
+    this.host.detach();
+    if (store) this.stores.release(store, this.host);
   }
 }
 

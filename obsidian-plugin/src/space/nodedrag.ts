@@ -37,9 +37,10 @@ export interface NodeDragSurface {
    * The space objects: which Nodes move on their own (never into a branch, nothing dropped into them), and what the
    * Nodes [ids] would land in at a window point (K3: null over an object that does not take them there, undefined over
    * none), with the drop. A Node that lands free (a free picture) is lifted with the others but only moves: it is never put
-   * into a branch or an object, and nothing is dropped into it.
+   * into a branch, a board or a Sprint box, and nothing is dropped into it. When free pictures are lifted alone (or
+   * with other pictures) they may go into an object that takes pictures (a note box: pictureDropAt, pictureDropIn).
    */
-  readonly objects: Pick<SpaceObjects, 'alone' | 'landsFree' | 'dropAt' | 'endDrop' | 'dropIn'>;
+  readonly objects: Pick<SpaceObjects, 'alone' | 'landsFree' | 'dropAt' | 'endDrop' | 'dropIn' | 'pictureDropAt' | 'pictureDropIn'>;
   /** [id] was put where it is seen: a screen shift that held its corner goes (space/pins.ts). */
   unpin(id: string): void;
 }
@@ -50,7 +51,7 @@ export class NodeDrag {
    * the finger; [ids]: every Node moving (the selection, top-level only). [into]: over a space object that takes them,
    * where they would land (drag-in); then [drop] is null.
    */
-  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null } | null = null;
+  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null; pictures?: boolean } | null = null;
 
   constructor(private readonly view: NodeDragSurface) {}
 
@@ -141,9 +142,13 @@ export class NodeDrag {
     const rest = d.ids.filter((id) => !objects.landsFree(id));
     // Over an object that takes Nodes they go into it or nowhere (drag-in, K3); elsewhere the map's rules.
     const r = this.view.viewRect();
-    const into = alone || rest.length === 0 ? undefined : objects.dropAt(rest, p.x + r.left, p.y + r.top);
+    // Only pictures: an object that takes pictures may take them (a note box); no other object does.
+    const pictures = !alone && rest.length === 0;
+    const into = alone ? undefined : pictures ? objects.pictureDropAt(d.ids, p.x + r.left, p.y + r.top) : objects.dropAt(rest, p.x + r.left, p.y + r.top);
     d.into = into ?? null;
-    d.drop = alone || rest.length === 0 ? { kind: 'float' } : into !== undefined ? null
+    d.pictures = pictures;
+    // Pictures that are over a note that takes none now (it is open for typing) only move, as on empty space.
+    d.drop = alone || (pictures && !into) ? { kind: 'float' } : into !== undefined ? null
       : dropTarget(host.doc.sheets[0].rootTopic, this.view.boxes().filter((b) => !objects.alone(b.id) && !objects.landsFree(b.id)), rest, d.to.x, d.to.y);
     const overlay = this.view.world().querySelector('g.xmind-drag');
     if (!overlay) return;
@@ -182,7 +187,8 @@ export class NodeDrag {
     const rest = d?.ids.filter((id) => !objects.landsFree(id)) ?? [];
     if (drop && d?.into && host.doc) {
       // (A Node that lands free stays where it was when the others go into an object.)
-      objects.dropIn(rest, d.into);
+      if (d.pictures) objects.pictureDropIn(d.ids, d.into);
+      else objects.dropIn(rest, d.into);
       return;
     }
     if (!drop || !d?.drop || !host.doc) return;

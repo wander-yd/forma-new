@@ -118,6 +118,26 @@ export class SpaceObjects {
     return found;
   }
 
+  /**
+   * The same as [dropAt] for a drag of free pictures only (they land free): the first kind that takes pictures there
+   * answers; undefined over none. Every kind is asked, so the ones not under the point take their marks away.
+   */
+  pictureDropAt(ids: string[], x: number, y: number): ObjectDrop | null | undefined {
+    let found: ObjectDrop | null | undefined;
+    for (const k of this.kinds) {
+      if (!k.pictureDropAt) continue;
+      const to = k.pictureDropAt(ids, x, y);
+      if (found !== undefined || to === undefined) continue;
+      found = to === null ? null : { object: k, to };
+    }
+    return found;
+  }
+
+  /** Lets go of free pictures [ids] where [pictureDropAt] said. */
+  pictureDropIn(ids: string[], drop: ObjectDrop): void {
+    drop.object.pictureDropIn?.(ids, drop.to);
+  }
+
   /** The drag ended: every kind takes its marks away. */
   endDrop(): void {
     for (const k of this.kinds) k.endDrop?.();

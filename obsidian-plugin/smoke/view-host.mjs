@@ -98,4 +98,47 @@ export async function hostChecks({ part, open, same, ok }) {
     }
     await page.close();
   });
+
+  // The same map in two tabs (or a tab and a pop-out window) is one document (docs/design/file-sync.md FS1-FS3):
+  // an edit in one shows in the other, undo is the file's, and the file keeps both tabs' edits. Before N4 each tab
+  // had its own copy and the last save lost the other tab's edit.
+  await part('two tabs of one map (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => map.openSecondTab());
+    ok((await m(() => map.drawnTitles(2))).includes('A1'), 'two tabs: the second tab shows the map');
+    // Tab two: double-click B, type a new title, Enter (real mouse and keys).
+    const b = await m(() => map.pointIn(2, 'B'));
+    await page.mouse.dblclick(b.x, b.y);
+    await page.waitForTimeout(450);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('B from tab two');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    ok((await m(() => map.drawnTitles(1))).includes('B from tab two'), 'two tabs: the title typed in tab two shows in tab one');
+    // Tab one: click A1, Delete.
+    const a1 = await m(() => map.pointIn(1, 'A1'));
+    await page.mouse.click(a1.x, a1.y);
+    await page.keyboard.press('Delete');
+    await page.waitForTimeout(100);
+    ok(!(await m(() => map.drawnTitles(2))).includes('A1'), 'two tabs: the Node deleted in tab one is gone from tab two');
+    let saved = await m(() => map.saved());
+    ok(saved.includes('B from tab two') && !saved.includes('"A1"'), 'two tabs: the file has both edits (tab one did not save over tab two)');
+    // Tab two: click empty space, Ctrl+Z takes back tab one's delete.
+    const b2 = await m(() => map.pointIn(2, 'B from tab two'));
+    await page.mouse.click(b2.x, b2.y + 120);
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(100);
+    ok((await m(() => map.drawnTitles(1))).includes('A1') && (await m(() => map.drawnTitles(2))).includes('A1'), 'two tabs: undo in tab two brings back what tab one deleted, in both');
+    saved = await m(() => map.saved());
+    ok(saved.includes('B from tab two') && saved.includes('"A1"'), 'two tabs: the undo is saved, the typed title stays');
+    // Closing tab two leaves tab one working, and its edits saved.
+    await m(() => map.closeSecondTab());
+    const a2 = await m(() => map.pointIn(1, 'A2'));
+    await page.mouse.click(a2.x, a2.y);
+    await page.keyboard.press('Delete');
+    await page.waitForTimeout(100);
+    saved = await m(() => map.saved());
+    ok(!saved.includes('"A2"') && saved.includes('B from tab two'), 'two tabs: after closing tab two, tab one still edits and saves');
+    await page.close();
+  });
 }

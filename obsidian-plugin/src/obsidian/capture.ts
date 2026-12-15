@@ -1,6 +1,7 @@
 // Quick capture in Obsidian: the ribbon icon, the command and obsidian://forma-capture open the capture panel
 // for the master map (Settings → Quick capture; asked for the first time). The text goes in through the map's
-// view when the map is open (one undo step there), or straight into its file when it is not. A notice says
+// view when the map is open (one undo step there), or into the map's one shared document when it is not
+// (src/store/registry.ts), which saves the file. A notice says
 // where it went, with Undo and Open.
 
 import { Notice, SuggestModal, TFile } from 'obsidian';
@@ -9,6 +10,7 @@ import { MAP_EXTENSIONS } from '../forma';
 import { BranchItem } from '../branchpick';
 import { Captured, captureToFile, readBranches, undoCapture } from '../capture';
 import { ObsidianFiles } from './files';
+import type { MapStores } from '../store/registry';
 import { ObsidianAttachHost } from './attach';
 import { VaultPictures } from './pictures';
 import { plainDialogs } from '../ui/dialogs';
@@ -21,9 +23,10 @@ import { recentBranches, rememberBranch } from '../mapview/branchpicker';
 import { VIEW_TYPE, XmindView } from '../view';
 import { viewsOf } from '../core/leaves';
 
-/** What quick capture needs from the plugin: the master map's path, and saving it. */
+/** What quick capture needs from the plugin: the master map's path, and saving it; the open maps' documents. */
 export interface CaptureHost {
   captureMap: string;
+  stores: MapStores;
   saveCaptureMap(path: string): Promise<void>;
 }
 
@@ -92,7 +95,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
   const files = new ObsidianFiles(app.vault);
   let items: BranchItem[];
   try {
-    items = openView(app, path)?.branchItems() ?? await readBranches(files, path);
+    items = openView(app, path)?.branchItems() ?? await readBranches(host.stores, path);
   } catch (e) {
     new Notice(`Forma: could not read ${path}: ${(e as Error).message}`);
     return;
@@ -109,7 +112,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     if (view?.branchItems() !== null && view) return false;
     let c: Captured | null;
     try {
-      c = await captureToFile(files, path, t, branch?.id ?? null);
+      c = await captureToFile(host.stores, path, t, branch?.id ?? null);
     } catch (e) {
       new Notice(`Forma: could not save to ${path}: ${(e as Error).message}`);
       return false;
@@ -117,7 +120,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     if (!c) return false;
     if (branch) rememberBranch(path, branch.id);
     const done = c;
-    savedNotice(done.path, () => undoCapture(files, path, done), () => void openAt(app, path, done.id));
+    savedNotice(done.path, () => undoCapture(host.stores, path, done), () => void openAt(app, path, done.id));
     return true;
   };
   // Pictures and files in the text (📷 🖼 📎, a pasted screenshot): saved in the attachment folder, next to the master map's own place.

@@ -3,10 +3,17 @@
 import { type Box, detached, floatingFallback } from '../layout';
 import type { ViewHost } from '../viewhost';
 
+import type { FormaPlatform } from '../core/platform';
+
 export interface Point { x: number; y: number }
+
+/** The part of FormaPlatform the map modules use. */
+export type MapPlatform = Pick<FormaPlatform, 'notice' | 'icon' | 'isPhone' | 'dialogs'>;
 
 export interface MapHost {
   readonly view: ViewHost;
+  /** What the map modules need from the app: notices, icons, phone or not, dialogs (core/platform.ts). */
+  readonly platform: MapPlatform;
   readonly contentEl: HTMLElement;
   readonly svg: SVGSVGElement;
   /** The topics as last drawn. */

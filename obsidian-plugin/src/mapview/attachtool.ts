@@ -6,7 +6,6 @@
 // While a note is open for typing, a picture pasted or a file dropped on it goes in at the caret (linesFor); a file
 // dropped anywhere else first saves what was typed.
 
-import { Notice } from 'obsidian';
 import { pasteIntoNote } from '../note';
 import { pasteFloating, textToNoteClip } from '../paste';
 import { placeClear } from '../placement';
@@ -76,7 +75,7 @@ export class AttachTool {
   }
 
   private linesFor(files: Incoming[]): Promise<string[]> {
-    return linesFor(this.svc, files, (m) => new Notice(m));
+    return linesFor(this.svc, files, (m) => this.host.platform.notice(m));
   }
 
   /** Saves [files] and puts their lines where [id] (the note or node they belong to; null: empty space) and [point] say. */
@@ -87,7 +86,7 @@ export class AttachTool {
     const lines = await this.linesFor(files);
     if (lines.length === 0) return;
     // The map may have been closed or switched while files were read and saved: the lines belong to the old one.
-    if (h.view.doc !== doc) { new Notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
+    if (h.view.doc !== doc) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
     // Dropped on the note open for typing: at its caret, and it stays open.
     if (id !== null && h.view.insertInEditor(id, lines.join('\n'))) return;
     this.place(lines, id, point);
