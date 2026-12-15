@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, attached } from '../xmind';
 import { noteText, textToNote } from './index';
 import { turnIntoMap, turnIntoNote } from '../paste';
-import { checkOf, lineRuns, titleRuns } from './titletext';
+import { checkOf, lineRuns, titlePieces, titleRuns } from './titletext';
 
 // ---------------------------------------------------------------- note -> map -> note is the same text
 
@@ -85,4 +85,30 @@ assert.deepEqual(titleRuns('**bold *both* b**')!.map((r) => r.marks), [['bold'],
   const [open, done, none] = toMap(SAMPLES.checks).nodes.flatMap((n) => attached(n));
   assert.deepEqual([checkOf(open), checkOf(done), checkOf(none)], ['open', 'done', undefined]);
   assert.equal(checkOf({ id: 'x', title: '[ ] typed in the map' }), undefined, 'a Node made in the map has none');
+}
+
+// ---------------------------------------------------------------- pictures in a title
+
+{
+  assert.equal(titlePieces('plain words'), null, 'no picture: drawn as before');
+  assert.equal(titlePieces('see ![[note.md]]'), null, 'a note embed stays text');
+  assert.equal(titlePieces('| a | ![[p.png]] |'), null, 'a row of a table is no inline text');
+  assert.deepEqual(titlePieces('node![[Pasted image 1.png|300x90]]'), [
+    { text: 'node' }, { picture: { target: 'Pasted image 1.png', width: 300, height: 90 } },
+  ], 'words, then the picture, in order');
+  assert.deepEqual(titlePieces('![[a.png]]'), [{ picture: { target: 'a.png' } }], 'only a picture');
+  assert.deepEqual(titlePieces('x ![[a.png|40]] y ![[b.jpg]]'), [
+    { text: 'x ' }, { picture: { target: 'a.png', width: 40 } }, { text: ' y ' }, { picture: { target: 'b.jpg' } },
+  ]);
+  assert.deepEqual(titlePieces('a ![[n.md]] b ![[p.png]]'), [{ text: 'a ![[n.md]] b ' }, { picture: { target: 'p.png' } }], 'a note embed between stays in the words');
+}
+
+// A line with words and a picture becomes a Node whose title keeps the picture (it is drawn as one: space/measure.ts).
+{
+  const { nodes } = toMap('# Plan\n- see ![[a.png|40x20]] here\n- plain');
+  const all: string[] = [];
+  const walk = (t: RawTopic): void => { all.push(t.title ?? ''); attached(t).forEach(walk); };
+  nodes.forEach(walk);
+  assert.ok(all.includes('see ![[a.png|40x20]] here'), `the title keeps its picture (${JSON.stringify(all)})`);
+  assert.ok(titlePieces('see ![[a.png|40x20]] here')!.some((p) => 'picture' in p));
 }

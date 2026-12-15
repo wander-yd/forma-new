@@ -964,4 +964,31 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     ok(pl && Math.abs(pl.x - r.x) < 3 && Math.abs(pl.w - r.w) < 3, 'phone: …on the card');
     await page.close();
   });
+
+  // A picture written among the words of a Node's title (text![[pic.png|200x100]]) is drawn as a picture under the words
+  // when the Node is not being typed in; the symbols show only while typing.
+  await part('pictures among the words of a Node title (desktop)', async () => {
+    const ctx = await open(false);
+    const { page, m } = ctx;
+    await m((png) => { map.vaultPut('Attachments/pic.png', png); }, [...makePng(200, 100, [200, 70, 70])]);
+    await m(() => map.addFloating([{ id: 'mixed', title: 'i cant edit the table in the node![[pic.png|200x100]]', position: { x: 300, y: 100 } }]));
+    await m(() => map.look(-100, -50, 1));
+    await page.waitForTimeout(450);
+    const shown = () => m(() => [...document.querySelectorAll('image[data-forma="title-picture"]')].map((i) => ({ href: i.getAttribute('href'), w: Number(i.getAttribute('width')), h: Number(i.getAttribute('height')) })));
+    const pics = await shown();
+    same(pics.length, 1, 'the picture in the title is drawn');
+    same([pics[0].w, pics[0].h], [200, 100], '…at the size in its line');
+    ok(!(await m(() => [...document.querySelectorAll('svg text')].some((t) => t.textContent.includes('![[')))), 'no symbols are drawn');
+    const at = await m(() => map.point('i cant edit the table in the node![[pic.png|200x100]]'));
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(450);
+    same((await shown()).length, 1, 'selected, the picture is still there');
+    await page.keyboard.press('F2');
+    await page.waitForTimeout(450);
+    same((await shown()).length, 0, 'typed in: the symbols show instead of the picture');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(450);
+    same((await shown()).length, 1, 'after Escape the picture is back');
+    await page.close();
+  });
 }
