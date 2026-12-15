@@ -44,8 +44,8 @@ export interface SprintBoxEffects {
   redraw(): void;
   /** Draw the map again (the keys stay where they are). */
   render(): void;
-  /** The New Sprint and End Sprint windows are drawn by these (core/platform.ts). */
-  dialogs: Dialogs;
+  /** What draws the New Sprint and End Sprint windows (core/platform.ts). */
+  dialogs(): Dialogs;
   /** Says something to the person (a notice). */
   notice(message: string): void;
   /** The Nodes, notes and panels as drawn now. */
@@ -210,7 +210,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     // A phone draws no box (yet): the Sprint is made without one, and Show Sprint on a desktop puts it in.
     const spot = this.fx.here();
     const at = !this.fx.desktop ? undefined : here && spot ? { ...spot } : this.newBoxCorner();
-    openSprintDialog(this.fx.dialogs, {
+    openSprintDialog(this.fx.dialogs(), {
       start: week.start, end: week.end, namePlaceholder: nextSprintName(doc.sheets[0]),
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
@@ -291,7 +291,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const doc = this.host.doc;
     const plan = doc ? endPlan(doc.sheets[0], id, today()) : null;
     if (!plan) return;
-    openEndSprintDialog(this.fx.dialogs, {
+    openEndSprintDialog(this.fx.dialogs(), {
       plan,
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';

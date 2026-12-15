@@ -36,12 +36,14 @@ const log = [];
 const snap = async (step) => {
   const s = await page.evaluate(() => ({
     viewport: map.viewport(), selected: [...map.selected()], tree: map.tree(),
-    drawing: document.querySelector('svg')?.outerHTML.replace(/data-id="[^"]{12,}"/g, 'data-id="new"').replace(/\b(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{16,}\b/g, 'ID').replace(/(?:id|clip-path|fill|stroke)="url\(#[^"]*\)"/g, '') ?? '',
+    drawing: document.querySelector('svg')?.outerHTML.replace(/data-id="[^"]{12,}"/g, 'data-id="new"').replace(/(=["']|#)(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{16,}(?=["')])/g, '$1ID').replace(/(?:id|clip-path|fill|stroke)="url\(#[^"]*\)"/g, '') ?? '',
   }));
   log.push({ step, viewport: s.viewport, selected: s.selected, tree: s.tree, drawing: createHash('sha1').update(s.drawing).digest('hex').slice(0, 12), ...(process.env.RECORD_FULL ? { full: s.drawing } : {}) });
 };
 
 const menuSnap = async () => { log.push({ menu: await page.evaluate(() => map.menu()) }); };
+/** Picks a menu item; a missing one is written down (so a lost item shows as a difference) and the menu closes. */
+const pick = async (path) => { const missing = await page.evaluate((p) => { try { map.pick(p); return null; } catch (e) { map.closeMenu(); return String(e); } }, path); if (missing) log.push({ pickFailed: path }); };
 const a = await mid('A'), b = await mid('B');
 const blank = { x: 1000, y: 700 };
 const STEPS = [
@@ -58,10 +60,10 @@ const STEPS = [
   ['right-click A', async () => { const p = await mid('A'); await page.evaluate(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await menuSnap(); }],
   ['Turn into Kanban', async () => { await page.evaluate(() => map.pick(['Turn into Kanban'])); }],
   ['right-click the board', async () => { const p = await mid('A'); await page.evaluate(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await menuSnap(); }],
-  ['Turn into Mind Map', async () => { await page.evaluate(() => { try { map.pick(['Turn into Mind Map']); } catch { map.closeMenu(); } }); }],
+  ['Turn into Mind Map', async () => { await pick(['Turn into Mind Map']); }],
   ['right-click blank', async () => { await page.evaluate(([x, y]) => map.contextMenu(x, y), [blank.x, blank.y]); await menuSnap(); await page.evaluate(() => map.closeMenu()); }],
   ['right-click the note', async () => { const p = await mid('Shopping'); await page.evaluate(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await menuSnap(); }],
-  ['note Turn into Kanban', async () => { await page.evaluate(() => { try { map.pick(['Turn into Kanban']); } catch { map.closeMenu(); } }); }],
+  ['note Turn into Kanban', async () => { await pick(['Turn into Kanban']); }],
   ['undo the board', async () => { await page.evaluate(() => map.undo()); }],
   ['Mod+A', async () => { await page.evaluate(() => map.key('Mod', 'A')); }],
   ['Mod+=', async () => { await page.evaluate(() => map.key('Mod', '=')); }],

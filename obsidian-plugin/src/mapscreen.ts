@@ -32,7 +32,7 @@ import { AttachTool } from './mapview/attachtool';
 import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
 import { attachHost } from './vault/attachhost';
-import type { FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
+import type { Dialogs, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
 import { askLargeFiles } from './ui/largefiles';
 import { plainDialogs } from './ui/dialogs';
 import { VaultPictures } from './vault/pictures';
@@ -126,8 +126,12 @@ export class MapScreen {
   private selectBox: SelectBoxView | null = null;
   /** What links, pictures and attachments need of the vault: the files, the set of them, links (core/platform.ts). */
   private readonly vaultPlatform: VaultPlatform = { files: this.shell.platform.files, vault: this.shell.platform.vault, links: this.shell.platform.links };
-  /** Plain-page dialogs in this screen's own document (pop-out windows have their own), not the app's. */
-  private readonly dialogs = plainDialogs(this.contentEl.ownerDocument);
+  /**
+   * Plain-page dialogs in this screen's own document (pop-out windows have their own), not the app's. Made on first use,
+   * once the shell has put the screen in its window: an element not in a page yet belongs to the main window's document.
+   */
+  private dialogsOfPage: Dialogs | null = null;
+  private get dialogs(): Dialogs { return this.dialogsOfPage ??= plainDialogs(this.contentEl.ownerDocument); }
   /** The open file's document, undo and saving, shared by every view of the file (src/store/mapstore.ts). */
   private store: MapStore | null = null;
   /** The line at the top of a conflict copy, which is never saved (FS16). */
@@ -271,7 +275,7 @@ export class MapScreen {
     master: () => isMasterMap(this.shell.file()?.path),
     redraw: () => { this.render(); this.contentEl.focus({ preventScroll: true }); },
     render: () => this.render(),
-    dialogs: this.dialogs,
+    dialogs: () => this.dialogs,
     notice: message => { this.shell.platform.notice(message); },
     drawn: () => this.boxes,
     here: () => this.gestures.floatingPoint,
@@ -449,6 +453,7 @@ export class MapScreen {
 
   /** The screen is shown: builds the map's elements and listens to the page. */
   open(): void {
+    this.keys.length = 0;
     const el = this.contentEl;
     el.replaceChildren();
     el.classList.add('xmind-trial');
@@ -584,12 +589,12 @@ export class MapScreen {
   }
 
   /** What the map modules use of the app (core/platform.ts): the shell's notices and icons, the screen's dialogs. */
-  private readonly mapPlatform: MapPlatform = {
-    notice: (message, ms) => { this.shell.platform.notice(message, ms); },
-    icon: (el, name) => this.shell.platform.icon(el, name),
-    isPhone: this.shell.platform.isPhone,
-    dialogs: this.dialogs,
-  };
+  private readonly mapPlatform: MapPlatform = ((screen: MapScreen): MapPlatform => ({
+    notice: (message, ms) => { screen.shell.platform.notice(message, ms); },
+    icon: (el, name) => screen.shell.platform.icon(el, name),
+    isPhone: screen.shell.platform.isPhone,
+    get dialogs() { return screen.dialogs; },
+  }))(this);
 
   /** The bars, the paste tool and the commands this view runs itself. */
   private buildModules(): void {

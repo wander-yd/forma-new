@@ -40,16 +40,19 @@ export class XmindView extends FileView {
       },
       // Bottom offset clearing Obsidian mobile's nav bar (about 100px, no CSS variable).
       liftBottom: Platform.isMobile ? '100px' : '16px',
-      // Obsidian ends both when the view closes (registerEvent), which is when the screen closes.
+      // Obsidian also ends both when the view closes (registerEvent); offref twice is harmless.
       onRestyle: (f) => {
         const ws = (this.app as { workspace?: { on?: (name: 'css-change', f: () => void) => EventRef } }).workspace;
-        if (ws?.on) this.registerEvent(ws.on('css-change', f));
-        return () => {};
+        if (!ws?.on) return () => {};
+        const ref = ws.on('css-change', f);
+        this.registerEvent(ref);
+        return () => this.app.workspace.offref(ref);
       },
       // Back to this tab: the file may have synced in meanwhile (an Android phone may send no change event for it).
       onFront: (f) => {
-        this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) f(); }));
-        return () => {};
+        const ref = this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) f(); });
+        this.registerEvent(ref);
+        return () => this.app.workspace.offref(ref);
       },
     };
     this.screen = new MapScreen(this.contentEl, shell, stores);
