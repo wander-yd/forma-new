@@ -40,12 +40,17 @@ export function freePicture(t: RawTopic | null | undefined, floating: boolean): 
   return pictureLine(t.title ?? '');
 }
 
-/** The size to draw a picture at: what its line stores, else the file's own shape (a width alone keeps it), else a placeholder. */
-export function pictureBox(e: Embed, natural: Size | null): Size {
+/**
+ * The size to draw a picture at: what its line stores (the part shown, when it is cropped), else the file's own shape (a
+ * width alone keeps it), else a placeholder; without a stored size, only the part that is not cropped away.
+ */
+export function pictureBox(e: Embed, natural: Size | null, crop: Crop = NO_CROP): Size {
   if (e.width !== undefined && e.height !== undefined) return { w: e.width, h: e.height };
   const ratio = natural ? natural.h / natural.w : PLACEHOLDER.h / PLACEHOLDER.w;
   const w = e.width ?? (natural ? storedSize(natural)!.w : PLACEHOLDER.w);
-  return { w, h: Math.max(1, Math.round(w * ratio)) };
+  const whole = { w, h: Math.max(1, Math.round(w * ratio)) };
+  if (!isCropped(crop)) return whole;
+  return { w: Math.max(1, Math.round(whole.w * (1 - crop.l - crop.r))), h: Math.max(1, Math.round(whole.h * (1 - crop.t - crop.b))) };
 }
 
 /** A new free picture for [line] with its top-left corner at [at]. */
@@ -74,6 +79,74 @@ export function addPictures(sheet: RawSheet, lines: string[], at: Point): string
   return made.map((t) => t.id);
 }
 
+// ----------------------------------------------------------------------------------------------- cropping (F5)
+
+/** How much of the picture is cut away on each side, as a fraction of the whole picture (0 to 1). The file is never changed. */
+export interface Crop { l: number; t: number; r: number; b: number }
+export const NO_CROP: Crop = { l: 0, t: 0, r: 0, b: 0 };
+/** What an edge handle can be: the side of the picture it cuts. */
+export type CropEdge = 'left' | 'right' | 'top' | 'bottom';
+/** A cropped picture is at least this big on each side on the screen (map units). */
+export const MIN_CROPPED = 24;
+
+export const isCropped = (c: Crop): boolean => c.l > 0 || c.t > 0 || c.r > 0 || c.b > 0;
+
+const fraction = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1;
+
+/** The crop free picture [t] stores (formaFile.crop), or NO_CROP when there is none or it is damaged (a side below 0, or nothing left to show). */
+export function cropOf(t: RawTopic | null | undefined): Crop {
+  const f = t?.[FILE_KEY] as { crop?: Partial<Crop> | null } | null | undefined;
+  const c = f && typeof f === 'object' ? f.crop : undefined;
+  if (!c || typeof c !== 'object' || !fraction(c.l) || !fraction(c.t) || !fraction(c.r) || !fraction(c.b)) return NO_CROP;
+  return c.l + c.r < 1 && c.t + c.b < 1 ? { l: c.l, t: c.t, r: c.r, b: c.b } : NO_CROP;
+}
+
+/** The whole picture's size on the screen while [r] shows what is left of it after [c]. */
+const wholeSize = (r: Size, c: Crop): Size => ({ w: r.w / (1 - c.l - c.r), h: r.h / (1 - c.t - c.b) });
+
+/**
+ * One edge dragged by [d] map units (along the screen: dx for left and right, dy for top and bottom; positive is right or
+ * down). The other three edges stay where they are on the screen and the picture does not scale or move under them: an
+ * edge dragged in cuts more away, dragged out brings back what was cut, never past the whole picture. At least
+ * MIN_CROPPED is left; sizes are whole units. Returns the rectangle to show and the crop.
+ */
+export function cropEdge(r: Rect, c: Crop, edge: CropEdge, d: number): { rect: Rect; crop: Crop } {
+  const whole = wholeSize(r, c);
+  const horizontal = edge === 'left' || edge === 'right';
+  const length = horizontal ? r.w : r.h, full = horizontal ? whole.w : whole.h;
+  // How far the edge may go in, and out: [d] is the move of the edge itself.
+  const cut = edge === 'left' ? c.l : edge === 'right' ? c.r : edge === 'top' ? c.t : c.b;
+  const inward = edge === 'left' || edge === 'top' ? d : -d;
+  const most = Math.max(0, length - MIN_CROPPED), back = cut * full;
+  const shown = Math.round(length - Math.max(-back, Math.min(most, inward)));
+  const moved = length - shown; // the part now cut more (negative: given back)
+  const crop: Crop = { ...c, [edge === 'left' ? 'l' : edge === 'right' ? 'r' : edge === 'top' ? 't' : 'b']: Math.max(0, cut + moved / full) };
+  const rect: Rect = { ...r };
+  if (horizontal) { rect.w = shown; if (edge === 'left') rect.x = r.x + moved; } else { rect.h = shown; if (edge === 'top') rect.y = r.y + moved; }
+  // Rounding the shown size must not leave a crop of -0 or a hair above nothing.
+  return moved === 0 ? { rect: r, crop: c } : { rect, crop: clean(crop) };
+}
+
+const hundredth = (n: number): number => Math.round(n * 10000) / 10000;
+const clean = (c: Crop): Crop => ({ l: hundredth(c.l), t: hundredth(c.t), r: hundredth(c.r), b: hundredth(c.b) });
+
+/** The rectangle of the whole picture with the part now shown staying where it is (a double click on an edge: no crop). Never wider than MAX_PICTURE_WIDTH. */
+export function restoreCrop(r: Rect, c: Crop): Rect {
+  if (!isCropped(c)) return r;
+  const whole = wholeSize(r, c);
+  const x = r.x - c.l * whole.w, y = r.y - c.t * whole.h;
+  const s = Math.min(1, MAX_PICTURE_WIDTH / whole.w);
+  return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, w: Math.round(whole.w * s), h: Math.max(1, Math.round(whole.h * s)) };
+}
+
+/** Writes crop [c] into free picture [t]'s mark: the key is there only while something is cut; other keys stay. */
+export function setPictureCrop(t: RawTopic, c: Crop): void {
+  const mark = { ...(hasFileKey(t) ? (t[FILE_KEY] as Record<string, unknown>) : {}) };
+  delete mark.crop;
+  if (isCropped(c)) mark.crop = clean(c);
+  t[FILE_KEY] = mark;
+}
+
 export type Grip = 'nw' | 'ne' | 'sw' | 'se' | 'e';
 
 /**
@@ -92,10 +165,14 @@ export function resizeRect(r: Rect, grip: Grip, dx: number, dy: number): Rect {
   return { x: west ? r.x + r.w - w : r.x, y: north ? r.y + r.h - h : r.y, w, h };
 }
 
-/** The rectangle at the picture's default size: the file's own shape, at most 300 wide (the shape it has now before the file loaded). Its top-left corner stays. */
-export function defaultRect(r: Rect, natural: Size | null): Rect {
-  const size = natural ? storedSize(natural)! : { w: 300, h: Math.max(1, Math.round((300 * r.h) / r.w)) };
-  return { x: r.x, y: r.y, w: size.w, h: size.h };
+/**
+ * The rectangle at the picture's default size: the file's own shape, at most 300 wide for the whole picture (the shape it
+ * has now before the file loaded); a cropped picture shows its part of that. Its top-left corner stays.
+ */
+export function defaultRect(r: Rect, natural: Size | null, crop: Crop = NO_CROP): Rect {
+  const now = wholeSize(r, crop);
+  const whole = natural ? storedSize(natural)! : { w: 300, h: Math.max(1, Math.round((300 * now.h) / now.w)) };
+  return { x: r.x, y: r.y, w: Math.max(1, Math.round(whole.w * (1 - crop.l - crop.r))), h: Math.max(1, Math.round(whole.h * (1 - crop.t - crop.b))) };
 }
 
 const tenth = (n: number): number => Math.round(n * 10) / 10;

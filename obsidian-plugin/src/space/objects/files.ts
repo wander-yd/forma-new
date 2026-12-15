@@ -1,7 +1,9 @@
 // The free picture as a space object (docs/design/free-attachments.md, F1): a floating Node that is only a picture,
 // with no note box. The layout measures it (its size is in its embed line, attach/free.ts) and keeps its top-left
 // corner where its position says; this draws it, its outline and its handles. A corner handle resizes it (the shared
-// drag, ui/resize-drag.ts, one undo step at the drop); on a phone a round handle at the right edge does. Moving,
+// drag, ui/resize-drag.ts, one undo step at the drop); an edge bar crops it, like Canva (F5: the file is never changed,
+// a double click on a bar shows the whole picture again); on a phone a round handle at the right edge resizes it and
+// there is no crop. Moving,
 // selecting and deleting are the map's own, for a Node; a drag with other Nodes lets it land free (landsFree).
 
 import type { Box, BranchPanels } from '../../layout';
@@ -9,7 +11,7 @@ import type { Pictures } from '../../note/html';
 import type { ViewHost } from '../../viewhost';
 import { type RawTopic, detachedOf, findTopic } from '../../xmind';
 import { baseName } from '../../attach/embed';
-import { type Embed, FILE_KEY, type Grip, type Rect, defaultRect, freePicture, pictureBox, resizeRect, setPictureRect } from '../../attach/free';
+import { type Crop, type CropEdge, type Embed, FILE_KEY, type Grip, NO_CROP, type Rect, cropEdge, cropOf, defaultRect, freePicture, isCropped, pictureBox, resizeRect, restoreCrop, setPictureCrop, setPictureRect } from '../../attach/free';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
 
@@ -21,8 +23,15 @@ const CORNER = { w: 0, h: 0 };
 const DOUBLE_MS = 400;
 /** Screen px: a visible handle, and the touch area around it (the hit area is 12 px with a mouse, 44 px across with a finger). */
 const DOT_R = 5, HIT_R_MOUSE = 8, HIT_R_TOUCH = 22, PHONE_DOT_R = 7;
+/** Screen px of a crop bar on an edge: its length and thickness, and the thickness of the area that takes the press. */
+const BAR_LEN = 22, BAR_THICK = 6, BAR_HIT = 12;
 
-const CURSORS: Record<Grip, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', e: 'ew-resize' };
+/** A handle: a corner or the phone's round one (resize), or an edge bar (crop). */
+type Handle = Grip | CropEdge;
+const EDGES: CropEdge[] = ['left', 'right', 'top', 'bottom'];
+const isEdge = (h: Handle): h is CropEdge => (EDGES as string[]).includes(h);
+
+const CURSORS: Record<Handle, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', e: 'ew-resize', left: 'ew-resize', right: 'ew-resize', top: 'ns-resize', bottom: 'ns-resize' };
 
 /** What the free pictures ask of the view. */
 export interface FreeFileSurface {
@@ -32,7 +41,7 @@ export interface FreeFileSurface {
   readonly pictures: Pictures;
   /** The map's zoom. */
   scale(): number;
-  /** A phone or tablet: one round handle at the right edge instead of four corners. */
+  /** A phone or tablet: one round handle at the right edge instead of four corners, and no crop. */
   mobile(): boolean;
   /** A picture with no stored size has loaded and its own size is known: draw again. */
   learned(target: string, size: { w: number; h: number }): void;
@@ -45,7 +54,18 @@ export interface FreeFileSurface {
 }
 
 /** What one drawn picture keeps, so that a resize drag can move it without drawing the map again. */
-interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; label?: SVGTextElement; handles: { grip: Grip; el: SVGGElement }[] }
+interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; /** The window onto the picture: its viewBox is the part that is shown. */ view?: SVGSVGElement; label?: SVGTextElement; handles: { at: Handle; el: SVGGElement }[] }
+
+/** Where handle [at] sits on rectangle [r]: a corner, or the middle of an edge (the phone's round one is at the right). */
+function handleAt(at: Handle, r: Rect): [number, number] {
+  switch (at) {
+    case 'e': case 'right': return [r.x + r.w, r.y + r.h / 2];
+    case 'left': return [r.x, r.y + r.h / 2];
+    case 'top': return [r.x + r.w / 2, r.y];
+    case 'bottom': return [r.x + r.w / 2, r.y + r.h];
+    default: return [r.x + (at.endsWith('e') ? r.w : 0), r.y + (at.startsWith('s') ? r.h : 0)];
+  }
+}
 
 export class FreeFiles implements SpaceObject {
   readonly kind = 'file';
@@ -54,15 +74,17 @@ export class FreeFiles implements SpaceObject {
 
   /** The pictures the last layout measured, by their Node's id. */
   private readonly items = new Map<string, Embed>();
+  /** What each is cropped to (the last layout's). */
+  private readonly crops = new Map<string, Crop>();
   /** The box each was drawn at last (a resize starts from it). */
   private readonly rects = new Map<string, Rect>();
   private readonly drawn = new Map<string, Drawn>();
   /** Files whose own size is being read (once each). */
   private readonly probing = new Set<string>();
   /** The resize that is running: the rectangle it shows now, so a draw in the middle of it shows the same. */
-  private live: { id: string; rect: Rect } | null = null;
+  private live: { id: string; rect: Rect; crop: Crop } | null = null;
   private stop: (() => void) | null = null;
-  private lastPress: { id: string; t: number } | null = null;
+  private lastPress: { id: string; at: Handle; t: number } | null = null;
 
   constructor(private readonly s: FreeFileSurface) {}
 
@@ -74,19 +96,20 @@ export class FreeFiles implements SpaceObject {
   /** The pictures to draw, measured, for layoutTree. Undefined when none. */
   panels(): BranchPanels | undefined {
     this.items.clear();
+    this.crops.clear();
     this.drawn.clear();
     const root = this.s.host.doc?.sheets[0].rootTopic;
     if (!root) return;
     for (const t of detachedOf(root)) {
       const e = freePicture(t, true);
-      if (e) this.items.set(t.id, e);
+      if (e) { this.items.set(t.id, e); this.crops.set(t.id, cropOf(t)); }
     }
     if (this.items.size === 0) return;
     return {
       right: null,
       measure: (t) => {
         const e = this.items.get(t.id);
-        return e ? { ...pictureBox(e, this.s.pictures.natural(e.target)), anchor: CORNER } : undefined;
+        return e ? { ...pictureBox(e, this.s.pictures.natural(e.target), this.crops.get(t.id)), anchor: CORNER } : undefined;
       },
     };
   }
@@ -107,12 +130,20 @@ export class FreeFiles implements SpaceObject {
     rect.setAttribute('stroke', 'none');
     rect.removeAttribute('stroke-width');
     const url = s.pictures.url(e.target);
-    let face: SVGElement, label: SVGTextElement | undefined;
+    let face: SVGElement, view: SVGSVGElement | undefined, label: SVGTextElement | undefined;
     if (url) {
-      face = el('image');
-      face.setAttribute('href', url);
-      face.setAttribute('preserveAspectRatio', 'none');
-      face.setAttribute('draggable', 'false');
+      // The picture is one unit square in a window whose viewBox is the part shown: a crop only moves the viewBox.
+      view = el('svg');
+      view.setAttribute('preserveAspectRatio', 'none');
+      view.setAttribute('overflow', 'hidden');
+      const img = el('image');
+      img.setAttribute('width', '1');
+      img.setAttribute('height', '1');
+      img.setAttribute('href', url);
+      img.setAttribute('preserveAspectRatio', 'none');
+      img.setAttribute('draggable', 'false');
+      view.appendChild(img);
+      face = view;
       this.learn(e);
     } else {
       // A file the vault does not have: a gray card as big as the picture (the line keeps its size).
@@ -126,6 +157,7 @@ export class FreeFiles implements SpaceObject {
       label.setAttribute('fill', '#555');
       label.textContent = `Missing: ${baseName(e.target)}`;
     }
+    face.dataset.forma = 'file-face';
     g.appendChild(face);
     if (label) g.appendChild(label);
     const frame = el('rect');
@@ -135,36 +167,56 @@ export class FreeFiles implements SpaceObject {
     frame.setAttribute('stroke-width', `${2 / scale}`);
     g.appendChild(frame);
     const handles: Drawn['handles'] = [];
-    // The handles show on a picture that is the only thing selected.
+    // The handles show on a picture that is the only thing selected: edge bars first (a corner wins where they meet).
     if (selected && s.host.selectedIds.length === 1) {
       const phone = s.mobile();
-      for (const grip of (phone ? ['e'] : ['nw', 'ne', 'sw', 'se']) as Grip[]) {
+      const shape = (at: Handle, hit: SVGElement, dot: SVGElement): void => {
         const h = el('g');
         h.dataset.forma = 'file-handle';
-        h.dataset.grip = grip;
-        h.style.cursor = CURSORS[grip];
-        const dot = el('circle');
+        h.dataset.grip = at;
+        h.style.cursor = CURSORS[at];
+        hit.setAttribute('fill', 'transparent');
+        dot.setAttribute('pointer-events', 'none');
+        h.append(hit, dot);
+        h.addEventListener('pointerdown', (ev) => this.press(ev, b.id, at));
+        g.appendChild(h);
+        handles.push({ at, el: h });
+      };
+      if (!phone) {
+        for (const edge of EDGES) {
+          const across = edge === 'left' || edge === 'right';
+          // Short on a small picture, so that the bars do not run into the corners.
+          const len = Math.max(8, Math.min(BAR_LEN, ((across ? b.h : b.w) * scale) / 3)) / scale;
+          const thick = BAR_THICK / scale, hit = el('rect'), bar = el('rect');
+          const w = across ? thick : len, h = across ? len : thick, hw = across ? BAR_HIT / scale : len, hh = across ? len : BAR_HIT / scale;
+          for (const [r, rw, rh] of [[bar, w, h], [hit, hw, hh]] as const) {
+            r.setAttribute('x', `${-rw / 2}`); r.setAttribute('y', `${-rh / 2}`);
+            r.setAttribute('width', `${rw}`); r.setAttribute('height', `${rh}`);
+          }
+          bar.setAttribute('rx', `${thick / 2}`);
+          bar.setAttribute('fill', '#fff');
+          bar.setAttribute('stroke', BLUE);
+          bar.setAttribute('stroke-width', `${1.5 / scale}`);
+          shape(edge, hit, bar);
+        }
+      }
+      for (const grip of (phone ? ['e'] : ['nw', 'ne', 'sw', 'se']) as Grip[]) {
+        const hit = el('circle'), dot = el('circle');
         dot.setAttribute('r', `${(phone ? PHONE_DOT_R : DOT_R) / scale}`);
         dot.setAttribute('fill', phone ? BLUE : '#fff');
         dot.setAttribute('stroke', phone ? '#fff' : BLUE);
         dot.setAttribute('stroke-width', `${(phone ? 1.5 : 2) / scale}`);
-        dot.setAttribute('pointer-events', 'none');
-        const hit = el('circle');
         hit.setAttribute('r', `${(phone ? HIT_R_TOUCH : HIT_R_MOUSE) / scale}`);
-        hit.setAttribute('fill', 'transparent');
-        h.append(hit, dot);
-        h.addEventListener('pointerdown', (ev) => this.press(ev, b.id, grip));
-        g.appendChild(h);
-        handles.push({ grip, el: h });
+        shape(grip, hit, dot);
       }
     }
-    const parts: Drawn = { frame, base: rect, face, label, handles };
+    const parts: Drawn = { frame, base: rect, face, view, label, handles };
     this.drawn.set(b.id, parts);
-    this.place(parts, this.live?.id === b.id ? this.live.rect : b);
+    this.place(parts, this.live?.id === b.id ? this.live.rect : b, this.live?.id === b.id ? this.live.crop : (this.crops.get(b.id) ?? NO_CROP));
   }
 
-  /** Puts everything of one picture at rectangle [r]. */
-  private place(d: Drawn, r: Rect): void {
+  /** Puts everything of one picture at rectangle [r], showing the part of the picture that [crop] leaves. */
+  private place(d: Drawn, r: Rect, crop: Crop): void {
     const at = (el: Element, x: number, y: number, w: number, h: number): void => {
       el.setAttribute('x', `${x}`);
       el.setAttribute('y', `${y}`);
@@ -176,8 +228,9 @@ export class FreeFiles implements SpaceObject {
     at(d.frame, r.x, r.y, r.w, r.h);
     d.label?.setAttribute('x', `${r.x + 8}`);
     d.label?.setAttribute('y', `${r.y + 18}`);
+    d.view?.setAttribute('viewBox', `${crop.l} ${crop.t} ${1 - crop.l - crop.r} ${1 - crop.t - crop.b}`);
     for (const h of d.handles) {
-      const [cx, cy] = h.grip === 'e' ? [r.x + r.w, r.y + r.h / 2] : [r.x + (h.grip.endsWith('e') ? r.w : 0), r.y + (h.grip.startsWith('s') ? r.h : 0)];
+      const [cx, cy] = handleAt(h.at, r);
       h.el.setAttribute('transform', `translate(${cx},${cy})`);
     }
   }
@@ -224,6 +277,7 @@ export class FreeFiles implements SpaceObject {
   reset(): void {
     this.stop?.();
     this.items.clear();
+    this.crops.clear();
     this.rects.clear();
     this.drawn.clear();
     this.probing.clear();
@@ -256,7 +310,7 @@ export class FreeFiles implements SpaceObject {
     const natural = this.s.pictures.natural(e.target) ?? await this.probe(e.target);
     // The picture may have moved or gone while the file was read: its rectangle is read now.
     const r = this.rects.get(id);
-    return !!r && this.items.has(id) && this.write(id, defaultRect(r, natural));
+    return !!r && this.items.has(id) && this.write(id, defaultRect(r, natural, this.crops.get(id)));
   }
 
   /** The size of picture file [target], by loading it; null when it cannot be (the vault lacks it, or no image). */
@@ -271,58 +325,75 @@ export class FreeFiles implements SpaceObject {
     });
   }
 
-  private write(id: string, rect: Rect): boolean {
+  /** Writes [rect] (and [crop], when it changes) into picture [id] as one undo step. Whether anything changed. */
+  private write(id: string, rect: Rect, crop?: Crop): boolean {
     let any = false;
     this.s.host.change(() => {
       const root = this.s.host.doc?.sheets[0].rootTopic;
       const t: RawTopic | null = root ? findTopic(root, id) : null;
       const e = freePicture(t, true);
       if (!t || !e) return null;
-      const before = JSON.stringify([t.title, t.position]);
+      const mark = (): string => JSON.stringify([t.title, t.position, t[FILE_KEY]]);
+      const before = mark();
       setPictureRect(t, e, rect);
-      any = JSON.stringify([t.title, t.position]) !== before;
+      if (crop) setPictureCrop(t, crop);
+      any = mark() !== before;
       return any ? id : null;
     }, false, true);
     return any;
   }
 
-  // ------------------------------------------------------------- resizing
+  // ------------------------------------------------------------- resizing and cropping
 
-  /** A press on a handle: the picture follows the pointer; the drop writes its size once. A double press is the default size. */
-  private press(ev: PointerEvent, id: string, grip: Grip): void {
+  /** The whole picture again (a double press on an edge bar), as one undo step. */
+  private restore(id: string): boolean {
+    const r = this.rects.get(id), c = this.crops.get(id);
+    return !!r && !!c && isCropped(c) && this.items.has(id) && this.write(id, restoreCrop(r, c), NO_CROP);
+  }
+
+  /**
+   * A press on a handle: the picture follows the pointer; the drop writes it once. A corner resizes (a double press is the
+   * default size); an edge bar crops that side (a double press shows the whole picture).
+   */
+  private press(ev: PointerEvent, id: string, at: Handle): void {
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-    const from = this.rects.get(id), e = this.items.get(id);
+    const from = this.rects.get(id), e = this.items.get(id), fromCrop = this.crops.get(id) ?? NO_CROP;
     if (!from || !e) return;
     ev.preventDefault();
     this.stop?.();
     const doc = (ev.target as Element).ownerDocument;
-    let now = from;
+    const edge = isEdge(at) ? at : null;
+    const sideways = edge === 'left' || edge === 'right';
+    let now = from, nowCrop = fromCrop;
     const stop = dragResize(doc, ev, {
       zoom: this.s.scale(),
       threshold: 2,
+      // An edge only goes along its own axis.
+      along: edge ? (dx, dy) => (sideways ? dx : dy) : undefined,
       move: ({ dx, dy }) => {
-        now = resizeRect(from, grip, dx, dy);
-        this.live = { id, rect: now };
+        if (edge) ({ rect: now, crop: nowCrop } = cropEdge(from, fromCrop, edge, sideways ? dx : dy));
+        else now = resizeRect(from, at as Grip, dx, dy);
+        this.live = { id, rect: now, crop: nowCrop };
         const d = this.drawn.get(id);
-        if (d) this.place(d, now);
+        if (d) this.place(d, now, nowCrop);
       },
       end: ({ commit, moved }) => {
         this.stop = null;
         this.live = null;
         const d = this.drawn.get(id);
         if (!commit || !moved) {
-          if (d) this.place(d, from);
-          // A click: two close together on a handle set the default size.
+          if (d) this.place(d, from, fromCrop);
+          // A click: two close together on a handle.
           if (commit && !moved) {
             const t = this.s.now();
-            const again = this.lastPress?.id === id && t - this.lastPress.t < DOUBLE_MS;
-            this.lastPress = again ? null : { id, t };
-            if (again) void this.resetSize(id);
+            const again = this.lastPress?.id === id && this.lastPress.at === at && t - this.lastPress.t < DOUBLE_MS;
+            this.lastPress = again ? null : { id, at, t };
+            if (again) void (edge ? this.restore(id) : this.resetSize(id));
           }
           return;
         }
         this.lastPress = null;
-        this.write(id, now);
+        this.write(id, now, edge ? nowCrop : undefined);
       },
     });
     this.stop = stop;
