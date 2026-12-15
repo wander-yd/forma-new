@@ -1,12 +1,13 @@
-// FileView owns one ViewHost for the open document. Map drawing, placement and the menus stay here; the pointers
+// FileView owns one ViewHost for the open document (its file's MapStore is shared with the other views of that file). Map drawing, placement and the menus stay here; the pointers
 // are space/gestures.ts. The modules in mapview/ share the host through MapHost.
 
 import { EventRef, FileView, TFile, WorkspaceLeaf, Notice, Menu, Platform, Scope, Modifier, Modal, setIcon } from 'obsidian';
 import { LocalBoards } from './mapview/localboards';
 import { SprintBoxes } from './mapview/sprintboxes';
 import { RawTopic, RawSheet, detachedOf, findTopic } from './xmind';
-import { MAP_EXTENSIONS, readMap, writeMap } from './forma';
-import { SaveQueue } from './core/files';
+import { MAP_EXTENSIONS } from './forma';
+import type { MapStore } from './store/mapstore';
+import type { MapStores } from './store/registry';
 import { ObsidianFiles } from './obsidian/files';
 import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
 import { canTurnIntoBoard, keptProgress, lineStatuses, splitBoard, turnIntoBoard } from './note';
@@ -99,7 +100,8 @@ export class XmindView extends FileView {
   /** The rectangle of a selection box being dragged (made when the view opens). */
   private selectBox: SelectBoxView | null = null;
   private files = new ObsidianFiles(this.app.vault);
-  private saves = new SaveQueue((e) => { new Notice(`Forma: save failed: ${e.message}`); });
+  /** The open file's document, undo and saving, shared by every view of the file (src/store/mapstore.ts). */
+  private store: MapStore | null = null;
   private measureCtx = document.createElement('canvas').getContext('2d')!;
   private toolbar: Toolbar | null = null;
   private pasteTool: PasteTool | null = null;
@@ -119,7 +121,6 @@ export class XmindView extends FileView {
     newSprint: (pin, here) => this.askSprint(pin, here),
     cancelReveal: () => this.cancelReveal(),
     render: () => this.render(),
-    save: () => this.save(),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
     notice: (message) => { new Notice(message); },
     edit: (id) => {
@@ -364,7 +365,8 @@ export class XmindView extends FileView {
     width: this.widthDrag,
   });
 
-  constructor(leaf: WorkspaceLeaf) {
+  /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
+  constructor(leaf: WorkspaceLeaf, private readonly stores: MapStores) {
     super(leaf);
   }
 
@@ -1132,10 +1134,16 @@ export class XmindView extends FileView {
     this.sprintReturn = null;
     this.gestures.reset();
     this.viewer.close();
+    this.letGo();
     try {
       this.objects.reset();
       this.pins.clear();
-      this.host.open(readMap(await this.files.readBytes(file.path)));
+      const store = await this.stores.open(file.path);
+      // Another file was shown while this one was read: this one is not wanted any more.
+      if (this.file !== file) { this.stores.release(store, this.host); return; }
+      this.letGo();
+      this.store = store;
+      this.host.attach(store);
     } catch (e) {
       this.host.open(null);
       this.contentEl.setText(`Cannot open ${file.name}: ${(e as Error).message}`);
@@ -1201,8 +1209,8 @@ export class XmindView extends FileView {
     this.sprintReturn = null;
     this.notePage.close();
     this.viewer.close();
-    await this.saves.idle();
-    this.host.open(null);
+    // The store saves on by itself: nobody waits for it here (a closing pop-out window must not, FS14).
+    this.letGo();
     this.gestures.reset();
     this.objects.reset();
     this.pins.clear();
@@ -1454,11 +1462,12 @@ export class XmindView extends FileView {
     run();
   }
 
-  private save(): void {
-    if (!this.host.doc || !this.file) return;
-    const file = this.file;
-    const bytes = writeMap(this.host.doc, file.extension);
-    this.saves.add(() => this.files.writeBytes(file.path, bytes));
+  /** This view stops showing its file's store (a file shown again without closing first lets go of the old one). */
+  private letGo(): void {
+    const store = this.store;
+    this.store = null;
+    this.host.detach();
+    if (store) this.stores.release(store, this.host);
   }
 }
 
