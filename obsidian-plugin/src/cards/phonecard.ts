@@ -7,6 +7,7 @@ import { phoneTag } from '../sprint/phonelist';
 import type { Status } from '../board/model';
 import { button, part } from './dom';
 import type { SubContext } from './sprintcard';
+import { fieldShown } from '../board/display';
 
 /** What a row of the list shows. */
 export interface PhoneRow {
@@ -70,7 +71,7 @@ export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: strin
   const card = drawPhoneRow(parent, {
     id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c), tick, colour, folded: !!c.folded,
   });
-  if (subs) drawPhoneSubs(parent, c, colour, subs);
+  if (subs && fieldShown(subs.display, 'subtasks')) drawPhoneSubs(parent, c, colour, subs);
   return card;
 }
 

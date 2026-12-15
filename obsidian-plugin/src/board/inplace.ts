@@ -4,11 +4,12 @@
 import { type RawTopic, attached } from '../xmind';
 import { srcOf, waitingCount } from '../note';
 import { objectBoard } from './projection';
-import { type CardField, type Display, type Subtasks, CARD_FIELDS } from './display';
+import { type Display, CARD_FIELDS } from './display';
 import { STATUSES, STATUS_TITLES, type Status, isLeafTask, isReference, manualOf } from './model';
 import { DIRECT } from './objectcards';
 import { plainTitle } from '../note/wikilink';
 import { fk, fkButton } from '../cards/dom';
+import { drawDisplayPanel } from '../cards/displaypanel';
 import { type CardContext, type CardHooks, drawTaskCard, manualButton, progressBadge, referenceLines, statusDot } from '../cards/taskcard';
 
 // What a board keeps for this session only. Whether it is a board and how it is shown live in the file (formaKanban).
@@ -111,28 +112,7 @@ export function buildBoard(doc: Document, scope: RawTopic, state: BoardPreferenc
   }
   if (state.displayOpen) {
     // What a card shows. Each choice is saved in the file as one undo step; only what differs from the default is stored.
-    const panel = div(root, 'display');
-    const choice = <T,>(label: string, items: [string, T, boolean][], pick: (value: T) => void, toggle = false) => {
-      const row = div(panel, 'choice');
-      div(row, 'choicename', label);
-      const group = div(row, 'modes');
-      group.setAttribute('role', 'group');
-      group.setAttribute('aria-label', label);
-      for (const [name, value, on] of items) {
-        const b = button(group, name, () => pick(value));
-        b.setAttribute('aria-pressed', String(on));
-        b.title = label + ' · ' + name;
-        if (toggle) b.dataset.toggle = 'true';
-      }
-    };
-    const fieldLabels: Record<CardField, string> = { subtasks: 'Subtasks', note: 'Note', priority: 'Priority', progress: 'Progress' };
-    // A field is on unless it is switched off (Compact leaves out Subtasks and Note whatever is chosen).
-    choice('On cards', CARD_FIELDS.filter(f => f !== 'subtasks' || display.subtasks === 'inside').map(f => [fieldLabels[f], f, !display.hidden.includes(f)] as [string, CardField, boolean]),
-      f => hooks.show({ hidden: display.hidden.includes(f) ? display.hidden.filter(x => x !== f) : [...display.hidden, f] }), true);
-    choice('Subtasks', [['Inside', 'inside', display.subtasks === 'inside'], ['Cards', 'cards', display.subtasks === 'cards']] as [string, Subtasks, boolean][], subtasks => hooks.show({ subtasks }));
-    choice('Cards', [['Normal', false, !display.compact], ['Compact', true, display.compact]], compact => hooks.show({ compact }));
-    // Subtask cards are all drawn: there is no list inside a card to fold.
-    if (display.subtasks === 'inside') choice('Done subtasks', [['Fold', false, !display.showDone], ['Show', true, display.showDone]], showDone => hooks.show({ showDone }));
+    drawDisplayPanel(root, display, { fields: CARD_FIELDS, subtasks: true, done: true }, hooks.show);
   }
   referenceLines(cards, root, scope, scope.id);
 

@@ -15,13 +15,13 @@ import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
 import { BoardDrag, type DragMarks, clearCells, markCell } from '../board/drag';
 import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
-import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
+import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
 import { type CandidateFilter, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintColumns, sprintRows, sprintTally } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint } from '../sprint/drop';
 import { type SubContext, drawSprintCard, drawSprintRecord } from '../cards/sprintcard';
-import { DEFAULT_DISPLAY } from '../board/display';
+import { drawDisplayPanel } from '../cards/displaypanel';
 import { drawPhoneCard } from '../cards/phonecard';
 import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '../sprint/phonelist';
 import { takesStatus } from '../viewmenu';
@@ -117,11 +117,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly listTop = new Map<string, number>();
   /** A phone: the boxes whose Done group is open. */
   private readonly doneOpen = new Set<string>();
-  /** The cards and tasks whose "N done" line is open, and the tasks folded or opened by hand (this session only, like the filters). */
-  private readonly subDone = new Set<string>();
+  /** The tasks folded or opened by hand (this session only, like the filters). Whether a list's "N done" line is open is in the file (Display). */
   private readonly subOpen = new Map<string, boolean>();
-  /** How the cards list their tasks, made once for each layout. */
-  private subCtx: SubContext = this.subs();
+  /** The boxes whose Display panel is open (this session only; the choices are in the file). */
+  private readonly displayOpen = new Set<string>();
+  /** How the cards of each box are drawn (its Display choices and what a click on a task does), made once for each layout. */
+  private readonly subCtx = new Map<string, SubContext>();
 
   constructor(private readonly host: ViewHost, private readonly fx: SprintBoxEffects) {
     this.drag = new BoardDrag(fx.container, (id, to) => {
@@ -161,18 +162,21 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.filters.clear();
     this.listTop.clear();
     this.doneOpen.clear();
-    this.subDone.clear();
     this.subOpen.clear();
+    this.displayOpen.clear();
+    this.subCtx.clear();
   }
 
-  /** How the cards of every box list their tasks now. A tick is the same status edit as a drag to another column. */
-  private subs(): SubContext {
+  /** How the cards of [box] are drawn now: its Display choices, from the file. A tick is the same status edit as a drag to another column. */
+  private subs(box: SprintBox): SubContext {
+    const display = boxDisplay(box.info);
     return {
-      display: { ...DEFAULT_DISPLAY, doneOpen: [...this.subDone] },
+      display,
       expanded: this.subOpen,
       hooks: {
         tick: (id, status) => { this.host.setStatusOf([id], tickedStatus(status)); },
-        fold: (parent) => { if (!this.subDone.delete(parent)) this.subDone.add(parent); this.fx.redraw(); },
+        // The "N done" line of a list: open or closed, kept in the file like the board's.
+        fold: (parent) => { this.host.setSprintBoxDisplay(box.topic.id, { doneOpen: display.doneOpen.includes(parent) ? display.doneOpen.filter((x) => x !== parent) : [...display.doneOpen, parent] }); },
         open: (id, open) => { this.subOpen.set(id, open); this.fx.redraw(); },
       },
     };
@@ -477,7 +481,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     // A box that is gone (deleted, or its file changed) keeps no session state.
     for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); }
     if (this.boxes.size === 0) return;
-    this.subCtx = this.subs();
+    this.subCtx.clear();
+    for (const b of this.boxes.values()) this.subCtx.set(b.topic.id, this.subs(b));
     const open = openSprints(sheet);
     const selected = new Set(this.host.selectedIds);
     const container = this.fx.container;
@@ -531,6 +536,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     else if (box.info.width !== null || adds) el.style.width = (box.info.width ?? DEFAULT_WIDTH) + (adds ? ADD_EXTRA : 0) + 'px';
     if (box.info.height !== null && !record) el.style.minHeight = box.info.height + 'px';
     if (folded) el.classList.add('fsb-folded');
+    if (box.info.compact) el.classList.add('fsb-compact');
     const head = part(el, 'fsb-head');
     const title = part(head, 'fs-titleline');
     if (record) {
@@ -566,7 +572,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       rows.className = 'fsb-rows';
       rows.setAttribute('aria-pressed', String(box.info.lanes));
       rows.title = 'One row for each main branch';
+      const display = button(title, 'Display', () => this.toggleDisplay(id));
+      display.className = 'fsb-display';
+      display.setAttribute('aria-pressed', String(this.displayOpen.has(id)));
+      display.title = 'What the cards show';
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
+      // What a card shows: the board's Display choices that Sprint cards have, kept in the box (one undo step each).
+      if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress'], subtasks: false, done: true }, (change) => this.host.setSprintBoxDisplay(id, change));
       if (open[0]?.id === sprint.id && sprint.end < today()) part(head, 'fs-late', 'Past its end date.');
       if (adds) this.drawAdd(body, sheet, box);
       this.drawColumns(main, sheet, box, sprint, selected);
@@ -617,7 +629,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const list = part(el, 'fsp-list');
       const groups = phoneGroups(sprintColumns(sheet, sprint.id), this.doneOpen.has(id));
       if (groups.length === 0) part(list, 'fsp-empty', 'No cards yet.');
-      const root = sheet.rootTopic, subs = this.subs();
+      const root = sheet.rootTopic, subs = this.subCtx.get(id)!;
       for (const g of groups) {
         const head = part(list, 'fsp-group');
         head.dataset.status = g.status;
@@ -649,6 +661,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const tick = (e.target as Element).closest<HTMLElement>('.fsp-tick');
     const id = tick?.dataset.tick, status = tick?.closest<HTMLElement>('.fsp-card')?.dataset.status as Status | undefined;
     if (id && status) this.host.setStatusOf([id], tickedStatus(status));
+  }
+
+  private toggleDisplay(id: string): void {
+    if (!this.displayOpen.delete(id)) this.displayOpen.add(id);
+    this.fx.redraw();
   }
 
   private toggleAdd(id: string): void {
@@ -732,7 +749,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   private drawCard(parent: HTMLElement, c: SprintCard, box: string, selected: Set<string>): void {
-    const card = drawSprintCard(parent, c, this.fx.colours, undefined, this.subCtx);
+    const card = drawSprintCard(parent, c, this.fx.colours, undefined, this.subCtx.get(box));
     card.setAttribute('aria-pressed', String(selected.has(c.topic.id)));
     this.cards.set(c.topic.id, box);
   }

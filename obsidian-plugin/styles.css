@@ -603,6 +603,19 @@ body {
   .fsb .fs-sublist button.fs-subtick, .fsb .fs-sublist button.fs-subarrow { width: 44px; height: 44px; margin: -13px -13px -13px -13px; }
   .fsb .fs-sublist button.fs-subdone { min-height: 44px; }
 }
+/* The Display panel of a Sprint box (src/cards/displaypanel.ts, the board's own drawing): the board's look inside the box. */
+.fsb .fk-display { --fk-line: var(--fb-line); --fk-soft: var(--fb-soft); display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px 0 2px; border-top: 1px solid var(--fb-line); cursor: default; font-size: 12px; }
+.fsb .fk-choice { display: flex; align-items: center; gap: 10px; }
+.fsb .fk-choicename { flex: none; width: 96px; color: var(--forma-text-muted); }
+.fsb .fk-modes { display: flex; padding: 3px; background: var(--fb-soft); border-radius: 8px; }
+.fsb .fk-modes button { height: 26px; padding: 0 9px; border: 0; border-radius: 5px; font: 500 12px/1.2 var(--forma-font-interface); }
+.fsb .fk-modes button[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-base); box-shadow: 0 1px 4px #0002; }
+.fsb-display[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-soft); }
+.fsb-display::after { content: ' ▾'; margin-left: 4px; }
+/* Compact cards: a one-line title, no task list (the Display choice). */
+.fs-compact .fs-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fsb-compact .fs-card { padding-top: 5px; padding-bottom: 5px; }
+.fsb-compact .fs-foot { margin-top: 2px; }
 /* The tasks listed under a Sprint card (src/cards/sprintcard.ts): an arrow, a tick or a dot, and the title; indented by --fs-depth. */
 .fs-sublist { margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--fb-line); cursor: default; }
 .fs-sub { display: flex; align-items: flex-start; gap: 4px; padding-left: calc(var(--fs-depth, 0) * 14px); font-size: 12px; font-weight: 400; color: var(--forma-text-muted); }
