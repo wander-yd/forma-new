@@ -24,6 +24,7 @@ import { readMarkdown } from './note/markdown';
 import { remapKept } from './note/keep';
 import { blocksToHtml } from './note/tohtml';
 import { stripLineIds } from './note/syntax/lineid';
+import { FILE_KEY, hasFileKey, pictureLine } from './attach/free';
 
 type Json = Record<string, unknown>;
 
@@ -43,6 +44,19 @@ export interface Clip {
 
 /** Is [t], one of [clip]'s topics, a note box (copied as its whole text)? */
 const clipNote = (clip: Clip, t: RawTopic): boolean => (clip.notes ? clip.notes.includes(t.id) : isNoteBox(t, true));
+
+/**
+ * A pasted Node whose whole title is one picture embed (a picture cut out of a note, or copied as its line) is a picture
+ * Node (attach/free.ts childPicture), which shows the picture; without the mark it would show the raw ![[...]] text.
+ * Only a Node with no child Nodes, no note text and no mark yet is marked: anything else stays a plain Node.
+ */
+function markPictures(topics: RawTopic[]): void {
+  for (const top of topics) {
+    for (const t of walk(top)) {
+      if (!hasFileKey(t) && !t.notes && attached(t).length === 0 && pictureLine(t.title ?? '')) t[FILE_KEY] = {};
+    }
+  }
+}
 
 /** Every topic below [t] (itself included): attached, detached and summary topics. */
 export function* walk(t: RawTopic): Generator<RawTopic> {
@@ -180,6 +194,7 @@ export function paste(sheet: RawSheet, ids: string[], clip: Clip): string[] {
     const target = pasteParent(root, sel);
     const fresh = materialize(clip, sheet);
     if (fresh.topics.length === 0) continue;
+    markPictures(fresh.topics);
     target.children ??= {};
     target.children.attached ??= [];
     target.children.attached.push(...fresh.topics);

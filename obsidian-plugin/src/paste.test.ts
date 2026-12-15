@@ -7,6 +7,7 @@ import {
   copyTopics, cut, duplicate, paste, materialize, topLevelSelection, pasteParent,
   clipToText, textToClip, TopicClipboard, walk, pasteFloating, DUPLICATE_FLOATING_OFFSET,
 } from './paste';
+import { childPicture, hasFileKey } from './attach/free';
 
 function sheet(): RawSheet {
   // root
@@ -261,3 +262,21 @@ console.log('ok - cut keeps ids');
   assert.equal(out.topics[1].title, 'Trip');
 }
 console.log('ok - copies drop line ids of notes only');
+
+// A picture line pasted under a Node (Ctrl+X of a picture in a note box, then paste on a Node) is a picture Node that
+// shows the picture, not a Node whose title is the raw ![[...]] text. Other lines stay plain Nodes.
+{
+  const s = sheet();
+  const [pic] = paste(s, ['b'], textToClip('![[Pasted image 1.png|157x262]]')).map((id) => findTopic(s.rootTopic, id)!);
+  assert.ok(childPicture(pic), 'a line that is only a picture becomes a picture Node');
+  assert.equal(pic.title, '![[Pasted image 1.png|157x262]]');
+  // A list (an outline) with a picture line in it: only that line is a picture Node.
+  const [list] = paste(s, ['b'], textToClip('- Trip\n  - ![[a.png]]\n  - words ![[a.png]] more')).map((id) => findTopic(s.rootTopic, id)!);
+  const [leaf, mixed] = attached(list);
+  assert.ok(childPicture(leaf), 'a picture line in an outline is a picture Node');
+  assert.ok(!hasFileKey(mixed) && !hasFileKey(list), 'a line with words, or one with children, is a plain Node');
+  // A copy of that Node pasted again is still a picture Node.
+  const again = paste(s, ['c'], copyTopics(s, [pic.id])).map((id) => findTopic(s.rootTopic, id)!);
+  assert.ok(childPicture(again[0]), 'a copy of it shows the picture too');
+}
+console.log('ok - a pasted picture line becomes a picture Node');
