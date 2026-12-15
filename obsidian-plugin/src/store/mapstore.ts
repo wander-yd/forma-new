@@ -635,16 +635,19 @@ export class FileSaver implements Saver {
     const what = free
       ? `${nameOf(path)} (this map under an earlier name, brought back by sync) is merged into ${name}`
       : `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in`;
-    if (r.clashes.length) {
+    if (r.clashes.length && !(free && later === 'theirs')) {
       this.tell(this.path, `${what}.${clashNote(r.clashes, lost, later)}`);
       return;
     }
+    const note = r.clashes.length ? clashNote(r.clashes, lost, later) : '';
+    // An old-name file whose side won every clash is all in the map now (and this map's own side is in Forma's copy):
+    // it goes to the trash like a clean merge, so no third file with the same central Node is left behind.
     if (free && !free()) {
-      this.tell(this.path, `${what}; it is open, so it stays.`);
+      this.tell(this.path, `${what}; it is open, so it stays.${note}`);
       return;
     }
     const gone = this.files.trash ? await this.files.trash(path).then(() => true, () => false) : false;
-    this.tell(this.path, `${what}${gone ? ' and moved to the trash' : '; it can be deleted'}.`);
+    this.tell(this.path, `${what}${gone ? ' and moved to the trash' : '; it can be deleted'}.${note}`);
   }
 
   /**

@@ -178,16 +178,37 @@ async function run(): Promise<void> {
     stores.changedOutside('Life.forma');
     await settle(store);
     assert.equal(titleOf(fileDoc(files, 'Trip.forma'), 'a'), 'A from the phone', 'the later one');
-    assert.ok(files.data.has('Life.forma') || [...files.data.keys()].some((p) => p.includes('(conflict')), 'the side that lost is kept');
-    assert.deepEqual(files.trashed, []);
+    const copy = 'Trip (conflict 2026-12-15 1312).forma';
+    assert.equal(titleOf(fileDoc(files, copy), 'a'), 'A typed here', 'the side that lost is kept in a copy');
+    assert.deepEqual(files.trashed, ['Life.forma'], 'Life.forma is all in Trip.forma now: no third file is left');
     assert.ok(told.some((m) => m.includes('Life.forma') && m.includes('A from the phone')), told.join(' | '));
     stores.release(store);
     await settle(store);
     const before = files.writes.length;
     const again = await opened('Trip.forma', () => {}, files);
+    assert.equal(files.writes.length, before, 'Forma\'s own copy is not merged on the next open');
+    void again;
+  }
+
+  // FN11 with FS13, the other way: the edit here is the later one. Trip keeps it, and Life.forma (the side that lost)
+  // stays as it is; it is not merged again on the next open (its save id is in Trip's chain).
+  {
+    const { files, stores, store, old } = await renamed();
+    files.at = 1;
+    files.saveOn('phone1', old, setTitle('a', 'A from the phone'), 'Life.forma');
+    store.edit(retitle('a', 'A typed here'));
+    await settle(store);
+    stores.changedOutside('Life.forma');
+    await settle(store);
+    assert.equal(titleOf(fileDoc(files, 'Trip.forma'), 'a'), 'A typed here');
+    assert.ok(files.data.has('Life.forma'), 'the side that lost stays');
+    assert.deepEqual(files.trashed, []);
+    stores.release(store);
+    await settle(store);
+    const before = files.writes.length;
+    await opened('Trip.forma', () => {}, files);
     assert.equal(files.writes.length, before, 'not merged again');
     assert.deepEqual(files.trashed, []);
-    void again;
   }
 
   // A copy made on purpose (Obsidian's Make a copy): same central Node, its own name in no list. Left alone both ways,
