@@ -4,6 +4,8 @@
 
 import { EditorView } from 'prosemirror-view';
 import { FORMAT_BUTTONS, formatAt } from './pm/format';
+import { FILLS, Fill, fillLabel } from './fill';
+import { highlightColourAt, highlightValueAt, lastHighlight, rememberHighlight, setHighlight } from './pm/selection-tools';
 import type { PickKind } from '../ui/pick-files';
 
 export interface FormatBarActions {
@@ -17,6 +19,9 @@ export interface FormatBarActions {
 
 export class FormatBar {
   readonly dom: HTMLElement;
+  /** The colours (▾): a row above the bar, made when first opened. */
+  private row: HTMLElement | null = null;
+  private swatch: HTMLElement | null = null;
   private buttons: { el: HTMLButtonElement; on?: (f: ReturnType<typeof formatAt>) => boolean }[] = [];
 
   /** [ids]: only these buttons (the quick capture's short bar); all of them when left out. */
@@ -39,16 +44,75 @@ export class FormatBar {
       el.addEventListener('mousedown', (e) => e.preventDefault());
       el.addEventListener('click', () => {
         if (b.run) b.run(view.state, view.dispatch, view);
+        else if (b.id === 'colours') this.toggleColours();
         else if (b.id === 'link') actions.link?.();
         else if (b.id === 'table') actions.table?.();
         else if (b.pick) actions.attach?.(b.pick);
         if (b.id !== 'link') view.focus();
         this.update();
       });
+      if (b.id === 'highlight') {
+        // The colour 🖍 uses now, as a dot on the button.
+        this.swatch = doc.createElement('span');
+        this.swatch.className = 'fn-sw';
+        el.appendChild(this.swatch);
+      }
+      if (b.id === 'colours') el.setAttribute('aria-expanded', 'false');
       this.dom.appendChild(el);
       this.buttons.push({ el, on: b.on });
     }
     this.update();
+  }
+
+  /** ▾: opens the colour row above the bar, or closes it. */
+  private toggleColours(): void {
+    if (this.row && !this.row.hidden) return this.closeColours();
+    const doc = this.view.dom.ownerDocument;
+    if (!this.row) {
+      this.row = doc.createElement('div');
+      this.row.className = 'fn-hl-row';
+      this.row.setAttribute('role', 'group');
+      this.row.setAttribute('aria-label', 'Highlight colours');
+      const pick = (f: Fill | null): void => {
+        if (f) rememberHighlight(f);
+        setHighlight(f)(this.view.state, this.view.dispatch, this.view);
+        this.closeColours();
+        this.view.focus();
+        this.update();
+      };
+      for (const f of FILLS) {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.tabIndex = -1;
+        b.className = 'fn-hl-sw fn-sw';
+        b.dataset.fill = f;
+        b.setAttribute('aria-label', fillLabel(f));
+        b.addEventListener('mousedown', (e) => e.preventDefault());
+        b.addEventListener('click', () => pick(f));
+        this.row.appendChild(b);
+      }
+      const none = doc.createElement('button');
+      none.type = 'button';
+      none.tabIndex = -1;
+      none.className = 'fn-hl-none';
+      none.textContent = 'No colour';
+      none.addEventListener('mousedown', (e) => e.preventDefault());
+      none.addEventListener('click', () => pick(null));
+      this.row.appendChild(none);
+    }
+    for (const b of this.row.querySelectorAll<HTMLElement>('.fn-hl-sw')) b.classList.toggle('fn-on', b.dataset.fill === highlightColourAt(this.view.state));
+    this.dom.before(this.row);
+    this.row.hidden = false;
+    this.setExpanded(true);
+  }
+
+  closeColours(): void {
+    if (this.row) this.row.hidden = true;
+    this.setExpanded(false);
+  }
+
+  private setExpanded(on: boolean): void {
+    this.dom.querySelector('[data-format="colours"]')?.setAttribute('aria-expanded', on ? 'true' : 'false');
   }
 
   /** Lights the buttons for what is on at the caret. */
@@ -58,6 +122,11 @@ export class FormatBar {
       const on = !!b.on?.(f);
       b.el.classList.toggle('fn-on', on);
       b.el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (this.swatch) {
+      const now = highlightValueAt(this.view.state) ?? lastHighlight() ?? 'yellow';
+      if (FILLS.includes(now as Fill)) { this.swatch.dataset.fill = now; this.swatch.style.background = ''; }
+      else { delete this.swatch.dataset.fill; this.swatch.style.background = now; }
     }
     const h = this.buttons.find((b) => b.el.dataset.format === 'heading');
     if (h) h.el.textContent = f.heading > 0 ? `H${f.heading}` : 'H';
