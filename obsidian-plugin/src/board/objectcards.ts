@@ -2,7 +2,7 @@
 import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { addChild, contains, floatTopic, moveTopic, parentOf } from '../edit';
-import { type Status, STATUSES, isLane, isLeafTask, isReference, rolledStatus, setManual, setStatus, taskOf, today } from './model';
+import { type Status, STATUSES, isLane, isLeafTask, isReference, laneFlagOf, rolledStatus, setManual, setStatus, taskOf, today } from './model';
 import { displayOf } from './display';
 import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } from './projection';
 import { insertAt, preserveSourceOrder, writeCard } from './cards';
@@ -124,9 +124,12 @@ export function canNestCard(root: RawTopic, scopeId: string, id: string, ontoId:
   if (!scope || !t || !onto || t === scope || onto === scope || t === onto) return false;
   if (!contains(scope, id) || !contains(scope, ontoId) || contains(t, ontoId) || attached(onto).includes(t)) return false;
   if (isReference(onto) || taskOf(onto).hidden || hasFileKey(onto) || isNoteAt(root, ontoId) || isSprintBox(onto) || displayOf(onto).open) return false;
-  // A Node right under the board's Node may be a lane: a row, not a card.
+  // A Node right under the board's Node may be a lane: a row, not a card. A card of Direct tasks that gets its first
+  // task would turn into a lane while lanes are shown (unless it is shown as a card by hand), so it takes none.
   const up = parentOf(root, ontoId);
-  if (up?.parent === scope && grouping !== 'none' && isLane(onto, grouping === 'all')) return false;
+  if (up?.parent === scope && grouping !== 'none') {
+    if (isLane(onto, grouping === 'all') || (isLeafTask(onto) && laneFlagOf(onto) !== false)) return false;
+  }
   // Every Node between the board's Node and the target is drawn on this board as a card or a row (nothing hidden or
   // reference above it, no note box, Sprint box or board of its own).
   for (let at = up; at && at.parent !== scope; at = parentOf(root, at.parent.id)) {

@@ -738,25 +738,30 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    * after it).
    */
   private nestTarget(source: HTMLElement, at: Element, y: number): HTMLElement | null {
-    const card = at.closest<HTMLElement>(CARD);
     const root = this.host.doc?.sheets[0].rootTopic;
-    const id = idOf(card), from = idOf(source);
-    if (!card || !root || !id || !from || card === source || source.contains(card) || scopeOf(card) !== this.dragScope) return null;
-    const r = card.getBoundingClientRect();
-    const edge = Math.min(r.height / 4, 10);
-    if (y < r.top + edge || y > r.bottom - edge) return null;
-    // Asked on every move: the answer is kept for the rest of this drag.
-    const key = from + '|' + id;
-    let fits = this.nestFits.get(key);
-    if (fits === undefined) {
-      const t = findTopic(root, this.dragScope);
-      const display = t ? displayOf(t) : null;
-      // A card that lists no subtasks (the Subtasks field off) would hide what is let go on it.
-      fits = !!display && (display.subtasks === 'cards' || fieldShown(display, 'subtasks'))
-        && canNestCard(root, this.dragScope, from, id, display.grouping);
-      this.nestFits.set(key, fits);
+    const from = idOf(source);
+    const t = root ? findTopic(root, this.dragScope) : null;
+    const display = t ? displayOf(t) : null;
+    // A card that lists no subtasks (the Subtasks field off) would hide what is let go on it.
+    if (!root || !from || !display || (display.subtasks === 'inside' && !fieldShown(display, 'subtasks'))) return null;
+    // The innermost card under the pointer that takes it, going outwards (a picture subtask is no target: its card is).
+    for (let card = at.closest<HTMLElement>(CARD); card; card = card.parentElement?.closest<HTMLElement>(CARD) ?? null) {
+      const id = idOf(card);
+      if (!id || scopeOf(card) !== this.dragScope) return null;
+      if (card === source || source.contains(card)) continue;
+      const r = card.getBoundingClientRect();
+      const edge = Math.min(r.height / 4, 10);
+      if (y < r.top + edge || y > r.bottom - edge) continue;
+      // Asked on every move: the answer is kept for the rest of this drag.
+      const key = from + '|' + id;
+      let fits = this.nestFits.get(key);
+      if (fits === undefined) {
+        fits = canNestCard(root, this.dragScope, from, id, display.grouping);
+        this.nestFits.set(key, fits);
+      }
+      if (fits) return card;
     }
-    return fits ? card : null;
+    return null;
   }
 
   /** Card or subtask [id] let go on card [onto] after resting there: its subtask now, as one undo step; the board keeps its corner. */
@@ -768,9 +773,16 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!t) return;
     const was = this.fx.corner(scope);
     let moved = false;
-    // The card it goes into is drawn open, so the new subtask shows (a subtask's own list starts folded).
-    this.preferences.get(scope)?.expanded.set(onto, true);
+    const expanded = this.preferences.get(scope)?.expanded;
+    const open = expanded?.get(onto);
+    // The card it goes into is drawn open, so the new subtask shows (a subtask's own list starts folded). Set before the
+    // change, which draws the board; put back if nothing moved.
+    expanded?.set(onto, true);
     this.host.change(() => { const next = nestCard(root, scope, id, onto, displayOf(t).grouping); moved = next !== null; return next; });
+    if (!moved) {
+      if (open === undefined) expanded?.delete(onto);
+      else expanded?.set(onto, open);
+    }
     if (moved && was) this.fx.pin(scope, was.x, was.y);
   }
 

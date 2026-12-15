@@ -1360,6 +1360,20 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.keyboard.press('Control+z');
     same(await m(() => map.current()), start, 'one undo');
 
+    // Once lit, a small shake on the card keeps the light; moving off it before letting go drops in the cell instead.
+    const cr = await card('criteria').boundingBox();
+    let shaken = null;
+    await drag(card('read'), card('criteria'), async () => {
+      await page.waitForTimeout(600);
+      await page.mouse.move(cr.x + cr.width / 2 + 3, cr.y + cr.height / 2 + 2);
+      await page.mouse.move(cr.x + cr.width / 2 - 2, cr.y + cr.height / 2 + 4);
+      shaken = await lit(card('criteria'));
+      await page.mouse.up();
+    });
+    same(shaken, [true, 'Make subtask of Define criteria'], 'a small shake keeps the light');
+    same(await children('criteria'), ['Read papers'], 'and the drop nests');
+    await page.keyboard.press('Control+z');
+
     // Let go without resting: a normal move in the cell, no subtask.
     await drag(card('read'), card('criteria'));
     same(await children('criteria'), [], 'no rest, no subtask');

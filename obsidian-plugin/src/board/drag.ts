@@ -77,7 +77,9 @@ export class BoardDrag {
     pane.addEventListener('pointerup', e => {
       const p = this.press;
       if (!p || p.id !== e.pointerId) return;
-      const onto = this.ghost && this.armed ? this.idOf(this.armed) : undefined;
+      // A lit card takes the drop only if the pointer is still on it when it lets go (a finger may skid off as it lifts).
+      const lit = this.ghost && this.armed && this.onArmed(e.clientX, e.clientY);
+      const onto = lit ? this.idOf(this.armed) : undefined;
       const dest = this.ghost && !onto && this.target(e.clientX, e.clientY);
       const taken = !!this.ghost && this.taken(e.clientX, e.clientY, !dest);
       const leaves = !!this.ghost && !dest && !taken && this.leaves(e.clientX, e.clientY);
@@ -145,8 +147,8 @@ export class BoardDrag {
       if (this.marks.edgeScroll) this.frame = window.requestAnimationFrame(() => this.scroll());
     }
     this.ghost.style.transform = 'translate(' + (this.x + 12) + 'px,' + (this.y + 12) + 'px)';
-    const at = this.pane.ownerDocument.elementFromPoint(this.x, this.y);
-    this.rest(at && this.pane.contains(at) ? this.marks.nestTarget?.(p.card, at, this.y) ?? null : null);
+    // A lit card stays lit while the pointer is anywhere on it (its label makes it taller, so its middle moves).
+    this.rest(this.onArmed(this.x, this.y) ? this.armed : this.marks.nestTarget ? this.nestAt(this.x, this.y) : null);
     if (this.armed) {
       this.ghost.classList.remove(this.marks.prefix + '-ghost-out');
       return;
@@ -160,6 +162,19 @@ export class BoardDrag {
    * The pointer is over card [card] that could take the carried card (or over none): a new card, or a move of 8 px or
    * more on the same one before it lit up, starts the rest timer again; another card puts out the old light.
    */
+  /** Is client point ([x], [y]) on the lit card? */
+  private onArmed(x: number, y: number): boolean {
+    const at = this.pane.ownerDocument.elementFromPoint(x, y);
+    return !!this.armed && !!at && this.armed.contains(at);
+  }
+
+  /** The card under client point ([x], [y]) that the carried card could go into, or null. */
+  private nestAt(x: number, y: number): HTMLElement | null {
+    const at = this.pane.ownerDocument.elementFromPoint(x, y);
+    const source = this.press?.card;
+    return at && source && this.pane.contains(at) ? this.marks.nestTarget?.(source, at, y) ?? null : null;
+  }
+
   private rest(card: HTMLElement | null): void {
     // The same card: the light stays; the timer starts again if the pointer moved on (a slow pass is no rest).
     const still = Math.hypot(this.x - this.restX, this.y - this.restY) < 8;
@@ -175,7 +190,7 @@ export class BoardDrag {
     }
     if (!card) return;
     this.restTimer = window.setTimeout(() => {
-      if (this.resting !== card || !this.ghost || !card.isConnected) return;
+      if (this.resting !== card || !this.ghost || !card.isConnected || Math.hypot(this.x - this.restX, this.y - this.restY) >= 8) return;
       this.armed = card;
       this.clearTarget();
       card.classList.add(this.marks.prefix + '-onto');
@@ -201,7 +216,7 @@ export class BoardDrag {
     const dx = step(this.x, r.left, r.right), dy = step(this.y, r.top, r.bottom);
     if (dx || dy) {
       this.pane.scrollBy(dx, dy);
-      this.target(this.x, this.y);
+      if (!this.armed) this.target(this.x, this.y);
     }
     this.frame = window.requestAnimationFrame(() => this.scroll());
   }

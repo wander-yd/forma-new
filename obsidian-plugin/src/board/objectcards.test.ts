@@ -505,7 +505,14 @@ console.log('ok - object board cards');
   assert.equal(nestCard(two, 'project', 'read', 'psyc'), null, 'a card of a board inside this one');
   delete findTopic(two, 'search')!.formaKanban;
   assert.equal(JSON.stringify(two), before, 'a refused drop writes nothing');
+  // A card of Direct tasks would turn into a lane with a task: refused while lanes are shown, unless shown as a card by hand.
+  const three = make();
+  assert.equal(nestCard(three, 'project', 'read', 'contact'), null, 'a Direct card would become a lane');
+  findTopic(three, 'contact')!.formaTask = { lane: false };
+  assert.equal(nestCard(three, 'project', 'read', 'contact'), 'read', 'shown as a card by hand, it stays a card');
   // Lanes None: a Node under the board's Node is a card and takes subtasks.
   assert.equal(nestCard(two, 'project', 'draft', 'review', 'none'), 'draft');
+  assert.equal(nestCard(two, 'project', 'read', 'ethics', 'none'), null, 'still not onto reference material');
+  assert.equal(nestCard(two, 'project', 'criteria', 'draft', 'none'), 'criteria');
   console.log('ok - a card let go on another card is its subtask');
 }
