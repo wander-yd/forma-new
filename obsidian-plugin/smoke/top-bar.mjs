@@ -117,6 +117,7 @@ export async function topBarChecks({ part, open, ok, same }) {
     const unfold = await page.locator('[data-top="unfold"]').boundingBox();
     await page.mouse.click(unfold.x + unfold.width / 2, unfold.y + unfold.height / 2); await settle();
     same(await bar(page).isVisible(), true, 'it shows again');
+    same(await focused(page), true, 'and the note is still typed in');
     same(await m(() => map.viewport()), typing, 'showing moves nothing');
 
     // A narrow window: the buttons that do not fit go behind ⋯, the bar stays one row, nothing moves.
@@ -130,9 +131,14 @@ export async function topBarChecks({ part, open, ok, same }) {
     same(narrow.h, h, 'the bar is the same height when narrow (one row)');
     same(narrow.fits, true, 'what stays fits');
     same([narrow.more, narrow.file, narrow.bold, narrow.search], [true, false, true, true], 'the file button is behind ⋯, B stays');
+    same(await focused(page), true, 'narrow: the note keeps the focus');
     await click(page, 'more'); await settle();
+    same(await focused(page), true, 'the ⋯ menu opens without taking the focus');
     ok((await page.locator('.fn-top-item').allTextContents()).includes('File'), 'the ⋯ menu lists the hidden File button');
+    // Escape closes the menu and nothing else: the note is still typed in.
     await page.keyboard.press('Escape'); await settle();
+    same(await page.locator('.fn-top-menu:visible').count(), 0, 'Escape closes the ⋯ menu');
+    same(await focused(page), true, '…and the note stays open');
     await page.setViewportSize({ width: 1200, height: 800 }); await settle();
     same(await page.evaluate(() => { const e = document.querySelector('.fn-top [data-top="file"]'); return !!e && e.offsetParent !== null; }), true, 'wide again: the file button is back');
     await page.close();

@@ -1,7 +1,7 @@
 // The format bar fixed at the top of the Forma space (design top-toolbar.md, T1; OneNote's Home ribbon): undo and redo, the
 // Style box, B I U S, the highlight with its colours, lists and indents, link, table, picture and file, and at the right
 // end Recentre, Search and the fold. It floats over the top of the space and never pushes it, so opening, folding or
-// resizing it moves nothing. Desktop and tablet only (a phone has the format bar above its keyboard).
+// resizing it moves nothing. Desktop only: a phone or tablet types its notes in the note page, with a format bar above the keyboard.
 //
 // The buttons work on whatever note editor has the keys (a note box, a board card, a Sprint subtask: all NoteEditor); with
 // none (a Node title is a plain text box, or nothing is typed) they are grey, and undo, redo, Recentre and Search still
@@ -81,6 +81,13 @@ export class TopBar {
   private resizer: ResizeObserver | null = null;
   private wasShown = false;
   private anchor: HTMLElement | null = null;
+  /** Escape closes the open menu and nothing else (the note stays open). */
+  private readonly escape = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || this.menu.hidden) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.closeMenu();
+  };
   private readonly away = (e: Event): void => {
     if (!this.menu.hidden && !this.dom.contains(e.target as Node) && !this.menu.contains(e.target as Node)) this.closeMenu();
   };
@@ -196,12 +203,14 @@ export class TopBar {
 
     // Folded: one small button at the top right shows the bar again.
     this.expand = pill(el, { right: '104px', top: '8px', padding: '0', display: 'none' });
-    const open = iconButton(host.platform.icon, 'chevron-down', 'Show format toolbar', () => this.setFolded(false), false);
+    // (A press on it keeps the text being typed: the bar can be shown again in the middle of a note.)
+    const open = iconButton(host.platform.icon, 'chevron-down', 'Show format toolbar', () => this.setFolded(false));
     open.style.width = '44px';
     open.dataset.top = 'unfold';
     this.expand.append(open);
 
     doc.addEventListener('pointerdown', this.away, true);
+    doc.addEventListener('keydown', this.escape, true);
     if (typeof ResizeObserver !== 'undefined') {
       this.resizer = new ResizeObserver(() => { if (this.wasShown) this.fit(); });
       this.resizer.observe(this.dom);
@@ -229,6 +238,7 @@ export class TopBar {
 
   destroy(): void {
     this.doc.removeEventListener('pointerdown', this.away, true);
+    this.doc.removeEventListener('keydown', this.escape, true);
     this.resizer?.disconnect();
     this.unwatch?.();
     this.dom.remove();

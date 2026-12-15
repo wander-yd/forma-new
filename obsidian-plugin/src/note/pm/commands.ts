@@ -334,7 +334,8 @@ export function setHeading(level: number): Command {
           if (n.type === nodes.heading) reshape(tr, l.pos, nodes.paragraph, { depth: 0, src: null });
         } else if (!(n.type === nodes.heading && n.attrs.level === level)) reshape(tr, l.pos, nodes.heading, { level, src: null });
       }
-      dispatch(step(tr).scrollIntoView());
+      // Nothing to change (the style is the line's already): no empty undo step.
+      if (tr.docChanged) dispatch(step(tr).scrollIntoView());
     }
     return true;
   };

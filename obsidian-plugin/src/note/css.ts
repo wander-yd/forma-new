@@ -156,7 +156,7 @@ ${fillCss()}
 .fn-top-menu .fn-palette button.fn-sw { width: 26px; height: 26px; margin: 0; padding: 0; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 5px; cursor: pointer; }
 .fn-top-menu .fn-palette button.fn-sw.fn-on { outline: 2px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: 1px; }
 .fn-top-menu .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; padding: 4px 9px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-/* A tablet: a finger is 44 px (the phone has no such bar). */
+/* A touch screen on a desktop (a touch laptop): a finger is 44 px. */
 @media (pointer: coarse) { .fn-top { height: 44px; } .fn-top-btn, .fn-top-item { min-height: 44px; min-width: 44px; } .fn-top-style { min-width: 112px; } .fn-top-arrow { min-width: 28px; } }
 .fn-linkbox { position: absolute; z-index: 20; box-sizing: border-box; width: 340px; padding: 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
 .fn-lb-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }

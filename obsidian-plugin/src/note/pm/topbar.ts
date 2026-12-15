@@ -71,5 +71,5 @@ export const TOP_BUTTONS: readonly TopButton[] = [
   { id: 'file', label: 'File', icon: 'paperclip', group: 'insert' },
 ];
 
-/** Buttons that go behind "⋯" when the bar is narrow, the first to go first (design: attachments, link, table, indents). */
-export const DROP_ORDER: readonly string[] = ['file', 'picture', 'table', 'link', 'indent', 'outdent', 'todo', 'num', 'bullet', 'clear', 'strike', 'highlight'];
+/** Buttons that go behind "⋯" when the bar is narrow, the first to go first (design: attachments, link, table, indents). The colours arrow goes just before the highlight it belongs to. */
+export const DROP_ORDER: readonly string[] = ['file', 'picture', 'table', 'link', 'indent', 'outdent', 'todo', 'num', 'bullet', 'clear', 'strike', 'colours', 'highlight'];
