@@ -77,7 +77,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
 /** Right-click on a card of a board inside the map: the shared items that act on the selection alone. */
 export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null): MenuEntry[] {
   const m: MenuEntry[] = [];
-  if (selectedIds.length === 1) m.push({ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, '-');
+  if (selectedIds.length === 1) m.push({ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, { title: 'Add subtask', icon: 'corner-down-right', cmd: { do: 'add-child' } }, '-');
   m.push(CUT, COPY, ...(selectedIds.length === 1 ? [COPY_LINK] : []), DUPLICATE, MOVE_TO, '-', DELETE);
   const st = statusMenu(root, selectedIds);
   const pr = priorityMenu(root, selectedIds);

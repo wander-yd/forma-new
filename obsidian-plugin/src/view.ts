@@ -1227,6 +1227,7 @@ export class XmindView extends FileView {
 
   private addChildTopic(): void {
     const id = this.host.selected;
+    if (id && this.localBoards.addSubtask(id)) return; // a card of a board: the new subtask is typed first
     if (id) this.host.change(() => addChild(this.host.doc!.sheets[0].rootTopic, id), true);
   }
 
@@ -1262,6 +1263,7 @@ export class XmindView extends FileView {
     } else if (this.localBoards.shows(this.host.selected) && !['Delete', 'Backspace'].includes(k)) {
       // A card takes the file Board's keys. Map structure keys and arrows have no meaning inside a board.
       if (['Enter', ' ', 'F2'].includes(k)) run = () => this.host.send({ do: 'edit' });
+      else if (k === 'Tab' && !e.shiftKey) run = () => this.addChildTopic(); // Add subtask: the new Node opens for typing
       else if (k !== 'Tab' && k !== '/' && !k.startsWith('Arrow')) return;
       else run = () => {};
     } else if (['Tab', 'Enter', ' ', 'F2', '/'].includes(k) && this.boxes.some(b => b.id === this.host.selected && b.panel)) {

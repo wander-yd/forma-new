@@ -16,7 +16,7 @@ import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, 
 import { type Status, canBeBoard, isLane, isLeafTask, setManual, setStatus, statusOf, today } from '../board/model';
 import { pinMap } from '../sprint/model';
 import { writeCard } from '../board/cards';
-import { DIRECT, addObjectCard, canDropIntoBoard, dragOutCard, dropNodesIntoBoard, moveObjectCard, reorderLane } from '../board/objectcards';
+import { DIRECT, addObjectCard, addSubtask, canDropIntoBoard, dragOutCard, dropNodesIntoBoard, moveObjectCard, reorderLane } from '../board/objectcards';
 import { BoardDrag, type Destination, type DragMarks, clearCells, markCell } from '../board/drag';
 import { dragCorner } from '../board/cornerresize';
 import { type BoardPreference, buildBoard, laneWidth } from '../board/inplace';
@@ -54,7 +54,8 @@ export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pa
 export interface BoardDrop { scope: string; row: string; status: Status; before: string | null }
 
 /** Where a card being written sits: over an existing card, or below the last card of a cell. */
-type Place = { id: string } | { scope: string; row: string; status: Status };
+/** [parent]: a subtask being typed under that card; it is in the file only once it has text. */
+type Place = { id: string } | { parent: string } | { scope: string; row: string; status: Status };
 
 const CARD = '[data-task],[data-sub]';
 const idOf = (el: Element | null | undefined): string | undefined => {
@@ -619,6 +620,14 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return true;
   }
 
+  /** Add subtask: opens an empty editor for a new child of the card [id]. False when [id] is not a card of a visible board. */
+  addSubtask(id: string): boolean {
+    if (!this.shown.has(id)) return false;
+    this.host.finishEditing?.(true);
+    if (this.shown.has(id)) this.write({ parent: id });
+    return true;
+  }
+
   private add(place: { scope: string; row: string; status: Status }): void {
     // Committing the previous draft rebuilds the cells. The new card is placed again by its ids.
     this.host.finishEditing?.(true);
@@ -627,7 +636,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   private anchor(place: Place): HTMLElement | null {
     const all = (selector: string) => Array.from(this.fx.container.querySelectorAll<HTMLElement>(selector));
-    if ('id' in place) return all(CARD).find(el => idOf(el) === place.id) ?? null;
+    if ('id' in place || 'parent' in place) return all(CARD).find(el => idOf(el) === ('id' in place ? place.id : place.parent)) ?? null;
     const row = all('[data-local-board]').find(el => el.dataset.localBoard === place.scope)
       ?.querySelectorAll<HTMLElement>('[data-row]');
     return Array.from(row ?? []).find(el => el.dataset.row === place.row)
@@ -663,6 +672,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       const now = this.host.doc?.sheets[0].rootTopic;
       if (!save || !now || text === initial || !text.trim()) return;
       if ('id' in place) return this.host.change(() => writeCard(now, place.id, text));
+      if ('parent' in place) return this.host.change(() => addSubtask(now, place.parent, text));
       const owner = findTopic(now, place.scope);
       const display = owner ? displayOf(owner) : undefined;
       if (display && this.active.has(place.scope)) {
