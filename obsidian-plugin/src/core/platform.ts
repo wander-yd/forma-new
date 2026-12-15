@@ -1,6 +1,6 @@
 // What Forma needs from the app it runs in: Obsidian today (src/obsidian/platform.ts), a browser or desktop app later.
 // Interfaces only, nothing here may come from Obsidian. The Daywheel's smaller DaywheelPlatform (planner/platform.ts)
-// is made of the same pieces. Step S1 of docs: a shared shape so the other steps (notices and icons, dialogs, links,
+// is made of the same pieces. Step S1 of the standalone plan (docs/progress.md): a shared shape so the other steps (notices and icons, dialogs, links,
 // theme, the map shell) can move onto it one by one; nothing reads it yet except the Obsidian adapter and its test.
 
 import type { Files } from './files';

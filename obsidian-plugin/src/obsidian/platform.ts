@@ -36,14 +36,17 @@ export interface ObsidianApi {
 export function fillMenu(menu: ObsidianMenu, items: MenuItem[]): void {
   for (const it of items) {
     if (it.separator) { menu.addSeparator(); continue; }
+    let flatten = false;
     menu.addItem((o) => {
       if (it.title !== undefined) o.setTitle(it.title);
       if (it.icon) o.setIcon(it.icon);
       if (it.checked !== undefined) o.setChecked(it.checked);
+      if (it.items?.length && o.setSubmenu) { fillMenu(o.setSubmenu(), it.items); if (it.disabled) o.setDisabled(true); return; }
+      if (it.items?.length) { flatten = true; o.setDisabled(true); return; } // no sub menus here: the title is a heading, children follow
       if (it.disabled) o.setDisabled(true);
-      if (it.items && o.setSubmenu) fillMenu(o.setSubmenu(), it.items);
-      else if (it.onClick) o.onClick(it.onClick);
+      if (it.onClick) o.onClick(it.onClick);
     });
+    if (flatten && it.items) fillMenu(menu, it.items);
   }
 }
 

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import type { MenuItem } from '../core/platform';
-import { fillMenu, obsidianPlatform, ObsidianMenu } from './platform';
+import { fillMenu, obsidianPlatform } from './platform';
+import type { ObsidianMenu } from './platform';
 
 const log: string[] = [];
 class FakeMenu implements ObsidianMenu {
-  constructor(private tag = 'm') {}
+  constructor(private tag = 'm', private subs = true) {}
   addItem(cb: (i: any) => unknown) {
     const t = this.tag;
     cb({
@@ -13,7 +14,7 @@ class FakeMenu implements ObsidianMenu {
       setChecked: (x: boolean) => log.push(`${t}:checked:${x}`),
       setDisabled: () => log.push(`${t}:disabled`),
       onClick: () => log.push(`${t}:click`),
-      setSubmenu: () => new FakeMenu('sub'),
+      ...(this.subs ? { setSubmenu: () => new FakeMenu('sub') } : {}),
     });
   }
   addSeparator() { log.push(`${this.tag}:sep`); }
@@ -27,6 +28,10 @@ const items: MenuItem[] = [
 ];
 fillMenu(new FakeMenu(), items);
 assert.deepEqual(log, ['m:title:A', 'm:icon:x', 'm:checked:true', 'm:click', 'm:sep', 'm:title:B', 'sub:title:C', 'sub:click']);
+
+log.length = 0;
+fillMenu(new FakeMenu('n', false), [{ title: 'B', items: [{ title: 'C', disabled: true, onClick: () => {} }] }]);
+assert.deepEqual(log, ['n:title:B', 'n:disabled', 'n:title:C', 'n:disabled', 'n:click']);
 
 const shown: Array<[string, number | undefined]> = [];
 class FakeNotice { constructor(m: string, ms?: number) { shown.push([m, ms]); } }

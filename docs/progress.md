@@ -90,3 +90,4 @@ Check recent commits, open PRs and [releases](https://github.com/wander-yd/forma
 5. Map layout: root in the centre, branches left and right.
 6. Todoist-style syntax.
 7. Later: Xmind import and export.
+- **Standalone S1 (platform interface, 2026-12-15):** `src/core/platform.ts` defines `FormaPlatform` (files, notice, icon, isPhone, menu, dialogs, links, settings); `src/obsidian/platform.ts` builds it from Obsidian's functions. Nothing reads it yet; S2 (notices/icons in the map modules), S3 (plain-DOM dialogs) and S7 (theme colours) use it. No user-visible change, no release.
