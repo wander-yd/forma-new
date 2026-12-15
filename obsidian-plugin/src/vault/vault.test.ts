@@ -3,7 +3,8 @@
 
 import assert from 'node:assert/strict';
 import type { Links, Vault, VaultEvent, VaultFile } from '../core/platform';
-import { newForma } from '../forma';
+import { newForma, readMap, writeMap } from '../forma';
+import { setNames } from '../store/filename';
 import { LinkFiles } from './linkfiles';
 import { VaultPictures } from './pictures';
 import { attachHost } from './attachhost';
@@ -64,6 +65,36 @@ const platform = { files, vault, links };
     assert.ok(hits.some((h) => h.kind === 'here' && h.label === 'Day 1'));
     assert.ok(hits.some((h) => h.kind === 'note' && h.target === 'Day 1'), 'a note of the vault: the text the platform gives');
     assert.deepEqual(await lf.search(''), (await lf.search('')).filter((h) => h.kind === 'here'), 'nothing typed: this file only');
+  }
+
+  // FN16: a link that names a file which is not there any more is resolved through the names the Forma files remember
+  // (the map was renamed): hover titles and "Who links here" work without rewriting the file that links.
+  {
+    const named = (rootId: string, names: string[], kids: { id: string; title: string }[]): Uint8Array => {
+      const doc = readMap(newForma());
+      doc.sheets[0].rootTopic = { id: rootId, title: 'T', children: { attached: kids } };
+      setNames(doc, names);
+      return writeMap(doc, 'forma');
+    };
+    bytes.set('Trips/Trip.forma', named('r1', ['Trip.forma', 'Life.forma'], [{ id: 'day', title: 'Day 1' }]));
+    bytes.set('Work/Plan.forma', named('r2', ['Plan.forma', 'Untitled.forma'], [{ id: 'p', title: 'Plan' }]));
+    bytes.set('Home/House.forma', named('r3', ['House.forma', 'Untitled.forma'], [{ id: 'h', title: 'House' }]));
+    const own = 'Notes/Other.forma';
+    bytes.set(own, newForma());
+    const lf = new LinkFiles(platform, () => own, () => null);
+    await lf.ready('Life.forma#^day');
+    assert.equal(lf.resolvePath('Life.forma', own), 'Trips/Trip.forma', 'FN16: the file that was called Life.forma');
+    assert.equal(lf.resolve({ file: 'Life.forma', id: 'day' } as never)?.path, 'Trips/Trip.forma');
+    assert.equal(await lf.titleOf({ file: 'Life.forma', id: 'day' } as never), 'Day 1 (Trip.forma)', 'FN16: hover shows the title');
+    assert.equal(lf.label('Life.forma#^day'), 'Trip.forma › Day 1');
+    assert.equal(lf.resolvePath('Untitled.forma', own), null, 'two maps were once Untitled: no guess');
+    assert.equal(lf.resolvePath('Work/Untitled.forma', own), 'Work/Plan.forma', 'the folder in the link tells them apart');
+    assert.equal((await lf.locate('h', own, 'Untitled.forma'))?.path, 'Home/House.forma', 'a click finds the place by its id');
+    assert.equal(lf.resolvePath('Nothing.forma', own), null);
+    // "Who links here": the open file is Trip; another file links to Life.forma#^day.
+    const sources = await new LinkFiles(platform, () => 'Trips/Trip.forma', () => null).backlinkSources();
+    assert.equal(sources.resolve('Life.forma', own), 'Trips/Trip.forma', 'FN16: backlinks see the old name as the open file');
+    for (const p of ['Trips/Trip.forma', 'Work/Plan.forma', 'Home/House.forma', own]) bytes.delete(p);
   }
 
   // Pictures.

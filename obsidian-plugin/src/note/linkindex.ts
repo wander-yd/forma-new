@@ -14,6 +14,7 @@ import { LinkRef, refsIn } from './backlinks';
 import { retarget } from './syntax/link';
 import { srcOf } from './source';
 import { isLineId } from './syntax/lineid';
+import { namesOf } from '../store/filename';
 
 /**
  * A note box or node a link can point to. [trail]: the titles above it, "Trip › Day 1". [line]: it is a line of a note
@@ -164,7 +165,8 @@ export interface IndexSource {
   read(path: string): Promise<Uint8Array>;
 }
 
-interface Cached { version: string; places: LinkPlace[] | null; refs: LinkRef[] }
+/** [old]: the names the file had before (FN11), only when it is settled under its own name (its list starts with it). */
+interface Cached { version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[] }
 
 /**
  * The places of the Forma files of the vault. A file is read once per version (its modified time and size), so a
@@ -188,12 +190,17 @@ export class FormaIndex {
     if (hit && hit.version === version) return hit.places;
     let places: LinkPlace[] | null;
     let refs: LinkRef[] = [];
+    let old: string[] = [];
     try {
-      const root = readMap(await this.src.read(f.path)).sheets[0].rootTopic;
+      const doc = readMap(await this.src.read(f.path));
+      const root = doc.sheets[0].rootTopic;
       places = placesIn(root);
       refs = refsIn(root);
+      const names = namesOf(doc);
+      // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
+      if (names[0] === baseName(f.path)) old = names.slice(1);
     } catch { places = null; }
-    this.cache.set(f.path, { version, places, refs });
+    this.cache.set(f.path, { version, places, refs, old });
     return places;
   }
 
@@ -223,22 +230,34 @@ export class FormaIndex {
   }
 
   /**
+   * The Forma files (as last read) that were called [name] before they were renamed ("Life.forma", any case), by path:
+   * a link that names a file no longer there means one of them (FN16).
+   */
+  formerly(name: string): string[] {
+    const want = baseName(name).toLowerCase();
+    const there = new Set(this.src.files().map((f) => f.path));
+    return [...this.cache].filter(([p, c]) => there.has(p) && c.old.some((n) => n.toLowerCase() === want)).map(([p]) => p);
+  }
+
+  /**
    * The file that has the note or node [id] (not [except]), with the place; null when no file has it. When several
    * files have it (a copy of a file), the one named [prefer] (a file name, as a link wrote it) wins, else the first.
    * A line's id is short and chosen by chance, so for it the file must be the only one that has it (or the named one).
    */
   async find(id: string, except?: string, prefer?: string): Promise<{ path: string; place: LinkPlace } | null> {
     const want = prefer ? baseName(prefer).toLowerCase() : null;
+    // Named so by the link: the file's name now, or a name it had (FN16).
+    const named = (path: string): boolean => want !== null && (baseName(path).toLowerCase() === want || (this.cache.get(path)?.old ?? []).some((n) => n.toLowerCase() === want));
     const line = isLineId(id);
     const found: { path: string; place: LinkPlace }[] = [];
     for (const f of this.src.files()) {
       if (f.path === except) continue;
       const place = (await this.read(f))?.find((p) => p.id === id);
       if (!place) continue;
-      if (!line && (want === null || baseName(f.path).toLowerCase() === want)) return { path: f.path, place };
+      if (!line && (want === null || named(f.path))) return { path: f.path, place };
       found.push({ path: f.path, place });
     }
-    if (line && want !== null) { const named = found.find((x) => baseName(x.path).toLowerCase() === want); if (named) return named; }
+    if (line && want !== null) { const hit = found.find((x) => named(x.path)); if (hit) return hit; }
     return line ? (found.length === 1 ? found[0] : null) : found[0] ?? null;
   }
 }

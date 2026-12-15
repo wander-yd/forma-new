@@ -112,6 +112,14 @@ export interface Versions {
    * already kept stays as it is (reading back our own write does not make it the other device's).
    */
   put(id: string, path: string, bytes: Uint8Array, outside?: boolean): Promise<void>;
+  /** The map at [from] (or a folder holding it) is at [to] now: its versions are counted (and thinned out) with it there. */
+  move?(from: string, to: string): Promise<void>;
+}
+
+/** Where a version kept for the map at [path] is after a move from [from] to [to] (a file, or a folder holding it); null when it did not move. */
+export function movedPath(path: string, from: string, to: string): string | null {
+  if (path === from) return to;
+  return path.startsWith(`${from}/`) ? to + path.slice(from.length) : null;
 }
 
 /** Versions kept in memory only (tests, and the fallback when the device store cannot be opened). */
@@ -130,6 +138,16 @@ export class MemoryVersions implements Versions {
     this.kept.set(id, { id, path, at: this.last, size: bytes.length, outside, bytes });
     for (const x of versionsToDrop([...this.kept.values()], path, this.now())) this.kept.delete(x);
   }
+
+  async move(from: string, to: string): Promise<void> {
+    for (const v of this.kept.values()) {
+      const moved = movedPath(v.path, from, to);
+      if (moved !== null) v.path = moved;
+    }
+  }
+
+  /** The path a version is kept under (for tests). */
+  pathOf(id: string): string | undefined { return this.kept.get(id)?.path; }
 
   get size(): number { return this.kept.size; }
 }
