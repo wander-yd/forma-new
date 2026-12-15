@@ -1,6 +1,6 @@
 # 把导图上的一串 Node 拖到看板卡片上（设计）
 
-**状态（2026-12-15）：已决定。** Andrew 两个问题都选了 A（见下面「已确认的决定」）。没有代码。实现 PR（K1、K2）开工前还要 go。
+**状态（2026-12-15）：已决定，K1 已写好（PR 待合并）。** Andrew 两个问题都选了 A（见下面「已确认的决定」），并对 K1 说了 go。下一步 K2。
 
 > 以仓库里这份文件为准。上游：[原位看板](kanban-per-object.md)（Reference 的定义）、[显示选项](kanban-display-options.md)（Subtasks Inside / Cards）、[产品决策](../decisions.md)（2026-12-14 Reference；2026-12-15 卡片停 0.5 秒才变子任务）。代码：`board/level.ts`（`changeLevel`、`cardTakesSubtask`）、`board/objectcards.ts`（`canDropIntoBoard`、`comesIn`、`canNestCard`）、`mapview/localboards.ts`（`dropAt`、`pictureDropAt`、`dropIn`）、`space/nodedrag.ts`。
 
@@ -76,3 +76,14 @@ Andrew（2026-12-15）：“我还是不能把一串 Node 拖进看板，变成�
 | K2 | 同样的拖法用到 Sprint 盒子的卡片（Andrew：看板能做的 Sprint 盒子也要能做；Sprint 不显示 Reference），以及 Note Box 拖到卡上（先 `turnIntoCard` 读成一串）。 | Sonnet high |
 
 两个都是用户看得见的改动。按 Andrew 2026-12-15 的项目规则（所有 PR 在 CI 全绿、代码审查无遗留后自动合并，只有存文件、同步或 .forma 格式的改动要合并卡），由批量发版线程发版。这两个 PR 不改文件格式（只移动 Node、写已有的状态字段），所以不要合并卡；若实现时发现要改格式，就改为发合并卡。
+
+## K1 实现记录（2026-12-15）
+
+- `board/objectcards.ts`：`canDropOnCard` / `dropOnCard`。被拖的 Node 用放进格子的同一套检查（`comesIn`），只是 Reference 可以进卡片；目标卡片用 B2 的 `cardTakesSubtask`。`board/level.ts` 的 `card` 分支补上 `joinBoard` 和去掉泳道标记，和 `cell` 分支一样。
+- `board/rest.ts`：`CardRest`，停 0.5 秒、移动小于 8 px、亮着的卡片上到处都算、里面的卡片停够了才接手。和 B2 同样的规则；B2 的卡片拖动仍用 `board/drag.ts` 里自己的那份。
+- `mapview/localboards.ts`：`dropAt` 先看泳道栏，再看卡片（`cardDropAt`，卡片上下边缘 10 px 内不算，那里放下是放到它前后），最后是格子。导图拖动只在指针移动时才问 `dropAt`，所以亮起时把拖动手里的那个 drop 改成“放到这张卡上”（`onto`）。停在卡片上但还没亮、下面又没有能放的格子时，放下什么都不做（`wait`）。
+
+### Deviations
+
+- 看板把子任务藏起来时（Subtasks 字段关掉），或 Hide Reference 时拖的是 Reference Node：卡片不亮。不清楚：要不要照样放进去。选了保守的做法：不放，因为放下后东西看不见，像是消失了（B2 对子任务字段关掉也是这样）。
+- Note Box 拖到卡片上：K1 不接受，留给 K2（设计里已经这样写）。
