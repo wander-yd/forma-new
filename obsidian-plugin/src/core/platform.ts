@@ -71,8 +71,8 @@ export type VaultEvent = 'create' | 'delete' | 'rename' | 'index';
 
 /** The set of files a map lives among, as links, pictures and attachments see it (file contents: `FormaPlatform.files`). */
 export interface Vault {
-  /** Every file. */
-  list(): VaultFile[];
+  /** Every file, or only those with one of `extensions` (lower case, without the dot): a big vault is not copied whole. */
+  list(extensions?: string[]): VaultFile[];
   /** The file at `path`, null when there is none. */
   get(path: string): VaultFile | null;
   /** An address a page can load the file from (an image or video tag), null when it has none. */

@@ -43,6 +43,7 @@ const app = {
   const vault = obsidianVault(app as never);
   // Files as plain data.
   assert.deepEqual(vault.list().map((f) => f.path), ['Trips/Japan.forma', 'Pics/cat.png', 'Notes/Day 1.md']);
+  assert.deepEqual(vault.list(['md', 'png']).map((f) => f.path), ['Pics/cat.png', 'Notes/Day 1.md'], 'only these extensions');
   assert.deepEqual(vault.get('Trips/Japan.forma'), { path: 'Trips/Japan.forma', name: 'Japan.forma', basename: 'Japan', extension: 'forma', mtime: 5, size: 100 });
   assert.equal(vault.get('nope'), null);
   assert.equal(vault.url('Pics/cat.png'), 'app://Pics/cat.png');

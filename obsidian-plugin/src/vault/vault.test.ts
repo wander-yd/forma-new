@@ -21,7 +21,7 @@ const fileOf = (path: string): VaultFile => {
 };
 const listeners = new Set<(e: VaultEvent, f?: { name: string }) => void>();
 const vault: Vault = {
-  list: () => [...bytes.keys()].map(fileOf),
+  list: (ext) => [...bytes.keys()].map(fileOf).filter((f) => !ext || ext.includes(f.extension)),
   get: (p) => (bytes.has(p) ? fileOf(p) : null),
   url: (p) => (bytes.has(p) ? `mem://${p}` : null),
   attachmentPath: async (name, from) => `Attachments/${name}<${from}`,

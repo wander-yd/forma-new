@@ -29,7 +29,7 @@ export class LinkFiles implements LinkSource {
     private readonly claimLine: (c: LineClaim) => void = () => undefined,
   ) {
     this.index = new FormaIndex({
-      files: () => this.platform.vault.list().filter(isForma).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
+      files: () => this.platform.vault.list(MAP_EXTENSIONS).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
       read: (path) => this.platform.files.readBytes(path),
     });
   }
@@ -79,7 +79,7 @@ export class LinkFiles implements LinkSource {
     const own = this.own();
     const q = query.trim();
     const files = q === '' ? [] : await this.index.all();
-    const notes = q === '' ? [] : this.platform.vault.list().filter((f) => f.extension.toLowerCase() === 'md').map((f) => ({
+    const notes = q === '' ? [] : this.platform.vault.list(['md']).map((f) => ({
       path: f.path,
       link: this.platform.links.textFor(f.path, own),
     }));

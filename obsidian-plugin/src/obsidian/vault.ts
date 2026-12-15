@@ -14,13 +14,13 @@ const plain = (f: FileLike): VaultFile => ({
 
 export function obsidianVault(app: App): Vault {
   return {
-    list: () => app.vault.getFiles().map(plain),
+    list: (extensions) => app.vault.getFiles().filter((f) => !extensions || extensions.includes(f.extension.toLowerCase())).map(plain),
     get: (path) => { const f = app.vault.getFileByPath(path); return f ? plain(f) : null; },
     url: (path) => { const f = app.vault.getFileByPath(path); return f ? app.vault.getResourcePath(f) : null; },
 
     /**
-     * The user's "Default location for new attachments" setting, with a free name; Obsidian makes the folder. Before
-     * Obsidian 1.5.7 (manifest says 1.4.0) there is no such call: the file goes next to the map, under a free name.
+     * The user's "Default location for new attachments" setting, with a free name; Obsidian makes the folder. Obsidian
+     * 1.5.7 (the least Forma supports) has that call; a host without it gets the file next to the map, under a free name.
      */
     attachmentPath(name, from) {
       const fm = app.fileManager;
@@ -54,11 +54,11 @@ export function obsidianLinks(app: App, leaf: () => WorkspaceLeaf | null): Links
       void where?.openFile(file, target.anchor === undefined ? undefined : { eState: { subpath: `#^${target.anchor}` } });
     },
     follow(link, from, newTab) { void app.workspace?.openLinkText(link, from, newTab); },
-    resolve: (text, from) => app.metadataCache.getFirstLinkpathDest(text, from)?.path ?? null,
+    resolve: (text, from) => app.metadataCache.getFirstLinkpathDest?.(text, from)?.path ?? null,
     textFor(path, from) {
       const file = app.vault.getFileByPath(path);
       if (!file) return (path.slice(path.lastIndexOf('/') + 1)).replace(/\.md$/, '');
-      return app.metadataCache.fileToLinktext(file, from, true) ?? file.basename;
+      return app.metadataCache.fileToLinktext?.(file, from, true) ?? file.basename;
     },
   };
 }
