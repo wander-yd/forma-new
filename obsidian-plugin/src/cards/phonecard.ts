@@ -2,16 +2,18 @@
 // at least 44 px high with a tick on the left, the title (two lines at most) and one small tag on the right. The colour bar
 // of its area is kept. The Sprint box (mapview/sprintboxes.ts) and the board (mapview/localboards.ts) listen for the
 // clicks; this only draws.
-import type { SprintCard } from '../sprint/cards';
+import { type SprintCard, subRows } from '../sprint/cards';
 import { phoneTag } from '../sprint/phonelist';
 import type { Status } from '../board/model';
-import { part } from './dom';
+import { button, part } from './dom';
+import type { SubContext } from './sprintcard';
+import { fieldShown } from '../board/display';
 
 /** What a row of the list shows. */
 export interface PhoneRow {
   /** The Node's id. It goes in the attribute [attr] of the row (and in data-tick of the tick). */
   id: string;
-  attr: 'data-scard' | 'data-task';
+  attr: 'data-scard' | 'data-task' | 'data-sub';
   status: Status;
   title: string;
   tag: string | null;
@@ -21,6 +23,8 @@ export interface PhoneRow {
   tick: boolean;
   /** A card folded into a note: no id to act on. */
   folded?: boolean;
+  /** How far a task is indented under its card (0 for a card). */
+  depth?: number;
   /** A picture card (F3b): a small picture in front of the title (its file's name). [url] is null when the file is missing. */
   picture?: { url: string | null; target: string };
 }
@@ -32,6 +36,7 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
   if (row.folded) card.dataset.folded = '';
   else card.setAttribute(row.attr, row.id);
   card.dataset.status = row.status;
+  if (row.depth) card.style.setProperty('--fs-pdepth', String(row.depth));
   if (row.tick && !row.folded) {
     const done = row.status === 'done';
     const box = card.ownerDocument.createElement('button');
@@ -61,9 +66,30 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
  * Draws Sprint card [c] in [parent]. It carries its Node's id in data-scard, like the desktop's card. [tick]: a Node that takes a
  * status has the tick (a note box and a card folded into a note have none).
  */
-export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: string[], tick: boolean): HTMLElement {
-  return drawPhoneRow(parent, {
-    id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c), tick,
-    colour: c.area >= 0 ? colours[c.area % colours.length] : '#929ba9', folded: !!c.folded,
+export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: string[], tick: boolean, subs?: SubContext): HTMLElement {
+  const colour = c.area >= 0 ? colours[c.area % colours.length] : '#929ba9';
+  const card = drawPhoneRow(parent, {
+    id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c, !subs || fieldShown(subs.display, 'priority')), tick, colour, folded: !!c.folded,
   });
+  if (subs && fieldShown(subs.display, 'subtasks')) drawPhoneSubs(parent, c, colour, subs);
+  return card;
+}
+
+/**
+ * The tasks of card [c] as rows under it, each with its title and, where it has no tasks of its own, a tick (the box turns
+ * a tap on it into Done or back to Backlog). They carry data-sub, not data-scard: a tap on one never opens the card. Open
+ * unless folded on the desktop (there is no arrow here); the done ones fold into one "N done" line per list.
+ */
+function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: SubContext): void {
+  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded)) {
+    if (row.kind === 'done') {
+      const fold = button(parent, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => ctx.hooks.fold(row.parent));
+      fold.className = 'fsp-subdone';
+      fold.style.setProperty('--fs-pdepth', String(row.depth + 1));
+      fold.setAttribute('aria-expanded', String(row.unfolded));
+      continue;
+    }
+    const { sub } = row;
+    drawPhoneRow(parent, { id: sub.id, attr: 'data-sub', status: sub.status, title: sub.title, tag: null, tick: sub.leaf, colour, depth: row.depth + 1 });
+  }
 }

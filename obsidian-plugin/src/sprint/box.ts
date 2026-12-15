@@ -10,6 +10,7 @@ import { type RawSheet, type RawTopic, detachedOf } from '../xmind';
 import { newId } from '../edit';
 import { SPRINT_BOX_KEY, isSprintBox } from '../sprintboxkey';
 import { type Sprint, openSprints, sprintsOf } from './model';
+import { type Display, DEFAULT_DISPLAY } from '../board/display';
 
 export { SPRINT_BOX_KEY, isSprintBox };
 
@@ -33,7 +34,14 @@ export interface BoxInfo {
   lanes: boolean;
   /** An ended Sprint's record card is opened (▾) rather than folded (▸). */
   open: boolean;
+  /** What its cards show: the board's Display choices that Sprint cards have (see boxDisplay). Defaults: everything, Done tasks folded. */
+  hidden: string[];
+  compact: boolean;
+  showDone: boolean;
+  doneOpen: string[];
 }
+
+const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 
 const size = (v: unknown, least: number, clamp: (n: number) => number): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= least ? clamp(v) : null;
@@ -43,7 +51,8 @@ export function boxInfo(t: RawTopic): BoxInfo | null {
   if (!isSprintBox(t)) return null;
   const v = t[SPRINT_BOX_KEY] as Record<string, unknown>;
   if (typeof v.sprint !== 'string' || v.sprint === '') return null;
-  return { sprint: v.sprint, width: size(v.width, 1, clampBoxWidth), height: size(v.height, BOX_MIN_HEIGHT, clampBoxHeight), lanes: v.lanes === true, open: v.open === true };
+  return { sprint: v.sprint, width: size(v.width, 1, clampBoxWidth), height: size(v.height, BOX_MIN_HEIGHT, clampBoxHeight), lanes: v.lanes === true, open: v.open === true,
+    hidden: strings(v.hidden), compact: v.compact === true, showDone: v.showDone === true, doneOpen: strings(v.doneOpen) };
 }
 
 export interface SprintBox { topic: RawTopic; sprint: Sprint; info: BoxInfo }
@@ -111,6 +120,34 @@ export function setBoxSize(t: RawTopic, width: number | null, height: number | n
   delete out.height;
   if (width !== null) out.width = clampBoxWidth(width);
   if (height !== null) out.height = clampBoxHeight(height);
+  t[SPRINT_BOX_KEY] = out;
+  return JSON.stringify(out) !== before;
+}
+
+/** The Display choices of a box as the board's Display, so cards, the "N done" fold and the Display panel are the board's own code. */
+export function boxDisplay(info: BoxInfo): Display {
+  return { ...DEFAULT_DISPLAY, folded: [], hidden: [...info.hidden], compact: info.compact, showDone: info.showDone, doneOpen: [...info.doneOpen] };
+}
+
+/** The choices of Display a Sprint box takes. */
+export type BoxDisplayChange = Partial<Pick<Display, 'hidden' | 'compact' | 'showDone' | 'doneOpen'>>;
+
+/**
+ * Writes the Display choices [change] on box [t]. Only what differs from the default is stored (a box on the defaults has no
+ * such field); other fields of the box, and any a newer Forma wrote, are kept. Returns whether anything changed.
+ */
+export function setBoxDisplay(t: RawTopic, change: BoxDisplayChange): boolean {
+  const info = boxInfo(t);
+  if (!info) return false;
+  const next = { hidden: info.hidden, compact: info.compact, showDone: info.showDone, doneOpen: info.doneOpen, ...change };
+  const before = JSON.stringify(t[SPRINT_BOX_KEY]);
+  const out: Record<string, unknown> = { ...(t[SPRINT_BOX_KEY] as Record<string, unknown>) };
+  for (const k of ['hidden', 'compact', 'showDone', 'doneOpen']) delete out[k];
+  // The order of the keys is the file's: sprint first, the choices after what was there.
+  if (next.hidden.length) out.hidden = [...next.hidden];
+  if (next.compact) out.compact = true;
+  if (next.showDone) out.showDone = true;
+  if (next.doneOpen.length) out.doneOpen = [...next.doneOpen];
   t[SPRINT_BOX_KEY] = out;
   return JSON.stringify(out) !== before;
 }

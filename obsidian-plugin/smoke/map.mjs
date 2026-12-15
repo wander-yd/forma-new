@@ -17,6 +17,7 @@ import { phoneBoardChecks } from './phone-board.mjs';
 import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
 import { linkChecks } from './links.mjs';
+import { searchChecks } from './search.mjs';
 import { lineLinkChecks } from './line-links.mjs';
 import { backlinkChecks } from './backlinks.mjs';
 import { pictureChecks } from './pictures.mjs';
@@ -799,7 +800,7 @@ await part('note gestures (phone)', async () => {
 
   // Its edge no longer changes the width; the round handle does. (Lifting it selected it: clear that first, or the
   // tap would edit it.)
-  await tap({ x: 380, y: 60 });
+  await tap({ x: 380, y: 120 }); // empty space (not near the search button at the top right: a finger there would press it)
   await tap(await at(N));
   same(await m(() => map.selected()), [N], 'phone note: selected again');
   same(await m(() => map.editing()), null, 'phone note: …not editing, so its edges are live');
@@ -832,7 +833,7 @@ await part('note gestures (phone)', async () => {
     near(r5.left, r4.left, 'phone note: …its left edge stays');
     near(r5.top, r4.top, 'phone note: …and its top stays');
   }
-  await tap({ x: 380, y: 60 });
+  await tap({ x: 380, y: 120 }); // empty space (not near the search button at the top right: a finger there would press it)
   same(await m(() => map.handle()), null, 'phone note: no handle once it is not selected');
 
   // Held and dropped on a topic, it attaches there.
@@ -2135,6 +2136,7 @@ await hostChecks({ part, open, same, ok });
 await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
 await linkChecks({ part, open, ok, same });
+await searchChecks({ part, open, ok, same });
 await lineLinkChecks({ part, open, ok, same });
 await backlinkChecks({ part, open, ok, same });
 await pictureChecks({ part, open, ok, same, makePng });

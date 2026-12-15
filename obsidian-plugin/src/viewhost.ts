@@ -11,7 +11,7 @@ import { type Status, isLeafTask, setLane, setManual, setReference, setTaskStatu
 import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus } from './viewmenu';
 import { type Priority, setPriority } from './board/priority';
 import { type NewSprint, type AddResult, addSprint, canPin, openSprints, setSprint } from './sprint/model';
-import { addSprintBox, setBoxLanes, setBoxOpen, setBoxSize } from './sprint/box';
+import { type BoxDisplayChange, addSprintBox, setBoxDisplay, setBoxLanes, setBoxOpen, setBoxSize } from './sprint/box';
 import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
@@ -30,6 +30,8 @@ export type Command =
   | { do: 'undo' | 'redo' | 'add-child' | 'add-sibling' | 'copy-outline' | 'paste-separate' }
   /** Copy a link to the selected note or node (src/note/linkcopy.ts), and go back to where the map was before a link was followed. */
   | { do: 'copy-link' | 'link-back' }
+  /** Open the search box (the button at the top right; Ctrl+F does the same). */
+  | { do: 'search' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
   | { do: 'copy-line-link'; id: string; index: number }
   /** The list of who links to the note box, Node or card [id] (note/backlinks.ts). */
@@ -393,6 +395,17 @@ export class ViewHost implements StoreView {
     this.change(() => {
       const t = findTopic(this.doc!.sheets[0].rootTopic, id);
       any = !!t && setBoxLanes(t, on);
+      return any ? '' : null;
+    }, false, true);
+    return any;
+  }
+
+  /** Sets what the cards of Sprint box [id] show (its Display choices), as one undo step. The selection stays. */
+  setSprintBoxDisplay(id: string, change: BoxDisplayChange): boolean {
+    let any = false;
+    this.change(() => {
+      const t = findTopic(this.doc!.sheets[0].rootTopic, id);
+      any = !!t && setBoxDisplay(t, change);
       return any ? '' : null;
     }, false, true);
     return any;

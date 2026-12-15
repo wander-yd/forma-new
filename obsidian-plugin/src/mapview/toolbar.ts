@@ -14,6 +14,8 @@ export class Toolbar {
   private redoBtn: HTMLButtonElement;
   /** Under undo / redo: back to where the map was before a link to a note was followed. */
   private backBox: HTMLDivElement;
+  /** Top right: the search button, always there (a phone has no Ctrl+F). */
+  private searchBox: HTMLDivElement;
   private bottomBar: HTMLDivElement;
   private childBtn: HTMLButtonElement;
   private siblingBtn: HTMLButtonElement;
@@ -57,6 +59,13 @@ export class Toolbar {
     back.style.width = '44px';
     back.dataset.fnBack = '1';
     this.backBox.append(back);
+
+    // Top right: search (Ctrl+F on a keyboard).
+    this.searchBox = pill(el, { right: '8px', top: '8px', padding: '0' });
+    const find = iconButton(host.platform.icon, 'search', 'Search', () => { send({ do: 'search' })(); this.update(); }, false);
+    find.style.width = '44px';
+    find.dataset.fnSearch = '1';
+    this.searchBox.append(find);
 
     // Bottom: add sibling / add child. On phones the view runs under
     // Obsidian's own nav bar, so lift the bar above it.
@@ -168,6 +177,7 @@ export class Toolbar {
     this.redoBtn.disabled = !h.view.canRedo;
     this.undoBox.style.display = h.view.canUndo || h.view.canRedo ? 'flex' : 'none';
     this.backBox.style.display = h.canLinkBack && !typing ? 'flex' : 'none';
+    this.searchBox.style.display = typing || h.pageOpen || (this.host.platform.isPhone && h.view.multiMode) ? 'none' : 'flex';
     // A Sprint box is no topic: nothing is added to it, and the topic menu does not open on it (M5).
     const onBox = h.view.selectedIds.some((id) => h.isSprintBox(id));
     this.childBtn.disabled = !h.view.selected || onBox;

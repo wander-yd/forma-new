@@ -11,6 +11,7 @@ import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses } from './note';
+import { wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
@@ -60,6 +61,8 @@ import { NotePictures } from './mapview/notepictures';
 import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './vault/linkfiles';
 import { MapCapture, capture, uncapture } from './capture';
+import { openSearch } from './mapview/searchbox';
+import { entriesIn } from './search/entries';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
 import { isMasterMap } from './sprint/master';
@@ -708,6 +711,7 @@ export class MapScreen {
     switch (c.do) {
       case 'board-open': this.showTopic(c.id); break;
       case 'link-back': this.links.goBack(); break;
+      case 'search': this.searchSpace(); break;
       case 'backlinks': this.showBacklinks(c.id); break;
       case 'add-child': this.addChildTopic(); break;
       case 'add-sibling': this.addSiblingTopic(false); break;
@@ -719,6 +723,8 @@ export class MapScreen {
       case 'note': {
         const a = NOTE_ACTIONS.find((x) => x.key === c.key);
         if (!a || !this.host.doc) break;
+        // A note that is only a picture turned into one node is a picture Node, drawn where it was (a plain Node would show the raw ![[…]] line).
+        if (a.key === 'topic' && this.notePictures.takeOut(c.id)) break;
         // A board folded back into a note keeps its top-left corner, as the note did when it became the board (6b).
         const board = a.key === 'note' ? this.boxes.find((b) => b.id === c.id && b.panel && b.floating) : undefined;
         const corner = board ? { x: board.x, y: board.y } : null;
@@ -734,6 +740,21 @@ export class MapScreen {
         break;
       }
     }
+  }
+
+  /** Search (Ctrl+F, the Search command): a box to find a note or Node by its words; choosing one goes there like a link (docs/design/search.md). */
+  searchSpace(): void {
+    if (!this.host.doc) return;
+    this.host.finishEditing?.(true);
+    const entries = entriesIn(this.host.doc.sheets[0].rootTopic);
+    openSearch(this.contentEl.ownerDocument, entries, () => this.linkFiles.searchEntries(), (to) => {
+      // A note of another Forma file opens that file at the note, as a link to it does.
+      if (to.file !== undefined) this.links.open(wikiHref(`${to.file}#^${to.id}`));
+      else {
+        if (!this.links.goTo(to.id)) this.shell.platform.notice('Forma: cannot find that');
+        this.contentEl.focus(); // Alt+← goes back from here
+      }
+    });
   }
 
   /**
@@ -1434,6 +1455,13 @@ export class MapScreen {
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */
   private onKey(e: KeyboardEvent): void {
+    // Ctrl+F (Cmd+F) searches the space, also while a title or a note is being typed (that ends first).
+    if (this.host.doc && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && (e.key.toLowerCase() === 'f' || e.code === 'KeyF')) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.searchSpace();
+      return;
+    }
     if (!this.host.doc || typingIn(e.target)) return;
     if (e.code && e.key !== 'Enter' && e.key !== 'Backspace') this.editing.hardwareKey();
     const ctrl = e.ctrlKey || e.metaKey;

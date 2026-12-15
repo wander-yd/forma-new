@@ -9,6 +9,8 @@ import { randomId } from '../core/ids';
 import type { Others, NoteRef } from '../note/backlinks';
 import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, hitsFor, placesIn } from '../note/linkindex';
 import { newLineId } from '../note/syntax/lineid';
+import type { SearchEntry } from '../search/entries';
+import { SearchIndex } from '../search/index';
 import { WikiParts, parseWiki } from '../note/wikilink';
 import type { RawTopic } from '../xmind';
 
@@ -20,6 +22,7 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
 export class LinkFiles implements LinkSource {
   private readonly index: FormaIndex;
+  private readonly searchIndex: SearchIndex;
 
   /** [own]: the open file's path; [sheet]: its root topic as it is now (null when nothing is open). */
   constructor(
@@ -29,10 +32,17 @@ export class LinkFiles implements LinkSource {
     /** Writes the id into the line of a link that was just made to it (the view does: the note may be open in an editor). */
     private readonly claimLine: (c: LineClaim) => void = () => undefined,
   ) {
-    this.index = new FormaIndex({
+    const source = {
       files: () => this.platform.vault.list(MAP_EXTENSIONS).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
-      read: (path) => this.platform.files.readBytes(path),
-    });
+      read: (path: string) => this.platform.files.readBytes(path),
+    };
+    this.index = new FormaIndex(source);
+    this.searchIndex = new SearchIndex(source);
+  }
+
+  /** What the search finds in the other Forma files (read once per version of a file, search/index.ts). */
+  searchEntries(): Promise<{ path: string; entries: SearchEntry[] }[]> {
+    return this.searchIndex.all(this.own());
   }
 
   /** The file a link names (Obsidian's own rule: the nearest of that name, or the path), null when there is none. */
