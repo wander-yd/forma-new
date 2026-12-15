@@ -62,7 +62,7 @@ export class Toolbar {
 
     // Top right: search (Ctrl+F on a keyboard).
     this.searchBox = pill(el, { right: '8px', top: '8px', padding: '0' });
-    const find = button('search', 'Search (Ctrl+F)', { do: 'search' });
+    const find = button('search', 'Search', { do: 'search' });
     find.style.width = '44px';
     find.dataset.fnSearch = '1';
     this.searchBox.append(find);
@@ -177,7 +177,7 @@ export class Toolbar {
     this.redoBtn.disabled = !h.view.canRedo;
     this.undoBox.style.display = h.view.canUndo || h.view.canRedo ? 'flex' : 'none';
     this.backBox.style.display = h.canLinkBack && !typing ? 'flex' : 'none';
-    this.searchBox.style.display = typing || h.pageOpen ? 'none' : 'flex';
+    this.searchBox.style.display = typing || h.pageOpen || (this.host.platform.isPhone && h.view.multiMode) ? 'none' : 'flex';
     // A Sprint box is no topic: nothing is added to it, and the topic menu does not open on it (M5).
     const onBox = h.view.selectedIds.some((id) => h.isSprintBox(id));
     this.childBtn.disabled = !h.view.selected || onBox;

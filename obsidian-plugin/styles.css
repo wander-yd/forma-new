@@ -848,7 +848,7 @@ body {
 .forma-picker-row.is-selected { background: var(--forma-background-modifier-hover); }
 .forma-search .forma-picker-list { max-height: min(60vh, 520px); }
 /* A phone: the search box is the width of the screen, rows are fingers tall. */
-@media (max-width: 700px) { .forma-search.forma-picker { min-width: 0; width: 100%; } }
+@media (max-width: 700px) { .forma-search.forma-picker { min-width: 0; width: 100%; box-sizing: border-box; max-width: 100%; } }
 .forma-picker-empty { padding: 8px; color: var(--forma-text-muted); }
 /* Search (docs/design/search.md): a row is the title, the line that matched and the nodes above it. */
 .forma-search-row { min-height: 44px; display: flex; flex-direction: column; gap: 2px; }

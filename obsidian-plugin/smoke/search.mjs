@@ -72,7 +72,7 @@ export async function searchChecks({ part, open, ok, same }) {
 
   await part('search (phone)', async () => {
     const { page, m } = await open(true);
-    const [tid] = await m(() => map.addNotes([{ text: 'Packing list\nbring the rental voucher', x: 2000, y: 1200 }, { text: 'Hotel\nrental car pickup at the desk', x: 2000, y: 1500 }]));
+    await m(() => map.addNotes([{ text: 'Packing list\nbring the rental voucher', x: 2000, y: 1200 }, { text: 'Hotel\nrental car pickup at the desk', x: 2000, y: 1500 }]));
     await m(() => map.look(0, 100, 0.5));
     await settle(page);
 
@@ -86,7 +86,8 @@ export async function searchChecks({ part, open, ok, same }) {
     const list = await m(() => [...document.querySelectorAll('.forma-picker-row')].map((r) => { const b = r.getBoundingClientRect(); return { id: r.dataset.id, h: b.height, w: b.width }; }));
     same(list.length, 2, 'two notes have the word');
     ok(list.every((r) => r.h >= 44), `every row is 44 px tall or more (${JSON.stringify(list)})`);
-    ok(list.every((r) => r.w <= 411), 'the rows fit the phone width');
+    const wide = await m(() => ({ box: document.querySelector('.forma-picker').getBoundingClientRect().right, win: window.innerWidth }));
+    ok(wide.box <= wide.win && list.every((r) => r.w <= wide.win), `the box and its rows fit the phone width (${JSON.stringify(wide)})`);
 
     // A tap on a row goes there.
     const row = await m(() => { const r = document.querySelector(`.forma-picker-row[data-id="${document.querySelectorAll('.forma-picker-row')[0].dataset.id}"]`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
@@ -100,7 +101,6 @@ export async function searchChecks({ part, open, ok, same }) {
     ok(back && back.h >= 44, 'the ← button shows to come back');
     await page.touchscreen.tap(back.x, back.y); await settle(page);
     same(await m(() => map.viewport()), before, '← goes back to where the map was');
-    void tid;
     await page.close();
   });
 }
