@@ -1,6 +1,6 @@
 # Sprint 框里的泳道：卡片拖成泳道，泳道拖成子任务（设计）
 
-**状态（2026-12-15）：设计稿，等 Andrew 回答 1 个问题（见「要 Andrew 选的」）。** 没有代码。实现 PR（SL1、SL2）开工前还要 go。
+**状态（2026-12-15）：已决定。** Andrew 选了 A（变泳道只改框里的画法，导图不动）。没有代码。实现 PR（SL1、SL2）开工前还要 go。
 
 > 以仓库里这份文件为准。上游：[Sprint 模块](sprint-module.md)（一个 Sprint 一个框、Rows by area、M4 拖进框、M5 手机列表）、[Sprint 视图](sprint-view.md)（图钉规则、End Sprint）、[原位看板](kanban-per-object.md)（泳道 = 看板 Node 下面有任务的 Node）、[产品决策](../decisions.md)（2026-12-15 泳道、卡片、子任务是同一棵树；卡片停 0.5 秒才变子任务）。代码：`sprint/cards.ts`（`sprintColumns`、`sprintRows`、`subsOf`）、`sprint/subtasks.ts`（`takeOutSubtask`、`nestInSprint`）、`sprint/drop.ts`、`sprint/end.ts`、`sprint/box.ts`（`formaSprintBox`）、`mapview/sprintboxes.ts`（`BoardDrag`、`drawRows`）、`board/level.ts`（`changeLevel`、`takeStatus`）、`sprint/phonelist.ts`。
 
@@ -80,11 +80,11 @@ Andrew（2026-12-15）：“Sprint 卡片能不能拖出来变成泳道？” �
 
 看板的泳道拖出去（L2）是把一块看板的一部分变成另一块看板，是导图里的移动。Sprint 框里的泳道本来就是导图上的一个 Node，拖出框没有新的地方可去；想离开 Sprint 用 Remove from Sprint，想在导图上看它就双击（Open in map）。这和 Andrew 自己的猜测一致。
 
-## 要 Andrew 选的（等 :50 那一轮）
+## 已确认的决定（2026-12-15，Andrew 选 A）
 
 **Q1：在 Sprint 框里把卡片变成泳道，导图要不要跟着动？**
 
-- **A（推荐）：只换框里的画法。** 卡片变成一行，它的子任务成为这一行的卡片，导图和看板都不动。好处：随时可以变回去，不会意外改你的导图结构。
+- **A（Andrew 选了这个）：只换框里的画法。** 卡片变成一行，它的子任务成为这一行的卡片，导图和看板都不动。好处：随时可以变回去，不会意外改你的导图结构。
 - **B：在导图里把它往上提一层。** 例：「搬家」原来在「生活 › 家」下面，变泳道后移到「生活」下面，和「家」并排（Sprint 框里的行仍按 A 那样画）。好处：「层级 = 树的深度」在 Sprint 和看板里说法一致。代价：每次变泳道都改导图，再变回卡片也不会自动移回原处。
 
 泳道 → 子任务两种选法都会改导图（它确实变成了另一张卡的子任务）。
