@@ -53,8 +53,10 @@ export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pa
 /** A board cell that map Nodes dragged in would land in: the board's Node, the row, the column and the card after. */
 export interface BoardDrop { scope: string; row: string; status: Status; before: string | null }
 
-/** Where a card being written sits: over an existing card, or below the last card of a cell. */
-/** [parent]: a subtask being typed under that card; it is in the file only once it has text. */
+/**
+ * Where a card being written sits: over an existing card, or below the last card of a cell. [parent]: a subtask being
+ * typed under that card (the editor opens over the card); it is in the file only once it has text.
+ */
 type Place = { id: string } | { parent: string } | { scope: string; row: string; status: Status };
 
 const CARD = '[data-task],[data-sub]';

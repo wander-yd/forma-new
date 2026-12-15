@@ -115,6 +115,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.keyboard.press('Escape');
     same(await m(() => map.canUndo()), true, 'history is unchanged by an edit without changes');
     const untouched = await m(() => map.current());
+    await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('ArrowDown');
     same(await m(() => map.current()), untouched, 'map structure keys do nothing on a card');
     same(await m(() => map.selected()), ['Read ten papers'], 'arrows do not leave the card');

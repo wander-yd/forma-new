@@ -1227,7 +1227,10 @@ export class XmindView extends FileView {
 
   private addChildTopic(): void {
     const id = this.host.selected;
-    if (id && this.localBoards.addSubtask(id)) return; // a card of a board: the new subtask is typed first
+    if (id && this.localBoards.shows(id)) { // a card of a board: the new subtask is typed first (one card only)
+      if (this.host.selectedIds.length === 1) this.localBoards.addSubtask(id);
+      return;
+    }
     if (id) this.host.change(() => addChild(this.host.doc!.sheets[0].rootTopic, id), true);
   }
 
