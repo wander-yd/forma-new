@@ -43,6 +43,7 @@ export interface RenderParts {
   refBadge(cx: number, cy: number): SVGGElement;
   priorityBadge(priority: 1 | 2 | 3, cx: number, cy: number): SVGGElement;
   pinBadge(cx: number, cy: number): SVGGElement;
+  linkBadge(count: number, id: string, cx: number, cy: number, tap: boolean): SVGGElement;
 }
 
 export interface RenderSurface {
@@ -61,6 +62,8 @@ export interface RenderSurface {
   /** The view's rectangle on screen, to fit a file into. */
   viewRect: () => { width: number; height: number };
   mobile: () => boolean;
+  /** How many places link to each Node and note box (note/backlinks.ts). */
+  linkCounts: () => ReadonlyMap<string, number>;
   /** The note boxes, in-place boards and Sprint boxes: what the layout leaves room for, and what they draw. */
   objects: SpaceObjects;
   /** A note being typed in, or a Node's width being dragged, keeps its top-left corner: where. */
@@ -72,6 +75,9 @@ export interface RenderSurface {
   /** The map was drawn: what follows it (links, the transform, the note page, the bars). */
   drawn: () => void;
 }
+
+/** Zoomed out further than this the counts of who links are left off (the text is not readable, they would only crowd). */
+const LINK_BADGE_MIN_SCALE = 0.4;
 
 export class MapRender {
   /** The Nodes, notes and panels as laid out by the last draw. */
@@ -137,7 +143,7 @@ export class MapRender {
       if (!parent) continue; // the central Node, or a parent that is not in the layout: no line
       world.appendChild(this.line(b, parent, colourOf(b)));
     }
-    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities: priorityMap(root), pins: pinMap(host.doc.sheets[0]) };
+    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities: priorityMap(root), pins: pinMap(host.doc.sheets[0]), links: s.linkCounts() };
     for (const b of this.boxes) world.appendChild(this.box(b, ctx));
     s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle) && b.id !== ed?.id).map((b) => b.id)));
     s.drawn();
@@ -236,6 +242,15 @@ export class MapRender {
     });
   }
 
+  /** Who links to it: a count in the corner that is free (notes, panels and floating Nodes: top right; the others: bottom, away from the parent). */
+  private linkCount(g: SVGGElement, b: Box, c: DrawContext): void {
+    const s = this.s, linked = c.links.get(b.id);
+    if (!linked || s.viewport.scale < LINK_BADGE_MIN_SCALE) return;
+    const floating = !!b.floating || !!b.noteLines || !!b.panel;
+    const at = floating ? { x: b.x + b.w - 12, y: b.y } : { x: b.side > 0 ? b.x + 12 : b.x + b.w - 12, y: b.y + b.h };
+    g.appendChild(s.parts.linkBadge(linked, b.id, at.x, at.y, !s.mobile()));
+  }
+
   /** One Node, note or panel as an SVG group. */
   private box(b: Box, c: DrawContext): SVGGElement {
     const s = this.s, page = s.page, ed = c.ed;
@@ -261,9 +276,13 @@ export class MapRender {
       rect.setAttribute('stroke', sel ? '#568bde' : colour);
       rect.setAttribute('stroke-width', sel ? '4' : '2');
       s.objects.draw(g, rect, b, sel);
+      this.linkCount(g, b, c);
       return g;
     }
-    if (s.objects.draw(g, rect, b, sel)) return g;
+    if (s.objects.draw(g, rect, b, sel)) {
+      this.linkCount(g, b, c);
+      return g;
+    }
     // The topic being edited shows the editor's text instead (Xmind hides its own).
     if (b.tableTitle && b.id !== ed?.id) {
       const table = s.notes.draw({ ...b, noteText: b.title });
@@ -300,6 +319,7 @@ export class MapRender {
     if (prio) g.appendChild(s.parts.priorityBadge(prio, b.side > 0 ? b.x : b.x + b.w, b.y));
     // In a Sprint: a pin on the bottom corner nearest the status badge (src/sprint/model.ts).
     if (c.pins.has(b.id)) g.appendChild(s.parts.pinBadge(b.side > 0 ? b.x + b.w : b.x, b.y + b.h));
+    this.linkCount(g, b, c);
     // Xmind's fold / unfold button (fold.ts).
     const fb = foldButton(b, sel, s.viewport.scale);
     if (fb) {
@@ -343,6 +363,7 @@ interface DrawContext {
   colourOf: (b: Box) => string;
   ed: Editing['preview'];
   badges: ReturnType<typeof badgeMap>;
+  links: ReadonlyMap<string, number>;
   priorities: ReturnType<typeof priorityMap>;
   pins: ReturnType<typeof pinMap>;
 }

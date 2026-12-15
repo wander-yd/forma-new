@@ -6,6 +6,7 @@
 import { MAP_EXTENSIONS } from '../forma';
 import type { VaultFile, VaultPlatform } from '../core/platform';
 import { randomId } from '../core/ids';
+import type { Others, NoteRef } from '../note/backlinks';
 import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, hitsFor, placesIn } from '../note/linkindex';
 import { newLineId } from '../note/syntax/lineid';
 import { WikiParts, parseWiki } from '../note/wikilink';
@@ -39,6 +40,23 @@ export class LinkFiles implements LinkSource {
     if (parts.file === '') return null;
     const path = this.platform.links.resolve(parts.file, this.own());
     return path === null ? null : this.platform.vault.get(path);
+  }
+
+  /** The path of the file the name [name] ("Trip.forma" or a path) means in a link of the file [from]; null when there is none. */
+  resolvePath(name: string, from: string): string | null {
+    return this.platform.links.resolve(name, from);
+  }
+
+  /**
+   * What is known of the other files, to find who links to the open one (note/backlinks.ts): the links of the other Forma
+   * files (read once per version of a file) and those of Obsidian notes that point at a place ([[File.forma#^id]]),
+   * from Obsidian's own link index.
+   */
+  async backlinkSources(): Promise<Others> {
+    const forma = await this.index.allRefs(this.own());
+    const notes: NoteRef[] = [];
+    for (const l of this.platform.links.placeLinks()) notes.push({ path: l.path, link: l.link });
+    return { forma, notes, resolve: (name, from) => this.resolvePath(name, from) };
   }
 
   /** Is [file] a Forma file? */
