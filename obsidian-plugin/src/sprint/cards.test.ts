@@ -221,6 +221,12 @@ assert.equal(rangeText({ start: '2026-12-30', end: '2027-01-05' }), 'Wed 30 Dec 
   assert.deepEqual(rows2({ doneOpen: ['lit'] }), ['search v', '  s2', '  > 1 done', 'v 1 done', 'read'], 'the card\'s done line open');
   assert.deepEqual(rows2({ showDone: true }), ['search v', '  s1', '  s2', 'read'], 'Show done: nothing folds');
   assert.deepEqual(rows2({}, new Map([['search', false]])), ['search >', '> 1 done'], 'a subtask folded by hand hides its list');
+  // A task whose only tasks are hidden still has its tick (nothing to open); a note box under it is no task.
+  topic(s, 'read').children = { attached: [T('hid', 'Hidden one', { formaTask: { hidden: true } })] };
+  const cols2 = sprintColumns(s, 'now');
+  const lit3 = [...cols2.backlog, ...cols2.wip, ...cols2.done].find((c) => c.topic.id === 'lit')!;
+  const read = lit3.subs.find((x) => x.id === 'read')!;
+  assert.deepEqual([read.leaf, read.subs.length], [true, 0], 'listed none: it takes the tick');
   // A card that can be added shows no list: candidates carry no subtasks.
   assert.ok(candidates(s, 'next', ANY).every((c) => c.subs.length === 0), 'candidates draw no subtasks');
 }

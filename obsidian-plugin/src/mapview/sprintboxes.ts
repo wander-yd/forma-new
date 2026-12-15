@@ -120,6 +120,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** The cards and tasks whose "N done" line is open, and the tasks folded or opened by hand (this session only, like the filters). */
   private readonly subDone = new Set<string>();
   private readonly subOpen = new Map<string, boolean>();
+  /** How the cards list their tasks, made once for each layout. */
+  private subCtx: SubContext = this.subs();
 
   constructor(private readonly host: ViewHost, private readonly fx: SprintBoxEffects) {
     this.drag = new BoardDrag(fx.container, (id, to) => {
@@ -475,6 +477,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     // A box that is gone (deleted, or its file changed) keeps no session state.
     for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); }
     if (this.boxes.size === 0) return;
+    this.subCtx = this.subs();
     const open = openSprints(sheet);
     const selected = new Set(this.host.selectedIds);
     const container = this.fx.container;
@@ -614,7 +617,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const list = part(el, 'fsp-list');
       const groups = phoneGroups(sprintColumns(sheet, sprint.id), this.doneOpen.has(id));
       if (groups.length === 0) part(list, 'fsp-empty', 'No cards yet.');
-      const root = sheet.rootTopic;
+      const root = sheet.rootTopic, subs = this.subs();
       for (const g of groups) {
         const head = part(list, 'fsp-group');
         head.dataset.status = g.status;
@@ -626,7 +629,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         } else part(head, 'fsp-grouptitle', groupTitle(g));
         if (!g.shown) continue;
         for (const c of g.cards) {
-          const card = drawPhoneCard(list, c, this.fx.colours, !c.folded && takesStatus(root, c.topic), this.subs());
+          const card = drawPhoneCard(list, c, this.fx.colours, !c.folded && takesStatus(root, c.topic), subs);
           card.setAttribute('aria-current', String(selected.has(c.topic.id)));
           this.cards.set(c.topic.id, id);
         }
@@ -729,7 +732,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   private drawCard(parent: HTMLElement, c: SprintCard, box: string, selected: Set<string>): void {
-    const card = drawSprintCard(parent, c, this.fx.colours, undefined, this.subs());
+    const card = drawSprintCard(parent, c, this.fx.colours, undefined, this.subCtx);
     card.setAttribute('aria-pressed', String(selected.has(c.topic.id)));
     this.cards.set(c.topic.id, box);
   }

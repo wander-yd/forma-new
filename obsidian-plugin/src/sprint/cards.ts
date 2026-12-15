@@ -45,7 +45,7 @@ export interface SprintSub {
   title: string;
   /** Rolled up from its own tasks when it has some. */
   status: Status;
-  /** No tasks of its own: it takes a tick. */
+  /** No tasks of its own listed: it takes a tick. */
   leaf: boolean;
   subs: SprintSub[];
 }
@@ -84,15 +84,15 @@ function foldedCards(root: RawTopic, v: Visit, id: string): SprintCard[] {
   return out;
 }
 
-/** The tasks under [t]: its child Nodes that count as tasks (as the in-place board lists them), each with its own. */
-function subsOf(t: RawTopic): SprintSub[] {
-  return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden).map((c) => ({
-    id: c.id,
-    title: plainTitle(noteText(c).split('\n')[0]) || 'Untitled',
-    status: rolledStatus(c),
-    leaf: isLeafTask(c),
-    subs: subsOf(c),
-  }));
+/**
+ * The tasks under [t]: its child Nodes that count as tasks (as the in-place board lists them; a note box or Sprint box is none), each
+ * with its own. A task with none listed has the tick, even when it has hidden ones: its status is then set by hand.
+ */
+function subsOf(root: RawTopic, t: RawTopic): SprintSub[] {
+  return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden && !isNoteAt(root, c.id) && !isSprintBox(c)).map((c) => {
+    const subs = subsOf(root, c);
+    return { id: c.id, title: plainTitle(noteText(c).split('\n')[0]) || 'Untitled', status: rolledStatus(c), leaf: subs.length === 0, subs };
+  });
 }
 
 const cardOf = (root: RawTopic, v: Visit, withSubs = false): SprintCard => {
@@ -108,7 +108,7 @@ const cardOf = (root: RawTopic, v: Visit, withSubs = false): SprintCard => {
     status: rolledStatus(t),
     progress: progressOf(t),
     carried: typeof taskOf(t).carried === 'number' ? (taskOf(t).carried as number) : 0,
-    subs: withSubs ? subsOf(t) : [],
+    subs: withSubs ? subsOf(root, t) : [],
   };
 };
 

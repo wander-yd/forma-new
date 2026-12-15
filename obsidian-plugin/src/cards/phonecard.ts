@@ -77,10 +77,10 @@ export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: strin
 /**
  * The tasks of card [c] as rows under it, each with its title and, where it has no tasks of its own, a tick (the box turns
  * a tap on it into Done or back to Backlog). They carry data-sub, not data-scard: a tap on one never opens the card. Open
- * all the way down; the done ones fold into one "N done" line per list.
+ * unless folded on the desktop (there is no arrow here); the done ones fold into one "N done" line per list.
  */
 function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: SubContext): void {
-  for (const row of subRows(c.subs, c.topic.id, ctx.display, new Map())) {
+  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded)) {
     if (row.kind === 'done') {
       const fold = button(parent, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => ctx.hooks.fold(row.parent));
       fold.className = 'fsp-subdone';
