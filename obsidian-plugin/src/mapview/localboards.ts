@@ -12,14 +12,14 @@ import { isSprintBox } from '../sprintboxkey';
 import { NoteEditor, type NoteEditorHost } from '../note/editor';
 import { ensureNoteStyles } from '../note/css';
 import type { Pictures } from '../note/html';
-import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, openBoard, setDisplay } from '../board/display';
+import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
 import { type Status, canBeBoard, isLane, isLeafTask, setManual, setStatus, statusOf, today } from '../board/model';
 import { pinMap } from '../sprint/model';
 import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
-import { DIRECT, addObjectCard, addSubtask, canDropIntoBoard, canDropPicturesOnCard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, reorderLane, subtaskToCard } from '../board/objectcards';
+import { DIRECT, addObjectCard, addSubtask, canDropIntoBoard, canDropPicturesOnCard, canNestCard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
 import { BoardDrag, type Destination, type DragMarks, clearCells, markCell } from '../board/drag';
@@ -117,6 +117,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   // The card or subtask the current press began on, and whether the drag carries a subtask out of its card.
   private pressed: string | null = null;
   private dragSub = false;
+  // For the card drag in progress: may the carried card go into that card (B2)? Keyed by both ids.
+  private readonly nestFits = new Map<string, boolean>();
   // A finger held on a subtask, not yet long enough to lift it.
   private stopHold: (() => void) | null = null;
   private closeEditor: ((save: boolean) => void) | null = null;
@@ -139,6 +141,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
         if (row?.dataset.row === DIRECT && from !== DIRECT && this.becomesLane(source)) return null;
         return hit;
       },
+      // Resting on another card of this board, then let go: a subtask of that card (B2).
+      nestTarget: (source, at, y) => this.nestTarget(source, at, y),
+      nest: (id, onto) => this.nest(id, onto),
       // Let go on the map, not on a board or a Sprint box: the card becomes a plain Node there (drag-out).
       outside: hit => this.landing(hit) !== undefined,
       out: (id, x, y) => this.dragOut(id, x, y),
@@ -546,6 +551,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private press(e: PointerEvent, scope: string): void {
     this.dragged = false;
     this.pressed = null;
+    this.nestFits.clear();
     const target = e.target as Element;
     // An open editor keeps the focus until the click, which saves it first.
     if (e.button !== 0 || e.ctrlKey || target.closest('button') || this.host.typing) return;
@@ -723,6 +729,62 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       moved = next !== null && next !== undefined;
       return next;
     });
+    if (moved && was) this.fx.pin(scope, was.x, was.y);
+  }
+
+  /**
+   * The card under [at] that the carried [source] could become a subtask of (B2): the innermost card or subtask of the
+   * same board, with the pointer off its top and bottom edges (up to 10 px each, where a drop puts the card before or
+   * after it).
+   */
+  private nestTarget(source: HTMLElement, at: Element, y: number): HTMLElement | null {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const from = idOf(source);
+    const t = root ? findTopic(root, this.dragScope) : null;
+    const display = t ? displayOf(t) : null;
+    // A card that lists no subtasks (the Subtasks field off) would hide what is let go on it.
+    if (!root || !from || !display || (display.subtasks === 'inside' && !fieldShown(display, 'subtasks'))) return null;
+    // The innermost card under the pointer that takes it, going outwards: past a card that cannot (a picture, a file,
+    // reference material) and past the before/after band at a card's top and bottom edge. Over the carried card itself
+    // or the card it is in, nothing lights (that is its own place), and nothing outside either.
+    const parent = parentOf(root, from)?.parent.id;
+    for (let card = at.closest<HTMLElement>(CARD); card; card = card.parentElement?.closest<HTMLElement>(CARD) ?? null) {
+      const id = idOf(card);
+      if (!id || scopeOf(card) !== this.dragScope || id === from || id === parent || source.contains(card)) return null;
+      const r = card.getBoundingClientRect();
+      const edge = Math.min(r.height / 4, 10);
+      if (y < r.top + edge || y > r.bottom - edge) continue;
+      // Asked on every move: the answer is kept for the rest of this drag.
+      const key = from + '|' + id;
+      let fits = this.nestFits.get(key);
+      if (fits === undefined) {
+        fits = canNestCard(root, this.dragScope, from, id, display.grouping);
+        this.nestFits.set(key, fits);
+      }
+      if (fits) return card;
+    }
+    return null;
+  }
+
+  /** Card or subtask [id] let go on card [onto] after resting there: its subtask now, as one undo step; the board keeps its corner. */
+  private nest(id: string, onto: string): void {
+    const scope = this.dragScope;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!root || !this.active.has(scope)) return;
+    const t = findTopic(root, scope);
+    if (!t) return;
+    const was = this.fx.corner(scope);
+    let moved = false;
+    const expanded = this.preferences.get(scope)?.expanded;
+    const open = expanded?.get(onto);
+    // The card it goes into is drawn open, so the new subtask shows (a subtask's own list starts folded). Set before the
+    // change, which draws the board; put back if nothing moved.
+    expanded?.set(onto, true);
+    this.host.change(() => { const next = nestCard(root, scope, id, onto, displayOf(t).grouping); moved = next !== null; return next; });
+    if (!moved) {
+      if (open === undefined) expanded?.delete(onto);
+      else expanded?.set(onto, open);
+    }
     if (moved && was) this.fx.pin(scope, was.x, was.y);
   }
 
