@@ -255,6 +255,8 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
   tree,
+  /** Gives the tag [name] to the topics titled [titles], as one undo step (seeding tags a test needs). */
+  tagNodes(titles: string[], name: string): void { host.setTagOn(titles.map(idOf), name, true); },
   /** The tags of the topic titled [title] as saved (XMind's labels field). */
   labels(title: string): string[] { return (findTopic(root(), idOf(title))?.labels as string[] | undefined) ?? []; },
   /** The tag chips drawn on the map for [title]: the tag, the words on the chip, its fill, and whether it sits inside the Node's outline. */

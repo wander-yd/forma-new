@@ -38,8 +38,7 @@ export function sprintCardMenu(root: RawTopic, ids: string[], opts: { add?: bool
   if (st) m.push(st);
   const pr = priorityMenu(root, ids);
   if (pr) m.push(pr);
-  // On a card only: its subtasks show no chips, so a tag on one would not be seen there.
-  const tags = opts.subtask ? null : tagsItem(root, ids);
+  const tags = tagsItem(root, ids);
   if (tags) m.push(tags);
   if (opts.add && ids.length === 1) m.push({ title: 'Add subtask', icon: 'corner-down-right', cmd: { do: 'add-child' } });
   if (!opts.subtask) m.push({ title: 'Remove from Sprint', icon: 'pin-off', cmd: { do: 'sprint-pin', sprint: null } });
