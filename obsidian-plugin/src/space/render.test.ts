@@ -77,6 +77,16 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.ok(typed > saved, `a typed space shows at once (${typed} > ${saved})`);
 }
 
+// Spaces typed at the end of the FIRST line of a two-line title widen the Node too, not only those at the very end.
+{
+  const text = 'Hi there \nsecond';
+  const typed = measuring({}, { id: 'a', text }).m.title(text, 2, undefined, 'a').w;
+  const saved = measuring().m.title(text, 2, undefined, 'a').w;
+  assert.ok(typed > saved, `a space typed in the first of two lines shows at once (${typed} > ${saved})`);
+  const none = measuring({}, { id: 'a', text: 'Hi there\nsecond' }).m.title('Hi there\nsecond', 2, undefined, 'a').w;
+  assert.equal(saved, none, 'a saved title ignores its trailing spaces');
+}
+
 // A table written in a title is measured like a note; the title being edited is a plain text box.
 {
   const table = 'a | b\n- | -\n1 | 2';

@@ -2,7 +2,7 @@
 // title, and the note being typed in, measured from its editor. space/render.ts lays the map out with these.
 
 import { NOTE, type Measure, type MeasureNote, type TitleSpan } from '../layout';
-import { DEFAULT_WRAP, trailingSpaceWidth, wrapLines } from '../wrap';
+import { DEFAULT_WRAP, wrapLines, wrapWithTails } from '../wrap';
 import { inlineText, readMarkdown, tidyRuns, type Run } from '../note/markdown';
 import { CHECK_GLYPH, lineRuns, titleRuns, type Check } from '../note/titletext';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
@@ -56,10 +56,10 @@ export class Measuring {
     ctx.font = `${f.weight} ${f.size}px sans-serif`;
     const widthOf = (s: string): number => ctx.measureText(s).width;
     const maxText = customWidth !== undefined ? Math.max(1, customWidth - 2 * f.padX) : DEFAULT_WRAP;
-    const lines = wrapLines(text, maxText, widthOf);
-    const widths = lines.map(widthOf);
-    // A space just typed shows at once (only in the title being typed, not in saved ones).
-    if (this.s.preview()?.text === text) widths[widths.length - 1] += trailingSpaceWidth(text, widthOf);
+    // A space just typed shows at once, at the end of any of its lines (only in the title being typed, not in saved ones).
+    const wrapped = this.s.preview()?.text === text ? wrapWithTails(text, maxText, widthOf) : null;
+    const lines = wrapped?.lines ?? wrapLines(text, maxText, widthOf);
+    const widths = wrapped?.widths ?? lines.map(widthOf);
     const natural = Math.ceil(Math.max(...widths, widthOf(' '))) + 2 * f.padX;
     return { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines };
   };

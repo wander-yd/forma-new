@@ -1222,6 +1222,26 @@ await part('note box: Tab indents', async () => {
   await page.close();
 });
 
+// A space typed at the end of the first of two lines in a Node title widens the Node, like one at the very end.
+await part('Node title: a space in the first of two lines widens it', async () => {
+  const { page, m } = await open(false);
+  const a = await m(() => map.point('A'));
+  await page.mouse.dblclick(a.x, a.y); await page.waitForTimeout(60);
+  await page.keyboard.type('A longer first line');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('short');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('End');
+  const width = () => m(() => document.querySelector('textarea').getBoundingClientRect().width);
+  const before = await width();
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Space');
+  await page.waitForTimeout(60);
+  const after = await width();
+  ok(after > before, `spaces at the end of the first line widen the Node (${before} -> ${after})`);
+  await page.keyboard.press('Escape');
+  await page.close();
+});
+
 // ================================================================ placement
 // New notes and maps keep clear of what is already on the canvas.
 await part('placement', async () => {
