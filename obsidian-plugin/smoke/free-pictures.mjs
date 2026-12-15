@@ -275,6 +275,91 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  // Several selected pictures resize together: one handle box around them, every picture by the same ratio, one undo step.
+  await part('free pictures resize together (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, one, two, rect, settle } = c;
+    const pic = (id) => m(([i]) => map.pictureOf(i), [id]);
+    const drag = async (from, to, steps = 8) => {
+      await page.mouse.move(from.x, from.y); await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps }); await page.mouse.up(); await settle();
+    };
+    const first = await pic(one), second = await pic(two);
+    // One picture selected: its own corners, no box around a group.
+    await m(([a]) => map.selectIds([a]), [one]); await settle();
+    same(await m(() => map.groupHandleOf('se')), null, 'one picture: no group handle');
+    // Two selected: the group has the four corners (the pictures have none of their own).
+    await m(([a, b]) => map.selectIds([a, b]), [one, two]); await settle();
+    for (const g of ['nw', 'ne', 'sw', 'se']) ok(await m(([k]) => map.groupHandleOf(k), [g]) !== null, `the group's ${g} handle shows`);
+    same(await m(([i]) => map.handleOf(i, 'se'), [one]), null, 'the pictures have no handles of their own');
+    const se = await m(() => map.groupHandleOf('se'));
+    const r1 = await rect(one), r2 = await rect(two);
+    near(ok, se.x, Math.max(r1.x + r1.w, r2.x + r2.w), 'the handle is at the bottom-right corner of the group (x)', 1);
+    near(ok, se.y, Math.max(r1.y + r1.h, r2.y + r2.h), '…and (y)', 1);
+    // Dragging it by half the group's width: every picture 1.5 times as big, the group's top-left corner stays.
+    await drag(se, { x: se.x + 100, y: se.y }, 6);
+    same((await pic(one)).title, '![[pic.png|300x150]]', '200 wide becomes 300 wide');
+    same((await pic(two)).title, '![[pic2.png|180x90]]', '120 wide becomes 180 wide: the same ratio, not the same width');
+    same((await pic(one)).position, first.position, 'the group\'s top-left corner stays');
+    near(ok, (await pic(two)).position.y - first.position.y, (second.position.y - first.position.y) * 1.5, 'the pictures keep their places in the group', 0.2);
+    same(await m(() => map.selectedIds()), [one, two], 'both stay selected');
+    const rr = await rect(two);
+    near(ok, rr.w, 180, 'drawn: 180 wide');
+    // One undo step puts both back.
+    await m(() => map.undo()); await settle();
+    same(await pic(one), first, 'one undo brings the first back');
+    same(await pic(two), second, '…and the second');
+    // Escape in the middle of a drag writes nothing.
+    await m(([a, b]) => map.selectIds([a, b]), [one, two]); await settle(); // (an undo selects the one Node it was made on)
+    const se2 = await m(() => map.groupHandleOf('se'));
+    await page.mouse.move(se2.x, se2.y); await page.mouse.down();
+    await page.mouse.move(se2.x + 60, se2.y, { steps: 4 });
+    ok((await rect(two)).w > 130, 'both follow the pointer while dragging');
+    await page.keyboard.press('Escape'); await page.mouse.up(); await settle();
+    same(await pic(one), first, 'Escape: the first is as it was');
+    same(await pic(two), second, '…and the second');
+    // Far smaller: the smallest stops at its least width and the ratio holds for the other.
+    await m(([a, b]) => map.selectIds([a, b]), [one, two]); await settle();
+    const se3 = await m(() => map.groupHandleOf('se'));
+    await drag(se3, { x: se3.x - 400, y: se3.y }, 6);
+    same((await pic(two)).title, '![[pic2.png|24x12]]', 'dragged very small: the smaller picture stops at 24 wide');
+    same((await pic(one)).title, '![[pic.png|40x20]]', '…and the other keeps the same ratio (40 wide)');
+    await m(() => map.undo()); await settle();
+    // A picture dragged in the group moves on its own as before: the box does not take presses on the pictures.
+    // A selection with a card in it has no group handles.
+    const [cardId] = await m(() => { map.vaultPut('Attachments/Report.pdf', new Array(2048).fill(1)); return map.addPictures([{ file: 'Report.pdf', x: 600, y: 80 }]); });
+    await settle();
+    await m(([a, b]) => map.selectIds([a, b]), [one, cardId]); await settle();
+    same(await m(() => map.groupHandleOf('se')), null, 'with a PDF card in the selection there are no group handles');
+    await page.close();
+  });
+
+  await part('free pictures resize together (phone)', async () => {
+    const c = await begin(true);
+    const { page, m, one, two, rect, settle } = c;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    const finger = async (from, to, n = 6) => {
+      await touch('touchStart', from);
+      for (let i = 1; i <= n; i++) { await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n }); await page.waitForTimeout(16); }
+      await touch('touchEnd'); await settle();
+    };
+    const pic = (id) => m(([i]) => map.pictureOf(i), [id]);
+    const first = await pic(one), second = await pic(two);
+    await m(([a, b]) => map.selectIds([a, b]), [one, two]); await settle();
+    const h = await m(() => map.groupHandleOf('e'));
+    ok(h !== null && h.w >= 43, `phone: one round handle for the group with a 44 px touch area (${h?.w})`);
+    same(await m(() => map.groupHandleOf('se')), null, 'phone: no corner handles');
+    await finger(h, { x: h.x + 40, y: h.y });
+    same((await pic(one)).title, '![[pic.png|240x120]]', 'phone: 200 wide becomes 240');
+    same((await pic(two)).title, '![[pic2.png|144x72]]', 'phone: 120 wide becomes 144: the same ratio');
+    same((await pic(one)).position, first.position, 'phone: the group\'s top-left corner stays');
+    await m(() => map.undo()); await settle();
+    same(await pic(one), first, 'phone: one undo brings the first back');
+    same(await pic(two), second, 'phone: …and the second');
+    await page.close();
+  });
+
   await part('free pictures phone', async () => {
     const c = await begin(true);
     const { page, m, one, two, rect, mid, settle } = c;
