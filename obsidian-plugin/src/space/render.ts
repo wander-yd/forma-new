@@ -7,8 +7,8 @@
 // formatting, badges) come in through the surface, because src/space does not import mapview/. What is drawn as a note
 // box, an in-place board or a Sprint box is the space objects' (space/objects/): drawing never asks which kind a Node is.
 
-import { BRANCH_COLOURS, branchColour } from '../core/colours';
-import { findTopic, type RawTopic } from '../xmind';
+import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
+import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
 import { detached, layoutTree, customWidthOf, type Box, type MeasureNote } from '../layout';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { badgeMap } from '../board/model';
@@ -121,6 +121,9 @@ export class MapRender {
     }
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
     host.selectedIds = s.objects.visibleSelection(root, host.selectedIds, byId);
+    const topics = new Map<string, RawTopic>();
+    const collect = (t: RawTopic): void => { topics.set(t.id, t); for (const k of [...attached(t), ...detachedOf(t)]) collect(k); };
+    collect(root);
     const colourOf = (b: Box): string => {
       // The branch is found by walking up. Under the central Node it is a main branch; under a floating Node, one of that Node's
       // own branches (so a floating tree is not one colour, like the lanes of a board made from it).
@@ -136,7 +139,7 @@ export class MapRender {
       // kind never recolours the other; a branch of a floating Node counts among that Node's branches.
       const siblings = p.parentId && byId.get(p.parentId)?.floating ? this.boxes.filter((x) => x.parentId === p.parentId)
         : this.boxes.filter((x) => x.depth === 1 && !!x.floating === !!p.floating);
-      return branchColour(siblings.indexOf(p));
+      return branchColour(colourIndexes(siblings.map((x) => topics.get(x.id) ?? {}))[siblings.indexOf(p)]);
     };
 
     // Where the map will be on screen, before the notes are drawn, so those off screen are not built.

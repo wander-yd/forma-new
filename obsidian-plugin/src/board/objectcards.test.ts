@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
+import { colourIndexes } from '../core/colours';
+import { moveTopic } from '../edit';
 import { noteText } from '../note';
 import { objectBoard } from './projection';
 import { addObjectCard, addSubtask, canDropIntoBoard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, reorderLane, subtaskToCard } from './objectcards';
@@ -465,4 +467,33 @@ console.log('ok - object board cards');
   // Subtasks: Cards draws a subtask as a card of its row: that is a card drag (moveObjectCard), not this.
   assert.equal(subtaskToCard(lanes, 'project', 'auto', 'psyc', 'write', 'backlog', null, 'cards'), null, 'a subtask card');
   console.log('ok - a subtask dragged out of its card is a card of the row');
+}
+
+{
+  // A lane dragged out keeps its colour, the lanes left keep theirs, and dragging it back gives the same colour.
+  const root = make();
+  const colours = (): number[] => colourIndexes(objectBoard(root, 'project')!.lanes.map(l => l.area));
+  assert.deepEqual(colours(), [0, 1], 'an old file shows the colours it always had');
+  const floating = (): number[] => colourIndexes((root.children!.detached as RawTopic[] | undefined ?? []));
+  assert.equal(dragOutCard(root, 'project', 'review', { x: 400, y: 0 }), 'review');
+  assert.deepEqual(colours(), [1], 'the lane left keeps its colour');
+  assert.deepEqual(floating(), [0], 'the lane that went out keeps its colour');
+  const back = findTopic(root, 'review')!;
+  assert.ok(moveTopic(root, 'review', 'project', 0));
+  assert.deepEqual(colours(), [0, 1], 'and it has it again when it goes back');
+  assert.equal(back.formaColour, 0);
+  // A new lane takes the next unused colour.
+  dragOutCard(root, 'project', 'review', { x: 400, y: 0 });
+  attached(findTopic(root, 'project')!).push({ id: 'new', title: 'New', children: { attached: [{ id: 'n1', title: 'x' }] } });
+  assert.deepEqual(colours(), [1, 0], 'the new lane takes the colour the lane that left had');
+}
+
+{
+  // Reordering lanes does not recolour them: the colour belongs to the lane.
+  const root = make();
+  assert.equal(reorderLane(root, 'project', 'write', 'review', false), 'write');
+  assert.deepEqual(objectBoard(root, 'project')!.lanes.map(l => [l.area.id, colourIndexes([l.area])[0]]).length, 2);
+  const lanes = objectBoard(root, 'project')!.lanes.map(l => l.area);
+  assert.deepEqual(lanes.map(l => l.id), ['write', 'review']);
+  assert.deepEqual(colourIndexes(lanes), [1, 0]);
 }

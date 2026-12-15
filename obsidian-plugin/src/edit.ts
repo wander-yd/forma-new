@@ -5,6 +5,7 @@
 // id the view should select (and, for adds, start editing).
 
 import { History as CoreHistory, MAX_STEPS } from './core/history';
+import { pinColours } from './core/colours';
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 
 /** Random 32-hex id, the same shape Xmind uses. */
@@ -37,6 +38,16 @@ export function parentOf(root: RawTopic, id: string): ParentInfo | null {
 /** The array that holds the topic described by [at]. */
 export function siblingsOf(at: ParentInfo): RawTopic[] {
   return at.parent.children![at.list] as RawTopic[];
+}
+
+/**
+ * Before a branch is added, moved or deleted, the colours its neighbours show are written into them (core/colours.ts), so
+ * they keep their colour when the order changes. Only where the map colours by branch: the central Node's branches, the
+ * floating Nodes, and the branches of a floating Node. [list] is the child list the change touches.
+ */
+export function pinBranchColours(root: RawTopic, parent: RawTopic, list: 'attached' | 'detached' = 'attached'): void {
+  if (list === 'detached') { if (parent === root) pinColours(detachedOf(root)); return; }
+  if (parent === root || detachedOf(root).includes(parent)) pinColours(attached(parent));
 }
 
 function newTopic(parent: RawTopic, root: RawTopic): RawTopic {
@@ -79,6 +90,7 @@ export function addSibling(root: RawTopic, id: string, before = false): string |
 export function deleteTopic(root: RawTopic, id: string): string | null {
   const at = parentOf(root, id);
   if (!at) return null;
+  pinBranchColours(root, at.parent, at.list);
   const list = siblingsOf(at);
   list.splice(at.index, 1);
   // A deleted floating topic hands the selection to the root (as in Flutter).
@@ -112,6 +124,8 @@ export function moveTopic(root: RawTopic, id: string, parentId: string, slot: nu
   const parent = findTopic(root, parentId);
   const at = parentOf(root, id);
   if (!t || !parent || !at || contains(t, parentId)) return null;
+  pinBranchColours(root, at.parent, at.list);
+  pinBranchColours(root, parent);
   siblingsOf(at).splice(at.index, 1);
   delete t.position; // only floating topics have one
   const kids = attached(parent);
@@ -133,8 +147,10 @@ export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot
   }
   // Take them all out first, so [slot] counts only the other children; then
   // put them in one after another.
+  pinBranchColours(root, findTopic(root, parentId)!);
   const moving = ids.map((id) => {
     const at = parentOf(root, id)!;
+    pinBranchColours(root, at.parent, at.list);
     const t = siblingsOf(at).splice(at.index, 1)[0];
     delete t.position; // only floating topics have one
     delete t.growSide;
@@ -173,6 +189,8 @@ export function floatTopic(root: RawTopic, id: string, pos: { x: number; y: numb
   const at = parentOf(root, id);
   const t = findTopic(root, id);
   if (!at || !t) return null;
+  pinBranchColours(root, at.parent, at.list);
+  pinBranchColours(root, root, 'detached');
   siblingsOf(at).splice(at.index, 1);
   t.position = { x: Math.round(pos.x), y: Math.round(pos.y) };
   root.children ??= {};

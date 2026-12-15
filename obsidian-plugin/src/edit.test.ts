@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { addChild, addSibling, deleteTopic, navigate, toggleFold, History, newId, moveTopic, floatTopic, setWidth, resetWidth, moveTopics, floatTopics, deleteTopics } from './edit';
+import { colourIndexes } from './core/colours';
 
 function map(): RawSheet[] {
   // root
@@ -290,3 +291,23 @@ console.log('ok - navigate on the left side');
   assert.equal(findTopic(root, 'b')!.growSide, 'left', 'only a childless one takes a new side');
 }
 console.log('ok - move into with a side');
+
+// Branch colours follow the branch (core/colours.ts): a main branch dragged out or deleted does not recolour the others.
+{
+  const mk = () => ({ id: 'r', children: { attached: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] } }) as RawTopic;
+  const shown = (root: RawTopic) => colourIndexes((root.children!.attached as RawTopic[]));
+  const root = mk();
+  assert.deepEqual(shown(root), [0, 1, 2], 'an old file keeps its colours');
+  assert.equal((root.children!.attached as RawTopic[])[0].formaColour, undefined, 'and is not changed by reading');
+  floatTopic(root, 'a', { x: 300, y: 0 });
+  assert.deepEqual(shown(root), [1, 2], 'the branches left keep their colours');
+  assert.deepEqual(colourIndexes(root.children!.detached as RawTopic[]), [0], 'the dragged branch keeps its colour');
+  const r2 = mk();
+  deleteTopic(r2, 'a');
+  assert.deepEqual(shown(r2), [1, 2], 'deleting a branch does not recolour the rest');
+  addSibling(r2, 'c');
+  assert.deepEqual(shown(r2), [1, 2, 0], 'a new branch takes the next unused colour');
+  const r3 = mk();
+  moveTopic(r3, 'c', 'r', 0);
+  assert.deepEqual(shown(r3), [2, 0, 1], 'reordering keeps each branch colour');
+}

@@ -1,5 +1,6 @@
 // Edits made from one object's board. A row is the scope's own tasks or one lane, and its parent is a real topic.
 import { clone } from '../core/ids';
+import { pinColours } from '../core/colours';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { addChild, contains, floatTopic, moveTopic } from '../edit';
 import { type Status, STATUSES, isLane, isLeafTask, isReference, rolledStatus, setManual, setStatus, taskOf, today } from './model';
@@ -130,6 +131,17 @@ export function addObjectCard(
 }
 
 /**
+ * Writes the colour each lane of the board on [scopeId] shows into it, before a lane moves, goes or changes place, so the
+ * lanes left keep their colours and the one that goes takes its own with it (core/colours.ts).
+ */
+export function pinLaneColours(root: RawTopic, scopeId: string): void {
+  const scope = findTopic(root, scopeId);
+  if (!scope) return;
+  const d = displayOf(scope);
+  pinColours((objectBoard(root, scopeId, d.grouping, d.subtasks)?.lanes ?? []).map(l => l.area));
+}
+
+/**
  * Drag a lane title: the lane Node [laneId] moves among the Nodes under the board's Node [scopeId], to sit just
  * before [targetId] (or just after it with [after]). The map order follows, since the lanes are the Nodes themselves.
  * Null when it would not move, or when either is not a lane of the board.
@@ -143,6 +155,7 @@ export function reorderLane(root: RawTopic, scopeId: string, laneId: string, tar
   const at = rest.findIndex(k => k.id === targetId) + (after ? 1 : 0);
   const next = [...rest.slice(0, at).map(k => k.id), laneId, ...rest.slice(at).map(k => k.id)];
   if (next.every((id, i) => id === kids[i].id)) return null;
+  pinLaneColours(root, scopeId);
   return moveTopic(root, laneId, scopeId, at);
 }
 
@@ -158,9 +171,10 @@ export function dragOutCard(
 ): string | null {
   const scope = findTopic(root, scopeId);
   if (!scope || id === scopeId || !contains(scope, id)) return null;
-  if (under === null) return floatTopic(root, id, pos);
+  if (under === null) { pinLaneColours(root, scopeId); return floatTopic(root, id, pos); }
   const parent = findTopic(root, under);
   if (!parent || contains(scope, under)) return null;
+  pinLaneColours(root, scopeId);
   return moveTopic(root, id, under, attached(parent).length);
 }
 
