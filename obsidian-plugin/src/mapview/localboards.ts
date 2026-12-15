@@ -16,7 +16,9 @@ import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, 
 import { type Status, canBeBoard, isLane, isLeafTask, setManual, setStatus, statusOf, today } from '../board/model';
 import { pinMap } from '../sprint/model';
 import { writeCard } from '../board/cards';
-import { DIRECT, addObjectCard, canDropIntoBoard, dragOutCard, dropNodesIntoBoard, moveObjectCard, reorderLane } from '../board/objectcards';
+import { DIRECT, addObjectCard, canDropIntoBoard, canDropPicturesOnCard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, reorderLane } from '../board/objectcards';
+import { childPicture } from '../attach/free';
+import { baseName } from '../attach/embed';
 import { BoardDrag, type Destination, type DragMarks, clearCells, markCell } from '../board/drag';
 import { dragCorner } from '../board/cornerresize';
 import { type BoardPreference, buildBoard, laneWidth } from '../board/inplace';
@@ -46,6 +48,8 @@ export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pa
   sides(): number | null;
   editor(editor: NoteEditor | null): void;
   pictures: Pictures;
+  /** Shows picture [src] full screen (a picture card opened, ui/pictureview.ts). */
+  show(src: string, alt: string): void;
   /**
    * A Sprint box under client point ([x], [y]) that takes card [id] (Sprint module M4): it marks its column and says
    * true; with [drop] the card is pinned there now (one undo step). The Sprint boxes live in their own module.
@@ -53,8 +57,11 @@ export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pa
   sprint(id: string, x: number, y: number, drop: boolean): boolean;
 }
 
-/** A board cell that map Nodes dragged in would land in: the board's Node, the row, the column and the card after. */
-export interface BoardDrop { scope: string; row: string; status: Status; before: string | null }
+/**
+ * A board cell that map Nodes dragged in would land in: the board's Node, the row, the column and the card after. A free
+ * picture over the middle of a card goes into that card instead ([onto], F3b).
+ */
+export interface BoardDrop { scope: string; row: string; status: Status; before: string | null; onto?: string }
 
 /** Where a card being written sits: over an existing card, or below the last card of a cell. */
 type Place = { id: string } | { scope: string; row: string; status: Status };
@@ -303,6 +310,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (this.fx.desktop || !(target instanceof Element) || target.closest('button')) return null;
     const row = target.closest<HTMLElement>('.fsp-card[data-task]');
     const id = row?.dataset.task;
+    // The small picture of a picture card opens full screen; the rest of the row is its menu (F3b).
+    const thumb = target.closest<HTMLImageElement>('.fsp-thumb');
+    if (thumb && id && this.shown.has(id)) return () => this.view(id);
     return row && id && this.shown.has(id) ? () => this.fx.openCard(id) : null;
   }
 
@@ -340,6 +350,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       tick: nodeId => this.tick(nodeId),
       restore: () => this.restore(id),
       pinned: nodeId => pins.has(nodeId),
+      pictures: this.fx.pictures,
       card: (el, t) => {
         this.shown.set(t.id, id);
         el.dataset.selected = String(selected.has(t.id));
@@ -360,6 +371,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
         el.dataset.selected = String(selected.has(t.id));
       },
       redraw: () => this.fx.redraw(),
+      pictures: this.fx.pictures,
     });
     root.addEventListener('click', e => {
       const tick = (e.target as Element).closest<HTMLElement>('.fsp-tick');
@@ -628,6 +640,55 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return { scope, row, status: cell.dataset.column as Status, before };
   }
 
+  /**
+   * The same for free pictures lifted alone (F3b): over a card's middle they go into that card, as its children;
+   * over a cell anywhere else they are cards of that cell, as the Nodes of dropAt are. Null over a board where they
+   * cannot go; undefined over no board.
+   */
+  pictureDropAt(ids: string[], x: number, y: number): BoardDrop | null | undefined {
+    this.clearDropMarks();
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const scope = scopeOf(hit);
+    if (!hit || scope === undefined) return undefined;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, scope) : null;
+    if (!root || !t || !this.active.has(scope)) return null;
+    const display = displayOf(t);
+    // The innermost card under the pointer that takes pictures, going outwards (a picture inside a card is no target: its card is).
+    for (let card = hit.closest<HTMLElement>(CARD); card; card = card.parentElement?.closest<HTMLElement>(CARD) ?? null) {
+      const cardId = idOf(card);
+      if (!cardId || scopeOf(card) !== scope) break;
+      const r = card.getBoundingClientRect();
+      if (y > r.top + r.height / 4 && y < r.bottom - r.height / 4 && canDropPicturesOnCard(root, scope, ids, cardId)) {
+        card.classList.add(MARKS.prefix + '-onto');
+        return { scope, row: '', status: 'backlog', before: null, onto: cardId };
+      }
+    }
+    const cell = hit.closest<HTMLElement>('[data-column]');
+    const row = cell?.closest<HTMLElement>('[data-row]')?.dataset.row;
+    if (!cell || row === undefined || scopeOf(cell) !== scope || !canDropIntoBoard(root, scope, display.grouping, ids, row, display.subtasks)) return null;
+    const before = markCell(cell, y, MARKS);
+    return { scope, row, status: cell.dataset.column as Status, before };
+  }
+
+  /** Lets go of free pictures [ids] on a card or in a cell (F3b): one undo step; the board keeps its top-left corner. */
+  pictureDropIn(ids: string[], to: BoardDrop): void {
+    this.clearDropMarks();
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, to.scope) : null;
+    if (!root || !t || !this.active.has(to.scope)) return;
+    const display = displayOf(t);
+    const was = this.fx.corner(to.scope);
+    let moved = false;
+    this.host.change(() => {
+      const next = to.onto ? dropPicturesOnCard(root, to.scope, ids, to.onto)
+        : dropIntoBoard(root, to.scope, display.grouping, ids, to.row, to.status, to.before, display.subtasks);
+      moved = next !== null;
+      return next;
+    }, false, true);
+    if (moved && was) this.fx.pin(to.scope, was.x, was.y);
+  }
+
   /** A map drag ended: its marks go, and what dropAt worked out for it. */
   endDrop(): void {
     this.dropFits.clear();
@@ -666,8 +727,20 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   edit(id: string): boolean {
     // A phone's list has no card editor: a card is changed through its menu.
     if (!this.fx.desktop || !this.shown.has(id)) return false;
+    // A picture card has no text to write: it opens full screen (F3b).
+    if (this.view(id)) return true;
     this.host.finishEditing?.(true);
     if (this.shown.has(id)) this.write({ id });
+    return true;
+  }
+
+  /** Opens the picture of picture card [id] full screen. False when [id] is not a picture card. */
+  private view(id: string): boolean {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const e = childPicture(root ? findTopic(root, id) : null);
+    if (!e) return false;
+    const src = this.fx.pictures.url(e.target);
+    if (src) this.fx.show(src, baseName(e.target));
     return true;
   }
 
