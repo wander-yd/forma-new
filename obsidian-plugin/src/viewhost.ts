@@ -55,6 +55,8 @@ export type Command =
   /** The End Sprint window for Sprint [id] (from its box). */
   | { do: 'sprint-end'; id: string }
   | { do: 'note'; key: NoteAction['key']; id: string }
+  /** A free picture's own items (right-click): open its file in Obsidian, or give it its default size again. */
+  | { do: 'file'; key: 'open' | 'reset-size'; id: string }
   /** The paste options chip: paste the same text again another way, or make [mode] the default. */
   | { do: 'paste-as'; mode: PasteMode }
   | { do: 'paste-default'; mode: TextPasteMode };

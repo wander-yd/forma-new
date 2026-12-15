@@ -116,6 +116,7 @@ const CALC = [
   'src/clipboard-format.ts',
   'src/drag.ts',
   'src/edit.ts',
+  'src/filekey.ts',
   'src/forma.ts',
   'src/indent.ts',
   'src/labels.ts',

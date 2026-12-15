@@ -337,6 +337,8 @@ const map = {
   },
   /** Selects topics by title, as a menu's Select does. */
   select(titles: string[]): void { host.selectedIds = titles.map(idOf); (v.render as () => void)(); },
+  /** Selects Nodes by id (a free picture has no title to find it by). */
+  selectIds(ids: string[]): void { host.selectedIds = ids; (v.render as () => void)(); },
   selected: (): string[] => host.selectedIds.map(titleOf),
   menu: (): unknown[] | null => { const m = openMenu(); return m ? menuData(m) : null; },
   menuCount: (): number => menus.length,
@@ -432,6 +434,31 @@ const map = {
   },
   /** Ids of the floating notes, in order. */
   noteIds: (): string[] => ((root().children?.detached ?? []) as RawTopic[]).filter((t) => isNoteAt(root(), t.id)).map((t) => t.id),
+  /**
+   * The free pictures (docs/design/free-attachments.md): id, line, stored corner, the screen rectangle of what is drawn, and
+   * whether the picture is drawn (an <image>) or is the gray card of a file the vault lacks.
+   */
+  freePictures(): { id: string; title: string; position: { x: number; y: number }; rect: { x: number; y: number; w: number; h: number } | null; image: boolean; missing: string | null }[] {
+    return ((root().children?.detached ?? []) as RawTopic[]).filter((t) => t.formaFile).map((t) => {
+      const g = document.querySelector(`g[data-id="${t.id}"]`);
+      const face = g?.querySelector('image, rect[fill="#d9d9d9"]') as SVGGraphicsElement | null;
+      const r = face?.getBoundingClientRect();
+      return {
+        id: t.id, title: t.title ?? '', position: { ...(t.position as { x: number; y: number }) },
+        rect: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null,
+        image: !!g?.querySelector('image'), missing: g?.querySelector('text')?.textContent ?? null,
+      };
+    });
+  },
+  /** The screen centre of a free picture's handle (nw, ne, sw, se; e on a phone), or null when it has none now. */
+  handleOf(id: string, grip: string): { x: number; y: number; w: number; h: number } | null {
+    const h = document.querySelector(`g[data-id="${id}"] [data-forma="file-handle"][data-grip="${grip}"]`) as SVGGraphicsElement | null;
+    if (!h) return null;
+    const r = h.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  },
+  /** Is the full-screen picture view open, and which picture does it show? */
+  pictureView: (): string | null => (document.querySelector('[data-picture-view] img') as HTMLImageElement | null)?.getAttribute('alt') ?? null,
   noteTextOf: (id: string): string => noteText(((root().children?.detached ?? []) as RawTopic[]).find((t) => t.id === id)!),
   /** The phone's note page (mapview/notepage.ts), or null when it is closed: the note it shows, its size, its text, its ‹ › buttons. */
   notePage() {
@@ -628,6 +655,22 @@ const map = {
     r.children.detached = list;
     (v.render as () => void)();
     return ids.map((t) => t.id);
+  },
+  /** Puts free pictures on the space: file name, size and top-left corner (map units). The files themselves are put with vaultPut. */
+  addPictures(pics: { file: string; w: number; h: number; x: number; y: number }[]): string[] {
+    const r = root();
+    r.children ??= {};
+    const list = (r.children.detached ?? []) as RawTopic[];
+    const made = pics.map((p, i) => ({ id: `pic${list.length + i}`, title: `![[${p.file}|${p.w}x${p.h}]]`, position: { x: p.x, y: p.y }, formaFile: {} }) as RawTopic);
+    list.push(...made);
+    r.children.detached = list;
+    (v.render as () => void)();
+    return made.map((t) => t.id);
+  },
+  /** The free picture [id]'s stored corner and line. */
+  pictureOf(id: string): { title: string; position: { x: number; y: number } } | null {
+    const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);
+    return t ? { title: t.title ?? '', position: { ...(t.position as { x: number; y: number }) } } : null;
   },
   /** Note [id] as drawn: its box (map units), its formatted HTML and how it sits in the box (screen px). */
   note(id: string) {

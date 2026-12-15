@@ -18,6 +18,7 @@ import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
 import { linkChecks } from './links.mjs';
 import { pictureChecks } from './pictures.mjs';
+import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
 import { chromium } from 'playwright';
 
@@ -1726,49 +1727,45 @@ await part('attachments (desktop)', async () => {
   const blank = { x: 1000, y: 120 };
   const notesNow = () => m(() => map.noteIds());
 
-  // ---- a picture dropped on empty space: a new note holding just the picture, shown at its stored size ----
+  // ---- a picture dropped on empty space: a free picture (no note box), its top-left corner at the drop, at its stored size ----
+  const frees = () => m(() => map.freePictures());
   const cat = file('cat.png', makePng(600, 400, [200, 70, 70]));
   const before = await notesNow();
+  const freeBefore = await frees();
   await drop([cat], blank.x, blank.y);
-  const after = await notesNow();
-  same(after.length, before.length + 1, 'a dropped picture makes one new note');
-  const id1 = after.find((i) => !before.includes(i));
-  same(await m(([i]) => map.noteTextOf(i), [id1]), '![[cat.png|300x200]]', 'the note holds one line, with the picture stored at 300 wide');
+  same(await notesNow(), before, 'a dropped picture makes no note');
+  const freeAfter = await frees();
+  same(freeAfter.length, freeBefore.length + 1, 'a dropped picture makes one free picture');
+  const free1 = freeAfter.find((f) => !freeBefore.some((o) => o.id === f.id));
+  same(free1.title, '![[cat.png|300x200]]', 'it holds one line, with the picture stored at 300 wide');
   const files = await m(() => map.vaultFiles());
   ok(files['Attachments/cat.png'] > 0, `the file was saved in the attachment folder (${JSON.stringify(Object.keys(files))})`);
   same(await m(() => map.vaultBytes('Attachments/cat.png')), [...makePng(600, 400, [200, 70, 70]).subarray(0, 16)], 'the saved file is the dropped one, byte for byte');
   await settle();
   const scale = await m(() => map.scale());
-  const pic = (await m(([i]) => map.pictures(i), [id1]))[0];
-  ok(pic && pic.loaded, 'the picture loaded in the note');
-  ok(Math.abs(pic.w / scale - 300) < 1.5 && Math.abs(pic.h / scale - 200) < 1.5, `the picture is drawn 300 x 200 (${pic.w / scale} x ${pic.h / scale})`);
-  const n1 = await m(([i]) => map.note(i), [id1]);
-  ok(!/!\[\[/.test(n1.text ?? ''), 'no ![[ ]] shows');
-  ok(n1.fits, 'the note box fits the picture');
-  same(await m(() => map.overlaps()), [], 'the new note is clear of the others');
+  const drawn = (await frees()).find((f) => f.id === free1.id);
+  ok(drawn.image, 'the picture is drawn');
+  ok(Math.abs(drawn.rect.w / scale - 300) < 1.5 && Math.abs(drawn.rect.h / scale - 200) < 1.5, `the picture is drawn 300 x 200 (${drawn.rect.w / scale} x ${drawn.rect.h / scale})`);
+  ok(Math.abs(drawn.rect.x - blank.x) < 2 && drawn.rect.y >= blank.y - 2, `its top-left corner is at the drop (${drawn.rect.x},${drawn.rect.y})`);
+  same(await m(() => map.overlaps()), [], 'the new picture is clear of the others');
 
-  // ---- one undo takes the note away; the file stays (like Obsidian) ----
+  // ---- one undo takes the picture away; the file stays (like Obsidian) ----
   await m(() => map.undo()); await settle();
-  same((await notesNow()).length, before.length, 'one undo removes the note');
+  same((await frees()).length, freeBefore.length, 'one undo removes the picture');
   ok('Attachments/cat.png' in (await m(() => map.vaultFiles())), 'the file stays in the vault');
 
-  // ---- two files dropped together: one note, one line each ----
+  // ---- two files dropped together: one free picture each, in a row from the drop ----
   const dog = file('dog.png', makePng(120, 80, [60, 90, 200]));
   const bird = file('bird.png', makePng(1200, 300, [60, 200, 90]));
   await drop([dog, bird], blank.x, blank.y);
-  const two = (await notesNow()).find((i) => !before.includes(i));
-  same(await m(([i]) => map.noteTextOf(i), [two]), '![[dog.png|120x80]]\n![[bird.png|300x75]]', 'several files: one line each, in one note');
+  const two = (await frees()).filter((f) => !freeBefore.some((o) => o.id === f.id));
+  same(two.map((f) => f.title), ['![[dog.png|120x80]]', '![[bird.png|300x75]]'], 'several files: one picture each, in order');
   await settle();
-  same((await m(([i]) => map.pictures(i), [two])).map((p) => [Math.round(p.w / scale), Math.round(p.h / scale), p.loaded]), [[120, 80, true], [300, 75, true]], 'both pictures are drawn at their stored sizes');
-  // Opened in the note editor, the pictures show there too, at the same size, and the note does not change size.
-  const drawnTwo = await m(([i]) => map.drawnRect(i), [two]);
-  const inTwo = await m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] .fn-img`).getBoundingClientRect(); return { x: r.left + 10, y: r.top + 10 }; }, [two]);
-  await page.mouse.click(inTwo.x, inTwo.y); await settle();
-  const edTwo = await m(() => map.noteEditor());
-  same(edTwo?.tags.filter((t) => t === 'img'), ['img'], 'the note editor shows the pictures');
-  ok(edTwo && Math.abs(edTwo.rect.w - drawnTwo.w) < 1.5 && Math.abs(edTwo.rect.h - drawnTwo.h) < 1.5, `…at the size the note has on the map (${JSON.stringify(edTwo?.rect)} vs ${JSON.stringify(drawnTwo)})`);
-  await page.keyboard.press('Escape'); await settle();
-  same(await m(([i]) => map.noteTextOf(i), [two]), '![[dog.png|120x80]]\n![[bird.png|300x75]]', 'closed with nothing typed, the picture lines are as they were');
+  const row = (await frees()).filter((f) => two.some((t) => t.id === f.id));
+  same(row.map((f) => [Math.round(f.rect.w / scale), Math.round(f.rect.h / scale), f.image]), [[120, 80, true], [300, 75, true]], 'both pictures are drawn at their stored sizes');
+  ok(Math.abs((row[1].rect.x - row[0].rect.x) / scale - (120 + 16)) < 1.5 && Math.abs(row[1].rect.y - row[0].rect.y) < 1.5, 'the second is 16 to the right of the first, level with it');
+  await m(() => map.undo()); await settle();
+  same((await frees()).length, freeBefore.length, 'one undo takes the whole row away');
 
   // ---- dropped on a note: added at its end ----
   const noteP = await m(() => map.point('note:Shopping', 'middle'));
@@ -1777,13 +1774,15 @@ await part('attachments (desktop)', async () => {
   same(await m(() => map.noteTextOf('note')), 'Shopping\n- eggs\n- milk\n![[eggs.png|50x50]]', 'dropped on a note, the picture goes at its end');
   await m(() => map.undo()); await settle();
 
-  // ---- dropped on a node of the map: a new note beside it (a picture on the node itself comes later) ----
+  // ---- dropped on a node of the map: a free picture beside it (a picture on the node itself comes later, F3) ----
   const aP = await m(() => map.point('A'));
-  const notesBeforeA = (await notesNow()).length;
+  const notesBeforeA = (await notesNow()).length, freesBeforeA = (await frees()).length;
   await drop([eggs], aP.x, aP.y);
-  same((await notesNow()).length, notesBeforeA + 1, 'dropped on a node: a new note, the node keeps its title');
+  same((await notesNow()).length, notesBeforeA, 'dropped on a node: no note');
+  same((await frees()).length, freesBeforeA + 1, '…a free picture');
   same(await m(() => map.tree().split(' [')[0]), 'Central(A(A1,A2),B)', 'the map itself is not changed');
   same(await m(() => map.overlaps()), [], '…and it is clear of the others');
+  await m(() => map.undo()); await settle();
 
   // ---- a screenshot on the clipboard: Ctrl+V on a selected note adds it; on empty space it makes a note ----
   const shot = makePng(800, 450, [90, 90, 90]);
@@ -1793,6 +1792,13 @@ await part('attachments (desktop)', async () => {
   await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
   const shopping = await m(() => map.noteTextOf('note'));
   ok(/^Shopping\n- eggs\n- milk\n!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test(shopping), `Ctrl+V with a screenshot adds it to the selected note (${JSON.stringify(shopping)})`);
+  await m(() => map.undo()); await settle();
+  // on empty space a screenshot makes a free picture
+  await m(() => map.select([])); await m(() => map.focus());
+  const freesShot = (await frees()).length;
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
+  same((await frees()).length, freesShot + 1, 'Ctrl+V with a screenshot on empty space makes a free picture');
+  ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test((await frees()).at(-1).title), 'it is stored at 300 wide');
   await m(() => map.undo()); await settle();
   // text on the clipboard still pastes as text
   await m(() => map.setClipboard('plain words'));
@@ -1817,11 +1823,11 @@ await part('attachments (desktop)', async () => {
   for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
   ok(/^Trip \(new\)\n!\[\[fish\.png\|80x40\]\]\n!\[\[Pasted image [^\]]+\.png\|30x20\]\]\nday one$/.test(await m(() => map.editing()) ?? ''), `a pasted screenshot goes in at the caret (${await m(() => map.editing())})`);
   // A file dropped elsewhere while typing: what was typed is saved first, and the file gets its own note.
-  const countT = (await notesNow()).length;
+  const countT = (await frees()).length;
   await drop([fish], 1000, 650); await settle();
   same(await m(() => map.noteEditor()), null, 'a file dropped elsewhere closes the editor');
   ok(/^Trip \(new\)\n!\[\[fish\.png/.test(await m(([i]) => map.noteTextOf(i), [typing])), 'what was typed is saved');
-  same((await notesNow()).length, countT + 1, '…and the file gets a note of its own');
+  same((await frees()).length, countT + 1, '…and the picture is a free picture of its own');
 
   // ---- a file the vault does not have: a gray card at its stored size ----
   const [gone] = await m(() => map.addNotes([{ text: 'Lost\n![[nope.png|120x80]]', x: 600, y: 500 }]));
@@ -1852,9 +1858,9 @@ await part('attachments (desktop)', async () => {
   // ---- an .xmind map takes no attachments yet (it asks to be converted first) ----
   await m(() => map.setExtension('xmind'));
   const noticesBefore = (await m(() => map.notices())).length;
-  const countX = (await notesNow()).length;
+  const countX = (await notesNow()).length, freesX = (await frees()).length;
   await drop([cat], blank.x, blank.y);
-  same((await notesNow()).length, countX, 'an .xmind map takes nothing');
+  same([(await notesNow()).length, (await frees()).length], [countX, freesX], 'an .xmind map takes nothing');
   ok((await m(() => map.notices())).slice(noticesBefore).some((t) => /Convert to \.forma/.test(t)), '…and says to convert it first');
   await m(() => map.setExtension('forma'));
   await page.close();
@@ -2093,6 +2099,7 @@ await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
 await linkChecks({ part, open, ok, same });
 await pictureChecks({ part, open, ok, same, makePng });
+await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
 await browser.close();
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed

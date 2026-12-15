@@ -36,9 +36,10 @@ export interface NodeDragSurface {
   /**
    * The space objects: which Nodes move on their own (never into a branch, nothing dropped into them), and what the
    * Nodes [ids] would land in at a window point (K3: null over an object that does not take them there, undefined over
-   * none), with the drop.
+   * none), with the drop. A Node that lands free (a free picture) is lifted with the others but only moves: it is never put
+   * into a branch or an object, and nothing is dropped into it.
    */
-  readonly objects: Pick<SpaceObjects, 'alone' | 'dropAt' | 'endDrop' | 'dropIn'>;
+  readonly objects: Pick<SpaceObjects, 'alone' | 'landsFree' | 'dropAt' | 'endDrop' | 'dropIn'>;
   /** [id] was put where it is seen: a screen shift that held its corner goes (space/pins.ts). */
   unpin(id: string): void;
 }
@@ -114,7 +115,7 @@ export class NodeDrag {
       if (!g) continue;
       const ghost = g.cloneNode(true) as SVGGElement;
       ghost.removeAttribute('data-id');
-      ghost.querySelector('[data-forma="note-handle"]')?.remove(); // the width handle stays behind
+      ghost.querySelectorAll('[data-forma$="-handle"]').forEach((h) => h.remove()); // the handles stay behind
       ghost.style.opacity = '0.7';
       ghost.querySelector('rect')?.setAttribute('stroke', DRAG_COLOUR);
       ghosts.appendChild(ghost);
@@ -136,12 +137,14 @@ export class NodeDrag {
     // An object that moves on its own (a Sprint box) only moves: it never goes into a branch, nor into another object.
     const objects = this.view.objects;
     const alone = d.ids.some((id) => objects.alone(id));
+    // What lands by the map's rules: all but the Nodes that land free. With only those, the drag only moves them.
+    const rest = d.ids.filter((id) => !objects.landsFree(id));
     // Over an object that takes Nodes they go into it or nowhere (drag-in, K3); elsewhere the map's rules.
     const r = this.view.viewRect();
-    const into = alone ? undefined : objects.dropAt(d.ids, p.x + r.left, p.y + r.top);
+    const into = alone || rest.length === 0 ? undefined : objects.dropAt(rest, p.x + r.left, p.y + r.top);
     d.into = into ?? null;
-    d.drop = alone ? { kind: 'float' } : into !== undefined ? null
-      : dropTarget(host.doc.sheets[0].rootTopic, this.view.boxes().filter((b) => !objects.alone(b.id)), d.ids, d.to.x, d.to.y);
+    d.drop = alone || rest.length === 0 ? { kind: 'float' } : into !== undefined ? null
+      : dropTarget(host.doc.sheets[0].rootTopic, this.view.boxes().filter((b) => !objects.alone(b.id) && !objects.landsFree(b.id)), rest, d.to.x, d.to.y);
     const overlay = this.view.world().querySelector('g.xmind-drag');
     if (!overlay) return;
     const ghost = overlay.querySelector('g.xmind-drag-ghosts') as SVGGElement;
@@ -175,24 +178,34 @@ export class NodeDrag {
     this.view.render(); // clears the preview whatever happens
     // Undone (or deleted) while carried: nothing to drop.
     if (d && host.doc && !d.ids.every((x) => findTopic(host.doc!.sheets[0].rootTopic, x))) return;
+    const objects = this.view.objects;
+    const rest = d?.ids.filter((id) => !objects.landsFree(id)) ?? [];
     if (drop && d?.into && host.doc) {
-      this.view.objects.dropIn(d.ids, d.into);
+      // (A Node that lands free stays where it was when the others go into an object.)
+      objects.dropIn(rest, d.into);
       return;
     }
     if (!drop || !d?.drop || !host.doc) return;
     const root = host.doc.sheets[0].rootTopic;
     const target = d.drop;
+    // Each lands where its preview was: its centre moved by the drag, so the group keeps its shape.
+    const at = (ids: string[]): { x: number; y: number }[] => ids.map((x) => {
+      const b = this.view.boxes().find((bx) => bx.id === x)!;
+      const dx = d.to.x - d.from.x, dy = d.to.y - d.from.y;
+      // A note's position is the centre of its anchor size, not of its drawn box (layout.ts cornerOf).
+      return b.anchor ? centreFor(b, { x: b.x + dx, y: b.y + dy }) : { x: b.x + b.w / 2 + dx, y: b.y + b.h / 2 + dy };
+    });
     if (target.kind === 'into') {
-      host.change(() => moveTopics(root, d.ids, target.parentId, target.slot, target.side));
-    } else {
-      // Each lands where its preview was: its centre moved by the drag, so
-      // the group keeps its shape.
-      const positions = d.ids.map((x) => {
-        const b = this.view.boxes().find((bx) => bx.id === x)!;
-        const dx = d.to.x - d.from.x, dy = d.to.y - d.from.y;
-        // A note's position is the centre of its anchor size, not of its drawn box (layout.ts cornerOf).
-        return b.anchor ? centreFor(b, { x: b.x + dx, y: b.y + dy }) : { x: b.x + b.w / 2 + dx, y: b.y + b.h / 2 + dy };
+      // The Nodes that land free only move, in the same undo step.
+      const free = d.ids.filter((id) => objects.landsFree(id));
+      host.change(() => {
+        const next = moveTopics(root, rest, target.parentId, target.slot, target.side);
+        if (free.length > 0) floatTopics(root, free, at(free));
+        return next;
       });
+      for (const x of free) this.view.unpin(x);
+    } else {
+      const positions = at(d.ids);
       host.change(() => floatTopics(root, d.ids, positions));
       // The dragged position already holds the shift, so it must not be applied twice.
       for (const x of d.ids) this.view.unpin(x);

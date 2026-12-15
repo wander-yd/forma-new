@@ -8,6 +8,7 @@ import { parentOf } from './edit';
 import { PRIORITIES, priorityOf } from './board/priority';
 import type { Command, MenuEntry } from './viewhost';
 import { isSprintBox } from './sprintboxkey';
+import { hasFileKey } from './filekey';
 
 export const CUT: MenuEntry = { title: 'Cut', icon: 'scissors', cmd: { do: 'cut' } };
 export const COPY: MenuEntry = { title: 'Copy', icon: 'copy', cmd: { do: 'copy' } };
@@ -26,7 +27,7 @@ export function takesStatus(root: RawTopic, t: RawTopic | null): t is RawTopic {
 
 /** Can topic [t] be marked as reference material, or turned back? Not the central topic, a note box, a Sprint box, or anything under reference material. */
 export function canMarkReference(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !underReference(root, t.id);
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t) && !underReference(root, t.id);
 }
 
 /**
@@ -82,7 +83,7 @@ export function laneMenu(root: RawTopic, ids: string[]): MenuEntry[] {
 
 /** Can topic [t] take a priority? Any but the central topic, a note box and a Sprint box. */
 export function takesPriority(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t);
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t);
 }
 
 /**

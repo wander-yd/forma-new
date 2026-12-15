@@ -4,6 +4,24 @@
 
 import { clampZoom, swipeCloses } from '../note/page';
 
+const STYLE_ID = 'forma-picture-view-styles';
+const CSS = `
+.fn-pview { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.92); touch-action: none; overflow: hidden; }
+.fn-pview img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; user-select: none; -webkit-user-select: none; }
+.fn-pview-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border: none; border-radius: 22px; background: rgba(0,0,0,0.5); color: #fff; font-size: 18px; box-shadow: none; }
+`;
+
+/** The viewer's styles, added to the page once (the viewer is used by the phone's note page and by a free picture on the map). */
+function ensureStyles(doc: Document): void {
+  let el = doc.getElementById(STYLE_ID);
+  if (!el) {
+    el = doc.createElement('style');
+    el.id = STYLE_ID;
+    doc.head.appendChild(el);
+  }
+  if (el.textContent !== CSS) el.textContent = CSS;
+}
+
 export class PictureViewer {
   private el: HTMLElement | null = null;
   private off: (() => void) | null = null;
@@ -15,6 +33,7 @@ export class PictureViewer {
   open(src: string, alt: string): void {
     this.close();
     const doc = this.host.ownerDocument;
+    ensureStyles(doc);
     const el = doc.createElement('div');
     el.className = 'fn-pview';
     el.setAttribute('data-picture-view', '1');
