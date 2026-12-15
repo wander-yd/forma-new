@@ -31,6 +31,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-15: The highlighter with its colours (and No colour) goes in that small bar beside selected words on desktop, not in a bar above the note (owner chose B). The phone keeps its format bar above the keyboard. See [design/highlight-colours.md](design/highlight-colours.md).
 - 2026-12-15: Desktop also gets a format toolbar fixed at the top of the Forma space, like OneNote's Home ribbon, and keeps the small bar beside selected words too (owner chose both); both use the same buttons and highlight palette. See [design/top-toolbar.md](design/top-toolbar.md).
 - 2026-12-15: The top format toolbar is always shown in a Forma space on desktop; its format buttons are greyed when nothing is being typed in a note box or card, and it can be folded (remembered per device) (owner chose A).
+- 2026-12-15: Font, font size and text colour are not on the top toolbar for now; they get their own design later (owner chose A).
 - 2026-12-15: A highlight pasted from OneNote or Word keeps its own colour, white included, stored as the colour itself (not changed to the nearest palette colour). Highlights picked in Forma use the 8 cell colours plus No colour. Text colour, font and size are still dropped on paste. See [design/highlight-colours.md](design/highlight-colours.md).
 - 2026-12-11: Copy out to other apps keeps formatting (HTML and Markdown on the clipboard).
 - 2026-12-11: Paste drops font, size and colour by default; a "keep source formatting" icon keeps colour and size.
