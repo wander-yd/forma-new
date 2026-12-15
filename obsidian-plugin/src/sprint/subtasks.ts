@@ -55,6 +55,12 @@ function placeOf(sheet: RawSheet, id: string, sprint: string): { path: RawTopic[
   return { path, card };
 }
 
+/** The id of the card of Sprint [sprint] that shows Node [id] (itself when it is a card), or null when the box does not draw it. */
+export function cardIdOf(sheet: RawSheet, id: string, sprint: string): string | null {
+  const at = placeOf(sheet, id, sprint);
+  return at ? at.path[at.card].id : null;
+}
+
 /** Can subtask [id] of a card of Sprint [sprint] be let go in a column of its box (it leaves its card for a place beside it)? Not a card itself. */
 export function canTakeOutSubtask(sheet: RawSheet, id: string, sprint: string): boolean {
   const at = placeOf(sheet, id, sprint);

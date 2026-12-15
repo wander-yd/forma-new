@@ -577,6 +577,27 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same([await card('a').locator('[data-sub]').count(), await field()], [2, undefined], 'one undo shows the tasks again');
   });
 
+  // ---- a card with many tasks stays short: its own tasks only, a task with tasks is closed, 12 lines and a "+N"
+  await scenario('long task lists fold', async ({ page, m, card }) => {
+    await m(() => {
+      for (let i = 0; i < 14; i++) map.graft('a', { id: 'x' + i, title: 'X' + i });
+      map.graft('x0', { id: 'deep0', title: 'Deep 0' });
+      map.makeSprint(['A']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1);
+    });
+    await settle(page);
+    const ids = () => card('a').locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub));
+    same((await ids()).length, 12, 'twelve lines of a list of 16');
+    same(await card('a').locator('.fs-submore').textContent(), '+4', 'and one line for the four left out');
+    same(await card('a').locator('[data-sub="deep0"]').count(), 0, 'a task with a task of its own is closed');
+    same(await card('a').locator('[data-sub="x0"] .fs-subarrow').getAttribute('aria-expanded'), 'false', 'its arrow says so');
+    await card('a').locator('.fs-submore').click();
+    await settle(page);
+    same([(await ids()).length, await card('a').locator('.fs-submore').count()], [16, 0], 'the +4 shows the rest');
+    await card('a').locator('[data-sub="x0"] .fs-subarrow').click();
+    await settle(page);
+    same(await card('a').locator('[data-sub="deep0"]').count(), 1, 'the arrow opens a task');
+  });
+
   // ---- S-3: add subtasks (Tab, the menu) and drag them: out of the card into a column, or onto another card or subtask
   await scenario('add and drag subtasks', async ({ page, m, box, card, col }) => {
     await m(() => { map.makeSprint(['A', 'B']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });

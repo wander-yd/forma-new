@@ -606,10 +606,13 @@ body {
 .fsb .fs-cardfold:hover { background: var(--fb-soft); }
 .fsb .fs-subfolded { display: block; padding: 0; border: 0; background: none; box-shadow: none; height: auto; color: var(--forma-text-muted); font-size: 11px; cursor: pointer; }
 .fsb .fs-sublist button.fs-subfolded { padding: 0; }
+/* The "+N" that ends a long list of tasks (SUB_ROW_LIMIT in sprint/cards.ts): it shows the rest. */
+.fsb .fs-submore { display: block; margin-top: 4px; padding: 0; border: 0; background: none; box-shadow: none; height: auto; color: var(--forma-text-muted); font-size: 11px; cursor: pointer; }
+.fsb .fs-sublist button.fs-submore { padding: 0; }
 .fs-card[data-status=done] .fs-title { text-decoration: line-through; color: var(--forma-text-muted); }
 @media (pointer: coarse) { /* a finger: the tick and the arrow get a 44 px touch area without growing the row */
   .fsb .fs-sublist button.fs-subtick, .fsb .fs-sublist button.fs-subarrow { width: 44px; height: 44px; margin: -13px -13px -13px -13px; }
-  .fsb .fs-sublist button.fs-subdone, .fsb .fs-sublist button.fs-subfolded { min-height: 44px; }
+  .fsb .fs-sublist button.fs-subdone, .fsb .fs-sublist button.fs-subfolded, .fsb .fs-sublist button.fs-submore { min-height: 44px; }
   .fsb .fs-cardfold { width: 44px; height: 44px; margin: -13px -13px -13px 0; line-height: 44px; }
 }
 /* The Display panel of a Sprint box (src/cards/displaypanel.ts, the board's own drawing): the board's look inside the box. */
@@ -740,6 +743,7 @@ body {
 .fsb .fsp-subdone { display: block; box-sizing: border-box; width: calc(100% - var(--fs-pdepth, 1) * 14px); min-height: 44px; margin-left: calc(var(--fs-pdepth, 1) * 14px); padding: 0 8px; border: 0; background: none; text-align: left; font-size: 12px; color: var(--forma-text-muted); }
 .fsb .fsp-fold { flex: none; width: 44px; height: 44px; margin-right: -8px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--forma-text-muted); font-size: 13px; }
 .fsb .fsp-subfolded { display: block; box-sizing: border-box; width: calc(100% - var(--fs-pdepth, 1) * 14px); min-height: 44px; margin-left: calc(var(--fs-pdepth, 1) * 14px); padding: 0 8px; border: 0; background: none; text-align: left; font-size: 12px; color: var(--forma-text-muted); }
+.fsb .fsp-submore { display: block; box-sizing: border-box; width: calc(100% - var(--fs-pdepth, 1) * 14px); min-height: 44px; margin-left: calc(var(--fs-pdepth, 1) * 14px); padding: 0 8px; border: 0; background: none; text-align: left; font-size: 12px; color: var(--forma-text-muted); }
 .fsp-thumb { flex: none; display: block; width: 56px; height: 40px; margin: 2px 0; border-radius: 4px; object-fit: cover; background: var(--forma-background-secondary); }
 .fsp-tag { flex: none; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--forma-text-muted); font-size: 12px; }
 
