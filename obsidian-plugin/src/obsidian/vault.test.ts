@@ -28,6 +28,7 @@ const app = {
   },
   metadataCache: {
     getFirstLinkpathDest: (link: string) => files.find((f) => f.path === link || f.basename === link) ?? null,
+    getFileCache: (f: F) => (f.path === 'Notes/Day 1.md' ? { links: [{ link: 'Trips/Japan.forma#^abc123' }, { link: 'Other' }] } : null),
     fileToLinktext: (f: F, _from: string, omit?: boolean) => (omit && f.extension === 'md' ? f.basename : f.name),
     on: (name: string, cb: () => void) => { handlers[`m:${name}`] = cb; const r = { name: `m:${name}` }; refs.push(r); return r; },
     offref: (r: unknown) => { calls.push(`off:${(r as { name: string }).name}`); },
@@ -65,11 +66,12 @@ const app = {
     handlers['v:create'](files[1]);
     handlers['v:delete'](files[1]);
     handlers['v:rename'](files[0]);
+    handlers['v:modify'](files[0]);
     handlers['m:resolved']();
-    assert.deepEqual(seen, ['create:cat.png', 'delete:cat.png', 'rename:Japan.forma', 'index:']);
+    assert.deepEqual(seen, ['create:cat.png', 'delete:cat.png', 'rename:Japan.forma', 'modify:Japan.forma', 'index:']);
     calls.length = 0;
     stop();
-    assert.deepEqual(calls.sort(), ['off:create', 'off:delete', 'off:m:resolved', 'off:rename']);
+    assert.deepEqual(calls.sort(), ['off:create', 'off:delete', 'off:m:resolved', 'off:modify', 'off:rename']);
   }
 
   // Links.
@@ -79,6 +81,7 @@ const app = {
   assert.equal(links.textFor('Notes/Day 1.md', 'x.forma'), 'Day 1', 'a note: without .md');
   assert.equal(links.textFor('Pics/cat.png', 'x.forma'), 'cat.png');
   assert.equal(links.textFor('gone.md', 'x.forma'), 'gone', 'a file that is not there: its name');
+  assert.deepEqual(links.placeLinks(), [{ path: 'Notes/Day 1.md', link: 'Trips/Japan.forma#^abc123' }], 'the notes\' links to a place, from the app\'s index');
   links.open({ path: 'Trips/Japan.forma', anchor: 'abc' });
   links.open({ path: 'Pics/cat.png' }, true);
   links.open({ path: 'gone.png' }, true);

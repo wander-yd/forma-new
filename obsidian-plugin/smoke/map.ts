@@ -888,6 +888,22 @@ const map = {
     const r = b.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
   },
+  /** The count of who links to a box (🔗N): its text and screen centre, null when it has none. */
+  backlinkBadge(id: string): { text: string; x: number; y: number } | null {
+    const e = document.querySelector(`[data-forma="backlinks"][data-id="${id}"]`) as SVGGElement | null;
+    if (!e) return null;
+    const r = e.getBoundingClientRect();
+    return { text: e.textContent ?? '', x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  /** The open "Linked from" list (a popover on a desktop, a sheet on a phone): its head and its rows with their screen centres, null when closed. */
+  backlinkList() {
+    const box = document.querySelector('.fn-bl-pop, .fn-bl-sheet') as HTMLElement | null;
+    if (!box) return null;
+    return {
+      sheet: box.classList.contains('fn-bl-sheet'),
+      rows: [...box.querySelectorAll('.fn-bl-item')].map((e) => { const r = e.getBoundingClientRect(); return { text: e.textContent ?? '', x: r.left + r.width / 2, y: r.top + r.height / 2 }; }),
+    };
+  },
   flashShown: (): boolean => !!v.contentEl.querySelector('.fn-flash'),
   /** Where the flash is on screen, null when there is none. */
   flashRect(): { x: number; y: number; w: number; h: number } | null {

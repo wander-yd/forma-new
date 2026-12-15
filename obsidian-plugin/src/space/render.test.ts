@@ -136,6 +136,9 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
 
 // ---------------------------------------------------------------- drawing
 
+/** How many places link to each box (what the view's backlinks say). */
+const linked = new Map<string, number>();
+
 interface Stand { render: MapRender; host: ViewHost; world: Node; viewport: Viewport; log: string[]; looks: Map<string, NoteLook>; doc: XmindDoc; set(over: Partial<RenderSurface>): void }
 
 /** [note]: what the note box is told of its surroundings; [panel]: one more kind of space object, asked first. */
@@ -174,7 +177,9 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
       refBadge: () => new Node('ref') as unknown as SVGGElement,
       priorityBadge: () => new Node('priority') as unknown as SVGGElement,
       pinBadge: () => new Node('pin') as unknown as SVGGElement,
+      linkBadge: (count, id) => new Node(`link-${id}-${count}`) as unknown as SVGGElement,
     },
+    linkCounts: () => linked,
     pins: new CornerPins(),
     editing: () => ({ preview } as never),
     page: page as unknown as Pick<Document, 'createElementNS'>,
@@ -246,6 +251,22 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   s.render.draw();
   assert.deepEqual(s.viewport.pan, before);
   assert.equal(s.world.children.length, kids.length);
+}
+
+// Who links to a box: a count on it, on a note at its top right, on an attached Node at its bottom; none zoomed far out.
+{
+  linked.clear();
+  linked.set('a1', 2);
+  linked.set('n', 1);
+  const s = stand();
+  s.render.draw();
+  const tags = (id: string) => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === id)!.children.map((c) => c.tag);
+  assert.ok(tags('a1').includes('link-a1-2') && tags('n').includes('link-n-1'), 'a count on what is linked');
+  assert.ok(!tags('a').some((t) => t.startsWith('link-')), 'nothing on what is not');
+  s.viewport.jumpTo({ tx: 0, ty: 0, scale: 0.2 });
+  s.render.draw();
+  assert.ok(!tags('a1').some((t) => t.startsWith('link-')), 'zoomed far out: no counts');
+  linked.clear();
 }
 
 // A formatted title is drawn in pieces: bold and italic by weight and style, strike and underline by decoration, a

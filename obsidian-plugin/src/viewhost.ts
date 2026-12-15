@@ -32,6 +32,8 @@ export type Command =
   | { do: 'copy-link' | 'link-back' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
   | { do: 'copy-line-link'; id: string; index: number }
+  /** The list of who links to the note box, Node or card [id] (note/backlinks.ts). */
+  | { do: 'backlinks'; id: string }
   /** [fromBlank]: the phone's Paste on empty space, which then hides itself. */
   | { do: 'paste'; fromBlank?: boolean }
   /** The typing bar: keep what was typed, then add a topic. */

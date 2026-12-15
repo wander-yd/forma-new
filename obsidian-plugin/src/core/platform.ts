@@ -50,6 +50,8 @@ export interface Links {
   resolve(text: string, from: string): string | null;
   /** The shortest link text for `path`, as seen from `from`. */
   textFor(path: string, from: string): string;
+  /** The links of the notes that name a place in a file ("Trip.forma#^id", with their own path): from the app's own link index. */
+  placeLinks(): { path: string; link: string }[];
 }
 
 /** A file of the vault (the folder of notes and pictures Forma works in). */
@@ -66,8 +68,8 @@ export interface VaultFile {
   size: number;
 }
 
-/** What changed in the vault: a file came, went or was renamed, or the app's index of links caught up. */
-export type VaultEvent = 'create' | 'delete' | 'rename' | 'index';
+/** What changed in the vault: a file came, went, was renamed or was saved, or the app's index of links caught up. */
+export type VaultEvent = 'create' | 'delete' | 'rename' | 'modify' | 'index';
 
 /** The set of files a map lives among, as links, pictures and attachments see it (file contents: `FormaPlatform.files`). */
 export interface Vault {

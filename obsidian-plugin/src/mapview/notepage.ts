@@ -22,7 +22,9 @@ import { pickFiles } from '../ui/pick-files';
 import { NoteEditor } from '../note/editor';
 import { FormatBar } from '../note/format-bar';
 import { inCell, insertTable } from '../note/pm/table-tools';
+import type { Backlink } from '../note/backlinks';
 import type { LinkSource } from '../note/linkindex';
+import { backlinkList } from '../ui/backlinklist';
 
 /** What the page needs of the view. */
 export interface NotePageHost {
@@ -44,6 +46,10 @@ export interface NotePageHost {
   lineMenu(id: string, index: number, at: { x: number; y: number }): void;
   /** The line ids of the file's note boxes other than [id]. */
   otherLineIds(id: string): Set<string>;
+  /** Who links to note [id] (note/backlinks.ts): listed at the bottom of its page. */
+  linked(id: string): Backlink[];
+  /** A place that links here was picked in that list. */
+  openLinked(b: Backlink): void;
   /** Where a link typed in the page can lead (the link box's search). */
   links?(): LinkSource | undefined;
   /** The open file's path (a link copied with Copy link, pasted into this file, drops the file's name). */
@@ -302,14 +308,17 @@ export class NotePage {
     if (!sheet || id === null) return;
     const text = this.host.text(id);
     if (text === null) { this.stopTyping(false); this.close(); return; } // the note is gone (an undo, another file)
-    const key = `${text}\u0000${pictureKey(text, this.host.pictures)}`;
+    const linked = this.host.linked(id);
+    const key = `${text}\u0000${pictureKey(text, this.host.pictures)}\u0000${linked.map((b) => `${b.kind}|${b.path}|${b.from}|${b.line ?? ''}|${b.snippet?.text ?? ''}`).join('\u0001')}`;
     if (!this.typer && key !== this.shown) { // while typing the editor is what shows
       const doc = sheet.ownerDocument;
       this.shown = key;
       const keep = this.body.scrollTop;
       const tree = toDom(noteTree(text, this.host.pictures), doc) as HTMLElement;
       tree.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
-      this.body.replaceChildren(tree);
+      // Who links here, folded at the bottom of the page.
+      const more = linked.length === 0 ? [] : [this.linkedList(doc, linked)];
+      this.body.replaceChildren(tree, ...more);
       this.body.scrollTop = keep;
     }
     this.label.textContent = pageLabel(this.host.filePath());
@@ -318,6 +327,16 @@ export class NotePage {
     this.fill(this.nextBtn, next, ' ›');
     sheet.setAttribute('data-note-id', id);
     if (!this.pulling) this.applyMode();
+  }
+
+  /** "Linked from (N)": folded, and the same list as beside a count on a desktop. */
+  private linkedList(doc: Document, linked: Backlink[]): HTMLElement {
+    const d = doc.createElement('details');
+    d.className = 'fn-page-linked';
+    const sum = doc.createElement('summary');
+    sum.textContent = `Linked from (${linked.length})`;
+    d.append(sum, backlinkList(doc, linked, (b) => this.host.openLinked(b)));
+    return d;
   }
 
   private fill(btn: HTMLButtonElement, id: string | null, mark: string): void {
@@ -552,7 +571,7 @@ export class NotePage {
       touch = e.pointerType === 'touch';
       held = false;
       endHold();
-      if (!down || !touch || this.typer || (e.target as HTMLElement).closest('a[data-href], .fn-box')) return;
+      if (!down || !touch || this.typer || (e.target as HTMLElement).closest('a[data-href], .fn-box, .fn-page-linked')) return;
       const index = this.blockAt(e.target as HTMLElement);
       const id = this.noteId;
       if (index < 0 || id === null) return;
@@ -577,7 +596,7 @@ export class NotePage {
       if (held) { held = false; e.preventDefault(); return; }
       const id = this.noteId;
       const t = e.target as HTMLElement;
-      if (id === null || this.typer || !this.body.contains(t)) return; // typing: the editor has its own presses
+      if (id === null || this.typer || !this.body.contains(t) || t.closest('.fn-page-linked')) return; // typing: the editor has its own presses; the list of links in has its own
       const box = t.closest('.fn-box');
       if (box) {
         const n = [...this.body.querySelectorAll('.fn-box')].indexOf(box);

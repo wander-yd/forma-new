@@ -32,6 +32,7 @@ const links: Links = {
   open: () => {}, follow: () => {},
   resolve: (text) => found(text),
   textFor: (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, ''),
+  placeLinks: () => [],
 };
 let reads = 0;
 const files = {

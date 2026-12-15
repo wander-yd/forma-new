@@ -36,6 +36,7 @@ export function obsidianVault(app: App): Vault {
         [app.vault, app.vault.on('create', fire('create'))],
         [app.vault, app.vault.on('delete', fire('delete'))],
         [app.vault, app.vault.on('rename', fire('rename'))],
+        [app.vault, app.vault.on('modify', fire('modify'))],
         [app.metadataCache, app.metadataCache.on('resolved', fire('index'))],
       ];
       // Obsidian removes a listener with offref; a page without it (a test page) has nothing to take away.
@@ -59,6 +60,14 @@ export function obsidianLinks(app: App, leaf: () => WorkspaceLeaf | null): Links
       const file = app.vault.getFileByPath(path);
       if (!file) return (path.slice(path.lastIndexOf('/') + 1)).replace(/\.md$/, '');
       return app.metadataCache.fileToLinktext?.(file, from, true) ?? file.basename;
+    },
+    placeLinks() {
+      const out: { path: string; link: string }[] = [];
+      for (const f of app.vault.getFiles()) {
+        if (f.extension.toLowerCase() !== 'md') continue;
+        for (const l of app.metadataCache.getFileCache(f)?.links ?? []) if (l.link.includes('#^')) out.push({ path: f.path, link: l.link });
+      }
+      return out;
     },
   };
 }
