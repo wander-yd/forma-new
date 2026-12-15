@@ -524,7 +524,7 @@ export class XmindView extends FileView {
               for (const it of items.filter((x) => label(x).toLowerCase().includes(q.toLowerCase()))) list.createDiv({ text: label(it) }).onclick = () => { chosen = it; close(); };
             };
             field.oninput = () => draw(field.value);
-            setTimeout(() => field.focus(), 0);
+            window.setTimeout(() => field.focus(), 0);
             draw('');
           } }).then(() => done(chosen));
         }),
