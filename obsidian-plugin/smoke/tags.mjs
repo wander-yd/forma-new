@@ -163,4 +163,76 @@ export async function tagChecks({ part, open, ok, same }) {
     ok(still(view0, await m(() => map.viewport())), 'phone: the map did not jump');
     await page.close();
   });
+  // "@word" and "!1" typed in a Node's title (docs/design/typing-tags-priority.md, I2), with the real keyboard in the real view.
+  const listRows = (m) => m(() => [...document.querySelectorAll('.forma-inline-list .forma-inline-row')].map((r) => ({ row: r.dataset.row, h: Math.round(r.getBoundingClientRect().height) })));
+  const box = (m) => m(() => { const t = document.querySelector('textarea').getBoundingClientRect(), l = document.querySelector('.forma-inline-list')?.getBoundingClientRect(); return { t: { top: t.top, bottom: t.bottom, left: t.left }, l: l ? { top: l.top, bottom: l.bottom, left: l.left, right: l.right } : null, vw: innerWidth, vh: innerHeight }; });
+
+  await part('typed tags and priority (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    const a = await at('A1');
+    const view0 = await m(() => map.viewport());
+    await page.mouse.dblclick(a.x, a.y); await settle();
+    await page.keyboard.type('Plan trip @Wait');
+    same((await listRows(m)).map((r) => r.row), ['new:Wait'], 'typing @Wait lists the new tag');
+    const b = await box(m);
+    ok(b.l && b.l.top >= b.t.bottom - 2 && b.l.right <= b.vw && b.l.bottom <= b.vh, `the list hangs under the text box, on screen (${JSON.stringify(b)})`);
+    await page.keyboard.press('Enter'); await settle();
+    same(await m(() => document.querySelector('textarea').value), 'Plan trip', 'Enter picks: the word leaves the title');
+    ok((await m(() => map.editing())) !== null, 'the title is still open');
+    same((await m(() => map.tagChips('A1'))).map((c) => c.name), ['Wait'], 'the chip shows at once, before the title closes');
+    await page.keyboard.type(' !2');
+    same((await listRows(m)).map((r) => r.row), ['p2'], 'typing !2 offers Priority 2');
+    await page.keyboard.press('Tab'); await settle();
+    same(await m(() => document.querySelector('textarea').value), 'Plan trip', 'Tab picks it');
+    same(await m(() => map.priorities()), { A1: '2' }, 'its mark shows at once');
+    await page.keyboard.press('Enter'); await settle();
+    ok(!(await m(() => map.editing())), 'Enter with no list closes the title');
+    same(await m(() => map.labels('Plan trip')), ['Wait'], 'the tag is on the Node');
+    same(await m(() => map.priorities()), { 'Plan trip': '2' }, 'and the priority');
+    await m(() => map.undo()); await settle();
+    same(await m(() => [map.labels('A1'), map.priorities()]), [[], {}], 'one undo takes the words, tag and priority back');
+    ok(Math.abs(view0.tx - (await m(() => map.viewport())).tx) < 0.01, 'the view did not move');
+
+    // A space keeps the word as text; Esc closes the list first, then drops the edit.
+    const a1 = await at('A1');
+    await page.mouse.dblclick(a1.x, a1.y); await settle();
+    await page.keyboard.type('me@mail.com @x ');
+    same(await listRows(m), [], 'an address and a word ended by a space open no list');
+    await page.keyboard.type('@y'); await page.keyboard.press('Escape');
+    same(await listRows(m), [], 'Esc closes the list');
+    ok((await m(() => map.editing())) !== null, '…and keeps the title open');
+    await page.keyboard.press('Escape'); await settle();
+    same(await m(() => map.labels('A1')), [], 'the second Esc drops everything');
+
+    // Backspace right after a pick brings the word back.
+    await page.mouse.dblclick(a1.x, a1.y); await settle();
+    await page.keyboard.type('Buy @Milk'); await page.keyboard.press('Enter');
+    await page.keyboard.press('Backspace'); await settle();
+    same(await m(() => document.querySelector('textarea').value), 'Buy @Milk', 'Backspace right after a pick restores the typed word');
+    same(await m(() => map.tagChips('A1')), [], '…and the chip is gone');
+    await page.keyboard.press('Escape'); await settle();
+    await page.close();
+  });
+
+  await part('typed tags and priority (phone)', async () => {
+    const { page, m, at } = await open(true);
+    const settle = () => page.waitForTimeout(450);
+    await page.touchscreen.tap((await at('A1')).x, (await at('A1')).y); await settle();
+    await m((l) => map.clickButton(l), 'Edit'); await page.waitForTimeout(50); await settle();
+    ok((await m(() => map.editing())) !== null, 'phone: Edit opens the title');
+    await page.keyboard.type('Call mum @Fam'); await settle();
+    const rows = await listRows(m);
+    same(rows.map((r) => r.row), ['new:Fam'], 'phone: @Fam lists the new tag');
+    ok(rows.every((r) => r.h >= 44), `phone: rows are at least 44 px tall (${rows.map((r) => r.h)})`);
+    const b = await box(m);
+    ok(b.l && b.l.bottom <= b.t.top + 4 && b.l.top >= 0 && b.l.left >= 0 && b.l.right <= b.vw, `phone: the list hangs above the text, on screen (${JSON.stringify(b)})`);
+    const r = await m(() => { const x = document.querySelector('.forma-inline-row').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
+    await page.touchscreen.tap(r.x, r.y); await settle();
+    same(await m(() => document.querySelector('textarea').value), 'Call mum', 'phone: a tap picks and the word leaves the title');
+    ok((await m(() => map.editing())) !== null, 'phone: the title stays open (a tap on the list is no blur)');
+    await page.keyboard.press('Enter'); await settle();
+    same(await m(() => map.labels('Call mum')), ['Fam'], 'phone: the tag is on the Node');
+    await page.close();
+  });
 }
