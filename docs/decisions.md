@@ -174,6 +174,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 ## Search
 
 - 2026-12-15: Search finds a Node or note box by the words in its title, note, note text (table cells too) and the titles above it, and goes there like a link (centre, select, flash, Alt+← back). It is a list with the matching line shown; the map does not highlight every hit. First version searches the open Forma space only (all Forma files later); on a phone the search button always shows in the toolbar. See [design/search.md](design/search.md).
+- 2026-12-16: Obsidian's search and tag pane reach Forma through a search copy (owner): when a space is saved, Forma also writes a read-only Markdown outline of it into one folder; a hit there links back to the Node in Forma, and Forma tags are written as `#tags` so they join the vault's tags. A setting, off by default; the `.forma` format does not change, and words changed in the copy do not go back. Not chosen: keep as is; store the space itself as Markdown. Research: [research/architecture-routes.md](research/architecture-routes.md) section 4. Not built yet (plan and go first).
 
 ## Branch onto a card
 
