@@ -624,6 +624,108 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  // F3b: a Node that is only a picture is a picture card on a board; a free picture let go in a cell is a card there, and let go
+  // on a card's middle it is that card's child.
+  await part('free pictures onto a board (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, one, two, mid, settle } = c;
+    page.setDefaultTimeout(2500);
+    await m(() => map.addFloating([{ id: 'board', title: 'Board', position: { x: 820, y: 260 }, formaKanban: { open: true, grouping: 'none' }, children: { attached: [
+      { id: 'ka', title: 'Card A' },
+      { id: 'kb', title: 'Card B', formaTask: { status: 'done' } },
+      { id: 'pc', title: '![[pic2.png|120x60]]', formaFile: {} },
+    ] } }]));
+    await settle();
+    const board = page.locator('[data-local-board="board"]');
+    const cellOf = (status) => board.locator(`[data-row="direct"] [data-column="${status}"]`);
+    const ids = async (status) => cellOf(status).locator('[data-task]').evaluateAll((es) => es.map((e) => e.dataset.task));
+    const topic = async (id) => { const f = (t) => (t.id === id ? t : [...(t.children?.attached ?? []), ...(t.children?.detached ?? [])].map(f).find(Boolean)); return f(JSON.parse(await m(() => map.current()))[0].rootTopic); };
+    const centre = async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const drag = async (from, to, steps = 10) => {
+      await page.mouse.move(from.x, from.y); await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps }); await page.mouse.up(); await settle();
+    };
+    if (process.env.SMOKE_BOARD_PIC_SHOT) await page.screenshot({ path: process.env.SMOKE_BOARD_PIC_SHOT });
+
+    // A Node that is only a picture is drawn as the picture: no line of text, at the size its line stores, loaded.
+    same(await ids('backlog'), ['ka', 'pc'], 'the picture Node is a card of the Backlog column');
+    const pc = board.locator('[data-task="pc"]');
+    same(await pc.locator('.fk-text').count(), 0, 'a picture card has no text');
+    const img = pc.locator('img.fk-pimg');
+    ok(await img.evaluate((e) => e.complete && e.naturalWidth > 0), 'the picture is loaded');
+    const box = await pc.locator('.fk-pic').boundingBox();
+    ok(Math.abs(box.width - 120) < 1.5 && Math.abs(box.height - 60) < 1.5, `drawn at its stored size (${box.width} x ${box.height})`);
+    ok(!(await pc.textContent()).includes('![['), 'no embed text shows');
+
+    // A double click opens it full screen, not the card editor; Escape closes it.
+    const pcMid = await centre(pc);
+    await page.mouse.dblclick(pcMid.x, pcMid.y); await settle();
+    same(await m(() => map.pictureView()), 'pic2.png', 'a double click opens the picture full screen');
+    same(await page.locator('.fk-editor').count(), 0, '…and no card editor');
+    await page.keyboard.press('Escape'); await settle();
+
+    // Its menu: Open, no Move to, no Status.
+    await page.mouse.click(pcMid.x, pcMid.y, { button: 'right' });
+    same((await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.title).slice(0, 3), ['Open', 'Cut', 'Copy'], "a picture card's menu opens with Open");
+    ok(!(await m(() => map.menu())).some((i) => ['Move to…', 'Status', 'Edit'].includes(i.title)), '…and has no Move to, Status or Edit');
+    await page.keyboard.press('Escape'); await settle();
+
+    // Carried over the cell the column is marked; Escape puts the picture back and writes nothing.
+    const start = await m(([i]) => map.pictureOf(i), [one]);
+    const wipMid = await centre(cellOf('wip'));
+    await page.mouse.move((await mid(one)).x, (await mid(one)).y); await page.mouse.down();
+    await page.mouse.move(wipMid.x, wipMid.y, { steps: 10 });
+    ok(await cellOf('wip').evaluate((e) => e.classList.contains('fk-target')), 'the column is marked while the picture is over it');
+    await page.keyboard.press('Escape'); await page.mouse.up(); await settle();
+    same(await m(([i]) => map.pictureOf(i), [one]), start, 'Escape leaves the picture where it was');
+    same(await ids('wip'), [], '…and nothing went into the board');
+    same(await board.locator('.fk-target').count(), 0, '…and no mark is left');
+
+    // Let go in a cell (WIP, empty): the free picture is a card there, in that column, with no position of its own.
+    const wip = cellOf('wip');
+    await drag(await mid(one), await centre(wip));
+    same(await ids('wip'), [one], 'a free picture let go in the WIP column is a card there');
+    same(await m(([i]) => map.pictureOf(i), [one]), null, '…it is no free picture any more');
+    const t1 = await topic(one);
+    same([t1.title, t1.position, t1.formaFile !== undefined, t1.formaTask?.status], ['![[pic.png|200x100]]', undefined, true, 'wip'], '…the same line, no position, WIP');
+    ok(await board.locator(`[data-task="${one}"] img.fk-pimg`).evaluate((e) => e.complete && e.naturalWidth > 0), '…and it is drawn');
+    same(await m(() => map.selectedIds()), [one], 'the card is selected');
+    await m(() => map.undo()); await settle();
+    same(await m(([i]) => map.pictureOf(i)?.position, [one]) !== null, true, 'one undo: a free picture again');
+    same(await ids('wip'), [], '…and no card');
+    await m(() => map.redo()); await settle();
+    same(await ids('wip'), [one], 'redo puts the card back');
+
+    // A picture card moves between columns like any card.
+    await drag(await centre(board.locator(`[data-task="${one}"]`)), await centre(cellOf('done')));
+    ok((await ids('done')).includes(one), 'the picture card is in Done');
+    same((await topic(one)).formaTask?.status, 'done', '…its status is Done');
+    same((await topic('board')).formaTask, undefined, 'the board\'s Node got no status');
+
+    // Let go on the middle of a card: the picture becomes that card's child, and the card stays what it was.
+    const a = board.locator('[data-task="ka"]');
+    const aMid = await centre(a);
+    await page.mouse.move((await mid(two)).x, (await mid(two)).y); await page.mouse.down();
+    await page.mouse.move(aMid.x, aMid.y, { steps: 10 });
+    ok(await a.evaluate((e) => e.classList.contains('fk-onto')), 'the card is marked while the picture is over its middle');
+    await page.mouse.up(); await settle();
+    same((await topic('ka')).children?.attached?.map((t) => t.id), [two], 'the picture is a child of Card A');
+    same((await topic('ka')).formaTask, undefined, '…Card A has no status written and no Progress');
+    same(await ids('backlog'), ['ka', 'pc'], '…Card A is still a card of Backlog');
+    ok(await board.locator(`[data-task="ka"] [data-sub="${two}"] img.fk-pimg`).evaluate((e) => e.complete && e.naturalWidth > 0), '…and the picture is drawn inside it');
+    same(await board.locator('[data-task="ka"] .fk-progress').count(), 0, '…with no Progress badge');
+    // Over the picture already inside the card, a second one still goes into the card (a picture takes no picture).
+    const three = 'three';
+    await m(() => map.addFloating([{ id: 'three', title: '![[pic.png|100x50]]', position: { x: 300, y: 450 }, formaFile: {}, formaKanban: null }]));
+    await settle();
+    await drag(await mid(three), await centre(board.locator(`[data-task="ka"] [data-sub="${two}"]`)));
+    same((await topic('ka')).children?.attached?.map((t) => t.id), [two, three], 'a picture let go on the picture inside Card A is another child of Card A');
+    await m(() => map.undo()); await settle();
+    await m(() => map.undo()); await settle();
+    same(await m(([i]) => map.pictureOf(i) !== null, [two]), true, 'one undo: a free picture again');
+    await page.close();
+  });
+
   await part('free file cards desktop', async () => {
     const c = await beginCards(false);
     const { page, m, pdf, vid, xls, gone, rect, mid, settle } = c;

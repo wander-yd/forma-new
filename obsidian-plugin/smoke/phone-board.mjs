@@ -1,7 +1,7 @@
 // An in-place Kanban board on a phone is one list (Kanban on a phone, P6, docs/design/phone-notes.md section 7): the cards by
 // status, WIP first, Done folded, a 44 px tick on each, lanes that fold; a tap on a card's text opens its menu; the ⋮ menu of a
 // note box turns it into a board and back. Real touch input (CDP), 411 x 917.
-export async function phoneBoardChecks({ part, open, same, ok }) {
+export async function phoneBoardChecks({ part, open, same, ok, makePng }) {
   const settle = (page) => page.waitForTimeout(450);
   const near = (a, b) => Math.abs(a - b) < 1;
   const titles = (menu) => (menu ?? []).filter((i) => i !== '---').map((i) => (i.sub ? [i.title, titles(i.sub)] : i.title));
@@ -165,6 +165,34 @@ export async function phoneBoardChecks({ part, open, same, ok }) {
       await pick('Back to note');
       same(await page.locator('[data-local-board]').count(), 0, 'Back to note folds the board into the note again');
       ok((await m(() => map.tree())).includes('[note:Shopping'), 'the note is back');
+    } finally {
+      await page.close();
+    }
+  });
+
+  // F3b: a Node that is only a picture is a row with a small picture and the file's name, no tick; a tap on the small picture
+  // opens it full screen, a tap on the rest of the row is the card's menu.
+  await part('phone board picture cards', async () => {
+    const { page, m, tap, centre, bring } = await session();
+    try {
+      await m((png) => map.vaultPut('Attachments/shot.png', png), [...makePng(120, 60, [70, 120, 200])]);
+      await m((p) => { map.addFloating([p]); map.select([]); map.look(1500, 900, 1); }, {
+        id: 'plan', title: 'Shots', position: { x: 1500, y: 900 }, formaKanban: { open: true, grouping: 'none' },
+        children: { attached: [{ id: 'c1', title: 'Take photos' }, { id: 'pc', title: '![[shot.png|120x60]]', formaFile: {} }] },
+      });
+      await settle(page);
+      const board = page.locator('[data-local-board="plan"]');
+      await bring(board);
+      same(await board.locator('[data-task]').evaluateAll((es) => es.map((e) => e.dataset.task)), ['c1', 'pc'], 'the picture Node is a card of the list');
+      const row = board.locator('[data-task="pc"]');
+      same(await row.locator('.fsp-title').textContent(), 'shot.png', 'it is named after its file');
+      same(await row.locator('.fsp-tick').count(), 0, 'a picture has no tick');
+      const thumb = row.locator('img.fsp-thumb');
+      ok(await thumb.evaluate((e) => e.complete && e.naturalWidth > 0), 'its small picture is loaded');
+      ok((await row.boundingBox()).height >= 44, 'the row is at least 44 px high');
+      same(await board.locator('.fk-ptally').textContent(), '0 of 2 done', 'it is counted as a card of the board');
+      await tap(await centre(thumb));
+      same(await m(() => map.pictureView()), 'shot.png', 'a tap on the small picture opens it full screen');
     } finally {
       await page.close();
     }

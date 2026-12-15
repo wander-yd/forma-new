@@ -10,6 +10,7 @@ import { isNoteAt } from '../note/model';
 import { turnIntoCard } from '../note/convert';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
+import { childPicture } from '../attach/free';
 
 /** The row of tasks directly under the scope. Every other row is named by its lane's topic id. */
 export const DIRECT = 'direct';
@@ -124,7 +125,8 @@ export function dragOutCard(
  * the board's own Node or one above it, not a card already on the board (that is a card drag), not a Sprint box,
  * not reference material or a hidden Node (no board draws them), not a Node that is a board or holds one, and,
  * while lanes are shown, not a Node with tasks into Direct tasks (it would be a new lane). A note box only with
- * [notes]: it is judged as the card dropNodesIntoBoard makes of it, with what Back to note kept, on a copy.
+ * [notes]: it is judged as the card dropNodesIntoBoard makes of it, with what Back to note kept, on a copy. A picture
+ * (a free one, or a Node that is only a picture) may go in and is a picture card there; another file card may not (F3b).
  */
 export function canDropIntoBoard(
   root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], rowId: string, subtasks: Subtasks = 'inside',
@@ -141,7 +143,7 @@ export function canDropIntoBoard(
   const holdsBoard = (t: RawTopic): boolean => displayOf(t).open || attached(t).some(holdsBoard);
   return ids.every(id => {
     const t = findTopic(root, id);
-    return !!t && t !== root && !contains(t, scopeId) && !contains(scope, id) && !isNoteAt(root, id) && !isSprintBox(t) && !hasFileKey(t)
+    return !!t && t !== root && !contains(t, scopeId) && !contains(scope, id) && !isNoteAt(root, id) && !isSprintBox(t) && (!hasFileKey(t) || childPicture(t) !== null)
       && !isReference(t) && !taskOf(t).hidden && !holdsBoard(t)
       && !(rowId === DIRECT && grouping !== 'none' && isLane(t, grouping === 'all'));
   });
@@ -199,4 +201,42 @@ export function dropNodesIntoBoard(
     Object.assign(sheet, { ...was, rootTopic: root });
   }
   return next;
+}
+
+/**
+ * Can the free pictures or picture Nodes [ids] be let go on card [cardId] of the board on [scopeId] (F3b)? They become
+ * its children, shown inside it. Only pictures; the card is one this board draws (under the board's Node, not
+ * reference material or hidden, not a picture itself, not a Sprint box, a note box or a board), and not one of [ids].
+ */
+export function canDropPicturesOnCard(root: RawTopic, scopeId: string, ids: string[], cardId: string): boolean {
+  const scope = findTopic(root, scopeId);
+  const card = findTopic(root, cardId);
+  if (!scope || !card || card === scope || !contains(scope, cardId) || ids.length === 0) return false;
+  if (hasFileKey(card) || isSprintBox(card) || isNoteAt(root, cardId) || displayOf(card).open) return false;
+  // Every Node from the board's Node down to the card is one the board draws.
+  const shown = (t: RawTopic): boolean => {
+    if (t === card) return true;
+    return attached(t).some(c => !isReference(c) && !taskOf(c).hidden && !(hasFileKey(c)) && shown(c));
+  };
+  if (!shown(scope)) return false;
+  return ids.every(id => {
+    const t = findTopic(root, id);
+    return !!t && t !== root && childPicture(t) !== null && !contains(t, cardId) && id !== cardId;
+  });
+}
+
+/**
+ * Pictures let go on a card (F3b): each becomes the card's last child, in their order, with no position of its own.
+ * Nothing is written unless all of them fit; the card keeps its kind and status, since a picture is no task.
+ * The caller wraps it in one change. Returns the last id.
+ */
+export function dropPicturesOnCard(root: RawTopic, scopeId: string, ids: string[], cardId: string): string | null {
+  if (!canDropPicturesOnCard(root, scopeId, ids, cardId)) return null;
+  let last: string | null = null;
+  for (const id of ids) {
+    if (!moveTopic(root, id, cardId, attached(findTopic(root, cardId)!).length)) return last;
+    delete findTopic(root, id)!.growSide;
+    last = id;
+  }
+  return last;
 }

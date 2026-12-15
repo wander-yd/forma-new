@@ -12,17 +12,22 @@ import { OPEN_SCHEMES } from '../note/html';
 import { relinkId } from '../note/linkindex';
 import { WikiParts, isLocalTo, parseWiki, wikiOf } from '../note/wikilink';
 import { isNoteAt, noteText } from '../note';
+import { findLine } from '../note/lines';
+import { isLineId } from '../note/syntax/lineid';
 import { walk } from '../paste';
 import { RawTopic, findTopic } from '../xmind';
 import { parentOf } from '../edit';
 import { unfoldTo } from '../branchpick';
 import { BackStack, centreOn } from './linkjump';
-import type { Pan } from './viewport';
+import type { Pan, Rect } from './viewport';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
 /** The hover text of a link to a note that is not there. */
 export const BROKEN_LINK = 'Cannot find that note';
+/** The message of a link to a line that is not in any note (it was deleted, or is in a file that is not in the vault). */
+export const NO_LINE = 'Forma: that line was deleted';
+const lost = (id: string): string => (isLineId(id) ? NO_LINE : 'Forma: cannot find that note');
 
 /** How long after a file was loaded a jump still counts as the arrival from a link (ms). */
 const ARRIVAL_MS = 3000;
@@ -45,6 +50,10 @@ export interface LinksSurface {
   boxes(): readonly Box[];
   /** What the map is drawn on: the flash of a followed link goes here. */
   world(): Element;
+  /** Where block [index] of the note drawn as [box] is, in map units (the whole width of the box, the height of its block); null when it is not known. */
+  lineRect(box: Box, index: number): Rect | null;
+  /** A phone shows the note's page scrolled to block [index] of note [id], with a flash; nothing on a desktop. */
+  showLine(id: string, index: number): void;
   /** The size of the view in px, and the zoom now. */
   viewSize(): { w: number; h: number };
   scale(): number;
@@ -159,7 +168,7 @@ export class Links {
       if (this.goTo(id)) { this.mend(from, id, '', parts.file); return; } // the note is in this file now
     }
     const found = await files.locate(id, own, parts.file);
-    if (!found) { this.view.notice('Forma: cannot find that note'); return; }
+    if (!found) { this.view.notice(lost(id)); return; }
     this.mend(from, id, found.path, parts.file);
     this.view.openFile(found.path, id, newTab);
   }
@@ -192,7 +201,7 @@ export class Links {
     const id = this.pending;
     if (id === null || !this.view.root() || !this.view.fitted()) return;
     this.pending = null;
-    if (!this.goTo(id)) this.view.notice('Forma: cannot find that note');
+    if (!this.goTo(id)) this.view.notice(lost(id));
     // Coming from another file (it was opened a moment ago): Obsidian's own back goes there. A link followed in a file
     // that was open already keeps the way back.
     if (this.view.now() - this.loadedAt < ARRIVAL_MS) { this.back.clear(); this.view.updateChrome(); }
@@ -200,13 +209,17 @@ export class Links {
 
   /**
    * Follows a link to the note or node [id] of this file: it is selected and the map moves so that it is in the middle
-   * (zoomed to 100% when it was smaller), with one flash. Where the map was is kept for the way back. False when the
-   * file has no such note.
+   * (zoomed to 100% when it was smaller), with one flash. Where the map was is kept for the way back. A link to a line
+   * of a note (its id is the line's, not a topic's) goes to that line: the note's box, the line in the middle, the
+   * line flashes. False when the file has no such note or line.
    */
-  goTo(id: string): boolean {
+  goTo(wanted: string): boolean {
     const v = this.view;
     const root = v.root();
-    if (!root || !findTopic(root, id)) return false;
+    if (!root) return false;
+    const line = findTopic(root, wanted) ? null : findLine(root, wanted);
+    if (!line && !findTopic(root, wanted)) return false;
+    const id = line ? line.id : wanted;
     v.finishEditing();
     v.cancelReveal();
     const here = { pan: v.pan(), selected: [...v.selectedIds()] };
@@ -221,9 +234,11 @@ export class Links {
     const box = v.boxes().find((b) => b.id === id);
     if (!box) { v.revealSoon(); return true; }
     this.back.push(here);
-    v.jumpTo(centreOn(box, v.viewSize(), v.scale()));
+    const spot = line ? v.lineRect(box, line.index) ?? box : box;
+    v.jumpTo(centreOn(spot, v.viewSize(), v.scale()));
     v.render();
-    this.flash(box);
+    this.flash(spot);
+    if (line) v.showLine(id, line.index);
     return true;
   }
 
@@ -241,7 +256,7 @@ export class Links {
   }
 
   /** One flash of an outline around [b]: where a followed link landed. Gone at the next redraw at the latest. */
-  private flash(b: Box): void {
+  private flash(b: Rect): void {
     const world = this.view.world();
     const r = world.ownerDocument.createElementNS(SVG, 'rect');
     const pad = 4;
@@ -281,7 +296,8 @@ export class Links {
       this.titles ??= new Map(this.view.files.here().map((p) => [p.id, p.title]));
       this.ids ??= new Set([...walk(root)].map((t) => t.id));
       const title = this.titles.get(parts.id);
-      const there = this.ids.has(parts.id);
+      // A line of a note has its place in the list too (its id is the line's).
+      const there = this.ids.has(parts.id) || title !== undefined;
       a.classList.toggle('fn-broken', !there);
       // The words of a link never change when the note is renamed (they were written with the link); hovering shows the
       // note's title now. A link with no words ([[#^id]], typed by hand) shows the title in their place.

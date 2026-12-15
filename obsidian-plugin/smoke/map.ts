@@ -884,6 +884,18 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
   },
   flashShown: (): boolean => !!v.contentEl.querySelector('.fn-flash'),
+  /** Where the flash is on screen, null when there is none. */
+  flashRect(): { x: number; y: number; w: number; h: number } | null {
+    const r = v.contentEl.querySelector('.fn-flash')?.getBoundingClientRect();
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height } : null;
+  },
+  /** Block [index] of note [id] on screen (its drawn text, or the editor's while it is typed in): its middle and size. */
+  lineRect(id: string, index: number): { x: number; y: number; w: number; h: number } | null {
+    const note = document.querySelector('.fn-editor') ?? document.querySelector(`g[data-id="${id}"] .fn-note`);
+    const el = note?.children[index];
+    const r = el?.getBoundingClientRect();
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height } : null;
+  },
   /** The classes of the link with [text] in note [id]. */
   linkClasses(id: string, text: string): string {
     return [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].find((x) => x.textContent === text)?.getAttribute('class') ?? '';
