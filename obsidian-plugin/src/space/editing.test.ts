@@ -84,7 +84,7 @@ const makeDoc = (): XmindDoc => {
   };
 };
 
-function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
+function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: EditingSurface['pastePictures'] } = {}) {
   const log: string[] = [];
   // The app's page, where text boxes are made, and the page the view is shown in (another one in a pop-out window).
   const page = new Page();
@@ -131,7 +131,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
     openLink: () => {},
     ownFile: () => null,
     links: {} as EditingSurface['links'],
-    pastePictures: async () => [],
+    pastePictures: opts.pastePictures ?? (async () => []),
     pictures: {} as EditingSurface['pictures'],
   };
   const made = (editing = new Editing(surface));
@@ -364,6 +364,42 @@ function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
   v.editing.typed(id, 'Gone', '', false, { x: 0, y: 0 });
   assert.deepEqual(v.notes(), ['n']);
 }
+
+// ---------------------------------------------------------------- a picture pasted into a title
+// A screenshot pasted while a Node's title is typed in goes into the title as its embed line (where PR 86 draws it); it
+// never empties the title (the owner's recording: "Child Node" was selected, the paste left the box empty and no picture).
+
+(async () => {
+  const settled = (): Promise<void> => new Promise((r) => setImmediate(r));
+  const png = { name: 'image.png', type: 'image/png', size: 10 } as unknown as File;
+  const asked: File[][] = [];
+  const v = make({ pastePictures: async (files) => { asked.push(files); return ['![[Pasted image 1.png|300x169]]']; } });
+  v.editing.start(v.box('a'));
+  const input = v.open();
+  assert.deepEqual([input.selectionStart, input.selectionEnd], [0, 1], 'the title opens selected');
+  const data = (files: File[], text = '') => ({ clipboardData: { files, getData: () => text } });
+  // Words: the browser pastes them as ever.
+  assert.ok(!input.send('paste', data([], 'words')), 'text is left to the browser');
+  // A picture: taken by the editor, the selected title is replaced by the picture's line.
+  assert.ok(input.send('paste', data([png])), 'a picture is taken over');
+  assert.equal(input.read(), 'A', 'nothing changes until the file is saved');
+  await settled();
+  assert.equal(asked.length, 1);
+  assert.equal(input.read(), '![[Pasted image 1.png|300x169]]', 'the picture takes the place of the selected words');
+  assert.equal(v.preview()?.text, '![[Pasted image 1.png|300x169]]', 'the map is laid out with it');
+  assert.ok(v.host.typing, 'the title stays open');
+  // Words beside the picture (what Word and web pages carry): the words win, as in a note.
+  asked.length = 0;
+  assert.ok(!input.send('paste', data([png], 'some words')), 'a picture with words is the words');
+  assert.equal(asked.length, 0);
+  // At the caret, not over the whole title.
+  input.setSelectionRange(0, 0);
+  input.send('paste', data([png]));
+  await settled();
+  assert.equal(input.read(), '![[Pasted image 1.png|300x169]]![[Pasted image 1.png|300x169]]');
+  input.key('Enter');
+  assert.equal(v.title('a'), '![[Pasted image 1.png|300x169]]![[Pasted image 1.png|300x169]]');
+})().catch((e) => { console.error(e); process.exit(1); });
 
 // ---------------------------------------------------------------- the typing bar hands the text box on
 

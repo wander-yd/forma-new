@@ -3,11 +3,12 @@
 // written by note/syntax/embed.ts) and whose position is its top-left corner. Its size is written in that line, as in
 // a note, so the space is laid out before the picture has loaded. Plain functions: the drawing is space/objects/files.ts.
 
-import { type RawSheet, type RawTopic, attached, detachedOf } from '../xmind';
+import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { newId } from '../edit';
 import { type Embed, parseEmbedLine, writeEmbedLine } from '../note/syntax/embed';
 import { fileKind } from './embed';
 import { isCard } from './card';
+import { isNoteAt } from '../note/model';
 import { FILE_KEY, hasFileKey } from '../filekey';
 import { type Size, storedSize } from './imagesize';
 
@@ -131,6 +132,31 @@ export function addPictures(sheet: RawSheet, lines: string[], at: Point): string
   const root = sheet.rootTopic;
   root.children ??= {};
   root.children.detached = [...detachedOf(root), ...made];
+  return made.map((t) => t.id);
+}
+
+/**
+ * Can Node [id] take a picture as a child (a picture pasted with it selected)? Not a free picture or file card or a
+ * picture child (they take no children), and not a note box (a picture pasted with a note selected goes into the note).
+ */
+export function takesPictureChild(root: RawTopic, id: string): boolean {
+  const t = findTopic(root, id);
+  if (!t) return false;
+  if (isNoteAt(root, id) || childPicture(t) || fileLine(t.title ?? '')) return false;
+  return true;
+}
+
+/**
+ * Puts the pictures of [lines] under Node [id] as picture children (F3: what a free picture dragged onto a Node
+ * becomes), after its other children; a folded Node opens to show them. Returns their ids (none when [id] is not there).
+ */
+export function addChildPictures(sheet: RawSheet, lines: string[], id: string): string[] {
+  const parent = findTopic(sheet.rootTopic, id);
+  if (!parent || lines.length === 0) return [];
+  const made = lines.map((l) => ({ id: newId(), title: l, [FILE_KEY]: {} }) as RawTopic);
+  parent.children ??= {};
+  parent.children.attached = [...attached(parent), ...made];
+  if (parent.branch === 'folded') delete parent.branch;
   return made.map((t) => t.id);
 }
 

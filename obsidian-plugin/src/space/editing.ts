@@ -401,6 +401,23 @@ export class Editing {
       update();
       this.view.revealSoon('caret'); // Keep the caret visible as the text grows.
     }, { signal: listeners.signal });
+    // A screenshot or picture copied from another app: saved as an attachment, its embed line goes in at the caret
+    // (replacing what is selected), where the map draws it among the words of the title. Words on the clipboard win
+    // (Word and web pages carry a picture of what they copied). Without this the browser pastes nothing of a picture.
+    input.addEventListener('paste', (e) => {
+      const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.size > 0 && f.type.startsWith('image/'));
+      if (files.length === 0 || (e.clipboardData?.getData('text/plain') ?? '').trim() !== '') return;
+      e.preventDefault();
+      // Where the picture goes is the selection at the paste, unless the words changed while the file was saved.
+      const typed = input.value, from = input.selectionStart, to = input.selectionEnd;
+      void this.view.pastePictures(files).then((lines) => {
+        if (lines.length === 0 || this.editingInput !== input) return; // the title was closed while the file was saved
+        const same = input.value === typed;
+        input.setRangeText(lines.join('\n'), same ? from : input.selectionStart, same ? to : input.selectionEnd, 'end');
+        update();
+        this.view.revealSoon('caret');
+      }).catch(() => undefined); // saving reports its own failures (linesFor's notice)
+    }, { signal: listeners.signal });
     // Hardware keyboard in use: open without the soft keyboard (Xmind does
     // not pop it up either). A finger tap on the box brings it back.
     input.inputMode = this.view.mobile() && this.hardwareKeyboard ? 'none' : '';

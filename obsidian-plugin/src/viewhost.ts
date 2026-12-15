@@ -36,6 +36,8 @@ export type Command =
   | { do: 'copy-link' | 'link-back' }
   /** Open the search box (the button at the top right; Ctrl+F does the same). */
   | { do: 'search' }
+  /** Go to the central Node and its first branches and fit them to the view (the button beside Search, the right-click menu, the command). */
+  | { do: 'recentre' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
   | { do: 'copy-line-link'; id: string; index: number }
   | { do: 'copy-picture'; target: string }

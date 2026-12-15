@@ -187,7 +187,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', '---', 'Recentre'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -1267,6 +1267,26 @@ await part('note box: Tab indents', async () => {
   await page.close();
 });
 
+// A space typed at the end of the first of two lines in a Node title widens the Node, like one at the very end.
+await part('Node title: a space in the first of two lines widens it', async () => {
+  const { page, m } = await open(false);
+  const a = await m(() => map.point('A'));
+  await page.mouse.dblclick(a.x, a.y); await page.waitForTimeout(60);
+  await page.keyboard.type('A longer first line');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('short');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('End');
+  const width = () => m(() => document.querySelector('textarea').getBoundingClientRect().width);
+  const before = await width();
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Space');
+  await page.waitForTimeout(60);
+  const after = await width();
+  ok(after > before, `spaces at the end of the first line widen the Node (${before} -> ${after})`);
+  await page.keyboard.press('Escape');
+  await page.close();
+});
+
 // ================================================================ placement
 // New notes and maps keep clear of what is already on the canvas.
 await part('placement', async () => {
@@ -1865,6 +1885,29 @@ await part('attachments (desktop)', async () => {
   await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
   same((await frees()).length, freesShot + 1, 'Ctrl+V with a screenshot on empty space makes a free picture');
   ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test((await frees()).at(-1).title), 'it is stored at 300 wide');
+  await m(() => map.undo()); await settle();
+  // with a Node selected a screenshot becomes its picture child (like a free picture dragged onto it); no note, no free picture
+  const childrenBefore = (await m(() => map.childPictures())).length, freesNode = (await frees()).length, notesNode = (await notesNow()).length;
+  await m(() => map.select(['A'])); await m(() => map.focus());
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
+  const kids = await m(() => map.childPictures());
+  same(kids.length, childrenBefore + 1, 'Ctrl+V with a screenshot and a Node selected makes a picture child');
+  same(kids.at(-1)?.parent, 'a', '…of that Node');
+  ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test(kids.at(-1)?.title ?? ''), '…stored at 300 wide');
+  same(kids.at(-1)?.hasPosition, false, '…placed by the tree');
+  same([(await frees()).length, (await notesNow()).length], [freesNode, notesNode], '…no free picture and no note');
+  same(await m(() => map.selected()), [kids.at(-1)?.title], '…and it is selected');
+  await m(() => map.undo()); await settle();
+  same((await m(() => map.childPictures())).length, childrenBefore, 'one undo takes it away');
+  // while the Node's title is typed in: the picture's line goes into the title in place of the selected words
+  await m(() => map.select(['A'])); await m(() => map.focus());
+  await page.keyboard.press('F2'); await settle();
+  same(await m(() => map.editing()), 'A', 'the title is open for typing');
+  await m(([b]) => map.pastePicture(b), [[...makePng(30, 20, [9, 9, 9])]]);
+  for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
+  ok(/^!\[\[Pasted image [^\]]+\.png\|30x20\]\]$/.test(await m(() => map.editing()) ?? ''), `a pasted screenshot goes into the title (${await m(() => map.editing())})`);
+  await page.keyboard.press('Enter'); await settle();
+  ok((await m(() => map.tree())).includes('Pasted image'), 'the title keeps it');
   await m(() => map.undo()); await settle();
   // text on the clipboard still pastes as text
   await m(() => map.setClipboard('plain words'));

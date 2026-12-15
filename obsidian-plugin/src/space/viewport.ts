@@ -8,6 +8,7 @@
 // Obsidian: the owner says how big the view is and draws the new position when told.
 
 import { MAX_ZOOM, MIN_ZOOM } from '../zoom';
+import { usable } from './viewmemory';
 
 export interface Point { x: number; y: number }
 export interface Size { w: number; h: number }
@@ -116,6 +117,7 @@ export class Viewport {
   /** The numbers. Written in this file only (src/space/viewport.test.ts checks). */
   private readonly at: Pan = { tx: 40, ty: 40, scale: 1 };
   private wasFitted = false;
+  private wasTouched = false;
   /** The lowest zoom now: the limit, or lower where a fit or a jump put the view (a very wide space). */
   private floor: number;
   private timer = 0;
@@ -132,6 +134,12 @@ export class Viewport {
   get pan(): Pan { return { ...this.at }; }
   /** Was the content fitted to the view since the last unfit? */
   get fitted(): boolean { return this.wasFitted; }
+  /**
+   * Did the user (a drag, a zoom, a pinch), a followed link or Recentre put the view somewhere since the last unfit? Only
+   * then is the position worth keeping. A reveal (the view following the caret, a new Node or a keyboard) is the program's
+   * move, not a place the user chose, so it does not count.
+   */
+  get touched(): boolean { return this.wasTouched; }
 
   // ---------------------------------------------------------------- content <-> screen
 
@@ -161,12 +169,14 @@ export class Viewport {
   panBy(dx: number, dy: number): void {
     this.at.tx += dx;
     this.at.ty += dy;
+    this.wasTouched = true;
     this.host.apply();
   }
 
   /** Zooms to [scale] (kept within the limits); the content under screen point [p] stays there. */
   zoomAt(p: Point, scale: number): void {
     this.zoomAbout(p, scale);
+    this.wasTouched = true;
     this.host.apply();
   }
 
@@ -178,6 +188,7 @@ export class Viewport {
     this.zoomAbout(from, scale);
     this.at.tx += to.x - from.x;
     this.at.ty += to.y - from.y;
+    this.wasTouched = true;
     this.host.apply();
   }
 
@@ -205,6 +216,7 @@ export class Viewport {
     this.at.ty = pan.ty;
     this.at.scale = pan.scale;
     this.floor = Math.min(this.limits.min, pan.scale);
+    this.wasTouched = true;
   }
 
   /**
@@ -222,8 +234,40 @@ export class Viewport {
     return true;
   }
 
-  /** The next draw fits the content again (a file was opened). */
-  unfit(): void { this.wasFitted = false; }
+  /**
+   * Opens a file's view: where it was last seen ([remembered]) if that still shows some of [content], else fitted (see
+   * fit). False when it cannot yet (no size, nothing drawn), and then the view stays unfitted. Like a fit, it does not
+   * apply: the draw that asks for it shows it. A remembered position does not count as touched until the user moves.
+   */
+  open(content: Rect | null, view: Size, remembered: Pan | null): boolean {
+    if (!fitPan(content, view)) return false;
+    if (remembered && usable(remembered, content, view)) {
+      this.at.tx = remembered.tx;
+      this.at.ty = remembered.ty;
+      this.at.scale = remembered.scale;
+      this.floor = Math.min(this.limits.min, remembered.scale);
+      this.wasFitted = true;
+      return true;
+    }
+    return this.fit(content, view);
+  }
+
+  /**
+   * Recentre: fits [target] (the central Node and its first branches) into the view, never zoomed in past 150%. Like a
+   * fit it does not apply (the owner draws again), but it is the user's own move, so it is kept. False when there is
+   * nothing to go to or no room.
+   */
+  recentre(target: Rect | null, view: Size): boolean {
+    if (!this.fit(target, view)) return false;
+    this.wasTouched = true;
+    return true;
+  }
+
+  /** The next draw opens the view again (a file was opened). */
+  unfit(): void {
+    this.wasFitted = false;
+    this.wasTouched = false;
+  }
 
   // ---------------------------------------------------------------- reveal
 
