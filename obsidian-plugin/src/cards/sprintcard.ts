@@ -1,14 +1,31 @@
 // One Sprint card as drawn by the Sprint box (mapview/sprintboxes.ts): its title, priority, path, Progress and carried count, with the colour of its area.
-import type { SprintCard } from '../sprint/cards';
+import { type SprintCard, subRows } from '../sprint/cards';
+import type { Display } from '../board/display';
+import { type Status, STATUS_TITLES } from '../board/model';
 import type { SprintRecord } from '../sprint/end';
 import { button, part } from './dom';
 import { priorityBadge, progressText } from './badges';
+
+/** How a card lists its subtasks: the choices the box draws with, and what a click on one does (the box writes; this only draws). */
+export interface SubContext {
+  display: Display;
+  /** Tasks folded (false) or opened (true) by hand, by id; open when absent. */
+  expanded: ReadonlyMap<string, boolean>;
+  hooks: {
+    /** The tick of a task with no tasks of its own: Done, or back to Backlog (the status it shows now is [status]). */
+    tick(id: string, status: Status): void;
+    /** The "N done" line of the list under [parent] was clicked. */
+    fold(parent: string): void;
+    /** The arrow of task [id] was clicked. */
+    open(id: string, open: boolean): void;
+  };
+}
 
 /**
  * Draws card [c] in [parent]. A card of the Sprint carries its Node's id in data-scard; a card that can be added
  * ([add] given) carries it in data-cand and has a + that adds it.
  */
-export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: string[], add?: () => void): HTMLElement {
+export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: string[], add?: () => void, subs?: SubContext): HTMLElement {
   const card = part(parent, add ? 'fs-card fs-cand' : 'fs-card');
   card.style.setProperty('--fs-color', c.area >= 0 ? colours[c.area % colours.length] : '#929ba9');
   // A card folded into a note has no Node to select, drag or open: it is shown, and End Sprint moves it.
@@ -24,12 +41,50 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
     plus.setAttribute('aria-label', 'Add ' + c.title);
     plus.title = 'Add to Sprint';
   }
+  if (subs && c.subs.length > 0) drawSubs(card, c, subs);
   const foot = part(card, 'fs-foot');
   if (c.priority) priorityBadge(foot, c.priority);
   const where = [c.path, c.progress ? progressText(c.progress) : ''].filter(Boolean).join(' · ');
   if (where) part(foot, 'fs-path', where).title = c.path;
   if (c.carried > 0) part(foot, 'fs-carried', `carried ${c.carried}×`);
   return card;
+}
+
+/** The tasks of card [c] under its title: an arrow where a task has tasks, a tick where it has none, and one "N done" line for each list's done ones. */
+function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
+  const list = part(card, 'fs-sublist');
+  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded)) {
+    if (row.kind === 'done') {
+      const fold = button(list, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => ctx.hooks.fold(row.parent));
+      fold.className = 'fs-subdone';
+      fold.style.setProperty('--fs-depth', String(row.depth));
+      fold.setAttribute('aria-expanded', String(row.unfolded));
+      fold.title = row.unfolded ? 'Fold the done subtasks' : 'Show the done subtasks';
+      continue;
+    }
+    const { sub } = row;
+    const line = part(list, 'fs-sub');
+    line.dataset.sub = sub.id;
+    line.dataset.status = sub.status;
+    line.style.setProperty('--fs-depth', String(row.depth));
+    if (row.arrow) {
+      const arrow = button(line, row.open ? '▾' : '▸', () => ctx.hooks.open(sub.id, !row.open));
+      arrow.className = 'fs-subarrow';
+      arrow.setAttribute('aria-expanded', String(row.open));
+      arrow.setAttribute('aria-label', (row.open ? 'Collapse ' : 'Expand ') + sub.title);
+    } else part(line, 'fs-subgap');
+    const dot = part(sub.leaf ? button(line, '', () => ctx.hooks.tick(sub.id, sub.status)) : line, 'fs-subdot');
+    dot.dataset.state = sub.status;
+    if (sub.leaf) {
+      const tick = dot.parentElement!;
+      tick.className = 'fs-subtick';
+      tick.setAttribute('role', 'checkbox');
+      tick.setAttribute('aria-checked', String(sub.status === 'done'));
+      tick.setAttribute('aria-label', sub.title);
+      tick.title = sub.status === 'done' ? 'Done. Click for Backlog' : 'Click to mark Done';
+    } else dot.title = STATUS_TITLES[sub.status];
+    part(line, 'fs-subtitle', sub.title).title = sub.title;
+  }
 }
 
 /** What an ended Sprint held when it ended, read only: done, kept, moved on, back to Backlog, and its note. */
