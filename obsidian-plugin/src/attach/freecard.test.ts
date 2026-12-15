@@ -11,7 +11,7 @@ import { takesPriority, canMarkReference, takesStatus } from '../viewmenu';
 import { canPin } from '../sprint/model';
 import { pictureMenu } from '../mapview/menus';
 import {
-  CARD_SIZE, MIN_CARD_WIDTH, addPictures, canResize, defaultFileRect, fileBox, fileLine, freeFile, freePicture, pictureLine, resizeRect, splitFree,
+  CARD_SIZE, MAX_PICTURE_WIDTH, MIN_CARD_WIDTH, addPictures, canResize, defaultFileRect, fileBox, fileLine, freeFile, freePicture, hasResetSize, pictureLine, resizeRect, splitFree,
 } from './free';
 
 const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'f', title, position: { x: 10, y: 20 }, formaFile: {}, ...extra });
@@ -42,8 +42,26 @@ const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 
 {
   assert.deepEqual(fileBox({ target: 'Report.pdf' }, null), CARD_SIZE);
   assert.deepEqual(fileBox({ target: 'clip.mp4', width: 520, height: 128 }, null), { w: 520, h: 128 });
-  assert.deepEqual(fileBox({ target: 'clip.mp4', width: 130 }, null), { w: 130, h: Math.round((130 * CARD_SIZE.h) / CARD_SIZE.w) }, 'a width alone keeps the card shape');
+  assert.deepEqual(fileBox({ target: 'clip.mp4', width: 300 }, null), { w: 300, h: Math.round((300 * CARD_SIZE.h) / CARD_SIZE.w) }, 'a width alone keeps the card shape');
   assert.deepEqual(fileBox({ target: 'a.png' }, { w: 1200, h: 600 }), { w: 300, h: 150 }, 'a picture is unchanged');
+}
+
+// A size written in the line by hand (or left by an earlier version) is kept within what a card can be drawn at.
+{
+  assert.deepEqual(fileBox({ target: 'a.pdf', width: 99999, height: 5 }, null), { w: MAX_PICTURE_WIDTH, h: 5 });
+  assert.deepEqual(fileBox({ target: 'a.pdf', width: 0, height: 0 }, null), { w: MIN_CARD_WIDTH, h: 1 });
+  assert.equal(fileBox({ target: 'a.pdf', width: 5 }, null).w, MIN_CARD_WIDTH);
+}
+
+// Reset size is offered on a picture, a video, and on any card whose line holds a size other than the default (so no card
+// stays stuck at a size it cannot be resized from).
+{
+  assert.equal(hasResetSize({ target: 'a.png' }), true);
+  assert.equal(hasResetSize({ target: 'clip.mp4' }), true);
+  assert.equal(hasResetSize({ target: 'a.pdf' }), false);
+  assert.equal(hasResetSize({ target: 'a.pdf', width: CARD_SIZE.w, height: CARD_SIZE.h }), false);
+  assert.equal(hasResetSize({ target: 'a.pdf', width: 400, height: 100 }), true);
+  assert.equal(hasResetSize({ target: 'song.mp3', width: 400 }), true);
 }
 
 // Only a picture and a video can be resized (the player is as wide as its card); PDF, audio and other files are fixed.
@@ -53,7 +71,8 @@ const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 
   const big = resizeRect(r, 'se', CARD_SIZE.w, 0, MIN_CARD_WIDTH);
   assert.deepEqual(big, { x: 100, y: 100, w: CARD_SIZE.w * 2, h: CARD_SIZE.h * 2 }, 'the shape stays, the top-left corner stays');
   assert.equal(resizeRect(r, 'se', -1000, 0, MIN_CARD_WIDTH).w, MIN_CARD_WIDTH, 'a card is never narrower than its least (a usable player)');
-  assert.ok(MIN_CARD_WIDTH >= 180, 'as wide as the card text needs');
+  assert.ok(MIN_CARD_WIDTH >= 210, 'as wide as the card text needs');
+  assert.ok(Math.round((MIN_CARD_WIDTH * CARD_SIZE.h) / CARD_SIZE.w) >= 50, 'and as high as its two lines of words need');
   assert.deepEqual(defaultFileRect({ x: 5, y: 6, w: 999, h: 111 }), { x: 5, y: 6, ...CARD_SIZE }, 'reset size: the default card, the corner stays');
 }
 

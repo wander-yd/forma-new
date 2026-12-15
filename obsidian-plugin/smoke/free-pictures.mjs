@@ -354,6 +354,16 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(() => map.pick(['Open in Obsidian'])); await settle();
     same((await m(() => map.vaultLinks())).at(-1), 'Report.pdf', '…Open in Obsidian opens the file');
 
+    // Text pasted with a card selected goes where it goes on empty space: a note, never a child of the card.
+    await m(([a]) => map.selectIds([a]), [pdf]);
+    await m(() => map.setClipboard('some words')); await m(() => map.focus());
+    const notesWas = (await m(() => map.noteIds())).length;
+    await m(() => map.key('Mod', 'V')); await page.waitForTimeout(300); await settle();
+    same((await m(() => map.noteIds())).length, notesWas + 1, 'text pasted with a card selected makes a note');
+    same((await pic(pdf)).title, '![[Report.pdf]]', '…and the card is still a card (no child)');
+    same((await card(pdf)).card?.name, 'Report.pdf', '…drawn as a card');
+    await m(() => map.undo()); await settle();
+
     // A video: a double click plays it over its card, 16:9, as wide as the card; the player follows the map; Escape closes it.
     const pv = await mid(vid);
     await page.mouse.dblclick(pv.x, pv.y); await settle();
@@ -383,7 +393,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     same(await pic(vid), startV, 'one undo takes the size back');
     const se2 = await m(([i]) => map.handleOf(i, 'se'), [vid]);
     await drag(se2, { x: se2.x - 400, y: se2.y }, 6);
-    same((await pic(vid)).title, '![[clip.mp4|180x44]]', 'dragged far smaller it stops at 180 wide');
+    same((await pic(vid)).title, '![[clip.mp4|210x52]]', 'dragged far smaller it stops at 210 wide');
     await m(() => map.undo()); await settle();
 
     // Reset size of a resized video card; saving and reopening keeps the cards.

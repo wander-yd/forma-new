@@ -24,10 +24,10 @@ export const MAX_PICTURE_WIDTH = 3000;
 export const ROW_GAP = 16;
 /** The shape drawn for a picture whose line has no size and whose file has not loaded yet. */
 export const PLACEHOLDER: Size = { w: 300, h: 200 };
-/** The size of the card of a video, audio, PDF or other file (F4). Its words are drawn at this size and scaled with the card. */
+/** The default size of the card of a video, audio, PDF or other file (F4). The words inside keep their size; the card is cut to the box. */
 export const CARD_SIZE: Size = { w: 260, h: 64 };
-/** A resized card is never narrower than this: its words and a usable player (attach/card.ts playerSize) need it. */
-export const MIN_CARD_WIDTH = 180;
+/** A card is never narrower than this: at the card's shape its two lines of words still fit in the height that gives (52). */
+export const MIN_CARD_WIDTH = 210;
 
 /** The picture [line] is (a whole line holding one picture embed), or null. */
 export function pictureLine(line: string): Embed | null {
@@ -69,9 +69,16 @@ export function canResize(target: string): boolean {
 /** The size to draw free file [e] at: a card has its own size (a stored one, or the default); a picture as [pictureBox]. */
 export function fileBox(e: Embed, natural: Size | null): Size {
   if (fileKind(e.target) === 'image') return pictureBox(e, natural);
-  if (e.width !== undefined && e.height !== undefined) return { w: e.width, h: e.height };
-  const w = e.width ?? CARD_SIZE.w;
+  // A size written by hand stays within what a card can be drawn at.
+  const w = Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_CARD_WIDTH, e.width ?? CARD_SIZE.w));
+  if (e.height !== undefined && e.width !== undefined) return { w, h: Math.min(MAX_PICTURE_WIDTH, Math.max(1, e.height)) };
   return { w, h: Math.max(1, Math.round((w * CARD_SIZE.h) / CARD_SIZE.w)) };
+}
+
+/** Is Reset size meaningful for [e]: a picture or a video always; another card only when its line holds a size other than the default. */
+export function hasResetSize(e: Embed): boolean {
+  if (canResize(e.target)) return true;
+  return e.width !== undefined && (e.width !== CARD_SIZE.w || (e.height !== undefined && e.height !== CARD_SIZE.h));
 }
 
 /** Splits dropped file lines into the ones that become free files, and the rest (a note), which still make a note. */

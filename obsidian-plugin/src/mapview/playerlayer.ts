@@ -78,7 +78,12 @@ export class PlayerLayer {
     const kind = box.getAttribute('data-player') as 'video' | 'audio';
     // A free file's card is drawn again with the map: the new one (same Node) is what the player follows.
     const id = card.dataset.fid;
-    if (!card.isConnected && id) this.card = card = this.contentEl.querySelector<HTMLElement>(`[data-fid="${CSS.escape(id)}"]`) ?? card;
+    if (id) {
+      // The Node's card is the one now in the page; none (the Node is gone) closes the player.
+      const now = this.contentEl.querySelector<HTMLElement>(`[data-fid="${CSS.escape(id)}"]`);
+      if (!now) { this.close(); return; }
+      this.card = card = now;
+    }
     const c = card.getBoundingClientRect();
     const hidden = !card.isConnected || (c.width === 0 && c.height === 0);
     const host = this.contentEl.getBoundingClientRect();

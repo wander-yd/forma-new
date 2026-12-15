@@ -14,7 +14,7 @@ import { type RawTopic, detachedOf, findTopic } from '../../xmind';
 import { baseName } from '../../attach/embed';
 import { cardDetail, cardIcon, isCard, playKind } from '../../attach/card';
 import {
-  type Embed, FILE_KEY, type Grip, MIN_CARD_WIDTH, type Rect, canResize, defaultFileRect, defaultRect, fileBox, freeFile, resizeRect, setPictureRect,
+  type Embed, FILE_KEY, type Grip, MIN_CARD_WIDTH, type Rect, canResize, defaultFileRect, defaultRect, fileBox, freeFile, hasResetSize, resizeRect, setPictureRect,
 } from '../../attach/free';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
@@ -288,10 +288,10 @@ export class FreeFiles implements SpaceObject {
     else this.s.openFile(e.target);
   }
 
-  /** Can Node [id] be resized (a picture or video), so that Reset size means something? */
+  /** Does Reset size mean something for Node [id] (see hasResetSize)? */
   resizable(id: string): boolean {
     const e = this.items.get(id);
-    return !!e && canResize(e.target);
+    return !!e && hasResetSize(e);
   }
 
   /** The file picture [id] shows (Open in Obsidian), or null. */
@@ -306,7 +306,7 @@ export class FreeFiles implements SpaceObject {
   async resetSize(id: string): Promise<boolean> {
     const e = this.items.get(id);
     if (!e) return false;
-    if (!canResize(e.target)) return false;
+    if (!hasResetSize(e)) return false;
     const natural = isCard(e.target) ? null : this.s.pictures.natural(e.target) ?? await this.probe(e.target);
     // The picture may have moved or gone while the file was read: its rectangle is read now.
     const r = this.rects.get(id);
