@@ -949,13 +949,13 @@ await part('new note by double-tap (phone)', async () => {
   await m(() => map.clickButton('Undo (Ctrl+Z)')); await settle();
   same(await m(() => map.tree()), TREE, 'phone: the undo button removes the new note in one step');
 
-  await dtap({ x: 330, y: 820 });
+  await dtap({ x: 380, y: 820 });
   await m(() => map.clickButton('Done')); await settle();
   same(await m(() => map.tree()), TREE, 'phone: an empty new note is deleted by Done');
   same(await m(() => map.pills()), { topic: null, blank: null }, 'phone: …and no dark menu is left for it');
 
   // Undo reached some other way while the new note is still open: what was typed is kept first, then undone as one step.
-  await dtap({ x: 330, y: 820 });
+  await dtap({ x: 380, y: 820 });
   await page.keyboard.type('x');
   await m(() => map.undo()); await settle();
   same(await m(() => map.tree()), TREE, 'phone: Undo while a new note is open keeps nothing half-made');
