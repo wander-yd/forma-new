@@ -7,7 +7,7 @@
 import { Command, EditorState } from 'prosemirror-state';
 import { MarkType } from 'prosemirror-model';
 import { toggleMark } from 'prosemirror-commands';
-import { keys, selectedLines, toggleHeading, toggleList, toggleTodo } from './commands';
+import { keys, toggleHeading, toggleList, toggleTodo } from './commands';
 export { toggleTodo };
 import { inCell } from './table-tools';
 import { marks, nodes } from './schema';
