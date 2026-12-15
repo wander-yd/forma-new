@@ -543,6 +543,9 @@ export class MapScreen {
           this.host.selectedIds = kept;
           if (key !== 'V' && kept.length === 0) { this.render(); return false; }
         }
+        // Ctrl+V with the map focused is left to the browser: its paste event shows the files on the clipboard (a video
+        // from Snipping Tool), which the clipboard read cannot (AttachTool.onPaste).
+        if (key === 'V' && this.attachTool && this.contentEl.contains(this.contentEl.ownerDocument.activeElement)) return true;
         run();
         return false;
       } });
