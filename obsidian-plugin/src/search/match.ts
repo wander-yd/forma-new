@@ -12,6 +12,10 @@ export type Span = [number, number];
 
 export interface SearchHit {
   id: string;
+  /** How well it fits: 0 is a title that starts with the words, 4 is only the trail (rankOf). */
+  rank: number;
+  /** The Forma file it is in, when it is not the open one (searchAll). */
+  file?: string;
   kind: 'note' | 'node';
   title: string;
   /** Where in [title] the words were found. */
@@ -121,9 +125,21 @@ export function search(entries: SearchEntry[], query: string, limit = 50): Searc
     ranked.push({ e, score, i });
   });
   ranked.sort((a, b) => a.score - b.score || a.i - b.i);
-  return ranked.slice(0, limit).map(({ e }) => {
+  return ranked.slice(0, limit).map(({ e, score }) => {
     const titleHasAll = terms.every((w) => lower(e.title).includes(w));
     const s = snippetOf(e, terms, titleHasAll);
-    return { id: e.id, kind: e.kind, title: e.title, titleMarks: spansOf(e.title, terms), trail: e.trail, snippet: s.snippet, snippetMarks: s.marks };
+    return { id: e.id, rank: score, kind: e.kind, title: e.title, titleMarks: spansOf(e.title, terms), trail: e.trail, snippet: s.snippet, snippetMarks: s.marks };
   });
+}
+
+/**
+ * What the box lists for [query] when other Forma files are searched too: the open file's hits first (as search()), then
+ * the best [others] of the other files ([files], each with its path), best fit first.
+ */
+export function searchAll(here: SearchEntry[], files: { path: string; entries: SearchEntry[] }[], query: string, limit = 50, others = 30): SearchHit[] {
+  const mine = search(here, query, limit);
+  const rest: SearchHit[] = [];
+  for (const f of files) for (const h of search(f.entries, query, others)) rest.push({ ...h, file: f.path });
+  rest.sort((a, b) => a.rank - b.rank);
+  return [...mine, ...rest.slice(0, others)];
 }

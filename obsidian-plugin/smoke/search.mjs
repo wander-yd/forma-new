@@ -105,4 +105,44 @@ export async function searchChecks({ part, open, ok, same }) {
     same(await m(() => map.viewport()), before, 'going back returns to where the map was');
     await page.close();
   });
+
+  await part('search all Forma files (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => {
+      map.putForma('Trips/Japan.forma', [{ id: 'jp1', title: 'Hotels' }, { id: 'jp2', text: 'Tokyo plan\nbook the ryokan in Kyoto' }]);
+      map.putForma('Archive/Spain.forma', [{ id: 'sp1', text: 'Madrid trip\nbody' }]);
+    });
+    await m(() => map.addNotes([{ text: 'Kyoto ideas\nlater', x: 2000, y: 1200 }]));
+    await m(() => map.look(0, 100, 0.5));
+    await m(() => map.focus());
+    await settle(page);
+
+    // The box starts on this space: a word only another file has finds nothing.
+    await page.keyboard.press('Control+f'); await settle(page);
+    const scope = () => m(() => [...document.querySelectorAll('.forma-search-scope button')].map((b) => ({ text: b.textContent, on: b.classList.contains('is-on'), h: b.getBoundingClientRect().height })));
+    same((await scope()).map((b) => [b.text, b.on]), [['This space', true], ['All Forma files', false]], 'the box starts with This space');
+    ok((await scope()).every((b) => b.h >= 44), 'the switch is 44 px tall');
+    await page.keyboard.type('ryokan'); await settle(page);
+    ok((await m(() => document.querySelector('.forma-picker-empty')?.textContent)) === 'Nothing found', 'a word of another file is not found in this space');
+
+    // All Forma files: this file's hits first, then the other files', each showing its file; the typing stays in the box.
+    const btn = await m(() => { const b = document.querySelectorAll('.forma-search-scope button')[1].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+    await page.mouse.click(btn.x, btn.y); await settle(page);
+    ok(await m(() => document.activeElement?.classList.contains('forma-picker-input')), 'the switch leaves the cursor in the search box');
+    const rows = () => m(() => [...document.querySelectorAll('.forma-picker-row')].map((r) => ({ id: r.dataset.id, text: r.textContent })));
+    let found = await rows();
+    same(found.map((r) => r.id), ['jp2'], 'the other file\'s note is found');
+    ok(found[0].text.includes('Japan.forma') && found[0].text.includes('book the ryokan in Kyoto'), `the row names the file and shows the line (${found[0].text})`);
+    await page.keyboard.press('Control+a'); await page.keyboard.type('kyoto'); await settle(page);
+    found = await rows();
+    ok(found.length === 2 && found[0].text.includes('Kyoto ideas') && !found[0].text.includes('.forma'), `this file's hit comes first, with no file name (${JSON.stringify(found)})`);
+    ok(found[1].id === 'jp2' && found[1].text.includes('Japan.forma'), 'then the other file\'s');
+
+    // Enter on the other file's hit opens that file at the note, as a link would.
+    await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await settle(page);
+    same((await m(() => map.openedFiles())).at(-1), { path: 'Trips/Japan.forma', sub: '#^jp2', newTab: false }, 'the other file opens at the note');
+    same(await m(() => map.currentPath()), 'Trips/Japan.forma', 'the view shows the other file');
+    same(await m(() => map.selectedIds()), ['jp2'], 'the note is selected');
+    await page.close();
+  });
 }
