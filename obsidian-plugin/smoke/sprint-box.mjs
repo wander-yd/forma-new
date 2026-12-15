@@ -554,6 +554,27 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await settle(page);
     same(await m(() => map.selected()), ['A1'], 'a click on a task selects it');
     same([await sub('a1').getAttribute('data-selected'), await card('a').getAttribute('aria-pressed')], ['true', 'false'], 'marked as selected, not its card');
+    // The fold at the card's top right: the whole list becomes one "N subtasks" line, kept in the file, and undone in one step.
+    const field = async () => (await m(async () => JSON.parse(await map.saved())[0].rootTopic)).children.detached.find((t) => t.formaSprintBox)?.formaSprintBox.foldedCards;
+    const fold = card('a').locator('.fs-cardfold');
+    same([await fold.count(), await fold.getAttribute('aria-expanded')], [1, 'true'], 'a card with tasks has a fold at its top right, open');
+    const fb = await fold.boundingBox(), cb = await card('a').boundingBox();
+    ok(fb.x + fb.width > cb.x + cb.width - 20 && fb.y < cb.y + 24, 'it sits in the top right corner');
+    const sel = await m(() => map.selected());
+    await fold.click();
+    await settle(page);
+    same(await card('a').locator('[data-sub]').count(), 0, 'folded: no task rows');
+    same(await card('a').locator('.fs-subfolded').textContent(), '▸ 2 subtasks', 'one line says how many');
+    same(await field(), ['a'], 'the file keeps it');
+    same(await m(() => map.selected()), sel, 'folding does not change the selection');
+    await card('a').locator('.fs-subfolded').click();
+    await settle(page);
+    same([await card('a').locator('[data-sub]').count(), await field()], [2, undefined], 'the line opens the list again; the field is gone');
+    await fold.click();
+    await settle(page);
+    await m(() => map.undo());
+    await settle(page);
+    same([await card('a').locator('[data-sub]').count(), await field()], [2, undefined], 'one undo shows the tasks again');
   });
 
   // ---- S-3: add subtasks (Tab, the menu) and drag them: out of the card into a column, or onto another card or subtask
@@ -1064,6 +1085,16 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       same(await status('a1'), 'backlog', 'one undo');
       await tap(box().locator('.fsp-subdone'));
       same(await box().locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1', 'a2'], 'the done line opens');
+      // The fold at the row's right end: a 44 px touch area that folds the card's tasks into one line, and opens them again.
+      const fold = box().locator('[data-scard="a"] .fsp-fold');
+      const fb = await fold.boundingBox();
+      ok(fb.width >= 44 && fb.height >= 44, `the fold is a 44 px touch area (${fb.width} x ${fb.height})`);
+      await tap(fold);
+      same(await box().locator('[data-sub]').count(), 0, 'folded: no task rows');
+      same(await box().locator('.fsp-subfolded').textContent(), '▸ 2 subtasks', 'one line says how many');
+      same(await m(() => map.notePage()), null, 'and opens nothing');
+      await tap(box().locator('.fsp-subfolded'));
+      same(await box().locator('[data-sub]').count(), 2, 'the line opens them again');
       if (process.env.SMOKE_SUBS_PHONE_SHOT) await page.screenshot({ path: process.env.SMOKE_SUBS_PHONE_SHOT });
     } finally {
       await m(() => map.setMaster(false));
