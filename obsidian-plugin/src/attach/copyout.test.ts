@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { textToNote } from '../note';
 import type { RawTopic } from '../xmind';
-import { copiedPictures, pictureMime, pictureToCopy } from './copyout';
+import { copiedPictures, firstPicture, pictureMime, pictureToCopy, titlePictureAt } from './copyout';
 
 const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'p', title, position: { x: 1, y: 2 }, formaFile: {}, ...extra });
 
@@ -36,3 +36,28 @@ assert.equal(pictureMime('a.PNG'), 'image/png');
 assert.equal(pictureMime('folder/a.jpeg'), 'image/jpeg');
 assert.equal(pictureMime('a.pdf'), null);
 assert.equal(pictureMime('noextension'), null);
+
+// Copy picture (right-click on one picture inside a Node or a note box): the picture under a point of a title drawn
+// with pictures among its words. A Node at (100, 50) of depth 2 pads its words by 6 and 4.
+{
+  const pad = { padX: 6, padY: 4 };
+  const box = {
+    x: 100, y: 50,
+    pictures: [
+      { target: 'a.png', x: 0, y: 20, w: 40, h: 30 },
+      { target: 'b.jpg', x: 0, y: 60, w: 80, h: 30 },
+    ],
+  };
+  // a.png sits at 106..146 across and 74..104 down; b.jpg at 106..186 and 114..144.
+  assert.equal(titlePictureAt(box, pad, { x: 120, y: 80 }), 'a.png', 'on the first picture');
+  assert.equal(titlePictureAt(box, pad, { x: 150, y: 120 }), 'b.jpg', 'the one under the pointer, not the first');
+  assert.equal(titlePictureAt(box, pad, { x: 106, y: 74 }), 'a.png', 'its corner counts');
+  assert.equal(titlePictureAt(box, pad, { x: 150, y: 80 }), null, 'beside a picture: none');
+  assert.equal(titlePictureAt(box, pad, { x: 120, y: 108 }), null, 'between two pictures: none');
+  assert.equal(titlePictureAt({ x: 0, y: 0 }, pad, { x: 1, y: 1 }), null, 'a Node with no pictures');
+}
+
+// The first picture of a note's text (the phone's menu has no pointer): a picture line, not a PDF, not words.
+assert.equal(firstPicture('words\n![[a.pdf]]\n![[b.png|10x10]]\n![[c.png]]'), 'b.png');
+assert.equal(firstPicture('![[a.pdf]]\nonly words'), null);
+assert.equal(firstPicture(''), null);

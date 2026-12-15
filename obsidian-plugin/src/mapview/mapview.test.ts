@@ -12,7 +12,7 @@ import { layoutTree } from '../layout';
 import { textToNote, turnIntoBoard } from '../note';
 import { Bus } from '../core/bus';
 import type { Command, MenuEntry } from '../viewhost';
-import { drawMenu } from '../viewmenu';
+import { copyPictureItem, drawMenu } from '../viewmenu';
 import { blankMenu, cardMenu, moreMenu, topicMenu } from './menus';
 
 // ---------------------------------------------------------------- bus
@@ -77,6 +77,14 @@ const item = (m: MenuEntry[], title: string): Command => {
 assert.deepEqual(shape(topicMenu(root, boxes, ['root'], box('root'))),
   ['Copy', 'Paste', '-', ['Select', ['All Descendants', '-', 'Select All']], '-', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'central topic');
 const onA = topicMenu(root, boxes, ['a'], box('a'));
+// A picture inside a Node or a note box: Copy picture, right after Copy, for the picture under the pointer only.
+{
+  const withPic = topicMenu(root, boxes, ['a'], box('a'), null, false, null, null, copyPictureItem('x.png'));
+  assert.deepEqual(shape(withPic).slice(0, 4), ['Cut', 'Copy', 'Copy picture', 'Paste']);
+  assert.deepEqual(item(withPic, 'Copy picture'), { do: 'copy-picture', target: 'x.png' });
+  assert.ok(!shape(topicMenu(root, boxes, ['a'], box('a'))).includes('Copy picture'), 'no picture under the pointer: no item');
+  assert.ok(shape(moreMenu(root, findTopic(root, 'a')!, false, box('a'), null, copyPictureItem('x.png'))).includes('Copy picture'), 'the phone\'s menu has it too');
+}
 // A topic with children takes a status by hand (Auto sets it back) and can be Reference (Kanban PR 4).
 assert.deepEqual(shape(onA), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '-', 'Delete', '-', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']],
   ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '-',

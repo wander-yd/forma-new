@@ -31,6 +31,7 @@ import { nodes } from './pm/schema';
 import { TableBar } from './table-bar';
 import { WIKI, singleWiki, stripOwnFile, wikiOf } from './wikilink';
 import { writeEmbedLine } from './syntax/embed';
+import { fileKind } from '../attach/embed';
 import type { LinkSource } from './linkindex';
 import { openLinkDialog } from './linkdialog';
 
@@ -343,6 +344,15 @@ export class NoteEditor {
     this.view.focus();
     this.tableBar.openContext(clientX, clientY);
     return true;
+  }
+
+  /** The picture file line [index] of the note as it is now holds (a line that is only a picture), or null: for Copy picture. */
+  pictureAt(index: number): string | null {
+    const { doc } = this.view.state;
+    if (index < 0 || index >= doc.childCount) return null;
+    const node = doc.child(index);
+    const target = node.type === nodes.embed ? (node.attrs.target as string) : null;
+    return target !== null && fileKind(target) === 'image' ? target : null;
   }
 
   /** Can line [index] of the note as it is now take a link (not a blank line, a table or a code block)? */
