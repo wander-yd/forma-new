@@ -1506,11 +1506,12 @@ export class MapScreen {
     return path && type ? { bytes: await this.vaultPlatform.files.readBytes(path), type } : null;
   }
 
-  /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
   /** The tags of the other Forma files (the list after "@" offers them too). */
   private otherTags(): Promise<string[]> {
     return this.linkFiles.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags)));
   }
+
+  /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
 
   private makeNotePage(): NotePage {
     const note = (id: string): Box | undefined => this.boxes.find((b) => b.id === id && b.noteLines);
@@ -1567,13 +1568,15 @@ export class MapScreen {
       },
       // "@waiting" typed in the page tags the whole note (a note takes tags, no priority).
       tokens: (id) => {
-        const root = this.host.doc?.sheets[0].rootTopic, t = root ? findTopic(root, id) : null;
-        if (!root || !t || !takesTags(root, t)) return undefined;
+        const first = this.host.doc?.sheets[0].rootTopic;
+        if (!first || !takesTags(first, findTopic(first, id))) return undefined;
+        // Looked up again at each use: the file may be replaced while the page is typed in (an undo, a sync).
+        const now = () => { const root = this.host.doc?.sheets[0].rootTopic; return root ? { root, t: findTopic(root, id) } : null; };
         return {
           can: { tag: true, priority: false },
-          rows: (query, others) => tagRows(root, [t], others, query),
+          rows: (query, others) => { const c = now(); return c?.t ? tagRows(c.root, [c.t], others, query) : []; },
           others: () => this.otherTags(),
-          has: (name) => tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()),
+          has: (name) => { const t = now()?.t; return !!t && tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()); },
         };
       },
       layoutChanged: () => {

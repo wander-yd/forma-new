@@ -32,17 +32,17 @@ export type CardTokens = Pick<NoteTokenSurface, 'can' | 'rows' | 'others' | 'has
  * Undefined when the card takes neither.
  */
 export function cardTokens(host: ViewHost, fx: CardEditorEffects, id: string | null): CardTokens | undefined {
-  const root = host.doc?.sheets[0].rootTopic;
-  if (!root) return undefined;
-  const t = id === null ? null : findTopic(root, id);
-  if (id !== null && !t) return undefined;
-  const can = t ? { tag: takesTags(root, t), priority: takesPriority(root, t) } : { tag: true, priority: true };
+  // Looked up again at each use: the file may be replaced while the card is typed in (an undo, a sync).
+  const now = () => { const root = host.doc?.sheets[0].rootTopic; return root ? { root, t: id === null ? null : findTopic(root, id) } : null; };
+  const c = now();
+  if (!c || (id !== null && !c.t)) return undefined;
+  const can = c.t ? { tag: takesTags(c.root, c.t), priority: takesPriority(c.root, c.t) } : { tag: true, priority: true };
   if (!can.tag && !can.priority) return undefined;
   return {
     can,
-    rows: (query, others) => tagRows(root, t ? [t] : [], others, query),
+    rows: (query, others) => { const n = now(); return n ? tagRows(n.root, n.t ? [n.t] : [], others, query) : []; },
     others: () => fx.otherTags?.() ?? Promise.resolve([]),
-    has: (name) => !!t && tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()),
+    has: (name) => { const t = now()?.t; return !!t && tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()); },
   };
 }
 

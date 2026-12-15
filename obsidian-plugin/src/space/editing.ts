@@ -310,6 +310,8 @@ export class Editing {
    */
   typed(id: string, text: string, initial: string, save: boolean, corner: { x: number; y: number } | null, picked?: Picked): void {
     const host = this.view.host;
+    // A note whose only words were picked as tags would be empty and go away with them: its words stay as typed instead.
+    if (save && picked && text.trim() === '') { text = picked.tags.map((name) => `@${name}`).join(' '); picked = undefined; }
     const pending = this.pendingNote?.id === id ? this.pendingNote : null;
     if (pending && host.doc) {
       if (!save || text.trim() === '' || !corner) this.discardPendingNote();
@@ -542,13 +544,15 @@ export class Editing {
     const doc = container.ownerDocument;
     let done = false;
     // "@waiting" typed in the note tags the whole note box (docs/design/typing-tags-priority.md, I3); no priority there.
-    const root = host.doc?.sheets[0].rootTopic, topic = root ? findTopic(root, box.id) : null;
-    const tokens = root && topic && takesTags(root, topic) ? {
+    const first = host.doc?.sheets[0].rootTopic, firstTopic = first ? findTopic(first, box.id) : null;
+    // Looked up again at each use: the file may be replaced while the note is typed in (an undo, a sync).
+    const now = () => { const root = host.doc?.sheets[0].rootTopic; return root ? { root, topic: findTopic(root, box.id) } : null; };
+    const tokens = first && firstTopic && takesTags(first, firstTopic) ? {
       parent: container,
       can: { tag: true, priority: false },
-      rows: (query: string, others: string[]) => tagRows(root, [topic], others, query),
+      rows: (query: string, others: string[]) => { const c = now(); return c?.topic ? tagRows(c.root, [c.topic], others, query) : []; },
       others: () => this.view.otherTags(),
-      has: (name: string) => tagsOf(topic).some((x) => x.toLowerCase() === name.toLowerCase()),
+      has: (name: string) => { const t = now()?.topic; return !!t && tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()); },
       changed: () => { showPicks(); this.view.render(); },
       above: this.view.mobile(),
     } : undefined;
@@ -556,7 +560,8 @@ export class Editing {
     const showPicks = (): void => {
       const p = editor.tokens?.picks;
       if (this.editingPreview?.id !== box.id) return;
-      if (p && p.tags.length > 0) this.editingPreview.tags = [...tagsOf(topic!), ...p.tags];
+      const t = now()?.topic;
+      if (p && p.tags.length > 0 && t) this.editingPreview.tags = [...tagsOf(t), ...p.tags];
       else delete this.editingPreview.tags;
     };
     const editor = new NoteEditor(doc, initial, {

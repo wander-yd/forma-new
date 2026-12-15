@@ -146,5 +146,5 @@ I1 does not wait for the choices. I2 and I3 do.
 - I2: the list hangs above the caret on a phone and under it on a desktop; where it would leave the view it goes to the other side or is moved in.
 - I2: on a phone the soft keyboard's Enter inserts a line break as before, so a tag or priority is picked by a tap on its row there.
 - I3: a card editor and the phone's page have no chips on the map while typing (the map shows the card after it closes); a row of chips under the editor says what was picked. Conservative: the card is drawn by the board, not by the map's SVG.
-- I3: a card or subtask whose text is only picks (no words) is not saved, as before for a card with no words.
+- I3: a card or subtask whose text is only picks (no words) is not saved, as before for a card with no words. A note box whose text would be empty after its picks keeps its words as typed (`@wait`), not the tag, so no note is lost.
 - I3: quick capture's `@tag` is T4, not built here.

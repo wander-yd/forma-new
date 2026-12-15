@@ -176,7 +176,7 @@ export class NotePage {
   /** The handle is being pulled: a redraw must not put the sheet back to its size under the finger. */
   private pulling = false;
   /** While typing: the editor, its format bar, the text it opened with, and the size to go back to. */
-  private typer: { editor: NoteEditor; bar: FormatBar; initial: string; before: PageMode; off: () => void } | null = null;
+  private typer: { editor: NoteEditor; bar: FormatBar; initial: string; before: PageMode; off: () => void; settle: () => void } | null = null;
 
   constructor(private readonly host: NotePageHost) {
     this.viewer = new PictureViewer(host.contentEl);
@@ -498,6 +498,7 @@ export class NotePage {
     win?.addEventListener('keyboardDidHide', hide);
     this.typer = {
       editor, bar, initial, before: this.mode,
+      settle: () => { editor.tokens?.settle(); chips.set({ tags: [], priority: undefined }); },
       off: () => {
         dom.removeEventListener('pointerdown', finger);
         dom.removeEventListener('keydown', key);
@@ -551,6 +552,7 @@ export class NotePage {
     const before = t.initial;
     t.initial = text; // ✓ later writes only what changes after this
     this.host.typed(id, text, before, true, picked);
+    t.settle(); // what was picked is the note's now, and the chips under the text go
   }
 
   private button(doc: Document, text: string, label: string, run: () => void): HTMLButtonElement {

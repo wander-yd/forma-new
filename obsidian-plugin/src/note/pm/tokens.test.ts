@@ -7,8 +7,7 @@ import { EditorState, TextSelection } from 'prosemirror-state';
 import { docFromText, textOf } from './convert';
 import { schema } from './schema';
 import { cutWord, tokenLine, typedBy } from './tokens';
-import { findTrigger } from '../../tokens';
-import { takeOut } from '../../tokens';
+import { findTrigger, takeOut } from '../../tokens';
 
 /** A state on [text] with the caret at the first ‸ (the mark is not in the text). */
 function at(text: string): EditorState {
@@ -87,7 +86,8 @@ const trig = (s: EditorState) => { const l = tokenLine(s); return l ? findTrigge
   assert.equal(typedBy(s.tr.insertText('w').setMeta('uiEvent', 'drop')), false, 'a drop');
   assert.equal(typedBy(s.tr.insertText('w').setMeta('history$', {})), false, 'an undo');
   assert.equal(typedBy(s.tr.insertText('a long pasted word that no key typed, in one go, by itself')), false, 'a long insert is no key');
+  const bold = s.apply(s.tr.addStoredMark(schema.marks.bold.create()));
+  assert.equal(typedBy(bold.tr.insertText('w')), true, 'typed under a bold mark (Ctrl+B, then the letters)');
   assert.equal(typedBy(s.tr.setSelection(TextSelection.create(s.doc, 1))), false, 'no change of the text');
-  void schema;
 }
 console.log('note tokens ok');

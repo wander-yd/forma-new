@@ -94,6 +94,13 @@ export class TokenPick {
     if (row) this.pick(row);
   }
 
+  /** The picks were written (the editor goes on): they are the file's now, and nothing is left to take back. */
+  settle(): void {
+    this.picks.tags.length = 0;
+    this.picks.priority = undefined;
+    this.last = null;
+  }
+
   /** The text changed by hand or otherwise: a pick can no longer be taken back with Backspace. */
   forget(): void { this.last = null; }
 
