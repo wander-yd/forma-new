@@ -52,6 +52,8 @@ import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
 import { ViewMemory, type KeyValue } from './space/viewmemory';
+import { TAB_NAME_MAX, branchInView, branchLabel, cleanTabName } from './space/tabname';
+import { askTabName } from './ui/nametab';
 import { centreRect } from './space/centre';
 import { randomId } from './core/ids';
 import { Links, linkUnder } from './space/links';
@@ -114,6 +116,18 @@ export interface ScreenShell {
   onFront(f: () => void): () => void;
   /** Where each file was last seen is kept here (this device, not the file). Left out: kept only while the screen lives. */
   readonly memory?: KeyValue;
+  /**
+   * This screen's tab, for an app that has tabs (Obsidian). The name the user gave it is kept by the app with the tab
+   * (never in the file), and the app is told when the automatic part of the title (the branch in view) changes.
+   */
+  readonly tab?: {
+    /** The name the user gave the tab; '' = none, the automatic one. */
+    name(): string;
+    /** Keeps [name] as the tab's name ('' = automatic). */
+    rename(name: string): void;
+    /** The branch in view changed: the title is read again. */
+    changed(): void;
+  };
 }
 
 /** The count of who links that [target] is in (a mouse click on it opens the list), or null. */
@@ -690,6 +704,7 @@ export class MapScreen {
       this.viewW = this.contentEl.clientWidth;
       this.viewH = this.contentEl.clientHeight;
       this.setNoteView(); // notes the new size brings into view show, whatever happens next
+      this.readBranchSoon(); // a tab that had no size when it opened (in the background) learns its branch now
       if (this.host.finishEditing) {
         if (!this.notePage.isTyping) this.revealSoon('keyboard'); // typing in the page: the map is under it, nothing to show
         return;
@@ -700,6 +715,7 @@ export class MapScreen {
     this.register(() => ro.disconnect());
     this.register(() => this.cancelReveal());
     this.register(() => this.keepView());
+    this.register(() => this.win.clearTimeout(this.branchTimer));
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
@@ -1348,6 +1364,7 @@ export class MapScreen {
     this.measuredBecause('open', () => this.render());
     this.links.settle();
     this.refreshBacklinks();
+    this.readBranch();
   }
 
   /** Runs [f], marking notes measured in it with [reason] (the debug report says why each was measured). */
@@ -1402,6 +1419,9 @@ export class MapScreen {
     this.host.finishEditing?.(true);
     this.keepView();
     this.seenPath = null;
+    if (this.branchTimer) this.win.clearTimeout(this.branchTimer);
+    this.branchTimer = 0;
+    if (this.branchShown !== null) { this.branchShown = null; this.shell.tab?.changed(); }
     this.cancelReveal();
     this.players.close();
     this.sprintReturn = null;
@@ -1641,8 +1661,42 @@ export class MapScreen {
     this.notes.setView(this.viewport.visible({ w: this.viewW, h: this.viewH }));
   }
 
+  /** The main branch this screen is looking at, as a few words for the tab's title (space/tabname.ts); null when none. */
+  get branchInView(): string | null { return this.branchShown; }
+  private branchShown: string | null = null;
+  /** The window this screen is in (a pop-out window has its own timers). */
+  private get win(): Window { return this.contentEl.ownerDocument.defaultView ?? window; }
+  private branchTimer = 0;
+
+  /** Reads the branch in view now, and tells the tab when it is not the one it shows. */
+  private readBranch(): void {
+    if (this.branchTimer) this.win.clearTimeout(this.branchTimer);
+    this.branchTimer = 0;
+    const size = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
+    const b = this.host.doc && size.w > 0 && size.h > 0 ? branchInView(this.boxes, this.viewport.visible(size)) : null;
+    const label = b ? branchLabel(plainTitle(b.title)) || null : null;
+    if (label === this.branchShown) return;
+    this.branchShown = label;
+    this.shell.tab?.changed();
+  }
+
+  /** The tab's title follows the view only after it has stopped moving: a drag or a wheel never makes the title jump. */
+  private readBranchSoon(): void {
+    if (!this.shell.tab) return;
+    if (this.branchTimer) this.win.clearTimeout(this.branchTimer);
+    this.branchTimer = this.win.setTimeout(() => this.readBranch(), 400);
+  }
+
+  /** The command "Name this tab…": asks for a name that stays with this tab; empty goes back to the automatic one. */
+  nameTab(): void {
+    const tab = this.shell.tab;
+    if (!tab) return;
+    askTabName(this.dialogs, tab.name(), TAB_NAME_MAX, (typed) => tab.rename(cleanTabName(typed)));
+  }
+
   /** Draws the map where the viewport says it is. The viewport calls this after a move; a redraw ends with it. */
   private applyTransform(): void {
+    this.readBranchSoon();
     this.keepViewSoon();
     this.preview.follow(); // the note window stays only while its Node is where it was (a pan or zoom closes it)
     this.world.setAttribute('transform', `translate(${this.tx},${this.ty}) scale(${this.scale})`);
