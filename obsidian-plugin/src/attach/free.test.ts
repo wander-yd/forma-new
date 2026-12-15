@@ -10,7 +10,7 @@ import { canBeBoard } from '../board/model';
 import { takesPriority, canMarkReference, takesStatus } from '../viewmenu';
 import { canPin } from '../sprint/model';
 import { moreMenu, pictureMenu } from '../mapview/menus';
-import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, addPictures, defaultRect, freePicture, newPicture, pictureBox, pictureLine, resizeRect, rowPositions, setPictureRect } from './free';
+import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, NO_CROP, addPictures, cropEdge, cropOf, defaultRect, freePicture, isCropped, newPicture, pictureBox, pictureLine, resizeRect, restoreCrop, rowPositions, setPictureCrop, setPictureRect } from './free';
 
 const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'p', title, position: { x: 10, y: 20 }, formaFile: {}, ...extra });
 
@@ -127,6 +127,98 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
   const more = titles(moreMenu(root, p, false));
   assert.ok(!more.includes('Move to…') && !more.includes('Status') && !more.includes('Priority') && !more.includes('Reference'), `the phone's menu offers no Move to, Status, Priority or Reference (${more.join(', ')})`);
   assert.ok(more.includes('Duplicate'));
+}
+
+// Cropping (F5): the line's size is what is shown, formaFile.crop says which part of the picture that is (fractions cut
+// from each side). The file is never touched. What is read back from a damaged file is "no crop".
+{
+  assert.deepEqual(cropOf(pic('![[a.png|100x50]]')), NO_CROP);
+  assert.deepEqual(cropOf(pic('x', { formaFile: { crop: { l: 0.1, t: 0, r: 0.25, b: 0.5 } } })), { l: 0.1, t: 0, r: 0.25, b: 0.5 });
+  for (const bad of [{ l: 0.6, t: 0, r: 0.6, b: 0 }, { l: -0.1, t: 0, r: 0, b: 0 }, { l: 'a', t: 0, r: 0, b: 0 }, { l: 0.1 }, null, 5]) {
+    assert.deepEqual(cropOf(pic('x', { formaFile: { crop: bad } })), NO_CROP, `a damaged crop (${JSON.stringify(bad)}) is no crop`);
+  }
+  assert.equal(isCropped(NO_CROP), false);
+  assert.equal(isCropped({ l: 0, t: 0, r: 0.1, b: 0 }), true);
+}
+
+// Dragging an edge cuts that side: the other three edges stay where they are on the screen, the picture does not scale.
+{
+  const r = { x: 100, y: 100, w: 200, h: 100 };
+  const left = cropEdge(r, NO_CROP, 'left', 50);
+  assert.deepEqual(left.rect, { x: 150, y: 100, w: 150, h: 100 }, 'the left edge moves in; the right edge stays');
+  assert.deepEqual(left.crop, { l: 0.25, t: 0, r: 0, b: 0 }, 'a quarter of the picture is cut');
+  const right = cropEdge(r, NO_CROP, 'right', -50);
+  assert.deepEqual(right.rect, { x: 100, y: 100, w: 150, h: 100 });
+  assert.deepEqual(right.crop, { l: 0, t: 0, r: 0.25, b: 0 });
+  const top = cropEdge(r, NO_CROP, 'top', 25);
+  assert.deepEqual(top.rect, { x: 100, y: 125, w: 200, h: 75 });
+  assert.deepEqual(top.crop, { l: 0, t: 0.25, r: 0, b: 0 });
+  const bottom = cropEdge(r, NO_CROP, 'bottom', -25);
+  assert.deepEqual(bottom.rect, { x: 100, y: 100, w: 200, h: 75 });
+  assert.deepEqual(bottom.crop, { l: 0, t: 0, r: 0, b: 0.25 });
+  // An edge dragged outwards cannot go past the picture itself.
+  assert.deepEqual(cropEdge(r, NO_CROP, 'left', -80), { rect: r, crop: NO_CROP }, 'nothing to bring back on an uncropped edge');
+  assert.deepEqual(cropEdge(r, NO_CROP, 'bottom', 80), { rect: r, crop: NO_CROP });
+  // Cropped already (150 wide shows three quarters of a 200 wide picture):
+  const c1 = cropEdge({ x: 0, y: 0, w: 150, h: 100 }, { l: 0.25, t: 0, r: 0, b: 0 }, 'left', -50);
+  assert.deepEqual(c1.rect, { x: -50, y: 0, w: 200, h: 100 }, 'bringing a cut side back grows the picture the other way');
+  assert.deepEqual(c1.crop, NO_CROP);
+  assert.deepEqual(cropEdge({ x: 0, y: 0, w: 150, h: 100 }, { l: 0.25, t: 0, r: 0, b: 0 }, 'left', -999).rect, { x: -50, y: 0, w: 200, h: 100 }, 'only as far back as the whole picture');
+  // The least shown is 24 each way (a bigger move stops there).
+  assert.equal(cropEdge(r, NO_CROP, 'left', 999).rect.w, 24);
+  assert.equal(cropEdge(r, NO_CROP, 'top', 999).rect.h, 24);
+  assert.equal(cropEdge(r, NO_CROP, 'right', -999).rect.w, 24);
+  assert.deepEqual(cropEdge(r, NO_CROP, 'right', -999).rect.x, 100);
+  // The same part of the picture stays under the same screen spot, whatever order the edges were dragged in.
+  let state = { rect: { x: 40, y: 60, w: 300, h: 150 }, crop: NO_CROP };
+  const inkAt = (s: typeof state): { x: number; y: number; w: number; h: number } => {
+    const fw = s.rect.w / (1 - s.crop.l - s.crop.r), fh = s.rect.h / (1 - s.crop.t - s.crop.b);
+    return { x: s.rect.x - s.crop.l * fw, y: s.rect.y - s.crop.t * fh, w: fw, h: fh };
+  };
+  const whole = inkAt(state);
+  for (const [edge, d] of [['left', 30], ['top', 15], ['right', -60], ['bottom', -30], ['left', -10]] as const) state = cropEdge(state.rect, state.crop, edge, d);
+  const now = inkAt(state);
+  for (const k of ['x', 'y', 'w', 'h'] as const) assert.ok(Math.abs(now[k] - whole[k]) < 1.5, `the picture itself never moves or scales (${k}: ${now[k]} vs ${whole[k]})`);
+  assert.ok(isCropped(state.crop));
+}
+
+// Double click on an edge: the whole picture again, with what was shown staying where it is.
+{
+  const cut = { rect: { x: 150, y: 110, w: 100, h: 60 }, crop: { l: 0.25, t: 0.2, r: 0.25, b: 0.2 } };
+  assert.deepEqual(restoreCrop(cut.rect, cut.crop), { x: 100, y: 90, w: 200, h: 100 }, 'the picture grows on every cut side');
+  assert.deepEqual(restoreCrop({ x: 1, y: 2, w: 30, h: 40 }, NO_CROP), { x: 1, y: 2, w: 30, h: 40 }, 'nothing to restore');
+  assert.equal(restoreCrop({ x: 0, y: 0, w: 100, h: 100 }, { l: 0.99, t: 0, r: 0, b: 0 }).w, MAX_PICTURE_WIDTH, 'a picture is never wider than the most');
+  // Scaled down to the most, what was shown stays at its place: its left edge is still at 99 % of the whole picture.
+  const big = restoreCrop({ x: 500, y: 0, w: 100, h: 100 }, { l: 0.99, t: 0, r: 0, b: 0 });
+  assert.equal(Math.round(big.x + 0.99 * big.w), 500, 'the shown part keeps its left edge');
+}
+
+// Writing a crop: the crop and the size change together; other formaFile keys stay; no crop leaves the plain mark.
+{
+  const t = pic('![[a.png|200x100]]', { formaFile: { other: 1 } });
+  setPictureCrop(t, { l: 0.12345678, t: 0, r: 0, b: 0.5 });
+  assert.deepEqual(t.formaFile, { other: 1, crop: { l: 0.1235, t: 0, r: 0, b: 0.5 } }, 'rounded to 4 decimals');
+  setPictureCrop(t, NO_CROP);
+  assert.deepEqual(t.formaFile, { other: 1 }, 'no crop leaves no crop key');
+  const ordered = pic('![[a.png|200x100]]', { formaFile: { crop: { l: 0.1, t: 0, r: 0, b: 0 }, other: 1 } });
+  setPictureCrop(ordered, { l: 0.2, t: 0, r: 0, b: 0 });
+  assert.deepEqual(Object.keys(ordered.formaFile as object), ['crop', 'other'], 'the keys keep their order');
+  const plain = pic('![[a.png|200x100]]');
+  setPictureCrop(plain, NO_CROP);
+  assert.deepEqual(plain.formaFile, {}, 'a picture that never had a crop keeps {}');
+}
+
+// Size of a cropped picture: stored in the line (shown size); with no stored size, the default shape of what is shown.
+{
+  assert.deepEqual(pictureBox({ target: 'a.png', width: 150, height: 100 }, { w: 999, h: 999 }, { l: 0.25, t: 0, r: 0, b: 0 }), { w: 150, h: 100 });
+  assert.deepEqual(pictureBox({ target: 'a.png' }, { w: 1200, h: 600 }, { l: 0.5, t: 0, r: 0, b: 0.5 }), { w: 150, h: 75 }, 'half of 300 x 150, each way');
+  assert.deepEqual(pictureBox({ target: 'a.png', width: 300 }, { w: 1200, h: 600 }, { l: 0.5, t: 0, r: 0, b: 0 }), { w: 300, h: 300 }, 'a width alone is the width shown: half of a 2:1 picture is 1:1');
+}
+
+// Resizing a cropped picture keeps the cropped shape; Reset size gives the file's own scale of the shown part.
+{
+  assert.deepEqual(defaultRect({ x: 10, y: 20, w: 700, h: 350 }, { w: 1400, h: 700 }, { l: 0.5, t: 0, r: 0, b: 0 }), { x: 10, y: 20, w: 150, h: 150 }, 'half of the 300 x 150 default is shown');
+  assert.deepEqual(defaultRect({ x: 10, y: 20, w: 100, h: 100 }, null, { l: 0, t: 0, r: 0.5, b: 0 }), { x: 10, y: 20, w: 150, h: 150 }, 'with no file shape: the whole picture is 300 wide, in the shape it has now');
 }
 
 console.log('free pictures ok');

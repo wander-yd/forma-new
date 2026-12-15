@@ -18,6 +18,7 @@ import type { AttachServices } from '../attach/lines';
 import { CapturePanel } from './capturepanel';
 import { recentBranches, rememberBranch } from '../mapview/branchpicker';
 import { VIEW_TYPE, XmindView } from '../view';
+import { viewsOf } from '../core/leaves';
 
 /** What quick capture needs from the plugin: the master map's path, and saving it. */
 export interface CaptureHost {
@@ -45,11 +46,7 @@ class MapPicker extends SuggestModal<TFile> {
 
 /** The open view showing map [path], if any. */
 function openView(app: App, path: string): XmindView | null {
-  for (const leaf of app.workspace.getLeavesOfType(VIEW_TYPE)) {
-    const v = leaf.view as XmindView;
-    if (v.file?.path === path) return v;
-  }
-  return null;
+  return viewsOf(app.workspace.getLeavesOfType(VIEW_TYPE), XmindView).find((v) => v.file?.path === path) ?? null;
 }
 
 /** Opens map [path] in a tab and shows topic [id] (once the map has loaded). */
