@@ -125,7 +125,6 @@ assert.deepEqual(shape(onNote), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to�
   'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'note');
 assert.deepEqual(item(onNote, 'Turn into mind map'), { do: 'note', key: 'map', id: 'note' });
 assert.deepEqual(item(onNote, 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' }, 'a Note Box becomes one board (Kanban 6b)');
-assert.ok(!shape(topicMenu(root, boxes, ['note'], box('note'), null, false, false)).includes('Turn into Kanban'), 'a phone draws no boards: no Turn into Kanban on a note');
 assert.deepEqual(item(onNote, 'All Floating Nodes'), { do: 'select', ids: ['note'] });
 // With the root among several selected, the menu is the root's (no Cut, Duplicate, Delete or Fold).
 assert.deepEqual(shape(topicMenu(root, boxes, ['a', 'root'], box('a'))).filter((x) => typeof x === 'string'),
@@ -140,6 +139,16 @@ assert.deepEqual(shape(moreMenu(root, t('b'), true)), ['Duplicate', 'Move to…'
 assert.deepEqual(shape(moreMenu(root, t('a2'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Multi-select', 'Copy as outline', 'Copy link', 'Reset width'], '⋮ on a topic with its own width');
 assert.deepEqual(shape(moreMenu(root, t('note'), false)),
   ['Duplicate', 'Move to…', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], '⋮ on a note');
+// A phone draws a board as a list (Kanban on a phone, P6): a note box can be turned into one, and a board back into branches.
+assert.deepEqual(shape(moreMenu(root, t('note'), false, box('note'))),
+  ['Duplicate', 'Move to…', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], '⋮ on a note box offers Turn into Kanban');
+assert.deepEqual(item(moreMenu(root, t('note'), false, box('note')), 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' });
+assert.ok(!shape(moreMenu(root, t('a'), false, box('a'))).includes('Turn into Kanban'), 'an ordinary Node is turned into a board on a desktop');
+const asBoard = { ...box('a'), panel: true };
+const onBoard = moreMenu(root, t('a'), false, asBoard);
+assert.ok(shape(onBoard).includes('Turn into Mind Map'), '⋮ on a board offers Turn into Mind Map');
+assert.deepEqual(item(onBoard, 'Turn into Mind Map'), { do: 'toggle-kanban', id: 'a' });
+assert.ok(!shape(onBoard).includes('Fold'), 'a board has no branches to fold');
 
 // drawMenu fills an Obsidian menu: items, separators, ticks, a submenu, and the older Obsidian with no submenus.
 class FakeItem {

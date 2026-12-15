@@ -1238,13 +1238,13 @@ export async function localCardChecks({ part, open, same, ok }) {
     same(await card('search').locator('.fk-sub').count() > 0, true, 'Inside: it is listed in its card');
   });
 
-  await part('phone draws a saved board as the map', async () => {
+  await part('phone draws a saved board as a list', async () => {
     const ctx = await open(true);
     const { page, m } = ctx;
     page.setDefaultTimeout(2500);
     await m(t => { map.addFloating([t]); map.look(1200, 600, 1); }, { ...project, formaKanban: { open: true, style: 'top' } });
-    same(await page.locator('[data-local-board]').count(), 0, 'a phone draws no in-place board');
-    same(await page.locator('g[data-id="review"]').count(), 1, 'it draws the map');
+    same([await page.locator('[data-local-board]').count(), await page.locator('.fk-board').count(), await page.locator('.fkp-board').count()], [1, 0, 1], 'a phone draws a saved board as its list, not as columns');
+    same(await page.locator('g[data-id="review"]').count(), 0, 'in place of the branches');
     const kept = JSON.parse(await m(() => map.current()))[0].rootTopic.children.detached.find(t => t.id === 'project');
     same(kept.formaKanban, { open: true, style: 'top' }, 'and the board settings stay in the file');
   });
