@@ -156,6 +156,22 @@ export async function lineLinkChecks({ part, open, ok, same }) {
     const view = (await m(() => map.centreOf('note:Plan'))).view;
     const line = await m(([i]) => map.lineRect(i, 1), [tid]);
     ok(close(line.x, view.x, 6) && close(line.y, view.y, 6), `the line is in the middle of the view (${JSON.stringify({ line, view })})`);
+    // A line of the very note that is being typed in: the editor writes the id.
+    await m(() => map.look(0, 100, 1)); await settle(page);
+    const tp = await m(() => map.point('note:Plan'));
+    await page.mouse.move(tp.x, tp.y, { steps: 2 });
+    await page.mouse.click(tp.x, tp.y); await settle(page);
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Enter'); await page.keyboard.type('see'); await page.keyboard.press('Shift+Control+ArrowLeft');
+    await page.keyboard.press('Control+k'); await settle(page);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Pack the bag'); await settle(page);
+    await page.keyboard.press('Enter'); await settle(page);
+    await page.keyboard.press('Enter'); await settle(page);
+    await page.keyboard.press('Escape'); await settle(page);
+    const own = (await m(([i]) => map.noteTextOf(i), [tid])).split('\n');
+    const ownLink = /\[\[#\^([a-z0-9]{6})\|see\]\]/.exec(own[3] ?? '');
+    ok(ownLink && own[2].endsWith(` ^${ownLink[1]}`), `a link to a line of the same note, typed in: the line has the id (${JSON.stringify(own)})`);
     await page.close();
   });
 
@@ -183,21 +199,6 @@ export async function lineLinkChecks({ part, open, ok, same }) {
     const link = /\[\[#\^([a-z0-9]{6})\|Book the flight\]\]/.exec(sText);
     ok(link, `phone: a tap on the line makes the link (${sText})`);
     ok((await m(([i]) => map.noteTextOf(i), [tid])).split('\n')[1] === `Book the flight ^${link?.[1]}`, 'phone: the line has the id');
-    // A line of the very note that is being typed in: the editor writes the id.
-    await m(() => map.look(0, 100, 1)); await settle(page);
-    const tp = await m(([i]) => { const g = document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect(); return { x: g.left + 20, y: g.top + 10 }; }, [tid]);
-    await page.mouse.click(tp.x, tp.y); await settle(page);
-    await page.keyboard.press('Control+End');
-    await page.keyboard.type(' see'); await page.keyboard.press('Shift+Control+ArrowLeft');
-    await page.keyboard.press('Control+k'); await settle(page);
-    await page.keyboard.press('Tab');
-    await page.keyboard.type('Pack the bag'); await settle(page);
-    await page.keyboard.press('Enter'); await settle(page);
-    await page.keyboard.press('Enter'); await settle(page);
-    await page.keyboard.press('Escape'); await settle(page);
-    const own = (await m(([i]) => map.noteTextOf(i), [tid])).split('\n');
-    const ownLink = /\[\[#\^([a-z0-9]{6})\|see\]\]/.exec(own[2]);
-    ok(ownLink && own[2].endsWith(` ^${ownLink[1]}`), `a link to a line of the same note, typed in: the line has the id (${JSON.stringify(own)})`);
     await page.close();
   });
 
