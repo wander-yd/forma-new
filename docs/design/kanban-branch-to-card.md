@@ -85,5 +85,5 @@ Andrew（2026-12-15）：“我还是不能把一串 Node 拖进看板，变成�
 
 ### Deviations
 
-- 看板把子任务藏起来时（Subtasks 字段关掉），或 Hide Reference 时拖的是 Reference Node：卡片不亮。不清楚：要不要照样放进去。选了保守的做法：不放，因为放下后东西看不见，像是消失了（B2 对子任务字段关掉也是这样）。
+- 看板把子任务藏起来时（Subtasks 字段关掉），或 Hide Reference、Compact 卡片时拖的是 Reference Node（这两种都不画 Reference 行）：卡片不亮。不清楚：要不要照样放进去。选了保守的做法：不放，因为放下后东西看不见，像是消失了（B2 对子任务字段关掉也是这样）。
 - Note Box 拖到卡片上：K1 不接受，留给 K2（设计里已经这样写）。

@@ -927,8 +927,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   /**
    * The card under [hit] that the map Nodes [ids] could be let go on (K1): the innermost card or subtask of board
    * [scope] that takes them, going outwards, with the pointer off its top and bottom edges (up to 10 px each, where a
-   * drop goes before or after it in its cell). None on a board that would not show them there (Subtasks hidden, or
-   * Hide Reference for a Reference Node): what is let go would seem to vanish.
+   * drop goes before or after it in its cell). None on a board that would not show them there (Subtasks hidden, or for a
+   * Reference Node Hide Reference or Compact cards, which draw no Reference line): what is let go would seem to vanish.
    */
   private cardDropAt(ids: string[], hit: Element, scope: string, y: number): HTMLElement | null {
     const root = this.host.doc?.sheets[0].rootTopic;
@@ -937,7 +937,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const display = displayOf(t);
     const hidden = ids.some(id => {
       const n = findTopic(root, id);
-      return !!n && (isReference(n) ? display.hideReference : display.subtasks === 'inside' && !fieldShown(display, 'subtasks'));
+      return !!n && (isReference(n) ? display.hideReference || display.compact : display.subtasks === 'inside' && !fieldShown(display, 'subtasks'));
     });
     if (hidden) return null;
     for (let card = hit.closest<HTMLElement>(CARD); card; card = card.parentElement?.closest<HTMLElement>(CARD) ?? null) {
