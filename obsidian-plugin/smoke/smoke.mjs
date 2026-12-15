@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
-import { chromium } from 'playwright';
+import { launch } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'build', 'smoke');
@@ -17,7 +17,7 @@ for (const name of ['harness', 'app']) await build({ entryPoints: [join(here, `$
 copyFileSync(join(here, 'page.html'), join(out, 'index.html'));
 copyFileSync(join(here, 'app.html'), join(out, 'app.html'));
 
-const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {});
+const browser = await launch();
 // the phone in the bug report: 1080×2408 at 2.625 → 411×917 CSS px
 const page = await browser.newPage({ viewport: { width: 411, height: 917 }, isMobile: true, hasTouch: true });
 const errors = [];
