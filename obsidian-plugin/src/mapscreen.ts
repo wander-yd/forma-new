@@ -36,6 +36,7 @@ import { PasteTool } from './mapview/clipboard';
 import { AttachTool } from './mapview/attachtool';
 import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
+import { pictureMime } from './attach/copyout';
 import { attachHost } from './vault/attachhost';
 import type { Dialogs, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
 import { askLargeFiles } from './ui/largefiles';
@@ -162,6 +163,7 @@ export class MapScreen {
   private sprintReturn: Pan | null = null;
   private readonly host = new ViewHost({
     filePath: () => this.shell.file()?.path ?? null,
+    pictureFile: (target) => this.pictureFile(target),
     newSprint: (pin, here) => this.sprintBoxes.askNew(pin, here),
     cancelReveal: () => this.cancelReveal(),
     render: () => this.render(),
@@ -1244,7 +1246,22 @@ export class MapScreen {
     preview: () => this.editing.preview,
     editor: () => this.editing.editor,
     scale: () => this.scale,
+    pictures: this.pictures,
   });
+
+  /** Pictures written among the words of a Node's title whose own shape is being read (once each). */
+  private readonly probing = new Set<string>();
+  /** The ones that would not load: not asked for again (every draw would otherwise start another load). */
+  private readonly unreadable = new Set<string>();
+  private probe(target: string): void {
+    const url = this.pictures.url(target);
+    if (!url || this.probing.has(target) || this.unreadable.has(url) || typeof Image === 'undefined') return;
+    this.probing.add(target);
+    const img = new Image();
+    img.onload = () => { this.probing.delete(target); if (img.naturalWidth > 0 && this.pictures.learn(target, { w: img.naturalWidth, h: img.naturalHeight })) this.drawSoon(); };
+    img.onerror = () => { this.probing.delete(target); this.unreadable.add(url); };
+    img.src = url;
+  }
 
   /**
    * Draws the map (space/render.ts): lays the tree out with the text being typed, and draws the Nodes, lines, notes and
@@ -1265,6 +1282,8 @@ export class MapScreen {
     mobile: () => this.shell.platform.isPhone,
     objects: this.objects,
     pinned: () => this.widthDrag.pinned,
+    pictures: this.pictures,
+    probe: (target) => this.probe(target),
     lookAgain: () => this.pictures.missing.clear(),
     showView: () => this.setNoteView(),
     drawn: () => {
@@ -1304,6 +1323,13 @@ export class MapScreen {
   private render(): void {
     if (!this.host.doc) return;
     this.drawing.draw();
+  }
+
+  /** The picture file [target] means, for copying a picture out (viewclipboard.ts); null when it is not there or not a picture. */
+  private async pictureFile(target: string): Promise<{ bytes: Uint8Array; type: string } | null> {
+    const path = this.pictures.path(target);
+    const type = path ? pictureMime(path) : null;
+    return path && type ? { bytes: await this.vaultPlatform.files.readBytes(path), type } : null;
   }
 
   /** The host of the note page (mapview/notepage.ts): what it asks of the view. */

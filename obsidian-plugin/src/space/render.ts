@@ -25,6 +25,8 @@ import type { CornerPins } from './pins';
 import type { Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 import { hlFill } from '../note/syntax/highlight';
+import type { Pictures } from '../note/html';
+import { baseName } from '../attach/embed';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export { BRANCH_COLOURS };
@@ -72,6 +74,10 @@ export interface RenderSurface {
   pinned: () => { id: string; x: number; y: number } | null;
   /** Pictures that were missing are looked up again by this draw. */
   lookAgain: () => void;
+  /** The vault's pictures, for the ones written among the words of a title. */
+  pictures: Pictures;
+  /** A picture of a title with no size and no known shape is being looked at: draws again when it has loaded. */
+  probe: (target: string) => void;
   /** Tells the notes which part of the map is on screen, so those off screen are not built. */
   showView: () => void;
   /** The map was drawn: what follows it (links, the transform, the note page, the bars). */
@@ -229,7 +235,7 @@ export class MapRender {
     const page = this.s.page, f = font(b.depth);
     const plain = b.depth === 0 ? '#fff' : 'var(--forma-text-normal)';
     b.spans!.forEach((line, i) => {
-      const top = b.y + f.padY + f.size * 1.3 * i;
+      const top = b.y + f.padY + (b.rowY?.[i] ?? f.size * 1.3 * i);
       for (const sp of line) {
         const x = b.x + f.padX + sp.x;
         const bar = sp.marks?.includes('highlight') ? (sp.hl !== undefined ? hlFill(sp.hl) : 'var(--forma-text-highlight-bg)')
@@ -259,6 +265,48 @@ export class MapRender {
         g.appendChild(t);
       }
     });
+  }
+
+  /**
+   * The pictures written among the words of a title (see layout.ts TitlePicture), each where the layout put it: the
+   * picture itself, or a gray card with the file's name when the vault has no such file.
+   */
+  private drawPictures(g: SVGGElement, b: Box): void {
+    const s = this.s, page = s.page, f = font(b.depth);
+    for (const p of b.pictures ?? []) {
+      const x = b.x + f.padX + p.x, y = b.y + f.padY + p.y;
+      const url = s.pictures.url(p.target);
+      if (url) {
+        const img = page.createElementNS(SVG_NS, 'image');
+        img.setAttribute('href', url);
+        img.setAttribute('x', `${x}`);
+        img.setAttribute('y', `${y}`);
+        img.setAttribute('width', `${p.w}`);
+        img.setAttribute('height', `${p.h}`);
+        img.setAttribute('preserveAspectRatio', 'none');
+        img.setAttribute('draggable', 'false');
+        img.dataset.forma = 'title-picture';
+        g.appendChild(img);
+        if (p.guess) s.probe(p.target);
+        continue;
+      }
+      const card = page.createElementNS(SVG_NS, 'rect');
+      card.setAttribute('x', `${x}`);
+      card.setAttribute('y', `${y}`);
+      card.setAttribute('width', `${p.w}`);
+      card.setAttribute('height', `${p.h}`);
+      card.setAttribute('fill', '#d9d9d9');
+      card.setAttribute('stroke', '#bdbdbd');
+      g.appendChild(card);
+      const label = page.createElementNS(SVG_NS, 'text');
+      label.setAttribute('x', `${x + 8}`);
+      label.setAttribute('y', `${y + 18}`);
+      label.setAttribute('font-size', '12');
+      label.setAttribute('font-family', 'sans-serif');
+      label.setAttribute('fill', '#555');
+      label.textContent = `Missing: ${baseName(p.target)}`;
+      g.appendChild(label);
+    }
   }
 
   /** Who links to it: a count in the corner that is free (notes, panels and floating Nodes: top right; the others: bottom, away from the parent). */
@@ -309,6 +357,7 @@ export class MapRender {
       g.appendChild(table);
     } else if (b.id !== ed?.id && b.spans) {
       this.drawSpans(g, b);
+      this.drawPictures(g, b);
     } else if (b.id !== ed?.id) b.lines.forEach((line, i) => {
       const t = page.createElementNS(SVG_NS, 'text');
       t.setAttribute('x', `${b.x + f.padX}`);

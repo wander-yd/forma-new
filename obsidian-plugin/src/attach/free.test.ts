@@ -11,7 +11,7 @@ import { takesPriority, canMarkReference, takesStatus, noteItems } from '../view
 import { canPin } from '../sprint/model';
 import { moreMenu } from '../mapview/menus';
 import { pictureMenu } from '../space/objects/filemenu';
-import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, NO_CROP, addPictures, cropEdge, cropOf, defaultRect, childPicture, freePicture, isCropped, newPicture, pictureBox, pictureLine, resizeRect, restoreCrop, rowPositions, setPictureCrop, setPictureRect } from './free';
+import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, NO_CROP, addPictures, cropEdge, cropOf, defaultRect, childPicture, freePicture, isCropped, newPicture, pictureBox, pictureLine, resizeRect, restoreCrop, rowPositions, scaleGroup, setPictureCrop, setPictureRect } from './free';
 
 const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'p', title, position: { x: 10, y: 20 }, formaFile: {}, ...extra });
 
@@ -246,6 +246,39 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
   const floating = pic('![[a.png|100x50]]');
   setPictureRect(floating, { target: 'a.png', width: 100, height: 50 }, { x: 5, y: 6, w: 200, h: 100 });
   assert.deepEqual(floating.position, { x: 5, y: 6 });
+}
+
+// Several pictures resized together: one ratio for all (300 and 150 wide at +20% become 360 and 180), each keeps its own
+// shape, and the whole group grows from the corner opposite the handle, so they keep their places in relation to each other.
+{
+  const a = { id: 'a', rect: { x: 100, y: 100, w: 300, h: 200 } }, b = { id: 'b', rect: { x: 500, y: 100, w: 150, h: 150 } };
+  // group box: x 100..650 (550 wide), y 100..300 (200 high). Pulling 'se' by +110 makes it 660 wide: 1.2 times.
+  const out = scaleGroup([a, b], 'se', 110, 0);
+  assert.equal(out.ratio, 1.2);
+  assert.deepEqual(out.rects.get('a'), { x: 100, y: 100, w: 360, h: 240 }, '300 wide becomes 360, same shape');
+  assert.deepEqual(out.rects.get('b'), { x: 580, y: 100, w: 180, h: 180 }, '150 wide becomes 180; its corner moves with the group');
+  // The opposite corner stays: pulling 'nw' keeps the bottom-right corner (650, 300) of the group.
+  const nw = scaleGroup([a, b], 'nw', -110, 0);
+  assert.equal(nw.ratio, 1.2);
+  assert.deepEqual(nw.rects.get('b'), { x: 470, y: 60, w: 180, h: 180 }, 'the bottom-right corner of the group stays');
+  assert.deepEqual(nw.rects.get('a'), { x: -10, y: 60, w: 360, h: 240 });
+  // The phone's round handle ('e') keeps the top-left corner and goes by the width alone.
+  assert.equal(scaleGroup([a, b], 'e', 275, 0).ratio, 1.5);
+  assert.deepEqual(scaleGroup([a, b], 'e', 275, 0).rects.get('a'), { x: 100, y: 100, w: 450, h: 300 });
+  // Whichever way the pointer went further sets the ratio, as for one picture.
+  assert.equal(scaleGroup([a, b], 'se', 10, 100).ratio, 1.5);
+  // The smallest picture never goes under its least width, and none over the biggest width: the ratio stops there.
+  const least = scaleGroup([a, b], 'se', -540, 0);
+  assert.equal(least.rects.get('b')!.w, MIN_PICTURE_WIDTH);
+  assert.ok(Math.abs(least.rects.get('a')!.w / 300 - MIN_PICTURE_WIDTH / 150) < 0.01, 'the other keeps the same ratio');
+  const most = scaleGroup([a, b], 'se', 99999, 0);
+  assert.equal(most.rects.get('a')!.w, MAX_PICTURE_WIDTH);
+  assert.equal(most.rects.get('b')!.w, 1500, 'at the same ratio (10x)');
+  // A card (a video) has its own least width.
+  assert.equal(scaleGroup([{ ...a, least: 210 }, b], 'se', -540, 0).rects.get('a')!.w, 210);
+  // No move: the same rectangles. One picture alone: the same as resizeRect.
+  assert.equal(scaleGroup([a, b], 'se', 0, 0).ratio, 1);
+  assert.deepEqual(scaleGroup([a], 'se', 100, 0).rects.get('a'), resizeRect(a.rect, 'se', 100, 0));
 }
 
 console.log('free pictures ok');

@@ -24,6 +24,17 @@ export interface TitleSpan {
   w: number;
 }
 
+/** A picture written among the words of a title: its file and where it sits (from the top-left corner of the words' area). */
+export interface TitlePicture {
+  target: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Its line has no size and the file's shape is not known yet: the size is a guess until the file has loaded. */
+  guess?: true;
+}
+
 export interface Box {
   id: string;
   title: string;
@@ -51,6 +62,10 @@ export interface Box {
    * note/titletext.ts): [lines] are then the words it shows, without the symbols.
    */
   spans?: TitleSpan[][];
+  /** Pictures written among the words of the title (note/titletext.ts titlePieces), and where each line of [spans] starts. */
+  pictures?: TitlePicture[];
+  /** The top of each line of [spans], from the top of the words' area; absent: lines one under the other. */
+  rowY?: number[];
   /** A formatted table title still behaves as a topic, never as a note box. */
   tableTitle?: boolean;
   /** The topic's customWidth (Xmind: whole box width), if set. */
@@ -108,7 +123,7 @@ export type MeasureNote = (text: string, customWidth?: number, id?: string) => {
  * width the user set (Xmind's customWidth), or undefined for the default.
  */
 export type Measure = (text: string, depth: number, customWidth?: number, id?: string, check?: Check) => {
-  w: number; h: number; lines?: string[]; spans?: TitleSpan[][]; tableTitle?: boolean;
+  w: number; h: number; lines?: string[]; spans?: TitleSpan[][]; tableTitle?: boolean; pictures?: TitlePicture[]; rowY?: number[];
 };
 
 /** Xmind caps customWidth at 3000. */
@@ -165,7 +180,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     const title = t.title ?? '';
     const cw = customWidthOf(t);
     const panel = panels?.measure(t);
-    const { w, h, lines, spans, tableTitle }: ReturnType<Measure> = panel ?? measure(title, depth, cw, t.id, checkOf(t));
+    const { w, h, lines, spans, tableTitle, pictures, rowY }: ReturnType<Measure> = panel ?? measure(title, depth, cw, t.id, checkOf(t));
     const kids = panel || isFolded(t) ? [] : attached(t);
     const box: Box = {
       id: t.id, title, depth, x, y: 0, w, h, parentId: pid,
@@ -176,9 +191,13 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (panel?.anchor) box.anchor = panel.anchor;
     if (panel?.leaf) box.leaf = true;
     if (spans) box.spans = spans;
+    if (pictures) box.pictures = pictures;
+    if (rowY) box.rowY = rowY;
     if (tableTitle) box.tableTitle = true;
     if (cw !== undefined) box.customWidth = cw;
+    const first = boxes.length;
     boxes.push(box);
+    const startY = nextY;
     let centre: number;
     if (kids.length === 0) {
       box.y = nextY;
@@ -188,6 +207,14 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
       const centres = kids.map((k) => place(k, depth + 1, x + w + H_GAP, t.id));
       centre = (centres[0] + centres[centres.length - 1]) / 2;
       box.y = centre - h / 2;
+      // A tall parent (a table) with short children is centred on them, so its top can rise above where this branch
+      // starts and land on the Node before it: move the parent and its whole subtree down together.
+      if (box.y < startY) {
+        const dy = startY - box.y;
+        for (let i = first; i < boxes.length; i++) boxes[i].y += dy;
+        nextY += dy;
+        centre += dy;
+      }
       // A tall parent must not overlap what comes after it.
       nextY = Math.max(nextY, box.y + h + V_GAP);
     }
@@ -280,6 +307,8 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
   };
   if (panel) markPanel(rootBox);
   if (rm.spans) rootBox.spans = rm.spans;
+  if (rm.pictures) rootBox.pictures = rm.pictures;
+  if (rm.rowY) rootBox.rowY = rm.rowY;
   if (rm.tableTitle) rootBox.tableTitle = true;
   if (rcw !== undefined) rootBox.customWidth = rcw;
   const boxes: Box[] = [rootBox];

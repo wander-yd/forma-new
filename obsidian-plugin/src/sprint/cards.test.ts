@@ -215,12 +215,16 @@ assert.equal(rangeText({ start: '2026-12-30', end: '2027-01-05' }), 'Wed 30 Dec 
   const lit2 = [...cols.backlog, ...cols.wip, ...cols.done].find((c) => c.topic.id === 'lit')!;
   const rows2 = (over: Partial<typeof DEFAULT_DISPLAY> = {}, expanded = new Map<string, boolean>()) =>
     subRows(lit2.subs, 'lit', { ...DEFAULT_DISPLAY, ...over }, expanded)
-      .map((r) => r.kind === 'sub' ? `${'  '.repeat(r.depth)}${r.sub.id}${r.arrow ? (r.open ? ' v' : ' >') : ''}` : `${'  '.repeat(r.depth)}${r.unfolded ? 'v' : '>'} ${r.count} done`);
+      .map((r) => r.kind === 'sub' ? `${'  '.repeat(r.depth)}${r.sub.id}${r.arrow ? (r.open ? ' v' : ' >') : ''}` : r.kind === 'folded' ? `folded ${r.count}` : `${'  '.repeat(r.depth)}${r.unfolded ? 'v' : '>'} ${r.count} done`);
   assert.deepEqual(rows2(), ['search v', '  s2', '  > 1 done', '> 1 done'], 'default open; done ones fold, per list');
   assert.equal(lit2.subs[0].status, 'wip', 'search has a task in progress now');
   assert.deepEqual(rows2({ doneOpen: ['lit'] }), ['search v', '  s2', '  > 1 done', 'v 1 done', 'read'], 'the card\'s done line open');
   assert.deepEqual(rows2({ showDone: true }), ['search v', '  s1', '  s2', 'read'], 'Show done: nothing folds');
   assert.deepEqual(rows2({}, new Map([['search', false]])), ['search >', '> 1 done'], 'a subtask folded by hand hides its list');
+  // A card folded by hand (its id in foldedCards): one "N subtasks" line, whatever is done; only the card itself folds that way.
+  assert.deepEqual(subRows(lit2.subs, 'lit', DEFAULT_DISPLAY, new Map(), ['lit']), [{ kind: 'folded', parent: 'lit', count: 2 }], 'the list is one line: 2 subtasks');
+  assert.deepEqual(subRows(lit2.subs, 'lit', DEFAULT_DISPLAY, new Map(), ['search']).length, 4, 'a subtask id in the list folds nothing');
+  assert.deepEqual(subRows([], 'lit', DEFAULT_DISPLAY, new Map(), ['lit']), [], 'no subtasks, no line');
   // A task whose only tasks are hidden still has its tick (nothing to open); a note box under it is no task.
   topic(s, 'read').children = { attached: [T('hid', 'Hidden one', { formaTask: { hidden: true } })] };
   const cols2 = sprintColumns(s, 'now');
