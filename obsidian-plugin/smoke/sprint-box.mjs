@@ -516,7 +516,6 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
   await scenario('add and drag subtasks', async ({ page, m, box, card, col }) => {
     await m(() => { map.makeSprint(['A', 'B']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
     await settle(page);
-    await bring(page, m, box());
     const sub = (id) => box().locator('[data-sub="' + id + '"]');
     const tree = async () => {
       const kids = (t) => (t.children?.attached ?? []).map((c) => [c.title, ...(c.children?.attached?.length ? [kids(c)] : [])]);
@@ -528,6 +527,16 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     };
     const start = await tree();
     same(start, [['A', [['A1'], ['A2']]], ['B']], 'Central with A (A1, A2) and B');
+    // ---- Tab on B where it is drawn on the map stays the map's: B is a Sprint card too, but it was not picked in the box
+    await card('b').locator('.fs-title').click();
+    const pb = await m(() => map.point('B'));
+    await page.mouse.click(pb.x, pb.y);
+    await page.keyboard.press('Tab');
+    await settle(page);
+    same([await page.locator('.fk-editor').count(), (await tree())[1][1]?.length], [0, 1], 'Tab on the map adds a Node on the map, as before');
+    await page.keyboard.press('Escape');
+    while (JSON.stringify(await tree()) !== JSON.stringify(start)) { await m(() => map.undo()); await settle(page); }
+    await bring(page, m, box());
     const before = await spots(page, m);
     // ---- Tab on a card: an empty editor over it; what is typed is its last subtask, in the list; one undo step
     await card('a').locator('.fs-title').click();

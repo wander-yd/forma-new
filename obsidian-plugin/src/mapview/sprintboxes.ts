@@ -15,9 +15,7 @@ import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
 import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
 import { fieldShown } from '../board/display';
 import { addSubtask } from '../board/objectcards';
-import { childPicture } from '../attach/free';
 import { parentOf } from '../edit';
-import { findTopic } from '../xmind';
 import { type CardEditorEffects, openCardEditor } from '../space/cardeditor';
 import { canNestInSprint, canTakeOutSubtask, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
 import { dragCorner } from '../board/cornerresize';
@@ -129,6 +127,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private stopHold: (() => void) | null = null;
   /** The editor of a new subtask, while it is open. */
   private closeEditor: ((save: boolean) => void) | null = null;
+  /**
+   * The card or subtask last picked in a box (pressed, right-clicked, or just made there). A Sprint card's Node is on the
+   * map too: Tab and Add subtask belong to the box only while the selection is what was picked in it.
+   */
+  private picked: string | null = null;
   /** A drag or a corner resize has just ended: the click that follows it is not a pick. */
   private dragged = false;
   private pressed: string | null = null;
@@ -178,6 +181,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         this.fx.redraw();
       },
     });
+    // A press anywhere but on a box: what is selected next is the map's.
+    fx.container.addEventListener('pointerdown', (e) => { if (!boxOf(e.target as Element | null)) this.picked = null; }, true);
   }
 
   /** A new file: nothing drawn. */
@@ -190,6 +195,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.cards.clear();
     this.subsShown.clear();
     this.nestFits.clear();
+    this.picked = null;
     this.adding.clear();
     this.filters.clear();
     this.listTop.clear();
@@ -385,12 +391,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const sub = this.subAt(x, y);
     if (sub) {
       this.host.selected = sub;
+      this.picked = sub;
       return sprintCardMenu(root, [sub], { add: this.takesSubtask(sub), subtask: true });
     }
     const at = this.cardAt(x, y);
     if (at) {
       if (!this.host.selectedIds.includes(at.card)) this.host.selected = at.card;
       this.host.selectedIds = this.host.selectedIds.filter((id) => this.boxOfCard(id) === at.box);
+      this.picked = at.card;
       return sprintCardMenu(root, this.host.selectedIds, { add: this.takesSubtask(at.card) });
     }
     this.host.selected = b.id;
@@ -427,17 +435,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   // ------------------------------------------------------------- subtasks (S-3)
 
-  /** Can card or subtask [id] of a desktop box take a new subtask from here? Not a picture or a file. */
+  /** Is card or subtask [id] drawn in a desktop box and picked there, so that Add subtask is the box's? (A picture or file Node is never a card.) */
   private takesSubtask(id: string): boolean {
-    const root = this.host.doc?.sheets[0].rootTopic;
-    const t = root ? findTopic(root, id) : null;
-    return this.fx.desktop && !!t && (this.cards.has(id) || this.subsShown.has(id)) && !childPicture(t);
+    return this.fx.desktop && (this.cards.has(id) || this.subsShown.has(id)) && id === this.picked && this.host.selected === id;
   }
 
-  /** Tab on a card or subtask of a desktop box adds a subtask to it; every other key is the map's. */
+  /** Tab on a card or subtask picked in a desktop box adds a subtask to it; every other key, and Tab on the map, is the map's. */
   keyOn(id: string, key: string): ObjectKey | undefined {
-    if (!this.fx.desktop || !(this.cards.has(id) || this.subsShown.has(id))) return undefined;
-    return key === 'Tab' ? 'subtask' : undefined;
+    return key === 'Tab' && this.takesSubtask(id) ? 'subtask' : undefined;
   }
 
   /**
@@ -457,7 +462,9 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         if (!root) return;
         // The list it goes into shows, even if it was folded by hand.
         this.subOpen.set(id, true);
-        this.host.change(() => addSubtask(root, id, text));
+        let made: string | null = null;
+        this.host.change(() => (made = addSubtask(root, id, text)));
+        if (made) this.picked = made;
       },
     });
     return true;
@@ -485,6 +492,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const box = this.boxes.get(to.lane), sheet = this.host.doc?.sheets[0];
     if (!box || !sheet || to.lane !== this.dragBox) return;
     this.host.change(() => takeOutSubtask(sheet, id, box.sprint.id, to.status));
+    this.picked = this.host.selected;
   }
 
   /**
@@ -497,6 +505,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const from = idOf(source);
     // Cards that list no subtasks (the Subtasks field off) would hide what is let go on them.
     if (!sheet || !box || !from || !fieldShown(boxDisplay(box.info), 'subtasks')) return null;
+    // One card goes into another, not several: with more selected, the drag only moves them between columns.
+    if (!this.dragSub && this.carried(from).length > 1) return null;
     const parent = parentOf(sheet.rootTopic, from)?.parent.id;
     for (let el = at.closest<HTMLElement>(ITEM); el; el = el.parentElement?.closest<HTMLElement>(ITEM) ?? null) {
       const id = idOf(el);
@@ -522,7 +532,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.subOpen.set(onto, true);
     let moved = false;
     this.host.change(() => { const next = nestInSprint(sheet, id, onto, box.sprint.id); moved = next !== null; return next; });
-    if (moved) return;
+    if (moved) { this.picked = id; return; }
     if (was === undefined) this.subOpen.delete(onto);
     else this.subOpen.set(onto, was);
   }
@@ -940,6 +950,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const id = idOf(item);
     if (!item || !id || boxOf(item) !== box) return;
     this.pressed = id;
+    this.picked = id;
     const mine = this.selectedIn(box);
     if (e.shiftKey || e.ctrlKey || e.metaKey) this.host.selectedIds = toggle(mine, id, true);
     // A press on a card that is already selected keeps the selection: it may be the start of a drag of all of them.

@@ -25,6 +25,7 @@ const sheet = (): RawSheet => ({
             { id: 'hid', title: 'Hidden', formaTask: { hidden: true } },
           ] } },
           { id: 'write', title: 'Write', formaTask: { sprint: 'now', status: 'wip' } },
+          { id: 'pic', title: '![[cat.png]]', formaFile: {}, formaTask: { sprint: 'now' } },
           { id: 'plain', title: 'Not in a Sprint', children: { attached: [{ id: 'p1', title: 'P1' }] } },
           { id: 'board', title: 'Board', formaTask: { sprint: 'now' }, formaKanban: { open: true }, children: { attached: [{ id: 'bc', title: 'Card' }] } },
           { id: 'ref', title: 'Notes', formaTask: { kind: 'reference', sprint: 'now' }, children: { attached: [{ id: 'r1', title: 'R1' }] } },
@@ -61,7 +62,7 @@ const cardIds = (s: RawSheet) => pinnedCards(s, 'now').map((c) => c.topic.id).so
 {
   const s = sheet();
   assert.equal(takeOutSubtask(s, 'read', 'now', 'done'), 'read');
-  assert.deepEqual(kids(s, 'a'), ['lit', 'read', 'write', 'plain', 'board', 'ref'], 'right after its card, under the same Node');
+  assert.deepEqual(kids(s, 'a'), ['lit', 'read', 'write', 'pic', 'plain', 'board', 'ref'], 'right after its card, under the same Node');
   assert.deepEqual(kids(s, 'lit'), ['search', 'hid'], 'no longer under its card');
   assert.equal(sprintOf(at(s, 'read')), 'now', 'pinned to the Sprint: a card of its own');
   assert.equal(statusOf(at(s, 'read')), 'done', 'with the status of the column it was let go in');
@@ -78,7 +79,7 @@ const cardIds = (s: RawSheet) => pinnedCards(s, 'now').map((c) => c.topic.id).so
 {
   const s = sheet();
   assert.equal(takeOutSubtask(s, 'db', 'now', 'backlog'), 'db', 'from two levels down');
-  assert.deepEqual(kids(s, 'a'), ['lit', 'db', 'write', 'plain', 'board', 'ref'], 'beside the card, not beside its own parent');
+  assert.deepEqual(kids(s, 'a'), ['lit', 'db', 'write', 'pic', 'plain', 'board', 'ref'], 'beside the card, not beside its own parent');
   assert.equal(statusOf(at(s, 'db')), 'backlog');
 }
 {
@@ -115,6 +116,7 @@ const cardIds = (s: RawSheet) => pinnedCards(s, 'now').map((c) => c.topic.id).so
   assert.equal(canNestInSprint(s, 'read', 'plain', 'now'), false, 'not onto a Node of no card of this Sprint');
   assert.equal(canNestInSprint(s, 'p1', 'lit', 'now'), false, 'not from outside the box');
   assert.equal(canNestInSprint(s, 'read', 'ref', 'now'), false, 'not onto Reference material');
+  assert.equal(canNestInSprint(s, 'read', 'pic', 'now'), false, 'not onto a picture: a picture or file Node is no card (sprint/cards.ts leaves it out)');
   assert.equal(canNestInSprint(s, 'hid', 'write', 'now'), false, 'not a task the box does not draw');
   assert.equal(canNestInSprint(s, 'e1', 'endedcard', 'old'), false, 'not in an ended Sprint');
 }

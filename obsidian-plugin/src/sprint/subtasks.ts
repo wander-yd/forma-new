@@ -85,7 +85,7 @@ export function takeOutSubtask(sheet: RawSheet, id: string, sprint: string, stat
 /**
  * Can card or subtask [id] of Sprint [sprint]'s box become a subtask of [onto], a card or subtask of the same box? Not
  * of itself, of one under it, or of the Node it is under already; not a note box (it floats on its own), and not onto a
- * Node that would not list it (a note box, or one drawn as a board).
+ * Node that would not list it (a note box, or one drawn as a board). A picture or file Node is no card or subtask here.
  */
 export function canNestInSprint(sheet: RawSheet, id: string, onto: string, sprint: string): boolean {
   if (id === onto) return false;
