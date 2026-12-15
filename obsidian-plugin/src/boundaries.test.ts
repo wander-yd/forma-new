@@ -6,7 +6,7 @@
 // space/render.test.ts owns what drawing may not do and what the view may not draw (R7e). space/objects/objects.test.ts
 // owns the space object rules (R8): kinds registered once by field, and no kind named in the drawing or the gestures.
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
 assert.ok(existsSync(join('src', 'space', 'viewport.ts')), 'run from obsidian-plugin/');
@@ -103,75 +103,54 @@ for (const f of all) for (const d of deps(f)) assert.ok(!/\.test$|\/smoke\//.tes
 
 // ---------------------------------------------------------------- the calculation files
 // Files that only calculate (the data, the task rules, the Markdown and the layout): no page, no Obsidian at run time,
-// and they import only each other (a type import is exempt). The list may grow; a file on it that starts to touch the
-// page fails here, so it moves to a screen file or leaves the list on purpose. board/ and note/ mix both kinds in one
-// folder, so a folder rule cannot say this. A calculation file in board/ does not know Sprint (the Sprint rules read
-// the board's, never the other way round; the one field they share is src/sprintboxkey.ts).
-const CALC = [
-  'src/board/display.ts',
-  'src/board/model.ts',
-  'src/board/phonelist.ts',
-  'src/board/priority.ts',
-  'src/board/projection.ts',
-  'src/clipboard-format.ts',
-  'src/drag.ts',
-  'src/edit.ts',
-  'src/filekey.ts',
-  'src/forma.ts',
-  'src/indent.ts',
-  'src/labels.ts',
-  'src/menu.ts',
-  'src/note.samples.ts',
-  'src/note/checkbox.ts',
-  'src/note/fill.ts',
-  'src/note/htmltree.ts',
-  'src/note/keep.ts',
-  'src/note/levels.ts',
-  'src/note/markers.ts',
-  'src/note/model.ts',
-  'src/note/parse.ts',
-  'src/note/pasted.samples.ts',
-  'src/note/source.ts',
-  'src/note/syntax/embed.ts',
-  'src/note/syntax/link.ts',
-  'src/note/syntax/scan.ts',
-  'src/note/syntax/table.ts',
-  'src/note/write.ts',
-  'src/notelook.ts',
-  'src/placement.ts',
-  'src/sprint/box.ts',
-  'src/sprint/master.ts',
-  'src/sprint/model.ts',
-  'src/sprintboxkey.ts',
-  'src/wrap.ts',
-  'src/xmind.sample.ts',
-  'src/xmind.ts',
-  'src/zoom.ts',
-].sort();
-{
-  const PAGE = /\b(?:document|window|HTMLElement|HTMLInputElement|SVGElement|createElement|createElementNS|createEl|requestAnimationFrame|localStorage|navigator|getComputedStyle|DOMParser|Notice|Platform)\b/;
-  const resolve = (f: string, spec: string): string => { const t = target(f, spec); return all.includes(`${t}.ts`) ? `${t}.ts` : all.includes(`${t}/index.ts`) ? `${t}/index.ts` : t; };
-  for (const f of CALC) {
-    assert.ok(all.includes(f), `${f} is on the calculation list but is gone: delete it from CALC in src/boundaries.test.ts`);
+// and they import only each other (a type import is exempt; core/ is allowed). The test finds them itself: a file
+// counts when it does not touch the page, does not import Obsidian at run time, and every run-time import of it is
+// another such file (or core/). The result is kept in calc-files.json, like test-floor.json: a file that starts to touch
+// the page (or to import a screen file) drops out of the computed set, so the list no longer matches and this fails;
+// move that part to a screen file, or regenerate on purpose with `UPDATE_CALC=1 npm test`. A new file that only
+// calculates also shows up as a difference: regenerate to put it on the list. A calculation file in board/ does not
+// know Sprint (the Sprint rules read the board's, never the other way round; the one field they share is
+// src/sprintboxkey.ts).
+const PAGE = /\b(?:document|window|HTMLElement|HTMLInputElement|SVGElement|createElement|createElementNS|createEl|requestAnimationFrame|localStorage|navigator|getComputedStyle|DOMParser|Notice|Platform)\b/;
+const resolve = (f: string, spec: string): string => { const t = target(f, spec); return all.includes(`${t}.ts`) ? `${t}.ts` : all.includes(`${t}/index.ts`) ? `${t}/index.ts` : t; };
+const runtimeDeps = (f: string): string[] => deps(f).filter((d) => d.spec.startsWith('.') && !d.typeOnly).map((d) => resolve(f, d.spec));
+/** The files that only calculate, found from the sources (never the engine in core/, which is allowed anyway). */
+function computeCalc(): string[] {
+  const touchesPage = (f: string): boolean => {
     const text = comments(readFileSync(f, 'utf8')).replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''"); // words in a string are not the page
-    assert.ok(!PAGE.test(text), `${f} is a calculation file but uses the page (${PAGE.exec(text)?.[0]}): move that part to a screen file`);
-    for (const d of deps(f)) {
-      assert.ok(d.spec !== 'obsidian' || d.typeOnly, `${f} imports Obsidian at run time`);
-      if (!d.spec.startsWith('.') || d.typeOnly) continue;
-      const to = resolve(f, d.spec);
-      assert.ok(CALC.includes(to) || inDir(to, 'src/core'), `${f} imports "${d.spec}", which is not a calculation file (CALC in src/boundaries.test.ts; core/ is allowed)`);
-      if (f.startsWith('src/board/')) assert.ok(!inDir(to, 'src/sprint'), `${f} imports "${d.spec}": board calculations do not know Sprint`);
-    }
+    return PAGE.test(text);
+  };
+  let set = all.filter((f) => !inDir(f, 'src/core') && !touchesPage(f) && !deps(f).some((d) => d.spec === 'obsidian' && !d.typeOnly));
+  // Drop files that import a run-time file outside the set, until nothing changes.
+  for (let changed = true; changed;) {
+    const next = set.filter((f) => runtimeDeps(f).every((to) => inDir(to, 'src/core') || set.includes(to)));
+    changed = next.length !== set.length;
+    set = next;
   }
-  // The rule checks something: the review's files are on the list, and none twice.
+  return set.sort();
+}
+const CALC = computeCalc();
+{
+  const listFile = 'calc-files.json';
+  if (process.env.UPDATE_CALC) writeFileSync(listFile, `${JSON.stringify({ files: CALC }, null, 2)}\n`);
+  const saved: string[] = (JSON.parse(readFileSync(listFile, 'utf8')) as { files: string[] }).files;
+  const added = CALC.filter((f) => !saved.includes(f));
+  const gone = saved.filter((f) => !CALC.includes(f));
+  const how = 'if that is on purpose, regenerate the list with `UPDATE_CALC=1 npm test` (from obsidian-plugin/)';
+  for (const f of gone) {
+    assert.ok(all.includes(f), `${f} is on calc-files.json but is gone: ${how}`);
+    const text = comments(readFileSync(f, 'utf8')).replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
+    assert.ok(!PAGE.test(text), `${f} is a calculation file but uses the page (${PAGE.exec(text)?.[0]}): move that part to a screen file`);
+    for (const d of deps(f)) assert.ok(d.spec !== 'obsidian' || d.typeOnly, `${f} imports Obsidian at run time`);
+    for (const to of runtimeDeps(f)) assert.ok(inDir(to, 'src/core') || CALC.includes(to), `${f} imports ${to}, which is not a calculation file (core/ is allowed)`);
+  }
+  assert.deepEqual(gone, [], `these files are no longer calculation files: ${gone.join(', ')}; ${how}`);
+  assert.deepEqual(added, [], `these files only calculate but are not on calc-files.json: ${added.join(', ')}; ${how}`);
+  // Board calculations do not know Sprint.
+  for (const f of CALC.filter((x) => x.startsWith('src/board/'))) for (const to of runtimeDeps(f)) assert.ok(!inDir(to, 'src/sprint'), `${f} imports ${to}: board calculations do not know Sprint`);
+  // The rule checks something: the review's files are found, and the list has no doubles.
   for (const known of ['src/board/model.ts', 'src/sprint/model.ts', 'src/edit.ts', 'src/xmind.ts']) assert.ok(CALC.includes(known), `${known} is a calculation file`);
   assert.equal(new Set(CALC).size, CALC.length);
-  // A board file that is not on the list may use Sprint only if it is a screen (the closed Board tab): a new one that
-  // imports Sprint is put on the list, and so under its rules, or named here.
-  for (const f of under('board')) {
-    if (CALC.includes(f)) continue;
-    for (const d of deps(f)) assert.ok(!d.spec.startsWith('.') || !inDir(resolve(f, d.spec), 'src/sprint'), `${f} imports Sprint and is not on CALC: add it to CALC if it only calculates (then it may not), or name it here`);
-  }
 }
 
 // ---------------------------------------------------------------- the Obsidian whitelist
