@@ -13,6 +13,7 @@ import { tableChecks } from './tables.mjs';
 import { localBoardChecks } from './local-board.mjs';
 import { localCardChecks } from './local-cards.mjs';
 import { sprintBoxChecks } from './sprint-box.mjs';
+import { phoneBoardChecks } from './phone-board.mjs';
 import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
 import { linkChecks } from './links.mjs';
@@ -485,7 +486,7 @@ await part('phone', async () => {
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');
   same(await m(() => map.editing()), null, 'phone: …without editing it');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
   await m(() => map.closeMenu()); await settle();
 
   // dark menu actions, and undo / redo buttons
@@ -2092,6 +2093,7 @@ await part('sprint pin (desktop)', async () => {
 await localBoardChecks({ part, open, same, ok });
 await localCardChecks({ part, open, same, ok });
 await sprintBoxChecks({ part, open, same, ok });
+await phoneBoardChecks({ part, open, same, ok });
 await hostChecks({ part, open, same, ok });
 await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });

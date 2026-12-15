@@ -327,6 +327,8 @@ const map = {
   },
   /** Xmind's multi-select mode (the bar is open while it is on). */
   multiMode: (): boolean => host.multiMode,
+  /** Turns the multi-select mode on or off, as ⋮ › Multi-select does. */
+  setMulti(on: boolean): void { host.multiMode = on; (v.render as () => void)(); },
   /** The multi-select bar's visible button labels, or null when it is not shown. */
   selectBar(): string[] | null {
     const e = v.contentEl.querySelector('[aria-label="Multi-select bar"]') as HTMLElement | null;

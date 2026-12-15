@@ -6,6 +6,7 @@ import { Box, MeasureNote, NOTE, expandTabs } from '../layout';
 import { noteLook } from '../notelook';
 import { gripHeight, handleAt, HANDLE_R } from '../space/objects/notegeometry';
 import { trailingSpaceWidth, wrapLines } from '../wrap';
+import type { Status } from '../board/model';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -54,7 +55,12 @@ export interface NoteDraw {
   mobile: boolean;
   /** The note was a board (Kanban 6b): its Progress then, as a small mark by its top-right corner. */
   progress?: { done: number; total: number } | null;
+  /** The note was a board (Kanban 6c): a status mark by each card line, [y] px below the text's top. */
+  marks?: LineMark[];
 }
+
+/** A status mark by one line of a note: where its first line is (px below the top of the text), and its status. */
+export interface LineMark { y: number; h: number; status: Status }
 
 /**
  * Draws note [b] into [g], styling its [rect] and adding its formatted text [content]. Selected, it gets a grey
@@ -68,6 +74,7 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
   rect.removeAttribute('stroke-width');
   if (!o.editing && o.content) g.appendChild(o.content);
   if (o.progress) drawProgress(g, b, o.progress);
+  if (o.marks?.length && !o.editing) drawMarks(g, b, o.marks);
   if (o.handle) {
     const c = handleAt(b);
     const dot = document.createElementNS(SVG, 'circle');
@@ -139,4 +146,40 @@ function drawProgress(g: SVGGElement, b: Box, p: { done: number; total: number }
   tip.textContent = `Kanban: ${p.done} of ${p.total} done when this became a note. Right-click > Turn into Kanban opens the board again.`;
   mark.appendChild(tip);
   g.appendChild(mark);
+}
+
+/** The colours of a status mark: grey ring Backlog, amber half WIP, green Done (as the board's status dots). */
+const MARK_COLOURS: Record<Status, string> = { backlog: '#8a8f98', wip: '#e8a317', done: '#3a9b5c' };
+
+/**
+ * A small status mark just left of each card line of a note that was a board (Kanban 6c; display only: nothing is
+ * written). It sits in the note's left padding, so the text keeps its place and the box its size.
+ */
+function drawMarks(g: SVGGElement, b: Box, marks: LineMark[]): void {
+  const r = 2.7, cx = b.x + NOTE.padX / 2 - 0.3;
+  for (const m of marks) {
+    const cy = b.y + NOTE.padY + m.y + m.h / 2;
+    const dot = document.createElementNS(SVG, 'g');
+    dot.dataset.forma = 'line-mark';
+    dot.dataset.status = m.status;
+    const ring = document.createElementNS(SVG, 'circle');
+    ring.setAttribute('cx', `${cx}`);
+    ring.setAttribute('cy', `${cy}`);
+    ring.setAttribute('r', `${r}`);
+    ring.setAttribute('fill', m.status === 'done' ? MARK_COLOURS.done : 'none');
+    ring.setAttribute('stroke', MARK_COLOURS[m.status]);
+    ring.setAttribute('stroke-width', '1.2');
+    dot.appendChild(ring);
+    if (m.status === 'wip') {
+      // The left half filled.
+      const half = document.createElementNS(SVG, 'path');
+      half.setAttribute('d', `M${cx},${cy - r} A${r},${r} 0 0 0 ${cx},${cy + r} Z`);
+      half.setAttribute('fill', MARK_COLOURS.wip);
+      dot.appendChild(half);
+    }
+    const tip = document.createElementNS(SVG, 'title');
+    tip.textContent = m.status === 'done' ? 'Done' : m.status === 'wip' ? 'WIP' : 'Backlog';
+    dot.appendChild(tip);
+    g.appendChild(dot);
+  }
 }

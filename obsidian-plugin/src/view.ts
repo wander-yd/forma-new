@@ -9,8 +9,8 @@ import { MAP_EXTENSIONS, readMap, writeMap } from './forma';
 import { SaveQueue } from './core/files';
 import { ObsidianFiles } from './obsidian/files';
 import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
-import { canTurnIntoBoard, keptProgress, noteText, turnIntoBoard } from './note';
-import { canBeBoard, today } from './board/model';
+import { canTurnIntoBoard, keptProgress, lineStatuses, noteText, splitBoard, turnIntoBoard } from './note';
+import { type Status, canBeBoard, today } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { placeClear } from './placement';
 import { zoomInLevel, zoomOutLevel } from './zoom';
@@ -215,6 +215,7 @@ export class XmindView extends FileView {
     pastePictures: files => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     // A board card let go on a Sprint box is pinned there (Sprint module M4).
     sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),
+    openCard: id => this.openBoardCard(id),
   });
 
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
@@ -273,6 +274,7 @@ export class XmindView extends FileView {
       scale: () => this.scale,
       pageTyping: () => this.notePage.isTyping,
       progress: (id) => this.noteProgress(id),
+      marks: (b) => this.noteMarks(b),
     }),
   ]);
 
@@ -558,8 +560,7 @@ export class XmindView extends FileView {
   private noteToBoard(id: string): void {
     const doc = this.host.doc;
     const before = this.boxes.find((b) => b.id === id);
-    // Boards are drawn on a desktop only: a phone keeps the note.
-    if (Platform.isMobile || !doc || !before || !canTurnIntoBoard(doc.sheets[0].rootTopic, id)) return;
+    if (!doc || !before || !canTurnIntoBoard(doc.sheets[0].rootTopic, id)) return;
     const corner = { x: before.x, y: before.y };
     const sheet = doc.sheets[0];
     this.host.change(() => {
@@ -571,6 +572,41 @@ export class XmindView extends FileView {
     this.host.selected = id;
     this.render();
     this.contentEl.focus({ preventScroll: true });
+  }
+
+  /**
+   * Split by line on a board that came from a note (Kanban 6c): one undo step, the text unchanged, and the board's
+   * top-left corner stays where it is seen (it gets taller or shorter with the number of cards).
+   */
+  private splitLines(id: string, on: boolean): void {
+    const doc = this.host.doc;
+    const before = this.boxes.find((b) => b.id === id && b.panel);
+    if (!doc || !before) return;
+    const corner = { x: before.x, y: before.y };
+    const sheet = doc.sheets[0];
+    this.host.finishEditing?.(true);
+    this.host.change(() => {
+      if (!splitBoard(sheet, id, on).length) return null;
+      this.keepCorner(sheet, id, corner);
+      return id;
+    }, false, false, false);
+    this.pins.drop(id);
+    this.host.selected = id;
+    this.render();
+    this.contentEl.focus({ preventScroll: true });
+  }
+
+  /**
+   * The status mark by each card line of a note that was a board (Kanban 6c), where the lines are drawn now. Only a note
+   * that kept its lines has any (note/linemarks.ts); a note that was never a board costs one field check.
+   */
+  private noteMarks(b: Box): { y: number; h: number; status: Status }[] {
+    const floating = (this.host.doc?.sheets[0].rootTopic.children?.detached ?? []) as RawTopic[];
+    const t = floating.find((x) => x.id === b.id);
+    const status = t ? lineStatuses(t) : null;
+    if (!status || b.noteText === undefined) return [];
+    const spans = this.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX));
+    return spans.flatMap((s) => (status.has(s.line) ? [{ y: s.y, h: s.h, status: status.get(s.line)! }] : []));
   }
 
   /** The Progress a note that was a board keeps (Kanban 6b), shown on a phone too. */
@@ -610,6 +646,7 @@ export class XmindView extends FileView {
       case 'file': this.runFileAction(c.key, c.id); break;
       case 'sprint-end': this.askEndSprint(c.id); break;
       case 'board-open': this.showTopic(c.id); break;
+      case 'split-lines': this.splitLines(c.id, c.on); break;
       case 'link-back': this.links.goBack(); break;
       case 'add-child': this.addChildTopic(); break;
       case 'add-sibling': this.addSiblingTopic(false); break;
@@ -939,7 +976,7 @@ export class XmindView extends FileView {
       // A Sprint box is not cut, copied, duplicated or moved by a Node's menu: the menu acts on the Nodes.
       this.host.selectedIds = this.host.selectedIds.filter((id) => !this.sprintBoxes.has(id));
       this.render();
-      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintsForMenu(), false, !Platform.isMobile);
+      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintsForMenu(), false);
     } else {
       this.host.selected = null;
       this.gestures.floatingPoint = this.viewport.toWorld(p);
@@ -960,13 +997,35 @@ export class XmindView extends FileView {
     void this.app.workspace.getLeaf('tab').openFile(file);
   }
 
+  /**
+   * A phone tapped the text of a card of a board's list: the card is selected, and its menu (status, priority, move, copy,
+   * delete) opens under it. No Edit and no Sprint items: planning and typing in a card are for a desktop.
+   */
+  private openBoardCard(id: string): void {
+    const doc = this.host.doc;
+    // The note page covers the bottom of the view and keeps the selection until it is closed.
+    if (!doc || this.notePage.isOpen) return;
+    this.host.finishEditing?.(true);
+    if (this.host.multiMode) {
+      // In the multi-select mode a tap on a card picks it, as a tap on a Node does.
+      this.host.selectedIds = toggle(this.host.selectedIds, id, true);
+      this.render();
+      return;
+    }
+    this.host.selected = id;
+    this.render();
+    // The redraw may have moved the list (the outline, a group that opened): the menu goes under the card where it is now.
+    const row = this.contentEl.querySelector<HTMLElement>(`[data-local-board] [data-task="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+    if (row) this.showMenu(cardMenu(doc.sheets[0].rootTopic, this.host.selectedIds, null, false), { x: row.left + 12, y: row.bottom });
+  }
+
   /** The phone's ⋮ menu, under the button that opened it. */
   private showMoreMenu(e: MouseEvent): void {
     const id = this.host.selected;
     const t = id && this.host.doc ? findTopic(this.host.doc.sheets[0].rootTopic, id) : null;
     if (!t) return;
     const m = new Menu();
-    drawMenu(m, moreMenu(this.host.doc!.sheets[0].rootTopic, t, this.host.multiMode), this.host.send);
+    drawMenu(m, moreMenu(this.host.doc!.sheets[0].rootTopic, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id)), this.host.send);
     this.menuOpen = true;
     m.onHide(() => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
     m.showAtMouseEvent(e);

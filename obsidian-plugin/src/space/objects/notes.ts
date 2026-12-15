@@ -4,6 +4,7 @@
 // rules, read from the box (noteLines), not a choice between kinds.
 
 import type { Box } from '../../layout';
+import type { Status } from '../../board/model';
 import { NOTE_FLAG } from '../../note';
 import type { SpaceObject } from './object';
 
@@ -22,6 +23,8 @@ export interface NoteLook {
   mobile: boolean;
   /** The note was a board (Kanban 6b): its Progress then. */
   progress?: { done: number; total: number } | null;
+  /** The note was a board (Kanban 6c): a status mark by each card line. */
+  marks?: { y: number; h: number; status: Status }[];
 }
 
 /** What drawing a note box asks of the view. */
@@ -42,6 +45,8 @@ export interface NoteBoxSurface {
   /** The phone's note page is open and typed in. */
   pageTyping(): boolean;
   progress(id: string): { done: number; total: number } | null;
+  /** The status marks by the lines of note [b] when it was a board (Kanban 6c); none for any other note. */
+  marks?(b: Box): { y: number; h: number; status: Status }[];
 }
 
 export class NoteBoxes implements SpaceObject {
@@ -63,6 +68,7 @@ export class NoteBoxes implements SpaceObject {
       grip: s.gripShown(b), handle: mobile && selected && s.selectedIds().length === 1 && b.id !== ed && !s.pageTyping(),
       scale: s.scale(), mobile,
       progress: s.progress(b.id),
+      marks: s.marks?.(b),
     });
   }
 }

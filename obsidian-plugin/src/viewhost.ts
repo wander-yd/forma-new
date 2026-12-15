@@ -19,6 +19,8 @@ import { ViewClipboard } from './viewclipboard';
 export type Command =
   | { do: 'toggle-kanban'; id: string }
   | { do: 'board-open'; id: string }
+  /** Split by line on a board that came from a note, on or off (Kanban 6c, note/convert.ts splitBoard). */
+  | { do: 'split-lines'; id: string; on: boolean }
   | { do: 'cut' | 'copy' | 'duplicate' | 'delete' | 'fold' | 'edit' | 'reset-width' | 'multi-select' }
   /** Move the selection to a branch picked by typing (src/branchpick.ts). */
   | { do: 'move-to' }
@@ -385,9 +387,10 @@ export class ViewHost {
 
   /**
    * Runs one edit as an undo step, then selects what it returns, redraws
-   * and saves. [edit] returns null when nothing changed.
+   * and saves. [edit] returns null when nothing changed. [settle] false: the edit settled the statuses of the Nodes it
+   * moved itself (Split by line reads a board again, so a card that had subtasks and has none now is its own to settle).
    */
-  change(edit: () => string | null, editAfter = false, keepSelection = false): void {
+  change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true): void {
     if (!this.doc) return;
     this.effects.cancelReveal();
     this.bus.emit('change');
@@ -405,7 +408,7 @@ export class ViewHost {
     // A note box read into a tree in this step (a card dropped into a board, Turn into Kanban) gains no "new" tasks
     // either: its status is what the step gave it.
     const wasNote = (id: string) => isNoteAt(previous[0].rootTopic, id);
-    settleTasks(previous[0].rootTopic, root, today(), (id) => isNoteAt(root, id) || opened.has(id) || wasNote(id));
+    if (settle) settleTasks(previous[0].rootTopic, root, today(), (id) => isNoteAt(root, id) || opened.has(id) || wasNote(id));
     this.history.record(previous, selectedBefore);
     // Which objects stay selected is independent of where the user is looking.
     if (keepSelection) this.selectedIds = idsBefore.filter((id) => findTopic(this.doc!.sheets[0].rootTopic, id));

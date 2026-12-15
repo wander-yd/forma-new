@@ -14,8 +14,9 @@ export type { Check } from './titletext';
 export type { LineSrc } from './source';
 export {
   SPLIT_MAP_OFFSET, canTurnIntoMap, canTurnIntoNote, canTurnIntoTopic, noteHasStructure, pasteIntoNote,
-  turnIntoMap, turnIntoNote, turnIntoTopic, canTurnIntoBoard, turnIntoBoard,
+  turnIntoMap, turnIntoNote, turnIntoTopic, canTurnIntoBoard, turnIntoBoard, canSplitBoard, splitBoard,
 } from './convert';
+export { lineStatuses } from './linemarks';
 export { noteActions } from './actions';
 export type { NoteAction } from './actions';
 export { inlineText, numberItems, plainText, readInline, readMarkdown, writeInline, writeMarkdown } from './markdown';
