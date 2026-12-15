@@ -28,6 +28,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-11: Note storage is Markdown text, not HTML. Canvas shows it formatted; editing uses a ProseMirror editor.
 - 2026-12-11: A table stays whole in the note of the topic above it, also when converting to a map.
 - 2026-12-11: Desktop shows a small format bar when text is selected. Old notes with `**` and similar show formatted at once; the text is unchanged.
+- 2026-12-15: The highlighter with its colours (and No colour) goes in that small bar beside selected words on desktop, not in a bar above the note (owner chose B). The phone keeps its format bar above the keyboard. See [design/highlight-colours.md](design/highlight-colours.md).
 - 2026-12-11: Copy out to other apps keeps formatting (HTML and Markdown on the clipboard).
 - 2026-12-11: Paste drops font, size and colour by default; a "keep source formatting" icon keeps colour and size.
 - 2026-12-11: Internal links (jump to another note, topic or file, Obsidian `[[wikilink]]` style) come after the desktop editor.
