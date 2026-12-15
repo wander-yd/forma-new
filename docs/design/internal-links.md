@@ -155,7 +155,6 @@ Obsidian 普通笔记里的 `[[Trip.forma#^编号|Trip plan]]`：点了会用 Fo
 | OneNote | 段落左边的把手上右键 **Copy Link to Paragraph**，粘贴；点了打开那页并显示那一段，Back 回去（[Microsoft 支持](https://support.microsoft.com/en-us/office/create-links-to-notebooks-sections-pages-and-paragraphs-35a2c5e3-87fd-400a-a4f5-ef82e778c208)） | 看不到，在 OneNote 内部 | 没有 |
 | Obsidian | `[[笔记#^id]]`；打 `[[笔记#^` 会列出各段，选一段时自动在段末加 `^id`（例子是 6 个字符，只能用字母、数字和 -）。列表、引用、表格要单独一行放 `^id`，不能链到表格的一部分（[Obsidian 帮助：链接](https://obsidian.md/help/links)） | 写在文字里，段末 ` ^id` | 核心插件 Backlinks：右侧栏一个标签，分 Linked mentions（真的链接）和 Unlinked mentions（只是字相同）；可以显示在笔记底部；可折叠、排序、显示更多上下文、过滤（[Obsidian 帮助：Backlinks](https://obsidian.md/help/plugins/backlinks)） |
 | Logseq | 右键块的圆点 **Copy block ref**，或打 `((` 搜索；引用处显示目标块**现在的字** | 写在文件里，块下面一行 `id:: uuid` | 被引用的块右边一直有个**数字**，点开列出引用它的块；页面底部有 Linked References（按页分组），还有 Unlinked References（[Logseq 论坛](https://discuss.logseq.com/t/the-basics-of-logseq-block-references/8458/3)） |
-
 | Roam | 块引用 `((…))` | 内部 | 被引用的块旁边有数字，点开列出引用；页面底部 Linked References |
 | Tana | 引用节点 | 内部 | 每个节点底部一个 References 区，列出所有反向链接（[Tana 帮助](https://outliner.tana.inc/help/knowledge-graph-concepts)） |
 | Scrapbox (Cosense) | 页面链接 | 内部 | 页面底部一排相关页面卡片，包括两跳的（[Scrapbox 帮助](https://scrapbox.io/help/related_pages)） |
