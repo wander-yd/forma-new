@@ -18,13 +18,13 @@ const boxes = [
   box('note', 5000, 5000, 80, 30, { parentId: null, floating: true }),
 ];
 
-// Which main branch is in view: the one with most of its Nodes on screen, children counted with their branch.
+// Which main branch is in view: the one whose Node is nearest the middle of the view, children counted with their branch.
 assert.equal(branchInView(boxes, { x: 150, y: -150, w: 400, h: 200 })?.id, 'work', 'the right side shows Work');
 assert.equal(branchInView(boxes, { x: -500, y: 0, w: 400, h: 200 })?.id, 'home', 'the left side shows Home');
 assert.equal(branchInView(boxes, { x: -500, y: -150, w: 1100, h: 400 })?.id, 'home', 'both in view: the one nearest the middle of the view');
 assert.equal(branchInView(boxes, { x: -500, y: -150, w: 1300, h: 400 })?.id, 'work', 'and the middle moves with the view');
 // A wide Node does not win just for taking more room: the middle of the view decides.
-assert.equal(branchInView([root, box('wide', 200, -300, 600, 200), box('small', 200, 200, 50, 30)], { x: 100, y: -300, w: 800, h: 600 })?.id, 'wide', 'the middle (500, 0) is nearer the wide Node (100 away) than the small one (200 away)');
+assert.equal(branchInView([root, box('wide', 200, -300, 600, 200), box('small', 200, 200, 50, 30)], { x: 100, y: -300, w: 800, h: 600 })?.id, 'wide', 'the middle (500, 0) is nearer the wide Node (100 away) than the small one (about 320 away)');
 assert.equal(branchInView([root, box('wide', 200, -300, 600, 200), box('small', 480, -10, 50, 30)], { x: 100, y: -300, w: 800, h: 600 })?.id, 'small', 'a Node right at the middle beats a wider one');
 assert.equal(branchInView(boxes, { x: -10, y: -10, w: 120, h: 60 }), null, 'only the central Node in view: no branch');
 assert.equal(branchInView(boxes, { x: 4900, y: 4900, w: 300, h: 200 }), null, 'a floating note is not a branch');

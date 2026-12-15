@@ -107,7 +107,11 @@ export class XmindView extends FileView {
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
-    this.tabName = readTabName(state);
+    // A state that names the tab sets it. One that does not (going back, a link opening the same file in this tab) keeps
+    // the name while the file is the same; another file starts automatic.
+    const named = readTabName(state);
+    const file = (state as { file?: unknown } | null)?.file;
+    if (named || (typeof file === 'string' && file !== this.file?.path)) this.tabName = named;
     await super.setState(state, result);
     this.titleChanged();
   }

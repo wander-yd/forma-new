@@ -689,6 +689,7 @@ export class MapScreen {
       this.viewW = this.contentEl.clientWidth;
       this.viewH = this.contentEl.clientHeight;
       this.setNoteView(); // notes the new size brings into view show, whatever happens next
+      this.readBranchSoon(); // a tab that had no size when it opened (in the background) learns its branch now
       if (this.host.finishEditing) {
         if (!this.notePage.isTyping) this.revealSoon('keyboard'); // typing in the page: the map is under it, nothing to show
         return;
@@ -699,7 +700,7 @@ export class MapScreen {
     this.register(() => ro.disconnect());
     this.register(() => this.cancelReveal());
     this.register(() => this.keepView());
-    this.register(() => window.clearTimeout(this.branchTimer));
+    this.register(() => this.win.clearTimeout(this.branchTimer));
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
@@ -1403,9 +1404,9 @@ export class MapScreen {
     this.host.finishEditing?.(true);
     this.keepView();
     this.seenPath = null;
-    this.branchShown = null;
-    if (this.branchTimer) window.clearTimeout(this.branchTimer);
+    if (this.branchTimer) this.win.clearTimeout(this.branchTimer);
     this.branchTimer = 0;
+    if (this.branchShown !== null) { this.branchShown = null; this.shell.tab?.changed(); }
     this.cancelReveal();
     this.players.close();
     this.sprintReturn = null;
@@ -1627,11 +1628,13 @@ export class MapScreen {
   /** The main branch this screen is looking at, as a few words for the tab's title (space/tabname.ts); null when none. */
   get branchInView(): string | null { return this.branchShown; }
   private branchShown: string | null = null;
+  /** The window this screen is in (a pop-out window has its own timers). */
+  private get win(): Window { return this.contentEl.ownerDocument.defaultView ?? window; }
   private branchTimer = 0;
 
   /** Reads the branch in view now, and tells the tab when it is not the one it shows. */
   private readBranch(): void {
-    if (this.branchTimer) window.clearTimeout(this.branchTimer);
+    if (this.branchTimer) this.win.clearTimeout(this.branchTimer);
     this.branchTimer = 0;
     const size = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
     const b = this.host.doc && size.w > 0 && size.h > 0 ? branchInView(this.boxes, this.viewport.visible(size)) : null;
@@ -1644,8 +1647,8 @@ export class MapScreen {
   /** The tab's title follows the view only after it has stopped moving: a drag or a wheel never makes the title jump. */
   private readBranchSoon(): void {
     if (!this.shell.tab) return;
-    if (this.branchTimer) window.clearTimeout(this.branchTimer);
-    this.branchTimer = window.setTimeout(() => this.readBranch(), 400);
+    if (this.branchTimer) this.win.clearTimeout(this.branchTimer);
+    this.branchTimer = this.win.setTimeout(() => this.readBranch(), 400);
   }
 
   /** The command "Name this tab…": asks for a name that stays with this tab; empty goes back to the automatic one. */

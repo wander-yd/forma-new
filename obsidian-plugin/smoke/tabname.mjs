@@ -52,7 +52,11 @@ export async function tabNameChecks({ part, open, ok, same }) {
     await m(() => map.restoreTab(1, { file: 'Tabs.forma', formaTabName: 'Back again' }));
     same(await title(), 'Back again', 'a restored tab has its name');
     await m(() => map.restoreTab(1, { file: 'Tabs.forma' }));
-    same((await title()).startsWith('Tabs · '), true, 'a state without a name is automatic');
+    same(await title(), 'Back again', 'a state without a name (going back, a link to the same file) keeps the name of this tab');
+    await m(() => map.restoreTab(1, { file: 'Other.forma' }));
+    ok((await title()).startsWith('Other') || (await title()).startsWith('Tabs'), 'another file starts automatic');
+    ok(!(await title()).includes('Back again'), 'the name does not follow to another file');
+    await m(() => map.restoreTab(1, { file: 'Tabs.forma' }));
 
     // The same file in two tabs: each has its own name, and the file is not touched.
     await m(() => map.nameTabCommand(1));

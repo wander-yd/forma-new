@@ -101,9 +101,9 @@ function startMap(): Uint8Array {
 
 const leaf = new WorkspaceLeaf();
 const cssChange: (() => void)[] = [];
-/** Files Obsidian was asked to open from a link, and how. */
 /** How many times the tab layout was asked to be saved (a tab's own state changed). */
 let layoutSaves = 0;
+/** Files Obsidian was asked to open from a link, and how. */
 const openedFiles: { path: string; sub: string | null; newTab: boolean }[] = [];
 /** What opening a file from a link does in Obsidian: the tab shows that file, then is told where to look. */
 async function openFileFromLink(file: TFile, state: { eState?: unknown } | undefined, newTab: boolean): Promise<void> {
