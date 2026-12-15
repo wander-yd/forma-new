@@ -163,7 +163,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await card('contact').click({ button: 'right' });
     same(await m(() => map.selected()), ['Contact Dr J'], 'a right click selects the card');
     const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
-    same(titles, ['Edit', 'Add subtask', '---', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Status', 'Priority', 'Reference', 'Make lane'], 'the card menu uses the shared items');
+    same(titles, ['Edit', 'Add subtask', '---', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Status', 'Priority', 'Reference', 'Make lane', 'Tags…'], 'the card menu uses the shared items');
     await m(() => map.pick(['Status', 'Done']));
     same(await cards('project', 'direct', 'done'), ['contact', (await topic('project')).children.attached[3].id], 'the menu changes the column, in map order');
     await card('contact').click({ button: 'right' });

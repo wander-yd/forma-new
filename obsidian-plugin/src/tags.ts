@@ -3,7 +3,7 @@
 // it. A tag follows Obsidian's spelling rules (no spaces, case does not matter); its colour comes from its name and is
 // stored nowhere. Pure calculation: no page, no Obsidian.
 
-import { FILLS, type Fill } from './note/fill';
+import { BASE, FILLS, type Fill } from './note/fill';
 import { RawTopic, attached, detachedOf } from './xmind';
 
 const FIELD = 'labels';
@@ -90,6 +90,12 @@ export function tagColour(name: string): Fill {
   let h = 0x811c9dc5; // FNV-1a over the UTF-16 units: stable, and any language spreads over the colours
   for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return FILLS[h % FILLS.length];
+}
+
+/** The see-through tint of a tag's colour, as a CSS colour: the chip's fill on the map (the same hue as the cell fill of that name). */
+export function tagTint(name: string): string {
+  const [r, g, b] = BASE[tagColour(name)];
+  return `rgba(${r}, ${g}, ${b}, 0.3)`;
 }
 
 /** One row of the tag list of a file. */

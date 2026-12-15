@@ -208,3 +208,39 @@ console.log('ok - existing note corners and legacy positions');
   }
 }
 console.log('ok - a tall parent with short children does not overlap its siblings');
+
+{
+  // Tags (design 2026-12-15, T2): a Node with tags is taller by the chip row and as wide as it; the row says where it sits
+  // inside the box. A note box grows too but keeps its top-left corner (the anchor stays the plain text's size).
+  const m = (_t: string, _d: number, cw?: number): { w: number; h: number } => ({ w: cw ?? 60, h: 30 });
+  const tagBlock: import('./layout').MeasureTags = (names, kind, size, cw) => {
+    if (names.length === 0) return null;
+    const w = cw ?? Math.max(size.w, 100);
+    return { w, h: size.h + 19, row: { chips: names.map((n, i) => ({ name: n, text: n, x: 6 + i * 40, w: 36 })), y: size.h - 4 + 3, h: 16 } };
+  };
+  const map: RawTopic = { id: 'r', children: { attached: [{ id: 'a', title: 'A', labels: ['Waiting', 'urgent'] }, { id: 'b', title: 'B' }] } };
+  const bs = layoutTree(map, m, undefined, undefined, tagBlock);
+  const a = bs.find((b) => b.id === 'a')!, b = bs.find((x) => x.id === 'b')!;
+  assert.equal(a.h, 49);
+  assert.equal(a.w, 100);
+  assert.deepEqual(a.tags!.chips.map((c) => c.name), ['Waiting', 'urgent']);
+  assert.equal(b.h, 30);
+  assert.equal(b.tags, undefined);
+  assert.ok(a.y + a.h <= b.y || b.y + b.h <= a.y, 'siblings stay apart');
+  // Nothing changes without a tag measurer, or without tags.
+  assert.deepEqual(layoutTree(map, m).find((x) => x.id === 'a')!.h, 30);
+
+  // A note box: taller, same top-left corner as without the tags.
+  const note: RawTopic = { id: 'n', title: 'Note', notes: { plain: { content: 'Note\nmore' } }, position: { x: 200, y: 100 }, labels: ['x'], formaNote: true };
+  const root: RawTopic = { id: 'r', children: { detached: [note] } };
+  const measureNote = (): { w: number; h: number; lines: string[] } => ({ w: 120, h: 40, lines: ['Note'] });
+  const plain = layoutTree(root, m, measureNote).find((x) => x.id === 'n')!;
+  const tagged = layoutTree(root, m, measureNote, undefined, tagBlock).find((x) => x.id === 'n')!;
+  if (plain.noteLines) {
+    assert.equal(tagged.x, plain.x);
+    assert.equal(tagged.y, plain.y, 'the corner does not move');
+    assert.equal(tagged.h, plain.h + 19);
+    assert.ok(tagged.tags);
+  }
+}
+console.log('ok - tag chips make a Node taller');

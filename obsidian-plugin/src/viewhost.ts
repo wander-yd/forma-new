@@ -8,7 +8,8 @@ import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { foldedIds, isNoteAt, setNoteText, type NoteAction } from './note';
 import { topLevel } from './selection';
 import { type Status, isLeafTask, setLane, setManual, setReference, setStatusFollowingTasks, settleTasks, today } from './board/model';
-import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus } from './viewmenu';
+import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus, takesTags } from './viewmenu';
+import { addTag, removeTag } from './tags';
 import { type Priority, setPriority } from './board/priority';
 import { type NewSprint, type AddResult, addSprint, canPin, openSprints, setSprint } from './sprint/model';
 import { type BoxDisplayChange, addSprintBox, setBoxDisplay, setBoxLanes, setBoxOpen, setBoxSize } from './sprint/box';
@@ -27,6 +28,8 @@ export type Command =
   | { do: 'cut' | 'copy' | 'duplicate' | 'delete' | 'fold' | 'edit' | 'reset-width' | 'multi-select' }
   /** Move the selection to a branch picked by typing (src/branchpick.ts). */
   | { do: 'move-to' }
+  /** Open the tag box for the selection (src/tagpick.ts): add and take away tags (design 2026-12-15, tags T2). */
+  | { do: 'tags' }
   | { do: 'undo' | 'redo' | 'add-child' | 'add-sibling' | 'copy-outline' | 'paste-separate' }
   /** Copy a link to the selected note or node (src/note/linkcopy.ts), and go back to where the map was before a link was followed. */
   | { do: 'copy-link' | 'link-back' }
@@ -296,6 +299,24 @@ export class ViewHost implements StoreView {
       }
       return any ? this.selected : null;
     }, false, true);
+  }
+
+  /**
+   * Gives the tag [name] to the Nodes [ids] that take tags (or takes it from them, with [on] false), as one undo step.
+   * The selection stays as it is. Returns whether anything changed.
+   */
+  setTagOn(ids: string[], name: string, on: boolean): boolean {
+    if (!this.doc) return false;
+    let any = false;
+    this.change(() => {
+      const root = this.doc!.sheets[0].rootTopic;
+      for (const id of ids) {
+        const t = findTopic(root, id);
+        if (takesTags(root, t ?? null) && (on ? addTag(t!, name) : removeTag(t!, name))) any = true;
+      }
+      return any ? this.selected ?? '' : null;
+    }, false, true);
+    return any;
   }
 
   /** Add to Sprint ▸ on the selection (or Remove from Sprint, with null): see [pinNodes]. */

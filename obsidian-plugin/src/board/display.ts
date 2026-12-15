@@ -53,7 +53,7 @@ const size = (v: unknown, least: number, clamp: (n: number) => number): number |
   typeof v === 'number' && Number.isFinite(v) && v >= least ? clamp(v) : null;
 
 /** What a card can show besides its title. */
-export const CARD_FIELDS = ['subtasks', 'note', 'priority', 'progress'] as const;
+export const CARD_FIELDS = ['subtasks', 'note', 'priority', 'progress', 'tags'] as const;
 export type CardField = typeof CARD_FIELDS[number];
 
 export const DEFAULT_DISPLAY: Display = {

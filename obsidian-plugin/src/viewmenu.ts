@@ -11,6 +11,7 @@ import type { Command, MenuEntry } from './viewhost';
 import type { MenuItem } from './core/platform';
 import { isSprintBox } from './sprintboxkey';
 import { hasFileKey } from './filekey';
+import { childPicture } from './attach/free';
 import { linkable } from './note/lines';
 import { noteText } from './note/model';
 import { readMarkdown } from './note/markdown';
@@ -103,6 +104,28 @@ export function laneMenu(root: RawTopic, ids: string[]): MenuEntry[] {
 /** Can topic [t] take a priority? Any but the central topic, a note box and a Sprint box. */
 export function takesPriority(root: RawTopic, t: RawTopic | null): t is RawTopic {
   return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t);
+}
+
+/** A title that is a Markdown table (drawn as a table, not as words). */
+const tableTitle = (t: RawTopic): boolean => {
+  const title = t.title ?? '';
+  return title.includes('\n') && title.includes('|') && title.includes('-') && readMarkdown(title).blocks.some((b) => b.type === 'table');
+};
+
+/**
+ * Can [t] take tags? Any Node, card or note box (the central Node too). Not a Sprint box, a free picture or file, or what has
+ * no place to draw the chips: a board that is open, a picture Node and a Node whose title is a table. A tag a person
+ * cannot see could not be found again to take away.
+ */
+export function takesTags(_root: RawTopic, t: RawTopic | null): t is RawTopic {
+  return !!t && !isSprintBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+}
+
+/** Tags… for the selected topics [ids] that can have tags (design 2026-12-15, tags T2): opens the tag box. */
+export function tagsItem(root: RawTopic, ids: string[]): MenuEntry | null {
+  const ts = ids.map((id) => findTopic(root, id)).filter((t): t is RawTopic => takesTags(root, t));
+  if (ts.length === 0) return null;
+  return { title: 'Tags…', icon: 'tag', cmd: { do: 'tags' } };
 }
 
 /**

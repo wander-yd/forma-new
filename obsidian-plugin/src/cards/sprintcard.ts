@@ -4,7 +4,8 @@ import { type Display, fieldShown } from '../board/display';
 import { type Status, STATUS_TITLES } from '../board/model';
 import type { SprintRecord } from '../sprint/end';
 import { button, part } from './dom';
-import { priorityBadge, progressText } from './badges';
+import { priorityBadge, progressText, tagChips } from './badges';
+import { tagsOf } from '../tags';
 
 /**
  * How a card of a Sprint box is drawn: the box's Display choices (which fields, compact, the done tasks folded), and what a
@@ -38,7 +39,7 @@ export interface SubContext {
  */
 export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: string[], add?: () => void, subs?: SubContext): HTMLElement {
   const card = part(parent, add ? 'fs-card fs-cand' : 'fs-card');
-  const shows = (f: 'subtasks' | 'priority' | 'progress'): boolean => !subs || fieldShown(subs.display, f);
+  const shows = (f: 'subtasks' | 'priority' | 'progress' | 'tags'): boolean => !subs || fieldShown(subs.display, f);
   if (subs?.display.compact) card.classList.add('fs-compact');
   card.style.setProperty('--fs-color', c.area >= 0 ? colours[c.area % colours.length] : '#929ba9');
   // A card folded into a note has no Node to select, drag or open: it is shown, and End Sprint moves it.
@@ -54,6 +55,7 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
     plus.setAttribute('aria-label', 'Add ' + c.title);
     plus.title = 'Add to Sprint';
   }
+  if (shows('tags')) tagChips(card, tagsOf(c.topic), 'fs-tags');
   const listed = !!subs && c.subs.length > 0 && shows('subtasks');
   // A card to add and a card folded into a note have no Node to hold a fold.
   if (subs && listed && !add && !c.folded) {

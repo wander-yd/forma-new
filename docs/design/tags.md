@@ -1,6 +1,6 @@
 # Tags on Nodes
 
-Status: decided 2026-12-15 (owner answered the four choices; the rest the design thread decided). Design merged in #61. T1 (core, no visible change) built, PR open. Next: T2 after go.
+Status: decided 2026-12-15 (owner answered the four choices; the rest the design thread decided). Design merged in #61. T1 (core) merged in #83. T2 (show and edit) built, PR open. Next: T3 after go.
 
 ## What and why
 
