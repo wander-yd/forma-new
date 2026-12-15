@@ -15,7 +15,7 @@ const jobs = [
 // the parts that time the page run alone afterwards: beside the slices a busy CPU made a redraw look slow
 const timedJob = ['map (timed parts)', 'map.mjs', { SMOKE_PERF: 'only' }];
 // the web version's test (web/, docs/design/web-shell.md) has real waits and a reload, so it also runs alone, after the slices
-const webJob = ['web', 'web.mjs', { DEBUG: 'pw:browser' }]; // TEMPORARY: browser log, to find why the browser closed in CI
+const webJob = ['web', 'web.mjs', {}];
 const start = Date.now();
 const run = ([name, file, env]) => new Promise((done) => {
   let out = '';

@@ -8,6 +8,14 @@ const open = (): Promise<IDBDatabase> => new Promise((ok, fail) => {
   r.onerror = () => fail(r.error);
 });
 
+/** Where the shell keeps what it remembers: this device's IndexedDB (kvGet, kvSet). A test gives its own. */
+export interface Memory {
+  get<T>(key: string): Promise<T | undefined>;
+  set(key: string, value: unknown): Promise<void>;
+}
+
+export const deviceMemory: Memory = { get: (k) => kvGet(k), set: (k, v) => kvSet(k, v) };
+
 export async function kvGet<T>(key: string): Promise<T | undefined> {
   try {
     const db = await open();

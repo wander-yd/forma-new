@@ -2,6 +2,7 @@
 // the folder the person picks (it has the same handle API as a real folder). smoke/web.mjs drives it with real mouse and touch input.
 
 import { WebApp } from '../web/shell';
+import type { Memory } from '../web/kv';
 import { newForma, readMap, writeMap } from '../src/forma';
 import { addChild } from '../src/edit';
 import { attached, findTopic, type RawTopic } from '../src/xmind';
@@ -18,6 +19,23 @@ async function walk(dir: FileSystemDirectoryHandle, path: string): Promise<FileS
   for (const p of parts) d = await d.getDirectoryHandle(p).catch(() => null as never);
   return d ? d.getFileHandle(name).catch(() => null) : null;
 }
+
+/**
+ * What the shell remembers, kept in sessionStorage with the folder handle left out (the private folder is fetched again by name).
+ * Used where the browser cannot revive a stored folder handle: Playwright's headless Chromium in CI ends its whole process (SIGTRAP)
+ * when the page reads one back from IndexedDB. Anywhere else the real IndexedDB path is tested.
+ */
+const standIn: Memory = {
+  async get<T>(k: string): Promise<T | undefined> {
+    const v = sessionStorage.getItem(`web:${k}`);
+    if (v === null) return undefined;
+    const j = JSON.parse(v) as { id?: string };
+    return (k === 'folder' ? { handle: await folder(), id: j.id } : j) as T;
+  },
+  async set(k: string, v: unknown): Promise<void> {
+    sessionStorage.setItem(`web:${k}`, JSON.stringify(k === 'folder' ? { id: (v as { id: string }).id } : v));
+  },
+};
 
 const api = {
   app: null as WebApp | null,
@@ -92,10 +110,10 @@ const api = {
   sheets(bytes: number[]): string { return JSON.stringify(readMap(new Uint8Array(bytes)).sheets); },
   /** How many saves the file's id chain remembers (more after each save). */
   saves(bytes: number[]): number { return savesOf(readMap(new Uint8Array(bytes))).length; },
-  start(phone: boolean): Promise<void> {
+  start(phone: boolean, memory = false): Promise<void> {
     const root = document.getElementById('app')!;
     root.replaceChildren();
-    this.app = new WebApp(root, { pick: folder as never, phone });
+    this.app = new WebApp(root, { pick: folder as never, phone, memory: memory ? standIn : undefined });
     return this.app.start();
   },
   /** Every map topic title drawn now. */

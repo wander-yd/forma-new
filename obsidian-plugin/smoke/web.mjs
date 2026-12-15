@@ -36,6 +36,9 @@ const fails = [];
 let checks = 0;
 const same = (got, want, what) => { checks++; const g = JSON.stringify(got), w = JSON.stringify(want); if (g !== w) fails.push(`${what}\n    got:  ${g}\n    want: ${w}`); };
 const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
+// Playwright's headless Chromium in CI ends its process when a page reads a stored folder handle back (see smoke/web.ts): there the shell's
+// memory is a stand-in. Everywhere else it is the real IndexedDB.
+const standIn = !!process.env.CI;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Waits until [f] (run in the page) is truthy; the test fails (not hangs) after [ms]. */
 const until = async (page, f, arg, what, ms = 8000) => { try { await page.waitForFunction(f, arg, { timeout: ms }); return true; } catch { fails.push(`${what} (waited ${ms} ms)`); checks++; return false; } };
@@ -65,7 +68,7 @@ const part = async (name, run) => {
 await part('web desktop', async () => {
   const page = await open(false);
   await page.evaluate(() => web.put('Home.forma', web.sample(['A', 'B'])).then(() => web.put('notes/Trip.forma', web.sample(['T1']))));
-  await page.evaluate(() => web.start(false));
+  await page.evaluate((s) => web.start(false, s), standIn);
   ok(await page.locator('.fw-empty').isVisible(), 'desktop: no folder yet, the page says to open one');
   ok(/Trial/.test(await page.locator('.fw-version').textContent()), 'desktop: the page says it is a trial, with the version');
   await page.click('.fw-open-btn'); // (the picker is the browser's private folder here)
@@ -105,7 +108,7 @@ await part('web desktop', async () => {
   await page.reload();
   await page.waitForFunction(() => 'web' in window);
   step('start after reload');
-  await page.evaluate(() => web.start(false));
+  await page.evaluate((s) => web.start(false, s), standIn);
   step('started');
   await until(page, () => web.drawn().includes('Child'), null, 'desktop: after a reload the same space is open again, with the edit');
 
@@ -180,7 +183,7 @@ await part('web desktop', async () => {
 await part('web phone', async () => {
   const page = await open(true);
   await page.evaluate(() => web.put('Home.forma', web.sample(['A', 'B'])).then(() => web.put('notes/Trip.forma', web.sample(['T1']))));
-  await page.evaluate(() => web.start(true));
+  await page.evaluate((s) => web.start(true, s), standIn);
   await page.tap('.fw-open-btn');
   await until(page, () => document.querySelectorAll('.fw-row').length >= 3, null, 'phone: the list shows the folder');
   ok(await page.evaluate(() => getComputedStyle(document.querySelector('.fw-aside')).display !== 'none' && document.querySelector('.fw-aside').getBoundingClientRect().width >= window.innerWidth - 2), 'phone: the list covers the page');

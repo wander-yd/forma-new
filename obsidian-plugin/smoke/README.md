@@ -72,5 +72,5 @@ same folder handle API as a folder a person picks; Playwright cannot use the sys
 (OPFS needs a secure context). Real mouse and touch input: open a folder, open a space, type a Node and have it saved, the right-click menu with a sub menu,
 a reload that brings the same space back, a Syncthing conflict copy merged and removed, a file changed elsewhere read in, a half-written file refused and
 the last good version restored, a link into a folder not looked at yet, an edit and its undo leaving the same saved content, and a phone-sized page
-(list over the map, 44 px touch areas, the menu by tap). `smoke/web.ts` is the page side; `SMOKE_SHOT=<file.png>` saves a screenshot of the phone page.
+(list over the map, 44 px touch areas, the menu by tap). `smoke/web.ts` is the page side (in CI the shell's memory of the folder is a stand-in, because Playwright's headless Chromium there ends its whole process when a page reads a stored folder handle back from IndexedDB; run locally, the real IndexedDB path is used); `SMOKE_SHOT=<file.png>` saves a screenshot of the phone page.
 `npm run smoke` runs it beside the other smoke tests.

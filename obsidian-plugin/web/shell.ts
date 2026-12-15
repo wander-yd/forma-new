@@ -16,7 +16,7 @@ import { installDomHelpers } from '../src/planner/dom';
 import { BrowserFiles, type DirLike } from './files';
 import { setIcon } from './icons';
 import { pressed } from './keys';
-import { kvGet, kvSet } from './kv';
+import { deviceMemory, type Memory } from './kv';
 import { showMenu } from './menu';
 import { lastReadable } from './versions';
 import { WebVault, webLinks } from './vault';
@@ -37,6 +37,8 @@ export interface WebAppOptions {
   pick?: () => Promise<DirLike>;
   /** A phone: touch and a narrow page. Decided from the page when left out. */
   phone?: boolean;
+  /** Where the folder and the open file are remembered. This device's IndexedDB when left out; a test gives its own. */
+  memory?: Memory;
 }
 
 export class WebApp {
@@ -67,9 +69,11 @@ export class WebApp {
   private stopChanges: (() => void) | null = null;
   private readonly front = new Set<() => void>();
   private readonly restyle = new Set<() => void>();
+  private readonly memory: Memory;
 
   constructor(private readonly root: HTMLElement, private readonly options: WebAppOptions = {}) {
     installDomHelpers();
+    this.memory = options.memory ?? deviceMemory;
     this.doc = root.ownerDocument;
     const win = this.doc.defaultView ?? window;
     this.phone = options.phone ?? (win.matchMedia('(pointer: coarse)').matches && Math.min(win.innerWidth, win.innerHeight) < 800);
@@ -154,13 +158,13 @@ export class WebApp {
 
   /** Opens the folder and file this device remembers, if the browser still lets the page use it. */
   async start(): Promise<void> {
-    const saved = await kvGet<Remembered>('folder');
+    const saved = await this.memory.get<Remembered>('folder');
     if (!saved) return;
     const h = saved.handle as DirLike & { queryPermission?(o: { mode: string }): Promise<string> };
     const state = h.queryPermission ? await h.queryPermission({ mode: 'readwrite' }).catch(() => 'prompt') : 'granted';
     if (state === 'granted') {
       await this.useFolder(saved.handle, saved.id);
-      const last = await kvGet<string>('last:' + saved.id);
+      const last = await this.memory.get<string>('last:' + saved.id);
       if (last && (await this.files?.stat(last))) await this.openFile(last);
       return;
     }
@@ -175,7 +179,7 @@ export class WebApp {
         const granted = h.queryPermission ? await (h as unknown as { requestPermission(o: { mode: string }): Promise<string> }).requestPermission({ mode: 'readwrite' }).catch(() => 'denied') : 'granted';
         if (granted !== 'granted') { this.notice('The folder was not allowed.'); return; }
         await this.useFolder(saved.handle, saved.id);
-        const last = await kvGet<string>('last:' + saved.id);
+        const last = await this.memory.get<string>('last:' + saved.id);
         if (last && (await this.files?.stat(last))) await this.openFile(last);
       })();
     });
@@ -193,10 +197,10 @@ export class WebApp {
       return;
     }
     // The same folder picked again keeps its id (the versions this device kept and the view positions are filed under it).
-    const saved = await kvGet<Remembered>('folder');
+    const saved = await this.memory.get<Remembered>('folder');
     const same = saved ? await (dir as DirLike & { isSameEntry?(o: unknown): Promise<boolean> }).isSameEntry?.(saved.handle).catch(() => false) : false;
     const id = same && saved ? saved.id : Math.random().toString(36).slice(2, 10);
-    await kvSet('folder', { handle: dir, id } satisfies Remembered);
+    await this.memory.set('folder', { handle: dir, id } satisfies Remembered);
     await this.useFolder(dir, id);
   }
 
@@ -297,7 +301,7 @@ export class WebApp {
     if (seq !== this.openSeq) return; // another file was asked for while this one loaded: it is the one shown now
     if (anchor) this.screen!.lookAt(`#^${anchor}`);
     this.root.classList.remove('fw-list-open');
-    void kvSet('last:' + this.folderId, path);
+    void this.memory.set('last:' + this.folderId, path);
     await this.renderList();
     this.startPolling();
   }
