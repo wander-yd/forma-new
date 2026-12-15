@@ -607,7 +607,7 @@ body {
 .fsb .fs-subfolded { display: block; padding: 0; border: 0; background: none; box-shadow: none; height: auto; color: var(--forma-text-muted); font-size: 11px; cursor: pointer; }
 .fsb .fs-sublist button.fs-subfolded { padding: 0; }
 /* The "+N" that ends a long list of tasks (SUB_ROW_LIMIT in sprint/cards.ts): it shows the rest. */
-.fsb .fs-submore { display: block; padding: 0; border: 0; background: none; box-shadow: none; height: auto; color: var(--forma-text-muted); font-size: 11px; cursor: pointer; }
+.fsb .fs-submore { display: block; margin-top: 4px; padding: 0; border: 0; background: none; box-shadow: none; height: auto; color: var(--forma-text-muted); font-size: 11px; cursor: pointer; }
 .fsb .fs-sublist button.fs-submore { padding: 0; }
 .fs-card[data-status=done] .fs-title { text-decoration: line-through; color: var(--forma-text-muted); }
 @media (pointer: coarse) { /* a finger: the tick and the arrow get a 44 px touch area without growing the row */

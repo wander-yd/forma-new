@@ -17,7 +17,7 @@ import { fieldShown } from '../board/display';
 import { addSubtask } from '../board/objectcards';
 import { parentOf } from '../edit';
 import { type CardEditorEffects, openCardEditor } from '../space/cardeditor';
-import { canNestInSprint, canTakeOutSubtask, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
+import { canNestInSprint, canTakeOutSubtask, cardIdOf, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
 import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
@@ -542,8 +542,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   /** A task is added to, or let go on, [id]: its card shows the whole list, so the task is not hidden behind a "+N". */
   private showWholeList(id: string): void {
-    const card = this.itemEl(id)?.closest<HTMLElement>('[data-scard]')?.dataset.scard ?? id;
-    this.subAll.add(card);
+    // From the file, not the page: the task may not be drawn (its list closed or cut).
+    const boxId = this.cards.get(id) ?? this.subsShown.get(id), sprint = boxId ? this.boxes.get(boxId)?.sprint.id : undefined, sheet = this.host.doc?.sheets[0];
+    const card = sprint && sheet ? cardIdOf(sheet, id, sprint) : null;
+    if (card) this.subAll.add(card);
   }
 
   /** Card or subtask [id] let go on [onto] after resting there: its last subtask now, as one undo step. */
