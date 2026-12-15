@@ -65,7 +65,7 @@ The repo copies are the source of truth (Claude artifacts are reading copies for
 | [docs/design/note-editor.md](docs/design/note-editor.md) | Decided, in progress (PR 4 done; next: PR 5 or 8) |
 | [docs/design/attachments.md](docs/design/attachments.md) | Waiting on the owner's answers |
 | [docs/design/free-attachments.md](docs/design/free-attachments.md) | Decided 2026-12-15: pictures and files straight on the Forma space (no note box), PRs F1-F5. F1 (free picture) in PR 165. Next: F2 and F4 after go. |
-| [docs/design/file-sync.md](docs/design/file-sync.md) | Decided 2026-12-15: one document per file (tabs and pop-outs), compare disk before save, reload on outside change, merge when both devices changed (Syncthing). Rules FS1-FS16; PRs N4, N5, N5b. N4 (one shared document per file, `src/store/`) and N5 (reload, compare before save, conflict copy) built. Next: N5b. |
+| [docs/design/file-sync.md](docs/design/file-sync.md) | Decided 2026-12-15: one document per file (tabs and pop-outs), compare disk before save, reload on outside change, merge when both devices changed (Syncthing). Rules FS1-FS16; PRs N4, N5, N5b. N4 (one shared document per file, `src/store/`), N5 (reload, compare before save) and N5b (merge, Syncthing conflict copies, read-only copies) built. |
 | [docs/design/kanban.md](docs/design/kanban.md) | Desktop file Board shipped in 0.4.5 (#63); the whole-file Board tab was deleted 2026-12-15 (history only) |
 | [Object-level Kanban](docs/design/kanban-per-object.md) | In-place design, acceptance criteria and PR sequence. Check progress for the active phase. |
 | [docs/design/internal-links.md](docs/design/internal-links.md) | Decided 2026-12-14 (note editor PR 8). Next: PR 8a after go. |

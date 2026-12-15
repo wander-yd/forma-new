@@ -111,7 +111,7 @@ for (const f of all) for (const d of deps(f)) assert.ok(!/\.test$|\/smoke\//.tes
 // calculates also shows up as a difference: regenerate to put it on the list. A calculation file in board/ does not
 // know Sprint (the Sprint rules read the board's, never the other way round; the one field they share is
 // src/sprintboxkey.ts).
-const PAGE = /\b(?:document|window|HTMLElement|HTMLInputElement|SVGElement|createElement|createElementNS|createEl|createDiv|createSpan|addEventListener|ownerDocument|innerHTML|appendChild|setIcon|requestAnimationFrame|localStorage|navigator|getComputedStyle|DOMParser|Notice|Platform)\b/;
+const PAGE = /\b(?:document|window|HTMLElement|HTMLInputElement|SVGElement|createElement|createElementNS|createEl|createDiv|createSpan|addEventListener|ownerDocument|innerHTML|appendChild|setIcon|requestAnimationFrame|localStorage|navigator|getComputedStyle|DOMParser|Notice|Platform|indexedDB)\b/;
 const resolve = (f: string, spec: string): string => { const t = target(f, spec); return all.includes(`${t}.ts`) ? `${t}.ts` : all.includes(`${t}/index.ts`) ? `${t}/index.ts` : t; };
 const runtimeDeps = (f: string): string[] => deps(f).filter((d) => d.spec.startsWith('.') && !d.typeOnly).map((d) => resolve(f, d.spec));
 /** The files that only calculate, found from the sources (never the engine in core/, which is allowed anyway). */
@@ -151,7 +151,7 @@ const CALC = computeCalc();
   for (const f of CALC.filter((x) => x.startsWith('src/board/'))) for (const to of runtimeDeps(f)) assert.ok(!inDir(to, 'src/sprint'), `${f} imports ${to}: board calculations do not know Sprint`);
   // The anchor: files that must stay calculation files. Regenerating the list cannot drop them (a page use in one of
   // them is a real violation, not a list change): move that part to a screen file instead.
-  for (const known of ['src/board/model.ts', 'src/board/projection.ts', 'src/sprint/model.ts', 'src/sprint/master.ts', 'src/edit.ts', 'src/forma.ts', 'src/xmind.ts', 'src/note/parse.ts', 'src/note/write.ts', 'src/note/model.ts', 'src/placement.ts', 'src/store/mapstore.ts', 'src/store/registry.ts']) assert.ok(CALC.includes(known), `${known} must stay a calculation file (no page, no Obsidian at run time, imports only calculation files)`);
+  for (const known of ['src/board/model.ts', 'src/board/projection.ts', 'src/sprint/model.ts', 'src/sprint/master.ts', 'src/edit.ts', 'src/forma.ts', 'src/xmind.ts', 'src/note/parse.ts', 'src/note/write.ts', 'src/note/model.ts', 'src/placement.ts', 'src/store/mapstore.ts', 'src/store/registry.ts', 'src/store/merge.ts', 'src/store/saves.ts']) assert.ok(CALC.includes(known), `${known} must stay a calculation file (no page, no Obsidian at run time, imports only calculation files)`);
   // A board file that is not a calculation file may use Sprint only if it is a screen: a new one that imports Sprint
   // is a calculation file (and so under its rules) or is named here.
   for (const f of under('board')) {

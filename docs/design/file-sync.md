@@ -1,6 +1,6 @@
 # 安全保存和同步：每个文件一份文档（N3）
 
-**状态（2026-12-15）：已决定。N4（每个文件一份文档，FS1-FS4）和 N5（外面改了就重读、保存前先比较、安全退路，FS5-FS11）已写好，见 §10。** Andrew 的选择：手机和电脑都改了同一张图时，**自动合并成一张图**（见 §7）。下一步：N5b（合并）。
+**状态（2026-12-15）：已决定，已写完。N4（每个文件一份文档，FS1-FS4）、N5（外面改了就重读、保存前先比较，FS5-FS11）和 N5b（两边都改了就合并、收 Syncthing 的冲突副本、冲突副本只读，§7、FS12、FS13、FS16）都写好了，见 §10。** Andrew 的选择：手机和电脑都改了同一张图时，**自动合并成一张图**（见 §7）。
 
 > 以仓库里这份文件为准。来源：2026-12-15 和成熟插件（Excalidraw 插件、obsidian-kanban、tldraw）的对比评审里的发现 1、2（报告是项目文件，不在仓库里）；[架构](../architecture.md)；[代码架构](code-architecture.md)；独立 App 评估（同样是项目文件，见 §9）。
 
@@ -225,11 +225,24 @@ N4、N5、N5b 和 N7 都改 `view.ts`、`viewhost.ts`：同一时间只有一个
 - 正在打字：新版本先等着，打完（`finishEditing` 变成空）再检查，打的字按“这边有改动”处理，不丢（FS11）。
 - 测试：`src/store/sync.test.ts`（假的文件接口模拟 Syncthing 换文件），smoke 的 `newer file from another device (desktop)`。
 
+### N5b 做了什么（2026-12-15）
+
+- 合并：`src/store/merge.ts` 的 `mergeMaps(底稿, 我的, 别人的, 后改的)`，纯计算，按 §7 的表格每个 Node 每一项三方比较；`src/store/merge.test.ts` 每条规则一个测试。两边在同一个地方各加了 Node：两个都留，各自在自己那边的位置（排在它后面那个 Node 的前面）。一边删了、另一边在它下面改了东西：整棵子树留下，只有最上面那个算冲突。没有底稿：后改的那份加上另一份才有的 Node（放在它那一列的最后），算冲突。
+- 保存编号链：`src/store/saves.ts`。每次保存 `.forma` 时 `forma.json` 的 `saves` 前面加一个新的随机编号，最多 20 个；合并后两条链交替并在一起。`.xmind` 没有链。
+- 本机存的版本：`src/obsidian/versions.ts`（`DeviceVersions`，IndexedDB，库名 `forma-versions-<vault 名>`，不在 vault 里）。每张图最近 5 个版本，30 天没动过的删掉，总共超过 50 MB 时从最旧的删。打不开 IndexedDB 就只存在内存里（这次打开期间有效）。存的是：打开时读到的、自己写的、从外面读到的。
+- 底稿：两条链里都有、本机又存着的最新那个编号。没有的话：别人那份或最后读到的那份没有编号（`.xmind`、N5b 之前存的文件）就用最后从文件读到的版本；否则当作没有底稿。Syncthing 的冲突副本从不拿“最后读到的版本”当底稿（那是正式文件，不是两边共有的）。
+- “后改的”：我的 = 这边最后一次改动的时间，别人的 = 文件的修改时间（`Files.modified`）；一样算别人的。Syncthing 冲突副本：副本的修改时间和正式文件（或这边的改动）比。
+- N5 的退路换成合并：保存被拦下（或检查时后面还排着保存）就合并，画面换成合并后的图，马上写进文件，撤销清空，提示一句。有冲突时，输的那一边整份写成 `<图名> (conflict 2026-12-15 1312).forma`，提示里说哪几个 Node 和副本名字。排着的旧保存作废（它们的改动已经在合并后的图里，所以不算保存失败；Quick capture 撞上时也照常成功）。
+- Syncthing 的冲突副本（FS12、FS13）：`<名字>.sync-conflict-<日期>-<时间>-<设备>.<扩展名>`。地图开着时 vault 的 `create` 到达就合并进去（`MapStores.changedOutside` → `FileSaver.takeIn`）；地图关着时，下次打开时看同一个文件夹（`Files.list`）。合并干净 → 副本进回收站（`Files.trash`：Obsidian 1.6.6 起按 Obsidian 的回收站设置，更早的版本进系统回收站），提示一句。有冲突 → 副本留着；如果是副本赢了，正式文件原来的版本另写一份 Forma 自己的冲突副本。
+- 冲突副本只读（FS16）：Syncthing 的和 Forma 自己的副本打开时用 `ReadOnlySaver`，不保存，第一次改动时提示一次，地图顶上一行字 “This is a conflict copy. Changes here are not saved.”（`.forma-copy-bar`）。
+- 测试：`src/store/sync.test.ts`（N5 的测试改成合并的结果，加了“后改的赢、另一边进副本”），`src/store/conflicts.test.ts`（编号链、用链找底稿：电脑加的 X 被手机删了就不会回来、没有共有底稿、Syncthing 冲突副本干净合并和有冲突、地图关着时留下的副本、只读）。smoke：`newer file from another device (desktop)` 改成合并，加了 Syncthing 副本合并；新的 `conflict copy opens read-only (desktop)`。
+
 ### 怎么在设备上试（N5、N5b）
 
 1. 电脑开着图，手机上加一个 Node，等 Syncthing 同步：电脑上出现这个 Node，画面不跳，没有冲突副本。
 2. 同样，但电脑上同时在打字：打完以后两边的都在。
-3. 手机断网，两边都改（手机加 Node，电脑移动一个分支），手机联网：N5 时多一份副本、有提示；N5b 时合并成一张图，副本进回收站。
+3. 手机断网，两边都改（手机加 Node，电脑移动一个分支），手机联网：合并成一张图，Syncthing 的冲突副本进回收站，有提示。
+6. 两边改同一个 Node 的标题（手机断网改，电脑改，手机联网）：留后改的那个，另一个在冲突副本里，提示里有 Node 名字；打开副本时顶上写着“conflict copy”，在里面改不会保存。
 4. Android 上：Forma 开着图，电脑改了，切到别的 App 再切回来：手机上是新的。
 5. 同一张图开在一个标签页和一个弹出窗口：两边一致，关掉弹出窗口不丢改动。
 

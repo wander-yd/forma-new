@@ -606,7 +606,7 @@ const map = {
    * Opens Map.forma again in a second tab, on the right half of the page (the first tab takes the left half), as
    * Obsidian does for a split or a pop-out window: the same plugin, so the same document (docs/design/file-sync.md).
    */
-  async openSecondTab(): Promise<void> {
+  async openSecondTab(path = 'Map.forma'): Promise<void> {
     second = new XmindView(leaf as never, stores);
     const s = second as unknown as FileView;
     v.containerEl.style.right = '50%';
@@ -614,7 +614,7 @@ const map = {
     s.contentEl.style.height = '100%';
     document.body.appendChild(s.containerEl);
     await second.onOpen();
-    s.file = new TFile('Map.forma') as never;
+    s.file = new TFile(path) as never;
     await second.onLoadFile(s.file as never);
     // The first tab is half as wide now: it fits the map again, as a resized tab does.
     (v.viewport as Viewport).unfit();
@@ -655,6 +655,24 @@ const map = {
     vault.files.set('Map.forma', writeMap(d, 'forma'));
     if (event) stores.changedOutside('Map.forma');
   },
+  /**
+   * What Syncthing does when both devices saved: the file at Map.forma stays, and the other version arrives beside it
+   * as a conflict copy ([title] renamed [to] in it, from the file as it is now). Returns the copy's path.
+   */
+  syncCopy(title: string, to: string): string {
+    const d = readMap(vault.files.get('Map.forma')!);
+    const t = findTopic(d.sheets[0].rootTopic, idOf(title));
+    if (!t) throw new Error(`no topic ${title}`);
+    t.title = to;
+    const copy = 'Map.sync-conflict-20261215-131300-ABCDEFG.forma';
+    vault.files.set(copy, writeMap(d, 'forma'));
+    stores.changedOutside(copy);
+    return copy;
+  },
+  /** Copies a vault file (as a person or another app would). */
+  copyFile(from: string, to: string): void { vault.files.set(to, vault.files.get(from)!.slice()); },
+  /** The line at the top of the second tab (a conflict copy says it is not saved), or ''. */
+  secondTabBar: (): string => (second as unknown as FileView | null)?.contentEl.querySelector('.forma-copy-bar')?.textContent ?? '',
   /** The titles in the vault's file [path] (Map.forma when left out), in order. */
   fileTitles(path = 'Map.forma'): string[] {
     const out: string[] = [];
