@@ -62,6 +62,7 @@ import { Editing } from './space/editing';
 import { Gestures } from './space/gestures';
 import { NodeDrag } from './space/nodedrag';
 import { WidthDrag } from './space/widthdrag';
+import { TitlePictures } from './space/titlepictures';
 import { SpaceObjects } from './space/objects/registry';
 import { NoteBoxes } from './space/objects/notes';
 import { FreeFiles } from './space/objects/files';
@@ -419,6 +420,16 @@ export class MapScreen {
     timers: window,
   });
 
+  /** The pictures written in Node titles: picked, and resized by their handles (space/titlepictures.ts). */
+  private readonly titlePictures = new TitlePictures({
+    host: this.host,
+    boxes: () => this.boxes,
+    scale: () => this.scale,
+    mobile: () => this.shell.platform.isPhone,
+    render: () => this.render(),
+    timers: window,
+  });
+
   /** Nodes lifted and dropped: the preview and the move (space/nodedrag.ts). */
   private readonly nodeDrag = new NodeDrag({
     host: this.host,
@@ -456,7 +467,7 @@ export class MapScreen {
     targets: {
       typing: typingIn,
       textBox: (t) => t instanceof HTMLTextAreaElement,
-      inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || backlinkBadgeUnder(t) !== null,
+      inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || this.titlePictures.ownsPress(t) || backlinkBadgeUnder(t) !== null,
       object: (t) => this.objects.tapAt(t),
       link: linkUnder,
       play: playUnder,
@@ -545,6 +556,7 @@ export class MapScreen {
     el.appendChild(this.svg);
 
     // The pointers on the map (space/gestures.ts).
+    this.listen(el, 'pointerdown', (e) => this.titlePictures.pressAnywhere(e), { capture: true });
     this.listen(el, 'pointerdown', (e) => this.gestures.down(e));
     this.listen(el, 'pointermove', (e) => this.gestures.move(e));
     this.listen(el, 'pointerup', (e) => this.gestures.up(e));
@@ -1417,6 +1429,7 @@ export class MapScreen {
     objects: this.objects,
     pinned: () => this.widthDrag.pinned,
     pictures: this.pictures,
+    titlePictures: this.titlePictures,
     probe: (target) => this.probe(target),
     lookAgain: () => this.pictures.missing.clear(),
     showView: () => this.setNoteView(),

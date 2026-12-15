@@ -1159,4 +1159,132 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     same(await m(() => map.clipboard()), 'keep', '…and the clipboard is left alone');
     await page.close();
   });
+
+  // Resizing the pictures among the words of a Node's title: click a picture, drag a corner; the size is written into the
+  // title's ![[pic|WxH]], one undo step; several picked together scale by one ratio; the map does not move.
+  await part('resize pictures in Node titles (desktop)', async () => {
+    const ctx = await open(false);
+    const { page, m } = ctx;
+    await m((png) => { map.vaultPut('Attachments/pic.png', png); map.vaultPut('Attachments/pic2.png', png); }, [...makePng(200, 100, [200, 70, 70])]);
+    await m(() => map.addFloating([
+      { id: 'one', title: 'photo![[pic.png|200x100]]', position: { x: 300, y: 100 } },
+      { id: 'two', title: '![[pic.png|200x100]]\nand\n![[pic2.png|120x60]]', position: { x: 300, y: 500 } },
+    ]));
+    await m(() => map.look(-100, -50, 1));
+    const settle = () => page.waitForTimeout(450);
+    await settle();
+    const drawn = (id) => m(() => map.titlePictures()).then((l) => l.filter((p) => p.id === id));
+    const topic = (id) => m(([i]) => map.topicOf(i), [id]);
+    const drag = async (from, to, steps = 8) => {
+      await page.mouse.move(from.x, from.y); await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps });
+      await page.mouse.up(); await settle();
+    };
+    same(await m(() => map.titleHandle('se')), null, 'no handles before a picture is picked');
+
+    // A click on the picture picks it: four corners and a box; the map does not move.
+    const v0 = await m(() => map.viewport());
+    const [p1] = await drawn('one');
+    await page.mouse.click(p1.x, p1.y); await settle();
+    for (const g of ['nw', 'ne', 'sw', 'se']) ok(await m(([k]) => map.titleHandle(k), [g]) !== null, `the ${g} corner handle shows`);
+    same(await m(() => map.titleHandle('e')), null, 'no round handle with a mouse');
+    same(await m(() => map.titleFrames()), 1, 'a box is drawn around the picture');
+    same(await m(() => map.viewport()), v0, 'picking does not move the map');
+
+    // Drag the bottom-right corner 50 wider: the shape is kept, the line says so, one undo step puts it back.
+    const se = await m(() => map.titleHandle('se'));
+    await drag(se, { x: se.x + 50, y: se.y }, 6);
+    same((await topic('one')).title, 'photo![[pic.png|250x125]]', 'the corner dragged 50 wider writes 250x125 into the title');
+    same((await topic('one')).customWidth, null, '…no wider Node is needed');
+    const [after] = await drawn('one');
+    same([after.w, after.h], [250, 125], 'drawn at the new size');
+    same(await m(() => map.viewport()), v0, 'resizing does not move the map');
+    same(await m(() => map.selectedIds()), ['one'], 'the Node stays selected');
+    await m(() => map.undo()); await settle();
+    same((await topic('one')).title, 'photo![[pic.png|200x100]]', 'one undo brings the old size back');
+
+    // Far beyond the Node's width: the Node grows wider with it (and goes back with the undo).
+    const se2 = await m(() => map.titleHandle('se'));
+    await drag(se2, { x: se2.x + 250, y: se2.y }, 10);
+    same((await topic('one')).title, 'photo![[pic.png|450x225]]', 'dragged far: 450 wide');
+    same((await topic('one')).customWidth, 474, '…and the Node is as wide as the picture and its paddings');
+    same((await drawn('one'))[0].w, 450, 'drawn at 450, not held to the old width');
+    await m(() => map.undo()); await settle();
+    same(await topic('one'), { title: 'photo![[pic.png|200x100]]', customWidth: null }, 'one undo takes back the size and the width');
+
+    // Escape in the middle of a drag, and a tap on a handle, write nothing.
+    const se3 = await m(() => map.titleHandle('se'));
+    await page.mouse.move(se3.x, se3.y); await page.mouse.down();
+    await page.mouse.move(se3.x + 60, se3.y, { steps: 5 });
+    await page.waitForTimeout(100);
+    same((await drawn('one'))[0].w, 260, 'while dragging the picture follows the pointer');
+    await page.keyboard.press('Escape'); await page.mouse.up(); await settle();
+    same((await topic('one')).title, 'photo![[pic.png|200x100]]', 'Escape puts it back');
+    same((await drawn('one'))[0].w, 200, '…also on the screen');
+    const se4 = await m(() => map.titleHandle('se'));
+    await page.mouse.click(se4.x, se4.y); await settle();
+    same((await topic('one')).title, 'photo![[pic.png|200x100]]', 'a tap on a handle changes nothing');
+
+    // The top-left corner pulled outwards, and in a tiny picture the least width.
+    const nw = await m(() => map.titleHandle('nw'));
+    await drag(nw, { x: nw.x - 50, y: nw.y }, 6);
+    same((await topic('one')).title, 'photo![[pic.png|250x125]]', 'the top-left corner pulled 50 outwards: 250x125');
+    await m(() => map.undo()); await settle();
+    const se5 = await m(() => map.titleHandle('se'));
+    await drag(se5, { x: se5.x - 400, y: se5.y }, 8);
+    same((await topic('one')).title, 'photo![[pic.png|24x12]]', 'dragged very small: stops at 24 wide');
+    await m(() => map.undo()); await settle();
+
+    // Pressing elsewhere lets go of the pick.
+    await page.mouse.click(700, 60); await settle();
+    same(await m(() => map.titleHandle('se')), null, 'a click elsewhere: no handles');
+
+    // A pick does not outlive its selection: picking, then selecting another Node by key and back, shows no handles.
+    await page.mouse.click(p1.x, p1.y); await settle();
+    ok(await m(() => map.titleHandle('se')) !== null, 'picked again');
+    await m(() => map.selectIds(['two'])); await settle();
+    await m(() => map.selectIds(['one'])); await settle();
+    same(await m(() => map.titleHandle('se')), null, 'selected again without a click on the picture: no handles');
+    await page.mouse.click(700, 60); await settle();
+
+    // Two pictures of one Node, picked together (Ctrl): one dashed box, one ratio, one undo step.
+    const [a, b] = await drawn('two');
+    await page.mouse.click(a.x, a.y); await settle();
+    await page.keyboard.down('Control'); await page.mouse.click(b.x, b.y); await page.keyboard.up('Control'); await settle();
+    same(await m(() => map.titleFrames()), 1, 'two picked: one box around both');
+    const gse = await m(() => map.titleHandle('se'));
+    const before = await topic('two');
+    await drag(gse, { x: gse.x + 40, y: gse.y }, 6);
+    const t = (await topic('two')).title;
+    ok(/^!\[\[pic\.png\|2[0-9]{2}x1[0-9]{2}\]\]\nand\n!\[\[pic2\.png\|1[0-9]{2}x[0-9]{2}\]\]$/.test(t), `both pictures are written, the words kept (${JSON.stringify(t)})`);
+    const w1 = Number(/pic\.png\|(\d+)x/.exec(t)[1]), w2 = Number(/pic2\.png\|(\d+)x/.exec(t)[1]);
+    ok(Math.abs(w1 / 200 - w2 / 120) < 0.02, `the same ratio for both (${w1}/200 and ${w2}/120)`);
+    await m(() => map.undo()); await settle();
+    same(await topic('two'), before, 'one undo for both');
+    await page.close();
+  });
+
+  await part('resize pictures in Node titles (phone)', async () => {
+    const ctx = await open(true);
+    const { page, m } = ctx;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    await m((png) => { map.vaultPut('Attachments/pic.png', png); }, [...makePng(200, 100, [200, 70, 70])]);
+    await m(() => map.addFloating([{ id: 'one', title: 'photo![[pic.png|120x60]]', position: { x: 100, y: 100 } }]));
+    await m(() => map.look(-20, -50, 1));
+    const settle = () => page.waitForTimeout(450);
+    await settle();
+    const [p1] = await m(() => map.titlePictures());
+    await page.touchscreen.tap(p1.x, p1.y); await settle();
+    const h = await m(() => map.titleHandle('e'));
+    ok(h !== null && h.w >= 43, `phone: one round handle with a 44 px touch area (${h?.w})`);
+    same(await m(() => map.titleHandle('se')), null, 'phone: no corner handles');
+    await touch('touchStart', h);
+    for (let i = 1; i <= 6; i++) { await touch('touchMove', { x: h.x + (40 * i) / 6, y: h.y }); await page.waitForTimeout(16); }
+    await touch('touchEnd'); await settle();
+    same((await m(() => map.topicOf('one'))).title, 'photo![[pic.png|160x80]]', 'phone: a finger drag 40 wider writes 160x80');
+    await m(() => map.undo()); await settle();
+    same((await m(() => map.topicOf('one'))).title, 'photo![[pic.png|120x60]]', 'phone: one undo');
+    await page.close();
+  });
 }

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, attached } from '../xmind';
 import { noteText, textToNote } from './index';
 import { turnIntoMap, turnIntoNote } from '../paste';
-import { checkOf, lineRuns, titlePieces, titleRuns } from './titletext';
+import { checkOf, lineRuns, resizeTitlePictures, titlePictureCount, titlePieces, titleRuns } from './titletext';
 
 // ---------------------------------------------------------------- note -> map -> note is the same text
 
@@ -111,4 +111,20 @@ assert.deepEqual(titleRuns('**bold *both* b**')!.map((r) => r.marks), [['bold'],
   nodes.forEach(walk);
   assert.ok(all.includes('see ![[a.png|40x20]] here'), `the title keeps its picture (${JSON.stringify(all)})`);
   assert.ok(titlePieces('see ![[a.png|40x20]] here')!.some((p) => 'picture' in p));
+}
+
+// A picture in a title is written at a new size (resizing it on the map): only its size changes.
+{
+  assert.equal(titlePictureCount('a ![[a.png]] b ![[n.md]] ![[b.jpg|40]]\n| ![[c.png]] |\n![[d.png|9x9]]'), 3, 'counted in the order the layout draws them: notes and table rows are no pictures');
+  const sz = (...a: [number, number, number][]): Map<number, { w: number; h: number }> => new Map(a.map(([n, w, h]) => [n, { w, h }]));
+  assert.equal(resizeTitlePictures('node![[a.png|300x90]]', sz([0, 150, 45])), 'node![[a.png|150x45]]', 'the size in the line changes');
+  assert.equal(resizeTitlePictures('![[a.png]]', sz([0, 200, 100])), '![[a.png|200x100]]', 'a line with no size gets one');
+  assert.equal(resizeTitlePictures('![[a.png|40]]', sz([0, 80, 60])), '![[a.png|80x60]]', 'a width alone becomes both');
+  assert.equal(resizeTitlePictures('x ![[a.png|alias|40x20]] y', sz([0, 80, 40])), 'x ![[a.png|alias|80x40]] y', 'an alias stays');
+  assert.equal(resizeTitlePictures('a ![[a.png|10x10]] b ![[n.md]] ![[b.jpg|40x40]]\nlast ![[c.png|5x5]]', sz([1, 80, 80], [2, 7, 7])),
+    'a ![[a.png|10x10]] b ![[n.md]] ![[b.jpg|80x80]]\nlast ![[c.png|7x7]]', 'only the numbered pictures change, across lines, with the words and notes as they were');
+  assert.equal(resizeTitlePictures('| ![[a.png]] |', sz([0, 9, 9])), '| ![[a.png]] |', 'a table row is left alone');
+  const same = 'x ![[a.png|10x10]]';
+  assert.equal(resizeTitlePictures(same, new Map()), same, 'no sizes: the same title');
+  assert.deepEqual(titlePieces(resizeTitlePictures('x ![[a.png|10x10]]', sz([0, 30, 20]))), [{ text: 'x ' }, { picture: { target: 'a.png', width: 30, height: 20 } }], 'it reads back as the new size');
 }
