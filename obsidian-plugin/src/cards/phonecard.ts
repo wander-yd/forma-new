@@ -6,7 +6,7 @@ import { type SprintCard, subRows } from '../sprint/cards';
 import { phoneTag } from '../sprint/phonelist';
 import type { Status } from '../board/model';
 import { button, part } from './dom';
-import type { SubContext } from './sprintcard';
+import { type SubContext, count } from './sprintcard';
 import { fieldShown } from '../board/display';
 
 /** What a row of the list shows. */
@@ -71,7 +71,15 @@ export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: strin
   const card = drawPhoneRow(parent, {
     id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c, !subs || fieldShown(subs.display, 'priority')), tick, colour, folded: !!c.folded,
   });
-  if (subs && fieldShown(subs.display, 'subtasks')) drawPhoneSubs(parent, c, colour, subs);
+  if (subs && !c.folded && c.subs.length > 0 && fieldShown(subs.display, 'subtasks')) {
+    // The fold at the row's right end: a 44 px button that hides the card's whole list of tasks, or shows it again.
+    const folded = subs.display.folded.includes(c.topic.id);
+    const fold = button(card, folded ? '▸' : '▾', () => subs.hooks.foldCard(c.topic.id, !folded));
+    fold.className = 'fsp-fold';
+    fold.setAttribute('aria-expanded', String(!folded));
+    fold.setAttribute('aria-label', (folded ? 'Show the subtasks of ' : 'Fold the subtasks of ') + c.title);
+    drawPhoneSubs(parent, c, colour, subs);
+  }
   return card;
 }
 
@@ -82,6 +90,13 @@ export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: strin
  */
 function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: SubContext): void {
   for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded)) {
+    if (row.kind === 'folded') {
+      const line = button(parent, `▸ ${count(row.count)}`, () => ctx.hooks.foldCard(row.parent, false));
+      line.className = 'fsp-subfolded';
+      line.style.setProperty('--fs-pdepth', '1');
+      line.setAttribute('aria-expanded', 'false');
+      continue;
+    }
     if (row.kind === 'done') {
       const fold = button(parent, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => ctx.hooks.fold(row.parent));
       fold.className = 'fsp-subdone';

@@ -21,6 +21,8 @@ export interface SubContext {
     fold(parent: string): void;
     /** The arrow of task [id] was clicked. */
     open(id: string, open: boolean): void;
+    /** The ▸/▾ at the top right of card [id]: fold its whole list of tasks ([fold] true), or show it again. */
+    foldCard(id: string, fold: boolean): void;
   };
 }
 
@@ -46,7 +48,16 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
     plus.setAttribute('aria-label', 'Add ' + c.title);
     plus.title = 'Add to Sprint';
   }
-  if (subs && c.subs.length > 0 && shows('subtasks')) drawSubs(card, c, subs);
+  const listed = !!subs && !add && !c.folded && c.subs.length > 0 && shows('subtasks');
+  if (subs && listed) {
+    const folded = subs.display.folded.includes(c.topic.id);
+    const fold = button(top, folded ? '▸' : '▾', () => subs.hooks.foldCard(c.topic.id, !folded));
+    fold.className = 'fs-cardfold';
+    fold.setAttribute('aria-expanded', String(!folded));
+    fold.setAttribute('aria-label', (folded ? 'Show the subtasks of ' : 'Fold the subtasks of ') + c.title);
+    fold.title = folded ? 'Show the subtasks' : 'Fold the subtasks';
+  }
+  if (subs && listed) drawSubs(card, c, subs);
   const foot = part(card, 'fs-foot');
   if (c.priority && shows('priority')) priorityBadge(foot, c.priority);
   const where = [c.path, c.progress && shows('progress') ? progressText(c.progress) : ''].filter(Boolean).join(' · ');
@@ -55,10 +66,21 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
   return card;
 }
 
+/** "1 subtask", "3 subtasks". */
+export const count = (n: number): string => `${n} subtask${n === 1 ? '' : 's'}`;
+
 /** The tasks of card [c] under its title: an arrow where a task has tasks, a tick where it has none, and one "N done" line for each list's done ones. */
 function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
   const list = part(card, 'fs-sublist');
   for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded)) {
+    if (row.kind === 'folded') {
+      // The list folded by hand: one line that opens it again.
+      const line = button(list, `▸ ${count(row.count)}`, () => ctx.hooks.foldCard(row.parent, false));
+      line.className = 'fs-subfolded';
+      line.setAttribute('aria-expanded', 'false');
+      line.title = 'Show the subtasks';
+      continue;
+    }
     if (row.kind === 'done') {
       const fold = button(list, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => ctx.hooks.fold(row.parent));
       fold.className = 'fs-subdone';

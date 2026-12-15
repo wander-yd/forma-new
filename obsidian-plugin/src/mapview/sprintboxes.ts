@@ -224,6 +224,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
           this.host.setSprintBoxDisplay(box.topic.id, { doneOpen: now.includes(parent) ? now.filter((x) => x !== parent) : [...now, parent] });
         },
         open: (id, open) => { this.subOpen.set(id, open); this.fx.redraw(); },
+        // A card's whole list folded: its id in the file, like the "N done" line. Read at the click, like fold.
+        foldCard: (id, fold) => {
+          const now = boxInfo(box.topic)?.foldedCards ?? [];
+          this.host.setSprintBoxDisplay(box.topic.id, { foldedCards: fold ? [...now.filter((x) => x !== id), id] : now.filter((x) => x !== id) });
+        },
       },
     };
   }
