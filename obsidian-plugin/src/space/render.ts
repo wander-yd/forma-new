@@ -203,12 +203,12 @@ export class MapRender {
    */
   private drawSpans(g: SVGGElement, b: Box): void {
     const page = this.s.page, f = font(b.depth);
-    const plain = b.depth === 0 ? '#fff' : 'var(--text-normal)';
+    const plain = b.depth === 0 ? '#fff' : 'var(--forma-text-normal)';
     b.spans!.forEach((line, i) => {
       const top = b.y + f.padY + f.size * 1.3 * i;
       for (const sp of line) {
         const x = b.x + f.padX + sp.x;
-        const bar = sp.marks?.includes('highlight') ? 'var(--text-highlight-bg, rgba(255, 208, 0, 0.4))' : sp.marks?.includes('code') ? 'var(--code-background, rgba(128, 128, 128, 0.2))' : null;
+        const bar = sp.marks?.includes('highlight') ? 'var(--forma-text-highlight-bg)' : sp.marks?.includes('code') ? 'var(--forma-code-background)' : null;
         if (bar) {
           const r = page.createElementNS(SVG_NS, 'rect');
           r.setAttribute('x', `${x - 1}`);
@@ -227,7 +227,7 @@ export class MapRender {
         t.setAttribute('font-weight', `${sf.weight}`);
         if (sf.style !== 'normal') t.setAttribute('font-style', sf.style);
         t.setAttribute('font-family', sf.family);
-        t.setAttribute('fill', sp.href !== undefined && b.depth > 0 ? 'var(--link-color, var(--interactive-accent, #4a8cf0))' : plain);
+        t.setAttribute('fill', sp.href !== undefined && b.depth > 0 ? 'var(--forma-link-color)' : plain);
         const lines = [sp.marks?.includes('strike') ? 'line-through' : '', sp.marks?.includes('underline') || sp.href !== undefined ? 'underline' : ''].filter(Boolean);
         if (lines.length) t.setAttribute('text-decoration', lines.join(' '));
         t.textContent = sp.text;
@@ -278,7 +278,7 @@ export class MapRender {
       t.setAttribute('font-size', `${f.size}`);
       t.setAttribute('font-weight', `${f.weight}`);
       t.setAttribute('font-family', 'sans-serif');
-      t.setAttribute('fill', b.depth === 0 ? '#fff' : 'var(--text-normal)');
+      t.setAttribute('fill', b.depth === 0 ? '#fff' : 'var(--forma-text-normal)');
       t.textContent = line;
       g.appendChild(t);
     });
@@ -314,7 +314,7 @@ export class MapRender {
       circle.setAttribute('cx', `${fb.cx}`);
       circle.setAttribute('cy', `${fb.cy}`);
       circle.setAttribute('r', `${fb.r}`);
-      circle.setAttribute('fill', 'var(--background-primary)');
+      circle.setAttribute('fill', 'var(--forma-background-primary)');
       circle.setAttribute('stroke', colour);
       circle.setAttribute('stroke-width', '1');
       g.appendChild(circle);

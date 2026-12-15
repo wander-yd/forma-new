@@ -170,10 +170,7 @@ const OBSIDIAN_RUNTIME = [
   'src/obsidian/capturepanel.ts',
   'src/obsidian/clipboard-dump.ts',
   'src/obsidian/daywheel.ts',
-  'src/obsidian/endsprintmodal.ts',
   'src/obsidian/files.ts',
-  'src/obsidian/largefiles.ts',
-  'src/obsidian/sprintmodal.ts',
   'src/planner/settings.ts',
   'src/view.ts',
 ].sort();

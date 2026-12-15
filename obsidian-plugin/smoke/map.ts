@@ -20,13 +20,18 @@ import { ObsidianFiles } from '../src/obsidian/files';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
-  const d = openModals[openModals.length - 1];
-  const input = d?.contentEl.querySelector('input');
+  const d = plainDialogs().pop();
+  const input = d?.querySelector('input');
   if (!d || !input) return null;
   input.value = query;
   input.dispatchEvent(new Event('input'));
   return { input, rows: [...(input.nextElementSibling?.children ?? [])] as HTMLElement[] };
 }
+
+/** The content elements of the plain-page dialogs (src/ui/dialog.ts) open now, oldest first. */
+function plainDialogs(): HTMLElement[] { return [...document.querySelectorAll<HTMLElement>('.forma-dialog .modal-content')]; }
+/** The newest dialog's content element: a plain one, or else a fake Obsidian window's (the quick capture panel). */
+function lastDialog(): HTMLElement { return plainDialogs().pop() ?? openModals[openModals.length - 1].contentEl; }
 
 installDomHelpers();
 
@@ -406,8 +411,12 @@ const map = {
   vaultPut(p: string, bytes: number[]): void { vault.files.set(p, new Uint8Array(bytes)); },
   vaultBytes: (p: string): number[] | null => { const b = vault.files.get(p); return b ? [...b.slice(0, 16)] : null; },
   /** Every open dialog's buttons (data-action), and a way to press one. */
-  dialogs: (): { text: string; actions: string[] }[] => openModals.map((d) => ({ text: d.contentEl.textContent ?? '', actions: [...d.contentEl.querySelectorAll('button')].map((b) => b.dataset.action ?? '') })),
-  pressDialog(action: string): void { (openModals[openModals.length - 1].contentEl.querySelector(`button[data-action="${action}"]`) as HTMLElement).click(); },
+  dialogs: (): { text: string; actions: string[] }[] => [...openModals.map((d) => d.contentEl), ...plainDialogs()].map((el) => ({ text: el.textContent ?? '', actions: [...el.querySelectorAll('button')].map((b) => b.dataset.action ?? '') })),
+  pressDialog(action: string): void { (lastDialog().querySelector(`button[data-action="${action}"]`) as HTMLElement).click(); },
+  /** Taps the dim backdrop of the open plain dialog; returns whether it is still open. */
+  tapBackdrop(): boolean { const d = lastDialog(); (d.closest('.forma-dialog')!.querySelector('.modal-bg') as HTMLElement).click(); return d.isConnected; },
+  /** Whether a plain search box (a dialog with a text field) is open. */
+  searchOpen: (): boolean => !!plainDialogs().pop()?.querySelector('input'),
   /** The pictures drawn in note [id]: their address loaded, their size on screen (CSS px). */
   pictures(id: string): { src: string; loaded: boolean; w: number; h: number; alt: string }[] {
     return [...document.querySelectorAll(`g[data-id="${id}"] img.fn-img`)].map((i) => {
@@ -664,22 +673,22 @@ const map = {
   sprints: (): unknown => host.doc?.sheets[0].formaSprints,
   /** Types into the New Sprint window (fields by their label) and presses Create; returns what the window says after. */
   fillSprint(fields: Record<string, string>): { open: boolean; message: string } {
-    const d = openModals[openModals.length - 1];
-    for (const row of d.contentEl.querySelectorAll('label')) {
+    const d = lastDialog();
+    for (const row of d.querySelectorAll('label')) {
       const label = row.querySelector('span')!.textContent!;
       if (label in fields) {
         const input = row.querySelector('input')!;
         input.value = fields[label];
       }
     }
-    (d.contentEl.querySelector('button.mod-cta') as HTMLElement).click();
-    return { open: openModals.includes(d), message: d.contentEl.querySelector('.forma-sprint-message')?.textContent ?? '' };
+    (d.querySelector('button.mod-cta') as HTMLElement).click();
+    return { open: d.isConnected, message: d.querySelector('.forma-sprint-message')?.textContent ?? '' };
   },
-  sprintDialogOpen: (): boolean => openModals.some((d) => d.contentEl.classList.contains('forma-sprint')),
+  sprintDialogOpen: (): boolean => plainDialogs().some((d) => d.classList.contains('forma-sprint')),
   /** The Sprint window's fields as they start: label to value. */
   sprintDefaults(): Record<string, string> {
-    const d = openModals[openModals.length - 1];
-    return Object.fromEntries([...d.contentEl.querySelectorAll('label')].map((row) => [row.querySelector('span')!.textContent!, row.querySelector('input')!.value]));
+    const d = lastDialog();
+    return Object.fromEntries([...d.querySelectorAll('label')].map((row) => [row.querySelector('span')!.textContent!, row.querySelector('input')!.value]));
   },
   /** The status badges on the drawn map, as {title: 'wip' | 'done'}. */
   badges(): Record<string, string> {

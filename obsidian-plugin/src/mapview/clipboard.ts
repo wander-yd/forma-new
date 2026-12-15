@@ -223,7 +223,7 @@ export class PasteTool {
     const label = document.createElement('span');
     label.dataset.role = 'label';
     label.textContent = 'Paste Options:';
-    Object.assign(label.style, { fontSize: '12px', color: 'var(--text-muted)', padding: '0 2px' } as Partial<CSSStyleDeclaration>);
+    Object.assign(label.style, { fontSize: '12px', color: 'var(--forma-text-muted)', padding: '0 2px' } as Partial<CSSStyleDeclaration>);
     const icons = document.createElement('div');
     Object.assign(icons.style, { display: 'flex', gap: '2px' } as Partial<CSSStyleDeclaration>);
     for (const r of pasteOptionRows(c.mode, this.host.view.clipboard.defaultMode(), c.own)) {
@@ -236,14 +236,14 @@ export class PasteTool {
       b.setAttribute('aria-pressed', String(r.selected));
       Object.assign(b.style, {
         position: 'relative', width: '44px', height: '40px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center',
-        boxShadow: r.selected ? 'inset 0 0 0 2px var(--interactive-accent)' : 'none',
-        background: r.selected ? 'var(--background-modifier-hover)' : 'transparent',
+        boxShadow: r.selected ? 'inset 0 0 0 2px var(--forma-interactive-accent)' : 'none',
+        background: r.selected ? 'var(--forma-background-modifier-hover)' : 'transparent',
       } as Partial<CSSStyleDeclaration>);
       if (r.isDefault) {
         // A small dot in the corner: this is what a plain Paste does.
         const dot = document.createElement('span');
         Object.assign(dot.style, { position: 'absolute', top: '4px', right: '4px', width: '6px', height: '6px', borderRadius: '50%',
-          background: 'var(--interactive-accent)' } as Partial<CSSStyleDeclaration>);
+          background: 'var(--forma-interactive-accent)' } as Partial<CSSStyleDeclaration>);
         b.appendChild(dot);
       }
       b.addEventListener('pointerdown', (e) => e.preventDefault());

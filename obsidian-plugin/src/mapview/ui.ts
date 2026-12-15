@@ -31,7 +31,7 @@ export function pill(parent: HTMLElement, extra: Partial<CSSStyleDeclaration>): 
   Object.assign(d.style, {
     position: 'absolute', display: 'flex', alignItems: 'center', gap: '2px',
     padding: '4px 8px', borderRadius: '999px', zIndex: '5',
-    background: 'var(--background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
+    background: 'var(--forma-background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
     ...extra,
   } as Partial<CSSStyleDeclaration>);
   stopMapEvents(d);

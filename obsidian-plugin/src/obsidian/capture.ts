@@ -13,12 +13,13 @@ import { ObsidianFiles } from './files';
 import type { MapStores } from '../store/registry';
 import { ObsidianAttachHost } from './attach';
 import { VaultPictures } from './pictures';
-import { askLargeFiles } from './largefiles';
+import { plainDialogs } from '../ui/dialogs';
+import { askLargeFiles } from '../ui/largefiles';
 import { saveAttachment } from '../attach/store';
 import { incomingFiles, linesFor } from '../attach/lines';
 import type { AttachServices } from '../attach/lines';
 import { CapturePanel } from './capturepanel';
-import { recentBranches, rememberBranch } from '../mapview/branchmodal';
+import { recentBranches, rememberBranch } from '../mapview/branchpicker';
 import { VIEW_TYPE, XmindView } from '../view';
 import { viewsOf } from '../core/leaves';
 
@@ -133,7 +134,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
       pictures.remember(saved.path);
       return saved;
     },
-    askLarge: (fs) => askLargeFiles(app, fs),
+    askLarge: (fs) => askLargeFiles(plainDialogs(activeDocument), fs),
   };
   new CapturePanel(app, {
     items, recent: recentBranches(path), onSave: save, initial: text, key: path,
