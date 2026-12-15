@@ -12,6 +12,8 @@ export interface Prefs {
   captureMap: string;
   /** A Forma file is renamed after its central Node (docs/design/file-name-follows-root.md, FN13). */
   fileFollowsRoot: boolean;
+  /** Every .forma save also writes a read-only Markdown outline of the space for Obsidian's search (src/search/copies.ts). Off until the setting turns it on. */
+  searchCopy: boolean;
   plannerMode: Mode;
   plannerSplit: Split;
   plannerRules: string;
@@ -34,6 +36,7 @@ export function parsePrefs(data: Record<string, unknown> | null | undefined): Pr
   return {
     captureMap: typeof d.captureMap === 'string' ? d.captureMap : '',
     fileFollowsRoot: d.fileFollowsRoot !== false, // on until the setting turns it off
+    searchCopy: d.searchCopy === true, // off until the setting turns it on
     plannerMode: d.plannerMode === 'dual' ? 'dual' : 'single',
     plannerSplit: d.plannerSplit === 'sunnight' ? 'sunnight' : 'ampm',
     plannerRules: typeof d.plannerRules === 'string' ? d.plannerRules : '',

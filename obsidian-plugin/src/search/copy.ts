@@ -1,0 +1,77 @@
+// The search copy of a Forma space: a read-only Markdown outline of it, so Obsidian's own search and tag pane reach the
+// words and the tags inside a .forma file (Obsidian only reads .md). Only calculates: no page, no Obsidian. Decision
+// 2026-12-16 (docs/decisions.md), research docs/research/architecture-routes.md section 4.
+
+import type { RawTopic } from '../xmind';
+import { writeLink } from '../note/syntax/link';
+import { EntryAt, entriesAt } from './entries';
+import { syncOriginal } from '../store/saves';
+
+/** The folder the copies go in (all of them in one place, so one rule leaves them out of a search). */
+export const COPY_FOLDER = 'Forma search copies';
+
+const FORMA = /\.forma$/;
+
+/** Is [path] a Forma file that gets a copy? (A conflict copy of a map, Syncthing's or Forma's, and a file inside the copy folder do not.) */
+export function hasCopy(folder: string, path: string): boolean {
+  return FORMA.test(path) && !inFolder(folder, path) && syncOriginal(path) === null && !/ \(conflict \d{4}-\d{2}-\d{2} \d{4}\)( \d+)?\.forma$/.test(path);
+}
+
+/** Is [path] in the copy folder (or the folder itself)? */
+export function inFolder(folder: string, path: string): boolean {
+  return path === folder || path.startsWith(`${folder}/`);
+}
+
+/** Where the copy of the Forma file [source] is: the same path under the copy folder, with .md ("Plans/Trip.forma" -> "Forma search copies/Plans/Trip.md"). */
+export function copyPathOf(folder: string, source: string): string {
+  return `${folder}/${source.replace(FORMA, '')}.md`;
+}
+
+/** The Forma file a copy at [copy] is of (null for anything else in the folder). */
+export function sourceOfCopy(folder: string, copy: string): string | null {
+  if (!copy.startsWith(`${folder}/`) || !copy.endsWith('.md')) return null;
+  return `${copy.slice(folder.length + 1, -3)}.forma`;
+}
+
+/** The copy a Syncthing conflict copy in the folder belongs to ("a/Trip.sync-conflict-20261215-131200-ABC.md" -> "a/Trip.md"); null when [path] is not one. */
+export function conflictOfCopy(folder: string, path: string): string | null {
+  return path.startsWith(`${folder}/`) ? syncOriginal(path) : null;
+}
+
+/** A line of words that Obsidian cannot read as a tag or a link: "#word" and "[" are written with a backslash. */
+function safe(line: string): string {
+  return line.replace(/(^|\s)#(?=[^\s#])/g, '$1\\#').replace(/\[/g, '\\[').replace(/\s+$/, '');
+}
+
+const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(FORMA, '');
+
+/** The words of a link back: no brackets, no line breaks, never empty (not shortened: the whole title is searchable). */
+const wordsOfLink = (title: string): string => title.replace(/[[\]]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** One entry as lines: the Node (a link to it) with its tags, then its words, indented below its parent. */
+function linesOf(source: string, e: EntryAt): string[] {
+  const indent = '  '.repeat(e.depth);
+  const tags = e.tags.map((t) => ` #${t}`).join('');
+  const target = `${source}#^${e.id}`;
+  const words = e.bare ? '' : wordsOfLink(e.title);
+  const link = e.bare ? writeLink(target, '·') : writeLink(target, words === '' ? 'Note' : words);
+  const out = [`${indent}- ${link}${tags}`];
+  const text = e.text.split('\n').map((l) => l.trimEnd()).filter((l) => l !== '');
+  if (text.length > 0 && text[0] === e.title) text.shift(); // a note box's first line is already its title
+  for (const l of text) out.push(`${indent}  ${safe(l)}`);
+  return out;
+}
+
+/**
+ * The search copy of the space whose first sheet has [root], read from the Forma file at [source]: its name, a line
+ * saying what it is, then one line per Node and note box (a link back, then its tags as #tags), the words below it.
+ */
+export function copyMarkdown(source: string, root: RawTopic): string {
+  const lines = [
+    `# ${wordsOfLink(nameOf(source)) || 'Forma space'}`,
+    `> Search copy of ${writeLink(source, source)}. Read only: Forma writes it again when the space is saved, and words changed here are lost.`,
+    '',
+  ];
+  for (const e of entriesAt(root)) lines.push(...linesOf(source, e));
+  return `${lines.join('\n')}\n`;
+}

@@ -19,6 +19,9 @@ export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'planne
   /** Rename a Forma file after its central Node (FN13), and saving it. */
   fileFollowsRoot: boolean;
   saveFileFollowsRoot(on: boolean): Promise<void>;
+  /** Write a search copy of every space for Obsidian's search (src/search/copies.ts), and saving it. */
+  searchCopy: boolean;
+  saveSearchCopy(on: boolean): Promise<void>;
   plannerWeeks: Weeks;
   savePlannerTemplates(ts: NamedTemplate[], weeks?: Weeks, folder?: string): Promise<void>;
   savePlannerCategory(c: Category, style: CategoryStyle): Promise<void>;
@@ -123,6 +126,9 @@ export class PlannerSettings extends PluginSettingTab {
     new Setting(el).setName('File name follows the central Node')
       .setDesc('A Forma file that is untitled, or named like its central Node, is renamed when you change that Node. A name you chose yourself stays. The command "Name file after central Node" starts it for one file.')
       .addToggle((t) => t.setValue(p.fileFollowsRoot).onChange(async (v) => { await p.saveFileFollowsRoot(v); }));
+    new Setting(el).setName('Search copies')
+      .setDesc('Every time a Forma file is saved, also write a read-only Markdown outline of it into the folder "Forma search copies", so Obsidian\'s search and tag pane find the words and tags inside it. A line there links back to the Node. Words changed in a copy are lost. Turning this off keeps the folder: delete it to remove the copies. The command "Rebuild all search copies" writes them all again.')
+      .addToggle((t) => t.setValue(p.searchCopy).onChange(async (v) => { await p.saveSearchCopy(v); }));
     new Setting(el).setName('Daywheel').setHeading();
 
     new Setting(el).setName('Rules').setClass('pl-rules')

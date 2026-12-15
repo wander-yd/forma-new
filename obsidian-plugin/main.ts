@@ -22,12 +22,16 @@ import { formaCommands } from './src/commands';
 import { registerCommands } from './src/obsidian/commands';
 import { followCapture, parsePrefs } from './src/prefs';
 import { rootTitle } from './src/store/rootname';
+import { SearchCopies } from './src/search/copies';
+import { obsidianCopyHost } from './src/obsidian/searchcopy';
 
 export default class FormaPlugin extends Plugin implements PlannerHost, SettingsHost, CaptureHost {
   /** The master map quick capture puts things in (vault path; '' = not picked yet). */
   captureMap = '';
   /** A Forma file is renamed after its central Node (docs/design/file-name-follows-root.md, FN13). */
   fileFollowsRoot = true;
+  /** Every .forma save also writes a read-only Markdown outline for Obsidian's search (src/search/copies.ts). */
+  searchCopy = false;
   plannerMode: Mode = 'single';
   plannerSplit: Split = 'ampm';
   plannerRules = '';
@@ -45,6 +49,11 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   plannerFolder = 'My week';
   get plannerWeekdays(): Weekdays { return this.plannerWeeks[this.plannerFolder] ?? Object.values(this.plannerWeeks)[0]; }
   plannerCategories: Partial<Record<Category, CategoryStyle>> = {};
+  private readonly copies = new SearchCopies(obsidianCopyHost(
+    this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
+    () => this.searchCopy, (message) => { new Notice(`Forma: ${message}`, 10000); },
+  ));
+
   /** One document per map file, shared by every tab and window that shows it and by quick capture (docs/design/file-sync.md). */
   readonly stores = new MapStores(
     new ObsidianFiles(this.app.vault, this.app.fileManager),
@@ -102,6 +111,20 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     await this.store({ fileFollowsRoot: on });
   }
 
+  async saveSearchCopy(on: boolean): Promise<void> {
+    this.searchCopy = on;
+    await this.store({ searchCopy: on });
+    if (on) this.rebuildSearchCopies();
+  }
+
+  /** Writes every search copy again (and clears copies of files that are gone), and says how many changed. */
+  rebuildSearchCopies(): void {
+    if (!this.searchCopy) { new Notice('Forma: search copies are off. Turn them on in Forma\'s settings first.'); return; }
+    void this.copies.rebuild(true).then(
+      ({ written, removed }) => { new Notice(`Forma: ${written} search ${written === 1 ? 'copy' : 'copies'} written, ${removed} removed.`); },
+      (e: Error) => { new Notice(`Forma: could not write the search copies: ${e.message}`, 10000); });
+  }
+
   /** Creates Untitled.forma (Untitled 1.forma, … if taken) in `folder`, or where new notes go, and opens it. */
   async newMindMap(folder?: TFolder): Promise<void> {
     const parent = folder ?? this.app.fileManager.getNewFileParent(this.app.workspace.getActiveFile()?.path ?? '');
@@ -130,14 +153,15 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.stores.rename(old, file.path);
+      this.copies.renamed(old, file.path);
       // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
       const capture = followCapture(this.captureMap, old, file.path);
       if (capture !== this.captureMap) void this.saveCaptureMap(capture);
     }));
-    this.registerEvent(this.app.vault.on('delete', (file) => this.stores.deleted(file.path)));
+    this.registerEvent(this.app.vault.on('delete', (file) => { this.stores.deleted(file.path); this.copies.deleted(file.path); }));
     // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
-    this.registerEvent(this.app.vault.on('modify', (file) => this.stores.changedOutside(file.path)));
-    this.registerEvent(this.app.vault.on('create', (file) => this.stores.changedOutside(file.path)));
+    this.registerEvent(this.app.vault.on('modify', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
+    this.registerEvent(this.app.vault.on('create', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
     // the note styles the views added, in the main window and in any pop-out window (src/note/css.ts)
     this.register(() => { removeNoteStyles(activeDocument); this.app.workspace.iterateAllLeaves((l) => removeNoteStyles(l.view.containerEl.ownerDocument)); });
     this.registerExtensions(MAP_EXTENSIONS, VIEW_TYPE);
@@ -160,6 +184,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       notify: (message) => { new Notice(message); },
       quickCapture: () => capture(),
       openDaywheel,
+      rebuildSearchCopies: () => this.rebuildSearchCopies(),
     }));
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (file instanceof TFolder) menu.addItem((item) => item.setTitle(NEW_SPACE_LABEL).setIcon('git-fork').onClick(() => void this.newMindMap(file)));
@@ -169,6 +194,12 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // Saved settings: one list of fields (src/prefs.ts)
     Object.assign(this, parsePrefs(await this.loadData()));
     setCategoryStyles(this.plannerCategories);
+
+    // The search copies follow from the moment the vault is known; the ones a sync left out of date while Obsidian was closed are made again then.
+    this.app.workspace.onLayoutReady(() => {
+      this.copies.start();
+      if (this.searchCopy) void this.copies.rebuild(false).catch(() => {});
+    });
 
     // Quick capture (src/obsidian/capture.ts), Day Planner (docs/architecture.md §10)
     this.addRibbonIcon('inbox', 'Forma: Quick capture', () => capture());
