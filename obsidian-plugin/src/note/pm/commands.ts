@@ -21,6 +21,7 @@ import { ordinalOf, Style } from '../source';
 import { hasDepth, marks, nodes } from './schema';
 import { wikiOf } from '../wikilink';
 import { reshape } from './lineid';
+import { highlightLast } from './selection-tools';
 
 /** A structural change (a new line, an indent, a list) is its own undo step, not part of the typing around it. */
 const step = (tr: Transaction): Transaction => closeHistory(tr);
@@ -475,7 +476,7 @@ export const keys: Record<string, Command> = {
   'Mod-b': toggleMark(marks.bold),
   'Mod-i': toggleMark(marks.italic),
   'Mod-u': toggleMark(marks.underline),
-  'Mod-Alt-h': toggleMark(marks.highlight),
+  'Mod-Alt-h': highlightLast,
   'Mod-/': toggleList('num'),
   'Mod-.': toggleList('bullet'),
   'Mod-Alt-1': toggleHeading(1),
