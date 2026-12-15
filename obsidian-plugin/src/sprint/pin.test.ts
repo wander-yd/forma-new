@@ -134,7 +134,7 @@ const make = () => {
   assert.deepEqual(titles(sprintCardMenu(root, ['a1', 'a2'])), ['Status', 'Priority', 'Tags…', 'Remove from Sprint'], 'several: no Open in map');
   assert.deepEqual(titles(sprintCardMenu(root, ['a1'], { add: true })), ['Status', 'Priority', 'Tags…', 'Add subtask', 'Remove from Sprint', 'Open in map'], 'a card that can have subtasks');
   assert.deepEqual(titles(sprintCardMenu(root, ['a1', 'a2'], { add: true })), ['Status', 'Priority', 'Tags…', 'Remove from Sprint'], 'Add subtask is for one card');
-  assert.deepEqual(titles(sprintCardMenu(root, ['a1'], { add: true, subtask: true })), ['Status', 'Priority', 'Add subtask', 'Open in map'], 'a subtask: its card holds it, no pin to remove');
+  assert.deepEqual(titles(sprintCardMenu(root, ['a1'], { add: true, subtask: true })), ['Status', 'Priority', 'Tags…', 'Add subtask', 'Open in map'], 'a subtask: its card holds it, no pin to remove, and it takes tags');
   const add = sprintCardMenu(root, ['a1'], { add: true }).find((e) => e !== '-' && 'cmd' in e && e.title === 'Add subtask') as { cmd: unknown };
   assert.deepEqual(add.cmd, { do: 'add-child' }, 'the same command as Tab');
   const remove = sprintCardMenu(root, ['a1']).find((e) => e !== '-' && 'cmd' in e && e.title === 'Remove from Sprint') as { cmd: unknown };

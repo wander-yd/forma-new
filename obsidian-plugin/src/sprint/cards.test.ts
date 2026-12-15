@@ -201,6 +201,11 @@ assert.equal(rangeText({ start: '2026-12-30', end: '2027-01-05' }), 'Wed 30 Dec 
   assert.deepEqual(lit.subs.map((x) => [x.id, x.title, x.status, x.leaf]), [['search', 'Search papers', 'backlog', true], ['read', 'Read papers', 'done', true]],
     'the tasks under the card in map order: no Reference, no hidden one');
   assert.deepEqual(sprintColumns(s, 'now').backlog.find((c) => c.topic.id === 'email')!.subs, [], 'a card with no tasks has no subtasks');
+  // A subtask carries its tags (tags T2 follow-up): the first spelling of each, none when it has none.
+  topic(s, 'read').labels = ['Waiting', 'urgent'];
+  const tagged = sprintColumns(s, 'now');
+  const litTagged = [...tagged.backlog, ...tagged.wip, ...tagged.done].find((c) => c.topic.id === 'lit')!;
+  assert.deepEqual(litTagged.subs.map((x) => [x.id, x.tags]), [['search', []], ['read', ['Waiting', 'urgent']]], 'a subtask lists its tags');
   // A subtask with tasks of its own keeps them, and its status is rolled up from them.
   topic(s, 'search').children = { attached: [T('s1', 'Scholar', { formaTask: { status: 'done' } }), T('s2', 'Arxiv', { formaTask: { status: 'done' } })] };
   const again = sprintColumns(s, 'now');
@@ -228,7 +233,7 @@ assert.equal(rangeText({ start: '2026-12-30', end: '2027-01-05' }), 'Wed 30 Dec 
   assert.deepEqual(subRows(lit2.subs, 'lit', DEFAULT_DISPLAY, new Map(), ['search']).length, 2, 'a subtask id in the list folds nothing');
   assert.deepEqual(subRows([], 'lit', DEFAULT_DISPLAY, new Map(), ['lit']), [], 'no subtasks, no line');
   // A long list is cut after SUB_ROW_LIMIT lines with one "+N" line; a "+1" would save nothing, so one line over is shown whole.
-  const many = (n: number): typeof lit2.subs => Array.from({ length: n }, (_, i) => ({ id: 'm' + i, title: 'M' + i, status: 'backlog' as const, leaf: true, subs: [] }));
+  const many = (n: number): typeof lit2.subs => Array.from({ length: n }, (_, i) => ({ id: 'm' + i, title: 'M' + i, status: 'backlog' as const, leaf: true, tags: [], subs: [] }));
   const shape = (n: number, all: string[] = [], expanded = new Map<string, boolean>(), subs = many(n)) =>
     subRows(subs, 'big', DEFAULT_DISPLAY, expanded, [], new Set(all)).map((r) => r.kind === 'more' ? `+${r.count}` : r.kind === 'sub' ? r.sub.id : r.kind);
   assert.equal(shape(SUB_ROW_LIMIT).length, SUB_ROW_LIMIT, 'a list of exactly the limit is whole');

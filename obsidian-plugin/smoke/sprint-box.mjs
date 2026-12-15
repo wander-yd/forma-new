@@ -652,7 +652,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     // ---- the menus: Add subtask on a card and on a subtask; no Remove from Sprint on a subtask
     const top = (menu) => titles(menu).map((t) => (Array.isArray(t) ? t[0] : t));
     let r = await sub('a1').boundingBox();
-    same(top(await rightClick(page, m, r.x + r.width - 12, r.y + r.height / 2)), ['Status', 'Priority', 'Add subtask', 'Open in map'], 'a subtask\'s menu');
+    same(top(await rightClick(page, m, r.x + r.width - 12, r.y + r.height / 2)), ['Status', 'Priority', 'Tags…', 'Add subtask', 'Open in map'], 'a subtask\'s menu');
     same(await m(() => map.selected()), ['A1'], 'for the subtask alone');
     await m(() => map.pick(['Add subtask']));
     ok(await m(() => map.noteEditorOpen()), 'Add subtask in the menu opens the new subtask');
@@ -720,6 +720,38 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await settle(page);
     same(await tree(), start, 'nothing moved');
     still(before, await spots(page, m), 'adding and dragging subtasks');
+  });
+
+  // ---- tags on the tasks of a card (tags T2 follow-up): a line of chips under the task, two at most, then +N; Display ▸ Tags turns them off
+  await scenario('tags on subtasks', async ({ page, m, box, card }) => {
+    await m(() => { map.makeSprint(['A', 'B']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    const chips = (id) => box().locator('[data-sub="' + id + '"] .fm-tag').allTextContents();
+    same(await chips('a1'), [], 'a task with no tag shows no chips');
+    const before = await spots(page, m);
+    await m(() => { map.tagNodes(['A1'], 'Waiting'); map.tagNodes(['A1'], 'urgent'); });
+    await settle(page);
+    same(await chips('a1'), ['Waiting', 'urgent'], 'a task shows its tags under its title');
+    same(await chips('a2'), [], 'the other task shows none');
+    const row = await box().locator('[data-sub="a1"]').boundingBox(), line = await box().locator('[data-sub="a1"] .fs-subtags').boundingBox();
+    const title = await box().locator('[data-sub="a1"] .fs-subtitle').boundingBox();
+    const chipLeft = await box().locator('[data-sub="a1"] .fs-subtags .fm-tag').first().evaluate((e) => e.getBoundingClientRect().left);
+    ok(Math.abs(chipLeft - title.x) <= 3, `the chips start level with the title (${chipLeft}, ${title.x})`);
+    ok(line.y >= title.y + title.height - 1 && line.y + line.height <= row.y + row.height + 0.5, 'the chips sit on their own line inside the row, under the title');
+    await m(() => map.tagNodes(['A1'], 'later'));
+    await settle(page);
+    same(await chips('a1'), ['Waiting', 'urgent', '+1'], 'two chips, then +1');
+    still(before, await spots(page, m), 'tags on a task');
+    // The card's own chips are separate (three, then +N).
+    await m(() => { for (const n of ['one', 'two', 'three', 'four']) map.tagNodes(['A'], n); });
+    await settle(page);
+    same(await card('a').locator(':scope > .fm-tags .fm-tag').allTextContents(), ['one', 'two', 'three', '+1'], 'a card shows three, then +1');
+    // Display ▸ Tags off hides both.
+    await box().locator('.fsb-display').click();
+    await settle(page);
+    await box().locator('.fk-choice', { hasText: 'On cards' }).locator('button', { hasText: 'Tags' }).click();
+    await settle(page);
+    same([await chips('a1'), await card('a').locator('.fm-tag').count()], [[], 0], 'Tags off: no chips on the card or its tasks');
   });
 
   // ---- Display: the board's choices for what a card shows, kept in the box, one undo step each
@@ -1337,6 +1369,20 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       ok(row.height >= 36, `a task row is tall enough to touch (${row.height})`);
       const tick = await box().locator('[data-sub="a1"] .fsp-tick').boundingBox();
       ok(tick.width >= 44 && tick.height >= 44, 'its tick is a 44 px touch area');
+      // Tags on a task (tags T2 follow-up): a line of chips under the title, two at most then +N; the row stays a touch row.
+      const view = await m(() => map.viewport());
+      await m(() => { for (const n of ['Waiting', 'urgent', 'later']) map.tagNodes(['A1'], n); });
+      await settle(page);
+      same(await box().locator('[data-sub="a1"] .fm-tag').allTextContents(), ['Waiting', 'urgent', '+1'], 'phone: a task shows two tags, then +1');
+      const taggedRow = await box().locator('[data-sub="a1"]').boundingBox();
+      const lefts = await box().locator('[data-sub="a1"]').evaluate((r) => [r.querySelector('.fsp-title').getBoundingClientRect().left, r.querySelector('.fm-tag').getBoundingClientRect().left]);
+      ok(Math.abs(lefts[0] - lefts[1]) <= 3, `phone: the chips start level with the title (${lefts})`);
+      ok(taggedRow.height >= 36, `phone: the tagged task row is still touchable (${taggedRow.height})`);
+      same(await m(() => map.viewport()), view, 'phone: the view does not move when a task gets tags');
+      await tap(box().locator('[data-sub="a1"] .fsp-tick'));
+      same(await status('a1'), 'done', 'phone: the tick still works on a tagged row');
+      await m(() => map.undo());
+      await settle(page);
       same(await box().locator('.fsp-subdone').textContent(), '▸ 1 done', 'one line for the done ones');
       await tap(box().locator('[data-sub="a1"] .fsp-tick'));
       same(await status('a1'), 'done', 'a tap on the tick sets Done');

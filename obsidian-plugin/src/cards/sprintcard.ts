@@ -4,7 +4,7 @@ import { type Display, fieldShown } from '../board/display';
 import { type Status, STATUS_TITLES } from '../board/model';
 import type { SprintRecord } from '../sprint/end';
 import { button, part } from './dom';
-import { priorityBadge, progressText, tagChips } from './badges';
+import { SUB_TAGS, priorityBadge, progressText, tagChips } from './badges';
 import { tagsOf } from '../tags';
 
 /**
@@ -127,6 +127,7 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
       tick.title = sub.status === 'done' ? 'Done. Click for Backlog' : 'Click to mark Done';
     } else dot.title = STATUS_TITLES[sub.status];
     part(line, 'fs-subtitle', sub.title).title = sub.title;
+    if (fieldShown(ctx.display, 'tags')) tagChips(line, sub.tags, 'fs-subtags', SUB_TAGS);
   }
 }
 

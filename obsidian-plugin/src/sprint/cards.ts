@@ -13,6 +13,7 @@ import { type Sprint, openSprints, pinMap, sprintOf } from './model';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 import { type KeptLine, keptOf } from '../note/keep';
+import { tagsOf } from '../tags';
 
 export interface SprintCard {
   topic: RawTopic;
@@ -49,6 +50,8 @@ export interface SprintSub {
   status: Status;
   /** No tasks of its own listed: it takes a tick. */
   leaf: boolean;
+  /** Its tags, in the order added (design 2026-12-15, tags T2). */
+  tags: string[];
   subs: SprintSub[];
 }
 
@@ -93,7 +96,7 @@ function foldedCards(root: RawTopic, v: Visit, id: string): SprintCard[] {
 function subsOf(root: RawTopic, t: RawTopic): SprintSub[] {
   return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden && !isNoteAt(root, c.id) && !isSprintBox(c)).map((c) => {
     const subs = subsOf(root, c);
-    return { id: c.id, title: plainTitle(noteText(c).split('\n')[0]) || 'Untitled', status: rolledStatus(c), leaf: subs.length === 0, subs };
+    return { id: c.id, title: plainTitle(noteText(c).split('\n')[0]) || 'Untitled', status: rolledStatus(c), leaf: subs.length === 0, tags: tagsOf(c), subs };
   });
 }
 
