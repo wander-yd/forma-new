@@ -48,4 +48,38 @@ s = sheetOf(note('n1', 400, 0, 'one'), { id: 'm', title: 'Map', position: { x: 4
 placeClear(s, [['m']], layoutOf(s));
 assert.ok(!overlap(s, 'n1', 'm') && !overlap(s, 'n1', 'm1'));
 placeClear(s, [['a']], layoutOf(s)); // not floating: ignored
+// The parts of one note turned into maps keep their order: the first part is placed first, and the second, still
+// where the split left it, must not push it past itself (a note with two headings gave one map in view and the other
+// far below it, the later heading on top).
+const kids = (n: number): RawTopic[] => Array.from({ length: n }, (_, i) => ({ id: `k${n}${i}`, title: `kid ${i}` }));
+s = sheetOf(
+  note('old', 400, 0, 'one\ntwo\nthree'), // already there, under the note's spot
+  { id: 'p1', title: 'First', position: { x: 400, y: 0 }, children: { attached: kids(4) } },
+  { id: 'p2', title: 'Second', position: { x: 400, y: 160 }, children: { attached: [{ id: 'p2a', title: 'x', children: { attached: kids(2).map((k) => ({ ...k, id: `z${k.id}` })) } }, ...kids(2).map((k) => ({ ...k, id: `y${k.id}` }))] } },
+);
+placeClear(s, [['p1'], ['p2']], layoutOf(s));
+assert.ok(posY(s, 'p1') < posY(s, 'p2'), `the first part stays above the second (${posY(s, 'p1')} / ${posY(s, 'p2')})`);
+for (const [a, b] of [['old', 'p1'], ['old', 'p2'], ['p1', 'p2'], ['k40', 'p2'], ['p1', 'p2a']]) assert.ok(!overlap(s, a, b), `${a} ${b} clear`);
+
+// Packed view: when clearing would push the group below the bottom of what is in view, it stays where it was
+// (overlapping), instead of drifting out of sight.
+const bottomOf = (s: RawSheet, id: string): number => { const b = layoutOf(s)().find((x) => x.id === id)!; return b.y + b.h; };
+s = sheetOf(note('n1', 400, 0, 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight'), note('n2', 400, 5, 'new'));
+placeClear(s, [['n2']], layoutOf(s), undefined, { maxBottom: 100 });
+assert.equal(posY(s, 'n2'), 5, 'no room in view: stays on the paste spot');
+assert.ok(overlap(s, 'n1', 'n2'), 'and overlaps');
+// Room in view: still moved clear.
+s = sheetOf(note('n1', 400, 0, 'one'), note('n2', 400, 5, 'new'));
+placeClear(s, [['n2']], layoutOf(s), undefined, { maxBottom: 400 });
+assert.ok(!overlap(s, 'n1', 'n2'));
+assert.ok(bottomOf(s, 'n2') <= 400);
+// A group goes back as a whole, and a later group is judged on its own.
+s = sheetOf(note('n1', 400, 0, 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight'), note('n2', 400, 5, 'a'), note('n3', 400, 30, 'b'), note('n4', 900, 0, 'free'));
+placeClear(s, [['n2', 'n3'], ['n4']], layoutOf(s), undefined, { maxBottom: 100 });
+assert.equal(posY(s, 'n2'), 5); assert.equal(posY(s, 'n3'), 30);
+assert.equal(posY(s, 'n4'), 0);
+// A paste that already starts below the view is not pushed further down.
+s = sheetOf(note('n1', 400, 500, 'one'), note('n2', 400, 505, 'new'));
+placeClear(s, [['n2']], layoutOf(s), undefined, { maxBottom: 100 });
+assert.equal(posY(s, 'n2'), 505);
 console.log('placement ok');

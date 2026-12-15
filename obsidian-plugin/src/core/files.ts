@@ -13,6 +13,12 @@ export interface TextFiles {
 export interface Files extends TextFiles {
   readBytes(path: string): Promise<Uint8Array>;
   writeBytes(path: string, data: Uint8Array): Promise<void>;
+  /** When the file was last changed (ms since 1970; Syncthing keeps the other device's time), null if unknown. */
+  modified?(path: string): Promise<number | null>;
+  /** The files directly in [folder] ('' for the top), by path. */
+  list?(folder: string): Promise<string[]>;
+  /** Moves the file to the trash (where it can be found again). */
+  trash?(path: string): Promise<void>;
 }
 
 /** Runs saves one after another, in order. A failed save is reported and the next one still runs. */

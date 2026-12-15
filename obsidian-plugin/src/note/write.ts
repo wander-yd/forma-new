@@ -12,6 +12,9 @@
 import { RawTopic, attached } from '../xmind';
 import { noteOf } from './model';
 import { LineSrc, ORDERED, Style, isMadeRoot, markFor, srcOf } from './source';
+import { boxOf, takesBox, withBox } from './checkbox';
+import { rolledStatus } from '../board/model';
+import { withLineId } from './syntax/lineid';
 
 /** 1. / a. / i. for the first three levels, then bullets. */
 function marker(depth: number, n: number): string {
@@ -94,6 +97,8 @@ interface Tpl {
   mark?: string;
   ord?: number;
   own?: LineSrc;
+  /** Its box (if the head has one) follows the card's status: it was read from the text so (checkbox.ts). */
+  sync?: boolean;
 }
 
 interface Ctx {
@@ -127,7 +132,7 @@ function templates(sibs: RawTopic[], ctx: Ctx): Tpl[] {
     const s = srcOf(t);
     const inPlace = s && (ctx.parent ? s.up === ctx.parent.n : s.up === -1);
     if (!s || !inPlace) return undefined;
-    return { indent: rebase(s.indent, ctx.fromIndent, ctx.toIndent), head: s.head, style: s.style, mark: s.mark, ord: s.ord, own: s };
+    return { indent: rebase(s.indent, ctx.fromIndent, ctx.toIndent), head: s.head, style: s.style, mark: s.mark, ord: s.ord, own: s, sync: s.bx };
   });
   return sibs.map((_, i) => {
     if (own[i]) return own[i]!;
@@ -200,13 +205,16 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     const tp = tpls[i];
     const s = tp.own;
     const { title, note } = lead(t);
+    // A line that has a box shows whether its card is Done (Kanban 6c): only that one character changes.
+    const box = boxOf(tp.head);
+    if (tp.sync && box !== null && takesBox(t) && box !== (rolledStatus(t) === 'done')) tp.head = withBox(tp.head, !box);
     let line: string;
     if (s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
       line = s.line; // untouched: as typed, byte for byte
     } else if (s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head)) {
       line = tp.indent + tp.head + s.line.slice(s.indent.length + s.head.length);
     } else {
-      line = tp.indent + tp.head + title;
+      line = withLineId(tp.indent + tp.head + title, s?.lid); // an edited title keeps the line's id
     }
     out.push({ gap: s?.gap ?? [], line, id: t.id });
     const own = srcOf(t);
@@ -245,7 +253,7 @@ export function branchLines(all: RawTopic[]): { text: string; at: Map<string, nu
     writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0 }, out);
   } else {
     const { title, note } = lead(t);
-    out.push({ gap: [], line: title, id: t.id });
+    out.push({ gap: [], line: withLineId(title, s?.lid), id: t.id });
     noteLines(note, s, '', false, out);
     const kids: Out[] = [];
     writeList(attached(t), {

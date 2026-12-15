@@ -1,0 +1,95 @@
+// Forma's commands as one list of data (S6 of the standalone plan). Nothing here knows Obsidian or the page: each command
+// says what it is called, when it applies and what it does, through a `CommandHost` the app fills in. The app's shell
+// (main.ts for Obsidian) only registers the list: `register()` in src/obsidian/commands.ts.
+
+import { isMasterMap, masterMapPath } from './sprint/master';
+import { NEW_SPACE_LABEL } from './labels';
+
+/** The Forma map that has the focus, as the commands see it. */
+export interface MapTarget {
+  /** Vault path and extension of its file; null while it has none. */
+  file: { path: string; extension: string } | null;
+  hasFile: boolean;
+  canShowSprint: boolean;
+  askSprint(fromBox: boolean): void;
+  showSprint(): void;
+  pasteSeparateNotes(): Promise<void> | void;
+  noteSizeReport(): string;
+  moveTo(): void;
+  openTags(): void;
+  searchSpace(): void;
+  recentre(): void;
+}
+
+/** What the commands need from the app. */
+export interface CommandHost {
+  /** The map in the focused tab, null when the focus is somewhere else. */
+  activeMap(): MapTarget | null;
+  newMap(): Promise<void>;
+  convertMap(path: string): Promise<void>;
+  dumpClipboard(): Promise<void>;
+  copyText(text: string): Promise<void>;
+  notify(message: string): void;
+  quickCapture(): void;
+  openDaywheel(): Promise<void>;
+}
+
+export interface FormaCommand {
+  id: string;
+  name: string;
+  /** Left out: always applies. Else the command is offered (palette, hotkey) only while this is true. */
+  available?(): boolean;
+  run(): void;
+}
+
+/** Every command, in the order they are registered. */
+export function formaCommands(host: CommandHost): FormaCommand[] {
+  const map = (): MapTarget | null => host.activeMap();
+  const onMap = (): boolean => map() !== null;
+  return [
+    {
+      id: 'convert-to-forma', name: 'Convert this map to .forma',
+      available: () => map()?.file?.extension === 'xmind',
+      run: () => { const f = map()?.file; if (f) void host.convertMap(f.path); },
+    },
+    {
+      id: 'new-sprint', name: 'New Sprint',
+      // On the master map; or while none is picked, so the notice can say where to pick it.
+      available: () => { const v = map(); return !!v?.hasFile && (isMasterMap(v.file?.path) || masterMapPath() === ''); },
+      run: () => map()?.askSprint(false),
+    },
+    {
+      id: 'show-sprint', name: 'Show Sprint',
+      // The box of the Sprint that runs, on the master map (docs/design/sprint-module.md).
+      available: () => !!map()?.canShowSprint,
+      run: () => map()?.showSprint(),
+    },
+    { id: 'new-mind-map', name: NEW_SPACE_LABEL, run: () => void host.newMap() },
+    {
+      id: 'save-clipboard-formats', name: 'Save clipboard formats to a note',
+      run: () => void host.dumpClipboard().catch((e: Error) => host.notify(`Forma: could not read the clipboard: ${e.message}`)),
+    },
+    {
+      id: 'paste-separate-notes', name: 'Paste as separate notes (split at 2+ blank lines)',
+      available: onMap,
+      run: () => void map()?.pasteSeparateNotes(),
+    },
+    {
+      id: 'debug-note-sizes', name: 'Debug: copy note size report',
+      available: onMap,
+      run: () => {
+        const v = map();
+        if (!v) return;
+        void host.copyText(v.noteSizeReport()).then(
+          () => host.notify('Forma: note size report copied. Paste it into the chat.'),
+          (e: Error) => host.notify(`Forma: could not copy the report: ${e.message}`));
+      },
+    },
+    { id: 'move-to', name: 'Move selected to…', available: onMap, run: () => map()?.moveTo() },
+    { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
+    { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
+    { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
+    { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
+    { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },
+  ];
+}

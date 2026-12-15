@@ -24,6 +24,7 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Floating node | A Node with no parent, placed freely (code: floating topic). |
 | Back to note | Turns a Node or board made from a note back into that note. |
 | Turn into mind map / Turn into Kanban | Turns a note into a Node tree, or into a board. |
+| Split by line | A choice in the right-click menu of a board made from a note: every line under a heading is its own card. Does not change the text. |
 | Link | Text that jumps to a note box, a Node, another Forma file or an Obsidian note. Made with Ctrl+K or Copy link. |
 | Attachment | A picture, video, audio, PDF or file a note refers to. |
 

@@ -112,15 +112,22 @@ const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg
 
 /** Files kept in memory. */
 export class Vault {
-  /** When each file last changed (a counter): a file put or written again has a new time, as in Obsidian. */
+  /** When each file last changed (ms, always later than the last one): a file put or written again has a new time. */
   mtimes = new Map<string, number>();
   files: Map<string, Uint8Array> = (() => {
     const mtimes = this.mtimes;
     let n = 0;
     return new (class extends Map<string, Uint8Array> {
-      set(k: string, v: Uint8Array): this { mtimes.set(k, ++n); return super.set(k, v); }
+      set(k: string, v: Uint8Array): this { n = Math.max(n + 1, Date.now()); mtimes.set(k, n); return super.set(k, v); }
     })();
   })();
+  /** The top folder and the folders by path: only their files (children), as TFile. */
+  getRoot(): { children: TFile[] } { return this.getFolderByPath('')!; }
+  getFolderByPath(folder: string): { children: TFile[] } | null {
+    const inIt = [...this.files.keys()].filter((p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') === folder);
+    return { children: inIt.map((p) => new TFile(p)) };
+  }
+  async trash(f: TFile): Promise<void> { this.files.delete(f.path); this.emit('delete', f); }
   getFiles(): TFile[] { return [...this.files.keys()].map((p) => new TFile(p)); }
   writes = 0;
   constructor() { TFile.vault = this; }
@@ -198,3 +205,4 @@ export class FileView {
   /** Not in Obsidian's API: the harness closes the view with it. */
   closeForTest(): void { for (const f of this.cleanups.splice(0)) f(); }
 }
+export const requireApiVersion = (_v: string): boolean => true;
