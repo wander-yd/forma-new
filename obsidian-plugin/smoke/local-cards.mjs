@@ -992,7 +992,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await seed(m, [1200, 600, 1], { ...project, formaKanban: null });
     const before = await view();
     await convert('Research Project');
-    same((await topic('project')).formaKanban, { open: true, grouping: 'all' }, 'a new board is saved with Lanes All');
+    same((await topic('project')).formaKanban, { open: true, grouping: 'all', style: 'top' }, 'a new board is saved with Lanes All');
     const lanes = () => board('project').locator('[data-row]').evaluateAll(els => els.map(el => el.dataset.row));
     same(await lanes(), ['review', 'write', 'contact'], 'every Node under the board is a lane, in map order, with no Direct tasks row');
     same(await board('project').locator('[data-row="contact"] [data-task]').count(), 0, 'a Node with no tasks is an empty lane');
@@ -1004,7 +1004,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     same(await mode('All').getAttribute('aria-pressed'), 'true', 'All is the chosen Lanes');
     await mode('Auto').click();
     same(await lanes(), ['review', 'write', 'direct'], 'Auto: only a Node with tasks is a lane; the others are cards in Direct tasks');
-    same((await topic('project')).formaKanban, { open: true }, 'Auto is the unwritten default');
+    same((await topic('project')).formaKanban, { open: true, style: 'top' }, 'Auto is the unwritten default');
     // A board that is closed and opened again keeps its Lanes: Auto stays Auto, it does not become a new board.
     await b.getByRole('button', { name: 'Mind Map', exact: true }).click();
     same(await page.locator('[data-local-board]').count(), 0, 'Mind Map closes the board');
@@ -1173,7 +1173,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     const b = board('project');
     await b.getByRole('button', { name: 'Display', exact: true }).click();
     await b.locator('.fk-display').getByRole('button', { name: 'Cards', exact: true }).click();
-    same((await topic('project')).formaKanban, { open: true, grouping: 'all', subtasks: 'cards' }, 'Cards is saved in the file');
+    same((await topic('project')).formaKanban, { open: true, grouping: 'all', style: 'top', subtasks: 'cards' }, 'Cards is saved in the file');
     same(await cards('project', 'review', 'backlog'), ['psyc', 'read'], 'a subtask is a card of its own, after its parent in tree order');
     same(await cards('project', 'review', 'wip'), ['search'], 'the parent card stays, with its rolled status');
     same(await cards('project', 'review', 'done'), ['scopus', 'criteria'], 'a Done subtask is in Done');
@@ -1223,7 +1223,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.keyboard.press('Control+z');
     same(await m(() => map.current()), auto, 'one undo');
     await b.getByRole('button', { name: 'All', exact: true }).click();
-    same((await topic('project')).formaKanban, { open: true, grouping: 'all', subtasks: 'cards' }, 'Lanes All again');
+    same((await topic('project')).formaKanban, { open: true, grouping: 'all', style: 'top', subtasks: 'cards' }, 'Lanes All again');
     await drag(card('psyc'), cell('project', 'write', 'done'), () => page.keyboard.press('Escape'));
     await page.mouse.up();
     same(await m(() => map.current()), start, 'Escape cancels a drag');
@@ -1233,7 +1233,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     same(await cards('project', 'review', 'backlog'), ['psyc', 'read'], 'Cards stay after the file is opened again');
     await b.getByRole('button', { name: 'Display', exact: true }).click();
     await b.getByRole('button', { name: 'Inside', exact: true }).click();
-    same((await topic('project')).formaKanban, { open: true, grouping: 'all' }, 'Inside is the unwritten default');
+    same((await topic('project')).formaKanban, { open: true, grouping: 'all', style: 'top' }, 'Inside is the unwritten default');
     same(await card('psyc').count(), 0, 'Inside: a subtask is no card');
     same(await card('search').locator('.fk-sub').count() > 0, true, 'Inside: it is listed in its card');
   });
