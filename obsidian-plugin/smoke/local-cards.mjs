@@ -1937,7 +1937,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     same(await icon('noted').count(), 1, 'Note off: the icon is back');
   });
 
-  await part('phone: the icon of a card is a mark, Show note opens the page', async () => {
+  await part('phone: the icon of a card is a mark', async () => {
     const ctx = await open(true);
     const { page, m } = ctx;
     page.setDefaultTimeout(2500);
@@ -1945,6 +1945,14 @@ export async function localCardChecks({ part, open, same, ok }) {
       children: { attached: [{ id: 'noted', title: 'Has a note', notes: { plain: { content: 'Read me on the page' } } }, { id: 'plain', title: 'No note' }] } });
     same(await page.locator('[data-note-icon]').count(), 1, 'a card with a note wears the mark in the phone\'s list');
     same(await page.locator('[data-task="plain"] [data-note-icon]').count(), 0, 'a card with none does not');
+  });
+
+  await part('phone card menu: Show note', async () => {
+    const ctx = await open(true);
+    const { page, m } = ctx;
+    page.setDefaultTimeout(2500);
+    await m(t => { map.addFloating([t]); map.look(1200, 600, 1); }, { ...project, formaKanban: { open: true, style: 'top' },
+      children: { attached: [{ id: 'noted', title: 'Has a note', notes: { plain: { content: 'Read me on the page' } } }, { id: 'plain', title: 'No note' }] } });
     // A tap on the card's text opens its menu, which starts with Show note; it opens the note page (title, then the note).
     const row = page.locator('[data-task="noted"] .fsp-title');
     // Pans the view so the list's top-left corner is at (8, 60): a tap needs the row on screen.
