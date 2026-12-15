@@ -159,23 +159,23 @@ export function sprintColumns(sheet: RawSheet, id: string): SprintColumns {
 export type SubRow =
   | { kind: 'sub'; sub: SprintSub; depth: number; /** It has tasks of its own: an arrow. */ arrow: boolean; /** Its tasks show. */ open: boolean }
   | { kind: 'done'; /** The id of the card or task whose list it ends. */ parent: string; count: number; unfolded: boolean; depth: number }
-  /** The card's whole list folded by hand (display.folded holds its id): one line, how many tasks it holds. */
+  /** The card's whole list folded by hand ([foldedCards] holds its id): one line, how many tasks it holds. */
   | { kind: 'folded'; parent: string; count: number };
 
 /**
  * What a card draws under its title, as lines to draw in order. As on the board, everything is open unless folded by hand
- * (a task: [expanded], id to open or closed, this session; a card: its id in [display].folded, kept in the file), and the done tasks of a list fold into one "N done" line, open as
+ * (a task: [expanded], id to open or closed, this session; a card: its id in [foldedCards], kept in the file), and the done tasks of a list fold into one "N done" line, open as
  * [display].doneOpen says, unless [display].showDone.
  */
-export function subRows(subs: SprintSub[], parent: string, display: Display, expanded: ReadonlyMap<string, boolean>, depth = 0): SubRow[] {
-  // Only a card folds its whole list this way (display.folded is its id); a task folds with its arrow.
-  if (depth === 0 && subs.length > 0 && display.folded.includes(parent)) return [{ kind: 'folded', parent, count: subs.length }];
+export function subRows(subs: SprintSub[], parent: string, display: Display, expanded: ReadonlyMap<string, boolean>, foldedCards: readonly string[] = [], depth = 0): SubRow[] {
+  // Only a card folds its whole list this way ([foldedCards] holds its id); a task folds with its arrow.
+  if (depth === 0 && subs.length > 0 && foldedCards.includes(parent)) return [{ kind: 'folded', parent, count: subs.length }];
   const { shown, done, unfolded } = splitDone(display, parent, subs, (s) => s.status === 'done');
   const rows: SubRow[] = [];
   const draw = (s: SprintSub): void => {
     const open = s.subs.length > 0 && (expanded.get(s.id) ?? true);
     rows.push({ kind: 'sub', sub: s, depth, arrow: s.subs.length > 0, open });
-    if (open) rows.push(...subRows(s.subs, s.id, display, expanded, depth + 1));
+    if (open) rows.push(...subRows(s.subs, s.id, display, expanded, foldedCards, depth + 1));
   };
   shown.forEach(draw);
   if (done.length) {

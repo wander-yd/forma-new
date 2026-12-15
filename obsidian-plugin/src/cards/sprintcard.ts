@@ -14,6 +14,8 @@ export interface SubContext {
   display: Display;
   /** Tasks folded (false) or opened (true) by hand, by id; open when absent. */
   expanded: ReadonlyMap<string, boolean>;
+  /** The cards whose whole list of tasks is folded (their ids, from the file). */
+  foldedCards: readonly string[];
   hooks: {
     /** The tick of a task with no tasks of its own: Done, or back to Backlog (the status it shows now is [status]). */
     tick(id: string, status: Status): void;
@@ -48,9 +50,10 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
     plus.setAttribute('aria-label', 'Add ' + c.title);
     plus.title = 'Add to Sprint';
   }
-  const listed = !!subs && !add && !c.folded && c.subs.length > 0 && shows('subtasks');
-  if (subs && listed) {
-    const folded = subs.display.folded.includes(c.topic.id);
+  const listed = !!subs && c.subs.length > 0 && shows('subtasks');
+  // A card to add and a card folded into a note have no Node to hold a fold.
+  if (subs && listed && !add && !c.folded) {
+    const folded = subs.foldedCards.includes(c.topic.id);
     const fold = button(top, folded ? '▸' : '▾', () => subs.hooks.foldCard(c.topic.id, !folded));
     fold.className = 'fs-cardfold';
     fold.setAttribute('aria-expanded', String(!folded));
@@ -72,7 +75,7 @@ export const count = (n: number): string => `${n} subtask${n === 1 ? '' : 's'}`;
 /** The tasks of card [c] under its title: an arrow where a task has tasks, a tick where it has none, and one "N done" line for each list's done ones. */
 function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
   const list = part(card, 'fs-sublist');
-  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded)) {
+  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded, ctx.foldedCards)) {
     if (row.kind === 'folded') {
       // The list folded by hand: one line that opens it again.
       const line = button(list, `▸ ${count(row.count)}`, () => ctx.hooks.foldCard(row.parent, false));

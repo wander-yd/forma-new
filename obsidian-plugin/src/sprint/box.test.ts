@@ -255,7 +255,7 @@ const sheet = (): RawSheet => ({
   assert.equal(boxInfo(box)!.foldedCards.length, 0, 'open by default: no field');
   assert.equal(setBoxDisplay(box, { foldedCards: ['a'] }), true);
   assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', foldedCards: ['a'] });
-  assert.deepEqual(boxDisplay(boxInfo(box)!).folded, ['a'], 'the cards draw from it');
+  assert.deepEqual(boxDisplay(boxInfo(box)!).folded, [], 'a board\'s lane folds are not the cards\' folds');
   assert.equal(setBoxDisplay(box, { foldedCards: ['a'] }), false, 'the same again changes nothing');
   assert.equal(setBoxDisplay(box, { compact: true }), true);
   assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', compact: true, foldedCards: ['a'] }, 'other choices keep it');

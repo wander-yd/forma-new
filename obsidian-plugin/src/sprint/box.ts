@@ -128,8 +128,7 @@ export function setBoxSize(t: RawTopic, width: number | null, height: number | n
 
 /** The Display choices of a box as the board's Display, so cards, the "N done" fold and the Display panel are the board's own code. */
 export function boxDisplay(info: BoxInfo): Display {
-  // Display.folded names the lanes a board folds; a Sprint box has no lanes to fold, so it holds the folded cards' ids.
-  return { ...DEFAULT_DISPLAY, folded: [...info.foldedCards], hidden: [...info.hidden], compact: info.compact, showDone: info.showDone, doneOpen: [...info.doneOpen] };
+  return { ...DEFAULT_DISPLAY, folded: [], hidden: [...info.hidden], compact: info.compact, showDone: info.showDone, doneOpen: [...info.doneOpen] };
 }
 
 /** The choices of Display a Sprint box takes. */
