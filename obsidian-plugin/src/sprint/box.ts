@@ -41,7 +41,18 @@ export interface BoxInfo {
   doneOpen: string[];
   /** The cards whose tasks are folded by hand (the ▸/▾ at a card's top right): their ids. None: every card shows its tasks. */
   foldedCards: string[];
+  /**
+   * The cards drawn as lanes (SL1): each is a row of the box, its subtasks the cards of that row. Ids of Nodes pinned to
+   * this Sprint, in the order of the rows. Only the box's drawing: the map and the boards do not change.
+   */
+  laneCards: string[];
+  /** How the rows are drawn: the names in a column on the left (the file without the field), or a bar above each row. */
+  style: LaneStyle;
+  /** The rows folded away in the Top bar style (the row keys of sprintBoxRows). */
+  foldedRows: string[];
 }
+
+export type LaneStyle = 'left' | 'top';
 
 const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 
@@ -54,7 +65,8 @@ export function boxInfo(t: RawTopic): BoxInfo | null {
   const v = t[SPRINT_BOX_KEY] as Record<string, unknown>;
   if (typeof v.sprint !== 'string' || v.sprint === '') return null;
   return { sprint: v.sprint, width: size(v.width, 1, clampBoxWidth), height: size(v.height, BOX_MIN_HEIGHT, clampBoxHeight), lanes: v.lanes === true, open: v.open === true,
-    hidden: strings(v.hidden), compact: v.compact === true, showDone: v.showDone === true, doneOpen: strings(v.doneOpen), foldedCards: strings(v.foldedCards) };
+    hidden: strings(v.hidden), compact: v.compact === true, showDone: v.showDone === true, doneOpen: strings(v.doneOpen), foldedCards: strings(v.foldedCards),
+    laneCards: strings(v.laneCards), style: v.style === 'top' ? 'top' : 'left', foldedRows: strings(v.foldedRows) };
 }
 
 export interface SprintBox { topic: RawTopic; sprint: Sprint; info: BoxInfo }
@@ -105,7 +117,8 @@ export function addSprintBox(sheet: RawSheet, sprintId: string, corner: { x: num
   const t: RawTopic = {
     id, title: sprint.name,
     position: { x: Math.round(corner.x * 10) / 10, y: Math.round(corner.y * 10) / 10 },
-    [SPRINT_BOX_KEY]: { sprint: sprintId },
+    // A new box draws its rows with the Top bar, as a new board does; a box saved without the field keeps the left column.
+    [SPRINT_BOX_KEY]: { sprint: sprintId, style: 'top' },
   };
   const children = (root.children ??= {});
   children.detached = [...detachedOf(root), t];
@@ -153,6 +166,48 @@ export function setBoxDisplay(t: RawTopic, change: BoxDisplayChange): boolean {
   if (next.foldedCards.length) out.foldedCards = [...next.foldedCards];
   t[SPRINT_BOX_KEY] = out;
   return JSON.stringify(out) !== before;
+}
+
+/**
+ * Draws cards [ids] as lanes in box [t] (on), or as plain cards again. Ids already in stay where they are; new ones go last.
+ * Ids of Nodes in [gone] (deleted ones) are dropped as it writes. No list is no field. Returns whether anything changed.
+ */
+export function setBoxLaneCards(t: RawTopic, ids: string[], on: boolean, gone: ReadonlySet<string> = new Set()): boolean {
+  const info = boxInfo(t);
+  if (!info) return false;
+  const kept = info.laneCards.filter((x) => !gone.has(x) && !(!on && ids.includes(x)));
+  const next = on ? [...kept, ...ids.filter((x) => !kept.includes(x))] : kept;
+  return writeList(t, 'laneCards', next);
+}
+
+/** Sets the lane style of box [t]; Left column is no field. Returns whether anything changed. */
+export function setBoxStyle(t: RawTopic, style: LaneStyle): boolean {
+  const info = boxInfo(t);
+  if (!info) return false;
+  const known = t[SPRINT_BOX_KEY] as Record<string, unknown>;
+  if (known.style === (style === 'top' ? 'top' : undefined)) return false;
+  const out: Record<string, unknown> = { ...known };
+  delete out.style;
+  if (style === 'top') out.style = 'top';
+  t[SPRINT_BOX_KEY] = out;
+  return true;
+}
+
+/** Sets the rows folded away in box [t] (Top bar style); none is no field. Returns whether anything changed. */
+export function setBoxFoldedRows(t: RawTopic, keys: string[]): boolean {
+  return boxInfo(t) !== null && writeList(t, 'foldedRows', keys);
+}
+
+/** Writes list field [name] of box [t] (an empty list is no field). Returns whether the list changed. */
+function writeList(t: RawTopic, name: 'laneCards' | 'foldedRows', list: string[]): boolean {
+  const known = t[SPRINT_BOX_KEY] as Record<string, unknown>;
+  const before = JSON.stringify(known[name] ?? []);
+  if (before === JSON.stringify(list)) return false;
+  const out: Record<string, unknown> = { ...known };
+  delete out[name];
+  if (list.length) out[name] = [...list];
+  t[SPRINT_BOX_KEY] = out;
+  return true;
 }
 
 /** Turns rows by area on or off for box [t]; off is no field. Returns whether anything changed. */

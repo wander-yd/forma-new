@@ -20,8 +20,9 @@ import { type CardEditorEffects, openCardEditor } from '../space/cardeditor';
 import { canNestInSprint, canTakeOutSubtask, cardIdOf, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
 import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
+import { progressText } from '../cards/badges';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
-import { type CandidateFilter, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintColumns, sprintRows, sprintTally } from '../sprint/cards';
+import { type BoxRow, type CandidateFilter, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, sprintTally } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint } from '../sprint/drop';
@@ -89,11 +90,14 @@ const WITH_COLUMN = { w: 2 * ADD_EXTRA, h: 0 };
 const DEFAULT_WIDTH = 720;
 const CARD = '[data-scard]';
 /** A card, or a subtask drawn on one (S-3): what a press selects and carries, and what a carried one can rest on. */
-const ITEM = '[data-sub],[data-scard]';
-/** The Node id of the card or subtask at [el] (the innermost: a subtask on a card is itself). */
+const ITEM = '[data-sub],[data-scard],[data-slane]';
+/**
+ * The Node id of the card, subtask or lane name at [el] (the innermost: a subtask on a card is itself). A lane (SL1) is a card
+ * drawn as the name of a row: it is picked, and has its menu, but is not carried (that is SL2).
+ */
 const idOf = (el: Element | null | undefined): string | undefined => {
   const item = el?.closest<HTMLElement>(ITEM);
-  return item?.dataset.sub ?? item?.dataset.scard;
+  return item?.dataset.sub ?? item?.dataset.scard ?? item?.dataset.slane;
 };
 /**
  * How a box's cells are marked during a drag: by its own card drag and by Nodes or cards dragged onto it (M4). A box
@@ -121,6 +125,9 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly cards = new Map<string, string>();
   /** Every subtask the cards of a desktop box list, with the box (S-3). */
   private readonly subsShown = new Map<string, string>();
+  /** The cards drawn as lanes (the name of a row) in the boxes the last layout drew (they are in [cards] too), and the tasks of a lane drawn as its cards. */
+  private readonly lanes = new Set<string>();
+  private readonly laneTasks = new Set<string>();
   private readonly drag: BoardDrag;
   private dragBox: string | null = null;
   /** The drag carries a subtask (out of its card into a column, or onto another card), not cards. */
@@ -200,6 +207,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.elements.clear();
     this.cards.clear();
     this.subsShown.clear();
+    this.lanes.clear();
+    this.laneTasks.clear();
     this.nestFits.clear();
     this.picked = null;
     this.adding.clear();
@@ -415,7 +424,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       if (!this.host.selectedIds.includes(at.card)) this.host.selected = at.card;
       this.host.selectedIds = this.host.selectedIds.filter((id) => this.boxOfCard(id) === at.box);
       this.picked = at.card;
-      return sprintCardMenu(root, this.host.selectedIds, { add: this.takesSubtask(at.card) });
+      const ids = this.host.selectedIds;
+      // A task of a lane is a card of its row: no pin of its own to remove, and it is no lane itself (it is under one).
+      if (ids.every((id) => this.laneTasks.has(id))) return sprintCardMenu(root, ids, { add: this.takesSubtask(at.card), subtask: true });
+      // Show as lane / Show as card for what is selected: cards all, or lanes all (a mix has neither).
+      const asLane = ids.every((id) => !this.lanes.has(id) && !this.laneTasks.has(id)), asCard = ids.every((id) => this.lanes.has(id));
+      return sprintCardMenu(root, ids, { add: this.takesSubtask(at.card), lane: asLane || asCard ? { box: at.box, ids: [...ids], on: asLane } : undefined });
     }
     this.host.selected = b.id;
     return this.fx.boxMenu(b);
@@ -435,7 +449,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   cardAt(x: number, y: number): { card: string; box: string } | null {
     const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
     if (!hit || !this.fx.container.contains(hit)) return null;
-    const card = hit.closest<HTMLElement>(CARD)?.dataset.scard;
+    const el = hit.closest<HTMLElement>(CARD + ',[data-slane]');
+    const card = el?.dataset.scard ?? el?.dataset.slane;
     const box = boxOf(hit);
     return card && box && this.cards.get(card) === box ? { card, box } : null;
   }
@@ -581,7 +596,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (!(target instanceof Element) || !boxOf(target)) return false;
     // A phone's list scrolls and pans with the map: only its buttons (the ticks, the fold) are its own.
     if (!this.fx.desktop) return !!target.closest('button');
-    return !!target.closest(CARD + ',button,select,input,.fsb-resize,.fsb-edge,.fsb-side');
+    return !!target.closest(CARD + ',[data-slane],button,select,input,.fsb-resize,.fsb-edge,.fsb-side');
   }
 
   /**
@@ -670,6 +685,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.elements.clear();
     this.cards.clear();
     this.subsShown.clear();
+    this.lanes.clear();
+    this.laneTasks.clear();
     this.boxes.clear();
     const sheet = this.host.doc?.sheets[0];
     if (!sheet || !this.fx.master()) return;
@@ -754,7 +771,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       part(head, 'fs-late', `Ended ${sprint.ended}.`);
       if (main) this.drawRecord(main, record);
     } else if (body && main) {
-      const tally = sprintTally(sheet, sprint.id);
+      const tally = sprintTally(sheet, sprint.id, box.info.laneCards);
       const count = part(title, 'fs-tally', `${tally.done} of ${tally.total} done`);
       count.dataset.tally = `${tally.done}/${tally.total}`;
       // Only the Sprint that runs can end: the one made ahead waits for its turn.
@@ -768,6 +785,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       rows.className = 'fsb-rows';
       rows.setAttribute('aria-pressed', String(box.info.lanes));
       rows.title = 'One row for each main branch';
+      // The rows are drawn (Rows by area, or a card shown as a lane): their names go in a column on the left, or in a bar above each row.
+      const byRows = sprintBoxRows(sheet, sprint.id, box.info.laneCards, box.info.lanes);
+      if (byRows.length) {
+        const bar = button(title, 'Top bar', () => this.host.setSprintBoxStyle(id, box.info.style === 'top' ? 'left' : 'top'));
+        bar.className = 'fsb-style';
+        bar.setAttribute('aria-pressed', String(box.info.style === 'top'));
+        bar.title = 'Lane style: the name of each row in a bar above it (off: in a column on the left)';
+      }
       const display = button(title, 'Display', () => this.toggleDisplay(id));
       display.className = 'fsb-display';
       display.setAttribute('aria-pressed', String(this.displayOpen.has(id)));
@@ -820,7 +845,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     }
     part(title, 'fs-name', sprint.name);
     part(title, 'fs-range', rangeText(sprint));
-    const tally = record ? { done: record.done.length, total: record.total } : sprintTally(sheet, sprint.id);
+    const tally = record ? { done: record.done.length, total: record.total } : sprintTally(sheet, sprint.id, box.info.laneCards);
     const count = part(title, 'fs-tally', `${tally.done} of ${tally.total} done`);
     count.dataset.tally = `${tally.done}/${tally.total}`;
     if (sprint.goal && !folded) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
@@ -829,7 +854,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       if (!folded) this.drawRecord(part(el, 'fsb-body'), record);
     } else {
       const list = part(el, 'fsp-list');
-      const groups = phoneGroups(sprintColumns(sheet, sprint.id), this.doneOpen.has(id));
+      const groups = phoneGroups(sprintColumns(sheet, sprint.id, box.info.laneCards), this.doneOpen.has(id));
       if (groups.length === 0) part(list, 'fsp-empty', 'No cards yet.');
       const root = sheet.rootTopic, subs = this.subCtx.get(id)!;
       for (const g of groups) {
@@ -901,7 +926,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   private drawColumns(el: HTMLElement, sheet: RawSheet, box: SprintBox, sprint: Sprint, selected: Set<string>): void {
     const id = box.topic.id;
-    if (box.info.lanes && sprintRows(sheet, sprint.id).length > 0) return this.drawRows(el, sheet, id, sprint, selected);
+    const rows = sprintBoxRows(sheet, sprint.id, box.info.laneCards, box.info.lanes);
+    if (rows.length > 0) return this.drawRows(el, rows, box, selected);
     const columns = sprintColumns(sheet, sprint.id);
     const grid = part(el, 'fs-cols fsb-cols');
     grid.dataset.srow = id;
@@ -917,12 +943,15 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     }
   }
 
-  // Rows by area: the three column titles once, then one row for each main branch that has cards, its name on the left
-  // as in an in-place board's Left column. The cards are the same as without rows; only where they sit differs.
-  private drawRows(el: HTMLElement, sheet: RawSheet, id: string, sprint: Sprint, selected: Set<string>): void {
-    const rows = sprintRows(sheet, sprint.id);
+  // Rows (Rows by area, and cards shown as lanes, SL1): the three column titles once, then one row for each lane and each
+  // main branch that has cards. Its name is a column on the left as in an in-place board's Left column, or (Top bar) a bar
+  // above the row with an arrow that folds the row away. The cards are those of the plain columns; only where they sit differs.
+  private drawRows(el: HTMLElement, rows: BoxRow[], box: SprintBox, selected: Set<string>): void {
+    const id = box.topic.id;
+    const top = box.info.style === 'top';
     const total: SprintColumns = { backlog: [], wip: [], done: [] };
     for (const r of rows) for (const status of STATUSES) total[status].push(...r.columns[status]);
+    if (top) el.classList.add('fsb-top');
     const heads = part(el, 'fsb-rows-grid fsb-rowheads');
     // A title is a cell of its column for what is dropped onto the box (M4), as the titles inside columns are; a
     // card of this box dragged there stays in its own row (it has no area).
@@ -938,13 +967,40 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     for (const r of rows) {
       const grid = part(el, 'fsb-rows-grid fsb-row');
       grid.dataset.srow = id;
-      grid.dataset.area = r.areaId ?? '~floating';
-      const name = part(grid, 'fsb-lane', r.title);
+      grid.dataset.area = r.key;
+      const folded = top && box.info.foldedRows.includes(r.key);
+      const name = part(grid, 'fsb-lane');
       name.title = r.title;
+      if (top) {
+        // The arrow folds the row away; the Nodes under it are not touched.
+        const fold = button(name, folded ? '▸' : '▾', () => {
+          const now = boxInfo(box.topic)?.foldedRows ?? [];
+          this.host.setSprintBoxFoldedRows(id, folded ? now.filter((x) => x !== r.key) : [...now, r.key]);
+        });
+        fold.className = 'fsb-rowfold';
+        fold.setAttribute('aria-expanded', String(!folded));
+        fold.setAttribute('aria-label', (folded ? 'Unfold ' : 'Fold ') + r.title);
+      }
+      part(name, 'fsb-lanename', r.title);
+      if (r.lane) {
+        // A lane is a card of the Sprint drawn as the name of its row: picked and given its menu like a card, with the Progress of its tasks.
+        const lane = r.lane;
+        name.dataset.slane = lane.topic.id;
+        name.dataset.selected = String(selected.has(lane.topic.id));
+        name.dataset.status = lane.status;
+        name.style.setProperty('--fs-color', lane.area >= 0 ? this.fx.colours[lane.area % this.fx.colours.length] : '#929ba9');
+        if (lane.progress) part(name, 'fsb-laneprogress', progressText(lane.progress));
+        this.cards.set(lane.topic.id, id);
+        this.lanes.add(lane.topic.id);
+      }
+      if (folded) continue;
       for (const status of STATUSES) {
         const col = part(grid, 'fs-col');
         col.dataset.column = status;
-        for (const card of r.columns[status]) this.drawCard(col, card, id, selected);
+        for (const card of r.columns[status]) {
+          if (r.lane) this.laneTasks.add(card.topic.id);
+          this.drawCard(col, card, id, selected);
+        }
         part(col, 'fs-add');
       }
     }
@@ -991,8 +1047,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const ids = new Set(this.host.selectedIds);
     this.fx.container.querySelectorAll<HTMLElement>(CARD).forEach((c) => c.setAttribute('aria-pressed', String(ids.has(c.dataset.scard!))));
     this.fx.container.querySelectorAll<HTMLElement>('[data-sprint-box] [data-sub]').forEach((c) => { c.dataset.selected = String(ids.has(c.dataset.sub!)); });
+    this.fx.container.querySelectorAll<HTMLElement>('[data-sprint-box] [data-slane]').forEach((c) => { c.dataset.selected = String(ids.has(c.dataset.slane!)); });
     this.fx.container.focus({ preventScroll: true });
-    if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+    // A lane's name is picked, not carried (dragging lanes is SL2).
+    if (e.shiftKey || e.ctrlKey || e.metaKey || item.dataset.slane) return;
     this.dragBox = box;
     this.dragSub = !!item.dataset.sub;
     // A finger lifts a subtask only after a hold, as on a board: a swipe over a card's list pulls nothing out.
