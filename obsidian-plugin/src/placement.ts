@@ -38,7 +38,7 @@ export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Bo
     const movable = ids.filter((id) => floats.has(id));
     if (movable.length === 0) continue;
     const mine = new Set(movable);
-    const start = movable.map((id) => ({ t: floats.get(id)!, p: floats.get(id)!.position }));
+    const start = movable.map((id) => ({ t: floats.get(id)!, p: floats.get(id)!.position && { ...(floats.get(id)!.position as object) } }));
     let limit: number | null = null; // the lowest the group may reach, fixed from where the paste started
     for (let tries = 0; tries < 200; tries++) {
       const boxes = layout();
