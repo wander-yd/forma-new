@@ -195,7 +195,7 @@ const splitLine: Command = (state, dispatch) => {
     // At the start of a line the id goes with the words, to the second half (a link to the line still finds it).
     const lid = at.parentOffset === 0 ? block.attrs.lid : null;
     tr.split(at.pos, 1, [{ type, attrs: { ...attrs, lid } }]);
-    if (lid) tr.setNodeMarkup(at.before(), undefined, { ...block.attrs, lid: null });
+    if (lid) tr.setNodeMarkup(at.before(), undefined, { ...block.attrs, lid: null, src: null });
     dispatch(step(tr).scrollIntoView());
   }
   return true;

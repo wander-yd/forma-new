@@ -47,6 +47,12 @@ const press = (e: Ed, cmd: Parameters<typeof run>[1]): Ed => ({ ...e, state: run
   const e = press(ed('‸Book the flight ^aaaa11'), enter);
   assert.equal(text(e), '\nBook the flight ^aaaa11');
 }
+// The empty first half is not written back from the line's old text (that still ends with the id).
+{
+  const e = press(ed('‸Book the flight ^aaaa11'), enter);
+  assert.equal(text(e).split('^aaaa11').length, 2, 'the id is there once');
+  assert.equal(e.state.doc.child(0).attrs.src, null);
+}
 // The same in a list item.
 {
   assert.equal(text(press(ed('- Book the ‸flight ^aaaa11'), enter)), '- Book the ^aaaa11\n- flight');

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { randomId } from '../core/ids';
 import { Block, plainText, readMarkdown, writeMarkdown } from './markdown';
-import { LINE_ID_LENGTH, isLineId, lineIdsOf, newLineId, splitLineId, stripLineIds, withLineId } from './syntax/lineid';
+import { LINE_ID_LENGTH, isLineId, lineIdsOf, newLineId, splitLineId, stripLineIds, stripLineIdsIn, withLineId } from './syntax/lineid';
 
 // The id is a space, ^ and 4 to 32 letters, digits or - at the very end of the line.
 assert.deepEqual(splitLineId('Book the flight ^k3x9ab'), { text: 'Book the flight', lid: 'k3x9ab' });
@@ -62,5 +62,9 @@ assert.equal(isLineId('k3x9ab0123456789abcdef0123'.slice(0, 26)), false, 'a node
   assert.ok(readMarkdown(t).blocks.every((b) => b.lid === undefined));
   assert.equal(writeMarkdown(readMarkdown(t), { fresh: true }), t);
 }
+
+// Only the ids asked for are taken off.
+assert.equal(stripLineIdsIn('a ^aaaa11\nb ^bbbb22\nc', new Set(['bbbb22'])), 'a ^aaaa11\nb\nc');
+assert.equal(stripLineIdsIn('a ^aaaa11', new Set()), 'a ^aaaa11');
 
 console.log('note line id ok');

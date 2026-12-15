@@ -24,7 +24,7 @@ import { isAddress, keys, linkTarget, setLink, typingRules, wikiPlain } from './
 import { copySerializer } from './pm/copy';
 import { caretAfter } from './pm/pictures';
 import { lineIds } from './pm/lineid';
-import { newLineId } from './syntax/lineid';
+import { newLineId, stripLineIdsIn } from './syntax/lineid';
 import { EmbedView } from './pm/picture-view';
 import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './pasted';
 import { nodes } from './pm/schema';
@@ -51,6 +51,8 @@ export interface NoteEditorHost {
    * at [at] (px of the page) for block [index]. When this is not given, the system's menu shows.
    */
   lineMenu?(index: number, at: { x: number; y: number }): void;
+  /** The line ids of the file's other note boxes: a paste that brings one of them drops it (an id is one line's). */
+  otherLineIds?(): Set<string>;
   /** The focus left the editor (and its link box): the edit is over. */
   left(): void;
   /** Escape. */
@@ -290,8 +292,10 @@ export class NoteEditor {
     const inCell = $from.depth > 1;
     // OneNote, Word and web pages: their HTML has the tables, lists and bold that the plain text loses (pasted.ts).
     // Some apps put only HTML on the clipboard: it is read the same way, never by the browser's own paste.
-    const md = pastedMarkdown(html, text) ?? (text !== '' || html.length > MAX_HTML ? text : htmlToMarkdown(html));
+    let md = pastedMarkdown(html, text) ?? (text !== '' || html.length > MAX_HTML ? text : htmlToMarkdown(html));
     if (md.trim() === '') return true;
+    const others = this.host.otherLineIds?.();
+    if (others) md = stripLineIdsIn(md, others);
     view.dispatch(state.tr.replaceSelection(sliceFromText(md, inCell)).scrollIntoView());
     return true;
   }
@@ -301,7 +305,12 @@ export class NoteEditor {
    * caret, unless it is one of the cells already selected (then they are all coloured). Elsewhere the system's menu.
    */
   private contextMenu(e: MouseEvent): void {
-    if (!(e.target as HTMLElement).closest?.('td, th')) { this.lineMenuAt(e); return; }
+    if (!(e.target as HTMLElement).closest?.('td, th')) {
+      // A finger held on a word is the system's (selecting it, its handles); a code block keeps the system's menu too.
+      const touch = (e as PointerEvent).pointerType === 'touch' || (e as PointerEvent).pointerType === 'pen';
+      if (!touch && !this.view.state.selection.$from.parent.type.spec.code) this.lineMenuAt(e);
+      return;
+    }
     if (this.tableMenuAt(e.clientX, e.clientY)) {
       e.preventDefault();
       e.stopPropagation();
@@ -336,6 +345,15 @@ export class NoteEditor {
     return true;
   }
 
+  /** Can line [index] of the note as it is now take a link (not a blank line, a table or a code block)? */
+  linkable(index: number): boolean {
+    const { doc } = this.view.state;
+    if (index < 0 || index >= doc.childCount) return false;
+    const node = doc.child(index);
+    if (node.type !== nodes.paragraph && node.type !== nodes.heading && node.type !== nodes.item && node.type !== nodes.embed) return false;
+    return node.type === nodes.embed || node.content.size > 0;
+  }
+
   /**
    * The id of line [index] (a block of the text) for a link to it: the one it has, else a new one that is none of
    * [taken] (the ids of the file's other notes) nor of this note's, put on the line (one more edit). Null when there
@@ -343,10 +361,8 @@ export class NoteEditor {
    */
   lineId(index: number, taken: Set<string>, make: (length: number) => string): string | null {
     const { state } = this.view;
-    if (index < 0 || index >= state.doc.childCount) return null;
+    if (!this.linkable(index)) return null;
     const node = state.doc.child(index);
-    if (node.type !== nodes.paragraph && node.type !== nodes.heading && node.type !== nodes.item && node.type !== nodes.embed) return null;
-    if (node.type !== nodes.embed && node.content.size === 0) return null; // a blank line
     if (typeof node.attrs.lid === 'string') return node.attrs.lid;
     state.doc.forEach((n) => { if (typeof n.attrs.lid === 'string') taken.add(n.attrs.lid); });
     const lid = newLineId(taken, make);

@@ -36,10 +36,11 @@ export function findLine(root: RawTopic, lid: string): { id: string; index: numb
   return null;
 }
 
-/** Every line id of the file's note boxes. */
-export function allLineIds(root: RawTopic): Set<string> {
+/** Every line id of the file's note boxes (but those of note box [except], when given). */
+export function allLineIds(root: RawTopic, except?: string): Set<string> {
   const out = new Set<string>();
   for (const t of noteBoxes(root)) {
+    if (t.id === except) continue;
     const text = noteText(t);
     if (!text.includes(' ^')) continue;
     for (const b of readMarkdown(text).blocks) if (b.lid) out.add(b.lid);

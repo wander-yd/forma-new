@@ -37,7 +37,7 @@ export interface EditPreview {
 interface PendingNote { id: string; before: string; selected: string | null; selectedIds: string[] }
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'pasteContent'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pasteContent'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -84,6 +84,8 @@ export interface EditingSurface {
   readonly pictures: Pictures;
   /** Right-click on block [index] of note [id] while it is typed in: the menu at [at] (px of the page). */
   lineMenu(id: string, index: number, at: { x: number; y: number }): void;
+  /** The line ids of the file's note boxes other than [id]. */
+  otherLineIds(id: string): Set<string>;
 }
 
 export class Editing {
@@ -493,6 +495,7 @@ export class Editing {
       pastePictures: (files) => this.view.pastePictures(files),
       pictureDrag: (d) => { this.pictureDragged = d; },
       lineMenu: (index, at) => this.view.lineMenu(box.id, index, at),
+      otherLineIds: () => this.view.otherLineIds(box.id),
     }, this.view.pictures);
     const wrap = editor.dom;
     this.richEditor = editor;

@@ -13,6 +13,7 @@ import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
 import { canTurnIntoBoard, keptProgress, lineStatuses, splitBoard, turnIntoBoard } from './note';
 import { type Status, canBeBoard, today } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
+import { allLineIds } from './note/lines';
 import { placeClear } from './placement';
 import { zoomInLevel, zoomOutLevel } from './zoom';
 import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } from './edit';
@@ -200,6 +201,7 @@ export class XmindView extends FileView {
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     pictures: this.pictures,
     lineMenu: (id, index, at) => this.showEditorLineMenu(id, index, at),
+    otherLineIds: (id) => this.otherLineIds(id),
   });
 
   private readonly localBoards = new LocalBoards(this.host, {
@@ -810,9 +812,8 @@ export class XmindView extends FileView {
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!editor || !root) return;
     const m = new Menu();
-    const link = copyLineLinkItem(root, id, index);
-    if (link && link !== '-' && 'cmd' in link) {
-      m.addItem((i) => i.setTitle(link.title).setIcon('link').onClick(() => this.host.send(link.cmd)));
+    if (editor.linkable(index)) { // judged by the note as typed so far, not by what was last saved
+      m.addItem((i) => i.setTitle('Copy link to line').setIcon('link').onClick(() => this.host.send({ do: 'copy-line-link', id, index })));
       m.addSeparator();
     }
     const doc = editor.dom.ownerDocument;
@@ -824,6 +825,12 @@ export class XmindView extends FileView {
       void navigator.clipboard.readText().then((text) => { if (text !== '') editor.pasteContent(text, '', []); }).catch(() => undefined);
     }));
     m.showAtPosition(at);
+  }
+
+  /** The line ids of the file's note boxes other than [id]. */
+  private otherLineIds(id: string): Set<string> {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    return root ? allLineIds(root, id) : new Set();
   }
 
   /** Draws the menu [entries] at [at]; a picked item goes on the bus. */
@@ -1317,6 +1324,7 @@ export class XmindView extends FileView {
         const item = root ? copyLineLinkItem(root, id, index) : null;
         if (item) this.showMenu([item], at);
       },
+      otherLineIds: (id) => this.otherLineIds(id),
       toggleTask: (id, n) => {
         const next = toggleTask(note(id)?.noteText ?? '', n);
         if (next !== null) this.host.setNoteBody(id, next); // one undo step; the redraw updates the page

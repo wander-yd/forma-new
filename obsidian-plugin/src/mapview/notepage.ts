@@ -42,6 +42,8 @@ export interface NotePageHost {
   openLink(href: string, id: string): void;
   /** A finger was held on block [index] of note [id] (reading): the view's menu for it opens at [at] (Copy link to line). */
   lineMenu(id: string, index: number, at: { x: number; y: number }): void;
+  /** The line ids of the file's note boxes other than [id]. */
+  otherLineIds(id: string): Set<string>;
   /** Where a link typed in the page can lead (the link box's search). */
   links?(): LinkSource | undefined;
   /** The open file's path (a link copied with Copy link, pasted into this file, drops the file's name). */
@@ -386,6 +388,7 @@ export class NotePage {
       openLink: (href) => { this.stopTyping(true); this.host.openLink(href, id); }, // Ctrl+click (a real keyboard)
       links: this.host.links?.(),
       ownFile: () => this.host.ownFile(),
+      otherLineIds: () => this.host.otherLineIds(id),
       left: () => undefined, // typing ends with ✓, ←, ✕ or Escape, not when the focus wanders (a menu, the keyboard hidden)
       escape: () => this.stopTyping(true),
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files) : undefined,
@@ -560,6 +563,7 @@ export class NotePage {
     });
     sheet.addEventListener('pointermove', (e) => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > PAGE.holdMove) endHold(); });
     for (const t of ['pointerup', 'pointercancel']) sheet.addEventListener(t, endHold);
+    this.body.addEventListener('scroll', endHold); // the page started to scroll under the finger: no menu
     sheet.addEventListener('contextmenu', (e) => { if (touch && this.body.contains(e.target as Node)) e.preventDefault(); }); // the system's text menu does not come up over ours
     // While typing, a press on the page around the text (its margins, the header, a phone's mouse events that follow
     // the double tap that made the note) leaves the focus in the note, so the keyboard stays up.

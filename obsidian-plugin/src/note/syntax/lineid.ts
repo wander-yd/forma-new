@@ -28,6 +28,15 @@ export function stripLineIds(text: string): string {
   return text.split('\n').map((l) => splitLineId(l).text === l ? l : splitLineId(l).text).join('\n');
 }
 
+/** A text with the ids in [gone] taken off the lines that end with one (the rest of the lines keep theirs). */
+export function stripLineIdsIn(text: string, gone: Set<string>): string {
+  if (gone.size === 0 || !text.includes(' ^')) return text;
+  return text.split('\n').map((l) => {
+    const { text: t, lid } = splitLineId(l);
+    return lid && gone.has(lid) ? t : l;
+  }).join('\n');
+}
+
 /** The ids at the end of the lines of [text], in order. */
 export function lineIdsOf(text: string): string[] {
   if (!text.includes(' ^')) return [];

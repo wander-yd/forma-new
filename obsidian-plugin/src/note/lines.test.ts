@@ -27,6 +27,7 @@ assert.deepEqual(findLine(root, 'pp-22q'), { id: 'n1', index: 2 });
 assert.deepEqual(findLine(root, 'zzzz99'), { id: 'n2', index: 1 });
 assert.equal(findLine(root, 'nope11'), null);
 assert.deepEqual([...allLineIds(root)].sort(), ['k3x9ab', 'pp-22q', 'zzzz99']);
+assert.deepEqual([...allLineIds(root, 'n1')], ['zzzz99'], 'the ids of the other notes');
 
 // The words of a link to a line: no symbols, no id.
 assert.equal(lineLinkText('Trip\nBook the flight ^k3x9ab', 1), 'Book the flight');
