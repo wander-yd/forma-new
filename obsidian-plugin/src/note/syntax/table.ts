@@ -4,10 +4,6 @@
 import { linkAt } from './link';
 import { codeEnd } from './scan';
 
-/**
- * A link whose bar need not be escaped in a row: [[#^id|text]] as typed in a plain text box (a phone). Only a tight
- * one: no spaces around its target or its one bar, no code. Anything looser ([[a | b]]) splits at its bars, as before.
- */
 /** Splits at every bar that does not follow a backslash (a lookbehind would not parse on iOS before 16.4). */
 function splitBars(s: string): string[] {
   const out: string[] = [];
@@ -17,6 +13,10 @@ function splitBars(s: string): string[] {
   return out;
 }
 
+/**
+ * A link whose bar need not be escaped in a row: [[#^id|text]] as typed in a plain text box (a phone). Only a tight
+ * one: no spaces around its target or its one bar, no code. Anything looser ([[a | b]]) splits at its bars, as before.
+ */
 function tightLink(s: string, i: number): number {
   const l = linkAt(s, i);
   if (!l) return -1;
