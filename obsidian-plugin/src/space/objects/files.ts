@@ -22,6 +22,9 @@ import {
 } from '../../attach/free';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
+import type { MenuEntry } from '../../viewhost';
+import { goesInNote } from '../../attach/intonote';
+import { pictureMenu } from './filemenu';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const BLUE = '#2f80ed';
@@ -48,7 +51,7 @@ const CURSORS: Record<Handle, string> = { nw: 'nwse-resize', se: 'nwse-resize', 
 /** What the free pictures ask of the view. */
 export interface FreeFileSurface {
   /** The open document and its undo steps. */
-  readonly host: Pick<ViewHost, 'doc' | 'selectedIds' | 'change'>;
+  readonly host: Pick<ViewHost, 'doc' | 'selectedIds' | 'selected' | 'finishEditing' | 'change'>;
   /** Where a picture is loaded from, and the sizes learned. */
   readonly pictures: Pictures;
   /** The map's zoom. */
@@ -451,6 +454,19 @@ export class FreeFiles implements SpaceObject {
     };
     doc.addEventListener('pointerup', end, true);
     doc.addEventListener('pointercancel', end, true);
+  }
+
+  /**
+   * A desktop right-click on a free picture (N7): it becomes the selection unless it is in it already, and its own menu
+   * shows (no status, priority, Sprint or board: a picture is no task).
+   */
+  menuAt(b: Box | null): MenuEntry[] | null {
+    const root = this.s.host.doc?.sheets[0].rootTopic;
+    if (!b || !root || !this.has(b.id)) return null;
+    this.s.host.finishEditing?.(true);
+    if (!this.s.host.selectedIds.includes(b.id)) this.s.host.selected = b.id;
+    const floating = detachedOf(root).some((x) => x.id === b.id);
+    return pictureMenu(this.s.host.selectedIds, b.id, this.resizable(b.id), goesInNote(findTopic(root, b.id), floating));
   }
 
   /** Does Reset size mean something for Node [id] (see hasResetSize)? */

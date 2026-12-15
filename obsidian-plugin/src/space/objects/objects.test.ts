@@ -124,6 +124,36 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   assert.deepEqual(none.visibleSelection(topic('r'), ['x'], new Map()), ['x']);
 }
 
+// N7: menus and keys. The first kind with a menu at the point shows it (none: the map's own menu); a Node is left out
+// of cut, copy, duplicate and paste when any kind keeps it out; the first kind that draws a Node inside says what a key
+// does; arrow navigation lands on what shows a Node, each kind in turn.
+{
+  const log: string[] = [];
+  const objects = new SpaceObjects([
+    kind('a', log, {
+      menuAt: (b) => (b?.id === 'a-card' ? [{ title: 'A card', cmd: { do: 'edit' } }] : null),
+      keyOn: (id, key) => (id === 'a-card' ? (key === 'Enter' ? 'edit' : key.startsWith('Arrow') ? 'stop' : 'pass') : undefined),
+      owners: (ids) => ids.map((id) => (id === 'a-card' ? 'a-board' : id)),
+    }),
+    kind('b', log, {
+      menuAt: (b) => (b ? [{ title: `B ${b.id}`, cmd: { do: 'edit' } }] : null),
+      staysOut: (id) => id === 'b-box',
+      owners: (ids) => [...new Set(ids)],
+    }),
+    kind('c', log),
+  ]);
+  const titles = (m: ReturnType<SpaceObjects['menuAt']>): string[] | null => m?.map((e) => (typeof e === 'string' ? e : e.title)) ?? null;
+  assert.deepEqual(titles(objects.menuAt(box('a-card'), 0, 0)), ['A card'], 'the first kind with a menu there');
+  assert.deepEqual(titles(objects.menuAt(box('node'), 0, 0)), ['B node'], 'a kind without a menu there lets the next one answer');
+  assert.equal(objects.menuAt(null, 0, 0), null, 'on blank space no kind has one: the map\'s menu shows');
+  assert.deepEqual(objects.leaveOut(['x', 'b-box', 'y']), ['x', 'y']);
+  assert.deepEqual(['Enter', 'ArrowUp', 'a'].map((k) => objects.keyOn('a-card', k)), ['edit', 'stop', 'pass']);
+  assert.equal(objects.keyOn('node', 'Enter'), undefined, 'a Node no kind draws inside keeps the map\'s keys');
+  assert.deepEqual(objects.owners(['a-card', 'x', 'a-board']), ['a-board', 'x'], 'each kind in turn');
+  const none = new SpaceObjects([kind('a', log)]);
+  assert.deepEqual([none.menuAt(box('x'), 0, 0), none.leaveOut(['x']), none.keyOn('x', 'Enter'), none.owners(['x'])], [null, ['x'], undefined, ['x']]);
+}
+
 // K3: Nodes dragged onto an object. Every kind that takes Nodes is asked (so the ones not under the pointer take their
 // marks away), the first answer wins, the drop goes to the kind that answered.
 {
@@ -285,8 +315,13 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
     const field = view.match(new RegExp(`private readonly (\\w+) = new ${k.name}\\(`))?.[1];
     assert.ok(list.includes(`new ${k.name}(`) || (field !== undefined && list.includes(`this.${field},`)), `${k.name} is registered in the view's SpaceObjects`);
   }
-  assert.ok(!/\b(?:localBoards|sprintBoxes)\.(?:panels|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone)\(/.test(view),
+  assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone|menuAt|staysOut|keyOn|owners|shows|cardAt|laneAt|boxOfCard)\(/.test(view),
     'src/view.ts asks a kind what the registry answers for all of them');
+  // N7: the view's right-click menu builds no kind's menu itself (each kind builds its own, objects.menuAt).
+  const menuStart = view.indexOf('private showDesktopMenu('), menuEnd = view.indexOf('\n  }\n', menuStart);
+  assert.ok(menuStart >= 0 && menuEnd > menuStart, 'the right-click menu is found in src/view.ts');
+  assert.ok(!/\b(?:sprintCardMenu|laneMenu|cardMenu|pictureMenu)\(/.test(view.slice(menuStart, menuEnd)),
+    'src/view.ts builds an object\'s menu in the right-click menu: the kind builds it (menuAt)');
 
   // The drawing, the pointers, the editing and the Node drag never ask which kind a Node is (the note box's own input
   // rules, read from its box's noteLines, stay where they are).

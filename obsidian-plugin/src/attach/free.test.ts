@@ -9,7 +9,8 @@ import { hasFileKey } from '../filekey';
 import { canBeBoard } from '../board/model';
 import { takesPriority, canMarkReference, takesStatus, noteItems } from '../viewmenu';
 import { canPin } from '../sprint/model';
-import { moreMenu, pictureMenu } from '../mapview/menus';
+import { moreMenu } from '../mapview/menus';
+import { pictureMenu } from '../space/objects/filemenu';
 import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, NO_CROP, addPictures, cropEdge, cropOf, defaultRect, childPicture, freePicture, isCropped, newPicture, pictureBox, pictureLine, resizeRect, restoreCrop, rowPositions, setPictureCrop, setPictureRect } from './free';
 
 const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'p', title, position: { x: 10, y: 20 }, formaFile: {}, ...extra });

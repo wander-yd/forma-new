@@ -4,7 +4,8 @@
 
 import type { RawTopic } from '../../xmind';
 import type { Box, BranchPanels } from '../../layout';
-import type { SpaceObject } from './object';
+import type { ObjectKey, SpaceObject } from './object';
+import type { MenuEntry } from '../../viewhost';
 
 /** Where dragged Nodes would land: in which kind, and what that kind said (K3). */
 export interface ObjectDrop {
@@ -105,6 +106,34 @@ export class SpaceObjects {
   /** Opens the editor over [id] if a kind draws it inside. */
   edit(id: string): boolean {
     return this.kinds.some((k) => k.edit?.(id) ?? false);
+  }
+
+  /** A desktop right-click at (x, y) on [b] (null: blank space): the first kind's own menu there, or null. */
+  menuAt(b: Box | null, x: number, y: number): MenuEntry[] | null {
+    for (const k of this.kinds) {
+      const m = k.menuAt?.(b, x, y);
+      if (m) return m;
+    }
+    return null;
+  }
+
+  /** [ids] without the Nodes that are never cut, copied, duplicated, pasted into or moved with others (a Sprint box). */
+  leaveOut(ids: string[]): string[] {
+    return ids.filter((id) => !this.kinds.some((k) => k.staysOut?.(id) ?? false));
+  }
+
+  /** What key [key] does while Node [id] is selected: the first kind that draws [id] inside answers; undefined: none. */
+  keyOn(id: string, key: string): ObjectKey | undefined {
+    for (const k of this.kinds) {
+      const r = k.keyOn?.(id, key);
+      if (r !== undefined) return r;
+    }
+    return undefined;
+  }
+
+  /** Arrow navigation landed on [ids]: every kind puts what shows a Node in its place. */
+  owners(ids: string[]): string[] {
+    return this.kinds.reduce((at, k) => k.owners?.(at) ?? at, ids);
   }
 
   /**
