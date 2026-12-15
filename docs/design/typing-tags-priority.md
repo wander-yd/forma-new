@@ -97,7 +97,12 @@ In a Node's title, a note box and a card (and Sprint subtasks):
 - Status is not typed (no app does); it has the hover keys `B` `W` `D` and the menus.
 - The search box takes `@` as well as `#` for a tag, so one habit works everywhere (small add to T3). Quick capture's `@tag` (T4) uses the same list code.
 
-## Owner choices (answered 2026-12-15: 1 = A `@` only, 2 = A the word leaves the text)
+## Owner's answers (2026-12-15)
+
+1. **`@` only.** `@` makes a tag wherever you type; `#` stays text in Nodes, note boxes and cards, and keeps picking the branch in quick capture (as Todoist: `#` project, `@` label). The search box keeps `#` for a tag and also takes `@`.
+2. **The picked word leaves the text.** `买牛奶 @waiting` becomes `买牛奶` with a waiting chip.
+
+## The choices as asked
 
 1. **Which symbol makes a tag while typing?** A. `@` only, `#` stays text (recommended: `#` is the branch in quick capture, so `@` means tag in every place you type; `#1` and Obsidian habits stay plain text). B. Both `@` and `#` (the Obsidian habit works; `#` then means tag in Nodes, note boxes, cards and search, but branch in quick capture).
 
