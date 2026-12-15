@@ -84,6 +84,7 @@ export class XmindView extends FileView {
   private readonly viewport = new Viewport({
     size: () => ({ w: this.contentEl.clientWidth, h: this.contentEl.clientHeight }),
     apply: () => this.applyTransform(),
+    timers: { later: (f, ms) => window.setTimeout(f, ms), cancel: (id) => window.clearTimeout(id) },
   });
   private get tx(): number { return this.viewport.tx; }
   private get ty(): number { return this.viewport.ty; }

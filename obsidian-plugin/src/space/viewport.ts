@@ -61,14 +61,12 @@ export interface ViewportHost {
   size(): Size;
   /** Draws the content at the new position. Called after every move but a fit and a jump (see fit, jumpTo). */
   apply(): void;
-  /** The clock a reveal waits on, for the tests. The page's own timers by default. */
+  /** The clock a reveal waits on: the page's own timers (view.ts), or a fake one in the tests. Without one, a reveal never fires. */
   timers?: { later(f: () => void, ms: number): number; cancel(id: number): void };
 }
 
-const CLOCK: NonNullable<ViewportHost['timers']> = {
-  later: (f, ms) => window.setTimeout(f, ms),
-  cancel: (id) => window.clearTimeout(id),
-};
+/** No clock: a file that only calculates cannot reach the page's timers, so the page passes its own (see ViewportHost.timers). */
+const CLOCK: NonNullable<ViewportHost['timers']> = { later: () => 0, cancel: () => {} };
 
 /**
  * The pan and zoom that show all of [content] in a view of [view] px with [pad] px clear all round, never zoomed in

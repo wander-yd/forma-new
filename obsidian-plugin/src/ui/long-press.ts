@@ -13,14 +13,13 @@ export interface Timers {
   clear(handle: unknown): void;
 }
 
-const realTimers: Timers = { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) };
-
 export interface LongPressOptions {
   /** The hold is over and the finger has not moved away: lift. Called once. */
   fire(): void;
   ms?: number;
   slop?: number;
-  timers?: Timers;
+  /** The window's timers (the caller's window, which may be a pop-out), or a fake clock in the tests. */
+  timers: Timers;
 }
 
 export interface LongPress {
@@ -36,7 +35,7 @@ export interface LongPress {
 }
 
 export function longPress(from: { x: number; y: number }, o: LongPressOptions): LongPress {
-  const timers = o.timers ?? realTimers;
+  const timers = o.timers;
   const slop = o.slop ?? HOLD_SLOP;
   let fired = false, active = true;
   let handle: unknown = timers.set(() => {
