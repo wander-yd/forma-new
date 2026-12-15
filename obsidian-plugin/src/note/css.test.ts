@@ -22,7 +22,7 @@ const isLayer = (prop: string): boolean => {
 };
 
 /** Parts of the page outside the foreignObject: a selector that names one of them is not about a note drawn on the canvas. */
-const OUTSIDE = /\.fn-(editor|measure|sizing|editor-wrap|page|player|table-bar|linkbox)(?![\w-])/;
+const OUTSIDE = /\.fn-(editor|measure|sizing|editor-wrap|page|player|table-bar|linkbox|preview)(?![\w-])/;
 const INSIDE = /\.fn-(note|fo)(?![\w-])/;
 
 interface Rule { selector: string; body: string }

@@ -19,6 +19,7 @@ import { typedNoteMeasure } from '../typing';
 import { entersMultiSelect } from '../selection';
 import type { ViewHost } from '../viewhost';
 import { font, spanFont } from './font';
+import { markRect } from './notemark';
 import type { Editing } from './editing';
 import type { Measuring } from './measure';
 import type { CornerPins } from './pins';
@@ -344,6 +345,29 @@ export class MapRender {
     }
   }
 
+  /** The page icon after the title of a Node that has a note (space/notemark.ts): the "file-text" icon, in the text's colour. */
+  private drawNoteMark(g: SVGGElement, b: Box): void {
+    const r = markRect(b);
+    if (!r) return;
+    const page = this.s.page;
+    const icon = page.createElementNS(SVG_NS, 'g');
+    icon.dataset.forma = 'note-mark';
+    icon.setAttribute('transform', `translate(${r.x} ${r.y}) scale(${r.w / 24})`);
+    icon.setAttribute('fill', 'none');
+    icon.setAttribute('stroke', b.depth === 0 && !b.floating ? '#fff' : 'var(--forma-text-normal)');
+    icon.setAttribute('stroke-width', '2');
+    icon.setAttribute('stroke-linecap', 'round');
+    icon.setAttribute('stroke-linejoin', 'round');
+    icon.setAttribute('opacity', '0.7');
+    icon.setAttribute('pointer-events', 'none');
+    for (const d of ['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z', 'M14 2v4a2 2 0 0 0 2 2h4', 'M10 9H8', 'M16 13H8', 'M16 17H8']) {
+      const path = page.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', d);
+      icon.appendChild(path);
+    }
+    g.appendChild(icon);
+  }
+
   /** Who links to it: a count in the corner that is free (notes, panels and floating Nodes: top right; the others: bottom, away from the parent). */
   private linkCount(g: SVGGElement, b: Box, c: DrawContext): void {
     const s = this.s, linked = c.links.get(b.id);
@@ -406,6 +430,7 @@ export class MapRender {
       g.appendChild(t);
     });
     this.drawTags(g, b);
+    this.drawNoteMark(g, b);
     if (b.depth >= 2) {
       // Xmind draws sub-topics as text on an underline.
       const u = page.createElementNS(SVG_NS, 'path');
