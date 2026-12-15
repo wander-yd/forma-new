@@ -12,7 +12,7 @@ import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
-import { wikiHref } from './note/wikilink';
+import { plainTitle, wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
@@ -491,11 +491,18 @@ export class MapScreen {
     width: this.widthDrag,
   });
 
+  /** The page icon of a card the mouse was last on (anchors its note window). */
+  private iconOver: HTMLElement | null = null;
+
   /** The window that shows a Node's note when the mouse rests on it (mapview/notepreview.ts). */
   private readonly preview = new NotePreview({
     contentEl: this.contentEl,
     pictures: this.pictures,
     target: (e) => {
+      // The page icon of a card (Kanban or Sprint, NP1b): cards open it from the icon only.
+      // (duck-typed: a node of a pop-out window is not an `Element` of this window)
+      const icon = (e.target as Element | null)?.closest?.<HTMLElement>('[data-note-icon]') ?? null;
+      if (icon?.dataset.noteIcon) { this.iconOver = icon; return { id: icon.dataset.noteIcon, via: 'icon' }; }
       const p = this.gestures.local(e);
       const b = this.gestures.hit(p);
       if (!b?.noteMark) return null;
@@ -505,10 +512,18 @@ export class MapScreen {
     node: (id) => {
       const b = this.boxes.find((x) => x.id === id);
       const doc = this.host.doc;
-      const t = b?.noteMark && doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
-      if (!b || !t || !hasNote(t)) return null;
+      const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
+      if (!t || !hasNote(t)) return null;
       const note = noteOf(t);
-      return { title: b.lines.join(' ').trim(), note, rect: this.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
+      if (b?.noteMark) return { title: b.lines.join(' ').trim(), note, rect: this.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
+      // A card of a board or a Sprint box: beside the card (its page icon is what the mouse is on), to the right first.
+      // The icon the mouse is on (the same Node can be a card in a board and in a Sprint box); after a redraw, the first with its id.
+      const over = this.iconOver?.isConnected && this.iconOver.dataset.noteIcon === id ? this.iconOver : null;
+      const icon = over ?? [...this.contentEl.querySelectorAll<HTMLElement>('[data-note-icon]')].find((x) => x.dataset.noteIcon === id);
+      const at = (icon?.closest<HTMLElement>('[data-task],[data-scard],[data-cand],[data-sub]') ?? icon)?.getBoundingClientRect();
+      if (!at) return null;
+      const origin = this.contentEl.getBoundingClientRect();
+      return { title: plainTitle(t.title ?? '').trim(), note, rect: { x: at.left - origin.left, y: at.top - origin.top, w: at.width, h: at.height }, side: 1 };
     },
     // Not while a button is down, a Node is dragged or its border pulled, a title or note is typed in, a menu or the list
     // of who links here is open, or a note page covers the map.
@@ -810,6 +825,7 @@ export class MapScreen {
     if (this.objects.run(c)) return;
     switch (c.do) {
       case 'board-open': this.showTopic(c.id); break;
+      case 'show-note': this.openNotePage(c.id); break;
       case 'link-back': this.links.goBack(); break;
       case 'search': this.searchSpace(); break;
       case 'recentre': this.recentre(); break;
@@ -1490,13 +1506,20 @@ export class MapScreen {
   /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
   private makeNotePage(): NotePage {
     const note = (id: string): Box | undefined => this.boxes.find((b) => b.id === id && b.noteLines);
+    // A Node (or a card) that holds a note, for the page opened from its icon or menu (NP3): read only.
+    const holder = (id: string): RawTopic | null => {
+      const root = this.host.doc?.sheets[0].rootTopic;
+      const t = root && !note(id) ? findTopic(root, id) : null;
+      return t && hasNote(t) ? t : null;
+    };
     const editing = (): Editing => this.editing;
     return new NotePage({
       contentEl: this.contentEl,
       pictures: this.pictures,
       filePath: () => this.shell.file()?.path ?? null,
-      text: (id) => (this.host.doc ? note(id)?.noteText ?? null : null),
-      title: (id) => (note(id)?.title ?? '').split('\n')[0].trim(),
+      text: (id) => (this.host.doc ? note(id)?.noteText ?? (holder(id) ? noteOf(holder(id)!) : null) : null),
+      title: (id) => (note(id)?.title ?? plainTitle(holder(id)?.title ?? '')).split('\n')[0].trim(),
+      nodeTitle: (id) => { const t = holder(id); return t ? plainTitle(t.title ?? '').trim() : null; },
       order: () => readingOrder(this.boxes.filter((b) => b.noteLines)),
       show: (id) => {
         this.host.selected = id;

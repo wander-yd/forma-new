@@ -27,7 +27,7 @@ export interface PreviewHost {
   contentEl: HTMLElement;
   pictures: Pictures;
   /** The Node with a note under the pointer, and whether the pointer is on its icon; null for anything else. */
-  target(e: { clientX: number; clientY: number }): { id: string; via: 'icon' | 'node' } | null;
+  target(e: { clientX: number; clientY: number; target?: EventTarget | null }): { id: string; via: 'icon' | 'node' } | null;
   /** Node [id] now, or null when it is gone or has no note. */
   node(id: string): PreviewNode | null;
   /** Something is going on that the window must stay out of (a drag, a press, typing, a menu, the note page). */
@@ -70,7 +70,8 @@ export class NotePreview {
   /** The pointer moved over the map (a finger never opens the window; a pen that hovers counts as a mouse). */
   move(e: PointerEvent): void {
     if (e.pointerType === 'touch') return;
-    const t = this.host.busy() ? null : this.host.target(e);
+    // A button down (a card being dragged, a press that began elsewhere): the window stays out of the way.
+    const t = this.host.busy() || e.buttons !== 0 ? null : this.host.target(e);
     if (!t) { this.away(); return; }
     this.win.clearTimeout(this.closeTimer);
     this.closeTimer = 0;

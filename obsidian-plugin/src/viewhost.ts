@@ -24,6 +24,8 @@ import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 export type Command =
   | { do: 'toggle-kanban'; id: string }
   | { do: 'board-open'; id: string }
+  /** A phone: open the note of Node or card [id] in the note page (read only; NP3). */
+  | { do: 'show-note'; id: string }
   /** Split by line on a board that came from a note, on or off (Kanban 6c, note/convert.ts splitBoard). */
   | { do: 'split-lines'; id: string; on: boolean }
   | { do: 'cut' | 'copy' | 'duplicate' | 'delete' | 'fold' | 'edit' | 'reset-width' | 'multi-select' }
