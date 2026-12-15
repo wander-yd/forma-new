@@ -9,6 +9,7 @@ import { insertAt, preserveSourceOrder, writeCard } from './cards';
 import { isNoteAt } from '../note/model';
 import { cardTree, turnIntoCard } from '../note/convert';
 import { isSprintBox } from '../sprintboxkey';
+import { hasFileKey } from '../filekey';
 
 /** The row of tasks directly under the scope. Every other row is named by its lane's topic id. */
 export const DIRECT = 'direct';
@@ -140,7 +141,7 @@ export function canDropIntoBoard(
   const holdsBoard = (t: RawTopic): boolean => displayOf(t).open || attached(t).some(holdsBoard);
   return ids.every(id => {
     const t = findTopic(root, id);
-    return !!t && t !== root && !contains(t, scopeId) && !contains(scope, id) && !isNoteAt(root, id) && !isSprintBox(t)
+    return !!t && t !== root && !contains(t, scopeId) && !contains(scope, id) && !isNoteAt(root, id) && !isSprintBox(t) && !hasFileKey(t)
       && !isReference(t) && !taskOf(t).hidden && !holdsBoard(t)
       && !(rowId === DIRECT && grouping !== 'none' && isLane(t, grouping === 'all'));
   });

@@ -7,7 +7,7 @@ import { ViewHost } from '../viewhost';
 import { Viewport } from './viewport';
 import { NodeDrag, NodeDragSurface } from './nodedrag';
 import { textToNote } from '../note';
-import type { XmindDoc } from '../xmind';
+import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
 
 {
   const note = textToNote('First line');
@@ -33,7 +33,7 @@ import type { XmindDoc } from '../xmind';
     viewRect: () => ({ left: 0, top: 0 }),
     render: () => { boxes = layoutTree(host.doc!.sheets[0].rootTopic, () => ({ w: 60, h: 20, lines: ['x'] }), plain); },
     updateChrome: () => {},
-    objects: { alone: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {} },
+    objects: { alone: () => false, landsFree: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {} },
     unpin: () => {},
   };
   const drag = new NodeDrag(surface);
@@ -68,7 +68,7 @@ import type { XmindDoc } from '../xmind';
   const drag = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { boxes = layout(); }, updateChrome: () => {},
-    objects: { alone: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {} }, unpin: () => {},
+    objects: { alone: () => false, landsFree: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {} }, unpin: () => {},
   });
   const n = boxes.find((b) => b.id === 'n')!;
   const at = viewport.toScreen({ x: n.x + 5, y: n.y + 5 });
@@ -101,7 +101,7 @@ import type { XmindDoc } from '../xmind';
   const drag = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { renders.push(1); boxes = layout(); }, updateChrome: () => {},
-    objects: { alone: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {} }, unpin: () => {},
+    objects: { alone: () => false, landsFree: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {} }, unpin: () => {},
   });
   assert.equal(drag.can('root'), false, 'the central Node is never lifted');
   assert.equal(drag.can('n'), true);
@@ -118,6 +118,65 @@ import type { XmindDoc } from '../xmind';
   assert.equal(drag.active, false);
   assert.ok(renders.length > n0, 'the preview is redrawn away');
   assert.equal(JSON.stringify((doc.sheets[0].rootTopic.children!.detached as { position?: unknown }[])[0].position), before, 'a put-back moves nothing');
+}
+
+// A free picture (F1) lifted with other Nodes lands free: Node A goes into B by the usual rules, the picture is only
+// moved by the drag (it never becomes a child of B). Lifted alone and let go over a Node, it stays a free picture.
+{
+  const pic: RawTopic = { id: 'p', title: '![[a.png|100x50]]', position: { x: 300, y: 300 }, formaFile: {} };
+  const doc: XmindDoc = {
+    entries: {},
+    sheets: [{ id: 'sheet', rootTopic: { id: 'root', title: 'Root', children: { attached: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }], detached: [pic] } } }],
+  };
+  const plain = (text: string) => ({ w: 120, h: 30, lines: text.split('\n') });
+  const panels = { right: null, measure: (t: RawTopic) => (t.id === 'p' ? { w: 100, h: 50, anchor: { w: 0, h: 0 } } : undefined) };
+  const layout = () => layoutTree(doc.sheets[0].rootTopic, () => ({ w: 60, h: 20, lines: ['x'] }), plain, panels);
+  let boxes = layout();
+  const host = new ViewHost({ cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {} });
+  host.open(doc);
+  const viewport = new Viewport({ size: () => ({ w: 800, h: 600 }), apply: () => {} });
+  viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  const world = { appendChild() {}, querySelector: () => null, querySelectorAll: () => [] } as unknown as SVGGElement;
+  const drag = new NodeDrag({
+    host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
+    render: () => { boxes = layout(); }, updateChrome: () => {},
+    objects: { alone: () => false, landsFree: (id) => id === 'p', dropAt: () => undefined, endDrop: () => {}, dropIn: () => {} }, unpin: () => {},
+  });
+  const root = (): RawTopic => doc.sheets[0].rootTopic;
+  const kids = (id: string): string[] => (findTopic(root(), id)?.children?.attached ?? []).map((t) => t.id);
+  const centre = (id: string): { x: number; y: number } => { const b = boxes.find((x) => x.id === id)!; return viewport.toScreen({ x: b.x + b.w / 2, y: b.y + b.h / 2 }); };
+  // Lifted together with A, and let go on B: A becomes B's child, the picture stays a free picture at its dragged place.
+  host.selectedIds = ['a', 'p'];
+  const p0 = boxes.find((b) => b.id === 'p')!;
+  const from = centre('a');
+  assert.equal(drag.start('a', from), true);
+  // A child's slot is just right of B's box.
+  const bb = boxes.find((b) => b.id === 'b')!;
+  const onB = viewport.toScreen({ x: bb.x + bb.w + 30, y: bb.y + bb.h / 2 });
+  drag.move({ x: onB.x, y: onB.y });
+  drag.end(true);
+  assert.deepEqual(kids('b'), ['a'], 'A went into B');
+  assert.deepEqual((root().children!.detached as RawTopic[]).map((t) => t.id), ['p'], 'the picture is still floating');
+  assert.deepEqual(kids('p'), [], 'and nothing went into it');
+  const moved = boxes.find((b) => b.id === 'p')!;
+  assert.deepEqual([moved.x - p0.x, moved.y - p0.y], [onB.x - from.x, onB.y - from.y], 'it moved by what the drag moved');
+  // Lifted alone and let go on top of B: it never becomes a child.
+  host.selectedIds = ['p'];
+  const at = centre('p');
+  assert.equal(drag.start('p', at), true);
+  const over = viewport.toScreen({ x: bb.x + bb.w + 30, y: bb.y + bb.h / 2 });
+  drag.move({ x: over.x, y: over.y });
+  drag.end(true);
+  assert.deepEqual(kids('b'), ['a'], 'B took nothing more');
+  assert.deepEqual((root().children!.detached as RawTopic[]).map((t) => t.id), ['p'], 'the picture is still a free picture');
+  // Nothing may be dropped into a picture either.
+  host.selectedIds = ['b'];
+  const atB = centre('b');
+  const atP = centre('p');
+  assert.equal(drag.start('b', atB), true);
+  drag.move({ x: atP.x, y: atP.y });
+  drag.end(true);
+  assert.deepEqual(kids('p'), [], 'a Node let go on a picture does not become its child');
 }
 
 console.log('space nodedrag ok');

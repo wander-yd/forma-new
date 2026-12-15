@@ -19,7 +19,7 @@ import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost } from './mapview/host';
 import { drawMenu, laneMenu } from './viewmenu';
-import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
+import { blankMenu, cardMenu, moreMenu, pictureMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { NotePage } from './mapview/notepage';
 import { clipToTop, readingOrder, toggleTask } from './note/page';
@@ -35,6 +35,7 @@ import { VaultPictures } from './obsidian/pictures';
 import { PlayerLayer } from './mapview/playerlayer';
 import { BranchModal } from './mapview/branchmodal';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
+import { hasFileKey } from './filekey';
 import { Pan, RevealReason, RevealTarget, Viewport } from './space/viewport';
 import { Links, linkUnder } from './space/links';
 import { Measuring } from './space/measure';
@@ -47,6 +48,8 @@ import { NodeDrag } from './space/nodedrag';
 import { WidthDrag } from './space/widthdrag';
 import { SpaceObjects } from './space/objects/registry';
 import { NoteBoxes } from './space/objects/notes';
+import { FreeFiles } from './space/objects/files';
+import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './obsidian/links';
 import { MapCapture, capture, uncapture } from './capture';
 import { drawNote, noteMeasurer } from './mapview/notebox';
@@ -236,6 +239,21 @@ export class XmindView extends FileView {
     copy: text => { void navigator.clipboard.writeText(text).then(() => new Notice('Forma: copied.'), () => new Notice('Forma: could not copy.')); },
   });
 
+  /** A picture shown full screen (a free picture opened, ui/pictureview.ts). */
+  private readonly viewer = new PictureViewer(this.contentEl);
+
+  /** The free pictures on the space (space/objects/files.ts, docs/design/free-attachments.md). */
+  private readonly freeFiles = new FreeFiles({
+    host: this.host,
+    pictures: this.pictures,
+    scale: () => this.scale,
+    mobile: () => Platform.isMobile,
+    learned: (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); },
+    show: (src, alt) => this.viewer.open(src, alt),
+    notice: (message) => { new Notice(message); },
+    now: () => Date.now(),
+  });
+
   /**
    * Every kind of space object, registered once (space/objects/): the drawing, the pointers and the Node drag ask these,
    * never which kind a Node is. The view still keeps the boards and Sprint boxes above for their own commands and menus.
@@ -243,6 +261,7 @@ export class XmindView extends FileView {
   private readonly objects = new SpaceObjects([
     this.localBoards,
     this.sprintBoxes,
+    this.freeFiles,
     new NoteBoxes({
       drawNote,
       content: (b) => this.notes.draw(b),
@@ -315,6 +334,7 @@ export class XmindView extends FileView {
     play: (card) => this.players.open(card),
     notePage: this.notePage,
     openNotePage: (id) => this.openNotePage(id),
+    picture: { is: (id) => this.freeFiles.has(id), open: (id) => this.freeFiles.open(id) },
     editing: this.editing,
     selectBox: () => this.selectBox,
     lift: this.nodeDrag,
@@ -587,6 +607,7 @@ export class XmindView extends FileView {
     switch (c.do) {
       case 'toggle-kanban': this.localAction(c.id, true); break;
       case 'sprint-show': this.showSprint(c.id, c.here); break;
+      case 'file': this.runFileAction(c.key, c.id); break;
       case 'sprint-end': this.askEndSprint(c.id); break;
       case 'board-open': this.showTopic(c.id); break;
       case 'link-back': this.links.goBack(); break;
@@ -626,7 +647,7 @@ export class XmindView extends FileView {
     this.host.finishEditing?.(true);
     const root = this.host.doc.sheets[0].rootTopic;
     // One selection for both the list and the move, taken after any edit has finished.
-    const ids = this.host.selectedIds.filter((x) => x !== root.id);
+    const ids = this.host.selectedIds.filter((x) => { const t = findTopic(root, x); return x !== root.id && !(t && hasFileKey(t)); });
     if (ids.length === 0) { new Notice('Select a node or note to move'); return; }
     const items = branchList(root, ids);
     new BranchModal(this.app, this.file?.path ?? '', items, (item) => {
@@ -907,6 +928,12 @@ export class XmindView extends FileView {
       this.host.selected = sprintBox;
       this.render();
       entries = topicMenu(root, this.boxes, this.host.selectedIds, box!, this.sprintsForMenu(), true);
+    } else if (box && this.freeFiles.has(box.id)) {
+      // A free picture: a menu of its own (no status, priority, Sprint or board).
+      this.host.finishEditing?.(true);
+      if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
+      this.render();
+      entries = pictureMenu(this.host.selectedIds, box.id);
     } else if (box) {
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       // A Sprint box is not cut, copied, duplicated or moved by a Node's menu: the menu acts on the Nodes.
@@ -922,6 +949,15 @@ export class XmindView extends FileView {
         ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet) } : null);
     }
     this.showMenu(entries, { x: e.clientX + 2, y: e.clientY + 2 });
+  }
+
+  /** A free picture's own menu items: Open in Obsidian, Reset size. */
+  private runFileAction(key: 'open' | 'reset-size', id: string): void {
+    if (key === 'reset-size') { void this.freeFiles.resetSize(id); return; }
+    const target = this.freeFiles.targetOf(id);
+    const file = target ? this.pictures.file(target) : null;
+    if (!file) { new Notice('Forma: the picture is not in the vault.'); return; }
+    void this.app.workspace.getLeaf('tab').openFile(file);
   }
 
   /** The phone's ⋮ menu, under the button that opened it. */
@@ -966,6 +1002,7 @@ export class XmindView extends FileView {
     this.cancelReveal();
     this.sprintReturn = null;
     this.gestures.reset();
+    this.viewer.close();
     try {
       this.objects.reset();
       this.pins.clear();
@@ -1034,6 +1071,7 @@ export class XmindView extends FileView {
     this.players.close();
     this.sprintReturn = null;
     this.notePage.close();
+    this.viewer.close();
     await this.saves.idle();
     this.host.open(null);
     this.gestures.reset();
@@ -1227,12 +1265,12 @@ export class XmindView extends FileView {
 
   private addChildTopic(): void {
     const id = this.host.selected;
-    if (id) this.host.change(() => addChild(this.host.doc!.sheets[0].rootTopic, id), true);
+    if (id && !this.freeFiles.has(id)) this.host.change(() => addChild(this.host.doc!.sheets[0].rootTopic, id), true);
   }
 
   private addSiblingTopic(before: boolean): void {
     const id = this.host.selected;
-    if (id) this.host.change(() => addSibling(this.host.doc!.sheets[0].rootTopic, id, before), true);
+    if (id && !this.freeFiles.has(id)) this.host.change(() => addSibling(this.host.doc!.sheets[0].rootTopic, id, before), true);
   }
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */

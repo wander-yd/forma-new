@@ -8,6 +8,7 @@ import type { MenuEntry } from '../viewhost';
 import { type Sprint } from '../sprint/model';
 import { sprintBoxMenu, sprintItems } from '../sprint/menu';
 import { isSprintBox } from '../sprintboxkey';
+import { hasFileKey } from '../filekey';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu } from '../viewmenu';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
@@ -74,6 +75,21 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   return m;
 }
 
+/**
+ * Right-click on a free picture [id] (docs/design/free-attachments.md): Cut, Copy, Duplicate, Delete, and for a lone picture
+ * Open in Obsidian and Reset size. A picture is no task, so no Status, Priority, Sprint or Kanban; it is no branch either,
+ * so no Move to or Paste into it.
+ */
+export function pictureMenu(selectedIds: string[], id: string): MenuEntry[] {
+  const m: MenuEntry[] = [CUT, COPY, DUPLICATE, '-', DELETE];
+  if (selectedIds.length === 1) {
+    m.push('-',
+      { title: 'Open in Obsidian', icon: 'external-link', cmd: { do: 'file', key: 'open', id } },
+      { title: 'Reset size', icon: 'move-diagonal-2', cmd: { do: 'file', key: 'reset-size', id } });
+  }
+  return m;
+}
+
 /** Right-click on a card of a board inside the map: the shared items that act on the selection alone. */
 export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null): MenuEntry[] {
   const m: MenuEntry[] = [];
@@ -110,7 +126,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
 /** The phone's ⋮ menu for the active topic [t]. */
 export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean): MenuEntry[] {
   const m: MenuEntry[] = [];
-  if (t.id !== root.id) m.push(DUPLICATE, MOVE_TO);
+  if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) ? [] : [MOVE_TO]));
   const st = statusMenu(root, [t.id]);
   if (st) m.push(st);
   const pr = priorityMenu(root, [t.id]);
