@@ -12,7 +12,7 @@ const log: string[] = [];
 const target = (over: Partial<MapTarget> = {}): MapTarget => ({
   file: { path: 'a.forma', extension: 'forma' }, hasFile: true, canShowSprint: false,
   askSprint: (b) => log.push(`ask:${b}`), showSprint: () => log.push('show'), pasteSeparateNotes: () => { log.push('paste'); },
-  noteSizeReport: () => 'report', moveTo: () => log.push('move'), searchSpace: () => log.push('search'), ...over,
+  noteSizeReport: () => 'report', moveTo: () => log.push('move'), openTags: () => log.push('tags'), searchSpace: () => log.push('search'), recentre: () => log.push('recentre'), ...over,
 });
 let active: MapTarget | null = null;
 const host: CommandHost = {
@@ -25,11 +25,11 @@ const cmds = formaCommands(host);
 const by = (id: string) => cmds.find((c) => c.id === id)!;
 
 // ids are unique and kept (users bind hotkeys to them)
-assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'search-space', 'quick-capture', 'open-day-planner']);
+assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'quick-capture', 'open-day-planner']);
 assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'save-clipboard-formats', 'quick-capture', 'open-day-planner']);
 
 // no map in focus: every map command is off
-for (const id of ['convert-to-forma', 'new-sprint', 'show-sprint', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'search-space']) assert.equal(by(id).available!(), false, id);
+for (const id of ['convert-to-forma', 'new-sprint', 'show-sprint', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre']) assert.equal(by(id).available!(), false, id);
 
 // convert applies to .xmind only
 active = target();
@@ -59,8 +59,8 @@ active = target({ canShowSprint: true });
 assert.equal(by('show-sprint').available!(), true);
 
 // the rest
-by('move-to').run(); by('search-space').run(); by('paste-separate-notes').run(); by('new-mind-map').run(); by('quick-capture').run(); by('open-day-planner').run();
-assert.deepEqual(log.splice(0), ['move', 'search', 'paste', 'new', 'capture', 'wheel']);
+by('move-to').run(); by('tags').run(); by('search-space').run(); by('recentre').run(); by('paste-separate-notes').run(); by('new-mind-map').run(); by('quick-capture').run(); by('open-day-planner').run();
+assert.deepEqual(log.splice(0), ['move', 'tags', 'search', 'recentre', 'paste', 'new', 'capture', 'wheel']);
 by('debug-note-sizes').run();
 await Promise.resolve(); await Promise.resolve();
 assert.deepEqual(log.splice(0), ['copy:report', 'note:Forma: note size report copied. Paste it into the chat.']);

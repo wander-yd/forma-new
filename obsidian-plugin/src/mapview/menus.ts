@@ -12,7 +12,7 @@ import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
-import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu } from '../viewmenu';
+import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu, tagsItem } from '../viewmenu';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
 
@@ -27,7 +27,7 @@ function foldItem(t: RawTopic): MenuEntry {
  * Desktop Xmind's right-click menu on topic [box] (the XMind research notes (not published), "Desktop Xmind"), with the items
  * this plugin supports, in Xmind's order. [selectedIds] already holds the right-clicked topic.
  */
-export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null, linked: MenuEntry | null = null): MenuEntry[] {
+export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null, linked: MenuEntry | null = null, picture: MenuEntry | null = null): MenuEntry[] {
   // [sprintBox]: [box] is drawn as a Sprint box (on the master map); elsewhere its Node gets the usual menu.
   const own = findTopic(root, box.id);
   if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
@@ -35,6 +35,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const m: MenuEntry[] = [];
   if (!isRoot) m.push(CUT);
   m.push(COPY);
+  // A picture inside the Node under the pointer (several selected: the menu is for the whole selection).
+  if (picture && selectedIds.length === 1) m.push(picture);
   m.push({ title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } });
   if (!isRoot) {
     m.push(DUPLICATE, MOVE_TO);
@@ -44,7 +46,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   // Not when the central topic is selected too: this is its menu, and it takes no priority.
   const pr = isRoot ? null : priorityMenu(root, selectedIds);
   const ref = isRoot ? null : referenceItem(root, selectedIds);
-  const marks = [st, pr, ref].filter((x): x is MenuEntry => !!x);
+  const marks = [st, pr, ref, tagsItem(root, selectedIds)].filter((x): x is MenuEntry => !!x);
   if (marks.length) m.push('-', ...marks);
   // Sprints: only on the master map, and not for the central Node.
   const pins = isRoot ? [] : sprintItems(root, selectedIds, sprints);
@@ -95,7 +97,7 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const pr = priorityMenu(root, selectedIds);
   const ref = referenceItem(root, selectedIds);
   const lane = laneItem(root, selectedIds);
-  const marks = [st, pr, ref, lane].filter((x): x is MenuEntry => !!x);
+  const marks = [st, pr, ref, lane, tagsItem(root, selectedIds)].filter((x): x is MenuEntry => !!x);
   if (marks.length) m.push('-', ...marks);
   const pins = sprintItems(root, selectedIds, sprints);
   if (pins.length) m.push('-', ...pins);
@@ -117,6 +119,8 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
     ...(here.length ? [...here, '-' as const] : []),
     { title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } },
     { title: 'Paste as separate notes', icon: 'clipboard-list', cmd: { do: 'paste-separate' } },
+    '-',
+    { title: 'Recentre', icon: 'locate-fixed', cmd: { do: 'recentre' } },
   ];
 }
 
@@ -124,8 +128,9 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
  * The phone's ⋮ menu for the active topic [t]. [box]: where it is drawn. A phone draws a board as a list (Kanban on a phone), so
  * a note box offers Turn into Kanban, and a board Turn into Mind Map (the same commands as on a desktop).
  */
-export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null): MenuEntry[] {
+export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null): MenuEntry[] {
   const m: MenuEntry[] = [];
+  if (picture) m.push(picture);
   if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) ? [] : [MOVE_TO]));
   const st = statusMenu(root, [t.id]);
   if (st) m.push(st);
@@ -133,6 +138,8 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (pr) m.push(pr);
   const ref = t.id === root.id ? null : referenceItem(root, [t.id]);
   if (ref) m.push(ref);
+  const tags = tagsItem(root, [t.id]);
+  if (tags) m.push(tags);
   if (hasChildren(t) && !box?.panel) m.push(foldItem(t));
   m.push({ title: multiMode ? 'Done selecting' : 'Multi-select', icon: multiMode ? 'check' : 'list-checks', cmd: { do: 'multi-select' } });
   if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: t.id } });

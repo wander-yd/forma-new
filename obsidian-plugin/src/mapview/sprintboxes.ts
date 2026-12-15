@@ -17,7 +17,8 @@ import { fieldShown } from '../board/display';
 import { addSubtask } from '../board/objectcards';
 import { parentOf } from '../edit';
 import { type CardEditorEffects, openCardEditor } from '../space/cardeditor';
-import { canNestInSprint, canTakeOutSubtask, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
+import { canDropOnSprintCard, canNestInSprint, canTakeOutSubtask, cardIdOf, dropOnSprintCard, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
+import { CardRest } from '../board/rest';
 import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
@@ -102,8 +103,12 @@ const idOf = (el: Element | null | undefined): string | undefined => {
 const MARKS: Pick<DragMarks, 'card' | 'prefix' | 'add' | 'ordered'> = { card: 'scard', prefix: 'fs', add: '.fs-add', ordered: false };
 const boxOf = (el: Element | null | undefined): string | undefined => el?.closest<HTMLElement>('[data-sprint-box]')?.dataset.sprintBox;
 
-/** Where Nodes dragged onto a Sprint box would go: its Sprint, and the column under the pointer (their new status). */
-export interface SprintDrop { sprint: string; status: Status }
+/**
+ * Where Nodes dragged onto a Sprint box would go: its Sprint, and the column under the pointer (their new status). Or,
+ * after a rest on a card that lit up (K2), [onto]: that card or subtask, whose subtasks they become. [wait]: resting on
+ * a card that has not lit yet, over no column that takes them: a drop there does nothing.
+ */
+export interface SprintDrop { sprint: string; status: Status; onto?: string; wait?: boolean }
 
 /** What a resize handle changes: the corner both, the right edge the width, the bottom edge the height. */
 const axisOf = (handle: HTMLElement): 'both' | 'x' | 'y' =>
@@ -127,6 +132,18 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private dragSub = false;
   /** For the drag in progress: may the carried card or subtask go into that one? Keyed by both ids. */
   private readonly nestFits = new Map<string, boolean>();
+  /** For the Nodes dragged over the box (K2): may they go into that card or subtask? Keyed by both. */
+  private readonly dropFits = new Map<string, boolean>();
+  /**
+   * Map Nodes resting on a card (K2): the rest and its light, the drop the drag holds (the last dropAt answer; the light
+   * turns it into a drop onto that card, since a still pointer asks nothing more), and the last pointer.
+   */
+  private readonly mapRest = new CardRest(
+    { set: (fn, ms) => window.setTimeout(fn, ms), clear: (h) => window.clearTimeout(h as number) },
+    (card) => this.lightCard(card),
+  );
+  private restDrop: SprintDrop | null = null;
+  private restPoint = { x: 0, y: 0 };
   /** A finger held on a subtask, not yet long enough to lift it. */
   private stopHold: (() => void) | null = null;
   /** The editor of a new subtask, while it is open. */
@@ -149,6 +166,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly doneOpen = new Set<string>();
   /** The tasks folded or opened by hand (this session only, like the filters). Whether a list's "N done" line is open is in the file (Display). */
   private readonly subOpen = new Map<string, boolean>();
+  /** The cards whose long list shows every line (the "+N" line was clicked), this session. */
+  private readonly subAll = new Set<string>();
   /** The boxes whose Display panel is open (this session only; the choices are in the file). */
   private readonly displayOpen = new Set<string>();
   /** How the cards of each box are drawn (its Display choices and what a click on a task does), made once for each layout. */
@@ -199,12 +218,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.cards.clear();
     this.subsShown.clear();
     this.nestFits.clear();
+    this.endDrop();
     this.picked = null;
     this.adding.clear();
     this.filters.clear();
     this.listTop.clear();
     this.doneOpen.clear();
     this.subOpen.clear();
+    this.subAll.clear();
     this.displayOpen.clear();
     this.subCtx.clear();
   }
@@ -216,6 +237,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       display,
       expanded: this.subOpen,
       foldedCards: box.info.foldedCards,
+      allShown: this.subAll,
       hooks: {
         tick: (id, status) => { this.host.setStatusOf([id], tickedStatus(status)); },
         // The "N done" line of a list: open or closed, kept in the file like the board's.
@@ -225,6 +247,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
           this.host.setSprintBoxDisplay(box.topic.id, { doneOpen: now.includes(parent) ? now.filter((x) => x !== parent) : [...now, parent] });
         },
         open: (id, open) => { this.subOpen.set(id, open); this.fx.redraw(); },
+        more: (parent) => { this.subAll.add(parent); this.fx.redraw(); },
         // A card's whole list folded: its id in the file, like the "N done" line. Read at the click, like fold.
         foldCard: (id, fold) => {
           // Ids of cards this box no longer draws (deleted, moved to another Sprint) are dropped as it is written.
@@ -473,6 +496,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         if (!root) return;
         // The list it goes into shows, even if it was folded by hand.
         this.subOpen.set(id, true);
+        this.showWholeList(id);
         let made: string | null = null;
         this.host.change(() => (made = addSubtask(root, id, text)));
         if (made) this.picked = made;
@@ -534,6 +558,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return null;
   }
 
+  /** A task is added to, or let go on, [id]: its card shows the whole list, so the task is not hidden behind a "+N". */
+  private showWholeList(id: string): void {
+    // From the file, not the page: the task may not be drawn (its list closed or cut).
+    const boxId = this.cards.get(id) ?? this.subsShown.get(id), sprint = boxId ? this.boxes.get(boxId)?.sprint.id : undefined, sheet = this.host.doc?.sheets[0];
+    const card = sprint && sheet ? cardIdOf(sheet, id, sprint) : null;
+    if (card) this.subAll.add(card);
+  }
+
   /** Card or subtask [id] let go on [onto] after resting there: its last subtask now, as one undo step. */
   private nest(id: string, onto: string): void {
     const box = this.dragBox ? this.boxes.get(this.dragBox) : undefined, sheet = this.host.doc?.sheets[0];
@@ -541,6 +573,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     // The list it goes into shows; put back if nothing moved.
     const was = this.subOpen.get(onto);
     this.subOpen.set(onto, true);
+    this.showWholeList(onto);
     let moved = false;
     this.host.change(() => { const next = nestInSprint(sheet, id, onto, box.sprint.id); moved = next !== null; return next; });
     if (moved) { this.picked = id; return; }
@@ -602,9 +635,27 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
    */
   dropAt(ids: string[], x: number, y: number): SprintDrop | null | undefined {
     this.clearDropMarks();
+    this.restPoint = { x, y };
     const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
     const id = boxOf(hit);
-    if (!hit || !id || !this.fx.container.contains(hit)) return undefined;
+    if (!hit || !id || !this.fx.container.contains(hit)) {
+      this.rest(null, hit, x, y);
+      this.restDrop = null;
+      return undefined;
+    }
+    // Resting on a card or subtask (K2): once it lights up, the Nodes let go there are its subtasks.
+    const resting = this.cardDropAt(ids, hit, id);
+    const lit = this.rest(resting, hit, x, y);
+    if (lit) return this.restDrop = { sprint: this.boxes.get(id)!.sprint.id, status: 'backlog', onto: lit };
+    const to = this.columnDropAt(ids, hit, id, y);
+    // While a rest runs the drag holds this drop, which the light makes one onto the card; over no column that takes the
+    // Nodes it is a drop that does nothing until then.
+    this.restDrop = resting ? to ?? { sprint: this.boxes.get(id)!.sprint.id, status: 'backlog', wait: true } : null;
+    return this.restDrop ?? to;
+  }
+
+  /** The column of box [id] under [hit] that Nodes [ids] would be pinned in, marked; null where they cannot be. */
+  private columnDropAt(ids: string[], hit: Element, id: string, y: number): SprintDrop | null {
     const box = this.boxes.get(id), sheet = this.host.doc?.sheets[0];
     const cell = hit.closest<HTMLElement>('[data-column]');
     if (!box || !sheet || !cell || boxOf(cell) !== id || !canDropOnSprint(sheet, ids, box.sprint.id)) return null;
@@ -613,29 +664,126 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /**
+   * The card or subtask of box [id] under [hit] that Nodes [ids] could be let go on (K2): the innermost one that takes
+   * them, going outwards. None on a box whose cards list no subtasks (the Subtasks field off): what is let go would
+   * seem to vanish.
+   */
+  private cardDropAt(ids: string[], hit: Element, id: string): HTMLElement | null {
+    const box = this.boxes.get(id), sheet = this.host.doc?.sheets[0];
+    if (!box || !sheet || !this.fx.desktop || !fieldShown(boxDisplay(box.info), 'subtasks')) return null;
+    for (let el = hit.closest<HTMLElement>(ITEM); el; el = el.parentElement?.closest<HTMLElement>(ITEM) ?? null) {
+      const card = idOf(el);
+      if (!card || boxOf(el) !== id) return null;
+      // Asked on every move: the answer is kept for the rest of this drag.
+      const key = ids.join(',') + '|' + card;
+      let fits = this.dropFits.get(key);
+      if (fits === undefined) {
+        fits = canDropOnSprintCard(sheet, ids, card, box.sprint.id, true);
+        this.dropFits.set(key, fits);
+      }
+      if (fits) return el;
+    }
+    return null;
+  }
+
+  /**
+   * The pointer is at ([x], [y]) over [hit], on card [card] that would take the dragged Nodes (null: none): the rest goes
+   * on, and the card lit, if any, is marked again (every dropAt clears the marks). Returns the lit card's id.
+   */
+  private rest(card: HTMLElement | null, hit: Element | null, x: number, y: number): string | null {
+    const was = this.mapRest.lit;
+    const wasEl = was ? this.cardEl(was) : null;
+    const onLit = !!wasEl && !!hit && wasEl.contains(hit) && (!card || wasEl.contains(card));
+    const lit = this.mapRest.at(card ? idOf(card) ?? null : null, onLit, x, y);
+    const el = lit ? this.cardEl(lit) : null;
+    if (el) this.markLit(el);
+    return el ? lit : null;
+  }
+
+  /** The rest on card [card] is over: it lights up "Make subtask of …", and the drop the drag holds goes onto it. */
+  private lightCard(card: string): boolean {
+    const drop = this.restDrop;
+    const el = this.cardEl(card);
+    const at = this.fx.container.ownerDocument.elementFromPoint(this.restPoint.x, this.restPoint.y);
+    // The box may have been drawn again under a still pointer: the card must still be there, under it.
+    if (!drop || !el || !at || !el.contains(at) || this.boxes.get(boxOf(el) ?? '')?.sprint.id !== drop.sprint) return false;
+    this.clearDropMarks();
+    this.markLit(el);
+    drop.onto = card;
+    return true;
+  }
+
+  /** The card or subtask [id] as a drawn box shows it. */
+  private cardEl(id: string): HTMLElement | null {
+    const sel = CSS.escape(id);
+    return this.fx.container.querySelector<HTMLElement>(`[data-sprint-box] [data-scard="${sel}"], [data-sprint-box] [data-sub="${sel}"]`);
+  }
+
+  /** Card [el] lit: a drop there makes the dragged Nodes its subtasks (the same light as a card drag's rest). */
+  private markLit(el: HTMLElement): void {
+    el.classList.add(MARKS.prefix + '-onto');
+    el.dataset.nest = 'Make subtask of ' + (el.querySelector('.fs-title,.fs-subtitle')?.textContent?.trim() || 'Untitled');
+  }
+
+  /**
    * A card of an in-place board carried to window point ([x], [y]) (the board's own drag, not a Node drag): true when
    * a box there takes it, which marks its column; with [drop] it is pinned there now (one undo step).
    */
   pinCard(id: string, x: number, y: number, drop: boolean): boolean {
-    const to = this.dropAt([id], x, y);
+    const to = this.pinTarget(id, x, y);
     if (!drop || !to) return !!to;
     return this.dropIn([id], to);
+  }
+
+  /** The column of a box under window point ([x], [y]) that a board's card would be pinned in, marked (no rest on cards: that is for Node drags). */
+  private pinTarget(id: string, x: number, y: number): SprintDrop | null {
+    this.clearDropMarks();
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const box = hit ? boxOf(hit) : undefined;
+    if (!hit || !box || !this.fx.container.contains(hit)) return null;
+    return this.columnDropAt([id], hit, box, y);
   }
 
   /** The marks dropAt left, gone. */
   clearDropMarks(): void {
     clearCells(this.fx.container, MARKS.prefix, '[data-sprint-box]');
+    this.fx.container.querySelectorAll<HTMLElement>('[data-sprint-box] [data-nest]').forEach((x) => delete x.dataset.nest);
   }
 
-  /** A drag ended: the marks of dropAt go. */
+  /** A drag ended: the marks of dropAt go, and what it worked out. */
   endDrop(): void {
+    this.dropFits.clear();
+    this.mapRest.stop();
+    this.restDrop = null;
     this.clearDropMarks();
   }
 
-  /** Lets go of Nodes [ids] on a box: pinned to its Sprint with the column's status, one undo step. Nothing moves. */
+  /**
+   * Lets go of Nodes [ids] on a box: pinned to its Sprint with the column's status, one undo step, nothing moves; or, on
+   * a card that lit up (K2), made its subtasks (a Note Box first becomes the card its text makes). The selection stays.
+   */
   dropIn(ids: string[], to: SprintDrop): boolean {
     this.clearDropMarks();
+    if (to.wait) return false;
+    if (to.onto) return this.dropOnto(ids, to.sprint, to.onto);
     return this.host.dropOnSprint(ids, to.sprint, to.status);
+  }
+
+  /** Nodes [ids] let go on card or subtask [onto] of Sprint [sprint]'s box: its last subtasks, as one undo step. */
+  private dropOnto(ids: string[], sprint: string, onto: string): boolean {
+    const sheet = this.host.doc?.sheets[0];
+    if (!sheet) return false;
+    // The list they go into shows, whole; put back if nothing moved.
+    const was = this.subOpen.get(onto);
+    this.subOpen.set(onto, true);
+    this.showWholeList(onto);
+    let moved = false;
+    this.host.change(() => { moved = dropOnSprintCard(this.host.doc!.sheets[0], ids, onto, sprint) !== null; return moved ? this.host.selected ?? '' : null; }, false, true);
+    if (!moved) {
+      if (was === undefined) this.subOpen.delete(onto);
+      else this.subOpen.set(onto, was);
+    }
+    return moved;
   }
 
   /** The selected Nodes that are cards of box [box]. */
@@ -759,7 +907,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       display.title = 'What the cards show';
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
       // What a card shows: the board's Display choices that Sprint cards have, kept in the box (one undo step each).
-      if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress'], subtasks: false, done: true }, (change) => this.host.setSprintBoxDisplay(id, change));
+      if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress', 'tags'], subtasks: false, done: true }, (change) => this.host.setSprintBoxDisplay(id, change));
       if (open[0]?.id === sprint.id && sprint.end < today()) part(head, 'fs-late', 'Past its end date.');
       if (adds) this.drawAdd(body, sheet, box);
       this.drawColumns(main, sheet, box, sprint, selected);

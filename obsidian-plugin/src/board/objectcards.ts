@@ -221,10 +221,76 @@ export function canDropIntoBoard(
  * and stops being one (owner's answer 2026-12-15), but not one that holds another board under it: a board inside a
  * board is not drawn as one.
  */
-function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic): boolean {
+function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic, reference = false): boolean {
   const holdsBoard = (x: RawTopic): boolean => displayOf(x).open || attached(x).some(holdsBoard);
   return t !== root && !contains(t, scope.id) && !contains(scope, t.id) && !isNoteAt(root, t.id) && !isSprintBox(t)
-    && (!hasFileKey(t) || childPicture(t) !== null) && !isReference(t) && !taskOf(t).hidden && !attached(t).some(holdsBoard);
+    && (!hasFileKey(t) || childPicture(t) !== null) && (reference || !isReference(t)) && !taskOf(t).hidden
+    && !attached(t).some(holdsBoard);
+}
+
+/**
+ * Can the map Nodes [ids] be let go on card [cardId] of the board on [scopeId] (K1), each to be its last subtask? They
+ * come in as into a cell (comesIn), except that reference material may: a card shows its "Reference (n)" line, and the
+ * Node stays Reference there (owner's answer 2026-12-15). The card takes subtasks as for a card dropped on it
+ * (cardTakesSubtask: drawn by this board, not a lane, not a Direct card while lanes are shown, not reference material, a
+ * picture, a note box, a Sprint box or a board). A note box only with [notes] (K2): it is judged as the card
+ * dropNodesOnCard makes of it, on a copy, as for a cell.
+ */
+export function canDropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string, notes = false): boolean {
+  if (notes && ids.some(id => isNoteAt(root, id))) {
+    const copy = { id: '', title: '', rootTopic: clone(root) } as RawSheet;
+    if (!ids.every(id => !isNoteAt(copy.rootTopic, id) || turnIntoCard(copy, id).length > 0)) return false;
+    return canDropOnCard(copy.rootTopic, scopeId, grouping, ids, cardId);
+  }
+  const scope = findTopic(root, scopeId);
+  if (!scope || ids.length === 0) return false;
+  const board = { id: scopeId, grouping, subtasks: displayOf(scope).subtasks };
+  return ids.every(id => {
+    const t = findTopic(root, id);
+    return !!t && comesIn(root, scope, t, true) && cardTakesSubtask(root, board, t, cardId);
+  });
+}
+
+/**
+ * Map Nodes let go on card [cardId] after resting there (K1, owner's answers 2026-12-15): each, in order and with its
+ * whole branch, goes under the card as its last subtask, keeping its own status, note and tasks (a Reference Node stays
+ * Reference; it is moved, not linked). A floating Node loses its place on the map; a board stops being one. The card
+ * then shows what its tasks show, as with Add subtask (ViewHost.change settles it). Every check is made before the first
+ * move; the caller wraps it in one change. Returns the last id.
+ */
+export function dropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string): string | null {
+  if (!canDropOnCard(root, scopeId, grouping, ids, cardId)) return null;
+  const scope = { id: scopeId, grouping, subtasks: displayOf(findTopic(root, scopeId)!).subtasks };
+  let previous: string | null = null;
+  for (const id of ids) {
+    if (changeLevel(root, scope, id, { to: 'card', onto: cardId }) === null) return previous;
+    previous = id;
+  }
+  return previous;
+}
+
+/**
+ * Map Nodes and Note Boxes let go on card [cardId] (K2): each Note Box first becomes the one card its text makes
+ * (turnIntoCard, as for a cell), then all go under the card as dropOnCard puts them. If anything is refused the sheet is
+ * left as it was. The caller wraps it in one change. Returns the last id.
+ */
+export function dropNodesOnCard(sheet: RawSheet, scopeId: string, grouping: Grouping, ids: string[], cardId: string): string | null {
+  if (!canDropOnCard(sheet.rootTopic, scopeId, grouping, ids, cardId, true)) return null;
+  const before = JSON.stringify(sheet);
+  for (const id of ids) if (isNoteAt(sheet.rootTopic, id)) turnIntoCard(sheet, id);
+  const next = dropOnCard(sheet.rootTopic, scopeId, grouping, ids, cardId);
+  if (next === null) restoreSheet(sheet, before);
+  return next;
+}
+
+/** Puts [sheet] back as [before] (its JSON) was, the same objects at the top, so the caller's view of it stays true. */
+export function restoreSheet(sheet: RawSheet, before: string): void {
+  const was = JSON.parse(before) as RawSheet;
+  const root = sheet.rootTopic as Record<string, unknown>;
+  for (const k of Object.keys(root)) delete root[k];
+  Object.assign(root, was.rootTopic);
+  for (const k of Object.keys(sheet) as (keyof RawSheet)[]) if (k !== 'rootTopic') delete sheet[k];
+  Object.assign(sheet, { ...was, rootTopic: root });
 }
 
 /**
@@ -291,14 +357,7 @@ export function dropNodesIntoBoard(
   const before = JSON.stringify(sheet);
   for (const id of ids) if (isNoteAt(sheet.rootTopic, id)) turnIntoCard(sheet, id);
   const next = dropIntoBoard(sheet.rootTopic, scopeId, grouping, ids, rowId, status, beforeId, subtasks);
-  if (next === null) {
-    const was = JSON.parse(before) as RawSheet;
-    const root = sheet.rootTopic as Record<string, unknown>;
-    for (const k of Object.keys(root)) delete root[k];
-    Object.assign(root, was.rootTopic);
-    for (const k of Object.keys(sheet) as (keyof RawSheet)[]) if (k !== 'rootTopic') delete sheet[k];
-    Object.assign(sheet, { ...was, rootTopic: root });
-  }
+  if (next === null) restoreSheet(sheet, before);
   return next;
 }
 

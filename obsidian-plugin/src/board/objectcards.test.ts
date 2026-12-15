@@ -5,14 +5,14 @@ import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { noteText } from '../note';
 import { objectBoard } from './projection';
 import { displayOf, setDisplay } from './display';
-import { addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from './objectcards';
+import { addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropOnCard, dropOnCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropNodesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from './objectcards';
 import { isNoteAt, textToNote } from '../note/model';
 import { branchLines } from '../note/write';
 import { turnIntoNote } from '../note/convert';
 import type { Columns } from './projection';
 const branchText = (t: RawTopic): string => branchLines([t]).text;
 const STATUS_IDS = (c: Columns): string[] => [...c.backlog, ...c.wip, ...c.done].map(x => x.topic.id);
-import { TASK_KEY, isLane, manualOf, rolledStatus, setManual, statusOf, taskOf } from './model';
+import { TASK_KEY, isLane, isLeafTask, isReference, laneFlagOf, manualOf, rolledStatus, setManual, statusOf, taskOf } from './model';
 
 const make = (): RawTopic => ({ id: 'root', children: { attached: [
   { id: 'project', title: 'Research Project', children: { attached: [
@@ -518,6 +518,143 @@ console.log('ok - object board cards');
   assert.equal(nestCard(two, 'project', 'read', 'ethics', 'none'), null, 'still not onto reference material');
   assert.equal(nestCard(two, 'project', 'criteria', 'draft', 'none'), 'criteria');
   console.log('ok - a card let go on another card is its subtask');
+}
+
+{
+  // A Note Box let go on a card (K2): its text is read as one tree (the same reader as a drop into a cell, 6b), and that
+  // card is the last subtask of the card; the parts under its first line are its own subtasks. Same id, no board status
+  // of its own (the column of the card decides), and a refused drop writes nothing.
+  const root = make();
+  const text = 'Trip\n- Book flight\n- Pack';
+  const note = textToNote(text);
+  note.position = { x: 500, y: 500 };
+  root.children!.detached = [note];
+  const sheet = { id: 's', title: 'S', rootTopic: root } as unknown as RawSheet;
+  assert.equal(canDropOnCard(root, 'project', 'auto', [note.id], 'read'), false, 'only when notes are asked for');
+  assert.equal(canDropOnCard(root, 'project', 'auto', [note.id], 'read', true), true, 'a note box can be let go on a card');
+  assert.equal(canDropOnCard(root, 'project', 'auto', [note.id], 'project', true), false, 'not on the board\'s own Node');
+  assert.equal(dropNodesOnCard(sheet, 'project', 'auto', [note.id], 'read'), note.id);
+  const card = findTopic(sheet.rootTopic, note.id)!;
+  assert.equal(card.title, 'Trip', 'titled by its first line');
+  assert.deepEqual(attached(card).map(t => t.title), ['Book flight', 'Pack'], 'the lines under it are its subtasks');
+  assert.equal(isNoteAt(sheet.rootTopic, note.id), false, 'no note box any more');
+  assert.equal(card.position, undefined, 'no floating place');
+  assert.deepEqual(attached(findTopic(sheet.rootTopic, 'read')!).map(t => t.id), [note.id], 'the last subtask of the card');
+  assert.equal(branchText(card), text, 'Back to note would give the same text');
+  // A Node and a Note Box together, in order, after what the card has.
+  const mixed = make();
+  const n2 = textToNote('Call Sam');
+  n2.position = { x: 0, y: 0 };
+  mixed.children!.detached = [n2, { id: 'x', title: 'X', position: { x: 0, y: 50 } } as RawTopic];
+  findTopic(mixed, 'criteria')!.children = { attached: [{ id: 'c1', title: 'Had' }] };
+  const mixedSheet = { id: 's', title: 'S', rootTopic: mixed } as unknown as RawSheet;
+  assert.equal(dropNodesOnCard(mixedSheet, 'project', 'auto', [n2.id, 'x'], 'criteria'), 'x');
+  assert.deepEqual(attached(findTopic(mixed, 'criteria')!).map(t => t.id), ['c1', n2.id, 'x']);
+  // Refused, nothing written (the note stays a note box): no text to read, a card that takes no subtasks.
+  const no = make();
+  const empty = textToNote('');
+  empty.position = { x: 0, y: 0 };
+  const full = textToNote('Plan\n- a');
+  full.position = { x: 0, y: 90 };
+  no.children!.detached = [empty, full];
+  findTopic(no, 'ethics')!.formaTask = { kind: 'reference' };
+  const noSheet = { id: 's', title: 'S', rootTopic: no } as unknown as RawSheet;
+  const before = JSON.stringify(noSheet);
+  assert.equal(dropNodesOnCard(noSheet, 'project', 'auto', [empty.id], 'read'), null, 'an empty note');
+  assert.equal(dropNodesOnCard(noSheet, 'project', 'auto', [full.id], 'ethics'), null, 'onto reference material');
+  assert.equal(dropNodesOnCard(noSheet, 'project', 'auto', [full.id], 'project'), null, 'onto the board\'s Node');
+  assert.equal(dropNodesOnCard(noSheet, 'project', 'auto', [full.id, empty.id], 'read'), null, 'one that cannot go stops all');
+  assert.equal(JSON.stringify(noSheet), before, 'a refused drop writes nothing');
+  assert.equal(isNoteAt(no, full.id), true);
+  console.log('ok - a Note Box let go on a card is its subtask');
+}
+
+{
+  // Map Nodes rested on a card and let go (K1, owner's answers 2026-12-15): each, with its whole branch, is the card's
+  // last subtask, in order. One marked Reference stays Reference (the card's Reference line shows it); it is moved, not
+  // linked. As for a cell, a floating Node forgets its place and side, and a board that comes in stops being one.
+  const root = make();
+  root.children!.detached = [
+    { id: 'free', title: 'Loose', position: { x: 900, y: 40 }, growSide: 'left', children: { attached: [
+      { id: 'f1', title: 'One', formaTask: { status: 'done', done: '2026-12-02' } },
+      { id: 'f2', title: 'Two', children: { attached: [{ id: 'f21', title: 'Deep' }] } },
+    ] } },
+    { id: 'x', title: 'X', position: { x: 0, y: 0 } }, { id: 'y', title: 'Y', position: { x: 0, y: 50 } },
+  ] as RawTopic[];
+  assert.equal(canDropOnCard(root, 'project', 'auto', ['free'], 'read'), true);
+  assert.equal(dropOnCard(root, 'project', 'auto', ['free'], 'read'), 'free');
+  const read = findTopic(root, 'read')!;
+  const free = findTopic(root, 'free')!;
+  assert.deepEqual(attached(read).map(t => t.id), ['free'], 'under the card it was let go on');
+  assert.equal(free.position, undefined, 'no floating place any more');
+  assert.equal(free.growSide, undefined, 'nor its side');
+  assert.deepEqual(attached(free).map(t => t.id), ['f1', 'f2'], 'with its whole branch');
+  assert.deepEqual(attached(findTopic(root, 'f2')!).map(t => t.id), ['f21'], 'every level of it');
+  assert.equal(statusOf(findTopic(root, 'f1')!), 'done', 'each Node keeps its own status');
+  assert.equal(taskOf(findTopic(root, 'f1')!).done, '2026-12-02');
+  assert.equal(rolledStatus(read), 'wip', 'the card shows what its tasks show');
+  assert.ok(row(root, 'review').backlog.concat(row(root, 'review').wip).includes('read'), 'the card stays a card of its row');
+  // Several at once, in their order, after the subtasks the card has.
+  findTopic(root, 'criteria')!.children = { attached: [{ id: 'c1', title: 'Had' }] };
+  assert.equal(dropOnCard(root, 'project', 'auto', ['x', 'y'], 'criteria'), 'y');
+  assert.deepEqual(attached(findTopic(root, 'criteria')!).map(t => t.id), ['c1', 'x', 'y']);
+  // Onto a subtask too: it is a card's task the board draws.
+  const deep = make();
+  deep.children!.detached = [{ id: 'z', title: 'Z', position: { x: 0, y: 0 } }] as RawTopic[];
+  assert.equal(dropOnCard(deep, 'project', 'auto', ['z'], 'psyc'), 'z');
+  assert.deepEqual(attached(findTopic(deep, 'psyc')!).map(t => t.id), ['z']);
+
+  // Reference material: never a card of a cell, but onto a card it goes, and stays Reference (not counted).
+  const ref = make();
+  ref.children!.detached = [{ id: 'notes', title: 'Notes', formaTask: { kind: 'reference' }, position: { x: 0, y: 0 },
+    children: { attached: [{ id: 'n1', title: 'Paper' }] } }] as RawTopic[];
+  findTopic(ref, 'read')!.formaTask = { status: 'done', done: '2026-12-03' };
+  assert.equal(canDropIntoBoard(ref, 'project', 'auto', ['notes'], 'review'), false, 'not a card of a cell');
+  assert.equal(canDropOnCard(ref, 'project', 'auto', ['notes'], 'read'), true);
+  assert.equal(dropOnCard(ref, 'project', 'auto', ['notes'], 'read'), 'notes');
+  assert.ok(isReference(findTopic(ref, 'notes')!), 'still Reference');
+  assert.deepEqual(attached(findTopic(ref, 'read')!).map(t => t.id), ['notes']);
+  assert.ok(isLeafTask(findTopic(ref, 'read')!), 'Reference is no task: the card has none');
+  assert.equal(statusOf(findTopic(ref, 'read')!), 'done', 'and keeps its column');
+
+  // A board that comes in stops being one; a "show as lane" mark goes (a card is no lane).
+  const boards = make();
+  boards.children!.detached = [
+    { id: 'b', title: 'Board', formaKanban: { open: true }, position: { x: 0, y: 0 }, children: { attached: [{ id: 'b1', title: 'B1' }] } },
+    { id: 'l', title: 'Lane', formaTask: { lane: true }, position: { x: 0, y: 90 } },
+  ] as RawTopic[];
+  assert.equal(dropOnCard(boards, 'project', 'auto', ['b', 'l'], 'read'), 'l');
+  assert.equal(displayOf(findTopic(boards, 'b')!).open, false, 'no board inside a card');
+  assert.equal(laneFlagOf(findTopic(boards, 'l')!), null, 'no lane mark');
+
+  // Refused, writing nothing. The dropped Nodes: the central Node, the board's Node or one above it, a card already on
+  // the board, a note box (a later step), a hidden Node, one holding an open board, an unknown id. The card: the board's
+  // Node, a lane, a Node off the board, reference material, a picture, a board of its own, a Direct card while lanes are
+  // shown (it would become a lane), an unknown id.
+  const no = make();
+  no.children!.detached = [
+    { id: 'note', title: 'A note', formaNote: true, position: { x: 0, y: 0 }, notes: { plain: { content: 'x' } } },
+    { id: 'hid', title: 'Hidden', formaTask: { hidden: true }, position: { x: 0, y: 40 } },
+    { id: 'holds', title: 'Holds', position: { x: 0, y: 80 }, children: { attached: [{ id: 'ib', title: 'Inner', formaKanban: { open: true } }] } },
+  ] as RawTopic[];
+  findTopic(no, 'ethics')!.formaTask = { kind: 'reference' };
+  findTopic(no, 'write')!.children!.attached!.push(
+    { id: 'pic', title: '', formaFile: { kind: 'picture' } } as unknown as RawTopic,
+    { id: 'inner', title: 'Inner', formaKanban: { open: true } } as unknown as RawTopic,
+  );
+  const before = JSON.stringify(no);
+  for (const [ids, card] of [[['root'], 'read'], [['project'], 'read'], [['ethics'], 'read'], [['draft'], 'read'],
+    [['note'], 'read'], [['hid'], 'read'], [['holds'], 'read'], [['missing'], 'read'], [['other', 'project'], 'read'],
+    [['other'], 'project'], [['other'], 'review'], [['other'], 'other'], [['other'], 'ethics'], [['other'], 'pic'],
+    [['other'], 'inner'], [['other'], 'contact'], [['other'], 'missing'], [[], 'read']] as const) {
+    assert.equal(canDropOnCard(no, 'project', 'auto', [...ids], card), false, JSON.stringify(ids) + ' onto ' + card);
+    assert.equal(dropOnCard(no, 'project', 'auto', [...ids], card), null, JSON.stringify(ids) + ' onto ' + card);
+  }
+  assert.equal(canDropOnCard(no, 'project', 'all', ['other'], 'review'), false, 'Lanes All: a lane is still a row');
+  assert.equal(JSON.stringify(no), before, 'a refused drop writes nothing');
+  // Lanes None: every Node under the board's Node is a card, so a Direct card takes subtasks.
+  assert.equal(dropOnCard(no, 'project', 'none', ['other'], 'contact'), 'other');
+  console.log('ok - map Nodes let go on a card are its subtasks');
 }
 
 {

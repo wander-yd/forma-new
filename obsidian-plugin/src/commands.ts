@@ -16,7 +16,9 @@ export interface MapTarget {
   pasteSeparateNotes(): Promise<void> | void;
   noteSizeReport(): string;
   moveTo(): void;
+  openTags(): void;
   searchSpace(): void;
+  recentre(): void;
 }
 
 /** What the commands need from the app. */
@@ -84,7 +86,9 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
       },
     },
     { id: 'move-to', name: 'Move selected to…', available: onMap, run: () => map()?.moveTo() },
+    { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
+    { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },
   ];

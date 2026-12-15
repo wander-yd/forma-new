@@ -5,6 +5,7 @@
 // Case does not matter. A word is found anywhere inside a text ("包含"), so Chinese works with no word breaks; the
 // ranking is the only place English words matter (a title that starts with it comes first).
 
+import { tagKey } from '../tags';
 import type { SearchEntry } from './entries';
 
 /** A stretch [start, end) of a shown text. */
@@ -21,6 +22,8 @@ export interface SearchHit {
   /** Where in [title] the words were found. */
   titleMarks: Span[];
   trail: string;
+  /** Its tags, as written on it. */
+  tags: string[];
   /** The line of the text the words were found in (cut to fit), '' when only the title or the trail has them. */
   snippet: string;
   /** Where in [snippet] the words were found. */
@@ -63,28 +66,29 @@ export function spansOf(text: string, terms: string[]): Span[] {
 }
 
 /** An entry's lower-case words, made once (typing a word again must not lower every note of the space again). */
-interface Lowered { title: string; text: string; trail: string }
+interface Lowered { title: string; text: string; trail: string; tags: string; keys: Set<string> }
 const lowered = new WeakMap<SearchEntry[], Lowered[]>();
 function loweredOf(entries: SearchEntry[]): Lowered[] {
   let l = lowered.get(entries);
   if (!l) {
-    l = entries.map((e) => ({ title: lower(e.title), text: lower(e.text), trail: lower(e.trail) }));
+    l = entries.map((e) => ({ title: lower(e.title), text: lower(e.text), trail: lower(e.trail), tags: lower(e.tags.join('\n')), keys: new Set(e.tags.map((x) => x.toLowerCase())) }));
     lowered.set(entries, l);
   }
   return l;
 }
 
-/** 0 when the title starts with [w], 1 at a word start, 2 inside the title, 3 in the text, 4 in the trail, null nowhere. */
+/** 0 when the title starts with [w], 1 at a word start, 2 inside the title, 3 in the text or a tag, 4 in the trail, null nowhere. */
 function rankOf(w: string, e: Lowered): number | null {
   if (e.title.startsWith(w)) return 0;
   if (e.title.split(/[\s_\-/.,;:()[\]|›]+/).some((x) => x.startsWith(w))) return 1;
   if (e.title.includes(w)) return 2;
-  if (e.text.includes(w)) return 3;
+  if (e.text.includes(w) || e.tags.includes(w)) return 3;
   return e.trail.includes(w) ? 4 : null;
 }
 
 /** The line of [text] to show: the first one with a typed word (not the first line of a note when the title has them all). */
 function snippetOf(e: SearchEntry, terms: string[], titleHasAll: boolean): { snippet: string; marks: Span[] } {
+  if (terms.length === 0) return { snippet: '', marks: [] };
   const lines = e.text.split('\n');
   // A note's first line with words is what names it: not shown again when the title has every word.
   const head = lines.findIndex((l) => l.trim() !== '');
@@ -106,16 +110,26 @@ function snippetOf(e: SearchEntry, terms: string[], titleHasAll: boolean): { sni
   return { snippet, marks: spansOf(snippet, terms) };
 }
 
+/** What narrows a search besides its words. */
+export interface SearchFilter {
+  /** Tags the entry must all have (case does not matter); a name that is no tag matches nothing. */
+  tags?: string[];
+}
+
 /**
- * The entries that have every word of [query] in their title, text or trail, best first (document order within the
- * same fit), at most [limit]. Nothing typed: nothing found.
+ * The entries that have every word of [query] in their title, text, tags or trail and every tag of [filter], best first
+ * (document order within the same fit), at most [limit]. Nothing typed and no tag chosen: nothing found; tags alone list
+ * every entry that has them.
  */
-export function search(entries: SearchEntry[], query: string, limit = 50): SearchHit[] {
+export function search(entries: SearchEntry[], query: string, limit = 50, filter: SearchFilter = {}): SearchHit[] {
   const terms = termsOf(query);
-  if (terms.length === 0) return [];
+  const wanted = (filter.tags ?? []).map(tagKey);
+  if (terms.length === 0 && wanted.length === 0) return [];
+  if (wanted.includes(null)) return [];
   const ranked: { e: SearchEntry; score: number; i: number }[] = [];
   const low = loweredOf(entries);
   entries.forEach((e, i) => {
+    if (!wanted.every((k) => low[i].keys.has(k!))) return;
     let score = 0;
     for (const w of terms) {
       const r = rankOf(w, low[i]);
@@ -128,7 +142,7 @@ export function search(entries: SearchEntry[], query: string, limit = 50): Searc
   return ranked.slice(0, limit).map(({ e, score }) => {
     const titleHasAll = terms.every((w) => lower(e.title).includes(w));
     const s = snippetOf(e, terms, titleHasAll);
-    return { id: e.id, rank: score, kind: e.kind, title: e.title, titleMarks: spansOf(e.title, terms), trail: e.trail, snippet: s.snippet, snippetMarks: s.marks };
+    return { id: e.id, rank: score, kind: e.kind, title: e.title, titleMarks: spansOf(e.title, terms), trail: e.trail, tags: e.tags, snippet: s.snippet, snippetMarks: s.marks };
   });
 }
 
@@ -136,10 +150,10 @@ export function search(entries: SearchEntry[], query: string, limit = 50): Searc
  * What the box lists for [query] when other Forma files are searched too: the open file's hits first (as search()), then
  * the best [others] of the other files ([files], each with its path), best fit first.
  */
-export function searchAll(here: SearchEntry[], files: { path: string; entries: SearchEntry[] }[], query: string, limit = 50, others = 30): SearchHit[] {
-  const mine = search(here, query, limit);
+export function searchAll(here: SearchEntry[], files: { path: string; entries: SearchEntry[] }[], query: string, limit = 50, others = 30, filter: SearchFilter = {}): SearchHit[] {
+  const mine = search(here, query, limit, filter);
   const rest: SearchHit[] = [];
-  for (const f of files) for (const h of search(f.entries, query, others)) rest.push({ ...h, file: f.path });
+  for (const f of files) for (const h of search(f.entries, query, others, filter)) rest.push({ ...h, file: f.path });
   rest.sort((a, b) => a.rank - b.rank);
   return [...mine, ...rest.slice(0, others)];
 }

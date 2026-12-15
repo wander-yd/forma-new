@@ -25,7 +25,8 @@ import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } fro
 import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
-import { copyLineLinkItem, menuItems } from './viewmenu';
+import { font } from './space/font';
+import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
 import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { NotePage } from './mapview/notepage';
@@ -36,7 +37,7 @@ import { PasteTool } from './mapview/clipboard';
 import { AttachTool } from './mapview/attachtool';
 import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
-import { pictureMime } from './attach/copyout';
+import { firstPicture, pictureMime, titlePictureAt } from './attach/copyout';
 import { attachHost } from './vault/attachhost';
 import type { Dialogs, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
 import { askLargeFiles } from './ui/largefiles';
@@ -47,6 +48,8 @@ import { pickBranch } from './mapview/branchpicker';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
+import { ViewMemory, type KeyValue } from './space/viewmemory';
+import { centreRect } from './space/centre';
 import { randomId } from './core/ids';
 import { Links, linkUnder } from './space/links';
 import { Measuring } from './space/measure';
@@ -64,6 +67,9 @@ import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './vault/linkfiles';
 import { MapCapture, capture, uncapture } from './capture';
 import { openSearch } from './mapview/searchbox';
+import { openTagBox } from './mapview/tagbox';
+import { tagRows } from './tagpick';
+import { takesTags } from './viewmenu';
 import { entriesIn } from './search/entries';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
@@ -100,6 +106,8 @@ export interface ScreenShell {
   onRestyle(f: () => void): () => void;
   /** Tells [f] when the screen comes to the front again (its tab is picked). Returns the way to stop. */
   onFront(f: () => void): () => void;
+  /** Where each file was last seen is kept here (this device, not the file). Left out: kept only while the screen lives. */
+  readonly memory?: KeyValue;
 }
 
 /** The count of who links that [target] is in (a mouse click on it opens the list), or null. */
@@ -112,9 +120,20 @@ function playUnder(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>('.fn-media[data-play]') : null;
 }
 
+/** A store that lives as long as the screen: where each file was seen, for an app that keeps nothing between runs. */
+function sessionStore(): KeyValue {
+  const m = new Map<string, string>();
+  return { get: (k) => m.get(k) ?? null, set: (k, v) => { m.set(k, v); } };
+}
+
 export class MapScreen {
   /** Maps shifted on screen so a board keeps its corner when its height changes (src/space/pins.ts). This session only. */
   private readonly pins = new CornerPins();
+  /** Where each file was last seen on screen, on this device (space/viewmemory.ts). */
+  private readonly seen = new ViewMemory(this.shell.memory ?? sessionStore());
+  /** The file whose position is kept as the view moves: the one shown, once it has loaded. */
+  private seenPath: string | null = null;
+  private seenTimer = 0;
   /** The view's size in px (kept by a ResizeObserver, so moving the map never asks the page for it). */
   private viewW = 0;
   private viewH = 0;
@@ -267,7 +286,7 @@ export class MapScreen {
     sides: () => {
       const root = this.host.doc?.sheets[0].rootTopic;
       if (!root) return null;
-      const kids = layoutTree(root, this.measuring.title, this.measuring.note).filter(b => b.depth === 1 && !b.floating);
+      const kids = layoutTree(root, this.measuring.title, this.measuring.note, undefined, this.measuring.tags).filter(b => b.depth === 1 && !b.floating);
       return kids.length ? kids.filter(b => b.side === 1).length : null;
     },
     drawn: () => this.boxes,
@@ -591,6 +610,7 @@ export class MapScreen {
     ro.observe(this.contentEl);
     this.register(() => ro.disconnect());
     this.register(() => this.cancelReveal());
+    this.register(() => this.keepView());
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
@@ -723,6 +743,7 @@ export class MapScreen {
       case 'board-open': this.showTopic(c.id); break;
       case 'link-back': this.links.goBack(); break;
       case 'search': this.searchSpace(); break;
+      case 'recentre': this.recentre(); break;
       case 'backlinks': this.showBacklinks(c.id); break;
       case 'add-child': this.addChildTopic(); break;
       case 'add-sibling': this.addSiblingTopic(false); break;
@@ -730,6 +751,7 @@ export class MapScreen {
       case 'fold': this.toggleFoldSelected(); break;
       case 'reset-width': this.resetWidthSelected(); break;
       case 'move-to': this.moveTo(); break;
+      case 'tags': this.openTags(); break;
       case 'more': this.showMoreMenu(c.event); break;
       case 'note': {
         const a = NOTE_ACTIONS.find((x) => x.key === c.key);
@@ -765,6 +787,31 @@ export class MapScreen {
         if (!this.links.goTo(to.id)) this.shell.platform.notice('Forma: cannot find that');
         this.contentEl.focus(); // Alt+← goes back from here
       }
+    });
+  }
+
+  /**
+   * Tags… (a Node's menu, the command of that name): the tag box over the selected Nodes and note boxes that take tags
+   * (design 2026-12-15, docs/design/tags.md). A click gives the tag to all of them or takes it from all, one undo step each;
+   * the box stays open to tick several. The tags of the other Forma files are listed after this file's, once read.
+   */
+  openTags(): void {
+    if (!this.host.doc) return;
+    this.host.finishEditing?.(true);
+    const root0 = this.host.doc.sheets[0].rootTopic;
+    const ids = this.host.selectedIds.filter((x) => takesTags(root0, findTopic(root0, x) ?? null));
+    if (ids.length === 0) { this.shell.platform.notice('Select a node or note to tag'); return; }
+    let others: string[] = [];
+    openTagBox(this.contentEl.ownerDocument, {
+      rows: (query) => {
+        const root = this.host.doc!.sheets[0].rootTopic;
+        return tagRows(root, ids.map((x) => findTopic(root, x)).filter((t): t is RawTopic => !!t), others, query);
+      },
+      toggle: (name, on) => { this.host.setTagOn(ids, name, on); },
+      loaded: (refresh) => {
+        this.linkFiles.searchEntries().then((files) => { others = files.flatMap((f) => f.entries.flatMap((e) => e.tags)); refresh(); }, () => undefined);
+      },
+      onClose: () => this.contentEl.focus({ preventScroll: true }),
     });
   }
 
@@ -857,6 +904,8 @@ export class MapScreen {
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!editor || !root) return;
     const m: MenuItem[] = [];
+    const picture = editor.pictureAt(index);
+    if (picture) m.push({ title: 'Copy picture', icon: 'image', onClick: () => this.host.send({ do: 'copy-picture', target: picture }) }, { separator: true });
     if (editor.linkable(index)) { // judged by the note as typed so far, not by what was last saved
       m.push({ title: 'Copy link to line', icon: 'link', onClick: () => this.host.send({ do: 'copy-line-link', id, index }) }, { separator: true });
     }
@@ -1060,7 +1109,8 @@ export class MapScreen {
       this.host.selectedIds = this.objects.leaveOut(this.host.selectedIds);
       this.render();
       const line = box.noteLines ? this.lineAtPoint(box, this.viewport.toWorld(p).y) : null;
-      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.linkedItem(box.id));
+      const target = this.pictureAt(box, e, p);
+      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.linkedItem(box.id), target === null ? null : copyPictureItem(target));
     } else {
       this.host.selected = null;
       this.gestures.floatingPoint = this.viewport.toWorld(p);
@@ -1070,6 +1120,25 @@ export class MapScreen {
         ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet) } : null);
     }
     this.showMenu(entries, { x: e.clientX + 2, y: e.clientY + 2 });
+  }
+
+  /**
+   * The picture inside [box] under the pointer, for Copy picture: one written among the words of a Node's title (where
+   * the layout put it), or one drawn in a note box (the page says which). Null on
+   * words, on a picture the vault does not have and on a box with no pictures.
+   */
+  private pictureAt(box: Box, e: MouseEvent, p: { x: number; y: number }): string | null {
+    const inTitle = box.pictures?.length ? titlePictureAt(box, font(box.depth), this.viewport.toWorld(p)) : null;
+    if (inTitle !== null || !box.noteLines) return inTitle;
+    // (A note's page lets pointers through, so its pictures are found by where they are drawn. Only this note's own
+    // group is searched: another Node or note drawn over it must not give its picture.)
+    const group = this.contentEl.querySelector(`g[data-id="${CSS.escape(box.id)}"]`);
+    const imgs = Array.from(group?.querySelectorAll<HTMLImageElement>('img.fn-img') ?? []);
+    for (const img of imgs.reverse()) {
+      const r = img.getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return img.dataset.embed || null;
+    }
+    return null;
   }
 
   /**
@@ -1094,6 +1163,13 @@ export class MapScreen {
     if (row) this.showMenu(cardMenu(doc.sheets[0].rootTopic, this.host.selectedIds, null, false, this.linkedItem(id)), { x: row.left + 12, y: row.bottom });
   }
 
+  /** Copy picture for the phone's ⋮ menu, which has no pointer to say which: the first picture of the Node or note, if it has one. */
+  private firstPictureItem(t: RawTopic): MenuEntry | null {
+    const box = this.boxes.find((b) => b.id === t.id);
+    const target = box?.pictures?.[0]?.target ?? (box?.noteLines ? firstPicture(box.noteText ?? '') : null);
+    return target ? copyPictureItem(target) : null;
+  }
+
   /** The phone's ⋮ menu, under the button that opened it. */
   private showMoreMenu(e: MouseEvent): void {
     const id = this.host.selected;
@@ -1101,7 +1177,7 @@ export class MapScreen {
     if (!t) return;
     const root = this.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
-    const entries = this.objects.moreMenu(t.id, this.host.multiMode) ?? moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id));
+    const entries = this.objects.moreMenu(t.id, this.host.multiMode) ?? moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id), this.host.multiMode ? null : this.firstPictureItem(t));
     this.menuOpen = true;
     this.shell.menu(menuItems(entries, this.host.send), e, () => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
   }
@@ -1135,6 +1211,8 @@ export class MapScreen {
 
   /** Shows [file] (the shell's file() from now on): its store is opened, or shared with another screen of it. */
   async load(file: ShownFile): Promise<void> {
+    this.keepView();
+    this.seenPath = null;
     this.cancelReveal();
     this.sprintReturn = null;
     this.gestures.reset();
@@ -1161,6 +1239,7 @@ export class MapScreen {
       return;
     }
     this.viewport.unfit();
+    this.seenPath = file.path;
     this.others = null;
     this.closeBacklinks();
     this.links.opened();
@@ -1219,6 +1298,8 @@ export class MapScreen {
   unload(): void {
     // Text still being typed is saved with the file, whichever editor holds it.
     this.host.finishEditing?.(true);
+    this.keepView();
+    this.seenPath = null;
     this.cancelReveal();
     this.players.close();
     this.sprintReturn = null;
@@ -1279,6 +1360,7 @@ export class MapScreen {
     page: this.contentEl.ownerDocument,
     world: () => this.world,
     viewRect: () => this.svg.getBoundingClientRect(),
+    remembered: () => (this.seenPath === null ? null : this.seen.get(this.seenPath)),
     mobile: () => this.shell.platform.isPhone,
     objects: this.objects,
     pinned: () => this.widthDrag.pinned,
@@ -1429,6 +1511,7 @@ export class MapScreen {
 
   /** Draws the map where the viewport says it is. The viewport calls this after a move; a redraw ends with it. */
   private applyTransform(): void {
+    this.keepViewSoon();
     this.world.setAttribute('transform', `translate(${this.tx},${this.ty}) scale(${this.scale})`);
     this.setNoteView();
     this.editing.place(); // the title editor stays over its topic
@@ -1440,6 +1523,28 @@ export class MapScreen {
   private resetWidthSelected(): void {
     const id = this.host.selected;
     if (id && this.host.doc) this.host.change(() => resetWidth(this.host.doc!.sheets[0].rootTopic, id));
+  }
+
+  /** Keeps where the view is for the file shown, if the user put it there (a fit of the whole map is not kept: the next open fits again). */
+  private keepView(): void {
+    if (this.seenTimer) window.clearTimeout(this.seenTimer);
+    this.seenTimer = 0;
+    if (this.seenPath !== null && this.host.doc && this.viewport.fitted && this.viewport.touched) this.seen.set(this.seenPath, this.viewport.pan);
+  }
+
+  /** A moving view is kept at most twice a second, and for good when the file or the screen closes. */
+  private keepViewSoon(): void {
+    if (this.seenTimer || !this.viewport.touched) return;
+    this.seenTimer = window.setTimeout(() => this.keepView(), 500);
+  }
+
+  /** Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts). */
+  recentre(): void {
+    if (!this.host.doc) return;
+    this.host.finishEditing?.(true);
+    this.cancelReveal();
+    const view = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
+    if (this.viewport.recentre(centreRect(this.boxes), view)) this.render();
   }
 
   private zoomCentre(newScale: number): void {

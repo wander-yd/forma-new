@@ -21,6 +21,7 @@ import type { LinkSource } from '../note/linkindex';
 import { RawTopic, findTopic } from '../xmind';
 import type { ViewHost } from '../viewhost';
 import { font } from './font';
+import { TAG } from '../tagrow';
 import type { RevealReason, Viewport } from './viewport';
 
 /** The Node or note being typed in and its text so far: the map is laid out with it, live (Xmind's editing preview). */
@@ -37,7 +38,7 @@ export interface EditPreview {
 interface PendingNote { id: string; before: string; selected: string | null; selectedIds: string[] }
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pasteContent'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -372,7 +373,8 @@ export class Editing {
         // A hair of slack so the browser wraps where wrap.ts did, not sooner. More than a pixel
         // let a word that wrap.ts had pushed down jump back up when a note was clicked.
         width: `${((b.w - 2 * f.padX) * sc + EDITOR_WRAP_SLACK) * k}px`,
-        height: `${(b.h - 2 * f.padY) * sc * k}px`,
+        // The chips of its tags sit under the text: the editor stops above them.
+        height: `${(b.h - 2 * f.padY - (b.tags ? TAG.above + TAG.h : 0)) * sc * k}px`,
         padding: '0',
         fontSize: `${f.size * sc * k}px`,
         background: 'none',
@@ -398,6 +400,23 @@ export class Editing {
     input.addEventListener('input', () => {
       update();
       this.view.revealSoon('caret'); // Keep the caret visible as the text grows.
+    }, { signal: listeners.signal });
+    // A screenshot or picture copied from another app: saved as an attachment, its embed line goes in at the caret
+    // (replacing what is selected), where the map draws it among the words of the title. Words on the clipboard win
+    // (Word and web pages carry a picture of what they copied). Without this the browser pastes nothing of a picture.
+    input.addEventListener('paste', (e) => {
+      const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.size > 0 && f.type.startsWith('image/'));
+      if (files.length === 0 || (e.clipboardData?.getData('text/plain') ?? '').trim() !== '') return;
+      e.preventDefault();
+      // Where the picture goes is the selection at the paste, unless the words changed while the file was saved.
+      const typed = input.value, from = input.selectionStart, to = input.selectionEnd;
+      void this.view.pastePictures(files).then((lines) => {
+        if (lines.length === 0 || this.editingInput !== input) return; // the title was closed while the file was saved
+        const same = input.value === typed;
+        input.setRangeText(lines.join('\n'), same ? from : input.selectionStart, same ? to : input.selectionEnd, 'end');
+        update();
+        this.view.revealSoon('caret');
+      }).catch(() => undefined); // saving reports its own failures (linesFor's notice)
     }, { signal: listeners.signal });
     // Hardware keyboard in use: open without the soft keyboard (Xmind does
     // not pop it up either). A finger tap on the box brings it back.

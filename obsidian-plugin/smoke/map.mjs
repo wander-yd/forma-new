@@ -18,6 +18,7 @@ import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
 import { linkChecks } from './links.mjs';
 import { searchChecks } from './search.mjs';
+import { tagChecks } from './tags.mjs';
 import { lineLinkChecks } from './line-links.mjs';
 import { backlinkChecks } from './backlinks.mjs';
 import { pictureChecks } from './pictures.mjs';
@@ -152,20 +153,20 @@ await part('desktop', async () => {
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'desktop: the map loads');
 
   // ---- what the right-click menu offers, by kind of topic ----
-  same(titles(await menuOn('Central')), ['Copy', 'Paste', '---', ['Select', ['All Descendants', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'],
+  same(titles(await menuOn('Central')), ['Copy', 'Paste', '---', 'Tags…', '---', ['Select', ['All Descendants', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '---',
+  same(titles(await menuOn('A')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---',
     ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Fold', '---', 'Turn into Kanban', 'Back to note', 'Copy as outline', 'Copy link'],
   'right-click a main topic with subtopics');
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['scissors', 'copy', 'clipboard-paste', 'copy-plus', 'folder-input', 'trash-2', 'circle-dot', 'flag', 'bookmark', 'mouse-pointer-2', 'chevrons-down-up', 'kanban', 'sticky-note', 'list-ordered', 'link'], 'right-click menu icons');
+  same(icons, ['scissors', 'copy', 'clipboard-paste', 'copy-plus', 'folder-input', 'trash-2', 'circle-dot', 'flag', 'bookmark', 'tag', 'mouse-pointer-2', 'chevrons-down-up', 'kanban', 'sticky-note', 'list-ordered', 'link'], 'right-click menu icons');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('A1')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---',
-    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '---', ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'right-click a subtopic');
+    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---', ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('note:Shopping')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---',
+  same(titles(await menuOn('note:Shopping')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Tags…', '---',
     ['Select', ['All Floating Nodes', ...SELECT_ALL]], '---',
     'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');
@@ -186,7 +187,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', '---', 'Recentre'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -370,6 +371,22 @@ await part('desktop', async () => {
   same(await m(() => map.current()), before, 'one Ctrl+Z takes the paste away, however many times it was re-pasted');
   same(await m(() => map.chip()), null, 'undo hides the chip');
 
+  // Packed view: a second paste beside the first, near the bottom, has no clear place in view, so it stays on the
+  // paste spot and overlaps the first, instead of being pushed below the view.
+  await m(() => map.setClipboard('Packed one\n- a\n- b\n- c\n- d\n- e\n- f\n- g'));
+  await rightClick({ x: 500, y: 700 });
+  await pick('Paste');
+  const q1 = await at('note:Packed one');
+  const low = { x: q1.x + 120, y: 700 };
+  await m(() => map.setClipboard('Packed two\n- a\n- b\n- c\n- d'));
+  await rightClick(low);
+  await pick('Paste');
+  const q2 = await at('note:Packed two');
+  ok(Math.abs(q2.x - low.x) < 4 && Math.abs(q2.y - low.y) < 4, `a paste with no room in view stays on the paste spot (${JSON.stringify(q2)} vs ${JSON.stringify(low)})`);
+  await m(() => map.focus());
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
+  same(await m(() => map.current()), before, 'two Ctrl+Z take both pastes away');
+
   await m(() => map.setClipboard('First\n\n\nSecond line'));
   await rightClick(spot);
   await pick('Paste as separate notes');
@@ -492,7 +509,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Fold', 'Multi-select', 'Back to note', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Fold', 'Multi-select', 'Back to note', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -502,13 +519,13 @@ await part('phone', async () => {
   await tap(await at('Central', 'left'));
   same(await m(() => map.selected()), ['Central'], 'phone: after Done selecting a tap selects one topic');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Fold', 'Multi-select', 'Copy as outline', 'Copy link'], 'phone: ⋮ on the central topic');
+  same(titles(await m(() => map.menu())), ['Tags…', 'Fold', 'Multi-select', 'Copy as outline', 'Copy link'], 'phone: ⋮ on the central topic');
   await m(() => map.closeMenu()); await settle();
   await tap(await at('note:Shopping'));
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');
   same(await m(() => map.editing()), null, 'phone: …without editing it');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Tags…', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
   await m(() => map.closeMenu()); await settle();
 
   // dark menu actions, and undo / redo buttons
@@ -1250,6 +1267,26 @@ await part('note box: Tab indents', async () => {
   await page.close();
 });
 
+// A space typed at the end of the first of two lines in a Node title widens the Node, like one at the very end.
+await part('Node title: a space in the first of two lines widens it', async () => {
+  const { page, m } = await open(false);
+  const a = await m(() => map.point('A'));
+  await page.mouse.dblclick(a.x, a.y); await page.waitForTimeout(60);
+  await page.keyboard.type('A longer first line');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('short');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('End');
+  const width = () => m(() => document.querySelector('textarea').getBoundingClientRect().width);
+  const before = await width();
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Space');
+  await page.waitForTimeout(60);
+  const after = await width();
+  ok(after > before, `spaces at the end of the first line widen the Node (${before} -> ${after})`);
+  await page.keyboard.press('Escape');
+  await page.close();
+});
+
 // ================================================================ placement
 // New notes and maps keep clear of what is already on the canvas.
 await part('placement', async () => {
@@ -1267,6 +1304,7 @@ await part('placement', async () => {
   // A note with several top-level parts turned into a map: the parts do not lie on each other.
   await m(() => map.setClipboard('Alpha\n- a1\n- a2\n- a3\n- a4\n- a5\n- a6\n- a7\n- a8\nBeta\n- b1\n- b2\nGamma\n- c1'));
   await page.keyboard.press('Escape'); // the pasted note is selected; paste again on empty space
+  await m(() => map.look(-400, -300, 0.5)); await settle(); // zoomed out: there is room in view to keep clear (without room it overlaps, see 'desktop')
   await m(() => map.key('Mod', 'V')); await settle();
   same(await m(() => map.overlaps()), [], 'a second note pasted the same way also keeps clear');
   const note = await m(() => map.point('note:Alpha', 'grip'));
@@ -1945,6 +1983,29 @@ await part('attachments (desktop)', async () => {
   same((await frees()).length, freesShot + 1, 'Ctrl+V with a screenshot on empty space makes a free picture');
   ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test((await frees()).at(-1).title), 'it is stored at 300 wide');
   await m(() => map.undo()); await settle();
+  // with a Node selected a screenshot becomes its picture child (like a free picture dragged onto it); no note, no free picture
+  const childrenBefore = (await m(() => map.childPictures())).length, freesNode = (await frees()).length, notesNode = (await notesNow()).length;
+  await m(() => map.select(['A'])); await m(() => map.focus());
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
+  const kids = await m(() => map.childPictures());
+  same(kids.length, childrenBefore + 1, 'Ctrl+V with a screenshot and a Node selected makes a picture child');
+  same(kids.at(-1)?.parent, 'a', '…of that Node');
+  ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test(kids.at(-1)?.title ?? ''), '…stored at 300 wide');
+  same(kids.at(-1)?.hasPosition, false, '…placed by the tree');
+  same([(await frees()).length, (await notesNow()).length], [freesNode, notesNode], '…no free picture and no note');
+  same(await m(() => map.selected()), [kids.at(-1)?.title], '…and it is selected');
+  await m(() => map.undo()); await settle();
+  same((await m(() => map.childPictures())).length, childrenBefore, 'one undo takes it away');
+  // while the Node's title is typed in: the picture's line goes into the title in place of the selected words
+  await m(() => map.select(['A'])); await m(() => map.focus());
+  await page.keyboard.press('F2'); await settle();
+  same(await m(() => map.editing()), 'A', 'the title is open for typing');
+  await m(([b]) => map.pastePicture(b), [[...makePng(30, 20, [9, 9, 9])]]);
+  for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
+  ok(/^!\[\[Pasted image [^\]]+\.png\|30x20\]\]$/.test(await m(() => map.editing()) ?? ''), `a pasted screenshot goes into the title (${await m(() => map.editing())})`);
+  await page.keyboard.press('Enter'); await settle();
+  ok((await m(() => map.tree())).includes('Pasted image'), 'the title keeps it');
+  await m(() => map.undo()); await settle();
   // text on the clipboard still pastes as text
   await m(() => map.setClipboard('plain words'));
   const countBefore = (await notesNow()).length;
@@ -2279,6 +2340,7 @@ await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
 await linkChecks({ part, open, ok, same });
 await searchChecks({ part, open, ok, same });
+await tagChecks({ part, open, ok, same });
 await lineLinkChecks({ part, open, ok, same });
 await backlinkChecks({ part, open, ok, same });
 await pictureChecks({ part, open, ok, same, makePng });

@@ -131,8 +131,10 @@ export class PasteTool {
           const boxes = new Map(h.layout().map((b) => [b.id, b]));
           stackFloating(sheet, made, (id) => boxes.get(id) ?? { w: 0, h: 0 });
         }
-        // Not on top of what is already there (the fallback spot, or a tap right beside a note).
-        placeClear(sheet, [made], () => h.layout());
+        // Not on top of what is already there (the fallback spot, or a tap right beside a note). In a packed view
+        // there may be no room: then it stays on the paste spot and overlaps, instead of drifting out of sight. A view with no height (hidden pane) has no bottom to keep, so it places as before.
+        const viewBottom = h.contentEl.clientHeight ? (h.contentEl.clientHeight - h.ty) / h.scale : undefined;
+        placeClear(sheet, [made], () => h.layout(), undefined, { maxBottom: viewBottom });
         first = made[0] ?? '';
         return made[0] ?? null;
       });

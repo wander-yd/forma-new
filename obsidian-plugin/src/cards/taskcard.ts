@@ -9,7 +9,8 @@ import { type Display, fieldShown, splitDone } from '../board/display';
 import { STATUS_TITLES, isLeafTask, isReference, manualOf, progressOf, rolledStatus, taskOf } from '../board/model';
 import { priorityOf } from '../board/priority';
 import { fk, fkButton } from './dom';
-import { priorityBadge, progressText } from './badges';
+import { priorityBadge, progressText, tagChips } from './badges';
+import { tagsOf } from '../tags';
 import { childPicture } from '../attach/free';
 import type { Pictures } from '../note/html';
 import { drawPicture } from './picturecard';
@@ -156,6 +157,7 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
   if (hooks.pinned(t.id)) fk(line, 'pin fb-pin').title = 'In a Sprint';
   const priority = fieldShown(display, 'priority') ? priorityOf(t) : 0;
   if (priority) priorityBadge(line, priority, 'fk-priority');
+  if (fieldShown(display, 'tags')) tagChips(row, tagsOf(t), 'fk-tags');
   if (!depth && noteOf(t) && fieldShown(display, 'note')) fk(row, 'preview', noteOf(t));
   if (open && children.length) {
     // Done subtasks fold into one "N done" line, open or closed as the file says, unless Done subtasks is Show.

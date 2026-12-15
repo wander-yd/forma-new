@@ -1,8 +1,9 @@
 // How big things on the map are, before they are drawn (R7e): a Node's title wrapped and sized, a table written in a
 // title, and the note being typed in, measured from its editor. space/render.ts lays the map out with these.
 
-import { NOTE, type Measure, type MeasureNote, type TitlePicture, type TitleSpan } from '../layout';
-import { DEFAULT_WRAP, trailingSpaceWidth, wrapLines } from '../wrap';
+import { NOTE, type Measure, type MeasureNote, type MeasureTags, type TitlePicture, type TitleSpan } from '../layout';
+import { TAG, layoutTagRow } from '../tagrow';
+import { DEFAULT_WRAP, wrapLines, wrapWithTails } from '../wrap';
 import { inlineText, readMarkdown, tidyRuns, type Run } from '../note/markdown';
 import { CHECK_GLYPH, lineRuns, titlePieces, titleRuns, type Check, type TitlePiece } from '../note/titletext';
 import type { Pictures } from '../note/html';
@@ -47,6 +48,25 @@ export class Measuring {
   /** A note measured as drawn (the finished note). */
   get note(): MeasureNote { return this.s.notes.measure; }
 
+  /**
+   * The row of tag chips (design 2026-12-15, tags T2): under a Node's title, at the foot of a note box. The box grows by the
+   * row, and a Node with no set width to the row's width (never past the wrap width).
+   */
+  readonly tags: MeasureTags = (names, kind, size, customWidth) => {
+    const f = kind === 'note' ? { padX: NOTE.padX, padY: NOTE.padY } : font(kind);
+    const ctx = this.s.ctx;
+    ctx.font = `500 ${TAG.size}px sans-serif`;
+    const fixed = kind === 'note' || customWidth !== undefined;
+    const room = kind === 'note' ? size.w : customWidth ?? DEFAULT_WRAP + 2 * f.padX;
+    const row = layoutTagRow(names, (s) => ctx.measureText(s).width, Math.max(0, room - 2 * f.padX));
+    if (!row) return null;
+    return {
+      w: fixed ? size.w : Math.max(size.w, Math.ceil(row.w) + 2 * f.padX),
+      h: size.h + TAG.above + TAG.h,
+      row: { chips: row.chips.map((c) => ({ ...c, x: c.x + f.padX })), y: size.h - f.padY + TAG.above, h: TAG.h },
+    };
+  };
+
   /** Box size and wrapped lines: 300 px of text by default, or the topic's customWidth (Xmind). */
   readonly title: Measure = (text, depth, customWidth, id, check) => {
     // Keep ordinary titles on the SVG path. A title editor is still a plain
@@ -64,10 +84,10 @@ export class Measuring {
     ctx.font = `${f.weight} ${f.size}px sans-serif`;
     const widthOf = (s: string): number => ctx.measureText(s).width;
     const maxText = customWidth !== undefined ? Math.max(1, customWidth - 2 * f.padX) : DEFAULT_WRAP;
-    const lines = wrapLines(text, maxText, widthOf);
-    const widths = lines.map(widthOf);
-    // A space just typed shows at once (only in the title being typed, not in saved ones).
-    if (this.s.preview()?.text === text) widths[widths.length - 1] += trailingSpaceWidth(text, widthOf);
+    // A space just typed shows at once, at the end of any of its lines (only in the title being typed, not in saved ones).
+    const wrapped = this.s.preview()?.text === text ? wrapWithTails(text, maxText, widthOf) : null;
+    const lines = wrapped?.lines ?? wrapLines(text, maxText, widthOf);
+    const widths = wrapped?.widths ?? lines.map(widthOf);
     const natural = Math.ceil(Math.max(...widths, widthOf(' '))) + 2 * f.padX;
     return { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines };
   };

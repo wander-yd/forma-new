@@ -1,14 +1,15 @@
 // One host per view of a file, shared by its presentation modes. No SVG, hit testing or viewport state here.
 // The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
 // of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
-import { type XmindDoc, type RawSheet, type RawTopic, findTopic } from './xmind';
+import { type XmindDoc, type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { foldedIds, isNoteAt, setNoteText, type NoteAction } from './note';
 import { topLevel } from './selection';
-import { type Status, isLeafTask, setLane, setManual, setReference, setTaskStatus, settleTasks, today } from './board/model';
-import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus } from './viewmenu';
+import { type Status, isLeafTask, setLane, setManual, setReference, setStatusFollowingTasks, settleTasks, today } from './board/model';
+import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus, takesTags } from './viewmenu';
+import { addTag, removeTag } from './tags';
 import { type Priority, setPriority } from './board/priority';
 import { type NewSprint, type AddResult, addSprint, canPin, openSprints, setSprint } from './sprint/model';
 import { type BoxDisplayChange, addSprintBox, setBoxDisplay, setBoxLanes, setBoxOpen, setBoxSize } from './sprint/box';
@@ -27,13 +28,18 @@ export type Command =
   | { do: 'cut' | 'copy' | 'duplicate' | 'delete' | 'fold' | 'edit' | 'reset-width' | 'multi-select' }
   /** Move the selection to a branch picked by typing (src/branchpick.ts). */
   | { do: 'move-to' }
+  /** Open the tag box for the selection (src/tagpick.ts): add and take away tags (design 2026-12-15, tags T2). */
+  | { do: 'tags' }
   | { do: 'undo' | 'redo' | 'add-child' | 'add-sibling' | 'copy-outline' | 'paste-separate' }
   /** Copy a link to the selected note or node (src/note/linkcopy.ts), and go back to where the map was before a link was followed. */
   | { do: 'copy-link' | 'link-back' }
   /** Open the search box (the button at the top right; Ctrl+F does the same). */
   | { do: 'search' }
+  /** Go to the central Node and its first branches and fit them to the view (the button beside Search, the right-click menu, the command). */
+  | { do: 'recentre' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
   | { do: 'copy-line-link'; id: string; index: number }
+  | { do: 'copy-picture'; target: string }
   /** The list of who links to the note box, Node or card [id] (note/backlinks.ts). */
   | { do: 'backlinks'; id: string }
   /** [fromBlank]: the phone's Paste on empty space, which then hides itself. */
@@ -262,9 +268,17 @@ export class ViewHost implements StoreView {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const day = today();
-      for (const id of ids) {
+      // Deepest first: a parent compares with what its children show after they took [status] (see setStatusFollowingTasks).
+      const depth = new Map<string, number>();
+      const walk = (t: RawTopic, d: number): void => {
+        depth.set(t.id, d);
+        for (const c of [...attached(t), ...detachedOf(t)]) walk(c, d + 1);
+      };
+      walk(root, 0);
+      const order = [...ids].sort((x, y) => (depth.get(y) ?? 0) - (depth.get(x) ?? 0));
+      for (const id of order) {
         const t = findTopic(root, id);
-        if (t && takesStatus(root, t) && setTaskStatus(t, status, day)) any = true;
+        if (t && takesStatus(root, t) && setStatusFollowingTasks(t, status, day)) any = true;
       }
       return any ? this.selected ?? '' : null;
     }, false, true);
@@ -287,6 +301,24 @@ export class ViewHost implements StoreView {
       }
       return any ? this.selected : null;
     }, false, true);
+  }
+
+  /**
+   * Gives the tag [name] to the Nodes [ids] that take tags (or takes it from them, with [on] false), as one undo step.
+   * The selection stays as it is. Returns whether anything changed.
+   */
+  setTagOn(ids: string[], name: string, on: boolean): boolean {
+    if (!this.doc) return false;
+    let any = false;
+    this.change(() => {
+      const root = this.doc!.sheets[0].rootTopic;
+      for (const id of ids) {
+        const t = findTopic(root, id);
+        if (takesTags(root, t ?? null) && (on ? addTag(t!, name) : removeTag(t!, name))) any = true;
+      }
+      return any ? this.selected ?? '' : null;
+    }, false, true);
+    return any;
   }
 
   /** Add to Sprint ▸ on the selection (or Remove from Sprint, with null): see [pinNodes]. */

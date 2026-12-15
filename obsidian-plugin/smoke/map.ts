@@ -59,11 +59,15 @@ Object.defineProperty(navigator, 'clipboard', {
       return [{ types, getType: async (t: string) => (writtenImage && t === writtenImage.type ? new Blob([writtenImage.bytes.slice()], { type: t }) : new Blob([t === 'text/html' ? clipHtml : clip], { type: t })) }];
     },
     write: async (items: ClipboardItem[]) => {
+      // Like a real clipboard: nothing changes when a part of the item cannot be made.
       const item = items[0];
-      clip = item.types.includes('text/plain') ? await (await item.getType('text/plain')).text() : '';
-      clipHtml = item.types.includes('text/html') ? await (await item.getType('text/html')).text() : '';
+      const text = item.types.includes('text/plain') ? await (await item.getType('text/plain')).text() : '';
+      const html = item.types.includes('text/html') ? await (await item.getType('text/html')).text() : '';
       const image = item.types.find((t) => t.startsWith('image/'));
-      writtenImage = image ? { type: image, bytes: new Uint8Array(await (await item.getType(image)).arrayBuffer()) } : null;
+      const picture = image ? { type: image, bytes: new Uint8Array(await (await item.getType(image)).arrayBuffer()) } : null;
+      clip = text;
+      clipHtml = html;
+      writtenImage = picture;
       clipImage = null; clipFiles = [];
     },
   },
@@ -251,6 +255,20 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
   tree,
+  /** The tags of the topic titled [title] as saved (XMind's labels field). */
+  labels(title: string): string[] { return (findTopic(root(), idOf(title))?.labels as string[] | undefined) ?? []; },
+  /** The tag chips drawn on the map for [title]: the tag, the words on the chip, its fill, and whether it sits inside the Node's outline. */
+  tagChips(title: string): { name: string; text: string; fill: string; inside: boolean }[] {
+    const g = document.querySelector(`g[data-id="${idOf(title)}"]`) as SVGGElement;
+    const outline = g.querySelector('rect')!.getBoundingClientRect();
+    return (Array.from(g.querySelectorAll('rect[data-forma="tag"]')) as SVGRectElement[]).map((p) => {
+      const r = p.getBoundingClientRect();
+      return {
+        name: p.dataset.tag ?? '', text: p.nextElementSibling?.textContent ?? '', fill: p.getAttribute('fill') ?? '',
+        inside: r.left >= outline.left - 0.5 && r.right <= outline.right + 0.5 && r.top >= outline.top - 0.5 && r.bottom <= outline.bottom + 0.5,
+      };
+    });
+  },
   /** The text drawn in the Node titled [title]: its pieces with their look, and whether they all sit inside its outline. */
   drawn(title: string): { pieces: { text: string; weight: string; style: string; decoration: string; fill: string }[]; inside: boolean; bars: number } {
     const g = document.querySelector(`g[data-id="${idOf(title)}"]`) as SVGGElement;
@@ -1031,8 +1049,14 @@ const map = {
   linkWords: (id: string): string[] => [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].map((x) => x.textContent ?? ''),
   /** Closes the file as Obsidian does when the tab shows another one. */
   async unload(): Promise<void> { await view.onUnloadFile(); },
-  /** Opens the map again from its saved file with nothing measured yet, as opening it does; the time it took (ms). */
+  /**
+   * Opens the map again from its saved file with nothing measured yet, as opening it does; the time it took (ms). A first
+   * open: the position kept from earlier moves is forgotten, so the map is fitted (reopening where it was left is
+   * checked on its own, smoke/viewport.mjs).
+   */
   async timeOpen(): Promise<number> {
+    window.localStorage.removeItem('forma-last-views');
+    (sc.seenPath as unknown) = null;
     vault.files.set('Map.forma', writeMap(host.doc!, 'forma'));
     (sc.notes as { reset(): void }).reset();
     (sc.viewport as Viewport).unfit();

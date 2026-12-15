@@ -15,6 +15,8 @@ export interface PickerOptions<T> {
   /** Fills the row element for [item]. */
   render(item: T, el: HTMLElement): void;
   onPick(item: T): void;
+  /** The box stays open after a pick (a list of things to tick): the text is cleared and the rows are asked for again. */
+  stays?: boolean;
   /** What to say when something was typed and no row fits (nothing is said when this is left out). */
   empty?: string;
   /** Runs once when the box has closed, whether a row was picked or not. */
@@ -77,6 +79,13 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
   const pick = (i: number): void => {
     const item = rows[i];
     if (item === undefined || list.classList.contains('is-busy')) return; // rows still on show are for an older ask
+    if (opts.stays) {
+      opts.onPick(item);
+      input.value = '';
+      fill();
+      input.focus();
+      return;
+    }
     picking = true;
     dialog.close();
     try { opts.onPick(item); } finally { opts.onClose?.(); }

@@ -48,6 +48,19 @@ export class XmindView extends FileView {
         this.registerEvent(ref);
         return () => this.app.workspace.offref(ref);
       },
+      // Where each file was last seen: kept on this device, not in the file. Obsidian's own per-vault storage when it has
+      // one (two vaults with a file of the same path must not share a position), else the page's.
+      memory: {
+        get: (k) => {
+          const app = this.app as { loadLocalStorage?: (key: string) => unknown };
+          const v = app.loadLocalStorage ? app.loadLocalStorage(k) : window.localStorage.getItem(k);
+          return typeof v === 'string' ? v : null;
+        },
+        set: (k, v) => {
+          const app = this.app as { saveLocalStorage?: (key: string, data: unknown) => void };
+          if (app.saveLocalStorage) app.saveLocalStorage(k, v); else window.localStorage.setItem(k, v);
+        },
+      },
       // Back to this tab: the file may have synced in meanwhile (an Android phone may send no change event for it).
       onFront: (f) => {
         const ref = this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) f(); });
@@ -100,7 +113,9 @@ export class XmindView extends FileView {
   askSprint(pin: boolean, here = false): void { this.screen.askSprint(pin, here); }
   showSprint(id?: string): void { this.screen.showSprint(id); }
   moveTo(): void { this.screen.moveTo(); }
+  openTags(): void { this.screen.openTags(); }
   searchSpace(): void { this.screen.searchSpace(); }
+  recentre(): void { this.screen.recentre(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
   noteSizeReport(): string { return this.screen.noteSizeReport(); }
   branchItems(): BranchItem[] | null { return this.screen.branchItems(); }

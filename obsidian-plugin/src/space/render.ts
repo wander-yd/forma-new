@@ -22,11 +22,13 @@ import { font, spanFont } from './font';
 import type { Editing } from './editing';
 import type { Measuring } from './measure';
 import type { CornerPins } from './pins';
-import type { Viewport } from './viewport';
+import type { Pan, Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 import { hlFill } from '../note/syntax/highlight';
 import type { Pictures } from '../note/html';
 import { baseName } from '../attach/embed';
+import { tagTint } from '../tags';
+import { TAG } from '../tagrow';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export { BRANCH_COLOURS };
@@ -65,6 +67,8 @@ export interface RenderSurface {
   world: () => SVGGElement;
   /** The view's rectangle on screen, to fit a file into. */
   viewRect: () => { width: number; height: number };
+  /** Where this file was last seen on this device (space/viewmemory.ts), or null: the first draw then fits. */
+  remembered: () => Pan | null;
   mobile: () => boolean;
   /** How many places link to each Node and note box (note/backlinks.ts). */
   linkCounts: () => ReadonlyMap<string, number>;
@@ -95,10 +99,10 @@ export class MapRender {
 
   /** The tree laid out for the map, with the boards and Sprint boxes in it. */
   layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note): Box[] {
-    return layoutTree(root, this.s.measuring.title, measureNote, this.s.objects.panels());
+    return layoutTree(root, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
   }
 
-  /** The first draw of a file with a usable size shows the whole map (never above 150%). */
+  /** The first draw of a file with a usable size shows where it was last seen, else the whole map (never above 150%). */
   private fit(): void {
     if (this.boxes.length === 0) return;
     const r = this.s.viewRect();
@@ -106,7 +110,7 @@ export class MapRender {
     const minY = Math.min(...this.boxes.map((b) => b.y));
     const maxX = Math.max(...this.boxes.map((b) => b.x + b.w));
     const maxY = Math.max(...this.boxes.map((b) => b.y + b.h));
-    this.s.viewport.fit({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, { w: r.width, h: r.height });
+    this.s.viewport.open({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, { w: r.width, h: r.height }, this.s.remembered());
   }
 
   /** Lays the map out and draws it. The view calls this with a document open and the map (not a tab) on screen. */
@@ -309,6 +313,37 @@ export class MapRender {
     }
   }
 
+  /** The chips of a Node's tags (layout.ts Box.tags): a tinted pill for each, the colour from its name; "+N" is plain. */
+  private drawTags(g: SVGGElement, b: Box): void {
+    if (!b.tags) return;
+    const page = this.s.page;
+    for (const c of b.tags.chips) {
+      const x = b.x + c.x, y = b.y + b.tags.y;
+      const pill = page.createElementNS(SVG_NS, 'rect');
+      pill.setAttribute('x', `${x}`);
+      pill.setAttribute('y', `${y}`);
+      pill.setAttribute('width', `${c.w}`);
+      pill.setAttribute('height', `${TAG.h}`);
+      pill.setAttribute('rx', `${TAG.h / 2}`);
+      pill.setAttribute('fill', c.name === null ? 'rgba(130, 130, 130, 0.25)' : tagTint(c.name));
+      pill.dataset.forma = 'tag';
+      if (c.name !== null) pill.dataset.tag = c.name;
+      g.appendChild(pill);
+      const t = page.createElementNS(SVG_NS, 'text');
+      t.setAttribute('x', `${x + c.w / 2}`);
+      t.setAttribute('y', `${y + TAG.h / 2}`);
+      t.setAttribute('text-anchor', 'middle');
+      t.setAttribute('dominant-baseline', 'central');
+      t.setAttribute('font-size', `${TAG.size}`);
+      t.setAttribute('font-weight', '500');
+      t.setAttribute('font-family', 'sans-serif');
+      t.setAttribute('fill', b.depth === 0 && !b.floating ? '#fff' : 'var(--forma-text-normal)');
+      t.setAttribute('pointer-events', 'none');
+      t.textContent = c.text;
+      g.appendChild(t);
+    }
+  }
+
   /** Who links to it: a count in the corner that is free (notes, panels and floating Nodes: top right; the others: bottom, away from the parent). */
   private linkCount(g: SVGGElement, b: Box, c: DrawContext): void {
     const s = this.s, linked = c.links.get(b.id);
@@ -347,6 +382,7 @@ export class MapRender {
       return g;
     }
     if (s.objects.draw(g, rect, b, sel)) {
+      this.drawTags(g, b);
       this.linkCount(g, b, c);
       return g;
     }
@@ -369,6 +405,7 @@ export class MapRender {
       t.textContent = line;
       g.appendChild(t);
     });
+    this.drawTags(g, b);
     if (b.depth >= 2) {
       // Xmind draws sub-topics as text on an underline.
       const u = page.createElementNS(SVG_NS, 'path');

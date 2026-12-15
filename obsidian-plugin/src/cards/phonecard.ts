@@ -8,6 +8,8 @@ import type { Status } from '../board/model';
 import { button, part } from './dom';
 import { type SubContext, count } from './sprintcard';
 import { fieldShown } from '../board/display';
+import { tagChips } from './badges';
+import { tagsOf } from '../tags';
 
 /** What a row of the list shows. */
 export interface PhoneRow {
@@ -25,6 +27,8 @@ export interface PhoneRow {
   folded?: boolean;
   /** How far a task is indented under its card (0 for a card). */
   depth?: number;
+  /** The Node's tags, as chips under the title. */
+  tags?: string[];
   /** A picture card (F3b): a small picture in front of the title (its file's name). [url] is null when the file is missing. */
   picture?: { url: string | null; target: string };
 }
@@ -59,6 +63,7 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
   }
   part(card, 'fsp-title', row.title);
   if (row.tag) part(card, 'fsp-tag', row.tag);
+  if (row.tags?.length) tagChips(card, row.tags, 'fsp-tags');
   return card;
 }
 
@@ -70,6 +75,7 @@ export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: strin
   const colour = c.area >= 0 ? colours[c.area % colours.length] : '#929ba9';
   const card = drawPhoneRow(parent, {
     id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c, !subs || fieldShown(subs.display, 'priority')), tick, colour, folded: !!c.folded,
+    tags: !subs || fieldShown(subs.display, 'tags') ? tagsOf(c.topic) : [],
   });
   if (subs && c.subs.length > 0 && fieldShown(subs.display, 'subtasks')) {
     // The fold at the row's right end: a 44 px button that hides the card's whole list of tasks, or shows it again
@@ -92,7 +98,14 @@ export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: strin
  * unless folded on the desktop (there is no arrow here); the done ones fold into one "N done" line per list.
  */
 function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: SubContext): void {
-  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded, ctx.foldedCards)) {
+  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded, ctx.foldedCards, ctx.allShown)) {
+    if (row.kind === 'more') {
+      const line = button(parent, `+${row.count}`, () => ctx.hooks.more(row.parent));
+      line.className = 'fsp-submore';
+      line.style.setProperty('--fs-pdepth', '1');
+      line.setAttribute('aria-label', `Show ${row.count} more lines`);
+      continue;
+    }
     if (row.kind === 'folded') {
       const line = button(parent, `▸ ${count(row.count)}`, () => ctx.hooks.foldCard(row.parent, false));
       line.className = 'fsp-subfolded';
