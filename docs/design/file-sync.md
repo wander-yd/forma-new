@@ -1,6 +1,6 @@
 # 安全保存和同步：每个文件一份文档（N3）
 
-**状态（2026-12-15）：已决定，只有文档，没有代码。** Andrew 的选择：手机和电脑都改了同一张图时，**自动合并成一张图**（见 §7）。下一步按顺序：N4（每个文件一份文档），N5（外面改了就重读、保存前先比较），N5b（合并）。每一步先发计划等 go。
+**状态（2026-12-15）：已决定。N4（每个文件一份文档，FS1-FS4）已写好，见 §10 的“N4 做了什么”。** Andrew 的选择：手机和电脑都改了同一张图时，**自动合并成一张图**（见 §7）。下一步按顺序：N5（外面改了就重读、保存前先比较），N5b（合并）。
 
 > 以仓库里这份文件为准。来源：2026-12-15 和成熟插件（Excalidraw 插件、obsidian-kanban、tldraw）的对比评审里的发现 1、2（报告是项目文件，不在仓库里）；[架构](../architecture.md)；[代码架构](code-architecture.md)；独立 App 评估（同样是项目文件，见 §9）。
 
@@ -205,6 +205,15 @@ interface DeviceState {   // 本机存储，不同步（存合并底稿用，§7
 | N5b | §7 的合并：`merge.ts`、保存编号链和本机存的版本、FS12/FS13/FS16 收 Syncthing 的冲突副本，替换 N5 的退路 | 是。合并卡 | Opus 5.5 high |
 
 N4、N5、N5b 和 N7 都改 `view.ts`、`viewhost.ts`：同一时间只有一个线程动它们。
+
+### N4 做了什么（2026-12-15）
+
+- `src/store/mapstore.ts`：`MapStore`（文档、撤销、通知其他视图、保存）和 `FileSaver`（一条保存队列，写的时候才看路径，所以改名以后写到新地方；文件被删了就不再写，不会把文件写回来）。
+- `src/store/registry.ts`：`MapStores`，插件里一份（`main.ts`），按路径找。几个视图同时打开只读一次文件。最后一个人放手、保存也写完了才删；还在写的时候又打开，拿到的是同一份（不会读到磁盘上旧的那份）。vault 的 `rename`、`delete`（包括整个文件夹）由 `main.ts` 转给它。两个文件都在计算文件名单里，并且写进了 `boundaries.test.ts` 的“必须是计算文件”名单（FS14、FS15）。
+- `ViewHost` 不再有自己的文档和撤销：`attach(store)`，编辑交给 `store.record` / `store.changed`。另一个视图改了：去掉已经被删的选中，重画。一个视图要改之前，其他视图先交上正在打的字（`settle`，算自己的一步撤销），这样撤销不会混在一起。`open(doc)` 留给测试用（自己一份，不连文件）。
+- `XmindView`：`onLoadFile` 从 `MapStores` 拿，`onUnloadFile` 放手，不再等保存（FS14）。`save()` 和视图里的 `SaveQueue` 删了。`onWindowMigrated` 不用处理：`MapStore` 不碰窗口，视图换窗口时什么都不用做。
+- Quick capture：地图开着时照旧通过视图（这个视图的一步撤销）；没开时通过 `MapStores` 拿同一份文档（`captureToFile`），提示里的 Undo 也一样（`undoCapture` 用 `uncapture`：只拿掉这一条，之后的 capture 留着；这一条被改过就不撤销）。以前没开时的 Undo 是“文件没变才把旧字节写回去”，现在和地图开着时一样。
+- 测试：`src/store/mapstore.test.ts`（FS1-FS4、改名、删除、读不了、保存失败），smoke 的 `two tabs of one map (desktop)`（两个真的视图，真鼠标和键盘；在旧代码上失败）。
 
 ### 怎么在设备上试（N5、N5b）
 

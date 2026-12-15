@@ -14,6 +14,9 @@ import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
 import { setMasterMap } from '../src/sprint/master';
 import type { Viewport } from '../src/space/viewport';
+import { MapStores } from '../src/store/registry';
+import type { MapStore } from '../src/store/mapstore';
+import { ObsidianFiles } from '../src/obsidian/files';
 
 installDomHelpers();
 
@@ -89,7 +92,11 @@ leaf.openFile = (file, state) => openFileFromLink(file, state, false);
   on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return {}; },
 };
 const vault = leaf.app.vault as Vault;
-const view = new XmindView(leaf as never);
+/** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
+const stores = new MapStores(new ObsidianFiles(vault as never), (_p, e) => { notices.push(`Forma: save failed: ${e.message}`); });
+const view = new XmindView(leaf as never, stores);
+/** A second tab showing a file (map.openSecondTab), or null. */
+let second: XmindView | null = null;
 const host = (view as unknown as { host: ViewHost }).host;
 const v = view as unknown as Record<string, unknown> & FileView & { scope: Scope };
 
@@ -555,10 +562,52 @@ const map = {
   /** Is the note editor open (the formatted one, desktop)? */
   noteEditorOpen: (): boolean => document.querySelector('.fn-editor') !== null,
   async saved(): Promise<string> {
-    await (v.saves as { idle(): Promise<void> }).idle();
+    await (v.store as MapStore | null)?.idle();
     const d = readMap(vault.files.get('Map.forma')!);
     return JSON.stringify(d.sheets);
   },
+  /**
+   * Opens Map.forma again in a second tab, on the right half of the page (the first tab takes the left half), as
+   * Obsidian does for a split or a pop-out window: the same plugin, so the same document (docs/design/file-sync.md).
+   */
+  async openSecondTab(): Promise<void> {
+    second = new XmindView(leaf as never, stores);
+    const s = second as unknown as FileView;
+    v.containerEl.style.right = '50%';
+    Object.assign(s.containerEl.style, { position: 'fixed', top: '0', bottom: '0', left: '50%', right: '0' });
+    s.contentEl.style.height = '100%';
+    document.body.appendChild(s.containerEl);
+    await second.onOpen();
+    s.file = new TFile('Map.forma') as never;
+    await second.onLoadFile(s.file as never);
+    // The first tab is half as wide now: it fits the map again, as a resized tab does.
+    (v.viewport as Viewport).unfit();
+    (v.render as () => void)();
+    await frames();
+  },
+  /** Closes the second tab, as Obsidian does when the tab is closed. */
+  async closeSecondTab(): Promise<void> {
+    if (!second) return;
+    await second.onUnloadFile();
+    const s = second as unknown as FileView;
+    s.closeForTest();
+    s.containerEl.remove();
+    second = null;
+    v.containerEl.style.right = '0';
+  },
+  /** The titles drawn in tab [tab] (1: the first, 2: the second), in drawing order, from the page itself. */
+  drawnTitles(tab: 1 | 2): string[] {
+    const el = tab === 1 ? v.contentEl : (second as unknown as FileView).contentEl;
+    return [...el.querySelectorAll('g[data-id]')].map((g) => [...g.querySelectorAll(':scope > text')].map((t) => t.textContent).join('')).filter(Boolean);
+  },
+  /** Where the Node titled [title] is drawn in tab [tab] (screen point, middle of its outline). */
+  pointIn(tab: 1 | 2, title: string): { x: number; y: number } {
+    const el = tab === 1 ? v.contentEl : (second as unknown as FileView).contentEl;
+    const r = (el.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  /** How many times the vault wrote a file. */
+  writes: (): number => vault.writes,
   /** Makes the open file the master map (Sprints live there), or not. */
   setMaster(on: boolean): void { setMasterMap(() => (on ? 'Map.forma' : '')); },
   /** Sets the priority (1-3) of the Nodes with these titles, as the menu does. */

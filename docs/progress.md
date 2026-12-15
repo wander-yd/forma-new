@@ -19,7 +19,7 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 | Note editor | [Design](design/note-editor.md); formatted editor, tables, links, paste HTML shipped | Remaining steps are in the design; phone typing is in Phone notes |
 | Attachments | [Design](design/attachments.md); A0-A2 shipped (pictures, video, audio, PDF and file cards); A3-A5 not all shipped | Check the design before using them |
 | Open check | A9: Forma-to-Forma copy on the owner's phone | Owner tries it |
-| Safe saving and sync (Syncthing) | [Design](design/file-sync.md) (N3, rules FS1-FS16): one document per file for tabs and pop-outs, check disk before save, reload on outside change; owner chose merge when both devices changed a map | N4 (shared document), then N5, N5b, each after go |
+| Safe saving and sync (Syncthing) | [Design](design/file-sync.md) (N3, rules FS1-FS16): one document per file for tabs and pop-outs, check disk before save, reload on outside change; owner chose merge when both devices changed a map; N4 built (one shared document per file: two tabs or a pop-out no longer save over each other) | N5 (reload on outside change, check disk before save), then N5b |
 | Year view | [Design](design/year-view.md) decided | Not started |
 | Dates and planner views | [Design](design/planner-views.md): one date range per Node | Not started |
 
