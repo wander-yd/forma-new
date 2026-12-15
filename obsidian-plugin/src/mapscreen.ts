@@ -494,7 +494,8 @@ export class MapScreen {
     pictures: this.pictures,
     target: (e) => {
       // The page icon of a card (Kanban or Sprint, NP1b): cards open it from the icon only.
-      const icon = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-note-icon]') : null;
+      const on = e.target;
+      const icon = on instanceof Element ? on.closest<HTMLElement>('[data-note-icon]') : null;
       if (icon?.dataset.noteIcon) return { id: icon.dataset.noteIcon, via: 'icon' };
       const p = this.gestures.local(e);
       const b = this.gestures.hit(p);
