@@ -107,6 +107,10 @@ function store(): KeyValue & { data: Map<string, string> } {
   vp.unfit();
   vp.jumpTo({ tx: 1, ty: 2, scale: 1 });
   assert.equal(vp.touched, true, 'a jump (a link)');
+  // The view following the caret, or a new Node, is the program's move: the map still fits next time.
+  vp.unfit();
+  assert.equal(vp.reveal('caret', { rect: { x: 5000, y: 5000, w: 50, h: 20 }, typing: true }), true, 'the view moved');
+  assert.equal(vp.touched, false, 'a reveal is not where the user put the view');
 }
 
 // ---------------------------------------------------------------- Recentre

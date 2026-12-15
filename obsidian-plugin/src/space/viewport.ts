@@ -134,7 +134,11 @@ export class Viewport {
   get pan(): Pan { return { ...this.at }; }
   /** Was the content fitted to the view since the last unfit? */
   get fitted(): boolean { return this.wasFitted; }
-  /** Did the user (or a link, or Recentre) put the view somewhere since the last unfit? Only then is the position worth keeping. */
+  /**
+   * Did the user (a drag, a zoom, a pinch), a followed link or Recentre put the view somewhere since the last unfit? Only
+   * then is the position worth keeping. A reveal (the view following the caret, a new Node or a keyboard) is the program's
+   * move, not a place the user chose, so it does not count.
+   */
   get touched(): boolean { return this.wasTouched; }
 
   // ---------------------------------------------------------------- content <-> screen
@@ -276,7 +280,6 @@ export class Viewport {
     if (d.x === 0 && d.y === 0) return false;
     this.at.tx += d.x;
     this.at.ty += d.y;
-    this.wasTouched = true;
     this.host.apply();
     return true;
   }
