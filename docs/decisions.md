@@ -139,4 +139,4 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 ## Saving and sync
 
-- 2026-12-15: When the phone and the desktop both changed the same map before syncing (Syncthing), Forma merges them into one map: changes on different Nodes are both kept; the same thing changed on both sides takes the later file's value, and the other side's version stays in the conflict copy. Detail and rules FS1-FS15 in [design/file-sync.md](design/file-sync.md).
+- 2026-12-15: When the phone and the desktop both changed the same map before syncing (Syncthing), Forma merges them into one map: changes on different Nodes are both kept; the same thing changed on both sides takes the later file's value, and the other side's version stays in the conflict copy. Detail and rules FS1-FS16 in [design/file-sync.md](design/file-sync.md).
