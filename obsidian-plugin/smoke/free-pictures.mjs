@@ -681,8 +681,8 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
   // ------------------------------------------------------------------ F4: free file cards
 
   /** A map with three free file cards (a PDF, a video, a spreadsheet; their files are in the vault) and a missing one, looked at 1:1. */
-  const beginCards = async (mobile) => {
-    const ctx = await open(mobile);
+  const beginCards = async (mobile, init) => {
+    const ctx = await open(mobile, init);
     const { page, m } = ctx;
     await m(() => {
       map.vaultPut('Attachments/Report.pdf', new Array(2048).fill(1));
@@ -1050,6 +1050,79 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  // Getting a file out to other apps: a file card's menu has Copy file (Windows), Show in folder and Open in default app on a
+  // desktop and Share on a phone. The page's Electron (require) and share are stand-ins that write down what they were asked.
+  const desktopApp = () => {
+    window.__out = [];
+    window.require = (n) => (n === 'os' ? { platform: () => 'win32' }
+      : n === 'child_process' ? { execFile: (f, a, o, done) => { window.__out.push(['copy', f, o.env.FORMA_COPY_FILE, a.includes('-STA')]); done(null); } }
+      : n === 'electron' ? { shell: { showItemInFolder: (p) => window.__out.push(['show', p]), openPath: async (p) => { window.__out.push(['open', p]); return ''; } } }
+      : undefined);
+  };
+  await part('free file cards out to other apps (desktop)', async () => {
+    const c = await beginCards(false, desktopApp);
+    const { page, m, vid, mid, settle } = c;
+    const rightClick = async (id) => {
+      const p = await mid(id);
+      await page.mouse.move(p.x, p.y, { steps: 2 });
+      await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+      await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]);
+      return (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.title);
+    };
+    const out = () => m(() => window.__out);
+    const titles = await rightClick(vid);
+    same(titles.slice(titles.indexOf('Open in Obsidian'), titles.indexOf('Open in Obsidian') + 4), ['Open in Obsidian', 'Copy file', 'Show in folder', 'Open in default app'], 'a video card: the three items after Open in Obsidian');
+    await m(() => map.pick(['Copy file'])); await settle();
+    same(await out(), [['copy', 'powershell.exe', '\\vault\\Attachments\\clip.mp4', true]], 'Copy file runs PowerShell (single-threaded) with the file\'s full path, Windows slashes');
+    ok((await m(() => map.notices())).includes('Forma: file copied.'), 'and says it copied');
+    await rightClick(vid);
+    await m(() => map.pick(['Show in folder'])); await settle();
+    await rightClick(vid);
+    await m(() => map.pick(['Open in default app'])); await settle();
+    same((await out()).slice(1), [['show', '/vault/Attachments/clip.mp4'], ['open', '/vault/Attachments/clip.mp4']], 'Show in folder and Open in default app ask the system');
+    await page.close();
+  });
+
+  await part('picture has no file items; no Electron means none (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, one, mid } = c;
+    const p = await mid(one);
+    await page.mouse.move(p.x, p.y, { steps: 2 });
+    await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+    await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]);
+    const t = (await m(() => map.menu())).map((i) => i.title);
+    ok(!t.includes('Copy file') && !t.includes('Show in folder') && !t.includes('Share'), 'a picture has none of the file items');
+    await page.close();
+    const d = await beginCards(false);
+    const q = await d.mid(d.vid);
+    await d.page.mouse.move(q.x, q.y, { steps: 2 });
+    await d.page.mouse.down({ button: 'right' }); await d.page.mouse.up({ button: 'right' });
+    await d.m(([x, y]) => map.contextMenu(x, y), [q.x, q.y]);
+    const u = (await d.m(() => map.menu())).map((i) => i.title);
+    ok(!u.includes('Copy file') && !u.includes('Show in folder') && !u.includes('Open in default app'), 'a page with no Electron has no file items');
+    await d.page.close();
+  });
+
+  await part('free file cards share (phone)', async () => {
+    const withShare = () => { window.__out = []; navigator.share = async (d) => { window.__out.push(['share', d.files[0].name, d.files[0].type, d.files[0].size]); }; };
+    const c = await beginCards(true, withShare);
+    const { page, m, vid, mid, settle } = c;
+    await page.touchscreen.tap((await mid(vid)).x, (await mid(vid)).y); await settle();
+    await m((l) => map.clickButton(l), '⋮'); await page.waitForTimeout(50); await settle();
+    const items = (await m(() => map.menu())).map((i) => i.title ?? i);
+    same(items, ['Duplicate', 'Open in Obsidian', 'Share', 'Reset size', 'Put into note box', 'Multi-select'], 'phone: ⋮ on a video card has Share');
+    await m(() => map.pick(['Share'])); await settle();
+    same(await m(() => window.__out), [['share', 'clip.mp4', 'video/mp4', 3 * 1024 * 1024]], 'Share hands the file to the share sheet');
+    await page.close();
+    // A phone that cannot share says so and opens the file in Obsidian.
+    const none = await beginCards(true, () => { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); });
+    await none.page.touchscreen.tap((await none.mid(none.vid)).x, (await none.mid(none.vid)).y); await none.settle();
+    await none.m((l) => map.clickButton(l), '⋮'); await none.page.waitForTimeout(50); await none.settle();
+    await none.m(() => map.pick(['Share'])); await none.settle();
+    ok((await none.m(() => map.notices())).some((n) => n.includes('cannot share')), 'a phone with no share says so (and opens the file in Obsidian)');
+    await none.page.close();
+  });
+
   // A picture written among the words of a Node's title (text![[pic.png|200x100]]) is drawn as a picture under the words
   // when the Node is not being typed in; the symbols show only while typing.
   await part('pictures among the words of a Node title (desktop)', async () => {
@@ -1074,6 +1147,21 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(450);
     same((await shown()).length, 1, 'after Escape the picture is back');
+
+    // Ctrl+C on the Node: the words go as text without the symbols, and as HTML with the picture inside (for Word, WeChat).
+    await m(() => map.setClipboard(''));
+    await m(() => map.focus());
+    await m(() => map.key('Mod', 'C')); await page.waitForTimeout(450);
+    same(await m(() => map.clipboard()), 'i cant edit the table in the node', 'the copy\'s text is the words, no ![[...]]');
+    const copiedHtml = (await m(() => map.clipboardHtml())).replace(/ data-forma-text="[^"]*"/, '');
+    ok(/<img src="data:image\/png;base64,[A-Za-z0-9+/=]{20,}"[^>]*width="200" height="100"/.test(copiedHtml), 'the copy\'s HTML holds the picture as a data address at its size');
+    ok(copiedHtml.indexOf('i cant edit the table in the node') < copiedHtml.indexOf('<img'), '…after the words');
+    ok(!copiedHtml.includes('![['), '…and no symbols');
+    same(await m(() => map.copiedImage()), null, 'words and a picture together: no PNG beside it');
+    // Forma\'s own paste still makes the Node, picture and all.
+    await page.mouse.click(1100, 60); await page.waitForTimeout(450);
+    await m(() => map.key('Mod', 'V')); await page.waitForTimeout(450);
+    same((await m(() => map.tree())).split('![[pic.png|200x100]]').length - 1, 2, 'pasting in Forma gives the whole Node again');
 
     // Copy picture: right-click on the picture alone copies it; the Node around it is not copied.
     const rightClick = async (x, y) => {
@@ -1142,6 +1230,134 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(() => map.pick(['Copy picture'])); await page.waitForTimeout(450);
     ok((await m(() => map.notices())).includes('Could not copy the picture'), 'a missing file says so');
     same(await m(() => map.clipboard()), 'keep', '…and the clipboard is left alone');
+    await page.close();
+  });
+
+  // Resizing the pictures among the words of a Node's title: click a picture, drag a corner; the size is written into the
+  // title's ![[pic|WxH]], one undo step; several picked together scale by one ratio; the map does not move.
+  await part('resize pictures in Node titles (desktop)', async () => {
+    const ctx = await open(false);
+    const { page, m } = ctx;
+    await m((png) => { map.vaultPut('Attachments/pic.png', png); map.vaultPut('Attachments/pic2.png', png); }, [...makePng(200, 100, [200, 70, 70])]);
+    await m(() => map.addFloating([
+      { id: 'one', title: 'photo![[pic.png|200x100]]', position: { x: 300, y: 100 } },
+      { id: 'two', title: '![[pic.png|200x100]]\nand\n![[pic2.png|120x60]]', position: { x: 300, y: 500 } },
+    ]));
+    await m(() => map.look(-100, -50, 1));
+    const settle = () => page.waitForTimeout(450);
+    await settle();
+    const drawn = (id) => m(() => map.titlePictures()).then((l) => l.filter((p) => p.id === id));
+    const topic = (id) => m(([i]) => map.topicOf(i), [id]);
+    const drag = async (from, to, steps = 8) => {
+      await page.mouse.move(from.x, from.y); await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps });
+      await page.mouse.up(); await settle();
+    };
+    same(await m(() => map.titleHandle('se')), null, 'no handles before a picture is picked');
+
+    // A click on the picture picks it: four corners and a box; the map does not move.
+    const v0 = await m(() => map.viewport());
+    const [p1] = await drawn('one');
+    await page.mouse.click(p1.x, p1.y); await settle();
+    for (const g of ['nw', 'ne', 'sw', 'se']) ok(await m(([k]) => map.titleHandle(k), [g]) !== null, `the ${g} corner handle shows`);
+    same(await m(() => map.titleHandle('e')), null, 'no round handle with a mouse');
+    same(await m(() => map.titleFrames()), 1, 'a box is drawn around the picture');
+    same(await m(() => map.viewport()), v0, 'picking does not move the map');
+
+    // Drag the bottom-right corner 50 wider: the shape is kept, the line says so, one undo step puts it back.
+    const se = await m(() => map.titleHandle('se'));
+    await drag(se, { x: se.x + 50, y: se.y }, 6);
+    same((await topic('one')).title, 'photo![[pic.png|250x125]]', 'the corner dragged 50 wider writes 250x125 into the title');
+    same((await topic('one')).customWidth, null, '…no wider Node is needed');
+    const [after] = await drawn('one');
+    same([after.w, after.h], [250, 125], 'drawn at the new size');
+    same(await m(() => map.viewport()), v0, 'resizing does not move the map');
+    same(await m(() => map.selectedIds()), ['one'], 'the Node stays selected');
+    await m(() => map.undo()); await settle();
+    same((await topic('one')).title, 'photo![[pic.png|200x100]]', 'one undo brings the old size back');
+
+    // Far beyond the Node's width: the Node grows wider with it (and goes back with the undo).
+    const se2 = await m(() => map.titleHandle('se'));
+    await drag(se2, { x: se2.x + 250, y: se2.y }, 10);
+    same((await topic('one')).title, 'photo![[pic.png|450x225]]', 'dragged far: 450 wide');
+    same((await topic('one')).customWidth, 474, '…and the Node is as wide as the picture and its paddings');
+    same((await drawn('one'))[0].w, 450, 'drawn at 450, not held to the old width');
+    await m(() => map.undo()); await settle();
+    same(await topic('one'), { title: 'photo![[pic.png|200x100]]', customWidth: null }, 'one undo takes back the size and the width');
+
+    // Escape in the middle of a drag, and a tap on a handle, write nothing.
+    const se3 = await m(() => map.titleHandle('se'));
+    await page.mouse.move(se3.x, se3.y); await page.mouse.down();
+    await page.mouse.move(se3.x + 60, se3.y, { steps: 5 });
+    await page.waitForTimeout(100);
+    same((await drawn('one'))[0].w, 260, 'while dragging the picture follows the pointer');
+    await page.keyboard.press('Escape'); await page.mouse.up(); await settle();
+    same((await topic('one')).title, 'photo![[pic.png|200x100]]', 'Escape puts it back');
+    same((await drawn('one'))[0].w, 200, '…also on the screen');
+    const se4 = await m(() => map.titleHandle('se'));
+    await page.mouse.click(se4.x, se4.y); await settle();
+    same((await topic('one')).title, 'photo![[pic.png|200x100]]', 'a tap on a handle changes nothing');
+
+    // The top-left corner pulled outwards, and in a tiny picture the least width.
+    const nw = await m(() => map.titleHandle('nw'));
+    await drag(nw, { x: nw.x - 50, y: nw.y }, 6);
+    same((await topic('one')).title, 'photo![[pic.png|250x125]]', 'the top-left corner pulled 50 outwards: 250x125');
+    await m(() => map.undo()); await settle();
+    const se5 = await m(() => map.titleHandle('se'));
+    await drag(se5, { x: se5.x - 400, y: se5.y }, 8);
+    same((await topic('one')).title, 'photo![[pic.png|24x12]]', 'dragged very small: stops at 24 wide');
+    await m(() => map.undo()); await settle();
+
+    // Pressing elsewhere lets go of the pick.
+    await page.mouse.click(700, 60); await settle();
+    same(await m(() => map.titleHandle('se')), null, 'a click elsewhere: no handles');
+
+    // A pick does not outlive its selection: picking, then selecting another Node by key and back, shows no handles.
+    await page.mouse.click(p1.x, p1.y); await settle();
+    ok(await m(() => map.titleHandle('se')) !== null, 'picked again');
+    await m(() => map.selectIds(['two'])); await settle();
+    await m(() => map.selectIds(['one'])); await settle();
+    same(await m(() => map.titleHandle('se')), null, 'selected again without a click on the picture: no handles');
+    await page.mouse.click(700, 60); await settle();
+
+    // Two pictures of one Node, picked together (Ctrl): one dashed box, one ratio, one undo step.
+    const [a, b] = await drawn('two');
+    await page.mouse.click(a.x, a.y); await settle();
+    await page.keyboard.down('Control'); await page.mouse.click(b.x, b.y); await page.keyboard.up('Control'); await settle();
+    same(await m(() => map.titleFrames()), 1, 'two picked: one box around both');
+    const gse = await m(() => map.titleHandle('se'));
+    const before = await topic('two');
+    await drag(gse, { x: gse.x + 40, y: gse.y }, 6);
+    const t = (await topic('two')).title;
+    ok(/^!\[\[pic\.png\|2[0-9]{2}x1[0-9]{2}\]\]\nand\n!\[\[pic2\.png\|1[0-9]{2}x[0-9]{2}\]\]$/.test(t), `both pictures are written, the words kept (${JSON.stringify(t)})`);
+    const w1 = Number(/pic\.png\|(\d+)x/.exec(t)[1]), w2 = Number(/pic2\.png\|(\d+)x/.exec(t)[1]);
+    ok(Math.abs(w1 / 200 - w2 / 120) < 0.02, `the same ratio for both (${w1}/200 and ${w2}/120)`);
+    await m(() => map.undo()); await settle();
+    same(await topic('two'), before, 'one undo for both');
+    await page.close();
+  });
+
+  await part('resize pictures in Node titles (phone)', async () => {
+    const ctx = await open(true);
+    const { page, m } = ctx;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    await m((png) => { map.vaultPut('Attachments/pic.png', png); }, [...makePng(200, 100, [200, 70, 70])]);
+    await m(() => map.addFloating([{ id: 'one', title: 'photo![[pic.png|120x60]]', position: { x: 100, y: 100 } }]));
+    await m(() => map.look(-20, -50, 1));
+    const settle = () => page.waitForTimeout(450);
+    await settle();
+    const [p1] = await m(() => map.titlePictures());
+    await page.touchscreen.tap(p1.x, p1.y); await settle();
+    const h = await m(() => map.titleHandle('e'));
+    ok(h !== null && h.w >= 43, `phone: one round handle with a 44 px touch area (${h?.w})`);
+    same(await m(() => map.titleHandle('se')), null, 'phone: no corner handles');
+    await touch('touchStart', h);
+    for (let i = 1; i <= 6; i++) { await touch('touchMove', { x: h.x + (40 * i) / 6, y: h.y }); await page.waitForTimeout(16); }
+    await touch('touchEnd'); await settle();
+    same((await m(() => map.topicOf('one'))).title, 'photo![[pic.png|160x80]]', 'phone: a finger drag 40 wider writes 160x80');
+    await m(() => map.undo()); await settle();
+    same((await m(() => map.topicOf('one'))).title, 'photo![[pic.png|120x60]]', 'phone: one undo');
     await page.close();
   });
 }

@@ -5,6 +5,8 @@
 // Case does not matter. A word is found anywhere inside a text ("包含"), so Chinese works with no word breaks; the
 // ranking is the only place English words matter (a title that starts with it comes first).
 
+import { Priority } from '../board/priority';
+import type { Status } from '../board/model';
 import { tagKey } from '../tags';
 import type { SearchEntry } from './entries';
 
@@ -110,26 +112,43 @@ function snippetOf(e: SearchEntry, terms: string[], titleHasAll: boolean): { sni
   return { snippet, marks: spansOf(snippet, terms) };
 }
 
-/** What narrows a search besides its words. */
+/**
+ * What narrows a search besides its words. Tags: the entry must have every one of [tags] and none of [notTags] (case does
+ * not matter; a name that is no tag matches nothing, and drops nothing). Priorities and statuses: the entry must have one
+ * of the listed values (0 is "no priority"), and not one of the "not" values; an entry with no status is no value of its own,
+ * so it never fits a listed status and always fits a "not". Different fields must all fit.
+ */
 export interface SearchFilter {
-  /** Tags the entry must all have (case does not matter); a name that is no tag matches nothing. */
   tags?: string[];
+  notTags?: string[];
+  priorities?: Priority[];
+  notPriorities?: Priority[];
+  statuses?: Status[];
+  notStatuses?: Status[];
 }
 
 /**
- * The entries that have every word of [query] in their title, text, tags or trail and every tag of [filter], best first
- * (document order within the same fit), at most [limit]. Nothing typed and no tag chosen: nothing found; tags alone list
- * every entry that has them.
+ * The entries that have every word of [query] in their title, text, tags or trail and fit [filter], best first (document
+ * order within the same fit), at most [limit]. Nothing typed and no filter: nothing found; a filter alone lists every
+ * entry that fits it.
  */
 export function search(entries: SearchEntry[], query: string, limit = 50, filter: SearchFilter = {}): SearchHit[] {
   const terms = termsOf(query);
   const wanted = (filter.tags ?? []).map(tagKey);
-  if (terms.length === 0 && wanted.length === 0) return [];
+  const unwanted = (filter.notTags ?? []).map(tagKey).filter((k): k is string => k !== null);
+  const priorities = filter.priorities ?? [], notPriorities = filter.notPriorities ?? [];
+  const statuses = filter.statuses ?? [], notStatuses = filter.notStatuses ?? [];
+  const filtered = wanted.length > 0 || unwanted.length > 0 || priorities.length > 0 || notPriorities.length > 0 || statuses.length > 0 || notStatuses.length > 0;
+  if (terms.length === 0 && !filtered) return [];
   if (wanted.includes(null)) return [];
   const ranked: { e: SearchEntry; score: number; i: number }[] = [];
   const low = loweredOf(entries);
   entries.forEach((e, i) => {
-    if (!wanted.every((k) => low[i].keys.has(k!))) return;
+    if (!wanted.every((k) => low[i].keys.has(k!)) || unwanted.some((k) => low[i].keys.has(k))) return;
+    if (priorities.length > 0 && !priorities.includes(e.priority)) return;
+    if (notPriorities.includes(e.priority)) return;
+    if (statuses.length > 0 && (e.status === null || !statuses.includes(e.status))) return;
+    if (e.status !== null && notStatuses.includes(e.status)) return;
     let score = 0;
     for (const w of terms) {
       const r = rankOf(w, low[i]);

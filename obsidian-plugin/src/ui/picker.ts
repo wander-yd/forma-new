@@ -10,15 +10,19 @@ export interface PickerOptions<T> {
   className?: string;
   /** The rows for [query] (called with '' first). A promise: the list shows them when they come, the newest ask wins. */
   suggest(query: string): T[] | Promise<T[]>;
-  /** Controls between the search box and the list; [refresh] asks for the rows again (a switch changed what [suggest] gives). */
-  extras?(el: HTMLElement, refresh: () => void): void;
+  /** Controls between the search box and the list; [refresh] asks for the rows again (a switch changed what [suggest] gives); [input] is the box. */
+  extras?(el: HTMLElement, refresh: () => void, input: HTMLInputElement): void;
   /** Fills the row element for [item]. */
   render(item: T, el: HTMLElement): void;
   onPick(item: T): void;
-  /** The box stays open after a pick (a list of things to tick): the text is cleared and the rows are asked for again. */
-  stays?: boolean;
+  /** The box stays open after a pick (a list of things to tick): the text is cleared and the rows are asked for again. A function says it per row. */
+  stays?: boolean | ((item: T) => boolean);
+  /** What the box holds after a pick that stays (its words are cleared when this is left out); runs after [onPick]. */
+  afterPick?(item: T, text: string): string;
   /** What to say when something was typed and no row fits (nothing is said when this is left out). */
   empty?: string;
+  /** True when something besides the typed text asks for rows (a chosen filter), so [empty] is said for an empty box too. */
+  active?(): boolean;
   /** Runs once when the box has closed, whether a row was picked or not. */
   onClose?(): void;
 }
@@ -35,7 +39,7 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
   if (opts.extras) {
     const extra = dialog.el.appendChild(doc.createElement('div'));
     extra.className = 'forma-picker-extras';
-    opts.extras(extra, () => fill());
+    opts.extras(extra, () => fill(), input);
   }
   const list = dialog.el.appendChild(doc.createElement('div'));
   list.className = 'forma-picker-list';
@@ -61,7 +65,7 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
       row.addEventListener('click', () => pick(i));
       row.addEventListener('mousemove', () => { if (at !== i) { at = i; paint(); } });
     });
-    if (rows.length === 0 && opts.empty && input.value.trim() !== '') {
+    if (rows.length === 0 && opts.empty && (input.value.trim() !== '' || opts.active?.())) {
       const none = list.appendChild(doc.createElement('div'));
       none.className = 'forma-picker-empty';
       none.textContent = opts.empty;
@@ -79,9 +83,9 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
   const pick = (i: number): void => {
     const item = rows[i];
     if (item === undefined || list.classList.contains('is-busy')) return; // rows still on show are for an older ask
-    if (opts.stays) {
+    if (typeof opts.stays === 'function' ? opts.stays(item) : opts.stays) {
       opts.onPick(item);
-      input.value = '';
+      input.value = opts.afterPick ? opts.afterPick(item, input.value) : '';
       fill();
       input.focus();
       return;

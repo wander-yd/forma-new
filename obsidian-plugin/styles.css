@@ -456,6 +456,8 @@ body {
 .fk-list { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--fk-line); }
 .fk-sub { font-size: 12px; font-weight: 400; color: var(--forma-text-muted); }
 .fk-sub + .fk-sub { margin-top: 6px; }
+/* A subtask sits in from its card's title, so the level shows (Kanban boards and Sprint boxes draw the same card). */
+.fk-task > .fk-list { padding-left: 14px; }
 .fk-sub .fk-list { margin: 5px 0 0 4px; padding: 1px 0 1px 9px; border: 0; border-left: 1px solid var(--fk-line); }
 .fk-sub .fk-dot { width: 7px; height: 7px; }
 .fk-task { cursor: grab; }
@@ -892,7 +894,10 @@ body {
 .forma-search .forma-picker-list { max-height: min(60vh, 520px); }
 /* A phone: the search box is the width of the screen, rows are fingers tall. */
 @media (max-width: 700px) { .forma-search.forma-picker { min-width: 0; width: 100%; box-sizing: border-box; max-width: 100%; } }
-.forma-search-scope { display: flex; gap: 6px; }
+.forma-search-scope, .forma-search-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.forma-search-filters button { min-height: 44px; padding: 0 14px; border-radius: 999px; box-shadow: none; background: transparent; border: 1px solid var(--forma-background-modifier-border, rgba(128, 128, 128, 0.4)); }
+.forma-search-filters button.is-on { background: var(--forma-background-modifier-hover); font-weight: 600; }
+.forma-search-filters button.forma-search-chip { background: var(--forma-background-modifier-hover); font-weight: 600; }
 .forma-search-scope button { min-height: 44px; padding: 0 14px; border-radius: 999px; box-shadow: none; background: transparent; border: 1px solid var(--forma-background-modifier-border, rgba(128, 128, 128, 0.4)); }
 .forma-search-scope button.is-on { background: var(--forma-background-modifier-hover); font-weight: 600; }
 .forma-picker-list.is-busy { opacity: 0.5; }

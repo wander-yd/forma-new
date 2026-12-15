@@ -1,16 +1,18 @@
-// The phone's format bar (P2, docs/design/phone-notes.md section 2): one row above the keyboard, B, I, highlight,
+// The phone's format bar (P2, docs/design/phone-notes.md section 2): one row above the keyboard, B, I, highlight (in the colour used last) with ▾ for the colours,
 // H, •, 1., ☐, ⇤, ⇥, 🔗, 📷, 🖼, 📎, ▦. A phone keyboard often sends no key the editor can read (Gboard), so every format is a
 // button. The buttons run the same commands as the desktop's keys (commands.ts); this file adds the two the keys do
 // not have (☐ and H turning round) and says which buttons light up where the caret is. No DOM: the bar itself is
 // note/format-bar.ts.
 
 import { Command, EditorState } from 'prosemirror-state';
+import { MarkType } from 'prosemirror-model';
 import { toggleMark } from 'prosemirror-commands';
 import { closeHistory } from 'prosemirror-history';
 import { keys, selectedLines, toggleHeading, toggleList } from './commands';
 import { inCell } from './table-tools';
 import { marks, nodes } from './schema';
 import { reshape } from './lineid';
+import { highlightLast } from './selection-tools';
 import type { PickKind } from '../../ui/pick-files';
 
 /** What is on at the caret: the buttons that light up. */
@@ -25,10 +27,15 @@ export interface FormatAt {
   table: boolean;
 }
 
-export function formatAt(state: EditorState): FormatAt {
+/** Is the mark on at the caret (what is typed next gets it), or on any of the selected words? */
+export function markAt(state: EditorState, type: MarkType): boolean {
   const { from, to, empty, $from } = state.selection;
-  const has = (type: (typeof marks)[keyof typeof marks]): boolean =>
-    empty ? !!type.isInSet(state.storedMarks ?? $from.marks()) : state.doc.rangeHasMark(from, to, type);
+  return empty ? !!type.isInSet(state.storedMarks ?? $from.marks()) : state.doc.rangeHasMark(from, to, type);
+}
+
+export function formatAt(state: EditorState): FormatAt {
+  const { $from } = state.selection;
+  const has = (type: MarkType): boolean => markAt(state, type);
   const line = $from.depth >= 1 ? $from.node(1) : null;
   let list: FormatAt['list'] = null;
   if (line?.type === nodes.item) list = line.attrs.checked !== null ? 'todo' : line.attrs.style === 'bullet' ? 'bullet' : 'num';
@@ -90,7 +97,9 @@ export interface FormatButton {
 export const FORMAT_BUTTONS: readonly FormatButton[] = [
   { id: 'bold', text: 'B', label: 'Bold', run: toggleMark(marks.bold), on: (f) => f.bold },
   { id: 'italic', text: 'I', label: 'Italic', run: toggleMark(marks.italic), on: (f) => f.italic },
-  { id: 'highlight', text: '🖍', label: 'Highlight', run: toggleMark(marks.highlight), on: (f) => f.highlight },
+  { id: 'highlight', text: '🖍', label: 'Highlight', run: highlightLast, on: (f) => f.highlight },
+  // ▾: the colours (a row the bar opens above itself, note/format-bar.ts).
+  { id: 'colours', text: '▾', label: 'Highlight colours' },
   { id: 'heading', text: 'H', label: 'Heading', run: nextHeading, on: (f) => f.heading > 0 },
   { id: 'bullet', text: '•', label: 'Bullets', run: toggleList('bullet'), on: (f) => f.list === 'bullet' },
   { id: 'num', text: '1.', label: 'Numbering', run: toggleList('num'), on: (f) => f.list === 'num' },
