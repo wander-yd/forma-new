@@ -1082,10 +1082,12 @@ export class MapScreen {
    * words, on a picture the vault does not have and on a box with no pictures.
    */
   private pictureAt(box: Box, e: MouseEvent, p: { x: number; y: number }): string | null {
-    if (box.pictures) return titlePictureAt(box, font(box.depth), this.viewport.toWorld(p));
-    if (!box.noteLines) return null;
-    // (A note's page lets pointers through, so the pictures are found by where they are drawn, the last one on top.)
-    const imgs = Array.from(this.contentEl.querySelectorAll<HTMLImageElement>('img.fn-img')).filter((i) => !i.closest('.fn-measure'));
+    const inTitle = box.pictures?.length ? titlePictureAt(box, font(box.depth), this.viewport.toWorld(p)) : null;
+    if (inTitle !== null || !box.noteLines) return inTitle;
+    // (A note's page lets pointers through, so its pictures are found by where they are drawn. Only this note's own
+    // group is searched: another Node or note drawn over it must not give its picture.)
+    const group = this.contentEl.querySelector(`g[data-id="${CSS.escape(box.id)}"]`);
+    const imgs = Array.from(group?.querySelectorAll<HTMLImageElement>('img.fn-img') ?? []);
     for (const img of imgs.reverse()) {
       const r = img.getBoundingClientRect();
       if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return img.dataset.embed || null;
@@ -1129,7 +1131,7 @@ export class MapScreen {
     if (!t) return;
     const root = this.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
-    const entries = this.objects.moreMenu(t.id, this.host.multiMode) ?? moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id), this.firstPictureItem(t));
+    const entries = this.objects.moreMenu(t.id, this.host.multiMode) ?? moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id), this.host.multiMode ? null : this.firstPictureItem(t));
     this.menuOpen = true;
     this.shell.menu(menuItems(entries, this.host.send), e, () => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
   }
