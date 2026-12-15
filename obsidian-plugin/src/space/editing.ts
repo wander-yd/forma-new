@@ -408,12 +408,15 @@ export class Editing {
       const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.size > 0 && f.type.startsWith('image/'));
       if (files.length === 0 || (e.clipboardData?.getData('text/plain') ?? '').trim() !== '') return;
       e.preventDefault();
+      // Where the picture goes is the selection at the paste, unless the words changed while the file was saved.
+      const typed = input.value, from = input.selectionStart, to = input.selectionEnd;
       void this.view.pastePictures(files).then((lines) => {
         if (lines.length === 0 || this.editingInput !== input) return; // the title was closed while the file was saved
-        input.setRangeText(lines.join('\n'), input.selectionStart, input.selectionEnd, 'end');
+        const same = input.value === typed;
+        input.setRangeText(lines.join('\n'), same ? from : input.selectionStart, same ? to : input.selectionEnd, 'end');
         update();
         this.view.revealSoon('caret');
-      });
+      }).catch(() => undefined); // saving reports its own failures (linesFor's notice)
     }, { signal: listeners.signal });
     // Hardware keyboard in use: open without the soft keyboard (Xmind does
     // not pop it up either). A finger tap on the box brings it back.

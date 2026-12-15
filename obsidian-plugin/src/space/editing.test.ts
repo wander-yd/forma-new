@@ -370,6 +370,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
 // never empties the title (the owner's recording: "Child Node" was selected, the paste left the box empty and no picture).
 
 (async () => {
+  const settled = (): Promise<void> => new Promise((r) => setImmediate(r));
   const png = { name: 'image.png', type: 'image/png', size: 10 } as unknown as File;
   const asked: File[][] = [];
   const v = make({ pastePictures: async (files) => { asked.push(files); return ['![[Pasted image 1.png|300x169]]']; } });
@@ -382,7 +383,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
   // A picture: taken by the editor, the selected title is replaced by the picture's line.
   assert.ok(input.send('paste', data([png])), 'a picture is taken over');
   assert.equal(input.read(), 'A', 'nothing changes until the file is saved');
-  await Promise.resolve(); await Promise.resolve();
+  await settled();
   assert.equal(asked.length, 1);
   assert.equal(input.read(), '![[Pasted image 1.png|300x169]]', 'the picture takes the place of the selected words');
   assert.equal(v.preview()?.text, '![[Pasted image 1.png|300x169]]', 'the map is laid out with it');
@@ -394,7 +395,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
   // At the caret, not over the whole title.
   input.setSelectionRange(0, 0);
   input.send('paste', data([png]));
-  await Promise.resolve(); await Promise.resolve();
+  await settled();
   assert.equal(input.read(), '![[Pasted image 1.png|300x169]]![[Pasted image 1.png|300x169]]');
   input.key('Enter');
   assert.equal(v.title('a'), '![[Pasted image 1.png|300x169]]![[Pasted image 1.png|300x169]]');
