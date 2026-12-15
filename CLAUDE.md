@@ -69,6 +69,7 @@ The repo copies are the source of truth (Claude artifacts are reading copies for
 | [docs/design/file-sync.md](docs/design/file-sync.md) | Decided 2026-12-15: one document per file (tabs and pop-outs), compare disk before save, reload on outside change, merge when both devices changed (Syncthing). Rules FS1-FS16; PRs N4, N5, N5b. N4 (one shared document per file, `src/store/`), N5 (reload, compare before save) and N5b (merge, Syncthing conflict copies, read-only copies) built. |
 | [docs/design/kanban.md](docs/design/kanban.md) | Desktop file Board shipped in 0.4.5 (#63); the whole-file Board tab was deleted 2026-12-15 (history only) |
 | [Object-level Kanban](docs/design/kanban-per-object.md) | In-place design, acceptance criteria and PR sequence. Check progress for the active phase. |
+| [docs/design/kanban-branch-to-card.md](docs/design/kanban-branch-to-card.md) | Design 2026-12-15: a map Node branch dropped on a board card becomes its subtasks; 2 owner questions open, then K1-K2 after go. |
 | [docs/design/internal-links.md](docs/design/internal-links.md) | Decided 2026-12-14 (note editor PR 8). Next: PR 8a after go. |
 | [docs/design/kanban-notebox-roundtrip.md](docs/design/kanban-notebox-roundtrip.md) | Decided 2026-12-14 (in-place Kanban PR 6). Check progress for the active step. |
 | [docs/design/phone-experience.md](docs/design/phone-experience.md) | Partly outdated (notes part replaced by the note editor design) |
