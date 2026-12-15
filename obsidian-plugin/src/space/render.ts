@@ -24,6 +24,7 @@ import type { Measuring } from './measure';
 import type { CornerPins } from './pins';
 import type { Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
+import { hlFill } from '../note/syntax/highlight';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export { BRANCH_COLOURS };
@@ -231,7 +232,8 @@ export class MapRender {
       const top = b.y + f.padY + f.size * 1.3 * i;
       for (const sp of line) {
         const x = b.x + f.padX + sp.x;
-        const bar = sp.marks?.includes('highlight') ? 'var(--forma-text-highlight-bg)' : sp.marks?.includes('code') ? 'var(--forma-code-background)' : null;
+        const bar = sp.marks?.includes('highlight') ? (sp.hl !== undefined ? hlFill(sp.hl) : 'var(--forma-text-highlight-bg)')
+          : sp.marks?.includes('code') ? 'var(--forma-code-background)' : null;
         if (bar) {
           const r = page.createElementNS(SVG_NS, 'rect');
           r.setAttribute('x', `${x - 1}`);

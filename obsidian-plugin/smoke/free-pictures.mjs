@@ -215,6 +215,11 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(([a]) => map.selectIds([a]), [one]);
     await m(() => map.focus());
     await m(() => map.key('Mod', 'C')); await page.waitForTimeout(200);
+    // The copy carries the picture itself for other apps, beside its line as text.
+    same(await m(() => map.clipboard()), '![[pic.png|200x100]]', 'the copy\'s text is the line');
+    const img = await m(() => map.copiedImage());
+    same(img?.type, 'image/png', 'the copy also holds the picture as a PNG');
+    ok((img?.bytes ?? 0) > 50, 'the PNG is the picture file, not empty');
     await page.mouse.click(1100, 60); await settle();
     await m(() => map.key('Mod', 'V')); await page.waitForTimeout(300); await settle();
     const all = await m(() => map.freePictures());
