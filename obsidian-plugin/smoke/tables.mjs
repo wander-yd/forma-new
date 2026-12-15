@@ -336,15 +336,27 @@ export async function tableChecks({ part, open, ok, same }) {
       if (!mobile) {
         await m(t => { map.select([t]); map.focus(); }, title);
         await page.keyboard.press('F2');
-        same(await m(() => map.editing()), title, 'table title still edits as its original Markdown');
-        await page.keyboard.insertText(title + '\n| Long replacement text | Another cell |');
-        await page.keyboard.press('Enter');
+        // The table in a Node opens in the table editor, as in a note box: click a cell, type, Tab from the last cell
+        // adds a row, Escape saves into the Node's title.
+        ok(await page.locator('.fn-editor table').count() === 1, 'a table Node opens in the table editor, not a plain text box');
+        ok(await page.locator('.fn-table-bar').count() >= 1, 'with the table tools');
+        const last = page.locator('.fn-editor td').last();
+        await last.click();
+        await page.keyboard.press('End');
+        await page.keyboard.type(' two');
+        await page.keyboard.press('Tab');
+        await page.keyboard.type('replacement');
         for (const wait of [0, 450]) {
           if (wait) await page.waitForTimeout(wait);
-          const grid = await m(() => map.note('grid'));
-          ok(grid.box.h > n.box.h && grid.text?.includes('replacement'), 'new row actually enlarged the table');
-          same(await m(() => [map.viewport(), map.rect('Plain | 0')]), before, 'resize keeps viewport and pin ' + wait);
+          same(await page.locator('.fn-editor tr').count(), 3, 'Tab in the last cell added a row ' + wait);
+          same(await m(() => [map.viewport(), map.rect('Plain | 0')]), before, 'typing in the Node keeps viewport and pin ' + wait);
         }
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(450);
+        const grid = await m(() => map.note('grid'));
+        ok(grid.box.h > n.box.h && grid.text?.includes('X two') && grid.text.includes('replacement'), 'the edit is in the Node: ' + grid.text);
+        ok(grid.tags.includes('table') && !/[|]|<br>/.test(grid.text), 'still drawn as a table');
+        same(await m(() => [map.viewport(), map.rect('Plain | 0')]), before, 'saving keeps viewport and pin');
         await page.keyboard.press('Control+z');
         await page.waitForTimeout(450);
         same(await m(() => map.note('grid').box), n.box, 'undo restores table bounds');

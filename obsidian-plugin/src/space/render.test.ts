@@ -41,7 +41,7 @@ const page = { createElementNS: (_ns: string, tag: string) => new Node(tag) };
 /** Every character 10 px wide. */
 const ctx = { font: '', measureText: (s: string) => ({ width: s.length * 10 }) } as unknown as CanvasRenderingContext2D;
 
-function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; text: string } | null = null) {
+function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; text: string; table?: boolean } | null = null) {
   const sized: string[] = [];
   const recorded: string[] = [];
   const drawn = () => ({ w: 150, h: 40, lines: [] as string[] });
@@ -88,6 +88,13 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   const editing = measuring({}, { id: 'x', text: table });
   assert.equal(editing.m.title(table, 2, undefined, 'x').tableTitle, undefined, 'while it is typed in, it is plain text');
   assert.equal(editing.sized.length, 0);
+  // Typed in the note editor (desktop), it stays a table Node and is measured as the editor shows it.
+  const rich = measuring({}, { id: 'x', text: table, table: true });
+  const t = rich.m.title(table, 2, undefined, 'x');
+  assert.deepEqual([t.w, t.h, t.lines, t.tableTitle], [150, 40, [], true], 'a table typed in the note editor is still a table Node');
+  assert.equal(rich.m.title(table, 2, undefined, 'other').tableTitle, true, 'another Node with a table is unchanged');
+  const away = measuring({}, { id: 'x', text: 'plain', table: true });
+  assert.equal(away.m.title('plain', 2, undefined, 'y').tableTitle, undefined, 'a plain Node is unchanged');
 }
 
 // A title with bold, italic, a link or a check box is measured by the words it shows (no symbols), in pieces with
