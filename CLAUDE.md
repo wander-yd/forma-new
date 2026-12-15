@@ -18,6 +18,7 @@ If the feature design conflicts with the architecture or a recorded decision, id
 4. **Code review before the merge card.** Run `/code-review` on the PR and fix what it finds.
 5. **One concern per PR; small fixes batched.** Docs-only and non-visible PRs merge without a release or version bump.
 6. **A PR thread only merges; releases are batched (owner, 2026-12-14).** After the owner's merge card the thread merges and does not bump the version. A separate release thread (skill `batch-release`) releases after 3 merged PRs, at most 1 hour after an unreleased merge, or when the owner says so. *Why: one release per batch, and no version collisions.*
+   **Merging:** use `gh pr merge <n> --auto --squash` (never plain merge) once the merge card is approved, or straight away for PRs that merge themselves. GitHub waits for `check` and `webkit` and merges when green. If the PR is behind or conflicts, run `git fetch origin main && git merge origin/main`, push, and auto-merge continues. Do not poll.
 7. **Only the release thread changes the version, and it re-reads `main` just before doing so.** Parallel threads collide on versions (0.3.41 was used twice).
 8. **Model and effort:** Sonnet medium for small fixes (default), Sonnet high for new features, Opus high for design, big refactors, or bugs that failed twice, Haiku medium for read-only or mechanical lookups. Details: [model guide](docs/design/model-and-effort.md).
 9. **Do not use words the UI does not need.** The product says "Forma space" (not canvas or board). Keep the UI vocabulary small.

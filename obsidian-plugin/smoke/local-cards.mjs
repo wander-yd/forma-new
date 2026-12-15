@@ -179,11 +179,12 @@ export async function localCardChecks({ part, open, same, ok }) {
     same((await children('project')).filter(t => t === 'Contact Dr J').length, 1, 'Cut removes the selected card');
     same(await board('project').count(), 1, 'the board stays open through clipboard edits');
 
-    // A subtask is selected and edited where it is. Only whole cards are carried.
+    // A subtask is selected and edited where it is. A drag that Escape ends leaves it in its card.
     const sub = page.locator('[data-sub="psyc"]');
     const settled = await m(() => map.current());
-    await drag(sub, cell('project', 'review', 'done'));
-    same(await m(() => map.current()), settled, 'a subtask cannot be dragged out of its card');
+    await drag(sub, cell('project', 'review', 'done'), () => page.keyboard.press('Escape'));
+    await page.mouse.up();
+    same(await m(() => map.current()), settled, 'Escape leaves a dragged subtask in its card');
     same(await m(() => map.selected()), ['PsycINFO'], 'the pressed subtask stays selected');
     await sub.dblclick();
     same(await m(() => map.editing()), 'PsycINFO', 'a double click edits a subtask');
@@ -1244,6 +1245,91 @@ export async function localCardChecks({ part, open, same, ok }) {
     same(await card('memo').count(), 0);
     await page.keyboard.press('Control+y');
     same((await cards('project', 'review', 'wip'))[0], 'memo', 'redo makes it the card again');
+  });
+
+  // Drag a subtask out of its card (Subtasks Inside, B1): let go in a cell it is a card there, under that row's Node,
+  // with the column's status. One undo step; the board keeps its corner.
+  await scenario('drag a subtask out of its card', async ({ m, page, board, card, cell, cards, convert, topic, saved, children, drag, top, view, stable }) => {
+    const tree = JSON.parse(JSON.stringify(project));
+    find(tree, 'read').children = { attached: [{ id: 'skim', title: 'Skim abstracts', formaTask: { status: 'wip' } }] };
+    await seed(m, [1200, 600, 1], tree);
+    const before = await view();
+    await convert('Research Project');
+    const sub = id => page.locator('[data-sub="' + id + '"]');
+    const corner = async () => { const r = await board('project').boundingBox(); return { x: r.x, y: r.y }; };
+    const home = await corner();
+    const start = await m(() => map.current());
+    same(await sub('psyc').count(), 1, 'PsycINFO is a subtask inside Search papers');
+    let dragging = null;
+    await drag(sub('psyc'), cell('project', 'write', 'wip'), async () => {
+      dragging = [await page.locator('.fk-ghost').innerText(), await cell('project', 'write', 'wip').evaluate(el => el.classList.contains('fk-target'))];
+      await page.mouse.up();
+    });
+    same(dragging, ['PsycINFO', true], 'the carried subtask shows its name and the cell lights up');
+    same(await children('write'), ['Draft', 'PsycINFO'], 'it goes under the row Node');
+    same(await children('search'), ['Scopus'], 'and leaves its card');
+    same(await cards('project', 'write', 'wip'), ['psyc'], 'it is a card in the column it was let go on');
+    same((await topic('psyc')).formaTask?.status, 'wip', 'with that status');
+    same(await sub('psyc').count(), 0, 'no longer a subtask');
+    same((await saved('write')).children.attached.map(t => t.id), ['draft', 'psyc'], 'the move is saved');
+    same(await m(() => map.selected()), ['PsycINFO'], 'the new card is selected');
+    const now = await corner();
+    ok(Math.hypot(now.x - home.x, now.y - home.y) < 1.5, 'the board keeps its top-left corner');
+    await stable(before, 'subtask out');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo puts it back in its card');
+    same(await sub('psyc').count(), 1);
+    await page.keyboard.press('Control+y');
+    same(await cards('project', 'write', 'wip'), ['psyc'], 'redo takes it out again');
+    await page.keyboard.press('Control+z');
+
+    // A small slip over its own card changes nothing; a card that loses its only subtask keeps its column.
+    await drag(sub('psyc'), await top(card('search')));
+    same(await m(() => map.current()), start, 'let go on its own card, a subtask stays in it');
+    same(await cards('project', 'review', 'wip'), ['search', 'read'], 'Read papers is in WIP from its one subtask');
+    await drag(sub('skim'), cell('project', 'write', 'backlog'));
+    same(await children('read'), [], 'its only subtask left');
+    same(await cards('project', 'review', 'wip'), ['search', 'read'], 'the card it left stays in its column');
+    same(await cards('project', 'write', 'backlog'), ['draft', 'skim'], 'and the subtask is a Backlog card');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo');
+
+    // In its own row, in the slot it is let go on.
+    await drag(sub('psyc'), await top(card('criteria')));
+    same(await children('review'), ['Search papers', 'Read papers', 'Define criteria', 'PsycINFO'], 'its own row: under the row Node');
+    same(await cards('project', 'review', 'done'), ['search', 'psyc', 'criteria'], 'before the card it was let go on (its old card is all Done now)');
+    same(await children('search'), ['Scopus'], 'its card keeps the rest');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo');
+
+    // Let go on the map, a subtask leaves the board as a card does (drag-out).
+    const b0 = await board('project').boundingBox();
+    const spot = { x: Math.max(b0.x, 0) + 80, y: b0.y + b0.height + 70 };
+    await drag(sub('psyc'), spot);
+    const floating = (JSON.parse(await m(() => map.current()))[0].rootTopic.children?.detached ?? []).map(t => t.id);
+    ok(floating.includes('psyc'), 'on the map a subtask becomes a floating Node');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo');
+    await stable(before, 'after the drags');
+
+    // A finger lifts a subtask only after a 300 ms hold: a quick swipe over it changes nothing.
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    const finger = async (from, to, holdMs) => {
+      await touch('touchStart', from);
+      if (holdMs) await page.waitForTimeout(holdMs);
+      for (let i = 1; i <= 6; i++) { await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / 6, y: from.y + ((to.y - from.y) * i) / 6 }); await page.waitForTimeout(16); }
+      await touch('touchEnd');
+      await page.waitForTimeout(50);
+    };
+    const s0 = await sub('psyc').boundingBox(), w0 = await cell('project', 'write', 'wip').boundingBox();
+    const from = { x: s0.x + s0.width / 2, y: s0.y + s0.height / 2 }, to = { x: w0.x + w0.width / 2, y: w0.y + w0.height / 2 };
+    await finger(from, to, 0);
+    same(await m(() => map.current()), start, 'a swipe over a subtask does not lift it');
+    await finger(from, to, 350);
+    same(await children('write'), ['Draft', 'PsycINFO'], 'a held finger carries it to the cell');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo');
   });
 
   await scenario('subtasks as cards: Display, column, order and row', async ({ m, page, board, card, cell, cards, convert, topic, saved, children, drag, top, view, stable }) => {

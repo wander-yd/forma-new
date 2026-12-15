@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { noteText } from '../note';
 import { objectBoard } from './projection';
-import { addObjectCard, addSubtask, canDropIntoBoard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, reorderLane } from './objectcards';
+import { addObjectCard, addSubtask, canDropIntoBoard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, reorderLane, subtaskToCard } from './objectcards';
 import { isNoteAt, textToNote } from '../note/model';
 import { branchLines } from '../note/write';
 import { turnIntoNote } from '../note/convert';
@@ -424,4 +424,45 @@ console.log('ok - object board cards');
     assert.equal(s5.rootTopic, root5, 'the sheet keeps its root object: ' + t);
   }
   console.log('ok - a Note Box dropped into a board is one card');
+}
+
+{
+  // A subtask dragged out of its card (Subtasks Inside, B1): let go in a cell it is a card of that row, under the row's
+  // Node, in the slot it was let go on, with the column's status. It leaves its parent; its own tasks come along.
+  const root = make();
+  findTopic(root, 'psyc')!.children = { attached: [{ id: 'apa', title: 'APA' }, { id: 'mesh', title: 'MeSH', formaTask: { status: 'done' } }] };
+  assert.equal(subtaskToCard(root, 'project', 'auto', 'psyc', 'review', 'done', 'criteria'), 'psyc');
+  assert.deepEqual(attached(findTopic(root, 'search')!).map(t => t.id), ['scopus'], 'it leaves its parent card');
+  assert.deepEqual(attached(findTopic(root, 'review')!).map(t => t.id), ['search', 'read', 'criteria', 'psyc'], 'it is under the row Node');
+  assert.deepEqual(row(root, 'review').done, ['search', 'psyc', 'criteria'], 'in the slot it was let go on');
+  assert.equal(manualOf(findTopic(root, 'psyc')!), 'done', 'a subtask with tasks of its own takes the column by hand');
+  assert.deepEqual(attached(findTopic(root, 'psyc')!).map(t => t.id), ['apa', 'mesh'], 'its own tasks come along');
+  // A leaf subtask takes the column as its status, in another row too, and at the end with no slot.
+  assert.equal(subtaskToCard(root, 'project', 'auto', 'apa', 'write', 'wip', null), 'apa');
+  assert.equal(statusOf(findTopic(root, 'apa')!), 'wip');
+  assert.deepEqual(row(root, 'write').wip, ['apa']);
+  assert.deepEqual(attached(findTopic(root, 'write')!).map(t => t.id), ['draft', 'apa']);
+  // Direct tasks take a leaf; a subtask with tasks would be a lane there while lanes are shown.
+  assert.equal(subtaskToCard(root, 'project', 'auto', 'mesh', 'direct', 'backlog', 'contact'), 'mesh');
+  assert.deepEqual(row(root, 'direct').backlog.slice(0, 2), ['mesh', 'contact']);
+  const lanes = make();
+  findTopic(lanes, 'psyc')!.children = { attached: [{ id: 'apa', title: 'APA' }] };
+  const before = JSON.stringify(lanes);
+  assert.equal(subtaskToCard(lanes, 'project', 'auto', 'psyc', 'direct', 'backlog', null), null, 'it would be a lane');
+  // Refused, writing nothing: a card of a row (a card drag moves it), a lane, the board's Node, a Node off the board,
+  // reference material and a hidden subtask (no board draws them), an unknown row, a slot before itself.
+  for (const [id, rowId] of [['read', 'write'], ['review', 'write'], ['project', 'review'], ['other', 'review'], ['missing', 'review'], ['psyc', 'nowhere']] as const) {
+    assert.equal(subtaskToCard(lanes, 'project', 'auto', id, rowId, 'backlog', null), null, id + ' to ' + rowId);
+  }
+  assert.equal(subtaskToCard(lanes, 'project', 'auto', 'psyc', 'review', 'backlog', 'psyc'), null, 'before itself');
+  findTopic(lanes, 'search')!.formaTask = { kind: 'reference' };
+  assert.equal(subtaskToCard(lanes, 'project', 'auto', 'psyc', 'review', 'backlog', null), null, 'under reference material');
+  findTopic(lanes, 'search')!.formaTask = undefined;
+  findTopic(lanes, 'psyc')!.formaTask = { hidden: true };
+  assert.equal(subtaskToCard(lanes, 'project', 'auto', 'psyc', 'review', 'backlog', null), null, 'hidden');
+  findTopic(lanes, 'psyc')!.formaTask = undefined;
+  assert.equal(JSON.stringify(lanes), before, 'a refused drop writes nothing');
+  // Subtasks: Cards draws a subtask as a card of its row: that is a card drag (moveObjectCard), not this.
+  assert.equal(subtaskToCard(lanes, 'project', 'auto', 'psyc', 'write', 'backlog', null, 'cards'), null, 'a subtask card');
+  console.log('ok - a subtask dragged out of its card is a card of the row');
 }

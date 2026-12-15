@@ -69,6 +69,38 @@ export function moveObjectCard(
 }
 
 /**
+ * A subtask dragged out of its card and let go in a cell (Subtasks Inside, B1): it leaves its parent and goes, with its
+ * own tasks, under row [rowId]'s Node, in column [status] before card [beforeId] (null: at the end), and takes that
+ * column's status (a subtask with tasks of its own gets it as its manual status). Only a subtask under one of the board's
+ * cards (the caller carries only what it draws there); a card of a row is moved by moveObjectCard. The card it leaves
+ * keeps the column it showed (ViewHost.change settles that). Under the board's own Node a subtask with tasks would be
+ * a lane, so it stays out of Direct tasks while lanes are shown. The caller wraps it in one change.
+ */
+export function subtaskToCard(
+  root: RawTopic, scopeId: string, grouping: Grouping, id: string, rowId: string, status: Status, beforeId: string | null,
+  subtasks: Subtasks = 'inside',
+): string | null {
+  const rows = rowsOf(root, scopeId, grouping, subtasks);
+  const dest = rows?.get(rowId);
+  const t = findTopic(root, id);
+  if (!rows || !dest || !t || beforeId === id) return null;
+  const cards = [...rows.values()].flatMap(r => STATUSES.flatMap(s => r.columns[s]));
+  if (cards.some(c => c.topic === t)) return null;
+  // Drawn inside a card: every Node from that card down to it is a task the card lists (no reference, nothing hidden).
+  const lists = (c: RawTopic): boolean => !isReference(c) && !taskOf(c).hidden;
+  const drawn = (from: RawTopic): boolean => attached(from).some(c => lists(c) && (c === t || (contains(c, id) && drawn(c))));
+  if (!cards.some(c => contains(c.topic, id) && drawn(c.topic))) return null;
+  if (rowId === DIRECT && grouping !== 'none' && isLane(t, grouping === 'all')) return null;
+  if (!moveTopic(root, id, dest.parent.id, attached(dest.parent).length)) return null;
+  if (isLeafTask(t)) setStatus(t, status, today());
+  else if (status !== rolledStatus(t)) setManual(t, status);
+  const rest = rowsOf(root, scopeId, grouping, subtasks)!.get(rowId)!.columns[status].filter(c => c.topic !== t);
+  const slot = beforeId === null ? rest.length : rest.findIndex(c => c.topic.id === beforeId);
+  insertAt(rest, slot < 0 ? rest.length : slot, t);
+  return id;
+}
+
+/**
  * Add subtask on a card (Tab, right-click): [text] becomes a new last child of the card's Node, in Backlog. Nothing is
  * written for empty text. The card's own status then follows its tasks, as for any Node that gains a task.
  */
