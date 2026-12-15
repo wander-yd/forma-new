@@ -888,6 +888,13 @@ const map = {
     const r = b.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
   },
+  /** The search button (top right): its screen centre and size, null when it is not shown. */
+  searchButton(): { x: number; y: number; w: number; h: number } | null {
+    const b = v.contentEl.querySelector('[data-fn-search]') as HTMLElement | null;
+    if (!b || !shown(b) || !shown(b.parentElement as HTMLElement)) return null;
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  },
   /** The count of who links to a box (🔗N): its text and screen centre, null when it has none. */
   backlinkBadge(id: string): { text: string; x: number; y: number } | null {
     const e = document.querySelector(`[data-forma="backlinks"][data-id="${id}"]`) as SVGGElement | null;

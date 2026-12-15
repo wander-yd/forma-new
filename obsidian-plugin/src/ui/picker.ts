@@ -6,6 +6,8 @@ import { openDialog } from './dialog';
 
 export interface PickerOptions<T> {
   placeholder: string;
+  /** An extra class name for the box (its own look). */
+  className?: string;
   /** The rows for [query] (called with '' first). */
   suggest(query: string): T[];
   /** Fills the row element for [item]. */
@@ -20,7 +22,7 @@ export interface PickerOptions<T> {
 /** Opens the search box in [doc]. The dialog closes before [onPick] runs. */
 export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
   let picking = false;
-  const dialog = openDialog(doc, { className: 'forma-picker', onClose: () => { if (!picking) opts.onClose?.(); } });
+  const dialog = openDialog(doc, { className: ['forma-picker', opts.className].filter(Boolean).join(' '), onClose: () => { if (!picking) opts.onClose?.(); } });
   const input = dialog.el.appendChild(doc.createElement('input'));
   input.type = 'text';
   input.className = 'forma-picker-input';
