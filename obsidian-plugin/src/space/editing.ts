@@ -29,6 +29,8 @@ export interface EditPreview {
   text: string;
   /** A note (all its text, in the note editor), not a Node's title. */
   note?: boolean;
+  /** A Node's title that holds a table, typed in the note editor (desktop): the Node stays a table Node while it is open. */
+  table?: boolean;
   /** A note's top-left corner when the edit began: it stays there while the note grows right and down. */
   anchor?: { x: number; y: number };
 }
@@ -329,6 +331,12 @@ export class Editing {
       else this.startNoteEditor(box, noteTopic ? noteText(noteTopic) : box.title, at);
       return;
     }
+    // A Node whose title holds a table is typed in the note editor too (desktop), so its cells are edited as in a note
+    // (Tab, rows and columns, colours); the text goes back into the title. A phone keeps the plain text box.
+    if (box.tableTitle && !this.view.mobile()) {
+      this.startNoteEditor(box, box.title, at, true);
+      return;
+    }
     const initial = box.title;
     const f = font(box.depth);
     const doc = this.view.page;
@@ -474,13 +482,17 @@ export class Editing {
    * A note in the note editor (note/editor.ts): over the note, at the zoom, looking just like it. The map lays the
    * note out with the text being typed, so it grows live; closing saves it as one undo step, as the text box does.
    */
-  private startNoteEditor(box: Box, initial: string, at?: { x: number; y: number }): void {
+  private startNoteEditor(box: Box, initial: string, at?: { x: number; y: number }, asTitle = false): void {
     const host = this.view.host, container = this.view.container, viewport = this.view.viewport;
     const doc = container.ownerDocument;
     let done = false;
+    // [asTitle]: a Node's table title; closing writes the title (not a note), and only when something was changed, so
+    // a table written another way is not rewritten by looking at it.
+    let touched = false;
     const editor = new NoteEditor(doc, initial, {
       changed: (text, moveCaret) => {
         if (this.editingPreview?.id !== box.id) return;
+        touched = true;
         this.editingPreview.text = text;
         this.view.render(); // ends with the view's applyTransform, which calls place
         // A size drag does not move the caret: the view stays where the user put it (R2).
@@ -494,12 +506,12 @@ export class Editing {
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
       pastePictures: (files) => this.view.pastePictures(files),
       pictureDrag: (d) => { this.pictureDragged = d; },
-      lineMenu: (index, at) => this.view.lineMenu(box.id, index, at),
-      otherLineIds: () => this.view.otherLineIds(box.id),
+      // Line links belong to notes: a Node's title has none.
+      ...(asTitle ? {} : { lineMenu: (index: number, at: { x: number; y: number }) => this.view.lineMenu(box.id, index, at), otherLineIds: () => this.view.otherLineIds(box.id) }),
     }, this.view.pictures);
     const wrap = editor.dom;
     this.richEditor = editor;
-    this.editingPreview = { id: box.id, text: initial, note: true, anchor: { x: box.x, y: box.y } };
+    this.editingPreview = asTitle ? { id: box.id, text: initial, table: true } : { id: box.id, text: initial, note: true, anchor: { x: box.x, y: box.y } };
     const place = (): void => {
       const b = this.view.boxes().find((x) => x.id === box.id);
       if (!b) return;
@@ -537,7 +549,9 @@ export class Editing {
       // Give the keys back to the map; not when the focus went somewhere else on purpose.
       if (hadFocus || doc.activeElement === doc.body) container.focus({ preventScroll: true });
       this.view.updateChrome();
-      this.typed(box.id, text, initial, save, { x: box.x, y: box.y });
+      if (!asTitle) this.typed(box.id, text, initial, save, { x: box.x, y: box.y });
+      else if (save && touched && text !== initial) host.setTitle(box.id, text);
+      else this.view.render(); // show the Node's own table again
     };
     host.finishEditing = finish;
     this.editingInput = wrap;
