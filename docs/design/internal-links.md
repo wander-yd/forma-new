@@ -156,6 +156,15 @@ Obsidian 普通笔记里的 `[[Trip.forma#^编号|Trip plan]]`：点了会用 Fo
 | Obsidian | `[[笔记#^id]]`；打 `[[笔记#^` 会列出各段，选一段时自动在段末加 `^id`（例子是 6 个字符，只能用字母、数字和 -）。列表、引用、表格要单独一行放 `^id`，不能链到表格的一部分（[Obsidian 帮助：链接](https://obsidian.md/help/links)） | 写在文字里，段末 ` ^id` | 核心插件 Backlinks：右侧栏一个标签，分 Linked mentions（真的链接）和 Unlinked mentions（只是字相同）；可以显示在笔记底部；可折叠、排序、显示更多上下文、过滤（[Obsidian 帮助：Backlinks](https://obsidian.md/help/plugins/backlinks)） |
 | Logseq | 右键块的圆点 **Copy block ref**，或打 `((` 搜索；引用处显示目标块**现在的字** | 写在文件里，块下面一行 `id:: uuid` | 被引用的块右边一直有个**数字**，点开列出引用它的块；页面底部有 Linked References（按页分组），还有 Unlinked References（[Logseq 论坛](https://discuss.logseq.com/t/the-basics-of-logseq-block-references/8458/3)） |
 
+| Roam | 块引用 `((…))` | 内部 | 被引用的块旁边有数字，点开列出引用；页面底部 Linked References |
+| Tana | 引用节点 | 内部 | 每个节点底部一个 References 区，列出所有反向链接（[Tana 帮助](https://outliner.tana.inc/help/knowledge-graph-concepts)） |
+| Scrapbox (Cosense) | 页面链接 | 内部 | 页面底部一排相关页面卡片，包括两跳的（[Scrapbox 帮助](https://scrapbox.io/help/related_pages)） |
+| Heptabase（白板） | 卡片里 `@` 提到别的卡片，可以链到块 | 内部 | 白板上不显示；打开卡片后在 Info 区看到块级反向链接和它在哪些白板上（[Heptabase wiki](https://wiki.heptabase.com/fundamental-elements)） |
+| Miro（白板） | 对象 ⋯ 菜单 **Copy link**；点了跳到那里，几秒内有 “Go back”；目标删了提示已删除（[Miro 帮助](https://help.miro.com/hc/articles/360017572354)） | 内部 | 没有 |
+| Obsidian Canvas | 卡片里的笔记链接 | 笔记里 | 画布上的卡片不显示反向链接，论坛上有人要（[论坛](https://forum.obsidian.md/t/showing-linked-mentions-backlinks-within-a-note-on-canvas/53065)）；插件 Strange New Worlds 给块、标题、链接加引用数字（[论坛请求](https://forum.obsidian.md/t/add-counters-markers-for-headings-and-blocks-that-are-referenced-somewhere-else/37708)） |
+
+规律：大纲和笔记类（Logseq、Roam、Tana、Scrapbox）把反向链接放在页面**底部**，Logseq、Roam 另外在被引用的块旁边放**数字**；白板类（Miro、Obsidian Canvas）在板上什么都不显示，Heptabase 要打开卡片才看到。Forma 是地图加笔记框，两边都沾：地图上要不要显示由问题 1 定；打开一个笔记框（手机笔记页）时放在底部，和笔记类一样。
+
 取舍：编号的写法跟 Obsidian（` ^id`，所以复制到 Obsidian 笔记里也认得）；建链接和点链接跟 OneNote（右键复制、点了闪一下、← 回去）；链接上的字不变（第一步问题 5 已定），不学 Logseq 的实时显示；反向链接的样子见问题 1 和 2。不做 Obsidian 的 Unlinked mentions（只是字相同，不是链接），以免多一个词。
 
 ### 链到某一行
