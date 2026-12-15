@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { noteText } from '../note';
 import { objectBoard } from './projection';
-import { addObjectCard, addSubtask, canDropIntoBoard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from './objectcards';
+import { displayOf, setDisplay } from './display';
+import { addObjectCard, addSubtask, canDropIntoBoard, dragOutCard, dragOutLane, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from './objectcards';
 import { isNoteAt, textToNote } from '../note/model';
 import { branchLines } from '../note/write';
 import { turnIntoNote } from '../note/convert';
@@ -515,4 +516,37 @@ console.log('ok - object board cards');
   assert.equal(nestCard(two, 'project', 'read', 'ethics', 'none'), null, 'still not onto reference material');
   assert.equal(nestCard(two, 'project', 'criteria', 'draft', 'none'), 'criteria');
   console.log('ok - a card let go on another card is its subtask');
+}
+
+{
+  // A lane dragged out of its board (owner's answer 2026-12-15): the lane Node, with its cards and subtasks, becomes a
+  // board of its own, floating where it is let go, or a board under the map Node it is let go on. Its cards stay the
+  // cards of its rows, so it has no lanes (a card with subtasks would be one), and it keeps the look of the board it left.
+  const root = make();
+  setDisplay(findTopic(root, 'project')!, { open: true, style: 'top', compact: true, subtasks: 'cards' });
+  const before = JSON.stringify(root);
+  assert.equal(dragOutLane(root, 'project', 'search', { x: 1, y: 2 }), null, 'a card is no lane');
+  assert.equal(dragOutLane(root, 'project', 'contact', { x: 1, y: 2 }), null, 'a card of Direct tasks is no lane');
+  assert.equal(dragOutLane(root, 'project', 'project', { x: 1, y: 2 }), null, 'not the board itself');
+  assert.equal(dragOutLane(root, 'project', 'review', { x: 1, y: 2 }, 'search'), null, 'not under a Node of its own board');
+  assert.equal(dragOutLane(root, 'project', 'missing', { x: 1, y: 2 }), null);
+  assert.equal(JSON.stringify(root), before, 'a refused drag writes nothing');
+  assert.equal(dragOutLane(root, 'project', 'review', { x: 300, y: 40 }), 'review');
+  assert.deepEqual(attached(findTopic(root, 'project')!).map(t => t.id), ['write', 'contact', 'ethics'], 'the lane leaves the board');
+  assert.deepEqual((root.children!.detached as RawTopic[]).map(t => t.id), ['review'], 'it floats');
+  assert.deepEqual(findTopic(root, 'review')!.position, { x: 300, y: 40 });
+  assert.deepEqual(attached(findTopic(root, 'review')!).map(t => t.id), ['search', 'read', 'criteria'], 'its cards come along');
+  assert.deepEqual(attached(findTopic(root, 'search')!).map(t => t.id), ['scopus', 'psyc'], 'and their subtasks');
+  const d = displayOf(findTopic(root, 'review')!);
+  assert.deepEqual([d.open, d.grouping, d.style, d.compact, d.subtasks], [true, 'none', 'top', true, 'cards'], 'a board with no lanes, in the old look');
+  assert.equal(displayOf(findTopic(root, 'project')!).grouping, 'auto', 'the old board is as it was');
+  // Its cards are the cards of its one row now.
+  const out = objectBoard(root, 'review', 'none')!;
+  assert.deepEqual(out.direct.backlog.concat(out.direct.wip, out.direct.done).map(c => c.topic.id).sort(), ['criteria', 'read', 'search']);
+  // Let go on a map Node: the board hangs under it.
+  const next = make();
+  assert.equal(dragOutLane(next, 'project', 'write', { x: 0, y: 0 }, 'other'), 'write');
+  assert.deepEqual(attached(findTopic(next, 'other')!).map(t => t.id), ['write']);
+  assert.equal(displayOf(findTopic(next, 'write')!).open, true);
+  console.log('ok - a lane dragged out of its board is a board of its own');
 }

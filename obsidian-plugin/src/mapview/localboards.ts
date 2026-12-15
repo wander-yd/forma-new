@@ -19,7 +19,7 @@ import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
-import { DIRECT, addObjectCard, addSubtask, canDropIntoBoard, canDropPicturesOnCard, canNestCard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
+import { DIRECT, addObjectCard, addSubtask, canDropIntoBoard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
 import { BoardDrag, type Destination, type DragMarks, clearCells, markCell } from '../board/drag';
@@ -629,6 +629,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private laneDrag(down: PointerEvent, scope: string, lane: string): void {
     const doc = this.fx.container.ownerDocument;
     let over: { id: string; after: boolean } | null = null, moving = false;
+    // The lane carried over the map, outside every board: let go there and it is a board of its own (drag-out).
+    let out: { x: number; y: number } | null = null, ghost: HTMLElement | undefined;
     const mark = (el: HTMLElement | null, after = false): void => {
       doc.querySelectorAll('.fk-lane-target').forEach(x => x.classList.remove('fk-lane-target'));
       if (!el) return;
@@ -638,12 +640,24 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const move = (e: PointerEvent): void => {
       if (!moving && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 6) return;
       moving = true;
-      const row = doc.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-row]');
+      if (!ghost) {
+        ghost = doc.createElement('div');
+        ghost.className = 'fk-ghost';
+        ghost.textContent = doc.querySelector('[data-lane-title="' + lane + '"]')?.textContent ?? '';
+        this.fx.container.appendChild(ghost);
+      }
+      ghost.style.transform = 'translate(' + (e.clientX + 12) + 'px,' + (e.clientY + 12) + 'px)';
+      const hit = doc.elementFromPoint(e.clientX, e.clientY);
+      const row = hit?.closest<HTMLElement>('[data-row]');
       const id = row?.dataset.row;
       if (!row || !id || id === DIRECT || id === lane || scopeOf(row) !== scope) {
         over = null;
+        out = hit && !hit.closest('[data-local-board],[data-sprint-box]') && this.landing(hit, scope) !== undefined ? { x: e.clientX, y: e.clientY } : null;
+        ghost.classList.toggle('fk-ghost-out', out !== null);
         return mark(null);
       }
+      out = null;
+      ghost.classList.remove('fk-ghost-out');
       const r = row.getBoundingClientRect();
       over = { id, after: e.clientY > r.top + r.height / 2 };
       mark(row, over.after);
@@ -655,11 +669,13 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       doc.removeEventListener('keydown', key, true);
       doc.defaultView?.removeEventListener('blur', cancel);
       this.stopLaneDrag = null;
+      ghost?.remove();
       mark(null);
     };
     const cancel = (): void => {
       if (moving) this.dragged = true;
       over = null;
+      out = null;
       moving = false;
       stop();
     };
@@ -667,7 +683,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       stop();
       if (!moving) return;
       this.dragged = true;
-      const hit = over;
+      const hit = over, leaving = out;
+      if (leaving) return this.laneOut(scope, lane, leaving.x, leaving.y);
       if (hit) {
         this.host.finishEditing?.(true);
         this.host.change(() => {
@@ -793,8 +810,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    * undefined when it does not leave (its own or another board, a Sprint box, a note box, anything that is not the
    * map's own picture, such as a toolbar icon).
    */
-  private landing(hit: Element): string | null | undefined {
-    const map = this.elements.get(this.dragScope)?.closest('svg');
+  private landing(hit: Element, scope = this.dragScope): string | null | undefined {
+    const map = this.elements.get(scope)?.closest('svg');
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!map || !root || hit.closest('svg') !== map || hit.closest('[data-local-board],[data-sprint-box]')) return undefined;
     const id = hit.closest<SVGGElement>('g[data-id]')?.dataset.id;
@@ -820,6 +837,24 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     let moved = false;
     // The change selects the new Node (only it: other selected cards stay where they are) and draws the map.
     this.host.change(() => { const next = dragOutCard(root, scope, id, at, land); moved = next !== null; return next; });
+    if (moved && was) this.fx.pin(scope, was.x, was.y);
+  }
+
+  /**
+   * Lane [lane] let go on the map at client point ([x], [y]) becomes a board of its own there (floating, or under the
+   * Node it was let go on), with its cards and their subtasks (owner's answer 2026-12-15). One undo step; the board it
+   * left keeps its top-left corner.
+   */
+  private laneOut(scope: string, lane: string, x: number, y: number): void {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const land = hit ? this.landing(hit, scope) : undefined;
+    if (!root || !this.active.has(scope) || land === undefined) return;
+    const at = this.fx.world(x, y);
+    const was = this.fx.corner(scope);
+    let moved = false;
+    this.host.finishEditing?.(true);
+    this.host.change(() => { const next = dragOutLane(root, scope, lane, at, land); moved = next !== null; return next; });
     if (moved && was) this.fx.pin(scope, was.x, was.y);
   }
 
