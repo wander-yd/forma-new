@@ -14,7 +14,7 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 | Phone notes | [Design](design/phone-notes.md); P1-P6 built (note page, typing, touch tools, add files, quick capture editor, boards as a list) | P7-P8, see the design |
 | Sprint box | [Design](design/sprint-module.md); S1-S3 and phone list done | S4 and the Daywheel link, after go |
 | Kanban | In-place board shipped; [Note Box round trip](design/kanban-notebox-roundtrip.md) 6a, 6b and 6c (Split by line, checkboxes as Done) done | Check the design for what is left |
-| Internal links | [Design](design/internal-links.md); 8a and 8b built | Not done: link to another file shown as typed, Ctrl+K on a phone, backlinks |
+| Internal links | [Design](design/internal-links.md); 8a and 8b built; second step (link to a line, backlinks) designed in the same doc, owner answering questions | Code L1-L3 after the design is decided; also not done: link to another file shown as typed |
 | Review follow-up (2026-12-15) | Findings N1-N9 from the review of mature apps; each needs plan and go | Lint in CI (N1), bug batch (N2), process (N9, this change) |
 | Note editor | [Design](design/note-editor.md); formatted editor, tables, links, paste HTML shipped | Remaining steps are in the design; phone typing is in Phone notes |
 | Attachments | [Design](design/attachments.md); A0-A2 shipped (pictures, video, audio, PDF and file cards); A3-A5 not all shipped | Check the design before using them |
