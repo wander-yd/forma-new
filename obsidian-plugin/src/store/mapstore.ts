@@ -9,8 +9,8 @@ import { History } from '../edit';
 import { readMap, writeMap } from '../forma';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, canon, mergeMaps } from './merge';
-import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves } from './saves';
-import { fileNameFor, follows, joinNames, namesOf, sameName, setNames, withName } from './filename';
+import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
+import { fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
 
 /** A view showing the file (a ViewHost). */
 export interface StoreView {
@@ -217,6 +217,11 @@ export class FileSaver implements Saver {
   private writtenTitle = '';
   /** Title-changing saves queued whose rename step has not run (the last one renames, FN3). */
   private titleSaves = 0;
+  /**
+   * The file is a copy of another map file made on purpose (Obsidian's Make a copy): the names it carries are the
+   * original's. The next save starts its own list, so it never looks like the original renamed (FN11).
+   */
+  private copied = false;
 
   /** [path] changes when the file is renamed; a save writes to where the file is when it runs. */
   constructor(private readonly files: Files, public path: string, options: SaverOptions) {
@@ -240,6 +245,24 @@ export class FileSaver implements Saver {
     this.outside = bytes;
     this.keep(doc, bytes, true);
     this.sawTitle(doc);
+  }
+
+  /**
+   * After read(): is the file a copy of another map file? Its names say it was last saved under another name; when a
+   * file of that name is beside it with the same central Node, it is a copy (made by hand, or by Obsidian's Make a
+   * copy), not the map renamed. Done before the map is handed out, so no save can carry the original's names first.
+   */
+  async lineage(doc: XmindDoc): Promise<void> {
+    const names = namesOf(doc);
+    const own = nameOf(this.path);
+    if (extOf(this.path) !== 'forma' || names.length === 0 || names[0] === own) return;
+    const other = this.path.slice(0, this.path.lastIndexOf('/') + 1) + names[0];
+    if (other === this.path) return;
+    try {
+      if (rootIdOf(readMap(await this.files.readBytes(other))) === rootIdOf(doc)) this.copied = true;
+    } catch {
+      // no such file (the map was renamed while closed, here or on the other device): its names go on
+    }
   }
 
   /** The map was read, or came from outside or a merge: its title is not one changed here (FN2); nothing renames for it. */
@@ -350,9 +373,33 @@ export class FileSaver implements Saver {
       this.tell(path, `${nameOf(path)} could not be renamed to ${name}${ext} (${(e as Error).message}).`);
       return false;
     }
-    this.path = to;
+    this.moveTo(to);
     this.moved?.(path, to);
     return true;
+  }
+
+  /**
+   * The file is at [to] now (renamed here by Forma or by hand, or its folder moved): saves go there, the versions this
+   * device keeps follow it, and a new name is written into the file at once (FN11), so the other device can tell the
+   * renamed map from a copy made on purpose and merge an old name that comes back.
+   */
+  moveTo(to: string): void {
+    const from = this.path;
+    if (from === to) return;
+    this.path = to;
+    void this.versions.move?.(from, to).catch(() => {}); // versions under the old path only thin out a little later
+    if (nameOf(from) === nameOf(to) || this.closed) return;
+    this.checks++;
+    this.queue.add(async () => {
+      try {
+        const store = this.store;
+        if (!store || this.closed || this.broken || this.unsaved || extOf(this.path) !== 'forma') return;
+        if (namesOf(store.doc)[0] === nameOf(this.path) && !this.copied) return; // written already (a save came first)
+        await this.write(this.stamped(store.doc), store.doc);
+      } finally {
+        this.checks--;
+      }
+    });
   }
 
   check(): void {
@@ -384,6 +431,25 @@ export class FileSaver implements Saver {
     });
   }
 
+  /**
+   * The file at [other] may be this map under a name it had before, brought back by Syncthing (FN11): the other device
+   * changed it under that name before the rename reached it (or renamed it too). When it is (same central Node, and the
+   * names say so), it is merged in like a conflict copy (FS12, FS13) and goes to the trash when nothing clashed.
+   * [free]: nobody has the other file open here (it is not merged or trashed under someone looking at it).
+   */
+  takeInOld(other: string, free: () => boolean): void {
+    if (this.closed) return;
+    this.checks++;
+    this.queue.add(async () => {
+      try {
+        await this.look();
+        await this.mergeCopy(other, free);
+      } finally {
+        this.checks--;
+      }
+    });
+  }
+
   /** The file came back after a delete (Syncthing may replace a file by deleting it and making it again). */
   reopen(): void {
     this.closed = false;
@@ -401,7 +467,9 @@ export class FileSaver implements Saver {
   /** The bytes to write for [doc], with a new save id in front of its chain (a .forma only). */
   private stamped(doc: XmindDoc): Uint8Array {
     setSaves(doc, [this.newId(), ...savesOf(doc)]);
-    setNames(doc, withName(namesOf(doc), nameOf(this.path))); // the names the file has had (FN11)
+    // The names the file has had (FN11); a copy starts its own list.
+    setNames(doc, withName(this.copied ? [] : namesOf(doc), nameOf(this.path)));
+    this.copied = false;
     return writeMap(doc, extOf(this.path));
   }
 
@@ -511,8 +579,11 @@ export class FileSaver implements Saver {
     this.tell(this.path, `${name} was also changed elsewhere: both are merged into one map. Its undo history is cleared.${clashNote(r.clashes, copy, later)}`);
   }
 
-  /** Merges Syncthing's conflict copy [path] into the map (FS12, FS13). */
-  private async mergeCopy(path: string): Promise<void> {
+  /**
+   * Merges Syncthing's conflict copy [path] into the map (FS12, FS13). With [free]: [path] is a file that may be this
+   * map under an older name (FN11), merged only when it is, and while nobody has it open here.
+   */
+  private async mergeCopy(path: string, free?: () => boolean): Promise<void> {
     const store = this.store;
     if (!store || this.closed || this.broken) return;
     let bytes: Uint8Array;
@@ -529,10 +600,18 @@ export class FileSaver implements Saver {
       this.tell(this.path, `${nameOf(path)} (a conflict copy of ${name}) cannot be read (${(e as Error).message}); it is left as it is.`);
       return;
     }
+    const copyAt = (await this.files.modified?.(path)) ?? 0;
+    if (free) {
+      if (!free() || rootIdOf(other) === null || rootIdOf(other) !== rootIdOf(store.doc)) return;
+      const kind = olderName(namesOf(store.doc), name, nameOf(syncOriginal(path) ?? path), namesOf(other));
+      if (kind === null) return;
+      // Both renamed: the one saved later keeps its name; when that is the other file, this map is merged into it there
+      // (on the device that has it open, or here once this map is closed and the file changes again).
+      if (kind === 'race' && raceWinner({ path: this.path, at: (await this.files.modified?.(this.path)) ?? 0 }, { path, at: copyAt }) !== this.path) return;
+    }
     // Merged before (its newest save is in the map's chain): a copy kept after a clash is not merged again.
     const id = savesOf(other)[0];
     if (id && savesOf(store.doc).includes(id)) return;
-    const copyAt = (await this.files.modified?.(path)) ?? 0;
     const mainAt = Math.max((await this.files.modified?.(this.path)) ?? 0, this.editedAt);
     const later = copyAt > mainAt ? 'theirs' : 'mine';
     const base = await this.baseOf(other, store.doc, null); // the file's last version is no base for a copy made beside it
@@ -553,13 +632,22 @@ export class FileSaver implements Saver {
       setSaves(store.doc, joinChains(savesOf(store.doc), savesOf(other)));
       await this.put(this.stamped(store.doc), store.doc);
     }
-    const what = `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in`;
-    if (r.clashes.length) {
+    const what = free
+      ? `${nameOf(path)} (this map under an earlier name, brought back by sync) is merged into ${name}`
+      : `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in`;
+    if (r.clashes.length && !(free && later === 'theirs')) {
       this.tell(this.path, `${what}.${clashNote(r.clashes, lost, later)}`);
       return;
     }
+    const note = r.clashes.length ? clashNote(r.clashes, lost, later) : '';
+    // An old-name file whose side won every clash is all in the map now (and this map's own side is in Forma's copy):
+    // it goes to the trash like a clean merge, so no third file with the same central Node is left behind.
+    if (free && !free()) {
+      this.tell(this.path, `${what}; it is open, so it stays.${note}`);
+      return;
+    }
     const gone = this.files.trash ? await this.files.trash(path).then(() => true, () => false) : false;
-    this.tell(this.path, `${what}${gone ? ' and moved to the trash' : '; it can be deleted'}.`);
+    this.tell(this.path, `${what}${gone ? ' and moved to the trash' : '; it can be deleted'}.${note}`);
   }
 
   /**
@@ -643,6 +731,9 @@ function sameDoc(a: XmindDoc, b: XmindDoc): boolean {
   }
   return true;
 }
+
+/** The id of the central Node of the first sheet (null when there is none). */
+const rootIdOf = (doc: XmindDoc): string | null => doc.sheets[0]?.rootTopic?.id ?? null;
 
 /** A copy of [doc] that edits to the map do not reach. */
 const copyDoc = (doc: XmindDoc): XmindDoc => ({ sheets: JSON.parse(JSON.stringify(doc.sheets)) as RawSheet[], entries: { ...doc.entries } });

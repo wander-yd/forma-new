@@ -4,7 +4,7 @@
 // older than 30 days, at most 50 MB in all).
 // When IndexedDB cannot be opened, the versions are kept in memory for this session only.
 
-import { MemoryVersions, type VersionInfo, type Versions, versionsToDrop } from '../store/saves';
+import { MemoryVersions, type VersionInfo, type Versions, movedPath, versionsToDrop } from '../store/saves';
 
 const done = <T>(r: IDBRequest<T>): Promise<T> => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
 const finished = (t: IDBTransaction): Promise<void> => new Promise((ok, fail) => { t.oncomplete = () => ok(); t.onerror = () => fail(t.error); t.onabort = () => fail(t.error); });
@@ -52,6 +52,18 @@ export class DeviceVersions implements Versions {
     store.put(bytes.slice(), id);
     const all = (await done(meta.getAll())) as VersionInfo[];
     for (const x of versionsToDrop(all, path, Date.now())) { meta.delete(x); store.delete(x); }
+    await finished(t);
+  }
+
+  async move(from: string, to: string): Promise<void> {
+    const db = await this.db;
+    if (!db) return this.memory.move(from, to);
+    const t = db.transaction('meta', 'readwrite');
+    const meta = t.objectStore('meta');
+    for (const v of (await done(meta.getAll())) as VersionInfo[]) {
+      const moved = movedPath(v.path, from, to);
+      if (moved !== null) meta.put({ ...v, path: moved } satisfies VersionInfo);
+    }
     await finished(t);
   }
 }

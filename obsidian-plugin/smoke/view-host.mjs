@@ -181,6 +181,33 @@ export async function hostChecks({ part, open, same, ok }) {
     await page.close();
   });
 
+  // The old name comes back (FN11): the phone changed the map under its old name before the rename reached it, and
+  // Syncthing brings that file back. It is merged into the renamed file (both changes shown) and goes to the trash.
+  await part('old name brought back by sync is merged (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => map.renameFileTo('Map.forma', 'Central.forma'));
+    await m(() => map.settled());
+    await m(() => map.snapshot('Central.forma'));
+    const root = await m(() => map.pointIn(1, 'Central'));
+    await page.mouse.dblclick(root.x, root.y);
+    await page.waitForTimeout(450);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Trip plan');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    await m(() => map.settled());
+    same(await m(() => map.filesNamed('.forma')), ['Trip plan.forma'], 'old name: renamed first');
+    await m(() => map.syncOldName('Central.forma', 'B', 'B from the phone'));
+    await m(() => map.settled());
+    await m(() => map.settled());
+    await page.waitForTimeout(100);
+    ok((await m(() => map.drawnTitles(1))).includes('B from the phone'), 'old name: the phone\'s change shows');
+    ok((await m(() => map.drawnTitles(1))).includes('Trip plan'), 'old name: the title here stays');
+    same(await m(() => map.filesNamed('.forma')), ['Trip plan.forma'], 'old name: merged in and moved to the trash');
+    ok((await m(() => map.fileTitles('Trip plan.forma'))).includes('B from the phone'), 'old name: saved in the renamed file');
+    await page.close();
+  });
+
   // A newer file from elsewhere (Syncthing) while the map is open (docs/design/file-sync.md FS5-FS10): it shows
   // without the map moving, it is never saved over, and an edit made here meanwhile is kept in a conflict copy.
   await part('newer file from another device (desktop)', async () => {
