@@ -9,7 +9,8 @@ import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
 import { canTurnIntoBoard, isNoteAt, noteText, restoreKept, splitBoard, turnIntoBoard } from '../note';
 import { isSprintBox } from '../sprintboxkey';
-import { openCardEditor, type CardEditorEffects } from '../space/cardeditor';
+import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
+import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
 import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
 import { pinMap } from '../sprint/model';
@@ -1186,16 +1187,23 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       initial: existing ? noteText(existing) : '',
       anchor: () => this.anchor(place),
       closed: () => { this.closeEditor = null; },
-      save: (text) => {
+      tokens: cardTokens(this.host, this.fx, 'id' in place ? place.id : null),
+      save: (text, picked) => {
         const now = this.host.doc?.sheets[0].rootTopic;
         if (!now) return;
+        // What was picked from "@tag" and "!1" goes on the card with its text, in the same undo step.
+        const tagged = (id: string | null): string | null => {
+          const t = id ? findTopic(now, id) : null;
+          if (t) applyPicked(now, t, picked);
+          return id;
+        };
         // A card that gets longer, or a new one, makes the board taller: it keeps its top-left corner.
-        if ('id' in place) return this.keeping(this.boardOf(place.id), () => this.host.change(() => writeCard(now, place.id, text)));
-        if ('parent' in place) return this.keeping(this.boardOf(place.parent), () => this.host.change(() => addSubtask(now, place.parent, text)));
+        if ('id' in place) return this.keeping(this.boardOf(place.id), () => this.host.change(() => tagged(writeCard(now, place.id, text))));
+        if ('parent' in place) return this.keeping(this.boardOf(place.parent), () => this.host.change(() => tagged(addSubtask(now, place.parent, text))));
         const owner = findTopic(now, place.scope);
         const display = owner ? displayOf(owner) : undefined;
         if (display && this.active.has(place.scope)) {
-          this.keeping(place.scope, () => this.host.change(() => addObjectCard(now, place.scope, display.grouping, place.row, place.status, text, display.subtasks)));
+          this.keeping(place.scope, () => this.host.change(() => tagged(addObjectCard(now, place.scope, display.grouping, place.row, place.status, text, display.subtasks))));
         }
       },
     });
