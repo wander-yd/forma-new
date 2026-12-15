@@ -10,7 +10,7 @@
 //   `code`, formats it at once; Backspace right after undoes that, as Word's autocorrect does.
 
 import { Fragment, MarkType, Node, NodeType, ResolvedPos } from 'prosemirror-model';
-import { Command, EditorState, Plugin, TextSelection, Transaction } from 'prosemirror-state';
+import { Command, EditorState, Plugin, Selection, TextSelection, Transaction } from 'prosemirror-state';
 import { chainCommands, deleteSelection, joinBackward, newlineInCode, selectNodeBackward, toggleMark } from 'prosemirror-commands';
 import { InputRule, inputRules, undoInputRule } from 'prosemirror-inputrules';
 import { closeHistory, redo, undo } from 'prosemirror-history';
@@ -35,7 +35,7 @@ export const MAX_DEPTH = 8;
  * The top-level blocks the selection touches: [node, pos]. A selection that ends at the very start of a line (a drag
  * or Shift+Down to it) does not take that line.
  */
-function selectedBlocks(state: EditorState): { node: Node; pos: number }[] {
+function selectedBlocks(state: { doc: Node; selection: Selection }): { node: Node; pos: number }[] {
   const { from, to, empty } = state.selection;
   const out: { node: Node; pos: number }[] = [];
   state.doc.forEach((node, pos) => {
@@ -232,7 +232,7 @@ export const backspace: Command = chainCommands(undoInputRule, deleteSelection, 
 // ------------------------------------------------------------------ block formats
 
 /** The textblocks the selection touches (top level only: not table cells or code). */
-export function selectedLines(state: EditorState): { node: Node; pos: number }[] {
+export function selectedLines(state: { doc: Node; selection: Selection }): { node: Node; pos: number }[] {
   return selectedBlocks(state).filter((b) => b.node.type === nodes.paragraph || b.node.type === nodes.heading || b.node.type === nodes.item);
 }
 
@@ -281,14 +281,37 @@ function toggleCellBullets(state: EditorState, dispatch?: (tr: Transaction) => v
   return true;
 }
 
+/**
+ * The lines a block command (bullets, numbers, headings) works on, in a transaction to dispatch. A line break inside a
+ * block (Shift+Enter, a pasted break) is a line of its own: such a block is split there first (saving does the same, as
+ * a note's lines are its blocks), so the command takes the lines the selection touches, one by one. A caret takes its own line.
+ */
+function linesToChange(state: EditorState): { tr: Transaction; lines: { node: Node; pos: number }[] } {
+  const tr = state.tr;
+  // Last block first, last break first: the positions still to do stay as they were.
+  for (const { node: block, pos } of selectedLines(state).reverse()) {
+    const at: number[] = [];
+    block.forEach((c, off) => { if (c.type === nodes.hard_break) at.push(pos + 1 + off); });
+    if (!at.length) continue;
+    // Every piece is a new line: none keeps the text this block was read from (its first piece would, split alone).
+    tr.setNodeMarkup(pos, undefined, { ...block.attrs, src: null });
+    const attrs = { ...block.attrs, src: null, ...(block.type === nodes.item && block.attrs.checked !== null ? { checked: false } : {}) };
+    for (const p of at.reverse()) {
+      // Split after the break, then take the break away: a position before it stays at the end of its line.
+      tr.split(p + 1, 1, [{ type: block.type, attrs }]);
+      tr.delete(p, p + 1);
+    }
+  }
+  return { tr, lines: selectedLines({ doc: tr.doc, selection: tr.selection }) };
+}
+
 /** Ctrl+/ and Ctrl+. : the lines become a list of [style], or plain lines if they all are one already. */
 export function toggleList(style: Style): Command {
   return (state, dispatch) => {
-    const lines = selectedLines(state);
+    const { tr, lines } = linesToChange(state);
     if (!lines.length) return style === 'bullet' ? toggleCellBullets(state, dispatch) : false;
     const all = lines.every((l) => l.node.type === nodes.item && l.node.attrs.style === style);
     if (dispatch) {
-      const tr = state.tr;
       for (const l of lines) {
         const depth = l.node.type === nodes.heading ? 0 : (l.node.attrs.depth as number);
         if (all) reshape(tr, l.pos, nodes.paragraph, { depth, src: null });
@@ -303,11 +326,10 @@ export function toggleList(style: Style): Command {
 /** Ctrl+Alt+1-3: the lines become headings of [level], or plain lines if they are already. */
 export function toggleHeading(level: number): Command {
   return (state, dispatch) => {
-    const lines = selectedLines(state);
+    const { tr, lines } = linesToChange(state);
     if (!lines.length) return false;
     const all = lines.every((l) => l.node.type === nodes.heading && l.node.attrs.level === level);
     if (dispatch) {
-      const tr = state.tr;
       for (const l of lines) {
         if (all) reshape(tr, l.pos, nodes.paragraph, { depth: 0, src: null });
         else reshape(tr, l.pos, nodes.heading, { level, src: null });

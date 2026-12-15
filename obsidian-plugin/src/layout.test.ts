@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { RawTopic } from './xmind';
-import { layoutTree, preserveFloatingPositions, detached } from './layout';
+import { layoutTree, preserveFloatingPositions, detached, NOTE_MARK } from './layout';
 
 const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 30 });
 const root: RawTopic = {
@@ -244,3 +244,46 @@ console.log('ok - a tall parent with short children does not overlap its sibling
   }
 }
 console.log('ok - tag chips make a Node taller');
+
+// The page icon of a Node with a note (design note-preview.md): the Node is NOTE_MARK.reserve wider, whether it has a
+// set width (its words wrap earlier, the width holds) or not; a note box and a Node with no note get nothing.
+{
+  const seen: (number | undefined)[] = [];
+  const m = (t: string, _d: number, cw?: number): { w: number; h: number } => { seen.push(cw); return { w: cw ?? 20 + t.length * 8, h: 30 }; };
+  const withNote = (id: string, title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id, title, notes: { plain: { content: 'more words' } }, ...extra });
+  const map: RawTopic = {
+    id: 'r', title: 'Root',
+    children: {
+      attached: [withNote('a', 'Has note'), { id: 'b', title: 'Has note' }, withNote('c', 'Fixed', { customWidth: 180 })],
+      detached: [withNote('f', 'Floating', { position: { x: 400, y: 0 }, formaSrc: 'x' }), withNote('n', 'A note', { position: { x: 0, y: 300 }, formaNote: true })],
+    },
+  };
+  const bs = layoutTree(map, m, () => ({ w: 100, h: 40, lines: ['A note'] }));
+  const get = (id: string) => bs.find((b) => b.id === id)!;
+  assert.equal(get('a').noteMark, true);
+  assert.equal(get('a').w, get('b').w + NOTE_MARK.reserve, 'wider by the icon');
+  assert.equal(get('b').noteMark, undefined, 'a Node with no note has no icon');
+  assert.equal(get('c').w, 180, 'a set width holds');
+  assert.equal(get('c').noteMark, true);
+  assert.ok(seen.includes(180 - NOTE_MARK.reserve), 'its words wrap that much earlier');
+  assert.equal(get('f').noteMark, true, 'a floating Node made from a note\'s lines has one');
+  assert.equal(get('n').noteMark, undefined, 'a note box shows its text, it needs no icon');
+  assert.equal(layoutTree(map, m).find((b) => b.id === 'r')!.noteMark, undefined);
+
+  // A set width holds even when the measuring is wider than the shorter line it was given (a long word, a least width).
+  const wide = (_t: string, _d: number, cw?: number): { w: number; h: number } => ({ w: Math.max(cw ?? 0, 60), h: 30 });
+  const narrow: RawTopic = { id: 'r', title: 'R', children: { attached: [withNote('c', 'Fixed', { customWidth: 40 })] } };
+  assert.equal(layoutTree(narrow, wide).find((b) => b.id === 'c')!.w, 40, 'a set width holds');
+  // A note of only blank space is no note: no icon.
+  const blank: RawTopic = { id: 'r', title: 'R', children: { attached: [{ id: 'q', title: 'Q', notes: { plain: { content: '  \n ' } } }] } };
+  assert.equal(layoutTree(blank, m).find((b) => b.id === 'q')!.noteMark, undefined, 'blank space is no note');
+
+  // The root, and a branch below a Node with an icon starts that much further right (its box is wider).
+  const kid = (b: typeof bs): number => b.find((x) => x.id === 'k')!.x;
+  const deep = (note: boolean): RawTopic => ({ id: 'r', title: 'R', children: { attached: [{ id: 'p', title: 'P', ...(note ? { notes: { plain: { content: 'n' } } } : {}), children: { attached: [{ id: 'k', title: 'K' }] } }] } });
+  assert.equal(kid(layoutTree(deep(true), m)) - kid(layoutTree(deep(false), m)), NOTE_MARK.reserve);
+  const rootNote = layoutTree({ ...deep(false), notes: { plain: { content: 'n' } } }, m)[0];
+  assert.equal(rootNote.noteMark, true);
+  assert.equal(rootNote.x, -rootNote.w / 2, 'the root stays centred');
+}
+console.log('ok - a Node with a note is wider by its icon');

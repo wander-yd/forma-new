@@ -10,8 +10,8 @@ import type { CardEditorEffects } from './space/cardeditor';
 import { RawTopic, RawSheet, detachedOf, findTopic } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
-import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
-import { keptProgress, lineStatuses } from './note';
+import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
+import { keptProgress, lineStatuses, noteOf } from './note';
 import { wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
@@ -31,6 +31,8 @@ import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
 import { NotePage } from './mapview/notepage';
+import { NotePreview } from './mapview/notepreview';
+import { onMark } from './space/notemark';
 import { clipToTop, readingOrder, toggleTask } from './note/page';
 import { linkBadge, pinBadge, priorityBadge, refBadge, statusBadge } from './mapview/badge';
 import { SelectBoxView } from './mapview/selectbox';
@@ -473,6 +475,33 @@ export class MapScreen {
     width: this.widthDrag,
   });
 
+  /** The window that shows a Node's note when the mouse rests on it (mapview/notepreview.ts). */
+  private readonly preview = new NotePreview({
+    contentEl: this.contentEl,
+    pictures: this.pictures,
+    target: (e) => {
+      const p = this.gestures.local(e);
+      const b = this.gestures.hit(p);
+      if (!b?.noteMark) return null;
+      const at = this.viewport.toWorld(p);
+      return { id: b.id, via: onMark(b, at.x, at.y) ? 'icon' : 'node' };
+    },
+    node: (id) => {
+      const b = this.boxes.find((x) => x.id === id);
+      const doc = this.host.doc;
+      const t = b?.noteMark && doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
+      if (!b || !t || !hasNote(t)) return null;
+      const note = noteOf(t);
+      return { title: b.lines.join(' ').trim(), note, rect: this.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
+    },
+    // Not while a button is down, a Node is dragged or its border pulled, a title or note is typed in, a menu or the list
+    // of who links here is open, or a note page covers the map.
+    busy: () => this.gestures.pressing || this.nodeDrag.active || this.widthDrag.active || this.host.typing || this.menuOpen
+      || this.listShut !== null || this.notePage.isOpen,
+    openLink: (href, id) => this.links.open(href, false, id),
+    built: (note) => this.links.mark(note),
+  });
+
   /**
    * [contentEl]: the element the map fills (the shell's). [stores]: the app's one store per map file, so two tabs (or a
    * pop-out window) of a file share one document.
@@ -527,6 +556,11 @@ export class MapScreen {
       if (badge?.dataset.id) { e.stopPropagation(); this.showBacklinks(badge.dataset.id); }
     });
     this.listen(el, 'pointerleave', (e) => this.gestures.pointerLeave(e.buttons !== 0));
+    // The note window of a Node (mapview/notepreview.ts): opens when the mouse rests, closes on a press, the wheel or leaving.
+    this.listen(el, 'pointermove', (e) => this.preview.move(e));
+    this.listen(el, 'pointerdown', () => this.preview.close('press'));
+    this.listen(el, 'wheel', () => this.preview.close(), { passive: true });
+    this.listen(el, 'pointerleave', () => this.preview.away());
     // Obsidian mobile's side panels must not hear the touches on the map.
     this.listen(el, 'touchstart', (e) => this.gestures.keepTouch(e), { passive: false });
     this.listen(el, 'touchmove', (e) => this.gestures.keepTouch(e), { passive: false });
@@ -561,6 +595,7 @@ export class MapScreen {
     for (const [key, run] of topicKeys) {
       this.keys.push({ mods: ['Mod'], key, run: () => {
         if (this.host.finishEditing || !this.host.doc || typingIn(this.contentEl.ownerDocument.activeElement)) return true;
+        if (key === 'C' && this.preview.selecting()) return true; // words selected in the note window: the browser copies them
         // An object that stays out (a Sprint box: one box per Sprint) is not copied, cut, duplicated or pasted into: the
         // rest of the selection is.
         const kept = this.objects.leaveOut(this.host.selectedIds);
@@ -1320,6 +1355,7 @@ export class MapScreen {
     this.players.close();
     this.sprintReturn = null;
     this.notePage.close();
+    this.preview.destroy();
     this.viewer.close();
     // The store saves on by itself: nobody waits for it here (a closing pop-out window must not, FS14).
     this.letGo();
@@ -1528,6 +1564,7 @@ export class MapScreen {
   /** Draws the map where the viewport says it is. The viewport calls this after a move; a redraw ends with it. */
   private applyTransform(): void {
     this.keepViewSoon();
+    this.preview.follow(); // the note window stays only while its Node is where it was (a pan or zoom closes it)
     this.world.setAttribute('transform', `translate(${this.tx},${this.ty}) scale(${this.scale})`);
     this.setNoteView();
     this.editing.place(); // the title editor stays over its topic
@@ -1614,6 +1651,9 @@ export class MapScreen {
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */
   private onKey(e: KeyboardEvent): void {
+    // A key (Esc too) closes the note window; Esc then does what it did before. A modifier alone changes nothing.
+    const copying = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && this.preview.selecting();
+    if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key) && !copying) this.preview.close('key');
     // Ctrl+F (Cmd+F) searches the space, also while a title or a note is being typed (that ends first).
     if (this.host.doc && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && (e.key.toLowerCase() === 'f' || e.code === 'KeyF')) {
       e.preventDefault();

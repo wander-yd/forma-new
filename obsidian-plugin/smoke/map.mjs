@@ -25,6 +25,7 @@ import { pictureChecks } from './pictures.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
 import { topBarChecks } from './top-bar.mjs';
+import { notePreviewChecks } from './note-preview.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1627,6 +1628,36 @@ await part('note editor keeps the first line in place', async () => {
   await page.close();
 });
 
+// Lines made with Shift+Enter are one block with soft breaks: Ctrl+. and Ctrl+/ go on every line of a selection.
+await part('note list keys on soft lines (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const typedText = async () => (await m(() => map.editing())) ?? '(no editor)';
+  const [id] = await m(() => map.addNotes([{ text: 'Ask:', x: 600, y: -200 }]));
+  await m(() => map.look(400, -300, 1.5));
+  const at = await m(([i]) => { const g = document.querySelector(`g[data-id="${i}"] .fn-note p`).getBoundingClientRect(); return { x: g.left + 3, y: g.top + g.height / 2 }; }, [id]);
+  await page.mouse.click(at.x, at.y); await settle();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('milk');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('eggs');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('bread');
+  // The three lines selected with the keyboard.
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('Control+.');
+  same(await typedText(), 'Ask:\n- milk\n- eggs\n- bread', 'Ctrl+. puts a bullet on every selected line');
+  await page.keyboard.press('Control+.');
+  same(await typedText(), 'Ask:\nmilk\neggs\nbread', 'Ctrl+. again takes them off');
+  await page.keyboard.press('Control+/');
+  same(await typedText(), 'Ask:\n1. milk\n2. eggs\n3. bread', 'Ctrl+/ numbers every selected line');
+  await page.keyboard.press('Escape'); await settle();
+  await page.close();
+});
+
 // Design 2026-12-11, step 3: a note is edited formatted (ProseMirror), over the note, looking just like it.
 await part('note editor (desktop)', async () => {
   const { page, m } = await open(false);
@@ -2348,6 +2379,7 @@ await pictureChecks({ part, open, ok, same, makePng });
 await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
 await topBarChecks({ part, open, ok, same });
+await notePreviewChecks({ part, open, ok, same });
 await browser.close();
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
 if (isWebkit) {
