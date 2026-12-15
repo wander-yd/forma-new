@@ -105,6 +105,10 @@ const boxOf = (el: Element | null | undefined): string | undefined => el?.closes
 /** Where Nodes dragged onto a Sprint box would go: its Sprint, and the column under the pointer (their new status). */
 export interface SprintDrop { sprint: string; status: Status }
 
+/** What a resize handle changes: the corner both, the right edge the width, the bottom edge the height. */
+const axisOf = (handle: HTMLElement): 'both' | 'x' | 'y' =>
+  handle.dataset.edge === 'right' ? 'x' : handle.dataset.edge === 'bottom' ? 'y' : 'both';
+
 export class SprintBoxes implements SpaceObject<SprintDrop> {
   readonly kind = 'sprint';
   readonly field = SPRINT_BOX_KEY;
@@ -555,7 +559,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (!(target instanceof Element) || !boxOf(target)) return false;
     // A phone's list scrolls and pans with the map: only its buttons (the ticks, the fold) are its own.
     if (!this.fx.desktop) return !!target.closest('button');
-    return !!target.closest(CARD + ',button,select,input,.fsb-resize,.fsb-side');
+    return !!target.closest(CARD + ',button,select,input,.fsb-resize,.fsb-edge,.fsb-side');
   }
 
   /**
@@ -754,6 +758,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       this.drawColumns(main, sheet, box, sprint, selected);
     }
     if (!record) {
+      // The right and bottom edges resize one way (thin strips in the padding), the corner both.
+      for (const edge of ['right', 'bottom'] as const) {
+        const strip = part(el, 'fsb-edge');
+        strip.dataset.edge = edge;
+        strip.title = edge === 'right' ? 'Drag to change the width. Double-click: automatic width.' : 'Drag to change the height. Double-click: automatic height.';
+      }
       const corner = part(el, 'fsb-resize');
       corner.title = 'Drag to resize. Double-click: automatic size.';
     }
@@ -945,7 +955,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (!this.fx.desktop) return;
     const target = e.target as Element;
     if (e.button !== 0 || target.closest('button,select,input') || this.host.typing) return;
-    if (target.closest('.fsb-resize')) return this.resizeDrag(e, box, el);
+    const handle = target.closest<HTMLElement>('.fsb-resize, .fsb-edge');
+    if (handle) return this.resizeDrag(e, box, el, axisOf(handle));
     const item = target.closest<HTMLElement>(ITEM);
     const id = idOf(item);
     if (!item || !id || boxOf(item) !== box) return;
@@ -978,9 +989,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private click(e: MouseEvent, box: string): void {
     const target = e.target as Element;
     if (target.closest('button,select,input')) return;
-    if (target.closest('.fsb-resize')) {
-      // A double click on the corner is the automatic size again.
-      if (e.detail > 1) this.host.setSprintBoxSize(box, null, null);
+    const handle = target.closest<HTMLElement>('.fsb-resize, .fsb-edge');
+    if (handle) {
+      // A double click on the corner is the automatic size again; on an edge, the automatic width or height.
+      const axis = axisOf(handle), info = this.boxes.get(box)?.info;
+      if (e.detail > 1) this.host.setSprintBoxSize(box, axis === 'y' ? info?.width ?? null : null, axis === 'x' ? info?.height ?? null : null);
       return;
     }
     const id = idOf(target);
@@ -998,16 +1011,22 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   // The corner dragged (mapview/cornerresize.ts, shared with the in-place boards): the size is written once, at the drop.
-  private resizeDrag(down: PointerEvent, box: string, el: HTMLElement): void {
+  private resizeDrag(down: PointerEvent, box: string, el: HTMLElement, axis: 'both' | 'x' | 'y'): void {
     this.stopResize?.();
+    // An edge changes one of the two: the other stays what the file has.
+    const saved = this.boxes.get(box)?.info;
     // With the Add cards column open the box is a column wider than its saved width: the drag keeps that apart.
     const extra = el.querySelector('.fsb-side') ? ADD_EXTRA : 0;
     this.stopResize = dragCorner(down, el, {
+      axis,
+      wasSized: saved?.height != null,
       width: (n) => clampBoxWidth(n - extra) + extra,
       height: clampBoxHeight,
       done: (size) => {
         this.dragged = true;
-        if (!this.host.setSprintBoxSize(box, size.width - extra, size.height)) this.fx.redraw();
+        const width = axis === 'y' ? saved?.width ?? null : size.width - extra;
+        const height = axis === 'x' ? saved?.height ?? null : size.height;
+        if (!this.host.setSprintBoxSize(box, width, height)) this.fx.redraw();
       },
       stopped: () => { this.stopResize = null; },
     });

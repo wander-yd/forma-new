@@ -829,10 +829,10 @@ body {
 .fk-resize { display: none; position: absolute; z-index: 2; right: 3px; bottom: 3px; width: 12px; height: 12px; border: 1px solid var(--forma-text-muted); background: var(--forma-background-primary); cursor: nwse-resize; user-select: none; }
 .fk-board:hover > .fk-resize { display: block; }
 /* The right and bottom edges resize one way: thin strips in the board's padding (16 px), so no card is under them. They stop short of the corner, which has its own handle. */
-.fk-edge { position: absolute; z-index: 1; user-select: none; }
-.fk-edge[data-edge="right"] { top: 0; bottom: 12px; right: 0; width: 8px; cursor: ew-resize; }
-.fk-edge[data-edge="bottom"] { left: 0; right: 12px; bottom: 0; height: 8px; cursor: ns-resize; }
-.fk-edge:hover { background: var(--forma-interactive-accent); opacity: .35; }
+.fk-edge, .fsb-edge { position: absolute; z-index: 1; user-select: none; }
+.fk-edge[data-edge="right"], .fsb-edge[data-edge="right"] { top: 0; bottom: 12px; right: 0; width: 8px; cursor: ew-resize; }
+.fk-edge[data-edge="bottom"], .fsb-edge[data-edge="bottom"] { left: 0; right: 12px; bottom: 0; height: 8px; cursor: ns-resize; }
+.fk-edge:hover, .fsb-edge:hover { background: var(--forma-interactive-accent); opacity: .35; }
 /* The title bar moves the board: its blank part is a grab. */
 .fk-bar { cursor: grab; }
 .fk-bar button, .fk-bar select, .fk-bar input { cursor: pointer; }
