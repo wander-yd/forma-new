@@ -1,6 +1,6 @@
 # Typing tags and priority, and quick keys on hover
 
-Status: design 2026-12-15, docs only. Two owner choices open (below). Nothing built. PRs I1-I3 after the owner's answers and go.
+Status: decided 2026-12-15 (owner answered both choices at 20:16: `@` only; a picked word leaves the text). Nothing built. PRs I1-I3 next.
 
 ## What the owner asked
 
@@ -36,7 +36,8 @@ Open PRs that add formatting: #89 (bar beside selected words: B I U, highlight c
 What could go wrong when typed symbols do things:
 
 - **E-mails, handles and URLs.** `me@mail.com`, `@john` pasted from a chat, `https://x.com/@name`. Rule: a symbol only starts a tag when it is at the start of a line, after a space, or after a Chinese character; never after a letter, digit or `. _ - / :`. Pasted text never starts anything (only keys typed one by one do).
-- **`#` is busy.** `# ` at a line's start is a heading in the note editor; `#word` is an Obsidian tag in Markdown that people paste in; `C#`, `#1`, issue numbers. Quick capture already uses `#` for the branch. The search box uses `#` for a tag (decided). See owner choice 1.
+- **`#` is busy, but not as a heading.** Only `# ` with a space after it, at a line's start, is a heading; `#word` is never one, so a tag list after `#word` would not clash with headings. The real clashes: `C#`, `#1`, issue numbers (the start rule above already skips `C#`), Obsidian `#tags` in Markdown pasted in (pasting never opens the list, so they stay text), and quick capture, where `#` picks the branch. The search box uses `#` for a tag (decided). See owner choice 1.
+- **Forma tags are not Obsidian tags, whichever symbol makes them.** A Forma tag is kept inside the `.forma` file (XMind's `labels`), which Obsidian cannot read, so it never shows in Obsidian's Tags view or `tag:` search; `@waiting` and `#waiting` would make the same Forma tag. Same spelling rules as Obsidian (tags.md), two separate lists.
 - **`!` is busy in Chinese.** `好的！` ends sentences with a full-width `！` right after a Chinese character, and `Wow!` after letters. Rule: `!` only starts a priority after a space or at a line's start, **and** only when a digit 1, 2 or 3 follows (`!1`); a bare `!` never opens a list.
 - **Chinese keyboards (IME).** They type `＠` `！` `１` (full width) and send keys while a word is still being composed. Accept both widths; read the text only when composing ends (`isComposing` false, `compositionend`), as the capture box does.
 - **Undo.** A picked tag must undo with the text: the whole edit (words, tags, priority) is one undo step when the editor closes, as today. Inside the editor, Backspace right after a pick puts the typed `@word` back as text and drops the pick (Todoist: click the highlighted word to make it text again).
@@ -96,9 +97,16 @@ In a Node's title, a note box and a card (and Sprint subtasks):
 - Status is not typed (no app does); it has the hover keys `B` `W` `D` and the menus.
 - The search box takes `@` as well as `#` for a tag, so one habit works everywhere (small add to T3). Quick capture's `@tag` (T4) uses the same list code.
 
-## Owner choices (for the :50 round)
+## Owner's answers (2026-12-15)
 
-1. **Which symbol makes a tag while typing?** A. `@` only, `#` stays text (recommended: `#` is a heading, `C#`, and Obsidian tags pasted into notes, and is the branch in quick capture). B. Both `@` and `#`.
+1. **`@` only.** `@` makes a tag wherever you type; `#` stays text in Nodes, note boxes and cards, and keeps picking the branch in quick capture (as Todoist: `#` project, `@` label). The search box keeps `#` for a tag and also takes `@`.
+2. **The picked word leaves the text.** `买牛奶 @waiting` becomes `买牛奶` with a waiting chip.
+
+## The choices as asked
+
+1. **Which symbol makes a tag while typing?** A. `@` only, `#` stays text (recommended: `#` is the branch in quick capture, so `@` means tag in every place you type; `#1` and Obsidian habits stay plain text). B. Both `@` and `#` (the Obsidian habit works; `#` then means tag in Nodes, note boxes, cards and search, but branch in quick capture).
+
+   Owner asked (2026-12-15 20:12): does `@tag` work like an Obsidian `#tag`? No: either symbol makes a Forma tag, which Obsidian cannot see. And `#text` is not a heading (only `# text` is): the design was corrected.
 2. **After a pick, does `@waiting` leave the words?** A. It leaves; the tag shows as a chip (recommended: Todoist's way, titles stay clean, cards stay short). B. It stays in the words and is also a tag (Obsidian and Workflowy's way; the chip then repeats it).
 
 The owner's own question "should I do hover keys?": yes, recommended; the key set above is a proposal and any letter can change.
