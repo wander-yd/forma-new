@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 换语言或框架、Rust + GPUI、AI 改写库、个人代码库 | 2026-12-16 | GPUI（Zed）、GPUI Kit、gpui-mobile、Zed、Discord、tldraw、simple-mind-map、MiniJinja 的 Go 版、RepoMod-Bench | 不换语言：实测慢在“改一下就全部重画”，不在 TypeScript；GPUI 官方没有手机，也没有富文本编辑器和画布组件；AI 改写只适合有测试的纯计算库 | [language-and-gpui.md](language-and-gpui.md) |
 | 架构路线、Markdown 存储、导航栏、启动速度、同步 | 2026-12-16 | Notebook Navigator、Excalidraw 插件、Kanban 插件、Obsidian、Logseq、Anytype、Remotely Save、LiveSync、Syncthing、Tauri、Capacitor、Electron、Everything | 插件为主，加一个网页版外壳试验；不 fork Notebook Navigator；先做搜索副本，不改文件格式；补一个缺口让合并不依赖 Syncthing | [architecture-routes.md](architecture-routes.md) |
 | Forma 能不能脱离 Obsidian | 2026-12-15 | Tauri 2、Capacitor、Electron、网页版 | 约 85% 的代码和 Obsidian 无关；先包一层平台接口（S1 到 S7，已做完），再做外壳 | [standalone-assessment.md](standalone-assessment.md) |
 | 代码结构对照成熟项目 | 2026-12-15 | Excalidraw 插件、obsidian-kanban、tldraw（读了源码）；Excalidraw、AFFiNE、JSON Canvas、Logseq、AppFlowy、simple-mind-map、Figma、Confluence 白板（读了文章） | 模块拆得够好，最大的差距在“文件、内存、多个窗口”（已由 N4、N5、N5b 修好） | [mature-apps-review.md](mature-apps-review.md) |
@@ -49,7 +50,9 @@
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
 | Notebook Navigator | 许可证、大小、缓存、启动代价 | [architecture-routes.md](architecture-routes.md) |
-| tldraw | 代码分层、裁剪、工具栏 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar |
+| tldraw | 代码分层、裁剪、工具栏、只画看得见的形状 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar、[language-and-gpui.md](language-and-gpui.md) |
+| GPUI、GPUI Kit（Rust 界面框架和组件库） | 平台（电脑、网页、手机）、组件清单、稳定性、公布的速度数字 | [language-and-gpui.md](language-and-gpui.md) |
+| Zed、Discord | 谁在用 GPUI、手机怎么办、启动和内存的数字 | [language-and-gpui.md](language-and-gpui.md) |
 | Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links |
 | AFFiNE、Figma、AppFlowy、JSON Canvas | 文档模型和文件格式 | [mature-apps-review.md](mature-apps-review.md) |
 | Heptabase | 手机白板、反向链接 | phone-notes、internal-links |
