@@ -681,8 +681,8 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
   // ------------------------------------------------------------------ F4: free file cards
 
   /** A map with three free file cards (a PDF, a video, a spreadsheet; their files are in the vault) and a missing one, looked at 1:1. */
-  const beginCards = async (mobile) => {
-    const ctx = await open(mobile);
+  const beginCards = async (mobile, init) => {
+    const ctx = await open(mobile, init);
     const { page, m } = ctx;
     await m(() => {
       map.vaultPut('Attachments/Report.pdf', new Array(2048).fill(1));
@@ -1052,6 +1052,79 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
 
   // A picture written among the words of a Node's title (text![[pic.png|200x100]]) is drawn as a picture under the words
   // when the Node is not being typed in; the symbols show only while typing.
+  // Getting a file out to other apps: a file card's menu has Copy file (Windows), Show in folder and Open in default app on a
+  // desktop and Share on a phone. The page's Electron (require) and share are stand-ins that write down what they were asked.
+  const desktopApp = () => {
+    window.__out = [];
+    window.require = (n) => (n === 'os' ? { platform: () => 'win32' }
+      : n === 'child_process' ? { execFile: (f, a, o, done) => { window.__out.push(['copy', f, o.env.FORMA_COPY_FILE, a.includes('-STA')]); done(null); } }
+      : n === 'electron' ? { shell: { showItemInFolder: (p) => window.__out.push(['show', p]), openPath: async (p) => { window.__out.push(['open', p]); return ''; } } }
+      : undefined);
+  };
+  await part('free file cards out to other apps (desktop)', async () => {
+    const c = await beginCards(false, desktopApp);
+    const { page, m, vid, mid, settle } = c;
+    const rightClick = async (id) => {
+      const p = await mid(id);
+      await page.mouse.move(p.x, p.y, { steps: 2 });
+      await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+      await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]);
+      return (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.title);
+    };
+    const out = () => m(() => window.__out);
+    const titles = await rightClick(vid);
+    same(titles.slice(titles.indexOf('Open in Obsidian'), titles.indexOf('Open in Obsidian') + 4), ['Open in Obsidian', 'Copy file', 'Show in folder', 'Open in default app'], 'a video card: the three items after Open in Obsidian');
+    await m(() => map.pick(['Copy file'])); await settle();
+    same(await out(), [['copy', 'powershell.exe', '/vault/Attachments/clip.mp4', true]], 'Copy file runs PowerShell (single-threaded) with the file\'s full path');
+    ok((await m(() => map.notices())).includes('Forma: file copied.'), 'and says it copied');
+    await rightClick(vid);
+    await m(() => map.pick(['Show in folder'])); await settle();
+    await rightClick(vid);
+    await m(() => map.pick(['Open in default app'])); await settle();
+    same((await out()).slice(1), [['show', '/vault/Attachments/clip.mp4'], ['open', '/vault/Attachments/clip.mp4']], 'Show in folder and Open in default app ask the system');
+    await page.close();
+  });
+
+  await part('picture has no file items; no Electron means none (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, one, mid } = c;
+    const p = await mid(one);
+    await page.mouse.move(p.x, p.y, { steps: 2 });
+    await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+    await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]);
+    const t = (await m(() => map.menu())).map((i) => i.title);
+    ok(!t.includes('Copy file') && !t.includes('Show in folder') && !t.includes('Share'), 'a picture has none of the file items');
+    await page.close();
+    const d = await beginCards(false);
+    const q = await d.mid(d.vid);
+    await d.page.mouse.move(q.x, q.y, { steps: 2 });
+    await d.page.mouse.down({ button: 'right' }); await d.page.mouse.up({ button: 'right' });
+    await d.m(([x, y]) => map.contextMenu(x, y), [q.x, q.y]);
+    const u = (await d.m(() => map.menu())).map((i) => i.title);
+    ok(!u.includes('Copy file') && !u.includes('Show in folder') && !u.includes('Open in default app'), 'a page with no Electron has no file items');
+    await d.page.close();
+  });
+
+  await part('free file cards share (phone)', async () => {
+    const withShare = () => { window.__out = []; navigator.share = async (d) => { window.__out.push(['share', d.files[0].name, d.files[0].type, d.files[0].size]); }; };
+    const c = await beginCards(true, withShare);
+    const { page, m, vid, mid, settle } = c;
+    await page.touchscreen.tap((await mid(vid)).x, (await mid(vid)).y); await settle();
+    await m((l) => map.clickButton(l), '⋮'); await page.waitForTimeout(50); await settle();
+    const items = (await m(() => map.menu())).map((i) => i.title ?? i);
+    same(items, ['Duplicate', 'Open in Obsidian', 'Share', 'Reset size', 'Put into note box', 'Multi-select'], 'phone: ⋮ on a video card has Share');
+    await m(() => map.pick(['Share'])); await settle();
+    same(await m(() => window.__out), [['share', 'clip.mp4', 'video/mp4', 3 * 1024 * 1024]], 'Share hands the file to the share sheet');
+    await page.close();
+    // A phone that cannot share says so and opens the file in Obsidian.
+    const none = await beginCards(true, () => { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); });
+    await none.page.touchscreen.tap((await none.mid(none.vid)).x, (await none.mid(none.vid)).y); await none.settle();
+    await none.m((l) => map.clickButton(l), '⋮'); await none.page.waitForTimeout(50); await none.settle();
+    await none.m(() => map.pick(['Share'])); await none.settle();
+    ok((await none.m(() => map.notices())).some((n) => n.includes('cannot share')), 'a phone with no share says so (and opens the file in Obsidian)');
+    await none.page.close();
+  });
+
   await part('pictures among the words of a Node title (desktop)', async () => {
     const ctx = await open(false);
     const { page, m } = ctx;

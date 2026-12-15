@@ -3,6 +3,7 @@
     "src/attach/card.ts",
     "src/attach/copyout.ts",
     "src/attach/embed.ts",
+    "src/attach/fileout.ts",
     "src/attach/free.ts",
     "src/attach/imagesize.ts",
     "src/attach/intonote.ts",

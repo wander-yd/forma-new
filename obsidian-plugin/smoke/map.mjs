@@ -49,7 +49,7 @@ const same = (got, want, what) => {
 const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
 
 const openPages = []; // every page a part opened, so a part that skips itself can close them
-async function open(mobile) {
+async function open(mobile, init) {
   const page = limitPage(await browser.newPage(mobile
     ? phoneOptions()
     : { viewport: { width: 1200, height: 800 } }));
@@ -64,6 +64,7 @@ async function open(mobile) {
     // the real pause lets the browser deliver what the jump set off (resize and layout work); it is real time, so a slow machine needs more
     page.waitForTimeout = async (ms) => { await page.clock.runFor(ms); await new Promise((r) => setTimeout(r, 40)); };
   }
+  if (init) await page.addInitScript(init); // (runs before the plugin starts: for what the page has when Obsidian starts, like Electron's require)
   await page.goto(pathToFileURL(join(out, 'map.html')).href + (mobile ? '?mobile' : ''));
   await page.waitForFunction(() => 'map' in window);
   await page.evaluate(() => map.ready());

@@ -24,6 +24,8 @@ import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
 import type { Command, MenuEntry } from '../../viewhost';
 import { goesInNote } from '../../attach/intonote';
+import { type FileOutItems, fileOutMenu } from '../../attach/fileout';
+import type { FileOut } from '../../core/platform';
 import { pictureMenu, pictureMoreMenu } from './filemenu';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -72,6 +74,8 @@ export interface FreeFileSurface {
   vaultPath(target: string): string | null;
   /** Opens the vault file at [path] in a new tab, as the app's own link to it does (a picture, a video the app cannot play). */
   openPath(path: string): void;
+  /** Getting a file out to other apps (Copy file, Show in folder, Open in default app, Share); null where the app has none. */
+  readonly out?: FileOut | null;
   /** Free picture [id] goes into a new note box that holds only it (F2, mapview/notepictures.ts). */
   putIntoNote(id: string): void;
   /** Note box [id], only one picture, gives the picture back as a free picture (F2). */
@@ -553,7 +557,7 @@ export class FreeFiles implements SpaceObject {
     this.s.host.finishEditing?.(true);
     if (!this.s.host.selectedIds.includes(b.id)) this.s.host.selected = b.id;
     const floating = detachedOf(root).some((x) => x.id === b.id);
-    return pictureMenu(this.s.host.selectedIds, b.id, this.resizable(b.id), goesInNote(findTopic(root, b.id), floating));
+    return pictureMenu(this.s.host.selectedIds, b.id, this.resizable(b.id), goesInNote(findTopic(root, b.id), floating), this.outItems(b.id));
   }
 
   /**
@@ -567,6 +571,7 @@ export class FreeFiles implements SpaceObject {
     else if (key === 'reset-size') void this.resetSize(id);
     else if (key === 'to-note') this.s.putIntoNote(id);
     else if (key === 'take-out') { this.s.host.finishEditing?.(true); this.s.takeOut(id); }
+    else if (key === 'copy-file' || key === 'show-folder' || key === 'open-default' || key === 'share') void this.sendOut(key, id);
     else {
       const target = this.targetOf(id);
       const path = target ? this.s.vaultPath(target) : null;
@@ -586,7 +591,34 @@ export class FreeFiles implements SpaceObject {
     const root = this.s.host.doc?.sheets[0].rootTopic;
     const t = root ? findTopic(root, id) : null;
     if (!root || !t || !this.floats(id)) return null;
-    return pictureMoreMenu(multi, id, { crop: this.canCrop(id), resizable: this.resizable(id), intoNote: goesInNote(t, detachedOf(root).includes(t)) });
+    return pictureMoreMenu(multi, id, { crop: this.canCrop(id), resizable: this.resizable(id), intoNote: goesInNote(t, detachedOf(root).includes(t)) }, this.outItems(id));
+  }
+
+  /** The items that take file [id] out of Forma, for its menu: only a file card gets them, and only what this device can do. */
+  private outItems(id: string): FileOutItems | undefined {
+    const target = this.targetOf(id);
+    return this.s.out && target ? fileOutMenu(this.s.out.caps, target) : undefined;
+  }
+
+  /**
+   * Copy file, Show in folder, Open in default app and Share: [id]'s file leaves for other apps. Each says when it did not
+   * work; a phone that cannot share opens the file in Obsidian instead, where Obsidian's own share is.
+   */
+  private async sendOut(key: 'copy-file' | 'show-folder' | 'open-default' | 'share', id: string): Promise<void> {
+    const target = this.targetOf(id);
+    const path = target ? this.s.vaultPath(target) : null;
+    const out = this.s.out;
+    if (!target || !path) { this.s.notice('Forma: the file is not in the vault.'); return; }
+    if (!out) return;
+    if (key === 'copy-file') this.s.notice((await out.copyFile(path)) ? 'Forma: file copied.' : 'Forma: could not copy the file.');
+    else if (key === 'show-folder') { if (!(await out.reveal(path))) this.s.notice('Forma: could not show the file in its folder.'); }
+    else if (key === 'open-default') { if (!(await out.openDefault(path))) this.s.notice('Forma: could not open the file.'); }
+    else {
+      const done = await out.share(path);
+      if (done === 'shared' || done === 'cancelled') return;
+      this.s.notice(done === 'toobig' ? 'Forma: the file is too big to share from here. Opened in Obsidian.' : 'Forma: this phone cannot share it from here. Opened in Obsidian.');
+      this.s.openFile(target);
+    }
   }
 
   /** Does Reset size mean something for Node [id] (see hasResetSize)? */
