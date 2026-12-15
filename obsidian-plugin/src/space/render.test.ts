@@ -95,6 +95,7 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.equal(rich.m.title(table, 2, undefined, 'other').tableTitle, true, 'another Node with a table is unchanged');
   const away = measuring({}, { id: 'x', text: 'plain', table: true });
   assert.equal(away.m.title('plain', 2, undefined, 'y').tableTitle, undefined, 'a plain Node is unchanged');
+  assert.equal(away.m.title('plain', 2, undefined, 'x').tableTitle, true, 'the table editor stays the Node\'s size until it closes, even if the table is deleted');
 }
 
 // A title with bold, italic, a link or a check box is measured by the words it shows (no symbols), in pieces with

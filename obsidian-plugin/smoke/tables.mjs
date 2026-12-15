@@ -333,6 +333,14 @@ export async function tableChecks({ part, open, ok, same }) {
       ok(n.text?.includes('A') && n.text.includes('B') && !/[|]|<br>/.test(n.text), 'no raw Markdown');
       await page.waitForTimeout(450);
       same(await m(() => [map.viewport(), map.rect('Plain | 0')]), before, 'table keeps reference and viewport');
+      if (mobile) {
+        // A phone keeps the plain text box over the title's Markdown.
+        await m(t => { map.select([t]); map.focus(); }, title);
+        await page.keyboard.press('F2');
+        ok(await page.locator('.fn-editor table').count() === 0, 'a phone does not open the table editor in a Node');
+        same(await page.locator('textarea').last().inputValue(), title, 'a phone edits the title as its Markdown');
+        await page.keyboard.press('Escape');
+      }
       if (!mobile) {
         await m(t => { map.select([t]); map.focus(); }, title);
         await page.keyboard.press('F2');

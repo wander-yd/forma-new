@@ -550,7 +550,7 @@ export class Editing {
       if (hadFocus || doc.activeElement === doc.body) container.focus({ preventScroll: true });
       this.view.updateChrome();
       if (!asTitle) this.typed(box.id, text, initial, save, { x: box.x, y: box.y });
-      else if (save && touched && text !== initial) host.setTitle(box.id, text);
+      else if (save && touched && text !== initial && text.trim() !== '') host.setTitle(box.id, text); // clearing the table keeps the old title (conservative)
       else this.view.render(); // show the Node's own table again
     };
     host.finishEditing = finish;
