@@ -10,6 +10,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-09: New maps are `.forma` (an Xmind-style zip plus `forma.json`). Convert to `.forma` writes a verified copy and leaves the original untouched.
 - 2026-12-11: The product word is "Forma space" (not canvas or board). Keep UI words few; only add terms the UI needs.
 - 2026-12-11: The logo is black and white blocks.
+- 2026-12-16: Direction (owner, from [research/architecture-routes.md](research/architecture-routes.md)): the Obsidian plugin stays the main product, and a web version (a second shell around the same core, opening the same `.forma` files) is built as a trial to check speed and the phone. Whether to make an installed app (Capacitor, Tauri or Electron) is decided after the trial. Not chosen: plugin only; a full standalone app now. The trial still needs its own plan and go.
 
 ## Notes, paste and convert
 
@@ -173,6 +174,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 ## Search
 
 - 2026-12-15: Search finds a Node or note box by the words in its title, note, note text (table cells too) and the titles above it, and goes there like a link (centre, select, flash, Alt+← back). It is a list with the matching line shown; the map does not highlight every hit. First version searches the open Forma space only (all Forma files later); on a phone the search button always shows in the toolbar. See [design/search.md](design/search.md).
+- 2026-12-16: Obsidian's search and tag pane reach Forma through a search copy (owner): when a space is saved, Forma also writes a read-only Markdown outline of it into one folder; a hit there links back to the Node in Forma, and Forma tags are written as `#tags` so they join the vault's tags. A setting, off by default; the `.forma` format does not change, and words changed in the copy do not go back. Not chosen: keep as is; store the space itself as Markdown. Research: [research/architecture-routes.md](research/architecture-routes.md) section 4. Not built yet (plan and go first).
 
 ## Branch onto a card
 
@@ -233,3 +235,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 ## Quick keys on hover
 
 - 2026-12-15 (owner go, I1; design in design/typing-tags-priority.md): on a desktop, with the mouse resting on a Node, a card, a Sprint card or a note box, plain keys act on it: `1` `2` `3` priority (again removes), `0` no priority, `B` `W` `D` status (`D` on Done sets Backlog), `T` opens Tags…. It acts on the Node under the mouse, or on the whole selection when that Node is in it, or on the selection when nothing is under the mouse. One undo step. **Deviations** (small, each the conservative choice): (1) The keys are **not** printed in the right-click menus: Obsidian's menu has no key column, putting them in the item titles would change the titles every menu and test matches, and a wrong title would break the menus; the keys are listed here and in the design. (2) A lane title of an in-place board and a subtask of a Sprint card count as "under the mouse" like a card (they are Nodes the menus act on). (3) The empty part of an open board or a Sprint box counts as nothing under the mouse (the selection acts), so a key never changes the board's own Node by accident. (4) A key held down acts once (a repeat is ignored), so `D` does not flip Done and Backlog. (5) Nothing under a key (the central Node, a note box for priority and status, Reference for status) does nothing, with no message, and the key is left to the page. (6) The keys need the mouse over the map: a phone or tablet (a finger has no hover), even with a hardware keyboard, ignores them, and so does the keyboard while the mouse is outside the map; Shift is not allowed either (Shift+1 types `!`). (7) The keys need the map to have the focus (a click on it gives it); with the focus in another Obsidian pane they go to that pane. (8) After a status key a card may move to another column, so the mouse is no longer on it; the next key then acts on whatever is under the mouse.
+
+## Tab names
+
+- 2026-12-16: A Forma tab's name is the file name followed by the main branch that tab is looking at (`Forma Todo · Work`), and it follows the view; a tab the owner names himself (tab right-click or a command) keeps that name, also after a restart. So two tabs of one file can be told apart. Not chosen: automatic only; named by hand only. Research: [research/architecture-routes.md](research/architecture-routes.md) section 5. Not built yet (plan and go first).
