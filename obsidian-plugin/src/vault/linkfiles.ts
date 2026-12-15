@@ -1,24 +1,18 @@
 // What the open Forma file needs of the vault to follow and make links to notes: which file a link names, the places
 // of the other Forma files (read once per version of a file, linkindex.ts), the search list of the Ctrl+K box and
 // finding a note again by its id. Design 2026-12-14, docs/design/internal-links.md. The vault is reached through the
-// small shapes below, so the smoke test's stand-in can serve them.
+// platform (core/platform.ts), so any app can serve it (S4 of the standalone plan).
 
 import { MAP_EXTENSIONS } from '../forma';
+import type { VaultFile, VaultPlatform } from '../core/platform';
 import { randomId } from '../core/ids';
 import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, hitsFor, placesIn } from '../note/linkindex';
 import { newLineId } from '../note/syntax/lineid';
 import { WikiParts, parseWiki } from '../note/wikilink';
 import type { RawTopic } from '../xmind';
 
-interface FileLike { path: string; extension: string; basename: string; stat: { mtime: number; size: number } }
-
-export interface LinkApp {
-  vault: { getFiles(): FileLike[]; getFileByPath(path: string): unknown; readBinary(f: never): Promise<ArrayBuffer> };
-  metadataCache: {
-    getFirstLinkpathDest?(link: string, from: string): FileLike | null;
-    fileToLinktext?(file: never, from: string, omitExtension?: boolean): string;
-  };
-}
+/** A file as a link sees it. */
+type FileLike = VaultFile;
 
 const isForma = (f: { extension: string }): boolean => MAP_EXTENSIONS.includes(f.extension.toLowerCase());
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
@@ -28,22 +22,23 @@ export class LinkFiles implements LinkSource {
 
   /** [own]: the open file's path; [sheet]: its root topic as it is now (null when nothing is open). */
   constructor(
-    private readonly app: LinkApp,
+    private readonly platform: VaultPlatform,
     private readonly own: () => string,
     private readonly sheet: () => RawTopic | null,
     /** Writes the id into the line of a link that was just made to it (the view does: the note may be open in an editor). */
     private readonly claimLine: (c: LineClaim) => void = () => undefined,
   ) {
     this.index = new FormaIndex({
-      files: () => this.app.vault.getFiles().filter(isForma).map((f) => ({ path: f.path, mtime: f.stat.mtime, size: f.stat.size })),
-      read: async (path) => new Uint8Array(await this.app.vault.readBinary(this.app.vault.getFileByPath(path) as never)),
+      files: () => this.platform.vault.list().filter(isForma).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
+      read: (path) => this.platform.files.readBytes(path),
     });
   }
 
   /** The file a link names (Obsidian's own rule: the nearest of that name, or the path), null when there is none. */
   resolve(parts: WikiParts): FileLike | null {
     if (parts.file === '') return null;
-    return this.app.metadataCache.getFirstLinkpathDest?.(parts.file, this.own()) ?? null;
+    const path = this.platform.links.resolve(parts.file, this.own());
+    return path === null ? null : this.platform.vault.get(path);
   }
 
   /** Is [file] a Forma file? */
@@ -84,9 +79,9 @@ export class LinkFiles implements LinkSource {
     const own = this.own();
     const q = query.trim();
     const files = q === '' ? [] : await this.index.all();
-    const notes = q === '' ? [] : this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === 'md').map((f) => ({
+    const notes = q === '' ? [] : this.platform.vault.list().filter((f) => f.extension.toLowerCase() === 'md').map((f) => ({
       path: f.path,
-      link: this.app.metadataCache.fileToLinktext?.(f as never, own, true) ?? f.basename,
+      link: this.platform.links.textFor(f.path, own),
     }));
     const here = this.here(true);
     const taken = new Set(here.filter((p) => p.line && p.id !== '' || p.alias).map((p) => p.id));

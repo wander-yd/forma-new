@@ -43,7 +43,7 @@ const under = (dir: string): string[] => all.filter((f) => inDir(f, `src/${dir}`
 
 // The checker itself: it must see what it should (a rule that matches nothing proves nothing).
 {
-  assert.ok(deps('src/space/links.ts').some((d) => d.spec === '../obsidian/links' && d.typeOnly), 'a type import is seen as one');
+  assert.ok(deps('src/space/links.ts').some((d) => d.spec === '../vault/linkfiles' && d.typeOnly), 'a type import is seen as one');
   assert.ok(deps('src/obsidian/clipboard-dump.ts').some((d) => d.spec === 'obsidian' && !d.typeOnly), 'a value import is seen as one');
   assert.ok(deps('src/space/editing.ts').some((d) => d.spec === './viewport'), 'a relative import is seen');
   const specs = (src: string): string => parse(src).map((d) => `${d.spec}${d.typeOnly ? ':type' : ''}`).join(' ');
@@ -79,6 +79,8 @@ const rules: Rule[] = [
   { dir: 'cards', noObsidian: true, forbid: ['view.ts', 'viewhost.ts', 'mapview', 'space', 'ui', 'obsidian', 'planner', 'board/view.ts', 'sprint/view.ts'] },
   // Shared UI helpers: no space, no cards, no view.
   { dir: 'ui', noObsidian: true, forbid: ['view.ts', 'viewhost.ts', 'mapview', 'space', 'cards', 'board', 'sprint', 'planner', 'obsidian'] },
+  // The vault side of links, pictures and attachments (S4): talks to the app only through the platform (core/platform.ts).
+  { dir: 'vault', noObsidian: true, forbid: ['view.ts', 'viewhost.ts', 'mapview', 'space', 'cards', 'ui', 'board', 'sprint', 'planner', 'obsidian'] },
   // The one grammar of links and cell marks: imports only itself and the two small helpers that know the cell marks' sizes.
   { dir: 'note/syntax', noObsidian: true, forbid: ['obsidian'], only: ['note/syntax', 'note/fill', 'note/tablesize'] },
 ];
@@ -165,7 +167,6 @@ const CALC = computeCalc();
 // The files that import 'obsidian' at run time. A new file is not allowed to; the list may only shrink: when a file
 // stops importing it, delete its line here (this test fails until you do), and never add one.
 const OBSIDIAN_RUNTIME = [
-  'src/obsidian/attach.ts',
   'src/obsidian/capture.ts',
   'src/obsidian/capturepanel.ts',
   'src/obsidian/clipboard-dump.ts',

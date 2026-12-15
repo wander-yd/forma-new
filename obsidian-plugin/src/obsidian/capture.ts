@@ -11,8 +11,9 @@ import { BranchItem } from '../branchpick';
 import { Captured, captureToFile, readBranches, undoCapture } from '../capture';
 import { ObsidianFiles } from './files';
 import type { MapStores } from '../store/registry';
-import { ObsidianAttachHost } from './attach';
-import { VaultPictures } from './pictures';
+import { attachHost } from '../vault/attachhost';
+import { VaultPictures } from '../vault/pictures';
+import { obsidianLinks, obsidianVault } from './vault';
 import { plainDialogs } from '../ui/dialogs';
 import { askLargeFiles } from '../ui/largefiles';
 import { saveAttachment } from '../attach/store';
@@ -124,13 +125,14 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     return true;
   };
   // Pictures and files in the text (📷 🖼 📎, a pasted screenshot): saved in the attachment folder, next to the master map's own place.
-  const pictures = new VaultPictures(app, () => path);
-  const attachHost = new ObsidianAttachHost(app);
+  const vaultPlatform = { files, vault: obsidianVault(app), links: obsidianLinks(app, () => null) };
+  const pictures = new VaultPictures(vaultPlatform, () => path);
+  const attachTarget = attachHost(vaultPlatform);
   const say = (m: string): void => { new Notice(m); };
   const svc: AttachServices = {
     state: () => (path.endsWith('.xmind') ? 'xmind' : 'ok'),
     save: async (name, bytes) => {
-      const saved = await saveAttachment({ host: attachHost, files }, name, bytes, path);
+      const saved = await saveAttachment({ host: attachTarget, files }, name, bytes, path);
       pictures.remember(saved.path);
       return saved;
     },

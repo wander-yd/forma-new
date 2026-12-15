@@ -42,12 +42,45 @@ export interface Dialogs {
 export interface LinkTarget { path: string; anchor?: string }
 
 export interface Links {
-  /** Open the file (and the place in it) a link names. `newTab` keeps the current screen. */
+  /** Open the file (and the place in it: the id of a note or Node) a link names. `newTab` keeps the current screen. */
   open(target: LinkTarget, newTab?: boolean): void;
+  /** Open what link text like "Plan", "folder/Plan.pdf" or "Plan#Heading" names, as seen from `from` (the app's own rule). */
+  follow(link: string, from: string, newTab?: boolean): void;
   /** The file a link text like "Plan" or "folder/Plan" names, as seen from `from`; null when none. */
   resolve(text: string, from: string): string | null;
   /** The shortest link text for `path`, as seen from `from`. */
   textFor(path: string, from: string): string;
+}
+
+/** A file of the vault (the folder of notes and pictures Forma works in). */
+export interface VaultFile {
+  path: string;
+  /** With the extension ("Plan.forma"). */
+  name: string;
+  /** Without it ("Plan"). */
+  basename: string;
+  /** Without the dot, as the app writes it ("forma"). */
+  extension: string;
+  /** Last change (ms since 1970) and size in bytes: together they say whether a file changed. */
+  mtime: number;
+  size: number;
+}
+
+/** What changed in the vault: a file came, went or was renamed, or the app's index of links caught up. */
+export type VaultEvent = 'create' | 'delete' | 'rename' | 'index';
+
+/** The set of files a map lives among, as links, pictures and attachments see it (file contents: `FormaPlatform.files`). */
+export interface Vault {
+  /** Every file. */
+  list(): VaultFile[];
+  /** The file at `path`, null when there is none. */
+  get(path: string): VaultFile | null;
+  /** An address a page can load the file from (an image or video tag), null when it has none. */
+  url(path: string): string | null;
+  /** A free path for a new attachment called `name` made from the file `from`: where the app keeps new attachments. */
+  attachmentPath(name: string, from: string): Promise<string>;
+  /** Tells `on` when the vault changes (`file` as it was named then, for create, delete and rename). Returns the way to stop. */
+  watch(on: (event: VaultEvent, file?: { name: string }) => void): () => void;
 }
 
 /** Saved settings (one JSON object, small). */
@@ -55,6 +88,9 @@ export interface Settings {
   load(): Promise<Record<string, unknown>>;
   save(data: Record<string, unknown>): Promise<void>;
 }
+
+/** The part of FormaPlatform that links, pictures and attachments use: the files' contents, the set of files, links. */
+export type VaultPlatform = Pick<FormaPlatform, 'files' | 'vault' | 'links'>;
 
 export interface FormaPlatform {
   files: Files;
@@ -66,5 +102,6 @@ export interface FormaPlatform {
   menu(items: MenuItem[], at: MenuPoint): void;
   dialogs: Dialogs;
   links: Links;
+  vault: Vault;
   settings: Settings;
 }

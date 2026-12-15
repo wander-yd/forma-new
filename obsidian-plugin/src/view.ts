@@ -33,10 +33,12 @@ import { AttachTool } from './mapview/attachtool';
 import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
 import { isCard } from './attach/card';
-import { ObsidianAttachHost } from './obsidian/attach';
+import { attachHost } from './vault/attachhost';
+import { obsidianLinks, obsidianVault } from './obsidian/vault';
+import type { VaultPlatform } from './core/platform';
 import { askLargeFiles } from './ui/largefiles';
 import { plainDialogs } from './ui/dialogs';
-import { VaultPictures } from './obsidian/pictures';
+import { VaultPictures } from './vault/pictures';
 import { PlayerLayer } from './mapview/playerlayer';
 import { pickBranch } from './mapview/branchpicker';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
@@ -57,7 +59,7 @@ import { FreeFiles } from './space/objects/files';
 import { NotePictures } from './mapview/notepictures';
 import { goesInNote } from './attach/intonote';
 import { PictureViewer } from './ui/pictureview';
-import { LinkFiles } from './obsidian/links';
+import { LinkFiles } from './vault/linkfiles';
 import { MapCapture, capture, uncapture } from './capture';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
@@ -102,6 +104,8 @@ export class XmindView extends FileView {
   /** The rectangle of a selection box being dragged (made when the view opens). */
   private selectBox: SelectBoxView | null = null;
   private files = new ObsidianFiles(this.app.vault);
+  /** What links, pictures and attachments need of the vault: the files, the set of them, links (core/platform.ts), here Obsidian's. */
+  private readonly vaultPlatform: VaultPlatform = { files: this.files, vault: obsidianVault(this.app), links: obsidianLinks(this.app, () => this.leaf) };
   /** The open file's document, undo and saving, shared by every view of the file (src/store/mapstore.ts). */
   private store: MapStore | null = null;
   /** The line at the top of a conflict copy, which is never saved (FS16). */
@@ -110,8 +114,8 @@ export class XmindView extends FileView {
   private toolbar: Toolbar | null = null;
   private pasteTool: PasteTool | null = null;
   private attachTool: AttachTool | null = null;
-  /** The pictures notes show: the vault's files (obsidian/pictures.ts). */
-  private pictures = new VaultPictures(this.app, () => this.file?.path ?? '');
+  /** The pictures notes show: the vault's files (vault/pictures.ts). */
+  private pictures = new VaultPictures(this.vaultPlatform, () => this.file?.path ?? '');
   /** Plays a note's video or audio over its card (mapview/playerlayer.ts). */
   private players = new PlayerLayer(this.contentEl, (t) => this.pictures.url(t));
   /** A note box opened as a sheet from the bottom of the view (phones, mapview/notepage.ts). */
@@ -141,8 +145,8 @@ export class XmindView extends FileView {
     },
   });
 
-  /** What this file needs of the vault for links: the other Forma files, the search of the Ctrl+K box (obsidian/links.ts). */
-  private readonly linkFiles = new LinkFiles(this.app as never, () => this.file?.path ?? '', () => this.host.doc?.sheets[0].rootTopic ?? null, (c) => this.host.clipboard.claimLine(c));
+  /** What this file needs of the vault for links: the other Forma files, the search of the Ctrl+K box (vault/linkfiles.ts). */
+  private readonly linkFiles = new LinkFiles(this.vaultPlatform, () => this.file?.path ?? '', () => this.host.doc?.sheets[0].rootTopic ?? null, (c) => this.host.clipboard.claimLine(c));
   /** Following and drawing links (space/links.ts); it asks this view for the map's size, the moving and the Obsidian glue. */
   private readonly links = new Links({
     files: this.linkFiles,
@@ -521,14 +525,12 @@ export class XmindView extends FileView {
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.pictures, (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); });
     this.notes.onBuilt = (note) => this.links.mark(note);
-    const vault = this.app.vault;
     this.register(() => window.clearTimeout(this.drawFrame));
-    // Only a picture going or moving can change what a note shows.
-    const isPicture = (f: { name: string }) => fileKind(f.name) === 'image';
-    this.registerEvent(vault.on('delete', (f) => { if (isPicture(f)) this.drawSoon(); }));
-    this.registerEvent(vault.on('rename', (f) => { if (isPicture(f)) this.drawSoon(); }));
-    this.registerEvent(vault.on('create', () => { if (this.pictures.missing.size > 0) this.drawSoon(); }));
-    this.registerEvent(this.app.metadataCache.on('resolved', () => { if (this.pictures.missing.size > 0) this.drawSoon(); }));
+    // Only a picture going or moving can change what a note shows; a file coming or the link index catching up, a picture it missed.
+    this.register(this.vaultPlatform.vault.watch((event, f) => {
+      if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) === 'image') this.drawSoon(); }
+      else if (this.pictures.missing.size > 0) this.drawSoon();
+    }));
   }
 
   private drawFrame = 0;
@@ -581,11 +583,11 @@ export class XmindView extends FileView {
     this.register(() => this.host.bus.clear());
     this.host.bus.on('command', (c) => this.run(c));
     this.pasteTool = new PasteTool(host);
-    const attachHost = new ObsidianAttachHost(this.app);
+    const attachTarget = attachHost(this.vaultPlatform);
     this.attachTool = new AttachTool(host, {
       state: () => (!this.file ? 'none' : this.file.extension === 'xmind' ? 'xmind' : 'ok'),
       save: async (name, bytes) => {
-        const saved = await saveAttachment({ host: attachHost, files: this.files }, name, bytes, this.file!.path);
+        const saved = await saveAttachment({ host: attachTarget, files: this.files }, name, bytes, this.file!.path);
         this.pictures.remember(saved.path);
         return saved;
       },
@@ -1061,11 +1063,11 @@ export class XmindView extends FileView {
     if (key === 'to-note') { this.notePictures.putIntoNote(id); return; }
     if (key === 'take-out') { this.host.finishEditing?.(true); this.notePictures.takeOut(id); return; }
     const target = this.freeFiles.targetOf(id);
-    const file = target ? this.pictures.file(target) : null;
-    if (!target || !file) { new Notice('Forma: the file is not in the vault.'); return; }
+    const path = target ? this.pictures.path(target) : null;
+    if (!target || !path) { new Notice('Forma: the file is not in the vault.'); return; }
     // A picture or PDF opens as a file; any other (a document, a video Obsidian cannot play) as Obsidian's own link does.
     if (isCard(target)) this.openInVault(target, true);
-    else void this.app.workspace.getLeaf('tab').openFile(file);
+    else this.vaultPlatform.links.open({ path }, true);
   }
 
   /**
@@ -1424,17 +1426,14 @@ export class XmindView extends FileView {
 
   /** Obsidian opens [link] (a note or file of the vault, relative to this map). */
   private openInVault(link: string, newTab: boolean): void {
-    const ws = (this.app as { workspace?: { openLinkText?: (link: string, from: string, newLeaf?: boolean) => unknown } }).workspace;
-    ws?.openLinkText?.(link, this.file?.path ?? '', newTab);
+    this.vaultPlatform.links.follow(link, this.file?.path ?? '', newTab);
   }
 
   /** Opens the Forma file [path] and shows its note [id] (in a new tab, or in this one). */
   private openForma(path: string, id: string, newTab: boolean): void {
-    const file = this.app.vault.getFileByPath(path);
-    if (!file) return;
+    if (!this.vaultPlatform.vault.get(path)) return;
     this.host.finishEditing?.(true);
-    const leaf = newTab ? this.app.workspace.getLeaf('tab') : this.leaf;
-    void leaf.openFile(file, { eState: { subpath: `#^${id}` } });
+    this.vaultPlatform.links.open({ path, anchor: id }, newTab);
   }
 
   /** Obsidian asks where in the file to look when it opens it from a link; the links (space/links.ts) show that note. */
