@@ -50,7 +50,7 @@ async function open(mobile) {
     : { viewport: { width: 1200, height: 800 } }));
   page.on('pageerror', (e) => fails.push(`${mobile ? 'phone' : 'desktop'} page error: ${e}`));
   // The timed parts (SMOKE_PERF=only) read the page's clock, so they sleep for real.
-  if (!process.env.SMOKE_REAL_TIME && process.env.SMOKE_PERF !== 'only') {
+  if (!process.env.SMOKE_REAL_TIME && process.env.SMOKE_PERF !== 'only' && !isWebkit) { // (WebKit sleeps for real: its rendering does not keep step with a page clock that jumps)
     // The plugin's own waits (double-click time, menu tap guard, 200 ms reveal...) run on a page clock that a wait moves ahead
     // instead of sleeping through: every timer due in that time fires in order, so the same events happen in the same order, in a fraction of the time.
     // SMOKE_REAL_TIME=1 sleeps for real (to debug).

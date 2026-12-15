@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
-import { launch } from './engine.mjs';
+import { isWebkit, launch } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'build', 'smoke');
@@ -22,7 +22,7 @@ const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 411, height: 917 }, isMobile: true, hasTouch: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
-if (!process.env.SMOKE_REAL_TIME) {
+if (!process.env.SMOKE_REAL_TIME && !isWebkit) { // (WebKit sleeps for real: its rendering does not keep step with a page clock that jumps)
   // The page's own waits (the harness's keyboard timing, the panel's timers) run on a page clock that is pumped forward while a
   // call is pending (page.evaluate and page.waitForTimeout; other Playwright calls run in real time), instead of sleeping through them. SMOKE_REAL_TIME=1 sleeps for real (to debug).
   await page.clock.install();

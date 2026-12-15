@@ -1,7 +1,8 @@
 // Which browser the smoke tests drive. Chromium by default; SMOKE_BROWSER=webkit runs the phone parts on Playwright's WebKit
 // (the engine under every browser on an iPhone), which finds drawing and input bugs Chromium hides (see src/note/css.test.ts).
 // WebKit has no CDP, so a part that sends touch with Chrome's Input.dispatchTouchEvent skips itself there (NeedsChromium);
-// the same part still runs on Chromium. PLAYWRIGHT_CHROMIUM=<path> uses a Chromium already on the machine.
+// the same part still runs on Chromium. WebKit also sleeps for real instead of moving a page clock ahead: with the clock, its rendering
+// (resize and layout callbacks) did not keep step and the Daywheel keyboard test failed with the app working (the same test passes in real time). PLAYWRIGHT_CHROMIUM=<path> uses a Chromium already on the machine.
 import { chromium, webkit } from 'playwright';
 
 export const isWebkit = process.env.SMOKE_BROWSER === 'webkit';
