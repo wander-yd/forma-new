@@ -151,7 +151,7 @@ export class NoteRenderer {
    * [plain]: the note measured as plain text, which places it (Box.anchor) and sizes its editor. [doc]: the view's
    * document (a map in a popout window is measured and drawn in that window).
    */
-  constructor(private plain: MeasureNote, private doc: () => Document = () => document) {}
+  constructor(private plain: MeasureNote, private doc: () => Document = () => activeDocument) {}
 
   /** Measures a note as drawn: the size of its HTML, the plain lines, and the plain size as its anchor. */
   readonly measure: MeasureNote = (text, customWidth, id) => {

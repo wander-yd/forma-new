@@ -77,7 +77,7 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
   if (o.marks?.length && !o.editing) drawMarks(g, b, o.marks);
   if (o.handle) {
     const c = handleAt(b);
-    const dot = document.createElementNS(SVG, 'circle');
+    const dot = activeDocument.createElementNS(SVG, 'circle');
     dot.dataset.forma = 'note-handle';
     dot.setAttribute('cx', `${c.x}`);
     dot.setAttribute('cy', `${c.y}`);
@@ -90,7 +90,7 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
   if (!o.grip) return;
   // The grip: a strip along the top edge; drag it to move the note.
   const gh = gripHeight(o.scale, o.mobile);
-  const grip = document.createElementNS(SVG, 'rect');
+  const grip = activeDocument.createElementNS(SVG, 'rect');
   grip.setAttribute('x', `${b.x}`);
   grip.setAttribute('y', `${b.y - gh}`);
   grip.setAttribute('width', `${b.w}`);
@@ -98,7 +98,7 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
   grip.setAttribute('fill', look.barFill);
   g.appendChild(grip);
   for (const dx of [-1, 0, 1]) {
-    const dot = document.createElementNS(SVG, 'circle');
+    const dot = activeDocument.createElementNS(SVG, 'circle');
     dot.setAttribute('cx', `${b.x + b.w / 2 + dx * 6 / o.scale}`);
     dot.setAttribute('cy', `${b.y - gh / 2}`);
     dot.setAttribute('r', `${1.5 / o.scale}`);
@@ -108,7 +108,7 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
   // Small left / right arrows at the bar's right end, like OneNote's.
   const u = 1 / o.scale, ay = b.y - gh / 2, ax = b.x + b.w - 12 * u;
   for (const [x, dir] of [[ax, -1], [ax + 7 * u, 1]] as const) {
-    const tri = document.createElementNS(SVG, 'path');
+    const tri = activeDocument.createElementNS(SVG, 'path');
     tri.setAttribute('d', `M${x - dir * 2 * u},${ay - 3 * u} L${x + dir * 2 * u},${ay} L${x - dir * 2 * u},${ay + 3 * u} Z`);
     tri.setAttribute('fill', 'var(--text-muted)');
     g.appendChild(tri);
@@ -120,11 +120,11 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
  * the text stay clear. It grows and shrinks with the map, like the note.
  */
 function drawProgress(g: SVGGElement, b: Box, p: { done: number; total: number }): void {
-  const mark = document.createElementNS(SVG, 'g');
+  const mark = activeDocument.createElementNS(SVG, 'g');
   mark.dataset.forma = 'note-progress';
   const label = `▦ ${p.done}/${p.total}`;
   const w = 12 + label.length * 6.4, h = 18, x = b.x + b.w + 6, y = b.y;
-  const pill = document.createElementNS(SVG, 'rect');
+  const pill = activeDocument.createElementNS(SVG, 'rect');
   pill.setAttribute('x', `${x}`);
   pill.setAttribute('y', `${y}`);
   pill.setAttribute('width', `${w}`);
@@ -133,7 +133,7 @@ function drawProgress(g: SVGGElement, b: Box, p: { done: number; total: number }
   pill.setAttribute('fill', p.done === p.total ? '#e3f4e8' : 'var(--background-secondary, #f2f2f2)');
   pill.setAttribute('stroke', p.done === p.total ? '#3a9b5c' : 'var(--background-modifier-border, #ccc)');
   mark.appendChild(pill);
-  const text = document.createElementNS(SVG, 'text');
+  const text = activeDocument.createElementNS(SVG, 'text');
   text.setAttribute('x', `${x + w / 2}`);
   text.setAttribute('y', `${y + h / 2 + 4}`);
   text.setAttribute('text-anchor', 'middle');
@@ -142,7 +142,7 @@ function drawProgress(g: SVGGElement, b: Box, p: { done: number; total: number }
   text.setAttribute('fill', 'var(--text-muted)');
   text.textContent = label;
   mark.appendChild(text);
-  const tip = document.createElementNS(SVG, 'title');
+  const tip = activeDocument.createElementNS(SVG, 'title');
   tip.textContent = `Kanban: ${p.done} of ${p.total} done when this became a note. Right-click > Turn into Kanban opens the board again.`;
   mark.appendChild(tip);
   g.appendChild(mark);
@@ -159,10 +159,10 @@ function drawMarks(g: SVGGElement, b: Box, marks: LineMark[]): void {
   const r = 2.7, cx = b.x + NOTE.padX / 2 - 0.3;
   for (const m of marks) {
     const cy = b.y + NOTE.padY + m.y + m.h / 2;
-    const dot = document.createElementNS(SVG, 'g');
+    const dot = activeDocument.createElementNS(SVG, 'g');
     dot.dataset.forma = 'line-mark';
     dot.dataset.status = m.status;
-    const ring = document.createElementNS(SVG, 'circle');
+    const ring = activeDocument.createElementNS(SVG, 'circle');
     ring.setAttribute('cx', `${cx}`);
     ring.setAttribute('cy', `${cy}`);
     ring.setAttribute('r', `${r}`);
@@ -172,12 +172,12 @@ function drawMarks(g: SVGGElement, b: Box, marks: LineMark[]): void {
     dot.appendChild(ring);
     if (m.status === 'wip') {
       // The left half filled.
-      const half = document.createElementNS(SVG, 'path');
+      const half = activeDocument.createElementNS(SVG, 'path');
       half.setAttribute('d', `M${cx},${cy - r} A${r},${r} 0 0 0 ${cx},${cy + r} Z`);
       half.setAttribute('fill', MARK_COLOURS.wip);
       dot.appendChild(half);
     }
-    const tip = document.createElementNS(SVG, 'title');
+    const tip = activeDocument.createElementNS(SVG, 'title');
     tip.textContent = m.status === 'done' ? 'Done' : m.status === 'wip' ? 'WIP' : 'Backlog';
     dot.appendChild(tip);
     g.appendChild(dot);

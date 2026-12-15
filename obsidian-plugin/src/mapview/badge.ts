@@ -9,10 +9,10 @@ export const DONE_COLOUR = '#2e9d5b';
 
 /** The badge for [status] centred at ([cx], [cy]). */
 export function statusBadge(status: 'wip' | 'done', cx: number, cy: number): SVGGElement {
-  const g = document.createElementNS(SVG, 'g');
+  const g = activeDocument.createElementNS(SVG, 'g');
   g.dataset.badge = status;
   g.setAttribute('pointer-events', 'none');
-  const dot = document.createElementNS(SVG, 'circle');
+  const dot = activeDocument.createElementNS(SVG, 'circle');
   dot.setAttribute('cx', `${cx}`);
   dot.setAttribute('cy', `${cy}`);
   dot.setAttribute('r', `${BADGE_R}`);
@@ -21,7 +21,7 @@ export function statusBadge(status: 'wip' | 'done', cx: number, cy: number): SVG
     dot.setAttribute('stroke', 'var(--background-primary)');
     dot.setAttribute('stroke-width', '1');
     g.appendChild(dot);
-    const tick = document.createElementNS(SVG, 'path');
+    const tick = activeDocument.createElementNS(SVG, 'path');
     tick.setAttribute('d', `M${cx - 3},${cy} L${cx - 0.8},${cy + 2.4} L${cx + 3.2},${cy - 2.4}`);
     tick.setAttribute('fill', 'none');
     tick.setAttribute('stroke', '#fff');
@@ -40,10 +40,10 @@ export function statusBadge(status: 'wip' | 'done', cx: number, cy: number): SVG
 
 /** The grey "Ref" mark on a Reference Node (Kanban PR 4): text, not a status, so it never reads as a task. */
 export function refBadge(cx: number, cy: number): SVGGElement {
-  const g = document.createElementNS(SVG, 'g');
+  const g = activeDocument.createElementNS(SVG, 'g');
   g.dataset.badge = 'ref';
   g.setAttribute('pointer-events', 'none');
-  const box = document.createElementNS(SVG, 'rect');
+  const box = activeDocument.createElementNS(SVG, 'rect');
   box.setAttribute('x', `${cx - 9}`);
   box.setAttribute('y', `${cy - 6}`);
   box.setAttribute('width', '18');
@@ -53,7 +53,7 @@ export function refBadge(cx: number, cy: number): SVGGElement {
   box.setAttribute('stroke', 'var(--background-primary)');
   box.setAttribute('stroke-width', '1');
   g.appendChild(box);
-  const t = document.createElementNS(SVG, 'text');
+  const t = activeDocument.createElementNS(SVG, 'text');
   t.setAttribute('x', `${cx}`);
   t.setAttribute('y', `${cy + 3}`);
   t.setAttribute('text-anchor', 'middle');
@@ -70,10 +70,10 @@ export const PRIORITY_COLOURS = { 1: '#e5484d', 2: '#e8912d', 3: '#3b82f6' } as 
 
 /** XMind-style priority marker: a coloured disc with its number, centred at ([cx], [cy]). */
 export function priorityBadge(priority: 1 | 2 | 3, cx: number, cy: number): SVGGElement {
-  const g = document.createElementNS(SVG, 'g');
+  const g = activeDocument.createElementNS(SVG, 'g');
   g.dataset.priority = `${priority}`;
   g.setAttribute('pointer-events', 'none');
-  const dot = document.createElementNS(SVG, 'circle');
+  const dot = activeDocument.createElementNS(SVG, 'circle');
   dot.setAttribute('cx', `${cx}`);
   dot.setAttribute('cy', `${cy}`);
   dot.setAttribute('r', `${BADGE_R}`);
@@ -81,7 +81,7 @@ export function priorityBadge(priority: 1 | 2 | 3, cx: number, cy: number): SVGG
   dot.setAttribute('stroke', 'var(--background-primary)');
   dot.setAttribute('stroke-width', '1');
   g.appendChild(dot);
-  const n = document.createElementNS(SVG, 'text');
+  const n = activeDocument.createElementNS(SVG, 'text');
   n.setAttribute('x', `${cx}`);
   n.setAttribute('y', `${cy + 3.5}`);
   n.setAttribute('text-anchor', 'middle');
@@ -96,22 +96,22 @@ export function priorityBadge(priority: 1 | 2 | 3, cx: number, cy: number): SVGG
 
 /** The pin on a Node that is in a Sprint (src/sprint/model.ts): a small teardrop with a white dot, centred at ([cx], [cy]). */
 export function pinBadge(cx: number, cy: number): SVGGElement {
-  const g = document.createElementNS(SVG, 'g');
+  const g = activeDocument.createElementNS(SVG, 'g');
   g.dataset.pin = 'sprint';
   g.setAttribute('pointer-events', 'none');
-  const drop = document.createElementNS(SVG, 'path');
+  const drop = activeDocument.createElementNS(SVG, 'path');
   drop.setAttribute('d', `M${cx},${cy + 7} C${cx - 7},${cy} ${cx - 6},${cy - 7} ${cx},${cy - 7} C${cx + 6},${cy - 7} ${cx + 7},${cy} ${cx},${cy + 7} Z`);
   drop.setAttribute('fill', 'var(--interactive-accent)');
   drop.setAttribute('stroke', 'var(--background-primary)');
   drop.setAttribute('stroke-width', '1');
   g.appendChild(drop);
-  const dot = document.createElementNS(SVG, 'circle');
+  const dot = activeDocument.createElementNS(SVG, 'circle');
   dot.setAttribute('cx', `${cx}`);
   dot.setAttribute('cy', `${cy - 1.5}`);
   dot.setAttribute('r', '2');
   dot.setAttribute('fill', '#fff');
   g.appendChild(dot);
-  const tip = document.createElementNS(SVG, 'title');
+  const tip = activeDocument.createElementNS(SVG, 'title');
   tip.textContent = 'In a Sprint';
   g.appendChild(tip);
   return g;

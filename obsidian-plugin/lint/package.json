@@ -1,0 +1,11 @@
+{
+  "name": "forma-lint",
+  "private": true,
+  "description": "Lint tools kept apart: the plugin's own TypeScript 7 has no JS API, and eslint-plugin-obsidianmd needs one.",
+  "devDependencies": {
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "^0.6.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.35.1"
+  }
+}

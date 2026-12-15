@@ -20,7 +20,7 @@ import { SaveQueue } from './files';
   // a failure is reported once and the next save still runs
   q.add(async () => { throw new Error('disk full'); });
   q.add(job(4, 1));
-  q.add(async () => { throw 'odd'; }); // eslint-disable-line no-throw-literal
+  q.add(async () => { throw 'odd'; });
   await q.idle();
   assert.deepEqual(errors, ['disk full', 'odd']);
   assert.deepEqual(done, [1, 2, 3, 4]);

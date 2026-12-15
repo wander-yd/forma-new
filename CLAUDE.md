@@ -40,11 +40,12 @@ Run everything from `obsidian-plugin/`. Node 22.
 |---|---|
 | Install | `npm ci` |
 | Type check | `npx tsc --noEmit` (alias `npm run typecheck`) |
+| Lint | `npm run lint` (Obsidian plugin rules, config in `lint/`; it installs its own TypeScript 5 because the plugin's TypeScript 7 has no JS API) |
 | Unit tests | `npm test` (esbuild bundle, then `node build/test.cjs`; tests are found automatically: any `src/**/*.test.ts`, no list to edit; `obsidian-plugin/test-floor.json` fails the build if the count drops) |
 | Smoke (browser, Playwright, parallel) | `npm run smoke`. Serial: `npm run smoke:serial`. First time: `npx playwright install chromium` |
 | Build | `npm run build` (produces `main.js`) |
 
-CI (`.github/workflows/check.yml`) runs type check, `npm test`, the cache check and smoke on every push that touches `obsidian-plugin/`. Roughly 2 minutes.
+CI (`.github/workflows/check.yml`) runs type check, lint, `npm test`, the cache check and smoke on every push that touches `obsidian-plugin/`. Roughly 2 minutes.
 
 **Release (done by the release thread, see rule 6):** change `version` in **both** `obsidian-plugin/manifest.json` and the root `manifest.json` (they must match, or the release job fails), and keep `obsidian-plugin/package.json` in step. When that lands on `main`, `.github/workflows/release.yml` runs smoke and build, then publishes a GitHub release named by the version. BRAT picks it up. Current version is in `obsidian-plugin/manifest.json`.
 

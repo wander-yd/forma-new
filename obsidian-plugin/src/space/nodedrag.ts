@@ -90,26 +90,26 @@ export class NodeDrag {
         world.querySelectorAll(`[data-id="${x}"]`).forEach((n) => ((n as SVGElement).style.opacity = '0.3'));
       }
     }
-    const overlay = document.createElementNS(SVG, 'g');
+    const overlay = activeDocument.createElementNS(SVG, 'g');
     overlay.classList.add('xmind-drag');
     overlay.style.pointerEvents = 'none';
     // Xmind's indicator: a blue line from the new parent to a 50×18 block
     // where the topic would sit, like a placeholder child.
-    const link = document.createElementNS(SVG, 'path');
+    const link = activeDocument.createElementNS(SVG, 'path');
     link.classList.add('xmind-drop-line');
     link.setAttribute('fill', 'none');
     link.setAttribute('stroke', DRAG_COLOUR);
     link.setAttribute('stroke-width', '2');
     link.style.display = 'none';
     overlay.appendChild(link);
-    const marker = document.createElementNS(SVG, 'rect');
+    const marker = activeDocument.createElementNS(SVG, 'rect');
     marker.classList.add('xmind-drop-marker');
     marker.setAttribute('rx', '4');
     marker.setAttribute('fill', DRAG_COLOUR);
     marker.style.display = 'none';
     overlay.appendChild(marker);
     // One preview per moving topic, all in one group that follows the finger.
-    const ghosts = document.createElementNS(SVG, 'g');
+    const ghosts = activeDocument.createElementNS(SVG, 'g');
     for (const top of ids) {
       const g = world.querySelector(`g[data-id="${top}"]`);
       if (!g) continue;

@@ -260,7 +260,7 @@ export class Links {
     const done = (): void => r.remove();
     const anim = typeof r.animate === 'function' ? r.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1100, easing: 'ease-out' }) : null;
     if (anim) anim.onfinish = done;
-    else setTimeout(done, 1100);
+    else window.setTimeout(done, 1100);
   }
 
   // ------------------------------------------------------------ looks
@@ -292,7 +292,8 @@ export class Links {
 
   /** A link to another Forma file under the mouse: its hover text is the title there, read when the mouse gets to it (the file is read once per version). */
   hover(e: MouseEvent): void {
-    const a = e.target instanceof Element ? e.target.closest<HTMLElement>('a.fn-wiki') : null;
+    const t = e.target as Node | null;
+    const a = t?.instanceOf(Element) ? t.closest<HTMLElement>('a.fn-wiki') : null;
     if (!a) return;
     const parts = parseWiki(wikiOf(a.getAttribute('data-href') ?? '') ?? '');
     if (parts.id === null || this.namesThisFile(parts)) return;
