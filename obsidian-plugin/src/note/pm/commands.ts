@@ -67,6 +67,7 @@ const SRC_FOR = (style: Style, ord: number | undefined, head: string): BlockSrc 
 
 /** A bullet to-do that shows its bullet (stored as "• [ ] "). */
 export const DOT_SRC: BlockSrc = SRC_FOR('bullet', undefined, '• ');
+const hasDot = (n: Node): boolean => n.attrs.checked !== null && (n.attrs.src as BlockSrc | null)?.head?.trim() === '•';
 
 // ------------------------------------------------------------------ depth
 
@@ -170,7 +171,7 @@ const enterInItem: Command = (state, dispatch) => {
   if (dispatch) {
     const tr = state.tr;
     if (!state.selection.empty) tr.deleteSelection();
-    const attrs = { style: item.attrs.style, depth: item.attrs.depth, checked: item.attrs.checked === null ? null : false, src: null };
+    const attrs = { style: item.attrs.style, depth: item.attrs.depth, checked: item.attrs.checked === null ? null : false, src: hasDot(item) ? DOT_SRC : null };
     const at = tr.selection.$from;
     // At the item's start: a new empty item above, and this one stays as it is (a ticked to-do stays ticked).
     if (at.parentOffset === 0) tr.insert(at.before(), nodes.item.create(attrs));

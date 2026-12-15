@@ -248,8 +248,14 @@ function type(e: Ed, s: string): Ed {
   e = type(e, '1. [] call');
   assert.equal(text(e), '1. [ ] call', 'typing "1. [] " makes a numbered to-do');
   assert.equal(dotOf(e), true, 'the number shows in front of the box');
+  e = ed('‸');
+  e = type(e, '- [] a');
+  e = press(e, enter);
+  e = type(e, 'b');
+  assert.equal(text(e), '• [ ] a\n• [ ] b', 'Enter after a bullet to-do makes another with its bullet');
   const back = textOf(docFromText('• [ ] call').doc);
   assert.equal(back, '• [ ] call', 'a bullet to-do reads back as it was written');
+  assert.equal(todoMarked(blocksOf(docFromText('• [ ] call').doc), 0, [null]), true, 'a bullet to-do read from a file shows its bullet');
   assert.equal(todoMarked(blocksOf(docFromText('- [ ] call').doc), 0, [null]), false, 'an old "- [ ]" to-do keeps its box alone');
 }
 {
