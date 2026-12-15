@@ -10,6 +10,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-09: New maps are `.forma` (an Xmind-style zip plus `forma.json`). Convert to `.forma` writes a verified copy and leaves the original untouched.
 - 2026-12-11: The product word is "Forma space" (not canvas or board). Keep UI words few; only add terms the UI needs.
 - 2026-12-11: The logo is black and white blocks.
+- 2026-12-16: Direction (owner, from [research/architecture-routes.md](research/architecture-routes.md)): the Obsidian plugin stays the main product, and a web version (a second shell around the same core, opening the same `.forma` files) is built as a trial to check speed and the phone. Whether to make an installed app (Capacitor, Tauri or Electron) is decided after the trial. Not chosen: plugin only; a full standalone app now. The trial still needs its own plan and go.
 
 ## Notes, paste and convert
 
