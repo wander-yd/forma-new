@@ -195,7 +195,9 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (rowY) box.rowY = rowY;
     if (tableTitle) box.tableTitle = true;
     if (cw !== undefined) box.customWidth = cw;
+    const first = boxes.length;
     boxes.push(box);
+    const startY = nextY;
     let centre: number;
     if (kids.length === 0) {
       box.y = nextY;
@@ -205,6 +207,14 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
       const centres = kids.map((k) => place(k, depth + 1, x + w + H_GAP, t.id));
       centre = (centres[0] + centres[centres.length - 1]) / 2;
       box.y = centre - h / 2;
+      // A tall parent (a table) with short children is centred on them, so its top can rise above where this branch
+      // starts and land on the Node before it: move the parent and its whole subtree down together.
+      if (box.y < startY) {
+        const dy = startY - box.y;
+        for (let i = first; i < boxes.length; i++) boxes[i].y += dy;
+        nextY += dy;
+        centre += dy;
+      }
       // A tall parent must not overlap what comes after it.
       nextY = Math.max(nextY, box.y + h + V_GAP);
     }
