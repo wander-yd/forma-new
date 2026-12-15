@@ -6,10 +6,12 @@
 import { type RawTopic, type RawSheet, attached, detachedOf } from '../xmind';
 import { isNoteAt, noteText } from '../note';
 import { plainTitle } from '../note/wikilink';
-import { type Status, TASK_KEY, isLeafTask, isReference, progressOf, rolledStatus, taskOf } from '../board/model';
+import { type Status, TASK_KEY, isLeafTask, isReference, isTaskChild, progressOf, rolledStatus, taskOf } from '../board/model';
+import { type Display, splitDone } from '../board/display';
 import { type Priority, priorityOf } from '../board/priority';
 import { type Sprint, openSprints, pinMap, sprintOf } from './model';
 import { isSprintBox } from '../sprintboxkey';
+import { hasFileKey } from '../filekey';
 import { type KeptLine, keptOf } from '../note/keep';
 
 export interface SprintCard {
@@ -33,6 +35,19 @@ export interface SprintCard {
    * keeps (id, title, task fields), not a Node of the tree, and this is that record. Ending a Sprint writes back to it.
    */
   folded?: KeptLine;
+  /** Its tasks, in map order (Reference and hidden ones left out). Only the cards of a Sprint list them: a card to add has none. */
+  subs: SprintSub[];
+}
+
+/** A task under a card (a child Node of it, at any depth), as the card lists it. */
+export interface SprintSub {
+  id: string;
+  title: string;
+  /** Rolled up from its own tasks when it has some. */
+  status: Status;
+  /** No tasks of its own listed: it takes a tick. */
+  leaf: boolean;
+  subs: SprintSub[];
 }
 
 export type SprintColumns = Record<Status, SprintCard[]>;
@@ -44,7 +59,7 @@ interface Visit { topic: RawTopic; above: RawTopic[]; order: number }
 function visits(root: RawTopic): Visit[] {
   const out: Visit[] = [];
   const walk = (t: RawTopic, above: RawTopic[]): void => {
-    if (isReference(t) || isSprintBox(t)) return;
+    if (isReference(t) || isSprintBox(t) || hasFileKey(t)) return;
     out.push({ topic: t, above, order: out.length });
     for (const c of attached(t)) walk(c, [...above, t]);
   };
@@ -69,7 +84,18 @@ function foldedCards(root: RawTopic, v: Visit, id: string): SprintCard[] {
   return out;
 }
 
-const cardOf = (root: RawTopic, v: Visit): SprintCard => {
+/**
+ * The tasks under [t]: its child Nodes that count as tasks (as the in-place board lists them; a note box or Sprint box is none), each
+ * with its own. A task with none listed has the tick, even when it has hidden ones: its status is then set by hand.
+ */
+function subsOf(root: RawTopic, t: RawTopic): SprintSub[] {
+  return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden && !isNoteAt(root, c.id) && !isSprintBox(c)).map((c) => {
+    const subs = subsOf(root, c);
+    return { id: c.id, title: plainTitle(noteText(c).split('\n')[0]) || 'Untitled', status: rolledStatus(c), leaf: subs.length === 0, subs };
+  });
+}
+
+const cardOf = (root: RawTopic, v: Visit, withSubs = false): SprintCard => {
   const area = v.above[0] ?? (attached(root).includes(v.topic) ? v.topic : null);
   const t = v.topic;
   return {
@@ -82,6 +108,7 @@ const cardOf = (root: RawTopic, v: Visit): SprintCard => {
     status: rolledStatus(t),
     progress: progressOf(t),
     carried: typeof taskOf(t).carried === 'number' ? (taskOf(t).carried as number) : 0,
+    subs: withSubs ? subsOf(root, t) : [],
   };
 };
 
@@ -106,7 +133,7 @@ function sprintVisits(sheet: RawSheet, id: string): { card: SprintCard; order: n
     }
     if (mine) {
       covered.add(v.topic);
-      out.push({ card: cardOf(root, v), order: v.order });
+      out.push({ card: cardOf(root, v, true), order: v.order });
       continue;
     }
     // A note this Node was folded into: what it keeps for Nodes pinned to this Sprint still counts, as cards.
@@ -126,6 +153,32 @@ export function sprintColumns(sheet: RawSheet, id: string): SprintColumns {
   if (!openSprints(sheet).some((s) => s.id === id)) return columns;
   for (const { card } of sprintVisits(sheet, id)) columns[card.status].push(card);
   return columns;
+}
+
+/** One line under a card: a task, or the "N done" line that holds the done ones of a list. */
+export type SubRow =
+  | { kind: 'sub'; sub: SprintSub; depth: number; /** It has tasks of its own: an arrow. */ arrow: boolean; /** Its tasks show. */ open: boolean }
+  | { kind: 'done'; /** The id of the card or task whose list it ends. */ parent: string; count: number; unfolded: boolean; depth: number };
+
+/**
+ * What a card draws under its title, as lines to draw in order. As on the board, everything is open unless folded by hand
+ * ([expanded]: id to open or closed, this session), and the done tasks of a list fold into one "N done" line, open as
+ * [display].doneOpen says, unless [display].showDone.
+ */
+export function subRows(subs: SprintSub[], parent: string, display: Display, expanded: ReadonlyMap<string, boolean>, depth = 0): SubRow[] {
+  const { shown, done, unfolded } = splitDone(display, parent, subs, (s) => s.status === 'done');
+  const rows: SubRow[] = [];
+  const draw = (s: SprintSub): void => {
+    const open = s.subs.length > 0 && (expanded.get(s.id) ?? true);
+    rows.push({ kind: 'sub', sub: s, depth, arrow: s.subs.length > 0, open });
+    if (open) rows.push(...subRows(s.subs, s.id, display, expanded, depth + 1));
+  };
+  shown.forEach(draw);
+  if (done.length) {
+    rows.push({ kind: 'done', parent, count: done.length, unfolded, depth });
+    if (unfolded) done.forEach(draw);
+  }
+  return rows;
 }
 
 /** One row of a Sprint box with rows by area: a main branch (areaId null: the floating Nodes) and its cards by column. */

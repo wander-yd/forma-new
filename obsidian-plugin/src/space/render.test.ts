@@ -13,6 +13,7 @@ import { ViewHost } from '../viewhost';
 import { CornerPins } from './pins';
 import { Measuring, type MeasureSurface } from './measure';
 import { MapRender, type RenderSurface } from './render';
+import { BRANCH_COLOURS, branchColour } from '../core/colours';
 import { NoteBoxes, type NoteBoxSurface, type NoteLook } from './objects/notes';
 import type { SpaceObject } from './objects/object';
 import { SpaceObjects } from './objects/registry';
@@ -136,6 +137,9 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
 
 // ---------------------------------------------------------------- drawing
 
+/** How many places link to each box (what the view's backlinks say). */
+const linked = new Map<string, number>();
+
 interface Stand { render: MapRender; host: ViewHost; world: Node; viewport: Viewport; log: string[]; looks: Map<string, NoteLook>; doc: XmindDoc; set(over: Partial<RenderSurface>): void }
 
 /** [note]: what the note box is told of its surroundings; [panel]: one more kind of space object, asked first. */
@@ -174,7 +178,9 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
       refBadge: () => new Node('ref') as unknown as SVGGElement,
       priorityBadge: () => new Node('priority') as unknown as SVGGElement,
       pinBadge: () => new Node('pin') as unknown as SVGGElement,
+      linkBadge: (count, id) => new Node(`link-${id}-${count}`) as unknown as SVGGElement,
     },
+    linkCounts: () => linked,
     pins: new CornerPins(),
     editing: () => ({ preview } as never),
     page: page as unknown as Pick<Document, 'createElementNS'>,
@@ -201,6 +207,25 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
     ...over,
   };
   return { render: new MapRender(surface), host, world, viewport, log, looks, doc, set: (o) => Object.assign(surface, o) };
+}
+
+// Branches of a floating Node take their own colours, like the lanes of a board made from it (core/colours.ts).
+{
+  const s = stand();
+  (s.doc.sheets[0].rootTopic.children!.detached as unknown[]).push({ id: 'f', title: 'Float', position: { x: 600, y: 0 }, children: { attached: [
+    { id: 'f1', title: 'One', children: { attached: [{ id: 'f11', title: 'Deep' }] } },
+    { id: 'f2', title: 'Two' },
+  ] } } as never);
+  s.host.open(s.doc);
+  s.render.draw();
+  const lineTo = (id: string) => s.world.children.find((c) => c.tag === 'path' && c.dataset.id === id)!;
+  assert.equal(lineTo('f1').attrs.stroke, BRANCH_COLOURS[0], 'the first branch of a floating Node has the first colour');
+  assert.equal(lineTo('f2').attrs.stroke, BRANCH_COLOURS[1], 'the second branch has the second');
+  assert.equal(lineTo('f11').attrs.stroke, BRANCH_COLOURS[0], 'a sub-Node keeps its branch colour');
+  assert.equal(lineTo('a').attrs.stroke, BRANCH_COLOURS[0], 'main branches are not shifted by a floating Node');
+  assert.equal(lineTo('b').attrs.stroke, BRANCH_COLOURS[1]);
+  assert.equal(s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'f')!.children[0].attrs.stroke, BRANCH_COLOURS[1], 'a floating Node counts among the floating ones (the note box is the first)');
+  assert.equal(branchColour(BRANCH_COLOURS.length), BRANCH_COLOURS[0], 'the palette wraps');
 }
 
 // A first draw: lines first, then one group per box; the file is fitted; what follows a redraw is told once, last.
@@ -246,6 +271,22 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   s.render.draw();
   assert.deepEqual(s.viewport.pan, before);
   assert.equal(s.world.children.length, kids.length);
+}
+
+// Who links to a box: a count on it, on a note at its top right, on an attached Node at its bottom; none zoomed far out.
+{
+  linked.clear();
+  linked.set('a1', 2);
+  linked.set('n', 1);
+  const s = stand();
+  s.render.draw();
+  const tags = (id: string) => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === id)!.children.map((c) => c.tag);
+  assert.ok(tags('a1').includes('link-a1-2') && tags('n').includes('link-n-1'), 'a count on what is linked');
+  assert.ok(!tags('a').some((t) => t.startsWith('link-')), 'nothing on what is not');
+  s.viewport.jumpTo({ tx: 0, ty: 0, scale: 0.2 });
+  s.render.draw();
+  assert.ok(!tags('a1').some((t) => t.startsWith('link-')), 'zoomed far out: no counts');
+  linked.clear();
 }
 
 // A formatted title is drawn in pieces: bold and italic by weight and style, strike and underline by decoration, a
@@ -378,9 +419,9 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   const code = (p: string): string => readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 
   // The map is drawn in src/space/render.ts: the view makes no SVG element and has no part of the drawing.
-  const view = code('src/view.ts');
+  const view = code('src/mapscreen.ts') + code('src/view.ts'); // the map screen and its Obsidian shell (S5)
   for (const drawn of [/createElementNS\([^)]*'(?:path|rect|text|circle)'/, /\bfoldButton\b/, /\bbadgeMap\b/, /\bpriorityMap\b/, /\bpinMap\b/, /\btypedNoteMeasure\b/, /\bwrapLines\b/, /\bthis\.boxes\s*=(?!=)/]) {
-    assert.ok(!drawn.test(view), `src/view.ts has ${drawn}: that is src/space/render.ts or measure.ts`);
+    assert.ok(!drawn.test(view), `the map screen (src/mapscreen.ts, src/view.ts) has ${drawn}: that is src/space/render.ts or measure.ts`);
   }
   // Drawing never writes the file (it sets the host's selection, and puts the typed text in for the layout only), never waits, never moves the map by itself (the first fit asks the
   // viewport), and knows nothing of Obsidian, the window or the page it is shown in.

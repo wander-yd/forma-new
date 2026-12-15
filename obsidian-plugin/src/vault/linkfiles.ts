@@ -1,51 +1,85 @@
 // What the open Forma file needs of the vault to follow and make links to notes: which file a link names, the places
 // of the other Forma files (read once per version of a file, linkindex.ts), the search list of the Ctrl+K box and
 // finding a note again by its id. Design 2026-12-14, docs/design/internal-links.md. The vault is reached through the
-// small shapes below, so the smoke test's stand-in can serve them.
+// platform (core/platform.ts), so any app can serve it (S4 of the standalone plan).
 
 import { MAP_EXTENSIONS } from '../forma';
-import { FormaIndex, LinkHit, LinkPlace, LinkSource, hitsFor, placesIn } from '../note/linkindex';
+import type { VaultFile, VaultPlatform } from '../core/platform';
+import { randomId } from '../core/ids';
+import type { Others, NoteRef } from '../note/backlinks';
+import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, hitsFor, placesIn } from '../note/linkindex';
+import { newLineId } from '../note/syntax/lineid';
+import type { SearchEntry } from '../search/entries';
+import { SearchIndex } from '../search/index';
 import { WikiParts, parseWiki } from '../note/wikilink';
 import type { RawTopic } from '../xmind';
 
-interface FileLike { path: string; extension: string; basename: string; stat: { mtime: number; size: number } }
-
-export interface LinkApp {
-  vault: { getFiles(): FileLike[]; getFileByPath(path: string): unknown; readBinary(f: never): Promise<ArrayBuffer> };
-  metadataCache: {
-    getFirstLinkpathDest?(link: string, from: string): FileLike | null;
-    fileToLinktext?(file: never, from: string, omitExtension?: boolean): string;
-  };
-}
+/** A file as a link sees it. */
+type FileLike = VaultFile;
 
 const isForma = (f: { extension: string }): boolean => MAP_EXTENSIONS.includes(f.extension.toLowerCase());
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
 export class LinkFiles implements LinkSource {
   private readonly index: FormaIndex;
+  private readonly searchIndex: SearchIndex;
 
   /** [own]: the open file's path; [sheet]: its root topic as it is now (null when nothing is open). */
-  constructor(private readonly app: LinkApp, private readonly own: () => string, private readonly sheet: () => RawTopic | null) {
-    this.index = new FormaIndex({
-      files: () => this.app.vault.getFiles().filter(isForma).map((f) => ({ path: f.path, mtime: f.stat.mtime, size: f.stat.size })),
-      read: async (path) => new Uint8Array(await this.app.vault.readBinary(this.app.vault.getFileByPath(path) as never)),
-    });
+  constructor(
+    private readonly platform: VaultPlatform,
+    private readonly own: () => string,
+    private readonly sheet: () => RawTopic | null,
+    /** Writes the id into the line of a link that was just made to it (the view does: the note may be open in an editor). */
+    private readonly claimLine: (c: LineClaim) => void = () => undefined,
+  ) {
+    const source = {
+      files: () => this.platform.vault.list(MAP_EXTENSIONS).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
+      read: (path: string) => this.platform.files.readBytes(path),
+    };
+    this.index = new FormaIndex(source);
+    this.searchIndex = new SearchIndex(source);
+  }
+
+  /** What the search finds in the other Forma files (read once per version of a file, search/index.ts). */
+  searchEntries(): Promise<{ path: string; entries: SearchEntry[] }[]> {
+    return this.searchIndex.all(this.own());
   }
 
   /** The file a link names (Obsidian's own rule: the nearest of that name, or the path), null when there is none. */
   resolve(parts: WikiParts): FileLike | null {
     if (parts.file === '') return null;
-    return this.app.metadataCache.getFirstLinkpathDest?.(parts.file, this.own()) ?? null;
+    const path = this.platform.links.resolve(parts.file, this.own());
+    return path === null ? null : this.platform.vault.get(path);
+  }
+
+  /** The path of the file the name [name] ("Trip.forma" or a path) means in a link of the file [from]; null when there is none. */
+  resolvePath(name: string, from: string): string | null {
+    return this.platform.links.resolve(name, from);
+  }
+
+  /**
+   * What is known of the other files, to find who links to the open one (note/backlinks.ts): the links of the other Forma
+   * files (read once per version of a file) and those of Obsidian notes that point at a place ([[File.forma#^id]]),
+   * from Obsidian's own link index.
+   */
+  async backlinkSources(): Promise<Others> {
+    const forma = await this.index.allRefs(this.own());
+    const notes: NoteRef[] = [];
+    for (const l of this.platform.links.placeLinks()) notes.push({ path: l.path, link: l.link });
+    return { forma, notes, resolve: (name, from) => this.resolvePath(name, from) };
   }
 
   /** Is [file] a Forma file? */
   isForma(file: { extension: string }): boolean { return isForma(file); }
 
-  /** The places of the open file as they are now. */
-  here(): LinkPlace[] {
+  /** The places of the open file as they are now ([allLines]: every line of its notes, for the search). */
+  here(allLines = false): LinkPlace[] {
     const root = this.sheet();
-    return root ? placesIn(root) : [];
+    return root ? placesIn(root, allLines) : [];
   }
+
+  /** The id a link to a line was made with is written into the line (it had none). */
+  claim(c: LineClaim): void { this.claimLine(c); }
 
   /** Does the Forma file [path] have the note or node [id]? Null when the file cannot be read. */
   async has(path: string, id: string): Promise<boolean | null> {
@@ -73,11 +107,13 @@ export class LinkFiles implements LinkSource {
     const own = this.own();
     const q = query.trim();
     const files = q === '' ? [] : await this.index.all();
-    const notes = q === '' ? [] : this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === 'md').map((f) => ({
+    const notes = q === '' ? [] : this.platform.vault.list(['md']).map((f) => ({
       path: f.path,
-      link: this.app.metadataCache.fileToLinktext?.(f as never, own, true) ?? f.basename,
+      link: this.platform.links.textFor(f.path, own),
     }));
-    return hitsFor(query, { here: this.here(), files, notes }, own);
+    const here = this.here(true);
+    const taken = new Set(here.filter((p) => p.line && p.id !== '' || p.alias).map((p) => p.id));
+    return hitsFor(query, { here, files, notes }, own, () => newLineId(taken, randomId));
   }
 
   async ready(target: string): Promise<void> {

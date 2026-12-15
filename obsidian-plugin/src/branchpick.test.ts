@@ -128,4 +128,15 @@ function life(): RawTopic {
   assert.equal(moveToBranch(root, [], 'w'), null);
   assert.equal(JSON.stringify(root), before);
 }
+// A free picture is not moved under a branch (it would stop being a picture); the others go.
+{
+  const root = life();
+  (root.children!.detached as RawTopic[]).push({ id: 'pic', title: '![[a.png|10x10]]', formaFile: {}, position: { x: 5, y: 5 } } as RawTopic);
+  const before = JSON.stringify(root);
+  assert.equal(moveToBranch(root, ['pic'], 'h'), null);
+  assert.equal(JSON.stringify(root), before);
+  assert.equal(moveToBranch(root, ['pic', 'w'], 'h'), 'w');
+  assert.deepEqual(attached(findTopic(root, 'h')!).map((t) => t.id), ['mh', 'ph', 'w']);
+  assert.ok((root.children!.detached as RawTopic[]).some((t) => t.id === 'pic'));
+}
 console.log('ok - branch picking and Move to');

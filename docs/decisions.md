@@ -35,6 +35,8 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-14: Links are made like OneNote: Ctrl+K opens a link box (text to display, address, search Forma for a place), and right-click Copy link copies a link to a note box or Node.
 - 2026-12-14: Clicking a link centres the target, zooms in to 100% only when zoomed out further, selects it and flashes it. Alt+← and a ← button go back (also on the phone).
 - 2026-12-14: A link's text never changes when the target is renamed; hovering shows the current title. When a linked file was renamed or moved, the click finds the id in all Forma files and fixes the link.
+- 2026-12-15: A link can point to one line inside a note (right-click Copy link to line; the line gets an Obsidian ` ^id` at its end, never shown). Clicking it centres that line and flashes it. See [design/internal-links.md](design/internal-links.md), second step.
+- 2026-12-15: Backlinks: a note box, Node, card or line that other places link to always shows a small count (🔗2), Logseq style. On desktop, clicking it opens a small list beside it; on the phone the list is at the bottom of the note page and in the ⋮ menu.
 
 ## Selection and gestures
 
@@ -108,6 +110,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-15: A picture or file dropped or pasted on empty space is a free picture placed straight on the Forma space, with no note box (replaces the 2026-12-11 line "A single canvas image is a note holding only the image"). Dropped on a note box, or pasted while one is selected, it still goes into that note. Existing note boxes holding only a picture stay as they are. See [design/free-attachments.md](design/free-attachments.md).
 - 2026-12-15: A free picture dragged onto a Node becomes its child Node, which shows only the picture (the same as a picture line in a note turned into a map). Onto a board card, the same rule. Dragged back to empty space, it is a free picture again.
 - 2026-12-15: A free picture's handles work like Canva's: dragging a corner resizes it (shape kept), dragging an edge crops it, without a crop mode. Cropping never changes the file; a double click on an edge restores the whole picture. Crop is desktop only; the phone has one round handle to resize. Pictures inside a note box keep their own handles.
+- 2026-12-15 (deviation, small): a Node shows a picture only when it is marked as a picture Node (`formaFile`, `attach/free.ts`). Two ways made a plain Node with a raw `![[…]]` title: Turn into one node on a note that is only a picture, and pasting a picture line under a Node. Unclear: should a Node title draw any embed? Chose the conservative option: keep the rule that only marked Nodes draw pictures, and mark the Node at those two places (`paste.ts` markPictures; Turn into one node on a picture-only note does Take out of note box). A note with words and a picture turned into one Node still shows the line as text.
 
 ## Dates and planner views
 
@@ -136,6 +139,18 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 - 2026-12-14: Kanban levels are told apart by one colour per lane running through lane, cell top edge, card left edge and subtask dots (option D, owner). Not shape (C), not a colour per level (A), not shadows (B).
 - 2026-12-15: A Node title is drawn with its inline formatting (bold, italic, strike, underline, highlight, code, links) without the symbols, whichever way the Node was made, the same rules as a note box; a to-do line (`- [ ]` / `- [x]`) shows ☐ / ☑. The file keeps the text as typed. A title being typed shows its symbols. Headings show as branch levels.
+- 2026-12-15: A Sprint card lists the tasks under its Node, open by default, as the board's card does: a tick on a task with no tasks of its own (Done, or back to Backlog, one undo step), the done ones folded into one "N done" line per list, an arrow where a task has tasks. On a phone the tasks are rows under the card, each with a tick; a tap on one never opens the card. Which fields show and the folded state follow the board's Display choices once the Sprint box has them (owner: the Sprint box gets what the board has).
+- 2026-12-15: A Sprint box has the board's Display panel (the same drawing, `cards/displaypanel.ts`) with the choices its cards have: On cards (Subtasks, Priority, Progress), Cards (Normal or Compact) and Done subtasks (Fold or Show). They are kept in the box Node (`formaSprintBox.hidden`, `compact`, `showDone`, `doneOpen`; written only when different from the default, so an old box file reads as before), one undo step each, and apply on a phone's list too (Subtasks and Priority; a phone row is already one line and Progress is not on it); whether the "N done" line of a list is open is in the file as on the board. Not yet in the box: Subtasks as Cards, lane style and folding, note preview on a card, Reference choice (a Sprint leaves Reference out).
+
+## Saving and sync
+
+- 2026-12-15: When the phone and the desktop both changed the same map before syncing (Syncthing), Forma merges them into one map: changes on different Nodes are both kept; the same thing changed on both sides takes the later file's value, and the other side's version stays in the conflict copy. Detail and rules FS1-FS16 in [design/file-sync.md](design/file-sync.md).
+- 2026-12-15: A phone can crop a free picture: select it, ⋮ in the dark menu, Crop. The edge bars show with 44 px touch areas and a Done button until Done is pressed (a tap elsewhere ends it too); long-press still lifts the picture to move it. It uses the same stored crop as the desktop. The table menu gets Distribute columns evenly and Fit to content (a finger cannot drag a border).
+- 2026-12-15: A subtask can be dragged out of its card on an in-place board: let go in a cell it becomes a card of that row (under the row's Node, status from the column, one undo step). Dragging a card onto another card makes it a subtask only after the pointer rests on the card's middle for about half a second, when the card lights up with "Make subtask of …" (owner chose this over lighting up at once, to avoid nesting by accident). Move to… in the card menu sets any parent exactly.
+
+## Search
+
+- 2026-12-15: Search finds a Node or note box by the words in its title, note, note text (table cells too) and the titles above it, and goes there like a link (centre, select, flash, Alt+← back). It is a list with the matching line shown; the map does not highlight every hit. First version searches the open Forma space only (all Forma files later); on a phone the search button always shows in the toolbar. See [design/search.md](design/search.md).
 
 ## Deviations
 

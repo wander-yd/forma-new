@@ -479,6 +479,85 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await m(() => map.selected()), ['A1'], 'Ctrl+click on a card selects its Node, not the box');
   });
 
+  // ---- the tasks of a card: listed open under its title, a tick on the ones with no tasks of their own, the done ones in one line
+  await scenario('subtasks on a card', async ({ page, m, box, card }) => {
+    await m(() => { map.setStatus(['A2'], 'done'); map.makeSprint(['A']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    const sub = (id) => card('a').locator('[data-sub="' + id + '"]');
+    const status = async (id) => (await m(async () => JSON.parse(await map.saved())[0].rootTopic))
+      .children.attached.flatMap((t) => [t, ...(t.children?.attached ?? [])]).find((t) => t.id === id)?.formaTask?.status ?? 'backlog';
+    same(await card('a').locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1'], 'the card lists its open tasks (A2 is done: folded)');
+    same(await card('a').locator('.fs-subdone').textContent(), '▸ 1 done', 'and one line for the done ones');
+    same(await sub('a1').locator('button.fs-subtick').count(), 1, 'a task with no tasks of its own has a tick');
+    const before = await spots(page, m);
+    const picked = await m(() => map.selected());
+    await sub('a1').locator('button.fs-subtick').click();
+    await settle(page);
+    same(await status('a1'), 'done', 'a click on the tick sets Done');
+    same(await m(() => map.selected()), picked, 'and the selection stays as it was');
+    same(await card('a').locator('.fs-subdone').textContent(), '▸ 2 done', 'the task joins the done line');
+    still(before, await spots(page, m), 'a tick');
+    await m(() => map.undo());
+    await settle(page);
+    same(await status('a1'), 'backlog', 'one undo takes it back');
+    await card('a').locator('.fs-subdone').click();
+    await settle(page);
+    same(await card('a').locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1', 'a2'], 'the done line opens');
+    same(await sub('a2').getAttribute('data-status'), 'done', 'the done task is marked done');
+    if (process.env.SMOKE_SUBS_SHOT) await box().screenshot({ path: process.env.SMOKE_SUBS_SHOT });
+    // The card still drags by its title, and a press on a task is a press on its card.
+    await sub('a1').locator('.fs-subtitle').click();
+    await settle(page);
+    same(await m(() => map.selected()), ['A'], 'a click on a task selects its card');
+  });
+
+  // ---- Display: the board's choices for what a card shows, kept in the box, one undo step each
+  await scenario('Display choices', async ({ page, m, box, card }) => {
+    await m(() => { map.setStatus(['A2'], 'done'); map.setPriority(['A'], 1); map.makeSprint(['A']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    const saved = async () => JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox).formaSprintBox;
+    same([await card('a').locator('.fb-priority').count(), await card('a').locator('[data-sub]').count(), await card('a').locator('.fs-subdone').count()], [1, 1, 1], 'a card shows its priority, its open task and the done line');
+    same(await box().locator('.fk-display').count(), 0, 'the panel is closed at first');
+    const before = await spots(page, m);
+    await box().locator('.fsb-display').click();
+    await settle(page);
+    same(await box().locator('.fk-choicename').allTextContents(), ['On cards', 'Cards', 'Done subtasks'], 'the board\'s choices a Sprint card has (no Inside/Cards for subtasks yet)');
+    same(await box().locator('.fk-choice').first().locator('button').allTextContents(), ['Subtasks', 'Priority', 'Progress'], 'the fields of a card');
+    same(await saved(), { sprint: await saved().then((v) => v.sprint) }, 'opening the panel writes nothing');
+    if (process.env.SMOKE_DISPLAY_SHOT) await box().screenshot({ path: process.env.SMOKE_DISPLAY_SHOT });
+    // Priority off: the badge goes, the choice is in the file.
+    await box().locator('.fk-choice', { hasText: 'On cards' }).locator('button', { hasText: 'Priority' }).click();
+    await settle(page);
+    same(await card('a').locator('.fb-priority').count(), 0, 'Priority off: no badge');
+    same((await saved()).hidden, ['priority'], 'kept in the box');
+    await m(() => map.undo());
+    await settle(page);
+    same([await card('a').locator('.fb-priority').count(), (await saved()).hidden], [1, undefined], 'one undo');
+    // Subtasks off, then Compact: no list; the title is one line.
+    await box().locator('.fk-choice', { hasText: 'On cards' }).locator('button', { hasText: 'Subtasks' }).click();
+    await settle(page);
+    same(await card('a').locator('.fs-sublist').count(), 0, 'Subtasks off: no list');
+    await box().locator('.fk-choice', { hasText: 'On cards' }).locator('button', { hasText: 'Subtasks' }).click();
+    await box().locator('.fk-choice', { hasText: 'Cards' }).locator('button', { hasText: 'Compact' }).click();
+    await settle(page);
+    same([await card('a').locator('.fs-sublist').count(), await card('a').evaluate((e) => e.classList.contains('fs-compact'))], [0, true], 'Compact: no task list, a compact card');
+    same((await saved()).compact, true, 'kept in the box');
+    await box().locator('.fk-choice', { hasText: 'Cards' }).locator('button', { hasText: 'Normal' }).click();
+    // Done subtasks: Show keeps them in the list; the done line's state is kept in the file too.
+    await box().locator('.fk-choice', { hasText: 'Done subtasks' }).locator('button', { hasText: 'Show' }).click();
+    await settle(page);
+    same(await card('a').locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1', 'a2'], 'Show: the done task stays in the list');
+    await box().locator('.fk-choice', { hasText: 'Done subtasks' }).locator('button', { hasText: 'Fold' }).click();
+    await card('a').locator('.fs-subdone').click();
+    await settle(page);
+    same((await saved()).doneOpen, ['a'], 'opening the done line is kept in the file');
+    still(before, await spots(page, m), 'Display choices');
+    // The panel stays where it was after a redraw; a reload of the file keeps the choices (they are in the box).
+    await box().locator('.fsb-display').click();
+    await settle(page);
+    same(await box().locator('.fk-display').count(), 0, 'the Display button closes the panel');
+  });
+
   await scenario('rows by area', async ({ page, m, box, card }) => {
     for (const zoom of [1, 1.5]) {
       await m(([z]) => { map.makeSprint(['A1', 'B']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); }, [zoom]);
@@ -782,6 +861,41 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       same(await m(() => map.selected()), ['Sprint 1'], 'a tap on the title selects the box');
       same((await m(() => map.pills())).topic, null, 'the topic menu does not open on a box');
       ok(await m(() => { const shown = [...document.querySelectorAll('button[aria-label^="Add "]')].filter((b) => b.offsetParent !== null); return shown.length > 0 && shown.every((b) => b.disabled); }), 'and nothing is added to it (the add buttons are off)');
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
+  });
+
+  // ---- the tasks of a card on a phone: rows under it with their own tick; a tap on one never opens the card
+  await part('phone sprint box subtasks', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2800);
+    await page.context().newCDPSession(page); // real Chromium touch, like the phone part above: WebKit skips this part
+    const tap = async (loc) => { const b = await loc.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await settle(page); };
+    const box = () => page.locator('.fsb');
+    const status = async (id) => (await m(async () => JSON.parse(await map.saved())[0].rootTopic))
+      .children.attached.flatMap((t) => [t, ...(t.children?.attached ?? [])]).find((t) => t.id === id)?.formaTask?.status ?? 'backlog';
+    try {
+      await m(() => map.setMaster(true));
+      await m(() => { map.setStatus(['A2'], 'done'); map.makeSprint(['A']); map.select([]); map.command('show-sprint'); });
+      await settle(page);
+      same(await box().locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard)), ['a'], 'one card: A, with its tasks under it');
+      same(await box().locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1'], 'its open task is a row (A2 is done: folded)');
+      const row = await box().locator('[data-sub="a1"]').boundingBox();
+      ok(row.height >= 36, `a task row is tall enough to touch (${row.height})`);
+      const tick = await box().locator('[data-sub="a1"] .fsp-tick').boundingBox();
+      ok(tick.width >= 44 && tick.height >= 44, 'its tick is a 44 px touch area');
+      same(await box().locator('.fsp-subdone').textContent(), '▸ 1 done', 'one line for the done ones');
+      await tap(box().locator('[data-sub="a1"] .fsp-tick'));
+      same(await status('a1'), 'done', 'a tap on the tick sets Done');
+      same(await m(() => map.notePage()), null, 'and opens nothing');
+      await m(() => map.undo());
+      await settle(page);
+      same(await status('a1'), 'backlog', 'one undo');
+      await tap(box().locator('.fsp-subdone'));
+      same(await box().locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1', 'a2'], 'the done line opens');
+      if (process.env.SMOKE_SUBS_PHONE_SHOT) await page.screenshot({ path: process.env.SMOKE_SUBS_PHONE_SHOT });
     } finally {
       await m(() => map.setMaster(false));
       await page.close();

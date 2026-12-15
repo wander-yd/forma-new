@@ -156,9 +156,9 @@ export class DaywheelApp {
     this.platform.icon(this.todayBtn, 'calendar-check');
     // blur after a click so a later Enter (e.g. from an editor) cannot press the button again
     const nav = (b: HTMLElement, f: () => void) => { b.onclick = () => { b.blur(); f(); }; };
-    nav(prev, () => this.go(shiftDate(this.date, -1)));
-    nav(next, () => this.go(shiftDate(this.date, 1)));
-    nav(this.todayBtn, () => this.go(this.today().date));
+    nav(prev, () => void this.go(shiftDate(this.date, -1)));
+    nav(next, () => void this.go(shiftDate(this.date, 1)));
+    nav(this.todayBtn, () => void this.go(this.today().date));
     this.tools = bar.createDiv({ cls: 'pl-tools' });
     this.undoBtn = bar.createEl('button', { cls: 'clickable-icon pl-undo', attr: { 'aria-label': 'Undo' } });
     this.platform.icon(this.undoBtn, 'undo-2');
@@ -234,7 +234,7 @@ export class DaywheelApp {
       if (t === root || t.hasClass('pl-bar') || t.hasClass('pl-tools') || t.hasClass('pl-holder')) this.dropTool();
     });
     // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y while this view is in front (not while typing)
-    this.on(document, 'keydown', (e) => {
+    this.on(activeDocument, 'keydown', (e) => {
       if (!this.platform.isActive()) return;
       if ((e.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -384,7 +384,7 @@ export class DaywheelApp {
     this.undoBtn.toggleClass('is-disabled', !h?.canUndo);
     this.redoBtn.toggleClass('is-disabled', !h?.canRedo);
     const svg = new DOMParser().parseFromString(this.face.render(this.draft ?? this.day, { now, sel: this.highlight(), template: this.template(), numbers: this.host.plannerNumbers, activities: this.host.plannerActivities }), 'image/svg+xml').documentElement;
-    this.holder.replaceChildren(document.importNode(svg, true));
+    this.holder.replaceChildren(activeDocument.importNode(svg, true));
     this.outlinePicked();
     if (this.lift) this.drawLift();
   }
@@ -410,7 +410,7 @@ export class DaywheelApp {
     if (!svg || !src) return;
     src.classList.add('pl-lift-src');
     const NS = 'http://www.w3.org/2000/svg';
-    const g = document.createElementNS(NS, 'g');
+    const g = activeDocument.createElementNS(NS, 'g');
     g.setAttribute('class', 'pl-lifted');
     const shape = src.cloneNode(false) as SVGGraphicsElement;
     shape.setAttribute('class', 'pl-lifted-shape');
@@ -418,7 +418,7 @@ export class DaywheelApp {
     const b = src.getBBox();
     const text = l.kind === 'hour' ? hourAt(this.day, l.at)?.label : checkpointAt(this.day, l.at)?.deliverable;
     if (text) {
-      const t = document.createElementNS(NS, 'text');
+      const t = activeDocument.createElementNS(NS, 'text');
       t.setAttribute('x', String(b.x + b.width / 2)); t.setAttribute('y', String(b.y + b.height / 2));
       t.setAttribute('class', 'pl-lifted-text');
       t.textContent = text.length > 14 ? text.slice(0, 13) + '…' : text;
@@ -471,8 +471,8 @@ export class DaywheelApp {
 
   /** A tap on empty space by the clock: a row being typed in only loses the keyboard; otherwise the list goes back to now. */
   private emptyTap(): void {
-    const typing = document.activeElement;
-    if (typing instanceof HTMLInputElement && this.panel.el.contains(typing)) { typing.blur(); return; }
+    const typing = activeDocument.activeElement;
+    if (typing?.instanceOf(HTMLInputElement) && this.panel.el.contains(typing)) { typing.blur(); return; }
     const before = this.panel.nowLineTop(); // the red line on screen, if it is in sight
     this.dropTool(); // a Quarter's rows → every row (redraws the list)
     if (before === null) { this.panel.scrollToNow(true); return; }
@@ -486,9 +486,9 @@ export class DaywheelApp {
     box.hide();
     const r = (x: DOMRect | undefined) => (x ? `${Math.round(x.top)}–${Math.round(x.bottom)}` : '-');
     const tick = () => {
-      const L = this.panel?.el, a = document.activeElement as HTMLElement | null, vv = window.visualViewport;
-      const bar = document.querySelector<HTMLElement>('.mobile-navbar');
-      const cls = [...document.body.classList].filter((c) => /keyboard|mobile|phone|navbar|toolbar/.test(c)).join(' ');
+      const L = this.panel?.el, a = activeDocument.activeElement as HTMLElement | null, vv = window.visualViewport;
+      const bar = activeDocument.querySelector<HTMLElement>('.mobile-navbar');
+      const cls = [...activeDocument.body.classList].filter((c) => /keyboard|mobile|phone|navbar|toolbar/.test(c)).join(' ');
       box.setText([
         `kb ${this.kb?.up ? 'up' : 'down'} (${this.kb?.source ?? '-'}) · focus: ${a ? a.tagName.toLowerCase() + (a.dataset.key ? '#' + a.dataset.key : a.className ? '.' + String(a.className).split(' ')[0] : '') : '-'}`,
         `view h ${root.clientHeight} pad ${getComputedStyle(root).paddingBottom} rect ${r(root.getBoundingClientRect())}`,

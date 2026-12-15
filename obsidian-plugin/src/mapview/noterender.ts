@@ -17,6 +17,7 @@ import { NOTE } from '../layout';
 import { Pictures, cardOnError, noteTree, pictureKey, toDom } from '../note/html';
 import { ensureNoteStyles } from '../note/css';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
+import { blockStarts } from '../note/linemarks';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -46,6 +47,9 @@ export function styleSheetApplied(host: HTMLElement): boolean {
   probe.remove();
   return ok;
 }
+
+/** Where a block of a note is drawn: its source line, its top (px below the text's top), its first line's height and its whole height. */
+export interface LineSpan { line: number; y: number; h: number; full: number }
 
 /** Past this many kept sizes, start again (a long session of typing makes many). */
 const MAX_SIZES = 4000;
@@ -123,6 +127,8 @@ export class NoteRenderer {
   /** Elements built while measuring, waiting to be drawn (taken by draw, dropped after each redraw). */
   private spare = new Map<string, HTMLElement>();
   private shown = new Map<string, Shown>();
+  /** Where the lines of a note are drawn, per (text, width): see lineSpans. */
+  private spans = new Map<string, LineSpan[]>();
   private host: HTMLElement | null = null;
   private view: { x: number; y: number; w: number; h: number } | null = null;
   /** Called with a note's HTML each time it is built for drawing (the view marks links to notes that are gone). */
@@ -148,7 +154,7 @@ export class NoteRenderer {
    * [plain]: the note measured as plain text, which places it (Box.anchor) and sizes its editor. [doc]: the view's
    * document (a map in a popout window is measured and drawn in that window).
    */
-  constructor(private plain: MeasureNote, private doc: () => Document = () => document) {}
+  constructor(private plain: MeasureNote, private doc: () => Document = () => activeDocument) {}
 
   /** Measures a note as drawn: the size of its HTML, the plain lines, and the plain size as its anchor. */
   readonly measure: MeasureNote = (text, customWidth, id) => {
@@ -312,8 +318,47 @@ export class NoteRenderer {
     return { drawn: this.shown.size, hidden, built };
   }
 
+  /**
+   * Where each line of [text] is drawn in a note [innerWidth] px wide (Kanban 6c, the marks by the lines of a note that
+   * was a board): for each source line that starts a block, its top (px below the text's top) and the height of the
+   * block's first line. Measured in the hidden place, once per text and width.
+   */
+  lineSpans(text: string, innerWidth: number): LineSpan[] {
+    const k = this.keyOf(text, innerWidth);
+    const hit = this.spans.get(k);
+    if (hit) return hit;
+    const host = this.measureHost();
+    const note = buildNote(host.ownerDocument, text, innerWidth, this.pics, this.learn);
+    note.style.width = `${innerWidth}px`;
+    note.style.display = 'flow-root';
+    const row = host.ownerDocument.createElement('div');
+    row.appendChild(note);
+    host.appendChild(row);
+    const starts = blockStarts(text);
+    const out: LineSpan[] = [];
+    // One drawn element for each block, in order (a note with no block is drawn as one empty paragraph).
+    if (note.children.length === starts.length) {
+      const top = note.getBoundingClientRect().top;
+      const view = host.ownerDocument.defaultView ?? window;
+      starts.forEach((line, i) => {
+        const el = note.children[i] as HTMLElement;
+        const r = el.getBoundingClientRect();
+        const lh = parseFloat(view.getComputedStyle(el).lineHeight);
+        out.push({ line, y: r.top - top, h: Math.min(r.height, Number.isFinite(lh) ? lh : NOTE.size * NOTE.lineH), full: r.height });
+      });
+    }
+    row.remove();
+    // A block count that does not match is not kept: it is asked again at the next redraw.
+    if (out.length === starts.length) {
+      if (this.spans.size >= 300) this.spans.clear();
+      this.spans.set(k, out);
+    }
+    return out;
+  }
+
   /** Forget every size (the theme's fonts changed). */
   reset(): void {
+    this.spans.clear();
     this.sizes.clear();
     this.measured.clear();
     this.spare.clear();

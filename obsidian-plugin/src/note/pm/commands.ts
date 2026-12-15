@@ -20,6 +20,7 @@ import { BlockSrc } from '../markdown';
 import { ordinalOf, Style } from '../source';
 import { hasDepth, marks, nodes } from './schema';
 import { wikiOf } from '../wikilink';
+import { reshape } from './lineid';
 
 /** A structural change (a new line, an indent, a list) is its own undo step, not part of the typing around it. */
 const step = (tr: Transaction): Transaction => closeHistory(tr);
@@ -160,7 +161,7 @@ const enterInItem: Command = (state, dispatch) => {
     if (dispatch) {
       dispatch(step(depth > 0
         ? state.tr.setNodeMarkup(pos, undefined, { ...item.attrs, depth: depth - 1 })
-        : state.tr.setNodeMarkup(pos, nodes.paragraph, { depth: 0, src: null })));
+        : reshape(state.tr, pos, nodes.paragraph, { depth: 0, src: null })));
     }
     return true;
   }
@@ -190,8 +191,11 @@ const splitLine: Command = (state, dispatch) => {
     const atEnd = at.parentOffset === at.parent.content.size;
     const type = block.type === nodes.heading && atEnd ? nodes.paragraph : block.type;
     const fresh = block.type === nodes.item && block.attrs.checked !== null ? { checked: false } : {};
-    const attrs = type === nodes.paragraph ? { depth: block.type === nodes.paragraph ? block.attrs.depth : 0, src: null } : { ...block.attrs, ...fresh, src: null };
-    tr.split(at.pos, 1, [{ type, attrs }]);
+    const attrs = type === nodes.paragraph ? { depth: block.type === nodes.paragraph ? block.attrs.depth : 0, src: null } : { ...block.attrs, ...fresh, src: null, lid: null };
+    // At the start of a line the id goes with the words, to the second half (a link to the line still finds it).
+    const lid = at.parentOffset === 0 ? block.attrs.lid : null;
+    tr.split(at.pos, 1, [{ type, attrs: { ...attrs, lid } }]);
+    if (lid) tr.setNodeMarkup(at.before(), undefined, { ...block.attrs, lid: null, src: null });
     dispatch(step(tr).scrollIntoView());
   }
   return true;
@@ -208,11 +212,11 @@ const backspaceAtStart: Command = (state, dispatch) => {
   const n = $cursor.parent;
   const pos = $cursor.before();
   if (n.type === nodes.item) {
-    if (dispatch) dispatch(step(state.tr.setNodeMarkup(pos, nodes.paragraph, { depth: n.attrs.depth, src: null })));
+    if (dispatch) dispatch(step(reshape(state.tr, pos, nodes.paragraph, { depth: n.attrs.depth, src: null })));
     return true;
   }
   if (n.type === nodes.heading) {
-    if (dispatch) dispatch(step(state.tr.setNodeMarkup(pos, nodes.paragraph, { depth: 0, src: null })));
+    if (dispatch) dispatch(step(reshape(state.tr, pos, nodes.paragraph, { depth: 0, src: null })));
     return true;
   }
   if (n.type === nodes.paragraph && (n.attrs.depth as number) > 0) {
@@ -286,8 +290,8 @@ export function toggleList(style: Style): Command {
       const tr = state.tr;
       for (const l of lines) {
         const depth = l.node.type === nodes.heading ? 0 : (l.node.attrs.depth as number);
-        if (all) tr.setNodeMarkup(l.pos, nodes.paragraph, { depth, src: null });
-        else tr.setNodeMarkup(l.pos, nodes.item, { style, depth, checked: l.node.type === nodes.item ? l.node.attrs.checked : null, src: null });
+        if (all) reshape(tr, l.pos, nodes.paragraph, { depth, src: null });
+        else reshape(tr, l.pos, nodes.item, { style, depth, checked: l.node.type === nodes.item ? l.node.attrs.checked : null, src: null });
       }
       dispatch(step(tr).scrollIntoView());
     }
@@ -304,8 +308,8 @@ export function toggleHeading(level: number): Command {
     if (dispatch) {
       const tr = state.tr;
       for (const l of lines) {
-        if (all) tr.setNodeMarkup(l.pos, nodes.paragraph, { depth: 0, src: null });
-        else tr.setNodeMarkup(l.pos, nodes.heading, { level, src: null });
+        if (all) reshape(tr, l.pos, nodes.paragraph, { depth: 0, src: null });
+        else reshape(tr, l.pos, nodes.heading, { level, src: null });
       }
       dispatch(step(tr).scrollIntoView());
     }
@@ -389,7 +393,7 @@ function lineRule(re: RegExp, make: (m: RegExpMatchArray, line: Node) => { type:
     const to = make(match, line);
     if (!to) return null;
     const tr = state.tr.delete(start, end);
-    tr.setNodeMarkup($start.before(), to.type, to.attrs);
+    reshape(tr, $start.before(), to.type, to.attrs);
     return tr;
   });
 }

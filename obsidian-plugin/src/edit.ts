@@ -10,7 +10,7 @@ import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 /** Random 32-hex id, the same shape Xmind uses. */
 export function newId(): string {
   const b = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(b);
+  crypto.getRandomValues(b);
   return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 

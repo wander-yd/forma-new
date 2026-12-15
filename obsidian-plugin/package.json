@@ -1,6 +1,6 @@
 {
   "name": "forma",
-  "version": "0.4.31",
+  "version": "0.4.42",
   "private": true,
   "description": "Mind map, canvas and Daywheel day planner.",
   "scripts": {
@@ -8,7 +8,8 @@
     "test": "node esbuild.config.mjs test && node build/test.cjs",
     "typecheck": "tsc --noEmit",
     "smoke": "node smoke/run-all.mjs",
-    "smoke:serial": "node smoke/smoke.mjs && node smoke/map.mjs"
+    "smoke:serial": "node smoke/smoke.mjs && node smoke/map.mjs",
+    "lint": "npm ci --prefix lint --no-audit --no-fund --loglevel=error && lint/node_modules/.bin/eslint -c lint/eslint.config.mjs ."
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -28,7 +29,6 @@
     "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-transform": "^1.12.8",
     "prosemirror-view": "^1.44.3"
   }
 }
