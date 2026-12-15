@@ -8,6 +8,7 @@ import type { MapStores } from './store/registry';
 import { ObsidianFiles } from './obsidian/files';
 import { obsidianLinks, obsidianVault } from './obsidian/vault';
 import { fillMenu } from './obsidian/platform';
+import { obsidianFileOut } from './obsidian/fileout';
 import { MapScreen, type ScreenShell } from './mapscreen';
 import type { BranchItem } from './branchpick';
 import type { MapCapture } from './capture';
@@ -21,14 +22,16 @@ export class XmindView extends FileView {
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
   constructor(leaf: WorkspaceLeaf, stores: MapStores) {
     super(leaf);
+    const files = new ObsidianFiles(this.app.vault);
     const shell: ScreenShell = {
       platform: {
-        files: new ObsidianFiles(this.app.vault),
+        files,
         vault: obsidianVault(this.app),
         links: obsidianLinks(this.app, () => this.leaf),
         notice: (message, ms) => { new Notice(message, ms); },
         icon: setIcon,
         isPhone: Platform.isMobile,
+        out: obsidianFileOut(this.app, files, Platform.isMobile),
       },
       file: () => this.file,
       menu: (items, at, hidden) => {
