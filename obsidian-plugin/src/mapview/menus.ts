@@ -10,6 +10,7 @@ import { type Sprint } from '../sprint/model';
 import { sprintBoxMenu, sprintItems } from '../sprint/menu';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
+import { freePicture } from '../attach/free';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu } from '../viewmenu';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
@@ -145,7 +146,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: t.id } });
   else if (box?.panel && !box.noteLines) m.push({ title: 'Turn into Mind Map', icon: 'network', cmd: { do: 'toggle-kanban', id: t.id } });
   m.push(...noteItems(root, t.id));
-  if (hasFileKey(t)) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
+  if (freePicture(t, true)) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
   // Xmind offers "reset width" only when the topic has one.
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });
   return m;

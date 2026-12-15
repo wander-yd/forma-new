@@ -67,7 +67,9 @@ export class NotePictures {
 
   /** Is the drop at [e] on empty space: not on the note's own editor and not on any Node, note or board? */
   private blank(e: DragEvent): boolean {
-    if ((e.target as Element | null)?.closest?.('.fn-editor-wrap')) return false;
+    const target = e.target as Element | null;
+    // The map's own drawing only (not a toolbar or a panel over it), and not the note's own editor.
+    if (!target?.closest?.('svg') || target.closest('.fn-editor-wrap')) return false;
     const p = this.worldAt(e.clientX, e.clientY);
     return !this.view.boxes().some((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
   }
@@ -133,7 +135,7 @@ export class NotePictures {
       // The note's text starts a pad in from its box: the box's corner is up and left of the picture by that much.
       const size = v.plain(t.title ?? '', undefined, id);
       const c = centreFor(size, { x: b.x - NOTE.padX, y: b.y - NOTE.padY });
-      freeToNote(t, { x: tenth(c.x), y: tenth(c.y) });
+      if (!freeToNote(t, { x: tenth(c.x), y: tenth(c.y) })) return null;
       done = true;
       return id;
     }, false, true);

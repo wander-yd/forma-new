@@ -123,7 +123,7 @@ export class Editing {
   lend(editor: OpenEditor | null): void { this.richEditor = editor; }
 
   /** Is a picture of the open note being dragged (it may be let go on empty space)? */
-  get draggingPicture(): boolean { return this.pictureDragged !== null && this.richEditor !== null; }
+  get draggingPicture(): boolean { return this.pictureDragged !== null && this.richEditor !== null && this.pendingNote?.id !== this.editingPreview?.id; }
 
   /**
    * The picture being dragged was let go outside the note (F2): it comes out of the note, and the edit ends without

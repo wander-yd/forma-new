@@ -228,7 +228,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   drag.end(true);
   assert.deepEqual(taken, []);
   assert.notEqual(pos('p'), before[0], 'it moved');
-  // Over an object that does not take them there: nothing happens at all.
+  // Over an object that does not take them there (a note open for typing): they only move, as on empty space.
   answer = null;
   const still = pos('q');
   host.selectedIds = ['q'];
@@ -236,7 +236,8 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   drag.move({ x: 100, y: 100 });
   drag.end(true);
   assert.deepEqual(taken, []);
-  assert.equal(pos('q'), still, 'a refused place leaves the picture where it was');
+  assert.notEqual(pos('q'), still, 'a refused place lets the picture move');
+  host.undo();
   // Escape (not letting go) gives nothing.
   answer = { gap: 1 };
   host.selectedIds = ['q'];

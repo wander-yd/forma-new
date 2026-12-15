@@ -147,7 +147,8 @@ export class NodeDrag {
     const into = alone ? undefined : pictures ? objects.pictureDropAt(d.ids, p.x + r.left, p.y + r.top) : objects.dropAt(rest, p.x + r.left, p.y + r.top);
     d.into = into ?? null;
     d.pictures = pictures;
-    d.drop = alone || (pictures && into === undefined) ? { kind: 'float' } : into !== undefined ? null
+    // Pictures that are over a note that takes none now (it is open for typing) only move, as on empty space.
+    d.drop = alone || (pictures && !into) ? { kind: 'float' } : into !== undefined ? null
       : dropTarget(host.doc.sheets[0].rootTopic, this.view.boxes().filter((b) => !objects.alone(b.id) && !objects.landsFree(b.id)), rest, d.to.x, d.to.y);
     const overlay = this.view.world().querySelector('g.xmind-drag');
     if (!overlay) return;

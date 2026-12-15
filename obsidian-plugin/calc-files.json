@@ -4,6 +4,7 @@
     "src/attach/embed.ts",
     "src/attach/free.ts",
     "src/attach/imagesize.ts",
+    "src/attach/intonote.ts",
     "src/attach/line.ts",
     "src/attach/lines.ts",
     "src/attach/names.ts",

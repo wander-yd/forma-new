@@ -73,14 +73,20 @@ export function dropPictures(root: RawTopic, noteId: string, ids: string[], at: 
   return noteId;
 }
 
+/** What a note box may carry and still be only a picture: anything else (a task's status, a board, a Sprint pin, what it was made from) would stay behind on a free picture, which is no task. */
+const PLAIN_KEYS = new Set(['id', 'title', 'position', 'notes', NOTE_FLAG, 'customWidth', 'style', 'class', 'structureClass']);
+
+/** Can note box [t] be taken out of its box: it is only one picture, and nothing else is on it? */
+export function canTakeOut(t: RawTopic): boolean {
+  return isNoteBox(t, true) && onlyPicture(noteText(t)) !== null && Object.keys(t).every((k) => PLAIN_KEYS.has(k));
+}
+
 /**
- * Note box [t], when it is only one picture, becomes a free picture in the same Node (same id): its position is
- * [corner], where the picture is drawn now. False, and nothing changes, for any other note.
+ * Note box [t], when it is only one picture ([canTakeOut]), becomes a free picture in the same Node (same id): its
+ * position is [corner], where the picture is drawn now. False, and nothing changes, for any other note.
  */
 export function noteToFree(t: RawTopic, corner: { x: number; y: number }): boolean {
-  if (!isNoteBox(t, true)) return false;
-  const e = onlyPicture(noteText(t));
-  if (!e) return false;
+  if (!canTakeOut(t)) return false;
   t.title = noteText(t).replace(/\s+$/, '');
   delete t.notes;
   delete t[NOTE_FLAG];
@@ -90,9 +96,14 @@ export function noteToFree(t: RawTopic, corner: { x: number; y: number }): boole
   return true;
 }
 
-/** Free picture [t] becomes a note box that holds only that picture, in the same Node; [centre] is its stored position. */
-export function freeToNote(t: RawTopic, centre: { x: number; y: number }): void {
+/**
+ * Free picture [t] becomes a note box that holds only that picture, in the same Node; [centre] is its stored position.
+ * False, and nothing changes, for a Node that is no free picture.
+ */
+export function freeToNote(t: RawTopic, centre: { x: number; y: number }): boolean {
+  if (!freePicture(t, true)) return false;
   delete t[FILE_KEY];
   setNoteText(t, t.title ?? '');
   t.position = { x: centre.x, y: centre.y };
+  return true;
 }

@@ -1,11 +1,11 @@
 // Pictures into and out of a note box (docs/design/free-attachments.md, F2). Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { isNoteBox, noteText, setNoteText, textToNote } from '../note';
+import { isNoteBox, noteText, textToNote } from '../note';
 import { type RawTopic, detachedOf, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
 import { freePicture, newPicture } from './free';
-import { dropPictures, freeToNote, gapAt, insertLines, noteToFree, onlyPicture, takeLineOut } from './intonote';
+import { canTakeOut, dropPictures, freeToNote, gapAt, insertLines, noteToFree, onlyPicture, takeLineOut } from './intonote';
 
 const note = (text: string, id = 'n'): RawTopic => { const t = textToNote(text); t.id = id; t.position = { x: 0, y: 0 }; return t; };
 const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central', children: { attached: [], detached: kids } });
@@ -101,7 +101,7 @@ const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central
   assert.equal(n.notes, undefined);
   assert.equal(n.customWidth, undefined);
   // and back: the centre is the one asked for
-  freeToNote(n, { x: 300, y: 100 });
+  assert.equal(freeToNote(n, { x: 300, y: 100 }), true);
   assert.equal(isNoteBox(n, true), true);
   assert.equal(hasFileKey(n), false);
   assert.equal(noteText(n), '![[a.png|120x60]]');
@@ -114,5 +114,19 @@ const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central
   assert.equal(isNoteBox(n, true), true);
   const plain: RawTopic = { id: 'x', title: '![[a.png]]' };
   assert.equal(noteToFree(plain, { x: 0, y: 0 }), false, 'a Node whose title looks like a picture is not a note');
-  void setNoteText;
+  // A note that carries a task, a board or a Sprint pin is not taken out (the picture would keep it, and a picture is no task).
+  for (const key of ['formaTask', 'formaKanban', 'formaKeep', 'formaSrc', 'formaSprints']) {
+    const t = note('![[a.png|10x10]]');
+    (t as Record<string, unknown>)[key] = {};
+    assert.equal(canTakeOut(t), false, `${key} stays on the note`);
+    assert.equal(noteToFree(t, { x: 0, y: 0 }), false);
+    assert.equal(isNoteBox(t, true), true);
+  }
+  assert.equal(canTakeOut(note('![[a.png|10x10]]')), true);
+  // Put into note box refuses what is no free picture: a marked Node whose title was changed, or one with children.
+  const marked: RawTopic = { id: 'm', title: 'Hello world', formaFile: {}, position: { x: 0, y: 0 } };
+  assert.equal(freeToNote(marked, { x: 1, y: 1 }), false);
+  assert.equal(marked.formaFile !== undefined && marked.title === 'Hello world' && marked.formaNote === undefined, true, 'nothing changed');
+  const kids: RawTopic = { id: 'k', title: '![[a.png|10x10]]', formaFile: {}, children: { attached: [{ id: 'c', title: 'c' }] } };
+  assert.equal(freeToNote(kids, { x: 1, y: 1 }), false);
 }
