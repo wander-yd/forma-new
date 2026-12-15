@@ -12,7 +12,7 @@ import { pasteFloating, textToNoteClip } from '../paste';
 import { placeClear } from '../placement';
 import { incomingFiles, linesFor } from '../attach/lines';
 import type { AttachServices, Incoming } from '../attach/lines';
-import { addPictures, pictureLine } from '../attach/free';
+import { addPictures, splitFree } from '../attach/free';
 import { extensionOfMime } from '../attach/imagesize';
 import { pastedName } from '../attach/names';
 import { boxAt, sheetPoint, whereTo } from '../attach/place';
@@ -101,9 +101,8 @@ export class AttachTool {
       const sheet = h.view.doc!.sheets[0];
       const where = whereTo(sheet.rootTopic as RawTopic, h.boxes, id, point);
       if (where.kind === 'into-note') return pasteIntoNote(sheet, where.id, lines.join('\n')) ? where.id : null;
-      // The pictures are one row of free pictures from the spot; the other files, one new note there.
-      const pictures = lines.filter((l) => pictureLine(l) !== null);
-      const others = lines.filter((l) => pictureLine(l) === null);
+      // The pictures and files are one row of free pictures and file cards from the spot; anything else (a note), one new note there.
+      const { free: pictures, other: others } = splitFree(lines);
       const groups: string[][] = [];
       if (pictures.length > 0) groups.push(addPictures(sheet, pictures, where.at));
       if (others.length > 0) groups.push(pasteFloating(sheet, textToNoteClip(others.join('\n')), where.at));

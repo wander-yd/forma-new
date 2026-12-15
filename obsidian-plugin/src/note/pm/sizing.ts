@@ -31,7 +31,7 @@ export class SizedTableView implements NodeView {
   private table: HTMLElement;
   private colgroup: HTMLElement;
 
-  constructor(private node: Node, doc: Document = document) {
+  constructor(private node: Node, doc: Document = activeDocument) {
     this.dom = doc.createElement('div');
     // The holder is as wide as the table, so the corner square sits on the table's own corner.
     const holder = this.dom.appendChild(doc.createElement('div'));

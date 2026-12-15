@@ -109,7 +109,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => this.stores.rename(old, file.path)));
     this.registerEvent(this.app.vault.on('delete', (file) => this.stores.deleted(file.path)));
-    this.register(() => removeNoteStyles(document)); // the note styles the views added (src/note/css.ts)
+    // the note styles the views added, in the main window and in any pop-out window (src/note/css.ts)
+    this.register(() => { removeNoteStyles(activeDocument); this.app.workspace.iterateAllLeaves((l) => removeNoteStyles(l.view.containerEl.ownerDocument)); });
     this.registerExtensions(MAP_EXTENSIONS, VIEW_TYPE);
     this.addCommand({
       id: 'convert-to-forma', name: 'Convert this map to .forma',
@@ -215,7 +216,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       const existing = this.app.workspace.getLeavesOfType(PLANNER_VIEW)[0];
       const leaf = existing ?? this.app.workspace.getLeaf('tab');
       if (!existing) await leaf.setViewState({ type: PLANNER_VIEW, active: true });
-      this.app.workspace.revealLeaf(leaf);
+      await this.app.workspace.revealLeaf(leaf);
     };
     this.addRibbonIcon('clock', 'Open Daywheel', () => void open());
     this.addCommand({ id: 'open-day-planner', name: 'Open Daywheel', callback: () => void open() });
