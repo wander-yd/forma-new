@@ -50,10 +50,13 @@ export class AttachTool {
   private onPaste(e: ClipboardEvent): void {
     const h = this.host;
     const t = e.target as Node | null; // instanceOf, not instanceof: a node of a pop-out window has that window's own classes
-    if (e.defaultPrevented || !h.view.doc || !e.clipboardData) return;
+    if (e.defaultPrevented || !h.view.doc) return;
     if (t && (t.instanceOf(HTMLTextAreaElement) || t.instanceOf(HTMLInputElement) || (t.instanceOf(HTMLElement) && t.isContentEditable))) return; // a note or title being typed has its own paste
     e.preventDefault();
-    const files = pastedFiles(Array.from(e.clipboardData.files), e.clipboardData.getData('text/plain'));
+    const dt = e.clipboardData;
+    const all = Array.from(dt?.files ?? []);
+    if (all.length > 0 && all.every((f) => f.size === 0)) return; // only a folder (a file manager gives it as an empty file): nothing to add, and its name is no Node
+    const files = dt ? pastedFiles(all, dt.getData('text/plain')) : [];
     if (files.length === 0) { h.view.send({ do: 'paste' }); return; }
     void this.add(incomingFiles(files, new Date()), h.view.selectedIds.length === 1 ? h.view.selected : null, pastePoint(h));
   }
