@@ -35,6 +35,8 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-14: Links are made like OneNote: Ctrl+K opens a link box (text to display, address, search Forma for a place), and right-click Copy link copies a link to a note box or Node.
 - 2026-12-14: Clicking a link centres the target, zooms in to 100% only when zoomed out further, selects it and flashes it. Alt+← and a ← button go back (also on the phone).
 - 2026-12-14: A link's text never changes when the target is renamed; hovering shows the current title. When a linked file was renamed or moved, the click finds the id in all Forma files and fixes the link.
+- 2026-12-15: A link can point to one line inside a note (right-click Copy link to line; the line gets an Obsidian ` ^id` at its end, never shown). Clicking it centres that line and flashes it. See [design/internal-links.md](design/internal-links.md), second step.
+- 2026-12-15: Backlinks: a note box, Node, card or line that other places link to always shows a small count (🔗2), Logseq style. On desktop, clicking it opens a small list beside it; on the phone the list is at the bottom of the note page and in the ⋮ menu.
 
 ## Selection and gestures
 
