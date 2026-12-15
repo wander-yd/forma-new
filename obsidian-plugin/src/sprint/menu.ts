@@ -29,15 +29,17 @@ export function sprintItems(root: RawTopic, ids: string[], open: Sprint[] | null
 
 /**
  * Right-click on a card of a Sprint box, for the selected cards [ids] (they are all in the Sprint): Status and Priority
- * as on a board, Remove from Sprint, and Open in map for one card.
+ * as on a board, Add subtask for one ([add]: it can have one), Remove from Sprint, and Open in map for one card. On a
+ * subtask ([subtask]: [ids] is that one subtask) there is no Remove from Sprint: its card holds it, not a pin.
  */
-export function sprintCardMenu(root: RawTopic, ids: string[]): MenuEntry[] {
+export function sprintCardMenu(root: RawTopic, ids: string[], opts: { add?: boolean; subtask?: boolean } = {}): MenuEntry[] {
   const m: MenuEntry[] = [];
   const st = statusMenu(root, ids);
   if (st) m.push(st);
   const pr = priorityMenu(root, ids);
   if (pr) m.push(pr);
-  m.push({ title: 'Remove from Sprint', icon: 'pin-off', cmd: { do: 'sprint-pin', sprint: null } });
+  if (opts.add && ids.length === 1) m.push({ title: 'Add subtask', icon: 'corner-down-right', cmd: { do: 'add-child' } });
+  if (!opts.subtask) m.push({ title: 'Remove from Sprint', icon: 'pin-off', cmd: { do: 'sprint-pin', sprint: null } });
   if (ids.length === 1) m.push({ title: 'Open in map', icon: 'map', cmd: { do: 'board-open', id: ids[0] } });
   return m;
 }

@@ -12,7 +12,14 @@ import type { RawSheet } from '../xmind';
 import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
 import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
-import { BoardDrag, type DragMarks, clearCells, markCell } from '../board/drag';
+import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
+import { fieldShown } from '../board/display';
+import { addSubtask } from '../board/objectcards';
+import { childPicture } from '../attach/free';
+import { parentOf } from '../edit';
+import { findTopic } from '../xmind';
+import { type CardEditorEffects, openCardEditor } from '../space/cardeditor';
+import { canNestInSprint, canTakeOutSubtask, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
 import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
@@ -26,15 +33,14 @@ import { drawPhoneCard } from '../cards/phonecard';
 import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '../sprint/phonelist';
 import { takesStatus } from '../viewmenu';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
-import type { SpaceObject } from '../space/objects/object';
+import type { ObjectKey, SpaceObject } from '../space/objects/object';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
 import { masterMapPath } from '../sprint/master';
 import { openSprintDialog } from '../sprint/sprintdialog';
 import { openEndSprintDialog } from '../sprint/endsprintdialog';
 
-export interface SprintBoxEffects {
-  container: HTMLElement;
+export interface SprintBoxEffects extends CardEditorEffects {
   /** A desktop draws the box as columns; a phone (or tablet) as one list with ticks (M5). */
   desktop: boolean;
   /** Is the open file the master map? Sprints live there, and only there are boxes drawn. */
@@ -84,6 +90,13 @@ const WITH_COLUMN = { w: 2 * ADD_EXTRA, h: 0 };
 /** The width of a box with no width set (styles.css). */
 const DEFAULT_WIDTH = 720;
 const CARD = '[data-scard]';
+/** A card, or a subtask drawn on one (S-3): what a press selects and carries, and what a carried one can rest on. */
+const ITEM = '[data-sub],[data-scard]';
+/** The Node id of the card or subtask at [el] (the innermost: a subtask on a card is itself). */
+const idOf = (el: Element | null | undefined): string | undefined => {
+  const item = el?.closest<HTMLElement>(ITEM);
+  return item?.dataset.sub ?? item?.dataset.scard;
+};
 /**
  * How a box's cells are marked during a drag: by its own card drag and by Nodes or cards dragged onto it (M4). A box
  * sorts its cards (priority, then map order), so a drop lights up the column and marks no slot between cards.
@@ -104,8 +117,18 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly elements = new Map<string, HTMLElement>();
   /** Every card a drawn box shows, with the box that shows it. A Node can be a card in one box only (one Sprint). */
   private readonly cards = new Map<string, string>();
+  /** Every subtask the cards of a desktop box list, with the box (S-3). */
+  private readonly subsShown = new Map<string, string>();
   private readonly drag: BoardDrag;
   private dragBox: string | null = null;
+  /** The drag carries a subtask (out of its card into a column, or onto another card), not cards. */
+  private dragSub = false;
+  /** For the drag in progress: may the carried card or subtask go into that one? Keyed by both ids. */
+  private readonly nestFits = new Map<string, boolean>();
+  /** A finger held on a subtask, not yet long enough to lift it. */
+  private stopHold: (() => void) | null = null;
+  /** The editor of a new subtask, while it is open. */
+  private closeEditor: ((save: boolean) => void) | null = null;
   /** A drag or a corner resize has just ended: the click that follows it is not a pick. */
   private dragged = false;
   private pressed: string | null = null;
@@ -126,6 +149,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   constructor(private readonly host: ViewHost, private readonly fx: SprintBoxEffects) {
     this.drag = new BoardDrag(fx.container, (id, to) => {
+      if (this.dragSub) return this.takeOut(id, to);
       const ids = this.carried(id);
       // A row of a box is named by the box: a drop on another box moves the cards to its Sprint (M4).
       if (to.lane === this.dragBox) host.setStatusOf(ids, to.status);
@@ -134,16 +158,21 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         if (box) host.dropOnSprint(ids, box.sprint.id, to.status);
       }
     }, {
-      ...MARKS, row: 'srow', title: '.fs-title', edgeScroll: false,
+      // A subtask on a card is carried as a card is (S-3): let go in a column of its box, it is a card there.
+      ...MARKS, sub: 'sub', row: 'srow', title: '.fs-title,.fs-subtitle', edgeScroll: false,
       // In the box the card is in, with rows, only its own row: a card stays in its branch. Another box takes the cards
       // in any of its cells when they can go to its Sprint.
-      cell: (source, hit) => {
+      cell: (source, hit, at) => {
         const to = boxOf(hit);
+        if (source.dataset.sub) return this.subCell(source, hit, at);
         if (to === this.dragBox) return hit.closest('[data-area]')?.getAttribute('data-area') === source.closest('[data-area]')?.getAttribute('data-area') ? hit : null;
         const box = to ? this.boxes.get(to) : undefined, sheet = this.host.doc?.sheets[0];
         const id = source.dataset.scard;
         return box && sheet && id && canDropOnSprint(sheet, this.carried(id), box.sprint.id) ? hit : null;
       },
+      // Resting on another card or subtask of this box, then let go: a subtask of that one (as on a board, B2).
+      nestTarget: (source, at) => this.nestTarget(source, at),
+      nest: (id, onto) => this.nest(id, onto),
       ended: () => {
         this.dragged = true;
         this.fx.redraw();
@@ -155,9 +184,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   reset(): void {
     this.drag.cancel();
     this.stopResize?.();
+    this.stopHold?.();
     this.boxes.clear();
     this.elements.clear();
     this.cards.clear();
+    this.subsShown.clear();
+    this.nestFits.clear();
     this.adding.clear();
     this.filters.clear();
     this.listTop.clear();
@@ -349,11 +381,17 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!b || !root || !this.has(b.id)) return null;
     this.host.finishEditing?.(true);
+    // A subtask: its own menu, for it alone (Status, Priority, Add subtask, Open in map).
+    const sub = this.subAt(x, y);
+    if (sub) {
+      this.host.selected = sub;
+      return sprintCardMenu(root, [sub], { add: this.takesSubtask(sub), subtask: true });
+    }
     const at = this.cardAt(x, y);
     if (at) {
       if (!this.host.selectedIds.includes(at.card)) this.host.selected = at.card;
       this.host.selectedIds = this.host.selectedIds.filter((id) => this.boxOfCard(id) === at.box);
-      return sprintCardMenu(root, this.host.selectedIds);
+      return sprintCardMenu(root, this.host.selectedIds, { add: this.takesSubtask(at.card) });
     }
     this.host.selected = b.id;
     return this.fx.boxMenu(b);
@@ -376,6 +414,117 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const card = hit.closest<HTMLElement>(CARD)?.dataset.scard;
     const box = boxOf(hit);
     return card && box && this.cards.get(card) === box ? { card, box } : null;
+  }
+
+  /** The subtask drawn at a point of the page, on a card of a desktop box. */
+  private subAt(x: number, y: number): string | null {
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    if (!hit || !this.fx.container.contains(hit) || !this.fx.desktop) return null;
+    const row = hit.closest<HTMLElement>('[data-sub]');
+    const id = row?.dataset.sub;
+    return id && boxOf(row) && this.subsShown.get(id) === boxOf(row) ? id : null;
+  }
+
+  // ------------------------------------------------------------- subtasks (S-3)
+
+  /** Can card or subtask [id] of a desktop box take a new subtask from here? Not a picture or a file. */
+  private takesSubtask(id: string): boolean {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, id) : null;
+    return this.fx.desktop && !!t && (this.cards.has(id) || this.subsShown.has(id)) && !childPicture(t);
+  }
+
+  /** Tab on a card or subtask of a desktop box adds a subtask to it; every other key is the map's. */
+  keyOn(id: string, key: string): ObjectKey | undefined {
+    if (!this.fx.desktop || !(this.cards.has(id) || this.subsShown.has(id))) return undefined;
+    return key === 'Tab' ? 'subtask' : undefined;
+  }
+
+  /**
+   * Add subtask (Tab, or the menu) on card or subtask [id]: an empty editor over it; what is typed becomes its new last
+   * subtask, in Backlog, as one undo step (nothing is made when nothing is typed). False when this box does not draw it.
+   */
+  addChild(id: string): boolean {
+    if (!this.takesSubtask(id)) return false;
+    this.host.finishEditing?.(true);
+    if (this.closeEditor || !(this.cards.has(id) || this.subsShown.has(id))) return true;
+    this.closeEditor = openCardEditor(this.host, this.fx, {
+      initial: '',
+      anchor: () => this.itemEl(id),
+      closed: () => { this.closeEditor = null; },
+      save: (text) => {
+        const root = this.host.doc?.sheets[0].rootTopic;
+        if (!root) return;
+        // The list it goes into shows, even if it was folded by hand.
+        this.subOpen.set(id, true);
+        this.host.change(() => addSubtask(root, id, text));
+      },
+    });
+    return true;
+  }
+
+  /** The element of card or subtask [id] in a Sprint box (a board may draw the same Node too). */
+  private itemEl(id: string): HTMLElement | null {
+    return Array.from(this.fx.container.querySelectorAll<HTMLElement>(ITEM)).find((el) => idOf(el) === id && boxOf(el) !== undefined) ?? null;
+  }
+
+  /**
+   * Where a subtask carried out of its card may be let go: a column of its own box (in its own row, with rows by area),
+   * not over its own card, which holds it already.
+   */
+  private subCell(source: HTMLElement, hit: HTMLElement, at: Element): HTMLElement | null {
+    const to = boxOf(hit), id = source.dataset.sub;
+    if (!id || to !== this.dragBox || at.closest(CARD)?.contains(source)) return null;
+    if (hit.closest('[data-area]')?.getAttribute('data-area') !== source.closest('[data-area]')?.getAttribute('data-area')) return null;
+    const box = to ? this.boxes.get(to) : undefined, sheet = this.host.doc?.sheets[0];
+    return box && sheet && canTakeOutSubtask(sheet, id, box.sprint.id) ? hit : null;
+  }
+
+  /** Subtask [id] let go in a column of its box: it leaves its card for a place beside it, a card in that column (one undo step). */
+  private takeOut(id: string, to: Destination): void {
+    const box = this.boxes.get(to.lane), sheet = this.host.doc?.sheets[0];
+    if (!box || !sheet || to.lane !== this.dragBox) return;
+    this.host.change(() => takeOutSubtask(sheet, id, box.sprint.id, to.status));
+  }
+
+  /**
+   * The card or subtask under [at] that the carried [source] could go into: the innermost one of the same box that
+   * takes it, going outwards. Over the carried one itself or the Node it is under, nothing lights (that is its place).
+   */
+  private nestTarget(source: HTMLElement, at: Element): HTMLElement | null {
+    const sheet = this.host.doc?.sheets[0];
+    const box = this.dragBox ? this.boxes.get(this.dragBox) : undefined;
+    const from = idOf(source);
+    // Cards that list no subtasks (the Subtasks field off) would hide what is let go on them.
+    if (!sheet || !box || !from || !fieldShown(boxDisplay(box.info), 'subtasks')) return null;
+    const parent = parentOf(sheet.rootTopic, from)?.parent.id;
+    for (let el = at.closest<HTMLElement>(ITEM); el; el = el.parentElement?.closest<HTMLElement>(ITEM) ?? null) {
+      const id = idOf(el);
+      if (!id || boxOf(el) !== this.dragBox || id === from || id === parent || source.contains(el)) return null;
+      // Asked on every move: the answer is kept for the rest of this drag.
+      const key = from + '|' + id;
+      let fits = this.nestFits.get(key);
+      if (fits === undefined) {
+        fits = canNestInSprint(sheet, from, id, box.sprint.id);
+        this.nestFits.set(key, fits);
+      }
+      if (fits) return el;
+    }
+    return null;
+  }
+
+  /** Card or subtask [id] let go on [onto] after resting there: its last subtask now, as one undo step. */
+  private nest(id: string, onto: string): void {
+    const box = this.dragBox ? this.boxes.get(this.dragBox) : undefined, sheet = this.host.doc?.sheets[0];
+    if (!box || !sheet) return;
+    // The list it goes into shows; put back if nothing moved.
+    const was = this.subOpen.get(onto);
+    this.subOpen.set(onto, true);
+    let moved = false;
+    this.host.change(() => { const next = nestInSprint(sheet, id, onto, box.sprint.id); moved = next !== null; return next; });
+    if (moved) return;
+    if (was === undefined) this.subOpen.delete(onto);
+    else this.subOpen.set(onto, was);
   }
 
   /** A Sprint box moves on its own: never into a branch, and lifted only with other boxes. */
@@ -411,6 +560,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   /** Escape during a drag puts the card back. */
   cancelDrag(): boolean {
+    this.stopHold?.();
     const dragging = this.drag.dragging;
     this.drag.cancel();
     return dragging;
@@ -472,12 +622,18 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return this.host.selectedIds.filter((id) => box !== null && this.cards.get(id) === box);
   }
 
+  /** The selected Nodes that are cards or subtasks of box [box]. */
+  private selectedIn(box: string): string[] {
+    return this.host.selectedIds.filter((id) => (this.cards.get(id) ?? this.subsShown.get(id)) === box);
+  }
+
   // ------------------------------------------------------------- layout
 
   /** The boxes to draw, measured, for layoutTree. Undefined when none (a phone, a file that is not the master map). */
   panels(): BranchPanels | undefined {
     this.elements.clear();
     this.cards.clear();
+    this.subsShown.clear();
     this.boxes.clear();
     const sheet = this.host.doc?.sheets[0];
     if (!sheet || !this.fx.master()) return;
@@ -756,6 +912,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const card = drawSprintCard(parent, c, this.fx.colours, undefined, this.subCtx.get(box));
     card.setAttribute('aria-pressed', String(selected.has(c.topic.id)));
     this.cards.set(c.topic.id, box);
+    card.querySelectorAll<HTMLElement>('[data-sub]').forEach((row) => {
+      this.subsShown.set(row.dataset.sub!, box);
+      row.dataset.selected = String(selected.has(row.dataset.sub!));
+    });
   }
 
   /** An ended Sprint: what it held when it ended (folding it into a record card comes with M3). */
@@ -765,29 +925,43 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   // ------------------------------------------------------------- input
 
-  // A left press on a card selects it (Shift or Ctrl adds) and may start a drag to another column; on the corner it
-  // resizes. Anywhere else in the box the map takes the press: it selects the box, or moves it when dragged.
+  // A left press on a card or one of its subtasks selects it (Shift or Ctrl adds) and may start a drag: a card to another
+  // column, a subtask out of its card into a column, either onto another card (S-3); on the corner it resizes. Anywhere
+  // else in the box the map takes the press: it selects the box, or moves it when dragged.
   private press(e: PointerEvent, box: string, el: HTMLElement): void {
     this.dragged = false;
     this.pressed = null;
+    this.nestFits.clear();
     if (!this.fx.desktop) return;
     const target = e.target as Element;
     if (e.button !== 0 || target.closest('button,select,input') || this.host.typing) return;
     if (target.closest('.fsb-resize')) return this.resizeDrag(e, box, el);
-    const cardEl = target.closest<HTMLElement>(CARD);
-    const id = cardEl?.dataset.scard;
-    if (!cardEl || !id) return;
+    const item = target.closest<HTMLElement>(ITEM);
+    const id = idOf(item);
+    if (!item || !id || boxOf(item) !== box) return;
     this.pressed = id;
-    const mine = this.selectedCards(box);
+    const mine = this.selectedIn(box);
     if (e.shiftKey || e.ctrlKey || e.metaKey) this.host.selectedIds = toggle(mine, id, true);
     // A press on a card that is already selected keeps the selection: it may be the start of a drag of all of them.
     else if (!this.host.selectedIds.includes(id) || mine.length !== this.host.selectedIds.length) this.host.selected = id;
     const ids = new Set(this.host.selectedIds);
     this.fx.container.querySelectorAll<HTMLElement>(CARD).forEach((c) => c.setAttribute('aria-pressed', String(ids.has(c.dataset.scard!))));
+    this.fx.container.querySelectorAll<HTMLElement>('[data-sprint-box] [data-sub]').forEach((c) => { c.dataset.selected = String(ids.has(c.dataset.sub!)); });
     this.fx.container.focus({ preventScroll: true });
     if (e.shiftKey || e.ctrlKey || e.metaKey) return;
     this.dragBox = box;
-    this.drag.start(e, cardEl);
+    this.dragSub = !!item.dataset.sub;
+    // A finger lifts a subtask only after a hold, as on a board: a swipe over a card's list pulls nothing out.
+    if (this.dragSub && e.pointerType === 'touch') {
+      this.stopHold?.();
+      const stop = holdToLift(e, this.fx.container.ownerDocument, () => {
+        this.stopHold = null;
+        if (item.isConnected) this.drag.start(e, item);
+      });
+      this.stopHold = () => { stop(); this.stopHold = null; };
+      return;
+    }
+    this.drag.start(e, item);
   }
 
   private click(e: MouseEvent, box: string): void {
@@ -798,7 +972,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       if (e.detail > 1) this.host.setSprintBoxSize(box, null, null);
       return;
     }
-    const id = target.closest<HTMLElement>(CARD)?.dataset.scard;
+    const id = idOf(target);
     if (!id) return;
     if (this.dragged) {
       this.dragged = false;
