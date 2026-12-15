@@ -1,15 +1,15 @@
 // Quick capture: typed text becomes a topic under a branch of the master map, picked by typing #, or in Inbox.
-// Plain functions (the map, the text, a Files store), so tests can check them; the panel is
+// Plain functions (the map, the text, the map file's shared document), so tests can check them; the panel is
 // src/obsidian/capture.ts. The branch list and its order are src/branchpick.ts, shared with Move to….
 
 import { RawTopic, attached, findTopic } from './xmind';
 import { newId } from './edit';
 import { setNote } from './note';
 import { BranchItem, branchList, unfoldTo } from './branchpick';
-import { readMap, writeMap } from './forma';
 import { parseEmbedLine } from './note/syntax/embed';
 import { baseName } from './attach/embed';
-import type { Files } from './core/files';
+import type { MapStores } from './store/registry';
+import type { MapStore } from './store/mapstore';
 
 /** The branch that takes captures with no # branch. */
 export const INBOX = 'Inbox';
@@ -25,6 +25,7 @@ export function captureTitle(line: string): string {
     .replace(/^(?:[-*•](?:\s+(?:\[[ xX]\]\s*)?|$)|\d{1,2}[.)]\s+)/, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/==(.+?)==/g, '$1')
+    .replace(/(\\)?<\/?mark(?:\s[^<>]*)?>/gi, (tag: string, esc?: string) => (esc ? tag : ''))
     .replace(/(^|\s)\*(\S(?:.*?\S)?)\*(?=\s|$)/g, '$1$2')
     .trim();
 }
@@ -118,40 +119,64 @@ export function removeToken(text: string, start: number, end: number): { text: s
   return { text: before + after, caret: before.length };
 }
 
-const extOf = (path: string): string => path.slice(path.lastIndexOf('.') + 1).toLowerCase();
-
-/** The branches of the map in file [path], as Move to… lists them. */
-export async function readBranches(files: Files, path: string): Promise<BranchItem[]> {
-  return branchList(readMap(await files.readBytes(path)).sheets[0].rootTopic, []);
+/** Runs [f] on the shared document of the map file [path] (read from the file when no view has it open). */
+async function withStore<T>(stores: MapStores, path: string, f: (store: MapStore) => T): Promise<T> {
+  const store = await stores.open(path);
+  try {
+    return f(store);
+  } finally {
+    stores.release(store);
+  }
 }
 
-/** What a capture to a file did, to say where it went and to undo it. */
+/** The branches of the map in file [path], as Move to… lists them. */
+export function readBranches(stores: MapStores, path: string): Promise<BranchItem[]> {
+  return withStore(stores, path, (s) => branchList(s.doc.sheets[0].rootTopic, []));
+}
+
+/** What a capture into a map that is not open did, to say where it went and to undo it. */
 export interface Captured {
   id: string;
   /** The branch's whole path: "Life › Health". */
   path: string;
-  before: Uint8Array;
-  after: Uint8Array;
+  capture: MapCapture;
 }
 
-/** Captures [text] into the map file [path] (not open in a view). Null when nothing was typed. */
-export async function captureToFile(files: Files, path: string, text: string, branchId: string | null): Promise<Captured | null> {
-  const before = await files.readBytes(path);
-  const doc = readMap(before);
-  const root = doc.sheets[0].rootTopic;
-  const r = capture(root, text, branchId);
-  if (!r) return null;
-  const after = writeMap(doc, extOf(path));
-  await files.writeBytes(path, after);
-  const item = branchList(root, []).find((i) => i.id === r.branchId);
-  return { id: r.id, path: item?.path ?? INBOX, before, after };
+/**
+ * Captures [text] into the map file [path] when no view shows it, through its one document (docs/design/file-sync.md
+ * FS4), and waits for the save. Null when nothing was typed.
+ */
+export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null): Promise<Captured | null> {
+  let r: MapCapture | null = null;
+  const store = await stores.open(path);
+  try {
+    const failed = store.saver.failures;
+    store.edit((doc) => (r = capture(doc.sheets[0].rootTopic, text, branchId)) !== null);
+    const done = r as MapCapture | null;
+    if (!done) return null;
+    await saved(store, failed);
+    const item = branchList(store.doc.sheets[0].rootTopic, []).find((i) => i.id === done.branchId);
+    return { id: done.id, path: item?.path ?? INBOX, capture: done };
+  } finally {
+    stores.release(store);
+  }
 }
 
-const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+/** Waits for [store]'s saves; throws when one failed since it had [failed] failures (the file did not get the edit). */
+async function saved(store: MapStore, failed: number): Promise<void> {
+  await store.idle();
+  if (store.saver.failures > failed) throw new Error('the map could not be saved');
+}
 
-/** Undoes capture [c] in file [path]: the old bytes go back, but only if nothing changed the file since. */
-export async function undoCapture(files: Files, path: string, c: Captured): Promise<boolean> {
-  if (!same(await files.readBytes(path), c.after)) return false;
-  await files.writeBytes(path, c.before);
-  return true;
+/** Takes capture [c] out of map file [path] again (the notice's Undo); false, and nothing changes, if it was changed since. */
+export async function undoCapture(stores: MapStores, path: string, c: Captured): Promise<boolean> {
+  const store = await stores.open(path);
+  try {
+    const failed = store.saver.failures;
+    const ok = store.edit((doc) => uncapture(doc.sheets[0].rootTopic, c.capture));
+    await saved(store, failed);
+    return ok;
+  } finally {
+    stores.release(store);
+  }
 }

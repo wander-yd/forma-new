@@ -2,18 +2,35 @@
 import type { Menu } from 'obsidian';
 import { RawTopic, findTopic } from './xmind';
 import { isNoteAt, noteActions } from './note';
+import { canTakeOut } from './attach/intonote';
 import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
 import { displayOf } from './board/display';
 import { parentOf } from './edit';
 import { PRIORITIES, priorityOf } from './board/priority';
 import type { Command, MenuEntry } from './viewhost';
+import type { MenuItem } from './core/platform';
 import { isSprintBox } from './sprintboxkey';
+import { hasFileKey } from './filekey';
+import { childPicture } from './attach/free';
+import { linkable } from './note/lines';
+import { noteText } from './note/model';
+import { readMarkdown } from './note/markdown';
 
 export const CUT: MenuEntry = { title: 'Cut', icon: 'scissors', cmd: { do: 'cut' } };
 export const COPY: MenuEntry = { title: 'Copy', icon: 'copy', cmd: { do: 'copy' } };
 export const DUPLICATE: MenuEntry = { title: 'Duplicate', icon: 'copy-plus', cmd: { do: 'duplicate' } };
 export const DELETE: MenuEntry = { title: 'Delete', icon: 'trash-2', cmd: { do: 'delete' } };
+/** Copy picture: the picture [target] (the file, as its embed line names it) alone on the clipboard, for a picture inside a Node or a note box. */
+export const copyPictureItem = (target: string): MenuEntry => ({ title: 'Copy picture', icon: 'image', cmd: { do: 'copy-picture', target } });
 export const COPY_LINK: MenuEntry = { title: 'Copy link', icon: 'link', cmd: { do: 'copy-link' } };
+/** Copy link to line, for block [index] of note [id]; null when the note has no such line or it cannot be linked (a blank line, a table). */
+export function copyLineLinkItem(root: RawTopic, id: string, index: number): MenuEntry | null {
+  const t = findTopic(root, id);
+  if (!t || !isNoteAt(root, id)) return null;
+  const b = readMarkdown(noteText(t)).blocks[index];
+  return b && linkable(b) ? { title: 'Copy link to line', icon: 'link', cmd: { do: 'copy-line-link', id, index } } : null;
+}
+
 export const COPY_OUTLINE: MenuEntry = { title: 'Copy as outline', icon: 'list-ordered', cmd: { do: 'copy-outline' } };
 
 /**
@@ -21,12 +38,16 @@ export const COPY_OUTLINE: MenuEntry = { title: 'Copy as outline', icon: 'list-o
  * reference material. A topic with children takes a status by hand (its manual status); Auto sets it back.
  */
 export function takesStatus(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return canMarkReference(root, t) && !isReference(t);
+  return canMarkReference(root, t) && !isReference(t) && !underReference(root, t.id);
 }
 
-/** Can topic [t] be marked as reference material, or turned back? Not the central topic, a note box, a Sprint box, or anything under reference material. */
+/**
+ * Can topic [t] be marked as reference material, or turned back? Not the central topic, a note box or a Sprint box.
+ * A Node under reference material can: its own mark is kept (and shown) when the Node above is marked later, and a
+ * multi-select that mixes both must not lose the item. Only the status stays out of reach there (takesStatus).
+ */
 export function canMarkReference(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !underReference(root, t.id);
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t);
 }
 
 /**
@@ -82,7 +103,29 @@ export function laneMenu(root: RawTopic, ids: string[]): MenuEntry[] {
 
 /** Can topic [t] take a priority? Any but the central topic, a note box and a Sprint box. */
 export function takesPriority(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t);
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t);
+}
+
+/** A title that is a Markdown table (drawn as a table, not as words). */
+const tableTitle = (t: RawTopic): boolean => {
+  const title = t.title ?? '';
+  return title.includes('\n') && title.includes('|') && title.includes('-') && readMarkdown(title).blocks.some((b) => b.type === 'table');
+};
+
+/**
+ * Can [t] take tags? Any Node, card or note box (the central Node too). Not a Sprint box, a free picture or file, or what has
+ * no place to draw the chips: a board that is open, a picture Node and a Node whose title is a table. A tag a person
+ * cannot see could not be found again to take away.
+ */
+export function takesTags(_root: RawTopic, t: RawTopic | null): t is RawTopic {
+  return !!t && !isSprintBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+}
+
+/** Tags… for the selected topics [ids] that can have tags (design 2026-12-15, tags T2): opens the tag box. */
+export function tagsItem(root: RawTopic, ids: string[]): MenuEntry | null {
+  const ts = ids.map((id) => findTopic(root, id)).filter((t): t is RawTopic => takesTags(root, t));
+  if (ts.length === 0) return null;
+  return { title: 'Tags…', icon: 'tag', cmd: { do: 'tags' } };
 }
 
 /**
@@ -103,11 +146,25 @@ export function priorityMenu(root: RawTopic, ids: string[]): MenuEntry | null {
 
 /** The smart paste actions for topic [id] (src/note/), then Copy as outline: in both topic menus. */
 export function noteItems(root: RawTopic, id: string): MenuEntry[] {
+  const t = findTopic(root, id);
+  // A note box that is only one picture can give the picture back as a free picture (F2).
+  const free: MenuEntry[] = t && isNoteAt(root, id) && canTakeOut(t)
+    ? [{ title: 'Take out of note box', icon: 'image', cmd: { do: 'file', key: 'take-out', id } }] : [];
   return [
+    ...free,
     ...noteActions(root, id).map((a): MenuEntry => ({ title: a.title, icon: a.icon, cmd: { do: 'note', key: a.key, id } })),
     COPY_OUTLINE,
     COPY_LINK,
   ];
+}
+
+/** [entries] as the app's menu items (core/platform.ts): a picked item runs [run] with its command. */
+export function menuItems(entries: MenuEntry[], run: (c: Command) => void): MenuItem[] {
+  return entries.map((e): MenuItem => {
+    if (e === '-') return { separator: true };
+    if ('sub' in e) return { title: e.title, icon: e.icon, items: menuItems(e.sub, run) };
+    return { title: e.title, icon: e.icon, checked: e.checked, onClick: () => run(e.cmd) };
+  });
 }
 
 /** Fills Obsidian menu [m] with [entries]; a picked item runs [run] with its command. */

@@ -6,6 +6,7 @@ import { attached, findTopic } from './xmind';
 import { noteOf } from './note';
 import { newForma, readMap, writeMap } from './forma';
 import type { Files } from './core/files';
+import { MapStores } from './store/registry';
 import { capture, captureToFile, captureTopic, hashQuery, inboxOf, readBranches, removeToken, uncapture, undoCapture } from './capture';
 
 function life(): RawTopic {
@@ -134,39 +135,58 @@ class MemFiles implements Files {
   async readBytes(p: string) { const b = this.data.get(p); if (!b) throw new Error(`${p} not found`); return b; }
   async writeBytes(p: string, b: Uint8Array) { this.data.set(p, b); }
 }
+/** Every topic's title in the map [bytes], in order. */
+function readBranchTitles(bytes: Uint8Array): string[] {
+  const out: string[] = [];
+  const walk = (t: RawTopic): void => { out.push(t.title ?? ''); attached(t).forEach(walk); };
+  walk(readMap(bytes).sheets[0].rootTopic);
+  return out;
+}
 async function fileTests(): Promise<void> {
   const files = new MemFiles();
   const doc = readMap(newForma());
   doc.sheets[0].rootTopic = life();
   files.data.set('Life.forma', writeMap(doc, 'forma'));
+  const stores = new MapStores(files, (_p, m) => { throw new Error(m); });
 
   // The branch list read from the file (same as Move to…).
-  const items = await readBranches(files, 'Life.forma');
+  const items = await readBranches(stores, 'Life.forma');
   assert.deepEqual(items.map((i) => i.path), ['Life', 'Life › Health', 'Life › Health › Mental health', 'Life › Work']);
 
-  // Saved into the file, read back the same; undo puts the old bytes back.
-  const before = files.data.get('Life.forma')!;
-  const r = await captureToFile(files, 'Life.forma', 'Walk\nslowly', 'mh');
+  // Saved into the file, read back the same; undo takes the capture out again (as with the map open: the branches it
+  // unfolded stay open).
+  const titles = (): string[] => readBranchTitles(files.data.get('Life.forma')!);
+  const before = titles();
+  const r = await captureToFile(stores, 'Life.forma', 'Walk\nslowly', 'mh');
   assert.ok(r);
   const root = readMap(files.data.get('Life.forma')!).sheets[0].rootTopic;
   const t = attached(findTopic(root, 'mh')!)[0];
   assert.equal(t.title, 'Walk');
   assert.equal(noteOf(t), 'slowly');
   assert.equal(r!.path, 'Life › Health › Mental health');
-  assert.equal(await undoCapture(files, 'Life.forma', r!), true);
-  assert.deepEqual(files.data.get('Life.forma'), before);
+  assert.equal(await undoCapture(stores, 'Life.forma', r!), true);
+  assert.equal(findTopic(readMap(files.data.get('Life.forma')!).sheets[0].rootTopic, r!.id), null);
+  assert.deepEqual(titles(), before);
+  assert.equal(stores.size, 0, 'with no view open, the map is not kept in memory after a capture');
 
-  // Undo does nothing once the file changed again since (it would lose that change).
-  const r2 = (await captureToFile(files, 'Life.forma', 'Milk', null))!;
+  // Undo takes out only that capture: one made after it stays (Undo is the same with the map open, src/view.ts).
+  const r2 = (await captureToFile(stores, 'Life.forma', 'Milk', null))!;
   assert.equal(r2.path, 'Life › Inbox');
-  await captureToFile(files, 'Life.forma', 'Eggs', null);
-  assert.equal(await undoCapture(files, 'Life.forma', r2), false);
-  const inbox = attached(readMap(files.data.get('Life.forma')!).sheets[0].rootTopic).find((x) => x.title === 'Inbox')!;
-  assert.deepEqual(attached(inbox).map((x) => x.title), ['Milk', 'Eggs']);
+  await captureToFile(stores, 'Life.forma', 'Eggs', null);
+  assert.equal(await undoCapture(stores, 'Life.forma', r2), true);
+  const inbox = (): RawTopic => attached(readMap(files.data.get('Life.forma')!).sheets[0].rootTopic).find((x) => x.title === 'Inbox')!;
+  assert.deepEqual(attached(inbox()).map((x) => x.title), ['Eggs']);
+  // Changed since (renamed): nothing undone.
+  const r3 = (await captureToFile(stores, 'Life.forma', 'Tea', null))!;
+  const store = await stores.open('Life.forma');
+  store.edit((d) => { findTopic(d.sheets[0].rootTopic, r3.id)!.title = 'Green tea'; return true; });
+  stores.release(store);
+  assert.equal(await undoCapture(stores, 'Life.forma', r3), false);
+  assert.deepEqual(attached(inbox()).map((x) => x.title), ['Eggs', 'Green tea']);
 
   // Nothing typed: nothing written.
   const n = files.data.get('Life.forma');
-  assert.equal(await captureToFile(files, 'Life.forma', ' ', 'w'), null);
+  assert.equal(await captureToFile(stores, 'Life.forma', ' ', 'w'), null);
   assert.equal(files.data.get('Life.forma'), n);
   console.log('ok - quick capture');
 }

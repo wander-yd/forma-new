@@ -13,12 +13,18 @@ import { tableChecks } from './tables.mjs';
 import { localBoardChecks } from './local-board.mjs';
 import { localCardChecks } from './local-cards.mjs';
 import { sprintBoxChecks } from './sprint-box.mjs';
+import { phoneBoardChecks } from './phone-board.mjs';
 import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
 import { linkChecks } from './links.mjs';
+import { searchChecks } from './search.mjs';
+import { tagChecks } from './tags.mjs';
+import { lineLinkChecks } from './line-links.mjs';
+import { backlinkChecks } from './backlinks.mjs';
 import { pictureChecks } from './pictures.mjs';
+import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
-import { chromium } from 'playwright';
+import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // SHARD=<i>/<n> (i from 1): run every n-th part, starting with the i-th; npm run smoke runs all n at once (smoke/run-all.mjs).
@@ -32,7 +38,7 @@ await build({
 });
 copyFileSync(join(here, 'map.html'), join(out, 'map.html'));
 
-const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {});
+const browser = await launch();
 const fails = [];
 let checks = 0;
 const same = (got, want, what) => {
@@ -42,13 +48,15 @@ const same = (got, want, what) => {
 };
 const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
 
+const openPages = []; // every page a part opened, so a part that skips itself can close them
 async function open(mobile) {
-  const page = await browser.newPage(mobile
-    ? { viewport: { width: 411, height: 917 }, isMobile: true, hasTouch: true }
-    : { viewport: { width: 1200, height: 800 } });
+  const page = limitPage(await browser.newPage(mobile
+    ? phoneOptions()
+    : { viewport: { width: 1200, height: 800 } }));
+  openPages.push(page);
   page.on('pageerror', (e) => fails.push(`${mobile ? 'phone' : 'desktop'} page error: ${e}`));
   // The timed parts (SMOKE_PERF=only) read the page's clock, so they sleep for real.
-  if (!process.env.SMOKE_REAL_TIME && process.env.SMOKE_PERF !== 'only') {
+  if (!process.env.SMOKE_REAL_TIME && process.env.SMOKE_PERF !== 'only' && !isWebkit) { // (WebKit sleeps for real: its rendering does not keep step with a page clock that jumps)
     // The plugin's own waits (double-click time, menu tap guard, 200 ms reveal...) run on a page clock that a wait moves ahead
     // instead of sleeping through: every timer due in that time fires in order, so the same events happen in the same order, in a fraction of the time.
     // SMOKE_REAL_TIME=1 sleeps for real (to debug).
@@ -88,7 +96,7 @@ const SELECT_ALL = ['---', 'Select All'];
 // Each part runs to the end or reports where it stopped; the other part still runs.
 // PART=<words>: run only the parts whose name has them (while fixing one).
 // SHARD=<i>/<n>: run only the parts whose place in the list is i, i+n, i+2n... (every shard counts all the parts, so each part runs in exactly one).
-let seen = 0, ran = 0;
+let seen = 0, ran = 0, skipped = 0, knownFailed = 0;
 const part = async (name, run) => {
   const place = seen++;
   // Parts that time the page ("speed", "performance") must not share the machine with the other slices, so they have their own run:
@@ -97,9 +105,23 @@ const part = async (name, run) => {
   if (process.env.SMOKE_PERF === 'skip' && timed) return;
   if (process.env.SMOKE_PERF === 'only' ? !timed : shard && place % +shard[2] !== +shard[1] - 1) return;
   if (process.env.PART && !name.includes(process.env.PART)) return;
+  if (isWebkit && !/phone|\(P\d\)/i.test(name)) return; // WebKit runs the phone parts only (SMOKE_BROWSER=webkit, see engine.mjs)
   ran++;
   const t0 = Date.now();
-  try { await run(); } catch (e) { fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`); }
+  const known = isWebkit ? WEBKIT_KNOWN[name] : undefined, failsBefore = fails.length, pagesBefore = openPages.length;
+  try { await run(); } catch (e) {
+    if (e instanceof NeedsChromium) { // not run on this browser: nothing it did counts, and its pages go
+      fails.splice(failsBefore);
+      for (const p of openPages.splice(pagesBefore)) await p.close().catch(() => {});
+      skipped++; console.log(`  part ${name}: skipped, ${e.message}`); return;
+    }
+    fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`);
+  }
+  if (known) { // a part that is known to fail on WebKit: its failures are printed, not counted; passing is news
+    const got = fails.splice(failsBefore);
+    if (got.length) { knownFailed++; console.log(`  part ${name}: known WebKit failure (${got.length} checks), ${known}`); return; }
+    fails.push(`${name}: now passes on WebKit, take it off WEBKIT_KNOWN in smoke/engine.mjs`);
+  }
   console.log(`  part ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`); // so the slow parts show in CI logs
 };
 
@@ -131,20 +153,20 @@ await part('desktop', async () => {
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'desktop: the map loads');
 
   // ---- what the right-click menu offers, by kind of topic ----
-  same(titles(await menuOn('Central')), ['Copy', 'Paste', '---', ['Select', ['All Descendants', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'],
+  same(titles(await menuOn('Central')), ['Copy', 'Paste', '---', 'Tags…', '---', ['Select', ['All Descendants', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '---',
+  same(titles(await menuOn('A')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---',
     ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Fold', '---', 'Turn into Kanban', 'Back to note', 'Copy as outline', 'Copy link'],
   'right-click a main topic with subtopics');
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['scissors', 'copy', 'clipboard-paste', 'copy-plus', 'folder-input', 'trash-2', 'circle-dot', 'flag', 'bookmark', 'mouse-pointer-2', 'chevrons-down-up', 'kanban', 'sticky-note', 'list-ordered', 'link'], 'right-click menu icons');
+  same(icons, ['scissors', 'copy', 'clipboard-paste', 'copy-plus', 'folder-input', 'trash-2', 'circle-dot', 'flag', 'bookmark', 'tag', 'mouse-pointer-2', 'chevrons-down-up', 'kanban', 'sticky-note', 'list-ordered', 'link'], 'right-click menu icons');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('A1')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---',
-    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '---', ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'right-click a subtopic');
+    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---', ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('note:Shopping')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---',
+  same(titles(await menuOn('note:Shopping')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Tags…', '---',
     ['Select', ['All Floating Nodes', ...SELECT_ALL]], '---',
     'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');
@@ -165,7 +187,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', '---', 'Recentre'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -330,7 +352,10 @@ await part('desktop', async () => {
   same(await m(() => map.pasteRow()), null, 'Escape closes the row');
   ok((await m(() => map.chip())) !== null, 'but keeps the chip');
   same(await m(() => map.selected()), ['Plan'], 'and does not deselect the paste');
+  // A real Ctrl+V in this page would also paste (the browser's own paste event; the fake Obsidian has no keymap in front of it): stopped here.
+  await m(() => { (window).__noV = (e) => { if (e.key === 'v') e.preventDefault(); }; window.addEventListener('keydown', (window).__noV, true); });
   await page.keyboard.down('Control'); await page.keyboard.press('v'); await page.keyboard.up('Control');
+  await m(() => window.removeEventListener('keydown', (window).__noV, true));
   same(await m(() => map.pasteRow()), null, 'Ctrl+V (Ctrl with another key) does not open the row');
   await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control');
   same(await m(() => map.pasteRow()), null, 'Ctrl held to zoom with the wheel does not open the row');
@@ -345,6 +370,22 @@ await part('desktop', async () => {
   await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
   same(await m(() => map.current()), before, 'one Ctrl+Z takes the paste away, however many times it was re-pasted');
   same(await m(() => map.chip()), null, 'undo hides the chip');
+
+  // Packed view: a second paste beside the first, near the bottom, has no clear place in view, so it stays on the
+  // paste spot and overlaps the first, instead of being pushed below the view.
+  await m(() => map.setClipboard('Packed one\n- a\n- b\n- c\n- d\n- e\n- f\n- g'));
+  await rightClick({ x: 500, y: 700 });
+  await pick('Paste');
+  const q1 = await at('note:Packed one');
+  const low = { x: q1.x + 120, y: 700 };
+  await m(() => map.setClipboard('Packed two\n- a\n- b\n- c\n- d'));
+  await rightClick(low);
+  await pick('Paste');
+  const q2 = await at('note:Packed two');
+  ok(Math.abs(q2.x - low.x) < 4 && Math.abs(q2.y - low.y) < 4, `a paste with no room in view stays on the paste spot (${JSON.stringify(q2)} vs ${JSON.stringify(low)})`);
+  await m(() => map.focus());
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
+  same(await m(() => map.current()), before, 'two Ctrl+Z take both pastes away');
 
   await m(() => map.setClipboard('First\n\n\nSecond line'));
   await rightClick(spot);
@@ -468,7 +509,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Fold', 'Multi-select', 'Back to note', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Fold', 'Multi-select', 'Back to note', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -478,13 +519,13 @@ await part('phone', async () => {
   await tap(await at('Central', 'left'));
   same(await m(() => map.selected()), ['Central'], 'phone: after Done selecting a tap selects one topic');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Fold', 'Multi-select', 'Copy as outline', 'Copy link'], 'phone: ⋮ on the central topic');
+  same(titles(await m(() => map.menu())), ['Tags…', 'Fold', 'Multi-select', 'Copy as outline', 'Copy link'], 'phone: ⋮ on the central topic');
   await m(() => map.closeMenu()); await settle();
   await tap(await at('note:Shopping'));
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');
   same(await m(() => map.editing()), null, 'phone: …without editing it');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Tags…', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
   await m(() => map.closeMenu()); await settle();
 
   // dark menu actions, and undo / redo buttons
@@ -704,6 +745,10 @@ await part('move to (phone)', async () => {
   ok(box !== null, 'move to: ⋮ › Move to… opens a search box');
   same(box?.rows, ['CentralCentral', 'ACentral › A', 'A2Central › A › A2', 'BCentral › B'], 'move to: it lists every branch but A1 itself, title then path');
   same((await m(() => map.suggest('b')))?.rows, ['BCentral › B'], 'move to: typing narrows the list');
+  ok(!(await m(() => map.tapBackdrop())) && !(await m(() => map.searchOpen())), 'move to: a tap outside closes the search box');
+  await tapPill('⋮');
+  await pick('Move to…');
+  ok(await m(() => map.searchOpen()), 'move to: it opens again');
   await m(() => map.choose('b', 0)); await settle();
   same(await m(() => map.tree()), 'Central(A(A2),B(A1)) [note:Shopping/- eggs/- milk]', 'move to: A1 is now under B');
   same(await m(() => map.selected()), ['A1'], 'move to: it stays selected');
@@ -775,7 +820,7 @@ await part('note gestures (phone)', async () => {
 
   // Its edge no longer changes the width; the round handle does. (Lifting it selected it: clear that first, or the
   // tap would edit it.)
-  await tap({ x: 380, y: 60 });
+  await tap({ x: 380, y: 120 }); // empty space (not near the search button at the top right: a finger there would press it)
   await tap(await at(N));
   same(await m(() => map.selected()), [N], 'phone note: selected again');
   same(await m(() => map.editing()), null, 'phone note: …not editing, so its edges are live');
@@ -808,7 +853,7 @@ await part('note gestures (phone)', async () => {
     near(r5.left, r4.left, 'phone note: …its left edge stays');
     near(r5.top, r4.top, 'phone note: …and its top stays');
   }
-  await tap({ x: 380, y: 60 });
+  await tap({ x: 380, y: 120 }); // empty space (not near the search button at the top right: a finger there would press it)
   same(await m(() => map.handle()), null, 'phone note: no handle once it is not selected');
 
   // Held and dropped on a topic, it attaches there.
@@ -1222,6 +1267,26 @@ await part('note box: Tab indents', async () => {
   await page.close();
 });
 
+// A space typed at the end of the first of two lines in a Node title widens the Node, like one at the very end.
+await part('Node title: a space in the first of two lines widens it', async () => {
+  const { page, m } = await open(false);
+  const a = await m(() => map.point('A'));
+  await page.mouse.dblclick(a.x, a.y); await page.waitForTimeout(60);
+  await page.keyboard.type('A longer first line');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('short');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('End');
+  const width = () => m(() => document.querySelector('textarea').getBoundingClientRect().width);
+  const before = await width();
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Space');
+  await page.waitForTimeout(60);
+  const after = await width();
+  ok(after > before, `spaces at the end of the first line widen the Node (${before} -> ${after})`);
+  await page.keyboard.press('Escape');
+  await page.close();
+});
+
 // ================================================================ placement
 // New notes and maps keep clear of what is already on the canvas.
 await part('placement', async () => {
@@ -1239,6 +1304,7 @@ await part('placement', async () => {
   // A note with several top-level parts turned into a map: the parts do not lie on each other.
   await m(() => map.setClipboard('Alpha\n- a1\n- a2\n- a3\n- a4\n- a5\n- a6\n- a7\n- a8\nBeta\n- b1\n- b2\nGamma\n- c1'));
   await page.keyboard.press('Escape'); // the pasted note is selected; paste again on empty space
+  await m(() => map.look(-400, -300, 0.5)); await settle(); // zoomed out: there is room in view to keep clear (without room it overlaps, see 'desktop')
   await m(() => map.key('Mod', 'V')); await settle();
   same(await m(() => map.overlaps()), [], 'a second note pasted the same way also keeps clear');
   const note = await m(() => map.point('note:Alpha', 'grip'));
@@ -1488,6 +1554,28 @@ await part('paste from other apps (desktop)', async () => {
   await page.waitForFunction(() => /B\(Table 1/.test(map.tree()), null, { timeout: 5000 }).catch(() => {});
   const tree = await m(() => map.tree());
   ok(/B\(Table 1/.test(tree) && !/\*\*|\||<!--/.test(tree.split(' [')[0]), `Nodes pasted under B have plain titles (${tree})`);
+});
+
+await part('paste keeps highlight colours (desktop)', async () => {
+  const { page, m } = await open(false);
+  const notesNow = () => m(() => map.noteIds());
+  // OneNote's copy with a white and an aqua highlight (design highlight-colours.md: a highlight keeps its own colour).
+  const before = await notesNow();
+  await m(() => map.focus());
+  await m(() => map.setClipboardHtml(
+    '<html><head><meta name=ProgId content=OneNote.File><meta name=Generator content="Microsoft OneNote 15"></head><body><ol><li><span style="background:white;mso-highlight:white">Scope</span> first</li><li><span style="background:aqua;mso-highlight:aqua">Budget</span> next</li></ol></body></html>',
+    'Scope first\nBudget next'));
+  await m(() => map.scopeKey(['Mod'], 'V'));
+  let id = null;
+  for (let i = 0; i < 40 && !id; i++) { await page.waitForTimeout(50); id = (await notesNow()).find((x) => !before.includes(x)); }
+  ok(id, 'Ctrl+V on the map made a note');
+  same(await m(([i]) => map.noteTextOf(i), [id]),
+    '1. <mark style="background: #ffffff">Scope</mark> first\n2. <mark style="background: #00ffff">Budget</mark> next',
+    'the white and the aqua highlight keep their colours (not yellow)');
+  // Drawn on the Forma space with those colours, see-through.
+  const drawn = await page.evaluate(() => [...document.querySelectorAll('mark[data-hl]')].map((e) => [e.textContent, getComputedStyle(e).backgroundColor]));
+  same(drawn, [['Scope', 'rgba(255, 255, 255, 0.35)'], ['Budget', 'rgba(0, 255, 255, 0.35)']], 'the note box draws each highlight in its colour');
+  await page.close();
 });
 
 // ================================================================ the note editor (desktop)
@@ -1755,49 +1843,45 @@ await part('attachments (desktop)', async () => {
   const blank = { x: 1000, y: 120 };
   const notesNow = () => m(() => map.noteIds());
 
-  // ---- a picture dropped on empty space: a new note holding just the picture, shown at its stored size ----
+  // ---- a picture dropped on empty space: a free picture (no note box), its top-left corner at the drop, at its stored size ----
+  const frees = () => m(() => map.freePictures());
   const cat = file('cat.png', makePng(600, 400, [200, 70, 70]));
   const before = await notesNow();
+  const freeBefore = await frees();
   await drop([cat], blank.x, blank.y);
-  const after = await notesNow();
-  same(after.length, before.length + 1, 'a dropped picture makes one new note');
-  const id1 = after.find((i) => !before.includes(i));
-  same(await m(([i]) => map.noteTextOf(i), [id1]), '![[cat.png|300x200]]', 'the note holds one line, with the picture stored at 300 wide');
+  same(await notesNow(), before, 'a dropped picture makes no note');
+  const freeAfter = await frees();
+  same(freeAfter.length, freeBefore.length + 1, 'a dropped picture makes one free picture');
+  const free1 = freeAfter.find((f) => !freeBefore.some((o) => o.id === f.id));
+  same(free1.title, '![[cat.png|300x200]]', 'it holds one line, with the picture stored at 300 wide');
   const files = await m(() => map.vaultFiles());
   ok(files['Attachments/cat.png'] > 0, `the file was saved in the attachment folder (${JSON.stringify(Object.keys(files))})`);
   same(await m(() => map.vaultBytes('Attachments/cat.png')), [...makePng(600, 400, [200, 70, 70]).subarray(0, 16)], 'the saved file is the dropped one, byte for byte');
   await settle();
   const scale = await m(() => map.scale());
-  const pic = (await m(([i]) => map.pictures(i), [id1]))[0];
-  ok(pic && pic.loaded, 'the picture loaded in the note');
-  ok(Math.abs(pic.w / scale - 300) < 1.5 && Math.abs(pic.h / scale - 200) < 1.5, `the picture is drawn 300 x 200 (${pic.w / scale} x ${pic.h / scale})`);
-  const n1 = await m(([i]) => map.note(i), [id1]);
-  ok(!/!\[\[/.test(n1.text ?? ''), 'no ![[ ]] shows');
-  ok(n1.fits, 'the note box fits the picture');
-  same(await m(() => map.overlaps()), [], 'the new note is clear of the others');
+  const drawn = (await frees()).find((f) => f.id === free1.id);
+  ok(drawn.image, 'the picture is drawn');
+  ok(Math.abs(drawn.rect.w / scale - 300) < 1.5 && Math.abs(drawn.rect.h / scale - 200) < 1.5, `the picture is drawn 300 x 200 (${drawn.rect.w / scale} x ${drawn.rect.h / scale})`);
+  ok(Math.abs(drawn.rect.x - blank.x) < 2 && drawn.rect.y >= blank.y - 2, `its top-left corner is at the drop (${drawn.rect.x},${drawn.rect.y})`);
+  same(await m(() => map.overlaps()), [], 'the new picture is clear of the others');
 
-  // ---- one undo takes the note away; the file stays (like Obsidian) ----
+  // ---- one undo takes the picture away; the file stays (like Obsidian) ----
   await m(() => map.undo()); await settle();
-  same((await notesNow()).length, before.length, 'one undo removes the note');
+  same((await frees()).length, freeBefore.length, 'one undo removes the picture');
   ok('Attachments/cat.png' in (await m(() => map.vaultFiles())), 'the file stays in the vault');
 
-  // ---- two files dropped together: one note, one line each ----
+  // ---- two files dropped together: one free picture each, in a row from the drop ----
   const dog = file('dog.png', makePng(120, 80, [60, 90, 200]));
   const bird = file('bird.png', makePng(1200, 300, [60, 200, 90]));
   await drop([dog, bird], blank.x, blank.y);
-  const two = (await notesNow()).find((i) => !before.includes(i));
-  same(await m(([i]) => map.noteTextOf(i), [two]), '![[dog.png|120x80]]\n![[bird.png|300x75]]', 'several files: one line each, in one note');
+  const two = (await frees()).filter((f) => !freeBefore.some((o) => o.id === f.id));
+  same(two.map((f) => f.title), ['![[dog.png|120x80]]', '![[bird.png|300x75]]'], 'several files: one picture each, in order');
   await settle();
-  same((await m(([i]) => map.pictures(i), [two])).map((p) => [Math.round(p.w / scale), Math.round(p.h / scale), p.loaded]), [[120, 80, true], [300, 75, true]], 'both pictures are drawn at their stored sizes');
-  // Opened in the note editor, the pictures show there too, at the same size, and the note does not change size.
-  const drawnTwo = await m(([i]) => map.drawnRect(i), [two]);
-  const inTwo = await m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] .fn-img`).getBoundingClientRect(); return { x: r.left + 10, y: r.top + 10 }; }, [two]);
-  await page.mouse.click(inTwo.x, inTwo.y); await settle();
-  const edTwo = await m(() => map.noteEditor());
-  same(edTwo?.tags.filter((t) => t === 'img'), ['img'], 'the note editor shows the pictures');
-  ok(edTwo && Math.abs(edTwo.rect.w - drawnTwo.w) < 1.5 && Math.abs(edTwo.rect.h - drawnTwo.h) < 1.5, `…at the size the note has on the map (${JSON.stringify(edTwo?.rect)} vs ${JSON.stringify(drawnTwo)})`);
-  await page.keyboard.press('Escape'); await settle();
-  same(await m(([i]) => map.noteTextOf(i), [two]), '![[dog.png|120x80]]\n![[bird.png|300x75]]', 'closed with nothing typed, the picture lines are as they were');
+  const row = (await frees()).filter((f) => two.some((t) => t.id === f.id));
+  same(row.map((f) => [Math.round(f.rect.w / scale), Math.round(f.rect.h / scale), f.image]), [[120, 80, true], [300, 75, true]], 'both pictures are drawn at their stored sizes');
+  ok(Math.abs((row[1].rect.x - row[0].rect.x) / scale - (120 + 16)) < 1.5 && Math.abs(row[1].rect.y - row[0].rect.y) < 1.5, 'the second is 16 to the right of the first, level with it');
+  await m(() => map.undo()); await settle();
+  same((await frees()).length, freeBefore.length, 'one undo takes the whole row away');
 
   // ---- dropped on a note: added at its end ----
   const noteP = await m(() => map.point('note:Shopping', 'middle'));
@@ -1806,13 +1890,15 @@ await part('attachments (desktop)', async () => {
   same(await m(() => map.noteTextOf('note')), 'Shopping\n- eggs\n- milk\n![[eggs.png|50x50]]', 'dropped on a note, the picture goes at its end');
   await m(() => map.undo()); await settle();
 
-  // ---- dropped on a node of the map: a new note beside it (a picture on the node itself comes later) ----
+  // ---- dropped on a node of the map: a free picture beside it (a picture on the node itself comes later, F3) ----
   const aP = await m(() => map.point('A'));
-  const notesBeforeA = (await notesNow()).length;
+  const notesBeforeA = (await notesNow()).length, freesBeforeA = (await frees()).length;
   await drop([eggs], aP.x, aP.y);
-  same((await notesNow()).length, notesBeforeA + 1, 'dropped on a node: a new note, the node keeps its title');
+  same((await notesNow()).length, notesBeforeA, 'dropped on a node: no note');
+  same((await frees()).length, freesBeforeA + 1, '…a free picture');
   same(await m(() => map.tree().split(' [')[0]), 'Central(A(A1,A2),B)', 'the map itself is not changed');
   same(await m(() => map.overlaps()), [], '…and it is clear of the others');
+  await m(() => map.undo()); await settle();
 
   // ---- a screenshot on the clipboard: Ctrl+V on a selected note adds it; on empty space it makes a note ----
   const shot = makePng(800, 450, [90, 90, 90]);
@@ -1822,6 +1908,36 @@ await part('attachments (desktop)', async () => {
   await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
   const shopping = await m(() => map.noteTextOf('note'));
   ok(/^Shopping\n- eggs\n- milk\n!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test(shopping), `Ctrl+V with a screenshot adds it to the selected note (${JSON.stringify(shopping)})`);
+  await m(() => map.undo()); await settle();
+  // on empty space a screenshot makes a free picture
+  await m(() => map.select([])); await m(() => map.focus());
+  const freesShot = (await frees()).length;
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
+  same((await frees()).length, freesShot + 1, 'Ctrl+V with a screenshot on empty space makes a free picture');
+  ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test((await frees()).at(-1).title), 'it is stored at 300 wide');
+  await m(() => map.undo()); await settle();
+  // with a Node selected a screenshot becomes its picture child (like a free picture dragged onto it); no note, no free picture
+  const childrenBefore = (await m(() => map.childPictures())).length, freesNode = (await frees()).length, notesNode = (await notesNow()).length;
+  await m(() => map.select(['A'])); await m(() => map.focus());
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
+  const kids = await m(() => map.childPictures());
+  same(kids.length, childrenBefore + 1, 'Ctrl+V with a screenshot and a Node selected makes a picture child');
+  same(kids.at(-1)?.parent, 'a', '…of that Node');
+  ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test(kids.at(-1)?.title ?? ''), '…stored at 300 wide');
+  same(kids.at(-1)?.hasPosition, false, '…placed by the tree');
+  same([(await frees()).length, (await notesNow()).length], [freesNode, notesNode], '…no free picture and no note');
+  same(await m(() => map.selected()), [kids.at(-1)?.title], '…and it is selected');
+  await m(() => map.undo()); await settle();
+  same((await m(() => map.childPictures())).length, childrenBefore, 'one undo takes it away');
+  // while the Node's title is typed in: the picture's line goes into the title in place of the selected words
+  await m(() => map.select(['A'])); await m(() => map.focus());
+  await page.keyboard.press('F2'); await settle();
+  same(await m(() => map.editing()), 'A', 'the title is open for typing');
+  await m(([b]) => map.pastePicture(b), [[...makePng(30, 20, [9, 9, 9])]]);
+  for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
+  ok(/^!\[\[Pasted image [^\]]+\.png\|30x20\]\]$/.test(await m(() => map.editing()) ?? ''), `a pasted screenshot goes into the title (${await m(() => map.editing())})`);
+  await page.keyboard.press('Enter'); await settle();
+  ok((await m(() => map.tree())).includes('Pasted image'), 'the title keeps it');
   await m(() => map.undo()); await settle();
   // text on the clipboard still pastes as text
   await m(() => map.setClipboard('plain words'));
@@ -1846,11 +1962,11 @@ await part('attachments (desktop)', async () => {
   for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
   ok(/^Trip \(new\)\n!\[\[fish\.png\|80x40\]\]\n!\[\[Pasted image [^\]]+\.png\|30x20\]\]\nday one$/.test(await m(() => map.editing()) ?? ''), `a pasted screenshot goes in at the caret (${await m(() => map.editing())})`);
   // A file dropped elsewhere while typing: what was typed is saved first, and the file gets its own note.
-  const countT = (await notesNow()).length;
+  const countT = (await frees()).length;
   await drop([fish], 1000, 650); await settle();
   same(await m(() => map.noteEditor()), null, 'a file dropped elsewhere closes the editor');
   ok(/^Trip \(new\)\n!\[\[fish\.png/.test(await m(([i]) => map.noteTextOf(i), [typing])), 'what was typed is saved');
-  same((await notesNow()).length, countT + 1, '…and the file gets a note of its own');
+  same((await frees()).length, countT + 1, '…and the picture is a free picture of its own');
 
   // ---- a file the vault does not have: a gray card at its stored size ----
   const [gone] = await m(() => map.addNotes([{ text: 'Lost\n![[nope.png|120x80]]', x: 600, y: 500 }]));
@@ -1864,26 +1980,32 @@ await part('attachments (desktop)', async () => {
 
   // ---- a big file asks first: Leave out drops it, Copy into vault saves it ----
   const big = join(dir, 'big.bin'); writeFileSync(big, ''); truncateSync(big, 51 * 1024 * 1024);
-  const countAsk = (await notesNow()).length;
+  const countAsk = (await frees()).length;
   await drop([big], blank.x, blank.y);
   const ask = await m(() => map.dialogs());
   ok(ask.length === 1 && /big.bin \(51 MB\)/.test(ask[0].text) && ask[0].actions.includes('copy') && ask[0].actions.includes('skip'), `a file over 50 MB asks first (${JSON.stringify(ask)})`);
   await m(() => map.pressDialog('skip')); await page.waitForTimeout(300);
-  same((await notesNow()).length, countAsk, 'Leave out: nothing is added');
+  same((await frees()).length, countAsk, 'Leave out: nothing is added');
   ok(!('Attachments/big.bin' in (await m(() => map.vaultFiles()))), '…and nothing is copied');
   await drop([big], blank.x, blank.y);
+  ok((await m(() => map.dialogs())).length === 1, 'the big-file question opens again…');
+  await page.keyboard.press('Escape');
+  ok((await m(() => map.dialogs())).length === 0, '…and a real Escape key press closes it');
+  await page.waitForTimeout(300);
+  same((await frees()).length, countAsk, '…as Leave out: nothing is added');
+  await drop([big], blank.x, blank.y);
   await m(() => map.pressDialog('copy'));
-  for (let i = 0; i < 50 && (await notesNow()).length === countAsk; i++) await page.waitForTimeout(100); // 51 MB takes a moment to read
+  for (let i = 0; i < 50 && (await frees()).length === countAsk; i++) await page.waitForTimeout(100); // 51 MB takes a moment to read
   await settle();
   ok('Attachments/big.bin' in (await m(() => map.vaultFiles())), 'Copy into vault: the file is saved');
-  same((await notesNow()).length, countAsk + 1, '…and its line goes in a new note');
+  same((await frees()).length, countAsk + 1, '…and it becomes a free file card');
 
   // ---- an .xmind map takes no attachments yet (it asks to be converted first) ----
   await m(() => map.setExtension('xmind'));
   const noticesBefore = (await m(() => map.notices())).length;
-  const countX = (await notesNow()).length;
+  const countX = (await notesNow()).length, freesX = (await frees()).length;
   await drop([cat], blank.x, blank.y);
-  same((await notesNow()).length, countX, 'an .xmind map takes nothing');
+  same([(await notesNow()).length, (await frees()).length], [countX, freesX], 'an .xmind map takes nothing');
   ok((await m(() => map.notices())).slice(noticesBefore).some((t) => /Convert to \.forma/.test(t)), '…and says to convert it first');
   await m(() => map.setExtension('forma'));
   await page.close();
@@ -1918,14 +2040,17 @@ await part('attachments cards (desktop)', async () => {
   const song = file('song.wav', wav);
   const report = file('Report.pdf', Buffer.alloc(1.5 * 1024 * 1024, 1));
   const sheet = file('budget.xlsx', Buffer.alloc(900, 2));
+  // A note to drop on: files dropped on empty space become free file cards (F4, smoke/free-pictures.mjs), not a note.
   const blank = { x: 1000, y: 120 };
+  const [id] = await m(() => map.addNotes([{ text: 'Files', x: 700, y: 60, width: 300 }]));
+  await m(() => map.look(500, 0, 1)); await settle();
   const before = await m(() => map.noteIds());
   const view0 = await m(() => map.viewport());
 
-  // ---- four files dropped together: one note, a card each, with icon, name, type and size ----
-  await drop([clip, song, report, sheet], blank.x, blank.y);
-  const id = (await m(() => map.noteIds())).find((i) => !before.includes(i));
-  same(await m(([i]) => map.noteTextOf(i), [id]), '![[clip.mp4]]\n![[song.wav]]\n![[Report.pdf]]\n![[budget.xlsx]]', 'the note holds one plain line per file');
+  // ---- four files dropped together on a note: a card each, with icon, name, type and size ----
+  const onFiles = await m(() => map.point('note:Files'));
+  await drop([clip, song, report, sheet], onFiles.x, onFiles.y);
+  same(await m(([i]) => map.noteTextOf(i), [id]), 'Files\n![[clip.mp4]]\n![[song.wav]]\n![[Report.pdf]]\n![[budget.xlsx]]', 'the note holds one plain line per file');
   const saved = await m(() => map.vaultFiles());
   ok(['Attachments/clip.mp4', 'Attachments/song.wav', 'Attachments/Report.pdf', 'Attachments/budget.xlsx'].every((p) => p in saved), 'the files are in the attachment folder');
   await settle();
@@ -1938,11 +2063,16 @@ await part('attachments cards (desktop)', async () => {
   same(await m(() => map.overlaps()), [], 'the new note is clear of the others');
   same(await m(() => map.viewport()), view0, 'adding files does not move the view');
 
-  // One undo takes a note of cards away; the file stays in the vault (like Obsidian).
+  // A PDF dropped on empty space is a free file card, not a note; one undo takes it away and the file stays in the vault (like Obsidian).
+  const freeBefore = (await m(() => map.freePictures())).length;
   await drop([report], 1000, 740);
-  same((await m(() => map.noteIds())).length, before.length + 2, 'a PDF dropped on its own makes a second note');
+  same((await m(() => map.noteIds())).length, before.length, 'a PDF dropped on empty space makes no note');
+  same((await m(() => map.freePictures())).length, freeBefore + 1, '…a free file card');
+  await settle();
+  const dropped = (await m(() => map.freePictures())).find((f) => f.card);
+  same([dropped?.card?.icon, dropped?.card?.name, dropped?.card?.detail, dropped?.title], ['📄', 'Report 1.pdf', 'PDF · 1.5 MB', '![[Report 1.pdf]]'], '…drawn as the card of a note, its line without a size');
   await m(() => map.undo()); await settle();
-  same((await m(() => map.noteIds())).length, before.length + 1, 'one undo removes that note');
+  same((await m(() => map.freePictures())).length, freeBefore, 'one undo removes that card');
   ok('Attachments/Report 1.pdf' in (await m(() => map.vaultFiles())), '…and the file stays in the vault');
 
   // ---- a PDF card opens the file in Obsidian; the note is not edited and nothing moves ----
@@ -1973,6 +2103,7 @@ await part('attachments cards (desktop)', async () => {
   await m(() => map.select(['Central'])); // (a click on a card selects nothing; the selection is the map's)
   await page.mouse.click(movedCard.x, movedCard.y); await settle();
   const selBefore = await m(() => map.selected());
+  await m(() => map.focus()); // (the click may have landed on the player's own controls, which keep the key to themselves in this headless browser)
   await page.keyboard.press('Escape'); await settle();
   same(await m(() => map.player()), null, 'Escape closes the player');
   same(await m(() => map.selected()), selBefore, '…and that Escape does nothing else: the selection stays');
@@ -2113,17 +2244,49 @@ await part('sprint pin (desktop)', async () => {
   await page.close();
 });
 
+// ================================================================ a note with two headings becomes two maps
+await part('note to map: two headings (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const TEXT = '# Final Deliverable\n1. Toolkit Prototype\n2. Module Draft\n3. Manual\n4. Documented shared decision log\n\n# Milestones\n1. an initial prototype\n   a. Mood board\n   b. Material board\n2. a revised working prototype\n   a. Revised working prototype\n   b. Module draft\n3. a final handover\n   a. Toolkit Prototype';
+  await m(([t]) => map.addNotes([{ text: t, x: 600, y: -200 }]), [TEXT]);
+  await m(() => map.look(400, -300, 1));
+  const note = await m(() => map.point('note:# Final Deliverable', 'grip'));
+  await page.mouse.move(note.x, note.y + 20, { steps: 2 });
+  const grip = await m(() => map.point('note:# Final Deliverable', 'grip'));
+  await page.mouse.click(grip.x, grip.y); await settle();
+  await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
+  await m(() => map.pick(['Turn into mind map'])); await settle();
+  same(await m(() => map.tree()).then((t) => t.includes('[Final Deliverable(Toolkit Prototype') && t.includes('[Milestones(an initial prototype')), true, 'two headings: the note became two maps, each with its branches');
+  const top = await m(() => map.point('Final Deliverable')), low = await m(() => map.point('Milestones'));
+  ok(top.y < low.y, `two headings: the first heading's map stays above the second's, as in the note (${top.y} / ${low.y})`);
+  same(await m(() => map.overlaps()), [], 'two headings: the two maps keep clear of each other and of the notes');
+  await page.close();
+});
+
 await localBoardChecks({ part, open, same, ok });
 await localCardChecks({ part, open, same, ok });
 await sprintBoxChecks({ part, open, same, ok });
+await phoneBoardChecks({ part, open, same, ok, makePng });
 await hostChecks({ part, open, same, ok });
 await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
 await linkChecks({ part, open, ok, same });
+await searchChecks({ part, open, ok, same });
+await tagChecks({ part, open, ok, same });
+await lineLinkChecks({ part, open, ok, same });
+await backlinkChecks({ part, open, ok, same });
 await pictureChecks({ part, open, ok, same, makePng });
+await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
 await browser.close();
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
+if (isWebkit) {
+  // WebKit: the parts that need Chrome's touch events skip themselves, so make sure enough of the phone parts really ran
+  const passed = ran - skipped - knownFailed;
+  console.log(`WebKit: ${passed} phone parts passed, ${knownFailed} fail as known (WEBKIT_KNOWN), ${skipped} skipped (they need Chromium's touch events)`);
+  if (!process.env.PART && passed < 6) fails.push(`WebKit passed only ${passed} phone parts: too few to mean anything`);
+}
 if (fails.length) {
   console.error(`Map smoke test: ${fails.length} of ${checks} checks failed:\n- ${fails.join('\n- ')}`);
   process.exit(1);

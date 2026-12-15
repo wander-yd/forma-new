@@ -21,7 +21,7 @@ export function indentOf(s: string): number {
     if (ch === ' ') n += 1;
     else if (ch === '\t') n += 4;
     else if (ch === '　') n += 2; // full-width space
-    else if (ch === ' ') n += 1; // Word and OneNote copy indents as no-break spaces
+    else if (ch === '\u00a0') n += 1; // Word and OneNote copy indents as no-break spaces
     else break;
   }
   return n;

@@ -1,5 +1,7 @@
 # 代码架构：现状、目标和重构路线
 
+> Links to `wander-yd/forma` and PR numbers up to #166 point to an earlier private repository and do not open for others. They are history.
+
 **状态（2026-12-14）：已决定：小步重构（Andrew，2026-12-14）。** 按第 7 节的顺序，由协调者逐步开线程，每步一个 PR。 只读分析，没有改代码。`main` @ f6312b5（R1 之后）。Opus 5.5。
 
 **进度：** R7a 已完成（[#130](https://github.com/wander-yd/forma/pull/130)：`space/viewport.ts` 是唯一写 `tx/ty/scale` 的地方，`reveal` 带原因；固定看板左上角的屏幕位移搬到 `space/pins.ts`），R7b 已完成（链接打开、跳转、闪一下、返回搬到 `space/links.ts`，`linkjump.ts` 一起搬到 `space/`），R7c 已完成（标题输入框、桌面笔记编辑器、手机文本框、双击新建但还没输入的笔记搬到 `space/editing.ts`；编辑只在这里开始和结束，它不移动画面、没有自己的定时器，只向视口提出带原因的 `reveal`），R7d 已完成（指针、滚轮、双指、长按、框选搬到 `space/gestures.ts`，拖 Node 的预览和落点搬到 `space/nodedrag.ts`，拖边框改宽度搬到 `space/widthdrag.ts`；手势只通过视口移动画面，自己不改文档的树），R7e 已完成（画 Node、线、笔记、角标、折叠按钮搬到 `space/render.ts`，量标题和正在输入的笔记搬到 `space/measure.ts`；画图只读文档，只通过视口做第一次适应），R8 已完成（`space/objects/`：笔记框、原位看板、Sprint 框都是按字段登记的空间对象，画图、手势、拖 Node 只问登记表，不再按种类分支；K1–K3 已留好；原位看板的 DOM 搬到 `board/inplace.ts`），R6 已完成（[#149](https://github.com/wander-yd/forma/pull/149)），F3 已完成（审查后补边界：`boundaries.test.ts` 里的 `CALC` 名单管纯计算文件，不准碰页面、不准在运行时用 Obsidian、只准互相引用，`board/` 里的不认识 Sprint；两边共用的字段搬到 `src/sprintboxkey.ts`，解开 `board/` 和 `sprint/` 的互相依赖；笔记框的抓手和手柄几何搬到 `space/objects/notegeometry.ts`，输入框光标位置搬到 `space/caret.ts`，`space/` 不再引用 `mapview/`，两个例外去掉）。每一步做到哪里看 [progress.md](../progress.md)。

@@ -37,4 +37,9 @@ export function installDomHelpers(): void {
   for (const [k, f] of Object.entries(helpers)) if (!(k in P)) P[k] = f;
   const w = window as unknown as Record<string, unknown>;
   if (!('createDiv' in w)) w.createDiv = (o?: Opts) => make('div', o);
+  // The page and window of the one that has the user (Obsidian: the pop-out window being used), and Node#instanceOf.
+  if (!('activeDocument' in w)) w.activeDocument = document; // eslint-disable-line obsidianmd/prefer-active-doc -- this installs it
+  if (!('activeWindow' in w)) w.activeWindow = window;
+  const N = Node.prototype as unknown as Record<string, unknown>;
+  if (!('instanceOf' in N)) N.instanceOf = function (this: Node, type: abstract new () => unknown) { return this instanceof type; };
 }
