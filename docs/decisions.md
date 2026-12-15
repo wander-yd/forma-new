@@ -152,3 +152,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 ## Search
 
 - 2026-12-15: Search finds a Node or note box by the words in its title, note, note text (table cells too) and the titles above it, and goes there like a link (centre, select, flash, Alt+← back). It is a list with the matching line shown; the map does not highlight every hit. First version searches the open Forma space only (all Forma files later); on a phone the search button always shows in the toolbar. See [design/search.md](design/search.md).
+
+## Deviations
+
+- 2026-12-15: Ctrl+. in a table cell bullets every selected line (typed `• `, same as typing `- ` there). Unclear: should Ctrl+/ number cell lines too, and should a line with another marker keep it? Chose the conservative option: Ctrl+/ in a cell stays unchanged (no numbering), and a line with another marker is switched to the bullet rather than getting two markers. Logged for the owner; revisit if he wants numbering in cells.
