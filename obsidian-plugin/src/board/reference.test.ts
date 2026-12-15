@@ -204,5 +204,41 @@ console.log('ok: Reference, manual status and Progress');
   assert.ok(on && on !== '-' && 'cmd' in on);
   assert.equal(on.checked, true, 'ticked on a Reference Node');
   assert.deepEqual(on.cmd, { do: 'reference', on: false }, 'picking it turns the Reference off');
-  assert.equal(referenceItem(root, ['deep']), null, 'nothing under a Reference branch can be marked');
+  const deep = referenceItem(root, ['deep']);
+  assert.ok(deep && deep !== '-' && 'cmd' in deep, 'a Node under a Reference branch can still be marked');
+  assert.equal(deep.checked, false);
+  assert.deepEqual(deep.cmd, { do: 'reference', on: true });
+}
+{
+  // Multi-select with Reference Nodes inside (Andrew, 2026-12-15): some are Reference already, some are not, and some of
+  // them end up under the Node that is marked. The Ref mark of one marked on purpose stays, and its menu item stays.
+  const kid = setRef(leaf('kid'));
+  const mid = setRef(parent('mid', kid));
+  const top = parent('top', mid, leaf('plain'));
+  const other = leaf('other');
+  const root: RawTopic = { id: 'root', children: { attached: [top, other] } };
+  const ids = ['top', 'mid', 'kid', 'plain', 'other'];
+  const mixed = referenceItem(root, ids);
+  assert.ok(mixed && mixed !== '-' && 'cmd' in mixed);
+  assert.equal(mixed.checked, false, 'a mix is not ticked');
+  assert.deepEqual(mixed.cmd, { do: 'reference', on: true }, 'picking it makes all of them Reference');
+  for (const id of ids) setReference(findTopic(root, id)!, true);
+  for (const id of ids) assert.equal(isReference(findTopic(root, id)!), true, `${id} is Reference`);
+  const badges = badgeMap(root);
+  assert.equal(badges.get('top'), 'ref');
+  assert.equal(badges.get('mid'), 'ref', 'a Node marked on purpose keeps its Ref mark under another Reference Node');
+  assert.equal(badges.get('kid'), 'ref');
+  assert.equal(badges.get('other'), 'ref');
+  const again = referenceItem(root, ids);
+  assert.ok(again && again !== '-' && 'cmd' in again, 'the item is offered again on the same selection');
+  assert.equal(again.checked, true);
+  const inner = referenceItem(root, ['mid', 'kid']);
+  assert.ok(inner && inner !== '-' && 'cmd' in inner, 'and on a selection that holds only Nodes under a Reference Node');
+  assert.equal(inner.checked, true);
+}
+{
+  // Nothing marked on purpose under a Reference Node: still no badge there.
+  const ref = setRef(parent('ref', leaf('c', { status: 'done' })));
+  const root: RawTopic = { id: 'root', children: { attached: [ref] } };
+  assert.equal(badgeMap(root).has('c'), false);
 }

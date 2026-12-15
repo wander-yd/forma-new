@@ -199,16 +199,17 @@ export type Badge = Exclude<Status, 'backlog'> | 'ref';
 
 /**
  * The badge of every topic under [root] that has one (floating branches too), in one walk: what a redraw uses.
- * A Reference Node gets 'ref' and nothing under it gets a badge. The central topic has none: it is the whole
+ * A Reference Node gets 'ref'; under it only another Reference Node does (it was marked on purpose). The central topic has none: it is the whole
  * board, and a badge there would only say "something is going on".
  */
 export function badgeMap(root: RawTopic): Map<string, Badge> {
   const out = new Map<string, Badge>();
   const walk = (t: RawTopic, underRef: boolean): void => {
     const ref = underRef || isReference(t);
-    if (t !== root && !underRef) {
+    if (t !== root) {
+      // A Node marked Reference on purpose keeps its mark even under another Reference Node; nothing else has a badge there.
       if (isReference(t)) out.set(t.id, 'ref');
-      else {
+      else if (!underRef) {
         const s = rolledStatus(t);
         if (s !== 'backlog') out.set(t.id, s);
       }
