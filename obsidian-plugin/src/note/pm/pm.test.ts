@@ -12,7 +12,7 @@ import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf } from './c
 import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
 import { MIN_PICTURE, caretAfter, resizedPicture } from './pictures';
 import { insertTable, tableActions } from './table-tools';
-import { schema } from './schema';
+import { nodes, schema } from './schema';
 
 const ALL = [...NOTE_SAMPLES, ...RICH_SAMPLES];
 
@@ -272,6 +272,75 @@ function type(e: Ed, s: string): Ed {
   assert.equal(text(e), '- milk\n- eggs', 'Ctrl+. bullets them');
   e = press(e, toggleHeading(2));
   assert.equal(text(e), '## milk\n## eggs', 'Ctrl+Alt+2 makes headings');
+}
+
+// Lines inside one block (Shift+Enter, a pasted line break) are lines too: a bullet or a number goes on each one.
+{
+  /** An editor on blocks given as lines of text, "\n" inside a block being a soft line break; ‸ marks the selection. */
+  const soft = (...blocks: string[]): Ed => {
+    const marked: number[] = [];
+    let pos = 0;
+    const kids = blocks.map((b) => {
+      const inl: import('prosemirror-model').Node[] = [];
+      let off = pos + 1;
+      b.split('\n').forEach((line, i) => {
+        if (i > 0) { inl.push(nodes.hard_break.create()); off += 1; }
+        let clean = '';
+        for (const ch of line) { if (ch === '‸') marked.push(off + clean.length); else clean += ch; }
+        if (clean) inl.push(schema.text(clean));
+        off += clean.length;
+      });
+      const para = nodes.paragraph.create({ depth: 0, src: null }, inl);
+      pos += para.nodeSize;
+      return para;
+    });
+    const doc = nodes.doc.create(null, kids);
+    const sel = TextSelection.create(doc, marked[0] ?? 1, marked[1] ?? marked[0] ?? 1);
+    return { state: EditorState.create({ doc, selection: sel, plugins: [history()] }), md: docFromText('').md };
+  };
+  const out = (e: Ed): string => textOf(e.state.doc);
+
+  // The owner's case: a paragraph of three lines (soft breaks), all selected.
+  let e = soft('‸milk\neggs\nbread‸');
+  e = press(e, toggleList('bullet'));
+  assert.equal(out(e), '- milk\n- eggs\n- bread', 'Ctrl+. puts a bullet on every line of one block');
+  e = press(e, toggleList('bullet'));
+  assert.equal(out(e), 'milk\neggs\nbread', 'again: plain lines');
+  assert.equal(e.state.doc.childCount, 3, 'each line is its own block now (as it is after saving)');
+  e = press(e, toggleList('num'));
+  assert.equal(out(e), '1. milk\n2. eggs\n3. bread', 'Ctrl+/ numbers every line');
+  e = press(e, toggleList('num'));
+  assert.equal(out(e), 'milk\neggs\nbread', 'again: plain lines');
+  // One undo brings the soft breaks back.
+  let u = soft('‸milk\neggs‸');
+  u = press(u, toggleList('bullet'));
+  u = press(u, keys['Mod-z']);
+  assert.equal(u.state.doc.childCount, 1, 'one undo: back to one block with soft breaks');
+
+  // Part of the lines: only the lines the selection touches.
+  let p = soft('mi‸lk\neg‸gs\nbread');
+  p = press(p, toggleList('bullet'));
+  assert.equal(out(p), '- milk\n- eggs\nbread', 'only the touched lines become bullets');
+
+  // A caret: its own line.
+  let c = soft('milk\neg‸gs\nbread');
+  c = press(c, toggleList('bullet'));
+  assert.equal(out(c), 'milk\n- eggs\nbread', 'a caret bullets the line it is on');
+
+  // Several blocks, some with soft breaks.
+  let m = soft('‸one', 'two\nthree', 'four‸');
+  m = press(m, toggleList('num'));
+  assert.equal(out(m), '1. one\n2. two\n3. three\n4. four', 'blocks and soft lines number on together');
+
+  // The selection ends at the very start of the next line: that line is not taken.
+  let s = soft('‸milk\n‸eggs');
+  s = press(s, toggleList('bullet'));
+  assert.equal(out(s), '- milk\neggs', 'the line the selection only touches is left alone');
+
+  // Headings follow the same way.
+  let h = soft('‸a\nb‸');
+  h = press(h, toggleHeading(2));
+  assert.equal(out(h), '## a\n## b', 'Ctrl+Alt+2 on every soft line');
 }
 {
   // An unedited note gives back its own text, even with odd spacing and markers.

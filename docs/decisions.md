@@ -136,3 +136,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 - 2026-12-14: Kanban levels are told apart by one colour per lane running through lane, cell top edge, card left edge and subtask dots (option D, owner). Not shape (C), not a colour per level (A), not shadows (B).
 - 2026-12-15: A Node title is drawn with its inline formatting (bold, italic, strike, underline, highlight, code, links) without the symbols, whichever way the Node was made, the same rules as a note box; a to-do line (`- [ ]` / `- [x]`) shows ☐ / ☑. The file keeps the text as typed. A title being typed shows its symbols. Headings show as branch levels.
+
+## Deviations
+
+- 2026-12-15 (Ctrl+. and Ctrl+/ on soft-break lines): the owner's selection was a paragraph with line breaks inside it (Shift+Enter), which became one bullet. Unclear: what a caret in such a paragraph should do, and whether lines outside a partial selection change. Chose the conservative reading: the command works only on the lines the selection or caret touches (a caret = its own line), and a block with line breaks is split into one block per line first (a note is saved as one line per block, so the file reads the same). Headings (Ctrl+Alt+1-3) follow the same rule for consistency.
