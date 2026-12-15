@@ -251,12 +251,13 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     await tap(await pt('.fn-fmt', 0, '▾'));
     ok(await m(() => { const r = document.querySelector('[data-note-page] .fn-hl-row'); return !!r && r.offsetParent !== null && r.querySelectorAll('.fn-hl-sw').length === 8 && r.textContent.includes('No colour'); }), 'typing: ▾ opens eight colours and No colour');
     ok(await m(() => [...document.querySelectorAll('[data-note-page] .fn-hl-row button')].every((b) => b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44)), 'typing: …each at least 44 px');
-    await tap(await pt('.fn-hl-sw', 5));
+    await tap(await pt('.fn-hl-sw', 5)); // blue is sixth in FILLS
     ok(await m(() => document.querySelector('[data-note-page] .fn-hl-row').hidden), 'typing: picking a colour closes the row');
     ok(await m(() => map.editing()) !== null, 'typing: …and the focus stays in the note');
     await page.keyboard.type('hl');
     ok((await m(() => map.editing())).includes('<mark class="hl-blue">hl</mark>'), 'typing: the picked colour is on what is typed next');
     await tap(await pt('.fn-page-undo', 0));
+    await m(() => localStorage.removeItem('forma-highlight')); // later steps start with no colour remembered
     // ✓: one undo step for the whole edit; the page reads again at the size it had.
     await tap(await pt('.fn-page-done', 0));
     t = await typing();

@@ -115,6 +115,13 @@ export class FormatBar {
     this.dom.querySelector('[data-format="colours"]')?.setAttribute('aria-expanded', on ? 'true' : 'false');
   }
 
+  /** Takes the colour row away with the bar (the row sits beside the bar, not in it). */
+  destroy(): void {
+    this.row?.remove();
+    this.row = null;
+    this.dom.remove();
+  }
+
   /** Lights the buttons for what is on at the caret. */
   update(): void {
     const f = formatAt(this.view.state);
@@ -127,6 +134,10 @@ export class FormatBar {
       const now = highlightValueAt(this.view.state) ?? lastHighlight() ?? 'yellow';
       if (FILLS.includes(now as Fill)) { this.swatch.dataset.fill = now; this.swatch.style.background = ''; }
       else { delete this.swatch.dataset.fill; this.swatch.style.background = now; }
+    }
+    if (this.row && !this.row.hidden) {
+      const now = highlightColourAt(this.view.state);
+      for (const b of this.row.querySelectorAll<HTMLElement>('.fn-hl-sw')) b.classList.toggle('fn-on', b.dataset.fill === now);
     }
     const h = this.buttons.find((b) => b.el.dataset.format === 'heading');
     if (h) h.el.textContent = f.heading > 0 ? `H${f.heading}` : 'H';

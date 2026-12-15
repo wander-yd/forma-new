@@ -113,6 +113,7 @@ for (const b of FORMAT_BUTTONS) assert.ok(b.label.length > 0 && b.text.length > 
 
 // H3: 🖍 uses the colour picked last (yellow before any); ▾ opens the colours, which the bar itself draws.
 {
+  const before = (globalThis as { localStorage?: unknown }).localStorage;
   const store = new Map<string, string>();
   (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } };
   assert.equal(button('colours').run, undefined, '▾ opens a row (the bar does that), it changes no text');
@@ -124,5 +125,5 @@ for (const b of FORMAT_BUTTONS) assert.ok(b.label.length > 0 && b.text.length > 
   assert.equal(text(e), '<mark class="hl-blue">one</mark>', '🖍 uses the colour picked last');
   e = press(e, button('highlight').run!);
   assert.equal(text(e), 'one', '🖍 again on highlighted words takes it off');
-  delete (globalThis as { localStorage?: unknown }).localStorage; // the other tests start with none remembered
+  (globalThis as { localStorage?: unknown }).localStorage = before; // the other tests start with none remembered
 }
