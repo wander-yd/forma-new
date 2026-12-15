@@ -108,7 +108,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await m(() => map.selected()), ['A2'], 'a click on a card selects its Node');
     same(await card('a2').getAttribute('aria-pressed'), 'true', 'the card shows it');
     const c = await card('a2').boundingBox();
-    same(titles(await rightClick(page, m, c.x + 20, c.y + 10)).map((i) => (Array.isArray(i) ? i[0] : i)), ['Status', 'Priority', 'Remove from Sprint', 'Open in map'], 'right-click a card');
+    same(titles(await rightClick(page, m, c.x + 20, c.y + 10)).map((i) => (Array.isArray(i) ? i[0] : i)), ['Status', 'Priority', 'Add subtask', 'Remove from Sprint', 'Open in map'], 'right-click a card');
     await m(() => map.pick(['Remove from Sprint']));
     await settle(page);
     same(await box().locator('[data-scard]').count(), 1, 'Remove from Sprint takes the card out');
@@ -549,10 +549,135 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await card('a').locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1', 'a2'], 'the done line opens');
     same(await sub('a2').getAttribute('data-status'), 'done', 'the done task is marked done');
     if (process.env.SMOKE_SUBS_SHOT) await box().screenshot({ path: process.env.SMOKE_SUBS_SHOT });
-    // The card still drags by its title, and a press on a task is a press on its card.
+    // A click on a task selects that task (S-3), as on a board; its card stays unselected.
     await sub('a1').locator('.fs-subtitle').click();
     await settle(page);
-    same(await m(() => map.selected()), ['A'], 'a click on a task selects its card');
+    same(await m(() => map.selected()), ['A1'], 'a click on a task selects it');
+    same([await sub('a1').getAttribute('data-selected'), await card('a').getAttribute('aria-pressed')], ['true', 'false'], 'marked as selected, not its card');
+  });
+
+  // ---- S-3: add subtasks (Tab, the menu) and drag them: out of the card into a column, or onto another card or subtask
+  await scenario('add and drag subtasks', async ({ page, m, box, card, col }) => {
+    await m(() => { map.makeSprint(['A', 'B']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    const sub = (id) => box().locator('[data-sub="' + id + '"]');
+    const tree = async () => {
+      const kids = (t) => (t.children?.attached ?? []).map((c) => [c.title, ...(c.children?.attached?.length ? [kids(c)] : [])]);
+      return kids(JSON.parse(await m(() => map.saved()))[0].rootTopic);
+    };
+    const task = async (title) => {
+      const find = (t) => t.title === title ? t : (t.children?.attached ?? []).map(find).find(Boolean);
+      return find(JSON.parse(await m(() => map.saved()))[0].rootTopic)?.formaTask ?? {};
+    };
+    const start = await tree();
+    same(start, [['A', [['A1'], ['A2']]], ['B']], 'Central with A (A1, A2) and B');
+    // ---- Tab on B where it is drawn on the map stays the map's: B is a Sprint card too, but it was not picked in the box
+    await card('b').locator('.fs-title').click();
+    const pb = await m(() => map.point('B'));
+    await page.mouse.click(pb.x, pb.y);
+    await page.keyboard.press('Tab');
+    await settle(page);
+    same([await page.locator('.fk-editor').count(), (await tree())[1][1]?.length], [0, 1], 'Tab on the map adds a Node on the map, as before');
+    await page.keyboard.press('Escape');
+    while (JSON.stringify(await tree()) !== JSON.stringify(start)) { await m(() => map.undo()); await settle(page); }
+    await bring(page, m, box());
+    const before = await spots(page, m);
+    // ---- Tab on a card: an empty editor over it; what is typed is its last subtask, in the list; one undo step
+    await card('a').locator('.fs-title').click();
+    await page.keyboard.press('Tab');
+    ok(await m(() => map.noteEditorOpen()), 'Tab on a card opens a new subtask for typing');
+    await page.keyboard.press('Escape');
+    same(await tree(), start, 'nothing typed, nothing added');
+    await page.keyboard.press('Tab');
+    await page.keyboard.insertText('A3');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    same(await tree(), [['A', [['A1'], ['A2'], ['A3']]], ['B']], 'the subtask is the card\'s last child Node');
+    same(await card('a').locator('[data-sub]').allTextContents(), ['A1', 'A2', 'A3'], 'listed on the card');
+    await m(() => map.undo());
+    await settle(page);
+    same(await tree(), start, 'one undo takes it away');
+    // ---- Tab on a subtask: a subtask of the subtask
+    await sub('a1').locator('.fs-subtitle').click();
+    await page.keyboard.press('Tab');
+    await page.keyboard.insertText('Deep');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    same(await tree(), [['A', [['A1', [['Deep']]], ['A2']]], ['B']], 'Tab on a subtask adds under it');
+    same(await sub('a1').locator('.fs-subarrow').count(), 1, 'it gets an arrow, open');
+    await m(() => map.undo());
+    await settle(page);
+    // ---- the menus: Add subtask on a card and on a subtask; no Remove from Sprint on a subtask
+    const top = (menu) => titles(menu).map((t) => (Array.isArray(t) ? t[0] : t));
+    let r = await sub('a1').boundingBox();
+    same(top(await rightClick(page, m, r.x + r.width - 12, r.y + r.height / 2)), ['Status', 'Priority', 'Add subtask', 'Open in map'], 'a subtask\'s menu');
+    same(await m(() => map.selected()), ['A1'], 'for the subtask alone');
+    await m(() => map.pick(['Add subtask']));
+    ok(await m(() => map.noteEditorOpen()), 'Add subtask in the menu opens the new subtask');
+    await page.keyboard.insertText('From menu');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    same(await tree(), [['A', [['A1', [['From menu']]], ['A2']]], ['B']], 'the menu adds a subtask too');
+    await m(() => map.undo());
+    await settle(page);
+    r = await card('b').boundingBox();
+    same(top(await rightClick(page, m, r.x + r.width - 12, r.y + 12)), ['Status', 'Priority', 'Add subtask', 'Remove from Sprint', 'Open in map'], 'a card\'s menu has Add subtask');
+    await page.keyboard.press('Escape');
+    // ---- drag a subtask out of its card into the Done column: beside its card, pinned, Done
+    const press = async (el) => { const b = await el.boundingBox(); await page.mouse.move(b.x + 24, b.y + b.height / 2); await page.mouse.down(); };
+    const over = async (el, dy = 0.5) => { const b = await el.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height * dy, { steps: 12 }); };
+    const lit = (el) => el.evaluate((e) => [e.classList.contains('fs-onto'), e.dataset.nest ?? null]);
+    await press(sub('a1').locator('.fs-subtitle'));
+    await over(col('done').locator('.fs-label'));
+    ok(await col('done').evaluate((e) => e.classList.contains('fs-target')), 'the Done column lights up');
+    await page.mouse.up();
+    await settle(page);
+    same(await tree(), [['A', [['A2']]], ['A1'], ['B']], 'the subtask left its card for a place beside it (A is a main branch: A1 is one now)');
+    same([(await task('A1')).sprint !== undefined, (await task('A1')).status], [true, 'done'], 'pinned to the Sprint, with the column\'s status');
+    same(await col('done').locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard)), ['a1'], 'a card in Done');
+    same(await m(() => map.selected()), ['A1'], 'and selected');
+    await m(() => map.undo());
+    await settle(page);
+    same(await tree(), start, 'one undo puts it back in its card');
+    // ---- a card resting on a subtask of another card: it lights up, let go it is that subtask's subtask
+    let early = null, rested = null;
+    await press(card('b').locator('.fs-title'));
+    await over(sub('a1'));
+    early = await lit(sub('a1'));
+    await page.waitForTimeout(650);
+    rested = await lit(sub('a1'));
+    if (process.env.SMOKE_SUBDRAG_SHOT) await page.screenshot({ path: process.env.SMOKE_SUBDRAG_SHOT });
+    await page.mouse.up();
+    await settle(page);
+    same(early, [false, null], 'passing over a subtask does not light it up');
+    same(rested, [true, 'Make subtask of A1'], 'resting on it lights it up with what will happen');
+    same(await tree(), [['A', [['A1', [['B']]], ['A2']]]], 'let go, the card B is a subtask of A1');
+    same([(await task('B')).sprint, await card('b').count()], [undefined, 0], 'no pin of its own: no card of its own any more');
+    same(await box().locator('.fs-onto, [data-nest]').count(), 0, 'no mark is left');
+    await m(() => map.undo());
+    await settle(page);
+    same(await tree(), start, 'one undo');
+    // ---- a subtask resting on another card: it moves to that card
+    await press(sub('a1').locator('.fs-subtitle'));
+    await over(card('b'), 0.3);
+    await page.waitForTimeout(650);
+    rested = await lit(card('b'));
+    await page.mouse.up();
+    await settle(page);
+    same(rested, [true, 'Make subtask of B'], 'the other card lights up');
+    same(await tree(), [['A', [['A2']]], ['B', [['A1']]]], 'the subtask moved to it');
+    same(await card('b').locator('[data-sub]').allTextContents(), ['A1'], 'listed there');
+    await m(() => map.undo());
+    await settle(page);
+    // ---- let go on its own card: nothing changes
+    await press(sub('a1').locator('.fs-subtitle'));
+    await over(card('a').locator('.fs-title'));
+    await page.waitForTimeout(650);
+    same(await lit(card('a')), [false, null], 'its own card does not light up: that is its place');
+    await page.mouse.up();
+    await settle(page);
+    same(await tree(), start, 'nothing moved');
+    still(before, await spots(page, m), 'adding and dragging subtasks');
   });
 
   // ---- Display: the board's choices for what a card shows, kept in the box, one undo step each

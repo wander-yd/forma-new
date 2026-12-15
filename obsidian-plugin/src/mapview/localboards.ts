@@ -9,9 +9,7 @@ import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
 import { canTurnIntoBoard, isNoteAt, noteText, restoreKept, splitBoard, turnIntoBoard } from '../note';
 import { isSprintBox } from '../sprintboxkey';
-import { NoteEditor, type NoteEditorHost } from '../note/editor';
-import { ensureNoteStyles } from '../note/css';
-import type { Pictures } from '../note/html';
+import { openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
 import { type Status, canBeBoard, isLane, isLeafTask, setManual, setStatus, statusOf, today } from '../board/model';
 import { pinMap } from '../sprint/model';
@@ -19,10 +17,10 @@ import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
-import { DIRECT, addObjectCard, addSubtask, canDropIntoBoard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
+import { DIRECT, addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
-import { BoardDrag, type Destination, type DragMarks, clearCells, markCell } from '../board/drag';
+import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
 import { dragCorner } from '../board/cornerresize';
 import { type BoardPreference, buildBoard, laneWidth } from '../board/inplace';
 import { type PhonePreference, buildPhoneBoard } from '../board/phoneboard';
@@ -30,8 +28,7 @@ import type { SpaceObject } from '../space/objects/object';
 
 export type { LaneStyle };
 
-export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pastePictures' | 'ownFile' | 'links'> {
-  container: HTMLElement;
+export interface LocalBoardEffects extends CardEditorEffects {
   /** The Nodes, notes and panels as drawn now. */
   drawn(): Box[];
   /** Nothing waits to be brought on screen (an edit, a tap) any more. */
@@ -57,8 +54,6 @@ export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pa
   world(x: number, y: number): { x: number; y: number };
   /** How many of the root's branches go on the right, laid out without any board. */
   sides(): number | null;
-  editor(editor: NoteEditor | null): void;
-  pictures: Pictures;
   /** Shows picture [src] full screen (a picture card opened, ui/pictureview.ts). */
   show(src: string, alt: string): void;
   /**
@@ -74,7 +69,11 @@ export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pa
  * A board cell that map Nodes dragged in would land in: the board's Node, the row, the column and the card after. A free
  * picture over the middle of a card goes into that card instead ([onto], F3b).
  */
-export interface BoardDrop { scope: string; row: string; status: Status; before: string | null; onto?: string }
+export interface BoardDrop {
+  scope: string; row: string; status: Status; before: string | null; onto?: string;
+  /** Let go on the lane column: each Node is a new lane, before lane [before] (null: after the last). */
+  lane?: true;
+}
 
 /**
  * Where a card being written sits: over an existing card, or below the last card of a cell. [parent]: a subtask being
@@ -584,33 +583,18 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.drag.start(e, card);
   }
 
-  // A finger lifts a subtask out of its card only after a hold (300 ms, moving less than 8 px), as on the map: a swipe
-  // over a card's list never pulls a subtask out.
+  // A finger lifts a subtask out of its card only after a hold (board/drag.ts holdToLift), as on the map: a swipe over
+  // a card's list never pulls a subtask out.
   private holdSub(down: PointerEvent, scope: string, card: HTMLElement): void {
-    const doc = this.fx.container.ownerDocument;
-    const win = doc.defaultView ?? window;
-    const stop = (): void => {
-      win.clearTimeout(timer);
-      doc.removeEventListener('pointermove', move);
-      doc.removeEventListener('pointerup', stop);
-      doc.removeEventListener('pointercancel', stop);
+    this.stopHold?.();
+    const stop = holdToLift(down, this.fx.container.ownerDocument, () => {
       this.stopHold = null;
-    };
-    const move = (e: PointerEvent): void => {
-      if (e.pointerId === down.pointerId && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) >= 8) stop();
-    };
-    const timer = win.setTimeout(() => {
-      stop();
       if (!card.isConnected) return;
       this.dragScope = scope;
       this.dragSub = true;
       this.drag.start(down, card);
-    }, 300);
-    this.stopHold?.();
-    this.stopHold = stop;
-    doc.addEventListener('pointermove', move);
-    doc.addEventListener('pointerup', stop);
-    doc.addEventListener('pointercancel', stop);
+    });
+    this.stopHold = () => { stop(); this.stopHold = null; };
   }
 
   // The corner dragged: the board's width and height, in the map's own px. The board follows the mouse at once (it may
@@ -888,6 +872,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // Over the faded original of a board that is itself being dragged: the map's own rules.
     if (root && ids.some(id => { const d = findTopic(root, id); return !!d && !!findTopic(d, scope); })) return undefined;
     const t = root ? findTopic(root, scope) : null;
+    const lane = this.laneDropAt(ids, hit, scope, y);
+    if (lane !== undefined) return lane;
     const cell = hit.closest<HTMLElement>('[data-column]');
     const row = cell?.closest<HTMLElement>('[data-row]')?.dataset.row;
     if (!root || !t || !cell || row === undefined || !this.active.has(scope) || scopeOf(cell) !== scope) return null;
@@ -900,6 +886,37 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!fits) return null;
     const before = markCell(cell, y, MARKS);
     return { scope, row, status: cell.dataset.column as Status, before };
+  }
+
+  /**
+   * Map Nodes over the lane column of board [scope] (a board dragged back, most often; owner's answer 2026-12-15): the
+   * new lane's place, marked as a lane drag marks it, above the lane under the pointer or below it in its lower half (on
+   * Direct tasks: after the last lane). Null where they cannot be lanes; undefined off the lane column.
+   */
+  private laneDropAt(ids: string[], hit: Element, scope: string, y: number): BoardDrop | null | undefined {
+    const laneEl = hit.closest<HTMLElement>('.fk-lane');
+    const rowEl = laneEl?.closest<HTMLElement>('[data-row]');
+    const id = rowEl?.dataset.row;
+    if (!laneEl || !rowEl || id === undefined || scopeOf(rowEl) !== scope) return undefined;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, scope) : null;
+    if (!root || !t || !this.active.has(scope)) return null;
+    const r = laneEl.getBoundingClientRect();
+    const after = id === DIRECT || y > r.top + r.height / 2;
+    let before: string | null = id === DIRECT ? null : id;
+    if (id !== DIRECT && after) {
+      const rows = Array.from(rowEl.parentElement?.querySelectorAll<HTMLElement>(':scope > [data-row]') ?? []);
+      const next = rows[rows.indexOf(rowEl) + 1]?.dataset.row;
+      before = next === undefined || next === DIRECT ? null : next;
+    }
+    const key = ids.join(',') + '|' + scope + '|lane|' + before;
+    const fits = this.dropFits.get(key) ?? canDropAsLanes(root, scope, displayOf(t).grouping, ids, before);
+    this.dropFits.set(key, fits);
+    if (!fits) return null;
+    rowEl.classList.add('fk-lane-target');
+    // Direct tasks are drawn last: the line above them is after the last lane.
+    rowEl.dataset.after = String(id !== DIRECT && after);
+    return { scope, row: '', status: 'backlog', before, lane: true };
   }
 
   /**
@@ -960,6 +977,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   /** The marks dropAt left, gone. */
   clearDropMarks(): void {
     clearCells(this.fx.container, MARKS.prefix, '[data-local-board]');
+    this.fx.container.querySelectorAll<HTMLElement>('[data-local-board] .fk-lane-target').forEach(x => { x.classList.remove('fk-lane-target'); delete x.dataset.after; });
   }
 
   /**
@@ -976,7 +994,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     let moved = false;
     // The dropped Nodes stay selected, as after a map drop (the map drag selected them).
     this.host.change(() => {
-      const next = dropNodesIntoBoard(this.host.doc!.sheets[0], to.scope, display.grouping, ids, to.row, to.status, to.before, display.subtasks);
+      const next = to.lane ? dropAsLanes(root, to.scope, display.grouping, ids, to.before)
+        : dropNodesIntoBoard(this.host.doc!.sheets[0], to.scope, display.grouping, ids, to.row, to.status, to.before, display.subtasks);
       moved = next !== null;
       return next;
     }, false, true);
@@ -1035,66 +1054,29 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       ?.querySelector<HTMLElement>('[data-column="' + place.status + '"] .fk-add') ?? null;
   }
 
-  // The editor floats over the board at the map's zoom. A redraw replaces the board, never the editor,
-  // and the board takes its new size only when the text is saved.
+  // The editor floats over the board at the map's zoom (space/cardeditor.ts). A redraw replaces the board, never the
+  // editor, and the board takes its new size only when the text is saved.
   private write(place: Place): void {
     const root = this.host.doc?.sheets[0].rootTopic;
-    const container = this.fx.container;
-    const doc = container.ownerDocument;
-    if (!root || this.closeEditor || !this.anchor(place)) return;
+    if (!root || this.closeEditor) return;
     const existing = 'id' in place ? findTopic(root, place.id) : null;
     if ('id' in place && !existing) return;
-    const initial = existing ? noteText(existing) : '';
-    const wrap = doc.createElement('div');
-    wrap.className = 'fk-editor';
-    let closed = false;
-    const finish = (save: boolean): void => {
-      if (closed) return;
-      closed = true;
-      const text = editor.text;
-      this.closeEditor = null;
-      this.host.finishEditing = null;
-      this.fx.editor(null);
-      stop();
-      const focused = wrap.contains(doc.activeElement);
-      editor.destroy();
-      wrap.remove();
-      // Give the keys back to the map; not when the focus went somewhere else on purpose.
-      if (focused || doc.activeElement === doc.body) container.focus({ preventScroll: true });
-      const now = this.host.doc?.sheets[0].rootTopic;
-      if (!save || !now || text === initial || !text.trim()) return;
-      // A card that gets longer, or a new one, makes the board taller: it keeps its top-left corner.
-      if ('id' in place) return this.keeping(this.boardOf(place.id), () => this.host.change(() => writeCard(now, place.id, text)));
-      if ('parent' in place) return this.keeping(this.boardOf(place.parent), () => this.host.change(() => addSubtask(now, place.parent, text)));
-      const owner = findTopic(now, place.scope);
-      const display = owner ? displayOf(owner) : undefined;
-      if (display && this.active.has(place.scope)) {
-        this.keeping(place.scope, () => this.host.change(() => addObjectCard(now, place.scope, display.grouping, place.row, place.status, text, display.subtasks)));
-      }
-    };
-    ensureNoteStyles(doc);
-    const editor = new NoteEditor(doc, initial, {
-      changed: () => {}, openLink: this.fx.openLink, ownFile: this.fx.ownFile, links: this.fx.links, pastePictures: this.fx.pastePictures,
-      left: () => finish(true),
-      escape: () => finish(true), // a card keeps what was typed, like a note
-    }, this.fx.pictures);
-    const put = (): void => {
-      const anchor = this.anchor(place);
-      if (!anchor || !anchor.offsetWidth) return;
-      const at = anchor.getBoundingClientRect(), base = container.getBoundingClientRect();
-      Object.assign(wrap.style, {
-        left: at.left - base.left + 'px', top: at.top - base.top + 'px',
-        width: anchor.offsetWidth + 'px', minHeight: anchor.offsetHeight + 'px',
-        transform: 'scale(' + at.width / anchor.offsetWidth + ')',
-      } as Partial<CSSStyleDeclaration>);
-    };
-    const stop = this.host.bus.on('moved', put);
-    this.closeEditor = finish;
-    this.host.finishEditing = finish;
-    this.fx.editor(editor);
-    wrap.appendChild(editor.dom);
-    container.appendChild(wrap);
-    put();
-    editor.focus();
+    this.closeEditor = openCardEditor(this.host, this.fx, {
+      initial: existing ? noteText(existing) : '',
+      anchor: () => this.anchor(place),
+      closed: () => { this.closeEditor = null; },
+      save: (text) => {
+        const now = this.host.doc?.sheets[0].rootTopic;
+        if (!now) return;
+        // A card that gets longer, or a new one, makes the board taller: it keeps its top-left corner.
+        if ('id' in place) return this.keeping(this.boardOf(place.id), () => this.host.change(() => writeCard(now, place.id, text)));
+        if ('parent' in place) return this.keeping(this.boardOf(place.parent), () => this.host.change(() => addSubtask(now, place.parent, text)));
+        const owner = findTopic(now, place.scope);
+        const display = owner ? displayOf(owner) : undefined;
+        if (display && this.active.has(place.scope)) {
+          this.keeping(place.scope, () => this.host.change(() => addObjectCard(now, place.scope, display.grouping, place.row, place.status, text, display.subtasks)));
+        }
+      },
+    });
   }
 }

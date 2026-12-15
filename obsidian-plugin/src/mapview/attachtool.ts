@@ -9,7 +9,7 @@
 import { pasteIntoNote } from '../note';
 import { pasteFloating, textToNoteClip } from '../paste';
 import { placeClear } from '../placement';
-import { incomingFiles, linesFor } from '../attach/lines';
+import { incomingFiles, linesFor, pastedFiles } from '../attach/lines';
 import type { AttachServices, Incoming } from '../attach/lines';
 import { addPictures, splitFree } from '../attach/free';
 import { extensionOfMime } from '../attach/imagesize';
@@ -30,6 +30,9 @@ export class AttachTool {
       e.preventDefault(); // allow the drop
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
     });
+    // Ctrl+V (view key, mapscreen.ts) lets the browser paste when the map has the keyboard: only a paste event shows
+    // the files on the clipboard (a video copied in Snipping Tool, a file copied in a file manager).
+    el.addEventListener('paste', (e) => this.onPaste(e));
     el.addEventListener('drop', (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
@@ -41,6 +44,21 @@ export class AttachTool {
       void this.add(files.map((f) => ({ name: f.name, size: f.size, bytes: async () => new Uint8Array(await f.arrayBuffer()) })),
         hit?.id ?? null, sheetPoint(host.boxes, host, p));
     });
+  }
+
+  /** A paste on the map: its files are added; anything else is pasted as ever (the clipboard read, clipboard.ts). */
+  private onPaste(e: ClipboardEvent): void {
+    const h = this.host;
+    const t = e.target as Node | null; // instanceOf, not instanceof: a node of a pop-out window has that window's own classes
+    if (e.defaultPrevented || !h.view.doc) return;
+    if (t && (t.instanceOf(HTMLTextAreaElement) || t.instanceOf(HTMLInputElement) || (t.instanceOf(HTMLElement) && t.isContentEditable))) return; // a note or title being typed has its own paste
+    e.preventDefault();
+    const dt = e.clipboardData;
+    const all = Array.from(dt?.files ?? []);
+    if (all.length > 0 && all.every((f) => f.size === 0)) return; // only a folder (a file manager gives it as an empty file): nothing to add, and its name is no Node
+    const files = dt ? pastedFiles(all, dt.getData('text/plain')) : [];
+    if (files.length === 0) { h.view.send({ do: 'paste' }); return; }
+    void this.add(incomingFiles(files, new Date()), h.view.selectedIds.length === 1 ? h.view.selected : null, pastePoint(h));
   }
 
   /**

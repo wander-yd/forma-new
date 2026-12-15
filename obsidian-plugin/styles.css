@@ -646,6 +646,14 @@ body {
 .fs-before::before { content: ""; position: absolute; top: -7px; left: 0; right: 0; height: 3px; background: var(--fb-accent); border-radius: 2px; }
 .fs-add { position: relative; height: 4px; }
 .fs-dragging { opacity: .35; }
+/* S-3: a subtask on a Sprint card is selected and carried as a card is; a card or subtask rested on lights up, and let go
+   there the carried one becomes its subtask (src/mapview/sprintboxes.ts). */
+.fsb .fs-sub { border-radius: 4px; cursor: default; }
+.fsb .fs-sub[data-selected=true] { box-shadow: 0 0 0 2px var(--fb-accent); }
+.fs-card.fs-onto, .fs-sub.fs-onto { box-shadow: inset 0 0 0 2px var(--fb-accent); }
+.fs-card[data-nest], .fs-sub[data-nest] { background: color-mix(in srgb, var(--fb-accent) 12%, var(--fb-soft)); }
+.fs-sub[data-nest] { flex-wrap: wrap; }
+.fs-card[data-nest]::after, .fs-sub[data-nest]::after { content: attr(data-nest); display: block; flex-basis: 100%; margin-top: 4px; font-size: .85em; font-weight: 600; color: var(--fb-accent); }
 .fs-ghost { position: fixed; pointer-events: none; top: 0; left: 0; z-index: 20; max-width: 260px; box-shadow: 0 6px 20px #0003; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .fs-record { display: flex; flex-direction: column; gap: 14px; }
 .fs-rec { background: var(--fb-soft); border-radius: 11px; padding: 12px 16px; }

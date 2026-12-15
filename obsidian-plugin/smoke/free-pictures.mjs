@@ -876,6 +876,20 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     same((await card(pdf)).card?.name, 'Report.pdf', '…drawn as a card');
     await m(() => map.undo()); await settle();
 
+    // A screen recording copied in Snipping Tool (a file on the clipboard, no text): Ctrl+V on empty space makes a video card.
+    await m(() => map.selectIds([]));
+    await m(() => map.setClipboardFiles([{ name: 'Screen Recording.mp4', type: 'video/mp4', bytes: [0, 0, 0, 24, 102, 116, 121, 112] }])); await m(() => map.focus());
+    const cardsWas = (await m(() => map.freePictures())).length;
+    await m(() => map.key('Mod', 'V'));
+    for (let i = 0; i < 30 && (await m(() => map.freePictures())).length === cardsWas; i++) await page.waitForTimeout(100);
+    await settle();
+    const pasted = (await m(() => map.freePictures())).filter((f) => f.card?.name === 'Screen Recording.mp4');
+    same(pasted.length, 1, 'a video copied in Snipping Tool, pasted with Ctrl+V on empty space, is a video card');
+    same(pasted[0]?.card?.play, 'Screen Recording.mp4', '…that plays');
+    await m(() => map.undo()); await settle();
+    same((await m(() => map.freePictures())).length, cardsWas, 'one undo takes it away');
+    await m(() => map.setClipboard(''));
+
     // A video: a double click plays it over its card, 16:9, as wide as the card; the player follows the map; Escape closes it.
     const pv = await mid(vid);
     await page.mouse.dblclick(pv.x, pv.y); await settle();
