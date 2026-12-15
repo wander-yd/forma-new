@@ -1,6 +1,6 @@
 # 把导图上的一串 Node 拖到看板卡片上（设计）
 
-**状态（2026-12-15）：已决定，K1 已写好（PR 待合并）。** Andrew 两个问题都选了 A（见下面「已确认的决定」），并对 K1 说了 go。下一步 K2。
+**状态（2026-12-15）：已决定，K1 已合并（#98），K2 已写好（PR 待合并）。** Andrew 两个问题都选了 A（见下面「已确认的决定」），并对 K1 和 K2 说了 go。
 
 > 以仓库里这份文件为准。上游：[原位看板](kanban-per-object.md)（Reference 的定义）、[显示选项](kanban-display-options.md)（Subtasks Inside / Cards）、[产品决策](../decisions.md)（2026-12-14 Reference；2026-12-15 卡片停 0.5 秒才变子任务）。代码：`board/level.ts`（`changeLevel`、`cardTakesSubtask`）、`board/objectcards.ts`（`canDropIntoBoard`、`comesIn`、`canNestCard`）、`mapview/localboards.ts`（`dropAt`、`pictureDropAt`、`dropIn`）、`space/nodedrag.ts`。
 
@@ -87,3 +87,17 @@ Andrew（2026-12-15）：“我还是不能把一串 Node 拖进看板，变成�
 
 - 看板把子任务藏起来时（Subtasks 字段关掉），或 Hide Reference、Compact 卡片时拖的是 Reference Node（这两种都不画 Reference 行）：卡片不亮。不清楚：要不要照样放进去。选了保守的做法：不放，因为放下后东西看不见，像是消失了（B2 对子任务字段关掉也是这样）。
 - Note Box 拖到卡片上：K1 不接受，留给 K2（设计里已经这样写）。
+
+## K2 实现记录（2026-12-15）
+
+Andrew：看板能做的，Sprint 盒子也要能做。K2 做两件事：把导图 Node 拖到 Sprint 盒子的卡片或子任务上（同样停 0.5 秒），以及把 Note Box 拖到看板卡片或 Sprint 卡片上。
+
+- **共用的部分。** 停 0.5 秒的计时仍是 `board/rest.ts` 的 `CardRest`（K1 写的，Sprint 盒子直接用）；亮起的样子和 B2 一样（`fs-onto`、`data-nest`，`styles.css` 早就有）。判断“能不能放”的规则在各自的计算文件里：看板 `board/objectcards.ts` 的 `canDropOnCard`，Sprint `sprint/subtasks.ts` 的 `canDropOnSprintCard`。两边读 Note Box 用同一个读法（`note/convert.ts` 的 `turnIntoCard`，和放进格子一样），先在副本上判断，再真的转换；失败就把整份文件放回原样（`restoreSheet`）。
+- **看板。** `canDropOnCard(..., notes)` 多一个参数；`dropNodesOnCard`（Node 和 Note Box 一起）。`LocalBoards.cardDropAt` 问的时候带上 Note Box，放下时走 `dropNodesOnCard`。
+- **Sprint 盒子。** `SprintBoxes.dropAt` 先看卡片（`cardDropAt`，从里到外找第一张能接的卡片或子任务），停够 0.5 秒亮起，放下走 `dropOnSprintCard`（`ViewHost.change` 一次撤销，选中不变，那张卡片的列表整个展开）；没亮就按老办法按列固定（pin）。停在卡片上但还没亮、下面又没有能放的列时，放下什么都不做（`wait`）。板上卡片拖到 Sprint 盒子（`pinCard`）不受影响：它只问列。
+- **Sprint 的规则（`canDropOnSprintCard`）。** 目标是盒子画出来的卡片或子任务，不是 Note Box、不是看板、不是 Reference、不是图片或文件、不是隐藏的任务（同 `canNestInSprint`）。被拖的：不是中心 Node，不是目标本身、目标的上级或目标已有的子任务；不是 Reference、Sprint 盒子、图片或文件、隐藏的任务、看板或里面有看板的 Node；没有钉在别的 Sprint 上；同时拖几个时其中一个不行就全部不行。盒子外的 Node、别张卡的子任务、这个 Sprint 的卡片都可以放（卡片自己的钉去掉，上面那张卡接管）。手机上 Sprint 是列表，没有这种拖法，用 Move to…。
+- **测试。** `board/objectcards.test.ts`（Note Box 放到卡片上：能放、一个顺序、拒绝时什么都不写）、`sprint/subtasks.test.ts`（能放和不能放的全部情况、顺序、浮动 Node、钉、Note Box、拒绝时什么都不写）、冒烟 `drop a Note Box onto a card`（看板，缩放 1 和 1.5）和 `drag a Node and a Note Box onto a card`（Sprint 盒子，缩放 1 和 1.5：没停不亮、停了亮、放下是子任务、一次撤销、盒子左上角不动、没停就按列固定）。
+
+### Deviations（K2）
+
+见 [decisions.md](../decisions.md) 的 Deviations：别的 Sprint 的钉、图片和文件、Reference、隐藏子任务字段、空的 Note Box、同时拖几个，都选了保守的做法。

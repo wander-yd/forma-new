@@ -3,16 +3,19 @@
 // go in a column must leave its card to be a card of its own: it moves up beside its card, in the map too (owner's
 // choice, 2026-12-15), is pinned to the Sprint and takes the column's status. A card or subtask that rests on another
 // card or subtask of the same box and is let go there becomes its last subtask; the pin it had goes, since the card
-// above it holds it now. Only the destination's rules are here: the box judges where the drag started. No view in here;
+// above it holds it now. A Node of the map, or a Note Box, let go on a card rests there the same way (K2). Only the destination's rules are here: the box judges where the drag started. No view in here;
 // the caller wraps each move in one change (one undo step).
 
 import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '../xmind';
-import { floatTopic, moveTopic } from '../edit';
+import { clone } from '../core/ids';
+import { contains, floatTopic, moveTopic } from '../edit';
 import { isReference, isTaskChild, taskOf } from '../board/model';
 import { displayOf } from '../board/display';
 import { takeStatus } from '../board/level';
 import type { Status } from '../board/model';
 import { isNoteAt } from '../note/model';
+import { turnIntoCard } from '../note/convert';
+import { restoreSheet } from '../board/objectcards';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 import { openSprints, setSprint, sprintOf } from './model';
@@ -114,4 +117,62 @@ export function nestInSprint(sheet: RawSheet, id: string, onto: string, sprint: 
   delete t.growSide;
   if (sprintOf(t) === sprint) setSprint(t, null);
   return id;
+}
+
+/** Is Node [t], or one under it, drawn as an open board? */
+const holdsBoard = (t: RawTopic): boolean => displayOf(t).open || attached(t).some(holdsBoard);
+
+/**
+ * Can the map Nodes [ids] be let go on [onto], a card or subtask of Sprint [sprint]'s box (K2), each to be its last
+ * subtask? As for a board's card (board/objectcards.ts canDropOnCard) with the Sprint's own rules: the card or subtask is
+ * one the box draws and lists tasks (canNestInSprint); the Nodes are not the central Node, itself or what holds it, a
+ * Node it has as a subtask already, Reference material (a box draws none), a picture or file, a hidden task, a board or
+ * what holds one, a Sprint box, nor a card of another Sprint (its pin would hide it there: left alone, conservatively).
+ * Nodes outside the box and subtasks of other cards may go; a card of this Sprint too (its pin goes). A Note Box only
+ * with [notes]: it is judged as the one card dropOnSprintCard makes of it, on a copy.
+ */
+export function canDropOnSprintCard(sheet: RawSheet, ids: string[], onto: string, sprint: string, notes = false): boolean {
+  if (notes && ids.some((id) => isNoteAt(sheet.rootTopic, id))) {
+    const copy = { id: '', title: '', rootTopic: clone(sheet.rootTopic) } as RawSheet;
+    copy.formaSprints = sheet.formaSprints;
+    if (!ids.every((id) => !isNoteAt(copy.rootTopic, id) || turnIntoCard(copy, id).length > 0)) return false;
+    return canDropOnSprintCard(copy, ids, onto, sprint);
+  }
+  const to = placeOf(sheet, onto, sprint);
+  if (!to || ids.length === 0) return false;
+  const root = sheet.rootTopic;
+  const o = to.path[to.path.length - 1];
+  if (isNoteAt(root, onto) || displayOf(o).open) return false;
+  const found = ids.map((id) => findTopic(root, id));
+  return found.every((t) => {
+    if (!t || t === root || t === o || contains(t, onto) || attached(o).includes(t)) return false;
+    if (found.some((u) => u && u !== t && contains(u, t.id))) return false;
+    const pin = sprintOf(t);
+    return !isNoteAt(root, t.id) && !isReference(t) && !isSprintBox(t) && !hasFileKey(t) && !taskOf(t).hidden && !holdsBoard(t)
+      && (pin === null || pin === sprint);
+  });
+}
+
+/**
+ * Map Nodes and Note Boxes let go on [onto] after resting there (K2): each Note Box first becomes the one card its text
+ * makes (turnIntoCard, as for a board), then each, in order and with its whole branch, goes under it as its last subtask,
+ * with its own status, note and tasks. A floating Node loses its place and side; the pin of this Sprint a card had goes
+ * (the card above holds it). Every check is made before the first move; if anything is refused the sheet is left as it
+ * was. The caller wraps it in one change. Returns the last id.
+ */
+export function dropOnSprintCard(sheet: RawSheet, ids: string[], onto: string, sprint: string): string | null {
+  if (!canDropOnSprintCard(sheet, ids, onto, sprint, true)) return null;
+  const root = sheet.rootTopic;
+  const before = JSON.stringify(sheet);
+  for (const id of ids) if (isNoteAt(root, id)) turnIntoCard(sheet, id);
+  let last: string | null = null;
+  for (const id of ids) {
+    const o = findTopic(root, onto)!;
+    if (!moveTopic(root, id, onto, attached(o).length)) { restoreSheet(sheet, before); return null; }
+    const t = findTopic(root, id)!;
+    delete t.growSide;
+    if (sprintOf(t) === sprint) setSprint(t, null);
+    last = id;
+  }
+  return last;
 }

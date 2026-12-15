@@ -885,6 +885,62 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same([head, (await taskOf(m, 'a2')).sprint, (await taskOf(m, 'a2')).status], [true, ids[0], 'wip'], 'rows by area: the WIP title lights up and takes the drop');
   });
 
+  // Map Nodes and Note Boxes let go on a card of the box after resting there (K2, the board's K1): about half a second
+  // lights the card up "Make subtask of …", and let go the whole branch is its last subtask; a Note Box is read into the
+  // one card its text makes. Without the rest the Node is pinned in the column as before. One undo; nothing else moves.
+  for (const zoom of [1, 1.5]) await scenario(`drag a Node and a Note Box onto a card at ${zoom}x`, async ({ page, m, box, card }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await m(([z]) => { map.makeSprint(['A1']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); map.select([]); }, [zoom]);
+    await settle(page);
+    await bring(page, m, box(), { x: 1000, y: 80 });
+    const shape = await m(() => map.tree());
+    const spot0 = await spots(page, m);
+    const lit = (el) => el.evaluate((e) => [e.classList.contains('fs-onto'), e.dataset.nest ?? null]);
+
+    // Resting on the card lights it up; before that it does not.
+    let early = null, rested = null, cols = null;
+    await dragTo(page, await nodeAt(m, 'B'), await middle(card('a1')), async () => {
+      early = await lit(card('a1'));
+      await page.waitForTimeout(600);
+      rested = await lit(card('a1'));
+      cols = await box().locator('.fs-target').count();
+    });
+    same(early, [false, null], 'passing over a card does not light it up');
+    same(rested, [true, 'Make subtask of A1'], 'resting on it lights it up with what will happen');
+    same(cols, 0, 'and no column is marked then');
+    same(await m(() => map.tree()), 'Central(A(A1(B),A2)) [note:Shopping/- eggs/- milk] [Sprint 1]', 'let go, B is a subtask of A1 on the map');
+    same(await card('a1').locator('[data-sub="b"]').count(), 1, 'and the card lists it');
+    same(await box().locator('[data-nest]').count(), 0, 'no mark is left');
+    same(await m(() => map.selected()), ['B'], 'the dropped Node stays selected');
+    still(spot0, await spots(page, m), 'a Node let go on a card');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same(await m(() => map.tree()), shape, 'one undo puts it back');
+    still(spot0, await spots(page, m), 'undo');
+
+    // No rest: pinned in the column, as before.
+    await dragTo(page, await nodeAt(m, 'B'), await middle(card('a1')));
+    same(await m(() => map.tree()), shape, 'no rest, nothing moves on the map');
+    same(await m(() => map.pins()), ['A1', 'B'], 'B is pinned to the Sprint instead');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+
+    // A Note Box: read into one card, which is the card\'s subtask.
+    let noteLit = null;
+    const noteAt = await nodeAt(m, 'note:Shopping');
+    await page.mouse.move(noteAt.x, noteAt.y);
+    await dragTo(page, await m(() => map.point('note:Shopping', 'grip')), await middle(card('a1')), async () => {
+      await page.waitForTimeout(600);
+      noteLit = await lit(card('a1'));
+    });
+    same(noteLit, [true, 'Make subtask of A1'], 'a Note Box lights the card up too');
+    same(await m(() => map.tree()), 'Central(A(A1(Shopping(eggs,milk)),A2),B) [Sprint 1]', 'it is one card with its lines as subtasks');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same(await m(() => map.tree()), shape, 'one undo gives the Note Box back');
+    still(spot0, await spots(page, m), 'a Note Box let go on a card, then undo');
+  });
+
   await scenario('drag a card to another box', async ({ page, m, box }) => {
     await page.setViewportSize({ width: 2000, height: 900 });
     await m(() => { map.makeSprint(['A1', 'B']); map.makeNextSprint(); map.look(-300, -250, 1); map.command('show-sprint'); map.command('show-sprint', map.sprintIds()[1]); map.look(-300, -250, 1); map.select([]); });

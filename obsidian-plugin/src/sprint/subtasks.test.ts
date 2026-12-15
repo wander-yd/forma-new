@@ -2,11 +2,12 @@
 // a card of its own; a card or subtask let go on another one, after resting there, becomes its subtask. Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { type RawSheet, attached, detachedOf, findTopic } from '../xmind';
+import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { manualOf, statusOf } from '../board/model';
 import { sprintOf } from './model';
 import { pinnedCards, sprintColumns } from './cards';
-import { BESIDE_FLOATING, canNestInSprint, canTakeOutSubtask, cardIdOf, nestInSprint, takeOutSubtask } from './subtasks';
+import { BESIDE_FLOATING, canDropOnSprintCard, canNestInSprint, canTakeOutSubtask, cardIdOf, dropOnSprintCard, nestInSprint, takeOutSubtask } from './subtasks';
+import { isNoteAt, textToNote } from '../note/model';
 
 const sheet = (): RawSheet => ({
   id: 's',
@@ -152,3 +153,80 @@ const cardIds = (s: RawSheet) => pinnedCards(s, 'now').map((c) => c.topic.id).so
   assert.equal(nestInSprint(s, 'lit', 'search', 'now'), null, 'refused');
   assert.equal(JSON.stringify(s), before, 'nothing is written');
 }
+
+// ---- Nodes of the map let go on a card or subtask of the box (K2): the same drag as on a board (K1)
+{
+  const s = sheet();
+  assert.equal(canDropOnSprintCard(s, ['p1'], 'lit', 'now'), true, 'a Node outside the box onto a card');
+  assert.equal(canDropOnSprintCard(s, ['plain'], 'search', 'now'), true, 'a branch onto a subtask');
+  assert.equal(canDropOnSprintCard(s, ['f'], 'write', 'now'), true, 'a floating Node (a card itself)');
+  assert.equal(canDropOnSprintCard(s, ['read'], 'write', 'now'), true, 'a subtask of one card onto another card');
+  assert.equal(canDropOnSprintCard(s, ['write'], 'lit', 'now'), true, 'a card onto a card');
+  assert.equal(canDropOnSprintCard(s, ['p1', 'top1'], 'lit', 'now'), true, 'several');
+  const refused: [string[], string, string][] = [
+    [['root'], 'lit', 'the central Node'], [['lit'], 'lit', 'itself'], [['lit'], 'search', 'one under it'],
+    [['read'], 'lit', 'the Node it is under already'], [['ref'], 'lit', 'Reference material: a box draws none'],
+    [['pic'], 'lit', 'a picture or file'], [['hid'], 'lit', 'a hidden task'], [['board'], 'lit', 'a board'],
+    [['endedcard'], 'lit', 'a card of another Sprint'], [['a'], 'lit', 'a Node holding the card'],
+    [['p1'], 'board', 'onto a board: it lists no subtasks'], [['p1'], 'plain', 'onto a Node of no card'],
+    [['p1'], 'ref', 'onto Reference material'], [['p1'], 'pic', 'onto a picture'], [['p1'], 'hid', 'onto a hidden task'],
+    [['p1'], 'e1', 'a record'], [['missing'], 'lit', 'an unknown Node'], [['p1'], 'missing', 'an unknown card'], [[], 'lit', 'nothing'],
+    [['p1', 'ref'], 'lit', 'one that cannot go stops all'], [['plain', 'p1'], 'lit', 'one inside another (a drag lifts top Nodes only)'],
+  ];
+  for (const [ids, onto, why] of refused) assert.equal(canDropOnSprintCard(s, ids, onto, ids.includes('e1') || onto === 'e1' ? 'old' : 'now'), false, why);
+  assert.equal(canDropOnSprintCard(s, ['p1'], 'lit', 'gone'), false, 'a Sprint this file does not have');
+  assert.equal(canDropOnSprintCard(s, ['p1'], 'e1', 'old'), false, 'an ended Sprint is a record');
+}
+{
+  const s = sheet();
+  assert.equal(dropOnSprintCard(s, ['p1', 'top1'], 'lit', 'now'), 'top1');
+  assert.deepEqual(kids(s, 'lit'), ['search', 'read', 'hid', 'p1', 'top1'], 'in order, after the card\'s subtasks');
+  assert.deepEqual(kids(s, 'plain'), [], 'p1 left its parent');
+  // A floating Node forgets its place and side; a card of the Sprint loses its own pin (the card above holds it).
+  assert.equal(dropOnSprintCard(s, ['f'], 'write', 'now'), 'f');
+  assert.deepEqual(kids(s, 'write'), ['f']);
+  assert.equal(at(s, 'f').position, undefined, 'no floating place any more');
+  assert.equal(sprintOf(at(s, 'f')), null, 'no pin of its own');
+  assert.deepEqual(kids(s, 'f'), ['f1'], 'with what it holds');
+  assert.ok(!cardIds(s).includes('f'), 'no card of its own any more');
+  // The status it had stays (a Node outside has none, so it is Backlog).
+  assert.equal(statusOf(at(s, 'f')), 'backlog');
+}
+{
+  const s = sheet();
+  assert.equal(dropOnSprintCard(s, ['read'], 'write', 'now'), 'read', 'a subtask moves to another card');
+  assert.deepEqual(kids(s, 'lit'), ['search', 'hid']);
+  assert.equal(statusOf(at(s, 'read')), 'wip', 'keeps its status');
+}
+{
+  const s = sheet();
+  const before = JSON.stringify(s);
+  assert.equal(dropOnSprintCard(s, ['p1', 'ref'], 'lit', 'now'), null);
+  assert.equal(dropOnSprintCard(s, ['p1'], 'board', 'now'), null);
+  assert.equal(JSON.stringify(s), before, 'a refused drop writes nothing');
+}
+
+// ---- a Note Box let go on a card (K2): its text is read as one tree, then it goes in as any Node does
+{
+  const s = sheet();
+  const note = textToNote('Trip\n- Book flight\n- Pack');
+  note.position = { x: 600, y: 600 };
+  const empty = textToNote('');
+  empty.position = { x: 600, y: 700 };
+  (s.rootTopic.children!.detached as RawTopic[]).push(note, empty);
+  assert.equal(canDropOnSprintCard(s, [note.id], 'lit', 'now'), false, 'only when notes are asked for');
+  assert.equal(canDropOnSprintCard(s, [note.id], 'lit', 'now', true), true);
+  assert.equal(canDropOnSprintCard(s, [note.id], 'ref', 'now', true), false, 'not onto Reference material');
+  assert.equal(canDropOnSprintCard(s, [empty.id], 'lit', 'now', true), false, 'no text to read');
+  const before = JSON.stringify(s);
+  assert.equal(dropOnSprintCard(s, [empty.id], 'lit', 'now'), null);
+  assert.equal(dropOnSprintCard(s, [note.id, empty.id], 'lit', 'now'), null, 'one that cannot go stops all');
+  assert.equal(JSON.stringify(s), before, 'nothing written, the notes are still note boxes');
+  assert.equal(dropOnSprintCard(s, [note.id], 'lit', 'now'), note.id);
+  assert.equal(isNoteAt(s.rootTopic, note.id), false, 'no note box any more');
+  assert.equal(at(s, note.id).title, 'Trip');
+  assert.deepEqual(kids(s, note.id).map((id) => at(s, id).title), ['Book flight', 'Pack']);
+  assert.deepEqual(kids(s, 'lit'), ['search', 'read', 'hid', note.id], 'the last subtask of the card');
+  assert.equal(at(s, note.id).position, undefined);
+}
+console.log('ok - Nodes and note boxes let go on a Sprint card are its subtasks');
