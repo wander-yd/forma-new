@@ -7,7 +7,7 @@ import { isNoteBox, textToNote } from '../note';
 import { type RawSheet, type RawTopic, detachedOf, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
 import { canBeBoard } from '../board/model';
-import { takesPriority, canMarkReference, takesStatus } from '../viewmenu';
+import { takesPriority, canMarkReference, takesStatus, noteItems } from '../viewmenu';
 import { canPin } from '../sprint/model';
 import { moreMenu, pictureMenu } from '../mapview/menus';
 import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, NO_CROP, addPictures, cropEdge, cropOf, defaultRect, freePicture, isCropped, newPicture, pictureBox, pictureLine, resizeRect, restoreCrop, rowPositions, setPictureCrop, setPictureRect } from './free';
@@ -122,7 +122,7 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
   assert.equal(canPin(root, p), false);
   assert.equal(canBeBoard(root, p), false);
   const titles = (m: ReturnType<typeof pictureMenu>): string[] => m.map((e) => (e === '-' ? '-' : e.title));
-  assert.deepEqual(titles(pictureMenu(['free'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size']);
+  assert.deepEqual(titles(pictureMenu(['free'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size', 'Put into note box']);
   assert.deepEqual(titles(pictureMenu(['free', 'other'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete'], 'with several selected, the items that act on one picture go');
   const more = titles(moreMenu(root, p, false));
   assert.ok(!more.includes('Move to…') && !more.includes('Status') && !more.includes('Priority') && !more.includes('Reference'), `the phone's menu offers no Move to, Status, Priority or Reference (${more.join(', ')})`);
@@ -219,6 +219,16 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
 {
   assert.deepEqual(defaultRect({ x: 10, y: 20, w: 700, h: 350 }, { w: 1400, h: 700 }, { l: 0.5, t: 0, r: 0, b: 0 }), { x: 10, y: 20, w: 150, h: 150 }, 'half of the 300 x 150 default is shown');
   assert.deepEqual(defaultRect({ x: 10, y: 20, w: 100, h: 100 }, null, { l: 0, t: 0, r: 0.5, b: 0 }), { x: 10, y: 20, w: 150, h: 150 }, 'with no file shape: the whole picture is 300 wide, in the shape it has now');
+}
+
+// F2: a note box that is only one picture offers Take out of note box (the picture stays where it is drawn); any other note does not.
+{
+  const only = textToNote('![[a.png|100x50]]'); only.id = 'only'; only.position = { x: 0, y: 0 };
+  const words = textToNote('hello\n![[a.png|100x50]]'); words.id = 'words'; words.position = { x: 0, y: 100 };
+  const root: RawTopic = { id: 'root', title: 'Central', children: { attached: [], detached: [only, words] } };
+  const titles = (id: string): string[] => noteItems(root, id).map((e) => (e === '-' ? '-' : e.title));
+  assert.ok(titles('only').includes('Take out of note box'));
+  assert.ok(!titles('words').includes('Take out of note box'));
 }
 
 console.log('free pictures ok');

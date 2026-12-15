@@ -70,7 +70,7 @@ export function pickBranch(dialogs: Dialogs, file: string, items: BranchItem[], 
         }
       });
       draw();
-      setTimeout(() => input.focus(), 0);
+      window.setTimeout(() => input.focus(), 0);
     },
   });
 }

@@ -110,9 +110,10 @@ const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 
   assert.equal(canPin(root, p), false);
   assert.equal(canBeBoard(root, p), false);
   const titles = (m: ReturnType<typeof pictureMenu>): string[] => m.map((e) => (e === '-' ? '-' : e.title));
-  assert.deepEqual(titles(pictureMenu(['free'], 'free', false)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian']);
-  assert.deepEqual(titles(pictureMenu(['free'], 'free', true)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size']);
-  assert.deepEqual(titles(pictureMenu(['free'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size'], 'a picture as before');
+  assert.deepEqual(titles(pictureMenu(['free'], 'free', false)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Put into note box']);
+  assert.deepEqual(titles(pictureMenu(['free'], 'free', false, false)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian'], 'a cropped picture cannot go into a note');
+  assert.deepEqual(titles(pictureMenu(['free'], 'free', true)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size', 'Put into note box']);
+  assert.deepEqual(titles(pictureMenu(['free'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size', 'Put into note box'], 'a picture as before');
 }
 
 console.log('free file cards ok');

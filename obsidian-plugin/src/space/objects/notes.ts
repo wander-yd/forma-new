@@ -3,9 +3,12 @@
 // space/editing.ts, its grip, links and the phone's note page are space/gestures.ts: those are the note's own input
 // rules, read from the box (noteLines), not a choice between kinds.
 
-import type { Box } from '../../layout';
+import { type Box, NOTE } from '../../layout';
 import type { Status } from '../../board/model';
 import { NOTE_FLAG } from '../../note';
+import type { ViewHost } from '../../viewhost';
+import { type Span, dropPictures, gapAt, goesInNote } from '../../attach/intonote';
+import { findTopic } from '../../xmind';
 import type { SpaceObject } from './object';
 
 /** How a note box is drawn (mapview/notebox.ts NoteDraw). */
@@ -49,12 +52,27 @@ export interface NoteBoxSurface {
   marks?(b: Box): { y: number; h: number; status: Status }[];
 }
 
+/** Where free pictures would land in a note box: its id and the source line they take. */
+export interface PictureDrop { note: string; line: number }
+
+/** What taking free pictures asks of the view (F2, docs/design/free-attachments.md). */
+export interface NotePictureSurface {
+  /** The open document and its undo steps. */
+  readonly host: Pick<ViewHost, 'doc' | 'change'>;
+  /** The note box under window point (x, y), and that point's height (px) below the top of its text; null over none. */
+  noteAt(x: number, y: number): { box: Box; y: number } | null;
+  /** Where each block of note [b] starts when it is drawn (px below the top of its text). */
+  spans(b: Box): Span[];
+  /** Shows the line where the pictures would go (map units: the note's left edge, its width and the height), or takes it away (null). */
+  mark(at: { x: number; y: number; w: number } | null): void;
+}
+
 export class NoteBoxes implements SpaceObject {
   readonly kind = 'note';
   readonly field = NOTE_FLAG;
   readonly placement = 'floating';
 
-  constructor(private readonly s: NoteBoxSurface) {}
+  constructor(private readonly s: NoteBoxSurface, private readonly pictures?: NotePictureSurface) {}
 
   draws(b: Box): boolean {
     return !!b.noteLines;
@@ -70,5 +88,37 @@ export class NoteBoxes implements SpaceObject {
       progress: s.progress(b.id),
       marks: s.marks?.(b),
     });
+  }
+
+  // F2: free pictures let go on a note box become lines of its text, between two lines.
+
+  /** Where free pictures [ids] would land at window point (x, y): a line shows between two lines of the note under it. */
+  pictureDropAt(ids: string[], x: number, y: number): PictureDrop | null | undefined {
+    const p = this.pictures;
+    if (!p) return undefined;
+    // Pictures that show only part of themselves (cropped) cannot go in: they only move.
+    const root = p.host.doc?.sheets[0].rootTopic;
+    if (!root || !ids.every((id) => goesInNote(findTopic(root, id)))) { p.mark(null); return null; }
+    const hit = p.noteAt(x, y);
+    if (!hit) { p.mark(null); return undefined; }
+    const b = hit.box;
+    // A note being typed in takes its pictures through its editor, not from here.
+    if (this.s.editing() === b.id) { p.mark(null); return null; }
+    const height = b.h - 2 * NOTE.padY;
+    const gap = gapAt(p.spans(b), height, (b.noteText ?? '').split('\n').length, hit.y);
+    p.mark({ x: b.x, y: b.y + NOTE.padY + gap.y, w: b.w });
+    return { note: b.id, line: gap.line };
+  }
+
+  endDrop(): void {
+    this.pictures?.mark(null);
+  }
+
+  /** Lets go of free pictures [ids] on the note: their lines go in, the picture Nodes go, one undo step; the note is selected. */
+  pictureDropIn(ids: string[], to: PictureDrop): void {
+    const p = this.pictures;
+    this.pictures?.mark(null);
+    if (!p?.host.doc) return;
+    p.host.change(() => dropPictures(p.host.doc!.sheets[0].rootTopic, to.note, ids, to.line));
   }
 }

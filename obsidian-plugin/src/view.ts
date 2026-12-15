@@ -50,6 +50,8 @@ import { WidthDrag } from './space/widthdrag';
 import { SpaceObjects } from './space/objects/registry';
 import { NoteBoxes } from './space/objects/notes';
 import { FreeFiles } from './space/objects/files';
+import { NotePictures } from './mapview/notepictures';
+import { goesInNote } from './attach/intonote';
 import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './obsidian/links';
 import { MapCapture, capture, uncapture } from './capture';
@@ -259,6 +261,21 @@ export class XmindView extends FileView {
     now: () => Date.now(),
   });
 
+  /** Pictures going into a note box and out of it (mapview/notepictures.ts, F2). */
+  private readonly notePictures = new NotePictures({
+    host: this.host,
+    viewport: this.viewport,
+    boxes: () => this.boxes,
+    world: () => this.world,
+    viewRect: () => this.svg.getBoundingClientRect(),
+    scale: () => this.scale,
+    lineSpans: (text, width) => this.notes.lineSpans(text, width),
+    plain: (text, width, id) => this.plainNote(text, width, id),
+    contentEl: this.contentEl,
+    draggingPicture: () => this.editing.draggingPicture,
+    takePictureOut: () => this.editing.takePictureOut(),
+  });
+
   /**
    * Every kind of space object, registered once (space/objects/): the drawing, the pointers and the Node drag ask these,
    * never which kind a Node is. The view still keeps the boards and Sprint boxes above for their own commands and menus.
@@ -279,7 +296,7 @@ export class XmindView extends FileView {
       pageTyping: () => this.notePage.isTyping,
       progress: (id) => this.noteProgress(id),
       marks: (b) => this.noteMarks(b),
-    }),
+    }, this.notePictures.surface),
   ]);
 
   /** A selected Node's side border dragged to set its width (space/widthdrag.ts). */
@@ -522,7 +539,7 @@ export class XmindView extends FileView {
               for (const it of items.filter((x) => label(x).toLowerCase().includes(q.toLowerCase()))) list.createDiv({ text: label(it) }).onclick = () => { chosen = it; close(); };
             };
             field.oninput = () => draw(field.value);
-            setTimeout(() => field.focus(), 0);
+            window.setTimeout(() => field.focus(), 0);
             draw('');
           } }).then(() => done(chosen));
         }),
@@ -1019,7 +1036,7 @@ export class XmindView extends FileView {
       this.host.finishEditing?.(true);
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       this.render();
-      entries = pictureMenu(this.host.selectedIds, box.id, this.freeFiles.resizable(box.id));
+      entries = pictureMenu(this.host.selectedIds, box.id, this.freeFiles.resizable(box.id), goesInNote(findTopic(root, box.id)));
     } else if (box) {
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       // A Sprint box is not cut, copied, duplicated or moved by a Node's menu: the menu acts on the Nodes.
@@ -1038,8 +1055,10 @@ export class XmindView extends FileView {
   }
 
   /** A free picture's own menu items: Open in Obsidian, Reset size. */
-  private runFileAction(key: 'open' | 'reset-size', id: string): void {
+  private runFileAction(key: 'open' | 'reset-size' | 'to-note' | 'take-out', id: string): void {
     if (key === 'reset-size') { void this.freeFiles.resetSize(id); return; }
+    if (key === 'to-note') { this.notePictures.putIntoNote(id); return; }
+    if (key === 'take-out') { this.host.finishEditing?.(true); this.notePictures.takeOut(id); return; }
     const target = this.freeFiles.targetOf(id);
     const file = target ? this.pictures.file(target) : null;
     if (!target || !file) { new Notice('Forma: the file is not in the vault.'); return; }

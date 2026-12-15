@@ -232,7 +232,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
       return m(() => map.menu());
     };
     const titles = (items) => items.map((i) => (i === '---' ? i : i.title));
-    same(titles(await menuOn(one)), ['Cut', 'Copy', 'Duplicate', '---', 'Delete', '---', 'Open in Obsidian', 'Reset size'], 'the picture\'s own menu');
+    same(titles(await menuOn(one)), ['Cut', 'Copy', 'Duplicate', '---', 'Delete', '---', 'Open in Obsidian', 'Reset size', 'Put into note box'], 'the picture\'s own menu');
     same(await m(() => map.selectedIds()), [one], 'a right-click selects it');
     // Reset size from the menu
     await m(() => map.pick(['Reset size'])); await settle();
@@ -331,6 +331,181 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  // F2: a free picture let go on a note box goes into its text between two lines; a picture of the open note let go on
+  // empty space comes out as a free picture; and the two right-click items that do the same for a lone picture.
+  await part('free pictures into notes (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, one, two, rect, mid, settle } = c;
+    const TEXT = 'Hello\nthere\nfriend';
+    const [note] = await m(([t]) => map.addNotes([{ text: t, x: 640, y: 100, width: 260 }]), [TEXT]);
+    await settle();
+    const box = () => m(([i]) => map.noteBox(i), [note]);
+    const drag = async (from, to, { up = true, steps = 10 } = {}) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps });
+      if (up) { await page.mouse.up(); await settle(); }
+    };
+    const mark = () => m(() => { const l = document.querySelector('line[stroke="#2ebdff"]'); if (!l) return null; const r = l.getBoundingClientRect(); return { y: r.top, left: r.left, right: r.right }; });
+    const pic = (id) => m(([i]) => map.pictureOf(i), [id]);
+    const src = () => m(([i]) => map.noteSource(i), [note]);
+    const start = await pic(one);
+
+    // While it is carried over the note, a line shows between the two lines nearest the pointer.
+    const b = await box();
+    const line = 6 + 13 * 1.4; // padding, then one line
+    await drag(await mid(one), { x: b.left + 100, y: b.top + line + 3 }, { up: false });
+    const m1 = await mark();
+    ok(m1 !== null, 'a line shows over the note while the picture is carried');
+    near(ok, m1.y, b.top + line, 'the line is between the first and second line', 3);
+    near(ok, m1.left, b.left, 'it spans the note: left edge', 2); near(ok, m1.right, b.right, '…and right edge', 2);
+    // Escape: nothing is written and the line goes.
+    await page.keyboard.press('Escape');
+    await page.mouse.up(); await settle();
+    same(await mark(), null, 'Escape takes the line away');
+    same(await src(), TEXT, 'Escape writes nothing to the note');
+    same(await pic(one), start, 'and the picture is where it was');
+
+    // Let go: the picture is a line of the note at its size, the Node is gone, the note is selected; one undo.
+    await drag(await mid(one), { x: b.left + 100, y: b.top + line + 3 });
+    same(await src(), 'Hello\n![[pic.png|200x100]]\nthere\nfriend', 'the picture became a line between the first and second line');
+    same(await pic(one), null, 'the free picture is gone');
+    same(await mark(), null, 'the line is gone');
+    same(await m(() => map.selectedIds()), [note], 'the note is selected');
+    await page.waitForTimeout(300);
+    same(await m(([i]) => map.pictures(i).length, [note]), 1, 'the note shows the picture');
+    const grown = await box();
+    ok(grown.bottom - grown.top > b.bottom - b.top + 90, 'the note grew by about the picture');
+    near(ok, grown.top, b.top, 'its top-left corner stayed (y)', 0.5); near(ok, grown.left, b.left, '…and (x)', 0.5);
+    await m(() => map.undo()); await settle();
+    same(await src(), TEXT, 'one undo takes the line out of the note');
+    same(await pic(one), start, '…and the free picture is back where it was');
+
+    // Below the text it goes to the end; on the very top, to the start.
+    await drag(await mid(one), { x: b.left + 100, y: (await box()).bottom - 2 });
+    same(await src(), TEXT + '\n![[pic.png|200x100]]', 'let go at the bottom of the note: the last line');
+    await m(() => map.undo()); await settle();
+    await drag(await mid(one), { x: b.left + 100, y: b.top + 7 });
+    same(await src(), '![[pic.png|200x100]]\n' + TEXT, 'let go at the top of the note: the first line');
+    await m(() => map.undo()); await settle();
+
+    // Two pictures carried together go in as two lines, in order.
+    await m(([a, z]) => map.selectIds([a, z]), [one, two]); await settle();
+    await drag(await mid(one), { x: b.left + 100, y: b.top + line + 3 });
+    same(await src(), 'Hello\n![[pic.png|200x100]]\n![[pic2.png|120x60]]\nthere\nfriend', 'two pictures: two lines');
+    same((await m(() => map.freePictures())).length, 0, 'both free pictures are gone');
+    await m(() => map.undo()); await settle();
+    same((await m(() => map.freePictures())).length, 2, 'one undo brings both back');
+
+    // Let go on empty space they only move; a Node dragged with a picture is not what goes into the note.
+    await m(([a]) => map.selectIds([a]), [one]);
+    await drag(await mid(one), { x: 300, y: 560 });
+    same(await src(), TEXT, 'a picture let go on empty space is not in the note');
+    ok(await pic(one) !== null, 'it is still a free picture');
+    await m(() => map.undo()); await settle();
+    await page.close();
+  });
+
+  await part('free pictures take out and put into note box (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, one, mid, settle } = c;
+    const [note] = await m(() => map.addNotes([{ text: '![[pic.png|200x100]]', x: 640, y: 120 }]));
+    const [words] = await m(() => map.addNotes([{ text: 'Hi\n![[pic.png|200x100]]', x: 640, y: 400 }]));
+    await settle();
+    const imgRect = (id) => m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] img`).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, [id]);
+    const menu = async (id) => {
+      const p = await m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, [id]);
+      await page.mouse.move(p.x, p.y, { steps: 2 });
+      await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+      await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle();
+      return (await m(() => map.menu())).map((e) => e.title ?? e);
+    };
+    const boxBefore = await m(([i]) => map.noteBox(i), [note]);
+    const drawn = await imgRect(note);
+    ok((await menu(note)).includes('Take out of note box'), 'a note that is only a picture offers Take out of note box');
+    await m(() => map.pick(['Take out of note box'])); await settle();
+    const free = (await m(() => map.freePictures())).find((f) => f.id === note);
+    ok(!!free && free.image, 'it is a free picture now, drawn');
+    near(ok, free.rect.x, drawn.x, 'the picture did not move (x)', 1); near(ok, free.rect.y, drawn.y, '…(y)', 1);
+    near(ok, free.rect.w, 200, '…and kept its size', 0.5);
+    same(await m(() => map.selectedIds()), [note], 'it stays selected');
+    // And the way back.
+    await page.mouse.move(free.rect.x + 50, free.rect.y + 50, { steps: 2 });
+    await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+    await m(([x, y]) => map.contextMenu(x, y), [free.rect.x + 50, free.rect.y + 50]); await settle();
+    ok((await m(() => map.menu())).map((e) => e.title ?? e).includes('Put into note box'), 'a free picture offers Put into note box');
+    await m(() => map.pick(['Put into note box'])); await settle();
+    same(await m(([i]) => map.noteSource(i), [note]), '![[pic.png|200x100]]', 'it is a note that holds only the picture');
+    const boxAfter = await m(([i]) => map.noteBox(i), [note]);
+    near(ok, boxAfter.left, boxBefore.left, 'the note box is where it was (x)', 0.5); near(ok, boxAfter.top, boxBefore.top, '…(y)', 0.5);
+    const back = await imgRect(note);
+    near(ok, back.x, drawn.x, 'and the picture is where it was drawn (x)', 1); near(ok, back.y, drawn.y, '…(y)', 1);
+    await m(() => map.undo()); await m(() => map.undo()); await settle();
+    same(await m(([i]) => map.noteSource(i), [note]), '![[pic.png|200x100]]', 'two undos: the note as it was');
+    same((await m(() => map.freePictures())).length, 2, '…and no extra free picture');
+    // A note with words is not offered it.
+    ok(!(await menu(words)).includes('Take out of note box'), 'a note with other text is not offered Take out of note box');
+    await m(() => map.closeMenu());
+    await page.close();
+  });
+
+  await part('free pictures drag out of a note being typed in (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, settle } = c;
+    const [note] = await m(() => map.addNotes([{ text: 'Trip\n![[pic.png|200x100]]\nend', x: 640, y: 120, width: 300 }]));
+    await settle();
+    // Open the note for typing, then pick the picture up with the mouse and let go on empty space.
+    const before = (await m(() => map.freePictures())).map((f) => f.id);
+    const first = await m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] .fn-note p`).getBoundingClientRect(); return { x: r.left + 6, y: r.top + r.height / 2 }; }, [note]);
+    await page.mouse.click(first.x, first.y); await settle();
+    const pic = await m(() => { const r = document.querySelector('.fn-editor img').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await page.mouse.click(pic.x, pic.y); await settle();
+    same(await m(() => document.querySelector('.fn-editor .ProseMirror-selectednode') !== null), true, 'the picture is selected in the open note');
+    // Pressed 30 px from where it was clicked: a press at the same spot soon after the click is a double click to the
+    // browser, which then picks up no picture (the clock of this page is not the real one).
+    const grab = { x: pic.x + 30, y: pic.y + 10 };
+    await page.mouse.move(grab.x, grab.y);
+    await page.mouse.down();
+    await page.mouse.move(grab.x - 8, grab.y + 4, { steps: 2 });
+    await page.mouse.move(pic.x - 300, pic.y + 200, { steps: 12 });
+    await page.mouse.up(); await settle();
+    const frees = await m(() => map.freePictures());
+    same(frees.length, 3, 'a free picture was made (the two there were, and this one)');
+    const made = frees.find((f) => !before.includes(f.id));
+    same(made.title, '![[pic.png|200x100]]', 'with the same line and size');
+    near(ok, made.rect.x, pic.x - 300, 'its top-left corner is where it was let go (x)', 4); near(ok, made.rect.y, pic.y + 200, '…(y)', 4);
+    same(await m(([i]) => map.noteSource(i), [note]), 'Trip\nend', 'the note is the text without the picture');
+    same(await m(() => map.noteEditor()), null, 'the note is closed');
+    same(await m(() => map.selectedIds()), [made.id], 'the picture is selected');
+    await m(() => map.undo()); await settle();
+    same(await m(([i]) => map.noteSource(i), [note]), 'Trip\n![[pic.png|200x100]]\nend', 'one undo puts the picture back in the note');
+    same((await m(() => map.freePictures())).length, 2, '…and the free picture is gone');
+    await page.close();
+  });
+
+  // F2 on a phone: a held free picture dragged onto a note box goes into its text, like with a mouse.
+  await part('free pictures into notes (phone)', async () => {
+    const c = await begin(true);
+    const { page, m, one, mid, settle } = c;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    const [note] = await m(() => map.addNotes([{ text: 'Hello\nthere\nfriend', x: 250, y: 330, width: 200 }]));
+    await settle();
+    const b = await m(([i]) => map.noteBox(i), [note]);
+    const from = await mid(one);
+    const to = { x: b.left + 60, y: b.top + 6 + 13 * 1.4 + 3 };
+    await touch('touchStart', from);
+    await page.waitForTimeout(400);
+    for (let i = 1; i <= 8; i++) { await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 }); await page.waitForTimeout(16); }
+    ok(await m(() => document.querySelector('line[stroke="#2ebdff"]') !== null), 'phone: a line shows over the note while the picture is held');
+    await touch('touchEnd'); await settle();
+    same(await m(([i]) => map.noteSource(i), [note]), 'Hello\n![[pic.png|200x100]]\nthere\nfriend', 'phone: the picture went into the note between the first and second line');
+    same(await m(([i]) => map.pictureOf(i), [one]), null, 'phone: the free picture is gone');
+    await m(() => map.undo()); await settle();
+    same(await m(([i]) => map.noteSource(i), [note]), 'Hello\nthere\nfriend', 'phone: one undo takes it out again');
+    await page.close();
+  });
+
   // ------------------------------------------------------------------ F4: free file cards
 
   /** A map with three free file cards (a PDF, a video, a spreadsheet; their files are in the vault) and a missing one, looked at 1:1. */
@@ -409,7 +584,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.mouse.move(p2.x, p2.y, { steps: 2 });
     await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
     await m(([x, y]) => map.contextMenu(x, y), [p2.x, p2.y]);
-    same((await m(() => map.menu())).map((i) => (i === '---' ? i : i.title)), ['Cut', 'Copy', 'Duplicate', '---', 'Delete', '---', 'Open in Obsidian'], "a PDF card's menu: no Reset size, no Status");
+    same((await m(() => map.menu())).map((i) => (i === '---' ? i : i.title)), ['Cut', 'Copy', 'Duplicate', '---', 'Delete', '---', 'Open in Obsidian', 'Put into note box'], "a PDF card's menu: no Reset size, no Status, but it can go into a note");
     await m(() => map.pick(['Open in Obsidian'])); await settle();
     same((await m(() => map.vaultLinks())).at(-1), 'Report.pdf', '…Open in Obsidian opens the file');
 
