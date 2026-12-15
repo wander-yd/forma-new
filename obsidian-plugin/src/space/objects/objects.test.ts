@@ -16,6 +16,7 @@ import { FILE_KEY } from '../../filekey';
 import type { SpaceObject } from './object';
 import { SpaceObjects } from './registry';
 import { NoteBoxes, type NoteLook } from './notes';
+import { FreeFiles, type FreeFileSurface } from './files';
 
 assert.ok(existsSync(join('src', 'space', 'objects', 'registry.ts')), 'run from obsidian-plugin/');
 
@@ -206,6 +207,13 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   const typing = new NoteBoxes({ ...surface, editing: () => 'n' }, { host: { doc, change: () => {} }, noteAt: () => ({ box: note, y: 0 }), spans: () => [], mark: () => {} });
   assert.equal(typing.pictureDropAt(['p'], 0, 0), null);
   assert.equal(new NoteBoxes(surface).pictureDropAt(['p'], 0, 0), undefined);
+  // A cropped picture cannot go into a note: over a note it only moves (null), elsewhere it is like any picture (undefined),
+  // so it may be let go on a Node (F3).
+  topics.push({ id: 'c', title: '![[a.png|10x10]]', position: { x: 5, y: 5 }, [FILE_KEY]: { crop: { l: 0.2, t: 0, r: 0, b: 0 } } });
+  point = { box: note, y: 20 };
+  assert.equal(notes.pictureDropAt(['c'], 0, 0), null, 'over a note: refused');
+  point = null;
+  assert.equal(notes.pictureDropAt(['c'], 0, 0), undefined, 'not over a note: the map\'s own rules');
 }
 
 // The note box: what it is told about its surroundings becomes its look.
@@ -286,6 +294,29 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   for (const p of ['src/space/render.ts', 'src/space/gestures.ts', 'src/space/editing.ts', 'src/space/nodedrag.ts', 'src/space/objects/registry.ts', 'src/space/objects/object.ts']) {
     assert.ok(!KIND.test(code(p)), `${p} names a kind of space object (${code(p).match(KIND)?.[0]}): ask src/space/objects/registry.ts`);
   }
+}
+
+// F3: a free picture is measured at its corner and lands free; a picture child (a Node under a Node that is only a
+// picture) is measured as a leaf in the tree, moves like any Node, and a card of another file never becomes a child.
+{
+  const doc = { entries: {}, sheets: [{ id: 's', rootTopic: { id: 'root', title: 'R', children: {
+    attached: [{ id: 'n', title: 'N', children: { attached: [{ id: 'kid', title: '![[a.png|120x60]]', formaFile: {} }, { id: 'words', title: 'plain', formaFile: {} }] } }],
+    detached: [
+      { id: 'free', title: '![[b.png|80x40]]', position: { x: 1, y: 2 }, formaFile: {} },
+      { id: 'card', title: '![[c.pdf]]', position: { x: 3, y: 4 }, formaFile: {} },
+      { id: 'under', title: 'F', position: { x: 5, y: 6 }, children: { attached: [{ id: 'deep', title: '![[d.png|30x30]]', formaFile: {} }] } },
+    ],
+  } } }] } as unknown as XmindDoc;
+  const files = new FreeFiles({ host: { doc }, pictures: { natural: () => null, url: () => null } } as unknown as FreeFileSurface);
+  const p = files.panels()!;
+  const at = (id: string): ReturnType<BranchPanels['measure']> => p.measure({ id } as RawTopic);
+  assert.deepEqual([at('kid')?.w, at('kid')?.h, at('kid')?.leaf], [120, 60, true], 'a picture child is a leaf of its size');
+  assert.equal(at('words'), undefined, 'a title that is not a picture is a plain Node');
+  assert.deepEqual([at('free')?.w, at('free')?.leaf], [80, undefined], 'a free picture is not a leaf');
+  assert.equal(at('deep')?.leaf, true, 'a picture under a floating Node too');
+  assert.deepEqual(['kid', 'free', 'card', 'n'].map((id) => files.landsFree(id)), [false, true, true, false], 'only floating files land free');
+  assert.deepEqual(['kid', 'free', 'card', 'n'].map((id) => files.canBeChild(id)), [false, true, false, false], 'only a floating picture becomes a child');
+  assert.equal(files.has('kid'), true);
 }
 
 console.log('space objects ok');

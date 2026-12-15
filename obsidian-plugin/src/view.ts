@@ -1038,7 +1038,7 @@ export class XmindView extends FileView {
       this.host.finishEditing?.(true);
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       this.render();
-      entries = pictureMenu(this.host.selectedIds, box.id, this.freeFiles.resizable(box.id), goesInNote(findTopic(root, box.id)));
+      entries = pictureMenu(this.host.selectedIds, box.id, this.freeFiles.resizable(box.id), goesInNote(findTopic(root, box.id), detachedOf(root).some((x) => x.id === box.id)));
     } else if (box) {
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       // A Sprint box is not cut, copied, duplicated or moved by a Node's menu: the menu acts on the Nodes.
@@ -1407,7 +1407,7 @@ export class XmindView extends FileView {
 
   private addSiblingTopic(before: boolean): void {
     const id = this.host.selected;
-    if (id && !this.freeFiles.has(id)) this.host.change(() => addSibling(this.host.doc!.sheets[0].rootTopic, id, before), true);
+    if (id && !this.freeFiles.floats(id)) this.host.change(() => addSibling(this.host.doc!.sheets[0].rootTopic, id, before), true);
   }
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */

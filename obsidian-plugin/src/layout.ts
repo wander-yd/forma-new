@@ -40,6 +40,8 @@ export interface Box {
   floating?: boolean;
   /** An embedded view occupies the whole branch. */
   panel?: boolean;
+  /** A picture child (F3): it takes no children, so nothing is dropped into it. */
+  leaf?: boolean;
   /** The title as drawn, already wrapped (see wrap.ts). */
   lines: string[];
   /**
@@ -143,7 +145,7 @@ export interface BranchPanels {
    * The panel's size, or undefined for a topic drawn as usual. [anchor]: for a floating panel, the size its stored
    * position is the centre of (see Box.anchor); { w: 0, h: 0 } makes the position its top-left corner (a Sprint box).
    */
-  measure(t: RawTopic): { w: number; h: number; anchor?: { w: number; h: number } } | undefined;
+  measure(t: RawTopic): { w: number; h: number; anchor?: { w: number; h: number }; leaf?: boolean } | undefined;
 }
 
 function markPanel(box: Box): void {
@@ -170,6 +172,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     };
     if (panel) markPanel(box);
     if (panel?.anchor) box.anchor = panel.anchor;
+    if (panel?.leaf) box.leaf = true;
     if (spans) box.spans = spans;
     if (tableTitle) box.tableTitle = true;
     if (cw !== undefined) box.customWidth = cw;

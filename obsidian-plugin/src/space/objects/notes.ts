@@ -8,7 +8,7 @@ import type { Status } from '../../board/model';
 import { NOTE_FLAG } from '../../note';
 import type { ViewHost } from '../../viewhost';
 import { type Span, dropPictures, gapAt, goesInNote } from '../../attach/intonote';
-import { findTopic } from '../../xmind';
+import { detachedOf, findTopic } from '../../xmind';
 import type { SpaceObject } from './object';
 
 /** How a note box is drawn (mapview/notebox.ts NoteDraw). */
@@ -96,11 +96,12 @@ export class NoteBoxes implements SpaceObject {
   pictureDropAt(ids: string[], x: number, y: number): PictureDrop | null | undefined {
     const p = this.pictures;
     if (!p) return undefined;
-    // Pictures that show only part of themselves (cropped) cannot go in: they only move.
-    const root = p.host.doc?.sheets[0].rootTopic;
-    if (!root || !ids.every((id) => goesInNote(findTopic(root, id)))) { p.mark(null); return null; }
     const hit = p.noteAt(x, y);
     if (!hit) { p.mark(null); return undefined; }
+    // Over a note, pictures that show only part of themselves (cropped) cannot go in: they only move. (Elsewhere a cropped
+    // picture is like any other: it may be let go on a Node.)
+    const root = p.host.doc?.sheets[0].rootTopic;
+    if (!root || !ids.every((id) => goesInNote(findTopic(root, id), detachedOf(root).some((x) => x.id === id)))) { p.mark(null); return null; }
     const b = hit.box;
     // A note being typed in takes its pictures through its editor, not from here.
     if (this.s.editing() === b.id) { p.mark(null); return null; }

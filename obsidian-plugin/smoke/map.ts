@@ -467,6 +467,23 @@ const map = {
       };
     });
   },
+  /** The picture children (F3): Nodes under a Node that are only a picture: id, parent, line, the screen rectangle drawn, and whether the picture is drawn. */
+  childPictures(): { id: string; parent: string; title: string; hasPosition: boolean; rect: { x: number; y: number; w: number; h: number } | null; image: boolean }[] {
+    const out: { id: string; parent: string; title: string; hasPosition: boolean; rect: { x: number; y: number; w: number; h: number } | null; image: boolean }[] = [];
+    const walk = (p: RawTopic): void => {
+      for (const t of attached(p)) {
+        if (t.formaFile) {
+          const g = document.querySelector(`g[data-id="${t.id}"]`);
+          const r = (g?.querySelector(':scope > rect') as SVGGraphicsElement | null)?.getBoundingClientRect();
+          out.push({ id: t.id, parent: p.id, title: t.title ?? '', hasPosition: t.position !== undefined, rect: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null, image: !!g?.querySelector('[data-forma="file-face"] image') });
+        }
+        walk(t);
+      }
+    };
+    walk(root());
+    for (const d of (root().children?.detached ?? []) as RawTopic[]) walk(d);
+    return out;
+  },
   /** The screen centre of a free picture's handle (nw, ne, sw, se; e on a phone), or null when it has none now. */
   handleOf(id: string, grip: string): { x: number; y: number; w: number; h: number } | null {
     const h = document.querySelector(`g[data-id="${id}"] [data-forma="file-handle"][data-grip="${grip}"]`) as SVGGraphicsElement | null;

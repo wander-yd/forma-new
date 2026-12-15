@@ -101,7 +101,7 @@ const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central
   assert.equal(n.notes, undefined);
   assert.equal(n.customWidth, undefined);
   // and back: the centre is the one asked for
-  assert.equal(freeToNote(n, { x: 300, y: 100 }), true);
+  assert.equal(freeToNote(n, { x: 300, y: 100 }, true), true);
   assert.equal(isNoteBox(n, true), true);
   assert.equal(hasFileKey(n), false);
   assert.equal(noteText(n), '![[a.png|120x60]]');
@@ -125,10 +125,10 @@ const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central
   assert.equal(canTakeOut(note('![[a.png|10x10]]')), true);
   // Put into note box refuses what is no free picture: a marked Node whose title was changed, or one with children.
   const marked: RawTopic = { id: 'm', title: 'Hello world', formaFile: {}, position: { x: 0, y: 0 } };
-  assert.equal(freeToNote(marked, { x: 1, y: 1 }), false);
+  assert.equal(freeToNote(marked, { x: 1, y: 1 }, true), false);
   assert.equal(marked.formaFile !== undefined && marked.title === 'Hello world' && marked.formaNote === undefined, true, 'nothing changed');
   const kids: RawTopic = { id: 'k', title: '![[a.png|10x10]]', formaFile: {}, children: { attached: [{ id: 'c', title: 'c' }] } };
-  assert.equal(freeToNote(kids, { x: 1, y: 1 }), false);
+  assert.equal(freeToNote(kids, { x: 1, y: 1 }, true), false);
 }
 
 // A picture that is cropped cannot go into a note (a note's line has a size and no crop); a card of a file can.
@@ -137,15 +137,16 @@ const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central
   const cut = newPicture('![[a.png|75x50]]', { x: 0, y: 0 }); cut.id = 'c';
   cut.formaFile = { crop: { l: 0.25, t: 0, r: 0, b: 0 } };
   const card = newPicture('![[doc.pdf]]', { x: 0, y: 0 }); card.id = 'f';
-  assert.equal(goesInNote(whole), true);
-  assert.equal(goesInNote(cut), false);
-  assert.equal(goesInNote(card), true, 'a file card goes in as its line');
-  assert.equal(goesInNote(null), false);
+  assert.equal(goesInNote(whole, true), true);
+  assert.equal(goesInNote(cut, true), false);
+  assert.equal(goesInNote(card, true), true, 'a file card goes in as its line');
+  assert.equal(goesInNote(null, true), false);
+  assert.equal(goesInNote(whole, false), false, 'a picture child of a Node never goes into a note');
   const n = note('Hello'); const root = rootOf(n, whole, cut, card);
   const before = JSON.stringify(root);
   assert.equal(dropPictures(root, 'n', ['w', 'c'], 1), null, 'all or none: one cropped picture stops the drop');
   assert.equal(JSON.stringify(root), before);
-  assert.equal(freeToNote(cut, { x: 0, y: 0 }), false);
+  assert.equal(freeToNote(cut, { x: 0, y: 0 }, true), false);
   assert.equal(dropPictures(root, 'n', ['f'], 1), 'n');
   assert.equal(noteText(findTopic(root, 'n')!), 'Hello\n![[doc.pdf]]');
 }

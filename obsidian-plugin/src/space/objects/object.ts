@@ -57,6 +57,11 @@ export interface SpaceObject<Drop extends object = object> {
    * into a branch, a board or another object), while the others land by the usual rules? A free picture does.
    */
   landsFree?(id: string): boolean;
+  /**
+   * Is Node [id] a free picture that becomes a child Node (showing only the picture) when it is lifted alone, or with
+   * other pictures, and let go on a Node (F3)? Otherwise it only lands free, as in a mixed drag.
+   */
+  canBeChild?(id: string): boolean;
   /** Escape: a drag inside the object stops. True when one was running (the key is then used up). */
   cancelDrag?(): boolean;
   /** A new file, or none: whatever the object kept for this session goes. */

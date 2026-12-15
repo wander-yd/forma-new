@@ -1,6 +1,6 @@
 # 自由图片和文件：不用笔记框，直接放在 Forma space 上
 
-**状态（2026-12-15）：已决定。** Andrew 3 个选择都按推荐（见文末“已决定”），已记入 [decisions.md](../decisions.md)。F1（自由图片）已做，F5（裁剪，只在电脑上）已做（见下面“F5 怎么做的”），F4（文件卡片）在 PR 里，见 [progress.md](../progress.md)；F2、F3 还没有合并。F4：空白处拖入或粘贴视频、音频、PDF、其他文件，变成自由的文件卡片（大小固定 260 x 64，视频可以拖角改大小，最窄 210，没有裁剪）；双击（手机：选中后再点一下）打开 PDF 和其他文件，或播放视频和音频。
+**状态（2026-12-15）：已决定。** Andrew 3 个选择都按推荐（见文末“已决定”），已记入 [decisions.md](../decisions.md)。F1（自由图片）已做，F5（裁剪，只在电脑上）已做（见下面“F5 怎么做的”），F4（文件卡片）在 PR 里，见 [progress.md](../progress.md)；F2 已合并；F3（图片拖到 Node 上成为子 Node）在 PR 里，看板里的图片卡片（F3b）还没做。F4：空白处拖入或粘贴视频、音频、PDF、其他文件，变成自由的文件卡片（大小固定 260 x 64，视频可以拖角改大小，最窄 210，没有裁剪）；双击（手机：选中后再点一下）打开 PDF 和其他文件，或播放视频和音频。
 
 > 以仓库里这份文件为准。上游：[附件设计](attachments.md)（文件放哪、`![[...]]` 一行、A0-A2 已做）、[代码架构](code-architecture.md)（R8 的 SpaceObject）、[架构](../architecture.md) §5 Hybrid Canvas（“同一个无限画布允许同时存在 … Images”）、[产品决策](../decisions.md)、[手机笔记](phone-notes.md)（P1 的看大图、P3 的触摸工具、P4 的 📎）。
 
@@ -103,6 +103,15 @@ Andrew 记得的“上下左右是裁剪，角落是调大小”是 Canva 的做
 - **拖出来**：先打开笔记（点一下进入编辑），用鼠标拿起笔记里的图片，在空白处松手：图片变成自由图片，左上角在松手的位置，大小不变；笔记里那一行没了；一次撤销。松手在别的 Node 或笔记上，什么也不发生。手机上不做拖出（手机 = 记录 + 看）；手机的 ⋮ 菜单有 Take out of note box。
 - **右键**：只有一张图的笔记框：Take out of note box（图片不动，笔记框没了）；自由图片：Put into note box（图片不动，变成只有这张图的笔记框）。
 - 代码：`attach/intonote.ts`（算：放在哪两行之间、写行、转换）；`space/objects/notes.ts`（`pictureDropAt` / `pictureDropIn`，K3 的图片版）；`mapview/notepictures.ts`（蓝线、右键两项、拖出）；`note/editor.ts`（`pictureDrag`、`removeEmbed`）。
+
+## F3 实际做了什么（2026-12-15）
+
+- **拖到 Node 上**：只拖自由图片（一张或几张一起选中），松手在 Node 旁边（和拖别的 Node 一样出现蓝色的落点块）：图片成为那个 Node 的子 Node，只显示图片（大小用那一行里的大小），位置交给树；没有自己的位置。一次撤销。拖动时按 Esc 取消。手机：长按拿起，同一套。
+- **子 Node 的图片**：像别的 Node 一样可以选中、拖进别的分支、改大小（角上的点，手机是右边的圆点）、裁剪（桌面）；自己不能再有子 Node（拖东西到它旁边不会成为它的子 Node）。
+- **拖回空白处**：变回自由图片，左上角在松手的位置，大小不变。
+- **和别的东西一起拖**：图片仍然只是移动（和 F1 一样），不会因为带着它被拉进分支。文件卡片（视频、PDF 等）还是只移动，不成为子 Node。
+- **和笔记框、看板**：拖到笔记框上还是 F2（进笔记框）；拖到看板格子或卡片上，现在还是只移动，**看板里显示图片的卡片没有做**（要让卡片画图片，并改看板的几处规则）；这一项留作 F3b，等 Andrew 说要。
+- 代码：`space/objects/files.ts`（`panels()` 现在也量子 Node 里的图片，带 `leaf`；`landsFree` 只管浮动的；新问题 `canBeChild`）、`attach/free.ts`（`childPicture`、`setPictureRect` 的 `floating`）、`space/nodedrag.ts`（只拖图片时先问笔记框，再看看板/对象是否拒绝，再按 Node 的落点规则）、`drop.ts`（`leaf` 不接收子 Node）、`layout.ts`（`Box.leaf`）。
 
 ## 不做的，或以后再说
 

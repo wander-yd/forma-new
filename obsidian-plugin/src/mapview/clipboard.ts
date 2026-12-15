@@ -4,7 +4,7 @@
 import { placeClear } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
-import { freeFile } from '../attach/free';
+import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import {
   Clip, PasteMode, TextPasteMode, clipSourceText, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
@@ -85,7 +85,7 @@ export class PasteTool {
     // A free picture or file card takes nothing into it (no child Nodes): with it selected, a paste goes where a paste on empty space does.
     const sel = h.view.selected;
     const top = h.view.doc.sheets[0].rootTopic;
-    const id = sel && freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) ? null : sel;
+    const id = sel && (freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel))) ? null : sel;
     // Text from other apps: a tree under the selected topic, or on empty
     // space one floating note (OneNote-style), to turn into a map later.
     const read = await h.view.clipboard.read();

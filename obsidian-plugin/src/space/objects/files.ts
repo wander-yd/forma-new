@@ -13,11 +13,11 @@ import type { Box, BranchPanels } from '../../layout';
 import type { Pictures } from '../../note/html';
 import { ensureNoteStyles } from '../../note/css';
 import type { ViewHost } from '../../viewhost';
-import { type RawTopic, detachedOf, findTopic } from '../../xmind';
+import { type RawTopic, attached, detachedOf, findTopic } from '../../xmind';
 import { baseName } from '../../attach/embed';
 import { cardDetail, cardIcon, isCard, playKind } from '../../attach/card';
 import {
-  type Crop, type CropEdge, type Embed, FILE_KEY, type Grip, MIN_CARD_WIDTH, NO_CROP, type Rect, canResize, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
+  type Crop, type CropEdge, type Embed, FILE_KEY, type Grip, MIN_CARD_WIDTH, NO_CROP, type Rect, canResize, childPicture, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
   hasResetSize, isCropped, resizeRect, restoreCrop, setPictureCrop, setPictureRect,
 } from '../../attach/free';
 import { dragResize } from '../../ui/resize-drag';
@@ -86,6 +86,8 @@ export class FreeFiles implements SpaceObject {
 
   /** The pictures the last layout measured, by their Node's id. */
   private readonly items = new Map<string, Embed>();
+  /** Which of them float (a free picture or card); the others are picture children of a Node (F3). */
+  private readonly floating = new Set<string>();
   /** What each is cropped to (the last layout's). */
   private readonly crops = new Map<string, Crop>();
   /** The box each was drawn at last (a resize starts from it). */
@@ -108,20 +110,37 @@ export class FreeFiles implements SpaceObject {
   /** The pictures to draw, measured, for layoutTree. Undefined when none. */
   panels(): BranchPanels | undefined {
     this.items.clear();
+    this.floating.clear();
     this.crops.clear();
     this.drawn.clear();
     const root = this.s.host.doc?.sheets[0].rootTopic;
     if (!root) return;
+    const add = (t: RawTopic, e: Embed, floating: boolean): void => {
+      this.items.set(t.id, e);
+      this.crops.set(t.id, cropOf(t));
+      if (floating) this.floating.add(t.id);
+    };
+    // A picture child: a Node under a Node that is only a picture (F3). Looked for in every branch, floating ones too.
+    const below = (t: RawTopic): void => {
+      for (const c of attached(t)) {
+        const e = childPicture(c);
+        if (e) add(c, e, false);
+        else below(c);
+      }
+    };
+    below(root);
     for (const t of detachedOf(root)) {
       const e = freeFile(t, true);
-      if (e) { this.items.set(t.id, e); this.crops.set(t.id, cropOf(t)); }
+      if (e) add(t, e, true);
+      else below(t);
     }
     if (this.items.size === 0) return;
     return {
       right: null,
       measure: (t) => {
         const e = this.items.get(t.id);
-        return e ? { ...fileBox(e, this.s.pictures.natural(e.target), this.crops.get(t.id)), anchor: CORNER } : undefined;
+        // A picture child takes no children: nothing is let go into it.
+        return e ? { ...fileBox(e, this.s.pictures.natural(e.target), this.crops.get(t.id)), anchor: CORNER, ...(this.floating.has(t.id) ? {} : { leaf: true }) } : undefined;
       },
     };
   }
@@ -303,9 +322,20 @@ export class FreeFiles implements SpaceObject {
     return target instanceof Element && !!target.closest('[data-forma="file-handle"]');
   }
 
-  /** In a drag with other Nodes, a picture travels along but lands free. */
+  /** In a drag with other Nodes, a free picture or card travels along but lands free (a picture child moves like any Node). */
   landsFree(id: string): boolean {
-    return this.items.has(id);
+    return this.floating.has(id);
+  }
+
+  /** Is Node [id] a free picture or card (floating), not a picture child of a Node? */
+  floats(id: string): boolean {
+    return this.floating.has(id);
+  }
+
+  /** Lifted alone (or with other pictures) and let go on a Node, a free picture becomes its child (F3); a card does not. */
+  canBeChild(id: string): boolean {
+    const e = this.items.get(id);
+    return this.floating.has(id) && !!e && !isCard(e.target);
   }
 
   /** Escape during a resize puts the picture back (the drag itself listens for the key; this covers the map's own Escape). */
@@ -326,6 +356,7 @@ export class FreeFiles implements SpaceObject {
   reset(): void {
     this.stop?.();
     this.items.clear();
+    this.floating.clear();
     this.crops.clear();
     this.rects.clear();
     this.drawn.clear();
@@ -389,11 +420,12 @@ export class FreeFiles implements SpaceObject {
     this.s.host.change(() => {
       const root = this.s.host.doc?.sheets[0].rootTopic;
       const t: RawTopic | null = root ? findTopic(root, id) : null;
-      const e = freeFile(t, true);
+      const floating = !!root && detachedOf(root).includes(t!);
+      const e = floating ? freeFile(t, true) : childPicture(t);
       if (!t || !e) return null;
       const mark = (): string => JSON.stringify([t.title, t.position, t[FILE_KEY]]);
       const before = mark();
-      setPictureRect(t, e, rect);
+      setPictureRect(t, e, rect, floating);
       if (crop) setPictureCrop(t, crop);
       any = mark() !== before;
       return any ? id : null;

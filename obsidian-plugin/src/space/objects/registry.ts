@@ -77,6 +77,11 @@ export class SpaceObjects {
     return this.kinds.some((k) => k.landsFree?.(id) ?? false);
   }
 
+  /** Is Node [id] a free picture that becomes a child Node when it is let go on a Node (F3)? A card of another file does not. */
+  canBeChild(id: string): boolean {
+    return this.kinds.some((k) => k.canBeChild?.(id) ?? false);
+  }
+
   /** Escape: the first kind with a drag running stops it (true); the kinds after it are not asked. */
   cancelDrag(): boolean {
     return this.kinds.some((k) => k.cancelDrag?.() ?? false);
