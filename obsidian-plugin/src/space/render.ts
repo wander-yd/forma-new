@@ -81,6 +81,8 @@ export interface RenderSurface {
   lookAgain: () => void;
   /** The vault's pictures, for the ones written among the words of a title. */
   pictures: Pictures;
+  /** The pictures of a title can be picked and resized (space/titlepictures.ts); absent where nothing can. */
+  titlePictures?: { attach(img: Element, b: Box, index: number): void; draw(g: SVGGElement, b: Box): void };
   /** A picture of a title with no size and no known shape is being looked at: draws again when it has loaded. */
   probe: (target: string) => void;
   /** Tells the notes which part of the map is on screen, so those off screen are not built. */
@@ -278,7 +280,7 @@ export class MapRender {
    */
   private drawPictures(g: SVGGElement, b: Box): void {
     const s = this.s, page = s.page, f = font(b.depth);
-    for (const p of b.pictures ?? []) {
+    (b.pictures ?? []).forEach((p, index) => {
       const x = b.x + f.padX + p.x, y = b.y + f.padY + p.y;
       const url = s.pictures.url(p.target);
       if (url) {
@@ -291,9 +293,10 @@ export class MapRender {
         img.setAttribute('preserveAspectRatio', 'none');
         img.setAttribute('draggable', 'false');
         img.dataset.forma = 'title-picture';
+        s.titlePictures?.attach(img, b, index);
         g.appendChild(img);
         if (p.guess) s.probe(p.target);
-        continue;
+        return;
       }
       const card = page.createElementNS(SVG_NS, 'rect');
       card.setAttribute('x', `${x}`);
@@ -311,7 +314,8 @@ export class MapRender {
       label.setAttribute('fill', '#555');
       label.textContent = `Missing: ${baseName(p.target)}`;
       g.appendChild(label);
-    }
+    });
+    s.titlePictures?.draw(g, b);
   }
 
   /** The chips of a Node's tags (layout.ts Box.tags): a tinted pill for each, the colour from its name; "+N" is plain. */

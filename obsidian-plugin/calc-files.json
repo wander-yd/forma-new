@@ -73,6 +73,7 @@
     "src/space/objects/registry.ts",
     "src/space/pins.ts",
     "src/space/previewplace.ts",
+    "src/space/titlescale.ts",
     "src/space/viewmemory.ts",
     "src/space/viewport.ts",
     "src/sprint/box.ts",
