@@ -20,7 +20,6 @@ import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } fro
 import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
-import type { DialogContent } from './core/platform';
 import { copyLineLinkItem, drawMenu, laneMenu } from './viewmenu';
 import { blankMenu, cardMenu, moreMenu, pictureMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
