@@ -5,7 +5,7 @@ import { WebApp } from '../web/shell';
 import { newForma, readMap, writeMap } from '../src/forma';
 import { addChild } from '../src/edit';
 import { attached, findTopic, type RawTopic } from '../src/xmind';
-import { textToNote } from '../src/note';
+import { noteText, textToNote } from '../src/note';
 import { newSaveId, savesOf, setSaves } from '../src/store/saves';
 
 const names = (t: RawTopic): string => `${t.title ?? ''}${attached(t).length ? `(${attached(t).map(names).join(',')})` : ''}`;
@@ -86,6 +86,8 @@ const api = {
   tree(bytes: number[]): string | null {
     try { return names(readMap(new Uint8Array(bytes)).sheets[0].rootTopic); } catch { return null; }
   },
+  /** The text of every note box of the map saved in [bytes]. */
+  notes(bytes: number[]): string[] { return ((readMap(new Uint8Array(bytes)).sheets[0].rootTopic.children?.detached ?? []) as RawTopic[]).map((t) => noteText(t)); },
   /** The sheets of a map without its save chain (what must not change when nothing was edited). */
   sheets(bytes: number[]): string { return JSON.stringify(readMap(new Uint8Array(bytes)).sheets); },
   /** How many saves the file's id chain remembers (more after each save). */

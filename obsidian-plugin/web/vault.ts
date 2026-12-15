@@ -52,8 +52,8 @@ export class WebVault implements Vault {
   private readonly probing = new Set<string>();
   private readonly listeners = new Set<(event: VaultEvent, file?: { name: string }) => void>();
   private readonly pathListeners = new Set<(event: VaultEvent, path: string) => void>();
-  /** Obsidian's attachment folder setting, read once (undefined: not read yet; null: no setting file; '/' is Obsidian's own default). */
-  private attachment: unknown | undefined;
+  /** The read of Obsidian's attachment folder setting, started on the first use. */
+  private attachment: Promise<unknown> | undefined;
 
   constructor(private readonly files: BrowserFiles) {}
 
@@ -75,13 +75,16 @@ export class WebVault implements Vault {
   }
 
   async attachmentPath(name: string, from: string): Promise<string> {
-    if (this.attachment === undefined) {
-      this.attachment = null;
-      try { this.attachment = (JSON.parse(await this.files.read('.obsidian/app.json')) as { attachmentFolderPath?: unknown }).attachmentFolderPath ?? '/'; } catch { /* no setting: next to the map */ }
-    }
-    const folder = this.attachment === null ? dirOf(from) : attachmentFolder(this.attachment, from);
+    // The setting is read once; a second paste that comes while it is being read waits for the same read.
+    const setting = await (this.attachment ??= this.readAttachmentSetting());
+    const folder = setting === null ? dirOf(from) : attachmentFolder(setting, from);
     for (const n of uniqueNames(name)) if (!(await this.files.exists(join(folder, n)))) return join(folder, n);
     return join(folder, uniqueName(name, (n) => this.index.has(join(folder, n)))); // (a thousand names taken: never in practice)
+  }
+
+  /** Obsidian's attachment folder setting from .obsidian/app.json (read only): the key missing is Obsidian's own default, '/'; null: no setting file. */
+  private async readAttachmentSetting(): Promise<unknown> {
+    try { return (JSON.parse(await this.files.read('.obsidian/app.json')) as { attachmentFolderPath?: unknown }).attachmentFolderPath ?? '/'; } catch { return null; }
   }
 
   watch(on: (event: VaultEvent, file?: { name: string }) => void): () => void {
@@ -104,10 +107,11 @@ export class WebVault implements Vault {
     for (const e of entries) {
       if (e.kind !== 'file') continue;
       seen.add(e.path);
-      await this.see(e.path, e.mtime, e.size);
+      if (!e.unreadable) await this.see(e.path, e.mtime, e.size);
     }
     for (const path of [...this.index.keys()]) {
-      if (dirOf(path) === folder && !seen.has(path)) this.forget(path);
+      // A file that could not be read for a moment (replaced by a sync as we looked) is not a file that went: ask again.
+      if (dirOf(path) === folder && !seen.has(path) && !(await this.files.stat(path))) this.forget(path);
     }
   }
 

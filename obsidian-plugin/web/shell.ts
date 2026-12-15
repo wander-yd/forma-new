@@ -60,6 +60,8 @@ export class WebApp {
   private shown: ShownFile | null = null;
   /** The folder the file list shows. */
   private listing = '';
+  /** Counts opens, so one that was overtaken by a later one (two quick taps) stops at its next step. */
+  private openSeq = 0;
   private pollTimer = 0;
   private polling = false;
   private stopChanges: (() => void) | null = null;
@@ -88,8 +90,10 @@ export class WebApp {
     this.showEmpty('Open a folder with Forma files in it.');
     win.addEventListener('keydown', (e) => this.onKey(e), true);
     this.doc.addEventListener('visibilitychange', () => {
-      if (this.doc.visibilityState === 'visible') { this.startPolling(); this.fireFront(); void this.poll(); } else this.stopPolling();
+      if (this.doc.visibilityState === 'visible') { this.startPolling(); this.fireFront(); void this.poll(); } else { this.screen?.settle(); this.stopPolling(); }
     });
+    // Chrome may freeze or end a page in the background (a phone switching apps): the words being typed are saved first (blind spot 16).
+    win.addEventListener('pagehide', () => this.screen?.settle());
     win.addEventListener('focus', () => this.fireFront());
     win.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { for (const f of [...this.restyle]) f(); });
     void navigator.storage?.persist?.().catch(() => false); // keep the remembered folder when the phone is short of room (blind spot 10)
@@ -188,7 +192,10 @@ export class WebApp {
       if ((e as Error).name !== 'AbortError') this.notice(`Could not open a folder: ${(e as Error).message}`);
       return;
     }
-    const id = Math.random().toString(36).slice(2, 10);
+    // The same folder picked again keeps its id (the versions this device kept and the view positions are filed under it).
+    const saved = await kvGet<Remembered>('folder');
+    const same = saved ? await (dir as DirLike & { isSameEntry?(o: unknown): Promise<boolean> }).isSameEntry?.(saved.handle).catch(() => false) : false;
+    const id = same && saved ? saved.id : Math.random().toString(36).slice(2, 10);
     await kvSet('folder', { handle: dir, id } satisfies Remembered);
     await this.useFolder(dir, id);
   }
@@ -269,17 +276,17 @@ export class WebApp {
     const files = this.files, vault = this.vault, stores = this.stores;
     if (!files || !vault || !stores) return;
     if (this.shown?.path === path && !anchor) { this.root.classList.remove('fw-list-open'); return; }
+    const seq = ++this.openSeq;
     // The file must read before the screen takes it (blind spot 2: Android may leave half a file).
-    let bytes: Uint8Array;
     try {
-      bytes = await files.readBytes(path);
-      readMap(bytes);
+      readMap(await files.readBytes(path));
     } catch (e) {
-      this.showDamaged(path, e as Error);
+      if (seq === this.openSeq) this.showDamaged(path, e as Error);
       return;
     }
     const shown: ShownFile = { path, name: nameOf(path), extension: nameOf(path).slice(nameOf(path).lastIndexOf('.') + 1).toLowerCase() };
     await vault.refresh(dirOf(path)); // the small list: what is next to the file (blind spot 5)
+    if (seq !== this.openSeq) return;
     this.screen?.unload();
     this.shown = shown;
     this.title.textContent = `${this.dir?.name ?? ''} / ${path}`;
@@ -287,6 +294,7 @@ export class WebApp {
     this.screenEl.classList.add('fw-has-map');
     if (!this.screen) this.makeScreen();
     await this.screen!.load(shown);
+    if (seq !== this.openSeq) return; // another file was asked for while this one loaded: it is the one shown now
     if (anchor) this.screen!.lookAt(`#^${anchor}`);
     this.root.classList.remove('fw-list-open');
     void kvSet('last:' + this.folderId, path);

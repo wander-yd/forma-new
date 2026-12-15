@@ -6,7 +6,7 @@
 import type { MenuItem, MenuPoint } from '../src/core/platform';
 import { setIcon } from './icons';
 
-interface Open { el: HTMLElement; parent: HTMLElement | null }
+interface Open { el: HTMLElement; /** The line of the menu below it that this sub menu opened from. */ from: HTMLElement | null }
 
 /** Shows [items] at [at] (or where mouse event [at] happened) in [doc]; [hidden] runs once, when the whole menu has closed. Returns a way to close it. */
 export function showMenu(doc: Document, items: MenuItem[], at: MenuPoint | MouseEvent, hidden?: () => void): () => void {
@@ -29,7 +29,8 @@ export function showMenu(doc: Document, items: MenuItem[], at: MenuPoint | Mouse
   /** Closes the sub menus from [depth] on. */
   const trim = (depth: number): void => { for (const o of open.splice(depth)) o.el.remove(); };
 
-  const build = (list: MenuItem[], depth: number, anchor: DOMRect | null): void => {
+  const build = (list: MenuItem[], depth: number, anchorRow: HTMLElement | null): void => {
+    const anchor = anchorRow?.getBoundingClientRect() ?? null;
     trim(depth);
     const el = doc.createElement('div');
     el.className = 'fw-menu';
@@ -49,7 +50,10 @@ export function showMenu(doc: Document, items: MenuItem[], at: MenuPoint | Mouse
       const sub = it.items?.length ? it.items : null;
       if (sub) { const more = doc.createElement('span'); more.className = 'fw-menu-more'; setIcon(more, 'chevron-right'); row.appendChild(more); }
       if (!it.disabled) {
-        const openSub = (): void => { if (sub) build(sub, depth + 1, row.getBoundingClientRect()); else trim(depth + 1); };
+        const openSub = (): void => {
+          if (!sub) trim(depth + 1);
+          else if (open[depth + 1]?.from !== row) build(sub, depth + 1, row); // (already open from this line: left alone, a click must not rebuild it under the pointer)
+        };
         row.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') openSub(); });
         row.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -62,7 +66,7 @@ export function showMenu(doc: Document, items: MenuItem[], at: MenuPoint | Mouse
       el.appendChild(row);
     }
     doc.body.appendChild(el);
-    open.push({ el, parent: null });
+    open.push({ el, from: anchorRow });
     // Place it: below-right of the point (or beside the line it came from), kept on screen.
     const w = doc.defaultView?.innerWidth ?? 1000, h = doc.defaultView?.innerHeight ?? 800;
     const r = el.getBoundingClientRect();

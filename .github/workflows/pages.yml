@@ -1,7 +1,7 @@
 # Publishes the web version (obsidian-plugin/web/, docs/design/web-shell.md) at https://wander-yd.github.io/forma-new/ whenever
 # main changes the plugin's code. A trial page: it reads and writes a folder the person gives it, on their own device only.
 # Separate from the plugin's release (release.yml): no version bump, no GitHub release, BRAT is not involved.
-# One-time setting (the workflow cannot make it): repository Settings > Pages > Source: GitHub Actions. Until then the deploy step fails.
+# One-time setting (the workflow cannot make it): repository Settings > Pages > Source: GitHub Actions. Until then the run ends with a warning and deploys nothing.
 name: Publish web version
 
 on:
@@ -35,10 +35,20 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # The page is only published from a main that type-checks and passes its unit tests (the smoke test runs in the check workflow).
+      - run: npx tsc --noEmit
+      - run: npm test
       - run: npm run build:web
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      # Fails while Pages is not switched on (Settings > Pages > Source: GitHub Actions); then nothing is deployed and a warning says why.
+      - id: pages
+        uses: actions/configure-pages@v5
+        continue-on-error: true
+      - if: steps.pages.outcome == 'failure'
+        run: echo "::warning::GitHub Pages is not switched on for this repository. Set Settings > Pages > Source: GitHub Actions, then run this workflow again."
+      - if: steps.pages.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: obsidian-plugin/build/web
       - id: deployment
+        if: steps.pages.outcome == 'success'
         uses: actions/deploy-pages@v4

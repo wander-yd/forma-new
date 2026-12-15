@@ -123,6 +123,20 @@ await part('web desktop', async () => {
   await until(page, () => web.drawn().includes('Child'), null, 'desktop: restoring brings the space back');
   ok((await page.evaluate(() => web.names())).some((n) => n.startsWith('Home.forma.damaged-')), 'desktop: the damaged file was kept beside it');
 
+  // ---- words still being typed in a note box are saved when the page goes to the background (a phone switching apps) ----
+  await page.mouse.dblclick(1050, 650); // a new note box on blank space
+  await wait(450);
+  await page.keyboard.type('Unsent words');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await until(page, async () => { const b = await web.get('Home.forma'); return b && web.notes(b).some((n) => n.includes('Unsent words')); }, null, 'desktop: words being typed in a note box reach the file when the page is hidden');
+  await page.keyboard.press('Escape');
+
+  // ---- two spaces asked for at once: the last one asked is the one shown ----
+  await page.evaluate(() => { void web.open('Home.forma'); return web.open('notes/Trip.forma'); });
+  await until(page, () => web.drawn().includes('T1'), null, 'desktop: the later of two quick opens is shown');
+  await wait(300);
+  ok(await page.evaluate(() => !web.drawn().includes('Child') && document.querySelector('.fw-title').textContent.includes('notes/Trip.forma')), 'desktop: and the earlier one does not take the screen back');
+
   // ---- a link to a file in a folder that was never listed ----
   await page.evaluate(() => web.put('deep/er/Target.forma', web.sample(['Goal'])).then(() => web.put('Links.forma', web.sampleWithNote('Go to [[Target]] now'))));
   await page.evaluate(() => web.open('Links.forma'));

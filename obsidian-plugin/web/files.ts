@@ -18,7 +18,15 @@ export interface DirLike {
 }
 
 /** One entry of a folder, with the path it has from the top. */
-export interface Entry { path: string; name: string; kind: 'file' | 'directory'; mtime: number; size: number }
+export interface Entry {
+  path: string;
+  name: string;
+  kind: 'file' | 'directory';
+  mtime: number;
+  size: number;
+  /** The file is there but could not be looked at (a sync is replacing it as we look): it did not go, but nothing is known of it now. */
+  unreadable?: boolean;
+}
 
 /**
  * Reads the file once: a File the browser hands out is a snapshot, and it cannot be read any more (NotReadableError) when the
@@ -117,9 +125,11 @@ export class BrowserFiles implements Files {
       const path = base === '' ? h.name : `${base}/${h.name}`;
       if (h.kind === 'directory') { out.push({ path, name: h.name, kind: 'directory', mtime: 0, size: 0 }); continue; }
       try {
-        const f = await h.getFile();
+        const f = await readOnce(h, async (x) => x);
         out.push({ path, name: h.name, kind: 'file', mtime: f.lastModified, size: f.size });
-      } catch { /* gone while we looked */ }
+      } catch {
+        out.push({ path, name: h.name, kind: 'file', mtime: 0, size: 0, unreadable: true });
+      }
     }
     return out.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1));
   }

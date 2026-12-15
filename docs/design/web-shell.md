@@ -187,7 +187,7 @@ W1 到 W3 都不动插件，可以和别的线程同时进行。W2 的第 1 项�
 
 ## 8b. W1 报告：网页版和插件不一样的地方（W1 做完时写）
 
-**代码：** `obsidian-plugin/web/`（`shell.ts` 外壳、`files.ts` 文件、`vault.ts` 文件名单和链接、`menu.ts` 菜单、`icons.ts` 图标、`kv.ts` 记住文件夹、`versions.ts` 恢复、`build.mjs` 打包）。插件的源码没有改，只有一个 `src/boundaries.test.ts` 新规则：`src/` 不能引用 `web/`，`web/` 不能用 Obsidian。检查：类型检查、lint、单元测试（`web/*.test.ts`）、`npm run build:web`、冒烟 `smoke/web.mjs`（用浏览器私有文件夹 OPFS 代替选择器）都进了 CI。
+**代码：** `obsidian-plugin/web/`（`shell.ts` 外壳、`files.ts` 文件、`vault.ts` 文件名单和链接、`menu.ts` 菜单、`icons.ts` 图标、`kv.ts` 记住文件夹、`versions.ts` 恢复、`build.mjs` 打包）。插件的行为没有改，只给 `MapScreen` 加了一个只有网页版用的 `settle()`（页面进后台或关闭时先把正在打的字存下来），再加一个 `src/boundaries.test.ts` 新规则：`src/` 不能引用 `web/`，`web/` 不能用 Obsidian。检查：类型检查、lint、单元测试（`web/*.test.ts`）、`npm run build:web`、冒烟 `smoke/web.mjs`（用浏览器私有文件夹 OPFS 代替选择器）都进了 CI。
 
 **和插件不一样：**
 
