@@ -39,7 +39,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   get plannerWeekdays(): Weekdays { return this.plannerWeeks[this.plannerFolder] ?? Object.values(this.plannerWeeks)[0]; }
   plannerCategories: Partial<Record<Category, CategoryStyle>> = {};
   /** One document per map file, shared by every tab and window that shows it and by quick capture (docs/design/file-sync.md). */
-  readonly stores = new MapStores(new ObsidianFiles(this.app.vault), (_path, e) => { new Notice(`Forma: save failed: ${e.message}`); });
+  readonly stores = new MapStores(new ObsidianFiles(this.app.vault), (_path, message) => { new Notice(`Forma: ${message}`, 10000); });
 
   private async store(patch: Record<string, unknown>): Promise<void> {
     await this.saveData({ ...((await this.loadData()) ?? {}), ...patch });
@@ -109,6 +109,9 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => this.stores.rename(old, file.path)));
     this.registerEvent(this.app.vault.on('delete', (file) => this.stores.deleted(file.path)));
+    // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
+    this.registerEvent(this.app.vault.on('modify', (file) => this.stores.changedOutside(file.path)));
+    this.registerEvent(this.app.vault.on('create', (file) => this.stores.changedOutside(file.path)));
     // the note styles the views added, in the main window and in any pop-out window (src/note/css.ts)
     this.register(() => { removeNoteStyles(activeDocument); this.app.workspace.iterateAllLeaves((l) => removeNoteStyles(l.view.containerEl.ownerDocument)); });
     this.registerExtensions(MAP_EXTENSIONS, VIEW_TYPE);

@@ -1,6 +1,6 @@
 # 安全保存和同步：每个文件一份文档（N3）
 
-**状态（2026-12-15）：已决定。N4（每个文件一份文档，FS1-FS4）已写好，见 §10 的“N4 做了什么”。** Andrew 的选择：手机和电脑都改了同一张图时，**自动合并成一张图**（见 §7）。下一步按顺序：N5（外面改了就重读、保存前先比较），N5b（合并）。
+**状态（2026-12-15）：已决定。N4（每个文件一份文档，FS1-FS4）和 N5（外面改了就重读、保存前先比较、安全退路，FS5-FS11）已写好，见 §10。** Andrew 的选择：手机和电脑都改了同一张图时，**自动合并成一张图**（见 §7）。下一步：N5b（合并）。
 
 > 以仓库里这份文件为准。来源：2026-12-15 和成熟插件（Excalidraw 插件、obsidian-kanban、tldraw）的对比评审里的发现 1、2（报告是项目文件，不在仓库里）；[架构](../architecture.md)；[代码架构](code-architecture.md)；独立 App 评估（同样是项目文件，见 §9）。
 
@@ -214,6 +214,16 @@ N4、N5、N5b 和 N7 都改 `view.ts`、`viewhost.ts`：同一时间只有一个
 - `XmindView`：`onLoadFile` 从 `MapStores` 拿，`onUnloadFile` 放手，不再等保存（FS14）。`save()` 和视图里的 `SaveQueue` 删了。`onWindowMigrated` 不用处理：`MapStore` 不碰窗口，视图换窗口时什么都不用做。
 - Quick capture：地图开着时照旧通过视图（这个视图的一步撤销）；没开时通过 `MapStores` 拿同一份文档（`captureToFile`），提示里的 Undo 也一样（`undoCapture` 用 `uncapture`：只拿掉这一条，之后的 capture 留着；这一条被改过就不撤销）。以前没开时的 Undo 是“文件没变才把旧字节写回去”，现在和地图开着时一样。
 - 测试：`src/store/mapstore.test.ts`（FS1-FS4、改名、删除、读不了、保存失败），smoke 的 `two tabs of one map (desktop)`（两个真的视图，真鼠标和键盘；在旧代码上失败）。
+
+### N5 做了什么（2026-12-15）
+
+- `FileSaver`（`src/store/mapstore.ts`）记着 `known`：最后从文件读到或写进去的字节。每次保存先读文件，和 `known` 一样才写（FS5、FS6）。检查（`check()`）和保存排在同一条队列里，不会互相插队。
+- 认出自己写的靠比字节（FS7），没有定时器。vault 的 `modify`、`create`（`main.ts` → `MapStores.changedOutside`）、标签页切回来（`active-leaf-change`）、App 回到前台（`visibilitychange`）都会检查（FS8）。
+- 外面的新版本，这边没有没保存的改动：直接换上，同一个文档对象，画面不动，还在的选中保留，撤销清空，有撤销可丢才提示（FS10）。
+- 这边有没保存的改动（保存被拦下，或检查时后面还排着保存）：N5 的安全退路。文件保留别人的版本；我们的整份写成 `<图名> (conflict 2026-12-15 1312).forma`（同一分钟第二份加 ` 2`），画面换成别人的版本，提示里说副本名字。之前排着的保存作废（它们带的是旧图）。副本名用英文 `conflict`，因为插件界面是英文。N5b 用合并替换这条退路。
+- 新文件读不了：画面不动，提示一次，读得了之前不保存（FS10）；这期间的改动在文件能读以后写进冲突副本。
+- 正在打字：新版本先等着，打完（`finishEditing` 变成空）再检查，打的字按“这边有改动”处理，不丢（FS11）。
+- 测试：`src/store/sync.test.ts`（假的文件接口模拟 Syncthing 换文件），smoke 的 `newer file from another device (desktop)`。
 
 ### 怎么在设备上试（N5、N5b）
 

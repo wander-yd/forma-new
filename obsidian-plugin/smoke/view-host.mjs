@@ -141,4 +141,39 @@ export async function hostChecks({ part, open, same, ok }) {
     ok(!saved.includes('"A2"') && saved.includes('B from tab two'), 'two tabs: after closing tab two, tab one still edits and saves');
     await page.close();
   });
+
+  // A newer file from elsewhere (Syncthing) while the map is open (docs/design/file-sync.md FS5-FS10): it shows
+  // without the map moving, it is never saved over, and an edit made here meanwhile is kept in a conflict copy.
+  await part('newer file from another device (desktop)', async () => {
+    const { page, m } = await open(false);
+    const before = await m(() => map.viewport());
+    await m(() => map.syncIn('B', 'B from the phone'));
+    await m(() => map.settled());
+    await page.waitForTimeout(100);
+    ok((await m(() => map.drawnTitles(1))).includes('B from the phone'), 'sync: the newer version shows');
+    same(await m(() => map.viewport()), before, 'sync: the map does not move');
+    // No event this time (as on Android): the tab coming back finds it.
+    await m(() => map.syncIn('A2', 'A2 from the phone', false));
+    await m(() => map.tabShown());
+    await m(() => map.settled());
+    await page.waitForTimeout(100);
+    ok((await m(() => map.drawnTitles(1))).includes('A2 from the phone'), 'sync: a check finds a newer file that sent no event');
+    // An edit here after the other device's version came in but before Forma saw it: real mouse and keys.
+    await m(() => map.syncIn('A1', 'A1 from the phone', false));
+    const a = await m(() => map.pointIn(1, 'A'));
+    await page.mouse.dblclick(a.x, a.y);
+    await page.waitForTimeout(450);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('A typed here');
+    await page.keyboard.press('Enter');
+    await m(() => map.settled());
+    await page.waitForTimeout(100);
+    ok((await m(() => map.fileTitles())).includes('A1 from the phone'), 'sync: the other device\'s file is not saved over');
+    const copies = await m(() => map.filesNamed('(conflict '));
+    same(copies.length, 1, 'sync: a conflict copy is made');
+    ok(copies.length === 1 && (await m((p) => map.fileTitles(p), copies[0])).includes('A typed here'), 'sync: it has the edit made here');
+    ok((await m(() => map.drawnTitles(1))).includes('A1 from the phone'), 'sync: the map shows the other version');
+    ok((await m(() => map.notices())).some((n) => n.includes(copies[0]?.split('/').pop() ?? '?')), 'sync: a message names the copy');
+    await page.close();
+  });
 }

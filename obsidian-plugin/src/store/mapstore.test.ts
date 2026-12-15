@@ -52,7 +52,7 @@ async function run(): Promise<void> {
   {
     const files = new MemFiles();
     files.data.set('Life.forma', mapBytes());
-    const stores = new MapStores(files, (_p, e) => { throw e; });
+    const stores = new MapStores(files, (_p, m) => { throw new Error(m); });
     const [s1, s2] = await Promise.all([stores.open('Life.forma'), stores.open('Life.forma')]);
     assert.equal(s1, s2, 'FS1: one store per file');
     assert.equal(files.reads, 1, 'FS1: the file is read once');
@@ -100,7 +100,7 @@ async function run(): Promise<void> {
     const c = (await captureToFile(stores, 'Life.forma', 'Milk', null))!;
     assert.ok(findTopic(B.host.doc!.sheets[0].rootTopic, c.id), 'FS4: the capture is in the open document');
     assert.deepEqual(B.calls, ['render'], 'FS4: the open tab draws it');
-    assert.equal(files.reads, 1, 'FS4: the file was not read again');
+    assert.equal(stores.size, 1, 'FS4: still one store for the file (not a second copy read from disk)');
     assert.equal(title(files.data.get('Life.forma'), c.id), 'Milk');
     assert.deepEqual(B.host.selectedIds, ['a'], 'a capture does not change what a tab selects');
     B.host.undo();
@@ -130,7 +130,7 @@ async function run(): Promise<void> {
   {
     const files = new MemFiles();
     files.data.set('Life.forma', mapBytes());
-    const stores = new MapStores(files, (_p, e) => { throw e; });
+    const stores = new MapStores(files, (_p, m) => { throw new Error(m); });
     const A = view();
     const s = await stores.open('Life.forma');
     A.host.attach(s);
@@ -155,7 +155,7 @@ async function run(): Promise<void> {
     const files = new MemFiles();
     files.data.set('Life.forma', mapBytes());
     const told: string[] = [];
-    const stores = new MapStores(files, (_p, e) => told.push(e.message));
+    const stores = new MapStores(files, (_p, m) => told.push(m));
     const A = view();
     const s = await stores.open('Life.forma');
     A.host.attach(s);
@@ -216,7 +216,7 @@ async function run(): Promise<void> {
   // A file that cannot be read holds nothing: the next open tries again.
   {
     const files = new MemFiles();
-    const stores = new MapStores(files, (_p, e) => { throw e; });
+    const stores = new MapStores(files, (_p, m) => { throw new Error(m); });
     await assert.rejects(stores.open('Missing.forma'));
     assert.equal(stores.size, 0);
     files.data.set('Missing.forma', mapBytes());
@@ -230,7 +230,7 @@ async function run(): Promise<void> {
     const files = new MemFiles();
     files.data.set('Life.forma', mapBytes());
     const failed: string[] = [];
-    const stores = new MapStores(files, (p, e) => failed.push(`${p}: ${e.message}`));
+    const stores = new MapStores(files, (p, m) => failed.push(`${p}: ${m}`));
     const s = await stores.open('Life.forma');
     const A = view();
     A.host.attach(s);
@@ -241,7 +241,7 @@ async function run(): Promise<void> {
     files.writeBytes = write;
     A.host.setTitle('a', 'kept');
     await s.idle();
-    assert.deepEqual(failed, ['Life.forma: disk full']);
+    assert.deepEqual(failed, ['Life.forma: save failed: disk full']);
     assert.equal(title(files.data.get('Life.forma'), 'a'), 'kept');
     stores.release(s, A.host);
   }
