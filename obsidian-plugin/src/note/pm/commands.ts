@@ -252,11 +252,11 @@ export function toggleList(style: Style): Command {
         let run: Node[] = [];
         l.node.forEach((c) => {
           if (c.type === nodes.hard_break && l.node.type !== nodes.heading) {
-            pieces.push(nodes.item.create({ style, depth, checked, src: null }, run));
+            if (run.length) pieces.push(nodes.item.create({ style, depth, checked: pieces.length ? (checked === null ? null : false) : checked, src: null }, run));
             run = [];
           } else run.push(c);
         });
-        pieces.push(nodes.item.create({ style, depth, checked, src: null }, run));
+        if (run.length || !pieces.length) pieces.push(nodes.item.create({ style, depth, checked: pieces.length ? (checked === null ? null : false) : checked, src: null }, run));
         if (pieces.length === 1) tr.setNodeMarkup(l.pos, nodes.item, { style, depth, checked, src: null });
         else tr.replaceWith(l.pos, l.pos + l.node.nodeSize, pieces);
       }

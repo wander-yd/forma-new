@@ -365,6 +365,14 @@ function type(e: Ed, s: string): Ed {
   assert.equal(text(e), '## Ask\n1. one\n2. two\n3. three\n4. four', 'Ctrl+/ numbers them');
 }
 
+{
+  // A blank line pasted between lines makes no empty bullet.
+  const doc = nodes.doc.create(null, [nodes.paragraph.create({ depth: 0, src: null }, [schema.text('a'), nodes.hard_break.create(), nodes.hard_break.create(), schema.text('b')])]);
+  let e: Ed = { state: EditorState.create({ doc, selection: TextSelection.create(doc, 1, 4) }), md: docFromText('').md };
+  e = press(e, toggleList('bullet'));
+  assert.equal(text(e), '- a\n- b', 'no empty bullet from a double break');
+}
+
 // A link to a note is a link mark whose href carries the target; it goes through the editor and comes back as [[...]].
 {
   const ID = 'k3x9a7p2m5q8w1e4r6t0y2u3i4';
