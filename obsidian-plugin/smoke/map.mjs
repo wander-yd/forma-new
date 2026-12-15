@@ -20,7 +20,7 @@ import { linkChecks } from './links.mjs';
 import { pictureChecks } from './pictures.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
-import { chromium } from 'playwright';
+import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // SHARD=<i>/<n> (i from 1): run every n-th part, starting with the i-th; npm run smoke runs all n at once (smoke/run-all.mjs).
@@ -34,7 +34,7 @@ await build({
 });
 copyFileSync(join(here, 'map.html'), join(out, 'map.html'));
 
-const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {});
+const browser = await launch();
 const fails = [];
 let checks = 0;
 const same = (got, want, what) => {
@@ -44,13 +44,15 @@ const same = (got, want, what) => {
 };
 const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
 
+const openPages = []; // every page a part opened, so a part that skips itself can close them
 async function open(mobile) {
-  const page = await browser.newPage(mobile
-    ? { viewport: { width: 411, height: 917 }, isMobile: true, hasTouch: true }
-    : { viewport: { width: 1200, height: 800 } });
+  const page = limitPage(await browser.newPage(mobile
+    ? phoneOptions()
+    : { viewport: { width: 1200, height: 800 } }));
+  openPages.push(page);
   page.on('pageerror', (e) => fails.push(`${mobile ? 'phone' : 'desktop'} page error: ${e}`));
   // The timed parts (SMOKE_PERF=only) read the page's clock, so they sleep for real.
-  if (!process.env.SMOKE_REAL_TIME && process.env.SMOKE_PERF !== 'only') {
+  if (!process.env.SMOKE_REAL_TIME && process.env.SMOKE_PERF !== 'only' && !isWebkit) { // (WebKit sleeps for real: its rendering does not keep step with a page clock that jumps)
     // The plugin's own waits (double-click time, menu tap guard, 200 ms reveal...) run on a page clock that a wait moves ahead
     // instead of sleeping through: every timer due in that time fires in order, so the same events happen in the same order, in a fraction of the time.
     // SMOKE_REAL_TIME=1 sleeps for real (to debug).
@@ -90,7 +92,7 @@ const SELECT_ALL = ['---', 'Select All'];
 // Each part runs to the end or reports where it stopped; the other part still runs.
 // PART=<words>: run only the parts whose name has them (while fixing one).
 // SHARD=<i>/<n>: run only the parts whose place in the list is i, i+n, i+2n... (every shard counts all the parts, so each part runs in exactly one).
-let seen = 0, ran = 0;
+let seen = 0, ran = 0, skipped = 0, knownFailed = 0;
 const part = async (name, run) => {
   const place = seen++;
   // Parts that time the page ("speed", "performance") must not share the machine with the other slices, so they have their own run:
@@ -99,9 +101,23 @@ const part = async (name, run) => {
   if (process.env.SMOKE_PERF === 'skip' && timed) return;
   if (process.env.SMOKE_PERF === 'only' ? !timed : shard && place % +shard[2] !== +shard[1] - 1) return;
   if (process.env.PART && !name.includes(process.env.PART)) return;
+  if (isWebkit && !/phone|\(P\d\)/i.test(name)) return; // WebKit runs the phone parts only (SMOKE_BROWSER=webkit, see engine.mjs)
   ran++;
   const t0 = Date.now();
-  try { await run(); } catch (e) { fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`); }
+  const known = isWebkit ? WEBKIT_KNOWN[name] : undefined, failsBefore = fails.length, pagesBefore = openPages.length;
+  try { await run(); } catch (e) {
+    if (e instanceof NeedsChromium) { // not run on this browser: nothing it did counts, and its pages go
+      fails.splice(failsBefore);
+      for (const p of openPages.splice(pagesBefore)) await p.close().catch(() => {});
+      skipped++; console.log(`  part ${name}: skipped, ${e.message}`); return;
+    }
+    fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`);
+  }
+  if (known) { // a part that is known to fail on WebKit: its failures are printed, not counted; passing is news
+    const got = fails.splice(failsBefore);
+    if (got.length) { knownFailed++; console.log(`  part ${name}: known WebKit failure (${got.length} checks), ${known}`); return; }
+    fails.push(`${name}: now passes on WebKit, take it off WEBKIT_KNOWN in smoke/engine.mjs`);
+  }
   console.log(`  part ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`); // so the slow parts show in CI logs
 };
 
@@ -2112,6 +2128,12 @@ await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
 await browser.close();
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
+if (isWebkit) {
+  // WebKit: the parts that need Chrome's touch events skip themselves, so make sure enough of the phone parts really ran
+  const passed = ran - skipped - knownFailed;
+  console.log(`WebKit: ${passed} phone parts passed, ${knownFailed} fail as known (WEBKIT_KNOWN), ${skipped} skipped (they need Chromium's touch events)`);
+  if (!process.env.PART && passed < 6) fails.push(`WebKit passed only ${passed} phone parts: too few to mean anything`);
+}
 if (fails.length) {
   console.error(`Map smoke test: ${fails.length} of ${checks} checks failed:\n- ${fails.join('\n- ')}`);
   process.exit(1);
