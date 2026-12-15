@@ -228,13 +228,14 @@ function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic): boolean {
 /**
  * Can the map Nodes [ids] (a board dragged back, most often) be let go on the lane column of the board on [scopeId],
  * before lane [before] (null: after the last), each to be a lane of it? As for a cell (comesIn), and the board shows
- * lanes. Not a note box.
+ * lanes. Not a note box, a picture or a file.
  */
 export function canDropAsLanes(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], before: string | null): boolean {
   const scope = findTopic(root, scopeId);
   if (!scope || ids.length === 0 || grouping === 'none') return false;
   if (before !== null && !attached(scope).some(k => k.id === before)) return false;
-  return ids.every(id => { const t = findTopic(root, id); return !!t && comesIn(root, scope, t); });
+  // A picture or file would be an empty lane named after its file: it stays out.
+  return ids.every(id => { const t = findTopic(root, id); return !!t && comesIn(root, scope, t) && !hasFileKey(t); });
 }
 
 /**

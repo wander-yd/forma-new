@@ -997,7 +997,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   /** The marks dropAt left, gone. */
   clearDropMarks(): void {
     clearCells(this.fx.container, MARKS.prefix, '[data-local-board]');
-    this.fx.container.querySelectorAll('[data-local-board] .fk-lane-target').forEach(x => x.classList.remove('fk-lane-target'));
+    this.fx.container.querySelectorAll<HTMLElement>('[data-local-board] .fk-lane-target').forEach(x => { x.classList.remove('fk-lane-target'); delete x.dataset.after; });
   }
 
   /**

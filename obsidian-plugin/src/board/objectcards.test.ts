@@ -595,5 +595,14 @@ console.log('ok - object board cards');
   assert.equal(attached(findTopic(root, 'project')!).slice(-1)[0].id, 'other');
   assert.equal(isLane(findTopic(root, 'other')!), true, 'shown as a lane');
   assert.deepEqual(objectBoard(root, 'project')!.lanes.map(l => l.area.id), ['review', 'write', 'other']);
+  // Not a picture: it would be an empty lane.
+  const pic = findTopic(root, 'ethics')!;
+  const away = make();
+  (findTopic(away, 'other')!.children = { attached: [{ ...pic, id: 'pic', formaFile: { path: 'a.png' } } as RawTopic] });
+  assert.equal(canDropAsLanes(away, 'project', 'auto', ['pic'], null), false, 'a picture is no lane');
+  // Dragged out and back into a cell, a Node marked a lane is a plain card again.
+  assert.equal(dragOutLane(root, 'project', 'other', { x: 0, y: 0 }), 'other');
+  assert.equal(dropIntoBoard(root, 'project', 'auto', ['other'], 'write', 'backlog', null), 'other');
+  assert.equal(taskOf(findTopic(root, 'other')!).lane, undefined, 'the lane mark goes');
   console.log('ok - a board let go on the lane column is a new lane');
 }

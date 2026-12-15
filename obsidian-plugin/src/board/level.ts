@@ -5,7 +5,7 @@
 // The caller wraps each call in one ViewHost.change (one undo step) and checks its own source first.
 import { type RawTopic, attached, findTopic } from '../xmind';
 import { contains, floatTopic, moveTopic, parentOf } from '../edit';
-import { type Status, isLane, isLeafTask, isReference, laneFlagOf, rolledStatus, setLane, setManual, setStatus, taskOf, today } from './model';
+import { type Status, isLane, isLeafTask, isReference, laneByRule, laneFlagOf, rolledStatus, setLane, setManual, setStatus, taskOf, today } from './model';
 import { KANBAN_KEY, displayOf } from './display';
 import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } from './projection';
 import { insertAt } from './cards';
@@ -127,6 +127,8 @@ export function changeLevel(root: RawTopic, scope: BoardScope, id: string, dest:
       if (!moveTopic(root, id, row.parent.id, attached(row.parent).length)) return null;
       delete t.growSide;
       joinBoard(t);
+      // A card is no lane: a "show as lane" mark it had goes (only the rule holds, should it come back under the board's Node).
+      if (laneFlagOf(t) === true) setLane(t, laneByRule(t, scope.grouping === 'all'), scope.grouping === 'all');
       takeStatus(t, dest.status);
       placeInColumn(root, scope, t, dest.row, dest.status, rest => {
         const after = dest.after == null ? -1 : rest.findIndex(c => c.topic.id === dest.after);
