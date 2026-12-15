@@ -6,13 +6,14 @@
 // apps do not have). The outer element carries data-forma, so a paste back into Forma takes the exact Markdown text
 // instead (pasted.ts).
 
-import { baseName } from '../attach/embed';
+import { baseName, fileKind } from '../attach/embed';
 import { Block, Mark, Run, headFor, numberItems } from './markdown';
 import { isPlainNumber } from './levels';
 import { ORDERED, Style } from './source';
 import { fillSolid } from './fill';
 import { safeHref } from './html';
 import { hlCopyAttrs } from './syntax/highlight';
+import { storedSize, type Size } from '../attach/imagesize';
 
 const TAG: Record<Mark, string> = { bold: 'strong', italic: 'em', strike: 's', highlight: 'mark', underline: 'u', code: 'code' };
 const MARK_ORDER: Mark[] = ['bold', 'italic', 'strike', 'highlight', 'underline', 'code'];
@@ -21,11 +22,33 @@ const OL_TYPE: Partial<Record<Style, string>> = { num: '1', alpha: 'a', ALPHA: '
 /** The type of a list that is plain numbers ("1.") at nesting [depth], as OneNote shows it (levels.ts): 1, a, i, then again. */
 const LEVEL_TYPE = ['1', 'a', 'i', '1', 'a', 'i', '1', '1'];
 
+/** A picture ready for another app: its bytes as a data address (a file path means nothing outside the vault), and its own size. */
+export interface OutPicture { src: string; w?: number; h?: number }
+
+/**
+ * The size to give a picture on the page: both numbers its line stores, else the width it stores with the file's shape,
+ * else the file's own size at most 300 wide (as a new picture is stored). Null when nothing says (the app picks).
+ */
+export function outSize(e: { width?: number; height?: number }, natural: { w?: number; h?: number } | undefined): { w: number; h?: number } | null {
+  if (e.width !== undefined && e.height !== undefined) return { w: e.width, h: e.height };
+  const n: Size | null = natural?.w && natural.h ? { w: natural.w, h: natural.h } : null;
+  if (e.width !== undefined) return { w: e.width, h: n ? Math.max(1, Math.round((e.width * n.h) / n.w)) : undefined };
+  return storedSize(n);
+}
+
+/** One picture as an element (the file's name when [pic] is null: the vault has no such file or it could not be read). */
+export function pictureHtml(e: { target: string; alias?: string; width?: number; height?: number }, pic: OutPicture | null): string {
+  const name = e.alias ?? baseName(e.target);
+  if (!pic) return `📎 ${esc(name)}`;
+  const size = outSize(e, pic);
+  return `<img src="${attr(pic.src)}" alt="${attr(name)}"${size ? ` width="${size.w}"${size.h !== undefined ? ` height="${size.h}"` : ''}` : ''}>`;
+}
+
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const attr = (s: string): string => esc(s).replace(/"/g, '&quot;');
 
 /** Runs as inline HTML: marks nested in a fixed order, a link around them, line breaks as <br>. */
-function inline(runs: Run[]): string {
+export function inline(runs: Run[]): string {
   return runs.map((r) => {
     let s = esc(r.text).replace(/\n/g, '<br>');
     const marks = MARK_ORDER.filter((m) => r.marks?.includes(m));
@@ -55,8 +78,16 @@ function table(b: Extract<Block, { type: 'table' }>): string {
   return `<table style="border-collapse:collapse">${rows.join('')}</table>`;
 }
 
+/** What a picture line shows on another app's page: the picture for a target the copy could read, else null. */
+export type OutPictures = (target: string) => OutPicture | null;
+
 /** The note's blocks (markdown.ts) as HTML, inside one element marked data-forma. */
-export function blocksToHtml(blocks: Block[]): string {
+export function blocksToHtml(blocks: Block[], pics?: OutPictures): string {
+  return `<div data-forma="1">${blocksToInner(blocks, pics)}</div>`;
+}
+
+/** The note's blocks as HTML, with no wrapper: [pics] says which pictures to put in (without it a picture is its name). */
+export function blocksToInner(blocks: Block[], pics?: OutPictures): string {
   const nums = numberItems(blocks);
   let out = '';
   // The open lists, outermost first; each has an open <li>.
@@ -69,7 +100,7 @@ export function blocksToHtml(blocks: Block[]): string {
       // An indented paragraph under a list item stays inside it, so the list goes on nested after it.
       const inItem = b.type === 'paragraph' && b.depth > 0 && lists.length > 0;
       closeTo(inItem ? Math.min(b.depth, lists.length) : 0);
-      out += inItem ? `<p style="margin-left:${b.depth * 24}px">${inline(b.content)}</p>` : block(b);
+      out += inItem ? `<p style="margin-left:${b.depth * 24}px">${inline(b.content)}</p>` : block(b, pics);
       return;
     }
     const depth = Math.min(b.depth, lists.length);
@@ -87,16 +118,16 @@ export function blocksToHtml(blocks: Block[]): string {
     out += `<li>${box}${inline(b.content)}`;
   });
   closeTo(0);
-  return `<div data-forma="1">${out}</div>`;
+  return out;
 }
 
-function block(b: Block): string {
+function block(b: Block, pics?: OutPictures): string {
   switch (b.type) {
     case 'blank': return '<p>&nbsp;</p>';
     case 'paragraph': return b.depth > 0 ? `<p style="margin-left:${b.depth * 24}px">${inline(b.content)}</p>` : `<p>${inline(b.content)}</p>`;
     case 'heading': return `<h${b.level}>${inline(b.content)}</h${b.level}>`;
     case 'code': return `<pre><code>${esc(b.text)}</code></pre>`;
-    case 'embed': return `<p>📎 ${esc(b.alias ?? baseName(b.target))}</p>`;
+    case 'embed': return `<p>${pictureHtml(b, fileKind(b.target) === 'image' && pics ? pics(b.target) : null)}</p>`;
     case 'table': return table(b);
     case 'item': return ''; // lists are built by blocksToHtml
   }
