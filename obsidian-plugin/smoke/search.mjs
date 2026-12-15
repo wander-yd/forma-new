@@ -153,6 +153,7 @@ export async function searchChecks({ part, open, ok, same }) {
       { id: 't2', title: 'Call bank', labels: ['waiting', 'home'], formaTask: { status: 'done' } },
       { id: 't3', title: '', labels: ['later', 'home'] },
       { id: 't4', title: 'Buy milk', labels: ['home'], markers: [{ markerId: 'priority-2' }] },
+      { id: 't5', title: 'Done list' },
     ],
   });
   const offers = (m) => m(() => [...document.querySelectorAll('.forma-picker-row[data-chip]')].map((r) => r.dataset.chip));
@@ -218,6 +219,13 @@ export async function searchChecks({ part, open, ok, same }) {
     ok(!(await m(() => !!document.querySelector('.forma-picker-input'))), 'Enter closes the box');
     ok(await m(() => map.flashShown()), 'the tagged Node flashes');
     same(await m(() => map.selectedIds()), ['t3'], 'and is selected');
+
+    // A status word that also finds a Node: the hit stays first (Enter goes there), the offer is one arrow down.
+    await settle(page);
+    await page.keyboard.press('Control+f'); await settle(page);
+    await page.keyboard.type('done'); await settle(page);
+    same(await m(() => [...document.querySelectorAll('.forma-picker-row')].map((r) => r.dataset.id ?? r.dataset.chip)), ['t5', 'status:done'], 'the word done finds the Node first, then offers the status');
+    await page.keyboard.press('Escape'); await settle(page);
 
     // A symbol that is not picked stays words: no chip is made, and a title with it can still be found.
     await settle(page);

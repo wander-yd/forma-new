@@ -96,7 +96,9 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
     if (menu !== null) return chipRows;
     const filter = filterOf(chips);
     const hits = files ? searchAll(entries, files, q, 50, 30, filter) : search(entries, q, 50, filter);
-    return [...chipRows, ...hits.map((hit): Row => ({ kind: 'hit', hit }))];
+    const found = hits.map((hit): Row => ({ kind: 'hit', hit }));
+    // A status word is also an ordinary word: when it finds something, Enter keeps going to that (the offer is one arrow down).
+    return token?.kind === 'status' && found.length > 0 ? [...found, ...chipRows] : [...chipRows, ...found];
   };
 
   openPicker<Row>(doc, {
@@ -108,7 +110,7 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
       const more = wholeVault && (termsOf(q).length > 0 || chips.length > 0 || menu === 'tag' || token?.kind === 'tag');
       return more ? others().then((files) => rowsFor(q, files)) : rowsFor(q, null);
     },
-    active: () => chips.length > 0,
+    active: () => chips.length > 0 || menu !== null,
     extras(el, refresh, input) {
       // The chips chosen, then the buttons that offer a field's values, then the switch.
       const bar = el.appendChild(doc.createElement('div'));
@@ -154,7 +156,7 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
       input.addEventListener('input', () => { if (menu !== null) { menu = null; paintBar(); } });
       input.addEventListener('keydown', (e) => {
         if (e.isComposing || e.keyCode === 229) return;
-        if (e.key === 'Backspace' && input.value === '' && chips.length > 0) { e.preventDefault(); chips = chips.slice(0, -1); paintBar(); refresh(); }
+        if (e.key === 'Backspace' && input.value === '' && chips.length > 0) { e.preventDefault(); chips = chips.slice(0, -1); menu = null; not = false; paintBar(); refresh(); }
       });
 
       const row = el.appendChild(doc.createElement('div'));
