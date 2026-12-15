@@ -15,7 +15,7 @@ import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
 import { BoardDrag, type DragMarks, clearCells, markCell } from '../board/drag';
 import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
-import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
+import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
 import { type CandidateFilter, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintColumns, sprintRows, sprintTally } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
@@ -176,7 +176,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       hooks: {
         tick: (id, status) => { this.host.setStatusOf([id], tickedStatus(status)); },
         // The "N done" line of a list: open or closed, kept in the file like the board's.
-        fold: (parent) => { this.host.setSprintBoxDisplay(box.topic.id, { doneOpen: display.doneOpen.includes(parent) ? display.doneOpen.filter((x) => x !== parent) : [...display.doneOpen, parent] }); },
+        fold: (parent) => {
+          // Read at the click, not when the box was drawn: two clicks before a redraw both count.
+          const now = boxInfo(box.topic)?.doneOpen ?? [];
+          this.host.setSprintBoxDisplay(box.topic.id, { doneOpen: now.includes(parent) ? now.filter((x) => x !== parent) : [...now, parent] });
+        },
         open: (id, open) => { this.subOpen.set(id, open); this.fx.redraw(); },
       },
     };
@@ -536,7 +540,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     else if (box.info.width !== null || adds) el.style.width = (box.info.width ?? DEFAULT_WIDTH) + (adds ? ADD_EXTRA : 0) + 'px';
     if (box.info.height !== null && !record) el.style.minHeight = box.info.height + 'px';
     if (folded) el.classList.add('fsb-folded');
-    if (box.info.compact) el.classList.add('fsb-compact');
+    if (box.info.compact && !record) el.classList.add('fsb-compact');
     const head = part(el, 'fsb-head');
     const title = part(head, 'fs-titleline');
     if (record) {

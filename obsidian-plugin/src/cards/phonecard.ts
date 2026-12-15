@@ -69,7 +69,7 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
 export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: string[], tick: boolean, subs?: SubContext): HTMLElement {
   const colour = c.area >= 0 ? colours[c.area % colours.length] : '#929ba9';
   const card = drawPhoneRow(parent, {
-    id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c), tick, colour, folded: !!c.folded,
+    id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c, !subs || fieldShown(subs.display, 'priority')), tick, colour, folded: !!c.folded,
   });
   if (subs && fieldShown(subs.display, 'subtasks')) drawPhoneSubs(parent, c, colour, subs);
   return card;
