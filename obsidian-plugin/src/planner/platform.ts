@@ -2,9 +2,9 @@
 // a standalone app later. Nothing here may come from Obsidian.
 
 import { TextFiles } from '../core/files';
+import type { IconFn } from '../core/platform';
 
-/** Puts the icon `name` (Lucide names, as Obsidian uses) into `el`. */
-export type IconFn = (el: HTMLElement, name: string) => void;
+export type { IconFn };
 
 export interface DaywheelPlatform {
   /** The vault (or app) files the day files are read from and saved to. */

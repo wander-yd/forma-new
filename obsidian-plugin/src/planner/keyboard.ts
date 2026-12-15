@@ -98,7 +98,7 @@ export class DaywheelKeyboard {
   measure(): void {
     if (this.up) return;
     const root = this.host.root;
-    const bar = document.querySelector<HTMLElement>('.mobile-navbar');
+    const bar = activeDocument.querySelector<HTMLElement>('.mobile-navbar');
     const shown = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect() : null;
     this.room = barRoom(root.getBoundingClientRect().bottom, shown);
     root.style.setProperty('--pl-bar-room', `${this.room}px`);
@@ -106,8 +106,8 @@ export class DaywheelKeyboard {
 
   /** The text field of this view being typed in, if any. */
   typing(): HTMLInputElement | null {
-    const a = document.activeElement;
-    return a instanceof HTMLInputElement && a.type === 'text' && this.host.root.contains(a) ? a : null;
+    const a = activeDocument.activeElement;
+    return a?.instanceOf(HTMLInputElement) && a.type === 'text' && this.host.root.contains(a) ? a : null;
   }
 
   /** Keyboard opening for one of our rows: the typing layout. */

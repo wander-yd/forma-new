@@ -14,5 +14,16 @@ for (const f of ['check.yml', 'release.yml']) {
   ];
   for (const [re, what] of rules) if (!re.test(t)) { console.error(`${f}: missing - ${what}`); bad++; }
 }
+// the WebKit job in check.yml caches its own browser the same way
+{
+  const t = readFileSync(new URL('../../.github/workflows/check.yml', import.meta.url), 'utf8');
+  const rules = [
+    [/key:\s*playwright-webkit-.*\$\{\{\s*steps\.pw\.outputs\.version\s*\}\}/, 'keys the WebKit cache on the Playwright version'],
+    [/cache-hit != 'true'\n\s*run: npx playwright install --with-deps webkit/, 'full WebKit install only on a cache miss'],
+    [/cache-hit == 'true'\n\s*run: npx playwright install-deps webkit/, 'only WebKit system libs on a cache hit'],
+    [/SMOKE_BROWSER: webkit/, 'runs the smoke tests with SMOKE_BROWSER=webkit'],
+  ];
+  for (const [re, what] of rules) if (!re.test(t)) { console.error(`check.yml: missing - ${what}`); bad++; }
+}
 if (bad) process.exit(1);
 console.log('ci cache config ok');

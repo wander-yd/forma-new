@@ -1,9 +1,10 @@
 // Map paste destinations, floating positions and the paste options chip.
 // The shared ViewClipboard handles copying, cutting and reading the clipboard.
 
-import { Notice, setIcon } from 'obsidian';
 import { placeClear } from '../placement';
 import { isNoteAt } from '../note';
+import { detachedOf, findTopic } from '../xmind';
+import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import {
   Clip, PasteMode, TextPasteMode, clipSourceText, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
@@ -36,7 +37,7 @@ export class PasteTool {
         case 'paste-default':
           host.view.clipboard.setDefault(c.mode);
           this.closePanel();
-          new Notice('Default paste set');
+          this.host.platform.notice('Default paste set');
           break;
       }
     });
@@ -54,7 +55,8 @@ export class PasteTool {
   }
 
   private onKeyDown(e: KeyboardEvent): void {
-    if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
+    const t = e.target as Node | null; // instanceOf, not instanceof: a node of a pop-out window has that window's own classes
+    if (t && (t.instanceOf(HTMLTextAreaElement) || t.instanceOf(HTMLInputElement) || (t.instanceOf(HTMLElement) && t.isContentEditable))) return;
     this.ctrl.down(e.key, e.repeat);
     const c = this.chip;
     if (!c?.panel) return;
@@ -79,8 +81,11 @@ export class PasteTool {
 
   private async paste(split = false, mode?: TextPasteMode): Promise<void> {
     const h = this.host;
-    const id = h.view.selected;
     if (!h.view.doc) return;
+    // A free picture or file card takes nothing into it (no child Nodes): with it selected, a paste goes where a paste on empty space does.
+    const sel = h.view.selected;
+    const top = h.view.doc.sheets[0].rootTopic;
+    const id = sel && (freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel))) ? null : sel;
     // Text from other apps: a tree under the selected topic, or on empty
     // space one floating note (OneNote-style), to turn into a map later.
     const read = await h.view.clipboard.read();
@@ -145,11 +150,11 @@ export class PasteTool {
     Object.assign(b.style, { height: '26px', padding: '0 6px', boxShadow: 'none', background: 'transparent',
       display: 'flex', alignItems: 'center', gap: '3px', fontSize: '12px' } as Partial<CSSStyleDeclaration>);
     const icon = document.createElement('span');
-    setIcon(icon, 'clipboard-paste');
+    this.host.platform.icon(icon, 'clipboard-paste');
     const label = document.createElement('span');
     label.textContent = '(Ctrl)';
     const arrow = document.createElement('span');
-    setIcon(arrow, 'chevron-down');
+    this.host.platform.icon(arrow, 'chevron-down');
     for (const x of [icon, arrow]) Object.assign(x.style, { display: 'flex', width: '14px', height: '14px' } as Partial<CSSStyleDeclaration>);
     b.append(icon, label, arrow);
     b.addEventListener('pointerdown', (e) => e.preventDefault()); // the map keeps the keyboard
@@ -157,8 +162,8 @@ export class PasteTool {
     el.appendChild(b);
     this.chip = { el, id, text, mode, at, panel: null, clip: own, own: own !== null };
     // The keys (Ctrl, a letter) go to the map, wherever the paste was asked from.
-    const active = document.activeElement;
-    if (!(active instanceof HTMLTextAreaElement) && !(active instanceof HTMLInputElement) && !(active instanceof HTMLElement && active.isContentEditable)) this.host.contentEl.focus({ preventScroll: true });
+    const active = activeDocument.activeElement;
+    if (!(active?.instanceOf(HTMLTextAreaElement)) && !(active?.instanceOf(HTMLInputElement)) && !(active?.instanceOf(HTMLElement) && active.isContentEditable)) this.host.contentEl.focus({ preventScroll: true });
     this.placeChip();
   }
 
@@ -218,12 +223,12 @@ export class PasteTool {
     const label = document.createElement('span');
     label.dataset.role = 'label';
     label.textContent = 'Paste Options:';
-    Object.assign(label.style, { fontSize: '12px', color: 'var(--text-muted)', padding: '0 2px' } as Partial<CSSStyleDeclaration>);
+    Object.assign(label.style, { fontSize: '12px', color: 'var(--forma-text-muted)', padding: '0 2px' } as Partial<CSSStyleDeclaration>);
     const icons = document.createElement('div');
     Object.assign(icons.style, { display: 'flex', gap: '2px' } as Partial<CSSStyleDeclaration>);
     for (const r of pasteOptionRows(c.mode, this.host.view.clipboard.defaultMode(), c.own)) {
       const b = document.createElement('button');
-      setIcon(b, r.icon);
+      this.host.platform.icon(b, r.icon);
       b.dataset.mode = r.mode;
       b.dataset.icon = r.icon;
       b.dataset.default = String(r.isDefault);
@@ -231,14 +236,14 @@ export class PasteTool {
       b.setAttribute('aria-pressed', String(r.selected));
       Object.assign(b.style, {
         position: 'relative', width: '44px', height: '40px', padding: '0', display: 'flex', alignItems: 'center', justifyContent: 'center',
-        boxShadow: r.selected ? 'inset 0 0 0 2px var(--interactive-accent)' : 'none',
-        background: r.selected ? 'var(--background-modifier-hover)' : 'transparent',
+        boxShadow: r.selected ? 'inset 0 0 0 2px var(--forma-interactive-accent)' : 'none',
+        background: r.selected ? 'var(--forma-background-modifier-hover)' : 'transparent',
       } as Partial<CSSStyleDeclaration>);
       if (r.isDefault) {
         // A small dot in the corner: this is what a plain Paste does.
         const dot = document.createElement('span');
         Object.assign(dot.style, { position: 'absolute', top: '4px', right: '4px', width: '6px', height: '6px', borderRadius: '50%',
-          background: 'var(--interactive-accent)' } as Partial<CSSStyleDeclaration>);
+          background: 'var(--forma-interactive-accent)' } as Partial<CSSStyleDeclaration>);
         b.appendChild(dot);
       }
       b.addEventListener('pointerdown', (e) => e.preventDefault());
@@ -255,7 +260,7 @@ export class PasteTool {
   private addDefaultButton(panel: HTMLElement): void {
     const dflt = document.createElement('button');
     dflt.dataset.action = 'default';
-    setIcon(dflt, 'check');
+    this.host.platform.icon(dflt, 'check');
     dflt.append('Set as Default Paste');
     Object.assign(dflt.style, { height: '34px', padding: '0 8px', display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-start',
       boxShadow: 'none', background: 'transparent', fontSize: '13px' } as Partial<CSSStyleDeclaration>);
@@ -284,7 +289,7 @@ export class PasteTool {
     const { text, at } = c;
     // Built before the paste is undone: if the new way gives nothing (an empty copy), the paste stays.
     const clip = repasteClip(mode, text, c.clip);
-    if (!clip) { new Notice('Nothing to paste that way'); return; }
+    if (!clip) { this.host.platform.notice('Nothing to paste that way'); return; }
     this.hideChip();
     h.view.undo(); // the paste's own step goes
     h.view.selected = null;

@@ -95,6 +95,8 @@ export interface GesturesSurface {
   readonly notePage: { readonly isOpen: boolean; readonly id: string | null };
   /** Opens note [id] as a page (a phone reads a note there first). */
   openNotePage(id: string): void;
+  /** A free picture (space/objects/): is Node [id] one, and open it full screen. */
+  readonly picture?: { is(id: string): boolean; open(id: string): void };
   /** Typing on the map (space/editing.ts): which press opens an edit is decided here. */
   readonly editing: Pick<Editing, 'preview' | 'start' | 'newNoteAt'>;
   /** The rectangle of a selection box being dragged (mapview/selectbox.ts), once the view is open. */
@@ -532,6 +534,21 @@ export class Gestures {
     }
     // Xmind: in multi-select mode only Done leaves it; a tap on empty space does nothing.
     if (!box && host.multiMode) return;
+    if (host.doc && box && v.picture?.is(box.id)) {
+      // A free picture: a tap selects it. Opened full screen by a double click, or on a phone by a tap on the one already
+      // selected (the first tap only selects, so a finger does not open it by accident).
+      const wasOnly = host.selected === box.id && host.selectedIds.length === 1;
+      const again = this.lastTap?.id === box.id && now - this.lastTap.t < DOUBLE_TAP_MS;
+      this.blankTapAt = null;
+      this.lastBlankTap = null;
+      host.selected = box.id;
+      v.render();
+      if (v.mobile() ? wasOnly : again) {
+        this.lastTap = null;
+        v.picture.open(box.id);
+      } else this.lastTap = { id: box.id, t: now };
+      return;
+    }
     if (box && this.lastTap?.id === box.id && now - this.lastTap.t < DOUBLE_TAP_MS) {
       this.lastTap = null;
       v.editing.start(box);

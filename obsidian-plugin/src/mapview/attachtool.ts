@@ -1,15 +1,17 @@
 // Files added to the map: dropped on it, or a picture pasted (a screenshot). Each file is saved into the vault's
 // attachment folder (src/attach/store.ts) and its line (![[pic.png|300x169]]) goes where [whereTo] says: into the
-// note it was dropped on or that is selected, or a new note on empty space (design 2026-12-11, attachments A1).
+// note it was dropped on or that is selected (design 2026-12-11, attachments A1). Anywhere else a picture becomes a free
+// picture, put straight on the space with no note box, from the spot (design 2026-12-15, free attachments F1); the
+// other files still get a new note there (their cards come with F4).
 // While a note is open for typing, a picture pasted or a file dropped on it goes in at the caret (linesFor); a file
 // dropped anywhere else first saves what was typed.
 
-import { Notice } from 'obsidian';
 import { pasteIntoNote } from '../note';
 import { pasteFloating, textToNoteClip } from '../paste';
 import { placeClear } from '../placement';
-import { incomingFiles, linesFor } from '../attach/lines';
+import { incomingFiles, linesFor, pastedFiles } from '../attach/lines';
 import type { AttachServices, Incoming } from '../attach/lines';
+import { addPictures, splitFree } from '../attach/free';
 import { extensionOfMime } from '../attach/imagesize';
 import { pastedName } from '../attach/names';
 import { boxAt, sheetPoint, whereTo } from '../attach/place';
@@ -28,6 +30,9 @@ export class AttachTool {
       e.preventDefault(); // allow the drop
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
     });
+    // Ctrl+V (view key, mapscreen.ts) lets the browser paste when the map has the keyboard: only a paste event shows
+    // the files on the clipboard (a video copied in Snipping Tool, a file copied in a file manager).
+    el.addEventListener('paste', (e) => this.onPaste(e));
     el.addEventListener('drop', (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
@@ -39,6 +44,21 @@ export class AttachTool {
       void this.add(files.map((f) => ({ name: f.name, size: f.size, bytes: async () => new Uint8Array(await f.arrayBuffer()) })),
         hit?.id ?? null, sheetPoint(host.boxes, host, p));
     });
+  }
+
+  /** A paste on the map: its files are added; anything else is pasted as ever (the clipboard read, clipboard.ts). */
+  private onPaste(e: ClipboardEvent): void {
+    const h = this.host;
+    const t = e.target as Node | null; // instanceOf, not instanceof: a node of a pop-out window has that window's own classes
+    if (e.defaultPrevented || !h.view.doc) return;
+    if (t && (t.instanceOf(HTMLTextAreaElement) || t.instanceOf(HTMLInputElement) || (t.instanceOf(HTMLElement) && t.isContentEditable))) return; // a note or title being typed has its own paste
+    e.preventDefault();
+    const dt = e.clipboardData;
+    const all = Array.from(dt?.files ?? []);
+    if (all.length > 0 && all.every((f) => f.size === 0)) return; // only a folder (a file manager gives it as an empty file): nothing to add, and its name is no Node
+    const files = dt ? pastedFiles(all, dt.getData('text/plain')) : [];
+    if (files.length === 0) { h.view.send({ do: 'paste' }); return; }
+    void this.add(incomingFiles(files, new Date()), h.view.selectedIds.length === 1 ? h.view.selected : null, pastePoint(h));
   }
 
   /**
@@ -73,7 +93,7 @@ export class AttachTool {
   }
 
   private linesFor(files: Incoming[]): Promise<string[]> {
-    return linesFor(this.svc, files, (m) => new Notice(m));
+    return linesFor(this.svc, files, (m) => this.host.platform.notice(m));
   }
 
   /** Saves [files] and puts their lines where [id] (the note or node they belong to; null: empty space) and [point] say. */
@@ -84,23 +104,27 @@ export class AttachTool {
     const lines = await this.linesFor(files);
     if (lines.length === 0) return;
     // The map may have been closed or switched while files were read and saved: the lines belong to the old one.
-    if (h.view.doc !== doc) { new Notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
+    if (h.view.doc !== doc) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
     // Dropped on the note open for typing: at its caret, and it stays open.
     if (id !== null && h.view.insertInEditor(id, lines.join('\n'))) return;
-    this.place(lines.join('\n'), id, point);
+    this.place(lines, id, point);
   }
 
-  private place(text: string, id: string | null, point: Point): void {
+  private place(lines: string[], id: string | null, point: Point): void {
     const h = this.host;
     // A note open for typing is saved first: closing it later would write its text over the new line.
     if (h.view.typing) h.view.send({ do: 'done-editing' });
     h.view.change(() => {
       const sheet = h.view.doc!.sheets[0];
       const where = whereTo(sheet.rootTopic as RawTopic, h.boxes, id, point);
-      if (where.kind === 'into-note') return pasteIntoNote(sheet, where.id, text) ? where.id : null;
-      const made = pasteFloating(sheet, textToNoteClip(text), where.at);
-      placeClear(sheet, [made], () => h.layout());
-      return made[0] ?? null;
+      if (where.kind === 'into-note') return pasteIntoNote(sheet, where.id, lines.join('\n')) ? where.id : null;
+      // The pictures and files are one row of free pictures and file cards from the spot; anything else (a note), one new note there.
+      const { free: pictures, other: others } = splitFree(lines);
+      const groups: string[][] = [];
+      if (pictures.length > 0) groups.push(addPictures(sheet, pictures, where.at));
+      if (others.length > 0) groups.push(pasteFloating(sheet, textToNoteClip(others.join('\n')), where.at));
+      placeClear(sheet, groups, () => h.layout());
+      return groups[0]?.[0] ?? null;
     });
   }
 }
