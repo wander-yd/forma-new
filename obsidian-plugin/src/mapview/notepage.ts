@@ -255,6 +255,7 @@ export class NotePage {
     this.host.contentEl.appendChild(sheet);
     this.sheet = sheet;
     this.noteId = id;
+    this.nodeNote = this.host.nodeTitle?.(id) != null;
     this.mode = 'half';
     this.shown = '';
     this.sync();
@@ -299,6 +300,7 @@ export class NotePage {
     this.stopTyping(true);
     if (!this.sheet) return;
     this.noteId = id;
+    this.nodeNote = this.host.nodeTitle?.(id) != null;
     this.shown = '';
     this.body.scrollTop = 0;
     this.sync();
@@ -342,8 +344,8 @@ export class NotePage {
     return h;
   }
 
-  /** Is the page showing the note of a Node (read only), not a note box? */
-  private get nodeNote(): boolean { return this.noteId !== null && this.host.nodeTitle?.(this.noteId) != null; }
+  /** The page shows the note of a Node (read only), not a note box: decided when the note is put on the page. */
+  private nodeNote = false;
 
   /** "Linked from (N)": folded, and the same list as beside a count on a desktop. */
   private linkedList(doc: Document, linked: Backlink[]): HTMLElement {

@@ -1945,5 +1945,23 @@ export async function localCardChecks({ part, open, same, ok }) {
       children: { attached: [{ id: 'noted', title: 'Has a note', notes: { plain: { content: 'Read me on the page' } } }, { id: 'plain', title: 'No note' }] } });
     same(await page.locator('[data-note-icon]').count(), 1, 'a card with a note wears the mark in the phone\'s list');
     same(await page.locator('[data-task="plain"] [data-note-icon]').count(), 0, 'a card with none does not');
+    // A tap on the card's text opens its menu, which starts with Show note; it opens the note page (title, then the note).
+    const row = page.locator('[data-task="noted"] .fsp-title');
+    // Pans the view so the list's top-left corner is at (8, 60): a tap needs the row on screen.
+    const corner = await page.locator('[data-local-board]').boundingBox();
+    const v = await m(() => map.viewport());
+    await m(([tx, ty, k]) => map.look(-tx / k, -ty / k, k), [v.tx + 8 - corner.x, v.ty + 60 - corner.y, v.scale]);
+    await page.waitForTimeout(450);
+    const b = await row.boundingBox();
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(450);
+    const items = (await m(() => map.menu()) ?? []).map(i => i.title);
+    ok(items[0] === 'Show note', 'the card menu starts with Show note (' + items.slice(0, 3) + ')');
+    await m(() => map.pick(['Show note'])); await page.waitForTimeout(450);
+    const pg = await m(() => map.notePage());
+    ok(pg !== null && pg.text.startsWith('Has a note') && pg.text.includes('Read me on the page'), 'Show note opens the note page with the title and the note');
+    await m(() => document.querySelector('[data-note-page] .fn-page-x').click()); await page.waitForTimeout(450);
+    const r = await page.locator('[data-task="plain"] .fsp-title').boundingBox();
+    await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2); await page.waitForTimeout(450);
+    ok(!((await m(() => map.menu())) ?? []).some(i => i.title === 'Show note'), 'a card with no note has no Show note');
   });
 }

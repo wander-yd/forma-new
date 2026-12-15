@@ -577,7 +577,6 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same([await card('a').locator('[data-sub]').count(), await field()], [2, undefined], 'one undo shows the tasks again');
   });
 
-  // ---- a card with many tasks stays short: its own tasks only, a task with tasks is closed, 12 lines and a "+N"
   // NP1b (docs/design/note-preview.md): a Sprint card shows no note text, so a card whose Node has a note always wears the
   // page icon (its tasks too); the mouse on the icon opens the note window, on the card nothing does.
   await scenario('note icon on a card', async ({ page, m, box, card }) => {
@@ -603,6 +602,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await page.locator('.fsb [data-sub="a1"] [data-note-icon="a1"]').count(), 1, 'a task with a note wears the icon on its row');
   });
 
+  // ---- a card with many tasks stays short: its own tasks only, a task with tasks is closed, 12 lines and a "+N"
   await scenario('long task lists fold', async ({ page, m, card }) => {
     await m(() => {
       for (let i = 0; i < 14; i++) map.graft('a', { id: 'x' + i, title: 'X' + i });

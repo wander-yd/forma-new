@@ -12,8 +12,7 @@ import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
-import { plainTitle } from './note/wikilink';
-import { wikiHref } from './note/wikilink';
+import { plainTitle, wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
@@ -488,15 +487,18 @@ export class MapScreen {
     width: this.widthDrag,
   });
 
+  /** The page icon of a card the mouse was last on (anchors its note window). */
+  private iconOver: HTMLElement | null = null;
+
   /** The window that shows a Node's note when the mouse rests on it (mapview/notepreview.ts). */
   private readonly preview = new NotePreview({
     contentEl: this.contentEl,
     pictures: this.pictures,
     target: (e) => {
       // The page icon of a card (Kanban or Sprint, NP1b): cards open it from the icon only.
-      const on = e.target;
-      const icon = on instanceof Element ? on.closest<HTMLElement>('[data-note-icon]') : null;
-      if (icon?.dataset.noteIcon) return { id: icon.dataset.noteIcon, via: 'icon' };
+      // (duck-typed: a node of a pop-out window is not an `Element` of this window)
+      const icon = (e.target as Element | null)?.closest?.<HTMLElement>('[data-note-icon]') ?? null;
+      if (icon?.dataset.noteIcon) { this.iconOver = icon; return { id: icon.dataset.noteIcon, via: 'icon' }; }
       const p = this.gestures.local(e);
       const b = this.gestures.hit(p);
       if (!b?.noteMark) return null;
@@ -511,7 +513,9 @@ export class MapScreen {
       const note = noteOf(t);
       if (b?.noteMark) return { title: b.lines.join(' ').trim(), note, rect: this.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
       // A card of a board or a Sprint box: beside the card (its page icon is what the mouse is on), to the right first.
-      const icon = [...this.contentEl.querySelectorAll<HTMLElement>('[data-note-icon]')].find((x) => x.dataset.noteIcon === id);
+      // The icon the mouse is on (the same Node can be a card in a board and in a Sprint box); after a redraw, the first with its id.
+      const over = this.iconOver?.isConnected && this.iconOver.dataset.noteIcon === id ? this.iconOver : null;
+      const icon = over ?? [...this.contentEl.querySelectorAll<HTMLElement>('[data-note-icon]')].find((x) => x.dataset.noteIcon === id);
       const at = (icon?.closest<HTMLElement>('[data-task],[data-scard],[data-cand],[data-sub]') ?? icon)?.getBoundingClientRect();
       if (!at) return null;
       const origin = this.contentEl.getBoundingClientRect();

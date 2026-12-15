@@ -762,15 +762,29 @@ function make(opts: { mobile?: boolean; note?: boolean } = {}) {
   p = at();
   v.click(p.x, p.y, { type: 'touch', t: 2000 });
   assert.deepEqual(v.did(), ['page a'], 'a tap on the icon of the selected Node opens the note page');
-  // The touch area is 44 px: a finger 15 px off the 14 px icon still counts, one 30 px off does not.
-  p = at(-15, 0);
+  // The touch area is 44 px high and reaches only the gap to the words on the left: a finger on the last letters edits.
+  p = at(-5, 0);
   v.click(p.x, p.y, { type: 'touch', t: 4000 });
-  assert.deepEqual(v.did(), ['page a'], 'the icon has a 44 px touch area');
+  assert.deepEqual(v.did(), ['page a'], 'a finger just left of the icon (the gap) opens the page');
+  p = at(0, 15);
+  v.click(p.x, p.y, { type: 'touch', t: 4500 });
+  assert.deepEqual(v.did(), ['page a'], 'the touch area is 44 px high');
+  p = at(-15, 0);
+  v.click(p.x, p.y, { type: 'touch', t: 5000 });
+  v.click(p.x, p.y, { type: 'touch', t: 5100 });
+  assert.deepEqual(v.did(), ['edit a'], 'a tap on the words does not open the page, it edits as before');
   const b = v.box('a');
   const word = v.viewport.toScreen({ x: b.x + 6, y: b.y + b.h / 2 });
   v.click(word.x, word.y, { type: 'touch', t: 6000 });
   v.click(word.x, word.y, { type: 'touch', t: 6100 });
   assert.deepEqual(v.did(), ['edit a'], 'a tap on the words of the selected Node edits it, as before');
+  // In multi-select a tap on the icon toggles the Node as anywhere on it.
+  v.host.multiMode = true;
+  p = at();
+  v.click(p.x, p.y, { type: 'touch', t: 7000 });
+  assert.deepEqual(v.did(), [], 'multi-select: no page');
+  v.host.multiMode = false;
+  v.host.selectedIds = ['a'];
   // A page that is open stays: a tap on the icon of another Node does nothing there (it is closed by hand).
   v.state.page = 'x';
   p = at();

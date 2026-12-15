@@ -183,8 +183,8 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     await tapAt(onIcon);
     ok((await m(() => map.notePage())) === null, 'a first tap on the icon only selects the Node');
     same(await m(() => map.selected()), ['A1'], '…it is selected now');
-    // A finger a little beside the 14 px icon still counts (44 px touch area): the page shows the title, then the whole note.
-    await tapAt({ x: onIcon.x - 14, y: onIcon.y });
+    // A finger a little beside the 14 px icon still counts (a 44 px high touch area): the page shows the title, then the whole note.
+    await tapAt({ x: onIcon.x - 5, y: onIcon.y + 12 });
     const pg = await m(() => map.notePage());
     ok(pg !== null, 'a tap on the icon of the selected Node opens the note page');
     ok(pg.text.startsWith('A1') && pg.text.includes('First') && pg.text.includes('item two'), `the page shows the title and the whole note (${pg?.text.slice(0, 40)})`);
