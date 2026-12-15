@@ -157,6 +157,7 @@ const cardIds = (s: RawSheet) => pinnedCards(s, 'now').map((c) => c.topic.id).so
 // ---- Nodes of the map let go on a card or subtask of the box (K2): the same drag as on a board (K1)
 {
   const s = sheet();
+  attached(at(s, 'a')).push({ id: 'holder', title: 'Holds a pinned task', children: { attached: [{ id: 'held', title: 'Held', formaTask: { sprint: 'old' } }] } });
   assert.equal(canDropOnSprintCard(s, ['p1'], 'lit', 'now'), true, 'a Node outside the box onto a card');
   assert.equal(canDropOnSprintCard(s, ['plain'], 'search', 'now'), true, 'a branch onto a subtask');
   assert.equal(canDropOnSprintCard(s, ['f'], 'write', 'now'), true, 'a floating Node (a card itself)');
@@ -167,7 +168,7 @@ const cardIds = (s: RawSheet) => pinnedCards(s, 'now').map((c) => c.topic.id).so
     [['root'], 'lit', 'the central Node'], [['lit'], 'lit', 'itself'], [['lit'], 'search', 'one under it'],
     [['read'], 'lit', 'the Node it is under already'], [['ref'], 'lit', 'Reference material: a box draws none'],
     [['pic'], 'lit', 'a picture or file'], [['hid'], 'lit', 'a hidden task'], [['board'], 'lit', 'a board'],
-    [['endedcard'], 'lit', 'a card of another Sprint'], [['a'], 'lit', 'a Node holding the card'],
+    [['endedcard'], 'lit', 'a card of another Sprint'], [['holder'], 'lit', 'a Node with a task pinned to another Sprint under it'], [['a'], 'lit', 'a Node holding the card'],
     [['p1'], 'board', 'onto a board: it lists no subtasks'], [['p1'], 'plain', 'onto a Node of no card'],
     [['p1'], 'ref', 'onto Reference material'], [['p1'], 'pic', 'onto a picture'], [['p1'], 'hid', 'onto a hidden task'],
     [['p1'], 'e1', 'a record'], [['missing'], 'lit', 'an unknown Node'], [['p1'], 'missing', 'an unknown card'], [[], 'lit', 'nothing'],

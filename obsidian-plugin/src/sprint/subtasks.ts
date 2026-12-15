@@ -3,8 +3,9 @@
 // go in a column must leave its card to be a card of its own: it moves up beside its card, in the map too (owner's
 // choice, 2026-12-15), is pinned to the Sprint and takes the column's status. A card or subtask that rests on another
 // card or subtask of the same box and is let go there becomes its last subtask; the pin it had goes, since the card
-// above it holds it now. A Node of the map, or a Note Box, let go on a card rests there the same way (K2). Only the destination's rules are here: the box judges where the drag started. No view in here;
+// above it holds it now. Only the destination's rules are here: the box judges where the drag started. No view in here;
 // the caller wraps each move in one change (one undo step).
+// A Node of the map, or a Note Box, let go on a card of the box rests there the same way (K2).
 
 import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { clone } from '../core/ids';
@@ -122,12 +123,18 @@ export function nestInSprint(sheet: RawSheet, id: string, onto: string, sprint: 
 /** Is Node [t], or one under it, drawn as an open board? */
 const holdsBoard = (t: RawTopic): boolean => displayOf(t).open || attached(t).some(holdsBoard);
 
+/** Is Node [t], or one under it, pinned to a Sprint other than [sprint]? */
+const pinnedElsewhere = (t: RawTopic, sprint: string): boolean => {
+  const pin = sprintOf(t);
+  return (pin !== null && pin !== sprint) || attached(t).some((c) => pinnedElsewhere(c, sprint));
+};
+
 /**
  * Can the map Nodes [ids] be let go on [onto], a card or subtask of Sprint [sprint]'s box (K2), each to be its last
  * subtask? As for a board's card (board/objectcards.ts canDropOnCard) with the Sprint's own rules: the card or subtask is
  * one the box draws and lists tasks (canNestInSprint); the Nodes are not the central Node, itself or what holds it, a
  * Node it has as a subtask already, Reference material (a box draws none), a picture or file, a hidden task, a board or
- * what holds one, a Sprint box, nor a card of another Sprint (its pin would hide it there: left alone, conservatively).
+ * what holds one, a Sprint box, nor a Node, or one under it, pinned to another Sprint (it would be in two boxes: refused, conservatively).
  * Nodes outside the box and subtasks of other cards may go; a card of this Sprint too (its pin goes). A Note Box only
  * with [notes]: it is judged as the one card dropOnSprintCard makes of it, on a copy.
  */
@@ -147,9 +154,8 @@ export function canDropOnSprintCard(sheet: RawSheet, ids: string[], onto: string
   return found.every((t) => {
     if (!t || t === root || t === o || contains(t, onto) || attached(o).includes(t)) return false;
     if (found.some((u) => u && u !== t && contains(u, t.id))) return false;
-    const pin = sprintOf(t);
     return !isNoteAt(root, t.id) && !isReference(t) && !isSprintBox(t) && !hasFileKey(t) && !taskOf(t).hidden && !holdsBoard(t)
-      && (pin === null || pin === sprint);
+      && !pinnedElsewhere(t, sprint);
   });
 }
 

@@ -640,6 +640,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const id = boxOf(hit);
     if (!hit || !id || !this.fx.container.contains(hit)) {
       this.rest(null, hit, x, y);
+      this.restDrop = null;
       return undefined;
     }
     // Resting on a card or subtask (K2): once it lights up, the Nodes let go there are its subtasks.
