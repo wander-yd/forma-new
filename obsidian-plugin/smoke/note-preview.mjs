@@ -141,22 +141,70 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     ok(still(vp, await m(() => map.viewport())), 'the wheel over the window does not pan the map');
     ok((await preview()) !== null, '… and does not close it');
 
-    // Words selected in the window are copied as words: Ctrl+C is left to the browser, and the window stays.
+    // Words selected in the window (dragged over) are copied as words: Ctrl+C is left to the browser, the window stays,
+    // and selecting does not start typing.
     await moveTo(a1c); await wait(700);
     const sel = await preview();
-    await page.mouse.dblclick(sel.x + 60, sel.y + 38); await wait(50);
-    ok(await m(() => (window.getSelection()?.toString() ?? '').length > 0), 'a double-click in the window selects a word');
+    const line = await m(() => { const r = document.querySelector('.fn-preview .fn-note')?.getBoundingClientRect(); return r ? { x: r.left, y: r.top + 8 } : null; });
+    await page.mouse.move(line.x + 5, line.y); await page.mouse.down(); await page.mouse.move(line.x + 60, line.y, { steps: 4 }); await page.mouse.up(); await wait(50);
+    ok(await m(() => (window.getSelection()?.toString() ?? '').length > 0), 'dragging over words in the window selects them');
     ok(!(await m(() => map.scopeKey(['Mod'], 'C'))), 'Ctrl+C with words selected in the window is left to the browser');
-    ok((await preview()) !== null, 'the window stays open for it');
+    ok((await preview()) !== null && (await m(() => map.editing())) === null, 'the window stays open, read only, for it');
+    await m(() => window.getSelection()?.removeAllRanges());
+    await page.mouse.dblclick(line.x + 8, line.y); await wait(500);
+    ok(await m(() => (window.getSelection()?.toString() ?? '').length > 0) && (await m(() => map.editing())) === null, 'a double-click selects a word and does not type');
     await m(() => window.getSelection()?.removeAllRanges());
     ok(await m(() => map.scopeKey(['Mod'], 'C')), 'Ctrl+C with nothing selected in the window copies the Node as before');
 
-    // The note is read only: the Node's note is the same after the window was open and clicked.
+    // NP4: a click on the text types there. The window stays (the mouse may leave), nothing is written until it ends, and
+    // closing writes the note as one undo step, with the title and the Node as they were.
     const before = await m(() => map.topicNote('A1'));
+    const vpTyping = await m(() => map.viewport());
     await moveTo(a1c); await wait(700);
-    const p = await preview();
-    if (p) { await page.mouse.click(p.x + 30, p.y + 30); await wait(50); }
-    same(await m(() => map.topicNote('A1')), before, 'clicking in the window changes nothing');
+    await page.mouse.click(line.x + 3, line.y); await wait(400);
+    ok((await m(() => map.editing())) !== null && (await m(() => map.editing())).startsWith('First'), 'a click on the text opens the editor in the window, with the note (no title)');
+    await page.keyboard.type('NEW '); await wait(50);
+    ok((await m(() => map.editing())).includes('NEW '), 'typing goes into the note');
+    same(await m(() => map.topicNote('A1')), before, 'nothing is written while it is typed');
+    await moveTo({ x: 600, y: 650 }); await wait(900);
+    ok((await preview()) !== null && (await m(() => map.editing())) !== null, 'the window stays while the mouse is elsewhere');
+    ok(still(vpTyping, await m(() => map.viewport())), 'typing did not move the map');
+    await page.keyboard.press('Escape'); await wait(450);
+    ok((await preview()) === null, 'Esc closes the window');
+    ok((await m(() => map.topicNote('A1'))).includes('NEW '), 'and keeps what was typed');
+    ok(await m(() => map.rect('A1')) !== null, 'the Node is still there, with its title');
+    await m(() => map.undo()); await wait(450);
+    same(await m(() => map.topicNote('A1')), before, 'one undo brings the note back');
+
+    // A click outside saves too; the icon of the Node types at the end of the note.
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    await moveTo(a1c); await wait(700);
+    const line2 = await m(() => { const r = document.querySelector('.fn-preview .fn-note')?.getBoundingClientRect(); return { x: r.left, y: r.top + 8 }; });
+    await page.mouse.click(line2.x + 3, line2.y); await wait(400);
+    await page.keyboard.type('X'); await wait(50);
+    await page.mouse.click(600, 650); await wait(450);
+    ok((await preview()) === null && (await m(() => map.topicNote('A1'))).includes('X'), 'a click on the map saves and closes');
+    await m(() => map.undo()); await wait(450);
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    const ic = await m(() => map.noteMark('A1'));
+    await page.mouse.click(ic.x + ic.w / 2, ic.y + ic.h / 2); await wait(150);
+    ok((await preview()) !== null && (await m(() => map.editing())) !== null, 'a click on the icon types in the window');
+    await page.keyboard.type('END'); await wait(50);
+    await page.keyboard.press('Escape'); await wait(450);
+    ok((await m(() => map.topicNote('A1'))).endsWith('END'), 'the icon puts the caret at the end of the note');
+    await m(() => map.undo()); await wait(450);
+
+    // A note typed empty takes the note away, never the Node.
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    await moveTo(a1c); await wait(700);
+    const line3 = await m(() => { const r = document.querySelector('.fn-preview .fn-note')?.getBoundingClientRect(); return { x: r.left, y: r.top + 8 }; });
+    await page.mouse.click(line3.x + 3, line3.y); await wait(400);
+    await page.keyboard.press('Control+A'); await page.keyboard.press('Delete'); await wait(50);
+    await page.keyboard.press('Escape'); await wait(450);
+    ok((await m(() => map.topicNote('A1'))) === '' && (await m(() => map.rect('A1'))) !== null, 'emptied: the note is gone, the Node stays');
+    ok((await m(() => map.noteMark('A1'))) === null, '…and so is its icon');
+    await m(() => map.undo()); await wait(450);
+    same(await m(() => map.topicNote('A1')), before, 'one undo brings it all back');
 
     // Taking the note away takes the icon away; the Node is narrow again.
     await m(() => map.setNoteOf('A1', '')); await wait(450);
@@ -190,14 +238,22 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     ok(pg.text.startsWith('A1') && pg.text.includes('First') && pg.text.includes('item two'), `the page shows the title and the whole note (${pg?.text.slice(0, 40)})`);
     same(pg.size, 'half', 'as a half sheet');
     same([pg.prev.off, pg.next.off], [true, true], 'there is no previous or next note for a Node');
-    // Read only: a to-do does not tick and a tap on the text types nothing.
+    // A to-do in the page does not tick (a Node's note); a tap on the text types there (NP4), as in a note box's page.
     const before = await m(() => map.topicNote('A1'));
     await tapAt(await m(() => map.pagePoint('.fn-box')));
     same(await m(() => map.topicNote('A1')), before, 'a to-do in the page does not tick');
     await tapAt(await m(() => map.pagePoint('.fn-li .fn-c', 1)));
-    same(await m(() => map.editing()), null, 'a tap on its text types nothing');
-    same(await m(() => document.querySelectorAll('[data-note-page] .ProseMirror').length), 0, 'no editor opens in the page');
-    same(await m(() => map.topicNote('A1')), before, 'the note is as it was');
+    const typing = await m(() => map.editing());
+    ok(typing !== null && typing.includes('item two') && !typing.startsWith('A1'), 'a tap on its text types in the page, with the note only (no title)');
+    same(await m(() => document.querySelectorAll('[data-note-page] .ProseMirror').length), 1, 'the editor is in the page');
+    ok((await m(() => document.querySelector('[data-note-page] .fn-page-heading')?.textContent)) === 'A1', 'the title stays above it');
+    await page.keyboard.type('Z'); await wait(50);
+    same(await m(() => map.topicNote('A1')), before, 'nothing is written while typing');
+    await tapAt(await m(() => map.pagePoint('.fn-page-done', 0)));
+    ok((await m(() => map.topicNote('A1'))).includes('Z'), '✓ writes it into the Node\'s note');
+    ok((await m(() => map.rect('A1'))) !== null, 'the Node keeps its title');
+    await m(() => map.undo()); await wait(450);
+    same(await m(() => map.topicNote('A1')), before, 'one undo brings the note back');
     await m(() => document.querySelector('[data-note-page] .fn-page-x').click()); await wait(450);
     ok((await m(() => map.notePage())) === null, 'the page closes');
     // The menu of the selected Node (the ⋮ button) starts with Show note, and it opens the same page.

@@ -321,6 +321,15 @@ export class Editing {
     else this.view.render();
   }
 
+  /**
+   * What was typed in the note of Node [id] (NP4: in the hover window, or the phone's page; it opened with [initial]) is
+   * written as one undo step. Only the note changes: a note typed empty takes the note away and never deletes the Node.
+   */
+  nodeNoteTyped(id: string, text: string, initial: string, save: boolean): void {
+    if (save && text !== initial) this.view.host.setNodeNote(id, text);
+    else this.view.render();
+  }
+
   /** The first text of a note made by a double tap: one undo step back to before the note existed. */
   private commitPendingNote(pending: { id: string; before: string; selected: string | null }, text: string, corner: { x: number; y: number }): void {
     this.pendingNote = null;
