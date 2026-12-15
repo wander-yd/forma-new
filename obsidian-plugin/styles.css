@@ -900,3 +900,26 @@ body {
   text-align: center;
   pointer-events: none;
 }
+
+/* Tag chips (design 2026-12-15, tags T2) on cards: a tint of the colour the tag's name gives (data-fill, the cell fills' hues). */
+.fm-tags { display: flex; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow: hidden; margin-top: 3px; }
+.fm-tag { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 0 6px; font-size: 11px; line-height: 16px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--forma-text-normal); background: rgba(130, 130, 130, .25); }
+.fm-tag-more { flex: none; }
+.fm-tag[data-fill="yellow"] { background: rgba(255, 200, 0, .3); }
+.fm-tag[data-fill="orange"] { background: rgba(255, 140, 0, .3); }
+.fm-tag[data-fill="red"] { background: rgba(235, 80, 80, .3); }
+.fm-tag[data-fill="pink"] { background: rgba(235, 100, 170, .3); }
+.fm-tag[data-fill="purple"] { background: rgba(150, 100, 230, .3); }
+.fm-tag[data-fill="blue"] { background: rgba(50, 130, 240, .3); }
+.fm-tag[data-fill="green"] { background: rgba(50, 170, 90, .3); }
+.fm-tag[data-fill="gray"] { background: rgba(130, 130, 130, .3); }
+.fk-tags, .fs-tags { margin-top: 4px; }
+.fsp-card:has(.fsp-tags) { flex-wrap: wrap; row-gap: 0; }
+.fsp-tags { flex: 0 0 100%; box-sizing: border-box; margin: 0 0 4px; padding-left: 50px; }
+.fsp-card[data-sub] .fsp-tags, .fsp-card:not(:has(.fsp-tick)) .fsp-tags { padding-left: 0; }
+/* The tag box (Tags…): a row is a tick, the tag's chip, and a hint on a word that is no tag yet. */
+.forma-tag-row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.forma-tag-mark { flex: none; width: 18px; text-align: center; color: var(--forma-text-muted); }
+.forma-tag-row .fm-tag { flex: 0 1 auto; padding: 2px 10px; font-size: 13px; line-height: 20px; border-radius: 12px; }
+.forma-tag-new { margin-left: auto; color: var(--forma-text-faint); font-size: 0.85em; }
+.forma-tagbox .forma-picker-extras:empty { display: none; }

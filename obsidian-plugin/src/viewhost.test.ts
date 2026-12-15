@@ -114,3 +114,42 @@ console.log('ok - shared view host');
   host.send(again.cmd);
   for (const id of ids) assert.equal(isReference(findTopic(root, id)!), false, `${id} is a task again`);
 }
+
+// Tags… (design 2026-12-15, tags T2): a tag goes to every selected Node and note box that takes tags, as one undo step; the
+// selection stays; a Node that is no place for one (a Sprint box, a free picture) is left alone.
+{
+  const note = textToNote('First');
+  note.id = 'n';
+  note.position = { x: 100, y: 100 };
+  const doc: XmindDoc = { entries: {}, sheets: [{ id: 's', rootTopic: {
+    id: 'root', children: { attached: [{ id: 'a', title: 'A', labels: ['waiting'] }, { id: 'b', title: 'B' }, { id: 'brd', title: 'Board', formaKanban: { open: true } }, { id: 'tbl', title: '| a | b |\n| - | - |\n| 1 | 2 |' }], detached: [note, { id: 'pic', title: '![[a.png]]', formaFile: { target: 'a.png' } }] },
+  } }] };
+  let saved = 0;
+  const host = new ViewHost({
+    cancelReveal: () => {}, render: () => {}, save: () => { saved++; }, edit: () => {}, insertInEditor: () => true,
+    plainNote: (text) => ({ w: 40, h: 20, lines: text.split('\n') }), notice: () => {},
+  });
+  host.open(doc);
+  const labels = (id: string): unknown => findTopic(host.doc!.sheets[0].rootTopic, id)!.labels; // undo puts the saved tree back
+  const ids = ['a', 'b', 'n', 'pic'];
+  host.send({ do: 'select', ids });
+  assert.equal(host.setTagOn(ids, 'Waiting', true), true);
+  assert.deepEqual(labels('a'), ['waiting'], 'a tag it has (any case) is not added twice');
+  assert.deepEqual(labels('b'), ['Waiting']);
+  assert.deepEqual(labels('n'), ['Waiting'], 'a note box takes a tag');
+  assert.equal(labels('pic'), undefined, 'a free picture does not');
+  // What has no place for chips takes no tag (a tag nobody can see could not be taken away): an open board, a table Node.
+  assert.equal(host.setTagOn(['brd', 'tbl'], 'x', true), false);
+  assert.equal(labels('brd'), undefined);
+  assert.equal(labels('tbl'), undefined);
+  assert.deepEqual(host.selectedIds, ids, 'the selection stays');
+  assert.equal(saved, 1);
+  assert.equal(host.setTagOn(ids, 'waiting', true), false, 'nothing to do: no step, no save');
+  assert.equal(saved, 1);
+  assert.equal(host.setTagOn(ids, 'WAITING', false), true);
+  for (const id of ['a', 'b', 'n']) assert.equal(labels(id), undefined, `${id} has no tags left`);
+  host.send({ do: 'undo' });
+  assert.deepEqual(labels('b'), ['Waiting'], 'one undo brings the tag back on all of them');
+  assert.deepEqual(labels('a'), ['waiting']);
+}
+console.log('ok - tags on the selection');

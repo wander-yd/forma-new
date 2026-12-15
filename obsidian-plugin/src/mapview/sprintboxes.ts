@@ -759,7 +759,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       display.title = 'What the cards show';
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
       // What a card shows: the board's Display choices that Sprint cards have, kept in the box (one undo step each).
-      if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress'], subtasks: false, done: true }, (change) => this.host.setSprintBoxDisplay(id, change));
+      if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress', 'tags'], subtasks: false, done: true }, (change) => this.host.setSprintBoxDisplay(id, change));
       if (open[0]?.id === sprint.id && sprint.end < today()) part(head, 'fs-late', 'Past its end date.');
       if (adds) this.drawAdd(body, sheet, box);
       this.drawColumns(main, sheet, box, sprint, selected);

@@ -21,6 +21,7 @@ import type { LinkSource } from '../note/linkindex';
 import { RawTopic, findTopic } from '../xmind';
 import type { ViewHost } from '../viewhost';
 import { font } from './font';
+import { TAG } from '../tagrow';
 import type { RevealReason, Viewport } from './viewport';
 
 /** The Node or note being typed in and its text so far: the map is laid out with it, live (Xmind's editing preview). */
@@ -372,7 +373,8 @@ export class Editing {
         // A hair of slack so the browser wraps where wrap.ts did, not sooner. More than a pixel
         // let a word that wrap.ts had pushed down jump back up when a note was clicked.
         width: `${((b.w - 2 * f.padX) * sc + EDITOR_WRAP_SLACK) * k}px`,
-        height: `${(b.h - 2 * f.padY) * sc * k}px`,
+        // The chips of its tags sit under the text: the editor stops above them.
+        height: `${(b.h - 2 * f.padY - (b.tags ? TAG.above + TAG.h : 0)) * sc * k}px`,
         padding: '0',
         fontSize: `${f.size * sc * k}px`,
         background: 'none',

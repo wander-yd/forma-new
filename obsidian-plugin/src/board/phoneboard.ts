@@ -12,6 +12,7 @@ import { objectBoard } from './projection';
 import { DIRECT_COLOUR, branchColour, colourIndexes } from '../core/colours';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
+import { tagsOf } from '../tags';
 import type { Pictures } from '../note/html';
 import { type PhoneState, boardTag, groupTitle, phoneSections } from './phonelist';
 
@@ -85,7 +86,8 @@ export function buildPhoneBoard(doc: Document, scope: RawTopic, state: PhonePref
         const picture = childPicture(t);
         const row = drawPhoneRow(root, {
           id: t.id, attr: 'data-task', status: rolledStatus(t), title: picture ? baseName(picture.target) : plainTitle(t.title ?? '') || 'Untitled',
-          tag: picture ? null : boardTag(t, display.hidden, card.parent), tick: !picture && isLeafTask(t), colour: s.area ? colour : DIRECT_COLOUR,
+          tag: picture ? null : boardTag(t, display.hidden, card.parent),
+          tags: picture || display.hidden.includes('tags') ? [] : tagsOf(t), tick: !picture && isLeafTask(t), colour: s.area ? colour : DIRECT_COLOUR,
           ...(picture ? { picture: { url: hooks.pictures?.url(picture.target) ?? null, target: picture.target } } : {}),
         });
         hooks.card(row, t);

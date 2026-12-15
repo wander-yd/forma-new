@@ -251,6 +251,20 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
   tree,
+  /** The tags of the topic titled [title] as saved (XMind's labels field). */
+  labels(title: string): string[] { return (findTopic(root(), idOf(title))?.labels as string[] | undefined) ?? []; },
+  /** The tag chips drawn on the map for [title]: the tag, the words on the chip, its fill, and whether it sits inside the Node's outline. */
+  tagChips(title: string): { name: string; text: string; fill: string; inside: boolean }[] {
+    const g = document.querySelector(`g[data-id="${idOf(title)}"]`) as SVGGElement;
+    const outline = g.querySelector('rect')!.getBoundingClientRect();
+    return (Array.from(g.querySelectorAll('rect[data-forma="tag"]')) as SVGRectElement[]).map((p) => {
+      const r = p.getBoundingClientRect();
+      return {
+        name: p.dataset.tag ?? '', text: p.nextElementSibling?.textContent ?? '', fill: p.getAttribute('fill') ?? '',
+        inside: r.left >= outline.left - 0.5 && r.right <= outline.right + 0.5 && r.top >= outline.top - 0.5 && r.bottom <= outline.bottom + 0.5,
+      };
+    });
+  },
   /** The text drawn in the Node titled [title]: its pieces with their look, and whether they all sit inside its outline. */
   drawn(title: string): { pieces: { text: string; weight: string; style: string; decoration: string; fill: string }[]; inside: boolean; bars: number } {
     const g = document.querySelector(`g[data-id="${idOf(title)}"]`) as SVGGElement;
