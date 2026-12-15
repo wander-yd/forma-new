@@ -75,7 +75,14 @@ jobs:
         run: node smoke/smoke.mjs
         env:
           SMOKE_BROWSER: webkit
+      - name: Daywheel phone keyboard (WebKit, real time)
+        if: always()
+        run: node smoke/smoke.mjs
+        env:
+          SMOKE_BROWSER: webkit
+          SMOKE_REAL_TIME: '1'
       - name: Map phone parts (WebKit)
+        if: always()
         run: node smoke/map.mjs
         env:
           SMOKE_BROWSER: webkit
