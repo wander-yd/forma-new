@@ -384,6 +384,32 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     assert.ok(!v.host.canUndo);
   }
 
+  // The word may have grown since the list was drawn (no input event reached it): the whole word goes.
+  {
+    const v = make();
+    v.editing.start(v.box('a'));
+    const input = v.open();
+    input.type('@w', typed);
+    input.value = '@wait';
+    input.selectionStart = input.selectionEnd = 5;
+    input.key('Enter');
+    assert.equal(input.read(), '', 'nothing of the word is left in the title');
+    input.key('Escape');
+  }
+
+  // A tag the Node has already: the word leaves, and no second chip is made.
+  {
+    const v = make();
+    v.editing.start(v.box('b'));
+    const input = v.open();
+    input.type('B @wa', typed);
+    input.key('Enter');
+    assert.equal(input.read(), 'B');
+    assert.equal(v.preview()?.tags, undefined, 'no second chip');
+    input.key('Enter');
+    assert.deepEqual(tagsOf(v, 'b'), ['waiting', 'later']);
+  }
+
   // Not typed by a hand, nor a letter's neighbour, nor while a word is being composed.
   {
     const v = make();
@@ -393,8 +419,10 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     assert.deepEqual(rowsOf(v), [], 'pasted text starts nothing');
     input.type('me@wa', typed);
     assert.deepEqual(rowsOf(v), [], 'an address is no tag');
+    input.type('好的 ＠等', { inputType: 'insertCompositionText', isComposing: true });
+    assert.deepEqual(rowsOf(v), [], 'a Chinese word still being built: not yet');
     input.type('好的 ＠wa', { inputType: 'insertCompositionText', isComposing: true });
-    assert.deepEqual(rowsOf(v), [], 'a word being composed: not yet');
+    assert.deepEqual(rowsOf(v), ['waiting', 'new:wa'], "a phone keyboard calls English words composed too: the list follows them");
     input.send('compositionend');
     assert.deepEqual(rowsOf(v), ['waiting', 'new:wa'], 'composed: the full-width sign works');
     input.key('Enter', { isComposing: true });

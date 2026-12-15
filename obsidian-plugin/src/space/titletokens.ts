@@ -3,7 +3,8 @@
 // Tab or a click picks; a space or Esc leaves the word as text. A pick takes the word out of the title and is kept here
 // ([picks]) until the title closes: the editor writes them with the title as one undo step. Backspace right after a pick
 // brings the word back. It never writes to the file, and it has no timer. The typed text is read only when it was typed
-// by hand (never pasted) and no input method is still composing (a Chinese keyboard sends the keys while a word is built).
+// by hand (never pasted). A word an input method is still building in Chinese waits for compositionend; a phone keyboard's
+// English words, which it also calls composed, are followed as they are typed.
 
 import { findTrigger, takeOut, type Takes, type Trigger } from '../tokens';
 import { tagKey } from '../tags';
@@ -53,9 +54,8 @@ export class TitleTokens {
     });
     input.addEventListener('input', (e) => {
       this.last = null;
-      if ((e as InputEvent).isComposing) return;
       const kind = (e as InputEvent).inputType;
-      this.look(!kind || kind === 'insertText' || kind === 'insertCompositionText');
+      this.look(!kind || kind === 'insertText' || kind === 'insertCompositionText', !!(e as InputEvent).isComposing);
     }, { signal });
     input.addEventListener('compositionend', () => this.look(true), { signal });
     input.addEventListener('blur', () => this.list.hide(), { signal });
@@ -104,9 +104,12 @@ export class TitleTokens {
   }
 
   /** Looks at the text at the caret. [typed]: it was typed by hand, so a list may open; else only an open one follows. */
-  private look(typed: boolean): void {
+  private look(typed: boolean, composing = false): void {
     const input = this.input;
-    const t = input.selectionStart === input.selectionEnd ? findTrigger(input.value, input.selectionStart, this.s.can) : null;
+    let t = input.selectionStart === input.selectionEnd ? findTrigger(input.value, input.selectionStart, this.s.can) : null;
+    // A phone's keyboard builds even English words as composed text, so the list follows them; but the letters of a word
+    // still being built in Chinese are not a tag name yet: it waits for the word (compositionend).
+    if (t && composing && t.kind === 'tag' && !/^[\w-]*$/.test(t.query)) t = null;
     if (!t || (!typed && !this.list.open)) { this.found = null; this.list.hide(); return; }
     let rows: Row[];
     if (t.kind === 'priority') rows = [{ kind: 'priority', priority: t.priority }];
@@ -153,14 +156,16 @@ export class TitleTokens {
     const now = input.selectionStart === input.selectionEnd ? findTrigger(input.value, input.selectionStart, this.s.can) : null;
     if (!t || !now || now.start !== t.start || now.kind !== t.kind) return;
     const before = { value: input.value, caret: input.selectionStart };
-    const out = takeOut(input.value, t.start, t.end);
+    // The word as it is now (more letters may have come since the list was drawn).
+    const out = takeOut(input.value, now.start, now.end);
     input.value = out.text;
     input.setSelectionRange(out.caret, out.caret);
     const previous = this.picks.priority;
     let added = false;
     if (row.kind === 'tag') {
       const key = tagKey(row.name);
-      if (!this.picks.tags.some((x) => tagKey(x) === key)) { this.picks.tags.push(row.name); added = true; }
+      // A tag the Node has already, or one picked before, is not added again (the word still leaves the title).
+      if (!this.s.has(row.name) && !this.picks.tags.some((x) => tagKey(x) === key)) { this.picks.tags.push(row.name); added = true; }
     } else this.picks.priority = row.priority;
     this.last = { before, after: { value: out.text, caret: out.caret }, row, added, priority: previous };
     this.s.changed();

@@ -12,7 +12,7 @@ export interface Takes { tag: boolean; priority: boolean }
 
 const AT = /[@＠]/;
 /** A sign may follow a Chinese character with no space between (the width of the text there is no word break). */
-const CJK = /[　-鿿豈-﫿＀-￯]/;
+const CJK = /(?![Ａ-Ｚａ-ｚ０-９])[　-鿿豈-﫿＀-￯]/;
 const WORD = /[\p{L}\p{N}_-]/u;
 const BLANK = /\s/;
 
@@ -59,6 +59,7 @@ export function takeOut(text: string, start: number, end: number): { text: strin
   if (start > 0 && gap(before) && (after === undefined || gap(after) || after === '\n')) {
     return { text: text.slice(0, start - 1) + text.slice(end), caret: start - 1 };
   }
-  if (gap(after)) return { text: text.slice(0, start) + text.slice(end + 1), caret: start };
+  // A space after goes with the word only at a line's start: after a character with no space, it separates the words.
+  if (gap(after) && (start === 0 || before === '\n')) return { text: text.slice(0, start) + text.slice(end + 1), caret: start };
   return { text: text.slice(0, start) + text.slice(end), caret: start };
 }

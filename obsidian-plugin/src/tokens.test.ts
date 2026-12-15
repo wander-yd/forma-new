@@ -50,3 +50,6 @@ assert.deepEqual(takeOut('buy @wait milk', 4, 9), { text: 'buy milk', caret: 3 }
 assert.deepEqual(takeOut('买牛奶@等待', 3, 6), { text: '买牛奶', caret: 3 });
 assert.deepEqual(takeOut('@wait', 0, 5), { text: '', caret: 0 });
 assert.deepEqual(takeOut('a @x\nb', 2, 4), { text: 'a\nb', caret: 1 }, 'a line break stays');
+assert.deepEqual(takeOut('买牛奶@等待 明天', 3, 6), { text: '买牛奶 明天', caret: 3 }, 'the space after it keeps two words apart');
+assert.equal(at('Ａ＠x'), null, 'a full-width letter is no Chinese character');
+assert.equal(at('１＠x'), null);
