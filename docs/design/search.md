@@ -1,6 +1,6 @@
 # Search in the Forma space
 
-Status: decided 2026-12-15 (owner, three answers). S1 (search core) merged (#54), S2 desktop box built; S3 phone, S4 all Forma files next. Planned by the "Plan a search function" thread.
+Status: decided 2026-12-15 (owner, three answers). S1 (search core) merged (#54), S2 desktop box merged (#56), S3 phone button built; S4 all Forma files next. Planned by the "Plan a search function" thread.
 
 ## What and why
 
@@ -26,11 +26,12 @@ Title of every Node, the first line of a note box, the note of a Node, a note bo
 |---|---|---|
 | S1 | search core (entries, matching, snippet) | merged (#54) |
 | S2 | desktop box: Ctrl+F (Cmd+F, also while typing a title or a note) and the command "Search this space"; the list updates while typing, ↑ ↓ Enter goes there, Esc closes; `mapview/searchbox.ts` on the shared picker (`ui/picker.ts`, new `empty` text); smoke `smoke/search.mjs` | built |
-| S3 | phone: toolbar button, full-page list, tap goes there | after S2 |
+| S3 | a search button always shown at the top right (`mapview/toolbar.ts`, command `search`), 44 px; the box is full width on a phone with rows of 44 px or more (`forma-search` in styles.css); smoke `search (phone)` | built |
 | S4 | switch "This space / All Forma files" through `FormaIndex` | after S3 |
 
 ## Deviations (small details, the conservative choice)
 
+- S3: the phone list is the same box as the desktop one made full width (not a separate full page), and the button also shows on the desktop (a mouse user can find search without knowing Ctrl+F). One old phone smoke check tapped empty space at the top right and now taps lower: a finger near the new button presses it (browser touch adjustment).
 - S2 uses the shared picker box (a small window, like Move to…) instead of a panel that stays on the map: it works the same on a phone (S3 only adds the button) and opens the keyboard there. Typing in a title or note ends that edit first.
 - A search hit inside a Kanban board or Sprint card goes to that Node through the same code as a link; nothing special for Sprint boxes.
 - Shortcut is Ctrl+F (Cmd+F on Mac), which does nothing else in a Forma view.

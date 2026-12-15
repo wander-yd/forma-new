@@ -41,6 +41,7 @@ export function renderHit(doc: Document, hit: SearchHit, el: HTMLElement): void 
 export function openSearch(doc: Document, entries: SearchEntry[], onGo: (id: string) => void): void {
   openPicker<SearchHit>(doc, {
     placeholder: 'Search this space',
+    className: 'forma-search',
     suggest: (q) => search(entries, q),
     render: (hit, el) => renderHit(doc, hit, el),
     onPick: (hit) => onGo(hit.id),

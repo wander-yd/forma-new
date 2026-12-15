@@ -710,6 +710,7 @@ export class MapScreen {
     switch (c.do) {
       case 'board-open': this.showTopic(c.id); break;
       case 'link-back': this.links.goBack(); break;
+      case 'search': this.searchSpace(); break;
       case 'backlinks': this.showBacklinks(c.id); break;
       case 'add-child': this.addChildTopic(); break;
       case 'add-sibling': this.addSiblingTopic(false); break;

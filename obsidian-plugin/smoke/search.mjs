@@ -69,4 +69,40 @@ export async function searchChecks({ part, open, ok, same }) {
     await page.keyboard.press('Escape');
     await page.close();
   });
+
+  await part('search (phone)', async () => {
+    const { page, m } = await open(true);
+    await m(() => map.addNotes([{ text: 'Packing list\nbring the rental voucher', x: 2000, y: 1200 }, { text: 'Hotel\nrental car pickup at the desk', x: 2000, y: 1500 }]));
+    await m(() => map.look(0, 100, 0.5));
+    await settle(page);
+
+    // A search button is always there, a finger tall and wide; a tap opens the box.
+    const btn = await m(() => map.searchButton());
+    ok(btn && btn.w >= 44 && btn.h >= 44, `the search button is 44 px or more (${JSON.stringify(btn)})`);
+    const before = await m(() => map.viewport());
+    await page.touchscreen.tap(btn.x, btn.y); await settle(page);
+    ok(await m(() => document.activeElement?.classList.contains('forma-picker-input')), 'a tap on the button opens the search box with the cursor in it');
+    await page.keyboard.type('rental'); await settle(page);
+    const list = await m(() => [...document.querySelectorAll('.forma-picker-row')].map((r) => { const b = r.getBoundingClientRect(); return { id: r.dataset.id, h: b.height, w: b.width }; }));
+    same(list.length, 2, 'two notes have the word');
+    ok(list.every((r) => r.h >= 44), `every row is 44 px tall or more (${JSON.stringify(list)})`);
+    const wide = await m(() => ({ box: document.querySelector('.forma-picker').getBoundingClientRect().right, win: window.innerWidth }));
+    ok(wide.box <= wide.win && list.every((r) => r.w <= wide.win), `the box and its rows fit the phone width (${JSON.stringify(wide)})`);
+
+    // A tap on a row goes there.
+    const row = await m(() => { const r = document.querySelector(`.forma-picker-row[data-id="${document.querySelectorAll('.forma-picker-row')[0].dataset.id}"]`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await page.touchscreen.tap(row.x, row.y); await page.waitForTimeout(120);
+    ok(!(await m(() => !!document.querySelector('.forma-picker-input'))), 'a tap on a row closes the box');
+    ok(await m(() => map.flashShown()), 'the note flashes');
+    await settle(page);
+    same((await m(() => map.selected())).length, 1, 'one note is selected');
+    ok((await m(() => map.viewport())).scale === 1, 'the map is at 100%');
+    const back = await m(() => map.backButton());
+    ok(back && back.h >= 44, 'the ← button shows to come back');
+    // (the ← tap itself is checked in links.mjs; WebKit sends no click for it, so the key does the going back here)
+    await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowLeft'); await settle(page);
+    same(await m(() => map.viewport()), before, 'going back returns to where the map was');
+    await page.close();
+  });
 }
