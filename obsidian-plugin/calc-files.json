@@ -79,6 +79,7 @@
     "src/store/merge.ts",
     "src/store/registry.ts",
     "src/store/saves.ts",
+    "src/tags.ts",
     "src/ui/long-press.ts",
     "src/vault/attachhost.ts",
     "src/vault/pictures.ts",

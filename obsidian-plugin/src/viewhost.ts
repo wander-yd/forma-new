@@ -1,13 +1,13 @@
 // One host per view of a file, shared by its presentation modes. No SVG, hit testing or viewport state here.
 // The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
 // of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
-import { type XmindDoc, type RawSheet, type RawTopic, findTopic } from './xmind';
+import { type XmindDoc, type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { foldedIds, isNoteAt, setNoteText, type NoteAction } from './note';
 import { topLevel } from './selection';
-import { type Status, isLeafTask, setLane, setManual, setReference, setTaskStatus, settleTasks, today } from './board/model';
+import { type Status, isLeafTask, setLane, setManual, setReference, setStatusFollowingTasks, settleTasks, today } from './board/model';
 import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus } from './viewmenu';
 import { type Priority, setPriority } from './board/priority';
 import { type NewSprint, type AddResult, addSprint, canPin, openSprints, setSprint } from './sprint/model';
@@ -263,9 +263,17 @@ export class ViewHost implements StoreView {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const day = today();
-      for (const id of ids) {
+      // Deepest first: a parent compares with what its children show after they took [status] (see setStatusFollowingTasks).
+      const depth = new Map<string, number>();
+      const walk = (t: RawTopic, d: number): void => {
+        depth.set(t.id, d);
+        for (const c of [...attached(t), ...detachedOf(t)]) walk(c, d + 1);
+      };
+      walk(root, 0);
+      const order = [...ids].sort((x, y) => (depth.get(y) ?? 0) - (depth.get(x) ?? 0));
+      for (const id of order) {
         const t = findTopic(root, id);
-        if (t && takesStatus(root, t) && setTaskStatus(t, status, day)) any = true;
+        if (t && takesStatus(root, t) && setStatusFollowingTasks(t, status, day)) any = true;
       }
       return any ? this.selected ?? '' : null;
     }, false, true);
