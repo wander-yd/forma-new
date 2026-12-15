@@ -1,0 +1,12 @@
+import { webkit } from 'playwright';
+const b = await webkit.launch();
+const page = await b.newPage({ viewport: { width: 411, height: 917 }, isMobile: true, hasTouch: true });
+await page.setContent('<button id=b style="position:absolute;left:100px;top:100px;width:100px;height:60px">x</button><div id=d style="position:absolute;left:100px;top:300px;width:100px;height:60px">y</div><script>window.log=[];for(const t of ["touchstart","touchend","pointerdown","pointerup","mousedown","mouseup","click"]) for (const id of ["b","d"]) document.getElementById(id).addEventListener(t,e=>log.push(id+":"+t+(e.isTrusted?"":"!")))</script>');
+await page.touchscreen.tap(150, 130); await page.waitForTimeout(300);
+await page.touchscreen.tap(150, 330); await page.waitForTimeout(300);
+console.log('touchscreen.tap', JSON.stringify(await page.evaluate(() => log.splice(0))));
+await page.locator('#b').tap(); await page.waitForTimeout(300);
+console.log('locator.tap', JSON.stringify(await page.evaluate(() => log.splice(0))));
+await page.mouse.click(150, 130); await page.waitForTimeout(300);
+console.log('mouse.click', JSON.stringify(await page.evaluate(() => log.splice(0))));
+await b.close();
