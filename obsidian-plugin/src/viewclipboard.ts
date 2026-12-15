@@ -1,6 +1,6 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
-import { clipHtml, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import { type Clip, clipHtml, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './note/pasted';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
@@ -12,7 +12,8 @@ import { noteText } from './note/model';
 import { copyLinkText } from './note/wikilink';
 import { randomId } from './core/ids';
 import { pictureToCopy } from './attach/copyout';
-import { pictureBlob } from './pictureclip';
+import { pictureBlob, pictureDataUrl } from './pictureclip';
+import { type OutPicture, clipRichHtml, pictureUses, useKey } from './attach/richcopy';
 import { NO_CROP } from './attach/free';
 import type { RawTopic } from './xmind';
 
@@ -25,15 +26,16 @@ const DEFAULT_KEY = 'forma-paste-default';
  * Puts [text] on the system clipboard, and [html] beside it when there is any (a note, formatted for other apps), and
  * [image] (a PNG: a copied picture) as well. The picture is still being made when this is called: the write is asked
  * for at once (a browser only allows it while the key or click that began the copy is fresh) and waits for the
- * picture inside the item. Forma's own paste reads the text, so the picture never gets in its way.
+ * picture inside the item (the HTML of a copy with pictures is made the same way, once the files are read). Forma's own
+ * paste reads the text, so the picture never gets in its way.
  */
-async function writeClipboard(text: string, html: string | null = null, image: Promise<Blob> | null = null): Promise<void> {
+async function writeClipboard(text: string, html: string | Promise<string> | null = null, image: Promise<Blob> | null = null): Promise<void> {
   if ((html !== null || image) && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
     // The picture first; a clipboard that refuses it still gets the rest.
     for (const withImage of image ? [true, false] : [false]) {
       try {
         const parts: Record<string, Blob> = { 'text/plain': new Blob([text], { type: 'text/plain' }) };
-        if (html !== null) parts['text/html'] = new Blob([html], { type: 'text/html' });
+        if (html !== null) parts['text/html'] = typeof html === 'string' ? new Blob([html], { type: 'text/html' }) : (html.then((h) => new Blob([h], { type: 'text/html' })) as unknown as Blob);
         if (withImage && image) parts['image/png'] = image as unknown as Blob; // (a ClipboardItem takes a promise of a Blob too)
         await navigator.clipboard.write([new ClipboardItem(parts)]);
         return;
@@ -123,9 +125,9 @@ export class ViewClipboard {
     if (!selected || !doc) return;
     const clip = copyTopics(doc.sheets[0], selectedIds);
     if (clip.topics.length === 0) return;
-    const text = clipboard.put(clip);
+    const text = clipboard.put(clip, pictureToCopy(clip.topics) !== null);
     const image = this.pictureOf(clip.topics);
-    await writeClipboard(text, image ? null : clipHtml(clip), image);
+    await writeClipboard(text, image ? null : this.htmlOf(clip), image);
     this.notice('Copied');
   }
 
@@ -141,6 +143,22 @@ export class ViewClipboard {
       if (!png) throw new Error('no picture');
       return png;
     });
+  }
+
+  /**
+   * The HTML of a copy for other apps: the formatted notes (text only for branches) as always, and when the copy holds
+   * pictures, the words and the pictures together with the pictures inside (data addresses). Made once the picture files
+   * are read, so it can be a promise; it never fails: a picture that cannot be read shows as its name.
+   */
+  private htmlOf(clip: Clip): string | Promise<string> | null {
+    const uses = pictureUses(clip);
+    if (uses.length === 0) return clipHtml(clip);
+    const loaded = new Map<string, OutPicture | null>();
+    const all = uses.map((u) => this.pictureFile(u.target)
+      .then((file) => (file ? pictureDataUrl(file.bytes, file.type, u.crop) : null))
+      .catch(() => null)
+      .then((pic) => { loaded.set(useKey(u.target, u.crop), pic); }));
+    return Promise.all(all).then(() => clipRichHtml(clip, (target, crop) => loaded.get(useKey(target, crop)) ?? null));
   }
 
   /**
@@ -232,16 +250,16 @@ export class ViewClipboard {
     const ids = topLevel(doc.sheets[0].rootTopic, h.selectedIds); // never the root
     if (ids.length === 0) return;
     let text = '';
-    let html: string | null = null;
+    let html: string | Promise<string> | null = null;
     let image: Promise<Blob> | null = null;
     h.change(() => {
       const root = doc.sheets[0].rootTopic;
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
       const clip = cut(doc.sheets[0], ids);
       if (clip.topics.length === 0) return null;
-      text = clipboard.put(clip);
+      text = clipboard.put(clip, pictureToCopy(clip.topics) !== null);
       image = this.pictureOf(clip.topics);
-      html = image ? null : clipHtml(clip);
+      html = image ? null : this.htmlOf(clip);
       return next;
     });
     if (text) await writeClipboard(text, html, image);
