@@ -1,6 +1,6 @@
 # File name follows the central Node
 
-Status: decided 2026-12-15. The owner chose A in §4 (follow while names match); the rest was decided by the design thread after reading the code. Design merged in #106. FN1 is built (see progress). Next: FN2 after go; FN1 and FN2 change file saving, sync and the `.forma` format, so both need a merge card.
+Status: decided 2026-12-15. The owner chose A in §4 (follow while names match); the rest was decided by the design thread after reading the code. Design merged in #106. FN1 and FN2 are built (see progress); both change file saving, sync and the `.forma` format, so both need a merge card. How FN2 reads the names: §8.
 
 > The repo copy is the source of truth. Related: [file-sync.md](file-sync.md) (Syncthing, `MapStore`, merge), [internal-links.md](internal-links.md) (links that name a file), [decisions.md](../decisions.md).
 
@@ -97,3 +97,13 @@ Each rule has a number; tests name it (`FN3: ...`).
 | FN2 | Old name coming back is merged (FN11, reusing N5b's `takeIn`); links through `names` (FN16). Tests in `store/conflicts.test.ts` and `vault/linkfiles` tests | Yes (sync). Merge card | Opus 5.5 high (sync and merge) |
 
 Release FN1 and FN2 together: FN1 alone could leave two copies of a map after a rename race (nothing lost, but confusing).
+
+## 8. How FN2 tells the map under an old name (built 2026-12-15)
+
+- **Names written at the rename.** After any rename seen here (Forma's, or one by hand while the map is open) the file is written once more at once, so its `names` start with its own name. A folder move changes no name and writes nothing. The versions this device keeps follow the file to its new path.
+- **Settled.** A file whose `names` start with its own file name is *settled*; only a settled file's other names count. A copy made on purpose (Obsidian's Make a copy, or a copy made by hand beside the original) carries the original's names, so on opening Forma looks for a file of the first name beside it with the same central Node: if there is one, the copy starts its own list on its next save (it never looks like the original renamed).
+- **Old name (`store/filename.ts` `olderName`).** Two `.forma` files in one folder with the same central Node id: when the settled one lists the other's name among its old names and the other does not list it, the other is the map under an old name. It is merged in like a Syncthing conflict copy (FS12, FS13): clean → trash. Clash where this side was changed later → it stays (it holds the side that lost). Clash where the old-name file was changed later → its side is kept in the map, this map's own side goes into Forma's conflict copy, and the old-name file goes to the trash (everything in it is in the map now, so no third file is left). A Syncthing conflict copy of the old name counts by the name it is a copy of.
+- **Both renamed (race).** Both settled, they share an old name and neither lists the other (or each lists the other): the file saved later keeps its name (`raceWinner`, a tie goes to the path first in order so both devices choose the same). The other is merged into it. The two central Node titles always differ, so this merge always clashes: the loser stays as it is (nothing lost).
+- **When it is looked at.** When a renamed map is opened (the files of its old names beside it), and when a `.forma` file not open here appears or changes in the folder of an open map that was ever renamed. A file that is open here is never merged or trashed under the person looking at it.
+- **Links (FN16).** A link that names a `.forma` file that is not there means the settled Forma file that lists that name; a folder in the link must match, else the linking file's folder is preferred; if two or more are left, none (a click still finds the place by its id, and prefers a file that had the linked name).
+

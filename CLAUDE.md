@@ -62,7 +62,7 @@ The repo copies are the source of truth (Claude artifacts are reading copies for
 |---|---|
 | [docs/progress.md](docs/progress.md) | Live, short: open work only. Start here. Finished work: [docs/progress-history.md](docs/progress-history.md). |
 | [docs/research/README.md](docs/research/README.md) | Live: index of reference apps studied (by topic and by app). Read before any REA, add a line after. |
-| [docs/research/architecture-routes.md](docs/research/architecture-routes.md) | Research 2026-12-16, not a decision: routes (plugin, web shell, Tauri, Capacitor, Electron), Markdown storage, own navigator, tab names, start-up speed, sync. Five owner choices open. |
+| [docs/research/architecture-routes.md](docs/research/architecture-routes.md) | Research 2026-12-16: routes (plugin, web shell, Tauri, Capacitor, Electron), Markdown storage, own navigator, tab names, start-up speed, sync. Decided: plugin first plus a web version trial; tab names automatic plus rename by hand; a search copy so Obsidian's search and tags reach Forma (each needs its own plan and go). Two owner choices still open (section 10). |
 | [docs/design/model-and-effort.md](docs/design/model-and-effort.md) | Decided |
 | [docs/design/thread-lifecycle.md](docs/design/thread-lifecycle.md) | Decided |
 | [docs/design/note-editor.md](docs/design/note-editor.md) | Decided, in progress (PR 4 done; next: PR 5 or 8) |

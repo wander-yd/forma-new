@@ -45,16 +45,42 @@ export class LinkFiles implements LinkSource {
     return this.searchIndex.all(this.own());
   }
 
-  /** The file a link names (Obsidian's own rule: the nearest of that name, or the path), null when there is none. */
+  /**
+   * The file a link names (Obsidian's own rule: the nearest of that name, or the path; else a Forma file that had that
+   * name, FN16), null when there is none.
+   */
   resolve(parts: WikiParts): FileLike | null {
     if (parts.file === '') return null;
-    const path = this.platform.links.resolve(parts.file, this.own());
+    const path = this.resolvePath(parts.file, this.own());
     return path === null ? null : this.platform.vault.get(path);
   }
 
-  /** The path of the file the name [name] ("Trip.forma" or a path) means in a link of the file [from]; null when there is none. */
+  /**
+   * The path of the file the name [name] ("Trip.forma" or a path) means in a link of the file [from]; null when there is
+   * none. A Forma file name that no file has now means the Forma file that was called so before it was renamed (FN16),
+   * among the files read so far (ready, titleOf and backlinkSources read them all).
+   */
   resolvePath(name: string, from: string): string | null {
-    return this.platform.links.resolve(name, from);
+    return this.platform.links.resolve(name, from) ?? this.formerly(name, from);
+  }
+
+  /**
+   * The Forma file that was called [name] (FN16). A folder in the link must match; else one in [from]'s folder is taken
+   * first. Two or more left (two maps were both once "Untitled"): none, so a link never leads to the wrong map; a click
+   * still finds the place by its id (locate).
+   */
+  private formerly(name: string, from: string): string | null {
+    if (!isForma({ extension: name.slice(name.lastIndexOf('.') + 1) })) return null;
+    const dirOf = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+    let hits = this.index.formerly(name);
+    if (name.includes('/')) hits = hits.filter((p) => dirOf(p) === dirOf(name));
+    else if (hits.length > 1) hits = hits.filter((p) => dirOf(p) === dirOf(from));
+    return hits.length === 1 ? hits[0] : null;
+  }
+
+  /** Reads every Forma file once (per version) when a link names a file that is not there, so its old names are known (FN16). */
+  private async learnNames(name: string): Promise<void> {
+    if (name !== '' && this.platform.links.resolve(name, this.own()) === null) await this.index.all();
   }
 
   /**
@@ -64,6 +90,7 @@ export class LinkFiles implements LinkSource {
    */
   async backlinkSources(): Promise<Others> {
     const forma = await this.index.allRefs(this.own());
+    await this.index.places(this.own()); // the open file's old names too (FN16): links to them come here
     const notes: NoteRef[] = [];
     for (const l of this.platform.links.placeLinks()) notes.push({ path: l.path, link: l.link });
     return { forma, notes, resolve: (name, from) => this.resolvePath(name, from) };
@@ -95,6 +122,7 @@ export class LinkFiles implements LinkSource {
   /** The title a link to [parts] leads to now ("Day 1", "Japan.forma › Hotels"), null when there is no such place. */
   async titleOf(parts: WikiParts): Promise<string | null> {
     if (parts.id === null) return null;
+    await this.learnNames(parts.file);
     const own = this.own();
     const file = parts.file === '' ? null : this.resolve(parts);
     if (parts.file === '' || file?.path === own) return this.here().find((p) => p.id === parts.id)?.title ?? null;
@@ -118,6 +146,7 @@ export class LinkFiles implements LinkSource {
 
   async ready(target: string): Promise<void> {
     const parts = parseWiki(target);
+    if (parts.id !== null) await this.learnNames(parts.file);
     const file = parts.id === null || parts.file === '' ? null : this.resolve(parts);
     if (file && isForma(file)) await this.index.places(file.path);
   }

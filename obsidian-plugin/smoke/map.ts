@@ -120,6 +120,8 @@ leaf.openFile = (file, state) => openFileFromLink(file, state, false);
   offref: (ref: { name?: string; f?: () => void }) => { const i = cssChange.indexOf(ref.f!); if (ref.name === 'css-change' && i >= 0) cssChange.splice(i, 1); },
 };
 const vault = leaf.app.vault as Vault;
+/** A file as it was at some moment (syncOldName). */
+let snapshotBytes: Uint8Array | null = null;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
 const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true });
 // main.ts: a file renamed in the vault, by hand or by Forma, moves its open map.
@@ -760,6 +762,22 @@ const map = {
     vault.files.set(copy, writeMap(d, 'forma'));
     stores.changedOutside(copy);
     return copy;
+  },
+  /** Remembers the file [path] as it is now (what another device has before a rename reaches it). */
+  snapshot(path: string): void { snapshotBytes = vault.files.get(path)!.slice(); },
+  /**
+   * What Syncthing does when the other device changed the map under its old name before the rename reached it: the
+   * remembered version, with [title] renamed [to] and saved there, comes back as [old] (FN11).
+   */
+  syncOldName(old: string, title: string, to: string): void {
+    if (!snapshotBytes) throw new Error('no snapshot');
+    const d = readMap(snapshotBytes);
+    const t = findTopic(d.sheets[0].rootTopic, idOf(title));
+    if (!t) throw new Error(`no topic ${title}`);
+    t.title = to;
+    setSaves(d, ['phone1', ...savesOf(d)]);
+    vault.files.set(old, writeMap(d, 'forma'));
+    stores.changedOutside(old);
   },
   /** Renames the open map's file as a person does in the file list (Obsidian's rename; the open map follows). */
   async renameFileTo(from: string, to: string): Promise<void> {
