@@ -1539,9 +1539,6 @@ export class MapScreen {
   }
 
   /** Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts). */
-  /** Names the file after the central Node once (FN13). */
-  nameFileAfterRoot(): void { this.store?.nameFileAfterRoot(); }
-
   recentre(): void {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
@@ -1549,6 +1546,9 @@ export class MapScreen {
     const view = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
     if (this.viewport.recentre(centreRect(this.boxes), view)) this.render();
   }
+
+  /** Names the file after the central Node once, and it follows from then on (docs/design/file-name-follows-root.md, FN13). */
+  nameFileAfterRoot(): void { this.store?.nameFileAfterRoot(); }
 
   private zoomCentre(newScale: number): void {
     this.cancelReveal();

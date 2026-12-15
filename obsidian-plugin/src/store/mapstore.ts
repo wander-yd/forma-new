@@ -294,7 +294,9 @@ export class FileSaver implements Saver {
         if (this.titleSaves > 0) return; // a later title change is queued: it renames, to the last name (FN3)
         const before = this.titleBefore;
         this.titleBefore = null;
-        if (before !== null) await this.renameFor(this.writtenTitle, before);
+        // A rename that was skipped or refused leaves the name as it was: it still matches the words it matched, so the
+        // next title change is judged against those, not against words the name never had.
+        if (before !== null && !(await this.renameFor(this.writtenTitle, before)) && this.titleBefore === null) this.titleBefore = before;
       });
     }
   }
@@ -317,37 +319,40 @@ export class FileSaver implements Saver {
    * Renames the file to the name the central Node's words [title] give (FN1). [before]: the words before the change, to
    * tell whether the file follows its Node (choice A); null for the command, which renames whatever the file is called.
    * Never an .xmind, a file whose saves are paused, or when the setting is off (FN4, FN13). A refusal changes nothing (FN12).
+   * False when the file is left under a name that does not match [title] only because no name could be made or the vault
+   * said no (the caller then keeps the words the name still matches); true otherwise.
    */
-  private async renameFor(title: string, before: string | null): Promise<void> {
+  private async renameFor(title: string, before: string | null): Promise<boolean> {
     const path = this.path;
     const dot = path.lastIndexOf('.');
     const ext = path.slice(dot);
     const slash = path.lastIndexOf('/') + 1;
     const base = path.slice(slash, dot);
     const asked = before === null;
-    if (extOf(path) !== 'forma' || this.closed || this.broken || this.unsaved || !this.files.rename) return;
-    if (!asked && (!this.follow() || !follows(base, before))) return;
+    if (extOf(path) !== 'forma' || this.closed || this.broken || this.unsaved || !this.files.rename) return true;
+    if (!asked && (!this.follow() || !follows(base, before))) return true;
     const dir = path.slice(0, slash);
     const taken = new Set((await this.files.list?.(dir.replace(/\/$/, '')).catch(() => [] as string[]) ?? []).filter((p) => p !== path).map((p) => nameOf(p).toLowerCase()));
     const name = fileNameFor(title, (n) => taken.has(`${n}${ext}`.toLowerCase()));
     if (name === '') {
       if (asked) this.tell(path, `${nameOf(path)} was not renamed: the central Node has no words to make a file name from.`);
-      return;
+      return false;
     }
     if (sameName(name, base)) {
       if (asked) this.tell(path, `${nameOf(path)} is named after the central Node already.`);
-      return;
+      return true;
     }
-    if (this.path !== path) return; // moved meanwhile (by hand)
+    if (this.path !== path) return true; // moved meanwhile (by hand)
     const to = `${dir}${name}${ext}`;
     try {
       await this.files.rename(path, to);
     } catch (e) {
       this.tell(path, `${nameOf(path)} could not be renamed to ${name}${ext} (${(e as Error).message}).`);
-      return;
+      return false;
     }
     this.path = to;
     this.moved?.(path, to);
+    return true;
   }
 
   check(): void {

@@ -218,6 +218,27 @@ async function run(): Promise<void> {
     assert.deepEqual(files.renames, ['Untitled.forma > Trip again.forma'], 'the next title change tries again');
   }
 
+  // A rename that was skipped (no name) or refused leaves the file under the name it had: the next title change is still
+  // judged against the words that name matches, so the file does not stop following (code review of PR 124).
+  {
+    const { files, store } = await opened('Trip.forma', 'Trip');
+    store.edit(retitle(''));
+    await store.idle();
+    store.edit(retitle('Holiday'));
+    await store.idle();
+    assert.deepEqual(files.renames, ['Trip.forma > Holiday.forma'], 'a title with no name does not end following');
+  }
+  {
+    const { files, store } = await opened('Trip.forma', 'Trip');
+    files.refuse = 'taken a moment ago';
+    store.edit(retitle('Holiday'));
+    await store.idle();
+    files.refuse = null;
+    store.edit(retitle('Rome'));
+    await store.idle();
+    assert.deepEqual(files.renames, ['Trip.forma > Rome.forma'], 'a refused rename does not end following');
+  }
+
   // FN13: the command names the file once, whatever it is called now, and it follows from then on.
   {
     const { files, store, told } = await opened('Master.forma', 'Life');
