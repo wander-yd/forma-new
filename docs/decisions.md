@@ -113,6 +113,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-15: A picture or file dropped or pasted on empty space is a free picture placed straight on the Forma space, with no note box (replaces the 2026-12-11 line "A single canvas image is a note holding only the image"). Dropped on a note box, or pasted while one is selected, it still goes into that note. Existing note boxes holding only a picture stay as they are. See [design/free-attachments.md](design/free-attachments.md).
 - 2026-12-15: A free picture dragged onto a Node becomes its child Node, which shows only the picture (the same as a picture line in a note turned into a map). Onto a board card, the same rule. Dragged back to empty space, it is a free picture again.
 - 2026-12-15: A free picture's handles work like Canva's: dragging a corner resizes it (shape kept), dragging an edge crops it, without a crop mode. Cropping never changes the file; a double click on an edge restores the whole picture. Crop is desktop only; the phone has one round handle to resize. Pictures inside a note box keep their own handles.
+- 2026-12-15: Several selected free pictures (or videos) resize together by one ratio (owner chose "same ratio", not "same width"): a box with four corner handles (one round handle on a phone) shows around them; dragging a corner scales every picture and the gaps between them, the opposite corner stays. See [free-attachments.md](design/free-attachments.md).
 - 2026-12-15 (deviation, small): a Node shows a picture only when it is marked as a picture Node (`formaFile`, `attach/free.ts`). Two ways made a plain Node with a raw `![[…]]` title: Turn into one node on a note that is only a picture, and pasting a picture line under a Node. Unclear: should a Node title draw any embed? Chose the conservative option: keep the rule that only marked Nodes draw pictures, and mark the Node at those two places (`paste.ts` markPictures; Turn into one node on a picture-only note does Take out of note box). A note with words and a picture turned into one Node still shows the line as text.
 
 ## Dates and planner views
@@ -161,7 +162,6 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 ## Tags
 
 - 2026-12-15: Nodes and note boxes can have Tags (a trait across branches, such as "waiting"), kept in XMind's `labels` field. Each tag gets a soft colour from its name automatically. Tags show as chips under the title on the map and on board and Sprint cards. Several tags in a search filter mean all of them (AND). Quick capture adds a tag with `@word` (`#` still picks the branch). Detail and PRs T1-T4 in [design/tags.md](design/tags.md).
-- 2026-12-15: Several selected free pictures (or videos) resize together by one ratio (owner chose "same ratio", not "same width"): a box with four corner handles (one round handle on a phone) shows around them; dragging a corner scales every picture and the gaps between them, the opposite corner stays. See [free-attachments.md](design/free-attachments.md).
 
 ## Deviations
 
