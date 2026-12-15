@@ -6,6 +6,10 @@ import { deleteTopics } from './edit';
 import { topLevel } from './selection';
 import { findTopic } from './xmind';
 import { linkTextFor } from './note/linkcopy';
+import { allLineIds, ensureLineId, lineLinkText } from './note/lines';
+import { noteText } from './note/model';
+import { copyLinkText } from './note/wikilink';
+import { randomId } from './core/ids';
 
 /** Shared by every open map, like a real clipboard. */
 const clipboard = new TopicClipboard();
@@ -89,6 +93,7 @@ export class ViewClipboard {
           if (host.doc) void writeClipboard(outlineText(host.doc.sheets[0], host.selectedIds));
           break;
         case 'copy-link': void this.copyLink(); break;
+        case 'copy-line-link': void this.copyLineLink(c.id, c.index); break;
       }
     });
   }
@@ -108,6 +113,30 @@ export class ViewClipboard {
     const t = doc && selected ? findTopic(doc.sheets[0].rootTopic, selected) : null;
     if (!t) return;
     await writeClipboard(linkTextFor(this.filePath(), t));
+    this.notice('Link copied');
+  }
+
+  /**
+   * A link to one line of note [id] (block [index]): the line gets an id the first time (written into the note: one
+   * undo step, or an edit of the open editor), then the link is on the clipboard like Copy link's.
+   */
+  private async copyLineLink(id: string, index: number): Promise<void> {
+    const { doc } = this.host;
+    const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
+    if (!doc || !t) return;
+    const taken = allLineIds(doc.sheets[0].rootTopic);
+    let lid: string | null;
+    let text: string;
+    const typing = this.host.lineInEditor(id, index, taken);
+    if (typing) ({ lid, text } = typing);
+    else {
+      const made = ensureLineId(t, index, taken, randomId);
+      lid = made?.lid ?? null;
+      text = made?.text ?? noteText(t);
+      if (made?.text != null) this.host.setNoteBody(id, made.text);
+    }
+    if (lid === null) { this.notice('That line cannot be linked'); return; }
+    await writeClipboard(copyLinkText(this.filePath(), lid, lineLinkText(text, index)));
     this.notice('Link copied');
   }
 

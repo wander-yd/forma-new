@@ -30,6 +30,8 @@ export type Command =
   | { do: 'undo' | 'redo' | 'add-child' | 'add-sibling' | 'copy-outline' | 'paste-separate' }
   /** Copy a link to the selected note or node (src/note/linkcopy.ts), and go back to where the map was before a link was followed. */
   | { do: 'copy-link' | 'link-back' }
+  /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
+  | { do: 'copy-line-link'; id: string; index: number }
   /** [fromBlank]: the phone's Paste on empty space, which then hides itself. */
   | { do: 'paste'; fromBlank?: boolean }
   /** The typing bar: keep what was typed, then add a topic. */
@@ -92,6 +94,8 @@ export interface ViewEffects {
   cancelReveal(): void;
   edit(id: string): void;
   insertInEditor(id: string, text: string): boolean;
+  /** Note [id] is being typed in: gives block [index] its id (none of [taken]) and returns it with the text so far; null when the note is not being typed in. */
+  lineInEditor?(id: string, index: number, taken: Set<string>): { lid: string | null; text: string } | null;
   plainNote: MeasureNote;
   notice(message: string): void;
   /** The open file's path in the vault (Copy link writes it into the link); none for a file not saved yet. */
@@ -116,8 +120,15 @@ export class ViewHost implements StoreView {
   }
   /** Xmind's multi-select mode (phone): while on, a tap adds or removes a topic. */
   multiMode = false;
+  private finish: ((save: boolean) => void) | null = null;
   /** The live editor registers its close action until it commits or cancels. */
-  finishEditing: ((save: boolean) => void) | null = null;
+  get finishEditing(): ((save: boolean) => void) | null { return this.finish; }
+  set finishEditing(f: ((save: boolean) => void) | null) {
+    const ended = this.finish !== null && f === null;
+    this.finish = f;
+    // A newer version of the file that waited for the typing goes in now (FS11).
+    if (ended) this.store?.typingEnded();
+  }
 
   constructor(private readonly effects: ViewEffects) {
     this.bus.on('command', (c) => this.run(c));
@@ -172,6 +183,10 @@ export class ViewHost implements StoreView {
 
   insertInEditor(id: string, text: string): boolean {
     return this.effects.insertInEditor(id, text);
+  }
+
+  lineInEditor(id: string, index: number, taken: Set<string>): { lid: string | null; text: string } | null {
+    return this.effects.lineInEditor?.(id, index, taken) ?? null;
   }
 
   /** Stable callback for drawMenu, buttons and keyboard commands. */

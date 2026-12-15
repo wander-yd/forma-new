@@ -147,7 +147,7 @@ async function fileTests(): Promise<void> {
   const doc = readMap(newForma());
   doc.sheets[0].rootTopic = life();
   files.data.set('Life.forma', writeMap(doc, 'forma'));
-  const stores = new MapStores(files, (_p, e) => { throw e; });
+  const stores = new MapStores(files, (_p, m) => { throw new Error(m); });
 
   // The branch list read from the file (same as Move to…).
   const items = await readBranches(stores, 'Life.forma');

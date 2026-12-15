@@ -108,7 +108,7 @@ leaf.openFile = (file, state) => openFileFromLink(file, state, false);
 };
 const vault = leaf.app.vault as Vault;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
-const stores = new MapStores(new ObsidianFiles(vault as never), (_p, e) => { notices.push(`Forma: save failed: ${e.message}`); });
+const stores = new MapStores(new ObsidianFiles(vault as never), (_p, m) => { notices.push(`Forma: ${m}`); });
 const view = new XmindView(leaf as never, stores);
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
@@ -642,6 +642,32 @@ const map = {
     const r = (el.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
+  /**
+   * What Syncthing does with a map open: another device's version replaces Map.forma ([title] renamed to [to]) and
+   * the vault says the file changed (main.ts passes that on to the map's store). [event] false: no event comes (an
+   * Android phone may send none) and only a check finds it.
+   */
+  syncIn(title: string, to: string, event = true): void {
+    const d = readMap(vault.files.get('Map.forma')!);
+    const t = findTopic(d.sheets[0].rootTopic, idOf(title));
+    if (!t) throw new Error(`no topic ${title}`);
+    t.title = to;
+    vault.files.set('Map.forma', writeMap(d, 'forma'));
+    if (event) stores.changedOutside('Map.forma');
+  },
+  /** The titles in the vault's file [path] (Map.forma when left out), in order. */
+  fileTitles(path = 'Map.forma'): string[] {
+    const out: string[] = [];
+    const walk = (t: RawTopic): void => { out.push(t.title ?? ''); attached(t).forEach(walk); };
+    walk(readMap(vault.files.get(path)!).sheets[0].rootTopic);
+    return out;
+  },
+  /** The files in the vault whose names have [part]. */
+  filesNamed: (part: string): string[] => [...vault.files.keys()].filter((p) => p.includes(part)),
+  /** The tab coming back to front, as Obsidian says it (the view checks the file). */
+  tabShown(): void { (v.store as MapStore | null)?.check(); },
+  /** Waits until the map's file work (saves, checks) is done. */
+  async settled(): Promise<void> { await (v.store as MapStore | null)?.idle(); },
   /** How many times the vault wrote a file. */
   writes: (): number => vault.writes,
   /** Makes the open file the master map (Sprints live there), or not. */
@@ -840,6 +866,18 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
   },
   flashShown: (): boolean => !!v.contentEl.querySelector('.fn-flash'),
+  /** Where the flash is on screen, null when there is none. */
+  flashRect(): { x: number; y: number; w: number; h: number } | null {
+    const r = v.contentEl.querySelector('.fn-flash')?.getBoundingClientRect();
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height } : null;
+  },
+  /** Block [index] of note [id] on screen (its drawn text, or the editor's while it is typed in): its middle and size. */
+  lineRect(id: string, index: number): { x: number; y: number; w: number; h: number } | null {
+    const note = document.querySelector('.fn-editor') ?? document.querySelector(`g[data-id="${id}"] .fn-note`);
+    const el = note?.children[index];
+    const r = el?.getBoundingClientRect();
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height } : null;
+  },
   /** The classes of the link with [text] in note [id]. */
   linkClasses(id: string, text: string): string {
     return [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].find((x) => x.textContent === text)?.getAttribute('class') ?? '';
@@ -885,7 +923,13 @@ const map = {
     vault.files.set(path, writeMap(doc, 'forma'));
   },
   /** Writes the open file to the vault now (the notes a test put in with addNotes are not saved by themselves). */
-  saveNow(): void { vault.files.set(v.file!.path, writeMap(host.doc!, 'forma')); },
+  async saveNow(): Promise<void> {
+    // Through the map's one save path (src/store/mapstore.ts): a file written behind its back reads as a newer version
+    // from another device.
+    const store = v.store as MapStore;
+    store.saver.save(host.doc!);
+    await store.idle();
+  },
   /** Renames or moves a file of the vault. */
   moveFile(from: string, to: string): void { vault.files.set(to, vault.files.get(from)!); vault.files.delete(from); },
   /** Shows the file [path] as a click on it in Obsidian's file list would. */

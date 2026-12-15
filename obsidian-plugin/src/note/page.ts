@@ -11,6 +11,9 @@ export type PageMode = 'half' | 'full';
 export const PAGE = {
   /** The part of the view a half sheet covers: "a bit more than half". */
   half: 0.58,
+  /** A finger held this long (ms) on a line of the note, moving less than [holdMove] px, opens the line's menu (the owner's long-press rule: 300 ms / 8 px). */
+  hold: 300,
+  holdMove: 8,
   /** A move of the handle shorter than this (px) is a tap (it switches half and full). */
   tap: 8,
   /** A pull of the handle of at least this (px) changes the size; between a tap and this the sheet goes back to its size. */

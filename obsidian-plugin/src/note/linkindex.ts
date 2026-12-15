@@ -5,15 +5,27 @@
 
 import { readMap } from '../forma';
 import { RawTopic, attached, detachedOf } from '../xmind';
-import { isNoteBox } from './model';
+import { isNoteBox, noteText } from './model';
+import { linkable, wordsOf } from './lines';
+import { readMarkdown } from './markdown';
 import { linkTitle } from './linkcopy';
 import { linkText, plainTitle } from './wikilink';
 import { retarget } from './syntax/link';
 
-/** A note box or node a link can point to. [trail]: the titles above it, "Trip › Day 1". */
-export interface LinkPlace { id: string; title: string; trail: string }
+/**
+ * A note box or node a link can point to. [trail]: the titles above it, "Trip › Day 1". [line]: it is a line of a note
+ * that has an id (its [id] is the line's, its [trail] ends with the note's title); the search list does not offer these yet.
+ */
+export interface LinkPlace { id: string; title: string; trail: string; line?: true }
 
 const SEP = ' › ';
+
+/** The lines of note [t] that have an id, as places. */
+function linesOf(t: RawTopic, trail: string, out: LinkPlace[]): void {
+  const text = noteText(t);
+  if (!text.includes(' ^')) return;
+  for (const b of readMarkdown(text).blocks) if (b.lid && linkable(b)) out.push({ id: b.lid, title: linkText(wordsOf(b)), trail, line: true });
+}
 
 /** Every note box and node of the sheet [root] (nodes with no title are not listed), in the order they are drawn. */
 export function placesIn(root: RawTopic): LinkPlace[] {
@@ -23,6 +35,7 @@ export function placesIn(root: RawTopic): LinkPlace[] {
     const words = plainTitle(t.title ?? '');
     const title = note ? linkTitle(t) : linkText(words);
     if (note || words !== '') out.push({ id: t.id, title, trail });
+    if (note) linesOf(t, trail === '' ? title : `${trail}${SEP}${title}`, out);
     const next = trail === '' ? title : `${trail}${SEP}${title}`;
     const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl); };
     below(attached(t), false);
@@ -75,6 +88,7 @@ export function hitsFor(
   own: string,
 ): LinkHit[] {
   const q = query.trim().toLowerCase();
+  src = { ...src, here: src.here.filter((p) => !p.line), files: src.files.map((f) => ({ ...f, places: f.places.filter((p) => !p.line) })) };
   const ranked = <T>(items: T[], at: (x: T) => number | null, limit: number): T[] =>
     items.map((x, i) => ({ x, s: at(x), i })).filter((r) => r.s !== null)
       .sort((a, b) => a.s! - b.s! || a.i - b.i).slice(0, limit).map((r) => r.x);
