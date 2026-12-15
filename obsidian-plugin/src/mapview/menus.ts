@@ -83,12 +83,12 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
  * Open in Obsidian and Reset size. A picture is no task, so no Status, Priority, Sprint or Kanban; it is no branch either,
  * so no Move to or Paste into it.
  */
-export function pictureMenu(selectedIds: string[], id: string): MenuEntry[] {
+export function pictureMenu(selectedIds: string[], id: string, resizable = true): MenuEntry[] {
   const m: MenuEntry[] = [CUT, COPY, DUPLICATE, '-', DELETE];
   if (selectedIds.length === 1) {
     m.push('-',
       { title: 'Open in Obsidian', icon: 'external-link', cmd: { do: 'file', key: 'open', id } },
-      { title: 'Reset size', icon: 'move-diagonal-2', cmd: { do: 'file', key: 'reset-size', id } });
+      ...(resizable ? [{ title: 'Reset size', icon: 'move-diagonal-2', cmd: { do: 'file', key: 'reset-size', id } } as MenuEntry] : []));
   }
   return m;
 }

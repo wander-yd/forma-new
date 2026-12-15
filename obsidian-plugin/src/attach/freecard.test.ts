@@ -1,0 +1,118 @@
+// A free file card (docs/design/free-attachments.md, F4): a video, audio, PDF or other file put straight on the Forma
+// space with no note box. Same Node as a free picture (a floating Node marked formaFile, title one embed line), drawn as
+// the card of a note (attach/card.ts). Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { layoutTree } from '../layout';
+import { isNoteBox } from '../note';
+import { type RawSheet, type RawTopic, detachedOf } from '../xmind';
+import { canBeBoard } from '../board/model';
+import { takesPriority, canMarkReference, takesStatus } from '../viewmenu';
+import { canPin } from '../sprint/model';
+import { pictureMenu } from '../mapview/menus';
+import {
+  CARD_SIZE, MAX_PICTURE_WIDTH, MIN_CARD_WIDTH, addPictures, canResize, defaultFileRect, fileBox, fileLine, freeFile, freePicture, hasResetSize, pictureLine, resizeRect, splitFree,
+} from './free';
+
+const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'f', title, position: { x: 10, y: 20 }, formaFile: {}, ...extra });
+
+// What a free file is: the picture rule widened to every file that is drawn as a card. A note embed (![[Note.md]]) is not
+// one (it stays a link until internal links), and a hand-edited title is a plain Node.
+{
+  for (const name of ['Report.pdf', 'clip.mp4', 'song.mp3', 'sheet.xlsx', 'README', 'a.png']) {
+    assert.equal(freeFile(node(`![[${name}]]`), true)?.target, name, `${name} is a free file`);
+  }
+  assert.equal(freeFile(node('![[Note.md]]'), true), null, 'a note is not a file card');
+  assert.equal(freeFile(node('![[a.pdf]]'), false), null, 'only a floating Node');
+  assert.equal(freeFile(node('![[a.pdf]]', { formaFile: undefined }), true), null, 'it needs the mark');
+  assert.equal(freeFile(node('![[a.pdf]] and words'), true), null, 'a title changed by hand is a plain Node');
+  assert.equal(freeFile(node('![[a.pdf]]\n![[b.pdf]]'), true), null, 'one file only');
+  assert.equal(freeFile(node('![[a.pdf]]', { children: { attached: [{ id: 'c', title: 'c' }] } }), true), null, 'a Node with children is no file');
+  assert.equal(freeFile(null, true), null);
+  assert.equal(freePicture(node('![[a.pdf]]'), true), null, 'a card is not a picture');
+  assert.equal(isNoteBox(node('![[a.pdf]]'), true), false, 'it is never a note box');
+  assert.equal(fileLine('![[a.pdf|9x9]]')?.target, 'a.pdf');
+  assert.equal(fileLine('![[a.png]]')?.target, 'a.png');
+  assert.equal(fileLine('![[Note.md]]'), null);
+  assert.equal(fileLine('text'), null);
+  assert.equal(pictureLine('![[a.pdf]]'), null, 'pictureLine keeps meaning pictures');
+}
+
+// Its size: a card has a fixed default; a stored size (only a video's resize writes one) wins; a picture is as before.
+{
+  assert.deepEqual(fileBox({ target: 'Report.pdf' }, null), CARD_SIZE);
+  assert.deepEqual(fileBox({ target: 'clip.mp4', width: 520, height: 128 }, null), { w: 520, h: 128 });
+  assert.deepEqual(fileBox({ target: 'clip.mp4', width: 300 }, null), { w: 300, h: Math.round((300 * CARD_SIZE.h) / CARD_SIZE.w) }, 'a width alone keeps the card shape');
+  assert.deepEqual(fileBox({ target: 'a.png' }, { w: 1200, h: 600 }), { w: 300, h: 150 }, 'a picture is unchanged');
+}
+
+// A size written in the line by hand (or left by an earlier version) is kept within what a card can be drawn at.
+{
+  assert.deepEqual(fileBox({ target: 'a.pdf', width: 99999, height: 5 }, null), { w: MAX_PICTURE_WIDTH, h: 5 });
+  assert.deepEqual(fileBox({ target: 'a.pdf', width: 0, height: 0 }, null), { w: MIN_CARD_WIDTH, h: 1 });
+  assert.equal(fileBox({ target: 'a.pdf', width: 5 }, null).w, MIN_CARD_WIDTH);
+}
+
+// Reset size is offered on a picture, a video, and on any card whose line holds a size other than the default (so no card
+// stays stuck at a size it cannot be resized from).
+{
+  assert.equal(hasResetSize({ target: 'a.png' }), true);
+  assert.equal(hasResetSize({ target: 'clip.mp4' }), true);
+  assert.equal(hasResetSize({ target: 'a.pdf' }), false);
+  assert.equal(hasResetSize({ target: 'a.pdf', width: CARD_SIZE.w, height: CARD_SIZE.h }), false);
+  assert.equal(hasResetSize({ target: 'a.pdf', width: 400, height: 100 }), true);
+  assert.equal(hasResetSize({ target: 'song.mp3', width: 400 }), true);
+}
+
+// Only a picture and a video can be resized (the player is as wide as its card); PDF, audio and other files are fixed.
+{
+  assert.deepEqual(['a.png', 'clip.mp4', 'a.pdf', 'song.mp3', 'sheet.xlsx'].map((n) => canResize(n)), [true, true, false, false, false]);
+  const r = { x: 100, y: 100, w: CARD_SIZE.w, h: CARD_SIZE.h };
+  const big = resizeRect(r, 'se', CARD_SIZE.w, 0, MIN_CARD_WIDTH);
+  assert.deepEqual(big, { x: 100, y: 100, w: CARD_SIZE.w * 2, h: CARD_SIZE.h * 2 }, 'the shape stays, the top-left corner stays');
+  assert.equal(resizeRect(r, 'se', -1000, 0, MIN_CARD_WIDTH).w, MIN_CARD_WIDTH, 'a card is never narrower than its least (a usable player)');
+  assert.ok(MIN_CARD_WIDTH >= 210, 'as wide as the card text needs');
+  assert.ok(Math.round((MIN_CARD_WIDTH * CARD_SIZE.h) / CARD_SIZE.w) >= 50, 'and as high as its two lines of words need');
+  assert.deepEqual(defaultFileRect({ x: 5, y: 6, w: 999, h: 111 }), { x: 5, y: 6, ...CARD_SIZE }, 'reset size: the default card, the corner stays');
+}
+
+// The layout: a free file is a floating panel at its top-left corner, like a picture.
+{
+  const f = node('![[a.pdf]]', { id: 'free', position: { x: -500, y: 40 } });
+  const root: RawTopic = { id: 'root', title: 'Central', children: { attached: [{ id: 'a', title: 'A' }], detached: [f] } };
+  const measure = (text: string): { w: number; h: number; lines: string[] } => ({ w: 20 + text.length * 7, h: 24, lines: [text] });
+  const boxes = layoutTree(root, measure as never, measure as never, { right: null, measure: (t) => (t.id === 'free' ? { ...CARD_SIZE, anchor: { w: 0, h: 0 } } : undefined) });
+  const b = boxes.find((x) => x.id === 'free')!;
+  assert.deepEqual([b.x, b.y, b.w, b.h, b.floating, b.panel], [-500, 40, CARD_SIZE.w, CARD_SIZE.h, true, true]);
+}
+
+// Dropped together: pictures and files form one row (a gap of 16), each as wide as it is; notes are not files.
+{
+  const sheet: RawSheet = { id: 's', title: 'S', rootTopic: { id: 'root', title: 'Central' } } as RawSheet;
+  const ids = addPictures(sheet, ['![[a.png|100x50]]', '![[Report.pdf]]', '![[clip.mp4]]'], { x: 0, y: 0 });
+  assert.equal(ids.length, 3);
+  assert.deepEqual(detachedOf(sheet.rootTopic).map((x) => [x.title, x.position]), [
+    ['![[a.png|100x50]]', { x: 0, y: 0 }],
+    ['![[Report.pdf]]', { x: 116, y: 0 }],
+    ['![[clip.mp4]]', { x: 116 + CARD_SIZE.w + 16, y: 0 }],
+  ]);
+  assert.ok(detachedOf(sheet.rootTopic).every((x) => freeFile(x, true)), 'each is a free file');
+  assert.deepEqual(splitFree(['![[a.png|1x1]]', '![[Note.md]]', '![[r.pdf]]', 'plain']), { free: ['![[a.png|1x1]]', '![[r.pdf]]'], other: ['![[Note.md]]', 'plain'] });
+}
+
+// A free file is no task, and its menu is the picture's (Open in Obsidian), with Reset size only where it can be resized.
+{
+  const p = node('![[a.pdf]]', { id: 'free' });
+  const root: RawTopic = { id: 'root', title: 'Central', children: { attached: [], detached: [p] } };
+  assert.equal(takesStatus(root, p), false);
+  assert.equal(canMarkReference(root, p), false);
+  assert.equal(takesPriority(root, p), false);
+  assert.equal(canPin(root, p), false);
+  assert.equal(canBeBoard(root, p), false);
+  const titles = (m: ReturnType<typeof pictureMenu>): string[] => m.map((e) => (e === '-' ? '-' : e.title));
+  assert.deepEqual(titles(pictureMenu(['free'], 'free', false)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian']);
+  assert.deepEqual(titles(pictureMenu(['free'], 'free', true)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size']);
+  assert.deepEqual(titles(pictureMenu(['free'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size'], 'a picture as before');
+}
+
+console.log('free file cards ok');

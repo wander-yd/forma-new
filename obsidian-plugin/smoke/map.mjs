@@ -1841,19 +1841,19 @@ await part('attachments (desktop)', async () => {
 
   // ---- a big file asks first: Leave out drops it, Copy into vault saves it ----
   const big = join(dir, 'big.bin'); writeFileSync(big, ''); truncateSync(big, 51 * 1024 * 1024);
-  const countAsk = (await notesNow()).length;
+  const countAsk = (await frees()).length;
   await drop([big], blank.x, blank.y);
   const ask = await m(() => map.dialogs());
   ok(ask.length === 1 && /big.bin \(51 MB\)/.test(ask[0].text) && ask[0].actions.includes('copy') && ask[0].actions.includes('skip'), `a file over 50 MB asks first (${JSON.stringify(ask)})`);
   await m(() => map.pressDialog('skip')); await page.waitForTimeout(300);
-  same((await notesNow()).length, countAsk, 'Leave out: nothing is added');
+  same((await frees()).length, countAsk, 'Leave out: nothing is added');
   ok(!('Attachments/big.bin' in (await m(() => map.vaultFiles()))), '…and nothing is copied');
   await drop([big], blank.x, blank.y);
   await m(() => map.pressDialog('copy'));
-  for (let i = 0; i < 50 && (await notesNow()).length === countAsk; i++) await page.waitForTimeout(100); // 51 MB takes a moment to read
+  for (let i = 0; i < 50 && (await frees()).length === countAsk; i++) await page.waitForTimeout(100); // 51 MB takes a moment to read
   await settle();
   ok('Attachments/big.bin' in (await m(() => map.vaultFiles())), 'Copy into vault: the file is saved');
-  same((await notesNow()).length, countAsk + 1, '…and its line goes in a new note');
+  same((await frees()).length, countAsk + 1, '…and it becomes a free file card');
 
   // ---- an .xmind map takes no attachments yet (it asks to be converted first) ----
   await m(() => map.setExtension('xmind'));
@@ -1895,14 +1895,17 @@ await part('attachments cards (desktop)', async () => {
   const song = file('song.wav', wav);
   const report = file('Report.pdf', Buffer.alloc(1.5 * 1024 * 1024, 1));
   const sheet = file('budget.xlsx', Buffer.alloc(900, 2));
+  // A note to drop on: files dropped on empty space become free file cards (F4, smoke/free-pictures.mjs), not a note.
   const blank = { x: 1000, y: 120 };
+  const [id] = await m(() => map.addNotes([{ text: 'Files', x: 700, y: 60, width: 300 }]));
+  await m(() => map.look(500, 0, 1)); await settle();
   const before = await m(() => map.noteIds());
   const view0 = await m(() => map.viewport());
 
-  // ---- four files dropped together: one note, a card each, with icon, name, type and size ----
-  await drop([clip, song, report, sheet], blank.x, blank.y);
-  const id = (await m(() => map.noteIds())).find((i) => !before.includes(i));
-  same(await m(([i]) => map.noteTextOf(i), [id]), '![[clip.mp4]]\n![[song.wav]]\n![[Report.pdf]]\n![[budget.xlsx]]', 'the note holds one plain line per file');
+  // ---- four files dropped together on a note: a card each, with icon, name, type and size ----
+  const onFiles = await m(() => map.point('note:Files'));
+  await drop([clip, song, report, sheet], onFiles.x, onFiles.y);
+  same(await m(([i]) => map.noteTextOf(i), [id]), 'Files\n![[clip.mp4]]\n![[song.wav]]\n![[Report.pdf]]\n![[budget.xlsx]]', 'the note holds one plain line per file');
   const saved = await m(() => map.vaultFiles());
   ok(['Attachments/clip.mp4', 'Attachments/song.wav', 'Attachments/Report.pdf', 'Attachments/budget.xlsx'].every((p) => p in saved), 'the files are in the attachment folder');
   await settle();
@@ -1915,11 +1918,16 @@ await part('attachments cards (desktop)', async () => {
   same(await m(() => map.overlaps()), [], 'the new note is clear of the others');
   same(await m(() => map.viewport()), view0, 'adding files does not move the view');
 
-  // One undo takes a note of cards away; the file stays in the vault (like Obsidian).
+  // A PDF dropped on empty space is a free file card, not a note; one undo takes it away and the file stays in the vault (like Obsidian).
+  const freeBefore = (await m(() => map.freePictures())).length;
   await drop([report], 1000, 740);
-  same((await m(() => map.noteIds())).length, before.length + 2, 'a PDF dropped on its own makes a second note');
+  same((await m(() => map.noteIds())).length, before.length, 'a PDF dropped on empty space makes no note');
+  same((await m(() => map.freePictures())).length, freeBefore + 1, '…a free file card');
+  await settle();
+  const dropped = (await m(() => map.freePictures())).find((f) => f.card);
+  same([dropped?.card?.icon, dropped?.card?.name, dropped?.card?.detail, dropped?.title], ['📄', 'Report 1.pdf', 'PDF · 1.5 MB', '![[Report 1.pdf]]'], '…drawn as the card of a note, its line without a size');
   await m(() => map.undo()); await settle();
-  same((await m(() => map.noteIds())).length, before.length + 1, 'one undo removes that note');
+  same((await m(() => map.freePictures())).length, freeBefore, 'one undo removes that card');
   ok('Attachments/Report 1.pdf' in (await m(() => map.vaultFiles())), '…and the file stays in the vault');
 
   // ---- a PDF card opens the file in Obsidian; the note is not edited and nothing moves ----
@@ -1950,6 +1958,7 @@ await part('attachments cards (desktop)', async () => {
   await m(() => map.select(['Central'])); // (a click on a card selects nothing; the selection is the map's)
   await page.mouse.click(movedCard.x, movedCard.y); await settle();
   const selBefore = await m(() => map.selected());
+  await m(() => map.focus()); // (the click may have landed on the player's own controls, which keep the key to themselves in this headless browser)
   await page.keyboard.press('Escape'); await settle();
   same(await m(() => map.player()), null, 'Escape closes the player');
   same(await m(() => map.selected()), selBefore, '…and that Escape does nothing else: the selection stays');
