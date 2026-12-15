@@ -116,6 +116,7 @@ export class XmindView extends FileView {
   openTags(): void { this.screen.openTags(); }
   searchSpace(): void { this.screen.searchSpace(); }
   recentre(): void { this.screen.recentre(); }
+  toggleTopBar(): void { this.screen.toggleTopBar(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
   noteSizeReport(): string { return this.screen.noteSizeReport(); }
   branchItems(): BranchItem[] | null { return this.screen.branchItems(); }

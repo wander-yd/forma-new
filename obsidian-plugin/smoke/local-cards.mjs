@@ -1156,6 +1156,8 @@ export async function localCardChecks({ part, open, same, ok }) {
     };
     // A board in a branch: let go on empty space and it floats there, as any Node does.
     await convert('A');
+    // The view is put 80 px lower first: a board at the very top of a fitted map is under the format bar at the top of the space.
+    await m(() => { const v = map.viewport(); map.look(-v.tx / v.scale, -(v.ty + 80) / v.scale, v.scale); });
     const a0 = await board('a').boundingBox();
     await slide(await bar('a'), 40, 300);
     const root = await tree();

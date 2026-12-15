@@ -1,0 +1,469 @@
+// The format bar fixed at the top of the Forma space (design top-toolbar.md, T1; OneNote's Home ribbon): undo and redo, the
+// Style box, B I U S, the highlight with its colours, lists and indents, link, table, picture and file, and at the right
+// end Recentre, Search and the fold. It floats over the top of the space and never pushes it, so opening, folding or
+// resizing it moves nothing. Desktop and tablet only (a phone has the format bar above its keyboard).
+//
+// The buttons work on whatever note editor has the keys (a note box, a board card, a Sprint subtask: all NoteEditor); with
+// none (a Node title is a plain text box, or nothing is typed) they are grey, and undo, redo, Recentre and Search still
+// work. A press on the bar never takes the focus from the text, so the caret and the selection stay where they were.
+// What each button does is note/pm/topbar.ts; the narrow-bar rule is ui/overflow.ts.
+
+import { closeHistory, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
+import type { EditorView } from 'prosemirror-view';
+import type { NoteEditor } from '../note/editor';
+import { highlightGrid } from '../note/palette';
+import { inCell, insertTable } from '../note/pm/table-tools';
+import { DROP_ORDER, STYLES, TOP_BUTTONS, TopButton, setHeading, styleLabel, topFormatAt } from '../note/pm/topbar';
+import { highlightColourAt, lastHighlight, rememberHighlight, setHighlight } from '../note/pm/selection-tools';
+import { ensureNoteStyles } from '../note/css';
+import { Fill } from '../note/fill';
+import { overflow } from '../ui/overflow';
+import { pickFiles } from '../ui/pick-files';
+import type { MapHost } from './host';
+import { iconButton, pill, stopMapEvents } from './ui';
+
+/** The part of the note editor the bar needs (the map's own, or the one a board's card lent). */
+export type TopEditor = Pick<NoteEditor, 'view' | 'openLinkBox' | 'tableBar' | 'insertLines' | 'focus' | 'watch'>;
+
+export interface TopBarDeps {
+  /** The note editor that has the keys, or none. */
+  editor(): TopEditor | null;
+  /** Files chosen with the picture and file buttons: saved as attachments, their lines come back. */
+  pastePictures(files: File[]): Promise<string[]>;
+  /** The bar was shown or folded: the other bars at the top step aside or come back, and a reveal counts the bar. */
+  changed(): void;
+}
+
+/** Remembered on this device: "off" while the bar is folded. */
+const KEY = 'forma-top-bar';
+
+/**
+ * A grey button. Not `disabled`: a press on a disabled button gets no mouse events, so the browser would take the focus
+ * from the text being typed; this one still stops the press, and does nothing.
+ */
+function off(b: HTMLButtonElement, grey: boolean): void {
+  b.classList.toggle('fn-off', grey);
+  b.setAttribute('aria-disabled', grey ? 'true' : 'false');
+}
+
+function folded(): boolean {
+  try { return localStorage.getItem(KEY) === 'off'; } catch { return false; }
+}
+
+interface Control {
+  id: string;
+  el: HTMLButtonElement;
+  label: string;
+  /** What a click does (the bar's menu "⋯" runs it too). */
+  fire(): void;
+  /** In the Style box and the colours, which have no entry in the list of format buttons. */
+  button?: TopButton;
+}
+
+export class TopBar {
+  readonly dom: HTMLElement;
+  private readonly doc: Document;
+  private readonly mid: HTMLElement;
+  private readonly menu: HTMLElement;
+  private readonly more: HTMLButtonElement;
+  private readonly undoBtn: HTMLButtonElement;
+  private readonly redoBtn: HTMLButtonElement;
+  private readonly style: HTMLButtonElement;
+  private readonly swatch: HTMLElement;
+  private readonly expand: HTMLElement;
+  /** The buttons that may be hidden when the bar is narrow, with their groups. */
+  private readonly controls: Control[] = [];
+  private readonly groups: { el: HTMLElement; ids: string[] }[] = [];
+  /** The ids hidden behind "⋯" now, and the editor the bar watches. */
+  private hidden: string[] = [];
+  private watched: TopEditor | null = null;
+  private unwatch: (() => void) | null = null;
+  private resizer: ResizeObserver | null = null;
+  private wasShown = false;
+  private anchor: HTMLElement | null = null;
+  private readonly away = (e: Event): void => {
+    if (!this.menu.hidden && !this.dom.contains(e.target as Node) && !this.menu.contains(e.target as Node)) this.closeMenu();
+  };
+
+  constructor(private readonly host: MapHost, private readonly deps: TopBarDeps) {
+    const el = host.contentEl;
+    const doc = this.doc = el.ownerDocument;
+    ensureNoteStyles(doc);
+    this.dom = doc.createElement('div');
+    this.dom.className = 'fn-top';
+    this.dom.setAttribute('role', 'toolbar');
+    this.dom.setAttribute('aria-label', 'Format');
+    this.dom.style.display = 'none';
+    stopMapEvents(this.dom);
+    // The map under the bar never sees a press on it (the wheel still pans it); the note keeps the focus.
+    this.dom.addEventListener('mousedown', (e) => e.preventDefault());
+    this.dom.addEventListener('contextmenu', (e) => e.stopPropagation());
+
+    const icon = (b: HTMLElement, name: string): void => host.platform.icon(b, name);
+    const make = (cls: string, label: string, iconName: string | null, text?: string): HTMLButtonElement => {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.tabIndex = -1;
+      b.className = `fn-top-btn ${cls}`.trim();
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      if (iconName) icon(b, iconName);
+      if (text) b.textContent = text;
+      return b;
+    };
+    const send = (c: { do: 'undo' } | { do: 'redo' } | { do: 'search' } | { do: 'recentre' }): void => { host.view.send(c); this.update(); };
+
+    // Undo and redo, left (moved from the round buttons at the top left).
+    const left = doc.createElement('div');
+    left.className = 'fn-top-grp fn-top-fixed';
+    this.undoBtn = make('', 'Undo (Ctrl+Z)', 'undo-2');
+    this.redoBtn = make('', 'Redo (Ctrl+Shift+Z)', 'redo-2');
+    this.undoBtn.addEventListener('click', () => this.history(false));
+    this.redoBtn.addEventListener('click', () => this.history(true));
+    left.append(this.undoBtn, this.redoBtn);
+
+    this.mid = doc.createElement('div');
+    this.mid.className = 'fn-top-mid';
+
+    // The Style box.
+    this.style = make('fn-top-style', 'Style', null, 'Normal');
+    this.style.dataset.top = 'style';
+    this.style.setAttribute('aria-haspopup', 'true');
+    this.style.setAttribute('aria-expanded', 'false');
+    const caret = doc.createElement('span');
+    caret.className = 'fn-top-caret';
+    caret.textContent = '▾';
+    this.style.append(caret);
+    this.style.addEventListener('click', () => { if (this.deps.editor()) this.toggleMenu(this.style, () => this.openStyles()); });
+    const styleGroup = this.group('style');
+    styleGroup.el.appendChild(this.style);
+
+    // The format buttons, in their groups; the colours arrow sits beside the highlight.
+    this.swatch = doc.createElement('span');
+    this.swatch.className = 'fn-sw';
+    let current = '';
+    let groupEl: HTMLElement | null = null;
+    for (const b of TOP_BUTTONS) {
+      if (b.group !== current) {
+        current = b.group;
+        const g = this.group(b.group);
+        groupEl = g.el;
+      }
+      const btn = make('', b.label, b.icon);
+      btn.dataset.top = b.id;
+      groupEl!.appendChild(btn);
+      this.add(current, { id: b.id, el: btn, label: b.label, button: b, fire: () => this.fire(b, btn) });
+      btn.addEventListener('click', () => this.controlFor(b.id)?.fire());
+      if (b.id === 'highlight') {
+        btn.appendChild(this.swatch);
+        const arrow = make('fn-top-arrow', 'Highlight colours', null, '▾');
+        arrow.dataset.top = 'colours';
+        arrow.setAttribute('aria-haspopup', 'true');
+        arrow.setAttribute('aria-expanded', 'false');
+        groupEl!.appendChild(arrow);
+        this.add(current, { id: 'colours', el: arrow, label: 'Highlight colours', fire: () => { if (this.watched) this.toggleMenu(arrow, () => this.openColours()); } });
+        arrow.addEventListener('click', () => this.controlFor('colours')?.fire());
+      }
+    }
+    this.more = make('fn-top-more', 'More', 'more-horizontal');
+    this.more.dataset.top = 'more';
+    this.more.setAttribute('aria-haspopup', 'true');
+    this.more.setAttribute('aria-expanded', 'false');
+    this.more.style.display = 'none';
+    this.more.addEventListener('click', () => this.toggleMenu(this.more, () => this.openMore()));
+    this.mid.append(styleGroup.el, ...this.groups.filter((g) => g.ids.length).map((g) => g.el), this.more);
+
+    // Right end: Recentre, Search (moved from the pill at the top right), fold.
+    const right = doc.createElement('div');
+    right.className = 'fn-top-grp fn-top-fixed fn-top-right';
+    const centre = make('', 'Recentre', 'locate-fixed');
+    centre.dataset.fnRecentre = '1';
+    centre.addEventListener('click', () => send({ do: 'recentre' }));
+    const find = make('', 'Search', 'search');
+    find.dataset.fnSearch = '1';
+    find.addEventListener('click', () => send({ do: 'search' }));
+    const fold = make('', 'Hide format toolbar', 'chevron-up');
+    fold.dataset.top = 'fold';
+    fold.addEventListener('click', () => this.setFolded(true));
+    right.append(centre, find, fold);
+
+    this.menu = doc.createElement('div');
+    this.menu.className = 'fn-top-menu';
+    this.menu.hidden = true;
+    this.menu.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+    this.dom.append(left, this.mid, right, this.menu);
+    el.appendChild(this.dom);
+
+    // Folded: one small button at the top right shows the bar again.
+    this.expand = pill(el, { right: '104px', top: '8px', padding: '0', display: 'none' });
+    const open = iconButton(host.platform.icon, 'chevron-down', 'Show format toolbar', () => this.setFolded(false), false);
+    open.style.width = '44px';
+    open.dataset.top = 'unfold';
+    this.expand.append(open);
+
+    doc.addEventListener('pointerdown', this.away, true);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizer = new ResizeObserver(() => { if (this.wasShown) this.fit(); });
+      this.resizer.observe(this.dom);
+    }
+    this.update();
+  }
+
+  // ------------------------------------------------------------ what the map asks
+
+  /** Is the bar there now (a desktop or tablet, with a file open, not folded)? */
+  get shown(): boolean { return this.available && !folded(); }
+
+  /** How many px at the top of the space the bar covers; 0 when it is not there. */
+  get height(): number {
+    if (!this.shown) return 0;
+    // Asked before the first update drew it (the first fit of a file): it is drawn now, its height is set by the styles.
+    if (this.dom.style.display === 'none') this.dom.style.display = 'flex';
+    return this.dom.offsetHeight;
+  }
+
+  private get available(): boolean { return !this.host.platform.isPhone && !!this.host.view.doc; }
+
+  /** The command "Show / hide format toolbar". */
+  toggle(): void { this.setFolded(!folded()); }
+
+  destroy(): void {
+    this.doc.removeEventListener('pointerdown', this.away, true);
+    this.resizer?.disconnect();
+    this.unwatch?.();
+    this.dom.remove();
+    this.expand.remove();
+  }
+
+  // ------------------------------------------------------------ building
+
+  private group(name: string): { el: HTMLElement; ids: string[] } {
+    const found = this.groups.find((g) => g.el.dataset.group === name);
+    if (found) return found;
+    const el = this.doc.createElement('div');
+    el.className = 'fn-top-grp';
+    el.dataset.group = name;
+    const g = { el, ids: [] as string[] };
+    this.groups.push(g);
+    return g;
+  }
+
+  private add(group: string, c: Control): void {
+    this.controls.push(c);
+    this.group(group).ids.push(c.id);
+  }
+
+  private controlFor(id: string): Control | undefined { return this.controls.find((c) => c.id === id); }
+
+  // ------------------------------------------------------------ what the buttons do
+
+  private setFolded(off: boolean): void {
+    try { localStorage.setItem(KEY, off ? 'off' : 'on'); } catch { /* no storage: the fold lasts until the view closes */ }
+    this.closeMenu();
+    this.update();
+    this.deps.changed();
+  }
+
+  /** Undo and redo: in the note while it is typed in (the words), else on the space (as the round buttons did). */
+  private history(again: boolean): void {
+    if ((again ? this.redoBtn : this.undoBtn).getAttribute('aria-disabled') === 'true') return;
+    const ed = this.deps.editor();
+    if (ed) {
+      const v = ed.view;
+      (again ? redo : undo)(v.state, v.dispatch);
+      v.focus();
+    } else this.host.view.send({ do: again ? 'redo' : 'undo' });
+    this.update();
+  }
+
+  private fire(b: TopButton, btn: HTMLElement): void {
+    const ed = this.deps.editor();
+    if (!ed) return;
+    this.closeMenu();
+    const v = ed.view;
+    if (b.run) {
+      b.run(v.state, v.dispatch, v);
+      // Typing right after must not undo together with the button.
+      v.dispatch(closeHistory(v.state.tr));
+      v.focus();
+    } else if (b.id === 'link') ed.openLinkBox();
+    else if (b.id === 'table') this.table(ed, btn);
+    else if (b.id === 'picture' || b.id === 'file') this.attach(ed, b.id === 'picture' ? 'photos' : 'files');
+    this.update();
+  }
+
+  /** A table at the caret, or the table's menu (colours and actions) under the button when the caret is in one. */
+  private table(ed: TopEditor, btn: HTMLElement): void {
+    const v = ed.view;
+    if (!inCell(v.state)) { insertTable(v.state, v.dispatch); v.focus(); return; }
+    if (ed.tableBar.close()) return;
+    // From the "⋯" menu the button is hidden: the menu's own button is where it opens.
+    const r = (btn.offsetParent !== null ? btn : this.more).getBoundingClientRect();
+    ed.tableBar.openContext(r.left, r.bottom + 4);
+  }
+
+  /** What is chosen is saved as attachments and their lines go in at the caret, as a pasted screenshot does. */
+  private attach(ed: TopEditor, kind: 'photos' | 'files'): void {
+    void pickFiles(this.doc, kind)
+      .then((files) => (files.length > 0 ? this.deps.pastePictures(files) : []))
+      .then((lines) => {
+        if (lines.length === 0) return;
+        if (this.deps.editor() !== ed) { this.host.platform.notice('The note closed before the files were added. They are saved in the attachment folder.'); return; }
+        ed.insertLines(lines.join('\n'));
+        ed.focus();
+      })
+      .catch((e) => this.host.platform.notice(`Could not add files: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  // ------------------------------------------------------------ menus
+
+  private toggleMenu(anchor: HTMLElement, open: () => void): void {
+    const was = !this.menu.hidden && this.anchor === anchor;
+    this.closeMenu();
+    if (was) return;
+    this.anchor = anchor;
+    this.menu.replaceChildren();
+    open();
+    this.menu.hidden = false;
+    anchor.setAttribute('aria-expanded', 'true');
+    // Under its button, kept inside the bar's width.
+    const bar = this.dom.getBoundingClientRect();
+    const a = anchor.getBoundingClientRect();
+    this.menu.style.left = `${Math.max(4, Math.min(a.left - bar.left, bar.width - this.menu.offsetWidth - 4))}px`;
+  }
+
+  /** Closes the open menu; true if one was open. */
+  closeMenu(): boolean {
+    const was = !this.menu.hidden;
+    this.menu.hidden = true;
+    this.menu.replaceChildren();
+    this.anchor?.setAttribute('aria-expanded', 'false');
+    this.anchor = null;
+    return was;
+  }
+
+  private openStyles(): void {
+    const ed = this.deps.editor();
+    const now = ed ? topFormatAt(ed.view.state).heading : 0;
+    for (const s of STYLES) {
+      const b = this.doc.createElement('button');
+      b.type = 'button';
+      b.tabIndex = -1;
+      b.className = s.level === now ? 'fn-top-item fn-on' : 'fn-top-item';
+      b.textContent = s.label;
+      b.dataset.level = String(s.level);
+      b.addEventListener('click', () => {
+        this.closeMenu();
+        if (!ed) return;
+        const v = ed.view;
+        setHeading(s.level)(v.state, v.dispatch, v);
+        v.dispatch(closeHistory(v.state.tr));
+        v.focus();
+        this.update();
+      });
+      this.menu.appendChild(b);
+    }
+  }
+
+  private openColours(): void {
+    const ed = this.deps.editor();
+    if (!ed) return;
+    const v = ed.view;
+    this.menu.appendChild(highlightGrid(this.doc, highlightColourAt(v.state), (f: Fill | null) => {
+      if (f) rememberHighlight(f);
+      setHighlight(f)(v.state, v.dispatch, v);
+      v.dispatch(closeHistory(v.state.tr));
+      this.closeMenu();
+      v.focus();
+      this.update();
+    }));
+  }
+
+  /** The buttons that did not fit, as a list of names. */
+  private openMore(): void {
+    const ed = this.deps.editor();
+    for (const id of this.hidden) {
+      const c = this.controlFor(id);
+      if (!c || id === 'colours') continue;
+      const b = this.doc.createElement('button');
+      b.type = 'button';
+      b.tabIndex = -1;
+      b.className = c.el.classList.contains('fn-on') ? 'fn-top-item fn-on' : 'fn-top-item';
+      b.textContent = c.label;
+      b.disabled = !ed; // (a menu item: the menu is closed when no note is typed in)
+      b.addEventListener('click', () => { this.closeMenu(); c.fire(); });
+      this.menu.appendChild(b);
+    }
+  }
+
+  // ------------------------------------------------------------ showing, lighting, fitting
+
+  /** Shows or hides the bar, follows the editor that has the keys, and lights the buttons for the caret. */
+  update(): void {
+    const shown = this.shown;
+    this.dom.style.display = shown ? 'flex' : 'none';
+    this.expand.style.display = this.available && !shown ? 'flex' : 'none';
+    if (!shown) {
+      this.watch(null);
+      this.closeMenu();
+      this.wasShown = false;
+      return;
+    }
+    if (!this.wasShown) { this.wasShown = true; this.fit(); }
+    const ed = this.deps.editor();
+    this.watch(ed);
+    const v: EditorView | null = ed?.view ?? null;
+    const f = v ? topFormatAt(v.state) : null;
+    for (const c of this.controls) {
+      off(c.el, !v);
+      const on = !!(f && c.button?.on?.(f));
+      c.el.classList.toggle('fn-on', on);
+      if (c.button?.on) c.el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    // The Style box shows the line's style; the highlight shows the colour its next click gives (or the words' own).
+    off(this.style, !v);
+    const label = f ? styleLabel(f.heading) : 'Normal';
+    const text = this.style.firstChild;
+    if (text && text.nodeType === 3) text.textContent = label; else this.style.prepend(label);
+    const colour = v ? (highlightColourAt(v.state) ?? lastHighlight() ?? 'yellow') : (lastHighlight() ?? 'yellow');
+    this.swatch.dataset.fill = colour;
+    off(this.undoBtn, v ? undoDepth(v.state) === 0 : !this.host.view.canUndo);
+    off(this.redoBtn, v ? redoDepth(v.state) === 0 : !this.host.view.canRedo);
+    if (!v) this.closeMenu();
+  }
+
+  private watch(ed: TopEditor | null): void {
+    if (ed === this.watched) return;
+    this.unwatch?.();
+    this.watched = ed;
+    this.unwatch = ed ? ed.watch(() => this.update()) : null;
+  }
+
+  /** Hides the buttons that do not fit, the least needed first, behind "⋯". Never wraps to a second row. */
+  private fit(): void {
+    const bar = this.mid;
+    if (!bar.clientWidth) return;
+    for (const c of this.controls) c.el.style.display = '';
+    for (const g of this.groups) g.el.style.display = '';
+    this.more.style.display = 'flex';
+    const moreWidth = this.more.offsetWidth;
+    this.more.style.display = 'none';
+    const items = this.controls.map((c) => ({ id: c.id, w: c.el.offsetWidth }));
+    // What is not a button (gaps, the lines between groups) is taken off the room.
+    const overhead = bar.scrollWidth - items.reduce((sum, i) => sum + i.w, 0);
+    let hidden = overflow(items, bar.clientWidth - Math.max(0, overhead), moreWidth, DROP_ORDER);
+    const apply = (): void => {
+      for (const c of this.controls) c.el.style.display = hidden.includes(c.id) ? 'none' : '';
+      for (const g of this.groups) g.el.style.display = g.ids.length > 0 && g.ids.every((id) => hidden.includes(id)) ? 'none' : '';
+      this.more.style.display = hidden.length ? 'flex' : 'none';
+    };
+    apply();
+    // The lines between groups were only estimated: take more away while it still overflows.
+    for (const id of DROP_ORDER) {
+      if (bar.scrollWidth <= bar.clientWidth + 1) break;
+      if (!hidden.includes(id)) { hidden = [...hidden, id]; apply(); }
+    }
+    this.hidden = hidden;
+    if (!this.menu.hidden) this.closeMenu();
+  }
+}

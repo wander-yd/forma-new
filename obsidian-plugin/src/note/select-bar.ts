@@ -7,7 +7,8 @@
 import { closeHistory } from 'prosemirror-history';
 import { toggleMark } from 'prosemirror-commands';
 import { EditorView } from 'prosemirror-view';
-import { FILLS, Fill, fillLabel, isFill } from './fill';
+import { Fill, isFill } from './fill';
+import { highlightGrid } from './palette';
 import { FORMAT_BUTTONS, formatAt, markAt } from './pm/format';
 import { marks } from './pm/schema';
 import { barWanted, clearFormat, highlightButton, highlightColourAt, highlightValueAt, lastHighlight, rememberHighlight, setHighlight } from './pm/selection-tools';
@@ -18,6 +19,8 @@ const TIP_MORE = 'Highlight colours';
 export class SelectionBar {
   readonly dom: HTMLElement;
   private host: HTMLElement | null = null;
+  /** Px at the top of the pane that the bar at the top of the space covers: the bar never goes under it. */
+  private inset = 0;
   /** The mouse button is down in the note: the selection is still being made, the bar waits. */
   private dragging = false;
   /** Tab just moved the caret (into a table cell, which selects the cell's words): not a choice of words, no bar until something else is done. */
@@ -122,32 +125,13 @@ export class SelectionBar {
     const doc = this.dom.ownerDocument;
     const now = highlightColourAt(this.view.state);
     this.palette.replaceChildren();
-    const grid = doc.createElement('div');
-    grid.className = 'fn-palette';
     const pick = (f: Fill | null): void => {
       if (f) rememberHighlight(f);
       setHighlight(f)(this.view.state, this.view.dispatch, this.view);
       this.closePalette();
       this.done();
     };
-    for (const f of FILLS) {
-      const b = doc.createElement('button');
-      b.type = 'button';
-      b.tabIndex = -1;
-      b.className = f === now ? 'fn-sw fn-on' : 'fn-sw';
-      b.dataset.fill = f;
-      b.title = fillLabel(f);
-      b.setAttribute('aria-label', fillLabel(f));
-      b.addEventListener('click', () => pick(f));
-      grid.appendChild(b);
-    }
-    const none = doc.createElement('button');
-    none.type = 'button';
-    none.tabIndex = -1;
-    none.className = 'fn-none';
-    none.textContent = 'No colour';
-    none.addEventListener('click', () => pick(null));
-    grid.appendChild(none);
+    const grid = highlightGrid(doc, now, pick);
     this.palette.appendChild(grid);
     this.palette.hidden = false;
     this.more.setAttribute('aria-expanded', 'true');
@@ -166,9 +150,10 @@ export class SelectionBar {
     return was;
   }
 
-  /** The pane the bar lives in (the map's), set by the map each time the note is placed. */
-  place(host: HTMLElement): void {
+  /** The pane the bar lives in (the map's), set by the map each time the note is placed. [inset]: px at its top the format bar covers. */
+  place(host: HTMLElement, inset = 0): void {
     this.host = host;
+    this.inset = inset;
     if (this.dom.parentElement !== host) host.appendChild(this.dom);
     this.update();
   }
@@ -185,11 +170,12 @@ export class SelectionBar {
       const a = view.coordsAtPos(from, 1);
       const b = view.coordsAtPos(to, -1);
       const at = host.getBoundingClientRect();
+      // The pane below the format bar is the pane as far as the placing goes.
       box = {
         left: Math.min(a.left, b.left) - at.left,
         right: Math.max(a.right, b.right) - at.left,
-        top: Math.min(a.top, b.top) - at.top,
-        bottom: Math.max(a.bottom, b.bottom) - at.top,
+        top: Math.min(a.top, b.top) - at.top - this.inset,
+        bottom: Math.max(a.bottom, b.bottom) - at.top - this.inset,
         oneLine: Math.abs(a.top - b.top) < 4,
       };
       if (!box.oneLine) box.left = a.left - at.left;
@@ -197,7 +183,7 @@ export class SelectionBar {
       return this.hide(); // the words are not drawn (yet)
     }
     // The words are scrolled out of the pane: no bar at the edge pointing at nothing.
-    if (box.bottom < 0 || box.top > host.clientHeight) return this.hide();
+    if (box.bottom < 0 || box.top > host.clientHeight - this.inset) return this.hide();
     this.dom.hidden = false;
     // The words changed (the arrow keys moved the selection): the colours were for the old ones.
     const { from, to } = view.state.selection;
@@ -217,10 +203,10 @@ export class SelectionBar {
     // In the pane's own coordinates, like the box.
     let avoid: Rect | null = null;
     const other = this.avoid?.();
-    if (other && other.parentElement === host && !other.hidden) avoid = { left: other.offsetLeft, right: other.offsetLeft + other.offsetWidth, top: other.offsetTop, bottom: other.offsetTop + other.offsetHeight };
-    const p = barPosition(box, { w: this.dom.offsetWidth, h: this.dom.offsetHeight }, { w: host.clientWidth, h: host.clientHeight }, avoid);
+    if (other && other.parentElement === host && !other.hidden) avoid = { left: other.offsetLeft, right: other.offsetLeft + other.offsetWidth, top: other.offsetTop - this.inset, bottom: other.offsetTop + other.offsetHeight - this.inset };
+    const p = barPosition(box, { w: this.dom.offsetWidth, h: this.dom.offsetHeight }, { w: host.clientWidth, h: host.clientHeight - this.inset }, avoid);
     this.dom.style.left = `${p.left}px`;
-    this.dom.style.top = `${p.top}px`;
+    this.dom.style.top = `${p.top + this.inset}px`;
   }
 
   private hide(): void {

@@ -631,10 +631,12 @@ const map = {
   },
   /** The undo / redo buttons, when shown: [undo enabled, redo enabled]. */
   undoButtons(): boolean[] | null {
-    const u = v.contentEl.querySelector('button[aria-label^="Undo"]') as HTMLButtonElement;
-    if (!shown(u.parentElement as HTMLElement)) return null;
-    const r = v.contentEl.querySelector('button[aria-label^="Redo"]') as HTMLButtonElement;
-    return [!u.disabled, !r.disabled];
+    // The ones on screen: the bar at the top of the space has its own (grey is aria-disabled, not disabled), the round ones are for a phone.
+    const on = (prefix: string): HTMLButtonElement | undefined => [...v.contentEl.querySelectorAll<HTMLButtonElement>(`button[aria-label^="${prefix}"]`)].find((b) => b.offsetParent !== null);
+    const u = on('Undo'), r = on('Redo');
+    if (!u || !r) return null;
+    const enabled = (b: HTMLButtonElement): boolean => !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+    return [enabled(u), enabled(r)];
   },
   /** The bottom add bar's buttons: visible and enabled. */
   addBar(): boolean[] | null {

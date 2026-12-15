@@ -1,0 +1,215 @@
+// The format bar fixed at the top of the space (design top-toolbar.md, T1): real mouse and keys on the desktop map. It
+// floats over the top of the space (nothing moves when it shows, folds or narrows), its buttons act on the note being
+// typed in without taking the focus from it, and they are grey when no note is typed in.
+export async function topBarChecks({ part, open, ok, same }) {
+  const bar = (page) => page.locator('.fn-top');
+  const btn = (page, id) => page.locator(`.fn-top [data-top="${id}"]`);
+  const box = (page, id) => btn(page, id).boundingBox();
+  const isOff = async (page, id) => (await btn(page, id).getAttribute('aria-disabled')) === 'true';
+  const click = async (page, id) => { const b = await box(page, id); if (!b) throw new Error(`no visible button ${id}`); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
+  const lit = (page) => page.evaluate(() => [...document.querySelectorAll('.fn-top .fn-top-btn.fn-on')].map((b) => b.dataset.top));
+  const focused = (page) => page.evaluate(() => document.activeElement?.classList.contains('fn-editor') ?? false);
+  const selected = (page) => page.evaluate(() => String(getSelection()));
+  const word = (page, w) => page.evaluate((w) => {
+    const walker = document.createTreeWalker(document.querySelector('.fn-editor'), NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = n.textContent.indexOf(w);
+      if (i < 0) continue;
+      const r = document.createRange();
+      r.setStart(n, i); r.setEnd(n, i + w.length);
+      const b = r.getBoundingClientRect();
+      return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };
+    }
+    return null;
+  }, w);
+
+  await part('format bar at the top of the space (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    const typed = async () => (await m(() => map.editing())) ?? '(no editor)';
+    const [id] = await m(() => map.addNotes([{ text: 'alpha beta gamma\n\nsecond line here', x: 600, y: -200 }]));
+    await m(() => map.look(400, -300, 1.5));
+    await settle();
+
+    // Always there, over the top of the space, full width; the round undo and search buttons step aside for its own.
+    const b = await bar(page).boundingBox();
+    ok(b && b.y === 0 && b.height >= 40 && b.width >= 1000, `the bar is at the top, full width (${JSON.stringify(b)})`);
+    same(await page.evaluate(() => [...document.querySelectorAll('button')].filter((x) => x.getAttribute('aria-label') === 'Search' && x.offsetParent !== null).length), 1, 'one search button on screen, in the bar');
+    same(await page.evaluate(() => !!document.querySelector('.fn-top [data-fn-search]')), true, 'and it is the bar\'s');
+    // Grey while nothing is typed in.
+    same(await isOff(page, 'bold'), true, 'bold is grey when no note is typed in');
+    same(await isOff(page, 'style'), true, 'so is the Style box');
+    same(await isOff(page, 'fold'), false, 'the fold is not');
+    const before = await m(() => map.viewport());
+
+    // Click into the note: the buttons wake up, nothing moves.
+    const at = await m(([i]) => { const g = document.querySelector(`g[data-id="${i}"] .fn-note p`).getBoundingClientRect(); return { x: g.left + 3, y: g.top + g.height / 2 }; }, [id]);
+    await page.mouse.click(at.x, at.y); await settle();
+    same(await isOff(page, 'bold'), false, 'bold works while a note is typed in');
+    const typing = await m(() => map.viewport());
+
+    // B on selected words: the words are bold, the caret and the selection stay, the note keeps the focus.
+    let w = await word(page, 'beta');
+    if (!w) throw new Error('no word beta');
+    await page.mouse.dblclick(w.x, w.y); await settle();
+    same(await selected(page), 'beta', 'a double-click selects the word');
+    await click(page, 'bold'); await settle();
+    ok((await typed()).includes('alpha **beta** gamma'), `B makes the words bold (${await typed()})`);
+    same(await selected(page), 'beta', 'the words are still selected');
+    same(await focused(page), true, 'the note still has the focus');
+    ok((await lit(page)).includes('bold'), 'B is lit for bold words');
+    await click(page, 'bold'); await settle();
+    ok((await typed()).includes('alpha beta gamma'), 'B again takes it off');
+    ok(!(await lit(page)).includes('bold'), 'and B goes out');
+
+    // Underline and strikethrough.
+    await click(page, 'underline'); await settle();
+    ok((await typed()).includes('<u>beta</u>'), `U underlines (${await typed()})`);
+    await click(page, 'underline'); await settle();
+    await click(page, 'strike'); await settle();
+    ok((await typed()).includes('~~beta~~'), `S strikes through (${await typed()})`);
+    await click(page, 'strike'); await settle();
+
+    // The colours: the arrow opens the palette, a swatch colours the words; 🖍 then takes it off again.
+    await click(page, 'colours'); await settle();
+    same(await page.locator('.fn-top-menu:visible .fn-sw').count(), 8, 'the palette has the eight colours');
+    await page.locator('.fn-top-menu .fn-sw[data-fill="red"]').click(); await settle();
+    ok((await typed()).includes('<mark class="hl-red">beta</mark>'), `a colour is picked (${await typed()})`);
+    same(await page.locator('.fn-top-menu:visible').count(), 0, 'the palette closes');
+    same(await focused(page), true, 'the note keeps the focus after the palette');
+    await click(page, 'highlight'); await settle();
+    ok(!(await typed()).includes('<mark'), 'the highlight button takes the colour off the highlighted words');
+    await click(page, 'highlight'); await settle();
+    ok((await typed()).includes('<mark class="hl-red">beta</mark>'), 'and puts the last colour (red) back');
+    await click(page, 'clear'); await settle();
+    ok(!(await typed()).includes('<mark'), 'A✕ clears the formatting');
+
+    // The Style box: sets the line's style (it does not toggle), shows it, and the line keeps its words.
+    await click(page, 'style'); await settle();
+    same(await page.locator('.fn-top-item').allTextContents(), ['Normal', 'Heading 1', 'Heading 2', 'Heading 3'], 'the Style box lists the styles');
+    await page.locator('.fn-top-item[data-level="2"]').click(); await settle();
+    ok((await typed()).startsWith('## alpha'), `Heading 2 (${await typed()})`);
+    same((await btn(page, 'style').textContent()).trim(), 'Heading 2▾', 'the box shows Heading 2');
+    await click(page, 'style'); await page.locator('.fn-top-item[data-level="2"]').click(); await settle();
+    ok((await typed()).startsWith('## alpha'), 'Heading 2 picked twice stays Heading 2');
+    await click(page, 'style'); await page.locator('.fn-top-item[data-level="0"]').click(); await settle();
+    ok((await typed()).startsWith('alpha'), 'Normal takes the heading off');
+
+    // Lists, then one undo takes back only the list (a button is one step).
+    await click(page, 'bullet'); await settle();
+    ok((await typed()).startsWith('- alpha'), `bullets (${await typed()})`);
+    ok((await lit(page)).includes('bullet'), 'the bullets button is lit on a bullet line');
+    await page.locator('.fn-top').getByRole('button', { name: 'Undo (Ctrl+Z)' }).click(); await settle();
+    ok(!(await typed()).startsWith('- alpha'), `undo takes the list back (${await typed()})`);
+    same(await focused(page), true, 'undo keeps the focus in the note');
+    await page.locator('.fn-top').getByRole('button', { name: 'Redo (Ctrl+Shift+Z)' }).click(); await settle();
+    ok((await typed()).startsWith('- alpha'), 'redo brings it back');
+
+    // Nothing moved the space.
+    same(await m(() => map.viewport()), typing, 'the buttons did not move the space');
+
+    // Fold: the bar goes, a small button shows it again, nothing moves; the note is still typed in.
+    await click(page, 'fold'); await settle();
+    same(await bar(page).isVisible(), false, 'the fold hides the bar');
+    same(await page.locator('[data-top="unfold"]').isVisible(), true, 'and a button to show it is at the top right');
+    same(await m(() => map.viewport()), typing, 'folding moves nothing');
+    same(await focused(page), true, 'the note keeps the focus when the bar folds');
+    const unfold = await page.locator('[data-top="unfold"]').boundingBox();
+    await page.mouse.click(unfold.x + unfold.width / 2, unfold.y + unfold.height / 2); await settle();
+    same(await bar(page).isVisible(), true, 'it shows again');
+    same(await m(() => map.viewport()), typing, 'showing moves nothing');
+
+    // A narrow window: the buttons that do not fit go behind ⋯, the bar stays one row, nothing moves.
+    const h = (await bar(page).boundingBox()).height;
+    await page.setViewportSize({ width: 560, height: 800 }); await settle();
+    const narrow = await page.evaluate(() => {
+      const t = document.querySelector('.fn-top'), mid = document.querySelector('.fn-top-mid');
+      const vis = (id) => { const e = document.querySelector(`.fn-top [data-top="${id}"]`); return !!e && e.offsetParent !== null; };
+      return { h: t.getBoundingClientRect().height, fits: mid.scrollWidth <= mid.clientWidth + 1, more: vis('more'), file: vis('file'), bold: vis('bold'), search: !!document.querySelector('.fn-top [data-fn-search]') };
+    });
+    same(narrow.h, h, 'the bar is the same height when narrow (one row)');
+    same(narrow.fits, true, 'what stays fits');
+    same([narrow.more, narrow.file, narrow.bold, narrow.search], [true, false, true, true], 'the file button is behind ⋯, B stays');
+    await click(page, 'more'); await settle();
+    ok((await page.locator('.fn-top-item').allTextContents()).includes('File'), 'the ⋯ menu lists the hidden File button');
+    await page.keyboard.press('Escape'); await settle();
+    await page.setViewportSize({ width: 1200, height: 800 }); await settle();
+    same(await page.evaluate(() => { const e = document.querySelector('.fn-top [data-top="file"]'); return !!e && e.offsetParent !== null; }), true, 'wide again: the file button is back');
+    await page.close();
+  });
+
+  await part('format bar at the top: a Node title and Escape (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => { map.addFloating([{ id: 'pin', title: 'Pin', position: { x: 300, y: 200 } }]); });
+    await settle();
+    const p = await m(() => map.point('Pin'));
+    await page.mouse.dblclick(p.x, p.y); await settle();
+    same(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA', 'a Node title is a plain text box');
+    same(await isOff(page, 'bold'), true, 'the format buttons are grey while a title is typed');
+    // A press on a grey button does not take the focus from the title.
+    const b = await box(page, 'bold');
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await settle();
+    same(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA', 'a press on the bar keeps the title being typed');
+    await page.keyboard.press('Escape'); await settle();
+    await page.close();
+  });
+
+  await part('format bar at the top: a card of a board (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => {
+      map.addFloating([{ id: 'project', title: 'Research Project', position: { x: 1800, y: 1000 }, children: { attached: [
+        { id: 'read', title: 'Read papers' }, { id: 'write', title: 'Writing' },
+      ] } }]);
+      map.look(1200, 600, 1);
+    });
+    const p = await at('Research Project');
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await m(() => map.pick(['Turn into Kanban']));
+    await settle();
+    await page.locator('[data-task="read"]').dblclick(); await settle();
+    same(await page.locator('.fk-editor').count(), 1, 'a double-click opens the card editor');
+    same(await isOff(page, 'bold'), false, 'the bar works on a card too');
+    await page.keyboard.press('Control+a');
+    await click(page, 'bold'); await settle();
+    same(await page.locator('.fk-editor strong').allTextContents(), ['Read papers'], 'B makes the card\'s words bold');
+    same(await page.locator('.fk-editor').count(), 1, 'the card editor is still open');
+    await page.keyboard.press('Escape'); await settle();
+    same(await isOff(page, 'bold'), true, 'the buttons go grey when the card closes');
+    await page.close();
+  });
+
+  await part('format bar at the top: the caret is not left under it (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    const [id] = await m(() => map.addNotes([{ text: 'first\nsecond\nthird\nfourth\nfifth', x: 600, y: 0 }]));
+    // The note's top is just under the top of the view: its first line is under the bar.
+    await m(() => map.look(580, -12, 1));
+    await settle();
+    const line = (n) => page.evaluate(([i, k]) => { const p = document.querySelectorAll(`g[data-id="${i}"] .fn-note p`)[k]; const r = p.getBoundingClientRect(); return { x: r.left + 3, y: r.top + r.height / 2 }; }, [id, n]);
+    const l4 = await line(3);
+    await page.mouse.click(l4.x, l4.y); await settle();
+    same(await page.locator('.fn-editor').count(), 1, 'the note is open');
+    const bottom = (await bar(page).boundingBox()).height;
+    const top = () => page.evaluate(() => document.querySelector('.fn-editor p').getBoundingClientRect().top);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
+    await page.keyboard.type('x'); await settle();
+    ok((await top()) >= bottom - 1, `the caret's line is brought out from under the bar (top ${await top()}, bar ${bottom})`);
+    // The small bar beside selected words and the Table button keep below it too, wherever the words are.
+    const w = await word(page, 'second');
+    await page.mouse.dblclick(w.x, w.y); await settle();
+    const small = await page.evaluate(() => { const s = document.querySelector('.fn-sel-bar'); if (!s || s.hidden) return null; return s.getBoundingClientRect().top; });
+    ok(small !== null && small >= bottom - 1, `the small bar is not under the top bar (top ${small}, bar ${bottom})`);
+    const table = await page.evaluate(() => document.querySelector('.fn-table-bar').getBoundingClientRect().top);
+    ok(table >= bottom - 1, `the Table button is not under the top bar (top ${table}, bar ${bottom})`);
+    await page.close();
+  });
+
+  await part('format bar at the top (phone)', async () => {
+    const { page } = await open(true);
+    await page.waitForTimeout(100);
+    same(await page.locator('.fn-top:visible').count(), 0, 'a phone has no bar at the top (its keyboard has one)');
+    await page.close();
+  });
+}

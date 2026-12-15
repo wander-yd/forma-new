@@ -43,6 +43,8 @@ export interface RevealTarget {
   typing: boolean;
   /** Px at the bottom of the view that something covers (the buttons while typing). */
   below?: number;
+  /** Px at the top of the view that something covers (the format bar fixed there while typing). */
+  above?: number;
 }
 
 /** A reveal that happens in a moment, if it is still wanted then. */
@@ -88,17 +90,18 @@ export function fitPan(content: Rect | null, view: Size, pad = 24, max = 1.5): P
  * area is the view minus a margin of max(20 px, 5%); the least move that fits the rectangle inside, or its middle to
  * the middle when it does not fit. While [typing], [below] px at the bottom are covered, and the margin applies only
  * on an axis the rectangle is cut off on: a keyboard covering the bottom must not pull a visible first column
- * sideways. Less than a pixel is no move.
+ * sideways. [above] px at the top are covered the same way (the bar fixed there): the margin there is at least that.
+ * Less than a pixel is no move.
  */
-export function revealShift(r: Rect, view: Size, typing: boolean, below = 0): Point {
+export function revealShift(r: Rect, view: Size, typing: boolean, below = 0, above = 0): Point {
   const none = { x: 0, y: 0 };
   const W = view.w, H = view.h;
   if (!W || !H) return none;
   const usableH = H - below;
   if (usableH <= 0) return none;
   const mx = typing && r.x >= 0 && r.x + r.w <= W ? 0 : Math.max(20, 0.05 * W);
-  const my = typing && r.y >= 0 && r.y + r.h <= usableH ? 0 : Math.max(20, 0.05 * H);
-  const top = my, left = mx, right = W - mx, bottom = usableH - my;
+  const my = typing && r.y >= above && r.y + r.h <= usableH ? 0 : Math.max(20, 0.05 * H);
+  const top = Math.max(my, above), left = mx, right = W - mx, bottom = usableH - my;
   let dx = 0, dy = 0;
   if (r.w <= right - left && r.h <= bottom - top) {
     if (r.x < left) dx = left - r.x;
@@ -276,7 +279,7 @@ export class Viewport {
    */
   reveal(reason: RevealReason, target: RevealTarget | null): boolean {
     if (!MOVES[reason] || !target) return false;
-    const d = revealShift(target.rect, this.host.size(), target.typing, target.below ?? 0);
+    const d = revealShift(target.rect, this.host.size(), target.typing, target.below ?? 0, target.above ?? 0);
     if (d.x === 0 && d.y === 0) return false;
     this.at.tx += d.x;
     this.at.ty += d.y;

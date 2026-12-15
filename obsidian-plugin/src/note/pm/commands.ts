@@ -318,6 +318,28 @@ export function toggleHeading(level: number): Command {
   };
 }
 
+/**
+ * The Style box at the top of the space: the lines become heading [level] (1 to 3), or body text for 0 (a heading only:
+ * a list line stays as it is). It sets the style, where Ctrl+Alt+1-3 toggle it.
+ */
+export function setHeading(level: number): Command {
+  return (state, dispatch) => {
+    const lines = selectedLines(state);
+    if (!lines.length) return false;
+    if (dispatch) {
+      const tr = state.tr;
+      for (const l of lines) {
+        const n = l.node;
+        if (level === 0) {
+          if (n.type === nodes.heading) reshape(tr, l.pos, nodes.paragraph, { depth: 0, src: null });
+        } else if (!(n.type === nodes.heading && n.attrs.level === level)) reshape(tr, l.pos, nodes.heading, { level, src: null });
+      }
+      dispatch(step(tr).scrollIntoView());
+    }
+    return true;
+  };
+}
+
 // ------------------------------------------------------------------ links
 
 /** The range of the link around [pos] (the run of text with that one link that holds pos), or null. */
