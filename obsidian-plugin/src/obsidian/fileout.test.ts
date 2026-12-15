@@ -21,7 +21,7 @@ const files = (n = 3) => ({ readBytes: async () => new Uint8Array(n) }) as never
   const win = obsidianFileOut(app() as never, files(), false, node);
   assert.deepEqual(win.caps, { copy: true, reveal: true, open: true, share: false });
   assert.equal(await win.copyFile('Clips/a b.mp4'), true);
-  assert.deepEqual(ran, [['powershell.exe', 5, 'C:\\Vault\\Clips/a b.mp4']]);
+  assert.deepEqual(ran, [['powershell.exe', 5, 'C:\\Vault\\Clips\\a b.mp4']]);
   execError = new Error('exit 2');
   assert.equal(await win.copyFile('Clips/a.mp4'), false, 'PowerShell failed: not copied');
   execError = null;

@@ -1050,8 +1050,6 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
-  // A picture written among the words of a Node's title (text![[pic.png|200x100]]) is drawn as a picture under the words
-  // when the Node is not being typed in; the symbols show only while typing.
   // Getting a file out to other apps: a file card's menu has Copy file (Windows), Show in folder and Open in default app on a
   // desktop and Share on a phone. The page's Electron (require) and share are stand-ins that write down what they were asked.
   const desktopApp = () => {
@@ -1075,7 +1073,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     const titles = await rightClick(vid);
     same(titles.slice(titles.indexOf('Open in Obsidian'), titles.indexOf('Open in Obsidian') + 4), ['Open in Obsidian', 'Copy file', 'Show in folder', 'Open in default app'], 'a video card: the three items after Open in Obsidian');
     await m(() => map.pick(['Copy file'])); await settle();
-    same(await out(), [['copy', 'powershell.exe', '/vault/Attachments/clip.mp4', true]], 'Copy file runs PowerShell (single-threaded) with the file\'s full path');
+    same(await out(), [['copy', 'powershell.exe', '\\vault\\Attachments\\clip.mp4', true]], 'Copy file runs PowerShell (single-threaded) with the file\'s full path, Windows slashes');
     ok((await m(() => map.notices())).includes('Forma: file copied.'), 'and says it copied');
     await rightClick(vid);
     await m(() => map.pick(['Show in folder'])); await settle();
@@ -1125,6 +1123,8 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await none.page.close();
   });
 
+  // A picture written among the words of a Node's title (text![[pic.png|200x100]]) is drawn as a picture under the words
+  // when the Node is not being typed in; the symbols show only while typing.
   await part('pictures among the words of a Node title (desktop)', async () => {
     const ctx = await open(false);
     const { page, m } = ctx;

@@ -43,7 +43,8 @@ const COPY_SCRIPT = [
 /** The PowerShell call that copies the file at absolute [path] (what Explorer's Copy does), or null when [os] is not Windows. */
 export function copyFileCommand(path: string, os: string): CopyCommand | null {
   if (os !== 'win32') return null;
-  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-STA', '-Command', COPY_SCRIPT], env: { FORMA_COPY_FILE: path } };
+  // (a path with both kinds of slash is what the app can hand over: the clipboard keeps it as written, so Windows' own kind goes in)
+  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-STA', '-Command', COPY_SCRIPT], env: { FORMA_COPY_FILE: path.replace(/\//g, '\\') } };
 }
 
 const TYPES: Record<string, string> = {

@@ -120,6 +120,8 @@ export class FreeFiles implements SpaceObject {
   /** The resize that is running: the rectangle it shows now, so a draw in the middle of it shows the same. */
   private live: { id: string; rect: Rect; crop: Crop } | null = null;
   private stop: (() => void) | null = null;
+  /** Copy file is running (one at a time). */
+  private copying = false;
   private lastPress: { id: string; at: Handle; t: number } | null = null;
   /** The picture whose crop mode is on (a phone: Crop in the ⋮ menu); the bars and Done show on it until Done. */
   private cropping: string | null = null;
@@ -597,7 +599,8 @@ export class FreeFiles implements SpaceObject {
   /** The items that take file [id] out of Forma, for its menu: only a file card gets them, and only what this device can do. */
   private outItems(id: string): FileOutItems | undefined {
     const target = this.targetOf(id);
-    return this.s.out && target ? fileOutMenu(this.s.out.caps, target) : undefined;
+    // (one card only: with several selected the items would act on one of them)
+    return this.s.out && target && this.s.host.selectedIds.length <= 1 ? fileOutMenu(this.s.out.caps, target) : undefined;
   }
 
   /**
@@ -610,13 +613,20 @@ export class FreeFiles implements SpaceObject {
     const out = this.s.out;
     if (!target || !path) { this.s.notice('Forma: the file is not in the vault.'); return; }
     if (!out) return;
-    if (key === 'copy-file') this.s.notice((await out.copyFile(path)) ? 'Forma: file copied.' : 'Forma: could not copy the file.');
+    if (key === 'copy-file') {
+      if (this.copying) return; // (PowerShell takes a moment to start: a second click waits for the first)
+      this.copying = true;
+      this.s.notice('Forma: copying the file…');
+      const ok = await out.copyFile(path).finally(() => { this.copying = false; });
+      this.s.notice(ok ? 'Forma: file copied.' : 'Forma: could not copy the file. Windows may be blocking PowerShell.');
+    }
     else if (key === 'show-folder') { if (!(await out.reveal(path))) this.s.notice('Forma: could not show the file in its folder.'); }
     else if (key === 'open-default') { if (!(await out.openDefault(path))) this.s.notice('Forma: could not open the file.'); }
     else {
       const done = await out.share(path);
       if (done === 'shared' || done === 'cancelled') return;
-      this.s.notice(done === 'toobig' ? 'Forma: the file is too big to share from here. Opened in Obsidian.' : 'Forma: this phone cannot share it from here. Opened in Obsidian.');
+      this.s.notice(done === 'toobig' ? 'Forma: the file is too big to share from here. Opened in Obsidian.'
+        : done === 'failed' ? 'Forma: could not share the file. Opened in Obsidian.' : 'Forma: this phone cannot share it from here. Opened in Obsidian.');
       this.s.openFile(target);
     }
   }

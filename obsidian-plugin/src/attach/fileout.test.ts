@@ -50,6 +50,9 @@ for (const path of ['C:\\Vault\\a.mp4', 'C:\\My Vault\\it\'s "mine" $(calc) `x`;
   assert.ok(!script.includes('"'), 'no double quote in the script: Node quotes the argument for Windows');
 }
 
+// The clipboard keeps the path as written: Windows' own slashes.
+assert.equal(copyFileCommand('C:\\Vault\\Clips/a b.mp4', 'win32')!.env.FORMA_COPY_FILE, 'C:\\Vault\\Clips\\a b.mp4');
+
 // Types by extension, any case; a file nobody knows is a plain stream.
 assert.equal(mimeOf('Clip.MP4'), 'video/mp4');
 assert.equal(mimeOf('folder/song.m4a'), 'audio/mp4');
