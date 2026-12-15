@@ -13,6 +13,7 @@ import { incomingFiles, linesFor } from '../src/attach/lines';
 import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
 import { setMasterMap } from '../src/sprint/master';
+import type { Viewport } from '../src/space/viewport';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
@@ -23,7 +24,6 @@ function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[
   input.dispatchEvent(new Event('input'));
   return { input, rows: [...(input.nextElementSibling?.children ?? [])] as HTMLElement[] };
 }
-import type { Viewport } from '../src/space/viewport';
 
 installDomHelpers();
 

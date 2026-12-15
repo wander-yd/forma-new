@@ -492,7 +492,9 @@ export class XmindView extends FileView {
   }
 
   /** What the map modules use of the app (core/platform.ts), here made from Obsidian's own pieces. */
+  private platformSlice: MapPlatform | null = null;
   private mapPlatform(): MapPlatform {
+    if (this.platformSlice) return this.platformSlice;
     const open = (c: DialogContent): Promise<void> => new Promise((done) => {
       const m = new Modal(this.app);
       let cleanup: void | (() => void);
@@ -501,7 +503,7 @@ export class XmindView extends FileView {
       m.onClose = () => { if (cleanup) cleanup(); done(); };
       m.open();
     });
-    return {
+    return this.platformSlice = {
       notice: (message, ms) => { new Notice(message, ms); },
       icon: setIcon,
       isPhone: Platform.isMobile,
@@ -510,12 +512,14 @@ export class XmindView extends FileView {
         pick: <T>(items: T[], label: (item: T) => string, placeholder?: string) => new Promise<T | null>((done) => {
           let chosen: T | null = null;
           void open({ build: (el, close) => {
+            const field = el.createEl('input', { type: 'text', placeholder });
             const list = el.createDiv();
             const draw = (q: string): void => {
               list.empty();
               for (const it of items.filter((x) => label(x).toLowerCase().includes(q.toLowerCase()))) list.createDiv({ text: label(it) }).onclick = () => { chosen = it; close(); };
             };
-            el.createEl('input', { type: 'text', placeholder }).oninput = (e) => draw((e.target as HTMLInputElement).value);
+            field.oninput = () => draw(field.value);
+            setTimeout(() => field.focus(), 0);
             draw('');
           } }).then(() => done(chosen));
         }),

@@ -38,26 +38,36 @@ export function pickBranch(dialogs: Dialogs, file: string, items: BranchItem[], 
       const list = el.appendChild(document.createElement('div'));
       list.style.maxHeight = '50vh';
       list.style.overflowY = 'auto';
+      let shown: BranchItem[] = [];
+      let at = 0;
+      const choose = (item: BranchItem | undefined): void => { if (item) { close(); onPick(item); rememberBranch(file, item.id); } };
       const draw = (): void => {
         list.textContent = '';
-        for (const item of rankBranches(items, input.value, recent)) {
+        shown = rankBranches(items, input.value, recent);
+        at = Math.min(at, Math.max(0, shown.length - 1));
+        shown.forEach((item, i) => {
           const row = list.appendChild(document.createElement('div'));
           row.style.padding = '8px 4px';
           row.style.minHeight = '44px';
           row.style.cursor = 'pointer';
+          if (i === at) row.style.background = 'var(--background-modifier-hover)';
           const title = row.appendChild(document.createElement('div'));
           title.textContent = item.title;
           const path = row.appendChild(document.createElement('small'));
           path.textContent = item.path;
           path.style.color = 'var(--text-muted)';
-          row.addEventListener('click', () => { close(); onPick(item); rememberBranch(file, item.id); });
-        }
+          row.addEventListener('click', () => choose(item));
+        });
       };
-      input.addEventListener('input', draw);
+      input.addEventListener('input', () => { at = 0; draw(); });
       input.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter') return;
-        const first = rankBranches(items, input.value, recent)[0];
-        if (first) { close(); onPick(first); rememberBranch(file, first.id); }
+        if (e.isComposing || e.keyCode === 229) return; // an IME confirming its text is not a pick
+        if (e.key === 'Enter') choose(shown[at]);
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          at = Math.max(0, Math.min(shown.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
+          draw();
+        }
       });
       draw();
       setTimeout(() => input.focus(), 0);
