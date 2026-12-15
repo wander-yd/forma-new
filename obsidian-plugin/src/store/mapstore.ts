@@ -8,7 +8,7 @@ import type { RawSheet, XmindDoc } from '../xmind';
 import { History } from '../edit';
 import { readMap, writeMap } from '../forma';
 import { type Files, SaveQueue } from '../core/files';
-import { type Clash, mergeMaps } from './merge';
+import { type Clash, canon, mergeMaps } from './merge';
 import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves } from './saves';
 
 /** A view showing the file (a ViewHost). */
@@ -212,7 +212,7 @@ export class FileSaver implements Saver {
   read(bytes: Uint8Array, doc: XmindDoc): void {
     this.known = bytes;
     this.outside = bytes;
-    this.keep(doc, bytes);
+    this.keep(doc, bytes, true);
   }
 
   save(doc: XmindDoc): void {
@@ -230,8 +230,14 @@ export class FileSaver implements Saver {
     this.count++;
     this.queue.add(async () => {
       try {
-        // A save from before the map was merged with a newer file: its edit is in the merged map, already written.
-        if (!this.closed && generation === this.generation) await this.write(bytes, doc);
+        if (this.closed) {
+          // The file went away after this save was asked for: not saved, and merged in if the file comes back.
+          this.failed++;
+          this.unsaved = true;
+        } else if (generation === this.generation) {
+          await this.write(bytes, doc);
+        } // else a save from before the map was merged with a newer file: its edit is in the merged map, already written
+
       } finally {
         this.count--;
       }
@@ -287,10 +293,13 @@ export class FileSaver implements Saver {
     return writeMap(doc, extOf(this.path));
   }
 
-  /** Keeps [bytes] (the version [doc]) on this device, by its save id, as the base of a later merge. */
-  private keep(doc: XmindDoc, bytes: Uint8Array): void {
+  /**
+   * Keeps [bytes] (the version [doc]) on this device, by its save id, as the base of a later merge; [outside]: read
+   * from the file, written elsewhere.
+   */
+  private keep(doc: XmindDoc, bytes: Uint8Array, outside = false): void {
     const id = savesOf(doc)[0];
-    if (id) void this.versions.put(id, this.path, bytes).catch(() => {}); // a version not kept only makes a later merge cruder
+    if (id) void this.versions.put(id, this.path, bytes, outside).catch(() => {}); // a version not kept only makes a later merge cruder
   }
 
   /** One save: written only when the disk still has what Forma last knew there (FS5). */
@@ -365,7 +374,7 @@ export class FileSaver implements Saver {
       this.generation++;
       this.known = disk;
       this.outside = disk;
-      this.keep(next, disk);
+      this.keep(next, disk, true);
       if (store.reload(next)) this.tell(this.path, `${name} was changed elsewhere and is updated. Its undo history is cleared.`);
       return;
     }
@@ -373,7 +382,7 @@ export class FileSaver implements Saver {
     const later = this.editedAt > theirsAt ? 'mine' : 'theirs';
     const base = await this.baseOf(next, store.doc, this.outside);
     this.outside = disk;
-    this.keep(next, disk);
+    this.keep(next, disk, true);
     const mine = copyDoc(store.doc);
     const r = mergeMaps(base, mine, next, later);
     // Where both changed the same thing, the side that lost keeps its whole map in a copy.
@@ -411,24 +420,18 @@ export class FileSaver implements Saver {
     const base = await this.baseOf(other, store.doc, null); // the file's last version is no base for a copy made beside it
     const mine = copyDoc(store.doc);
     const r = mergeMaps(base, mine, other, later);
-    // The copy keeps the other side when it lost; when the map lost, its own version goes into a copy of Forma's.
-    const lost = r.clashes.length && later === 'theirs' ? await this.copyOf(writeMap(mine, extOf(this.path))) : null;
-    if (JSON.stringify(r.doc.sheets) !== JSON.stringify(mine.sheets)) {
+    // Where both changed the same thing, the side that lost is kept in one of Forma's own conflict copies (FS16: not
+    // merged again on the next open, as Syncthing's copy would be). The winner is all in the map.
+    const lost = r.clashes.length ? await this.copyOf(later === 'theirs' ? writeMap(mine, extOf(this.path)) : bytes) : null;
+    if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       this.generation++;
       store.reload(r.doc);
       await this.put(this.stamped(store.doc), store.doc);
     }
-    if (r.clashes.length) {
-      this.tell(this.path, `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in.${clashNote(r.clashes, lost ?? path, later)}`);
-      return;
-    }
-    if (this.files.trash) {
-      await this.files.trash(path);
-      this.tell(this.path, `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in and moved to the trash.`);
-    } else {
-      this.tell(this.path, `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in; it can be deleted.`);
-    }
+    const gone = this.files.trash ? await this.files.trash(path).then(() => true, () => false) : false;
+    const where = gone ? ' and moved to the trash' : '; it can be deleted';
+    this.tell(this.path, `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in${where}.${clashNote(r.clashes, lost, later)}`);
   }
 
   /**
@@ -498,6 +501,19 @@ export class ReadOnlySaver implements Saver {
   }
 
   idle(): Promise<void> { return Promise.resolve(); }
+}
+
+/** The same map: the same sheets (whatever order keys were written in) and the same other files (the sheets' own file and forma.json aside). */
+function sameDoc(a: XmindDoc, b: XmindDoc): boolean {
+  if (canon(a.sheets) !== canon(b.sheets)) return false;
+  const names = new Set([...Object.keys(a.entries), ...Object.keys(b.entries)]);
+  names.delete('forma.json');
+  names.delete('content.json');
+  for (const n of names) {
+    const x = a.entries[n], y = b.entries[n];
+    if (!x || !y || !same(x, y)) return false;
+  }
+  return true;
 }
 
 /** A copy of [doc] that edits to the map do not reach. */

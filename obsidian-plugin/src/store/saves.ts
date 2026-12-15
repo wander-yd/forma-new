@@ -1,16 +1,62 @@
 // The save-id chain and the versions each device keeps (docs/design/file-sync.md §7, N5b). Every save of a .forma
-// file writes a new random id into its forma.json in front of the ids before it ("saves", newest first, the last 20),
-// and the device keeps the bytes of the last few versions it wrote or read, by id. When two versions must be merged,
+// file writes a new random id into its forma.json in front of the ids before it ("saves", newest first, the last 100),
+// and the device keeps the bytes of versions it wrote or read, by id (the newest few, and older ones thinned out by
+// time, so a version both devices share is still there after many edits on one of them). When two versions must be merged,
 // the newest id both chains share that this device still has is the version they both started from (the base).
 // No page, no Obsidian, no timers (FS14).
 
 import { strFromU8, strToU8 } from 'fflate';
 import type { XmindDoc } from '../xmind';
 
-/** How many ids a file carries. */
-export const CHAIN = 20;
-/** How many versions of one map a device keeps. */
-export const KEEP_PER_MAP = 5;
+/** How many ids a file carries (16 characters each). */
+export const CHAIN = 100;
+/** The newest versions of one map a device always keeps. */
+export const KEEP_RECENT = 10;
+/** Versions older than this go. */
+export const KEEP_DAYS = 30;
+/** All versions on the device together stay under this (the oldest go first). */
+export const KEEP_BYTES = 50 * 1024 * 1024;
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+/** What the device knows of a version it keeps. */
+export interface VersionInfo {
+  id: string;
+  path: string;
+  /** When it was kept (ms). */
+  at: number;
+  size: number;
+  /** Read from the file, written elsewhere (the newest such one of a map is always kept: the other device has it). */
+  outside: boolean;
+}
+
+/**
+ * The versions to drop after one of the map at [path] was kept: of that map, all but the newest KEEP_RECENT, the newest
+ * from outside, the newest of each hour of the last two days and the newest of each day; of every map, those older than
+ * KEEP_DAYS; then the oldest while all together are over KEEP_BYTES (never the newest of [path]).
+ */
+export function versionsToDrop(all: VersionInfo[], path: string, now: number): Set<string> {
+  const drop = new Set<string>();
+  const mine = all.filter((v) => v.path === path).sort((a, b) => b.at - a.at);
+  const keep = new Set(mine.slice(0, KEEP_RECENT).map((v) => v.id));
+  const fromOutside = mine.find((v) => v.outside);
+  if (fromOutside) keep.add(fromOutside.id);
+  const buckets = new Set<string>();
+  for (const v of mine) {
+    const bucket = now - v.at < 2 * DAY ? `h${Math.floor(v.at / HOUR)}` : `d${Math.floor(v.at / DAY)}`;
+    if (!buckets.has(bucket)) { buckets.add(bucket); keep.add(v.id); }
+  }
+  for (const v of mine) if (!keep.has(v.id)) drop.add(v.id);
+  for (const v of all) if (now - v.at > KEEP_DAYS * DAY) drop.add(v.id);
+  let total = all.filter((v) => !drop.has(v.id)).reduce((n, v) => n + v.size, 0);
+  for (const v of all.filter((x) => !drop.has(x.id) && x.id !== mine[0]?.id).sort((a, b) => a.at - b.at)) {
+    if (total <= KEEP_BYTES) break;
+    drop.add(v.id);
+    total -= v.size;
+  }
+  return drop;
+}
 
 /** The ids of the saves [doc] comes from, newest first ([] for an .xmind or a file from before N5b). */
 export function savesOf(doc: XmindDoc): string[] {
@@ -53,21 +99,21 @@ export function newSaveId(): string {
 /** The versions this device keeps (Obsidian: IndexedDB, outside the vault so Syncthing does not copy it). */
 export interface Versions {
   get(id: string): Promise<Uint8Array | null>;
-  /** Keeps [bytes] as version [id] of the map at [path] (the map's older versions beyond the last few go). */
-  put(id: string, path: string, bytes: Uint8Array): Promise<void>;
+  /** Keeps [bytes] as version [id] of the map at [path]; [outside]: read from the file, not written here. */
+  put(id: string, path: string, bytes: Uint8Array, outside?: boolean): Promise<void>;
 }
 
 /** Versions kept in memory only (tests, and the fallback when the device store cannot be opened). */
 export class MemoryVersions implements Versions {
-  private readonly kept = new Map<string, { path: string; bytes: Uint8Array }>();
+  private readonly kept = new Map<string, VersionInfo & { bytes: Uint8Array }>();
+
+  constructor(private readonly now: () => number = () => Date.now()) {}
 
   async get(id: string): Promise<Uint8Array | null> { return this.kept.get(id)?.bytes ?? null; }
 
-  async put(id: string, path: string, bytes: Uint8Array): Promise<void> {
-    this.kept.delete(id);
-    this.kept.set(id, { path, bytes });
-    const mine = [...this.kept].filter(([, v]) => v.path === path);
-    for (const [old] of mine.slice(0, Math.max(0, mine.length - KEEP_PER_MAP))) this.kept.delete(old);
+  async put(id: string, path: string, bytes: Uint8Array, outside = false): Promise<void> {
+    this.kept.set(id, { id, path, at: this.now(), size: bytes.length, outside, bytes });
+    for (const x of versionsToDrop([...this.kept.values()], path, this.now())) this.kept.delete(x);
   }
 
   get size(): number { return this.kept.size; }

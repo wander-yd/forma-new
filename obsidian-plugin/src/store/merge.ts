@@ -21,7 +21,7 @@ export interface Merged {
 }
 
 /** JSON with keys sorted, so two equal values compare equal whatever order their keys were written in. */
-function canon(v: unknown): string {
+export function canon(v: unknown): string {
   if (v === undefined) return '\u0000none';
   return JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x)
     ? Object.fromEntries(Object.keys(x as object).sort().map((k) => [k, (x as Record<string, unknown>)[k]]))
@@ -156,7 +156,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   }
 
   // A kept Node whose parent is gone (deleted on one side): the parent stays too, so nothing is lost.
-  for (let again = true; again;) {
+  const keepParents = (): void => { for (let again = true; again;) {
     again = false;
     for (const id of [...kept]) {
       const { parent } = parentOfPlace(place.get(id)!);
@@ -171,7 +171,8 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       note(parent, 'deleted');
       again = true;
     }
-  }
+  } };
+  keepParents();
 
   // Moves on both sides that make a Node its own ancestor: the later side's place for the Nodes in the loop.
   for (const id of kept) {
@@ -185,6 +186,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       break;
     }
   }
+  keepParents(); // a place taken from the later side may be under a Node the other side deleted
 
   // The children of each Node, in order: the side that reordered them (the later one if both did), then the ones
   // that list does not have, before the Node they come before on their own side.
@@ -273,13 +275,23 @@ function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet
   const keys = new Set([...Object.keys(later === 'mine' ? mine : theirs), ...Object.keys(later === 'mine' ? theirs : mine)]);
   for (const k of keys) {
     if (k === 'rootTopic') {
-      const sameRoot = base && base.rootTopic.id === mine.rootTopic.id && base.rootTopic.id === theirs.rootTopic.id;
+      if (mine.rootTopic.id !== theirs.rootTopic.id) {
+        // A different central Node on each side: the later tree, plus what only the other has; the other is in a copy.
+        const root = JSON.parse(JSON.stringify((later === 'mine' ? mine : theirs).rootTopic)) as RawTopic;
+        addMissing(root, (later === 'mine' ? theirs : mine).rootTopic);
+        clashes.push({ id: root.id, title: root.title ?? '', what: 'place' });
+        out[k] = root;
+        continue;
+      }
+      const sameRoot = base && base.rootTopic.id === mine.rootTopic.id;
       out[k] = mergeTree(sameRoot ? base!.rootTopic : null, mine.rootTopic, theirs.rootTopic, later, clashes);
       continue;
     }
     const b = base?.[k], m = mine[k], t = theirs[k];
     const clash = (): void => { clashes.push({ id: '', title: k, what: k }); };
-    if ((keyed(m) || m === undefined) && (keyed(t) || t === undefined) && (keyed(m) || keyed(t))) {
+    // A list of items with ids (an emptied list counts, when another version of it has items with ids).
+    const list = (v: unknown): boolean => v === undefined || keyed(v) || (Array.isArray(v) && v.length === 0);
+    if (list(m) && list(t) && (keyed(m) || keyed(t) || keyed(b))) {
       const v = mergeById(Array.isArray(b) ? b : undefined, (m as unknown[] | undefined) ?? [], (t as unknown[] | undefined) ?? [], later, clash);
       if (v.length > 0 || m !== undefined || t !== undefined) out[k] = v;
     } else {
@@ -337,7 +349,8 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
       if (!ls) { sheets.push(JSON.parse(JSON.stringify(os)) as RawSheet); added = true; continue; }
       if (addMissing(ls.rootTopic, os.rootTopic)) added = true;
     }
-    if (added) clashes.push({ id: '', title: '', what: 'no shared version' });
+    // Any difference may be an edit on the other side that the later map does not have: the other map goes into a copy.
+    if (added || canon(L.sheets) !== canon(O.sheets)) clashes.push({ id: '', title: '', what: 'no shared version' });
     return { doc: { sheets, entries: { ...O.entries, ...L.entries } }, clashes };
   }
   const first = later === 'mine' ? mine : theirs, second = later === 'mine' ? theirs : mine;

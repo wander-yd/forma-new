@@ -43,7 +43,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   readonly stores = new MapStores(
     new ObsidianFiles(this.app.vault, this.app.fileManager),
     (_path, message) => { new Notice(`Forma: ${message}`, 10000); },
-    { versions: new DeviceVersions(this.app.vault.getName()) },
+    // The vault's own id where Obsidian has one (two vaults can share a name), else its name.
+    { versions: new DeviceVersions((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()) },
   );
 
   private async store(patch: Record<string, unknown>): Promise<void> {

@@ -191,4 +191,33 @@ const base = life();
   assert.equal(r.clashes.length, 1);
 }
 
+// No shared version known, and only a field was edited on the side changed first: still a clash (so that side is kept
+// in a copy), never lost without a word.
+{
+  const mine = edit((d) => { t(d, 'a').title = 'A renamed here'; });
+  const theirs = edit((d) => { t(d, 'b').title = 'B theirs'; });
+  const r = mergeMaps(null, mine, theirs, 'theirs');
+  assert.equal(r.clashes.length, 1, 'the maps differ: the other one goes into a copy');
+  assert.deepEqual(mergeMaps(null, copy(life()), copy(life()), 'theirs').clashes, [], 'the same map twice: nothing to keep');
+}
+
+// A different central Node on each side (a whole new tree): the later one, plus every Node only the other has; a clash.
+{
+  const mine = edit((d) => { root(d).id = 'root2'; });
+  const theirs = edit((d) => { t(d, 'b').children = { attached: [{ id: 'b1', title: 'B1 theirs' }] }; });
+  const r = mergeMaps(base, mine, theirs, 'mine');
+  assert.equal(root(r.doc).id, 'root2');
+  assert.ok(findTopic(root(r.doc), 'b1'), 'the other tree\'s Nodes are not lost');
+  assert.ok(r.clashes.length > 0);
+}
+
+// A list emptied on one side (every Sprint removed) and added to on the other: item by item, not the whole list.
+{
+  const mine = edit((d) => { d.sheets[0].formaSprints = []; });
+  const theirs = edit((d) => { (d.sheets[0].formaSprints as { id: string; name: string }[]).push({ id: 'sp2', name: 'Sprint 2' }); });
+  const r = mergeMaps(base, mine, theirs, 'mine');
+  assert.deepEqual(r.doc.sheets[0].formaSprints, [{ id: 'sp2', name: 'Sprint 2' }], 'Sprint 1 removed, Sprint 2 added');
+  assert.deepEqual(r.clashes, []);
+}
+
 console.log('ok - merging two versions of a map');

@@ -227,13 +227,13 @@ N4、N5、N5b 和 N7 都改 `view.ts`、`viewhost.ts`：同一时间只有一个
 
 ### N5b 做了什么（2026-12-15）
 
-- 合并：`src/store/merge.ts` 的 `mergeMaps(底稿, 我的, 别人的, 后改的)`，纯计算，按 §7 的表格每个 Node 每一项三方比较；`src/store/merge.test.ts` 每条规则一个测试。两边在同一个地方各加了 Node：两个都留，各自在自己那边的位置（排在它后面那个 Node 的前面）。一边删了、另一边在它下面改了东西：整棵子树留下，只有最上面那个算冲突。没有底稿：后改的那份加上另一份才有的 Node（放在它那一列的最后），算冲突。
-- 保存编号链：`src/store/saves.ts`。每次保存 `.forma` 时 `forma.json` 的 `saves` 前面加一个新的随机编号，最多 20 个；合并后两条链交替并在一起。`.xmind` 没有链。
-- 本机存的版本：`src/obsidian/versions.ts`（`DeviceVersions`，IndexedDB，库名 `forma-versions-<vault 名>`，不在 vault 里）。每张图最近 5 个版本，30 天没动过的删掉，总共超过 50 MB 时从最旧的删。打不开 IndexedDB 就只存在内存里（这次打开期间有效）。存的是：打开时读到的、自己写的、从外面读到的。
-- 底稿：两条链里都有、本机又存着的最新那个编号。没有的话：别人那份或最后读到的那份没有编号（`.xmind`、N5b 之前存的文件）就用最后从文件读到的版本；否则当作没有底稿。Syncthing 的冲突副本从不拿“最后读到的版本”当底稿（那是正式文件，不是两边共有的）。
+- 合并：`src/store/merge.ts` 的 `mergeMaps(底稿, 我的, 别人的, 后改的)`，纯计算，按 §7 的表格每个 Node 每一项三方比较；`src/store/merge.test.ts` 每条规则一个测试。两边在同一个地方各加了 Node：两个都留，各自在自己那边的位置（排在它后面那个 Node 的前面）。一边删了、另一边在它下面改了东西：整棵子树留下，只有最上面那个算冲突。没有底稿：后改的那份加上另一份才有的 Node（放在它那一列的最后）；两份只要有一点不一样就算冲突（另一份进副本）。两边的中心 Node 不是同一个：用后改的那棵树，加上另一棵才有的 Node，算冲突。
+- 保存编号链：`src/store/saves.ts`。每次保存 `.forma` 时 `forma.json` 的 `saves` 前面加一个新的随机编号，最多 100 个（原定 20：每次改动都保存一次，20 个太快就用完）；合并后两条链交替并在一起。`.xmind` 没有链。
+- 本机存的版本：`src/obsidian/versions.ts`（`DeviceVersions`，IndexedDB，库名 `forma-versions-<vault 名>`，不在 vault 里）。每张图留最新 10 个、最后一个从外面读到的、最近两天每小时最新的一个、更早每天最新的一个（`versionsToDrop`：在一台设备上连改很多次以后，和另一台共有的版本也还在；找到的底稿早一点也没关系，只会多算几个冲突，不丢东西），超过 30 天的删掉，总共超过 50 MB 时从最旧的删。库名用 vault 的 id（同名的两个 vault 分开）。打不开 IndexedDB 就只存在内存里（这次打开期间有效）。存的是：打开时读到的、自己写的、从外面读到的。
+- 底稿：两条链里都有、本机又存着的最新那个编号。.xmind 和旧文件没有编号，用最后从文件读到的版本，不用最后写出去的版本：Syncthing 把我们写的那份改名成冲突副本时，用写出去的版本会把我们的改动当成没改过而丢掉；用读到的版本最坏是删掉的 Node 回来、多算冲突，不丢东西。没有的话：别人那份或最后读到的那份没有编号（`.xmind`、N5b 之前存的文件）就用最后从文件读到的版本；否则当作没有底稿。Syncthing 的冲突副本从不拿“最后读到的版本”当底稿（那是正式文件，不是两边共有的）。
 - “后改的”：我的 = 这边最后一次改动的时间，别人的 = 文件的修改时间（`Files.modified`）；一样算别人的。Syncthing 冲突副本：副本的修改时间和正式文件（或这边的改动）比。
 - N5 的退路换成合并：保存被拦下（或检查时后面还排着保存）就合并，画面换成合并后的图，马上写进文件，撤销清空，提示一句。有冲突时，输的那一边整份写成 `<图名> (conflict 2026-12-15 1312).forma`，提示里说哪几个 Node 和副本名字。排着的旧保存作废（它们的改动已经在合并后的图里，所以不算保存失败；Quick capture 撞上时也照常成功）。
-- Syncthing 的冲突副本（FS12、FS13）：`<名字>.sync-conflict-<日期>-<时间>-<设备>.<扩展名>`。地图开着时 vault 的 `create` 到达就合并进去（`MapStores.changedOutside` → `FileSaver.takeIn`）；地图关着时，下次打开时看同一个文件夹（`Files.list`）。合并干净 → 副本进回收站（`Files.trash`：Obsidian 1.6.6 起按 Obsidian 的回收站设置，更早的版本进系统回收站），提示一句。有冲突 → 副本留着；如果是副本赢了，正式文件原来的版本另写一份 Forma 自己的冲突副本。
+- Syncthing 的冲突副本（FS12、FS13）：`<名字>.sync-conflict-<日期>-<时间>-<设备>.<扩展名>`。地图开着时 vault 的 `create` 到达就合并进去（`MapStores.changedOutside` → `FileSaver.takeIn`）；地图关着时，下次打开时看同一个文件夹（`Files.list`）。合并以后 Syncthing 的副本进回收站（`Files.trash`：Obsidian 1.6.6 起按 Obsidian 的回收站设置，更早的版本进系统回收站），提示一句。有冲突时，输的那一边写成一份 Forma 自己的冲突副本（只读，下次打开不会再合并一遍；留着 Syncthing 的副本的话，每次打开都会再合并一次，删掉的 Node 会回来）。这和 FS13 原来写的“副本留着”不一样，但输的那边一样留着。
 - 冲突副本只读（FS16）：Syncthing 的和 Forma 自己的副本打开时用 `ReadOnlySaver`，不保存，第一次改动时提示一次，地图顶上一行字 “This is a conflict copy. Changes here are not saved.”（`.forma-copy-bar`）。
 - 测试：`src/store/sync.test.ts`（N5 的测试改成合并的结果，加了“后改的赢、另一边进副本”），`src/store/conflicts.test.ts`（编号链、用链找底稿：电脑加的 X 被手机删了就不会回来、没有共有底稿、Syncthing 冲突副本干净合并和有冲突、地图关着时留下的副本、只读）。smoke：`newer file from another device (desktop)` 改成合并，加了 Syncthing 副本合并；新的 `conflict copy opens read-only (desktop)`。
 
