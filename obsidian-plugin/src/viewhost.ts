@@ -16,7 +16,7 @@ import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
 import { ViewClipboard } from './viewclipboard';
-import { MapStore, type StoreView } from './store/mapstore';
+import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 
 /** Something a person asked for, from a menu, a button or a key. Plain data, so a menu can be checked in a test. */
 export type Command =
@@ -149,7 +149,7 @@ export class ViewHost implements StoreView {
   /** Shows [doc] on its own, with its own undo, saved through the save effect (tests, and a view with nothing open: null). */
   open(doc: XmindDoc | null): void {
     if (!doc) { this.detach(); return; }
-    this.attach(new MapStore(doc, { save: () => this.effects.save?.(), idle: () => Promise.resolve(), pending: 0 }));
+    this.attach(new MapStore(doc, { save: () => this.effects.save?.(), idle: () => Promise.resolve(), pending: 0, failures: 0 }));
   }
 
   /** StoreView: another view of the file is about to edit; what is typed here goes in first. */
@@ -162,6 +162,8 @@ export class ViewHost implements StoreView {
     const kept = this.selectedIds.filter((id) => findTopic(root, id));
     if (kept.length !== this.selectedIds.length) this.selectedIds = kept;
     this.effects.cancelReveal();
+    // As for an edit made here: what listens (the paste options chip) lets go of what it held.
+    this.bus.emit('change');
     this.effects.render();
   }
 
@@ -472,7 +474,9 @@ export class ViewHost implements StoreView {
     const r = this.store.step(redo, this.selected);
     if (!r) return;
     this.effects.cancelReveal();
-    this.selected = r.selected;
+    // A step made outside any view (quick capture) keeps this view's selection, less what the step took away.
+    if (r.selected === OUTSIDE) this.selectedIds = this.selectedIds.filter((id) => findTopic(this.doc!.sheets[0].rootTopic, id));
+    else this.selected = r.selected;
     this.effects.render();
     this.store.changed(this);
   }

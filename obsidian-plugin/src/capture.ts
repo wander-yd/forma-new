@@ -149,10 +149,11 @@ export async function captureToFile(stores: MapStores, path: string, text: strin
   let r: MapCapture | null = null;
   const store = await stores.open(path);
   try {
+    const failed = store.saver.failures;
     store.edit((doc) => (r = capture(doc.sheets[0].rootTopic, text, branchId)) !== null);
     const done = r as MapCapture | null;
     if (!done) return null;
-    await store.idle();
+    await saved(store, failed);
     const item = branchList(store.doc.sheets[0].rootTopic, []).find((i) => i.id === done.branchId);
     return { id: done.id, path: item?.path ?? INBOX, capture: done };
   } finally {
@@ -160,12 +161,19 @@ export async function captureToFile(stores: MapStores, path: string, text: strin
   }
 }
 
+/** Waits for [store]'s saves; throws when one failed since it had [failed] failures (the file did not get the edit). */
+async function saved(store: MapStore, failed: number): Promise<void> {
+  await store.idle();
+  if (store.saver.failures > failed) throw new Error('the map could not be saved');
+}
+
 /** Takes capture [c] out of map file [path] again (the notice's Undo); false, and nothing changes, if it was changed since. */
 export async function undoCapture(stores: MapStores, path: string, c: Captured): Promise<boolean> {
   const store = await stores.open(path);
   try {
+    const failed = store.saver.failures;
     const ok = store.edit((doc) => uncapture(doc.sheets[0].rootTopic, c.capture));
-    await store.idle();
+    await saved(store, failed);
     return ok;
   } finally {
     stores.release(store);

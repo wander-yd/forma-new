@@ -96,11 +96,17 @@ async function run(): Promise<void> {
 
     // FS4: quick capture into a map open in a tab goes into the same document: the tab shows it, undo there takes it back.
     B.calls.length = 0;
+    B.host.selectedIds = ['a'];
     const c = (await captureToFile(stores, 'Life.forma', 'Milk', null))!;
     assert.ok(findTopic(B.host.doc!.sheets[0].rootTopic, c.id), 'FS4: the capture is in the open document');
     assert.deepEqual(B.calls, ['render'], 'FS4: the open tab draws it');
     assert.equal(files.reads, 1, 'FS4: the file was not read again');
     assert.equal(title(files.data.get('Life.forma'), c.id), 'Milk');
+    assert.deepEqual(B.host.selectedIds, ['a'], 'a capture does not change what a tab selects');
+    B.host.undo();
+    assert.equal(findTopic(A.host.doc!.sheets[0].rootTopic, c.id), null, 'FS3: Ctrl+Z in a tab takes the capture back');
+    assert.deepEqual(B.host.selectedIds, ['a'], 'and keeps the tab\'s selection (the capture was made in no tab)');
+    B.host.redo();
     assert.equal(await undoCapture(stores, 'Life.forma', c), true);
     assert.equal(findTopic(A.host.doc!.sheets[0].rootTopic, c.id), null);
 
@@ -148,7 +154,8 @@ async function run(): Promise<void> {
   {
     const files = new MemFiles();
     files.data.set('Life.forma', mapBytes());
-    const stores = new MapStores(files, (_p, e) => { throw e; });
+    const told: string[] = [];
+    const stores = new MapStores(files, (_p, e) => told.push(e.message));
     const A = view();
     const s = await stores.open('Life.forma');
     A.host.attach(s);
@@ -169,9 +176,41 @@ async function run(): Promise<void> {
     files.data.delete('Areas 2/Life.forma');
     stores.deleted('Areas 2/Life.forma');
     A.host.setTitle('a', 'after the delete');
+    A.host.setTitle('a', 'after the delete, again');
     await s.idle();
     assert.equal(files.data.has('Areas 2/Life.forma'), false, 'a deleted map is not saved again');
+    assert.deepEqual(told, ['Areas 2/Life.forma was deleted, so this change is not saved'], 'an edit to a deleted map is reported, once');
     stores.release(s, A.host);
+  }
+
+  // A map renamed onto the place of another open map: the other one stops saving there (one save path per file).
+  {
+    const files = new MemFiles();
+    files.data.set('One.forma', mapBytes());
+    files.data.set('Two.forma', mapBytes());
+    const stores = new MapStores(files, () => {});
+    const one = await stores.open('One.forma');
+    const two = await stores.open('Two.forma');
+    files.data.set('Two.forma', files.data.get('One.forma')!);
+    files.data.delete('One.forma');
+    stores.rename('One.forma', 'Two.forma');
+    const again = await stores.open('Two.forma');
+    assert.equal(again, one, 'the moved map is the one at its new place');
+    two.edit((d) => { d.sheets[0].rootTopic.title = 'old Two'; return true; });
+    one.edit((d) => { d.sheets[0].rootTopic.title = 'moved One'; return true; });
+    await one.idle();
+    await two.idle();
+    assert.equal(readMap(files.data.get('Two.forma')!).sheets[0].rootTopic.title, 'moved One');
+  }
+
+  // Quick capture into a closed map that cannot be saved says so (the panel shows its "could not save" notice).
+  {
+    const files = new MemFiles();
+    files.data.set('Life.forma', mapBytes());
+    const stores = new MapStores(files, () => {});
+    files.writeBytes = async () => { throw new Error('read-only'); };
+    await assert.rejects(captureToFile(stores, 'Life.forma', 'Milk', null), /could not be saved/);
+    assert.equal(stores.size, 0);
   }
 
   // A file that cannot be read holds nothing: the next open tries again.

@@ -22,7 +22,12 @@ export interface Saver {
   idle(): Promise<void>;
   /** Saves asked for and not finished yet. */
   readonly pending: number;
+  /** Saves that failed so far (so a caller that waited with idle() can tell whether its edit reached the file). */
+  readonly failures: number;
 }
+
+/** The selection an undo step keeps for an edit made outside any view: the view that undoes keeps its own. */
+export const OUTSIDE = '';
 
 export class MapStore {
   /** Undo and redo for the file, not for one view (FS3): undo in one tab takes back an edit made in another. */
@@ -77,7 +82,7 @@ export class MapStore {
     this.settle(null);
     const before = JSON.stringify(this.doc.sheets);
     if (!edit(this.doc) || JSON.stringify(this.doc.sheets) === before) return false;
-    this.record(JSON.parse(before) as RawSheet[], null);
+    this.record(JSON.parse(before) as RawSheet[], OUTSIDE);
     this.changed(null);
     return true;
   }
@@ -92,18 +97,29 @@ const extOf = (path: string): string => path.slice(path.lastIndexOf('.') + 1).to
 export class FileSaver implements Saver {
   private readonly queue: SaveQueue;
   private count = 0;
-  /** Set when the file was deleted: nothing more is written (a save would make the file again). */
+  private failed = 0;
+  /**
+   * Set when the file was deleted (or another file took its place): nothing more is written, since a save would make
+   * the file again. An edit made after that is reported once, so it is not lost without a word.
+   */
   closed = false;
+  private toldClosed = false;
 
   /** [path] changes when the file is renamed; a save writes to where the file is when it runs. */
-  constructor(private readonly files: Files, public path: string, onError: (path: string, err: Error) => void) {
-    this.queue = new SaveQueue((e) => onError(this.path, e));
+  constructor(private readonly files: Files, public path: string, private readonly onError: (path: string, err: Error) => void) {
+    this.queue = new SaveQueue((e) => { this.failed++; onError(this.path, e); });
   }
 
   get pending(): number { return this.count; }
+  get failures(): number { return this.failed; }
 
   save(doc: XmindDoc): void {
-    if (this.closed) return;
+    if (this.closed) {
+      this.failed++;
+      if (!this.toldClosed) this.onError(this.path, new Error(`${this.path} was deleted, so this change is not saved`));
+      this.toldClosed = true;
+      return;
+    }
     // The bytes are made now: a later edit does not change what this save writes.
     const bytes = writeMap(doc, extOf(this.path));
     this.count++;

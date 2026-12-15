@@ -72,6 +72,9 @@ export class MapStores {
       if (moved === null) continue;
       this.entries.delete(path);
       entry.saver.path = moved;
+      // A store already at the new place lost its file to this one: it saves nothing more there.
+      const replaced = this.entries.get(moved);
+      if (replaced && replaced !== entry) replaced.saver.closed = true;
       this.entries.set(moved, entry);
     }
   }
