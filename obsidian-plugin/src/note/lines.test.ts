@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomId } from '../core/ids';
 import { copyTopics, cut, materialize } from '../paste';
 import type { RawSheet, RawTopic } from '../xmind';
-import { allLineIds, ensureLineId, findLine, lineLinkText } from './lines';
+import { allLineIds, ensureLineId, findLine, lineLinkText, locateLine } from './lines';
 import { hitsFor, placesIn } from './linkindex';
 import { setNoteText } from './model';
 import { SRC_KEY } from './source';
@@ -79,7 +79,7 @@ assert.equal(ensureLineId(a, 40, new Set(), randomId), null);
   const plain = hitsFor('plain', { here: all, files: [], notes: [] }, 'Own.forma', () => 'new123');
   assert.equal(plain.length, 1);
   assert.equal(plain[0].target, '#^new123');
-  assert.deepEqual(plain[0].claim, { note: 'n1', index: 3, lid: 'new123' });
+  assert.deepEqual(plain[0].claim, { note: 'n1', index: 3, lid: 'new123', words: 'plain' });
   assert.deepEqual(hitsFor('plain', { here: all, files: [], notes: [] }, 'Own.forma'), [], 'no way to make an id: not listed');
   // The lines of other files are listed when they have an id (the other file is not changed by a search).
   const other = [{ path: 'B.forma', places: [{ id: 'abc123', title: 'Hotel booked', trail: 'B › Notes', line: true as const, note: 'x', index: 1 }, { id: '', title: 'Hotel plan', trail: 'B', line: true as const, note: 'x', index: 2 }] }];
@@ -103,6 +103,15 @@ assert.equal(ensureLineId(a, 40, new Set(), randomId), null);
   const c = cut(s, ['n1']);
   const moved = materialize(c, s);
   assert.equal(findLine(sheetOf(moved.topics[0]).rootTopic, 'k3x9ab')?.index, 1, 'a cut keeps the ids of its lines');
+}
+
+// Finding the line again by its words when the note changed after the search.
+{
+  const text = 'Trip\nBook the flight\nPack the bag';
+  assert.equal(locateLine(text, 1, 'Book the flight'), 1, 'still there');
+  assert.equal(locateLine(`New line\n${text}`, 1, 'Book the flight'), 2, 'a line went in above');
+  assert.equal(locateLine('Trip\nBook the flight ^aaaa11', 1, 'Book the flight'), -1, 'it has an id by now');
+  assert.equal(locateLine('Trip\nOther words', 1, 'Book the flight'), -1, 'gone');
 }
 
 console.log('note lines ok');

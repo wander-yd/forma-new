@@ -68,6 +68,17 @@ export function lineLinkText(text: string, index: number): string {
 }
 
 /**
+ * Where the line with [words] (as lineLinkText gives them) is in [text] now: [index] when it still is there, else the
+ * first linkable line with no id that has them; -1 when the note has no such line any more.
+ */
+export function locateLine(text: string, index: number, words: string): number {
+  const blocks = readMarkdown(text).blocks;
+  const has = (b: Block | undefined): boolean => !!b && linkable(b) && linkText(wordsOf(b)) === words;
+  if (has(blocks[index]) && !blocks[index].lid) return index;
+  return blocks.findIndex((b) => has(b) && !b.lid);
+}
+
+/**
  * Note [t]'s line [index] with an id: the id it has, or a new one (none of [taken], which gets it) written into the
  * note. Null when there is no such line or it cannot have one. [make]: random text of a length.
  */

@@ -23,7 +23,7 @@ import { isLineId } from './syntax/lineid';
 export interface LinkPlace { id: string; title: string; trail: string; line?: true; alias?: true; note?: string; index?: number }
 
 /** A line that gets its id when a link to it is made: block [index] of note [note] gets [lid]. */
-export interface LineClaim { note: string; index: number; lid: string }
+export interface LineClaim { note: string; index: number; lid: string; /** The line's words as the search showed them: the line is found by them if the note changed since. */ words: string }
 
 const SEP = ' › ';
 
@@ -120,7 +120,7 @@ export function hitsFor(
   const here = (p: LinkPlace): LinkHit => {
     if (p.id !== '' || p.note === undefined || p.index === undefined) return { kind: 'here', label: p.title, detail: p.trail, target: `#^${p.id}`, text: p.title };
     const lid = fresh!(); // a line with no id yet (only listed when [fresh] is there)
-    return { kind: 'here', label: p.title, detail: p.trail, target: `#^${lid}`, text: p.title, claim: { note: p.note, index: p.index, lid } };
+    return { kind: 'here', label: p.title, detail: p.trail, target: `#^${lid}`, text: p.title, claim: { note: p.note, index: p.index, lid, words: p.title } };
   };
   const nodes = (ps: LinkPlace[]): LinkPlace[] => ps.filter((p) => !p.line && !p.alias);
   const lines = (ps: LinkPlace[]): LinkPlace[] => ps.filter((p) => p.line && (p.id !== '' || fresh));
