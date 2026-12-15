@@ -18,7 +18,7 @@ export function statusBadge(status: 'wip' | 'done', cx: number, cy: number): SVG
   dot.setAttribute('r', `${BADGE_R}`);
   if (status === 'done') {
     dot.setAttribute('fill', DONE_COLOUR);
-    dot.setAttribute('stroke', 'var(--background-primary)');
+    dot.setAttribute('stroke', 'var(--forma-background-primary)');
     dot.setAttribute('stroke-width', '1');
     g.appendChild(dot);
     const tick = activeDocument.createElementNS(SVG, 'path');
@@ -30,7 +30,7 @@ export function statusBadge(status: 'wip' | 'done', cx: number, cy: number): SVG
     tick.setAttribute('stroke-linejoin', 'round');
     g.appendChild(tick);
   } else {
-    dot.setAttribute('fill', 'var(--background-primary)');
+    dot.setAttribute('fill', 'var(--forma-background-primary)');
     dot.setAttribute('stroke', WIP_COLOUR);
     dot.setAttribute('stroke-width', '2');
     g.appendChild(dot);
@@ -49,8 +49,8 @@ export function refBadge(cx: number, cy: number): SVGGElement {
   box.setAttribute('width', '18');
   box.setAttribute('height', '12');
   box.setAttribute('rx', '3');
-  box.setAttribute('fill', 'var(--background-modifier-border)');
-  box.setAttribute('stroke', 'var(--background-primary)');
+  box.setAttribute('fill', 'var(--forma-background-modifier-border)');
+  box.setAttribute('stroke', 'var(--forma-background-primary)');
   box.setAttribute('stroke-width', '1');
   g.appendChild(box);
   const t = activeDocument.createElementNS(SVG, 'text');
@@ -60,7 +60,7 @@ export function refBadge(cx: number, cy: number): SVGGElement {
   t.setAttribute('font-size', '8');
   t.setAttribute('font-weight', '600');
   t.setAttribute('font-family', 'sans-serif');
-  t.setAttribute('fill', 'var(--text-muted)');
+  t.setAttribute('fill', 'var(--forma-text-muted)');
   t.textContent = 'Ref';
   g.appendChild(t);
   return g;
@@ -78,7 +78,7 @@ export function priorityBadge(priority: 1 | 2 | 3, cx: number, cy: number): SVGG
   dot.setAttribute('cy', `${cy}`);
   dot.setAttribute('r', `${BADGE_R}`);
   dot.setAttribute('fill', PRIORITY_COLOURS[priority]);
-  dot.setAttribute('stroke', 'var(--background-primary)');
+  dot.setAttribute('stroke', 'var(--forma-background-primary)');
   dot.setAttribute('stroke-width', '1');
   g.appendChild(dot);
   const n = activeDocument.createElementNS(SVG, 'text');
@@ -101,8 +101,8 @@ export function pinBadge(cx: number, cy: number): SVGGElement {
   g.setAttribute('pointer-events', 'none');
   const drop = activeDocument.createElementNS(SVG, 'path');
   drop.setAttribute('d', `M${cx},${cy + 7} C${cx - 7},${cy} ${cx - 6},${cy - 7} ${cx},${cy - 7} C${cx + 6},${cy - 7} ${cx + 7},${cy} ${cx},${cy + 7} Z`);
-  drop.setAttribute('fill', 'var(--interactive-accent)');
-  drop.setAttribute('stroke', 'var(--background-primary)');
+  drop.setAttribute('fill', 'var(--forma-interactive-accent)');
+  drop.setAttribute('stroke', 'var(--forma-background-primary)');
   drop.setAttribute('stroke-width', '1');
   g.appendChild(drop);
   const dot = activeDocument.createElementNS(SVG, 'circle');

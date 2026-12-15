@@ -130,7 +130,7 @@ export class Toolbar {
       const g = document.createElement('div');
       Object.assign(g.style, {
         display: 'flex', gap: '2px', padding: '4px 8px', borderRadius: '999px', pointerEvents: 'auto',
-        background: 'var(--background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
+        background: 'var(--forma-background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
       } as Partial<CSSStyleDeclaration>);
       g.append(...bs);
       return g;

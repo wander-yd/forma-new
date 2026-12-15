@@ -13,7 +13,7 @@ import { HATCH_DEFS, esc, f, fitText, hh } from './svg';
 import { centreMark } from './icons';
 
 /** Fill of a square slot; empty = hollow, a dashed outline. */
-const boxFill = (c: string): string => (c === NONE_COLOUR ? `fill="var(--background-primary, #1e1e1e)" ${emptyStroke()}` : `fill="${c}" stroke="var(--background-primary, #1e1e1e)" stroke-width="2"`);
+const boxFill = (c: string): string => (c === NONE_COLOUR ? `fill="var(--forma-background-primary)" ${emptyStroke()}` : `fill="${c}" stroke="var(--forma-background-primary)" stroke-width="2"`);
 
 /**
  * A round Quarter button in its hours' colours as three bands, top to bottom in time order, like the square's own
@@ -22,7 +22,7 @@ const boxFill = (c: string): string => (c === NONE_COLOUR ? `fill="var(--backgro
 export function bandDot(x: number, y: number, r: number, cols: string[]): string {
   if (new Set(cols).size <= 1) return '';
   const id = `pl-sqd-${Math.round(x)}-${Math.round(y)}`, h = (2 * r) / 3;
-  const bands = cols.map((c, k) => `<rect x="${f(x - r)}" y="${f(y - r + k * h)}" width="${f(2 * r)}" height="${f(h + (k < 2 ? 0.5 : 0))}" ${c === NONE_COLOUR ? `fill="var(--background-primary, #1e1e1e)"` : `fill="${c}"`}/>`).join('');
+  const bands = cols.map((c, k) => `<rect x="${f(x - r)}" y="${f(y - r + k * h)}" width="${f(2 * r)}" height="${f(h + (k < 2 ? 0.5 : 0))}" ${c === NONE_COLOUR ? `fill="var(--forma-background-primary)"` : `fill="${c}"`}/>`).join('');
   return `<clipPath id="${id}"><circle cx="${f(x)}" cy="${f(y)}" r="${r - 1}"/></clipPath><g class="pl-qpart" clip-path="url(#${id})" pointer-events="none">${bands}</g>`;
 }
 
@@ -144,7 +144,7 @@ export function renderSquare(day: Parameters<Face['render']>[0], o: FaceOptions 
   }
   // selection: an outline on each selected hour
   if (o.sel) for (const c of all) if (c.hour >= o.sel[0] && c.hour <= o.sel[1])
-    out.push(`<rect class="pl-sel" x="${f(c.x + 1)}" y="${f(c.y + 1)}" width="${f(c.w - 2)}" height="${f(c.h - 2)}" fill="none" stroke="var(--interactive-accent, #7b6cd9)" stroke-width="3" pointer-events="none"/>`);
+    out.push(`<rect class="pl-sel" x="${f(c.x + 1)}" y="${f(c.y + 1)}" width="${f(c.w - 2)}" height="${f(c.h - 2)}" fill="none" stroke="var(--forma-interactive-accent)" stroke-width="3" pointer-events="none"/>`);
   // Quarter buttons
   if (!o.quarters) for (const b of squareButtons(o.mode)) {
     const start = faceQuarterStart(o.mode, b.ring, b.q);
@@ -163,7 +163,7 @@ export function renderSquare(day: Parameters<Face['render']>[0], o: FaceOptions 
     if (c) { const y = c.y + (now - Math.floor(now)) * c.h; out.push(`<line class="pl-now" x1="${f(c.x)}" y1="${f(y)}" x2="${f(c.x + c.w)}" y2="${f(y)}" stroke="#e03131" stroke-width="3" pointer-events="none"/>`); }
   }
   // middle: the mode's name (tap = the day view in the list)
-  out.push(`<circle class="pl-centre is-button" cx="${C}" cy="${C}" r="${MID_R}" fill="var(--background-primary-alt, #262626)"/>`);
+  out.push(`<circle class="pl-centre is-button" cx="${C}" cy="${C}" r="${MID_R}" fill="var(--forma-background-primary-alt)"/>`);
   out.push(centreMark(o.mode, C, C, MID_R, 15));
   out.push('</svg>');
   return out.join('');
