@@ -9,7 +9,7 @@ import { XmindView } from '../src/view';
 import { CapturePanel } from '../src/obsidian/capturepanel';
 import { newForma, readMap, writeMap } from '../src/forma';
 import { RawTopic, attached, findTopic } from '../src/xmind';
-import { isNoteAt, noteOf, noteText, textToNote } from '../src/note';
+import { isNoteAt, noteOf, noteText, setNote, textToNote } from '../src/note';
 import { incomingFiles, linesFor } from '../src/attach/lines';
 import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
@@ -356,6 +356,30 @@ const map = {
     const find = (t: RawTopic): RawTopic | null => (t.title === title ? t : attached(t).map(find).find((x) => x) ?? null);
     const t = find(root());
     return t ? noteOf(t) : null;
+  },
+  /** Gives the Node titled [title] the note [text] (one undo step); an empty text takes the note away. */
+  setNoteOf(title: string, text: string): void {
+    const id = idOf(title);
+    host.change(() => { const t = findTopic(root(), id); if (t) setNote(t, text); return id; });
+  },
+  /** The page icon drawn on the Node titled [title]: where it is on screen and whether it sits inside the Node's outline; null when it has none. */
+  noteMark(title: string): { x: number; y: number; w: number; h: number; inside: boolean } | null {
+    const g = document.querySelector(`g[data-id="${idOf(title)}"]`);
+    const icon = g?.querySelector('[data-forma="note-mark"]');
+    if (!g || !icon) return null;
+    const r = icon.getBoundingClientRect(), box = (g.querySelector('rect') as SVGRectElement).getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height, inside: r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom };
+  },
+  /** The note window of a Node as it is on screen now, or null when none is open. */
+  preview(): { id: string; title: string; text: string; x: number; y: number; w: number; h: number; tables: number; strong: number; boxes: number; scrolls: boolean } | null {
+    const el = document.querySelector('.fn-preview') as HTMLElement | null;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {
+      id: el.dataset.id ?? '', title: el.querySelector('.fn-preview-title')?.textContent ?? '', text: el.querySelector('.fn-note')?.textContent ?? '',
+      x: r.left, y: r.top, w: r.width, h: r.height, tables: el.querySelectorAll('table').length, strong: el.querySelectorAll('strong').length,
+      boxes: el.querySelectorAll('.fn-box').length, scrolls: el.scrollHeight > el.clientHeight + 1,
+    };
   },
   /** The open search box (a dialog with a text field): its placeholder and what it lists for [query], as each row reads. Null when none is open. */
   suggest(query: string): { placeholder: string; rows: string[] } | null {
