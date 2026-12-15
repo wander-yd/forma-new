@@ -151,6 +151,9 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     ok(!(await m(() => map.scopeKey(['Mod'], 'C'))), 'Ctrl+C with words selected in the window is left to the browser');
     ok((await preview()) !== null && (await m(() => map.editing())) === null, 'the window stays open, read only, for it');
     await m(() => window.getSelection()?.removeAllRanges());
+    await page.mouse.dblclick(line.x + 8, line.y); await wait(500);
+    ok(await m(() => (window.getSelection()?.toString() ?? '').length > 0) && (await m(() => map.editing())) === null, 'a double-click selects a word and does not type');
+    await m(() => window.getSelection()?.removeAllRanges());
     ok(await m(() => map.scopeKey(['Mod'], 'C')), 'Ctrl+C with nothing selected in the window copies the Node as before');
 
     // NP4: a click on the text types there. The window stays (the mouse may leave), nothing is written until it ends, and
@@ -158,7 +161,7 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     const before = await m(() => map.topicNote('A1'));
     const vpTyping = await m(() => map.viewport());
     await moveTo(a1c); await wait(700);
-    await page.mouse.click(line.x + 3, line.y); await wait(100);
+    await page.mouse.click(line.x + 3, line.y); await wait(400);
     ok((await m(() => map.editing())) !== null && (await m(() => map.editing())).startsWith('First'), 'a click on the text opens the editor in the window, with the note (no title)');
     await page.keyboard.type('NEW '); await wait(50);
     ok((await m(() => map.editing())).includes('NEW '), 'typing goes into the note');
@@ -177,7 +180,7 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     await moveTo({ x: 600, y: 650 }); await wait(450);
     await moveTo(a1c); await wait(700);
     const line2 = await m(() => { const r = document.querySelector('.fn-preview .fn-note')?.getBoundingClientRect(); return { x: r.left, y: r.top + 8 }; });
-    await page.mouse.click(line2.x + 3, line2.y); await wait(100);
+    await page.mouse.click(line2.x + 3, line2.y); await wait(400);
     await page.keyboard.type('X'); await wait(50);
     await page.mouse.click(600, 650); await wait(450);
     ok((await preview()) === null && (await m(() => map.topicNote('A1'))).includes('X'), 'a click on the map saves and closes');
@@ -195,7 +198,7 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     await moveTo({ x: 600, y: 650 }); await wait(450);
     await moveTo(a1c); await wait(700);
     const line3 = await m(() => { const r = document.querySelector('.fn-preview .fn-note')?.getBoundingClientRect(); return { x: r.left, y: r.top + 8 }; });
-    await page.mouse.click(line3.x + 3, line3.y); await wait(100);
+    await page.mouse.click(line3.x + 3, line3.y); await wait(400);
     await page.keyboard.press('Control+A'); await page.keyboard.press('Delete'); await wait(50);
     await page.keyboard.press('Escape'); await wait(450);
     ok((await m(() => map.topicNote('A1'))) === '' && (await m(() => map.rect('A1'))) !== null, 'emptied: the note is gone, the Node stays');

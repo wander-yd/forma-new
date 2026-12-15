@@ -68,6 +68,8 @@ export class NotePreview {
   private blocked: string | null = null;
   /** The note is being typed in (NP4): the editor, the text it opened with. */
   private editing: { id: string; editor: NoteEditor; initial: string } | null = null;
+  /** A click on the text waits this long for a second click (a double click selects a word, it does not type). */
+  private clickTimer = 0;
 
   constructor(private readonly host: PreviewHost) {}
 
@@ -126,7 +128,8 @@ export class NotePreview {
     }
     this.win.clearTimeout(this.openTimer);
     this.win.clearTimeout(this.closeTimer);
-    this.openTimer = this.closeTimer = 0;
+    this.win.clearTimeout(this.clickTimer);
+    this.openTimer = this.closeTimer = this.clickTimer = 0;
     this.pending = null;
     const s = this.shown;
     if (!s) return false;
@@ -148,6 +151,7 @@ export class NotePreview {
 
   /** Opens (or replaces) the window of Node [id]. */
   private show(id: string): void {
+    if (this.editing) return;
     const n = this.host.node(id);
     if (!n) { this.close('moved'); return; }
     this.close('moved');
@@ -176,7 +180,12 @@ export class NotePreview {
       const link = (e.target as Element).closest('a[data-href]');
       if (!link) {
         // A click on the text (not words being selected to copy) types there: the caret goes where it was clicked.
-        if (e.button === 0 && !this.selecting()) this.startEdit({ clientX: e.clientX, clientY: e.clientY });
+        this.win.clearTimeout(this.clickTimer);
+        this.clickTimer = 0;
+        if (e.button === 0 && e.detail <= 1 && !this.selecting()) {
+          const at = { clientX: e.clientX, clientY: e.clientY };
+          this.clickTimer = this.win.setTimeout(() => { this.clickTimer = 0; if (this.shown?.el === el && !this.selecting()) this.startEdit(at); }, CLICK_WAIT);
+        }
         return;
       }
       e.preventDefault();
@@ -209,6 +218,8 @@ export class NotePreview {
   private startEdit(at?: { clientX: number; clientY: number }): void {
     const s = this.shown;
     if (!s || this.editing) return;
+    this.win.clearTimeout(this.openTimer); // a window waiting to open for another Node does not replace this one
+    this.pending = null;
     const n = this.host.node(s.id);
     const old = s.el.querySelector<HTMLElement>(':scope > .fn-note');
     if (!n || !old) return;
@@ -269,5 +280,8 @@ export class NotePreview {
   /** The screen closes (or another file opens). */
   destroy(): void { this.close('moved'); this.blocked = null; }
 }
+
+/** How long a click on the window's text waits for a second click before it types (ms). */
+const CLICK_WAIT = 300;
 
 const keyOf = (n: PreviewNode): string => `${n.title}\u0000${n.note}`;
