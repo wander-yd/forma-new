@@ -740,21 +740,21 @@ export class MapScreen {
     }
   }
 
-  /**
-   * Move to…: a search box of branches (all but what is selected and what is under it); the picked one gets the
-   * selection as its last children, in one undo step, and stays selected. The plugin's "Move selected to…" too.
-   */
   /** Search (Ctrl+F, the Search command): a box to find a note or Node by its words; choosing one goes there like a link (docs/design/search.md). */
   searchSpace(): void {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
     const entries = entriesIn(this.host.doc.sheets[0].rootTopic);
     openSearch(this.contentEl.ownerDocument, entries, (id) => {
-      if (!this.links.goTo(id)) this.shell.platform.notice('Forma: cannot find that note');
+      if (!this.links.goTo(id)) this.shell.platform.notice('Forma: cannot find that');
       this.contentEl.focus(); // Alt+← goes back from here
     });
   }
 
+  /**
+   * Move to…: a search box of branches (all but what is selected and what is under it); the picked one gets the
+   * selection as its last children, in one undo step, and stays selected. The plugin's "Move selected to…" too.
+   */
   moveTo(): void {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
@@ -1450,7 +1450,7 @@ export class MapScreen {
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */
   private onKey(e: KeyboardEvent): void {
     // Ctrl+F (Cmd+F) searches the space, also while a title or a note is being typed (that ends first).
-    if (this.host.doc && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+    if (this.host.doc && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && (e.key.toLowerCase() === 'f' || e.code === 'KeyF')) {
       e.preventDefault();
       e.stopPropagation();
       this.searchSpace();
