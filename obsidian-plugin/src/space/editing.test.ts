@@ -451,12 +451,12 @@ function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
   const code = (p: string): string => readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 
   // An edit starts and ends by setting the host's close action. On the map only src/space/editing.ts does; the cards
-  // of a board have their own editors (they lend them, editing.lend). This list only gets shorter.
+  // of a board and of a Sprint box share one card editor, src/space/cardeditor.ts (they lend it, editing.lend). This list only gets shorter.
   const OPENS = /\bfinishEditing\s*=(?![=>])/;
   assert.ok(OPENS.test('host.finishEditing = finish;') && OPENS.test('this.host.finishEditing = null'));
   assert.ok(!OPENS.test('if (host.finishEditing === null)') && !OPENS.test('finishEditing: () => x') && !OPENS.test('host.finishEditing?.(true)'));
   const openers = files.filter((p) => !p.endsWith('/viewhost.ts') && OPENS.test(code(p))).sort();
-  assert.deepEqual(openers, ['src/mapview/localboards.ts', 'src/space/editing.ts'], 'who opens and closes an edit');
+  assert.deepEqual(openers, ['src/space/cardeditor.ts', 'src/space/editing.ts'], 'who opens and closes an edit');
 
   // The view no longer makes an editor of its own.
   const view = code('src/mapscreen.ts') + code('src/view.ts'); // the map screen and its Obsidian shell (S5)
