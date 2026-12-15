@@ -1746,7 +1746,8 @@ export class MapScreen {
   private hoverAction(e: KeyboardEvent): (() => void) | null {
     const key = hoverKeyOf(e);
     const root = this.host.doc?.sheets[0].rootTopic;
-    if (!key || !root || this.shell.platform.isPhone) return null;
+    // The mouse must be over the map: a phone or a tablet's finger has no hover, and a keyboard alone never changes Nodes.
+    if (!key || !root || this.shell.platform.isPhone || !this.mouseAt) return null;
     if (this.menuOpen || this.host.typing || this.gestures.pressing || this.nodeDrag.active || this.widthDrag.active || this.notePage.isOpen) return null;
     const change = hoverChange(root, key, targetIds(this.hoveredId(), this.host.selectedIds));
     if (!change) return null;
@@ -1781,5 +1782,5 @@ export class MapScreen {
 /** Is [t] a place where text is typed (a title's text box, the note editor or its link box)? The map leaves its keys and presses alone. */
 function typingIn(t: EventTarget | null): boolean {
   if (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) return true;
-  return t instanceof Element && (t.closest('.fn-editor, .fn-linkbox') !== null || (t as HTMLElement).isContentEditable === true);
+  return t instanceof Element && (t.closest('.fn-editor, .fn-linkbox') !== null);
 }
