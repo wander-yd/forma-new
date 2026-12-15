@@ -37,6 +37,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-14: A link's text never changes when the target is renamed; hovering shows the current title. When a linked file was renamed or moved, the click finds the id in all Forma files and fixes the link.
 - 2026-12-15: A link can point to one line inside a note (right-click Copy link to line; the line gets an Obsidian ` ^id` at its end, never shown). Clicking it centres that line and flashes it. See [design/internal-links.md](design/internal-links.md), second step.
 - 2026-12-15: Backlinks: a note box, Node, card or line that other places link to always shows a small count (🔗2), Logseq style. On desktop, clicking it opens a small list beside it; on the phone the list is at the bottom of the note page and in the ⋮ menu.
+- 2026-12-15: Search filters (option B in [design/search-filters-research.md](design/search-filters-research.md)): in the search box `#` picks a tag, `!1` `!2` `!3` picks a priority, and typing `wip`, `done` or `backlog` offers a status; a symbol becomes a chip only when picked, otherwise it stays text. Several tags = all; several priorities or statuses = either; `-` before a chip = not; a chip row (Tag, Priority, Status) does the same by tap on a phone. Full-width symbols are accepted. Not built yet.
 
 ## Selection and gestures
 

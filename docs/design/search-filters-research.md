@@ -1,6 +1,6 @@
 # Search filters by tag, status and priority: research
 
-Status: research only, 2026-12-15 (owner: "可能可以參考 Todoist? dun do yet"). No code. Nothing here is decided: the owner picks an option. Builds on [search.md](search.md) (built, S1-S4) and [tags.md](tags.md) (owner answered 2026-12-15: colours automatic, several tags = ALL, chips on the map, `@tag` in quick capture).
+Status: research; owner chose option B on 2026-12-15 ("先跟現在這個方案"). Not built yet: needs a plan and go (F1). Original note: owner said "dun do yet". Builds on [search.md](search.md) (built, S1-S4) and [tags.md](tags.md) (owner answered 2026-12-15: colours automatic, several tags = ALL, chips on the map, `@tag` in quick capture).
 
 ## What the owner wants
 
