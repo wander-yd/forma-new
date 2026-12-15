@@ -84,7 +84,7 @@ const makeDoc = (): XmindDoc => {
   };
 };
 
-function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
+function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: EditingSurface['pastePictures'] } = {}) {
   const log: string[] = [];
   // The app's page, where text boxes are made, and the page the view is shown in (another one in a pop-out window).
   const page = new Page();
@@ -112,6 +112,9 @@ function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
   boxes = layout(doc.sheets[0].rootTopic);
   const surface: EditingSurface = {
     host,
+    lineMenu: () => undefined,
+    otherLineIds: () => new Set<string>(),
+    topInset: () => 0,
     viewport,
     container: container as unknown as HTMLElement,
     page: page as unknown as Document,
@@ -129,7 +132,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
     openLink: () => {},
     ownFile: () => null,
     links: {} as EditingSurface['links'],
-    pastePictures: async () => [],
+    pastePictures: opts.pastePictures ?? (async () => []),
     pictures: {} as EditingSurface['pictures'],
   };
   const made = (editing = new Editing(surface));
@@ -363,6 +366,42 @@ function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
   assert.deepEqual(v.notes(), ['n']);
 }
 
+// ---------------------------------------------------------------- a picture pasted into a title
+// A screenshot pasted while a Node's title is typed in goes into the title as its embed line (where PR 86 draws it); it
+// never empties the title (the owner's recording: "Child Node" was selected, the paste left the box empty and no picture).
+
+(async () => {
+  const settled = (): Promise<void> => new Promise((r) => setImmediate(r));
+  const png = { name: 'image.png', type: 'image/png', size: 10 } as unknown as File;
+  const asked: File[][] = [];
+  const v = make({ pastePictures: async (files) => { asked.push(files); return ['![[Pasted image 1.png|300x169]]']; } });
+  v.editing.start(v.box('a'));
+  const input = v.open();
+  assert.deepEqual([input.selectionStart, input.selectionEnd], [0, 1], 'the title opens selected');
+  const data = (files: File[], text = '') => ({ clipboardData: { files, getData: () => text } });
+  // Words: the browser pastes them as ever.
+  assert.ok(!input.send('paste', data([], 'words')), 'text is left to the browser');
+  // A picture: taken by the editor, the selected title is replaced by the picture's line.
+  assert.ok(input.send('paste', data([png])), 'a picture is taken over');
+  assert.equal(input.read(), 'A', 'nothing changes until the file is saved');
+  await settled();
+  assert.equal(asked.length, 1);
+  assert.equal(input.read(), '![[Pasted image 1.png|300x169]]', 'the picture takes the place of the selected words');
+  assert.equal(v.preview()?.text, '![[Pasted image 1.png|300x169]]', 'the map is laid out with it');
+  assert.ok(v.host.typing, 'the title stays open');
+  // Words beside the picture (what Word and web pages carry): the words win, as in a note.
+  asked.length = 0;
+  assert.ok(!input.send('paste', data([png], 'some words')), 'a picture with words is the words');
+  assert.equal(asked.length, 0);
+  // At the caret, not over the whole title.
+  input.setSelectionRange(0, 0);
+  input.send('paste', data([png]));
+  await settled();
+  assert.equal(input.read(), '![[Pasted image 1.png|300x169]]![[Pasted image 1.png|300x169]]');
+  input.key('Enter');
+  assert.equal(v.title('a'), '![[Pasted image 1.png|300x169]]![[Pasted image 1.png|300x169]]');
+})().catch((e) => { console.error(e); process.exit(1); });
+
 // ---------------------------------------------------------------- the typing bar hands the text box on
 
 {
@@ -449,17 +488,17 @@ function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
   const code = (p: string): string => readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 
   // An edit starts and ends by setting the host's close action. On the map only src/space/editing.ts does; the cards
-  // of a board have their own editors (they lend them, editing.lend). This list only gets shorter.
+  // of a board and of a Sprint box share one card editor, src/space/cardeditor.ts (they lend it, editing.lend). This list only gets shorter.
   const OPENS = /\bfinishEditing\s*=(?![=>])/;
   assert.ok(OPENS.test('host.finishEditing = finish;') && OPENS.test('this.host.finishEditing = null'));
   assert.ok(!OPENS.test('if (host.finishEditing === null)') && !OPENS.test('finishEditing: () => x') && !OPENS.test('host.finishEditing?.(true)'));
   const openers = files.filter((p) => !p.endsWith('/viewhost.ts') && OPENS.test(code(p))).sort();
-  assert.deepEqual(openers, ['src/mapview/localboards.ts', 'src/space/editing.ts'], 'who opens and closes an edit');
+  assert.deepEqual(openers, ['src/space/cardeditor.ts', 'src/space/editing.ts'], 'who opens and closes an edit');
 
   // The view no longer makes an editor of its own.
-  const view = code('src/view.ts');
+  const view = code('src/mapscreen.ts') + code('src/view.ts'); // the map screen and its Obsidian shell (S5)
   for (const made of [/new NoteEditor\b/, /createElement\(\s*['"]textarea['"]\s*\)/, /from '\.\/note\/editor'/]) {
-    assert.ok(!made.test(view), `src/view.ts makes an editor itself (${made}): that is src/space/editing.ts`);
+    assert.ok(!made.test(view), `the map screen (src/mapscreen.ts, src/view.ts) makes an editor itself (${made}): that is src/space/editing.ts`);
   }
 
   // Editing never moves the map and waits for nothing by itself: it asks for a reveal with a reason. No Obsidian either.

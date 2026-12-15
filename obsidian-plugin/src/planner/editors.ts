@@ -52,9 +52,9 @@ function pressRow(box: HTMLElement, items: PressItem[]): void {
   }) ?? null;
   const show = (it: PressItem) => {
     const r = it.el.getBoundingClientRect();
-    bubble ??= document.body.createDiv({ cls: 'pl-mag' });
+    bubble ??= activeDocument.body.createDiv({ cls: 'pl-mag' });
     bubble.setText(it.name);
-    bubble.style.setProperty('--mag', it.colour ?? 'var(--interactive-accent)');
+    bubble.style.setProperty('--mag', it.colour ?? 'var(--forma-interactive-accent)');
     bubble.style.left = `${r.left + r.width / 2}px`;
     bubble.style.top = `${r.top - 10}px`;
     bubble.style.minWidth = `${Math.max(r.width * 1.5, 84)}px`;

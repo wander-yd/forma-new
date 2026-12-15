@@ -22,7 +22,9 @@ import { pickFiles } from '../ui/pick-files';
 import { NoteEditor } from '../note/editor';
 import { FormatBar } from '../note/format-bar';
 import { inCell, insertTable } from '../note/pm/table-tools';
+import type { Backlink } from '../note/backlinks';
 import type { LinkSource } from '../note/linkindex';
+import { backlinkList } from '../ui/backlinklist';
 
 /** What the page needs of the view. */
 export interface NotePageHost {
@@ -40,6 +42,14 @@ export interface NotePageHost {
   /** Tick box number [n] of note [id] turned over (one undo step). */
   toggleTask(id: string, n: number): void;
   openLink(href: string, id: string): void;
+  /** A finger was held on block [index] of note [id] (reading): the view's menu for it opens at [at] (Copy link to line). */
+  lineMenu(id: string, index: number, at: { x: number; y: number }): void;
+  /** The line ids of the file's note boxes other than [id]. */
+  otherLineIds(id: string): Set<string>;
+  /** Who links to note [id] (note/backlinks.ts): listed at the bottom of its page. */
+  linked(id: string): Backlink[];
+  /** A place that links here was picked in that list. */
+  openLinked(b: Backlink): void;
   /** Where a link typed in the page can lead (the link box's search). */
   links?(): LinkSource | undefined;
   /** The open file's path (a link copied with Copy link, pasted into this file, drops the file's name). */
@@ -66,13 +76,13 @@ export interface NotePageHost {
 
 const STYLE_ID = 'forma-note-page-styles';
 const PAGE_CSS = `
-.fn-page { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; background: var(--background-primary); color: var(--text-normal); border-radius: 16px 16px 0 0; box-shadow: 0 -2px 14px rgba(0,0,0,0.3); }
+.fn-page { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; background: var(--forma-background-primary); color: var(--forma-text-normal); border-radius: 16px 16px 0 0; box-shadow: 0 -2px 14px rgba(0,0,0,0.3); }
 .fn-page.fn-full { border-radius: 0; }
 .fn-page-top { flex: none; padding: 6px 6px 0 12px; touch-action: none; user-select: none; -webkit-user-select: none; }
-.fn-page-grab { width: 40px; height: 5px; border-radius: 3px; margin: 2px auto 0; background: var(--text-faint); }
+.fn-page-grab { width: 40px; height: 5px; border-radius: 3px; margin: 2px auto 0; background: var(--forma-text-faint); }
 .fn-page-bar { display: flex; align-items: center; gap: 2px; min-height: 44px; }
-.fn-page-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text-muted); }
-.fn-page-btn { flex: none; min-width: 44px; height: 44px; padding: 0 8px; background: transparent; box-shadow: none; border: none; font-size: 16px; color: var(--text-normal); }
+.fn-page-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--forma-text-muted); }
+.fn-page-btn { flex: none; min-width: 44px; height: 44px; padding: 0 8px; background: transparent; box-shadow: none; border: none; font-size: 16px; color: var(--forma-text-normal); }
 .fn-page-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px var(--fn-room, 64px); touch-action: pan-y; }
 .fn-page.fn-full .fn-page-body { padding-bottom: 12px; }
 .fn-page-body .fn-note { font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
@@ -84,9 +94,11 @@ const PAGE_CSS = `
 .fn-page-body .fn-media { cursor: pointer; }
 .fn-page-body .fn-pgmedia { display: block; box-sizing: border-box; width: 100%; max-width: 100%; }
 .fn-page-body video.fn-pgmedia { max-height: 60vh; background: #000; }
-.fn-page-nav { flex: none; display: none; justify-content: space-between; gap: 8px; padding: 4px 8px var(--fn-room, 64px); border-top: 1px solid var(--background-modifier-border); }
+.fn-page-body .fn-lineflash { animation: fn-lineflash 1.2s ease-out; }
+@keyframes fn-lineflash { from { background: color-mix(in srgb, var(--forma-interactive-accent, #2f80ed) 35%, transparent); } to { background: transparent; } }
+.fn-page-nav { flex: none; display: none; justify-content: space-between; gap: 8px; padding: 4px 8px var(--fn-room, 64px); border-top: 1px solid var(--forma-background-modifier-border); }
 .fn-page.fn-full .fn-page-nav { display: flex; }
-.fn-page-nav button { flex: 1; min-width: 0; height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; box-shadow: none; border: none; color: var(--text-normal); font-size: 14px; }
+.fn-page-nav button { flex: 1; min-width: 0; height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; box-shadow: none; border: none; color: var(--forma-text-normal); font-size: 14px; }
 .fn-page-nav button:first-child { text-align: left; }
 .fn-page-nav button:last-child { text-align: right; }
 .fn-page-nav button:disabled { opacity: 0.3; }
@@ -97,11 +109,11 @@ const PAGE_CSS = `
 .fn-page-typer { position: relative; }
 .fn-page-body .fn-editor-wrap { position: static; z-index: auto; transform: none; }
 .fn-page-body .fn-note.fn-editor { min-height: 40vh; padding-bottom: 24px; }
-.fn-page-fmt { flex: none; display: flex; gap: 2px; overflow-x: auto; overscroll-behavior: contain; padding: 2px 6px var(--fn-room, 64px); border-top: 1px solid var(--background-modifier-border); background: var(--background-secondary); touch-action: pan-x; scrollbar-width: none; }
+.fn-page-fmt { flex: none; display: flex; gap: 2px; overflow-x: auto; overscroll-behavior: contain; padding: 2px 6px var(--fn-room, 64px); border-top: 1px solid var(--forma-background-modifier-border); background: var(--forma-background-secondary); touch-action: pan-x; scrollbar-width: none; }
 .fn-page.fn-kb .fn-page-fmt { padding-bottom: 2px; }
 .fn-page-fmt .fn-fmt { font-weight: 600; border-radius: 6px; }
 .fn-page-fmt .fn-fmt[data-format="italic"] { font-style: italic; }
-.fn-page-fmt .fn-fmt.fn-on { background: var(--interactive-accent); color: var(--text-on-accent); }
+.fn-page-fmt .fn-fmt.fn-on { background: var(--forma-interactive-accent); color: var(--forma-text-on-accent); }
 .fn-page .fn-linkbox.fn-lb-full { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; width: auto; max-width: none; padding: 4px 14px 12px; border: none; border-radius: 0; font-size: 16px; }
 .fn-lb-full .fn-lb-title { flex: none; display: flex; align-items: center; min-height: 44px; font-size: 18px; font-weight: 600; }
 .fn-lb-full .fn-lb-row { flex: none; margin-bottom: 8px; }
@@ -119,14 +131,11 @@ const PAGE_CSS = `
 .fn-page .fn-editor :is(.fn-pic, .fn-card, .fn-missing, .fn-media) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .fn-lifted { opacity: 0.45; }
 .fn-holding, .fn-holding * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none; }
-.fn-drop { position: fixed; z-index: 60; pointer-events: none; border-radius: 2px; background: var(--interactive-accent, #2f80ed); }
+.fn-drop { position: fixed; z-index: 60; pointer-events: none; border-radius: 2px; background: var(--forma-interactive-accent); }
 .fn-page .fn-table-bar .fn-palette { grid-template-columns: repeat(4, 44px); gap: 8px; }
 .fn-page .fn-table-bar .fn-palette button.fn-sw { width: 44px; height: 44px; }
 .fn-page .fn-table-bar > :not(.fn-ctx) { display: none; }
 .fn-page .fn-table-bar .fn-ctx button { min-height: 44px; }
-.fn-pview { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.92); touch-action: none; overflow: hidden; }
-.fn-pview img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; user-select: none; -webkit-user-select: none; }
-.fn-pview-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border: none; border-radius: 22px; background: rgba(0,0,0,0.5); color: #fff; font-size: 18px; box-shadow: none; }
 `;
 
 function ensurePageStyles(doc: Document): void {
@@ -263,6 +272,24 @@ export class NotePage {
     this.host.layoutChanged();
   }
 
+  /**
+   * Scrolls the page to block [index] of the note (a link to a line) and flashes it once. Asked right after the page was
+   * opened or changed to the note, so it is drawn first.
+   */
+  showLine(index: number): void {
+    if (!this.sheet) return;
+    this.sync();
+    const el = this.body.querySelector<HTMLElement>(':scope > .fn-note')?.children[index] as HTMLElement | undefined;
+    if (!el) return;
+    // The line goes a little below the top, so the lines before it show above it.
+    const top = el.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop;
+    this.body.scrollTop = Math.max(0, top - Math.round(this.body.clientHeight / 4));
+    el.classList.remove('fn-lineflash');
+    void el.offsetWidth; // the animation starts again
+    el.classList.add('fn-lineflash');
+    el.addEventListener('animationend', () => el.classList.remove('fn-lineflash'), { once: true });
+  }
+
   /** Shows note [id] in the open page (a note tapped on the map, a link, ‹ ›). */
   showNote(id: string): void {
     if (!this.sheet || id === this.noteId) return;
@@ -281,14 +308,17 @@ export class NotePage {
     if (!sheet || id === null) return;
     const text = this.host.text(id);
     if (text === null) { this.stopTyping(false); this.close(); return; } // the note is gone (an undo, another file)
-    const key = `${text}\u0000${pictureKey(text, this.host.pictures)}`;
+    const linked = this.host.linked(id);
+    const key = `${text}\u0000${pictureKey(text, this.host.pictures)}\u0000${linked.map((b) => `${b.kind}|${b.path}|${b.from}|${b.line ?? ''}|${b.snippet?.text ?? ''}`).join('\u0001')}`;
     if (!this.typer && key !== this.shown) { // while typing the editor is what shows
       const doc = sheet.ownerDocument;
       this.shown = key;
       const keep = this.body.scrollTop;
       const tree = toDom(noteTree(text, this.host.pictures), doc) as HTMLElement;
       tree.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
-      this.body.replaceChildren(tree);
+      // Who links here, folded at the bottom of the page.
+      const more = linked.length === 0 ? [] : [this.linkedList(doc, linked)];
+      this.body.replaceChildren(tree, ...more);
       this.body.scrollTop = keep;
     }
     this.label.textContent = pageLabel(this.host.filePath());
@@ -297,6 +327,16 @@ export class NotePage {
     this.fill(this.nextBtn, next, ' ›');
     sheet.setAttribute('data-note-id', id);
     if (!this.pulling) this.applyMode();
+  }
+
+  /** "Linked from (N)": folded, and the same list as beside a count on a desktop. */
+  private linkedList(doc: Document, linked: Backlink[]): HTMLElement {
+    const d = doc.createElement('details');
+    d.className = 'fn-page-linked';
+    const sum = doc.createElement('summary');
+    sum.textContent = `Linked from (${linked.length})`;
+    d.append(sum, backlinkList(doc, linked, (b) => this.host.openLinked(b)));
+    return d;
   }
 
   private fill(btn: HTMLButtonElement, id: string | null, mark: string): void {
@@ -367,6 +407,7 @@ export class NotePage {
       openLink: (href) => { this.stopTyping(true); this.host.openLink(href, id); }, // Ctrl+click (a real keyboard)
       links: this.host.links?.(),
       ownFile: () => this.host.ownFile(),
+      otherLineIds: () => this.host.otherLineIds(id),
       left: () => undefined, // typing ends with ✓, ←, ✕ or Escape, not when the focus wanders (a menu, the keyboard hidden)
       escape: () => this.stopTyping(true),
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files) : undefined,
@@ -451,7 +492,7 @@ export class NotePage {
     const doc = this.sheet.ownerDocument;
     const hadFocus = t.editor.dom.contains(doc.activeElement);
     t.off();
-    t.bar.dom.remove();
+    t.bar.destroy();
     t.editor.destroy();
     this.sheet.classList.remove('fn-typing', 'fn-kb');
     this.mode = t.before;
@@ -521,7 +562,28 @@ export class NotePage {
   private press(sheet: HTMLElement): void {
     // Only a press that began in the page types: the tap that opened it ends with a click that may land on the text.
     let down = false, touch = false;
-    sheet.addEventListener('pointerdown', (e) => { down = this.body.contains(e.target as Node); touch = e.pointerType === 'touch'; });
+    // A finger held on a line (300 ms, moved less than 8 px) opens the line's menu; the click that ends the hold does nothing.
+    let hold: { x: number; y: number; timer: number } | null = null;
+    let held = false;
+    const endHold = (): void => { if (hold) sheet.ownerDocument.defaultView?.clearTimeout(hold.timer); hold = null; };
+    sheet.addEventListener('pointerdown', (e) => {
+      down = this.body.contains(e.target as Node);
+      touch = e.pointerType === 'touch';
+      held = false;
+      endHold();
+      if (!down || !touch || this.typer || (e.target as HTMLElement).closest('a[data-href], .fn-box, .fn-page-linked')) return;
+      const index = this.blockAt(e.target as HTMLElement);
+      const id = this.noteId;
+      if (index < 0 || id === null) return;
+      const win = sheet.ownerDocument.defaultView;
+      if (!win) return;
+      const at = { x: e.clientX, y: e.clientY };
+      hold = { x: e.clientX, y: e.clientY, timer: win.setTimeout(() => { hold = null; held = true; this.host.lineMenu(id, index, at); }, PAGE.hold) };
+    });
+    sheet.addEventListener('pointermove', (e) => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > PAGE.holdMove) endHold(); });
+    for (const t of ['pointerup', 'pointercancel']) sheet.addEventListener(t, endHold);
+    this.body.addEventListener('scroll', endHold); // the page started to scroll under the finger: no menu
+    sheet.addEventListener('contextmenu', (e) => { if (touch && this.body.contains(e.target as Node)) e.preventDefault(); }); // the system's text menu does not come up over ours
     // While typing, a press on the page around the text (its margins, the header, a phone's mouse events that follow
     // the double tap that made the note) leaves the focus in the note, so the keyboard stays up.
     sheet.addEventListener('mousedown', (e) => {
@@ -531,9 +593,10 @@ export class NotePage {
     sheet.addEventListener('click', (e) => {
       const began = down;
       down = false;
+      if (held) { held = false; e.preventDefault(); return; }
       const id = this.noteId;
       const t = e.target as HTMLElement;
-      if (id === null || this.typer || !this.body.contains(t)) return; // typing: the editor has its own presses
+      if (id === null || this.typer || !this.body.contains(t) || t.closest('.fn-page-linked')) return; // typing: the editor has its own presses; the list of links in has its own
       const box = t.closest('.fn-box');
       if (box) {
         const n = [...this.body.querySelectorAll('.fn-box')].indexOf(box);
@@ -550,6 +613,14 @@ export class NotePage {
       if (!began || t.closest('video, audio, .fn-media')) return;
       this.startTyping({ clientX: e.clientX, clientY: e.clientY }, touch);
     });
+  }
+
+  /** The block of the note [el] (an element of the page's text) is in, from 0; -1 when it is none. */
+  private blockAt(el: HTMLElement): number {
+    const note = this.body.querySelector(':scope > .fn-note');
+    if (!note) return -1;
+    for (let e: HTMLElement | null = el; e && e !== note; e = e.parentElement) if (e.parentElement === note) return [...note.children].indexOf(e);
+    return -1;
   }
 
   /** A video or audio card plays where it is, in the page. */

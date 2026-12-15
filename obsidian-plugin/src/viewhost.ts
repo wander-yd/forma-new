@@ -1,30 +1,47 @@
-// One host per open file, shared by its presentation modes. No SVG, hit testing or viewport state here.
-import { type XmindDoc, type RawSheet, type RawTopic, findTopic } from './xmind';
+// One host per view of a file, shared by its presentation modes. No SVG, hit testing or viewport state here.
+// The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
+// of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
+import { type XmindDoc, type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
-import { History, deleteTopics } from './edit';
+import { deleteTopics } from './edit';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { foldedIds, isNoteAt, setNoteText, type NoteAction } from './note';
 import { topLevel } from './selection';
-import { type Status, isLeafTask, setLane, setManual, setReference, setTaskStatus, settleTasks, today } from './board/model';
-import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus } from './viewmenu';
+import { type Status, isLeafTask, setLane, setManual, setReference, setStatusFollowingTasks, settleTasks, today } from './board/model';
+import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus, takesTags } from './viewmenu';
+import { addTag, removeTag } from './tags';
 import { type Priority, setPriority } from './board/priority';
 import { type NewSprint, type AddResult, addSprint, canPin, openSprints, setSprint } from './sprint/model';
-import { addSprintBox, setBoxLanes, setBoxOpen, setBoxSize } from './sprint/box';
+import { type BoxDisplayChange, addSprintBox, setBoxDisplay, setBoxLanes, setBoxOpen, setBoxSize } from './sprint/box';
 import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
 import { ViewClipboard } from './viewclipboard';
+import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 
 /** Something a person asked for, from a menu, a button or a key. Plain data, so a menu can be checked in a test. */
 export type Command =
   | { do: 'toggle-kanban'; id: string }
   | { do: 'board-open'; id: string }
+  /** Split by line on a board that came from a note, on or off (Kanban 6c, note/convert.ts splitBoard). */
+  | { do: 'split-lines'; id: string; on: boolean }
   | { do: 'cut' | 'copy' | 'duplicate' | 'delete' | 'fold' | 'edit' | 'reset-width' | 'multi-select' }
   /** Move the selection to a branch picked by typing (src/branchpick.ts). */
   | { do: 'move-to' }
+  /** Open the tag box for the selection (src/tagpick.ts): add and take away tags (design 2026-12-15, tags T2). */
+  | { do: 'tags' }
   | { do: 'undo' | 'redo' | 'add-child' | 'add-sibling' | 'copy-outline' | 'paste-separate' }
   /** Copy a link to the selected note or node (src/note/linkcopy.ts), and go back to where the map was before a link was followed. */
   | { do: 'copy-link' | 'link-back' }
+  /** Open the search box (the button at the top right; Ctrl+F does the same). */
+  | { do: 'search' }
+  /** Go to the central Node and its first branches and fit them to the view (the button beside Search, the right-click menu, the command). */
+  | { do: 'recentre' }
+  /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
+  | { do: 'copy-line-link'; id: string; index: number }
+  | { do: 'copy-picture'; target: string }
+  /** The list of who links to the note box, Node or card [id] (note/backlinks.ts). */
+  | { do: 'backlinks'; id: string }
   /** [fromBlank]: the phone's Paste on empty space, which then hides itself. */
   | { do: 'paste'; fromBlank?: boolean }
   /** The typing bar: keep what was typed, then add a topic. */
@@ -53,6 +70,11 @@ export type Command =
   /** The End Sprint window for Sprint [id] (from its box). */
   | { do: 'sprint-end'; id: string }
   | { do: 'note'; key: NoteAction['key']; id: string }
+  /**
+   * A free picture's own items (right-click): open its file in Obsidian, give it its default size again, or make it a note
+   * box that holds only it (to-note); and a note box that is only one picture, made a free picture (take-out).
+   */
+  | { do: 'file'; key: 'open' | 'reset-size' | 'to-note' | 'take-out' | 'crop' | 'copy-file' | 'show-folder' | 'open-default' | 'share'; id: string }
   /** The paste options chip: paste the same text again another way, or make [mode] the default. */
   | { do: 'paste-as'; mode: PasteMode }
   | { do: 'paste-default'; mode: TextPasteMode };
@@ -77,21 +99,26 @@ export interface ViewEvents {
 /** The file view supplies these once. Presentation callbacks use the current mode. */
 export interface ViewEffects {
   render(): void;
-  save(): void;
+  /** Saves the document: only for a host given a document with open() (tests); a file's MapStore saves itself. */
+  save?(): void;
   cancelReveal(): void;
   edit(id: string): void;
   insertInEditor(id: string, text: string): boolean;
+  /** Note [id] is being typed in: gives block [index] its id (none of [taken]) and returns it with the text so far; null when the note is not being typed in. */
+  lineInEditor?(id: string, index: number, taken: Set<string>, make?: (length: number) => string): { lid: string | null; text: string } | null;
   plainNote: MeasureNote;
   notice(message: string): void;
   /** The open file's path in the vault (Copy link writes it into the link); none for a file not saved yet. */
   filePath?(): string | null;
+  /** The bytes and type of the picture file a link text means ("pic.png"), for copying a picture out; null when it is not there. */
+  pictureFile?(target: string): Promise<{ bytes: Uint8Array; type: string } | null>;
   /** Opens the New Sprint window (src/obsidian/sprintmodal.ts); [pin] pins the selection to the Sprint it makes; [here]: its box goes where the right-click was. */
   newSprint?(pin: boolean, here?: boolean): void;
 }
 
-export class ViewHost {
-  private document: XmindDoc | null = null;
-  private readonly history = new History();
+export class ViewHost implements StoreView {
+  /** The open file's document, undo and saving, shared with the other views of the same file. */
+  private store: MapStore | null = null;
   readonly bus = new Bus<ViewEvents>();
   readonly clipboard: ViewClipboard;
   /** Selected topics in the order picked; the last is the active one (Xmind). */
@@ -105,32 +132,73 @@ export class ViewHost {
   }
   /** Xmind's multi-select mode (phone): while on, a tap adds or removes a topic. */
   multiMode = false;
+  private finish: ((save: boolean) => void) | null = null;
   /** The live editor registers its close action until it commits or cancels. */
-  finishEditing: ((save: boolean) => void) | null = null;
+  get finishEditing(): ((save: boolean) => void) | null { return this.finish; }
+  set finishEditing(f: ((save: boolean) => void) | null) {
+    const ended = this.finish !== null && f === null;
+    this.finish = f;
+    // A newer version of the file that waited for the typing goes in now (FS11).
+    if (ended) this.store?.typingEnded();
+  }
 
   constructor(private readonly effects: ViewEffects) {
     this.bus.on('command', (c) => this.run(c));
-    this.clipboard = new ViewClipboard(this, effects.notice, () => effects.filePath?.() ?? null);
+    this.clipboard = new ViewClipboard(this, effects.notice, () => effects.filePath?.() ?? null, (t) => effects.pictureFile?.(t) ?? Promise.resolve(null));
   }
 
   /** The open file's path in the vault, or null for a file not saved yet. */
   get ownPath(): string | null { return this.effects.filePath?.() ?? null; }
 
-  get doc(): XmindDoc | null { return this.document; }
-  get canUndo(): boolean { return this.history.canUndo; }
-  get canRedo(): boolean { return this.history.canRedo; }
+  get doc(): XmindDoc | null { return this.store?.doc ?? null; }
+  get canUndo(): boolean { return !!this.store?.history.canUndo; }
+  get canRedo(): boolean { return !!this.store?.history.canRedo; }
   get typing(): boolean { return this.finishEditing !== null; }
 
-  /** Only a file load resets history. Switching presentations keeps this same host. */
-  open(doc: XmindDoc | null): void {
-    this.document = doc;
-    if (!doc) return;
+  /**
+   * Shows the file of [store] (a file load; switching presentations keeps this same host). Nothing is selected. Undo is
+   * the file's: what was done in another view of it can be undone here.
+   */
+  attach(store: MapStore): void {
+    this.detach();
+    this.store = store;
     this.selected = null;
-    this.history.clear();
+    store.attach(this);
+  }
+
+  /** The file closed in this view. */
+  detach(): void {
+    this.store?.detach(this);
+    this.store = null;
+  }
+
+  /** Shows [doc] on its own, with its own undo, saved through the save effect (tests, and a view with nothing open: null). */
+  open(doc: XmindDoc | null): void {
+    if (!doc) { this.detach(); return; }
+    this.attach(new MapStore(doc, { save: () => this.effects.save?.(), idle: () => Promise.resolve(), pending: 0, failures: 0 }));
+  }
+
+  /** StoreView: another view of the file is about to edit; what is typed here goes in first. */
+  settle(): void { this.finishEditing?.(true); }
+
+  /** StoreView: the document changed in another view (or quick capture): a Node deleted there is no longer selected here. */
+  changed(): void {
+    if (!this.doc) return;
+    const root = this.doc.sheets[0].rootTopic;
+    const kept = this.selectedIds.filter((id) => findTopic(root, id));
+    if (kept.length !== this.selectedIds.length) this.selectedIds = kept;
+    this.effects.cancelReveal();
+    // As for an edit made here: what listens (the paste options chip) lets go of what it held.
+    this.bus.emit('change');
+    this.effects.render();
   }
 
   insertInEditor(id: string, text: string): boolean {
     return this.effects.insertInEditor(id, text);
+  }
+
+  lineInEditor(id: string, index: number, taken: Set<string>, make?: (length: number) => string): { lid: string | null; text: string } | null {
+    return this.effects.lineInEditor?.(id, index, taken, make) ?? null;
   }
 
   /** Stable callback for drawMenu, buttons and keyboard commands. */
@@ -200,9 +268,17 @@ export class ViewHost {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const day = today();
-      for (const id of ids) {
+      // Deepest first: a parent compares with what its children show after they took [status] (see setStatusFollowingTasks).
+      const depth = new Map<string, number>();
+      const walk = (t: RawTopic, d: number): void => {
+        depth.set(t.id, d);
+        for (const c of [...attached(t), ...detachedOf(t)]) walk(c, d + 1);
+      };
+      walk(root, 0);
+      const order = [...ids].sort((x, y) => (depth.get(y) ?? 0) - (depth.get(x) ?? 0));
+      for (const id of order) {
         const t = findTopic(root, id);
-        if (t && takesStatus(root, t) && setTaskStatus(t, status, day)) any = true;
+        if (t && takesStatus(root, t) && setStatusFollowingTasks(t, status, day)) any = true;
       }
       return any ? this.selected ?? '' : null;
     }, false, true);
@@ -225,6 +301,24 @@ export class ViewHost {
       }
       return any ? this.selected : null;
     }, false, true);
+  }
+
+  /**
+   * Gives the tag [name] to the Nodes [ids] that take tags (or takes it from them, with [on] false), as one undo step.
+   * The selection stays as it is. Returns whether anything changed.
+   */
+  setTagOn(ids: string[], name: string, on: boolean): boolean {
+    if (!this.doc) return false;
+    let any = false;
+    this.change(() => {
+      const root = this.doc!.sheets[0].rootTopic;
+      for (const id of ids) {
+        const t = findTopic(root, id);
+        if (takesTags(root, t ?? null) && (on ? addTag(t!, name) : removeTag(t!, name))) any = true;
+      }
+      return any ? this.selected ?? '' : null;
+    }, false, true);
+    return any;
   }
 
   /** Add to Sprint ▸ on the selection (or Remove from Sprint, with null): see [pinNodes]. */
@@ -340,6 +434,17 @@ export class ViewHost {
     return any;
   }
 
+  /** Sets what the cards of Sprint box [id] show (its Display choices), as one undo step. The selection stays. */
+  setSprintBoxDisplay(id: string, change: BoxDisplayChange): boolean {
+    let any = false;
+    this.change(() => {
+      const t = findTopic(this.doc!.sheets[0].rootTopic, id);
+      any = !!t && setBoxDisplay(t, change);
+      return any ? '' : null;
+    }, false, true);
+    return any;
+  }
+
   /** Opens (or folds) the record card of Sprint box [id], as one undo step. The selection stays. */
   setSprintBoxOpen(id: string, on: boolean): boolean {
     let any = false;
@@ -383,12 +488,15 @@ export class ViewHost {
 
   /**
    * Runs one edit as an undo step, then selects what it returns, redraws
-   * and saves. [edit] returns null when nothing changed.
+   * and saves. [edit] returns null when nothing changed. [settle] false: the edit settled the statuses of the Nodes it
+   * moved itself (Split by line reads a board again, so a card that had subtasks and has none now is its own to settle).
    */
-  change(edit: () => string | null, editAfter = false, keepSelection = false): void {
-    if (!this.doc) return;
+  change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true): void {
+    if (!this.doc || !this.store) return;
     this.effects.cancelReveal();
     this.bus.emit('change');
+    // Text typed in another view of this file is its own step, before this one.
+    this.store.settle(this);
     const before = JSON.stringify(this.doc.sheets);
     const selectedBefore = this.selected;
     const idsBefore = this.selectedIds;
@@ -403,40 +511,40 @@ export class ViewHost {
     // A note box read into a tree in this step (a card dropped into a board, Turn into Kanban) gains no "new" tasks
     // either: its status is what the step gave it.
     const wasNote = (id: string) => isNoteAt(previous[0].rootTopic, id);
-    settleTasks(previous[0].rootTopic, root, today(), (id) => isNoteAt(root, id) || opened.has(id) || wasNote(id));
-    this.history.record(previous, selectedBefore);
+    if (settle) settleTasks(previous[0].rootTopic, root, today(), (id) => isNoteAt(root, id) || opened.has(id) || wasNote(id));
+    this.store.record(previous, selectedBefore);
     // Which objects stay selected is independent of where the user is looking.
     if (keepSelection) this.selectedIds = idsBefore.filter((id) => findTopic(this.doc!.sheets[0].rootTopic, id));
     else this.selected = next;
     this.effects.render();
-    this.effects.save();
+    this.store.changed(this);
     if (editAfter) this.effects.edit(next);
   }
 
   /** A provisional note is already in the tree. Its first edit uses the snapshot from before creation. */
   commitNewNote(pending: { id: string; before: string; selected: string | null }): void {
-    this.history.record(JSON.parse(pending.before), pending.selected);
+    if (!this.store) return;
+    this.store.record(JSON.parse(pending.before), pending.selected);
     this.selected = pending.id;
     this.effects.render();
-    this.effects.save();
+    this.store.changed(this);
   }
 
-  undo(): void {
+  undo(): void { this.step(false); }
+  redo(): void { this.step(true); }
+
+  /** Undo ([redo] false) or redo, for the file: the step may come from another view of it (FS3). */
+  private step(redo: boolean): void {
     this.finishEditing?.(true); // a note made by a double tap is only in history once it is typed in
-    this.restore(this.history.undo(this.doc?.sheets ?? [], this.selected));
-  }
-
-  redo(): void {
-    this.finishEditing?.(true);
-    this.restore(this.history.redo(this.doc?.sheets ?? [], this.selected));
-  }
-
-  private restore(r: { sheets: XmindDoc['sheets']; selected: string | null } | null): void {
-    if (!r || !this.doc) return;
+    if (!this.store) return;
+    this.store.settle(this);
+    const r = this.store.step(redo, this.selected);
+    if (!r) return;
     this.effects.cancelReveal();
-    this.doc.sheets = r.sheets;
-    this.selected = r.selected;
+    // A step made outside any view (quick capture) keeps this view's selection, less what the step took away.
+    if (r.selected === OUTSIDE) this.selectedIds = this.selectedIds.filter((id) => findTopic(this.doc!.sheets[0].rootTopic, id));
+    else this.selected = r.selected;
     this.effects.render();
-    this.effects.save();
+    this.store.changed(this);
   }
 }

@@ -1,7 +1,7 @@
 // The Ctrl+K box (OneNote's Link dialog): the words to show, the address, and a search for a place in Forma. Design
 // 2026-12-14, docs/design/internal-links.md. The DOM only; the editor (editor.ts) puts the link in the note.
 
-import type { LinkHit } from './linkindex';
+import type { LineClaim, LinkHit } from './linkindex';
 import { boxText, fromBox, wikiHref, wikiOf } from './wikilink';
 
 export interface LinkDialogOptions {
@@ -19,7 +19,7 @@ export interface LinkDialogOptions {
   label: string | null;
   search(query: string): Promise<LinkHit[]>;
   /** OK: the address ('' takes the link off) and the words ('' keeps the words as they are). Cancel: null. */
-  done(result: { href: string; text: string } | null): void;
+  done(result: { href: string; text: string; claim?: LineClaim } | null): void;
   /** The focus went to [to] (outside the box; null: nowhere, a click on the page's empty space). */
   left(to: EventTarget | null): void;
 }
@@ -73,7 +73,7 @@ export function openLinkDialog(o: LinkDialogOptions): LinkDialog {
   box.appendChild(buttons);
 
   // The place picked from the list: its address, shown by its name. Typing in the address takes it away.
-  let picked: { href: string; label: string } | null = o.label !== null && wikiOf(o.href) !== null ? { href: o.href, label: o.label } : null;
+  let picked: { href: string; label: string; claim?: LineClaim } | null = o.label !== null && wikiOf(o.href) !== null ? { href: o.href, label: o.label } : null;
   let suggested = o.text === ''; // the words may still follow the picked place (nothing was written there yet)
   let hits: LinkHit[] = [];
   let at = 0;
@@ -99,7 +99,7 @@ export function openLinkDialog(o: LinkDialogOptions): LinkDialog {
   const pick = (h: LinkHit): void => {
     // A place of another file shows with the file's name ("Trip.forma › Day 1"), never its id.
     const file = h.kind === 'forma' ? h.target.slice(0, h.target.indexOf('#^')).split('/').pop() : '';
-    picked = { href: wikiHref(h.target), label: file ? `${file} › ${h.label}` : h.label };
+    picked = { href: wikiHref(h.target), label: file ? `${file} › ${h.label}` : h.label, claim: h.claim };
     addr.value = picked.label;
     if (suggested || text.value.trim() === '') { text.value = h.text; suggested = true; }
     addr.focus();
@@ -108,7 +108,7 @@ export function openLinkDialog(o: LinkDialogOptions): LinkDialog {
   const confirm = (): void => {
     const made = picked ? { href: picked.href, text: null as string | null } : fromBox(addr.value);
     const words = text.value.trim() !== '' ? text.value.trim() : (made.text ?? '');
-    o.done({ href: made.href, text: words });
+    o.done({ href: made.href, text: words, ...(picked?.claim ? { claim: picked.claim } : {}) });
   };
 
   text.addEventListener('input', () => { suggested = false; });

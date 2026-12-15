@@ -3,7 +3,6 @@
 // dark menu above the selected topic and a Paste menu on tapped empty space (phones), and add / done buttons
 // above the keyboard while typing. Buttons send commands on the bus; update() shows, hides and places it all.
 
-import { Platform } from 'obsidian';
 import { placeMenu } from '../menu';
 import type { Command } from '../viewhost';
 import type { MapHost } from './host';
@@ -15,6 +14,8 @@ export class Toolbar {
   private redoBtn: HTMLButtonElement;
   /** Under undo / redo: back to where the map was before a link to a note was followed. */
   private backBox: HTMLDivElement;
+  /** Top right: the search button, always there (a phone has no Ctrl+F). */
+  private searchBox: HTMLDivElement;
   private bottomBar: HTMLDivElement;
   private childBtn: HTMLButtonElement;
   private siblingBtn: HTMLButtonElement;
@@ -41,7 +42,7 @@ export class Toolbar {
     const el = host.contentEl;
     const send = (c: Command) => (): void => { host.view.send(c); };
     const button = (icon: string, label: string, c: Command): HTMLButtonElement =>
-      iconButton(icon, label, () => { send(c)(); this.update(); });
+      iconButton(host.platform.icon, icon, label, () => { send(c)(); this.update(); });
 
     // Top left: undo / redo.
     this.undoBox = pill(el, { left: '8px', top: '8px', background: 'transparent', boxShadow: 'none', padding: '0' });
@@ -58,6 +59,17 @@ export class Toolbar {
     back.style.width = '44px';
     back.dataset.fnBack = '1';
     this.backBox.append(back);
+
+    // Top right: search (Ctrl+F on a keyboard).
+    this.searchBox = pill(el, { right: '8px', top: '8px', padding: '0' });
+    const find = iconButton(host.platform.icon, 'search', 'Search', () => { send({ do: 'search' })(); this.update(); }, false);
+    find.style.width = '44px';
+    find.dataset.fnSearch = '1';
+    // Recentre: back to the central Node and its first branches, whole (also in the right-click menu and as a command).
+    const centre = iconButton(host.platform.icon, 'locate-fixed', 'Recentre', () => { send({ do: 'recentre' })(); this.update(); }, false);
+    centre.style.width = '44px';
+    centre.dataset.fnRecentre = '1';
+    this.searchBox.append(centre, find);
 
     // Bottom: add sibling / add child. On phones the view runs under
     // Obsidian's own nav bar, so lift the bar above it.
@@ -131,7 +143,7 @@ export class Toolbar {
       const g = document.createElement('div');
       Object.assign(g.style, {
         display: 'flex', gap: '2px', padding: '4px 8px', borderRadius: '999px', pointerEvents: 'auto',
-        background: 'var(--background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
+        background: 'var(--forma-background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
       } as Partial<CSSStyleDeclaration>);
       g.append(...bs);
       return g;
@@ -167,8 +179,11 @@ export class Toolbar {
 
     this.undoBtn.disabled = !h.view.canUndo;
     this.redoBtn.disabled = !h.view.canRedo;
-    this.undoBox.style.display = h.view.canUndo || h.view.canRedo ? 'flex' : 'none';
+    // The format bar at the top (desktop, tablet) has undo, redo and search of its own: these round ones step aside.
+    const bar = h.topBarShown;
+    this.undoBox.style.display = !bar && (h.view.canUndo || h.view.canRedo) ? 'flex' : 'none';
     this.backBox.style.display = h.canLinkBack && !typing ? 'flex' : 'none';
+    this.searchBox.style.display = bar || typing || h.pageOpen || (this.host.platform.isPhone && h.view.multiMode) ? 'none' : 'flex';
     // A Sprint box is no topic: nothing is added to it, and the topic menu does not open on it (M5).
     const onBox = h.view.selectedIds.some((id) => h.isSprintBox(id));
     this.childBtn.disabled = !h.view.selected || onBox;
@@ -182,7 +197,7 @@ export class Toolbar {
     Object.assign(this.bottomBar.style, wide
       ? { left: 'auto', right: '16px', transform: 'none' }
       : { left: '50%', right: 'auto', transform: 'translateX(-50%)' });
-    const multi = Platform.isMobile && h.view.multiMode && !typing;
+    const multi = this.host.platform.isPhone && h.view.multiMode && !typing;
     this.bottomBar.style.display = typing || multi || h.pageOpen ? 'none' : 'flex';
     this.selBar.style.display = multi ? 'flex' : 'none';
     // The central topic can't be cut or deleted: with only it selected those two go.
@@ -195,7 +210,7 @@ export class Toolbar {
 
     const box = h.boxes.find((x) => x.id === h.view.selected);
     const blank = h.blankTapAt;
-    const showBlank = Platform.isMobile && !!blank && !h.view.selected && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen;
+    const showBlank = this.host.platform.isPhone && !!blank && !h.view.selected && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen;
     this.blankMenu.style.display = showBlank ? 'flex' : 'none';
     this.sprintBtn.style.display = h.canShowSprint ? '' : 'none';
     if (blank && showBlank) {
@@ -209,7 +224,7 @@ export class Toolbar {
     // a Sprint box selects its Node, which may be far away): Cut and Delete must not sit under a finger for what is not seen.
     const seen = !!box && h.tx + box.x * h.scale < el.clientWidth && h.tx + (box.x + box.w) * h.scale > 0
       && h.ty + box.y * h.scale < el.clientHeight && h.ty + (box.y + box.h) * h.scale > 0;
-    const show = Platform.isMobile && !!box && seen && !onBox && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen;
+    const show = this.host.platform.isPhone && !!box && seen && !onBox && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen && !h.isCropping(box.id);
     this.menu.style.display = show ? 'flex' : 'none';
     if (box && show) {
       for (const b of [this.menuDelete, this.menuCut]) b.style.display = box.id === root?.id ? 'none' : '';

@@ -63,6 +63,7 @@ export async function tableChecks({ part, open, ok, same }) {
     await page.keyboard.type('Next');
     await page.keyboard.press('Shift+Tab');
     same(await m(() => getSelection().anchorNode.parentElement.closest('th')?.cellIndex), 0, 'back to first header');
+    same(await page.locator('.fn-sel-bar:visible').count(), 0, 'Tab into a cell selects its words but shows no format bar');
     await grid.locator('td').first().click();
     await page.keyboard.type('- one');
     await page.keyboard.press('Tab');
