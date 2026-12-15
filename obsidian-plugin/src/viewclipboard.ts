@@ -22,16 +22,18 @@ const DEFAULT_KEY = 'forma-paste-default';
 
 /**
  * Puts [text] on the system clipboard, and [html] beside it when there is any (a note, formatted for other apps), and
- * [image] (a PNG: a copied picture) as well. Forma's own paste reads the text, so the picture never gets in its way.
+ * [image] (a PNG: a copied picture) as well. The picture is still being made when this is called: the write is asked
+ * for at once (a browser only allows it while the key or click that began the copy is fresh) and waits for the
+ * picture inside the item. Forma's own paste reads the text, so the picture never gets in its way.
  */
-async function writeClipboard(text: string, html: string | null = null, image: Blob | null = null): Promise<void> {
+async function writeClipboard(text: string, html: string | null = null, image: Promise<Blob> | null = null): Promise<void> {
   if ((html !== null || image) && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
     // The picture first; a clipboard that refuses it still gets the rest.
     for (const withImage of image ? [true, false] : [false]) {
       try {
         const parts: Record<string, Blob> = { 'text/plain': new Blob([text], { type: 'text/plain' }) };
         if (html !== null) parts['text/html'] = new Blob([html], { type: 'text/html' });
-        if (withImage && image) parts['image/png'] = image;
+        if (withImage && image) parts['image/png'] = image as unknown as Blob; // (a ClipboardItem takes a promise of a Blob too)
         await navigator.clipboard.write([new ClipboardItem(parts)]);
         return;
       } catch {
@@ -120,20 +122,23 @@ export class ViewClipboard {
     const clip = copyTopics(doc.sheets[0], selectedIds);
     if (clip.topics.length === 0) return;
     const text = clipboard.put(clip);
-    await writeClipboard(text, clipHtml(clip), await this.pictureOf(clip.topics));
+    const image = this.pictureOf(clip.topics);
+    await writeClipboard(text, image ? null : clipHtml(clip), image);
     this.notice('Copied');
   }
 
-  /** The PNG to copy with the text when the copy is one picture (a Node that shows only its picture); null for anything else. */
-  private async pictureOf(topics: RawTopic[]): Promise<Blob | null> {
+  /**
+   * The PNG to copy with the text when the copy is one picture (a Node that shows only its picture): null for anything
+   * else; otherwise a promise that fails when the file cannot be read, then the line goes alone, as before.
+   */
+  private pictureOf(topics: RawTopic[]): Promise<Blob> | null {
     const pic = pictureToCopy(topics);
     if (!pic) return null;
-    try {
-      const file = await this.pictureFile(pic.target);
-      return file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
-    } catch {
-      return null; // the file cannot be read: the line alone, as before
-    }
+    return this.pictureFile(pic.target).then(async (file) => {
+      const png = file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
+      if (!png) throw new Error('no picture');
+      return png;
+    });
   }
 
   /** A link to the selected note box or node, as text: pasted into a note it becomes a link (Obsidian reads it too). */
@@ -203,18 +208,18 @@ export class ViewClipboard {
     if (ids.length === 0) return;
     let text = '';
     let html: string | null = null;
-    let topics: RawTopic[] = [];
+    let image: Promise<Blob> | null = null;
     h.change(() => {
       const root = doc.sheets[0].rootTopic;
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
       const clip = cut(doc.sheets[0], ids);
       if (clip.topics.length === 0) return null;
       text = clipboard.put(clip);
-      html = clipHtml(clip);
-      topics = clip.topics;
+      image = this.pictureOf(clip.topics);
+      html = image ? null : clipHtml(clip);
       return next;
     });
-    if (text) await writeClipboard(text, html, await this.pictureOf(topics));
+    if (text) await writeClipboard(text, html, image);
   }
 
   read(): Promise<Pasted> { return readClipboard(); }

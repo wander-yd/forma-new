@@ -1308,7 +1308,6 @@ export class MapScreen {
     this.drawing.draw();
   }
 
-  /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
   /** The picture file [target] means, for copying a picture out (viewclipboard.ts); null when it is not there or not a picture. */
   private async pictureFile(target: string): Promise<{ bytes: Uint8Array; type: string } | null> {
     const path = this.pictures.path(target);
@@ -1316,6 +1315,7 @@ export class MapScreen {
     return path && type ? { bytes: await this.vaultPlatform.files.readBytes(path), type } : null;
   }
 
+  /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
   private makeNotePage(): NotePage {
     const note = (id: string): Box | undefined => this.boxes.find((b) => b.id === id && b.noteLines);
     const editing = (): Editing => this.editing;

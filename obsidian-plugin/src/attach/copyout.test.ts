@@ -22,6 +22,7 @@ assert.equal(pictureToCopy([{ id: 'n', title: '![[b.jpg]]' }])?.target, 'b.jpg')
 assert.equal(copiedPictures([pic('![[a.png|300x169]] and words')]), null, 'words beside the picture');
 assert.equal(copiedPictures([textToNote('![[a.png]]\nsome text')]), null, 'a note with text');
 assert.equal(copiedPictures([pic('![[a.png]]', { children: { attached: [{ id: 'c', title: 'c' }] } })]), null, 'a picture with Nodes under it is a branch');
+assert.equal(copiedPictures([pic('![[a.png]]', { children: { detached: [{ id: 'd', title: 'd' }] } })]), null, 'a floating Node under it counts too')
 assert.equal(copiedPictures([pic('![[a.pdf]]')]), null, 'a PDF is no picture');
 assert.equal(copiedPictures([pic('![[a.png]]'), { id: 'x', title: 'plain' }]), null, 'a mixed copy stays text');
 assert.equal(copiedPictures([]), null);

@@ -3,12 +3,15 @@
 // Nodes are pictures and what the copy puts on the system clipboard besides the line. Plain functions: the file is read by the view
 // (mapscreen.ts), the picture is made by src/pictureclip.ts.
 
-import { type RawTopic, attached } from '../xmind';
+import type { RawTopic } from '../xmind';
 import { noteText } from '../note/model';
 import { type Crop, cropOf, pictureLine } from './free';
 
 /** The one picture a copy holds: the file [target] means (link text, as in the embed line), cut as [crop] says. */
 export interface CopiedPicture { target: string; crop: Crop }
+
+/** Has [t] any Node under it, attached or floating? */
+const hasChildren = (t: RawTopic): boolean => !!t.children && Object.values(t.children).some((l) => Array.isArray(l) && l.length > 0);
 
 /**
  * The pictures of a copy of [topics] (top-level Nodes, as copied): one for each, or null when something in the copy is
@@ -19,7 +22,7 @@ export function copiedPictures(topics: RawTopic[]): CopiedPicture[] | null {
   if (topics.length === 0) return null;
   const out: CopiedPicture[] = [];
   for (const t of topics) {
-    const e = attached(t).length === 0 ? pictureLine(noteText(t).trim()) : null;
+    const e = hasChildren(t) ? null : pictureLine(noteText(t).trim());
     if (!e) return null;
     out.push({ target: e.target, crop: cropOf(t) });
   }

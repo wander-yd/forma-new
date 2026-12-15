@@ -429,7 +429,7 @@ const map = {
   setClipboard(t: string): void { clip = t; clipHtml = ''; clipImage = null; clipFiles = []; writtenImage = null; },
   /** The picture Forma put on the clipboard with its text (base64 of a PNG, size and type), or null. */
   copiedImage: (): { type: string; bytes: number } | null => (writtenImage ? { type: writtenImage.type, bytes: writtenImage.bytes.length } : null),
-  copiedImageData: (): string | null => (writtenImage ? btoa(String.fromCharCode(...writtenImage.bytes)) : null),
+  copiedImageData: (): string | null => (writtenImage ? btoa(Array.from(writtenImage.bytes, (b) => String.fromCharCode(b)).join('')) : null),
   /** Puts files on the system clipboard (a screen recording copied in Snipping Tool): no text, nothing the async API can read. */
   setClipboardFiles(files: { name: string; type: string; bytes: number[] }[]): void {
     clip = ''; clipHtml = ''; clipImage = null;
