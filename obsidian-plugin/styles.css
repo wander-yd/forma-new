@@ -475,6 +475,9 @@ body {
 .fk-add.fk-before { background: color-mix(in srgb, var(--forma-interactive-accent) 18%, transparent); }
 /* A picture let go on a card becomes part of it (F3b). */
 .fk-task.fk-onto, .fk-sub.fk-onto { box-shadow: inset 0 0 0 2px var(--forma-interactive-accent); }
+/* A card the carried card rests on (B2): it lights up and says what a drop does. */
+.fk-task[data-nest], .fk-sub[data-nest] { background: color-mix(in srgb, var(--forma-interactive-accent) 12%, var(--forma-background-primary, transparent)); }
+.fk-task[data-nest]::after, .fk-sub[data-nest]::after { content: attr(data-nest); display: block; margin-top: 4px; font-size: 0.85em; font-weight: 600; color: var(--forma-interactive-accent); }
 /* A picture card (F3b): the picture itself, as wide as its line says but never wider than the cell. */
 .fk-task.fk-picture { padding: 4px; }
 .fk-sub.fk-picture { margin-top: 4px; }

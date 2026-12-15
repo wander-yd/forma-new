@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { noteText } from '../note';
 import { objectBoard } from './projection';
-import { addObjectCard, addSubtask, canDropIntoBoard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, reorderLane, subtaskToCard } from './objectcards';
+import { addObjectCard, addSubtask, canDropIntoBoard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from './objectcards';
 import { isNoteAt, textToNote } from '../note/model';
 import { branchLines } from '../note/write';
 import { turnIntoNote } from '../note/convert';
@@ -465,4 +465,47 @@ console.log('ok - object board cards');
   // Subtasks: Cards draws a subtask as a card of its row: that is a card drag (moveObjectCard), not this.
   assert.equal(subtaskToCard(lanes, 'project', 'auto', 'psyc', 'write', 'backlog', null, 'cards'), null, 'a subtask card');
   console.log('ok - a subtask dragged out of its card is a card of the row');
+}
+
+{
+  // A card or subtask let go on another card, after resting there (B2): it is that card's last subtask, with its own
+  // status and tasks. Only between cards and subtasks of the same board.
+  const root = make();
+  assert.equal(nestCard(root, 'project', 'read', 'criteria'), 'read');
+  assert.deepEqual(attached(findTopic(root, 'criteria')!).map(t => t.id), ['read'], 'under the card it was let go on');
+  assert.deepEqual(attached(findTopic(root, 'review')!).map(t => t.id), ['search', 'criteria'], 'it left its row');
+  assert.equal(statusOf(findTopic(root, 'read')!), 'backlog', 'with its own status');
+  assert.equal(rolledStatus(findTopic(root, 'criteria')!), 'backlog', 'the card shows what its tasks show');
+  // A subtask onto a card of another row, with its tasks.
+  findTopic(root, 'psyc')!.children = { attached: [{ id: 'apa', title: 'APA' }] };
+  assert.equal(nestCard(root, 'project', 'psyc', 'draft'), 'psyc');
+  assert.deepEqual(attached(findTopic(root, 'draft')!).map(t => t.id), ['psyc']);
+  assert.deepEqual(attached(findTopic(root, 'psyc')!).map(t => t.id), ['apa']);
+  // A subtask onto another subtask.
+  assert.equal(nestCard(root, 'project', 'contact', 'apa'), 'contact');
+  assert.deepEqual(attached(findTopic(root, 'apa')!).map(t => t.id), ['contact']);
+  // Refused, writing nothing: itself, a card under it, the card it is under already, the board's Node, a lane, a
+  // Node off the board, reference material, a hidden card, a picture, a card that is a board.
+  const two = make();
+  findTopic(two, 'ethics')!.formaTask = { kind: 'reference' };
+  findTopic(two, 'contact')!.formaTask = { hidden: true };
+  findTopic(two, 'write')!.children!.attached!.push(
+    { id: 'pic', title: '', formaFile: { kind: 'picture' } } as unknown as RawTopic,
+    { id: 'inner', title: 'Inner', formaKanban: { open: true } } as unknown as RawTopic,
+  );
+  const before = JSON.stringify(two);
+  for (const [id, onto] of [['read', 'read'], ['search', 'psyc'], ['psyc', 'search'], ['read', 'project'], ['project', 'read'],
+    ['read', 'review'], ['read', 'other'], ['other', 'read'], ['read', 'ethics'], ['read', 'contact'], ['read', 'pic'],
+    ['read', 'inner'], ['missing', 'read'], ['read', 'missing']] as const) {
+    assert.equal(nestCard(two, 'project', id, onto), null, id + ' onto ' + onto);
+  }
+  assert.equal(nestCard(two, 'project', 'draft', 'review'), null, 'a lane is a row, not a card');
+  assert.equal(nestCard(two, 'project', 'draft', 'review', 'all'), null, 'Lanes All too');
+  findTopic(two, 'search')!.formaKanban = { open: true };
+  assert.equal(nestCard(two, 'project', 'read', 'psyc'), null, 'a card of a board inside this one');
+  delete findTopic(two, 'search')!.formaKanban;
+  assert.equal(JSON.stringify(two), before, 'a refused drop writes nothing');
+  // Lanes None: a Node under the board's Node is a card and takes subtasks.
+  assert.equal(nestCard(two, 'project', 'draft', 'review', 'none'), 'draft');
+  console.log('ok - a card let go on another card is its subtask');
 }

@@ -1,7 +1,7 @@
 // Edits made from one object's board. A row is the scope's own tasks or one lane, and its parent is a real topic.
 import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
-import { addChild, contains, floatTopic, moveTopic } from '../edit';
+import { addChild, contains, floatTopic, moveTopic, parentOf } from '../edit';
 import { type Status, STATUSES, isLane, isLeafTask, isReference, rolledStatus, setManual, setStatus, taskOf, today } from './model';
 import { displayOf } from './display';
 import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } from './projection';
@@ -109,6 +109,43 @@ export function addSubtask(root: RawTopic, parentId: string, text: string): stri
   const id = addChild(root, parentId);
   if (!id) return null;
   writeCard(root, id, text);
+  return id;
+}
+
+/**
+ * Can card or subtask [id] become a subtask of card [ontoId] (B2)? Both are under the board's Node [scopeId]; not onto
+ * itself, a card under it or the card it is in already; the target is a card the board draws (not the board's Node, not
+ * reference material, hidden, a picture or file, a note box, a Sprint box or a board of its own).
+ */
+export function canNestCard(root: RawTopic, scopeId: string, id: string, ontoId: string, grouping: Grouping = 'auto'): boolean {
+  const scope = findTopic(root, scopeId);
+  const t = findTopic(root, id);
+  const onto = findTopic(root, ontoId);
+  if (!scope || !t || !onto || t === scope || onto === scope || t === onto) return false;
+  if (!contains(scope, id) || !contains(scope, ontoId) || contains(t, ontoId) || attached(onto).includes(t)) return false;
+  if (isReference(onto) || taskOf(onto).hidden || hasFileKey(onto) || isNoteAt(root, ontoId) || isSprintBox(onto) || displayOf(onto).open) return false;
+  // A Node right under the board's Node may be a lane: a row, not a card.
+  const up = parentOf(root, ontoId);
+  if (up?.parent === scope && grouping !== 'none' && isLane(onto, grouping === 'all')) return false;
+  // Every Node between the board's Node and the target is drawn on this board as a card or a row (nothing hidden or
+  // reference above it, no note box, Sprint box or board of its own).
+  for (let at = up; at && at.parent !== scope; at = parentOf(root, at.parent.id)) {
+    const p = at.parent;
+    if (isReference(p) || taskOf(p).hidden || hasFileKey(p) || isNoteAt(root, p.id) || isSprintBox(p) || displayOf(p).open) return false;
+  }
+  return true;
+}
+
+/**
+ * Card or subtask [id] let go on card [ontoId] after resting there (B2, owner's choice 2026-12-15): it becomes that
+ * card's last subtask, with its own status, note and tasks. The card it left keeps the column it showed; a card that
+ * gets its first task shows what its tasks show from then on, as Add subtask does (ViewHost.change settles both). The
+ * caller wraps it in one change.
+ */
+export function nestCard(root: RawTopic, scopeId: string, id: string, ontoId: string, grouping: Grouping = 'auto'): string | null {
+  if (!canNestCard(root, scopeId, id, ontoId, grouping)) return null;
+  if (!moveTopic(root, id, ontoId, attached(findTopic(root, ontoId)!).length)) return null;
+  delete findTopic(root, id)!.growSide;
   return id;
 }
 

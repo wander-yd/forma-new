@@ -1332,6 +1332,84 @@ export async function localCardChecks({ part, open, same, ok }) {
     same(await m(() => map.current()), start, 'one undo');
   });
 
+  // Drag a card or a subtask onto another card (B2): only after resting about half a second on the card's middle does it
+  // light up with "Make subtask of …" (owner's choice); let go then, it is that card's last subtask. One undo step.
+  await scenario('drag a card onto another card to make it a subtask', async ({ m, page, board, card, cell, cards, convert, topic, saved, children, drag, view, stable }) => {
+    await seed(m);
+    const before = await view();
+    await convert('Research Project');
+    const sub = id => page.locator('[data-sub="' + id + '"]');
+    const start = await m(() => map.current());
+    const lit = target => target.evaluate(el => [el.classList.contains('fk-onto'), el.dataset.nest ?? null]);
+    // Rest on the middle of Define criteria, then let go.
+    let rested = null, early = null;
+    await drag(card('read'), card('criteria'), async () => {
+      early = await lit(card('criteria'));
+      await page.waitForTimeout(600);
+      rested = await lit(card('criteria'));
+      await page.mouse.up();
+    });
+    same(early, [false, null], 'passing over a card does not light it up');
+    same(rested, [true, 'Make subtask of Define criteria'], 'resting on it lights it up with what will happen');
+    same(await children('criteria'), ['Read papers'], 'let go, the card is its subtask');
+    same(await children('review'), ['Search papers', 'Define criteria'], 'and left its row');
+    same((await saved('criteria')).children.attached.map(t => t.id), ['read'], 'saved');
+    same(await sub('read').count(), 1, 'drawn inside that card');
+    same(await m(() => map.selected()), ['Read papers'], 'and selected');
+    same(await board('project').locator('.fk-onto').count(), 0, 'no mark is left');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo');
+
+    // Let go without resting: a normal move in the cell, no subtask.
+    await drag(card('read'), card('criteria'));
+    same(await children('criteria'), [], 'no rest, no subtask');
+    same(await cards('project', 'review', 'done'), ['criteria', 'read'], 'it is put in the cell as before');
+    await page.keyboard.press('Control+z');
+    // Rest, then move on to a cell: the card goes dark again and the drop is a normal one.
+    const w = await cell('project', 'write', 'wip').boundingBox();
+    let after = null;
+    await drag(card('read'), card('criteria'), async () => {
+      await page.waitForTimeout(600);
+      await page.mouse.move(w.x + w.width / 2, w.y + w.height / 2, { steps: 4 });
+      after = await lit(card('criteria'));
+      await page.mouse.up();
+    });
+    same(after, [false, null], 'moving off the card takes the light away');
+    same(await children('write'), ['Draft', 'Read papers'], 'and it lands in the cell');
+    same(await children('criteria'), []);
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo');
+
+    // A subtask onto a card of another row.
+    await drag(sub('psyc'), card('draft'), async () => { await page.waitForTimeout(600); await page.mouse.up(); });
+    same(await children('draft'), ['PsycINFO'], 'a subtask rested on a card goes into it');
+    same(await children('search'), ['Scopus']);
+    await page.keyboard.press('Control+z');
+    // Never onto a card under it or the card it is already in.
+    let own = null;
+    await drag(card('search'), sub('psyc'), async () => { await page.waitForTimeout(600); own = await lit(sub('psyc')); await page.keyboard.press('Escape'); await page.mouse.up(); });
+    same(own, [false, null], 'a card never lights up a subtask of its own');
+    same(await m(() => map.current()), start, 'nothing changed');
+
+    // A slow pass across a card (about 50 px a second), never resting, does not light it up.
+    const c = await card('criteria').boundingBox();
+    let slow = null;
+    await drag(card('read'), { x: c.x + 8, y: c.y + c.height / 2 }, async () => {
+      for (let x = c.x + 8; x < c.x + c.width - 8; x += 6) { await page.mouse.move(x, c.y + c.height / 2); await page.waitForTimeout(60); }
+      slow = await lit(card('criteria'));
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    });
+    same(slow, [false, null], 'a slow pass is no rest');
+    // Onto a subtask: it goes in, and the subtask opens to show it.
+    await drag(card('contact'), sub('psyc'), async () => { await page.waitForTimeout(600); await page.mouse.up(); });
+    same(await children('psyc'), ['Contact Dr J'], 'a card rested on a subtask goes into it');
+    same(await sub('contact').isVisible(), true, 'and is shown inside it');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo');
+    await stable(before, 'after the drags');
+  });
+
   await scenario('subtasks as cards: Display, column, order and row', async ({ m, page, board, card, cell, cards, convert, topic, saved, children, drag, top, view, stable }) => {
     await seed(m, [1200, 600, 1], { ...project, formaKanban: null });
     const before = await view();
