@@ -7,6 +7,8 @@ export interface DragMarks {
   /** Data attributes holding a card's topic id and its row's id. */
   card: string;
   row: string;
+  /** Data attribute of an item drawn inside a card (a subtask) that can be carried as a card is. */
+  sub?: string;
   /** Class prefix of the preview and of the marks on the source, the target cell and the card after the slot. */
   prefix: string;
   /** Inside a card: its title, shown in the preview. */
@@ -60,7 +62,7 @@ export class BoardDrag {
       const taken = !!this.ghost && this.taken(e.clientX, e.clientY, !dest);
       const leaves = !!this.ghost && !dest && !taken && this.leaves(e.clientX, e.clientY);
       this.cancel();
-      const id = p.card?.dataset[this.marks.card];
+      const id = this.idOf(p.card);
       if (id && dest) this.drop(id, dest);
       else if (id && taken) this.marks.take?.(id, e.clientX, e.clientY);
       else if (id && leaves) this.marks.out?.(id, e.clientX, e.clientY);
@@ -76,6 +78,11 @@ export class BoardDrag {
       left: this.pane.scrollLeft, top: this.pane.scrollTop };
     // Capture on the card so two ordinary clicks can still become a double-click.
     (card ?? this.pane).setPointerCapture(e.pointerId);
+  }
+
+  /** The topic id of a carried card, or of a subtask carried as one. */
+  private idOf(el: HTMLElement | null | undefined): string | undefined {
+    return el?.dataset[this.marks.card] ?? (this.marks.sub ? el?.dataset[this.marks.sub] : undefined);
   }
 
   /** True while a card is being carried, not for a press that has not moved yet. */
@@ -126,7 +133,7 @@ export class BoardDrag {
    * old marks go; only off the cells ([free]) does it count.
    */
   private taken(x: number, y: number, free: boolean): boolean {
-    const id = this.press?.card?.dataset[this.marks.card];
+    const id = this.idOf(this.press?.card);
     return !!this.marks.takes && !!id && this.marks.takes(id, x, y) && free;
   }
 
@@ -157,7 +164,7 @@ export class BoardDrag {
     this.clearTarget();
     const hit = this.pane.ownerDocument.elementFromPoint(x, y);
     if (!hit || !this.pane.contains(hit)) return null;
-    const { card, row } = this.marks;
+    const { row } = this.marks;
     const header = hit.closest<HTMLElement>('[data-header]')?.dataset.header;
     const source = this.press!.card!;
     const under = header
@@ -166,7 +173,7 @@ export class BoardDrag {
     const cell = under && this.marks.cell ? this.marks.cell(source, under) : under;
     if (!cell) return null;
     // Over a column title the card goes first in that column.
-    const before = markCell(cell, header ? -Infinity : y, this.marks, source.dataset[card]);
+    const before = markCell(cell, header ? -Infinity : y, this.marks, this.idOf(source));
     return { lane: cell.closest<HTMLElement>('[data-' + row + ']')!.dataset[row]!,
       status: cell.dataset.column as Status, before };
   }

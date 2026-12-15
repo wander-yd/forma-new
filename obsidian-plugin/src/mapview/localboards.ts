@@ -19,7 +19,7 @@ import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
-import { DIRECT, addObjectCard, canDropIntoBoard, canDropPicturesOnCard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, reorderLane } from '../board/objectcards';
+import { DIRECT, addObjectCard, canDropIntoBoard, canDropPicturesOnCard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, reorderLane, subtaskToCard } from '../board/objectcards';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
 import { BoardDrag, type Destination, type DragMarks, clearCells, markCell } from '../board/drag';
@@ -87,6 +87,7 @@ const idOf = (el: Element | null | undefined): string | undefined => {
 const LANE = '[data-lane-title]';
 /** How a board's cells are marked during a drag: by its own card drag and by a map Node dragged in. */
 const MARKS: Pick<DragMarks, 'card' | 'prefix' | 'add'> = { card: 'task', prefix: 'fk', add: '.fk-add' };
+// Subtasks inside a card are carried as cards are (B1): let go in a cell, a subtask is a card there.
 const scopeOf = (el: Element | null | undefined): string | undefined =>
   el?.closest<HTMLElement>('[data-local-board]')?.dataset.localBoard;
 
@@ -119,13 +120,15 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   constructor(private readonly host: ViewHost, private readonly fx: LocalBoardEffects) {
     this.drag = new BoardDrag(fx.container, (id, to) => this.move(id, to), {
-      ...MARKS, row: 'row', title: '.fk-text', edgeScroll: false,
+      ...MARKS, sub: 'sub', row: 'row', title: '.fk-text', edgeScroll: false,
       cell: (source, hit) => {
         if (scopeOf(hit) !== this.dragScope) return null;
         // A parent card takes the column it is dropped in (its manual status, Kanban PR 4). Under the board's own
         // Node it would become a lane, not a direct task, so it stays out of Direct tasks while lanes are shown.
         const row = hit.closest<HTMLElement>('[data-row]');
-        if (row?.dataset.row === DIRECT && source.closest<HTMLElement>('[data-row]')?.dataset.row !== DIRECT && this.becomesLane(source)) return null;
+        // A subtask carried out of its card is new to every row.
+        const from = source.dataset.sub ? undefined : source.closest<HTMLElement>('[data-row]')?.dataset.row;
+        if (row?.dataset.row === DIRECT && from !== DIRECT && this.becomesLane(source)) return null;
         return hit;
       },
       // Let go on the map, not on a board or a Sprint box: the card becomes a plain Node there (drag-out).
@@ -350,7 +353,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const grouping = this.groupingOf(this.dragScope);
     if (grouping === 'none') return false;
     const root = this.host.doc?.sheets[0].rootTopic;
-    const t = root && card.dataset.task ? findTopic(root, card.dataset.task) : null;
+    const id = idOf(card);
+    const t = root && id ? findTopic(root, id) : null;
     return !t || isLane(t, grouping === 'all');
   }
 
@@ -549,9 +553,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       el.dataset.selected = String(ids.has(idOf(el)!));
     });
     this.fx.container.focus({ preventScroll: true });
-    // Only whole cards are carried. A subtask stays inside its card.
+    // A card is carried, and so is a subtask (out of its card, B1). Shift only selects.
     const card = target.closest<HTMLElement>(CARD)!;
-    if (!card.dataset.task || e.shiftKey) return;
+    if (e.shiftKey) return;
     this.dragScope = scope;
     this.drag.start(e, card);
   }
@@ -669,7 +673,14 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // A move that makes the board taller or shorter keeps its top-left corner, like a display choice does.
     const was = this.fx.corner(scope);
     let moved = false;
-    this.host.change(() => { const next = moveObjectCard(root, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks); moved = next !== null && next !== undefined; return next; });
+    // A card of a row changes column, order or row; a subtask let go in a cell leaves its card and is a card there (B1).
+    const sub = !!this.fx.container.querySelector(`[data-local-board="${CSS.escape(scope)}"] [data-sub="${CSS.escape(id)}"]`);
+    this.host.change(() => {
+      const next = sub ? subtaskToCard(root, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks)
+        : moveObjectCard(root, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks);
+      moved = next !== null && next !== undefined;
+      return next;
+    });
     if (moved && was) this.fx.pin(scope, was.x, was.y);
   }
 
