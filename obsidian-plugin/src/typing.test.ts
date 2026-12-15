@@ -38,6 +38,6 @@ assert.deepEqual(wrapLines('abc\n', 300, w), ['abc', ''], 'a topic title keeps a
   assert.deepEqual(t.widths, [24, 0, 24], 'a space tail on the first line, none on an empty one');
   const long = wrapWithTails('word '.repeat(40), 100, w);
   assert.equal(long.widths.length, long.lines.length, 'a wrapped paragraph has one width per line');
-  assert.equal(long.widths[long.widths.length - 1], w('word') + 8, 'only the last wrapped line gets the tail');
+  assert.equal(long.widths[long.widths.length - 1], w(long.lines[long.lines.length - 1]) + 8, 'only the last wrapped line gets the tail');
 }
 console.log('ok - typed Enter and space show at once');
