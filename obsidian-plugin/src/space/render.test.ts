@@ -378,9 +378,9 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   const code = (p: string): string => readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 
   // The map is drawn in src/space/render.ts: the view makes no SVG element and has no part of the drawing.
-  const view = code('src/view.ts');
+  const view = code('src/mapscreen.ts') + code('src/view.ts'); // the map screen and its Obsidian shell (S5)
   for (const drawn of [/createElementNS\([^)]*'(?:path|rect|text|circle)'/, /\bfoldButton\b/, /\bbadgeMap\b/, /\bpriorityMap\b/, /\bpinMap\b/, /\btypedNoteMeasure\b/, /\bwrapLines\b/, /\bthis\.boxes\s*=(?!=)/]) {
-    assert.ok(!drawn.test(view), `src/view.ts has ${drawn}: that is src/space/render.ts or measure.ts`);
+    assert.ok(!drawn.test(view), `the map screen (src/mapscreen.ts, src/view.ts) has ${drawn}: that is src/space/render.ts or measure.ts`);
   }
   // Drawing never writes the file (it sets the host's selection, and puts the typed text in for the layout only), never waits, never moves the map by itself (the first fit asks the
   // viewport), and knows nothing of Obsidian, the window or the page it is shown in.

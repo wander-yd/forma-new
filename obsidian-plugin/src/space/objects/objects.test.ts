@@ -154,6 +154,31 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   assert.deepEqual([none.menuAt(box('x'), 0, 0), none.leaveOut(['x']), none.keyOn('x', 'Enter'), none.owners(['x'])], [null, ['x'], undefined, ['x']]);
 }
 
+// S5: commands and the phone's ⋮ menu. The first kind that takes a command runs it and the kinds after it never hear
+// it; a command no kind takes is the map's (false). The first kind with its own ⋮ list for a Node shows it.
+{
+  const log: string[] = [];
+  const objects = new SpaceObjects([
+    kind('a', log, {
+      run: (c) => { log.push(`a ${c.do}`); return c.do === 'toggle-kanban'; },
+      moreMenu: (id) => (id === 'pic' ? [{ title: 'Crop', cmd: { do: 'file', key: 'crop', id } }] : null),
+    }),
+    kind('b', log, {
+      run: (c) => { log.push(`b ${c.do}`); return c.do === 'toggle-kanban' || c.do === 'sprint-end'; },
+      moreMenu: (id, multi) => (multi ? [{ title: `B ${id}`, cmd: { do: 'edit' } }] : null),
+    }),
+    kind('c', log),
+  ]);
+  assert.equal(objects.run({ do: 'toggle-kanban', id: 'x' }), true);
+  assert.equal(objects.run({ do: 'sprint-end', id: 'x' }), true);
+  assert.equal(objects.run({ do: 'cut' }), false, 'a command no kind takes is the map\'s');
+  assert.deepEqual(log, ['a toggle-kanban', 'a sprint-end', 'b sprint-end', 'a cut', 'b cut'], 'the first kind that takes it is the last asked');
+  const titles = (m: ReturnType<SpaceObjects['moreMenu']>): string[] | null => m?.map((e) => (typeof e === 'string' ? e : e.title)) ?? null;
+  assert.deepEqual(titles(objects.moreMenu('pic', true)), ['Crop'], 'the first kind with its own list');
+  assert.deepEqual(titles(objects.moreMenu('node', true)), ['B node']);
+  assert.equal(objects.moreMenu('node', false), null, 'no kind has a list: the map\'s ⋮ menu');
+}
+
 // K3: Nodes dragged onto an object. Every kind that takes Nodes is asked (so the ones not under the pointer take their
 // marks away), the first answer wins, the drop goes to the kind that answered.
 {
@@ -305,23 +330,35 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   }
   assert.equal(new Set(Object.values(fields).map((f) => f.value)).size, 4, 'one field per kind');
 
-  // The view registers every kind once, in one registry, and asks the registry, not a kind, what every kind is asked.
-  const view = code('src/view.ts');
+  // The map screen (src/mapscreen.ts; src/view.ts is only Obsidian's shell around it, S5) registers every kind once, in
+  // one registry, and asks the registry, not a kind, what every kind is asked.
+  const view = code('src/mapscreen.ts');
   const made = files.filter((p) => /\bnew SpaceObjects\(/.test(code(p)));
-  assert.deepEqual(made, ['src/view.ts'], 'one registry, made by the view');
+  assert.deepEqual(made, ['src/mapscreen.ts'], 'one registry, made by the map screen');
   const list = view.slice(view.indexOf('new SpaceObjects(['), view.indexOf(']);', view.indexOf('new SpaceObjects([')));
   assert.ok(list.length > 0);
   for (const k of kinds) {
     const field = view.match(new RegExp(`private readonly (\\w+) = new ${k.name}\\(`))?.[1];
-    assert.ok(list.includes(`new ${k.name}(`) || (field !== undefined && list.includes(`this.${field},`)), `${k.name} is registered in the view's SpaceObjects`);
+    assert.ok(list.includes(`new ${k.name}(`) || (field !== undefined && list.includes(`this.${field},`)), `${k.name} is registered in the screen's SpaceObjects`);
   }
-  assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone|menuAt|staysOut|keyOn|owners|shows|cardAt|laneAt|boxOfCard)\(/.test(view),
-    'src/view.ts asks a kind what the registry answers for all of them');
-  // N7: the view's right-click menu builds no kind's menu itself (each kind builds its own, objects.menuAt).
+  assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone|menuAt|staysOut|keyOn|owners|shows|cardAt|laneAt|boxOfCard|run|moreMenu|toggle|startCrop|resetSize|targetOf|canCrop|resizable)\(/.test(view),
+    'src/mapscreen.ts asks a kind what the registry answers for all of them');
+  assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|run|moreMenu|menuAt|keyOn)\(|\bnew (?:LocalBoards|SprintBoxes|FreeFiles|SpaceObjects)\(/.test(code('src/view.ts')), 'src/view.ts is the shell only: no kind and no registry');
+  // N7: the right-click menu builds no kind's menu itself (each kind builds its own, objects.menuAt).
   const menuStart = view.indexOf('private showDesktopMenu('), menuEnd = view.indexOf('\n  }\n', menuStart);
-  assert.ok(menuStart >= 0 && menuEnd > menuStart, 'the right-click menu is found in src/view.ts');
+  assert.ok(menuStart >= 0 && menuEnd > menuStart, 'the right-click menu is found in src/mapscreen.ts');
   assert.ok(!/\b(?:sprintCardMenu|laneMenu|cardMenu|pictureMenu)\(/.test(view.slice(menuStart, menuEnd)),
-    'src/view.ts builds an object\'s menu in the right-click menu: the kind builds it (menuAt)');
+    'src/mapscreen.ts builds an object\'s menu in the right-click menu: the kind builds it (menuAt)');
+  // S5: a kind's own commands are the kind's (objects.run): the screen's command switch names none of them, and the
+  // phone's ⋮ menu builds no kind's list (objects.moreMenu).
+  const runStart = view.indexOf('private run(c: Command)'), runEnd = view.indexOf('\n  }\n', runStart);
+  assert.ok(runStart >= 0 && runEnd > runStart, 'the command switch is found in src/mapscreen.ts');
+  const run = view.slice(runStart, runEnd);
+  assert.ok(run.includes('this.objects.run(c)'), 'the screen offers every command to the space objects first');
+  for (const own of ['toggle-kanban', 'split-lines', 'sprint-show', 'sprint-end', 'file']) {
+    assert.ok(!run.includes(`case '${own}'`), `src/mapscreen.ts runs the space object command '${own}' itself: the kind runs it (SpaceObject.run)`);
+  }
+  assert.ok(!/\b(?:pictureMoreMenu|pictureMenu)\(/.test(view), 'src/mapscreen.ts builds a free picture\'s menu: FreeFiles builds it (moreMenu, menuAt)');
 
   // The drawing, the pointers, the editing and the Node drag never ask which kind a Node is (the note box's own input
   // rules, read from its box's noteLines, stay where they are).

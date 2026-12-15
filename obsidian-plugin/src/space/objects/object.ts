@@ -9,7 +9,7 @@
 
 import type { RawTopic } from '../../xmind';
 import type { Box, BranchPanels } from '../../layout';
-import type { MenuEntry } from '../../viewhost';
+import type { Command, MenuEntry } from '../../viewhost';
 
 /** What a key pressed while a Node drawn inside an object is selected does (see [SpaceObject.keyOn]). */
 export type ObjectKey = 'edit' | 'stop' | 'pass';
@@ -93,6 +93,16 @@ export interface SpaceObject<Drop extends object = object> {
   keyOn?(id: string, key: string): ObjectKey | undefined;
   /** Arrow navigation landed on [ids]: each one drawn inside this kind becomes what shows it (a card's board). */
   owners?(ids: string[]): string[];
+
+  // Commands (S5): what the map shell used to run itself for one kind (Turn into Kanban, Show Sprint, a picture's items).
+  /**
+   * A command from a menu, a bar or a key that is this kind's own: runs it and says true; false when it is not this
+   * kind's (the map runs it). Every command is offered, in the order the kinds were registered; the first that takes it
+   * runs it.
+   */
+  run?(c: Command): boolean;
+  /** The phone's ⋮ menu for the selected Node [id] when this kind has its own list for it ([multi]: the multi-select mode); null: the map's. */
+  moreMenu?(id: string, multi: boolean): MenuEntry[] | null;
 
   // K3: Nodes dragged onto the object. While the drag runs, [dropAt] says what the Nodes would land in at window point
   // (x, y) (null: over the object, but nothing takes them there; undefined: not over the object) and marks it; [endDrop]

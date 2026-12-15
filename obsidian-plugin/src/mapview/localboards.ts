@@ -4,10 +4,10 @@
 // are kept between renders.
 import { parentOf } from '../edit';
 import type { Box, BranchPanels } from '../layout';
-import { type RawTopic, attached, detachedOf, findTopic } from '../xmind';
-import type { ViewHost } from '../viewhost';
+import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from '../xmind';
+import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
-import { isNoteAt, noteText, restoreKept } from '../note';
+import { canTurnIntoBoard, isNoteAt, noteText, restoreKept, splitBoard, turnIntoBoard } from '../note';
 import { isSprintBox } from '../sprintboxkey';
 import { NoteEditor, type NoteEditorHost } from '../note/editor';
 import { ensureNoteStyles } from '../note/css';
@@ -32,8 +32,16 @@ export type { LaneStyle };
 
 export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pastePictures' | 'ownFile' | 'links'> {
   container: HTMLElement;
-  /** Select the board's own Node. With [back] it becomes a map branch again. */
-  act(id: string, back: boolean): void;
+  /** The Nodes, notes and panels as drawn now. */
+  drawn(): Box[];
+  /** Nothing waits to be brought on screen (an edit, a tap) any more. */
+  cancelReveal(): void;
+  /** The last tap is forgotten: the next one is no double tap. */
+  forgetTap(): void;
+  /** A floating object that changed shape keeps its top-left corner [corner] in the file: its saved centre moves (one undo step with the change). */
+  keepCorner(sheet: RawSheet, id: string, corner: { x: number; y: number }): void;
+  /** The screen shift that held board [id]'s corner (pin) goes: its corner is in the file now. */
+  unpin(id: string): void;
   /** Fold the board that a Note Box became back into that note (Back to note, Kanban 6b). */
   note(id: string): void;
   /** Draw the map again and give it the keys. */
@@ -174,6 +182,73 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return card ? this.fx.cardMenu(this.host.selectedIds) : laneMenu(root, this.host.selectedIds);
   }
 
+  /** The board's own commands (S5): Turn into Kanban and back (a Node, a Note Box), and Split by line. */
+  run(c: Command): boolean {
+    if (c.do === 'toggle-kanban') this.act(c.id, true);
+    else if (c.do === 'split-lines') this.splitLines(c.id, c.on);
+    else return false;
+    return true;
+  }
+
+  /** Selects the board's own Node [id]. With [toggle] a Node becomes a board or a board a map branch again; a Note Box becomes a board (6b). */
+  private act(id: string, toggle: boolean): void {
+    this.host.finishEditing?.(true);
+    this.fx.cancelReveal();
+    this.fx.forgetTap();
+    const boxes = this.fx.drawn();
+    if (toggle && boxes.some(b => b.id === id && b.noteLines)) return this.noteToBoard(id);
+    if (!boxes.some(b => b.id === id && !b.noteLines)) return;
+    // Reference material is no board. Closing one that is open stays possible.
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (toggle && !boxes.some(b => b.id === id && b.panel) && (!root || !canBeBoard(root, findTopic(root, id)))) return;
+    const before = boxes.find((b) => b.id === id);
+    if (toggle) this.toggle(id, boxes);
+    this.host.selected = id;
+    this.fx.redraw();
+    if (!toggle && before) this.fx.pin(id, before.x, before.y);
+  }
+
+  /**
+   * Turn into Kanban on a Note Box (Kanban 6b): one note becomes one board, as one undo step. The board's top-left
+   * corner is where the note's was: the new position is written in the same step, so a reopened file agrees.
+   */
+  private noteToBoard(id: string): void {
+    const doc = this.host.doc;
+    const before = this.fx.drawn().find((b) => b.id === id);
+    if (!doc || !before || !canTurnIntoBoard(doc.sheets[0].rootTopic, id)) return;
+    const corner = { x: before.x, y: before.y };
+    const sheet = doc.sheets[0];
+    this.host.change(() => {
+      if (!turnIntoBoard(sheet, id).length) return null;
+      this.fx.keepCorner(sheet, id, corner);
+      return id;
+    });
+    this.fx.unpin(id);
+    this.host.selected = id;
+    this.fx.redraw();
+  }
+
+  /**
+   * Split by line on a board that came from a note (Kanban 6c): one undo step, the text unchanged, and the board's
+   * top-left corner stays where it is seen (it gets taller or shorter with the number of cards).
+   */
+  private splitLines(id: string, on: boolean): void {
+    const doc = this.host.doc;
+    const before = this.fx.drawn().find((b) => b.id === id && b.panel);
+    if (!doc || !before) return;
+    const corner = { x: before.x, y: before.y };
+    const sheet = doc.sheets[0];
+    this.host.finishEditing?.(true);
+    this.host.change(() => {
+      if (!splitBoard(sheet, id, on).length) return null;
+      this.fx.keepCorner(sheet, id, corner);
+      return id;
+    }, false, false, false);
+    this.fx.unpin(id);
+    this.host.selected = id;
+    this.fx.redraw();
+  }
+
   /** A card takes the Board's keys: Enter, Space and F2 edit it; Tab, / and the arrows mean nothing inside a board. */
   keyOn(id: string, key: string): ObjectKey | undefined {
     if (!this.shows(id)) return undefined;
@@ -234,7 +309,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   }
 
   /** Turns the Node into a board or back into branches, as one undo step. The file remembers it. */
-  toggle(id: string, boxes: Box[]): void {
+  private toggle(id: string, boxes: Box[]): void {
     const root = this.host.doc?.sheets[0].rootTopic;
     const t = root ? findTopic(root, id) : null;
     if (!t) return;
@@ -371,7 +446,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!this.preferences.has(id)) this.preferences.set(id, { expanded: new Map(), references: new Map(), displayOpen: false });
     const root = buildBoard(this.fx.container.ownerDocument, scope, this.preferences.get(id)!, displayOf(scope), {
       show: change => this.show(id, change),
-      act: back => this.fx.act(id, back),
+      act: back => this.act(id, back),
       note: () => this.fx.note(id),
       add: (row, status) => this.add({ scope: id, row, status }),
       auto: nodeId => this.auto(nodeId),
@@ -580,7 +655,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (this.pressed && id !== this.pressed) return this.fx.redraw();
     const typed = this.host.typing;
     this.host.finishEditing?.(true);
-    if (!id || !findTopic(this.host.doc!.sheets[0].rootTopic, id)) return this.fx.act(scope, false);
+    if (!id || !findTopic(this.host.doc!.sheets[0].rootTopic, id)) return this.act(scope, false);
     if (typed) this.host.selected = id;
     this.fx.redraw();
     if (e.detail > 1 && this.host.selectedIds.length === 1) this.edit(id);

@@ -36,11 +36,12 @@ const log = [];
 const snap = async (step) => {
   const s = await page.evaluate(() => ({
     viewport: map.viewport(), selected: [...map.selected()], tree: map.tree(),
-    drawing: document.querySelector('svg')?.outerHTML.replace(/data-id="[^"]{12,}"/g, 'data-id="new"').replace(/(?:id|clip-path|fill|stroke)="url\(#[^"]*\)"/g, '') ?? '',
+    drawing: document.querySelector('svg')?.outerHTML.replace(/data-id="[^"]{12,}"/g, 'data-id="new"').replace(/\b(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{16,}\b/g, 'ID').replace(/(?:id|clip-path|fill|stroke)="url\(#[^"]*\)"/g, '') ?? '',
   }));
-  log.push({ step, viewport: s.viewport, selected: s.selected, tree: s.tree, drawing: createHash('sha1').update(s.drawing).digest('hex').slice(0, 12) });
+  log.push({ step, viewport: s.viewport, selected: s.selected, tree: s.tree, drawing: createHash('sha1').update(s.drawing).digest('hex').slice(0, 12), ...(process.env.RECORD_FULL ? { full: s.drawing } : {}) });
 };
 
+const menuSnap = async () => { log.push({ menu: await page.evaluate(() => map.menu()) }); };
 const a = await mid('A'), b = await mid('B');
 const blank = { x: 1000, y: 700 };
 const STEPS = [
@@ -53,6 +54,22 @@ const STEPS = [
   ['pan with right button', async () => { await page.mouse.move(blank.x, blank.y); await page.mouse.down({ button: 'right' }); await page.mouse.move(blank.x - 60, blank.y - 40, { steps: 4 }); await page.mouse.up({ button: 'right' }); }],
   ['wheel zoom', async () => { await page.keyboard.down('Control'); await page.mouse.wheel(0, -200); await page.keyboard.up('Control'); }],
   ['double click edits', async () => { const b2 = await mid('B'); await page.mouse.dblclick(b2.x, b2.y); await page.keyboard.type('x'); await page.keyboard.press('Enter'); }],
+  // S5: the menus, the keys and the space objects' own commands.
+  ['right-click A', async () => { const p = await mid('A'); await page.evaluate(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await menuSnap(); }],
+  ['Turn into Kanban', async () => { await page.evaluate(() => map.pick(['Turn into Kanban'])); }],
+  ['right-click the board', async () => { const p = await mid('A'); await page.evaluate(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await menuSnap(); }],
+  ['Turn into Mind Map', async () => { await page.evaluate(() => { try { map.pick(['Turn into Mind Map']); } catch { map.closeMenu(); } }); }],
+  ['right-click blank', async () => { await page.evaluate(([x, y]) => map.contextMenu(x, y), [blank.x, blank.y]); await menuSnap(); await page.evaluate(() => map.closeMenu()); }],
+  ['right-click the note', async () => { const p = await mid('Shopping'); await page.evaluate(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await menuSnap(); }],
+  ['note Turn into Kanban', async () => { await page.evaluate(() => { try { map.pick(['Turn into Kanban']); } catch { map.closeMenu(); } }); }],
+  ['undo the board', async () => { await page.evaluate(() => map.undo()); }],
+  ['Mod+A', async () => { await page.evaluate(() => map.key('Mod', 'A')); }],
+  ['Mod+=', async () => { await page.evaluate(() => map.key('Mod', '=')); }],
+  ['Mod+0', async () => { await page.evaluate(() => map.key('Mod', '0')); }],
+  ['Escape', async () => { await page.keyboard.press('Escape'); }],
+  ['arrow', async () => { await page.keyboard.press('ArrowRight'); }],
+  ['master map, a Sprint, Show Sprint', async () => { await page.evaluate(() => { map.setMaster(true); map.makeSprint(['A1']); map.command('show-sprint'); }); }],
+  ['right-click the Sprint box', async () => { await page.evaluate(() => { const r = document.querySelector('[data-sprint-box]')?.getBoundingClientRect(); if (r) map.contextMenu(r.left + 30, r.top + 12); }); await menuSnap(); await page.evaluate(() => map.closeMenu()); }],
 ];
 await snap('open');
 for (const [name, run] of STEPS) { await run(); await wait(450); await snap(name); }
