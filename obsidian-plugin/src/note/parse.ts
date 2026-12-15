@@ -28,6 +28,7 @@ import { noteOf, setNote, textToNote } from './model';
 import { LineSrc, ROOT_TITLE, SRC_KEY, Style, ordinalOf, srcOf } from './source';
 import { CHECKBOX, EMPTY_ITEM, HEADING, indentOf, itemMarker } from './markers';
 import { picturesOnly } from './syntax/embed';
+import { splitLineId } from './syntax/lineid';
 
 interface Line {
   kind: 'blank' | 'heading' | 'item' | 'text';
@@ -43,6 +44,8 @@ interface Line {
   path?: string; // for a level written 1.1 / 1.1.1: its whole number
   /** A line of a table, of a code block or with only pictures: never a topic of its own (blocks). */
   block?: boolean;
+  /** Its line id (" ^k3x9ab" at the end of [raw]), which [text] does not have (note conversions only). */
+  lid?: string;
 }
 
 function scan(line: string): Line {
@@ -183,6 +186,7 @@ export function textToTree(text: string, keepBlocks = false, split = false): Raw
   // is read line by line as before.
   const scanned = text.replace(/\r\n?/g, '\n').split('\n').map(scan);
   const lines = keepBlocks ? blocks(scanned) : scanned;
+  if (keepBlocks) for (const l of lines) if (!l.block && l.kind !== 'blank' && l.text.includes(' ^')) { const s = splitLineId(l.text); if (s.lid) { l.text = s.text; l.lid = s.lid; } }
   if (lines.every((l) => l.kind === 'blank')) return [];
   if (!split && unstructured(lines) && !hasBlankBetween(lines)) {
     // One paragraph: one topic: no indent on its title, no blank lines atop its note.
@@ -214,6 +218,7 @@ export function textToTree(text: string, keepBlocks = false, split = false): Raw
     const src: LineSrc = {
       n, up: parent ? parent.src.n : -1, k: parent ? attached(parent.topic).length : roots.length, gap, line: l.raw, title: l.text, indent: l.indentStr, head: l.head, notes: [],
     };
+    if (l.lid) src.lid = l.lid;
     if (kind === 'item') {
       src.style = extra.style;
       if (l.marker !== undefined && extra.style) { src.mark = l.marker; src.ord = ordinalOf(l.marker, extra.style); }
@@ -372,14 +377,17 @@ export function textToMap(text: string): RawTopic[] {
   const t = roots[0];
   delete t.notes;
   const indentStr = (s: string): string => /^[\s　]*/.exec(s)![0];
-  t[SRC_KEY] = tidy({ n: first, up: -1, k: 0, line: lines[first], title: t.title ?? '', indent: indentStr(lines[first]), head: '' });
+  const split = splitLineId(t.title ?? '');
+  const own = { text: split.text, lid: split.lid ?? srcOf(t)?.lid };
+  t.title = own.text;
+  t[SRC_KEY] = tidy({ n: first, up: -1, k: 0, line: lines[first], title: own.text, indent: indentStr(lines[first]), head: '', ...(own.lid ? { lid: own.lid } : {}) });
   const kids: RawTopic[] = [];
   let gap: string[] = [];
   lines.forEach((line, i) => {
     if (i <= first) return;
     if (line.trim() === '') { gap.push(line); return; }
-    const title = line.trim();
-    kids.push({ id: newId(), title, [SRC_KEY]: tidy({ n: i, up: first, k: kids.length, gap, line, title, indent: indentStr(line), head: '', style: 'plain' }) });
+    const { text: title, lid } = splitLineId(line.trim());
+    kids.push({ id: newId(), title, [SRC_KEY]: tidy({ n: i, up: first, k: kids.length, gap, line, title, indent: indentStr(line), head: '', style: 'plain', ...(lid ? { lid } : {}) }) });
     gap = [];
   });
   t.children = { ...(t.children ?? {}), attached: kids };

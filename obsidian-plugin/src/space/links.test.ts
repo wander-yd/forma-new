@@ -21,7 +21,7 @@ const page = {
 const root: RawTopic = {
   id: 'root',
   children: {
-    attached: [{ id: 'a', title: 'A' }, { id: 'f', title: 'F', branch: 'folded', children: { attached: [{ id: 'deep', title: 'Deep' }] } }],
+    attached: [{ id: 'a', title: 'A' }, { id: 'card', title: 'Pack the bag', formaSrc: { n: 2, up: -1, k: 1, line: '2. Pack the bag ^pp22qq', title: 'Pack the bag', indent: '', head: '2. ', lid: 'pp22qq' } }, { id: 'f', title: 'F', branch: 'folded', children: { attached: [{ id: 'deep', title: 'Deep' }] } }],
     // A note box with a line that has an id (the third block).
     detached: [{ id: 'n1', title: 'Trip', formaNote: true, notes: { plain: { content: 'one\nBook the flight ^k3x9ab' } } }],
   },
@@ -115,6 +115,14 @@ void (async () => {
   assert.equal(t.links.canGoBack, true);
   // A line that is not there (deleted).
   assert.equal(t.links.goTo('zzzzzz'), false);
+}
+
+// A link to a line that is a node now (its note was turned into a map): the node, as for a link to the node.
+{
+  const t = make({}, { drawn: ['root', 'a', 'card', 'f', 'n1'] });
+  assert.equal(t.links.goTo('pp22qq'), true);
+  assert.deepEqual(t.selected(), ['card']);
+  assert.ok(!t.log.some((l) => l.startsWith('showLine')), 'no line to show in a note');
 }
 
 // A note under a folded branch: the branch opens first; one that is not drawn even then only asks the map to move.

@@ -133,14 +133,14 @@ export class XmindView extends FileView {
       else this.editing.start(box);
     },
     insertInEditor: (id, text) => this.editing.insert(id, text),
-    lineInEditor: (id, index, taken) => {
+    lineInEditor: (id, index, taken, make) => {
       const ed = this.editing.editorFor(id);
-      return ed ? { lid: ed.lineId(index, taken, randomId), text: ed.text } : null;
+      return ed ? { lid: ed.lineId(index, taken, make ?? randomId), text: ed.text } : null;
     },
   });
 
   /** What this file needs of the vault for links: the other Forma files, the search of the Ctrl+K box (obsidian/links.ts). */
-  private readonly linkFiles = new LinkFiles(this.app as never, () => this.file?.path ?? '', () => this.host.doc?.sheets[0].rootTopic ?? null);
+  private readonly linkFiles = new LinkFiles(this.app as never, () => this.file?.path ?? '', () => this.host.doc?.sheets[0].rootTopic ?? null, (c) => this.host.clipboard.claimLine(c));
   /** Following and drawing links (space/links.ts); it asks this view for the map's size, the moving and the Obsidian glue. */
   private readonly links = new Links({
     files: this.linkFiles,

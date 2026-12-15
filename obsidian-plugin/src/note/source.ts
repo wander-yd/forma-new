@@ -27,8 +27,10 @@ export interface LineSrc extends NoteLine {
   up: number;
   /** Its place among its parent's children (or the note's top-level parts) when it was read. */
   k: number;
-  /** The title the line gave (an edited title no longer matches). */
+  /** The title the line gave (an edited title no longer matches), without its line id. */
   title: string;
+  /** The line's id (" ^k3x9ab" at its end in [line]): links to the line follow it into the map, and Back to note writes it again. */
+  lid?: string;
   /** Leading white space, as typed. */
   indent: string;
   /** The marker with its spacing, as typed: "1. ", "a) ", "- ", "- [ ] ", "## ", or "" for a plain line. */

@@ -14,6 +14,7 @@ import { noteOf } from './model';
 import { LineSrc, ORDERED, Style, isMadeRoot, markFor, srcOf } from './source';
 import { boxOf, takesBox, withBox } from './checkbox';
 import { rolledStatus } from '../board/model';
+import { withLineId } from './syntax/lineid';
 
 /** 1. / a. / i. for the first three levels, then bullets. */
 function marker(depth: number, n: number): string {
@@ -213,7 +214,7 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     } else if (s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head)) {
       line = tp.indent + tp.head + s.line.slice(s.indent.length + s.head.length);
     } else {
-      line = tp.indent + tp.head + title;
+      line = withLineId(tp.indent + tp.head + title, s?.lid); // an edited title keeps the line's id
     }
     out.push({ gap: s?.gap ?? [], line, id: t.id });
     const own = srcOf(t);
@@ -252,7 +253,7 @@ export function branchLines(all: RawTopic[]): { text: string; at: Map<string, nu
     writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0 }, out);
   } else {
     const { title, note } = lead(t);
-    out.push({ gap: [], line: title, id: t.id });
+    out.push({ gap: [], line: withLineId(title, s?.lid), id: t.id });
     noteLines(note, s, '', false, out);
     const kids: Out[] = [];
     writeList(attached(t), {

@@ -500,6 +500,7 @@ export class NoteEditor {
       search: (q) => this.host.links?.search(q) ?? Promise.resolve([]),
       done: (made) => {
         if (made) setLink(target.from, target.to, made.href, made.text)(this.view.state, this.view.dispatch);
+        if (made?.claim) this.host.links?.claim?.(made.claim); // the line the link is to gets its id
         back();
       },
       left: (to) => {

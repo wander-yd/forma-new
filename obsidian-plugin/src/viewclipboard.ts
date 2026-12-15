@@ -7,6 +7,7 @@ import { topLevel } from './selection';
 import { findTopic } from './xmind';
 import { linkTextFor } from './note/linkcopy';
 import { allLineIds, ensureLineId, lineLinkText } from './note/lines';
+import type { LineClaim } from './note/linkindex';
 import { noteText } from './note/model';
 import { copyLinkText } from './note/wikilink';
 import { randomId } from './core/ids';
@@ -120,6 +121,18 @@ export class ViewClipboard {
    * A link to one line of note [id] (block [index]): the line gets an id the first time (written into the note: one
    * undo step, or an edit of the open editor), then the link is on the clipboard like Copy link's.
    */
+  /** A link was made to a line that had no id: the line gets [c].lid (in the open editor if the note is typed in, else in its text: one undo step). */
+  claimLine(c: LineClaim): void {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, c.note) : null;
+    if (!root || !t) return;
+    const taken = allLineIds(root);
+    taken.delete(c.lid);
+    if (this.host.lineInEditor(c.note, c.index, taken, () => c.lid)) return;
+    const made = ensureLineId(t, c.index, taken, () => c.lid);
+    if (made?.text != null) this.host.setNoteBody(c.note, made.text);
+  }
+
   private async copyLineLink(id: string, index: number): Promise<void> {
     const { doc } = this.host;
     const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;

@@ -86,6 +86,13 @@ export function copyTopics(sheet: RawSheet, ids: string[]): Clip {
 
 /** A copy has no line ids (" ^k3x9ab" at the end of a line): the lines would have them twice, and a link would not know which is meant. */
 function dropLineIds(t: RawTopic): void {
+  // A topic read from a note line (Turn into mind map) has the line's id, and the line as typed, which has it too.
+  const src = t[SRC_KEY] as { lid?: string; line?: string; notes?: { line: string }[] } | undefined;
+  if (src && typeof src === 'object') {
+    delete src.lid;
+    if (typeof src.line === 'string') src.line = stripLineIds(src.line);
+    for (const n of src.notes ?? []) if (typeof n.line === 'string') n.line = stripLineIds(n.line);
+  }
   const plain = (t.notes as { plain?: { content?: unknown } } | undefined)?.plain;
   if (typeof plain?.content === 'string' && plain.content.includes(' ^')) plain.content = stripLineIds(plain.content);
 }
@@ -113,7 +120,7 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
       const wasNote = (clip.notes ?? []).includes(d.id);
       d.id = fresh;
       // Only a note box has lines with ids (its first line is its title): other Nodes' titles are left as they are.
-      if (!keep && wasNote) { if (d.title?.includes(' ^')) d.title = stripLineIds(d.title); dropLineIds(d); }
+      if (!keep) { if (wasNote && d.title?.includes(' ^')) d.title = stripLineIds(d.title); dropLineIds(d); }
     }
     return t;
   });

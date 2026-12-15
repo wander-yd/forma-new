@@ -4,7 +4,9 @@
 // small shapes below, so the smoke test's stand-in can serve them.
 
 import { MAP_EXTENSIONS } from '../forma';
-import { FormaIndex, LinkHit, LinkPlace, LinkSource, hitsFor, placesIn } from '../note/linkindex';
+import { randomId } from '../core/ids';
+import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, hitsFor, placesIn } from '../note/linkindex';
+import { newLineId } from '../note/syntax/lineid';
 import { WikiParts, parseWiki } from '../note/wikilink';
 import type { RawTopic } from '../xmind';
 
@@ -25,7 +27,13 @@ export class LinkFiles implements LinkSource {
   private readonly index: FormaIndex;
 
   /** [own]: the open file's path; [sheet]: its root topic as it is now (null when nothing is open). */
-  constructor(private readonly app: LinkApp, private readonly own: () => string, private readonly sheet: () => RawTopic | null) {
+  constructor(
+    private readonly app: LinkApp,
+    private readonly own: () => string,
+    private readonly sheet: () => RawTopic | null,
+    /** Writes the id into the line of a link that was just made to it (the view does: the note may be open in an editor). */
+    private readonly claimLine: (c: LineClaim) => void = () => undefined,
+  ) {
     this.index = new FormaIndex({
       files: () => this.app.vault.getFiles().filter(isForma).map((f) => ({ path: f.path, mtime: f.stat.mtime, size: f.stat.size })),
       read: async (path) => new Uint8Array(await this.app.vault.readBinary(this.app.vault.getFileByPath(path) as never)),
@@ -41,11 +49,14 @@ export class LinkFiles implements LinkSource {
   /** Is [file] a Forma file? */
   isForma(file: { extension: string }): boolean { return isForma(file); }
 
-  /** The places of the open file as they are now. */
-  here(): LinkPlace[] {
+  /** The places of the open file as they are now ([allLines]: every line of its notes, for the search). */
+  here(allLines = false): LinkPlace[] {
     const root = this.sheet();
-    return root ? placesIn(root) : [];
+    return root ? placesIn(root, allLines) : [];
   }
+
+  /** The id a link to a line was made with is written into the line (it had none). */
+  claim(c: LineClaim): void { this.claimLine(c); }
 
   /** Does the Forma file [path] have the note or node [id]? Null when the file cannot be read. */
   async has(path: string, id: string): Promise<boolean | null> {
@@ -77,7 +88,9 @@ export class LinkFiles implements LinkSource {
       path: f.path,
       link: this.app.metadataCache.fileToLinktext?.(f as never, own, true) ?? f.basename,
     }));
-    return hitsFor(query, { here: this.here(), files, notes }, own);
+    const here = this.here(true);
+    const taken = new Set(here.filter((p) => p.line && p.id !== '' || p.alias).map((p) => p.id));
+    return hitsFor(query, { here, files, notes }, own, () => newLineId(taken, randomId));
   }
 
   async ready(target: string): Promise<void> {
