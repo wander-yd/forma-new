@@ -71,6 +71,7 @@ const tree = (): RawTopic => ({
   assert.ok(md.includes('run \\`\\`\\` js'), 'backticks are written with backslashes');
   assert.ok(md.includes('(\\#todo) and \\#x'), 'a tag after a bracket is not a tag');
   assert.ok(md.includes('\\%%') && md.includes('\\$$'));
+  assert.ok(copyMarkdown('a.forma', node('r', 'R', 'Plan\n---\nok')).includes('\\---'), 'a line of dashes would make the words above it a heading');
   assert.ok(!/(^|\n)\s*(```|~~~|%%|\$\$)/.test(md), 'no line starts a block that would swallow the lines below');
   assert.ok(md.includes('[[a.forma#^k|Next]]'), 'the Node after the odd words is still a line of its own');
   assert.ok(copyMarkdown('a.forma', node('r', 'R', 'issue#12 and C#')).includes('issue#12 and C#'), 'a # inside a word is left as it is');
@@ -172,6 +173,16 @@ async function run(): Promise<void> {
     assert.equal(files.writes.length, 0);
   }
 
+  // Turned off after a save but before the copy is due: nothing is written.
+  {
+    const { files, copies, flush, state } = setup();
+    files.put('Trip.forma', space(tree()));
+    copies.changed('Trip.forma');
+    state.on = false;
+    await flush();
+    assert.equal(files.writes.length, 0);
+  }
+
   // A file that cannot be read leaves its copy as it was.
   {
     const { files, copies, flush, state } = setup();
@@ -186,7 +197,7 @@ async function run(): Promise<void> {
     assert.deepEqual(state.told, []);
   }
 
-  // A rename moves the copy (old one trashed, new one written); a delete removes it; a folder of files is cleared by a rebuild.
+  // A rename moves the copy at once (old one trashed, new one written); a delete removes it.
   {
     const { files, copies, flush } = setup();
     files.put('Trip.forma', space(tree()));
@@ -195,7 +206,7 @@ async function run(): Promise<void> {
     files.put('Holiday.forma', files.data.get('Trip.forma')!);
     files.data.delete('Trip.forma');
     copies.renamed('Trip.forma', 'Holiday.forma');
-    await flush();
+    await copies.idle(); // no timer needed
     assert.deepEqual(files.trashed, [COPY]);
     assert.ok(files.data.has('Forma search copies/Holiday.md'));
     files.data.delete('Holiday.forma');
@@ -206,6 +217,28 @@ async function run(): Promise<void> {
     await flush();
   }
 
+  // A folder renamed or deleted: its files may not be told on their own, so a sweep a few seconds later clears and makes what is left.
+  {
+    const { files, copies, flush } = setup();
+    files.put('Plans/Trip.forma', space(tree()));
+    await copies.rebuild(true);
+    assert.ok(files.data.has('Forma search copies/Plans/Trip.md'));
+    files.put('Work/Trip.forma', files.data.get('Plans/Trip.forma')!);
+    files.data.delete('Plans/Trip.forma');
+    copies.renamed('Plans', 'Work', true);
+    await flush();
+    assert.ok(files.data.has('Forma search copies/Work/Trip.md'));
+    assert.ok(!files.data.has('Forma search copies/Plans/Trip.md'));
+    files.data.delete('Work/Trip.forma');
+    copies.deleted('Work', true);
+    await flush();
+    assert.ok(!files.data.has('Forma search copies/Work/Trip.md'));
+    const writes = files.writes.length;
+    copies.renamed('a.md', 'b.md'); // a note renamed is nothing to do
+    await flush();
+    assert.equal(files.writes.length, writes);
+  }
+
   // A Syncthing conflict copy of a copy: the copy is made again from the file and the conflict copy is removed.
   {
     const { files, copies, flush } = setup();
@@ -213,29 +246,47 @@ async function run(): Promise<void> {
     copies.changed('Trip.forma');
     await flush();
     const conflict = 'Forma search copies/Trip.sync-conflict-20261215-131200-ABC1234.md';
-    files.put(conflict, 'an older version');
-    files.put(COPY, 'a version from the other device');
+    files.put(conflict, '> Search copy of [[Trip.forma]] an older version');
+    files.put(COPY, '> Search copy of [[Trip.forma]] from the other device');
     copies.changed(conflict);
     await flush();
     assert.ok(files.trashed.includes(conflict));
     assert.equal(files.data.get(COPY), copyMarkdown('Trip.forma', tree()), 'the copy is what the file says');
   }
 
-  // Rebuild all: writes every copy, removes copies of files that are gone and conflict copies, leaves other files alone.
+  // A conflict copy is not trashed while no copy of the space exists (the file cannot be read now): it may be the only text left.
+  {
+    const { files, copies, flush } = setup();
+    files.put('Trip.forma', new Uint8Array([1, 2, 3]));
+    const conflict = 'Forma search copies/Trip.sync-conflict-20261215-131200-ABC1234.md';
+    files.put(conflict, '> Search copy of [[Trip.forma]] the only version');
+    copies.changed(conflict);
+    await flush();
+    assert.deepEqual(files.trashed, []);
+    assert.ok(files.data.has(conflict));
+  }
+
+  // Rebuild all: writes every copy, removes copies of files that are gone (and their conflict copies), leaves other files alone.
   {
     const { files, copies } = setup();
     files.put('Trip.forma', space(tree()));
     files.put('Plans/Life.forma', space(node('r', 'Life')));
     files.put('Trip.sync-conflict-20261215-131200-ABC1234.forma', space(node('r', 'Old')));
-    files.put('Forma search copies/Gone.md', 'x');
-    files.put('Forma search copies/Trip.sync-conflict-20261215-131200-ABC1234.md', 'x');
+    const mine = '# Gone\n> Search copy of [[Gone.forma]]. Read only\n';
+    files.put('Forma search copies/Gone.md', mine);
+    files.put('Forma search copies/Gone.sync-conflict-20261215-131200-ABC1234.md', mine);
+    files.put('Forma search copies/Trip.sync-conflict-20261215-131200-ABC1234.md', mine);
     files.put('Forma search copies/readme.txt', 'x');
-    const result = await copies.rebuild(true);
-    assert.deepEqual(result, { written: 2, removed: 2 });
-    assert.deepEqual(files.trashed.sort(), ['Forma search copies/Gone.md', 'Forma search copies/Trip.sync-conflict-20261215-131200-ABC1234.md']);
+    files.put('Forma search copies/Ideas.md', 'my own note, not a copy');
+    assert.deepEqual(await copies.rebuild(true), { written: 2, removed: 3 });
+    assert.deepEqual(files.trashed.sort(), ['Forma search copies/Gone.md', 'Forma search copies/Gone.sync-conflict-20261215-131200-ABC1234.md', 'Forma search copies/Trip.sync-conflict-20261215-131200-ABC1234.md']);
     assert.ok(files.data.has('Forma search copies/Plans/Life.md'));
     assert.ok(files.data.has('Forma search copies/readme.txt'));
+    assert.ok(files.data.has('Forma search copies/Ideas.md'), 'a note someone put in the folder stays');
     assert.deepEqual(await copies.rebuild(true), { written: 0, removed: 0 }, 'nothing changed: nothing written');
+    files.put('Ideas.forma', space(node('r', 'Ideas')));
+    assert.deepEqual(await copies.rebuild(true), { written: 0, removed: 0 });
+    assert.equal(files.data.get('Forma search copies/Ideas.md'), 'my own note, not a copy', 'a note of someone else is not overwritten by a copy');
   }
 
   // Catch up (not all): only copies older than their file are made again (a file synced while Obsidian was closed).
@@ -248,14 +299,29 @@ async function run(): Promise<void> {
     files.put('Life.forma', space(node('r', 'Life 2')));
     assert.deepEqual(await copies.rebuild(false), { written: 1, removed: 0 });
     assert.deepEqual(files.writes, ['Forma search copies/Life.md']);
-  // A save that changed no words (a Node moved) leaves its copy older than the file: the catch-up touches it once, not at every start.
-  files.writes.length = 0;
-  files.put('Trip.forma', space(tree()));
-  assert.deepEqual(await copies.rebuild(false), { written: 0, removed: 0 });
-  assert.deepEqual(files.writes, ['Forma search copies/Trip.md'], 'touched');
-  files.writes.length = 0;
-  assert.deepEqual(await copies.rebuild(false), { written: 0, removed: 0 });
-  assert.deepEqual(files.writes, [], 'trusted from then on');
+    // A save that changed no words (a Node moved) leaves its copy older than the file: the catch-up touches it once, not at every start.
+    files.writes.length = 0;
+    files.put('Trip.forma', space(tree()));
+    assert.deepEqual(await copies.rebuild(false), { written: 0, removed: 0 });
+    assert.deepEqual(files.writes, ['Forma search copies/Trip.md'], 'touched');
+    files.writes.length = 0;
+    assert.deepEqual(await copies.rebuild(false), { written: 0, removed: 0 });
+    assert.deepEqual(files.writes, [], 'trusted from then on');
+  }
+
+  // The start-up check waits a few seconds and does nothing when the setting is off.
+  {
+    const { files, copies, flush, state } = setup();
+    files.put('Trip.forma', space(tree()));
+    copies.catchUp();
+    assert.equal(files.writes.length, 0, 'not at once');
+    await flush();
+    assert.deepEqual(files.writes, [COPY]);
+    state.on = false;
+    files.put('Life.forma', space(node('r', 'Life')));
+    copies.catchUp();
+    await flush();
+    assert.equal(files.writes.length, 1);
   }
 
   console.log('ok - search copies');

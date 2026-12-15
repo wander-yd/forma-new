@@ -50,8 +50,15 @@ function safe(line: string): string {
     .replace(/%%/g, '\\%%')
     .replace(/\$\$/g, '\\$$$$')
     .replace(/^(\s*)~~~/, '$1\\~~~')
+    .replace(/^(\s*)([-=])(?=\2{2,}\s*$)/, '$1\\$2') // a line of --- or === would make the words above it a heading
     .replace(/\s+$/, '');
 }
+
+/** The line every copy has near its top: how a copy is told from a file someone else put in the folder. */
+const MARK = '> Search copy of ';
+
+/** Is [text] a search copy this code wrote? (Only those are ever removed from the copy folder.) */
+export const isCopyText = (text: string): boolean => text.split('\n', 4).some((l) => l.startsWith(MARK));
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(FORMA, '');
 
@@ -79,7 +86,7 @@ function linesOf(source: string, e: EntryAt): string[] {
 export function copyMarkdown(source: string, root: RawTopic): string {
   const lines = [
     `# ${wordsOfLink(nameOf(source)) || 'Forma space'}`,
-    `> Search copy of ${writeLink(source, source)}. Read only: Forma writes it again when the space is saved, and words changed here are lost.`,
+    `${MARK}${writeLink(source, source)}. Read only: Forma writes it again when the space is saved, and words changed here are lost.`,
     '',
   ];
   for (const e of entriesAt(root)) lines.push(...linesOf(source, e));

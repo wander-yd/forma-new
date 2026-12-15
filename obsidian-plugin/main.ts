@@ -198,7 +198,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // The search copies follow from the moment the vault is known; the ones a sync left out of date while Obsidian was closed are made again then.
     this.app.workspace.onLayoutReady(() => {
       this.copies.start();
-      if (this.searchCopy) void this.copies.rebuild(false).catch((e: Error) => { new Notice(`Forma: could not update the search copies: ${e.message}`, 10000); });
+      if (this.searchCopy) this.copies.catchUp();
     });
 
     // Quick capture (src/obsidian/capture.ts), Day Planner (docs/architecture.md §10)

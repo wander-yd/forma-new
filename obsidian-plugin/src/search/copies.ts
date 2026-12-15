@@ -5,7 +5,7 @@
 
 import { readMap } from '../forma';
 import { SaveQueue, type Files } from '../core/files';
-import { COPY_FOLDER, conflictOfCopy, copyMarkdown, copyPathOf, hasCopy, inFolder, sourceOfCopy } from './copy';
+import { COPY_FOLDER, conflictOfCopy, copyMarkdown, copyPathOf, hasCopy, inFolder, isCopyText, sourceOfCopy } from './copy';
 
 /** What the copies need from the app. */
 export interface CopyHost {
@@ -51,7 +51,7 @@ export class SearchCopies {
       const source = sourceOfCopy(this.folder, copy);
       this.queue.add(async () => {
         if (source !== null) await this.write(source, false);
-        if (await this.host.files.exists(copy)) await this.host.files.trash(path);
+        if ((await this.host.files.exists(copy)) && isCopyText(await this.host.files.read(path).catch(() => ''))) await this.host.files.trash(path);
       });
       return;
     }
@@ -64,23 +64,25 @@ export class SearchCopies {
    */
   renamed(from: string, to: string, folder = false): void {
     if (!this.ready || !this.host.enabled()) return;
-    if (hasCopy(this.folder, from)) this.queue.add(() => this.remove(from));
-    if (hasCopy(this.folder, to)) this.soon(to);
-    if (folder && !inFolder(this.folder, from) && !inFolder(this.folder, to)) this.sweepSoon();
+    const [had, has] = [hasCopy(this.folder, from), hasCopy(this.folder, to)];
+    if (had || has) this.queue.add(async () => { if (had) await this.remove(from); if (has) await this.write(to, false); });
+    if (folder && !inFolder(this.folder, from) && !inFolder(this.folder, to)) this.catchUp();
   }
 
   /** The vault says [path] is gone ([folder]: a folder, which may have held Forma files). */
   deleted(path: string, folder = false): void {
     if (!this.ready || !this.host.enabled()) return;
     if (hasCopy(this.folder, path)) this.queue.add(() => this.remove(path));
-    if (folder && !inFolder(this.folder, path)) this.sweepSoon();
+    if (folder && !inFolder(this.folder, path)) this.catchUp();
   }
 
-  private sweepSoon(): void {
+  /** Looks at every copy a few seconds from now (the start-up check, and after a folder moved): the out-of-date ones are made again, the ones with no file go. */
+  catchUp(): void {
     if (this.due.has('')) return;
     this.due.add('');
     this.host.later(() => {
       this.due.delete('');
+      if (!this.host.enabled()) return;
       this.queue.add(async () => { try { await this.sweep(false); } catch (e) { this.host.tell(`Search copy: ${(e as Error).message}`); } });
     }, COPY_DELAY);
   }
@@ -90,7 +92,7 @@ export class SearchCopies {
     this.due.add(path);
     this.host.later(() => {
       this.due.delete(path);
-      this.queue.add(async () => { await this.write(path, false); });
+      if (this.host.enabled()) this.queue.add(async () => { await this.write(path, false); });
     }, COPY_DELAY);
   }
 
@@ -119,8 +121,10 @@ export class SearchCopies {
       const original = conflictOfCopy(this.folder, path);
       const source = sourceOfCopy(this.folder, original ?? path);
       if (source === null) continue;
-      // A conflict copy goes once the copy it belongs to is there; a copy goes when its file is gone.
-      if (original !== null ? sources.has(source) && (await this.host.files.exists(original)) : !sources.has(source)) {
+      // A copy goes when its file is gone, a conflict copy of it too, or once the copy it belongs to is there. Only what
+      // this code wrote: a note someone put in the folder stays.
+      const goes = original !== null ? !sources.has(source) || (await this.host.files.exists(original)) : !sources.has(source);
+      if (goes && isCopyText(await this.host.files.read(path).catch(() => ''))) {
         await this.host.files.trash(path);
         removed++;
       }
@@ -146,7 +150,9 @@ export class SearchCopies {
       return 'failed';
     }
     const path = copyPathOf(this.folder, source);
-    const same = (await this.host.files.exists(path)) && (await this.host.files.read(path)) === text;
+    const old = (await this.host.files.exists(path)) ? await this.host.files.read(path) : null;
+    if (old !== null && !isCopyText(old)) return 'failed'; // a note someone put there is not ours to overwrite
+    const same = old === text;
     if (same && !touch) return 'same';
     const dir = path.slice(0, path.lastIndexOf('/'));
     if (!(await this.host.files.exists(dir))) await this.host.files.mkdir(dir);
