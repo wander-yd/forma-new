@@ -6,8 +6,8 @@
 
 import { Command, EditorState } from 'prosemirror-state';
 import { toggleMark } from 'prosemirror-commands';
-import { closeHistory } from 'prosemirror-history';
-import { keys, selectedLines, toggleHeading, toggleList } from './commands';
+import { keys, selectedLines, toggleHeading, toggleList, toggleTodo } from './commands';
+export { toggleTodo };
 import { inCell } from './table-tools';
 import { marks, nodes } from './schema';
 import type { PickKind } from '../../ui/pick-files';
@@ -40,30 +40,6 @@ export function formatAt(state: EditorState): FormatAt {
     table: inCell(state),
   };
 }
-
-/** ☐: the lines become to-dos (a box in front), or lose their box if they all have one; a bullet to-do becomes a plain line. */
-export const toggleTodo: Command = (state, dispatch) => {
-  const lines = selectedLines(state);
-  if (!lines.length) return false;
-  const all = lines.every((l) => l.node.type === nodes.item && l.node.attrs.checked !== null);
-  if (dispatch) {
-    const tr = state.tr;
-    for (const l of lines) {
-      const n = l.node;
-      if (all) {
-        if (n.attrs.style === 'bullet') tr.setNodeMarkup(l.pos, nodes.paragraph, { depth: n.attrs.depth, src: null });
-        else tr.setNodeMarkup(l.pos, undefined, { ...n.attrs, checked: null, src: null });
-      } else if (n.type === nodes.item) {
-        if (n.attrs.checked === null) tr.setNodeMarkup(l.pos, undefined, { ...n.attrs, checked: false, src: null });
-      } else {
-        const depth = n.type === nodes.heading ? 0 : (n.attrs.depth as number);
-        tr.setNodeMarkup(l.pos, nodes.item, { style: 'bullet', depth, checked: false, src: null });
-      }
-    }
-    dispatch(closeHistory(tr).scrollIntoView());
-  }
-  return true;
-};
 
 /** H: the line turns round body, heading 1, heading 2, heading 3, body (one button for the desktop's three keys). */
 export const nextHeading: Command = (state, dispatch, view) => {

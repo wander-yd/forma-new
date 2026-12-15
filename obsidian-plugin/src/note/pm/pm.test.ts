@@ -7,7 +7,9 @@ import { history } from 'prosemirror-history';
 import { tableEditing } from 'prosemirror-tables';
 import { GapCursor } from 'prosemirror-gapcursor';
 import { NOTE_SAMPLES, RICH_SAMPLES } from '../../note.samples';
-import { keyOf, readMarkdown, writeMarkdown } from '../markdown';
+import { keyOf, numberItems, readMarkdown, writeMarkdown } from '../markdown';
+import { todoMarked } from '../html';
+import { toggleTodo } from './format';
 import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf } from './convert';
 import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
 import { MIN_PICTURE, caretAfter, resizedPicture } from './pictures';
@@ -227,7 +229,43 @@ function type(e: Ed, s: string): Ed {
   assert.equal(text(e), '- [ ] call', 'typing "[] " makes a to-do');
   e = ed('‸');
   e = type(e, '- [ ] call');
-  assert.equal(text(e), '- [ ] call', 'typing "- [ ] " makes a to-do');
+  assert.equal(text(e), '• [ ] call', 'typing "- [ ] " makes a to-do with a bullet');
+}
+{
+  // To-do with a bullet / with numbers (OneNote): the dot or number stays in front of the box.
+  const dotOf = (e: Ed): boolean => todoMarked(blocksOf(e.state.doc), 0, numberItems(blocksOf(e.state.doc)));
+  let e = ed('‸');
+  e = type(e, '[] call');
+  assert.equal(dotOf(e), false, 'a plain "[] " to-do shows its box alone');
+  e = ed('‸');
+  e = type(e, '- [] call');
+  assert.equal(text(e), '• [ ] call', 'typing "- [] " makes a to-do with a bullet');
+  assert.equal(dotOf(e), true, 'the bullet shows in front of the box');
+  e = ed('‸');
+  e = type(e, '- [ ] call');
+  assert.equal(dotOf(e), true, 'typing "- [ ] " also keeps the bullet');
+  e = ed('‸');
+  e = type(e, '1. [] call');
+  assert.equal(text(e), '1. [ ] call', 'typing "1. [] " makes a numbered to-do');
+  assert.equal(dotOf(e), true, 'the number shows in front of the box');
+  const back = textOf(docFromText('• [ ] call').doc);
+  assert.equal(back, '• [ ] call', 'a bullet to-do reads back as it was written');
+  assert.equal(todoMarked(blocksOf(docFromText('- [ ] call').doc), 0, [null]), false, 'an old "- [ ]" to-do keeps its box alone');
+}
+{
+  // Ctrl+1: the to-do box on the line.
+  assert.equal(keys['Mod-1'], toggleTodo, 'Ctrl+1 is the to-do key');
+  let e = ed('call‸');
+  e = press(e, toggleTodo);
+  assert.equal(text(e), '- [ ] call', 'Ctrl+1 makes a plain line a to-do');
+  e = press(e, toggleTodo);
+  assert.equal(text(e), 'call', 'Ctrl+1 again takes the box off');
+  e = ed('- call‸');
+  e = press(e, toggleTodo);
+  assert.equal(text(e), '- [ ] call', 'Ctrl+1 on a bullet gives it a box, as the ☐ button does');
+  e = ed('1. call‸');
+  e = press(e, toggleTodo);
+  assert.equal(text(e), '1. [ ] call', 'Ctrl+1 on a numbered line keeps its number');
 }
 {
   let e = ed('‸');

@@ -18,7 +18,7 @@ import { tableSizing } from './pm/sizing';
 import { touchTools } from './pm/touch';
 import { isResize } from './pm/sizes';
 import { MdDoc, numberItems } from './markdown';
-import { DEPTH_PX, Pictures, shownMarker } from './html';
+import { DEPTH_PX, Pictures, shownMarker, todoMarked } from './html';
 import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf } from './pm/convert';
 import { isAddress, keys, linkTarget, setLink, typingRules, wikiPlain } from './pm/commands';
 import { copySerializer } from './pm/copy';
@@ -68,7 +68,7 @@ function markerPlugin(): Plugin {
     doc.forEach((n, pos) => {
       if (n.type === nodes.item) {
         // A to-do shows its box alone (OneNote), unless it is numbered (html.ts does the same).
-        const mark = n.attrs.checked !== null && nums[i] === null ? '' : shownMarker(blocks, i, nums);
+        const mark = n.attrs.checked !== null && !todoMarked(blocks, i, nums) ? '' : shownMarker(blocks, i, nums);
         decos.push(Decoration.node(pos, pos + n.nodeSize, {}, { mark }));
       }
       i++;

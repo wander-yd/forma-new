@@ -65,6 +65,9 @@ function indexOf(doc: Node, pos: number): number {
 /** A list marker typed at a line's start, as a style and a first number. */
 const SRC_FOR = (style: Style, ord: number | undefined, head: string): BlockSrc => ({ raw: '', key: '', style, ord, head });
 
+/** A bullet to-do that shows its bullet (stored as "• [ ] "). */
+export const DOT_SRC: BlockSrc = SRC_FOR('bullet', undefined, '• ');
+
 // ------------------------------------------------------------------ depth
 
 /** Tab / Shift+Tab outside a table: the selected lines one level in or out. */
@@ -371,9 +374,13 @@ export const lineRules: InputRule[] = [
     return { type: nodes.item, attrs: { style, depth: line.attrs.depth, checked: null, src: SRC_FOR(style, ordinalOf(m[1], style), `a${m[2]} `) } };
   }),
   // A to-do: "[] " or "[ ] " on a plain line, or in a bullet item ("- [ ] ").
+  // On a bullet item ("- [] ") the bullet stays in front of the box; on a numbered one the number does.
   lineRule(/^\[([ xX]?)\]\s$/, (m, line) => {
     if (fromPlain(line)) return { type: nodes.item, attrs: { style: 'bullet', depth: line.attrs.depth, checked: /x/i.test(m[1]), src: null } };
-    if (line.type === nodes.item && line.attrs.checked === null) return { type: nodes.item, attrs: { ...line.attrs, checked: /x/i.test(m[1]), src: null } };
+    if (line.type === nodes.item && line.attrs.checked === null) {
+      const src = line.attrs.style === 'bullet' ? DOT_SRC : null;
+      return { type: nodes.item, attrs: { ...line.attrs, checked: /x/i.test(m[1]), src } };
+    }
     return null;
   }),
 ];
@@ -411,6 +418,31 @@ export const typingRules = (): ReturnType<typeof inputRules> => inputRules({ rul
 
 // ------------------------------------------------------------------ keys
 
+/** ☐: the lines become to-dos (a box in front), or lose their box if they all have one; a bullet to-do becomes a plain line. */
+export const toggleTodo: Command = (state, dispatch) => {
+  const lines = selectedLines(state);
+  if (!lines.length) return false;
+  const all = lines.every((l) => l.node.type === nodes.item && l.node.attrs.checked !== null);
+  if (dispatch) {
+    const tr = state.tr;
+    for (const l of lines) {
+      const n = l.node;
+      if (all) {
+        // A bullet to-do goes back to a plain line; a numbered one keeps its number.
+        if (n.attrs.style === 'bullet') tr.setNodeMarkup(l.pos, nodes.paragraph, { depth: n.attrs.depth, src: null });
+        else tr.setNodeMarkup(l.pos, undefined, { ...n.attrs, checked: null, src: null });
+      } else if (n.type === nodes.item) {
+        if (n.attrs.checked === null) tr.setNodeMarkup(l.pos, undefined, { ...n.attrs, checked: false, src: null });
+      } else {
+        const depth = n.type === nodes.heading ? 0 : (n.attrs.depth as number);
+        tr.setNodeMarkup(l.pos, nodes.item, { style: 'bullet', depth, checked: false, src: null });
+      }
+    }
+    dispatch(closeHistory(tr).scrollIntoView());
+  }
+  return true;
+};
+
 /** The editor's keys, by ProseMirror's key names ("Mod" is Ctrl, or Cmd on a Mac). */
 export const keys: Record<string, Command> = {
   Enter: enter,
@@ -427,6 +459,7 @@ export const keys: Record<string, Command> = {
   'Mod-i': toggleMark(marks.italic),
   'Mod-u': toggleMark(marks.underline),
   'Mod-Alt-h': toggleMark(marks.highlight),
+  'Mod-1': toggleTodo,
   'Mod-/': toggleList('num'),
   'Mod-.': toggleList('bullet'),
   'Mod-Alt-1': toggleHeading(1),

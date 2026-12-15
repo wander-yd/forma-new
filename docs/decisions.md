@@ -136,3 +136,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 - 2026-12-14: Kanban levels are told apart by one colour per lane running through lane, cell top edge, card left edge and subtask dots (option D, owner). Not shape (C), not a colour per level (A), not shadows (B).
 - 2026-12-15: A Node title is drawn with its inline formatting (bold, italic, strike, underline, highlight, code, links) without the symbols, whichever way the Node was made, the same rules as a note box; a to-do line (`- [ ]` / `- [x]`) shows ☐ / ☑. The file keeps the text as typed. A title being typed shows its symbols. Headings show as branch levels.
+
+## To-do typing and Ctrl+1
+
+- 2026-12-15 (owner): Ctrl+1 toggles the to-do box on the line (same as the ☐ button). Typing `- [] ` or `- [ ] ` makes a to-do with its bullet in front of the box; `1. [] ` makes a to-do with its number (as before); `[] ` alone stays a plain box. Saved as `• [ ] text` (bullet), `1. [ ] text` (numbered), `- [ ] text` (box alone). **Deviations** (small, conservative): (1) a bullet to-do needs a file form that differs from the box-alone `- [ ]`, so it is written `• [ ]` (a marker Forma already reads; Obsidian shows it as text, not a task); old `- [ ]` lines are unchanged and still show a box alone. (2) Ctrl+1 and ☐ on an existing bullet line keep today's result (`- [ ]`, box alone), because an existing test and the owner's ☐ behaviour say so.
