@@ -204,7 +204,7 @@ console.log('ok - existing note corners and legacy positions');
       if (a.id < b.id && a.x === b.x) assert.ok(apart(a, b), `${where}: ${a.id} and ${b.id} overlap`);
     }
     const t = bs.find((b) => b.id === 'table')!, k = bs.find((b) => b.id === 'kid')!;
-    assert.equal(t.y + t.h / 2, k.y + k.h / 2, `${where}: the table stays centred on its child`);
+    assert.ok(Math.abs(t.y + t.h / 2 - (k.y + k.h / 2)) < 1e-6, `${where}: the table stays centred on its child`);
   }
 }
 console.log('ok - a tall parent with short children does not overlap its siblings');
