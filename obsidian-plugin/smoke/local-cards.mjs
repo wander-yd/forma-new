@@ -1210,6 +1210,53 @@ export async function localCardChecks({ part, open, same, ok }) {
     ok((await floating()).includes('review'));
   });
 
+  // Drag a board back into a board (owner's answers 2026-12-15): on the lane column it is a new lane, in a cell one card.
+  for (const zoom of [1, 1.5]) await scenario('drag a board back in at ' + zoom, async ({ m, page, board, card, cell, cards, convert, topic, drag, view, stable }) => {
+    await seed(m, [1800 - 620 / zoom, 1000 - 330 / zoom, zoom]);
+    await convert('Research Project');
+    const box = async () => { const b = await board('project').boundingBox(); return { x: b.x, y: b.y }; };
+    const near = (a, b, name, d = 2) => ok(Math.hypot(a.x - b.x, a.y - b.y) < d, name + ' (' + JSON.stringify([a, b]) + ')');
+    const lane = id => board('project').locator('[data-lane-title="' + id + '"]');
+    const lanes = () => board('project').locator('[data-lane-title]').evaluateAll(els => els.map(el => el.dataset.laneTitle));
+    // A board is carried by its title bar, as a Node is.
+    const nodeAt = async () => { const r = await page.locator('[data-local-board="review"] .fk-name').boundingBox(); return { x: r.x + 10, y: r.y + r.height / 2 }; };
+    const b0 = await board('project').boundingBox();
+    await drag(lane('review'), { x: Math.max(b0.x, 0) + 80, y: Math.min(b0.y + b0.height + 90, 760) });
+    same(await lanes(), ['write'], 'Literature Review is a board of its own');
+    same(await page.locator('[data-local-board="review"]').count(), 1);
+    const corner = await box();
+
+    // Its Node carried over the upper half of Writing's lane title: it goes back as a lane above Writing.
+    const w = await lane('write').boundingBox();
+    let before = await view();
+    let marked = null;
+    await drag(await nodeAt(), { x: w.x + w.width / 2, y: w.y + Math.min(8, w.height / 4) }, async () => {
+      marked = await board('project').locator('.fk-lane-target').count();
+      await page.mouse.up();
+    });
+    same(marked, 1, 'the lane column shows where the new lane goes');
+    same(await lanes(), ['review', 'write'], 'it is a lane again, above Writing');
+    same(await page.locator('[data-local-board="review"]').count(), 0, 'and a board no more');
+    same((await topic('review')).formaKanban, undefined, 'its own display choices are gone');
+    same(await cards('project', 'review', 'wip'), ['search'], 'with its cards');
+    near(await box(), corner, 'the board keeps its top-left corner');
+    await stable(before, 'board back as a lane');
+    await page.keyboard.press('Control+z');
+    same(await lanes(), ['write'], 'one undo makes it a board of its own again');
+    same(await page.locator('[data-local-board="review"]').count(), 1);
+
+    // Let go in a cell of Writing: one card there, its cards are its subtasks, its status follows the column.
+    const done = await cell('project', 'write', 'done').boundingBox();
+    before = await view();
+    await drag(await nodeAt(), { x: done.x + done.width / 2, y: done.y + done.height / 2 });
+    same(await cards('project', 'write', 'done'), ['review'], 'it is one card in Done');
+    same(await page.locator('[data-local-board="review"]').count(), 0, 'a board no more');
+    same(await card('review').locator('[data-sub]').count() > 0, true, 'its cards are its subtasks');
+    same((await topic('review')).formaTask?.manual, 'done', 'it takes the column by hand');
+    near(await box(), corner, 'the board keeps its top-left corner');
+    await stable(before, 'board back as a card');
+  });
+
   // Drag a Node from the map back into a board: it goes where it is let go, its status follows the column.
   for (const zoom of [1, 1.5]) await scenario('drag a Node into a board at ' + zoom, async ({ m, page, board, card, cell, cards, convert, topic, drag, top, view, stable }) => {
     // The whole board on screen, its corner near the top left.

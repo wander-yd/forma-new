@@ -206,14 +206,51 @@ export function canDropIntoBoard(
   }
   const scope = findTopic(root, scopeId);
   if (!scope || ids.length === 0 || !rowsOf(root, scopeId, grouping, subtasks)?.has(rowId)) return false;
-  // A board inside a board is not drawn as one: a Node that is a board, or holds one, stays on the map.
-  const holdsBoard = (t: RawTopic): boolean => displayOf(t).open || attached(t).some(holdsBoard);
   return ids.every(id => {
     const t = findTopic(root, id);
-    return !!t && t !== root && !contains(t, scopeId) && !contains(scope, id) && !isNoteAt(root, id) && !isSprintBox(t) && (!hasFileKey(t) || childPicture(t) !== null)
-      && !isReference(t) && !taskOf(t).hidden && !holdsBoard(t)
-      && !wouldBeLane(t, rowId, grouping);
+    return !!t && comesIn(root, scope, t) && !wouldBeLane(t, rowId, grouping);
   });
+}
+
+/**
+ * Can map Node [t] come into the board on [scope]? Not the map's central Node, not the board's own Node or one above
+ * it, not a card already on the board (that is a card drag), not a note box (only through dropNodesIntoBoard), a Sprint
+ * box, reference material or a hidden Node (no board draws them), not a file card but a picture. A board may come in,
+ * and stops being one (owner's answer 2026-12-15), but not one that holds another board under it: a board inside a
+ * board is not drawn as one.
+ */
+function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic): boolean {
+  const holdsBoard = (x: RawTopic): boolean => displayOf(x).open || attached(x).some(holdsBoard);
+  return t !== root && !contains(t, scope.id) && !contains(scope, t.id) && !isNoteAt(root, t.id) && !isSprintBox(t)
+    && (!hasFileKey(t) || childPicture(t) !== null) && !isReference(t) && !taskOf(t).hidden && !attached(t).some(holdsBoard);
+}
+
+/**
+ * Can the map Nodes [ids] (a board dragged back, most often) be let go on the lane column of the board on [scopeId],
+ * before lane [before] (null: after the last), each to be a lane of it? As for a cell (comesIn), and the board shows
+ * lanes. Not a note box.
+ */
+export function canDropAsLanes(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], before: string | null): boolean {
+  const scope = findTopic(root, scopeId);
+  if (!scope || ids.length === 0 || grouping === 'none') return false;
+  if (before !== null && !attached(scope).some(k => k.id === before)) return false;
+  return ids.every(id => { const t = findTopic(root, id); return !!t && comesIn(root, scope, t); });
+}
+
+/**
+ * Map Nodes let go on a board's lane column (owner's answers 2026-12-15): each, in order, goes right under the board's
+ * Node before lane [before] (null: last) and is a lane, with its cards; a board stops being one and its own display
+ * choices go. Every check is made before the first move; the caller wraps it in one change. Returns the last id.
+ */
+export function dropAsLanes(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], before: string | null): string | null {
+  if (!canDropAsLanes(root, scopeId, grouping, ids, before)) return null;
+  const scope = { id: scopeId, grouping, subtasks: displayOf(findTopic(root, scopeId)!).subtasks };
+  let previous: string | null = null;
+  for (const id of ids) {
+    if (changeLevel(root, scope, id, { to: 'lane', before }) === null) return previous;
+    previous = id;
+  }
+  return previous;
 }
 
 /**

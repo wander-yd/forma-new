@@ -5,8 +5,8 @@
 // The caller wraps each call in one ViewHost.change (one undo step) and checks its own source first.
 import { type RawTopic, attached, findTopic } from '../xmind';
 import { contains, floatTopic, moveTopic, parentOf } from '../edit';
-import { type Status, isLane, isLeafTask, isReference, laneFlagOf, rolledStatus, setManual, setStatus, taskOf, today } from './model';
-import { displayOf } from './display';
+import { type Status, isLane, isLeafTask, isReference, laneFlagOf, rolledStatus, setLane, setManual, setStatus, taskOf, today } from './model';
+import { KANBAN_KEY, displayOf } from './display';
 import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } from './projection';
 import { insertAt } from './cards';
 import { isNoteAt } from '../note/model';
@@ -37,7 +37,9 @@ export type Dest =
   /** Onto a card of the board: its last subtask. */
   | { to: 'card'; onto: string }
   /** Out onto the map: floating, centred at [pos] (sheet coordinates), or the last child of the map Node [under]. */
-  | { to: 'map'; pos: { x: number; y: number }; under: string | null };
+  | { to: 'map'; pos: { x: number; y: number }; under: string | null }
+  /** A lane of the board, before lane [before] (null: after the last Node under the board's Node). */
+  | { to: 'lane'; before: string | null };
 
 /** The board a Node moves from or to: its Node, and how it groups its rows and shows subtasks. */
 export interface BoardScope { id: string; grouping: Grouping; subtasks: Subtasks }
@@ -74,6 +76,14 @@ export function placeInColumn(
 /** The slot before card [before] in [rest] (-1 when there is none: the caller appends). */
 export const slotBefore = (rest: Card[], before: string | null): number =>
   before === null ? -1 : rest.findIndex(c => c.topic.id === before);
+
+/**
+ * A board that comes into a board is a board no more, and its own display choices go: it takes the look of the board
+ * it joins (owner's answer 2026-12-15). Only an open board: a closed one keeps what it remembers.
+ */
+function joinBoard(t: RawTopic): void {
+  if (displayOf(t).open) delete t[KANBAN_KEY];
+}
 
 /**
  * Can Node [t] become a subtask of card [ontoId]? Not of itself, one under it, or the card it is in already; a card the board draws (not the
@@ -116,6 +126,7 @@ export function changeLevel(root: RawTopic, scope: BoardScope, id: string, dest:
       if (!row || dest.before === id || wouldBeLane(t, dest.row, scope.grouping)) return null;
       if (!moveTopic(root, id, row.parent.id, attached(row.parent).length)) return null;
       delete t.growSide;
+      joinBoard(t);
       takeStatus(t, dest.status);
       placeInColumn(root, scope, t, dest.row, dest.status, rest => {
         const after = dest.after == null ? -1 : rest.findIndex(c => c.topic.id === dest.after);
@@ -127,6 +138,18 @@ export function changeLevel(root: RawTopic, scope: BoardScope, id: string, dest:
       if (!cardTakesSubtask(root, scope, t, dest.onto)) return null;
       if (!moveTopic(root, id, dest.onto, attached(findTopic(root, dest.onto)!).length)) return null;
       delete t.growSide;
+      return id;
+    }
+    case 'lane': {
+      // A row of its own: the Node goes right under the board's Node and is shown as a lane, even one with no tasks
+      // (the same mark as "show as lane"). Not a Node of the board already (moving lanes is reorderLane), not with lanes off.
+      if (scope.grouping === 'none' || contains(scopeTopic, id)) return null;
+      const kids = attached(scopeTopic);
+      const at = dest.before === null ? kids.length : kids.findIndex(k => k.id === dest.before);
+      if (at < 0 || !moveTopic(root, id, scope.id, at)) return null;
+      delete t.growSide;
+      joinBoard(t);
+      if (!isLane(t, scope.grouping === 'all')) setLane(t, true, scope.grouping === 'all');
       return id;
     }
     case 'map': {
