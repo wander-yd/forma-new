@@ -45,14 +45,15 @@ export class PlannerSettings extends PluginSettingTab {
   private dragRow(row: HTMLElement, grip: HTMLElement, t: NamedTemplate, drop: (folder: string, before: string | null) => void): void {
     grip.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      const doc = grip.ownerDocument; // the window the drag began in, for adding and removing the listeners
       let ghost: HTMLElement | null = null, target: { folder: string; before: string | null } | null = null;
-      const marks = () => document.querySelectorAll('.pl-drop-before, .pl-drop-into').forEach((m) => m.removeClass('pl-drop-before', 'pl-drop-into'));
+      const marks = () => doc.querySelectorAll('.pl-drop-before, .pl-drop-into').forEach((m) => m.removeClass('pl-drop-before', 'pl-drop-into'));
       const noScroll = (ev: TouchEvent) => { if (ghost) ev.preventDefault(); };
       const timer = window.setTimeout(() => {
         ghost = row.cloneNode(true) as HTMLElement;
         ghost.addClass('pl-drag-ghost');
         ghost.style.width = `${row.offsetWidth}px`;
-        document.body.appendChild(ghost);
+        doc.body.appendChild(ghost);
         row.addClass('is-lifted');
         move(e);
         navigator.vibrate?.(15);
@@ -62,7 +63,7 @@ export class PlannerSettings extends PluginSettingTab {
         ghost.style.left = `${ev.clientX - 20}px`;
         ghost.style.top = `${ev.clientY - 20}px`;
         marks();
-        const under = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+        const under = doc.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
         const card = under?.closest<HTMLElement>('.pl-plan');
         if (!card) { target = null; return; }
         const r = under?.closest<HTMLElement>('.pl-trowt');
@@ -73,10 +74,10 @@ export class PlannerSettings extends PluginSettingTab {
       };
       const end = () => {
         window.clearTimeout(timer);
-        document.removeEventListener('pointermove', move);
-        document.removeEventListener('pointerup', up);
-        document.removeEventListener('pointercancel', end);
-        document.removeEventListener('touchmove', noScroll);
+        doc.removeEventListener('pointermove', move);
+        doc.removeEventListener('pointerup', up);
+        doc.removeEventListener('pointercancel', end);
+        doc.removeEventListener('touchmove', noScroll);
         marks();
         row.removeClass('is-lifted');
         ghost?.remove();
@@ -89,10 +90,10 @@ export class PlannerSettings extends PluginSettingTab {
         this.dragged = true; window.setTimeout(() => (this.dragged = false), 50);
         if (target) drop(target.folder, target.before);
       };
-      document.addEventListener('pointermove', move);
-      document.addEventListener('pointerup', up);
-      document.addEventListener('pointercancel', end);
-      document.addEventListener('touchmove', noScroll, { passive: false });
+      doc.addEventListener('pointermove', move);
+      doc.addEventListener('pointerup', up);
+      doc.addEventListener('pointercancel', end);
+      doc.addEventListener('touchmove', noScroll, { passive: false });
     });
   }
   private moreCols = false; // Categories: all 11 Google colours, not just the short list

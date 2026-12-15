@@ -1,5 +1,7 @@
 # Kanban PR 2 · MapHost 的状态归属与写入路径
 
+> Links to `wander-yd/forma` and PR numbers up to #166 point to an earlier private repository and do not open for others. They are history.
+
 [0.4.4 · d215ec0](https://github.com/wander-yd/forma/commit/d215ec0b4aa2d08e9511bcd3b4fecacd119d202e) · 2026-12-13 · 重构前的源码审阅。下图和表格记录原版行为。
 
 **状态主要在 `XmindView`。** [buildModules()](https://github.com/wander-yd/forma/blob/d215ec0b4aa2d08e9511bcd3b4fecacd119d202e/obsidian-plugin/src/view.ts#L363-L416) 把它的字段和方法转接到 [MapHost](https://github.com/wander-yd/forma/blob/d215ec0b4aa2d08e9511bcd3b4fecacd119d202e/obsidian-plugin/src/mapview/host.ts#L52-L98)。同一文件切换模式时，应继续使用同一份文档、选中和历史。下图实线表示调用或写入，虚线表示读取或通知。

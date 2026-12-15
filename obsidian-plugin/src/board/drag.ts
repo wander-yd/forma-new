@@ -91,7 +91,7 @@ export class BoardDrag {
     if (this.ghost) this.marks.ended?.();
     this.ghost?.remove();
     this.ghost = undefined;
-    cancelAnimationFrame(this.frame);
+    window.cancelAnimationFrame(this.frame);
     this.clearTarget();
   }
 
@@ -109,10 +109,11 @@ export class BoardDrag {
       if (Math.hypot(dx, dy) < 5) return;
       const ghost = this.pane.ownerDocument.createElement('div');
       ghost.className = this.marks.prefix + '-ghost';
-      ghost.textContent = p.card.querySelector(this.marks.title)?.textContent ?? '';
+      // A picture card has no title: its file's name stands for it.
+      ghost.textContent = p.card.querySelector(this.marks.title)?.textContent ?? p.card.querySelector('img')?.alt ?? p.card.querySelector<HTMLElement>('[title]')?.title ?? '';
       this.ghost = this.pane.appendChild(ghost);
       p.card.classList.add(this.marks.prefix + '-dragging');
-      if (this.marks.edgeScroll) this.frame = requestAnimationFrame(() => this.scroll());
+      if (this.marks.edgeScroll) this.frame = window.requestAnimationFrame(() => this.scroll());
     }
     this.ghost.style.transform = 'translate(' + (this.x + 12) + 'px,' + (this.y + 12) + 'px)';
     const dest = this.target(this.x, this.y);
@@ -138,7 +139,7 @@ export class BoardDrag {
       this.pane.scrollBy(dx, dy);
       this.target(this.x, this.y);
     }
-    this.frame = requestAnimationFrame(() => this.scroll());
+    this.frame = window.requestAnimationFrame(() => this.scroll());
   }
 
   /** Would a card let go at ([x], [y]), on no cell, leave its board? */
@@ -193,6 +194,6 @@ export function markCell(cell: HTMLElement, y: number, marks: Pick<DragMarks, 'c
 
 /** The marks [markCell] left inside [scope] (selector [within] narrows it), gone. */
 export function clearCells(scope: Element, prefix: string, within = ''): void {
-  const target = prefix + '-target', before = prefix + '-before';
-  scope.querySelectorAll(within + ' .' + target + ',' + within + ' .' + before).forEach(el => el.classList.remove(target, before));
+  const target = prefix + '-target', before = prefix + '-before', onto = prefix + '-onto';
+  scope.querySelectorAll([target, before, onto].map(c => within + ' .' + c).join(',')).forEach(el => el.classList.remove(target, before, onto));
 }

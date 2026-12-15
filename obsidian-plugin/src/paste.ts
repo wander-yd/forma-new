@@ -23,6 +23,7 @@ import { centreFor, cornerOf } from './layout';
 import { readMarkdown } from './note/markdown';
 import { remapKept } from './note/keep';
 import { blocksToHtml } from './note/tohtml';
+import { stripLineIds } from './note/syntax/lineid';
 
 type Json = Record<string, unknown>;
 
@@ -83,6 +84,19 @@ export function copyTopics(sheet: RawSheet, ids: string[]): Clip {
   return { topics: top.map(clone), relationships: rels.map(clone), notes: top.filter((t) => isNoteAt(sheet.rootTopic, t.id)).map((t) => t.id) };
 }
 
+/** A copy has no line ids (" ^k3x9ab" at the end of a line): the lines would have them twice, and a link would not know which is meant. */
+function dropLineIds(t: RawTopic): void {
+  // A topic read from a note line (Turn into mind map) has the line's id, and the line as typed, which has it too.
+  const src = t[SRC_KEY] as { lid?: string; line?: string; notes?: { line: string }[] } | undefined;
+  if (src && typeof src === 'object') {
+    delete src.lid;
+    if (typeof src.line === 'string') src.line = stripLineIds(src.line);
+    for (const n of src.notes ?? []) if (typeof n.line === 'string') n.line = stripLineIds(n.line);
+  }
+  const plain = (t.notes as { plain?: { content?: unknown } } | undefined)?.plain;
+  if (typeof plain?.content === 'string' && plain.content.includes(' ^')) plain.content = stripLineIds(plain.content);
+}
+
 /**
  * Fresh topics and relationships (new ids everywhere), so one clip can be pasted many times. A cut's first paste into
  * [sheet] keeps its topics' ids, unless one of them is in [sheet] again.
@@ -103,7 +117,10 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
     for (const d of walk(t)) {
       const fresh = keep ? d.id : newId();
       ids.set(d.id, fresh);
+      const wasNote = (clip.notes ?? []).includes(d.id);
       d.id = fresh;
+      // Only a note box has lines with ids (its first line is its title): other Nodes' titles are left as they are.
+      if (!keep) { if (wasNote && d.title?.includes(' ^')) d.title = stripLineIds(d.title); dropLineIds(d); }
     }
     return t;
   });

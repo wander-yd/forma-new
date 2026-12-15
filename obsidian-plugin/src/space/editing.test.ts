@@ -112,6 +112,8 @@ function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
   boxes = layout(doc.sheets[0].rootTopic);
   const surface: EditingSurface = {
     host,
+    lineMenu: () => undefined,
+    otherLineIds: () => new Set<string>(),
     viewport,
     container: container as unknown as HTMLElement,
     page: page as unknown as Document,
@@ -457,9 +459,9 @@ function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
   assert.deepEqual(openers, ['src/mapview/localboards.ts', 'src/space/editing.ts'], 'who opens and closes an edit');
 
   // The view no longer makes an editor of its own.
-  const view = code('src/view.ts');
+  const view = code('src/mapscreen.ts') + code('src/view.ts'); // the map screen and its Obsidian shell (S5)
   for (const made of [/new NoteEditor\b/, /createElement\(\s*['"]textarea['"]\s*\)/, /from '\.\/note\/editor'/]) {
-    assert.ok(!made.test(view), `src/view.ts makes an editor itself (${made}): that is src/space/editing.ts`);
+    assert.ok(!made.test(view), `the map screen (src/mapscreen.ts, src/view.ts) makes an editor itself (${made}): that is src/space/editing.ts`);
   }
 
   // Editing never moves the map and waits for nothing by itself: it asks for a reveal with a reason. No Obsidian either.

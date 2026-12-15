@@ -35,6 +35,8 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-14: Links are made like OneNote: Ctrl+K opens a link box (text to display, address, search Forma for a place), and right-click Copy link copies a link to a note box or Node.
 - 2026-12-14: Clicking a link centres the target, zooms in to 100% only when zoomed out further, selects it and flashes it. Alt+← and a ← button go back (also on the phone).
 - 2026-12-14: A link's text never changes when the target is renamed; hovering shows the current title. When a linked file was renamed or moved, the click finds the id in all Forma files and fixes the link.
+- 2026-12-15: A link can point to one line inside a note (right-click Copy link to line; the line gets an Obsidian ` ^id` at its end, never shown). Clicking it centres that line and flashes it. See [design/internal-links.md](design/internal-links.md), second step.
+- 2026-12-15: Backlinks: a note box, Node, card or line that other places link to always shows a small count (🔗2), Logseq style. On desktop, clicking it opens a small list beside it; on the phone the list is at the bottom of the note page and in the ⋮ menu.
 
 ## Selection and gestures
 
@@ -136,3 +138,8 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 - 2026-12-14: Kanban levels are told apart by one colour per lane running through lane, cell top edge, card left edge and subtask dots (option D, owner). Not shape (C), not a colour per level (A), not shadows (B).
 - 2026-12-15: A Node title is drawn with its inline formatting (bold, italic, strike, underline, highlight, code, links) without the symbols, whichever way the Node was made, the same rules as a note box; a to-do line (`- [ ]` / `- [x]`) shows ☐ / ☑. The file keeps the text as typed. A title being typed shows its symbols. Headings show as branch levels.
+
+## Saving and sync
+
+- 2026-12-15: When the phone and the desktop both changed the same map before syncing (Syncthing), Forma merges them into one map: changes on different Nodes are both kept; the same thing changed on both sides takes the later file's value, and the other side's version stays in the conflict copy. Detail and rules FS1-FS16 in [design/file-sync.md](design/file-sync.md).
+- 2026-12-15: A phone can crop a free picture: select it, ⋮ in the dark menu, Crop. The edge bars show with 44 px touch areas and a Done button until Done is pressed (a tap elsewhere ends it too); long-press still lifts the picture to move it. It uses the same stored crop as the desktop. The table menu gets Distribute columns evenly and Fit to content (a finger cannot drag a border).

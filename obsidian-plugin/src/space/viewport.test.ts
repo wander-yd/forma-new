@@ -312,7 +312,7 @@ for (const bad of [NaN, Infinity, -Infinity]) {
 // With no clock given, the page's own timers are used (Node's here), and a reveal that waits can be dropped.
 {
   let applied = 0;
-  const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => { applied++; } });
+  const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => { applied++; }, timers: { later: () => 1, cancel: () => {} } });
   vp.cancelReveal();
   vp.revealSoon('navigate', { current: () => true, target: () => ({ rect: { x: 1500, y: 300, w: 100, h: 40 }, typing: false }) });
   assert.equal(vp.revealPending, true);

@@ -1,33 +1,69 @@
-// One Sprint card as the phone's list draws it (Sprint module M5, docs/design/phone-notes.md section 7): a row at least
-// 44 px high with a tick on the left, the title (two lines at most) and one small tag on the right. The colour bar of its
-// area is kept. The box (mapview/sprintboxes.ts) listens for the clicks; this only draws.
+// One card as the phone's list draws it (Sprint module M5 and Kanban on a phone, docs/design/phone-notes.md section 7): a row
+// at least 44 px high with a tick on the left, the title (two lines at most) and one small tag on the right. The colour bar
+// of its area is kept. The Sprint box (mapview/sprintboxes.ts) and the board (mapview/localboards.ts) listen for the
+// clicks; this only draws.
 import type { SprintCard } from '../sprint/cards';
 import { phoneTag } from '../sprint/phonelist';
+import type { Status } from '../board/model';
 import { part } from './dom';
 
-/**
- * Draws card [c] in [parent]. It carries its Node's id in data-scard, like the desktop's card. [tick]: a Node that takes a
- * status has the tick (a note box and a card folded into a note have none).
- */
-export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: string[], tick: boolean): HTMLElement {
+/** What a row of the list shows. */
+export interface PhoneRow {
+  /** The Node's id. It goes in the attribute [attr] of the row (and in data-tick of the tick). */
+  id: string;
+  attr: 'data-scard' | 'data-task';
+  status: Status;
+  title: string;
+  tag: string | null;
+  /** The colour bar on the left, any CSS colour. */
+  colour: string;
+  /** Show a tick: a Node that takes a status has one (a note box, a card folded into a note and a card with tasks of its own do not). */
+  tick: boolean;
+  /** A card folded into a note: no id to act on. */
+  folded?: boolean;
+  /** A picture card (F3b): a small picture in front of the title (its file's name). [url] is null when the file is missing. */
+  picture?: { url: string | null; target: string };
+}
+
+/** Draws [row] in [parent]. */
+export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
   const card = part(parent, 'fsp-card');
-  card.style.setProperty('--fs-color', c.area >= 0 ? colours[c.area % colours.length] : '#929ba9');
-  if (c.folded) card.dataset.folded = '';
-  else card.dataset.scard = c.topic.id;
-  card.dataset.status = c.status;
-  if (tick && !c.folded) {
-    const done = c.status === 'done';
+  card.style.setProperty('--fs-color', row.colour);
+  if (row.folded) card.dataset.folded = '';
+  else card.setAttribute(row.attr, row.id);
+  card.dataset.status = row.status;
+  if (row.tick && !row.folded) {
+    const done = row.status === 'done';
     const box = card.ownerDocument.createElement('button');
     box.type = 'button';
     box.className = 'fsp-tick';
-    box.dataset.tick = c.topic.id;
+    box.dataset.tick = row.id;
     box.setAttribute('aria-pressed', String(done));
-    box.setAttribute('aria-label', (done ? 'Not done: ' : 'Done: ') + c.title);
+    box.setAttribute('aria-label', (done ? 'Not done: ' : 'Done: ') + row.title);
     box.textContent = done ? '✓' : '';
     card.appendChild(box);
   }
-  part(card, 'fsp-title', c.title);
-  const tag = phoneTag(c);
-  if (tag) part(card, 'fsp-tag', tag);
+  if (row.picture?.url) {
+    const img = card.ownerDocument.createElement('img');
+    img.className = 'fsp-thumb';
+    img.src = row.picture.url;
+    img.alt = row.title;
+    img.draggable = false;
+    img.dataset.embed = row.picture.target;
+    card.appendChild(img);
+  }
+  part(card, 'fsp-title', row.title);
+  if (row.tag) part(card, 'fsp-tag', row.tag);
   return card;
+}
+
+/**
+ * Draws Sprint card [c] in [parent]. It carries its Node's id in data-scard, like the desktop's card. [tick]: a Node that takes a
+ * status has the tick (a note box and a card folded into a note have none).
+ */
+export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: string[], tick: boolean): HTMLElement {
+  return drawPhoneRow(parent, {
+    id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c), tick,
+    colour: c.area >= 0 ? colours[c.area % colours.length] : '#929ba9', folded: !!c.folded,
+  });
 }

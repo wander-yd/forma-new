@@ -199,7 +199,7 @@ function hold(view: EditorView, down: PointerEvent, o: TouchOptions, pic: { line
   function cancel(e: PointerEvent): void { if (e.pointerId === down.pointerId) stop(); }
   function key(e: KeyboardEvent): void { if (e.key === 'Escape' && lifted) { e.preventDefault(); e.stopPropagation(); stop(); } }
 
-  press = longPress({ x: down.clientX, y: down.clientY }, { fire });
+  press = longPress({ x: down.clientX, y: down.clientY }, { fire, timers: { set: (fn, ms) => win.setTimeout(fn, ms), clear: (h) => win.clearTimeout(h as number) } });
   win.addEventListener('pointermove', move, true);
   win.addEventListener('pointerup', up, true);
   win.addEventListener('pointercancel', cancel, true);

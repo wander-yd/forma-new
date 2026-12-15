@@ -1,0 +1,109 @@
+// What Forma needs from the app it runs in: Obsidian today (src/obsidian/platform.ts), a browser or desktop app later.
+// Interfaces only, nothing here may come from Obsidian. The Daywheel's smaller DaywheelPlatform (planner/platform.ts)
+// is made of the same pieces. Step S1 of the standalone plan (docs/progress.md): a shared shape so the other steps (notices and icons, dialogs, links,
+// theme, the map shell) can move onto it one by one; nothing reads it yet except the Obsidian adapter and its test.
+
+import type { Files } from './files';
+
+/** Puts the icon `name` (Lucide names, as Obsidian uses) into `el`. */
+export type IconFn = (el: HTMLElement, name: string) => void;
+
+/** One line of a context menu. A line with `items` opens a sub menu; `separator` is a thin rule. */
+export interface MenuItem {
+  title?: string;
+  icon?: string;
+  checked?: boolean;
+  disabled?: boolean;
+  separator?: boolean;
+  onClick?: () => void;
+  items?: MenuItem[];
+}
+
+/** Where a menu opens, in screen pixels. */
+export interface MenuPoint { x: number; y: number }
+
+/** A small window the platform draws (title, close) around content Forma builds itself with plain DOM. */
+export interface DialogContent {
+  /** Fill `el`; call `close()` to dismiss. Return a cleanup that runs when the dialog is closed any way. */
+  build(el: HTMLElement, close: () => void): void | (() => void);
+  title?: string;
+}
+
+export interface Dialogs {
+  /** Show a dialog. Resolves when it has closed. */
+  open(content: DialogContent): Promise<void>;
+  /** Pick one of `items` from a searchable list; null when dismissed. */
+  pick<T>(items: T[], label: (item: T) => string, placeholder?: string): Promise<T | null>;
+  /** Yes or no. */
+  confirm(message: string, yes?: string, no?: string): Promise<boolean>;
+}
+
+/** A place a link can point at in another file (a note box or a Node). */
+export interface LinkTarget { path: string; anchor?: string }
+
+export interface Links {
+  /** Open the file (and the place in it: the id of a note or Node) a link names. `newTab` keeps the current screen. */
+  open(target: LinkTarget, newTab?: boolean): void;
+  /** Open what link text like "Plan", "folder/Plan.pdf" or "Plan#Heading" names, as seen from `from` (the app's own rule). */
+  follow(link: string, from: string, newTab?: boolean): void;
+  /** The file a link text like "Plan" or "folder/Plan" names, as seen from `from`; null when none. */
+  resolve(text: string, from: string): string | null;
+  /** The shortest link text for `path`, as seen from `from`. */
+  textFor(path: string, from: string): string;
+  /** The links of the notes that name a place in a file ("Trip.forma#^id", with their own path): from the app's own link index. */
+  placeLinks(): { path: string; link: string }[];
+}
+
+/** A file of the vault (the folder of notes and pictures Forma works in). */
+export interface VaultFile {
+  path: string;
+  /** With the extension ("Plan.forma"). */
+  name: string;
+  /** Without it ("Plan"). */
+  basename: string;
+  /** Without the dot, as the app writes it ("forma"). */
+  extension: string;
+  /** Last change (ms since 1970) and size in bytes: together they say whether a file changed. */
+  mtime: number;
+  size: number;
+}
+
+/** What changed in the vault: a file came, went, was renamed or was saved, or the app's index of links caught up. */
+export type VaultEvent = 'create' | 'delete' | 'rename' | 'modify' | 'index';
+
+/** The set of files a map lives among, as links, pictures and attachments see it (file contents: `FormaPlatform.files`). */
+export interface Vault {
+  /** Every file, or only those with one of `extensions` (lower case, without the dot): a big vault is not copied whole. */
+  list(extensions?: string[]): VaultFile[];
+  /** The file at `path`, null when there is none. */
+  get(path: string): VaultFile | null;
+  /** An address a page can load the file from (an image or video tag), null when it has none. */
+  url(path: string): string | null;
+  /** A free path for a new attachment called `name` made from the file `from`: where the app keeps new attachments. */
+  attachmentPath(name: string, from: string): Promise<string>;
+  /** Tells `on` when the vault changes (`file` as it was named then, for create, delete and rename). Returns the way to stop. */
+  watch(on: (event: VaultEvent, file?: { name: string }) => void): () => void;
+}
+
+/** Saved settings (one JSON object, small). */
+export interface Settings {
+  load(): Promise<Record<string, unknown>>;
+  save(data: Record<string, unknown>): Promise<void>;
+}
+
+/** The part of FormaPlatform that links, pictures and attachments use: the files' contents, the set of files, links. */
+export type VaultPlatform = Pick<FormaPlatform, 'files' | 'vault' | 'links'>;
+
+export interface FormaPlatform {
+  files: Files;
+  /** A short message on screen ("Copied"); `ms` = how long it stays. */
+  notice(message: string, ms?: number): void;
+  icon: IconFn;
+  /** A phone or tablet (touch, soft keyboard). */
+  isPhone: boolean;
+  menu(items: MenuItem[], at: MenuPoint): void;
+  dialogs: Dialogs;
+  links: Links;
+  vault: Vault;
+  settings: Settings;
+}

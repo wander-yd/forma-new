@@ -9,6 +9,7 @@
 import { linkAt, retarget, wholeLink, writeLink } from './syntax/link';
 import { readMarks } from './syntax/marks';
 import { rowCells } from './syntax/table';
+import { splitLineId } from './syntax/lineid';
 
 /** What a link's href starts with when it was written [[...]]. */
 export const WIKI = 'wiki:';
@@ -100,6 +101,6 @@ export function plainTitle(title: string): string {
     }
     return out.replace(/\\\|/g, '|').trim();
   };
-  const t = title.trim();
+  const t = splitLineId(title.trim()).text; // a title's own line id (^k3x9ab) is not words
   return t.startsWith('|') ? rowCells(t).map(cell).join(' | ') : cell(t);
 }

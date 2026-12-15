@@ -1,7 +1,7 @@
 // Small DOM pieces the map view's bars, menus and chips are made of: a rounded floating pill and an icon
 // button. Pure helpers with no view state.
 
-import { setIcon } from 'obsidian';
+import type { IconFn } from '../core/platform';
 
 /** Touches on our buttons must not pan the map or count as map taps. */
 export function stopMapEvents(el: HTMLElement): void {
@@ -11,7 +11,7 @@ export function stopMapEvents(el: HTMLElement): void {
 }
 
 /** A 48×44 icon button; [run] on click. Pressing it does not take focus (the title editor stays open). */
-export function iconButton(icon: string, label: string, run: () => void): HTMLButtonElement {
+export function iconButton(setIcon: IconFn, icon: string, label: string, run: () => void): HTMLButtonElement {
   const b = document.createElement('button');
   setIcon(b, icon);
   b.setAttribute('aria-label', label);
@@ -31,7 +31,7 @@ export function pill(parent: HTMLElement, extra: Partial<CSSStyleDeclaration>): 
   Object.assign(d.style, {
     position: 'absolute', display: 'flex', alignItems: 'center', gap: '2px',
     padding: '4px 8px', borderRadius: '999px', zIndex: '5',
-    background: 'var(--background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
+    background: 'var(--forma-background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
     ...extra,
   } as Partial<CSSStyleDeclaration>);
   stopMapEvents(d);

@@ -1,4 +1,5 @@
-# On every push: type check, unit tests (npm test) and the phone keyboard smoke test for the Daywheel activity panel (smoke/).
+# On every push: type check, unit tests (npm test) and the smoke tests (smoke/). A second job (webkit) runs the phone smoke parts on
+# Playwright's WebKit, the engine under every browser on an iPhone; it runs beside the first one, so the run is not longer.
 # The release workflow runs the same smoke test and publishes nothing if it fails.
 name: Check plugin
 
@@ -25,6 +26,7 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx tsc --noEmit
+      - run: npm run lint # Obsidian plugin rules (lint/eslint.config.mjs): pop-out windows, iOS regex, minAppVersion, floating promises
       - run: npm test
       - run: npm run build
       - run: node smoke/ci-cache-check.mjs
@@ -42,3 +44,38 @@ jobs:
       - if: steps.pwcache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
       - run: npm run smoke
+
+  # The phone parts of the smoke tests on WebKit (what Safari and every iPhone browser use). Parts that need Chrome's touch events skip themselves.
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: obsidian-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browser
+        id: pwcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-webkit-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.pwcache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps webkit
+      - if: steps.pwcache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps webkit
+      - name: Daywheel phone keyboard (WebKit)
+        run: node smoke/smoke.mjs
+        env:
+          SMOKE_BROWSER: webkit
+      - name: Map phone parts (WebKit)
+        run: node smoke/map.mjs
+        env:
+          SMOKE_BROWSER: webkit

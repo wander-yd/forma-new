@@ -10,6 +10,7 @@ import { type Status, TASK_KEY, isLeafTask, isReference, progressOf, rolledStatu
 import { type Priority, priorityOf } from '../board/priority';
 import { type Sprint, openSprints, pinMap, sprintOf } from './model';
 import { isSprintBox } from '../sprintboxkey';
+import { hasFileKey } from '../filekey';
 import { type KeptLine, keptOf } from '../note/keep';
 
 export interface SprintCard {
@@ -44,7 +45,7 @@ interface Visit { topic: RawTopic; above: RawTopic[]; order: number }
 function visits(root: RawTopic): Visit[] {
   const out: Visit[] = [];
   const walk = (t: RawTopic, above: RawTopic[]): void => {
-    if (isReference(t) || isSprintBox(t)) return;
+    if (isReference(t) || isSprintBox(t) || hasFileKey(t)) return;
     out.push({ topic: t, above, order: out.length });
     for (const c of attached(t)) walk(c, [...above, t]);
   };
