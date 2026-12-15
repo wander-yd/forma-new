@@ -102,6 +102,8 @@ function startMap(): Uint8Array {
 const leaf = new WorkspaceLeaf();
 const cssChange: (() => void)[] = [];
 /** Files Obsidian was asked to open from a link, and how. */
+/** How many times the tab layout was asked to be saved (a tab's own state changed). */
+let layoutSaves = 0;
 const openedFiles: { path: string; sub: string | null; newTab: boolean }[] = [];
 /** What opening a file from a link does in Obsidian: the tab shows that file, then is told where to look. */
 async function openFileFromLink(file: TFile, state: { eState?: unknown } | undefined, newTab: boolean): Promise<void> {
@@ -115,6 +117,7 @@ async function openFileFromLink(file: TFile, state: { eState?: unknown } | undef
 leaf.openFile = (file, state) => openFileFromLink(file, state, false);
 (leaf.app as unknown as { workspace: unknown }).workspace = {
   openLinkText: (l: string) => { vaultLinks.push(l); },
+  requestSaveLayout: () => { layoutSaves++; },
   getLeaf: () => ({ openFile: (file: TFile, state?: { eState?: unknown }) => openFileFromLink(file, state, true) }),
   on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return { name, f }; },
   offref: (ref: { name?: string; f?: () => void }) => { const i = cssChange.indexOf(ref.f!); if (ref.name === 'css-change' && i >= 0) cssChange.splice(i, 1); },
@@ -713,6 +716,42 @@ const map = {
     (sc.viewport as Viewport).unfit();
     (sc.render as () => void)();
     await frames();
+  },
+  /** The name tab [tab] shows (1: the first, 2: the second). */
+  tabTitle: (tab: 1 | 2): string => (tab === 1 ? view : second!).getDisplayText(),
+  /** What tab [tab] keeps of itself in the layout. */
+  tabState: (tab: 1 | 2): Record<string, unknown> => (tab === 1 ? view : second!).getState(),
+  /** Opens tab [tab] again from the state kept in the layout, as a restart does. */
+  async restoreTab(tab: 1 | 2, state: Record<string, unknown>): Promise<void> { await (tab === 1 ? view : second!).setState(state, {} as never); },
+  /** The titles of the tab's own menu, and how often the layout and the tab header were told about a change. */
+  paneMenu(tab: 1 | 2): string[] {
+    const menu = new Menu();
+    (tab === 1 ? view : second!).onPaneMenu(menu as never, 'tab-header');
+    return menu.items.filter((i): i is MenuItem => !!i).map((i) => i.title);
+  },
+  clickPaneItem(tab: 1 | 2, title: string): void {
+    const menu = new Menu();
+    (tab === 1 ? view : second!).onPaneMenu(menu as never, 'tab-header');
+    menu.items.find((i) => i?.title === title)!.click!();
+  },
+  /** The command "Name this tab…" as the command palette runs it (the tab that has the focus). */
+  nameTabCommand(tab: 1 | 2): void { (tab === 1 ? view : second!).nameTab(); },
+  headerUpdates: (): number => leaf.headerUpdates,
+  layoutSaves: (): number => layoutSaves,
+  /** Types [text] into the open "Name this tab" window and presses [action] (save or automatic). */
+  nameTabWindow(text: string, action: 'save' | 'automatic'): boolean {
+    const d = lastDialog();
+    (d.querySelector('input') as HTMLInputElement).value = text;
+    (d.querySelector(`button[data-action="${action}"]`) as HTMLElement).click();
+    return d.isConnected;
+  },
+  nameTabWindowText: (): string => (lastDialog().querySelector('input') as HTMLInputElement | null)?.value ?? '',
+  /** Moves tab 1's view so the Node [id] fills it (a pan and a zoom), as a drag and a wheel would. */
+  centreOn(id: string, scale: number): void {
+    const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === id)!;
+    const W = v.contentEl.clientWidth, H = v.contentEl.clientHeight;
+    (sc.viewport as Viewport).jumpTo({ tx: W / 2 - (b.x + b.w / 2) * scale, ty: H / 2 - (b.y + b.h / 2) * scale, scale });
+    (sc.applyTransform as () => void)();
   },
   /** Closes the second tab, as Obsidian does when the tab is closed. */
   async closeSecondTab(): Promise<void> {

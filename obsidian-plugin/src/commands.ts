@@ -21,6 +21,8 @@ export interface MapTarget {
   recentre(): void;
   /** Names the file after the central Node once, and it follows from then on (docs/design/file-name-follows-root.md, FN13). */
   nameFileAfterRoot(): void;
+  /** Asks for a name for this tab (kept in the tab's own state, never in the file); empty goes back to the automatic one. */
+  nameTab(): void;
   /** Shows or hides the format bar at the top of the space (design top-toolbar.md). */
   toggleTopBar(): void;
 }
@@ -94,6 +96,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
     { id: 'name-file-after-root', name: 'Name file after central Node', available: () => map()?.file?.extension === 'forma', run: () => map()?.nameFileAfterRoot() },
+    { id: 'name-tab', name: 'Name this tab…', available: onMap, run: () => map()?.nameTab() },
     { id: 'toggle-top-bar', name: 'Show / hide format toolbar', available: onMap, run: () => map()?.toggleTopBar() },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },

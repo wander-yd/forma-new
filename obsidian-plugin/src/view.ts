@@ -2,7 +2,7 @@
 // the screen what Obsidian has (the vault, links, notices, icons, menus, the keymap scope, the active tab and theme
 // events) and passes its life on (open, load a file, unload it, close). Everything else is the screen's.
 
-import { EventRef, FileView, Menu, Notice, Platform, Scope, TFile, WorkspaceLeaf, setIcon } from 'obsidian';
+import { EventRef, FileView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, setIcon } from 'obsidian';
 import { MAP_EXTENSIONS } from './forma';
 import type { MapStores } from './store/registry';
 import { ObsidianFiles } from './obsidian/files';
@@ -10,6 +10,7 @@ import { obsidianLinks, obsidianVault } from './obsidian/vault';
 import { fillMenu } from './obsidian/platform';
 import { obsidianFileOut } from './obsidian/fileout';
 import { MapScreen, type ScreenShell } from './mapscreen';
+import { TAB_NAME_KEY, cleanTabName, readTabName, tabTitle } from './space/tabname';
 import type { BranchItem } from './branchpick';
 import type { MapCapture } from './capture';
 
@@ -18,6 +19,8 @@ export const VIEW_TYPE = 'xmind-trial-view';
 export class XmindView extends FileView {
   /** The map itself, with no Obsidian in it. */
   readonly screen: MapScreen;
+  /** The name the user gave this tab ('' = automatic). Kept in the tab's state, never in the file. */
+  private tabName = '';
 
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
   constructor(leaf: WorkspaceLeaf, stores: MapStores) {
@@ -64,6 +67,15 @@ export class XmindView extends FileView {
           if (app.saveLocalStorage) app.saveLocalStorage(k, v); else window.localStorage.setItem(k, v);
         },
       },
+      tab: {
+        name: () => this.tabName,
+        rename: (name) => {
+          this.tabName = cleanTabName(name);
+          this.titleChanged();
+          this.app.workspace.requestSaveLayout();
+        },
+        changed: () => this.titleChanged(),
+      },
       // Back to this tab: the file may have synced in meanwhile (an Android phone may send no change event for it).
       onFront: (f) => {
         const ref = this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) f(); });
@@ -78,8 +90,32 @@ export class XmindView extends FileView {
     return VIEW_TYPE;
   }
 
+  /** The file's name and the main branch this tab is looking at, or the name the user gave the tab (space/tabname.ts). */
   getDisplayText(): string {
-    return this.file?.basename ?? 'Forma';
+    return tabTitle(this.file?.basename ?? null, this.tabName, this.screen?.branchInView ?? null);
+  }
+
+  /** The tab's name (the tab header, the phone's tab switcher, a pop-out window's title) is read again. */
+  private titleChanged(): void {
+    (this.leaf as { updateHeader?: () => void }).updateHeader?.();
+  }
+
+  /** The name given to the tab is part of the tab's own state: it is saved with the layout and comes back after a restart. */
+  getState(): Record<string, unknown> {
+    const state = super.getState();
+    return this.tabName ? { ...state, [TAB_NAME_KEY]: this.tabName } : state;
+  }
+
+  async setState(state: unknown, result: ViewStateResult): Promise<void> {
+    this.tabName = readTabName(state);
+    await super.setState(state, result);
+    this.titleChanged();
+  }
+
+  /** The tab's menu (right-click on the tab, the ⋯ menu on a phone) offers the name. */
+  onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source);
+    menu.addItem((item) => item.setTitle('Name this tab…').setIcon('pencil').setSection('pane').onClick(() => this.screen.nameTab()));
   }
 
   canAcceptExtension(ext: string): boolean {
@@ -119,6 +155,7 @@ export class XmindView extends FileView {
   openTags(): void { this.screen.openTags(); }
   searchSpace(): void { this.screen.searchSpace(); }
   recentre(): void { this.screen.recentre(); }
+  nameTab(): void { this.screen.nameTab(); }
   nameFileAfterRoot(): void { this.screen.nameFileAfterRoot(); }
   toggleTopBar(): void { this.screen.toggleTopBar(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
