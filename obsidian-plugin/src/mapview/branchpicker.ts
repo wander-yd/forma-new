@@ -31,11 +31,11 @@ export function pickBranch(dialogs: Dialogs, file: string, items: BranchItem[], 
   const recent = recentBranches(file);
   return dialogs.open({
     build(el, close) {
-      const input = el.appendChild(document.createElement('input'));
+      const input = el.appendChild(el.ownerDocument.createElement('input'));
       input.type = 'text';
       input.placeholder = placeholder;
       input.style.width = '100%';
-      const list = el.appendChild(document.createElement('div'));
+      const list = el.appendChild(el.ownerDocument.createElement('div'));
       list.style.maxHeight = '50vh';
       list.style.overflowY = 'auto';
       let shown: BranchItem[] = [];
@@ -46,14 +46,14 @@ export function pickBranch(dialogs: Dialogs, file: string, items: BranchItem[], 
         shown = rankBranches(items, input.value, recent);
         at = Math.min(at, Math.max(0, shown.length - 1));
         shown.forEach((item, i) => {
-          const row = list.appendChild(document.createElement('div'));
+          const row = list.appendChild(el.ownerDocument.createElement('div'));
           row.style.padding = '8px 4px';
           row.style.minHeight = '44px';
           row.style.cursor = 'pointer';
           if (i === at) row.style.background = 'var(--background-modifier-hover)';
-          const title = row.appendChild(document.createElement('div'));
+          const title = row.appendChild(el.ownerDocument.createElement('div'));
           title.textContent = item.title;
-          const path = row.appendChild(document.createElement('small'));
+          const path = row.appendChild(el.ownerDocument.createElement('small'));
           path.textContent = item.path;
           path.style.color = 'var(--text-muted)';
           row.addEventListener('click', () => choose(item));
@@ -70,7 +70,7 @@ export function pickBranch(dialogs: Dialogs, file: string, items: BranchItem[], 
         }
       });
       draw();
-      window.setTimeout(() => input.focus(), 0);
+      el.ownerDocument.defaultView?.setTimeout(() => input.focus(), 0);
     },
   });
 }

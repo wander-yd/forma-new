@@ -1,7 +1,7 @@
 // FileView owns one ViewHost for the open document (its file's MapStore is shared with the other views of that file). Map drawing, placement and the menus stay here; the pointers
 // are space/gestures.ts. The modules in mapview/ share the host through MapHost.
 
-import { EventRef, FileView, TFile, WorkspaceLeaf, Notice, Menu, Platform, Scope, Modifier, Modal, setIcon } from 'obsidian';
+import { EventRef, FileView, TFile, WorkspaceLeaf, Notice, Menu, Platform, Scope, Modifier, setIcon } from 'obsidian';
 import { LocalBoards } from './mapview/localboards';
 import { SprintBoxes } from './mapview/sprintboxes';
 import { RawTopic, RawSheet, detachedOf, findTopic } from './xmind';
@@ -19,7 +19,6 @@ import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } fro
 import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
-import type { DialogContent } from './core/platform';
 import { drawMenu, laneMenu } from './viewmenu';
 import { blankMenu, cardMenu, moreMenu, pictureMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
@@ -33,10 +32,11 @@ import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
 import { isCard } from './attach/card';
 import { ObsidianAttachHost } from './obsidian/attach';
-import { askLargeFiles } from './obsidian/largefiles';
+import { askLargeFiles } from './ui/largefiles';
+import { plainDialogs } from './ui/dialogs';
 import { VaultPictures } from './obsidian/pictures';
 import { PlayerLayer } from './mapview/playerlayer';
-import { pickBranch } from './mapview/branchmodal';
+import { pickBranch } from './mapview/branchpicker';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Pan, RevealReason, RevealTarget, Viewport } from './space/viewport';
@@ -58,8 +58,8 @@ import { LinkFiles } from './obsidian/links';
 import { MapCapture, capture, uncapture } from './capture';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
-import { SprintModal } from './obsidian/sprintmodal';
-import { EndSprintModal } from './obsidian/endsprintmodal';
+import { openSprintDialog } from './sprint/sprintdialog';
+import { openEndSprintDialog } from './sprint/endsprintdialog';
 import { endPlan } from './sprint/end';
 import { isMasterMap, masterMapPath } from './sprint/master';
 import { MAX_OPEN, Sprint, nextSprintName, openSprints, weekOf } from './sprint/model';
@@ -523,43 +523,12 @@ export class XmindView extends FileView {
   private platformSlice: MapPlatform | null = null;
   private mapPlatform(): MapPlatform {
     if (this.platformSlice) return this.platformSlice;
-    const open = (c: DialogContent): Promise<void> => new Promise((done) => {
-      const m = new Modal(this.app);
-      let cleanup: void | (() => void);
-      if (c.title) m.titleEl.setText(c.title);
-      m.onOpen = () => { cleanup = c.build(m.contentEl, () => m.close()); };
-      m.onClose = () => { if (cleanup) cleanup(); done(); };
-      m.open();
-    });
     return this.platformSlice = {
       notice: (message, ms) => { new Notice(message, ms); },
       icon: setIcon,
       isPhone: Platform.isMobile,
-      dialogs: {
-        open,
-        pick: <T>(items: T[], label: (item: T) => string, placeholder?: string) => new Promise<T | null>((done) => {
-          let chosen: T | null = null;
-          void open({ build: (el, close) => {
-            const field = el.createEl('input', { type: 'text', placeholder });
-            const list = el.createDiv();
-            const draw = (q: string): void => {
-              list.empty();
-              for (const it of items.filter((x) => label(x).toLowerCase().includes(q.toLowerCase()))) list.createDiv({ text: label(it) }).onclick = () => { chosen = it; close(); };
-            };
-            field.oninput = () => draw(field.value);
-            window.setTimeout(() => field.focus(), 0);
-            draw('');
-          } }).then(() => done(chosen));
-        }),
-        confirm: (message, yes = 'Yes', no = 'No') => new Promise<boolean>((done) => {
-          let ok = false;
-          void open({ build: (el, close) => {
-            el.createDiv({ text: message });
-            el.createEl('button', { text: yes }).onclick = () => { ok = true; close(); };
-            el.createEl('button', { text: no }).onclick = () => close();
-          } }).then(() => done(ok));
-        }),
-      },
+      // Plain-page dialogs in this view's own document (pop-out windows have their own), not Obsidian's Modal.
+      dialogs: plainDialogs(this.contentEl.ownerDocument),
     };
   }
 
@@ -600,7 +569,7 @@ export class XmindView extends FileView {
         this.pictures.remember(saved.path);
         return saved;
       },
-      askLarge: (files) => askLargeFiles(this.app, files),
+      askLarge: (files) => askLargeFiles(this.mapPlatform().dialogs, files),
     });
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
@@ -902,7 +871,7 @@ export class XmindView extends FileView {
     // Where the box goes is decided now too: the right-click spot, or beside the boxes as the map is now.
     // A phone draws no box (yet): the Sprint is made without one, and Show Sprint on a desktop puts it in.
     const at = Platform.isMobile ? undefined : here && this.gestures.floatingPoint ? { ...this.gestures.floatingPoint } : this.newBoxCorner();
-    new SprintModal(this.app, {
+    openSprintDialog(this.mapPlatform().dialogs, {
       start: week.start, end: week.end, namePlaceholder: nextSprintName(doc.sheets[0]),
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
@@ -914,7 +883,7 @@ export class XmindView extends FileView {
         return r.error === 'dates' ? 'The end day is before the start day, or a day is not a real date.'
           : 'A Sprint is running and the next one is made already.';
       },
-    }).open();
+    });
   }
 
   /** Is there a Sprint box to show: the master map, a Sprint that runs. A phone shows it too (a list, M5). */
@@ -990,7 +959,7 @@ export class XmindView extends FileView {
     const doc = this.host.doc;
     const plan = doc ? endPlan(doc.sheets[0], id, today()) : null;
     if (!plan) return;
-    new EndSprintModal(this.app, {
+    openEndSprintDialog(this.mapPlatform().dialogs, {
       plan,
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
@@ -998,7 +967,7 @@ export class XmindView extends FileView {
         if ('ended' in r) return null;
         return r.error === 'next' ? 'The next Sprint could not be made.' : 'This Sprint is not the one that runs.';
       },
-    }).open();
+    });
   }
 
   /**
