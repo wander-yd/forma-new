@@ -148,7 +148,9 @@ export function backlinksFor(root: RawTopic, own: string, mine: LinkRef[], other
   const out = new Map<string, Backlink[]>();
   const add = (place: string, b: Backlink): void => {
     const list = out.get(place);
-    if (list) list.push(b); else out.set(place, [b]);
+    if (!list) { out.set(place, [b]); return; }
+    // Two links from one place to the same place are one entry (the count is of places, as its tip says).
+    if (!list.some((x) => x.kind === b.kind && x.path === b.path && x.from === b.from && x.line === b.line)) list.push(b);
   };
   const land = (id: string, b: Backlink, self: string | null): void => {
     const p = placeOf(root, id);

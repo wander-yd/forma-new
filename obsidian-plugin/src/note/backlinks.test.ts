@@ -48,6 +48,13 @@ assert.deepEqual(refs.map((r) => [r.from, r.file, r.id]), [
   assert.equal(got.get('b'), undefined);
 }
 
+// Two links from one note to the same place are one entry.
+{
+  const twice: RawTopic = { id: 'root', title: 'T', children: { attached: [{ id: NODE, title: 'Day 1' }], detached: [note('n9', `Go [[#^${NODE}|a]] and [[#^${NODE}|b]]`)] } };
+  const got = backlinksFor(twice, 'T.forma', refsIn(twice), { forma: [], notes: [], resolve: () => null });
+  assert.equal(got.get(NODE)?.length, 1, 'one note linking twice is one place');
+}
+
 // Other Forma files and Obsidian notes: only links that mean this file count.
 {
   const others = {

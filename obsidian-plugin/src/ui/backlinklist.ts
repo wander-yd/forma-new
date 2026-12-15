@@ -54,7 +54,7 @@ export function isolate(box: HTMLElement): void {
 }
 
 /** A small panel beside a rectangle [near] (px of the page), over everything, closed by a press elsewhere or Escape. */
-export function backlinkPopover(doc: Document, parent: HTMLElement, near: { left: number; top: number; right: number; bottom: number }, items: Backlink[], open: (b: Backlink) => void, close: () => void): HTMLElement {
+export function backlinkPopover(doc: Document, parent: HTMLElement, near: { left: number; top: number; right: number; bottom: number }, items: Backlink[], open: (b: Backlink) => void, close: () => void): () => void {
   const box = el(doc, 'div', 'fn-bl-pop');
   box.dataset.forma = 'backlink-list';
   box.append(el(doc, 'div', 'fn-bl-head', items.length === 1 ? 'Linked from 1 place' : `Linked from ${items.length} places`), backlinkList(doc, items, (b) => { shut(); open(b); }));
@@ -65,8 +65,9 @@ export function backlinkPopover(doc: Document, parent: HTMLElement, near: { left
   const away = (e: Event): void => { if (!box.contains(e.target as Node)) shut(); };
   const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
   const off = (): void => { doc.removeEventListener('pointerdown', away, true); doc.removeEventListener('keydown', esc, true); };
-  const shut = (): void => { off(); box.remove(); close(); };
+  let shut_ = false;
+  const shut = (): void => { if (shut_) return; shut_ = true; off(); box.remove(); close(); };
   // After this click, so the click that opened the panel does not close it.
   doc.defaultView?.setTimeout(() => { doc.addEventListener('pointerdown', away, true); doc.addEventListener('keydown', esc, true); }, 0);
-  return box;
+  return shut;
 }

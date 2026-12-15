@@ -864,7 +864,8 @@ export class XmindView extends FileView {
   /** What is known of the other files and Obsidian notes that link to places of this file, as last read (obsidian/links.ts). */
   private others: Others | null = null;
   private othersTimer = 0;
-  private listOpen: HTMLElement | null = null;
+  /** Closes the open "Linked from" list (it takes its own listeners off), null when none is open. */
+  private listShut: (() => void) | null = null;
 
   /** Who links to each note box and Node of this file: its own links, the other Forma files' and the notes' as last read. */
   private backlinkMap(): Map<string, Backlink[]> {
@@ -891,8 +892,10 @@ export class XmindView extends FileView {
   private refreshBacklinks(): void {
     window.clearTimeout(this.othersTimer);
     this.othersTimer = window.setTimeout(() => {
-      if (!this.file) return;
+      const at = this.file?.path;
+      if (!at) return;
       void this.linkFiles.backlinkSources().then((o) => {
+        if (this.file?.path !== at) return; // another file was opened while it read
         const before = this.backlinkKey();
         this.others = o;
         // Draws again only when what the map shows changed (a count or the Linked from… item), so a read in the middle of a drag costs nothing.
@@ -907,8 +910,9 @@ export class XmindView extends FileView {
   }
 
   private closeBacklinks(): void {
-    this.listOpen?.remove();
-    this.listOpen = null;
+    const shut = this.listShut;
+    this.listShut = null;
+    shut?.();
   }
 
   /** What a pick in the list does: go to the note or Node that has the link, in this space, in another file, or in Obsidian. */
@@ -939,10 +943,10 @@ export class XmindView extends FileView {
       head.textContent = items.length === 1 ? 'Linked from 1 place' : `Linked from ${items.length} places`;
       sheet.append(head, backlinkList(doc, items, open));
       isolate(sheet);
-      const away = (e: Event): void => { if (!sheet.contains(e.target as Node)) { doc.removeEventListener('pointerdown', away, true); this.closeBacklinks(); } };
-      window.setTimeout(() => doc.addEventListener('pointerdown', away, true), 0);
+      const away = (e: Event): void => { if (!sheet.contains(e.target as Node)) this.closeBacklinks(); };
+      const timer = window.setTimeout(() => doc.addEventListener('pointerdown', away, true), 0);
       this.contentEl.appendChild(sheet);
-      this.listOpen = sheet;
+      this.listShut = () => { window.clearTimeout(timer); doc.removeEventListener('pointerdown', away, true); sheet.remove(); };
       return;
     }
     const b = this.boxes.find((x) => x.id === id);
@@ -951,7 +955,7 @@ export class XmindView extends FileView {
     const near = b
       ? { left: r.left + tx + b.x * scale, top: r.top + ty + b.y * scale, right: r.left + tx + (b.x + b.w) * scale, bottom: r.top + ty + (b.y + b.h) * scale }
       : { left: r.left + 20, top: r.top + 20, right: r.left + 20, bottom: r.top + 20 };
-    this.listOpen = backlinkPopover(doc, this.contentEl, near, items, open, () => { this.listOpen = null; });
+    this.listShut = backlinkPopover(doc, this.contentEl, near, items, open, () => { this.listShut = null; });
   }
 
   /** The line ids of the file's note boxes other than [id]. */
