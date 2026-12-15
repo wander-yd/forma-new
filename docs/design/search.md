@@ -31,7 +31,7 @@ Title of every Node, the first line of a note box, the note of a Node, a note bo
 
 ## Deviations (small details, the conservative choice)
 
-- S4: the switch starts on "This space" every time Obsidian starts and remembers the last choice only while it runs. At most 50 hits of this file, then the best 30 of all other files. The entries of every Forma file stay in memory once read (the search text of the vault); a very large vault may need a limit later.
+- S4: the switch starts on "This space" every time Obsidian starts and remembers the last choice only while it runs. At most 50 hits of this file, then the best 30 of all other files. The entries of every Forma file stay in memory once read (the search text of the vault); a very large vault may need a limit later. Opening a hit of another file goes through the same link code as a click on a link (`[[path#^id]]`), so a file name with a `#` in it behaves as it does for links. While the other files are being read the old rows are dimmed and cannot be picked.
 - S3: the phone list is the same box as the desktop one made full width (not a separate full page), and the button also shows on the desktop (a mouse user can find search without knowing Ctrl+F). One old phone smoke check tapped empty space at the top right and now taps lower: a finger near the new button presses it (browser touch adjustment).
 - S2 uses the shared picker box (a small window, like Move to…) instead of a panel that stays on the map: it works the same on a phone (S3 only adds the button) and opens the keyboard there. Typing in a title or note ends that edit first.
 - A search hit inside a Kanban board or Sprint card goes to that Node through the same code as a link; nothing special for Sprint boxes.

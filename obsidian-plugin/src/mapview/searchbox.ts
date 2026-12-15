@@ -4,7 +4,7 @@
 
 import { openPicker } from '../ui/picker';
 import { SearchEntry } from '../search/entries';
-import { SearchHit, Span, search, searchAll } from '../search/match';
+import { SearchHit, Span, search, searchAll, termsOf } from '../search/match';
 
 /** Puts [text] in [parent], the stretches [spans] in <mark>. */
 export function appendMarked(doc: Document, parent: HTMLElement, text: string, spans: Span[]): void {
@@ -55,7 +55,8 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
   openPicker<SearchHit>(doc, {
     placeholder: 'Search',
     className: 'forma-search',
-    suggest: (q) => (wholeVault ? others().then((files) => searchAll(entries, files, q)) : search(entries, q)),
+    // (nothing typed lists nothing, so the other files are not read for it)
+    suggest: (q) => (wholeVault && termsOf(q).length > 0 ? others().then((files) => searchAll(entries, files, q)) : search(entries, q)),
     extras(el, refresh) {
       const row = el.appendChild(doc.createElement('div'));
       row.className = 'forma-search-scope';
@@ -69,7 +70,7 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
         const b = row.appendChild(doc.createElement('button'));
         b.type = 'button';
         b.textContent = label;
-        b.addEventListener('pointerdown', (e) => e.preventDefault()); // the search box keeps the keyboard
+        for (const ev of ['pointerdown', 'mousedown', 'touchstart']) b.addEventListener(ev, (e) => e.preventDefault()); // the search box keeps the keyboard
         b.addEventListener('click', () => { wholeVault = whole; paint(); refresh(); });
       }
       paint();

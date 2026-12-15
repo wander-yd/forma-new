@@ -53,8 +53,13 @@ async function main(): Promise<void> {
   const again = await index.all('own.forma');
   assert.equal(reads, 4, 'a file whose version changed is read again');
   assert.equal(again[0].entries.filter((e) => e.kind === 'note').length, 2);
+  // Two searches at once (typing fast) read a file once.
+  files.set('a.forma', { bytes: file('Alpha', ['Rome tour']), mtime: 3 });
+  const before = reads;
+  await Promise.all([index.all('own.forma'), index.all('own.forma'), index.all('own.forma')]);
+  assert.equal(reads - before, 1, 'overlapping searches read a changed file once');
   files.delete('b.forma');
   assert.deepEqual((await index.all('own.forma')).map((f) => f.path), ['a.forma'], 'a deleted file is gone');
 }
 
-void main();
+main().then(() => console.log('search index ok')).catch((e) => { console.error(e); process.exit(1); });

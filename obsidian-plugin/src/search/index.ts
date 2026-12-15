@@ -11,6 +11,8 @@ interface Cached { version: string; entries: SearchEntry[] | null }
 
 export class SearchIndex {
   private cache = new Map<string, Cached>();
+  /** Files being read now, so a search typed while one is still reading does not read it again. */
+  private reading = new Map<string, Promise<SearchEntry[] | null>>();
   constructor(private readonly src: IndexSource) {}
 
   /** The entries of every readable Forma file but [except] (the open one: the map has it as it is now). */
@@ -27,13 +29,23 @@ export class SearchIndex {
     return out;
   }
 
-  private async read(f: { path: string; mtime: number; size: number }): Promise<SearchEntry[] | null> {
+  private read(f: { path: string; mtime: number; size: number }): Promise<SearchEntry[] | null> {
     const version = `${f.mtime}:${f.size}`;
     const hit = this.cache.get(f.path);
-    if (hit && hit.version === version) return hit.entries;
+    if (hit && hit.version === version) return Promise.resolve(hit.entries);
+    const key = `${f.path}\n${version}`;
+    let going = this.reading.get(key);
+    if (!going) {
+      going = this.load(f.path, version).finally(() => this.reading.delete(key));
+      this.reading.set(key, going);
+    }
+    return going;
+  }
+
+  private async load(path: string, version: string): Promise<SearchEntry[] | null> {
     let entries: SearchEntry[] | null;
-    try { entries = entriesIn(readMap(await this.src.read(f.path)).sheets[0].rootTopic); } catch { entries = null; }
-    this.cache.set(f.path, { version, entries });
+    try { entries = entriesIn(readMap(await this.src.read(path)).sheets[0].rootTopic); } catch { entries = null; }
+    this.cache.set(path, { version, entries });
     return entries;
   }
 }

@@ -76,7 +76,7 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
   };
   const pick = (i: number): void => {
     const item = rows[i];
-    if (item === undefined) return;
+    if (item === undefined || list.classList.contains('is-busy')) return; // rows still on show are for an older ask
     picking = true;
     dialog.close();
     try { opts.onPick(item); } finally { opts.onClose?.(); }
