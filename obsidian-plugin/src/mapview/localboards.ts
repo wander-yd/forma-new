@@ -20,6 +20,7 @@ import { DIRECT, addObjectCard, canDropIntoBoard, dragOutCard, dropNodesIntoBoar
 import { BoardDrag, type Destination, type DragMarks, clearCells, markCell } from '../board/drag';
 import { dragCorner } from '../board/cornerresize';
 import { type BoardPreference, buildBoard, laneWidth } from '../board/inplace';
+import { type PhonePreference, buildPhoneBoard } from '../board/phoneboard';
 import type { SpaceObject } from '../space/objects/object';
 
 export type { LaneStyle };
@@ -32,8 +33,10 @@ export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pa
   note(id: string): void;
   /** Draw the map again and give it the keys. */
   redraw(): void;
-  /** Boards are drawn on a desktop only. A phone keeps what the file says but draws the map. */
+  /** A desktop draws a board as columns; a phone (or tablet) as one list with a tick on each card (Kanban on a phone). */
   desktop: boolean;
+  /** A phone tapped the text of card [id]: it is selected and its menu opens under it. */
+  openCard(id: string): void;
   /** A board's top-left corner on the map now, and a call that keeps it there after the board changed size. */
   corner(id: string): { x: number; y: number } | null;
   pin(id: string, x: number, y: number): void;
@@ -77,6 +80,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private active = new Set<string>();
   private readonly hidden = new Set<string>();
   private readonly preferences = new Map<string, BoardPreference>();
+  // A phone's list: the lanes folded and the sections whose Done is open, this session only.
+  private readonly phones = new Map<string, PhonePreference>();
   private right: number | null = null;
   private readonly elements = new Map<string, HTMLElement>();
   // Every card and subtask a visible board draws, with the board that draws it.
@@ -125,6 +130,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.active.clear();
     this.hidden.clear();
     this.preferences.clear();
+    this.phones.clear();
     this.elements.clear();
     this.shown.clear();
     this.right = null;
@@ -194,7 +200,6 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /** Turns the Node into a board or back into branches, as one undo step. The file remembers it. */
   toggle(id: string, boxes: Box[]): void {
-    if (!this.fx.desktop) return;
     const root = this.host.doc?.sheets[0].rootTopic;
     const t = root ? findTopic(root, id) : null;
     if (!t) return;
@@ -252,7 +257,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // though the file keeps the choice: unmarking it brings the board back.
     const root = this.host.doc?.sheets[0].rootTopic;
     const open = new Set<string>();
-    if (root && this.fx.desktop) {
+    if (root) {
       const walk = (t: RawTopic): void => {
         if (displayOf(t).open && !this.hidden.has(t.id) && canBeBoard(root, t)) open.add(t.id);
         for (const c of [...attached(t), ...detachedOf(t)]) walk(c);
@@ -284,7 +289,21 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /** Does the press at [target] belong to a board (a card, a button)? Not with Ctrl down: that press is the map's. */
   ownsPress(target: EventTarget | null, ctrl: boolean): boolean {
-    return !ctrl && target instanceof Element && target.closest('[data-local-board]') !== null;
+    if (!(target instanceof Element) || !target.closest('[data-local-board]')) return false;
+    // A phone's list scrolls and pans with the map: only its buttons (the ticks, the folds) are its own.
+    if (!this.fx.desktop) return !!target.closest('button');
+    return !ctrl;
+  }
+
+  /**
+   * A press on a card of a phone's list (not on its tick): the tap that lifts there opens the card's menu. The map asks at the
+   * press and runs this at the lift; a finger that moves pans the map as anywhere.
+   */
+  tapAt(target: EventTarget | null): (() => void) | null {
+    if (this.fx.desktop || !(target instanceof Element) || target.closest('button')) return null;
+    const row = target.closest<HTMLElement>('.fsp-card[data-task]');
+    const id = row?.dataset.task;
+    return row && id && this.shown.has(id) ? () => this.fx.openCard(id) : null;
   }
 
   /** The boards the last layout measured are the ones drawn. */
@@ -309,6 +328,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private build(scope: RawTopic): HTMLElement {
     const id = scope.id;
     const selected = new Set(this.host.selectedIds);
+    if (!this.fx.desktop) return this.buildPhone(scope, selected);
     const pins = pinMap(this.host.doc!.sheets[0]);
     if (!this.preferences.has(id)) this.preferences.set(id, { expanded: new Map(), references: new Map(), displayOpen: false });
     const root = buildBoard(this.fx.container.ownerDocument, scope, this.preferences.get(id)!, displayOf(scope), {
@@ -327,6 +347,24 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     });
     root.addEventListener('pointerdown', e => this.press(e, id));
     root.addEventListener('click', e => this.click(e, id));
+    return root;
+  }
+
+  // A phone's board (Kanban on a phone): one list. Only a tick is handled here; the text of a card is tapAt.
+  private buildPhone(scope: RawTopic, selected: Set<string>): HTMLElement {
+    const id = scope.id;
+    if (!this.phones.has(id)) this.phones.set(id, { folded: new Set(), doneOpen: new Set() });
+    const root = buildPhoneBoard(this.fx.container.ownerDocument, scope, this.phones.get(id)!, displayOf(scope), {
+      card: (el, t) => {
+        this.shown.set(t.id, id);
+        el.dataset.selected = String(selected.has(t.id));
+      },
+      redraw: () => this.fx.redraw(),
+    });
+    root.addEventListener('click', e => {
+      const tick = (e.target as Element).closest<HTMLElement>('.fsp-tick');
+      if (tick?.dataset.tick) this.tick(tick.dataset.tick);
+    });
     return root;
   }
 
@@ -349,15 +387,28 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     });
   }
 
+  /** Runs [change] (one undo step); the board [scope] keeps the top-left corner it had, whatever the change does to its height. */
+  private keeping(scope: string | undefined, change: () => void): void {
+    const was = scope ? this.fx.corner(scope) : null;
+    change();
+    if (scope && was) this.fx.pin(scope, was.x, was.y);
+  }
+
+  /** The open board that shows card [id], if any. */
+  private boardOf(id: string): string | undefined {
+    const el = this.fx.container.querySelector(`[data-task="${CSS.escape(id)}"], [data-sub="${CSS.escape(id)}"]`);
+    return el ? scopeOf(el) : undefined;
+  }
+
   // A click on a subtask's dot: Done, or back to Backlog. One undo step, and the selection stays as it is.
   private tick(id: string): void {
     this.host.finishEditing?.(true);
-    this.host.change(() => {
+    this.keeping(this.boardOf(id), () => this.host.change(() => {
       const root = this.host.doc?.sheets[0].rootTopic;
       const t = root ? findTopic(root, id) : null;
       if (!t || !isLeafTask(t)) return null;
       return setStatus(t, statusOf(t) === 'done' ? 'backlog' : 'done', today()) ? id : null;
-    }, false, true);
+    }, false, true));
   }
 
   // The map ignores a plain left press inside a board. Selection changes in place, so the pressed
@@ -613,7 +664,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /** Opens the note editor over a card of a visible board. False when [id] is not such a card. */
   edit(id: string): boolean {
-    if (!this.shown.has(id)) return false;
+    // A phone's list has no card editor: a card is changed through its menu.
+    if (!this.fx.desktop || !this.shown.has(id)) return false;
     this.host.finishEditing?.(true);
     if (this.shown.has(id)) this.write({ id });
     return true;
@@ -662,11 +714,12 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       if (focused || doc.activeElement === doc.body) container.focus({ preventScroll: true });
       const now = this.host.doc?.sheets[0].rootTopic;
       if (!save || !now || text === initial || !text.trim()) return;
-      if ('id' in place) return this.host.change(() => writeCard(now, place.id, text));
+      // A card that gets longer, or a new one, makes the board taller: it keeps its top-left corner.
+      if ('id' in place) return this.keeping(this.boardOf(place.id), () => this.host.change(() => writeCard(now, place.id, text)));
       const owner = findTopic(now, place.scope);
       const display = owner ? displayOf(owner) : undefined;
       if (display && this.active.has(place.scope)) {
-        this.host.change(() => addObjectCard(now, place.scope, display.grouping, place.row, place.status, text, display.subtasks));
+        this.keeping(place.scope, () => this.host.change(() => addObjectCard(now, place.scope, display.grouping, place.row, place.status, text, display.subtasks)));
       }
     };
     ensureNoteStyles(doc);

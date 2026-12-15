@@ -6,6 +6,7 @@ import { RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isNoteBox } from './note';
 import { moveTopics, parentOf } from './edit';
 import { topLevel } from './selection';
+import { hasFileKey } from './filekey';
 
 export interface BranchItem {
   id: string;
@@ -72,7 +73,8 @@ export function rememberRecent(recent: string[], id: string): string[] {
  */
 export function moveToBranch(root: RawTopic, ids: string[], targetId: string): string | null {
   const target = findTopic(root, targetId);
-  const tops = topLevel(root, ids);
+  // A free picture stays on the space (F1): attached to a branch it would stop being a picture.
+  const tops = topLevel(root, ids).filter((x) => { const t = findTopic(root, x); return !t || !hasFileKey(t); });
   if (!target || tops.length === 0 || tops.includes(root.id) || tops.includes(targetId)) return null;
   const moved = moveTopics(root, tops, targetId, attached(target).length);
   if (moved === null) return null;

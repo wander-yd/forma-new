@@ -1,6 +1,8 @@
 // Files added to the map: dropped on it, or a picture pasted (a screenshot). Each file is saved into the vault's
 // attachment folder (src/attach/store.ts) and its line (![[pic.png|300x169]]) goes where [whereTo] says: into the
-// note it was dropped on or that is selected, or a new note on empty space (design 2026-12-11, attachments A1).
+// note it was dropped on or that is selected (design 2026-12-11, attachments A1). Anywhere else a picture becomes a free
+// picture, put straight on the space with no note box, from the spot (design 2026-12-15, free attachments F1); the
+// other files still get a new note there (their cards come with F4).
 // While a note is open for typing, a picture pasted or a file dropped on it goes in at the caret (linesFor); a file
 // dropped anywhere else first saves what was typed.
 
@@ -10,6 +12,7 @@ import { pasteFloating, textToNoteClip } from '../paste';
 import { placeClear } from '../placement';
 import { incomingFiles, linesFor } from '../attach/lines';
 import type { AttachServices, Incoming } from '../attach/lines';
+import { addPictures, pictureLine } from '../attach/free';
 import { extensionOfMime } from '../attach/imagesize';
 import { pastedName } from '../attach/names';
 import { boxAt, sheetPoint, whereTo } from '../attach/place';
@@ -87,20 +90,25 @@ export class AttachTool {
     if (h.view.doc !== doc) { new Notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
     // Dropped on the note open for typing: at its caret, and it stays open.
     if (id !== null && h.view.insertInEditor(id, lines.join('\n'))) return;
-    this.place(lines.join('\n'), id, point);
+    this.place(lines, id, point);
   }
 
-  private place(text: string, id: string | null, point: Point): void {
+  private place(lines: string[], id: string | null, point: Point): void {
     const h = this.host;
     // A note open for typing is saved first: closing it later would write its text over the new line.
     if (h.view.typing) h.view.send({ do: 'done-editing' });
     h.view.change(() => {
       const sheet = h.view.doc!.sheets[0];
       const where = whereTo(sheet.rootTopic as RawTopic, h.boxes, id, point);
-      if (where.kind === 'into-note') return pasteIntoNote(sheet, where.id, text) ? where.id : null;
-      const made = pasteFloating(sheet, textToNoteClip(text), where.at);
-      placeClear(sheet, [made], () => h.layout());
-      return made[0] ?? null;
+      if (where.kind === 'into-note') return pasteIntoNote(sheet, where.id, lines.join('\n')) ? where.id : null;
+      // The pictures are one row of free pictures from the spot; the other files, one new note there.
+      const pictures = lines.filter((l) => pictureLine(l) !== null);
+      const others = lines.filter((l) => pictureLine(l) === null);
+      const groups: string[][] = [];
+      if (pictures.length > 0) groups.push(addPictures(sheet, pictures, where.at));
+      if (others.length > 0) groups.push(pasteFloating(sheet, textToNoteClip(others.join('\n')), where.at));
+      placeClear(sheet, groups, () => h.layout());
+      return groups[0]?.[0] ?? null;
     });
   }
 }

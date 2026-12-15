@@ -40,6 +40,8 @@ export interface LineSrc extends NoteLine {
   /** The note the following lines gave, and those lines as typed. */
   note?: string;
   notes?: NoteLine[];
+  /** The box in [head] ("- [x] ") was read into the card's status, so Back to note keeps it in step (checkbox.ts). */
+  bx?: boolean;
   /** A top-level part of the note [from] (its id), and its place in it. */
   from?: string;
   part?: number;

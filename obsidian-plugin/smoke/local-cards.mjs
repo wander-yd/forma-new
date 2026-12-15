@@ -90,6 +90,16 @@ export async function localCardChecks({ part, open, same, ok }) {
     await board('project').locator('.fk-name').click();
     same(await m(() => map.selected()), ['Research Project'], 'the board itself is still selectable');
 
+    // A board keeps its top-left corner when an edit or a new card makes it taller (no jump, now or a moment later).
+    const corner = async () => { const r = await board('project').boundingBox(); return [r.x, r.y]; };
+    const home = await corner();
+    const still = async name => {
+      for (const delay of [0, 450]) {
+        if (delay) await page.waitForTimeout(delay);
+        const now = await corner();
+        ok(Math.hypot(now[0] - home[0], now[1] - home[1]) < 1, name + ': board corner at ' + delay + ' (' + home + ' to ' + now + ')');
+      }
+    };
     await card('read').dblclick();
     ok(await m(() => map.noteEditorOpen()), 'a double click opens the note editor');
     same(await m(() => map.editing()), 'Read papers', 'the editor holds the card text');
@@ -100,6 +110,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.keyboard.press('Escape');
     ok(!await m(() => map.noteEditorOpen()), 'Escape closes the editor');
     same(await card('read').locator('.fk-text').first().innerText(), 'Read ten papers', 'the card shows the new title');
+    await still('edit that makes a card taller');
     ok((await card('read').innerText()).includes('Start with reviews'), 'the card shows the text under the title');
     const edited = await saved('read');
     same([edited.title, edited.notes.plain.content], ['Read ten papers', 'Start with reviews'], 'the edit is saved to the file');
@@ -125,6 +136,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.keyboard.insertText('Screen abstracts');
     await page.keyboard.press('Escape');
     same(await children('review'), ['Search papers', 'Read ten papers', 'Define criteria', 'Screen abstracts'], 'the new card is a child of its lane');
+    await still('a new card');
     const added = (await topic('review')).children.attached[3];
     same(await cards('project', 'review', 'wip'), ['search', added.id], 'the new card is last in its column');
     same(added.formaTask.status, 'wip', 'the new card takes the column status');
@@ -570,12 +582,17 @@ export async function localCardChecks({ part, open, same, ok }) {
     const thin = await cell('project', 'write', 'wip').boundingBox();
     ok(thin.height < 40, 'an empty cell is thin: ' + thin.height);
     let open = 0;
+    const homeDrag = await corner();
+    let midDrag = homeDrag;
     await drag(card('draft').locator('.fk-text').first(), cell('project', 'write', 'wip'), async () => {
       open = (await cell('project', 'write', 'wip').boundingBox()).height;
+      midDrag = await corner();
       await page.mouse.up();
     });
     ok(open >= 50, 'it opens while a card is over it: ' + open);
+    ok(Math.hypot(midDrag[0] - homeDrag[0], midDrag[1] - homeDrag[1]) < 1, 'the board corner stays while a cell opens under a card (' + homeDrag + ' to ' + midDrag + ')');
     same(await cards('project', 'write', 'wip'), ['draft'], 'and the drop lands in it');
+    await still(homeDrag, 'drop into a thin cell');
     await stable(before, 'drop into a thin cell');
 
     // Back to the left column keeps everything.
@@ -651,7 +668,11 @@ export async function localCardChecks({ part, open, same, ok }) {
 
     await drag(card(ids[0]), cell('trip', 'direct', 'done'));
     same((await topic(ids[0])).formaTask?.status, 'done', 'a card dragged to Done');
-    // A card move can change the board's height; Back to note keeps the corner the board has now.
+    // A card move can change the board's height; the board keeps its top-left corner, now and a moment later.
+    for (const delay of [0, 450]) {
+      if (delay) await page.waitForTimeout(delay);
+      near(await corner(), at0, 'a card dragged to Done, after ' + delay);
+    }
     const at1 = await corner();
     before = await view();
     await board('trip').locator('.fk-tonote').click();
@@ -671,6 +692,58 @@ export async function localCardChecks({ part, open, same, ok }) {
     near(await corner(), at1, 'turn into Kanban again');
     await page.keyboard.press('Control+z');
     same(await mark.textContent(), '▦ 1/3', 'undo: the note with its mark');
+  });
+
+  // Kanban 6c: Split by line in the board's right-click menu, and a status mark by each card line of the note.
+  for (const zoom of [1, 1.5]) await scenario('Split by line and the marks of a note at ' + zoom, async ({ m, page, board, card, cell, convert, topic, drag, view, stable, at }) => {
+    const text = 'Trip\n- [x] Book flight\n  - Pack bag\n- Visa\nplain line';
+    const trip = { id: 'trip', title: 'Trip', formaNote: true, position: { x: 1800, y: 1000 }, notes: { plain: { content: text.slice(5) } } };
+    await m(([items, z]) => { map.addFloating(items); map.look(1800 - 300 / z, 1000 - 250 / z, z); }, [[trip, pin], zoom]);
+    const corner = () => m(() => { const r = document.querySelector('g[data-id="trip"] > rect').getBoundingClientRect(); return { x: r.left, y: r.top }; });
+    const near = (a, b, name) => ok(Math.hypot(a.x - b.x, a.y - b.y) < 1.5, name + ': top-left corner kept (' + JSON.stringify([a, b]) + ')');
+    const titles = async () => ((await topic('trip')).children?.attached ?? []).map(t => t.title);
+    const menu = async () => {
+      const p = await at('Trip');
+      await page.mouse.click(p.x, p.y, { button: 'right' });
+      return m(() => map.menu());
+    };
+    const at0 = await corner();
+    await convert('note:Trip');
+    same(await titles(), ['Book flight', 'Visa'], 'the indent nests');
+    // The board's own menu offers Split by line (unticked); a plain board does not.
+    ok((await menu()).some(i => i.title === 'Split by line'), 'the board offers Split by line');
+    await page.keyboard.press('Escape');
+    let before = await view();
+    const at1 = await corner();
+    await page.mouse.click((await at('Trip')).x, (await at('Trip')).y, { button: 'right' });
+    await m(c => map.pick([c]), 'Split by line');
+    same(await titles(), ['Book flight', 'Pack bag', 'Visa', 'plain line'], 'every line is a card');
+    same((await topic('trip')).children.attached[0].formaTask?.status, 'done', 'Book flight is a card of its own now: its box is Done (split)');
+    same(await board('trip').count(), 1, 'it is still one board');
+    same((await topic('trip')).formaKanban?.split, true, 'the choice is in the file');
+    near(await corner(), at1, 'split');
+    await stable(before, 'split');
+    await page.keyboard.press('Control+z');
+    same(await titles(), ['Book flight', 'Visa'], 'one undo reads it as before');
+    await page.keyboard.press('Control+y');
+    same(await titles(), ['Book flight', 'Pack bag', 'Visa', 'plain line'], 'redo');
+    same((await topic('trip')).children.attached[0].formaTask?.status, 'done', 'redo keeps Done');
+    // Back to note: the text is the same, and a mark stands by each card line.
+    await board('trip').locator('.fk-tonote').click();
+    same(await board('trip').count(), 0, 'Back to note');
+    const note = await topic('trip');
+    same([note.title, note.notes.plain.content].join('\n'), text, 'the text is as it was');
+    const marks = page.locator('g[data-id="trip"] [data-forma="line-mark"]');
+    await page.waitForTimeout(100);
+    same(await marks.evaluateAll(els => els.map(el => el.dataset.status)), ['done', 'backlog', 'backlog', 'backlog'], 'a mark by each card line, with its status');
+    const rect = await page.locator('g[data-id="trip"] > rect').first().boundingBox();
+    const spots = await marks.evaluateAll(els => els.map(el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }));
+    ok(spots.every(p => p.x > rect.x && p.x < rect.x + 8 * zoom + 1), 'the marks sit in the left margin of the note: ' + JSON.stringify([rect, spots]));
+    ok(spots.every((p, i) => p.y > rect.y && p.y < rect.y + rect.height && (i === 0 || p.y > spots[i - 1].y + 5)), 'one under the other, inside the note');
+    // Turning the board on again reads the note by line (the choice belongs to the note).
+    await convert('note:Trip');
+    same(await titles(), ['Book flight', 'Pack bag', 'Visa', 'plain line'], 'Turn into Kanban again is split too');
+    same((await topic('trip')).children.attached[0].formaTask?.status, 'done', 'and Book flight is Done');
   });
 
   for (const zoom of [1, 1.5]) for (const far of [false, true]) {
@@ -846,8 +919,15 @@ export async function localCardChecks({ part, open, same, ok }) {
     await card('search').locator('.fk-donefold').click();
     same(await sub('scopus').count(), 0, 'a second click folds it again');
     same((await topic('project')).formaKanban.doneOpen, undefined, 'and the file is back to the default');
+    const corner = async () => { const r = await board('project').boundingBox(); return [r.x, r.y]; };
+    const home = await corner();
     await sub('psyc').locator('.fk-tick').click();
     same(await sub('psyc').count(), 0, 'a subtask just ticked moves into the done line');
+    for (const delay of [0, 450]) {
+      if (delay) await page.waitForTimeout(delay);
+      const now = await corner();
+      ok(Math.hypot(now[0] - home[0], now[1] - home[1]) < 1, 'a tick that shortens the board keeps its corner at ' + delay + ' (' + home + ' to ' + now + ')');
+    }
     same((await card('search').locator('.fk-donefold').innerText()).trim().replace(/^[▸▾]\s*/, ''), '2 done', 'which counts it');
     await page.keyboard.press('Control+z');
     same(await sub('psyc').count(), 1, 'undo brings it back');
@@ -1238,13 +1318,13 @@ export async function localCardChecks({ part, open, same, ok }) {
     same(await card('search').locator('.fk-sub').count() > 0, true, 'Inside: it is listed in its card');
   });
 
-  await part('phone draws a saved board as the map', async () => {
+  await part('phone draws a saved board as a list', async () => {
     const ctx = await open(true);
     const { page, m } = ctx;
     page.setDefaultTimeout(2500);
     await m(t => { map.addFloating([t]); map.look(1200, 600, 1); }, { ...project, formaKanban: { open: true, style: 'top' } });
-    same(await page.locator('[data-local-board]').count(), 0, 'a phone draws no in-place board');
-    same(await page.locator('g[data-id="review"]').count(), 1, 'it draws the map');
+    same([await page.locator('[data-local-board]').count(), await page.locator('.fk-board').count(), await page.locator('.fkp-board').count()], [1, 0, 1], 'a phone draws a saved board as its list, not as columns');
+    same(await page.locator('g[data-id="review"]').count(), 0, 'in place of the branches');
     const kept = JSON.parse(await m(() => map.current()))[0].rootTopic.children.detached.find(t => t.id === 'project');
     same(kept.formaKanban, { open: true, style: 'top' }, 'and the board settings stay in the file');
   });

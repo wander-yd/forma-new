@@ -1,15 +1,28 @@
-# Forma current progress
+# Forma progress: now
 
-Check recent commits, open PRs and [releases](https://github.com/wander-yd/forma-new/releases) before resuming. The owner tests releases via BRAT.
+One line per open piece of work. Finished work moves to [progress-history.md](progress-history.md) with its full notes. Before resuming anything, check recent commits, open PRs and [releases](https://github.com/wander-yd/forma-new/releases); a line here can be out of date. The owner tests releases through BRAT.
 
-**2026-12-15 · Moved to this public repo (MIT).** The history before 0.4.32 lives in the earlier private repo and was not carried over: PR numbers up to #166 and links to `wander-yd/forma` below point there. Install address for BRAT is now `wander-yd/forma-new`.
+Whoever merges a PR edits only their own line here, in the same PR. When a piece of work is finished, cut its line and paste it (with any detail) into the history page.
 
-## Object-level Kanban
+**Old links:** the first 0.4.x history was made in an earlier private repository (`wander-yd/forma`). PR numbers up to #166 and links to that address, in the history and in some design documents, point there and do not open for anyone else. This repository starts at 0.4.32.
 
-- **2026-12-14 · [Design and acceptance criteria](design/kanban-per-object.md)** — [PR 1 #64](https://github.com/wander-yd/forma/pull/64) merged (read-only calculations, no release). [PR 2 #66](https://github.com/wander-yd/forma/pull/66) on feat/kanban-in-place targets 0.4.6. The owner approved the left-hand swimlane column and a separate release. Chromium verified nested boards and stable viewports. Independent review identified four regressions, covered by [failing browser tests](https://github.com/wander-yd/forma/actions/runs/49192531383). PR 2 shipped as 0.4.6. PR 3 shipped as 0.4.7: selecting, editing, adding and dragging cards in the in-place board, each as one undo step that saves at once. PR 4 shipped as 0.4.8: Reference, manual status with Back to Auto, and Progress, with the storage decisions in [the PR 4 section](design/kanban-per-object.md) and in [decisions](decisions.md). 0.4.9 fixes three bugs: a Node that loses its child tasks keeps the status it showed (no old manual or own status comes back), and a card title with several lines keeps them when edited. 0.4.10: the Manual mark no longer overlaps Progress, and a subtask's dot is a tick box (Done and Backlog).
-- **2026-12-14 · [Note Box ↔ Kanban round trip](design/kanban-notebox-roundtrip.md) (in-place Kanban PR 6)** — PR 6a shipped in 0.4.14 (#78) (Fable 5.2 high, then Opus 5.5): Back to note keeps statuses, Reference, manual status, rank, ids, fold, priority and connections in `formaKeep` (`src/note/keep.ts`), for note boxes and plain branches; Turn into mind map puts them back, also after the text was edited; statuses whose lines are gone wait and come back with Restore on the in-place board; card titles with several lines keep them. 6b (no release; a release thread batches): a Note Box's right-click menu has Turn into Kanban (desktop): one note becomes one board under its own title (several parts go under a made "Central Node" title), tables, picture lines and code blocks stay in the card above, one undo step, the top-left corner stays; boards from a note have a Back to note button; a note that was a board shows its Progress then (▦ 1/3). Next: 6c (options).
+## Open work
 
-## In progress
+| Area | State | Next |
+|---|---|---|
+| Free pictures and files | [Design](design/free-attachments.md) (PRs F1-F5); F1 free picture built (0.4.33) | F2 drag into and out of note boxes, after go |
+| Phone notes | [Design](design/phone-notes.md); P1-P6 built (note page, typing, touch tools, add files, quick capture editor, boards as a list) | P7-P8, see the design |
+| Sprint box | [Design](design/sprint-module.md); S1-S3 and phone list done | S4 and the Daywheel link, after go |
+| Kanban | In-place board shipped; [Note Box round trip](design/kanban-notebox-roundtrip.md) 6a, 6b and 6c (Split by line, checkboxes as Done) done | Check the design for what is left |
+| Board jump and tick size (2026-12-15) | PR open, no release: a floating board keeps its top-left corner when a card is added, edited or ticked (before, only drags and display choices did); a subtask's tick has a 44 px touch area on touch screens | Merge, then the batch release |
+| Internal links | [Design](design/internal-links.md); 8a and 8b built | Not done: link to another file shown as typed, Ctrl+K on a phone, backlinks |
+| Review follow-up (2026-12-15) | Findings N1-N9 from the review of mature apps; each needs plan and go | Lint in CI (N1), bug batch (N2: indent, lookbehind, view casts) in PR 7, merge only; N6 done (the calculation list in `boundaries.test.ts` is computed, kept in `obsidian-plugin/calc-files.json`) |
+| Note editor | [Design](design/note-editor.md); formatted editor, tables, links, paste HTML shipped | Remaining steps are in the design; phone typing is in Phone notes |
+| Attachments | [Design](design/attachments.md); A0-A2 shipped (pictures, video, audio, PDF and file cards); A3-A5 not all shipped | Check the design before using them |
+| Open check | A9: Forma-to-Forma copy on the owner's phone | Owner tries it |
+| Safe saving and sync (Syncthing) | [Design](design/file-sync.md) (N3, rules FS1-FS16): one document per file for tabs and pop-outs, check disk before save, reload on outside change; owner chose merge when both devices changed a map | N4 (shared document), then N5, N5b, each after go |
+| Year view | [Design](design/year-view.md) decided | Not started |
+| Dates and planner views | [Design](design/planner-views.md): one date range per Node | Not started |
 
 - **Code architecture (design, docs only):** 2026-12-14 · [design/code-architecture.md](design/code-architecture.md) maps today's modules and hot spots (`view.ts` 2,497 lines doing 9 jobs, viewport moved from 8 functions, 3 card renderers, 4 resize flows) and proposes a target layout (`space/viewport`, `render`, `gestures`, `editing`, `links`, one SpaceObject interface for note boxes, in-place boards and Sprint boxes, `cards/`, `ui/resize-drag`, `note/syntax/`). The owner chose small steps (not a rewrite); PR order with model and effort is in section 7 of the doc. R0 done, PR 118 (unit tests found automatically, no list; `test-floor.json` fails the build if the count drops).
 - **Refactor R4, one card module:** 2026-12-14 · `src/cards/` draws the in-place board's cards (`taskcard.ts`) and the Sprint box's cards (`sprintcard.ts`, was `sprint/carddom.ts`), with shared helpers (`dom.ts`, `badges.ts`); `localboards.ts` and `sprintboxes.ts` no longer draw cards or import the Board tab. No visible change (board and Sprint box HTML compared before and after across all smoke parts). Card titles still show raw link and marker text (A6): to do with R3's `note/syntax/`. `cards/cards.test.ts` keeps card drawing in `src/cards/`.
@@ -91,3 +104,4 @@ Check recent commits, open PRs and [releases](https://github.com/wander-yd/forma
 6. Todoist-style syntax.
 7. Later: Xmind import and export.
 - **Standalone S1 (platform interface, 2026-12-15):** `src/core/platform.ts` defines `FormaPlatform` (files, notice, icon, isPhone, menu, dialogs, links, settings); `src/obsidian/platform.ts` builds it from Obsidian's functions. Nothing reads it yet; S2 (notices/icons in the map modules), S3 (plain-DOM dialogs) and S7 (theme colours) use it. No user-visible change, no release.
+Later: map layout with the root in the centre, Todoist-style syntax, XMind import and export.
