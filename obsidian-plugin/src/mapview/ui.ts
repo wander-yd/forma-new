@@ -10,8 +10,12 @@ export function stopMapEvents(el: HTMLElement): void {
   }
 }
 
-/** A 48×44 icon button; [run] on click. Pressing it does not take focus (the title editor stays open). */
-export function iconButton(setIcon: IconFn, icon: string, label: string, run: () => void): HTMLButtonElement {
+/**
+ * A 48×44 icon button; [run] on click. Pressing it does not take focus (the title editor stays open), unless [keepEditor]
+ * is false: a button that is not there while typing needs no such rule (and WebKit sends no click for a tap on a
+ * button whose pointerdown is cancelled).
+ */
+export function iconButton(setIcon: IconFn, icon: string, label: string, run: () => void, keepEditor = true): HTMLButtonElement {
   const b = document.createElement('button');
   setIcon(b, icon);
   b.setAttribute('aria-label', label);
@@ -20,7 +24,7 @@ export function iconButton(setIcon: IconFn, icon: string, label: string, run: ()
     background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center',
   } as Partial<CSSStyleDeclaration>);
   // The default pointerdown would blur the title editor before the click.
-  b.addEventListener('pointerdown', (e) => e.preventDefault());
+  if (keepEditor) b.addEventListener('pointerdown', (e) => e.preventDefault());
   b.addEventListener('click', () => run());
   return b;
 }

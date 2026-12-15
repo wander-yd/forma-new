@@ -62,7 +62,7 @@ export class Toolbar {
 
     // Top right: search (Ctrl+F on a keyboard).
     this.searchBox = pill(el, { right: '8px', top: '8px', padding: '0' });
-    const find = button('search', 'Search', { do: 'search' });
+    const find = iconButton(host.platform.icon, 'search', 'Search', () => { send({ do: 'search' })(); this.update(); }, false);
     find.style.width = '44px';
     find.dataset.fnSearch = '1';
     this.searchBox.append(find);
