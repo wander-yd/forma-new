@@ -88,9 +88,11 @@ assert.deepEqual(item(onA, 'Back to note'), { do: 'note', key: 'note', id: 'a' }
 assert.deepEqual(item(onA, 'Cut'), { do: 'cut' });
 // A card of a board inside the map: only what acts on the selection, whatever the map draws around it.
 const names = (m: MenuEntry[]): Shape[] => shape(m).map((x) => (Array.isArray(x) ? x[0] : x));
-assert.deepEqual(names(cardMenu(root, ['a1'])), ['Edit', '-', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Status', 'Priority', 'Reference']);
+assert.deepEqual(names(cardMenu(root, ['a1'])), ['Edit', 'Add subtask', '-', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Status', 'Priority', 'Reference']);
 assert.deepEqual(item(cardMenu(root, ['a1']), 'Edit'), { do: 'edit' });
-assert.deepEqual(names(cardMenu(root, ['a'])), ['Edit', '-', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Status', 'Priority', 'Reference'], 'a parent card takes a status by hand');
+assert.deepEqual(item(cardMenu(root, ['a1']), 'Add subtask'), { do: 'add-child' }, 'Add subtask adds a child Node, as Tab does');
+assert.ok(!names(cardMenu(root, ['a1', 'a2'])).includes('Add subtask'), 'Add subtask needs one card');
+assert.deepEqual(names(cardMenu(root, ['a'])), ['Edit', 'Add subtask', '-', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Status', 'Priority', 'Reference'], 'a parent card takes a status by hand');
 assert.deepEqual(names(cardMenu(root, ['a1', 'a2'])).slice(0, 2), ['Cut', 'Copy'], 'Edit needs one card');
 const onB = topicMenu(root, boxes, ['b'], box('b'));
 assert.ok(shape(onB).includes('Unfold') && !shape(onB).includes('Fold'), 'a folded topic offers Unfold');

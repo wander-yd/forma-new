@@ -1419,6 +1419,11 @@ export class MapScreen {
 
   private addChildTopic(): void {
     const id = this.host.selected;
+    // A card of a board: the new subtask is typed first, for one card only (the Node itself is made once it has text).
+    if (id && this.objects.keyOn(id, 'Tab') === 'subtask') {
+      if (this.host.selectedIds.length === 1) this.objects.addChild(id);
+      return;
+    }
     if (id && !this.freeFiles.has(id)) this.host.change(() => addChild(this.host.doc!.sheets[0].rootTopic, id), true);
   }
 
@@ -1457,7 +1462,7 @@ export class MapScreen {
       // A Node drawn inside an object (a board's card) takes the object's keys: map structure keys mean nothing there.
       const does = objectKey;
       if (does === 'pass') return;
-      run = does === 'edit' ? () => this.host.send({ do: 'edit' }) : () => {};
+      run = does === 'edit' ? () => this.host.send({ do: 'edit' }) : does === 'subtask' && !e.shiftKey ? () => this.addChildTopic() : () => {};
     } else if (['Tab', 'Enter', ' ', 'F2', '/'].includes(k) && this.boxes.some(b => b.id === this.host.selected && b.panel)) {
       e.preventDefault();
       e.stopPropagation();
