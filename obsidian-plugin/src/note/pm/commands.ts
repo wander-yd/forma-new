@@ -245,8 +245,8 @@ function toggleCellBullets(state: EditorState, dispatch?: (tr: Transaction) => v
   let at = 0;
   for (const raw of text.split('\n')) {
     const end = at + raw.length;
-    // A selection that stops at the very start of a line does not take that line (as for lines of the note).
-    const touched = empty ? $from.parentOffset >= at && $from.parentOffset <= end : at <= $to.parentOffset && end >= $from.parentOffset && !(at === $to.parentOffset && at > $from.parentOffset);
+    // A selection that stops at the very start of a line, or starts at the very end of one, does not take that line.
+    const touched = empty ? $from.parentOffset >= at && $from.parentOffset <= end : at <= $to.parentOffset && end >= $from.parentOffset && !(at === $to.parentOffset && at > $from.parentOffset) && !(end === $from.parentOffset && end < $to.parentOffset);
     if (touched) {
       const tabs = /^\t*/.exec(raw)![0].length;
       lines.push({ start: base + at + tabs, tabs, body: raw.slice(tabs) });
@@ -254,6 +254,8 @@ function toggleCellBullets(state: EditorState, dispatch?: (tr: Transaction) => v
     at = end + 1;
   }
   if (!lines.length) return false;
+  // Blank lines between others stay blank (they would never toggle off); a lone blank line is an empty cell and gets a bullet.
+  if (lines.some((l) => l.body !== '')) lines.splice(0, lines.length, ...lines.filter((l) => l.body !== ''));
   const bulleted = (body: string): boolean => body === '•' || /^•\s/.test(body);
   const all = lines.every((l) => bulleted(l.body));
   if (dispatch) {
@@ -266,7 +268,8 @@ function toggleCellBullets(state: EditorState, dispatch?: (tr: Transaction) => v
       if (bulleted(l.body)) continue;
       // Another marker ("1. ", "- ") becomes the bullet.
       const other = itemMarker(l.body);
-      tr.replaceWith(l.start, l.start + (other?.len ?? 0), state.schema.text('• '));
+      if (other) tr.delete(l.start, l.start + other.len);
+      tr.insert(l.start, state.schema.text('• ')); // no marks: a bold line does not make its bullet bold
     }
     dispatch(step(tr).scrollIntoView());
   }
