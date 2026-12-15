@@ -414,6 +414,11 @@ export class XmindView extends FileView {
     this.registerDomEvent(el, 'touchstart', (e) => this.gestures.keepTouch(e), { passive: false });
     this.registerDomEvent(el, 'touchmove', (e) => this.gestures.keepTouch(e), { passive: false });
 
+    // Back to this tab, or the app back in front: the file may have synced in meanwhile (an Android phone may send no
+    // change event for it), so the map's store looks at the disk (docs/design/file-sync.md FS8).
+    this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) this.store?.check(); }));
+    this.registerDomEvent(activeDocument, 'visibilitychange', () => { if (activeDocument.visibilityState === 'visible') this.store?.check(); });
+
     // Keyboard: the view takes focus when the map is touched or clicked.
     el.tabIndex = 0;
     el.style.outline = 'none';

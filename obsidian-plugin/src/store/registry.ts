@@ -4,12 +4,14 @@
 
 import { readMap } from '../forma';
 import type { Files } from '../core/files';
-import { FileSaver, MapStore, type StoreView } from './mapstore';
+import { FileSaver, MapStore, type SaverOptions, type StoreView } from './mapstore';
 
 interface Entry {
   /** The store once the file is read (several openers at once share the one read). */
   ready: Promise<MapStore>;
   saver: FileSaver;
+  /** The store once read (so a check can start at once). */
+  store?: MapStore;
   /** Openers that have not released it yet. */
   holds: number;
 }
@@ -17,8 +19,8 @@ interface Entry {
 export class MapStores {
   private readonly entries = new Map<string, Entry>();
 
-  /** [onError]: a save failed (the plugin shows a notice). */
-  constructor(private readonly files: Files, private readonly onError: (path: string, err: Error) => void) {}
+  /** [tell]: something the person must know about the file at path (a failed save, a newer version read in). */
+  constructor(private readonly files: Files, private readonly tell: (path: string, message: string) => void, private readonly options: Omit<SaverOptions, 'tell'> = {}) {}
 
   /**
    * The store of the map file [path], read from the file when no one has it open. Every call is matched by one
@@ -27,11 +29,17 @@ export class MapStores {
   async open(path: string): Promise<MapStore> {
     let entry = this.entries.get(path);
     if (!entry) {
-      const saver = new FileSaver(this.files, path, this.onError);
+      const saver = new FileSaver(this.files, path, { ...this.options, tell: this.tell });
       const made: Entry = {
         saver,
         holds: 0,
-        ready: this.files.readBytes(path).then((bytes) => new MapStore(readMap(bytes), saver)),
+        ready: this.files.readBytes(path).then((bytes) => {
+          const store = new MapStore(readMap(bytes), saver);
+          saver.known = bytes;
+          saver.store = store;
+          made.store = store;
+          return store;
+        }),
       };
       // A file that cannot be read leaves nothing behind: the next open tries again.
       made.ready.catch(() => { if (this.entries.get(saver.path) === made) this.entries.delete(saver.path); });
@@ -63,6 +71,13 @@ export class MapStores {
     };
     if (entry.saver.pending === 0) drop();
     else void store.idle().then(drop);
+  }
+
+  /** The vault says the file at [path] changed (or was made): its store, if open, looks at it (FS7, FS8). */
+  changedOutside(path: string): void {
+    const entry = this.entries.get(path);
+    if (entry?.store) entry.store.check();
+    else void entry?.ready.then((s) => s.check(), () => {}); // still being read: it reads the newest anyway, but look once more
   }
 
   /** The file (or a folder holding it) moved from [from] to [to]: its store keeps going, saving to the new place. */

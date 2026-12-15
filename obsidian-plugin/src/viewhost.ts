@@ -116,8 +116,15 @@ export class ViewHost implements StoreView {
   }
   /** Xmind's multi-select mode (phone): while on, a tap adds or removes a topic. */
   multiMode = false;
+  private finish: ((save: boolean) => void) | null = null;
   /** The live editor registers its close action until it commits or cancels. */
-  finishEditing: ((save: boolean) => void) | null = null;
+  get finishEditing(): ((save: boolean) => void) | null { return this.finish; }
+  set finishEditing(f: ((save: boolean) => void) | null) {
+    const ended = this.finish !== null && f === null;
+    this.finish = f;
+    // A newer version of the file that waited for the typing goes in now (FS11).
+    if (ended) this.store?.typingEnded();
+  }
 
   constructor(private readonly effects: ViewEffects) {
     this.bus.on('command', (c) => this.run(c));
