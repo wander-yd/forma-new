@@ -1857,7 +1857,7 @@ await part('attachments (desktop)', async () => {
   await page.keyboard.press('Escape');
   ok((await m(() => map.dialogs())).length === 0, '…and a real Escape key press closes it');
   await page.waitForTimeout(300);
-  same((await notesNow()).length, countAsk, '…as Leave out: nothing is added');
+  same((await frees()).length, countAsk, '…as Leave out: nothing is added');
   await drop([big], blank.x, blank.y);
   await m(() => map.pressDialog('copy'));
   for (let i = 0; i < 50 && (await frees()).length === countAsk; i++) await page.waitForTimeout(100); // 51 MB takes a moment to read
