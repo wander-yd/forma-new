@@ -140,6 +140,12 @@ ${fillCss()}
 .fn-bl-where { font-size: 11px; color: var(--forma-text-muted, #5f6068); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fn-bl-snippet { margin-top: 2px; font-size: 12px; }
 .fn-page-linked { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--forma-background-modifier-border, #d8d8de); font: 14px sans-serif; }
+.fn-preview { position: absolute; z-index: 25; box-sizing: border-box; width: max-content; min-width: 240px; max-width: 420px; overflow: auto; overscroll-behavior: contain; padding: 8px 10px; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28); color: var(--forma-text-normal, #222222); font: 13px/1.4 sans-serif; user-select: text; -webkit-user-select: text; cursor: default; }
+.fn-preview-title { margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--forma-background-modifier-border, #d8d8de); font-weight: 600; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.fn-preview .fn-note { user-select: text; -webkit-user-select: text; }
+.fn-preview .fn-note .fn-tw { max-width: 100%; overflow-x: auto; }
+.fn-preview .fn-note .fn-pic, .fn-preview .fn-note .fn-pic .fn-img { max-width: 100%; }
+.fn-preview .fn-note .fn-box { pointer-events: none; }
 .fn-page-linked > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--forma-text-muted, #5f6068); }
 `;
 

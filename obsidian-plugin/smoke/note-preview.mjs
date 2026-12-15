@@ -1,0 +1,170 @@
+// The page icon after the title of a Node that has a note, and the window that shows the note when the mouse rests on
+// the Node (design docs/design/note-preview.md, PR NP1 + NP2). Real mouse and touch in the real view.
+const NOTE = 'First **bold** words\n\n| col | other |\n|---|---|\n| 1 | 2 |\n\n- [ ] a to-do\n- item two';
+
+export async function notePreviewChecks({ part, open, ok, same }) {
+  const still = (a, b) => ['tx', 'ty', 'scale'].every((k) => Math.abs(a[k] - b[k]) < 0.01);
+
+  await part('note icon and window (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const wait = (ms) => page.waitForTimeout(ms);
+    // (map units: the screen size over the zoom, which the test changes)
+    const size = (title) => m((t) => { const r = map.rect(t), k = map.viewport().scale; return { w: (r.right - r.left) / k, h: (r.bottom - r.top) / k }; }, title);
+    const moveTo = async (p) => { await page.mouse.move(p.x, p.y, { steps: 3 }); };
+    const preview = () => m(() => map.preview());
+
+    // A Node with no note has no icon; giving it a note adds the icon inside the Node, makes it wider, and the view stays.
+    ok((await m(() => map.noteMark('A1'))) === null, 'no note, no icon');
+    const view0 = await m(() => map.viewport());
+    const width0 = (await size('A1')).w;
+    await m((t) => map.setNoteOf('A1', t), NOTE); await wait(450);
+    const mark = await m(() => map.noteMark('A1'));
+    ok(mark !== null && mark.inside, 'a Node with a note shows the icon inside its outline');
+    ok(mark.w > 8 && mark.w < 20, `the icon is about 14 px (${mark.w})`);
+    const width1 = (await size('A1')).w;
+    ok(Math.abs(width1 - width0 - 20) < 1, `the Node is 20 px wider (${width0} → ${width1})`);
+    ok(still(view0, await m(() => map.viewport())), 'the view did not move');
+    same(await m(() => map.overlaps()), [], 'nothing overlaps after the Node widened');
+    ok((await m(() => map.noteMark('A2'))) === null && (await m(() => map.noteMark('Central'))) === null, 'only the Node with a note has an icon');
+    ok((await m(() => map.noteMark('note:Shopping'))) === null, 'a note box has no icon (its text is in view)');
+
+    // Resting on the Node for half a second opens the window; before that nothing shows.
+    const a1 = await at('A1', 'left');
+    await moveTo(a1); await wait(400);
+    ok((await preview()) === null, 'no window before the mouse has rested 0.5 s');
+    await wait(200);
+    const w1 = await preview();
+    ok(w1 !== null && w1.id !== '', 'resting on the Node opens the window');
+    same([w1.title, w1.tables, w1.strong, w1.boxes], ['A1', 1, 1, 1], 'it shows the title, the formatted text, the table and the to-do box');
+    ok(w1.text.includes('a to-do') && w1.text.includes('item two'), 'the whole note is there');
+    ok(w1.w >= 240 && w1.w <= 421 && w1.h <= 361, `its size is within the limits (${w1.w} x ${w1.h})`);
+    const rectA1 = await m(() => map.rect('A1'));
+    ok(w1.x >= rectA1.right || w1.x + w1.w <= rectA1.left, 'it sits beside the Node, not over it');
+    ok(Math.abs(w1.y - rectA1.top) < 2 || w1.y > 4, 'its top is level with the Node (or kept inside the view)');
+    ok(still(view0, await m(() => map.viewport())), 'opening the window did not move the map');
+
+    // The mouse can cross to the window and stay; leaving both closes it after 0.3 s.
+    await moveTo({ x: w1.x + 20, y: w1.y + 20 }); await wait(600);
+    ok((await preview()) !== null, 'the window stays while the mouse is in it');
+    await moveTo({ x: 5, y: 700 }); await wait(200);
+    ok((await preview()) !== null, 'it closes only after 0.3 s away');
+    await wait(200);
+    ok((await preview()) === null, 'it closes when the mouse has left the Node and the window');
+
+    // On the icon it opens after 0.2 s.
+    const icon = await m(() => map.noteMark('A1'));
+    await moveTo({ x: icon.x + icon.w / 2, y: icon.y + icon.h / 2 }); await wait(150);
+    ok((await preview()) === null, 'icon: not yet at 0.15 s');
+    await wait(100);
+    ok((await preview()) !== null, 'resting on the icon opens it after 0.2 s');
+
+    // The window is the same size at any zoom (screen pixels); the map zooming closes it.
+    const sizeBefore = await preview();
+    await m(() => map.key('Mod', '=')); await wait(450);
+    ok((await preview()) === null, 'a zoom closes the window');
+    const a1z = await at('A1', 'left');
+    await moveTo({ x: a1z.x + 3, y: a1z.y + 2 }); await moveTo(a1z); await wait(700);
+    const zoomed = await preview();
+    ok(zoomed !== null, 'it opens again at the new zoom');
+    same([Math.round(zoomed.w), Math.round(zoomed.h)], [Math.round(sizeBefore.w), Math.round(sizeBefore.h)], 'and is the same size at any zoom');
+    await m(() => map.key('Mod', '0')); await wait(450);
+
+    // Esc closes it, and it does not come back while the mouse stays on that Node.
+    const a1b = await at('A1', 'left');
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    await moveTo(a1b); await wait(700);
+    ok((await preview()) !== null, 'open again');
+    await m(() => map.focus());
+    await page.keyboard.press('Escape'); await wait(50);
+    ok((await preview()) === null, 'Esc closes the window');
+    await page.mouse.move(a1b.x + 2, a1b.y + 1); await wait(900);
+    ok((await preview()) === null, 'it stays closed while the mouse stays on that Node');
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    await moveTo(a1b); await wait(700);
+    ok((await preview()) !== null, 'it opens again after the mouse went elsewhere');
+
+    // A press on the map closes it; the wheel (a pan) closes it.
+    await page.mouse.down(); await page.mouse.up(); await wait(50);
+    ok((await preview()) === null, 'a click closes the window');
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    await moveTo(a1b); await wait(700);
+    ok((await preview()) !== null, 'open for the wheel');
+    await page.mouse.wheel(0, 60); await wait(100);
+    ok((await preview()) === null, 'a pan closes the window');
+
+    // Another Node with a note: the window switches at once. A Node with none closes it.
+    await m((t) => map.setNoteOf('A2', t), 'A short note'); await wait(450);
+    const a1c = await at('A1', 'left');
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    await moveTo(a1c); await wait(700);
+    const first = await preview();
+    const a2 = await at('A2', 'left');
+    await moveTo(a2); await wait(60);
+    const second = await preview();
+    ok(second !== null && second.id !== first.id && second.title === 'A2', 'moving to another Node with a note switches at once');
+    await moveTo(await at('B', 'left')); await wait(450);
+    ok((await preview()) === null, 'a Node with no note closes it');
+
+    // Not while a Node is being dragged, a title is typed, or a button is down.
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    await m(() => map.select(['A1'])); await m(() => map.focus());
+    const typedFrom = (await size('A1')).w;
+    await page.keyboard.press('F2'); await wait(450);
+    ok(Math.abs((await size('A1')).w - typedFrom) < 1, 'the Node keeps its width (icon room too) while its title is typed');
+    await moveTo(a2); await wait(900);
+    ok((await preview()) === null, 'no window while a title is being typed');
+    await page.keyboard.press('Escape'); await wait(450);
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    await page.mouse.move(a2.x, a2.y); await page.mouse.down(); await wait(900);
+    ok((await preview()) === null, 'no window while a button is down');
+    await page.mouse.up(); await wait(450);
+
+    // A long note scrolls inside the window and the wheel over it scrolls the window, not the map.
+    await m((t) => map.setNoteOf('A2', t), Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n')); await wait(450);
+    const a2b = await at('A2', 'left');
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    await moveTo(a2b); await wait(700);
+    const long = await preview();
+    ok(long !== null && long.h <= 361 && long.scrolls, `a long note is cut at 360 px and scrolls (${long?.h})`);
+    const vp = await m(() => map.viewport());
+    await moveTo({ x: long.x + 30, y: long.y + 40 });
+    await page.mouse.wheel(0, 80); await wait(100);
+    ok(still(vp, await m(() => map.viewport())), 'the wheel over the window does not pan the map');
+    ok((await preview()) !== null, '… and does not close it');
+
+    // Words selected in the window are copied as words: Ctrl+C is left to the browser, and the window stays.
+    await moveTo(a1c); await wait(700);
+    const sel = await preview();
+    await page.mouse.dblclick(sel.x + 60, sel.y + 38); await wait(50);
+    ok(await m(() => (window.getSelection()?.toString() ?? '').length > 0), 'a double-click in the window selects a word');
+    ok(!(await m(() => map.scopeKey(['Mod'], 'C'))), 'Ctrl+C with words selected in the window is left to the browser');
+    ok((await preview()) !== null, 'the window stays open for it');
+    await m(() => window.getSelection()?.removeAllRanges());
+    ok(await m(() => map.scopeKey(['Mod'], 'C')), 'Ctrl+C with nothing selected in the window copies the Node as before');
+
+    // The note is read only: the Node's note is the same after the window was open and clicked.
+    const before = await m(() => map.topicNote('A1'));
+    await moveTo(a1c); await wait(700);
+    const p = await preview();
+    if (p) { await page.mouse.click(p.x + 30, p.y + 30); await wait(50); }
+    same(await m(() => map.topicNote('A1')), before, 'clicking in the window changes nothing');
+
+    // Taking the note away takes the icon away; the Node is narrow again.
+    await m(() => map.setNoteOf('A1', '')); await wait(450);
+    ok((await m(() => map.noteMark('A1'))) === null, 'no note, no icon again');
+    ok(Math.abs((await size('A1')).w - width0) < 1, `and the Node is its old width (${width0} → ${(await size('A1')).w})`);
+    await page.close();
+  });
+
+  await part('note icon and window (phone)', async () => {
+    const { page, m, at } = await open(true);
+    const wait = (ms) => page.waitForTimeout(ms);
+    await m((t) => map.setNoteOf('A1', t), NOTE); await wait(450);
+    const mark = await m(() => map.noteMark('A1'));
+    ok(mark !== null && mark.inside, 'the icon shows on a phone too');
+    const p = await at('A1', 'left');
+    await page.touchscreen.tap(p.x, p.y); await wait(1000);
+    ok((await m(() => map.preview())) === null, 'a finger opens no hover window');
+    await page.close();
+  });
+}
