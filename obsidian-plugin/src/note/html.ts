@@ -110,6 +110,15 @@ export function markerText(head: string): string {
   return m === '-' || m === '*' || m === '+' ? '•' : m;
 }
 
+/**
+ * Does to-do [i] show its list marker in front of its box? A numbered to-do does, and a bullet to-do whose marker is
+ * "•" (typed "- [] ", or Ctrl+1 on a bullet line). A "- [ ]" to-do shows its box alone (OneNote's plain to-do).
+ */
+export function todoMarked(blocks: Block[], i: number, nums: (number | null)[]): boolean {
+  const b = blocks[i];
+  return nums[i] !== null || (b.type === 'item' && b.src?.style === b.style && b.src.head?.trim() === '•');
+}
+
 /** Item [i]'s marker as it shows: the typed one, but a plain "1." takes the shape of its depth (levels.ts). */
 export function shownMarker(blocks: Block[], i: number, nums: (number | null)[]): string {
   const b = blocks[i];
@@ -127,8 +136,8 @@ function block(blocks: Block[], i: number, nums: (number | null)[], pics?: Pictu
     case 'embed': return embedNode(b, pics);
     case 'code': return el('pre', [el('code', b.text === '' ? [] : [b.text])], { class: 'fn-code' });
     case 'item': {
-      // A to-do shows its box alone (OneNote), unless it is numbered.
-      const kids: HNode[] = b.checked !== undefined && nums[i] === null ? []
+      // A to-do shows its box alone (OneNote), unless it is numbered or has a bullet of its own.
+      const kids: HNode[] = b.checked !== undefined && !todoMarked(blocks, i, nums) ? []
         : [el('span', [shownMarker(blocks, i, nums)], { class: 'fn-mark' })];
       if (b.checked !== undefined) kids.push(el('span', [], { class: b.checked ? 'fn-box fn-done' : 'fn-box' }));
       kids.push(el('div', lineKids(b.content), { class: 'fn-c' }));

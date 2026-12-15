@@ -12,8 +12,9 @@ import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus, 
 import { addTag, removeTag } from './tags';
 import { type Priority, setPriority } from './board/priority';
 import { type NewSprint, type AddResult, addSprint, canPin, openSprints, setSprint } from './sprint/model';
-import { type BoxDisplayChange, addSprintBox, setBoxDisplay, setBoxLanes, setBoxOpen, setBoxSize } from './sprint/box';
+import { type BoxDisplayChange, type LaneStyle, addSprintBox, boxInfo, setBoxDisplay, setBoxFoldedRows, setBoxLaneCards, setBoxLanes, setBoxOpen, setBoxSize, setBoxStyle } from './sprint/box';
 import { type EndInput, type EndResult, endSprint } from './sprint/end';
+import { canBeLane } from './sprint/cards';
 import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
 import { ViewClipboard } from './viewclipboard';
@@ -69,12 +70,14 @@ export type Command =
   | { do: 'sprint-show'; id?: string; here?: boolean }
   /** The End Sprint window for Sprint [id] (from its box). */
   | { do: 'sprint-end'; id: string }
+  /** Draw cards [ids] of Sprint box [box] as lanes ([on]) or as cards again (SL1). Only the box changes. */
+  | { do: 'sprint-lane'; box: string; ids: string[]; on: boolean }
   | { do: 'note'; key: NoteAction['key']; id: string }
   /**
    * A free picture's own items (right-click): open its file in Obsidian, give it its default size again, or make it a note
    * box that holds only it (to-note); and a note box that is only one picture, made a free picture (take-out).
    */
-  | { do: 'file'; key: 'open' | 'reset-size' | 'to-note' | 'take-out' | 'crop'; id: string }
+  | { do: 'file'; key: 'open' | 'reset-size' | 'to-note' | 'take-out' | 'crop' | 'copy-file' | 'show-folder' | 'open-default' | 'share'; id: string }
   /** The paste options chip: paste the same text again another way, or make [mode] the default. */
   | { do: 'paste-as'; mode: PasteMode }
   | { do: 'paste-default'; mode: TextPasteMode };
@@ -225,6 +228,7 @@ export class ViewHost implements StoreView {
       case 'priority': this.setPrioritySelected(c.priority); break;
       case 'sprint-pin': this.pinSelected(c.sprint); break;
       case 'sprint-new': this.effects.newSprint?.(c.pin, c.here); break;
+      case 'sprint-lane': this.setSprintBoxLaneCards(c.box, c.ids, c.on); break;
       case 'select':
         if (c.ids.length > 0) { this.selectedIds = c.ids; this.effects.render(); }
         break;
@@ -429,6 +433,47 @@ export class ViewHost implements StoreView {
     this.change(() => {
       const t = findTopic(this.doc!.sheets[0].rootTopic, id);
       any = !!t && setBoxLanes(t, on);
+      return any ? '' : null;
+    }, false, true);
+    return any;
+  }
+
+  /**
+   * Draws cards [ids] as lanes in Sprint box [id] ([on]) or as plain cards again, as one undo step. Only the box changes: the map,
+   * the pins and the boards stay as they are. Nodes of the list that are gone are dropped as it writes. The selection stays.
+   */
+  setSprintBoxLaneCards(id: string, ids: string[], on: boolean): boolean {
+    let any = false;
+    this.change(() => {
+      const root = this.doc!.sheets[0].rootTopic;
+      const t = findTopic(root, id);
+      const info = t ? boxInfo(t) : null;
+      const gone = new Set((info?.laneCards ?? []).filter((x) => !findTopic(root, x)));
+      // Only a card of the box's own Sprint can be a lane (not a task listed on a card, nor a card folded into a note).
+      const fit = on && info ? ids.filter((x) => canBeLane(this.doc!.sheets[0], info.sprint, x)) : ids;
+      any = !!t && setBoxLaneCards(t, fit, on, gone);
+      return any ? '' : null;
+    }, false, true);
+    return any;
+  }
+
+  /** The lane style (Left column or Top bar) of Sprint box [id], as one undo step. The selection stays. */
+  setSprintBoxStyle(id: string, style: LaneStyle): boolean {
+    let any = false;
+    this.change(() => {
+      const t = findTopic(this.doc!.sheets[0].rootTopic, id);
+      any = !!t && setBoxStyle(t, style);
+      return any ? '' : null;
+    }, false, true);
+    return any;
+  }
+
+  /** The rows of Sprint box [id] folded away in the Top bar style (row keys), as one undo step. The selection stays. */
+  setSprintBoxFoldedRows(id: string, keys: string[]): boolean {
+    let any = false;
+    this.change(() => {
+      const t = findTopic(this.doc!.sheets[0].rootTopic, id);
+      any = !!t && setBoxFoldedRows(t, keys);
       return any ? '' : null;
     }, false, true);
     return any;

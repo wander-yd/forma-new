@@ -456,6 +456,8 @@ body {
 .fk-list { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--fk-line); }
 .fk-sub { font-size: 12px; font-weight: 400; color: var(--forma-text-muted); }
 .fk-sub + .fk-sub { margin-top: 6px; }
+/* A subtask sits in from its card's title, so the level shows (Kanban boards and Sprint boxes draw the same card). */
+.fk-task > .fk-list { padding-left: 14px; }
 .fk-sub .fk-list { margin: 5px 0 0 4px; padding: 1px 0 1px 9px; border: 0; border-left: 1px solid var(--fk-line); }
 .fk-sub .fk-dot { width: 7px; height: 7px; }
 .fk-task { cursor: grab; }
@@ -709,6 +711,18 @@ body {
 .fsb-row { padding-top: 9px; margin-top: 9px; border-top: 1px solid var(--fb-line); }
 .fsb-lane { padding: 8px 12px 8px 2px; border-right: 1px solid var(--fb-line); font-weight: 600; min-width: 0; overflow-wrap: anywhere; align-self: stretch; }
 .fsb .fs-card { margin-bottom: 6px; padding: 8px 10px; }
+/* A card shown as a lane (SL1): the name of its row, in its area's colour, with the Progress of its tasks. */
+.fsb-lane[data-slane] { cursor: pointer; padding-left: 8px; border-left: 4px solid var(--fs-color, #929ba9); border-radius: 0 8px 8px 0; }
+.fsb-lane[data-selected=true] { outline: 2px solid var(--fb-accent); outline-offset: -2px; }
+.fsb-laneprogress { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--forma-text-muted); }
+.fsb-style[aria-pressed=true] { color: var(--forma-text-normal); background: var(--fb-soft); }
+/* Top bar (SL1, the board's lane style): the name of each row is a bar above it, with an arrow that folds the row away. */
+.fsb-top .fsb-rows-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fsb-top .fsb-lane-corner { display: none; }
+.fsb-top .fsb-lane { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 2px; border-right: 0; border-radius: 0 8px 8px 0; align-self: auto; }
+.fsb-top .fsb-lane[data-slane] { padding-left: 4px; background: color-mix(in srgb, var(--fs-color, #929ba9) 13%, transparent); }
+.fsb-top .fsb-lanename { min-width: 0; }
+.fsb .fsb-rowfold { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; font-size: 13px; line-height: 20px; }
 .fsb-record { gap: 8px; }
 .fsb-folded { padding-bottom: 10px; }
 .fsb-folded .fsb-head { padding-bottom: 0; }
@@ -737,6 +751,9 @@ body {
 .fsp-tick[aria-pressed=true]::before { content: "✓"; display: flex; align-items: center; justify-content: center; font-size: 15px; line-height: 1;
   color: #fff; background: var(--forma-color-green); border-color: var(--forma-color-green); }
 .fsp-title { flex: 1; min-width: 0; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.fsp-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* The lane a task of a Sprint lane sits in, under its title (SL1). */
+.fsp-lane { color: var(--forma-text-muted); font-size: 11px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fsp-card[data-status=done] .fsp-title { text-decoration: line-through; color: var(--forma-text-muted); }
 .fsp-card[data-sub] { margin-left: calc(var(--fs-pdepth, 1) * 14px); min-height: 36px; border-left-width: 2px; }
 .fsp-card[data-sub] .fsp-title { font-weight: 400; font-size: 13px; }
@@ -877,7 +894,10 @@ body {
 .forma-search .forma-picker-list { max-height: min(60vh, 520px); }
 /* A phone: the search box is the width of the screen, rows are fingers tall. */
 @media (max-width: 700px) { .forma-search.forma-picker { min-width: 0; width: 100%; box-sizing: border-box; max-width: 100%; } }
-.forma-search-scope { display: flex; gap: 6px; }
+.forma-search-scope, .forma-search-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.forma-search-filters button { min-height: 44px; padding: 0 14px; border-radius: 999px; box-shadow: none; background: transparent; border: 1px solid var(--forma-background-modifier-border, rgba(128, 128, 128, 0.4)); }
+.forma-search-filters button.is-on { background: var(--forma-background-modifier-hover); font-weight: 600; }
+.forma-search-filters button.forma-search-chip { background: var(--forma-background-modifier-hover); font-weight: 600; }
 .forma-search-scope button { min-height: 44px; padding: 0 14px; border-radius: 999px; box-shadow: none; background: transparent; border: 1px solid var(--forma-background-modifier-border, rgba(128, 128, 128, 0.4)); }
 .forma-search-scope button.is-on { background: var(--forma-background-modifier-hover); font-weight: 600; }
 .forma-picker-list.is-busy { opacity: 0.5; }
@@ -920,7 +940,11 @@ body {
 .fk-tags, .fs-tags { margin-top: 4px; }
 .fsp-card:has(.fsp-tags) { flex-wrap: wrap; row-gap: 0; }
 .fsp-tags { flex: 0 0 100%; box-sizing: border-box; margin: 0 0 4px; padding-left: 50px; }
-.fsp-card[data-sub] .fsp-tags, .fsp-card:not(:has(.fsp-tick)) .fsp-tags { padding-left: 0; }
+.fsp-card:not(:has(.fsp-tick)) .fsp-tags { padding-left: 0; }
+.fsp-card[data-sub] .fsp-tags { margin-bottom: 2px; }
+/* A task row of a Sprint card (desktop): its chips go on a line under its title, level with the title. */
+.fs-sub:has(.fs-subtags) { flex-wrap: wrap; }
+.fs-subtags { flex: 0 0 100%; box-sizing: border-box; margin-top: 1px; padding-left: 40px; }
 /* The tag box (Tags…): a row is a tick, the tag's chip, and a hint on a word that is no tag yet. */
 .forma-tag-row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .forma-tag-mark { flex: none; width: 18px; text-align: center; color: var(--forma-text-muted); }

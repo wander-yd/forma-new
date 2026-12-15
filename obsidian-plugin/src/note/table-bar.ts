@@ -226,12 +226,12 @@ export class TableBar {
     this.shadeMain.title = last ? `Shading: ${fillLabel(last)}` : 'Shading';
   }
 
-  /** Keep the button in the visible pane without moving or measuring the note. */
-  place(host: HTMLElement, x: number, y: number): void {
+  /** Keep the button in the visible pane without moving or measuring the note. [inset]: px at the top the format bar covers. */
+  place(host: HTMLElement, x: number, y: number, inset = 0): void {
     if (!this.dom.parentElement) host.appendChild(this.dom);
     const width = this.dom.offsetWidth || 68;
     const left = y >= 42 ? x : x > width + 4 ? x - width : host.clientWidth - width;
     this.dom.style.left = Math.max(4, Math.min(left, host.clientWidth - width)) + 'px';
-    this.dom.style.top = Math.max(4, Math.min(y - 38, host.clientHeight - 32)) + 'px';
+    this.dom.style.top = Math.max(4 + inset, Math.min(y - 38, host.clientHeight - 32)) + 'px';
   }
 }

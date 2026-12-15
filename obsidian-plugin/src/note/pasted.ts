@@ -26,6 +26,16 @@ export const MAX_HTML = 2_000_000;
 const OWN = /data-pm-slice|data-forma=/;
 
 /**
+ * The text a Forma copy with pictures kept in its HTML (attach/richcopy.ts), exactly as written (the plain text of such a
+ * copy has no picture lines), or null when [html] has none.
+ */
+export function ownText(html: string | null | undefined): string | null {
+  if (!html || html.length > MAX_HTML) return null;
+  const m = /<div data-forma="1" data-forma-text="([^"]*)"/.exec(html);
+  return m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&') : null;
+}
+
+/**
  * The note text to paste for clipboard [html] (with its [plain] text), or null when the plain text should be pasted as
  * it is: no HTML, Forma's own, or HTML that adds nothing to the text (plain paragraphs, or the same Markdown).
  */

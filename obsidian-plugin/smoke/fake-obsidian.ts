@@ -146,6 +146,8 @@ export class Vault {
     read: async (p: string) => new TextDecoder().decode(this.files.get(p)),
     write: async (p: string, d: string) => { this.files.set(p, new TextEncoder().encode(d)); },
     mkdir: async () => {},
+    /** Where the file is on the computer (a desktop's file system adapter). */
+    getFullPath: (p: string) => `/vault/${p}`,
   };
   getFileByPath(p: string): TFile | null { return this.files.has(p) ? new TFile(p) : null; }
   async readBinary(f: TFile): Promise<ArrayBuffer> { const b = this.files.get(f.path)!; return b.slice().buffer; }

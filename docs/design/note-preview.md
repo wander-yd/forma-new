@@ -1,6 +1,6 @@
 # Note mark and hover preview on Nodes
 
-Status: proposed 2026-12-15 (owner asked, design only, no code). One usage choice waits for the owner: what a click on the note mark does (section 6). The rest is decided by this design; small details follow the deviation rule. Replaces the 2026-12-15 choice "no note mark" (made with the note-to-map formatting work).
+Status: decided 2026-12-15 (owner chose A in section 6: the window can be typed in, built as NP4). NP1 (map Nodes) and NP2 (desktop hover window, read only) are built together; NP1b (cards), NP3 (phone) and NP4 (typing) are next. Small details follow the deviation rule. Replaces the 2026-12-15 choice "no note mark" (made with the note-to-map formatting work).
 
 ![A Node with a note mark, the hover window beside it, and a compact card with the same mark](note-preview/desktop.png)
 
@@ -43,16 +43,16 @@ What Forma takes: the icon after the title (XMind, MindManager), a popover with 
 
 ## The phone (no hover)
 
-Touch rules (2026-12-10): a tap selects first. So a tap on the mark of a Node that is not selected selects it, as a tap anywhere on it does. A tap on the mark of the selected Node opens the note page (the half sheet of [phone-notes.md](phone-notes.md)) showing that Node's title and note, read first; the ⋮ menu of the selected Node has **Show note** too. The mark gets a 44 px touch area only while its Node is selected, so it never steals taps meant for neighbours. Typing in the page follows the answer to section 6.
+Touch rules (2026-12-10): a tap selects first. So a tap on the mark of a Node that is not selected selects it, as a tap anywhere on it does. A tap on the mark of the selected Node opens the note page (the half sheet of [phone-notes.md](phone-notes.md)) showing that Node's title and note, read first; the ⋮ menu of the selected Node has **Show note** too. The mark gets a 44 px touch area only while its Node is selected, so it never steals taps meant for neighbours. Typing in the page works as for a note box (owner chose A, section 6).
 
-## 6. The one choice for the owner
+## 6. The owner's choice (decided 2026-12-15: A)
 
 **What does a click on the note mark do (desktop)?**
 
-- **A (recommended): the window stays open and can be typed in.** The note editor of note boxes opens inside the window; Esc or a click outside saves; one undo step per edit, like a note box. Today a Node's note cannot be edited at all without turning it back into a note, so this closes that gap. The phone page can be typed in the same way.
+- **A (chosen): the window stays open and can be typed in.** The note editor of note boxes opens inside the window; Esc or a click outside saves; one undo step per edit, like a note box. Today a Node's note cannot be edited at all without turning it back into a note, so this closes that gap. The phone page can be typed in the same way.
 - **B: the window only stays open (read only).** To change a Node's note you drag the Node to empty space (it becomes a note box), edit, and drag it back.
 
-Until the owner answers, the PRs are built in an order that works with either: NP1 to NP3 are read only, NP4 is built only for A.
+The owner chose A ("go a", 2026-12-15). NP1 to NP3 are read only; NP4 adds typing.
 
 ## Blindspot pass
 
@@ -75,7 +75,7 @@ All are visible changes without any file format change, so they merge by themsel
 | NP1 | The note mark on map Nodes (measure and draw), on cards when the note is not shown, and on Sprint cards. Unit tests for which Nodes get it; smoke check that nothing drifts. | Sonnet high |
 | NP2 | Desktop hover window, read only: delays, place and flip, size and scroll, close rules, same drawing as note boxes, links. Smoke part with a real mouse. | Sonnet high |
 | NP3 | Phone: tap the mark of the selected Node, or ⋮ Show note, opens the note page with the Node's note, read only. Smoke part with CDP touch. | Sonnet high |
-| NP4 | Only if the owner picks A: click the mark keeps the window and opens the note editor in it; the phone page can be typed in for a Node's note. One undo step per edit. | Sonnet high |
+| NP4 | Click the mark keeps the window and opens the note editor in it; the phone page can be typed in for a Node's note. One undo step per edit. | Sonnet high |
 
 ## Code places (for the builder)
 
