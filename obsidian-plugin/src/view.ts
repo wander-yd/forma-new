@@ -13,13 +13,14 @@ import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
 import { canTurnIntoBoard, keptProgress, lineStatuses, splitBoard, turnIntoBoard } from './note';
 import { type Status, canBeBoard, today } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
+import { allLineIds } from './note/lines';
 import { placeClear } from './placement';
 import { zoomInLevel, zoomOutLevel } from './zoom';
 import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } from './edit';
 import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
-import { drawMenu, laneMenu } from './viewmenu';
+import { copyLineLinkItem, drawMenu, laneMenu } from './viewmenu';
 import { blankMenu, cardMenu, moreMenu, pictureMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { NotePage } from './mapview/notepage';
@@ -39,7 +40,8 @@ import { PlayerLayer } from './mapview/playerlayer';
 import { pickBranch } from './mapview/branchpicker';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
-import { Pan, RevealReason, RevealTarget, Viewport } from './space/viewport';
+import { Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
+import { randomId } from './core/ids';
 import { Links, linkUnder } from './space/links';
 import { Measuring } from './space/measure';
 import { BRANCH_COLOURS, MapRender, SVG_NS } from './space/render';
@@ -131,6 +133,10 @@ export class XmindView extends FileView {
       else this.editing.start(box);
     },
     insertInEditor: (id, text) => this.editing.insert(id, text),
+    lineInEditor: (id, index, taken) => {
+      const ed = this.editing.editorFor(id);
+      return ed ? { lid: ed.lineId(index, taken, randomId), text: ed.text } : null;
+    },
   });
 
   /** What this file needs of the vault for links: the other Forma files, the search of the Ctrl+K box (obsidian/links.ts). */
@@ -158,6 +164,8 @@ export class XmindView extends FileView {
     select: (id) => { this.host.selected = id; },
     change: (f) => this.host.change(f),
     setNoteBody: (id, text) => this.host.setNoteBody(id, text),
+    lineRect: (b, index) => this.lineRect(b, index),
+    showLine: (id, index) => this.showLine(id, index),
     revealLocal: (root, id) => this.objects.reveal(root, id),
     openInVault: (link, newTab) => this.openInVault(link, newTab),
     openExternal: (href) => { window.open(href, '_blank'); },
@@ -191,6 +199,8 @@ export class XmindView extends FileView {
     links: this.linkFiles,
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     pictures: this.pictures,
+    lineMenu: (id, index, at) => this.showEditorLineMenu(id, index, at),
+    otherLineIds: (id) => this.otherLineIds(id),
   });
 
   private readonly localBoards = new LocalBoards(this.host, {
@@ -414,6 +424,12 @@ export class XmindView extends FileView {
     // Obsidian mobile's side panels must not hear the touches on the map.
     this.registerDomEvent(el, 'touchstart', (e) => this.gestures.keepTouch(e), { passive: false });
     this.registerDomEvent(el, 'touchmove', (e) => this.gestures.keepTouch(e), { passive: false });
+
+    // Back to this tab, or the app back in front: the file may have synced in meanwhile (an Android phone may send no
+    // change event for it), so the map's store looks at the disk (docs/design/file-sync.md FS8).
+    this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) this.store?.check(); }));
+    const doc = this.containerEl.ownerDocument; // the view's own window (a pop-out has its own document)
+    this.registerDomEvent(doc, 'visibilitychange', () => { if (doc.visibilityState === 'visible') this.store?.check(); });
 
     // Keyboard: the view takes focus when the map is touched or clicked.
     el.tabIndex = 0;
@@ -793,6 +809,36 @@ export class XmindView extends FileView {
     return next;
   }
 
+  /**
+   * Right-click on a line while a note is typed in on the map: Copy link to line, and the system menu's Cut, Copy and Paste
+   * (the editor's own right-click shows this in place of the system's, which has no link item).
+   */
+  private showEditorLineMenu(id: string, index: number, at: { x: number; y: number }): void {
+    const editor = this.editing.editorFor(id);
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!editor || !root) return;
+    const m = new Menu();
+    if (editor.linkable(index)) { // judged by the note as typed so far, not by what was last saved
+      m.addItem((i) => i.setTitle('Copy link to line').setIcon('link').onClick(() => this.host.send({ do: 'copy-line-link', id, index })));
+      m.addSeparator();
+    }
+    const doc = editor.dom.ownerDocument;
+    const run = (cmd: 'cut' | 'copy'): void => { editor.view.focus(); doc.execCommand(cmd); };
+    m.addItem((i) => i.setTitle('Cut').setIcon('scissors').onClick(() => run('cut')));
+    m.addItem((i) => i.setTitle('Copy').setIcon('copy').onClick(() => run('copy')));
+    m.addItem((i) => i.setTitle('Paste').setIcon('clipboard-paste').onClick(() => {
+      editor.view.focus();
+      void navigator.clipboard.readText().then((text) => { if (text !== '') editor.pasteContent(text, '', []); }).catch(() => undefined);
+    }));
+    m.showAtPosition(at);
+  }
+
+  /** The line ids of the file's note boxes other than [id]. */
+  private otherLineIds(id: string): Set<string> {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    return root ? allLineIds(root, id) : new Set();
+  }
+
   /** Draws the menu [entries] at [at]; a picked item goes on the bus. */
   private showMenu(entries: MenuEntry[], at: { x: number; y: number }): void {
     const m = new Menu();
@@ -1014,7 +1060,8 @@ export class XmindView extends FileView {
       // A Sprint box is not cut, copied, duplicated or moved by a Node's menu: the menu acts on the Nodes.
       this.host.selectedIds = this.host.selectedIds.filter((id) => !this.sprintBoxes.has(id));
       this.render();
-      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintsForMenu(), false);
+      const line = box.noteLines ? this.lineAtPoint(box, this.viewport.toWorld(p).y) : null;
+      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintsForMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line));
     } else {
       this.host.selected = null;
       this.gestures.floatingPoint = this.viewport.toWorld(p);
@@ -1230,6 +1277,30 @@ export class XmindView extends FileView {
       this.updateChrome();
     },
   });
+  /** Where block [index] of the note drawn as [b] is, in map units (the box's width, the block's height); null when the note is not measured. */
+  private lineRect(b: Box, index: number): Rect | null {
+    if (b.noteText === undefined) return null;
+    const s = this.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX))[index];
+    return s ? { x: b.x, y: b.y + NOTE.padY + s.y, w: b.w, h: s.full } : null;
+  }
+
+  /** The block of the note drawn as [b] at map height [y]: the last one that starts above it; null when the note is not measured. */
+  private lineAtPoint(b: Box, y: number): number | null {
+    if (b.noteText === undefined || y < b.y || y > b.y + b.h) return null; // the grip above the note is not a line
+    const spans = this.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX));
+    const at = y - b.y - NOTE.padY;
+    let found = spans.length ? 0 : null;
+    spans.forEach((s, i) => { if (s.y <= at) found = i; });
+    return found;
+  }
+
+  /** A phone shows the note in its page, scrolled to block [index] with a flash (a link to a line). A desktop has the map. */
+  private showLine(id: string, index: number): void {
+    if (!Platform.isMobile) return;
+    this.notePage.open(id);
+    this.notePage.showLine(index);
+  }
+
   /** The Nodes, notes and panels as drawn now. */
   private get boxes(): Box[] { return this.drawing.boxes; }
 
@@ -1254,6 +1325,12 @@ export class XmindView extends FileView {
         this.render();
         this.revealSoon('navigate');
       },
+      lineMenu: (id, index, at) => {
+        const root = this.host.doc?.sheets[0].rootTopic;
+        const item = root ? copyLineLinkItem(root, id, index) : null;
+        if (item) this.showMenu([item], at);
+      },
+      otherLineIds: (id) => this.otherLineIds(id),
       toggleTask: (id, n) => {
         const next = toggleTask(note(id)?.noteText ?? '', n);
         if (next !== null) this.host.setNoteBody(id, next); // one undo step; the redraw updates the page
