@@ -48,4 +48,17 @@ s = sheetOf(note('n1', 400, 0, 'one'), { id: 'm', title: 'Map', position: { x: 4
 placeClear(s, [['m']], layoutOf(s));
 assert.ok(!overlap(s, 'n1', 'm') && !overlap(s, 'n1', 'm1'));
 placeClear(s, [['a']], layoutOf(s)); // not floating: ignored
+// The parts of one note turned into maps keep their order: the first part is placed first, and the second, still
+// where the split left it, must not push it past itself (a note with two headings gave one map in view and the other
+// far below it, the later heading on top).
+const kids = (n: number): RawTopic[] => Array.from({ length: n }, (_, i) => ({ id: `k${n}${i}`, title: `kid ${i}` }));
+s = sheetOf(
+  note('old', 400, 0, 'one\ntwo\nthree'), // already there, under the note's spot
+  { id: 'p1', title: 'First', position: { x: 400, y: 0 }, children: { attached: kids(4) } },
+  { id: 'p2', title: 'Second', position: { x: 400, y: 160 }, children: { attached: [{ id: 'p2a', title: 'x', children: { attached: kids(2).map((k) => ({ ...k, id: `z${k.id}` })) } }, ...kids(2).map((k) => ({ ...k, id: `y${k.id}` }))] } },
+);
+placeClear(s, [['p1'], ['p2']], layoutOf(s));
+assert.ok(posY(s, 'p1') < posY(s, 'p2'), `the first part stays above the second (${posY(s, 'p1')} / ${posY(s, 'p2')})`);
+for (const [a, b] of [['old', 'p1'], ['old', 'p2'], ['p1', 'p2'], ['k40', 'p2'], ['p1', 'p2a']]) assert.ok(!overlap(s, a, b), `${a} ${b} clear`);
+
 console.log('placement ok');
