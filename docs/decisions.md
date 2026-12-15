@@ -136,3 +136,8 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 - 2026-12-14: Kanban levels are told apart by one colour per lane running through lane, cell top edge, card left edge and subtask dots (option D, owner). Not shape (C), not a colour per level (A), not shadows (B).
 - 2026-12-15: A Node title is drawn with its inline formatting (bold, italic, strike, underline, highlight, code, links) without the symbols, whichever way the Node was made, the same rules as a note box; a to-do line (`- [ ]` / `- [x]`) shows ☐ / ☑. The file keeps the text as typed. A title being typed shows its symbols. Headings show as branch levels.
+
+## Default lane style and subtask indent
+
+- 2026-12-15 (owner): a new Kanban board starts with the Top bar lane style. A board saved earlier keeps the style it has (no style field reads as Left column). Subtasks sit indented under their card's title to show the level, in boards and Sprint boxes (the same card code).
+- Deviations (2026-12-15): (1) The Sprint box has no Top bar style, only "Rows by area" (a left name column, off by default), so "Top bar as default for Sprint" was not done: a new lane style there is a feature of its own. Chose to leave the Sprint box as it is and ask. (2) Indent is a fixed 14 px in CSS, with no setting.

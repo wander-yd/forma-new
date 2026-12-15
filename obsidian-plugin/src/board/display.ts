@@ -125,9 +125,12 @@ export function splitDone<T>(d: Display, parentId: string, children: T[], isDone
   };
 }
 
-/** Opens [t] as a board. A Node that has no board settings yet is a new board: its Lanes start as All. */
+/**
+ * Opens [t] as a board. A Node that has no board settings yet is a new board: its Lanes start as All and its lane
+ * style as Top bar. A saved board keeps its style (no style field reads as Left column, as before).
+ */
 export function openBoard(t: RawTopic): boolean {
-  return setDisplay(t, t[KANBAN_KEY] ? { open: true } : { open: true, grouping: 'all' });
+  return setDisplay(t, t[KANBAN_KEY] ? { open: true } : { open: true, grouping: 'all', style: 'top' });
 }
 
 /**
