@@ -1,7 +1,8 @@
 // How big things on the map are, before they are drawn (R7e): a Node's title wrapped and sized, a table written in a
 // title, and the note being typed in, measured from its editor. space/render.ts lays the map out with these.
 
-import { NOTE, type Measure, type MeasureNote, type TitlePicture, type TitleSpan } from '../layout';
+import { NOTE, type Measure, type MeasureNote, type MeasureTags, type TitlePicture, type TitleSpan } from '../layout';
+import { TAG, layoutTagRow } from '../tagrow';
 import { DEFAULT_WRAP, trailingSpaceWidth, wrapLines } from '../wrap';
 import { inlineText, readMarkdown, tidyRuns, type Run } from '../note/markdown';
 import { CHECK_GLYPH, lineRuns, titlePieces, titleRuns, type Check, type TitlePiece } from '../note/titletext';
@@ -46,6 +47,25 @@ export class Measuring {
 
   /** A note measured as drawn (the finished note). */
   get note(): MeasureNote { return this.s.notes.measure; }
+
+  /**
+   * The row of tag chips (design 2026-12-15, tags T2): under a Node's title, at the foot of a note box. The box grows by the
+   * row, and a Node with no set width to the row's width (never past the wrap width).
+   */
+  readonly tags: MeasureTags = (names, kind, size, customWidth) => {
+    const f = kind === 'note' ? { padX: NOTE.padX, padY: NOTE.padY } : font(kind);
+    const ctx = this.s.ctx;
+    ctx.font = `500 ${TAG.size}px sans-serif`;
+    const fixed = kind === 'note' || customWidth !== undefined;
+    const room = kind === 'note' ? size.w : customWidth ?? DEFAULT_WRAP + 2 * f.padX;
+    const row = layoutTagRow(names, (s) => ctx.measureText(s).width, Math.max(0, room - 2 * f.padX));
+    if (!row) return null;
+    return {
+      w: fixed ? size.w : Math.max(size.w, Math.ceil(row.w) + 2 * f.padX),
+      h: size.h + TAG.above + TAG.h,
+      row: { chips: row.chips.map((c) => ({ ...c, x: c.x + f.padX })), y: size.h - f.padY + TAG.above, h: TAG.h },
+    };
+  };
 
   /** Box size and wrapped lines: 300 px of text by default, or the topic's customWidth (Xmind). */
   readonly title: Measure = (text, depth, customWidth, id, check) => {

@@ -12,7 +12,7 @@ import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
-import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu } from '../viewmenu';
+import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu, tagsItem } from '../viewmenu';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
 
@@ -46,7 +46,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   // Not when the central topic is selected too: this is its menu, and it takes no priority.
   const pr = isRoot ? null : priorityMenu(root, selectedIds);
   const ref = isRoot ? null : referenceItem(root, selectedIds);
-  const marks = [st, pr, ref].filter((x): x is MenuEntry => !!x);
+  const marks = [st, pr, ref, tagsItem(root, selectedIds)].filter((x): x is MenuEntry => !!x);
   if (marks.length) m.push('-', ...marks);
   // Sprints: only on the master map, and not for the central Node.
   const pins = isRoot ? [] : sprintItems(root, selectedIds, sprints);
@@ -97,7 +97,7 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const pr = priorityMenu(root, selectedIds);
   const ref = referenceItem(root, selectedIds);
   const lane = laneItem(root, selectedIds);
-  const marks = [st, pr, ref, lane].filter((x): x is MenuEntry => !!x);
+  const marks = [st, pr, ref, lane, tagsItem(root, selectedIds)].filter((x): x is MenuEntry => !!x);
   if (marks.length) m.push('-', ...marks);
   const pins = sprintItems(root, selectedIds, sprints);
   if (pins.length) m.push('-', ...pins);
@@ -136,6 +136,8 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (pr) m.push(pr);
   const ref = t.id === root.id ? null : referenceItem(root, [t.id]);
   if (ref) m.push(ref);
+  const tags = tagsItem(root, [t.id]);
+  if (tags) m.push(tags);
   if (hasChildren(t) && !box?.panel) m.push(foldItem(t));
   m.push({ title: multiMode ? 'Done selecting' : 'Multi-select', icon: multiMode ? 'check' : 'list-checks', cmd: { do: 'multi-select' } });
   if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: t.id } });

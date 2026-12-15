@@ -65,6 +65,9 @@ import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './vault/linkfiles';
 import { MapCapture, capture, uncapture } from './capture';
 import { openSearch } from './mapview/searchbox';
+import { openTagBox } from './mapview/tagbox';
+import { tagRows } from './tagpick';
+import { takesTags } from './viewmenu';
 import { entriesIn } from './search/entries';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
@@ -268,7 +271,7 @@ export class MapScreen {
     sides: () => {
       const root = this.host.doc?.sheets[0].rootTopic;
       if (!root) return null;
-      const kids = layoutTree(root, this.measuring.title, this.measuring.note).filter(b => b.depth === 1 && !b.floating);
+      const kids = layoutTree(root, this.measuring.title, this.measuring.note, undefined, this.measuring.tags).filter(b => b.depth === 1 && !b.floating);
       return kids.length ? kids.filter(b => b.side === 1).length : null;
     },
     drawn: () => this.boxes,
@@ -731,6 +734,7 @@ export class MapScreen {
       case 'fold': this.toggleFoldSelected(); break;
       case 'reset-width': this.resetWidthSelected(); break;
       case 'move-to': this.moveTo(); break;
+      case 'tags': this.openTags(); break;
       case 'more': this.showMoreMenu(c.event); break;
       case 'note': {
         const a = NOTE_ACTIONS.find((x) => x.key === c.key);
@@ -766,6 +770,31 @@ export class MapScreen {
         if (!this.links.goTo(to.id)) this.shell.platform.notice('Forma: cannot find that');
         this.contentEl.focus(); // Alt+← goes back from here
       }
+    });
+  }
+
+  /**
+   * Tags… (a Node's menu, the command of that name): the tag box over the selected Nodes and note boxes that take tags
+   * (design 2026-12-15, docs/design/tags.md). A click gives the tag to all of them or takes it from all, one undo step each;
+   * the box stays open to tick several. The tags of the other Forma files are listed after this file's, once read.
+   */
+  openTags(): void {
+    if (!this.host.doc) return;
+    this.host.finishEditing?.(true);
+    const root0 = this.host.doc.sheets[0].rootTopic;
+    const ids = this.host.selectedIds.filter((x) => takesTags(root0, findTopic(root0, x) ?? null));
+    if (ids.length === 0) { this.shell.platform.notice('Select a node or note to tag'); return; }
+    let others: string[] = [];
+    openTagBox(this.contentEl.ownerDocument, {
+      rows: (query) => {
+        const root = this.host.doc!.sheets[0].rootTopic;
+        return tagRows(root, ids.map((x) => findTopic(root, x)).filter((t): t is RawTopic => !!t), others, query);
+      },
+      toggle: (name, on) => { this.host.setTagOn(ids, name, on); },
+      loaded: (refresh) => {
+        this.linkFiles.searchEntries().then((files) => { others = files.flatMap((f) => f.entries.flatMap((e) => e.tags)); refresh(); }, () => undefined);
+      },
+      onClose: () => this.contentEl.focus({ preventScroll: true }),
     });
   }
 

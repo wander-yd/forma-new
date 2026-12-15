@@ -13,7 +13,7 @@ export interface PanelChoices {
   done: boolean;
 }
 
-const FIELD_LABELS: Record<CardField, string> = { subtasks: 'Subtasks', note: 'Note', priority: 'Priority', progress: 'Progress' };
+const FIELD_LABELS: Record<CardField, string> = { subtasks: 'Subtasks', note: 'Note', priority: 'Priority', progress: 'Progress', tags: 'Tags' };
 
 /**
  * Draws the panel in [parent] for [display]. Each button calls [show] with the one choice it makes; only what differs from

@@ -3,7 +3,7 @@
 
 import { RawTopic, findTopic } from '../xmind';
 import type { MenuEntry } from '../viewhost';
-import { priorityMenu, statusMenu } from '../viewmenu';
+import { priorityMenu, statusMenu, tagsItem } from '../viewmenu';
 import { type Sprint, canPin, sprintOf } from './model';
 import { boxInfo } from './box';
 import { DELETE } from '../viewmenu';
@@ -38,6 +38,9 @@ export function sprintCardMenu(root: RawTopic, ids: string[], opts: { add?: bool
   if (st) m.push(st);
   const pr = priorityMenu(root, ids);
   if (pr) m.push(pr);
+  // On a card only: its subtasks show no chips, so a tag on one would not be seen there.
+  const tags = opts.subtask ? null : tagsItem(root, ids);
+  if (tags) m.push(tags);
   if (opts.add && ids.length === 1) m.push({ title: 'Add subtask', icon: 'corner-down-right', cmd: { do: 'add-child' } });
   // Show as lane / Show as card: only how the box draws these cards (SL1); the map and the boards stay as they are.
   if (opts.lane) m.push({ title: opts.lane.on ? 'Show as lane' : 'Show as card', icon: opts.lane.on ? 'rows' : 'square', cmd: { do: 'sprint-lane', ...opts.lane } });
