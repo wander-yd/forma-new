@@ -36,6 +36,7 @@ import { PasteTool } from './mapview/clipboard';
 import { AttachTool } from './mapview/attachtool';
 import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
+import { pictureMime } from './attach/copyout';
 import { attachHost } from './vault/attachhost';
 import type { Dialogs, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
 import { askLargeFiles } from './ui/largefiles';
@@ -162,6 +163,7 @@ export class MapScreen {
   private sprintReturn: Pan | null = null;
   private readonly host = new ViewHost({
     filePath: () => this.shell.file()?.path ?? null,
+    pictureFile: (target) => this.pictureFile(target),
     newSprint: (pin, here) => this.sprintBoxes.askNew(pin, here),
     cancelReveal: () => this.cancelReveal(),
     render: () => this.render(),
@@ -1307,6 +1309,13 @@ export class MapScreen {
   }
 
   /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
+  /** The picture file [target] means, for copying a picture out (viewclipboard.ts); null when it is not there or not a picture. */
+  private async pictureFile(target: string): Promise<{ bytes: Uint8Array; type: string } | null> {
+    const path = this.pictures.path(target);
+    const type = path ? pictureMime(path) : null;
+    return path && type ? { bytes: await this.vaultPlatform.files.readBytes(path), type } : null;
+  }
+
   private makeNotePage(): NotePage {
     const note = (id: string): Box | undefined => this.boxes.find((b) => b.id === id && b.noteLines);
     const editing = (): Editing => this.editing;

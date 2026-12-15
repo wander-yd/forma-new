@@ -11,24 +11,33 @@ import type { LineClaim } from './note/linkindex';
 import { noteText } from './note/model';
 import { copyLinkText } from './note/wikilink';
 import { randomId } from './core/ids';
+import { pictureToCopy } from './attach/copyout';
+import { pictureBlob } from './pictureclip';
+import type { RawTopic } from './xmind';
 
 /** Shared by every open map, like a real clipboard. */
 const clipboard = new TopicClipboard();
 
 const DEFAULT_KEY = 'forma-paste-default';
 
-/** Puts [text] on the system clipboard, and [html] beside it when there is any (a note, formatted for other apps). */
-async function writeClipboard(text: string, html: string | null = null): Promise<void> {
-  try {
-    if (html !== null && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-      await navigator.clipboard.write([new ClipboardItem({
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-        'text/html': new Blob([html], { type: 'text/html' }),
-      })]);
-      return;
+/**
+ * Puts [text] on the system clipboard, and [html] beside it when there is any (a note, formatted for other apps), and
+ * [image] (a PNG: a copied picture) as well. Forma's own paste reads the text, so the picture never gets in its way.
+ */
+async function writeClipboard(text: string, html: string | null = null, image: Blob | null = null): Promise<void> {
+  if ((html !== null || image) && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+    // The picture first; a clipboard that refuses it still gets the rest.
+    for (const withImage of image ? [true, false] : [false]) {
+      try {
+        const parts: Record<string, Blob> = { 'text/plain': new Blob([text], { type: 'text/plain' }) };
+        if (html !== null) parts['text/html'] = new Blob([html], { type: 'text/html' });
+        if (withImage && image) parts['image/png'] = image;
+        await navigator.clipboard.write([new ClipboardItem(parts)]);
+        return;
+      } catch {
+        // No rich clipboard here (some phones): the next try, then the text alone below.
+      }
     }
-  } catch {
-    // No rich clipboard here (some phones): the text alone below.
   }
   try {
     await navigator.clipboard.writeText(text);
@@ -85,7 +94,13 @@ async function readClipboard(): Promise<Pasted> {
 }
 
 export class ViewClipboard {
-  constructor(private readonly host: ViewHost, private readonly notice: (message: string) => void, private readonly filePath: () => string | null = () => null) {
+  constructor(
+    private readonly host: ViewHost,
+    private readonly notice: (message: string) => void,
+    private readonly filePath: () => string | null = () => null,
+    /** The file a picture's link text means: its bytes and type (null when it is not there). */
+    private readonly pictureFile: (target: string) => Promise<{ bytes: Uint8Array; type: string } | null> = () => Promise.resolve(null),
+  ) {
     host.bus.on('command', (c) => {
       switch (c.do) {
         case 'copy': void this.copy(); break;
@@ -104,8 +119,21 @@ export class ViewClipboard {
     if (!selected || !doc) return;
     const clip = copyTopics(doc.sheets[0], selectedIds);
     if (clip.topics.length === 0) return;
-    await writeClipboard(clipboard.put(clip), clipHtml(clip));
+    const text = clipboard.put(clip);
+    await writeClipboard(text, clipHtml(clip), await this.pictureOf(clip.topics));
     this.notice('Copied');
+  }
+
+  /** The PNG to copy with the text when the copy is one picture (a Node that shows only its picture); null for anything else. */
+  private async pictureOf(topics: RawTopic[]): Promise<Blob | null> {
+    const pic = pictureToCopy(topics);
+    if (!pic) return null;
+    try {
+      const file = await this.pictureFile(pic.target);
+      return file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
+    } catch {
+      return null; // the file cannot be read: the line alone, as before
+    }
   }
 
   /** A link to the selected note box or node, as text: pasted into a note it becomes a link (Obsidian reads it too). */
@@ -175,6 +203,7 @@ export class ViewClipboard {
     if (ids.length === 0) return;
     let text = '';
     let html: string | null = null;
+    let topics: RawTopic[] = [];
     h.change(() => {
       const root = doc.sheets[0].rootTopic;
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
@@ -182,9 +211,10 @@ export class ViewClipboard {
       if (clip.topics.length === 0) return null;
       text = clipboard.put(clip);
       html = clipHtml(clip);
+      topics = clip.topics;
       return next;
     });
-    if (text) await writeClipboard(text, html);
+    if (text) await writeClipboard(text, html, await this.pictureOf(topics));
   }
 
   read(): Promise<Pasted> { return readClipboard(); }
