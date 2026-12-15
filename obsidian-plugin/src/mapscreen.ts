@@ -75,6 +75,7 @@ import { MapCapture, capture, uncapture } from './capture';
 import { openSearch } from './mapview/searchbox';
 import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
+import { tagsOf } from './tags';
 import { takesTags } from './viewmenu';
 import { hoverChange, hoverKeyOf, targetIds } from './hoverkeys';
 import { entriesIn } from './search/entries';
@@ -272,7 +273,7 @@ export class MapScreen {
     svg: () => this.svg,
     mobile: () => this.shell.platform.isPhone,
     typeInPage: (id) => this.typeInNotePage(id),
-    otherTags: () => this.linkFiles.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags))),
+    otherTags: () => this.otherTags(),
     boxes: () => this.boxes,
     layout: (root) => this.mapLayout(root),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
@@ -299,6 +300,8 @@ export class MapScreen {
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
     pastePictures: files => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    otherTags: () => this.otherTags(),
+    above: this.shell.platform.isPhone,
   };
 
   private readonly localBoards = new LocalBoards(this.host, {
@@ -498,6 +501,7 @@ export class MapScreen {
     play: (card) => this.players.open(card),
     notePage: this.notePage,
     openNotePage: (id) => this.openNotePage(id),
+    editNodeNote: (id) => this.preview.edit(id),
     picture: { is: (id) => this.freeFiles.has(id), open: (id) => this.freeFiles.open(id) },
     editing: this.editing,
     selectBox: () => this.selectBox,
@@ -545,6 +549,17 @@ export class MapScreen {
       || this.listShut !== null || this.notePage.isOpen,
     openLink: (href, id) => this.links.open(href, false, id),
     built: (note) => this.links.mark(note),
+    // Typing in the window (NP4): the same editor and the same one undo step as a note box; the map's keys go to it.
+    links: () => this.linkFiles,
+    ownFile: () => this.shell.file()?.path ?? null,
+    otherLineIds: (id) => this.otherLineIds(id),
+    pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    topInset: () => this.topBar?.height ?? 0,
+    lend: (id, editor, end) => {
+      this.editing.pageTyping(editor && end ? { id, editor, end } : null);
+      this.updateChrome();
+    },
+    typed: (id, text, initial, save) => this.editing.nodeNoteTyped(id, text, initial, save),
   });
 
   /**
@@ -1523,7 +1538,13 @@ export class MapScreen {
     return path && type ? { bytes: await this.vaultPlatform.files.readBytes(path), type } : null;
   }
 
+  /** The tags of the other Forma files (the list after "@" offers them too). */
+  private otherTags(): Promise<string[]> {
+    return this.linkFiles.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags)));
+  }
+
   /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
+
   private makeNotePage(): NotePage {
     const note = (id: string): Box | undefined => this.boxes.find((b) => b.id === id && b.noteLines);
     // A Node (or a card) that holds a note, for the page opened from its icon or menu (NP3): read only.
@@ -1573,9 +1594,24 @@ export class MapScreen {
         if (editor) this.render(); // no width handle on the note while it is typed in
         else this.updateChrome(); // the redraw comes with the text (typed)
       },
-      typed: (id, text, initial, save) => {
+      typed: (id, text, initial, save, picked) => {
         const box = note(id);
-        this.editing.typed(id, text, initial, save, box ? { x: box.x, y: box.y } : null);
+        if (!box && holder(id)) { this.editing.nodeNoteTyped(id, text, initial, save); return; } // a Node's note (NP4)
+        this.editing.typed(id, text, initial, save, box ? { x: box.x, y: box.y } : null, picked);
+      },
+      // "@waiting" typed in the page tags the whole note box (a note takes tags, no priority). Not in a Node's note (NP4): its
+      // tags are the Node's, set in its own place.
+      tokens: (id) => {
+        const first = this.host.doc?.sheets[0].rootTopic;
+        if (!note(id) || !first || !takesTags(first, findTopic(first, id))) return undefined;
+        // Looked up again at each use: the file may be replaced while the page is typed in (an undo, a sync).
+        const now = () => { const root = this.host.doc?.sheets[0].rootTopic; return root ? { root, t: findTopic(root, id) } : null; };
+        return {
+          can: { tag: true, priority: false },
+          rows: (query, others) => { const c = now(); return c?.t ? tagRows(c.root, [c.t], others, query) : []; },
+          others: () => this.otherTags(),
+          has: (name) => { const t = now()?.t; return !!t && tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()); },
+        };
       },
       layoutChanged: () => {
         if (!this.notePage.isOpen && this.sprintReturn) {

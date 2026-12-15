@@ -1007,6 +1007,8 @@ const map = {
       tags: html ? [...new Set([...html.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()))].sort() : [],
     };
   },
+  /** The id of the Node or note box with this title (a note: `note:` and its first words). */
+  noteIdOf: (title: string): string => idOf(title),
   /** Note [id]'s saved text (title line first), as in the file. */
   noteSource(id: string): string | null {
     const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);

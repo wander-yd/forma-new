@@ -1,6 +1,6 @@
 # Note mark and hover preview on Nodes
 
-Status: decided 2026-12-15 (owner chose A in section 6: the window can be typed in, built as NP4). NP1 (map Nodes) and NP2 (desktop hover window, read only) were built together (PR 125); NP1b (cards) and NP3 (phone) followed; NP4 (typing) is next. Small details follow the deviation rule. Replaces the 2026-12-15 choice "no note mark" (made with the note-to-map formatting work).
+Status: decided 2026-12-15 (owner chose A in section 6: the window can be typed in, built as NP4). NP1 (map Nodes) and NP2 (desktop hover window, read only) were built together (PR 125); NP1b (cards) and NP3 (phone) followed; NP4 (typing) built (see docs/decisions.md for its deviations). Small details follow the deviation rule. Replaces the 2026-12-15 choice "no note mark" (made with the note-to-map formatting work).
 
 ![A Node with a note mark, the hover window beside it, and a compact card with the same mark](note-preview/desktop.png)
 

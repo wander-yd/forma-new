@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Box, layoutTree } from '../layout';
 import { addChild } from '../edit';
-import { isNoteBox, noteText, textToNote } from '../note';
+import { NOTE_FLAG, isNoteBox, noteOf, noteText, textToNote } from '../note';
 import { detachedOf, findTopic, type XmindDoc } from '../xmind';
 import { ViewHost } from '../viewhost';
 import { Editing, EditingSurface } from './editing';
@@ -481,6 +481,58 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
   assert.deepEqual(v.notes(), []);
   v.host.undo();
   assert.deepEqual(v.notes(), ['n']);
+}
+
+// A note whose only words were picked as tags is not emptied away: its words stay as typed (I3).
+{
+  const v = make({ mobile: true });
+  v.editing.typed('n', '', 'First line\nsecond', true, null, { tags: ['wait', 'home'], priority: 1 });
+  assert.deepEqual(v.notes(), ['n'], 'the note stays');
+  assert.equal(noteText(findTopic(v.root, 'n')!), '@wait @home', 'with the words that were picked');
+  assert.equal(findTopic(v.root, 'n')!.labels, undefined, 'and no tag: the words are text again');
+  // A note with words keeps its picks as tags; one undo takes the words and the tags back.
+  const w = make({ mobile: true });
+  w.editing.typed('n', 'First line', 'First line\nsecond', true, null, { tags: ['wait'], priority: 1 });
+  assert.deepEqual(findTopic(w.root, 'n')!.labels, ['wait'], 'the picks are the note box\'s tags');
+  assert.equal(findTopic(w.root, 'n')!.markers, undefined, 'a note box takes no priority');
+  w.host.undo();
+  assert.equal(noteText(findTopic(w.root, 'n')!), 'First line\nsecond', 'one undo gives the words back');
+  assert.equal(findTopic(w.root, 'n')!.labels, undefined, '…and takes the tag off');
+}
+
+// NP4: the note of a Node, typed in the hover window (desktop) or the note page (phone). Only the note changes: the
+// title stays, the Node is never a note box, and a note typed empty takes the note away but never deletes the Node.
+{
+  const v = make();
+  const a = (): ReturnType<typeof findTopic> => findTopic(v.root, 'a');
+  v.host.setNodeNote('a', 'Old');
+  assert.equal(noteOf(a()!), 'Old', 'a Node can be given a note');
+  assert.equal(a()!.title, 'A', 'its title is as it was');
+  assert.equal(a()![NOTE_FLAG], undefined, 'it did not become a note box (no note flag)');
+  v.host.undo();
+  assert.equal(noteOf(a()!), '', 'one undo step takes the note away');
+  v.host.setNodeNote('a', 'Old');
+
+  v.editing.nodeNoteTyped('a', 'Old\n- more\n- lines', 'Old', true);
+  assert.equal(noteOf(a()!), 'Old\n- more\n- lines', 'what was typed is the note');
+  assert.equal(a()!.title, 'A');
+  v.host.undo();
+  assert.equal(noteOf(a()!), 'Old', 'the whole edit is one undo step');
+
+  v.editing.nodeNoteTyped('a', 'Dropped', 'Old', false);
+  assert.equal(noteOf(a()!), 'Old', 'typing dropped writes nothing');
+  const steps = v.log.length;
+  v.editing.nodeNoteTyped('a', 'Old', 'Old', true);
+  assert.equal(noteOf(a()!), 'Old');
+  assert.ok(!v.log.includes('save') || v.log.slice(steps).every((l) => l !== 'save'), 'an unchanged note is not saved again');
+
+  v.editing.nodeNoteTyped('a', '  \n', 'Old', true);
+  assert.ok(a(), 'a note typed empty does not delete the Node');
+  assert.equal(a()!.title, 'A');
+  assert.equal(noteOf(a()!), '', 'it only takes the note away');
+  v.host.undo();
+  assert.equal(noteOf(a()!), 'Old', 'one undo step brings it back');
+  assert.deepEqual(v.notes(), ['n'], 'no note box was made or lost');
 }
 
 // A hardware keyboard seen in the page or on the map; a finger brings the soft keyboard back.

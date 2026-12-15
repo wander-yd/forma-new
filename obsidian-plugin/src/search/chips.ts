@@ -1,4 +1,4 @@
-// The filters of the search box as chips (design 2026-12-15, docs/design/search-filters-research.md, option B): `#` picks a
+// The filters of the search box as chips (design 2026-12-15, docs/design/search-filters-research.md, option B): `#` or `@` picks a
 // tag, `!` a priority (1 to 3 or none), the words wip, done and backlog a status, a `-` before any of them makes it a "not".
 // A symbol typed in the box is only a token: it becomes a chip when it is picked from the list, otherwise it stays words.
 // The same chips come from the Tag, Priority and Status buttons (a phone types no symbols). Several tags: all of them;
@@ -65,7 +65,7 @@ export function tagCounts(entries: SearchEntry[]): TagUse[] {
 export interface Token { kind: ChipKind; not: boolean; /** What follows the symbol, lower case for a status; priorities in digits. */ text: string; /** Where in the box it starts. */ start: number }
 
 /** Narrow symbols for the full-width ones a Chinese keyboard types (each is one UTF-16 unit, so places stay). */
-const narrow = (s: string): string => s.replace(/[＃！－０-９]/g, (c) => (c === '＃' ? '#' : c === '！' ? '!' : c === '－' ? '-' : String.fromCharCode(c.charCodeAt(0) - 0xfee0)));
+const narrow = (s: string): string => s.replace(/[＃＠！－０-９]/g, (c) => (c === '＃' ? '#' : c === '＠' ? '@' : c === '！' ? '!' : c === '－' ? '-' : String.fromCharCode(c.charCodeAt(0) - 0xfee0)));
 
 /**
  * The last word of what is typed, if it starts a chip: `#…` a tag, `!…` a priority, exactly wip, done or backlog a status,
@@ -80,7 +80,7 @@ export function tokenOf(input: string): Token | null {
   let word = n.slice(start);
   const not = word.startsWith('-');
   if (not) word = word.slice(1);
-  if (word.startsWith('#')) return { kind: 'tag', not, text: word.slice(1), start };
+  if (word.startsWith('#') || word.startsWith('@')) return { kind: 'tag', not, text: word.slice(1), start };
   if (word.startsWith('!')) return { kind: 'priority', not, text: word.slice(1), start };
   const low = word.toLowerCase();
   if ((STATUSES as readonly string[]).includes(low)) return { kind: 'status', not, text: low, start };
