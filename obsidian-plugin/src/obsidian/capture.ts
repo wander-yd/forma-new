@@ -1,6 +1,7 @@
 // Quick capture in Obsidian: the ribbon icon, the command and obsidian://forma-capture open the capture panel
 // for the master map (Settings → Quick capture; asked for the first time). The text goes in through the map's
-// view when the map is open (one undo step there), or straight into its file when it is not. A notice says
+// view when the map is open (one undo step there), or into the map's one shared document when it is not
+// (src/store/registry.ts), which saves the file. A notice says
 // where it went, with Undo and Open.
 
 import { Notice, SuggestModal, TFile } from 'obsidian';
@@ -9,19 +10,24 @@ import { MAP_EXTENSIONS } from '../forma';
 import { BranchItem } from '../branchpick';
 import { Captured, captureToFile, readBranches, undoCapture } from '../capture';
 import { ObsidianFiles } from './files';
-import { ObsidianAttachHost } from './attach';
-import { VaultPictures } from './pictures';
-import { askLargeFiles } from './largefiles';
+import type { MapStores } from '../store/registry';
+import { attachHost } from '../vault/attachhost';
+import { VaultPictures } from '../vault/pictures';
+import { obsidianLinks, obsidianVault } from './vault';
+import { plainDialogs } from '../ui/dialogs';
+import { askLargeFiles } from '../ui/largefiles';
 import { saveAttachment } from '../attach/store';
 import { incomingFiles, linesFor } from '../attach/lines';
 import type { AttachServices } from '../attach/lines';
 import { CapturePanel } from './capturepanel';
-import { recentBranches, rememberBranch } from '../mapview/branchmodal';
+import { recentBranches, rememberBranch } from '../mapview/branchpicker';
 import { VIEW_TYPE, XmindView } from '../view';
+import { viewsOf } from '../core/leaves';
 
-/** What quick capture needs from the plugin: the master map's path, and saving it. */
+/** What quick capture needs from the plugin: the master map's path, and saving it; the open maps' documents. */
 export interface CaptureHost {
   captureMap: string;
+  stores: MapStores;
   saveCaptureMap(path: string): Promise<void>;
 }
 
@@ -45,11 +51,7 @@ class MapPicker extends SuggestModal<TFile> {
 
 /** The open view showing map [path], if any. */
 function openView(app: App, path: string): XmindView | null {
-  for (const leaf of app.workspace.getLeavesOfType(VIEW_TYPE)) {
-    const v = leaf.view as XmindView;
-    if (v.file?.path === path) return v;
-  }
-  return null;
+  return viewsOf(app.workspace.getLeavesOfType(VIEW_TYPE), XmindView).find((v) => v.file?.path === path) ?? null;
 }
 
 /** Opens map [path] in a tab and shows topic [id] (once the map has loaded). */
@@ -61,7 +63,7 @@ async function openAt(app: App, path: string, id: string): Promise<void> {
     await app.workspace.getLeaf('tab').openFile(file);
     v = openView(app, path);
   } else {
-    app.workspace.revealLeaf(v.leaf);
+    await app.workspace.revealLeaf(v.leaf);
   }
   // The file loads after the tab opens: try again briefly until the map is there.
   for (let i = 0; i < 20 && v && !v.showTopic(id); i++) await new Promise((r) => window.setTimeout(r, 100));
@@ -94,7 +96,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
   const files = new ObsidianFiles(app.vault);
   let items: BranchItem[];
   try {
-    items = openView(app, path)?.branchItems() ?? await readBranches(files, path);
+    items = openView(app, path)?.branchItems() ?? await readBranches(host.stores, path);
   } catch (e) {
     new Notice(`Forma: could not read ${path}: ${(e as Error).message}`);
     return;
@@ -111,7 +113,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     if (view?.branchItems() !== null && view) return false;
     let c: Captured | null;
     try {
-      c = await captureToFile(files, path, t, branch?.id ?? null);
+      c = await captureToFile(host.stores, path, t, branch?.id ?? null);
     } catch (e) {
       new Notice(`Forma: could not save to ${path}: ${(e as Error).message}`);
       return false;
@@ -119,21 +121,22 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     if (!c) return false;
     if (branch) rememberBranch(path, branch.id);
     const done = c;
-    savedNotice(done.path, () => undoCapture(files, path, done), () => void openAt(app, path, done.id));
+    savedNotice(done.path, () => undoCapture(host.stores, path, done), () => void openAt(app, path, done.id));
     return true;
   };
   // Pictures and files in the text (📷 🖼 📎, a pasted screenshot): saved in the attachment folder, next to the master map's own place.
-  const pictures = new VaultPictures(app, () => path);
-  const attachHost = new ObsidianAttachHost(app);
+  const vaultPlatform = { files, vault: obsidianVault(app), links: obsidianLinks(app, () => null) };
+  const pictures = new VaultPictures(vaultPlatform, () => path);
+  const attachTarget = attachHost(vaultPlatform);
   const say = (m: string): void => { new Notice(m); };
   const svc: AttachServices = {
     state: () => (path.endsWith('.xmind') ? 'xmind' : 'ok'),
     save: async (name, bytes) => {
-      const saved = await saveAttachment({ host: attachHost, files }, name, bytes, path);
+      const saved = await saveAttachment({ host: attachTarget, files }, name, bytes, path);
       pictures.remember(saved.path);
       return saved;
     },
-    askLarge: (fs) => askLargeFiles(app, fs),
+    askLarge: (fs) => askLargeFiles(plainDialogs(activeDocument), fs),
   };
   new CapturePanel(app, {
     items, recent: recentBranches(path), onSave: save, initial: text, key: path,

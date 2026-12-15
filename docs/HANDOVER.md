@@ -101,7 +101,7 @@
 - **重要：不要在 Claude app 里跑 `flutter pub add` / `flutter pub get`。** Claude 桌面版是打包的 Windows app，它跑的命令写进 `AppData\Local` 的东西会被重定向到 `AppData\Local\Packages\Claude_...\LocalCache\...`，只有 Claude 里的进程看得到。第 9 步在 Claude 里加 `path_provider` 后，用户自己的终端编正式版就报了一大堆 Flutter 内部的错（`Matrix4`、`ChangeNotifier` 找不到）。依赖要在用户自己的终端（或 Claude 的 Terminal 面板，它在打包环境外面）里装。
 - 正式版：`& .	ooluild_release.ps1 -Install`（在项目文件夹里跑；会补 PATH、停 Gradle、pub get、编译、装到 POCO）。小米装 app 时手机上会弹确认框，没点就会报 `INSTALL_FAILED_USER_RESTRICTED`。正式版现在也用调试签名，可以直接覆盖装。
 - 项目在本机的一个文件夹里，git 分支 `main`。
-- Flutter 3.50.1 装在 `C:\src\flutter`。JDK 用 Android Studio 自带的（`JAVA_HOME = C:\Program Files\Android\Android Studio\jbr`）。
+- Flutter 3.50.1 装在本机的一个固定目录。JDK 用 Android Studio 自带的（`JAVA_HOME` 指向它的 jbr 目录）。
 - **系统 PATH 是坏的**：Machine PATH 里没有 System32、PowerShell 和 Git，已经在 User PATH 里补上了。每条 shell 命令前要先加：
   `$env:Path=[Environment]::GetEnvironmentVariable('Path','User')+';'+[Environment]::GetEnvironmentVariable('Path','Machine')`
 - **测试改用真手机**：POCO M5，adb 序号 `jbdqwonv9hx4jbxk`，Android 14，1080×2408。电脑只有 2 核和 8GB 内存，模拟器太慢（硬件加速 WHPX 是开着的，不是这个原因）。用 `flutter run -d jbdqwonv9hx4jbxk` 加热重载。小米手机要开“USB 安装”和“USB 调试（安全设置）”。
@@ -119,7 +119,7 @@
 - `dart format` 只对自己改过的文件跑，不要对整个 `lib` 跑，否则别的文件也会被重新排版。
 - **编码陷阱**：不要用 PowerShell 的 `Get-Content` 和 `Set-Content` 批量改 `.dart` 文件，会把非 ASCII 字符（✎、🔗、·）弄坏。改文件用 Edit 工具。
 - Windows 桌面版跑不了，因为缺 Visual Studio 的 C++ 组件。目前不需要。
-- 有两个 adb：`C:\platform-tools` 和 Android SDK 里的，以后可能会冲突。
+- 有两个 adb：单独装的一份和 Android SDK 里的，以后可能会冲突。
 
 ## 测试
 - `flutter test`：
@@ -131,7 +131,7 @@
 
 ## REA（逆向工具）
 - 用的是 MCP server `rea`，配置在 `~/.claude.json`，直接用 node 启动全局安装的 rea-agents 6.7.0（没有用 npx，因为 npx 启动太慢会超时）。原来的配置备份在 `~/.claude.json.bak-rea`。
-- 分析 APK 的 Java 层用 jadx：`C:\tools\jadx-mcp\jadx-headless-mcp-0.7.1-all.jar`（SHA-256 已核对）。已在 `~/.claude.json` 的 rea 设定里加上 `REA_JADX_MCP_JAR` 和 `JAVA_HOME`（Android Studio 的 jbr），改之前的备份是 `~/.claude.json.bak-jadx`。另外， Xmind 的编辑器是 WebView 里的 JS，在 APK 里的 `assets/composeResources/.../files/snowdance/`，用 REA 的 JS 分析工具就够了。
+- 分析 APK 的 Java 层用 jadx：本机上的 jadx-headless-mcp 0.7.1 jar（SHA-256 已核对）。已在 `~/.claude.json` 的 rea 设定里加上 `REA_JADX_MCP_JAR` 和 `JAVA_HOME`（Android Studio 的 jbr），改之前的备份是 `~/.claude.json.bak-jadx`。另外， Xmind 的编辑器是 WebView 里的 JS，在 APK 里的 `assets/composeResources/.../files/snowdance/`，用 REA 的 JS 分析工具就够了。
 - 可以从 `Xmind-27.01.05467-261110-gp-release.apk`（在项目根目录，没有提交）重新解出这些 JS。
 
 ## 还没确定的细节（等以后和 Xmind 截图对比再调）

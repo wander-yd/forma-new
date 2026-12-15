@@ -37,7 +37,7 @@ export interface EditPreview {
 interface PendingNote { id: string; before: string; selected: string | null; selectedIds: string[] }
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -82,6 +82,10 @@ export interface EditingSurface {
   pastePictures(files: File[]): Promise<string[]>;
   /** The pictures notes show. */
   readonly pictures: Pictures;
+  /** Right-click on block [index] of note [id] while it is typed in: the menu at [at] (px of the page). */
+  lineMenu(id: string, index: number, at: { x: number; y: number }): void;
+  /** The line ids of the file's note boxes other than [id]. */
+  otherLineIds(id: string): Set<string>;
 }
 
 export class Editing {
@@ -105,6 +109,8 @@ export class Editing {
   private placeEditor: (() => void) | null = null;
   /** The note typed in in the phone's note page, while it is. */
   private pageNote: string | null = null;
+  /** A picture of the open note picked up with the mouse (F2): where it is in the note, and its line. */
+  private pictureDragged: { pos: number; line: string } | null = null;
 
   constructor(private readonly view: EditingSurface) {}
 
@@ -119,6 +125,24 @@ export class Editing {
 
   /** A board's card opened ([editor]) or closed (null) its own note editor: the keys of Obsidian's keymap go to it. */
   lend(editor: OpenEditor | null): void { this.richEditor = editor; }
+
+  /** Is a picture of the open note being dragged (it may be let go on empty space)? */
+  get draggingPicture(): boolean { return this.pictureDragged !== null && this.richEditor !== null && this.pendingNote?.id !== this.editingPreview?.id; }
+
+  /**
+   * The picture being dragged was let go outside the note (F2): it comes out of the note, and the edit ends without
+   * writing, so that the caller writes the note's text and the free picture as one undo step. Returns the note's id,
+   * its text without the picture, and the picture's line; null when nothing was being dragged.
+   */
+  takePictureOut(): { id: string; text: string; line: string } | null {
+    const d = this.pictureDragged, ed = this.richEditor, id = this.editingPreview?.id;
+    this.pictureDragged = null;
+    // A note just made and not typed in yet has no undo step of its own: it stays as it is.
+    if (!d || !ed || !id || this.pendingNote?.id === id || !ed.removeEmbed(d.pos)) return null;
+    const text = ed.text;
+    this.view.host.finishEditing?.(false);
+    return { id, text, line: d.line };
+  }
 
   /** The map moved or was drawn again: the open editor stays over its Node. */
   place(): void { this.placeEditor?.(); }
@@ -161,6 +185,12 @@ export class Editing {
       return { x: ir.left - cr.left, y: ir.top - cr.top, w: ir.width, h: ir.height };
     }
     return null;
+  }
+
+  /** The note editor typing in note [id] (on the map, or in the phone's note page), null when that note is not being typed in. */
+  editorFor(id: string): OpenEditor | null {
+    const typing = this.editingPreview?.id ?? this.pageNote;
+    return this.richEditor && typing === id ? this.richEditor : null;
   }
 
   /** Text pasted for the note [id] goes in at the caret when that note is open in the note editor. */
@@ -317,7 +347,7 @@ export class Editing {
       fontFamily: 'sans-serif',
       lineHeight: '1.3',
       tabSize: '4',
-      color: box.depth === 0 ? '#fff' : 'var(--text-normal)',
+      color: box.depth === 0 ? '#fff' : 'var(--forma-text-normal)',
       outline: 'none',
       boxShadow: 'none',
       overflow: 'hidden',
@@ -463,6 +493,9 @@ export class Editing {
       escape: () => finish(true), // a note keeps what was typed
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
       pastePictures: (files) => this.view.pastePictures(files),
+      pictureDrag: (d) => { this.pictureDragged = d; },
+      lineMenu: (index, at) => this.view.lineMenu(box.id, index, at),
+      otherLineIds: () => this.view.otherLineIds(box.id),
     }, this.view.pictures);
     const wrap = editor.dom;
     this.richEditor = editor;

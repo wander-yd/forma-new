@@ -20,6 +20,7 @@ import { BlockSrc } from '../markdown';
 import { ordinalOf, Style } from '../source';
 import { hasDepth, marks, nodes } from './schema';
 import { wikiOf } from '../wikilink';
+import { reshape } from './lineid';
 
 /** A structural change (a new line, an indent, a list) is its own undo step, not part of the typing around it. */
 const step = (tr: Transaction): Transaction => closeHistory(tr);
@@ -160,7 +161,7 @@ const enterInItem: Command = (state, dispatch) => {
     if (dispatch) {
       dispatch(step(depth > 0
         ? state.tr.setNodeMarkup(pos, undefined, { ...item.attrs, depth: depth - 1 })
-        : state.tr.setNodeMarkup(pos, nodes.paragraph, { depth: 0, src: null })));
+        : reshape(state.tr, pos, nodes.paragraph, { depth: 0, src: null })));
     }
     return true;
   }
@@ -190,8 +191,11 @@ const splitLine: Command = (state, dispatch) => {
     const atEnd = at.parentOffset === at.parent.content.size;
     const type = block.type === nodes.heading && atEnd ? nodes.paragraph : block.type;
     const fresh = block.type === nodes.item && block.attrs.checked !== null ? { checked: false } : {};
-    const attrs = type === nodes.paragraph ? { depth: block.type === nodes.paragraph ? block.attrs.depth : 0, src: null } : { ...block.attrs, ...fresh, src: null };
-    tr.split(at.pos, 1, [{ type, attrs }]);
+    const attrs = type === nodes.paragraph ? { depth: block.type === nodes.paragraph ? block.attrs.depth : 0, src: null } : { ...block.attrs, ...fresh, src: null, lid: null };
+    // At the start of a line the id goes with the words, to the second half (a link to the line still finds it).
+    const lid = at.parentOffset === 0 ? block.attrs.lid : null;
+    tr.split(at.pos, 1, [{ type, attrs: { ...attrs, lid } }]);
+    if (lid) tr.setNodeMarkup(at.before(), undefined, { ...block.attrs, lid: null, src: null });
     dispatch(step(tr).scrollIntoView());
   }
   return true;
@@ -208,11 +212,11 @@ const backspaceAtStart: Command = (state, dispatch) => {
   const n = $cursor.parent;
   const pos = $cursor.before();
   if (n.type === nodes.item) {
-    if (dispatch) dispatch(step(state.tr.setNodeMarkup(pos, nodes.paragraph, { depth: n.attrs.depth, src: null })));
+    if (dispatch) dispatch(step(reshape(state.tr, pos, nodes.paragraph, { depth: n.attrs.depth, src: null })));
     return true;
   }
   if (n.type === nodes.heading) {
-    if (dispatch) dispatch(step(state.tr.setNodeMarkup(pos, nodes.paragraph, { depth: 0, src: null })));
+    if (dispatch) dispatch(step(reshape(state.tr, pos, nodes.paragraph, { depth: 0, src: null })));
     return true;
   }
   if (n.type === nodes.paragraph && (n.attrs.depth as number) > 0) {
@@ -231,18 +235,63 @@ export function selectedLines(state: EditorState): { node: Node; pos: number }[]
   return selectedBlocks(state).filter((b) => b.node.type === nodes.paragraph || b.node.type === nodes.heading || b.node.type === nodes.item);
 }
 
+/**
+ * Ctrl+. in a table cell: a cell is one inline block whose lines are hard breaks, so a bullet there is the text "• ".
+ * Every line the selection touches gets one (after its tabs), or loses it if they all have one.
+ */
+function toggleCellBullets(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
+  const { $from, $to, empty } = state.selection;
+  if (!$from.sameParent($to) || !cellLine($from)) return false;
+  const cell = $from.parent;
+  const text = cell.textBetween(0, cell.content.size, '', '\n');
+  const base = $from.start();
+  const lines: { start: number; tabs: number; body: string }[] = [];
+  let at = 0;
+  for (const raw of text.split('\n')) {
+    const end = at + raw.length;
+    // A selection that stops at the very start of a line, or starts at the very end of one, does not take that line.
+    const touched = empty ? $from.parentOffset >= at && $from.parentOffset <= end : at <= $to.parentOffset && end >= $from.parentOffset && !(at === $to.parentOffset && at > $from.parentOffset) && !(end === $from.parentOffset && end < $to.parentOffset);
+    if (touched) {
+      const tabs = /^\t*/.exec(raw)![0].length;
+      lines.push({ start: base + at + tabs, tabs, body: raw.slice(tabs) });
+    }
+    at = end + 1;
+  }
+  if (!lines.length) return false;
+  // Blank lines between others stay blank (they would never toggle off); a lone blank line is an empty cell and gets a bullet.
+  if (lines.some((l) => l.body !== '')) lines.splice(0, lines.length, ...lines.filter((l) => l.body !== ''));
+  const bulleted = (body: string): boolean => body === '•' || /^•\s/.test(body);
+  const all = lines.every((l) => bulleted(l.body));
+  if (dispatch) {
+    const tr = state.tr;
+    for (const l of [...lines].reverse()) {
+      if (all) {
+        tr.delete(l.start, l.start + (l.body === '•' ? 1 : /^•\s*/.exec(l.body)![0].length));
+        continue;
+      }
+      if (bulleted(l.body)) continue;
+      // Another marker ("1. ", "- ") becomes the bullet.
+      const other = itemMarker(l.body);
+      if (other) tr.delete(l.start, l.start + other.len);
+      tr.insert(l.start, state.schema.text('• ')); // no marks: a bold line does not make its bullet bold
+    }
+    dispatch(step(tr).scrollIntoView());
+  }
+  return true;
+}
+
 /** Ctrl+/ and Ctrl+. : the lines become a list of [style], or plain lines if they all are one already. */
 export function toggleList(style: Style): Command {
   return (state, dispatch) => {
     const lines = selectedLines(state);
-    if (!lines.length) return false;
+    if (!lines.length) return style === 'bullet' ? toggleCellBullets(state, dispatch) : false;
     const all = lines.every((l) => l.node.type === nodes.item && l.node.attrs.style === style);
     if (dispatch) {
       const tr = state.tr;
       for (const l of lines) {
         const depth = l.node.type === nodes.heading ? 0 : (l.node.attrs.depth as number);
-        if (all) tr.setNodeMarkup(l.pos, nodes.paragraph, { depth, src: null });
-        else tr.setNodeMarkup(l.pos, nodes.item, { style, depth, checked: l.node.type === nodes.item ? l.node.attrs.checked : null, src: null });
+        if (all) reshape(tr, l.pos, nodes.paragraph, { depth, src: null });
+        else reshape(tr, l.pos, nodes.item, { style, depth, checked: l.node.type === nodes.item ? l.node.attrs.checked : null, src: null });
       }
       dispatch(step(tr).scrollIntoView());
     }
@@ -259,8 +308,8 @@ export function toggleHeading(level: number): Command {
     if (dispatch) {
       const tr = state.tr;
       for (const l of lines) {
-        if (all) tr.setNodeMarkup(l.pos, nodes.paragraph, { depth: 0, src: null });
-        else tr.setNodeMarkup(l.pos, nodes.heading, { level, src: null });
+        if (all) reshape(tr, l.pos, nodes.paragraph, { depth: 0, src: null });
+        else reshape(tr, l.pos, nodes.heading, { level, src: null });
       }
       dispatch(step(tr).scrollIntoView());
     }
@@ -344,7 +393,7 @@ function lineRule(re: RegExp, make: (m: RegExpMatchArray, line: Node) => { type:
     const to = make(match, line);
     if (!to) return null;
     const tr = state.tr.delete(start, end);
-    tr.setNodeMarkup($start.before(), to.type, to.attrs);
+    reshape(tr, $start.before(), to.type, to.attrs);
     return tr;
   });
 }

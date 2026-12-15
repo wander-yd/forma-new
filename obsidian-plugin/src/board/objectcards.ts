@@ -1,27 +1,19 @@
 // Edits made from one object's board. A row is the scope's own tasks or one lane, and its parent is a real topic.
 import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
-import { addChild, contains, floatTopic, moveTopic } from '../edit';
-import { type Status, STATUSES, isLane, isLeafTask, isReference, rolledStatus, setManual, setStatus, taskOf, today } from './model';
-import { displayOf } from './display';
-import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } from './projection';
+import { addChild, contains, moveTopic } from '../edit';
+import { type Status, STATUSES, isLane, isReference, setStatus, taskOf, today } from './model';
+import { displayOf, openBoard, setDisplay } from './display';
+import { type Card, type Grouping, type Subtasks } from './projection';
 import { insertAt, preserveSourceOrder, writeCard } from './cards';
+import { DIRECT, cardTakesSubtask, changeLevel, pinLaneColours, rowsOf, takeStatus, wouldBeLane } from './level';
 import { isNoteAt } from '../note/model';
-import { cardTree, turnIntoCard } from '../note/convert';
+import { turnIntoCard } from '../note/convert';
 import { isSprintBox } from '../sprintboxkey';
+import { hasFileKey } from '../filekey';
+import { childPicture } from '../attach/free';
 
-/** The row of tasks directly under the scope. Every other row is named by its lane's topic id. */
-export const DIRECT = 'direct';
-
-interface Row { parent: RawTopic; columns: Columns }
-
-function rowsOf(root: RawTopic, scopeId: string, grouping: Grouping, subtasks: Subtasks): Map<string, Row> | null {
-  const board = objectBoard(root, scopeId, grouping, subtasks);
-  if (!board) return null;
-  const rows = new Map<string, Row>([[DIRECT, { parent: board.scope, columns: board.direct }]]);
-  for (const lane of board.lanes) rows.set(lane.area.id, { parent: lane.area, columns: lane.columns });
-  return rows;
-}
+export { DIRECT };
 
 /**
  * Another column sets the status, another row moves the whole branch under that row's topic.
@@ -41,7 +33,7 @@ export function moveObjectCard(
   if (fromId === undefined) return null;
   const from = rows.get(fromId)!;
   // Under the scope a card with tasks is a lane, not a direct task, unless lanes are off.
-  if (from !== dest && rowId === DIRECT && isLane(t, grouping === 'all') && grouping !== 'none') return null;
+  if (from !== dest && wouldBeLane(t, rowId, grouping)) return null;
   const slotIn = (cards: Card[]): number => beforeId === null ? cards.length : cards.findIndex(c => c.topic.id === beforeId);
   const current = dest.columns[status];
   let rest = current.filter(c => c.topic !== t);
@@ -59,11 +51,69 @@ export function moveObjectCard(
     rest = rowsOf(root, scopeId, grouping, subtasks)!.get(rowId)!.columns[status].filter(c => c.topic !== t);
     slot = slotIn(rest);
   }
-  // A card with tasks has its status from its tasks, unless it is moved to another column: then the status is set by hand.
-  if (isLeafTask(t)) setStatus(t, status, today());
-  else if (status !== rolledStatus(t)) setManual(t, status);
+  takeStatus(t, status);
   insertAt(rest, slot, t);
   return id;
+}
+
+/**
+ * A subtask dragged out of its card and let go in a cell (Subtasks Inside, B1): it leaves its parent and goes, with its
+ * own tasks, under row [rowId]'s Node, in column [status] before card [beforeId] (null: at the end), and takes that
+ * column's status (a subtask with tasks of its own gets it as its manual status). Only a subtask under one of the board's
+ * cards (the caller carries only what it draws there); a card of a row is moved by moveObjectCard. The card it leaves
+ * keeps the column it showed (ViewHost.change settles that). Under the board's own Node a subtask with tasks would be
+ * a lane, so it stays out of Direct tasks while lanes are shown. The caller wraps it in one change.
+ */
+export function subtaskToCard(
+  root: RawTopic, scopeId: string, grouping: Grouping, id: string, rowId: string, status: Status, beforeId: string | null,
+  subtasks: Subtasks = 'inside',
+): string | null {
+  const rows = rowsOf(root, scopeId, grouping, subtasks);
+  const dest = rows?.get(rowId);
+  const t = findTopic(root, id);
+  if (!rows || !dest || !t || beforeId === id) return null;
+  const cards = [...rows.values()].flatMap(r => STATUSES.flatMap(s => r.columns[s]));
+  if (cards.some(c => c.topic === t)) return null;
+  // Drawn inside a card: every Node from that card down to it is a task the card lists (no reference, nothing hidden).
+  const lists = (c: RawTopic): boolean => !isReference(c) && !taskOf(c).hidden;
+  const drawn = (from: RawTopic): boolean => attached(from).some(c => lists(c) && (c === t || (contains(c, id) && drawn(c))));
+  if (!cards.some(c => contains(c.topic, id) && drawn(c.topic))) return null;
+  return changeLevel(root, { id: scopeId, grouping, subtasks }, id, { to: 'cell', row: rowId, status, before: beforeId });
+}
+
+/**
+ * Add subtask on a card (Tab, right-click): [text] becomes a new last child of the card's Node, in Backlog. Nothing is
+ * written for empty text. The card's own status then follows its tasks, as for any Node that gains a task.
+ */
+export function addSubtask(root: RawTopic, parentId: string, text: string): string | null {
+  if (!text.trim()) return null;
+  const id = addChild(root, parentId);
+  if (!id) return null;
+  writeCard(root, id, text);
+  return id;
+}
+
+/**
+ * Can card or subtask [id] become a subtask of card [ontoId] (B2)? Both are under the board's Node [scopeId]; not onto
+ * itself, a card under it or the card it is in already; the target is a card the board draws (not the board's Node, not
+ * reference material, hidden, a picture or file, a note box, a Sprint box or a board of its own).
+ */
+export function canNestCard(root: RawTopic, scopeId: string, id: string, ontoId: string, grouping: Grouping = 'auto'): boolean {
+  const scope = findTopic(root, scopeId);
+  const t = findTopic(root, id);
+  if (!scope || !t || t === scope || !contains(scope, id)) return false;
+  return cardTakesSubtask(root, { id: scopeId, grouping, subtasks: 'inside' }, t, ontoId);
+}
+
+/**
+ * Card or subtask [id] let go on card [ontoId] after resting there (B2, owner's choice 2026-12-15): it becomes that
+ * card's last subtask, with its own status, note and tasks. The card it left keeps the column it showed; a card that
+ * gets its first task shows what its tasks show from then on, as Add subtask does (ViewHost.change settles both). The
+ * caller wraps it in one change.
+ */
+export function nestCard(root: RawTopic, scopeId: string, id: string, ontoId: string, grouping: Grouping = 'auto'): string | null {
+  if (!canNestCard(root, scopeId, id, ontoId, grouping)) return null;
+  return changeLevel(root, { id: scopeId, grouping, subtasks: 'inside' }, id, { to: 'card', onto: ontoId });
 }
 
 export function addObjectCard(
@@ -97,6 +147,8 @@ export function reorderLane(root: RawTopic, scopeId: string, laneId: string, tar
   const at = rest.findIndex(k => k.id === targetId) + (after ? 1 : 0);
   const next = [...rest.slice(0, at).map(k => k.id), laneId, ...rest.slice(at).map(k => k.id)];
   if (next.every((id, i) => id === kids[i].id)) return null;
+  const d = displayOf(scope);
+  pinLaneColours(root, { id: scopeId, grouping: d.grouping, subtasks: d.subtasks });
   return moveTopic(root, laneId, scopeId, at);
 }
 
@@ -110,12 +162,31 @@ export function reorderLane(root: RawTopic, scopeId: string, laneId: string, tar
 export function dragOutCard(
   root: RawTopic, scopeId: string, id: string, pos: { x: number; y: number }, under: string | null = null,
 ): string | null {
+  return changeLevel(root, { id: scopeId, grouping: 'auto', subtasks: 'inside' }, id, { to: 'map', pos, under });
+}
+
+/**
+ * A lane dragged out of its board (owner's answer 2026-12-15): the lane Node, with its cards and their subtasks, leaves
+ * the board and is a board of its own, floating centred at [pos], or hanging under the map Node [under] it is let go on
+ * (a Node of that same board is refused). It has no lanes: what were the lane's cards stay its cards (with Lanes on, a
+ * card with subtasks would be a lane), and it keeps the look of the board it left (lane style, compact cards, fields,
+ * subtasks, done ones). Only a lane, a Node right under the board's Node. The caller wraps it in one change.
+ */
+export function dragOutLane(
+  root: RawTopic, scopeId: string, laneId: string, pos: { x: number; y: number }, under: string | null = null,
+): string | null {
   const scope = findTopic(root, scopeId);
-  if (!scope || id === scopeId || !contains(scope, id)) return null;
-  if (under === null) return floatTopic(root, id, pos);
-  const parent = findTopic(root, under);
-  if (!parent || contains(scope, under)) return null;
-  return moveTopic(root, id, under, attached(parent).length);
+  const lane = findTopic(root, laneId);
+  if (!scope || !lane || !attached(scope).includes(lane)) return null;
+  const was = displayOf(scope);
+  if (was.grouping === 'none' || !isLane(lane, was.grouping === 'all')) return null;
+  if (changeLevel(root, { id: scopeId, grouping: was.grouping, subtasks: was.subtasks }, laneId, { to: 'map', pos, under }) === null) return null;
+  openBoard(lane);
+  setDisplay(lane, {
+    grouping: 'none', style: was.style, hideReference: was.hideReference, hidden: [...was.hidden], compact: was.compact,
+    showDone: was.showDone, doneOpen: [...was.doneOpen], subtasks: was.subtasks,
+  });
+  return laneId;
 }
 
 /**
@@ -123,7 +194,8 @@ export function dragOutCard(
  * the board's own Node or one above it, not a card already on the board (that is a card drag), not a Sprint box,
  * not reference material or a hidden Node (no board draws them), not a Node that is a board or holds one, and,
  * while lanes are shown, not a Node with tasks into Direct tasks (it would be a new lane). A note box only with
- * [notes]: it is judged as the card dropNodesIntoBoard makes of it, with what Back to note kept, on a copy.
+ * [notes]: it is judged as the card dropNodesIntoBoard makes of it, with what Back to note kept, on a copy. A picture
+ * (a free one, or a Node that is only a picture) may go in and is a picture card there; another file card may not (F3b).
  */
 export function canDropIntoBoard(
   root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], rowId: string, subtasks: Subtasks = 'inside',
@@ -136,14 +208,88 @@ export function canDropIntoBoard(
   }
   const scope = findTopic(root, scopeId);
   if (!scope || ids.length === 0 || !rowsOf(root, scopeId, grouping, subtasks)?.has(rowId)) return false;
-  // A board inside a board is not drawn as one: a Node that is a board, or holds one, stays on the map.
-  const holdsBoard = (t: RawTopic): boolean => displayOf(t).open || attached(t).some(holdsBoard);
   return ids.every(id => {
     const t = findTopic(root, id);
-    return !!t && t !== root && !contains(t, scopeId) && !contains(scope, id) && !isNoteAt(root, id) && !isSprintBox(t)
-      && !isReference(t) && !taskOf(t).hidden && !holdsBoard(t)
-      && !(rowId === DIRECT && grouping !== 'none' && isLane(t, grouping === 'all'));
+    return !!t && comesIn(root, scope, t) && !wouldBeLane(t, rowId, grouping);
   });
+}
+
+/**
+ * Can map Node [t] come into the board on [scope]? Not the map's central Node, not the board's own Node or one above
+ * it, not a card already on the board (that is a card drag), not a note box (only through dropNodesIntoBoard), a Sprint
+ * box, reference material or a hidden Node (no board draws them), not a file card but a picture. A board may come in,
+ * and stops being one (owner's answer 2026-12-15), but not one that holds another board under it: a board inside a
+ * board is not drawn as one.
+ */
+function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic, reference = false): boolean {
+  const holdsBoard = (x: RawTopic): boolean => displayOf(x).open || attached(x).some(holdsBoard);
+  return t !== root && !contains(t, scope.id) && !contains(scope, t.id) && !isNoteAt(root, t.id) && !isSprintBox(t)
+    && (!hasFileKey(t) || childPicture(t) !== null) && (reference || !isReference(t)) && !taskOf(t).hidden
+    && !attached(t).some(holdsBoard);
+}
+
+/**
+ * Can the map Nodes [ids] be let go on card [cardId] of the board on [scopeId] (K1), each to be its last subtask? They
+ * come in as into a cell (comesIn), except that reference material may: a card shows its "Reference (n)" line, and the
+ * Node stays Reference there (owner's answer 2026-12-15). The card takes subtasks as for a card dropped on it
+ * (cardTakesSubtask: drawn by this board, not a lane, not a Direct card while lanes are shown, not reference material, a
+ * picture, a note box, a Sprint box or a board). A note box does not come in this way (yet).
+ */
+export function canDropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string): boolean {
+  const scope = findTopic(root, scopeId);
+  if (!scope || ids.length === 0) return false;
+  const board = { id: scopeId, grouping, subtasks: displayOf(scope).subtasks };
+  return ids.every(id => {
+    const t = findTopic(root, id);
+    return !!t && comesIn(root, scope, t, true) && cardTakesSubtask(root, board, t, cardId);
+  });
+}
+
+/**
+ * Map Nodes let go on card [cardId] after resting there (K1, owner's answers 2026-12-15): each, in order and with its
+ * whole branch, goes under the card as its last subtask, keeping its own status, note and tasks (a Reference Node stays
+ * Reference; it is moved, not linked). A floating Node loses its place on the map; a board stops being one. The card
+ * then shows what its tasks show, as with Add subtask (ViewHost.change settles it). Every check is made before the first
+ * move; the caller wraps it in one change. Returns the last id.
+ */
+export function dropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string): string | null {
+  if (!canDropOnCard(root, scopeId, grouping, ids, cardId)) return null;
+  const scope = { id: scopeId, grouping, subtasks: displayOf(findTopic(root, scopeId)!).subtasks };
+  let previous: string | null = null;
+  for (const id of ids) {
+    if (changeLevel(root, scope, id, { to: 'card', onto: cardId }) === null) return previous;
+    previous = id;
+  }
+  return previous;
+}
+
+/**
+ * Can the map Nodes [ids] (a board dragged back, most often) be let go on the lane column of the board on [scopeId],
+ * before lane [before] (null: after the last), each to be a lane of it? As for a cell (comesIn), and the board shows
+ * lanes. Not a note box, a picture or a file.
+ */
+export function canDropAsLanes(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], before: string | null): boolean {
+  const scope = findTopic(root, scopeId);
+  if (!scope || ids.length === 0 || grouping === 'none') return false;
+  if (before !== null && !attached(scope).some(k => k.id === before)) return false;
+  // A picture or file would be an empty lane named after its file: it stays out.
+  return ids.every(id => { const t = findTopic(root, id); return !!t && comesIn(root, scope, t) && !hasFileKey(t); });
+}
+
+/**
+ * Map Nodes let go on a board's lane column (owner's answers 2026-12-15): each, in order, goes right under the board's
+ * Node before lane [before] (null: last) and is a lane, with its cards; a board stops being one and its own display
+ * choices go. Every check is made before the first move; the caller wraps it in one change. Returns the last id.
+ */
+export function dropAsLanes(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], before: string | null): string | null {
+  if (!canDropAsLanes(root, scopeId, grouping, ids, before)) return null;
+  const scope = { id: scopeId, grouping, subtasks: displayOf(findTopic(root, scopeId)!).subtasks };
+  let previous: string | null = null;
+  for (const id of ids) {
+    if (changeLevel(root, scope, id, { to: 'lane', before }) === null) return previous;
+    previous = id;
+  }
+  return previous;
 }
 
 /**
@@ -157,19 +303,11 @@ export function dropIntoBoard(
   beforeId: string | null, subtasks: Subtasks = 'inside',
 ): string | null {
   if (!canDropIntoBoard(root, scopeId, grouping, ids, rowId, subtasks)) return null;
-  const parent = rowsOf(root, scopeId, grouping, subtasks)!.get(rowId)!.parent;
+  const scope = { id: scopeId, grouping, subtasks };
   let previous: string | null = null;
   for (const id of ids) {
     // Checked above, so this holds; if not, what moved so far is still one change to record.
-    if (!moveTopic(root, id, parent.id, attached(parent).length)) return previous;
-    const t = findTopic(root, id)!;
-    delete t.growSide; // a floating Node's side, as a map drop forgets it
-    if (isLeafTask(t)) setStatus(t, status, today());
-    else if (status !== rolledStatus(t)) setManual(t, status);
-    const rest = rowsOf(root, scopeId, grouping, subtasks)!.get(rowId)!.columns[status].filter(c => c.topic !== t);
-    const at = (x: string | null) => x === null ? -1 : rest.findIndex(c => c.topic.id === x);
-    const slot = previous !== null ? at(previous) + 1 : beforeId !== null && at(beforeId) >= 0 ? at(beforeId) : rest.length;
-    insertAt(rest, slot, t);
+    if (changeLevel(root, scope, id, { to: 'cell', row: rowId, status, before: beforeId, after: previous }) === null) return previous;
     previous = id;
   }
   return previous;
@@ -198,4 +336,42 @@ export function dropNodesIntoBoard(
     Object.assign(sheet, { ...was, rootTopic: root });
   }
   return next;
+}
+
+/**
+ * Can the free pictures or picture Nodes [ids] be let go on card [cardId] of the board on [scopeId] (F3b)? They become
+ * its children, shown inside it. Only pictures; the card is one this board draws (under the board's Node, not
+ * reference material or hidden, not a picture itself, not a Sprint box, a note box or a board), and not one of [ids].
+ */
+export function canDropPicturesOnCard(root: RawTopic, scopeId: string, ids: string[], cardId: string): boolean {
+  const scope = findTopic(root, scopeId);
+  const card = findTopic(root, cardId);
+  if (!scope || !card || card === scope || !contains(scope, cardId) || ids.length === 0) return false;
+  if (hasFileKey(card) || isSprintBox(card) || isNoteAt(root, cardId) || displayOf(card).open) return false;
+  // Every Node from the board's Node down to the card is one the board draws.
+  const shown = (t: RawTopic): boolean => {
+    if (t === card) return true;
+    return attached(t).some(c => !isReference(c) && !taskOf(c).hidden && !(hasFileKey(c)) && shown(c));
+  };
+  if (!shown(scope)) return false;
+  return ids.every(id => {
+    const t = findTopic(root, id);
+    return !!t && t !== root && childPicture(t) !== null && !contains(t, cardId) && id !== cardId;
+  });
+}
+
+/**
+ * Pictures let go on a card (F3b): each becomes the card's last child, in their order, with no position of its own.
+ * Nothing is written unless all of them fit; the card keeps its kind and status, since a picture is no task.
+ * The caller wraps it in one change. Returns the last id.
+ */
+export function dropPicturesOnCard(root: RawTopic, scopeId: string, ids: string[], cardId: string): string | null {
+  if (!canDropPicturesOnCard(root, scopeId, ids, cardId)) return null;
+  let last: string | null = null;
+  for (const id of ids) {
+    if (!moveTopic(root, id, cardId, attached(findTopic(root, cardId)!).length)) return last;
+    delete findTopic(root, id)!.growSide;
+    last = id;
+  }
+  return last;
 }
