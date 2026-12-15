@@ -29,6 +29,7 @@ import { font } from './space/font';
 import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
 import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
+import { TopBar } from './mapview/topbar';
 import { NotePage } from './mapview/notepage';
 import { NotePreview } from './mapview/notepreview';
 import { onMark } from './space/notemark';
@@ -41,7 +42,7 @@ import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
 import { firstPicture, pictureMime, titlePictureAt } from './attach/copyout';
 import { attachHost } from './vault/attachhost';
-import type { Dialogs, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
+import type { Dialogs, FileOut, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
 import { askLargeFiles } from './ui/largefiles';
 import { plainDialogs } from './ui/dialogs';
 import { VaultPictures } from './vault/pictures';
@@ -61,6 +62,7 @@ import { Editing } from './space/editing';
 import { Gestures } from './space/gestures';
 import { NodeDrag } from './space/nodedrag';
 import { WidthDrag } from './space/widthdrag';
+import { TitlePictures } from './space/titlepictures';
 import { SpaceObjects } from './space/objects/registry';
 import { NoteBoxes } from './space/objects/notes';
 import { FreeFiles } from './space/objects/files';
@@ -97,7 +99,7 @@ export interface ScreenKey {
 /** What the map screen needs from the app it runs in (Obsidian: src/view.ts). */
 export interface ScreenShell {
   /** The files, the vault, links, notices, icons, phone or not (core/platform.ts). The dialogs are the screen's own (plain page, ui/dialogs.ts). */
-  readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone'>;
+  readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone'> & { out?: FileOut };
   /** The file shown now, or null. The same object while one file is shown (a load compares it). */
   file(): ShownFile | null;
   /** Shows menu [items] at a point of the page, or where mouse event [at] happened; [hidden] runs when it closes. */
@@ -172,6 +174,8 @@ export class MapScreen {
   private copyBar: HTMLElement | null = null;
   private measureCtx = document.createElement('canvas').getContext('2d')!;
   private toolbar: Toolbar | null = null;
+  /** The format bar fixed at the top of the space (desktop, tablet). */
+  private topBar: TopBar | null = null;
   private pasteTool: PasteTool | null = null;
   private attachTool: AttachTool | null = null;
   /** The pictures notes show: the vault's files (vault/pictures.ts). */
@@ -259,6 +263,7 @@ export class MapScreen {
     revealSoon: (reason) => this.revealSoon(reason),
     cancelReveal: () => this.cancelReveal(),
     keyboardOpen: () => !!this.toolbar?.keyboardOpen,
+    topInset: () => this.topBar?.height ?? 0,
     openLink: (href, newTab, from) => this.links.open(href, newTab, from),
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
@@ -361,6 +366,7 @@ export class MapScreen {
     openFile: (target) => this.openInVault(target, true),
     vaultPath: (target) => this.pictures.path(target),
     openPath: (path) => this.vaultPlatform.links.open({ path }, true),
+    out: this.shell.platform.out ?? null,
     putIntoNote: (id) => this.notePictures.putIntoNote(id),
     takeOut: (id) => this.notePictures.takeOut(id),
     notice: (message) => { this.shell.platform.notice(message); },
@@ -415,6 +421,16 @@ export class MapScreen {
     timers: window,
   });
 
+  /** The pictures written in Node titles: picked, and resized by their handles (space/titlepictures.ts). */
+  private readonly titlePictures = new TitlePictures({
+    host: this.host,
+    boxes: () => this.boxes,
+    scale: () => this.scale,
+    mobile: () => this.shell.platform.isPhone,
+    render: () => this.render(),
+    timers: window,
+  });
+
   /** Nodes lifted and dropped: the preview and the move (space/nodedrag.ts). */
   private readonly nodeDrag = new NodeDrag({
     host: this.host,
@@ -452,7 +468,7 @@ export class MapScreen {
     targets: {
       typing: typingIn,
       textBox: (t) => t instanceof HTMLTextAreaElement,
-      inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || backlinkBadgeUnder(t) !== null,
+      inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || this.titlePictures.ownsPress(t) || backlinkBadgeUnder(t) !== null,
       object: (t) => this.objects.tapAt(t),
       link: linkUnder,
       play: playUnder,
@@ -541,6 +557,7 @@ export class MapScreen {
     el.appendChild(this.svg);
 
     // The pointers on the map (space/gestures.ts).
+    this.listen(el, 'pointerdown', (e) => this.titlePictures.pressAnywhere(e), { capture: true });
     this.listen(el, 'pointerdown', (e) => this.gestures.down(e));
     this.listen(el, 'pointermove', (e) => this.gestures.move(e));
     this.listen(el, 'pointerup', (e) => this.gestures.up(e));
@@ -703,6 +720,7 @@ export class MapScreen {
       isSprintBox: (id) => view.sprintBoxes.has(id),
       isCropping: (id) => view.freeFiles.isCropping(id),
       get canShowSprint() { return view.canShowSprint; },
+      get topBarShown() { return !!view.topBar?.shown; },
       liftBottom: this.shell.liftBottom,
       layout: () => this.mapLayout(this.host.doc!.sheets[0].rootTopic),
       pasteFiles: () => this.attachTool?.pasteFromClipboard() ?? Promise.resolve(false),
@@ -720,6 +738,15 @@ export class MapScreen {
       },
       askLarge: (files) => askLargeFiles(this.dialogs, files),
     });
+    // A phone has no bar at the top (its format bar is above the keyboard): none is made.
+    if (!this.shell.platform.isPhone) {
+      this.topBar = new TopBar(host, {
+        editor: () => this.editing.editor,
+        pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+        changed: () => this.updateChrome(),
+      });
+      this.register(() => this.topBar?.destroy());
+    }
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
     });
@@ -1088,7 +1115,8 @@ export class MapScreen {
       const H = this.contentEl.clientHeight;
       r = clipToTop(r, H - cover - 2 * Math.max(20, 0.05 * H));
     }
-    return { rect: r, typing: !!input, below: input ? 64 : cover };
+    // The format bar fixed at the top covers the top of the view the way the typing buttons cover the bottom.
+    return { rect: r, typing: !!input, below: input ? 64 : cover, above: input ? (this.topBar?.height ?? 0) : 0 };
   }
 
   private cancelReveal(): void {
@@ -1219,6 +1247,7 @@ export class MapScreen {
 
   /** Shows, hides, places and enables the bars for the current state. */
   private updateChrome(): void {
+    this.topBar?.update(); // first: the round buttons step aside when it shows
     this.toolbar?.update();
   }
 
@@ -1401,6 +1430,7 @@ export class MapScreen {
     objects: this.objects,
     pinned: () => this.widthDrag.pinned,
     pictures: this.pictures,
+    titlePictures: this.titlePictures,
     probe: (target) => this.probe(target),
     lookAgain: () => this.pictures.missing.clear(),
     showView: () => this.setNoteView(),
@@ -1574,6 +1604,9 @@ export class MapScreen {
     if (this.seenTimer || !this.viewport.touched) return;
     this.seenTimer = window.setTimeout(() => this.keepView(), 500);
   }
+
+  /** The command "Show / hide format toolbar". */
+  toggleTopBar(): void { this.topBar?.toggle(); }
 
   /** Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts). */
   recentre(): void {

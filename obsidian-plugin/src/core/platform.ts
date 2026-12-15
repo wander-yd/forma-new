@@ -91,6 +91,22 @@ export interface Settings {
   save(data: Record<string, unknown>): Promise<void>;
 }
 
+/** What a device can do with a file outside Forma (a file card's menu: Copy file, Show in folder, Open in default app, Share). */
+export interface FileOutCaps { copy: boolean; reveal: boolean; open: boolean; share: boolean }
+
+/** Files out to other apps (attach/fileout.ts says what runs where; src/obsidian/fileout.ts does it). `path` is a vault path. */
+export interface FileOut {
+  caps: FileOutCaps;
+  /** Puts the real file on the system clipboard, so that it pastes into another app as a file. Whether it worked. */
+  copyFile(path: string): Promise<boolean>;
+  /** Shows the file in the system's file manager. */
+  reveal(path: string): Promise<boolean>;
+  /** Opens the file in the app the system has for it. */
+  openDefault(path: string): Promise<boolean>;
+  /** Hands the file to the phone's share sheet. */
+  share(path: string): Promise<'shared' | 'cancelled' | 'unsupported' | 'failed' | 'toobig'>;
+}
+
 /** The part of FormaPlatform that links, pictures and attachments use: the files' contents, the set of files, links. */
 export type VaultPlatform = Pick<FormaPlatform, 'files' | 'vault' | 'links'>;
 

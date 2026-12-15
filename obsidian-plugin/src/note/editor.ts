@@ -190,6 +190,8 @@ export class NoteEditor {
   private lastKey: KeyboardEvent | null = null;
   private linkBox: HTMLElement | null = null;
   private closed = false;
+  /** Who wants to know when the text, the selection or the marks at the caret change (the bar at the top of the space). */
+  private readonly watchers = new Set<() => void>();
   /** A cut is in progress: the text it puts on the clipboard keeps the lines' ids. */
   private cutting = false;
   private readonly onKey: (view: EditorView, e: KeyboardEvent) => boolean;
@@ -217,7 +219,10 @@ export class NoteEditor {
         if (this.closed) return;
         this.view.updateState(this.view.state.apply(tr));
         if (tr.docChanged || tr.selectionSet) this.tableBar.update();
-        if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) this.selectionBar.update();
+        if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) {
+          this.selectionBar.update();
+          for (const f of this.watchers) f();
+        }
         if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) this.host.moved?.();
         if (tr.docChanged) this.host.changed(this.text, !isResize(tr));
       },
@@ -478,6 +483,12 @@ export class NoteEditor {
     this.view.dispatch(tr.scrollIntoView());
   }
 
+  /** [f] runs whenever the text, the selection or the marks at the caret change; the returned call stops it. */
+  watch(f: () => void): () => void {
+    this.watchers.add(f);
+    return () => { this.watchers.delete(f); };
+  }
+
   /** Runs a named key ("Tab", "Shift-Tab", "Enter") as if pressed (the view's scope and buttons). */
   command(name: string): void {
     const cmd = keys[name];
@@ -551,6 +562,7 @@ export class NoteEditor {
   destroy(): void {
     if (this.closed) return;
     this.closed = true;
+    this.watchers.clear();
     this.host.pictureDrag?.(null);
     this.closeLinkBox();
     this.tableBar.dom.remove();

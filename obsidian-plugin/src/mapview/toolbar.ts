@@ -179,9 +179,11 @@ export class Toolbar {
 
     this.undoBtn.disabled = !h.view.canUndo;
     this.redoBtn.disabled = !h.view.canRedo;
-    this.undoBox.style.display = h.view.canUndo || h.view.canRedo ? 'flex' : 'none';
+    // The format bar at the top (desktop, tablet) has undo, redo and search of its own: these round ones step aside.
+    const bar = h.topBarShown;
+    this.undoBox.style.display = !bar && (h.view.canUndo || h.view.canRedo) ? 'flex' : 'none';
     this.backBox.style.display = h.canLinkBack && !typing ? 'flex' : 'none';
-    this.searchBox.style.display = typing || h.pageOpen || (this.host.platform.isPhone && h.view.multiMode) ? 'none' : 'flex';
+    this.searchBox.style.display = bar || typing || h.pageOpen || (this.host.platform.isPhone && h.view.multiMode) ? 'none' : 'flex';
     // A Sprint box is no topic: nothing is added to it, and the topic menu does not open on it (M5).
     const onBox = h.view.selectedIds.some((id) => h.isSprintBox(id));
     this.childBtn.disabled = !h.view.selected || onBox;
