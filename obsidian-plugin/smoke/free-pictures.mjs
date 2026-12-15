@@ -330,4 +330,166 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     same(await m(() => map.pictureView()), null, 'phone: ✕ closes it');
     await page.close();
   });
+
+  // ------------------------------------------------------------------ F4: free file cards
+
+  /** A map with three free file cards (a PDF, a video, a spreadsheet; their files are in the vault) and a missing one, looked at 1:1. */
+  const beginCards = async (mobile) => {
+    const ctx = await open(mobile);
+    const { page, m } = ctx;
+    await m(() => {
+      map.vaultPut('Attachments/Report.pdf', new Array(2048).fill(1));
+      map.vaultPut('Attachments/clip.mp4', new Array(3 * 1024 * 1024).fill(7));
+      map.vaultPut('Attachments/budget.xlsx', new Array(900).fill(2));
+    });
+    const [pdf, vid, xls, gone] = await m(() => map.addPictures([
+      { file: 'Report.pdf', x: 300, y: 80 },
+      { file: 'clip.mp4', x: 300, y: 230 },
+      { file: 'budget.xlsx', x: 300, y: 400 },
+      { file: 'nope.pdf', x: 300, y: 500 },
+    ]));
+    await m(([x, y]) => map.look(x, y, 1), mobile ? [250, -100] : [-100, -200]);
+    await page.waitForTimeout(450);
+    const rect = async (id) => (await m(() => map.freePictures())).find((f) => f.id === id).rect;
+    const mid = async (id) => { const r = await rect(id); return { x: r.x + r.w / 2, y: r.y + r.h / 2 }; };
+    return { ...ctx, pdf, vid, xls, gone, rect, mid, settle: () => page.waitForTimeout(450) };
+  };
+
+  await part('free file cards desktop', async () => {
+    const c = await beginCards(false);
+    const { page, m, pdf, vid, xls, gone, rect, mid, settle } = c;
+    const pic = (id) => m(([i]) => map.pictureOf(i), [id]);
+    const card = async (id) => (await m(() => map.freePictures())).find((f) => f.id === id);
+    const drag = async (from, to, steps = 8) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps });
+      await page.mouse.up();
+      await settle();
+    };
+
+    // Drawn as the card of a note: icon, name, type and size, at the default card size, with the line holding no size.
+    same((await card(pdf)).card, { icon: '📄', name: 'Report.pdf', detail: 'PDF · 2 KB', play: null }, 'a PDF is a card');
+    same((await card(vid)).card, { icon: '🎬', name: 'clip.mp4', detail: 'MP4 · 3 MB', play: 'clip.mp4' }, 'a video is a card that plays');
+    same((await card(xls)).card, { icon: '📎', name: 'budget.xlsx', detail: 'XLSX · 900 B', play: null }, 'any other file is a card');
+    const r0 = await rect(pdf);
+    near(ok, r0.w, 260, 'drawn at the card width'); near(ok, r0.h, 64, '…and height');
+    same((await pic(pdf)).title, '![[Report.pdf]]', 'its line has no size');
+    same((await card(gone)).missing, 'Missing: nope.pdf', 'a file the vault lacks is the gray "Missing" card');
+
+    if (process.env.SMOKE_FREE_CARDS_SHOT) { await m(([v]) => map.selectIds([v]), [vid]); await settle(); await page.screenshot({ path: process.env.SMOKE_FREE_CARDS_SHOT }); await m(() => map.selectIds([])); await settle(); }
+
+    // A click selects it (a PDF has no handles: its size is fixed) and opens nothing; a drag moves it, one undo.
+    const v0 = await m(() => map.viewport());
+    const p1 = await mid(pdf);
+    await page.mouse.click(p1.x, p1.y); await settle();
+    same(await m(() => map.selectedIds()), [pdf], 'a click selects the card');
+    same(await m(() => map.vaultLinks()), [], '…and does not open the file');
+    same(await m(([i]) => map.handleOf(i, 'se'), [pdf]), null, 'a PDF card has no resize handles');
+    same(await m(() => map.viewport()), v0, 'selecting does not move the map');
+    const start = await pic(pdf);
+    await drag(p1, { x: p1.x + 80, y: p1.y + 40 });
+    const moved = await pic(pdf);
+    near(ok, moved.position.x - start.position.x, 80, 'dragged right by the pointer'); near(ok, moved.position.y - start.position.y, 40, '…and down');
+    same(moved.title, start.title, 'the line is the same');
+    await m(() => map.undo()); await settle();
+    same(await pic(pdf), start, 'one undo puts it back');
+
+    // A double click opens a PDF or other file in Obsidian (not the full-screen picture view); the card stays selected.
+    const p2 = await mid(pdf);
+    await page.mouse.dblclick(p2.x, p2.y); await settle();
+    same(await m(() => map.vaultLinks()), ['Report.pdf'], 'a double click on a PDF card opens the file');
+    same(await m(() => map.pictureView()), null, '…not the picture view');
+    same(await m(() => map.selectedIds()), [pdf], '…and the card stays selected');
+    const px = await mid(xls);
+    await page.mouse.dblclick(px.x, px.y); await settle();
+    same((await m(() => map.vaultLinks())).at(-1), 'budget.xlsx', 'a double click on another file opens it too');
+
+    // Right-click: the picture's menu with Open in Obsidian, and no Reset size for a card that cannot be resized.
+    await page.mouse.move(p2.x, p2.y, { steps: 2 });
+    await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+    await m(([x, y]) => map.contextMenu(x, y), [p2.x, p2.y]);
+    same((await m(() => map.menu())).map((i) => (i === '---' ? i : i.title)), ['Cut', 'Copy', 'Duplicate', '---', 'Delete', '---', 'Open in Obsidian'], "a PDF card's menu: no Reset size, no Status");
+    await m(() => map.pick(['Open in Obsidian'])); await settle();
+    same((await m(() => map.vaultLinks())).at(-1), 'Report.pdf', '…Open in Obsidian opens the file');
+
+    // Text pasted with a card selected goes where it goes on empty space: a note, never a child of the card.
+    await m(([a]) => map.selectIds([a]), [pdf]);
+    await m(() => map.setClipboard('some words')); await m(() => map.focus());
+    const notesWas = (await m(() => map.noteIds())).length;
+    await m(() => map.key('Mod', 'V')); await page.waitForTimeout(300); await settle();
+    same((await m(() => map.noteIds())).length, notesWas + 1, 'text pasted with a card selected makes a note');
+    same((await pic(pdf)).title, '![[Report.pdf]]', '…and the card is still a card (no child)');
+    same((await card(pdf)).card?.name, 'Report.pdf', '…drawn as a card');
+    await m(() => map.undo()); await settle();
+
+    // A video: a double click plays it over its card, 16:9, as wide as the card; the player follows the map; Escape closes it.
+    const pv = await mid(vid);
+    await page.mouse.dblclick(pv.x, pv.y); await settle();
+    let pl = await m(() => map.player());
+    ok(pl && pl.kind === 'video', `a double click on a video card opens the player (${JSON.stringify(pl)})`);
+    const vr = await rect(vid);
+    ok(pl && Math.abs(pl.x - vr.x) < 3 && Math.abs(pl.y - vr.y) < 3 && Math.abs(pl.w - vr.w) < 3, 'the player sits on the card');
+    ok(pl && Math.abs((pl.w * 9) / 16 - pl.h) < 2, `…16:9 (${pl?.w} x ${pl?.h})`);
+    await m(() => map.look(-60, -150, 1)); await settle();
+    pl = await m(() => map.player());
+    const vr2 = await rect(vid);
+    ok(pl && Math.abs(pl.x - vr2.x) < 3 && Math.abs(pl.y - vr2.y) < 3, 'the map moved and the player stayed on its card');
+    await page.keyboard.press('Escape'); await settle();
+    same(await m(() => map.player()), null, 'Escape closes the player');
+    same(await m(() => map.mediaElements()), 0, '…and nothing is left playing');
+
+    // A video card can be resized by its corner: the card keeps its shape and the player is as wide as the card.
+    await m(([v]) => map.selectIds([v]), [vid]); await settle();
+    const se = await m(([i]) => map.handleOf(i, 'se'), [vid]);
+    ok(se !== null, 'a video card has corner handles');
+    const startV = await pic(vid);
+    await drag(se, { x: se.x + 260, y: se.y }, 6);
+    same((await pic(vid)).title, '![[clip.mp4|520x128]]', 'dragging the corner 260 wider makes the card 520 x 128');
+    same((await pic(vid)).position, startV.position, '…its top-left corner stays');
+    near(ok, (await rect(vid)).w, 520, 'drawn 520 wide');
+    await m(() => map.undo()); await settle();
+    same(await pic(vid), startV, 'one undo takes the size back');
+    const se2 = await m(([i]) => map.handleOf(i, 'se'), [vid]);
+    await drag(se2, { x: se2.x - 400, y: se2.y }, 6);
+    same((await pic(vid)).title, '![[clip.mp4|210x52]]', 'dragged far smaller it stops at 210 wide');
+    await m(() => map.undo()); await settle();
+
+    // Reset size of a resized video card; saving and reopening keeps the cards.
+    await drag(se2, { x: se2.x + 100, y: se2.y }, 4);
+    const pm = await mid(vid);
+    await page.mouse.move(pm.x, pm.y, { steps: 2 });
+    await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+    await m(([x, y]) => map.contextMenu(x, y), [pm.x, pm.y]);
+    await m(() => map.pick(['Reset size'])); await settle();
+    same((await pic(vid)).title, '![[clip.mp4|260x64]]', 'Reset size gives the default card again');
+    await m(() => map.timeOpen()); await settle();
+    same((await card(pdf)).card?.name, 'Report.pdf', 'reopened, the cards are there');
+    await page.close();
+  });
+
+  await part('free file cards phone', async () => {
+    const c = await beginCards(true);
+    const { page, m, pdf, vid, rect, mid, settle } = c;
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+
+    // A tap selects a card (nothing opens); the second tap opens a PDF in Obsidian.
+    await tap(await mid(pdf));
+    same(await m(() => map.selectedIds()), [pdf], 'phone: a tap selects the PDF card');
+    same(await m(() => map.vaultLinks()), [], 'phone: …and opens nothing');
+    same(await m(([i]) => map.handleOf(i, 'e'), [pdf]), null, 'phone: a PDF card has no round handle');
+    await tap(await mid(pdf));
+    same(await m(() => map.vaultLinks()), ['Report.pdf'], 'phone: a second tap opens the file');
+
+    // A video card: a round handle with a 44 px touch area, and the second tap plays it.
+    await tap(await mid(vid));
+    const h = await m(([i]) => map.handleOf(i, 'e'), [vid]);
+    ok(h !== null && h.w >= 43, `phone: a video card has a round handle with a 44 px touch area (${h?.w})`);
+    await tap(await mid(vid));
+    const pl = await m(() => map.player());
+    ok(pl && pl.kind === 'video', 'phone: a second tap plays the video over its card');
+    const r = await rect(vid);
+    ok(pl && Math.abs(pl.x - r.x) < 3 && Math.abs(pl.w - r.w) < 3, 'phone: …on the card');
+    await page.close();
+  });
 }

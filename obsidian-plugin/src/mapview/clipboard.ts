@@ -5,7 +5,7 @@ import { Notice, setIcon } from 'obsidian';
 import { placeClear } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
-import { freePicture } from '../attach/free';
+import { freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import {
   Clip, PasteMode, TextPasteMode, clipSourceText, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
@@ -56,7 +56,8 @@ export class PasteTool {
   }
 
   private onKeyDown(e: KeyboardEvent): void {
-    if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
+    const t = e.target as Node | null; // instanceOf, not instanceof: a node of a pop-out window has that window's own classes
+    if (t && (t.instanceOf(HTMLTextAreaElement) || t.instanceOf(HTMLInputElement) || (t.instanceOf(HTMLElement) && t.isContentEditable))) return;
     this.ctrl.down(e.key, e.repeat);
     const c = this.chip;
     if (!c?.panel) return;
@@ -82,10 +83,10 @@ export class PasteTool {
   private async paste(split = false, mode?: TextPasteMode): Promise<void> {
     const h = this.host;
     if (!h.view.doc) return;
-    // A free picture takes nothing into it (no child Nodes): with it selected, a paste goes where a paste on empty space does.
+    // A free picture or file card takes nothing into it (no child Nodes): with it selected, a paste goes where a paste on empty space does.
     const sel = h.view.selected;
     const top = h.view.doc.sheets[0].rootTopic;
-    const id = sel && freePicture(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) ? null : sel;
+    const id = sel && freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) ? null : sel;
     // Text from other apps: a tree under the selected topic, or on empty
     // space one floating note (OneNote-style), to turn into a map later.
     const read = await h.view.clipboard.read();
@@ -162,8 +163,8 @@ export class PasteTool {
     el.appendChild(b);
     this.chip = { el, id, text, mode, at, panel: null, clip: own, own: own !== null };
     // The keys (Ctrl, a letter) go to the map, wherever the paste was asked from.
-    const active = document.activeElement;
-    if (!(active instanceof HTMLTextAreaElement) && !(active instanceof HTMLInputElement) && !(active instanceof HTMLElement && active.isContentEditable)) this.host.contentEl.focus({ preventScroll: true });
+    const active = activeDocument.activeElement;
+    if (!(active?.instanceOf(HTMLTextAreaElement)) && !(active?.instanceOf(HTMLInputElement)) && !(active?.instanceOf(HTMLElement) && active.isContentEditable)) this.host.contentEl.focus({ preventScroll: true });
     this.placeChip();
   }
 

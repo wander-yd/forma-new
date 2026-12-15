@@ -59,7 +59,7 @@ async function openAt(app: App, path: string, id: string): Promise<void> {
     await app.workspace.getLeaf('tab').openFile(file);
     v = openView(app, path);
   } else {
-    app.workspace.revealLeaf(v.leaf);
+    await app.workspace.revealLeaf(v.leaf);
   }
   // The file loads after the tab opens: try again briefly until the map is there.
   for (let i = 0; i < 20 && v && !v.showTopic(id); i++) await new Promise((r) => window.setTimeout(r, 100));

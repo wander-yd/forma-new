@@ -91,7 +91,7 @@ export class BoardDrag {
     if (this.ghost) this.marks.ended?.();
     this.ghost?.remove();
     this.ghost = undefined;
-    cancelAnimationFrame(this.frame);
+    window.cancelAnimationFrame(this.frame);
     this.clearTarget();
   }
 
@@ -112,7 +112,7 @@ export class BoardDrag {
       ghost.textContent = p.card.querySelector(this.marks.title)?.textContent ?? '';
       this.ghost = this.pane.appendChild(ghost);
       p.card.classList.add(this.marks.prefix + '-dragging');
-      if (this.marks.edgeScroll) this.frame = requestAnimationFrame(() => this.scroll());
+      if (this.marks.edgeScroll) this.frame = window.requestAnimationFrame(() => this.scroll());
     }
     this.ghost.style.transform = 'translate(' + (this.x + 12) + 'px,' + (this.y + 12) + 'px)';
     const dest = this.target(this.x, this.y);
@@ -138,7 +138,7 @@ export class BoardDrag {
       this.pane.scrollBy(dx, dy);
       this.target(this.x, this.y);
     }
-    this.frame = requestAnimationFrame(() => this.scroll());
+    this.frame = window.requestAnimationFrame(() => this.scroll());
   }
 
   /** Would a card let go at ([x], [y]), on no cell, leave its board? */

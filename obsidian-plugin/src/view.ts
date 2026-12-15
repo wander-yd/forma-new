@@ -9,7 +9,7 @@ import { MAP_EXTENSIONS, readMap, writeMap } from './forma';
 import { SaveQueue } from './core/files';
 import { ObsidianFiles } from './obsidian/files';
 import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
-import { canTurnIntoBoard, keptProgress, lineStatuses, noteText, splitBoard, turnIntoBoard } from './note';
+import { canTurnIntoBoard, keptProgress, lineStatuses, splitBoard, turnIntoBoard } from './note';
 import { type Status, canBeBoard, today } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { placeClear } from './placement';
@@ -29,6 +29,7 @@ import { PasteTool } from './mapview/clipboard';
 import { AttachTool } from './mapview/attachtool';
 import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
+import { isCard } from './attach/card';
 import { ObsidianAttachHost } from './obsidian/attach';
 import { askLargeFiles } from './ui/largefiles';
 import { VaultPictures } from './obsidian/pictures';
@@ -42,7 +43,6 @@ import { Measuring } from './space/measure';
 import { BRANCH_COLOURS, MapRender, SVG_NS } from './space/render';
 import { CornerPins } from './space/pins';
 import { Editing } from './space/editing';
-import { font } from './space/font';
 import { Gestures } from './space/gestures';
 import { NodeDrag } from './space/nodedrag';
 import { WidthDrag } from './space/widthdrag';
@@ -86,6 +86,7 @@ export class XmindView extends FileView {
   private readonly viewport = new Viewport({
     size: () => ({ w: this.contentEl.clientWidth, h: this.contentEl.clientHeight }),
     apply: () => this.applyTransform(),
+    timers: { later: (f, ms) => window.setTimeout(f, ms), cancel: (id) => window.clearTimeout(id) },
   });
   private get tx(): number { return this.viewport.tx; }
   private get ty(): number { return this.viewport.ty; }
@@ -170,7 +171,7 @@ export class XmindView extends FileView {
     host: this.host,
     viewport: this.viewport,
     container: this.contentEl,
-    page: document,
+    page: this.contentEl.ownerDocument,
     svg: () => this.svg,
     mobile: () => Platform.isMobile,
     typeInPage: (id) => this.typeInNotePage(id),
@@ -252,6 +253,8 @@ export class XmindView extends FileView {
     mobile: () => Platform.isMobile,
     learned: (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); },
     show: (src, alt) => this.viewer.open(src, alt),
+    play: (card) => this.players.open(card),
+    openFile: (target) => this.openInVault(target, true),
     notice: (message) => { new Notice(message); },
     now: () => Date.now(),
   });
@@ -368,7 +371,7 @@ export class XmindView extends FileView {
     el.style.overflow = 'hidden';
     el.style.touchAction = 'none'; // we handle pan / pinch ourselves
     el.style.padding = '0';
-    this.svg = document.createElementNS(SVG_NS, 'svg');
+    this.svg = this.contentEl.ownerDocument.createElementNS(SVG_NS, 'svg');
     this.svg.style.width = '100%';
     this.svg.style.height = '100%';
     this.svg.style.display = 'block';
@@ -376,7 +379,7 @@ export class XmindView extends FileView {
     // own drag and drop, which cancels the press (seen with the box selection).
     this.svg.style.userSelect = 'none';
     this.svg.style.webkitUserSelect = 'none';
-    this.world = document.createElementNS(SVG_NS, 'g');
+    this.world = this.contentEl.ownerDocument.createElementNS(SVG_NS, 'g');
     this.svg.appendChild(this.world);
     el.appendChild(this.svg);
 
@@ -416,7 +419,7 @@ export class XmindView extends FileView {
     ];
     for (const [key, run] of topicKeys) {
       this.scope.register(['Mod'], key, () => {
-        if (this.host.finishEditing || !this.host.doc || typingIn(document.activeElement)) return true;
+        if (this.host.finishEditing || !this.host.doc || typingIn(this.contentEl.ownerDocument.activeElement)) return true;
         // A Sprint box is not copied, cut, duplicated or pasted into (one box per Sprint): the rest of the selection is.
         if (['C', 'X', 'D', 'V'].includes(key) && this.host.selectedIds.some((id) => this.sprintBoxes.has(id))) {
           this.host.selectedIds = this.host.selectedIds.filter((id) => !this.sprintBoxes.has(id));
@@ -971,7 +974,7 @@ export class XmindView extends FileView {
       this.host.finishEditing?.(true);
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       this.render();
-      entries = pictureMenu(this.host.selectedIds, box.id);
+      entries = pictureMenu(this.host.selectedIds, box.id, this.freeFiles.resizable(box.id));
     } else if (box) {
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       // A Sprint box is not cut, copied, duplicated or moved by a Node's menu: the menu acts on the Nodes.
@@ -994,8 +997,10 @@ export class XmindView extends FileView {
     if (key === 'reset-size') { void this.freeFiles.resetSize(id); return; }
     const target = this.freeFiles.targetOf(id);
     const file = target ? this.pictures.file(target) : null;
-    if (!file) { new Notice('Forma: the picture is not in the vault.'); return; }
-    void this.app.workspace.getLeaf('tab').openFile(file);
+    if (!target || !file) { new Notice('Forma: the file is not in the vault.'); return; }
+    // A picture or PDF opens as a file; any other (a document, a video Obsidian cannot play) as Obsidian's own link does.
+    if (isCard(target)) this.openInVault(target, true);
+    else void this.app.workspace.getLeaf('tab').openFile(file);
   }
 
   /**
@@ -1168,7 +1173,7 @@ export class XmindView extends FileView {
     parts: { statusBadge, refBadge, priorityBadge, pinBadge },
     pins: this.pins,
     editing: () => this.editing,
-    page: document,
+    page: this.contentEl.ownerDocument,
     world: () => this.world,
     viewRect: () => this.svg.getBoundingClientRect(),
     mobile: () => Platform.isMobile,
