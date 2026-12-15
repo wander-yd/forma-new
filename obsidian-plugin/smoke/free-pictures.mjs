@@ -215,6 +215,10 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(([a]) => map.selectIds([a]), [one]);
     await m(() => map.focus());
     await m(() => map.key('Mod', 'C')); await page.waitForTimeout(200);
+    // Other apps get the picture itself (HTML with the file inside), and the link as text.
+    const copiedHtml = await m(() => map.clipboardHtml());
+    ok(/<img src="data:image\/png;base64,[A-Za-z0-9+/=]{20,}"/.test(copiedHtml), 'Copy puts the picture itself on the clipboard (HTML with an image)');
+    same(await m(() => map.clipboard()), '![[pic.png|200x100]]', '…and the link as the plain text');
     await page.mouse.click(1100, 60); await settle();
     await m(() => map.key('Mod', 'V')); await page.waitForTimeout(300); await settle();
     const all = await m(() => map.freePictures());

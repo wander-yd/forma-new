@@ -6,7 +6,8 @@
 // apps do not have). The outer element carries data-forma, so a paste back into Forma takes the exact Markdown text
 // instead (pasted.ts).
 
-import { baseName } from '../attach/embed';
+import { baseName, fileKind } from '../attach/embed';
+import type { ClipPictures } from '../attach/clippicture';
 import { Block, Mark, Run, headFor, numberItems } from './markdown';
 import { isPlainNumber } from './levels';
 import { ORDERED, Style } from './source';
@@ -50,8 +51,11 @@ function table(b: Extract<Block, { type: 'table' }>): string {
   return `<table style="border-collapse:collapse">${rows.join('')}</table>`;
 }
 
-/** The note's blocks (markdown.ts) as HTML, inside one element marked data-forma. */
-export function blocksToHtml(blocks: Block[]): string {
+/**
+ * The note's blocks (markdown.ts) as HTML, inside one element marked data-forma. With [pictures] a picture embed becomes
+ * the picture itself (an <img> with the file inside), so it travels to the other app; one it cannot read stays a name.
+ */
+export function blocksToHtml(blocks: Block[], pictures?: ClipPictures): string {
   const nums = numberItems(blocks);
   let out = '';
   // The open lists, outermost first; each has an open <li>.
@@ -64,7 +68,7 @@ export function blocksToHtml(blocks: Block[]): string {
       // An indented paragraph under a list item stays inside it, so the list goes on nested after it.
       const inItem = b.type === 'paragraph' && b.depth > 0 && lists.length > 0;
       closeTo(inItem ? Math.min(b.depth, lists.length) : 0);
-      out += inItem ? `<p style="margin-left:${b.depth * 24}px">${inline(b.content)}</p>` : block(b);
+      out += inItem ? `<p style="margin-left:${b.depth * 24}px">${inline(b.content)}</p>` : block(b, pictures);
       return;
     }
     const depth = Math.min(b.depth, lists.length);
@@ -85,13 +89,18 @@ export function blocksToHtml(blocks: Block[]): string {
   return `<div data-forma="1">${out}</div>`;
 }
 
-function block(b: Block): string {
+function block(b: Block, pictures?: ClipPictures): string {
   switch (b.type) {
     case 'blank': return '<p>&nbsp;</p>';
     case 'paragraph': return b.depth > 0 ? `<p style="margin-left:${b.depth * 24}px">${inline(b.content)}</p>` : `<p>${inline(b.content)}</p>`;
     case 'heading': return `<h${b.level}>${inline(b.content)}</h${b.level}>`;
     case 'code': return `<pre><code>${esc(b.text)}</code></pre>`;
-    case 'embed': return `<p>📎 ${esc(b.alias ?? baseName(b.target))}</p>`;
+    case 'embed': {
+      const pic = pictures && fileKind(b.target) === 'image' ? pictures(b.target) : null;
+      if (!pic) return `<p>📎 ${esc(b.alias ?? baseName(b.target))}</p>`;
+      const size = (b.width ? ` width="${b.width}"` : '') + (b.width && b.height ? ` height="${b.height}"` : '');
+      return `<p${b.depth > 0 ? ` style="margin-left:${b.depth * 24}px"` : ''}><img src="${attr(pic.src)}" alt="${attr(b.alias ?? baseName(b.target))}"${size}></p>`;
+    }
     case 'table': return table(b);
     case 'item': return ''; // lists are built by blocksToHtml
   }

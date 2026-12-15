@@ -40,6 +40,7 @@ import { attachHost } from './vault/attachhost';
 import type { Dialogs, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
 import { askLargeFiles } from './ui/largefiles';
 import { plainDialogs } from './ui/dialogs';
+import { type ClipPicture, dataUrl, imageMime, pictureFits } from './attach/clippicture';
 import { VaultPictures } from './vault/pictures';
 import { PlayerLayer } from './mapview/playerlayer';
 import { pickBranch } from './mapview/branchpicker';
@@ -162,6 +163,7 @@ export class MapScreen {
   private sprintReturn: Pan | null = null;
   private readonly host = new ViewHost({
     filePath: () => this.shell.file()?.path ?? null,
+    readPicture: (target) => this.readPicture(target),
     newSprint: (pin, here) => this.sprintBoxes.askNew(pin, here),
     cancelReveal: () => this.cancelReveal(),
     render: () => this.render(),
@@ -1307,6 +1309,17 @@ export class MapScreen {
   }
 
   /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
+  /** The picture file [target] names, read for the clipboard; null when it is not a picture, is missing, or is too big. */
+  private async readPicture(target: string): Promise<ClipPicture | null> {
+    const mime = imageMime(target);
+    const path = mime ? this.pictures.path(target) : null;
+    if (!mime || !path) return null;
+    const file = this.vaultPlatform.vault.get(path);
+    if (!file || !pictureFits(file.size)) return null;
+    const bytes = await this.vaultPlatform.files.readBytes(path);
+    return pictureFits(bytes.length) ? { src: dataUrl(bytes, mime), mime, bytes } : null;
+  }
+
   private makeNotePage(): NotePage {
     const note = (id: string): Box | undefined => this.boxes.find((b) => b.id === id && b.noteLines);
     const editing = (): Editing => this.editing;

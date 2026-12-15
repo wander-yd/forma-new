@@ -1,6 +1,7 @@
 // One host per view of a file, shared by its presentation modes. No SVG, hit testing or viewport state here.
 // The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
 // of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
+import type { ClipPicture } from './attach/clippicture';
 import { type XmindDoc, type RawSheet, type RawTopic, findTopic } from './xmind';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
@@ -104,6 +105,8 @@ export interface ViewEffects {
   notice(message: string): void;
   /** The open file's path in the vault (Copy link writes it into the link); none for a file not saved yet. */
   filePath?(): string | null;
+  /** The picture file a link names, read for the clipboard (a copied picture carries the picture, not only its link); null when it cannot be read. */
+  readPicture?(target: string): Promise<ClipPicture | null>;
   /** Opens the New Sprint window (src/obsidian/sprintmodal.ts); [pin] pins the selection to the Sprint it makes; [here]: its box goes where the right-click was. */
   newSprint?(pin: boolean, here?: boolean): void;
 }
@@ -136,7 +139,7 @@ export class ViewHost implements StoreView {
 
   constructor(private readonly effects: ViewEffects) {
     this.bus.on('command', (c) => this.run(c));
-    this.clipboard = new ViewClipboard(this, effects.notice, () => effects.filePath?.() ?? null);
+    this.clipboard = new ViewClipboard(this, effects.notice, () => effects.filePath?.() ?? null, effects.readPicture);
   }
 
   /** The open file's path in the vault, or null for a file not saved yet. */

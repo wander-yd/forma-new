@@ -1,6 +1,7 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
-import { clipHtml, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import { type Clip, clipHtml, clipPictureTargets, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import type { ClipPicture } from './attach/clippicture';
 import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './note/pasted';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
@@ -17,15 +18,28 @@ const clipboard = new TopicClipboard();
 
 const DEFAULT_KEY = 'forma-paste-default';
 
-/** Puts [text] on the system clipboard, and [html] beside it when there is any (a note, formatted for other apps). */
-async function writeClipboard(text: string, html: string | null = null): Promise<void> {
+/**
+ * Puts [text] on the system clipboard, and [html] beside it when there is any (a note, formatted for other apps).
+ * [image] is the picture itself when the copy is one PNG (the clipboard takes only PNG as an image): apps that paste
+ * pictures and not HTML (chat, Paint) get it.
+ */
+async function writeClipboard(text: string, html: string | null = null, image: Uint8Array | null = null): Promise<void> {
   try {
     if (html !== null && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-      await navigator.clipboard.write([new ClipboardItem({
+      const types: Record<string, Blob> = {
         'text/plain': new Blob([text], { type: 'text/plain' }),
         'text/html': new Blob([html], { type: 'text/html' }),
-      })]);
-      return;
+      };
+      if (image) types['image/png'] = new Blob([new Uint8Array(image)], { type: 'image/png' });
+      try {
+        await navigator.clipboard.write([new ClipboardItem(types)]);
+        return;
+      } catch (e) {
+        if (!image) throw e;
+        delete types['image/png']; // a clipboard that refuses the picture still takes the text and HTML
+        await navigator.clipboard.write([new ClipboardItem(types)]);
+        return;
+      }
     }
   } catch {
     // No rich clipboard here (some phones): the text alone below.
@@ -85,7 +99,12 @@ async function readClipboard(): Promise<Pasted> {
 }
 
 export class ViewClipboard {
-  constructor(private readonly host: ViewHost, private readonly notice: (message: string) => void, private readonly filePath: () => string | null = () => null) {
+  constructor(
+    private readonly host: ViewHost,
+    private readonly notice: (message: string) => void,
+    private readonly filePath: () => string | null = () => null,
+    private readonly readPicture?: (target: string) => Promise<ClipPicture | null>,
+  ) {
     host.bus.on('command', (c) => {
       switch (c.do) {
         case 'copy': void this.copy(); break;
@@ -104,8 +123,33 @@ export class ViewClipboard {
     if (!selected || !doc) return;
     const clip = copyTopics(doc.sheets[0], selectedIds);
     if (clip.topics.length === 0) return;
-    await writeClipboard(clipboard.put(clip), clipHtml(clip));
+    const text = clipboard.put(clip);
+    const rich = await this.richCopy(clip);
+    await writeClipboard(text, rich.html, rich.image);
     this.notice('Copied');
+  }
+
+  /**
+   * What other apps get besides the text: the HTML (formatted notes, and the pictures of the copy as images, read from
+   * their files) and, when the copy is one PNG picture, that picture as an image.
+   */
+  private async richCopy(clip: Clip): Promise<{ html: string | null; image: Uint8Array | null }> {
+    const targets = this.readPicture ? clipPictureTargets(clip) : [];
+    const read = this.readPicture;
+    const got = new Map<string, ClipPicture>();
+    if (read && targets.length > 0) {
+      await Promise.all(targets.map(async (t) => {
+        try {
+          const p = await read(t);
+          if (p) got.set(t, p);
+        } catch {
+          // A picture that cannot be read stays a name in the HTML.
+        }
+      }));
+    }
+    const html = clipHtml(clip, got.size > 0 ? (t) => got.get(t) ?? null : undefined);
+    const only = targets.length === 1 ? got.get(targets[0]) : undefined;
+    return { html, image: only && only.mime === 'image/png' ? only.bytes : null };
   }
 
   /** A link to the selected note box or node, as text: pasted into a note it becomes a link (Obsidian reads it too). */
@@ -174,17 +218,20 @@ export class ViewClipboard {
     const ids = topLevel(doc.sheets[0].rootTopic, h.selectedIds); // never the root
     if (ids.length === 0) return;
     let text = '';
-    let html: string | null = null;
+    let copied: Clip | null = null;
     h.change(() => {
       const root = doc.sheets[0].rootTopic;
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
       const clip = cut(doc.sheets[0], ids);
       if (clip.topics.length === 0) return null;
       text = clipboard.put(clip);
-      html = clipHtml(clip);
+      copied = clip;
       return next;
     });
-    if (text) await writeClipboard(text, html);
+    if (text && copied) {
+      const rich = await this.richCopy(copied);
+      await writeClipboard(text, rich.html, rich.image);
+    }
   }
 
   read(): Promise<Pasted> { return readClipboard(); }

@@ -1,6 +1,7 @@
 {
   "files": [
     "src/attach/card.ts",
+    "src/attach/clippicture.ts",
     "src/attach/embed.ts",
     "src/attach/free.ts",
     "src/attach/imagesize.ts",

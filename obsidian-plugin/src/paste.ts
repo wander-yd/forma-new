@@ -20,9 +20,12 @@ import { clone } from './core/ids';
 import { newId, parentOf, siblingsOf } from './edit';
 import { SRC_KEY, isNoteAt, isNoteBox, noteText, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
 import { centreFor, cornerOf } from './layout';
-import { readMarkdown } from './note/markdown';
+import { type Block, readMarkdown } from './note/markdown';
 import { remapKept } from './note/keep';
 import { blocksToHtml } from './note/tohtml';
+import type { ClipPictures } from './attach/clippicture';
+import { pictureTargetsIn } from './attach/clippicture';
+import { parseEmbedLine } from './note/syntax/embed';
 import { stripLineIds } from './note/syntax/lineid';
 import { FILE_KEY, hasFileKey, pictureLine } from './attach/free';
 
@@ -318,14 +321,38 @@ export function clipToText(clip: Clip): string {
   return parts.join('\n\n\n');
 }
 
-/** Clipboard HTML for other apps when the copy is notes (formatted: lists, tables, bold); null for branches (text only). */
-export function clipHtml(clip: Clip): string | null {
-  if (clip.topics.length === 0 || !clip.topics.every((t) => clipNote(clip, t))) return null;
+/** The picture files the copy [clip] shows: whole-line picture embeds in its notes and in the titles of its other Nodes (a free picture is one). */
+export function clipPictureTargets(clip: Clip): string[] {
+  const lines: string[] = [];
+  for (const t of clip.topics) {
+    if (clipNote(clip, t)) { lines.push(...noteText(t).split('\n')); continue; }
+    for (const d of walk(t)) lines.push(d.title ?? '');
+  }
+  return pictureTargetsIn(lines);
+}
+
+/** A branch as blocks: a line per Node, children indented; a Node that is only a picture embed is an embed block. */
+function branchBlocks(t: RawTopic, depth = 0): Block[] {
+  const title = (t.title ?? '').replace(/\n/g, ' ');
+  const e = parseEmbedLine(title);
+  const own: Block = e ? { type: 'embed', depth, ...e } : { type: 'paragraph', depth, content: [{ text: title }] };
+  return [own, ...attached(t).flatMap((c) => branchBlocks(c, depth + 1))];
+}
+
+/**
+ * Clipboard HTML for other apps when the copy is notes (formatted: lists, tables, bold); null for branches (text only).
+ * With [pictures] the pictures go in it (as images), and a copy that has any is HTML whatever it is made of: a free
+ * picture Node, a note with a picture, a branch with a picture child.
+ */
+export function clipHtml(clip: Clip, pictures?: ClipPictures): string | null {
+  if (clip.topics.length === 0) return null;
+  const notes = clip.topics.every((t) => clipNote(clip, t));
+  if (!notes && !(pictures && clipPictureTargets(clip).length > 0)) return null;
   const blocks = clip.topics.flatMap((t, i) => [
     ...(i > 0 ? [{ type: 'blank' as const }, { type: 'blank' as const }] : []),
-    ...readMarkdown(noteText(t)).blocks,
+    ...(clipNote(clip, t) ? readMarkdown(noteText(t)).blocks : branchBlocks(t)),
   ]);
-  return blocksToHtml(blocks);
+  return blocksToHtml(blocks, pictures);
 }
 
 /**
