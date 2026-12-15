@@ -46,7 +46,7 @@ Run everything from `obsidian-plugin/`. Node 22.
 
 CI (`.github/workflows/check.yml`) runs type check, `npm test`, the cache check and smoke on every push that touches `obsidian-plugin/`. Roughly 2 minutes.
 
-**Release:** change `version` in **both** `obsidian-plugin/manifest.json` and the root `manifest.json` (they must match, or the release job fails), and keep `obsidian-plugin/package.json` in step. When that lands on `main`, `.github/workflows/release.yml` runs smoke and build, then publishes a GitHub release named by the version. BRAT picks it up. Current version is in `obsidian-plugin/manifest.json`.
+**Release (done by the release thread, see rule 6):** change `version` in **both** `obsidian-plugin/manifest.json` and the root `manifest.json` (they must match, or the release job fails), and keep `obsidian-plugin/package.json` in step. When that lands on `main`, `.github/workflows/release.yml` runs smoke and build, then publishes a GitHub release named by the version. BRAT picks it up. Current version is in `obsidian-plugin/manifest.json`.
 
 ## Code map
 
