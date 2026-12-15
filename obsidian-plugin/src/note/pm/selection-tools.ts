@@ -81,13 +81,18 @@ export function highlightButton(colour: Fill): Command {
 /** Ctrl+Alt+H: the colour used last (yellow before any), as the button does. */
 export const highlightLast: Command = (state, dispatch, view) => highlightButton(lastHighlight() ?? 'yellow')(state, dispatch, view);
 
-/** The palette colour all the selected words share ('yellow' for the plain highlight), null for none, several, or a pasted colour. */
-export function highlightColourAt(state: EditorState): Fill | null {
+/** The highlight all the selected words share, as the note keeps it: a palette name ('yellow' for the plain highlight) or a pasted "#rrggbb"; null for none or several. */
+export function highlightValueAt(state: EditorState): string | null {
   const found = highlightsOf(state);
   if (!found.length || found.some((m) => m === undefined)) return null;
   const first = (found[0]!.attrs.hl as string | null) ?? 'yellow';
-  if (!found.every((m) => ((m!.attrs.hl as string | null) ?? 'yellow') === first)) return null;
-  return isFill(first) ? first : null;
+  return found.every((m) => ((m!.attrs.hl as string | null) ?? 'yellow') === first) ? first : null;
+}
+
+/** The palette colour all the selected words share ('yellow' for the plain highlight), null for none, several, or a pasted colour. */
+export function highlightColourAt(state: EditorState): Fill | null {
+  const v = highlightValueAt(state);
+  return v !== null && isFill(v) ? v : null;
 }
 
 /** The marks "Clear formatting" takes off: not links, which are not formatting. */

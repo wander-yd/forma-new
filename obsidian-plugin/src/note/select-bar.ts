@@ -7,10 +7,10 @@
 import { closeHistory } from 'prosemirror-history';
 import { toggleMark } from 'prosemirror-commands';
 import { EditorView } from 'prosemirror-view';
-import { FILLS, Fill, fillLabel } from './fill';
+import { FILLS, Fill, fillLabel, isFill } from './fill';
 import { FORMAT_BUTTONS, formatAt, markAt } from './pm/format';
 import { marks } from './pm/schema';
-import { barWanted, clearFormat, highlightButton, highlightColourAt, lastHighlight, rememberHighlight, setHighlight } from './pm/selection-tools';
+import { barWanted, clearFormat, highlightButton, highlightColourAt, highlightValueAt, lastHighlight, rememberHighlight, setHighlight } from './pm/selection-tools';
 import { barPosition, Rect } from './barplace';
 
 const TIP_MORE = 'Highlight colours';
@@ -22,6 +22,9 @@ export class SelectionBar {
   private dragging = false;
   /** Tab just moved the caret (into a table cell, which selects the cell's words): not a choice of words, no bar until something else is done. */
   private afterTab = false;
+  /** The selection the bar was last drawn for. */
+  private shownFrom = -1;
+  private shownTo = -1;
   private lit: { el: HTMLButtonElement; on: () => boolean }[] = [];
   private swatch: HTMLElement;
   private more: HTMLButtonElement;
@@ -98,7 +101,12 @@ export class SelectionBar {
       this.update();
     });
     // A selection made with the keyboard shows the bar at once; a mouse press that never came back up does not hold it.
-    view.dom.addEventListener('keydown', (e) => { this.dragging = false; this.afterTab = e.key === 'Tab'; }, true); // before the editor's own key handling
+    // (A bare Shift or Ctrl pressed during a drag is not the end of it.)
+    view.dom.addEventListener('keydown', (e) => {
+      if (/^(Shift|Control|Alt|Meta)$/.test(e.key)) return;
+      this.dragging = false;
+      this.afterTab = e.key === 'Tab';
+    }, true); // before the editor's own key handling
     doc.addEventListener('pointerup', this.up, true);
     doc.addEventListener('pointercancel', this.up, true);
   }
@@ -161,7 +169,7 @@ export class SelectionBar {
   /** The pane the bar lives in (the map's), set by the map each time the note is placed. */
   place(host: HTMLElement): void {
     this.host = host;
-    if (!this.dom.parentElement) host.appendChild(this.dom);
+    if (this.dom.parentElement !== host) host.appendChild(this.dom);
     this.update();
   }
 
@@ -191,13 +199,21 @@ export class SelectionBar {
     // The words are scrolled out of the pane: no bar at the edge pointing at nothing.
     if (box.bottom < 0 || box.top > host.clientHeight) return this.hide();
     this.dom.hidden = false;
+    // The words changed (the arrow keys moved the selection): the colours were for the old ones.
+    const { from, to } = view.state.selection;
+    if (from !== this.shownFrom || to !== this.shownTo) this.closePalette();
+    this.shownFrom = from;
+    this.shownTo = to;
     for (const l of this.lit) {
       const on = l.on();
       l.el.classList.toggle('fn-on', on);
       l.el.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
     const last = lastHighlight() ?? 'yellow';
-    this.swatch.dataset.fill = highlightColourAt(view.state) ?? last;
+    // The colour of the words; a pasted colour (not in the palette) is shown as it is.
+    const now = highlightValueAt(view.state) ?? last;
+    if (isFill(now)) { this.swatch.dataset.fill = now; this.swatch.style.background = ''; }
+    else { delete this.swatch.dataset.fill; this.swatch.style.background = now; }
     // In the pane's own coordinates, like the box.
     let avoid: Rect | null = null;
     const other = this.avoid?.();

@@ -6,7 +6,7 @@ import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
 import { history } from 'prosemirror-history';
 import { docFromText, textOf } from './convert';
 import { keys, run } from './commands';
-import { clearFormat, highlightButton, highlightColourAt, lastHighlight, rememberHighlight, setHighlight, barWanted } from './selection-tools';
+import { clearFormat, highlightButton, highlightColourAt, highlightValueAt, lastHighlight, rememberHighlight, setHighlight, barWanted } from './selection-tools';
 import { barPosition } from '../barplace';
 import { FILLS } from '../fill';
 
@@ -91,6 +91,9 @@ const press = (e: Ed, cmd: Parameters<typeof run>[1]): Ed => ({ ...e, state: run
   assert.equal(highlightColourAt(ed('‸<mark class="hl-red">a</mark>‸ b').state), 'red', 'a palette colour');
   assert.equal(highlightColourAt(ed('‸<mark class="hl-red">a</mark> ==b==‸').state), null, 'two colours: none is marked');
   assert.equal(highlightColourAt(ed('‸<mark style="background: #ffffff">a</mark>‸ b').state), null, 'a pasted colour is not in the palette');
+  assert.equal(highlightValueAt(ed('‸<mark style="background: #ffffff">a</mark>‸ b').state), '#ffffff', '…but the bar can show it as it is');
+  assert.equal(highlightValueAt(ed('‸==a==‸ b').state), 'yellow');
+  assert.equal(highlightValueAt(ed('‸a‸ b').state), null);
 }
 
 // 5. Clear formatting (A✕): the marks of the words go, the words and their line stay.
