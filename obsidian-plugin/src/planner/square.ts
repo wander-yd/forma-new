@@ -5,10 +5,9 @@
 // Quarter buttons sit outside the grid, above the top quarters and below the bottom ones, one per column.
 // A small round button in the middle flips the half (like the ring's centre).
 
-import { checkpointAt, hourAt, hourCategory, quarterCategory } from './model';
+import { checkpointAt, hourAt, hourCategory } from './model';
 import { ClockMode, faceQuarterStart, quarterName, ringHours } from './clock';
 import { Face, FaceOptions, Hit } from './face';
-import { dotBase } from './circle';
 import { CATEGORY_NAME, NONE_COLOUR, colourOf, emptyStroke, quarterColours, quarterTint } from './colours';
 import { HATCH_DEFS, esc, f, fitText, hh } from './svg';
 import { centreMark } from './icons';
@@ -103,7 +102,6 @@ export function squareConnected(mode: ClockMode, a: number, b: number): boolean 
 export function renderSquare(day: Parameters<Face['render']>[0], o: FaceOptions & { mode: ClockMode }): string {
   const out: string[] = [];
   const all = cells(o.mode);
-  const two = ringHours(o.mode).length > 1;
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SQ_SIZE} ${SQ_SIZE}" class="planner-square" font-family="sans-serif">${HATCH_DEFS}`);
   const n = ringHours(o.mode).length;
   if (o.quarters) for (let q = 0; q < 4; q++) for (let ring = 0; ring < n; ring++) { // Quarter view: one block per Quarter

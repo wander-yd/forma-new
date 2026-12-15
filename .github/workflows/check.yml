@@ -25,6 +25,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx tsc --noEmit
+      - run: npm ci --prefix lint
+      - run: npm run lint # Obsidian plugin rules (lint/eslint.config.mjs): pop-out windows, iOS regex, minAppVersion, floating promises
       - run: npm test
       - run: npm run build
       - run: node smoke/ci-cache-check.mjs

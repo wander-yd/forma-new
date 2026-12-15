@@ -66,8 +66,8 @@ export interface ViewportHost {
 }
 
 const CLOCK: NonNullable<ViewportHost['timers']> = {
-  later: (f, ms) => setTimeout(f, ms) as unknown as number,
-  cancel: (id) => clearTimeout(id),
+  later: (f, ms) => window.setTimeout(f, ms),
+  cancel: (id) => window.clearTimeout(id),
 };
 
 /**
