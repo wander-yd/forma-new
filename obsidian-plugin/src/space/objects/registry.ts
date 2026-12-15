@@ -122,6 +122,15 @@ export class SpaceObjects {
     return null;
   }
 
+  /** The Node drawn inside a kind (a card, a lane title, a subtask) at window point (x, y), or null: what the quick keys act on under the mouse. */
+  nodeAt(x: number, y: number): string | null {
+    for (const k of this.kinds) {
+      const id = k.nodeAt?.(x, y);
+      if (id) return id;
+    }
+    return null;
+  }
+
   /** [ids] without the Nodes that are never cut, copied, duplicated, pasted into or moved with others (a Sprint box). */
   leaveOut(ids: string[]): string[] {
     return ids.filter((id) => !this.kinds.some((k) => k.staysOut?.(id) ?? false));

@@ -1,6 +1,6 @@
 # Typing tags and priority, and quick keys on hover
 
-Status: design 2026-12-15. Owner answered both choices (2026-12-15 20:16): `@` only, and the picked word leaves the text. **I2 built** (typing `@tag` and `!1` in a Node's title). I1 (hover keys) and I3 (note box, card, phone list, search box) not built.
+Status: decided 2026-12-15 (owner answered both choices at 20:16: `@` only; a picked word leaves the text). **I2 built** (typing `@tag` and `!1` in a Node's title). **I1 built** (hover keys, PR 141). I3 (note box, card, phone list, search box) not built.
 
 ## What the owner asked
 
