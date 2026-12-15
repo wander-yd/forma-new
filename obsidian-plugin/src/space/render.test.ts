@@ -13,7 +13,7 @@ import { ViewHost } from '../viewhost';
 import { CornerPins } from './pins';
 import { Measuring, type MeasureSurface } from './measure';
 import { MapRender, type RenderSurface } from './render';
-import { BRANCH_COLOURS } from '../core/colours';
+import { BRANCH_COLOURS, branchColour } from '../core/colours';
 import { NoteBoxes, type NoteBoxSurface, type NoteLook } from './objects/notes';
 import type { SpaceObject } from './objects/object';
 import { SpaceObjects } from './objects/registry';
@@ -222,6 +222,10 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   assert.equal(lineTo('f1').attrs.stroke, BRANCH_COLOURS[0], 'the first branch of a floating Node has the first colour');
   assert.equal(lineTo('f2').attrs.stroke, BRANCH_COLOURS[1], 'the second branch has the second');
   assert.equal(lineTo('f11').attrs.stroke, BRANCH_COLOURS[0], 'a sub-Node keeps its branch colour');
+  assert.equal(lineTo('a').attrs.stroke, BRANCH_COLOURS[0], 'main branches are not shifted by a floating Node');
+  assert.equal(lineTo('b').attrs.stroke, BRANCH_COLOURS[1]);
+  assert.equal(lineTo('f').attrs.stroke, BRANCH_COLOURS[0], 'a floating Node counts among the floating ones');
+  assert.equal(branchColour(BRANCH_COLOURS.length), BRANCH_COLOURS[0], 'the palette wraps');
 }
 
 // A first draw: lines first, then one group per box; the file is fitted; what follows a redraw is told once, last.

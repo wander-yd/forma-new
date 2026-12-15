@@ -129,10 +129,13 @@ export class MapRender {
       while (p.depth > 1 && p.parentId) {
         const up = byId.get(p.parentId);
         if (!up) break;
-        if (up.depth === 1 && !up.parentId) break;
+        if (up.floating) break;
         p = up;
       }
-      const siblings = p.parentId && byId.get(p.parentId)?.depth === 1 ? this.boxes.filter((x) => x.parentId === p.parentId) : this.boxes.filter((x) => x.depth === 1);
+      // A main branch counts among the central Node's branches, a floating Node among the floating ones, so adding one
+      // kind never recolours the other; a branch of a floating Node counts among that Node's branches.
+      const siblings = p.parentId && byId.get(p.parentId)?.floating ? this.boxes.filter((x) => x.parentId === p.parentId)
+        : this.boxes.filter((x) => x.depth === 1 && !!x.floating === !!p.floating);
       return branchColour(siblings.indexOf(p));
     };
 

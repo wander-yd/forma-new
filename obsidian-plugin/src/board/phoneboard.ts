@@ -48,7 +48,7 @@ export function buildPhoneBoard(doc: Document, scope: RawTopic, state: PhonePref
   if (!sections.length) fk(root, 'pempty', 'No cards yet.');
   const lanes = data.lanes.map((l) => l.area.id);
   for (const s of sections) {
-    const colour = s.area ? branchColour(lanes.indexOf(s.id)) : DIRECT_COLOUR;
+    const colour = s.area && lanes.includes(s.id) ? branchColour(lanes.indexOf(s.id)) : DIRECT_COLOUR;
     if (data.lanes.length) {
       // A lane: one 44 px line that folds it, with the lane's name and how many of its cards are done.
       const lane = fkButton(root, '', () => {
