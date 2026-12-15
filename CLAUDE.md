@@ -12,20 +12,25 @@ If the feature design conflicts with the architecture or a recorded decision, id
 
 ## Rules, and why
 
-1. **Plan first, wait for "go".** Before any work (thread, code, merge, release) post a short, specific, step-by-step plan that names the model and effort, then wait for him to say go. "Fix the bug first" is ordering, not a go. *Why: he wants to see each step before deciding to do it.*
+1. **Plan first, wait for "go".** Before any work (thread, code, merge, release) post a short, specific, step-by-step plan that names the model and effort, then wait for him to say go. "Fix the bug first" is ordering, not a go. *Why: he wants to see each step before deciding to do it.* Exceptions the owner decided: work whose design is already decided and merged runs in order without a go per step (one line when it starts); refactor PRs and docs, CI or test-only PRs that change nothing visible merge themselves once CI is green and the review has no open findings.
 2. **Bugs: failing test first.** Write a test that reproduces the bug and fails, then fix it. *Why: so the bug cannot come back.*
 3. **Green CI before the merge card.** Type check, unit tests, smoke and build must pass. *Why: a merge triggers a release to his devices.*
 4. **Code review before the merge card.** Run `/code-review` on the PR and fix what it finds.
 5. **One concern per PR; small fixes batched.** Docs-only and non-visible PRs merge without a release or version bump.
-6. **Same thread merges and releases its own PR.** *Why: a new thread would re-read all the context and cost more.*
-7. **Check the free version number at merge.** Parallel threads collide on versions (0.3.41 was used twice). Re-read `main` just before bumping.
+6. **A PR thread only merges; releases are batched (owner, 2026-12-14).** After the owner's merge card the thread merges and does not bump the version. A separate release thread (skill `batch-release`) releases after 3 merged PRs, at most 1 hour after an unreleased merge, or when the owner says so. *Why: one release per batch, and no version collisions.*
+7. **Only the release thread changes the version, and it re-reads `main` just before doing so.** Parallel threads collide on versions (0.3.41 was used twice).
 8. **Model and effort:** Sonnet medium for small fixes (default), Sonnet high for new features, Opus high for design, big refactors, or bugs that failed twice, Haiku medium for read-only or mechanical lookups. Details: [model guide](docs/design/model-and-effort.md).
 9. **Do not use words the UI does not need.** The product says "Forma space" (not canvas or board). Keep the UI vocabulary small.
-10. **Whoever merges a PR updates only their own line in `docs/progress.md`, in the same PR.** *Why: no separate thread, no extra CI or merge, and the page stays true.* Do not rewrite the whole page.
+10. **Whoever merges a PR updates only their own line in `docs/progress.md`, in the same PR.** *Why: no separate thread, no extra CI or merge, and the page stays true.* Do not rewrite the whole page. It is the short "now" page; finished work moves to [docs/progress-history.md](docs/progress-history.md).
 11. **Reference apps: study first ("REA").** The owner's term for reverse engineering anything: before copying how XMind, OneNote or similar behaves, find out how it really works (docs, sources, behaviour) and write findings in `docs/`. Do not commit decompiled sources, APKs or screenshots of other apps; write the findings in your own words. *Why: he wants the same feel, not a guess.*
 12. **Smoke tests drive real input.** `smoke/map.mjs` uses a real mouse and CDP touch, so changes to gestures, selection or drag need a smoke check, not only unit tests. `PART=<words> npm run smoke` runs matching parts only.
 13. **Every feature must work on desktop and on a phone in portrait (touch). Phone = capture + view, desktop = big reorganising.** Touch rules (long-press 300 ms / 8 px, 44 px touch areas, portrait only) apply to every feature. Anything visible to him goes out as a release he tests through BRAT.
 14. **Do not mark a task done from memory.** Notes here and in design docs go stale. Check the repo, `git log` and the `docs/progress.md` first.
+15. **The merge card names the likeliest thing to break and where to try it** (desktop and phone portrait). Fill the PR template (`.github/pull_request_template.md`); its "Where to try it" and "Release note" sections feed the card and the release.
+
+**Repo skills** (`.claude/skills/`): `write-pr`, `merge-pr`, `batch-release`. Read one only when you do that job.
+
+**Old links:** PR numbers up to #166 and links to `wander-yd/forma` in the docs come from an earlier private repository and do not open for others. Treat them as history, not as something to follow.
 
 ## Commands
 
@@ -41,7 +46,7 @@ Run everything from `obsidian-plugin/`. Node 22.
 
 CI (`.github/workflows/check.yml`) runs type check, `npm test`, the cache check and smoke on every push that touches `obsidian-plugin/`. Roughly 2 minutes.
 
-**Release:** change `version` in **both** `obsidian-plugin/manifest.json` and the root `manifest.json` (they must match, or the release job fails), and keep `obsidian-plugin/package.json` in step. When that lands on `main`, `.github/workflows/release.yml` runs smoke and build, then publishes a GitHub release named by the version. BRAT picks it up. Current version is in `obsidian-plugin/manifest.json`.
+**Release (done by the release thread, see rule 6):** change `version` in **both** `obsidian-plugin/manifest.json` and the root `manifest.json` (they must match, or the release job fails), and keep `obsidian-plugin/package.json` in step. When that lands on `main`, `.github/workflows/release.yml` runs smoke and build, then publishes a GitHub release named by the version. BRAT picks it up. Current version is in `obsidian-plugin/manifest.json`.
 
 ## Code map
 
@@ -53,7 +58,7 @@ The repo copies are the source of truth (Claude artifacts are reading copies for
 
 | Document | Status |
 |---|---|
-| [docs/progress.md](docs/progress.md) | Live. Start here. |
+| [docs/progress.md](docs/progress.md) | Live, short: open work only. Start here. Finished work: [docs/progress-history.md](docs/progress-history.md). |
 | [docs/design/model-and-effort.md](docs/design/model-and-effort.md) | Decided |
 | [docs/design/thread-lifecycle.md](docs/design/thread-lifecycle.md) | Decided |
 | [docs/design/note-editor.md](docs/design/note-editor.md) | Decided, in progress (PR 4 done; next: PR 5 or 8) |
