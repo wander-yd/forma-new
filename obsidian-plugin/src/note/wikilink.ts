@@ -99,7 +99,7 @@ export function plainTitle(title: string): string {
       const l = s[i] === '[' ? linkAt(s, i) : null;
       if (l) { out += l.text ?? l.target.replace(/^.*#\^?/, ''); i = l.end - 1; } else out += s[i];
     }
-    return out.replace(/<\/?mark(?:\s[^<>]*)?>/gi, '').replace(/\\\|/g, '|').trim();
+    return out.replace(/(\\)?<\/?mark(?:\s[^<>]*)?>/gi, (tag: string, esc?: string) => (esc ? tag : '')).replace(/\\\|/g, '|').trim();
   };
   const t = splitLineId(title.trim()).text; // a title's own line id (^k3x9ab) is not words
   return t.startsWith('|') ? rowCells(t).map(cell).join(' | ') : cell(t);

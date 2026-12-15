@@ -4,7 +4,7 @@
 
 import { DOMOutputSpec, DOMSerializer, Fragment, Mark as PMMark, Node } from 'prosemirror-model';
 import { Fill, fillSolid } from '../fill';
-import { hlSolid } from '../syntax/highlight';
+import { hlCopyAttrs } from '../syntax/highlight';
 import { numberItems } from '../markdown';
 import { shownMarker } from '../html';
 import { blocksOf } from './convert';
@@ -24,7 +24,7 @@ function build(): DOMSerializer {
   }
   // A coloured highlight is a solid colour for the same reason as a cell.
   const marks = DOMSerializer.marksFromSchema(schema);
-  marks.highlight = (mark: PMMark): DOMOutputSpec => (mark.attrs.hl ? ['mark', { style: `background-color:${hlSolid(mark.attrs.hl as string)}` }, 0] : ['mark', 0]);
+  marks.highlight = (mark: PMMark): DOMOutputSpec => (mark.attrs.hl ? ['mark', hlCopyAttrs(mark.attrs.hl as string), 0] : ['mark', 0]);
   return new MarkedSerializer(nodes, marks);
 }
 

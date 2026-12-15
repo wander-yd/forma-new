@@ -467,10 +467,12 @@ function tokenize(s: string): Tok[] {
       const br = BR.exec(s.slice(i));
       if (br) { buf += '\n'; i += br[0].length; continue; }
       const open = MARK_OPEN.exec(s.slice(i));
-      if (open?.[1] !== undefined) {
+      const colour = open?.[1] !== undefined ? hlFromAttrs(open[1]) : null;
+      if (open && colour !== null) {
         // <mark class="hl-blue"> or <mark style="background: #fff">: a highlight with its colour; </mark> closes it.
+        // Any other <mark ...> stays text (its attributes would be lost when the line is written again).
         flush();
-        toks.push({ k: 'delim', ch: '<highlight', n: 1, open: true, close: false, lit: open[0], hl: hlFromAttrs(open[1]) });
+        toks.push({ k: 'delim', ch: '<highlight', n: 1, open: true, close: false, lit: open[0], ...colour });
         i += open[0].length;
         continue;
       }

@@ -12,7 +12,7 @@ import { isPlainNumber } from './levels';
 import { ORDERED, Style } from './source';
 import { fillSolid } from './fill';
 import { safeHref } from './html';
-import { hlSolid } from './syntax/highlight';
+import { hlCopyAttrs } from './syntax/highlight';
 
 const TAG: Record<Mark, string> = { bold: 'strong', italic: 'em', strike: 's', highlight: 'mark', underline: 'u', code: 'code' };
 const MARK_ORDER: Mark[] = ['bold', 'italic', 'strike', 'highlight', 'underline', 'code'];
@@ -30,7 +30,8 @@ function inline(runs: Run[]): string {
     let s = esc(r.text).replace(/\n/g, '<br>');
     const marks = MARK_ORDER.filter((m) => r.marks?.includes(m));
     for (let i = marks.length - 1; i >= 0; i--) {
-      const style = marks[i] === 'highlight' && r.hl !== undefined ? ` style="background-color:${hlSolid(r.hl)}"` : '';
+      const style = marks[i] === 'highlight' && r.hl !== undefined
+        ? Object.entries(hlCopyAttrs(r.hl)).map(([k, v]) => ` ${k}="${v}"`).join('') : '';
       s = `<${TAG[marks[i]]}${style}>${s}</${TAG[marks[i]]}>`;
     }
     const href = r.href === undefined ? null : safeHref(r.href);

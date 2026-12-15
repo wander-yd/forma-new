@@ -28,6 +28,7 @@ const onenote = (body: string): string => `${ONENOTE_HEAD}${body}</body></html>`
   assert.equal(md('<p><span style="mso-highlight:black">one</span> two</p>'), '<mark style="background: #000000">one</mark> two');
   assert.equal(md('<p><span style="mso-highlight:yellow">m</span></p>'), '<mark style="background: #ffff00">m</mark>');
   assert.equal(md('<p><span style="mso-highlight:none">one</span> two</p>'), 'one two', 'none is no highlight');
+  assert.equal(md('<p><span style="mso-highlight:darkyellow2">one</span> two</p>'), '==one== two', 'an unknown colour name is still a highlight');
   // OneNote writing the highlight as a background only: white counts too.
   assert.equal(md(onenote('<p><span style="font-family:Aptos;background:white">one</span> two</p>')), '<mark style="background: #ffffff">one</mark> two');
   assert.equal(md(onenote('<p><span style="background:#C0E4F5">one</span> two</p>')), '<mark style="background: #c0e4f5">one</mark> two');
@@ -71,10 +72,12 @@ const onenote = (body: string): string => `${ONENOTE_HEAD}${body}</body></html>`
   assert.deepEqual(readInline(writeInline(nested)), nested);
   // A space at the edge of a coloured highlight moves out, as for any mark.
   assert.deepEqual(readInline(writeInline([{ text: 'a ', marks: ['highlight'], hl: 'blue' }, { text: 'b' }])), [{ text: 'a', marks: ['highlight'], hl: 'blue' }, { text: ' b' }]);
-  // Palette yellow is the plain highlight; an unknown name or a style with no colour is the plain highlight too.
+  // Palette yellow is the plain highlight. A <mark> whose colour Forma can't read stays text, as before (nothing lost on a rewrite).
   assert.deepEqual(readInline('<mark class="hl-yellow">y</mark>'), [{ text: 'y', marks: ['highlight'] }]);
-  assert.deepEqual(readInline('<mark class="hl-teal">y</mark>'), [{ text: 'y', marks: ['highlight'] }]);
-  assert.deepEqual(readInline('<mark style="color: red">y</mark>'), [{ text: 'y', marks: ['highlight'] }]);
+  for (const t of ['<mark class="hl-teal">y</mark>', '<mark style="color: red">y</mark>', '<mark style="background: rgba(1,2,3,.6)">y</mark>', '<mark style="background: #ffb8eb20">y</mark>', '<mark data-class="hl-blue">y</mark>']) {
+    assert.deepEqual(readInline(t), [{ text: t }], t);
+    assert.equal(writeMarkdown(readMarkdown(`${t} x`), { fresh: true }), `${t} x`, `${t} is kept when written again`);
+  }
   assert.deepEqual(readInline('<mark style="background:#abc">y</mark>'), [{ text: 'y', marks: ['highlight'], hl: '#aabbcc' }]);
   // In a table cell.
   const note = '| A |\n| --- |\n| <mark class="hl-green">x</mark> y |';
@@ -97,9 +100,10 @@ const onenote = (body: string): string => `${ONENOTE_HEAD}${body}</body></html>`
   assert.match(html, /<mark data-hl="#ffffff" style="background-color:rgba\(255,255,255,0.35\)">c<\/mark>/);
   const out = blocksToHtml(readMarkdown('==a== <mark class="hl-blue">b</mark> <mark style="background: #ffffff">c</mark>').blocks);
   assert.match(out, /<mark>a<\/mark>/);
-  assert.match(out, /<mark style="background-color:#[0-9a-f]{6}">b<\/mark>/);
+  assert.match(out, /<mark class="hl-blue" style="background-color:#[0-9a-f]{6}">b<\/mark>/);
   assert.match(out, /<mark style="background-color:#ffffff">c<\/mark>/);
-  // ... and what is copied out pastes back as the same colour.
+  // ... and what is copied out pastes back as the same colour (a palette colour by its name).
+  assert.equal(md(`<p>${/<mark class="hl-blue"[^>]*>b<\/mark>/.exec(out)![0]}</p>`), '<mark class="hl-blue">b</mark>');
   assert.equal(md(`<p>${/<mark style="background-color:#ffffff">c<\/mark>/.exec(out)![0]}</p>`), '<mark style="background: #ffffff">c</mark>');
 }
 
@@ -114,4 +118,5 @@ const onenote = (body: string): string => `${ONENOTE_HEAD}${body}</body></html>`
 {
   assert.equal(plainTitle('a <mark class="hl-blue">b</mark> <mark style="background: #ffffff">c</mark>'), 'a b c');
   assert.equal(captureTitle('<mark style="background: #ffffff">Call</mark> Sam'), 'Call Sam');
+  assert.equal(plainTitle('Use \\<mark> here'), 'Use \\<mark> here', 'an escaped tag is words');
 }

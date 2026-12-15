@@ -189,8 +189,10 @@ function inside(ctx: Ctx, el: HEl, css: Css): Ctx {
   if (tag === 'mark') {
     // <mark> (Obsidian's ==, Forma's own copy, Highlightr's <mark style="background: ...">): its colour if it says one.
     marks.add('highlight');
+    // A palette name first (Forma's own copy, back from another app), then the colour it shows.
+    const name = /(?:^|\s)hl-([a-z]+)(?:\s|$)/.exec(el.attrs.class ?? '')?.[1];
     const bg = parseColour(css['background-color'] ?? css.background);
-    hl = bg ? hexOf(bg) : hlOf(/(?:^|\s)hl-([a-z]+)(?:\s|$)/.exec(el.attrs.class ?? '')?.[1]);
+    hl = name !== undefined ? hlOf(name) : bg ? hexOf(bg) : undefined;
   }
   else if (tag === 'code' || tag === 'tt' || tag === 'kbd' || tag === 'samp') marks.add('code');
   const weight = css['font-weight'];
@@ -205,13 +207,17 @@ function inside(ctx: Ctx, el: HEl, css: Css): Ctx {
   if (deco.includes('line-through')) marks.add('strike');
   const link = ctx.link || tag === 'a';
   if (deco.includes('underline') && !link) marks.add('underline');
-  if (!NOT_INLINE.has(tag)) {
+  if (!NOT_INLINE.has(tag) && tag !== 'mark') {
     // A highlight keeps its own colour, white too (owner, 2026-12-15). OneNote and Word say it in mso-highlight
     // (a name or #rrggbb); OneNote may give only a background. On web pages, white and grey are page backgrounds.
     const mso = css['mso-highlight'];
     const bg = bgOf(el, css);
-    const colour = mso ? (mso === 'none' ? null : parseColour(mso) ?? bg) : bg && (ctx.onenote || isHighlight(bg)) ? bg : null;
-    if (colour) { marks.add('highlight'); hl = hexOf(colour); } else if (mso === 'none') { marks.delete('highlight'); hl = undefined; }
+    if (mso === 'none') { marks.delete('highlight'); hl = undefined; } else if (mso) {
+      // A colour name Forma does not know is still a highlight: the plain one (or the background's colour).
+      const c = parseColour(mso) ?? bg;
+      marks.add('highlight');
+      hl = c ? hexOf(c) : undefined;
+    } else if (bg && (ctx.onenote || isHighlight(bg))) { marks.add('highlight'); hl = hexOf(bg); }
   }
   if (tag === 'th') marks.delete('bold'); // a header cell is bold already
   let href = ctx.href;
