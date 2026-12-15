@@ -456,6 +456,8 @@ body {
 .fk-list { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--fk-line); }
 .fk-sub { font-size: 12px; font-weight: 400; color: var(--forma-text-muted); }
 .fk-sub + .fk-sub { margin-top: 6px; }
+/* A subtask sits in from its card's title, so the level shows (Kanban boards and Sprint boxes draw the same card). */
+.fk-task > .fk-list { padding-left: 14px; }
 .fk-sub .fk-list { margin: 5px 0 0 4px; padding: 1px 0 1px 9px; border: 0; border-left: 1px solid var(--fk-line); }
 .fk-sub .fk-dot { width: 7px; height: 7px; }
 .fk-task { cursor: grab; }

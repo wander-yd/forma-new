@@ -232,9 +232,9 @@ const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): R
   // A new board starts as All, and stays All when it is closed and opened again.
   const fresh = leaf('fresh');
   assert.equal(openBoard(fresh), true);
-  assert.deepEqual(fresh[KANBAN_KEY], { open: true, grouping: 'all' });
+  assert.deepEqual(fresh[KANBAN_KEY], { open: true, grouping: 'all', style: 'top' });
   closeBoard(fresh);
-  assert.deepEqual(fresh[KANBAN_KEY], { grouping: 'all' });
+  assert.deepEqual(fresh[KANBAN_KEY], { grouping: 'all', style: 'top' });
   openBoard(fresh);
   assert.equal(displayOf(fresh).grouping, 'all', 'closed and opened again, it is still All');
 
@@ -242,9 +242,11 @@ const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): R
   const old = leaf('old');
   setDisplay(old, { open: true });
   assert.deepEqual(old[KANBAN_KEY], { open: true });
+  assert.equal(displayOf(old).style, 'left', 'a saved board keeps the Left column it was drawn with');
   closeBoard(old);
   openBoard(old);
   assert.deepEqual([displayOf(old).open, displayOf(old).grouping], [true, 'auto'], 'a saved Auto board stays Auto after a close and reopen');
+  assert.equal(displayOf(old).style, 'left', 'and stays Left column, not a new board with Top bar');
   // So does a new board that was switched to Auto.
   const picked = leaf('picked');
   openBoard(picked);

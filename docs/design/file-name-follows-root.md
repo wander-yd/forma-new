@@ -1,6 +1,6 @@
 # File name follows the central Node
 
-Status: design, 2026-12-15 (docs only, no code). One owner choice open (§4, which files follow). The rest was decided by the design thread after reading the code. Next: FN1 after the owner's answer and go; FN1 and FN2 change file saving, sync and the `.forma` format, so both need a merge card.
+Status: decided 2026-12-15. The owner chose A in §4 (follow while names match); the rest was decided by the design thread after reading the code. Design merged in #106. Next: FN1, then FN2; both change file saving, sync and the `.forma` format, so both need a merge card.
 
 > The repo copy is the source of truth. Related: [file-sync.md](file-sync.md) (Syncthing, `MapStore`, merge), [internal-links.md](internal-links.md) (links that name a file), [decisions.md](../decisions.md).
 
@@ -29,7 +29,7 @@ Status: design, 2026-12-15 (docs only, no code). One owner choice open (§4, whi
 
 Forma takes Obsidian's behaviour: one name, changed when the title is confirmed, using Obsidian's own rename so Markdown links follow.
 
-## 4. The one owner choice: which files follow
+## 4. Which files follow (owner chose A, 2026-12-15)
 
 Some maps already have a name he chose that differs from the central Node (for example a file `Master.forma` whose central Node is `Life`).
 
@@ -37,7 +37,7 @@ Some maps already have a name he chose that differs from the central Node (for e
 - **B: always follow.** Every `.forma` file takes the central Node's name the next time that Node is edited, including files he named by hand.
 - **C: both ways.** Like A, and renaming the file also renames the central Node. Not recommended: a rename that arrives from the other device through Syncthing would change the map there too and start an edit war between devices.
 
-Until he answers, this design assumes A. B is a smaller version of the same code (skip one check), so the answer does not change the PR plan.
+**Decided: A.** A file follows only while its name is `Untitled…` or matches the central Node; a name he typed is never changed.
 
 ## 5. Rules
 
