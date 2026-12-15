@@ -37,7 +37,7 @@ export interface EditPreview {
 interface PendingNote { id: string; before: string; selected: string | null; selectedIds: string[] }
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -105,6 +105,8 @@ export class Editing {
   private placeEditor: (() => void) | null = null;
   /** The note typed in in the phone's note page, while it is. */
   private pageNote: string | null = null;
+  /** A picture of the open note picked up with the mouse (F2): where it is in the note, and its line. */
+  private pictureDragged: { pos: number; line: string } | null = null;
 
   constructor(private readonly view: EditingSurface) {}
 
@@ -119,6 +121,24 @@ export class Editing {
 
   /** A board's card opened ([editor]) or closed (null) its own note editor: the keys of Obsidian's keymap go to it. */
   lend(editor: OpenEditor | null): void { this.richEditor = editor; }
+
+  /** Is a picture of the open note being dragged (it may be let go on empty space)? */
+  get draggingPicture(): boolean { return this.pictureDragged !== null && this.richEditor !== null; }
+
+  /**
+   * The picture being dragged was let go outside the note (F2): it comes out of the note, and the edit ends without
+   * writing, so that the caller writes the note's text and the free picture as one undo step. Returns the note's id,
+   * its text without the picture, and the picture's line; null when nothing was being dragged.
+   */
+  takePictureOut(): { id: string; text: string; line: string } | null {
+    const d = this.pictureDragged, ed = this.richEditor, id = this.editingPreview?.id;
+    this.pictureDragged = null;
+    // A note just made and not typed in yet has no undo step of its own: it stays as it is.
+    if (!d || !ed || !id || this.pendingNote?.id === id || !ed.removeEmbed(d.pos)) return null;
+    const text = ed.text;
+    this.view.host.finishEditing?.(false);
+    return { id, text, line: d.line };
+  }
 
   /** The map moved or was drawn again: the open editor stays over its Node. */
   place(): void { this.placeEditor?.(); }
@@ -463,6 +483,7 @@ export class Editing {
       escape: () => finish(true), // a note keeps what was typed
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
       pastePictures: (files) => this.view.pastePictures(files),
+      pictureDrag: (d) => { this.pictureDragged = d; },
     }, this.view.pictures);
     const wrap = editor.dom;
     this.richEditor = editor;

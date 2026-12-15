@@ -28,6 +28,7 @@ import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './pasted';
 import { nodes } from './pm/schema';
 import { TableBar } from './table-bar';
 import { WIKI, singleWiki, stripOwnFile, wikiOf } from './wikilink';
+import { writeEmbedLine } from './syntax/embed';
 import type { LinkSource } from './linkindex';
 import { openLinkDialog } from './linkdialog';
 
@@ -51,6 +52,12 @@ export interface NoteEditorHost {
   pastePictures?(files: File[]): Promise<string[]>;
   /** The text or the caret changed (the phone's format bar lights its buttons for the caret). */
   moved?(): void;
+  /**
+   * A picture of the note is being dragged with the mouse (F2): where it is in the note ([pos], for removeEmbed) and its
+   * line, with the size it is shown at. Null when the drag is over. The map lets such a picture go on empty space: a
+   * free picture then.
+   */
+  pictureDrag?(drag: { pos: number; line: string } | null): void;
   /**
    * The phone's note page (P3): a finger's long press lifts a picture or opens a table cell's menu, and the link box
    * is a full-screen list that fills [linkScreen] instead of a small box at the caret.
@@ -199,6 +206,11 @@ export class NoteEditor {
         if (tr.docChanged) this.host.changed(this.text, !isResize(tr));
       },
       handleKeyDown: (_, e) => this.key(e),
+      handleDOMEvents: {
+        // A picture picked up with the mouse: told to the map, which may take it out of the note (ProseMirror still moves it inside).
+        dragstart: (view, e) => { this.startPictureDrag(view, e as DragEvent); return false; },
+        dragend: () => { this.host.pictureDrag?.(null); return false; },
+      },
       handleClickOn: (view, _pos, node, nodePos, e, direct) => {
         // The empty space beside an attachment is not the attachment: the caret goes there (a click on the picture itself selects it).
         if (!direct || node.type !== nodes.embed || onObject(e.target as HTMLElement)) return false;
@@ -351,6 +363,31 @@ export class NoteEditor {
     return done;
   }
 
+  /** A picture is being picked up: its place and its line (with the size it is drawn at) go to the host. */
+  private startPictureDrag(view: EditorView, e: DragEvent): void {
+    const host = this.host;
+    if (!host.pictureDrag) return;
+    const el = (e.target as HTMLElement | null)?.closest?.('.fn-pic');
+    if (!el) { host.pictureDrag(null); return; }
+    let found: { pos: number; node: Node } | null = null;
+    view.state.doc.forEach((node, pos) => { if (node.type === nodes.embed && view.nodeDOM(pos) === el) found = { pos, node }; });
+    if (!found) { host.pictureDrag(null); return; }
+    const { pos, node } = found as { pos: number; node: Node };
+    const img = el.querySelector<HTMLImageElement>('img.fn-img');
+    const width = (node.attrs.width as number | null) ?? (img ? Math.round(img.offsetWidth) : 0);
+    const height = (node.attrs.height as number | null) ?? (img ? Math.round(img.offsetHeight) : 0);
+    host.pictureDrag({ pos, line: writeEmbedLine({ target: node.attrs.target as string, ...(node.attrs.alias ? { alias: node.attrs.alias as string } : {}), ...(width > 0 ? { width } : {}), ...(width > 0 && height > 0 ? { height } : {}) }) });
+  }
+
+  /** Takes the attachment line at [pos] out of the note (what a picture dragged out of it leaves). False when there is none there. */
+  removeEmbed(pos: number): boolean {
+    if (this.closed) return false;
+    const n = this.view.state.doc.nodeAt(pos);
+    if (!n || n.type !== nodes.embed) return false;
+    this.view.dispatch(this.view.state.tr.delete(pos, pos + n.nodeSize));
+    return true;
+  }
+
   /** Puts note text (attachment lines) in at the caret, as lines of their own. */
   insertLines(text: string): void {
     if (this.closed) return;
@@ -431,6 +468,7 @@ export class NoteEditor {
   destroy(): void {
     if (this.closed) return;
     this.closed = true;
+    this.host.pictureDrag?.(null);
     this.closeLinkBox();
     this.tableBar.dom.remove();
     this.view.destroy();

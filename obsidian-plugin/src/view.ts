@@ -49,6 +49,7 @@ import { WidthDrag } from './space/widthdrag';
 import { SpaceObjects } from './space/objects/registry';
 import { NoteBoxes } from './space/objects/notes';
 import { FreeFiles } from './space/objects/files';
+import { NotePictures } from './mapview/notepictures';
 import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './obsidian/links';
 import { MapCapture, capture, uncapture } from './capture';
@@ -255,6 +256,21 @@ export class XmindView extends FileView {
     now: () => Date.now(),
   });
 
+  /** Pictures going into a note box and out of it (mapview/notepictures.ts, F2). */
+  private readonly notePictures = new NotePictures({
+    host: this.host,
+    viewport: this.viewport,
+    boxes: () => this.boxes,
+    world: () => this.world,
+    viewRect: () => this.svg.getBoundingClientRect(),
+    scale: () => this.scale,
+    lineSpans: (text, width) => this.notes.lineSpans(text, width),
+    plain: (text, width, id) => this.plainNote(text, width, id),
+    contentEl: this.contentEl,
+    draggingPicture: () => this.editing.draggingPicture,
+    takePictureOut: () => this.editing.takePictureOut(),
+  });
+
   /**
    * Every kind of space object, registered once (space/objects/): the drawing, the pointers and the Node drag ask these,
    * never which kind a Node is. The view still keeps the boards and Sprint boxes above for their own commands and menus.
@@ -275,7 +291,7 @@ export class XmindView extends FileView {
       pageTyping: () => this.notePage.isTyping,
       progress: (id) => this.noteProgress(id),
       marks: (b) => this.noteMarks(b),
-    }),
+    }, this.notePictures.surface),
   ]);
 
   /** A selected Node's side border dragged to set its width (space/widthdrag.ts). */
@@ -989,8 +1005,10 @@ export class XmindView extends FileView {
   }
 
   /** A free picture's own menu items: Open in Obsidian, Reset size. */
-  private runFileAction(key: 'open' | 'reset-size', id: string): void {
+  private runFileAction(key: 'open' | 'reset-size' | 'to-note' | 'take-out', id: string): void {
     if (key === 'reset-size') { void this.freeFiles.resetSize(id); return; }
+    if (key === 'to-note') { this.notePictures.putIntoNote(id); return; }
+    if (key === 'take-out') { this.host.finishEditing?.(true); this.notePictures.takeOut(id); return; }
     const target = this.freeFiles.targetOf(id);
     const file = target ? this.pictures.file(target) : null;
     if (!file) { new Notice('Forma: the picture is not in the vault.'); return; }

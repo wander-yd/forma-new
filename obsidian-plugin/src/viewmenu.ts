@@ -1,7 +1,8 @@
 // Menu items and rendering shared by presentation modes. Pass ViewHost.send to drawMenu.
 import type { Menu } from 'obsidian';
 import { RawTopic, findTopic } from './xmind';
-import { isNoteAt, noteActions } from './note';
+import { isNoteAt, noteActions, noteText } from './note';
+import { onlyPicture } from './attach/intonote';
 import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
 import { displayOf } from './board/display';
 import { parentOf } from './edit';
@@ -104,7 +105,12 @@ export function priorityMenu(root: RawTopic, ids: string[]): MenuEntry | null {
 
 /** The smart paste actions for topic [id] (src/note/), then Copy as outline: in both topic menus. */
 export function noteItems(root: RawTopic, id: string): MenuEntry[] {
+  const t = findTopic(root, id);
+  // A note box that is only one picture can give the picture back as a free picture (F2).
+  const free: MenuEntry[] = t && isNoteAt(root, id) && onlyPicture(noteText(t))
+    ? [{ title: 'Take out of note box', icon: 'image', cmd: { do: 'file', key: 'take-out', id } }] : [];
   return [
+    ...free,
     ...noteActions(root, id).map((a): MenuEntry => ({ title: a.title, icon: a.icon, cmd: { do: 'note', key: a.key, id } })),
     COPY_OUTLINE,
     COPY_LINK,

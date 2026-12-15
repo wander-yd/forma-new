@@ -74,4 +74,10 @@ export interface SpaceObject<Drop extends object = object> {
   dropAt?(ids: string[], x: number, y: number): Drop | null | undefined;
   endDrop?(): void;
   dropIn?(ids: string[], to: Drop): void;
+
+  // The same for free pictures (F2). A drag of free pictures only (they land free, see [landsFree]) asks these instead
+  // of [dropAt]: an object that takes pictures (the note box) says where they would go and writes them in. [endDrop]
+  // takes the marks away for both.
+  pictureDropAt?(ids: string[], x: number, y: number): Drop | null | undefined;
+  pictureDropIn?(ids: string[], to: Drop): void;
 }

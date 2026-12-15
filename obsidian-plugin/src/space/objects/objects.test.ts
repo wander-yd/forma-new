@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Box, BranchPanels } from '../../layout';
-import type { RawTopic } from '../../xmind';
+import type { RawTopic, XmindDoc } from '../../xmind';
+import { NOTE } from '../../layout';
 import { KANBAN_KEY } from '../../board/display';
 import { SPRINT_BOX_KEY } from '../../sprintboxkey';
 import { NOTE_FLAG } from '../../note/model';
@@ -148,6 +149,63 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   objects.dropIn(['n', 'm'], into!);
   assert.deepEqual(log.splice(0), ['a in n+m {"cell":"a1"}'], 'only the kind that answered writes the drop');
   assert.equal(new SpaceObjects([kind('plain', log)]).dropAt(['n'], 1, 0), undefined, 'no kind takes Nodes');
+}
+
+// Free pictures (F2): a drag of pictures only asks pictureDropAt, in the same way; the drop goes to the kind that answered.
+{
+  const log: string[] = [];
+  const taker = (name: string, at: (x: number) => object | null | undefined): SpaceObject => kind(name, log, {
+    pictureDropAt: (ids, x) => { log.push(`${name} pictures ${ids.join('+')} ${x}`); return at(x); },
+    endDrop: () => { log.push(`${name} end`); },
+    pictureDropIn: (ids, to) => { log.push(`${name} pin ${ids.join('+')} ${JSON.stringify(to)}`); },
+  });
+  const objects = new SpaceObjects([taker('a', (x) => (x === 1 ? { line: 2 } : x === 2 ? null : undefined)), kind('plain', log), taker('b', (x) => (x === 3 ? { line: 0 } : undefined))]);
+  const into = objects.pictureDropAt(['p', 'q'], 1, 0);
+  assert.deepEqual(log.splice(0), ['a pictures p+q 1', 'b pictures p+q 1'], 'every kind that takes pictures is asked');
+  assert.equal(objects.pictureDropAt(['p'], 2, 0), null);
+  assert.equal(objects.pictureDropAt(['p'], 3, 0)?.object.kind, 'b');
+  assert.equal(objects.pictureDropAt(['p'], 9, 0), undefined);
+  log.length = 0;
+  objects.pictureDropIn(['p', 'q'], into!);
+  assert.deepEqual(log, ['a pin p+q {"line":2}']);
+  assert.equal(new SpaceObjects([kind('plain', [])]).pictureDropAt(['p'], 1, 0), undefined, 'no kind takes pictures');
+}
+
+// The note box takes free pictures between its lines (F2): the line it would go on, and one undo step to write it.
+{
+  const text = 'Hello\nthere\nfriend';
+  const note = { ...box('n', { noteLines: ['x'], noteText: text, x: 100, y: 200, w: 120, h: 3 * 18 + 2 * NOTE.padY }) };
+  const marks: ({ x: number; y: number; w: number } | null)[] = [];
+  const topics: RawTopic[] = [{ id: 'n', title: 'Hello', [NOTE_FLAG]: true, notes: { plain: { content: 'there\nfriend' } }, position: { x: 0, y: 0 } }, { id: 'p', title: '![[a.png|10x10]]', position: { x: 5, y: 5 }, [FILE_KEY]: {} }];
+  const doc = { entries: {}, sheets: [{ id: 's', rootTopic: { id: 'root', title: 'R', children: { attached: [], detached: topics } } }] } as unknown as XmindDoc;
+  let changes = 0;
+  const surface = {
+    drawNote: () => {}, content: () => ({} as SVGElement), editing: (): string | undefined => undefined, selectedIds: () => [], hovered: () => null, gripShown: () => false,
+    mobile: () => false, scale: () => 1, pageTyping: () => false, progress: () => null,
+  };
+  let point: { box: Box; y: number } | null = { box: note, y: 20 };
+  const notes = new NoteBoxes(surface, {
+    host: { doc, change: (edit: () => string | null) => { changes++; edit(); } },
+    noteAt: () => point,
+    spans: () => [{ line: 0, y: 0, h: 18 }, { line: 1, y: 18, h: 18 }, { line: 2, y: 36, h: 18 }],
+    mark: (at) => { marks.push(at); },
+  });
+  const drop = notes.pictureDropAt(['p'], 0, 0) as { note: string; line: number };
+  assert.deepEqual(drop, { note: 'n', line: 1 }, 'the gap nearest the point');
+  assert.deepEqual(marks.pop(), { x: 100, y: 200 + NOTE.padY + 18, w: 120 }, 'the line shows there');
+  point = { box: note, y: 500 };
+  assert.equal((notes.pictureDropAt(['p'], 0, 0) as { line: number }).line, 3, 'below the text: at the end');
+  point = null;
+  assert.equal(notes.pictureDropAt(['p'], 0, 0), undefined, 'over no note');
+  assert.equal(marks.pop(), null, 'and the line goes');
+  notes.pictureDropIn(['p'], drop);
+  assert.equal(changes, 1, 'one undo step');
+  assert.equal(topics.length, 1, 'the picture Node is gone');
+  assert.equal(topics[0].title + '|' + (topics[0].notes as { plain: { content: string } }).plain.content, 'Hello|![[a.png|10x10]]\nthere\nfriend');
+  // A note typed in takes none from here; one with no surface asks nothing.
+  const typing = new NoteBoxes({ ...surface, editing: () => 'n' }, { host: { doc, change: () => {} }, noteAt: () => ({ box: note, y: 0 }), spans: () => [], mark: () => {} });
+  assert.equal(typing.pictureDropAt(['p'], 0, 0), null);
+  assert.equal(new NoteBoxes(surface).pictureDropAt(['p'], 0, 0), undefined);
 }
 
 // The note box: what it is told about its surroundings becomes its look.

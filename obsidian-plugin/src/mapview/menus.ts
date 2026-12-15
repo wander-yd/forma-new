@@ -88,7 +88,8 @@ export function pictureMenu(selectedIds: string[], id: string): MenuEntry[] {
   if (selectedIds.length === 1) {
     m.push('-',
       { title: 'Open in Obsidian', icon: 'external-link', cmd: { do: 'file', key: 'open', id } },
-      { title: 'Reset size', icon: 'move-diagonal-2', cmd: { do: 'file', key: 'reset-size', id } });
+      { title: 'Reset size', icon: 'move-diagonal-2', cmd: { do: 'file', key: 'reset-size', id } },
+      { title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id } });
   }
   return m;
 }
@@ -144,6 +145,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: t.id } });
   else if (box?.panel && !box.noteLines) m.push({ title: 'Turn into Mind Map', icon: 'network', cmd: { do: 'toggle-kanban', id: t.id } });
   m.push(...noteItems(root, t.id));
+  if (hasFileKey(t)) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
   // Xmind offers "reset width" only when the topic has one.
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });
   return m;
