@@ -21,11 +21,16 @@ If the feature design conflicts with the architecture or a recorded decision, id
 7. **Check the free version number at merge.** Parallel threads collide on versions (0.3.41 was used twice). Re-read `main` just before bumping.
 8. **Model and effort:** Sonnet medium for small fixes (default), Sonnet high for new features, Opus high for design, big refactors, or bugs that failed twice, Haiku medium for read-only or mechanical lookups. Details: [model guide](docs/design/model-and-effort.md).
 9. **Do not use words the UI does not need.** The product says "Forma space" (not canvas or board). Keep the UI vocabulary small.
-10. **Whoever merges a PR updates only their own line in `docs/progress.md`, in the same PR.** *Why: no separate thread, no extra CI or merge, and the page stays true.* Do not rewrite the whole page.
+10. **Whoever merges a PR updates only their own line in `docs/progress.md`, in the same PR.** *Why: no separate thread, no extra CI or merge, and the page stays true.* Do not rewrite the whole page. It is the short "now" page; finished work moves to [docs/progress-history.md](docs/progress-history.md).
 11. **Reference apps: study first ("REA").** The owner's term for reverse engineering anything: before copying how XMind, OneNote or similar behaves, find out how it really works (docs, sources, behaviour) and write findings in `docs/`. Do not commit decompiled sources, APKs or screenshots of other apps; write the findings in your own words. *Why: he wants the same feel, not a guess.*
 12. **Smoke tests drive real input.** `smoke/map.mjs` uses a real mouse and CDP touch, so changes to gestures, selection or drag need a smoke check, not only unit tests. `PART=<words> npm run smoke` runs matching parts only.
 13. **Every feature must work on desktop and on a phone in portrait (touch). Phone = capture + view, desktop = big reorganising.** Touch rules (long-press 300 ms / 8 px, 44 px touch areas, portrait only) apply to every feature. Anything visible to him goes out as a release he tests through BRAT.
 14. **Do not mark a task done from memory.** Notes here and in design docs go stale. Check the repo, `git log` and the `docs/progress.md` first.
+15. **The merge card names the likeliest thing to break and where to try it** (desktop and phone portrait). Fill the PR template (`.github/pull_request_template.md`); its "Where to try it" and "Release note" sections feed the card and the release.
+
+**Repo skills** (`.claude/skills/`): `write-pr`, `merge-pr`, `batch-release`. Read one only when you do that job.
+
+**Old links:** PR numbers up to #166 and links to `wander-yd/forma` in the docs come from an earlier private repository and do not open for others. Treat them as history, not as something to follow.
 
 ## Commands
 
@@ -53,7 +58,7 @@ The repo copies are the source of truth (Claude artifacts are reading copies for
 
 | Document | Status |
 |---|---|
-| [docs/progress.md](docs/progress.md) | Live. Start here. |
+| [docs/progress.md](docs/progress.md) | Live, short: open work only. Start here. Finished work: [docs/progress-history.md](docs/progress-history.md). |
 | [docs/design/model-and-effort.md](docs/design/model-and-effort.md) | Decided |
 | [docs/design/thread-lifecycle.md](docs/design/thread-lifecycle.md) | Decided |
 | [docs/design/note-editor.md](docs/design/note-editor.md) | Decided, in progress (PR 4 done; next: PR 5 or 8) |
