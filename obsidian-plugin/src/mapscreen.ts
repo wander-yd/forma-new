@@ -11,6 +11,7 @@ import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses } from './note';
+import { wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
@@ -746,9 +747,13 @@ export class MapScreen {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
     const entries = entriesIn(this.host.doc.sheets[0].rootTopic);
-    openSearch(this.contentEl.ownerDocument, entries, (id) => {
-      if (!this.links.goTo(id)) this.shell.platform.notice('Forma: cannot find that');
-      this.contentEl.focus(); // Alt+← goes back from here
+    openSearch(this.contentEl.ownerDocument, entries, () => this.linkFiles.searchEntries(), (to) => {
+      // A note of another Forma file opens that file at the note, as a link to it does.
+      if (to.file !== undefined) this.links.open(wikiHref(`${to.file}#^${to.id}`));
+      else {
+        if (!this.links.goTo(to.id)) this.shell.platform.notice('Forma: cannot find that');
+        this.contentEl.focus(); // Alt+← goes back from here
+      }
     });
   }
 

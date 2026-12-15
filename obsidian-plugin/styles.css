@@ -849,6 +849,10 @@ body {
 .forma-search .forma-picker-list { max-height: min(60vh, 520px); }
 /* A phone: the search box is the width of the screen, rows are fingers tall. */
 @media (max-width: 700px) { .forma-search.forma-picker { min-width: 0; width: 100%; box-sizing: border-box; max-width: 100%; } }
+.forma-search-scope { display: flex; gap: 6px; }
+.forma-search-scope button { min-height: 44px; padding: 0 14px; border-radius: 999px; box-shadow: none; background: transparent; border: 1px solid var(--forma-background-modifier-border, rgba(128, 128, 128, 0.4)); }
+.forma-search-scope button.is-on { background: var(--forma-background-modifier-hover); font-weight: 600; }
+.forma-picker-list.is-busy { opacity: 0.5; }
 .forma-picker-empty { padding: 8px; color: var(--forma-text-muted); }
 /* Search (docs/design/search.md): a row is the title, the line that matched and the nodes above it. */
 .forma-search-row { min-height: 44px; display: flex; flex-direction: column; gap: 2px; }

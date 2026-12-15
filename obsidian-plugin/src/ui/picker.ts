@@ -8,8 +8,10 @@ export interface PickerOptions<T> {
   placeholder: string;
   /** An extra class name for the box (its own look). */
   className?: string;
-  /** The rows for [query] (called with '' first). */
-  suggest(query: string): T[];
+  /** The rows for [query] (called with '' first). A promise: the list shows them when they come, the newest ask wins. */
+  suggest(query: string): T[] | Promise<T[]>;
+  /** Controls between the search box and the list; [refresh] asks for the rows again (a switch changed what [suggest] gives). */
+  extras?(el: HTMLElement, refresh: () => void): void;
   /** Fills the row element for [item]. */
   render(item: T, el: HTMLElement): void;
   onPick(item: T): void;
@@ -28,6 +30,11 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
   input.className = 'forma-picker-input';
   input.placeholder = opts.placeholder;
   input.setAttribute('role', 'combobox');
+  if (opts.extras) {
+    const extra = dialog.el.appendChild(doc.createElement('div'));
+    extra.className = 'forma-picker-extras';
+    opts.extras(extra, () => fill());
+  }
   const list = dialog.el.appendChild(doc.createElement('div'));
   list.className = 'forma-picker-list';
   list.setAttribute('role', 'listbox');
@@ -40,8 +47,8 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
     });
     (list.children[at] as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
   };
-  const fill = (): void => {
-    rows = opts.suggest(input.value);
+  const show = (found: T[]): void => {
+    rows = found;
     at = 0;
     list.textContent = '';
     rows.forEach((item, i) => {
@@ -59,9 +66,17 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
     }
     paint();
   };
+  let asked = 0;
+  const fill = (): void => {
+    const mine = ++asked;
+    const found = opts.suggest(input.value);
+    if (Array.isArray(found)) { list.classList.remove('is-busy'); show(found); return; }
+    list.classList.add('is-busy'); // the rows of the last ask stay, dimmed, until these come
+    void found.then((r) => { if (mine === asked) { list.classList.remove('is-busy'); show(r); } }, () => { if (mine === asked) { list.classList.remove('is-busy'); show([]); } });
+  };
   const pick = (i: number): void => {
     const item = rows[i];
-    if (item === undefined) return;
+    if (item === undefined || list.classList.contains('is-busy')) return; // rows still on show are for an older ask
     picking = true;
     dialog.close();
     try { opts.onPick(item); } finally { opts.onClose?.(); }
