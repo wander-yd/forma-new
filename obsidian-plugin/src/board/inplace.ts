@@ -201,6 +201,13 @@ export function buildBoard(doc: Document, scope: RawTopic, state: BoardPreferenc
   if (!data.lanes.length || STATUSES.some(s => data.direct[s].length)) {
     section(DIRECT, data.lanes.length ? 'Direct tasks' : '', data.direct, null);
   }
+  // The right and bottom edges are thin strips that resize one way; the corner both ways. A double click is automatic size.
+  const right = div(root, 'edge');
+  right.dataset.edge = 'right';
+  right.title = 'Drag to change the width. Double-click for automatic width';
+  const bottom = div(root, 'edge');
+  bottom.dataset.edge = 'bottom';
+  bottom.title = 'Drag to change the height. Double-click for automatic height';
   const corner = div(root, 'resize');
   corner.title = 'Resize the board. Double-click for automatic size';
   return root;

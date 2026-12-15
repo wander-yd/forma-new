@@ -87,6 +87,9 @@ const idOf = (el: Element | null | undefined): string | undefined => {
 const LANE = '[data-lane-title]';
 /** How a board's cells are marked during a drag: by its own card drag and by a map Node dragged in. */
 const MARKS: Pick<DragMarks, 'card' | 'prefix' | 'add'> = { card: 'task', prefix: 'fk', add: '.fk-add' };
+/** What a resize handle changes: the corner both, the right edge the width, the bottom edge the height. */
+const axisOf = (handle: HTMLElement): 'both' | 'x' | 'y' =>
+  handle.dataset.edge === 'right' ? 'x' : handle.dataset.edge === 'bottom' ? 'y' : 'both';
 const scopeOf = (el: Element | null | undefined): string | undefined =>
   el?.closest<HTMLElement>('[data-local-board]')?.dataset.localBoard;
 
@@ -402,6 +405,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!(target instanceof Element) || !target.closest('[data-local-board]')) return false;
     // A phone's list scrolls and pans with the map: only its buttons (the ticks, the folds) are its own.
     if (!this.fx.desktop) return !!target.closest('button');
+    // The title bar moves the board like any Node: the map takes a press on it, except on its buttons.
+    if (target.closest('.fk-bar') && !target.closest('button')) return false;
     return !ctrl;
   }
 
@@ -534,8 +539,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const target = e.target as Element;
     // An open editor keeps the focus until the click, which saves it first.
     if (e.button !== 0 || e.ctrlKey || target.closest('button') || this.host.typing) return;
-    const corner = target.closest<HTMLElement>('.fk-resize');
-    if (corner) return this.resizeDrag(e, scope, corner.closest<HTMLElement>('.fk-board')!);
+    const corner = target.closest<HTMLElement>('.fk-resize, .fk-edge');
+    if (corner) return this.resizeDrag(e, scope, corner.closest<HTMLElement>('.fk-board')!, axisOf(corner));
     const laneEl = target.closest<HTMLElement>(LANE);
     if (laneEl && !e.shiftKey) return this.laneDrag(e, scope, laneEl.dataset.laneTitle!);
     const id = idOf(target);
@@ -559,15 +564,17 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   // The corner dragged: the board's width and height, in the map's own px. The board follows the mouse at once (it may
   // grow past its frame until the drop); the file is written once, as one undo step. Escape puts it back. A height at
   // or under what the cards need is automatic again.
-  private resizeDrag(down: PointerEvent, scope: string, el: HTMLElement): void {
+  // An edge changes one of the two (the right edge the width, the bottom edge the height); the other stays as it is.
+  private resizeDrag(down: PointerEvent, scope: string, el: HTMLElement, axis: 'both' | 'x' | 'y'): void {
     const lanes = el.classList.contains('fk-grouped') && !el.classList.contains('fk-top');
     this.stopLaneDrag?.();
     this.stopLaneDrag = dragCorner(down, el, {
+      axis,
       width: clampBoardWidth,
       wasSized: el.classList.contains('fk-sized'),
       sized: on => el.classList.toggle('fk-sized', on),
       widthChanged: width => { if (lanes) el.style.setProperty('--fk-lane', laneWidth(width)); },
-      done: size => this.show(scope, size),
+      done: size => this.show(scope, axis === 'x' ? { width: size.width } : axis === 'y' ? { height: size.height } : size),
       stopped: () => { this.stopLaneDrag = null; },
     });
   }
@@ -641,9 +648,11 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private click(e: MouseEvent, scope: string): void {
     const target = e.target as Element;
     if (target.closest('button')) return;
-    if (target.closest('.fk-resize')) {
-      // A double click on the corner is the automatic size again.
-      if (e.detail > 1) this.show(scope, { width: null, height: null });
+    const handle = target.closest<HTMLElement>('.fk-resize, .fk-edge');
+    if (handle) {
+      // A double click on the corner is the automatic size again; on an edge, the automatic width or height.
+      const axis = axisOf(handle);
+      if (e.detail > 1) this.show(scope, axis === 'x' ? { width: null } : axis === 'y' ? { height: null } : { width: null, height: null });
       return;
     }
     if (this.dragged) {

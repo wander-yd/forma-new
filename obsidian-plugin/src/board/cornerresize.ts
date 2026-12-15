@@ -1,4 +1,4 @@
-// Dragging the bottom-right corner of a panel in the map (an in-place board, a Sprint box) to set its width and height,
+// Dragging the bottom-right corner or the right or bottom edge of a panel in the map (an in-place board, a Sprint box) to set its width and height,
 // in the map's own px. The panel follows the mouse at once (it may grow past its frame until the drop); the caller writes
 // the file once, at the drop, as one undo step. Escape, a lost window or a cancelled pointer put it back. A height at or
 // under what the content needs is automatic (null).
@@ -6,6 +6,8 @@
 import { dragResize } from '../ui/resize-drag';
 
 export interface CornerResizeOptions {
+  /** Which way the drag changes the panel: both (the corner, default), only the width (the right edge) or only the height (the bottom edge). */
+  axis?: 'both' | 'x' | 'y';
   /** Keeps a width in the panel's range. */
   width(n: number): number;
   /** Keeps a set height in the panel's range (default: as it is). */
@@ -30,6 +32,8 @@ export function dragCorner(down: PointerEvent, el: HTMLElement, o: CornerResizeO
   return dragResize(el.ownerDocument, down, {
     zoom: el.getBoundingClientRect().width / el.offsetWidth || 1,
     move: ({ dx, dy }) => {
+      if (o.axis === 'y') dx = 0;
+      if (o.axis === 'x') dy = 0;
       const width = o.width(start.width + dx);
       el.style.width = width + 'px';
       o.widthChanged?.(width);
