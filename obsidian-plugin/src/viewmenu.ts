@@ -10,12 +10,23 @@ import { PRIORITIES, priorityOf } from './board/priority';
 import type { Command, MenuEntry } from './viewhost';
 import { isSprintBox } from './sprintboxkey';
 import { hasFileKey } from './filekey';
+import { linkable } from './note/lines';
+import { noteText } from './note/model';
+import { readMarkdown } from './note/markdown';
 
 export const CUT: MenuEntry = { title: 'Cut', icon: 'scissors', cmd: { do: 'cut' } };
 export const COPY: MenuEntry = { title: 'Copy', icon: 'copy', cmd: { do: 'copy' } };
 export const DUPLICATE: MenuEntry = { title: 'Duplicate', icon: 'copy-plus', cmd: { do: 'duplicate' } };
 export const DELETE: MenuEntry = { title: 'Delete', icon: 'trash-2', cmd: { do: 'delete' } };
 export const COPY_LINK: MenuEntry = { title: 'Copy link', icon: 'link', cmd: { do: 'copy-link' } };
+/** Copy link to line, for block [index] of note [id]; null when the note has no such line or it cannot be linked (a blank line, a table). */
+export function copyLineLinkItem(root: RawTopic, id: string, index: number): MenuEntry | null {
+  const t = findTopic(root, id);
+  if (!t || !isNoteAt(root, id)) return null;
+  const b = readMarkdown(noteText(t)).blocks[index];
+  return b && linkable(b) ? { title: 'Copy link to line', icon: 'link', cmd: { do: 'copy-line-link', id, index } } : null;
+}
+
 export const COPY_OUTLINE: MenuEntry = { title: 'Copy as outline', icon: 'list-ordered', cmd: { do: 'copy-outline' } };
 
 /**

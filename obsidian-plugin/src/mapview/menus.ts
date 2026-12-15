@@ -26,7 +26,7 @@ function foldItem(t: RawTopic): MenuEntry {
  * Desktop Xmind's right-click menu on topic [box] (the XMind research notes (not published), "Desktop Xmind"), with the items
  * this plugin supports, in Xmind's order. [selectedIds] already holds the right-clicked topic.
  */
-export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false): MenuEntry[] {
+export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null): MenuEntry[] {
   // [sprintBox]: [box] is drawn as a Sprint box (on the master map); elsewhere its Node gets the usual menu.
   const own = findTopic(root, box.id);
   if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
@@ -76,6 +76,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     m.push({ title: 'Split by line', icon: 'split', checked: displayOf(t!).split, cmd: { do: 'split-lines', id: box.id, on: !displayOf(t!).split } });
   }
   m.push(...noteItems(root, box.id));
+  // Right-click on a line of a note box: a link to that line (the plain Copy link is to the whole box).
+  if (lineLink && selectedIds.length === 1) m.push(lineLink);
   return m;
 }
 

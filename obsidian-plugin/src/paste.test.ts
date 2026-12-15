@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, attached, findTopic } from './xmind';
+import { setNoteText } from './note/model';
 import {
   copyTopics, cut, duplicate, paste, materialize, topLevelSelection, pasteParent,
   clipToText, textToClip, TopicClipboard, walk, pasteFloating, DUPLICATE_FLOATING_OFFSET,
@@ -246,3 +247,17 @@ console.log('ok - floating paste / duplicate / cut');
   assert.notEqual(paste(s, ['c'], c)[0], 'a', 'a copy gets new ids');
 }
 console.log('ok - cut keeps ids');
+
+// A copy of a note box has no line ids; a Node whose title only looks like one keeps its title.
+{
+  const mk = (id: string, title: string, text?: string): RawTopic => {
+    const t: RawTopic = { id, title };
+    if (text) setNoteText(t, text);
+    return t;
+  };
+  const s = { id: 's', title: 's', rootTopic: { id: 'root', title: 'Root', children: { attached: [mk('plan', 'Plan ^2024')], detached: [mk('nb', 'Trip ^k3x9ab', 'Trip ^k3x9ab\nline ^zzzz99')] } } } as unknown as RawSheet;
+  const out = materialize(copyTopics(s, ['plan', 'nb']));
+  assert.equal(out.topics[0].title, 'Plan ^2024');
+  assert.equal(out.topics[1].title, 'Trip');
+}
+console.log('ok - copies drop line ids of notes only');

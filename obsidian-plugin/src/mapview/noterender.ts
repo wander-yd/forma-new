@@ -48,6 +48,9 @@ export function styleSheetApplied(host: HTMLElement): boolean {
   return ok;
 }
 
+/** Where a block of a note is drawn: its source line, its top (px below the text's top), its first line's height and its whole height. */
+export interface LineSpan { line: number; y: number; h: number; full: number }
+
 /** Past this many kept sizes, start again (a long session of typing makes many). */
 const MAX_SIZES = 4000;
 
@@ -125,7 +128,7 @@ export class NoteRenderer {
   private spare = new Map<string, HTMLElement>();
   private shown = new Map<string, Shown>();
   /** Where the lines of a note are drawn, per (text, width): see lineSpans. */
-  private spans = new Map<string, { line: number; y: number; h: number }[]>();
+  private spans = new Map<string, LineSpan[]>();
   private host: HTMLElement | null = null;
   private view: { x: number; y: number; w: number; h: number } | null = null;
   /** Called with a note's HTML each time it is built for drawing (the view marks links to notes that are gone). */
@@ -320,7 +323,7 @@ export class NoteRenderer {
    * was a board): for each source line that starts a block, its top (px below the text's top) and the height of the
    * block's first line. Measured in the hidden place, once per text and width.
    */
-  lineSpans(text: string, innerWidth: number): { line: number; y: number; h: number }[] {
+  lineSpans(text: string, innerWidth: number): LineSpan[] {
     const k = this.keyOf(text, innerWidth);
     const hit = this.spans.get(k);
     if (hit) return hit;
@@ -332,7 +335,7 @@ export class NoteRenderer {
     row.appendChild(note);
     host.appendChild(row);
     const starts = blockStarts(text);
-    const out: { line: number; y: number; h: number }[] = [];
+    const out: LineSpan[] = [];
     // One drawn element for each block, in order (a note with no block is drawn as one empty paragraph).
     if (note.children.length === starts.length) {
       const top = note.getBoundingClientRect().top;
@@ -341,7 +344,7 @@ export class NoteRenderer {
         const el = note.children[i] as HTMLElement;
         const r = el.getBoundingClientRect();
         const lh = parseFloat(view.getComputedStyle(el).lineHeight);
-        out.push({ line, y: r.top - top, h: Math.min(r.height, Number.isFinite(lh) ? lh : NOTE.size * NOTE.lineH) });
+        out.push({ line, y: r.top - top, h: Math.min(r.height, Number.isFinite(lh) ? lh : NOTE.size * NOTE.lineH), full: r.height });
       });
     }
     row.remove();
