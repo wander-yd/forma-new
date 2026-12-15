@@ -155,6 +155,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
    * drop runs the answer for the cell it is let go in.
    */
   private action: ((id: string, status: Status) => void) | null = null;
+  /** A card or subtask of [dragBox] is carried (the box shows its New lane strip); off before the drag's last redraw. */
+  private carrying = false;
   /** The spot of the lane column the drag was last over (SL2), or null. */
   private spot: LaneSpot | null = null;
   /** For the drag in progress: may the carried one be let go in the lane column? (Keyed by id.) */
@@ -226,11 +228,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       nest: (id, onto) => this.nest(id, onto),
       started: () => {
         // A card or subtask may become a lane: a box with no rows shows its New lane strip.
-        if (!this.dragLane) this.boxEl(this.dragBox)?.classList.add('fsb-carrying');
+        this.carrying = !this.dragLane;
+        if (this.carrying) this.boxEl(this.dragBox)?.classList.add('fsb-carrying');
       },
       ended: () => {
         // The drop, if any, runs right after this (its [action] or [spot] was worked out before).
         this.dragged = true;
+        this.carrying = false;
         this.laneFits.clear();
         this.fx.redraw();
       },
@@ -255,6 +259,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.laneFits.clear();
     this.action = null;
     this.spot = null;
+    this.carrying = false;
     this.endDrop();
     this.picked = null;
     this.adding.clear();
@@ -697,8 +702,9 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     for (let el = at.closest<HTMLElement>(ITEM); el; el = el.parentElement?.closest<HTMLElement>(ITEM) ?? null) {
       const id = idOf(el);
       if (!id || boxOf(el) !== this.dragBox || id === from || id === parent || source.contains(el)) return null;
-      // A lane carried over another lane's name changes its place (the lane column), it does not go into it.
-      if (this.dragLane && el.dataset.slane) return null;
+      // A lane's name is the lane column: what is carried there becomes a lane or changes place, it does not go into
+      // the lane (that is a drop in one of the lane's cells). A pause while aiming moves nothing in the map.
+      if (el.dataset.slane) return null;
       // Asked on every move: the answer is kept for the rest of this drag.
       const key = from + '|' + id;
       let fits = this.nestFits.get(key);
@@ -1022,7 +1028,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (box.info.height !== null && !record) el.style.minHeight = box.info.height + 'px';
     if (folded) el.classList.add('fsb-folded');
     if (box.info.compact && !record) el.classList.add('fsb-compact');
-    if (this.drag.dragging && this.dragBox === id && !this.dragLane) el.classList.add('fsb-carrying');
+    if (this.carrying && this.dragBox === id) el.classList.add('fsb-carrying');
     const head = part(el, 'fsb-head');
     const title = part(head, 'fs-titleline');
     if (record) {

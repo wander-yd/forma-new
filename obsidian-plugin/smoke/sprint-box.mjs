@@ -988,6 +988,9 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await settle(page);
     same(await rows(), [], 'one undo: a card again');
     same(await box().locator('.fsb-newlane').evaluate((e) => getComputedStyle(e).display), 'none', 'the strip shows only during a drag');
+    // Escape while carrying: nothing changes and the strip goes.
+    await carry(card('a1').locator('.fs-title'), at(box().locator('.fsb-newlane')), { during: () => page.keyboard.press('Escape') });
+    same([await rows(), await box().locator('.fsb-newlane').evaluate((e) => getComputedStyle(e).display)], [[], 'none'], 'Escape: no lane, no strip left');
     await m(() => map.redo());
     await settle(page);
     // ---- a card let go in the lane's Done cell: under C in the map, its pin gone, Done
@@ -1006,6 +1009,12 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await carry(name('c').locator('.fsb-lanename'), at(name('b'), 0.25));
     same((await saved()).laneCards, ['c', 'b'], 'C before B');
     same(await tree(), start, 'only the box changed');
+    // ---- a card resting on a lane's name is not put into the lane: the name is the lane column (a lane before it)
+    const onName = await carry(card('a1').locator('.fs-title'), at(name('b').locator('.fsb-lanename'), 0.3), { rest: 650, during: () => lit(name('b')) });
+    same(onName, [false, null], 'a lane\'s name does not light up');
+    same([(await saved()).laneCards, await tree()], [['c', 'a1', 'b'], start], 'A1 is a lane before B; the map stays');
+    await m(() => map.undo());
+    await settle(page);
     // ---- a lane's name let go in a cell of the plain cards: a card again, with the column's status
     await carry(name('b').locator('.fsb-lanename'), at(box().locator('.fsb-row[data-area="~cards"] [data-column=wip]'), 0.5));
     same([(await saved()).laneCards, (await task('B')).status, await card('b').count()], [['c'], 'wip', 1], 'B is a WIP card again');
