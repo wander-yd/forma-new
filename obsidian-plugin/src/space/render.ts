@@ -12,7 +12,8 @@ import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
 import { detached, layoutTree, customWidthOf, type Box, type MeasureNote } from '../layout';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { badgeMap } from '../board/model';
-import { priorityMap } from '../board/priority';
+import { priorityMap, type Priority } from '../board/priority';
+import { setTags } from '../tags';
 import { pinMap } from '../sprint/model';
 import { foldButton, foldCount, FOLD_DISTANCE } from '../fold';
 import { typedNoteMeasure } from '../typing';
@@ -174,7 +175,9 @@ export class MapRender {
       if (!parent) continue; // the central Node, or a parent that is not in the layout: no line
       world.appendChild(this.line(b, parent, colourOf(b)));
     }
-    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities: priorityMap(root), pins: pinMap(host.doc.sheets[0]), links: s.linkCounts() };
+    const priorities = priorityMap(root);
+    if (ed?.priority !== undefined && !ed.note) priorities.set(ed.id, ed.priority as Exclude<Priority, 0>); // picked from "!1" while typing
+    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0]), links: s.linkCounts() };
     for (const b of this.boxes) world.appendChild(this.box(b, ctx));
     s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle) && b.id !== ed?.id).map((b) => b.id)));
     s.drawn();
@@ -190,6 +193,9 @@ export class MapRender {
     const oldTitle = edTopic?.title;
     const oldNotes = edTopic?.notes;
     const oldFlag = edTopic?.[NOTE_FLAG];
+    const oldLabels = edTopic?.['labels'];
+    // The tags picked from "@word" while the title is typed show at once (docs/design/typing-tags-priority.md).
+    if (edTopic && ed?.tags) setTags(edTopic, ed.tags);
     if (edTopic && ed) {
       if (ed.note) setNoteText(edTopic, ed.text);
       else edTopic.title = ed.text;
@@ -204,6 +210,8 @@ export class MapRender {
       s.pins.apply(this.boxes, s.host.doc?.sheets);
     } finally {
       if (edTopic) {
+        if (oldLabels === undefined) delete edTopic['labels'];
+        else edTopic['labels'] = oldLabels;
         if (oldTitle === undefined) delete edTopic.title;
         else edTopic.title = oldTitle;
         if (ed?.note) {

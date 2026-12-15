@@ -1,6 +1,6 @@
 # Typing tags and priority, and quick keys on hover
 
-Status: design 2026-12-15, docs only. Two owner choices open (below). Nothing built. PRs I1-I3 after the owner's answers and go.
+Status: design 2026-12-15. Owner answered both choices (2026-12-15 20:16): `@` only, and the picked word leaves the text. **I2 built** (typing `@tag` and `!1` in a Node's title). I1 (hover keys) and I3 (note box, card, phone list, search box) not built.
 
 ## What the owner asked
 
@@ -36,7 +36,8 @@ Open PRs that add formatting: #89 (bar beside selected words: B I U, highlight c
 What could go wrong when typed symbols do things:
 
 - **E-mails, handles and URLs.** `me@mail.com`, `@john` pasted from a chat, `https://x.com/@name`. Rule: a symbol only starts a tag when it is at the start of a line, after a space, or after a Chinese character; never after a letter, digit or `. _ - / :`. Pasted text never starts anything (only keys typed one by one do).
-- **`#` is busy.** `# ` at a line's start is a heading in the note editor; `#word` is an Obsidian tag in Markdown that people paste in; `C#`, `#1`, issue numbers. Quick capture already uses `#` for the branch. The search box uses `#` for a tag (decided). See owner choice 1.
+- **`#` is busy, but not as a heading.** Only `# ` with a space after it, at a line's start, is a heading; `#word` is never one, so a tag list after `#word` would not clash with headings. The real clashes: `C#`, `#1`, issue numbers (the start rule above already skips `C#`), Obsidian `#tags` in Markdown pasted in (pasting never opens the list, so they stay text), and quick capture, where `#` picks the branch. The search box uses `#` for a tag (decided). See owner choice 1.
+- **Forma tags are not Obsidian tags, whichever symbol makes them.** A Forma tag is kept inside the `.forma` file (XMind's `labels`), which Obsidian cannot read, so it never shows in Obsidian's Tags view or `tag:` search; `@waiting` and `#waiting` would make the same Forma tag. Same spelling rules as Obsidian (tags.md), two separate lists.
 - **`!` is busy in Chinese.** `好的！` ends sentences with a full-width `！` right after a Chinese character, and `Wow!` after letters. Rule: `!` only starts a priority after a space or at a line's start, **and** only when a digit 1, 2 or 3 follows (`!1`); a bare `!` never opens a list.
 - **Chinese keyboards (IME).** They type `＠` `！` `１` (full width) and send keys while a word is still being composed. Accept both widths; read the text only when composing ends (`isComposing` false, `compositionend`), as the capture box does.
 - **Undo.** A picked tag must undo with the text: the whole edit (words, tags, priority) is one undo step when the editor closes, as today. Inside the editor, Backspace right after a pick puts the typed `@word` back as text and drops the pick (Todoist: click the highlighted word to make it text again).
@@ -96,9 +97,16 @@ In a Node's title, a note box and a card (and Sprint subtasks):
 - Status is not typed (no app does); it has the hover keys `B` `W` `D` and the menus.
 - The search box takes `@` as well as `#` for a tag, so one habit works everywhere (small add to T3). Quick capture's `@tag` (T4) uses the same list code.
 
-## Owner choices (for the :50 round)
+## Owner's answers (2026-12-15)
 
-1. **Which symbol makes a tag while typing?** A. `@` only, `#` stays text (recommended: `#` is a heading, `C#`, and Obsidian tags pasted into notes, and is the branch in quick capture). B. Both `@` and `#`.
+1. **`@` only.** `@` makes a tag wherever you type; `#` stays text in Nodes, note boxes and cards, and keeps picking the branch in quick capture (as Todoist: `#` project, `@` label). The search box keeps `#` for a tag and also takes `@`.
+2. **The picked word leaves the text.** `买牛奶 @waiting` becomes `买牛奶` with a waiting chip.
+
+## The choices as asked
+
+1. **Which symbol makes a tag while typing?** A. `@` only, `#` stays text (recommended: `#` is the branch in quick capture, so `@` means tag in every place you type; `#1` and Obsidian habits stay plain text). B. Both `@` and `#` (the Obsidian habit works; `#` then means tag in Nodes, note boxes, cards and search, but branch in quick capture).
+
+   Owner asked (2026-12-15 20:12): does `@tag` work like an Obsidian `#tag`? No: either symbol makes a Forma tag, which Obsidian cannot see. And `#text` is not a heading (only `# text` is): the design was corrected.
 2. **After a pick, does `@waiting` leave the words?** A. It leaves; the tag shows as a chip (recommended: Todoist's way, titles stay clean, cards stay short). B. It stays in the words and is also a tag (Obsidian and Workflowy's way; the chip then repeats it).
 
 The owner's own question "should I do hover keys?": yes, recommended; the key set above is a proposal and any letter can change.
@@ -113,8 +121,19 @@ The owner's own question "should I do hover keys?": yes, recommended; the key se
 
 I1 does not wait for the choices. I2 and I3 do.
 
+## I2 as built (Node title)
+
+- `src/tokens.ts` (pure): `findTrigger` and `takeOut`. `src/space/titletokens.ts`: the watcher on the title's text box, the picks, Backspace. `src/ui/inlinelist.ts`: the list that hangs at the caret. `space/editing.ts` starts it for a title that can take a tag or a priority (`takesTags`, `takesPriority`); `viewhost.setTitle(id, title, picked)` writes title, tags and priority as one undo step.
+- A pick shows at once: `EditPreview.tags` and `.priority` make the map draw the chips and the priority mark while the title is still open.
+- Tested: `src/tokens.test.ts`, the "typed tags" block in `src/space/editing.test.ts`, smoke parts `typed tags and priority (desktop)` and `(phone)` in `smoke/tags.mjs` (real keyboard, real touch).
+
 ## Deviations
 
 - Note boxes: `@tag` tags the whole note box, not the line (a line is not a Node). Conservative: no new storage.
 - Status by typing left out (no reference app does it); hover keys and menus cover it.
 - Hover keys read `e.code`, not the letter, so a Chinese keyboard or a non-English layout still works; the letters are named for an English keyboard.
+- I2: no ✕ on the pending chip yet (the design drew one). The pick is undone by Backspace right after it, or by Esc (drops the whole edit); a tag picked by mistake and typed on can still be taken off with Tags… after the title closes. Conservative: the chips are drawn by the map's SVG, which has no buttons.
+- I2: the list's tags are narrowed with "contains", and the word typed is the last row ("New tag") unless it is already a tag, which then comes first; Enter picks the first row.
+- I2: a Node that cannot take a priority (the central Node) opens no list for `!1`; one that cannot take tags (a table title, an open board) opens none for `@`. The words stay text.
+- I2: the list hangs above the caret on a phone and under it on a desktop; where it would leave the view it goes to the other side or is moved in.
+- I2: on a phone the soft keyboard's Enter inserts a line break as before, so a tag or priority is picked by a tap on its row there.
