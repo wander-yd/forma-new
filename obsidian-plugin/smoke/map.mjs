@@ -1853,7 +1853,9 @@ await part('attachments (desktop)', async () => {
   same((await notesNow()).length, countAsk, 'Leave out: nothing is added');
   ok(!('Attachments/big.bin' in (await m(() => map.vaultFiles()))), '…and nothing is copied');
   await drop([big], blank.x, blank.y);
-  ok((await m(() => map.dialogs())).length === 1 && !(await m(() => map.escapeDialog())), 'Escape closes the big-file question…');
+  ok((await m(() => map.dialogs())).length === 1, 'the big-file question opens again…');
+  await page.keyboard.press('Escape');
+  ok((await m(() => map.dialogs())).length === 0, '…and a real Escape key press closes it');
   await page.waitForTimeout(300);
   same((await notesNow()).length, countAsk, '…as Leave out: nothing is added');
   await drop([big], blank.x, blank.y);

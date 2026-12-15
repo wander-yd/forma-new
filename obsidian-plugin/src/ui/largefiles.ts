@@ -3,8 +3,7 @@
 import { openDialog } from './dialog';
 import { formatSize } from '../attach/store';
 
-/** Asks whether to copy [files] (each over the limit) into the vault. True = copy them; false = leave them out. */
-/** [doc] is the page of the map it was asked from. */
+/** Asks, in [doc] (the page of the map it was asked from), whether to copy [files] (each over the limit) into the vault. True = copy them; false = leave them out. */
 export function askLargeFiles(doc: Document, files: { name: string; size: number }[]): Promise<boolean> {
   return new Promise((resolve) => {
     let answered = false;

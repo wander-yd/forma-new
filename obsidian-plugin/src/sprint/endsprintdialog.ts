@@ -105,5 +105,4 @@ export function openEndSprintDialog(doc: Document, opts: EndSprintDialogOptions)
   paint();
   // Focus on the note, not on End Sprint: a stray Enter must not end the Sprint.
   doc.defaultView?.setTimeout(() => note.focus(), 0);
-
 }

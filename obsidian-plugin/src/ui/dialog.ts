@@ -35,6 +35,8 @@ export function openDialog(doc: Document, opts: DialogOptions = {}): Dialog {
   const el = box.appendChild(doc.createElement('div'));
   el.className = ['modal-content', opts.className].filter(Boolean).join(' ');
 
+  box.tabIndex = -1;
+  const before = doc.activeElement as HTMLElement | null;
   let open = true;
   const dialog: Dialog = {
     el,
@@ -42,8 +44,10 @@ export function openDialog(doc: Document, opts: DialogOptions = {}): Dialog {
     close(): void {
       if (!open) return;
       open = false;
-      container.removeEventListener('keydown', onKey, true);
+      doc.removeEventListener('keydown', onKey, true);
       container.remove();
+      // Back to where the keyboard was (the map), as a closing Obsidian window does.
+      if (before?.isConnected) before.focus?.();
       opts.onClose?.();
     },
   };
@@ -51,10 +55,14 @@ export function openDialog(doc: Document, opts: DialogOptions = {}): Dialog {
     // Escape that ends an IME composition is not a close.
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); dialog.close(); }
   };
-  // A press that starts on the backdrop closes; one that starts inside and ends outside (a text selection) does not.
+  // A click on the backdrop closes; a text selection that ends outside the box is no click on it.
   bg.addEventListener('click', () => dialog.close());
   closeButton.addEventListener('click', () => dialog.close());
-  container.addEventListener('keydown', onKey, true);
+  // Escape is heard on the page, not only inside the box: the big-file question has nothing to focus but the box.
+  doc.addEventListener('keydown', onKey, true);
+  // Other keys stay in the dialog: the map's shortcuts and Obsidian's hotkeys must not act behind it.
+  container.addEventListener('keydown', (e) => e.stopPropagation());
   doc.body.appendChild(container);
+  box.focus();
   return dialog;
 }

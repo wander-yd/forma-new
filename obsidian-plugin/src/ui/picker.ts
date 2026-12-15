@@ -43,6 +43,7 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
       row.setAttribute('role', 'option');
       opts.render(item, row);
       row.addEventListener('click', () => pick(i));
+      row.addEventListener('mousemove', () => { if (at !== i) { at = i; paint(); } });
     });
     paint();
   };
@@ -55,7 +56,7 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
   input.addEventListener('input', fill);
   input.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'ArrowDown') { e.preventDefault(); at = Math.min(rows.length - 1, at + 1); paint(); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); at = Math.max(0, Math.min(rows.length - 1, at + 1)); paint(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); at = Math.max(0, at - 1); paint(); }
     else if (e.key === 'Enter') { e.preventDefault(); pick(at); }
   });
