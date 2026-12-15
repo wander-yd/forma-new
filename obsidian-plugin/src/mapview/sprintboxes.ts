@@ -153,7 +153,6 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return !!id && this.cards.has(id);
   }
 
-  /** The box that shows Node [id] as a card, or null. */
   /**
    * A desktop right-click on a Sprint box (N7). On a card: Status, Priority, Remove from Sprint and Open in map, acting on
    * the selected cards of this box only. Elsewhere on the box: the box's own menu (End Sprint…, Delete), on the box alone.
@@ -177,6 +176,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return this.has(id);
   }
 
+  /** The box that shows Node [id] as a card, or null. */
   boxOfCard(id: string): string | null {
     return this.cards.get(id) ?? null;
   }

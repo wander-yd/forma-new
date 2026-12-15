@@ -456,7 +456,6 @@ export class FreeFiles implements SpaceObject {
     doc.addEventListener('pointercancel', end, true);
   }
 
-  /** Does Reset size mean something for Node [id] (see hasResetSize)? */
   /**
    * A desktop right-click on a free picture (N7): it becomes the selection unless it is in it already, and its own menu
    * shows (no status, priority, Sprint or board: a picture is no task).
@@ -470,6 +469,7 @@ export class FreeFiles implements SpaceObject {
     return pictureMenu(this.s.host.selectedIds, b.id, this.resizable(b.id), goesInNote(findTopic(root, b.id), floating));
   }
 
+  /** Does Reset size mean something for Node [id] (see hasResetSize)? */
   resizable(id: string): boolean {
     const e = this.items.get(id);
     return !!e && hasResetSize(e);

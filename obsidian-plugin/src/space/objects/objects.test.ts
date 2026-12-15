@@ -318,7 +318,9 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone|menuAt|staysOut|keyOn|owners|shows|cardAt|laneAt|boxOfCard)\(/.test(view),
     'src/view.ts asks a kind what the registry answers for all of them');
   // N7: the view's right-click menu builds no kind's menu itself (each kind builds its own, objects.menuAt).
-  assert.ok(!/\b(?:sprintCardMenu|laneMenu|cardMenu|pictureMenu)\(/.test(view.slice(view.indexOf('private showDesktopMenu('), view.indexOf('private runFileAction('))),
+  const menuStart = view.indexOf('private showDesktopMenu('), menuEnd = view.indexOf('\n  }\n', menuStart);
+  assert.ok(menuStart >= 0 && menuEnd > menuStart, 'the right-click menu is found in src/view.ts');
+  assert.ok(!/\b(?:sprintCardMenu|laneMenu|cardMenu|pictureMenu)\(/.test(view.slice(menuStart, menuEnd)),
     'src/view.ts builds an object\'s menu in the right-click menu: the kind builds it (menuAt)');
 
   // The drawing, the pointers, the editing and the Node drag never ask which kind a Node is (the note box's own input

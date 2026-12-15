@@ -1464,6 +1464,8 @@ export class XmindView extends FileView {
     const k = e.key;
     const root = this.host.doc.sheets[0].rootTopic;
     let run: (() => void) | null = null;
+    // Asked once: what the key does to a Node drawn inside an object (Delete and Backspace always delete).
+    const objectKey = this.host.selected && !['Delete', 'Backspace'].includes(k) ? this.objects.keyOn(this.host.selected, k) : undefined;
     if (ctrl && k.toLowerCase() === 'z') run = e.shiftKey ? () => this.host.redo() : () => this.host.undo();
     else if (ctrl && k.toLowerCase() === 'y') run = () => this.host.redo();
     else if (ctrl && k === '/') run = () => this.toggleFoldSelected();
@@ -1480,9 +1482,9 @@ export class XmindView extends FileView {
     } else if (!this.host.selected) {
       // Like the Flutter app: an arrow with nothing selected picks the root.
       if (k.startsWith('Arrow')) run = () => { this.host.selected = root.id; this.render(); this.revealSoon('navigate'); };
-    } else if (!['Delete', 'Backspace'].includes(k) && this.objects.keyOn(this.host.selected, k) !== undefined) {
+    } else if (objectKey !== undefined) {
       // A Node drawn inside an object (a board's card) takes the object's keys: map structure keys mean nothing there.
-      const does = this.objects.keyOn(this.host.selected, k);
+      const does = objectKey;
       if (does === 'pass') return;
       run = does === 'edit' ? () => this.host.send({ do: 'edit' }) : () => {};
     } else if (['Tab', 'Enter', ' ', 'F2', '/'].includes(k) && this.boxes.some(b => b.id === this.host.selected && b.panel)) {
