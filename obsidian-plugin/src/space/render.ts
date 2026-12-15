@@ -7,6 +7,7 @@
 // formatting, badges) come in through the surface, because src/space does not import mapview/. What is drawn as a note
 // box, an in-place board or a Sprint box is the space objects' (space/objects/): drawing never asks which kind a Node is.
 
+import { BRANCH_COLOURS, branchColour } from '../core/colours';
 import { findTopic, type RawTopic } from '../xmind';
 import { detached, layoutTree, customWidthOf, type Box, type MeasureNote } from '../layout';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
@@ -25,7 +26,7 @@ import type { Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
-export const BRANCH_COLOURS = ['#e05a47', '#f0a030', '#3c9a5f', '#3d7fd6', '#8a5cd0', '#d0508a'];
+export { BRANCH_COLOURS };
 
 /** Notes drawn with their formatting, kept between redraws (mapview/noterender.ts). */
 export interface NoteDrawer {
@@ -121,15 +122,18 @@ export class MapRender {
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
     host.selectedIds = s.objects.visibleSelection(root, host.selectedIds, byId);
     const colourOf = (b: Box): string => {
+      // The branch is found by walking up. Under the central Node it is a main branch; under a floating Node, one of that Node's
+      // own branches (so a floating tree is not one colour, like the lanes of a board made from it).
       let p: Box = b;
       // A parent that is not in the layout (a damaged file) ends the walk: it takes the first branch colour.
       while (p.depth > 1 && p.parentId) {
         const up = byId.get(p.parentId);
         if (!up) break;
+        if (up.depth === 1 && !up.parentId) break;
         p = up;
       }
-      const i = this.boxes.filter((x) => x.depth === 1).indexOf(p);
-      return BRANCH_COLOURS[Math.max(0, i) % BRANCH_COLOURS.length];
+      const siblings = p.parentId && byId.get(p.parentId)?.depth === 1 ? this.boxes.filter((x) => x.parentId === p.parentId) : this.boxes.filter((x) => x.depth === 1);
+      return branchColour(siblings.indexOf(p));
     };
 
     // Where the map will be on screen, before the notes are drawn, so those off screen are not built.

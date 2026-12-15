@@ -13,6 +13,7 @@ import { ViewHost } from '../viewhost';
 import { CornerPins } from './pins';
 import { Measuring, type MeasureSurface } from './measure';
 import { MapRender, type RenderSurface } from './render';
+import { BRANCH_COLOURS } from '../core/colours';
 import { NoteBoxes, type NoteBoxSurface, type NoteLook } from './objects/notes';
 import type { SpaceObject } from './objects/object';
 import { SpaceObjects } from './objects/registry';
@@ -206,6 +207,21 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
     ...over,
   };
   return { render: new MapRender(surface), host, world, viewport, log, looks, doc, set: (o) => Object.assign(surface, o) };
+}
+
+// Branches of a floating Node take their own colours, like the lanes of a board made from it (core/colours.ts).
+{
+  const s = stand();
+  (s.doc.sheets[0].rootTopic.children!.detached as unknown[]).push({ id: 'f', title: 'Float', position: { x: 600, y: 0 }, children: { attached: [
+    { id: 'f1', title: 'One', children: { attached: [{ id: 'f11', title: 'Deep' }] } },
+    { id: 'f2', title: 'Two' },
+  ] } } as never);
+  s.host.open(s.doc);
+  s.render.draw();
+  const lineTo = (id: string) => s.world.children.find((c) => c.tag === 'path' && c.dataset.id === id)!;
+  assert.equal(lineTo('f1').attrs.stroke, BRANCH_COLOURS[0], 'the first branch of a floating Node has the first colour');
+  assert.equal(lineTo('f2').attrs.stroke, BRANCH_COLOURS[1], 'the second branch has the second');
+  assert.equal(lineTo('f11').attrs.stroke, BRANCH_COLOURS[0], 'a sub-Node keeps its branch colour');
 }
 
 // A first draw: lines first, then one group per box; the file is fitted; what follows a redraw is told once, last.
