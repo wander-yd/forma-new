@@ -10,6 +10,8 @@ import { Category, NamedTemplate, Weeks, normalizeWeeks, parseTemplates } from '
 export interface Prefs {
   /** The master map quick capture puts things in (vault path; '' = not picked yet). */
   captureMap: string;
+  /** A Forma file is renamed after its central Node (docs/design/file-name-follows-root.md, FN13). */
+  fileFollowsRoot: boolean;
   plannerMode: Mode;
   plannerSplit: Split;
   plannerRules: string;
@@ -31,6 +33,7 @@ export function parsePrefs(data: Record<string, unknown> | null | undefined): Pr
   const m = normalizeWeeks(parseTemplates(d.plannerTemplates, d.plannerTemplate), d.plannerWeeks, d.plannerWeekdays);
   return {
     captureMap: typeof d.captureMap === 'string' ? d.captureMap : '',
+    fileFollowsRoot: d.fileFollowsRoot !== false, // on until the setting turns it off
     plannerMode: d.plannerMode === 'dual' ? 'dual' : 'single',
     plannerSplit: d.plannerSplit === 'sunnight' ? 'sunnight' : 'ampm',
     plannerRules: typeof d.plannerRules === 'string' ? d.plannerRules : '',
@@ -45,4 +48,11 @@ export function parsePrefs(data: Record<string, unknown> | null | undefined): Pr
     plannerFolder: typeof d.plannerFolder === 'string' && d.plannerFolder in m.weeks ? d.plannerFolder : Object.keys(m.weeks)[0],
     plannerCategories: d.plannerCategories && typeof d.plannerCategories === 'object' ? d.plannerCategories as Prefs['plannerCategories'] : {},
   };
+}
+
+/** The master map's path [captureMap] after the file (or a folder holding it) moved from [from] to [to] (FN15). */
+export function followCapture(captureMap: string, from: string, to: string): string {
+  if (captureMap === '' || from === '') return captureMap;
+  if (captureMap === from) return to;
+  return captureMap.startsWith(`${from}/`) ? to + captureMap.slice(from.length) : captureMap;
 }

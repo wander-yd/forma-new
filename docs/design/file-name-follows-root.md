@@ -1,6 +1,6 @@
 # File name follows the central Node
 
-Status: design, 2026-12-15 (docs only, no code). One owner choice open (§4, which files follow). The rest was decided by the design thread after reading the code. Next: FN1 after the owner's answer and go; FN1 and FN2 change file saving, sync and the `.forma` format, so both need a merge card.
+Status: design, 2026-12-15. The owner chose A in §4 (follow while names match). FN1 is built (see progress); next FN2 after go. FN1 and FN2 change file saving, sync and the `.forma` format, so both need a merge card.
 
 > The repo copy is the source of truth. Related: [file-sync.md](file-sync.md) (Syncthing, `MapStore`, merge), [internal-links.md](internal-links.md) (links that name a file), [decisions.md](../decisions.md).
 

@@ -37,6 +37,14 @@ export class ObsidianFiles implements Files {
     return (dir?.children ?? []).filter((f): f is TFile => f instanceof TFile).map((f) => f.path);
   }
 
+  /** Obsidian's own rename, so links in notes, canvases and bookmarks follow (when the person keeps that setting on). */
+  async rename(from: string, to: string): Promise<void> {
+    const file = this.vault.getFileByPath(from);
+    if (!file) throw new Error(`${from} not found`);
+    if (!this.fileManager) throw new Error('no file manager');
+    await this.fileManager.renameFile(file, to);
+  }
+
   async trash(path: string): Promise<void> {
     const file = this.vault.getFileByPath(path);
     if (!file) return;

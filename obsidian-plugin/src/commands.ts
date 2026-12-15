@@ -19,6 +19,8 @@ export interface MapTarget {
   openTags(): void;
   searchSpace(): void;
   recentre(): void;
+  /** Names the file after the central Node once, and it follows from then on (docs/design/file-name-follows-root.md, FN13). */
+  nameFileAfterRoot(): void;
 }
 
 /** What the commands need from the app. */
@@ -89,6 +91,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
+    { id: 'name-file-after-root', name: 'Name file after central Node', available: () => map()?.file?.extension === 'forma', run: () => map()?.nameFileAfterRoot() },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },
   ];

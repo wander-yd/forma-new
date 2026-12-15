@@ -1539,6 +1539,9 @@ export class MapScreen {
   }
 
   /** Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts). */
+  /** Names the file after the central Node once (FN13). */
+  nameFileAfterRoot(): void { this.store?.nameFileAfterRoot(); }
+
   recentre(): void {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);

@@ -18,6 +18,7 @@ import type { Viewport } from '../src/space/viewport';
 import { MapStores } from '../src/store/registry';
 import type { MapStore } from '../src/store/mapstore';
 import { ObsidianFiles } from '../src/obsidian/files';
+import { rootTitle } from '../src/store/rootname';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
@@ -120,7 +121,9 @@ leaf.openFile = (file, state) => openFileFromLink(file, state, false);
 };
 const vault = leaf.app.vault as Vault;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
-const stores = new MapStores(new ObsidianFiles(vault as never), (_p, m) => { notices.push(`Forma: ${m}`); });
+const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true });
+// main.ts: a file renamed in the vault, by hand or by Forma, moves its open map.
+vault.on('rename', ((f: TFile, old: string) => stores.rename(old, f.path)) as never);
 const view = new XmindView(leaf as never, stores);
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
@@ -729,6 +732,10 @@ const map = {
     vault.files.set(copy, writeMap(d, 'forma'));
     stores.changedOutside(copy);
     return copy;
+  },
+  /** Renames the open map's file as a person does in the file list (Obsidian's rename; the open map follows). */
+  async renameFileTo(from: string, to: string): Promise<void> {
+    await (leaf.app.fileManager as unknown as { renameFile(f: TFile, to: string): Promise<void> }).renameFile(new TFile(from), to);
   },
   /** Copies a vault file (as a person or another app would). */
   copyFile(from: string, to: string): void { vault.files.set(to, vault.files.get(from)!.slice()); },

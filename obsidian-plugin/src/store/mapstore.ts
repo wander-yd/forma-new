@@ -10,6 +10,7 @@ import { readMap, writeMap } from '../forma';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, canon, mergeMaps } from './merge';
 import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves } from './saves';
+import { fileNameFor, follows, joinNames, namesOf, sameName, setNames, withName } from './filename';
 
 /** A view showing the file (a ViewHost). */
 export interface StoreView {
@@ -36,6 +37,8 @@ export interface Saver {
   typingEnded?(): void;
   /** A conflict copy: shown, never saved (FS16). */
   readonly readOnly?: boolean;
+  /** Names the file after the central Node once, whatever it is called now (FN13). */
+  nameAfterRoot?(): void;
 }
 
 /** The selection an undo step keeps for an edit made outside any view: the view that undoes keeps its own. */
@@ -125,6 +128,9 @@ export class MapStore {
     return true;
   }
 
+  /** Names the file after the central Node once, and from then on it follows (FN13). */
+  nameFileAfterRoot(): void { this.saver.nameAfterRoot?.(); }
+
   /** Resolves once every save asked for so far has finished. */
   idle(): Promise<void> { return this.saver.idle(); }
 }
@@ -153,6 +159,12 @@ export interface SaverOptions {
   now?: () => Date;
   versions?: Versions;
   newId?: () => string;
+  /** The central Node's plain words of a document (FN5). Left out: the file is never renamed after its Node. */
+  rootTitle?: (doc: XmindDoc) => string;
+  /** Is the setting "File name follows the central Node" on (FN13)? Left out: on. */
+  follow?: () => boolean;
+  /** The file was renamed here from [from] to [to] (FN14): whoever keeps files by path moves it too. */
+  moved?: (from: string, to: string) => void;
 }
 
 /**
@@ -194,6 +206,17 @@ export class FileSaver implements Saver {
   private readonly now: () => Date;
   private readonly versions: Versions;
   private readonly newId: () => string;
+  private readonly rootTitle?: (doc: XmindDoc) => string;
+  private readonly follow: () => boolean;
+  private readonly moved?: (from: string, to: string) => void;
+  /** The central Node's words as last read, saved or merged here (null before the file is read). */
+  private titleSeen: string | null = null;
+  /** The words they were before the title changes made here that are not renamed for yet (null: none). */
+  private titleBefore: string | null = null;
+  /** The words in the file as last written by a save from here. */
+  private writtenTitle = '';
+  /** Title-changing saves queued whose rename step has not run (the last one renames, FN3). */
+  private titleSaves = 0;
 
   /** [path] changes when the file is renamed; a save writes to where the file is when it runs. */
   constructor(private readonly files: Files, public path: string, options: SaverOptions) {
@@ -201,6 +224,9 @@ export class FileSaver implements Saver {
     this.now = options.now ?? (() => new Date());
     this.versions = options.versions ?? new MemoryVersions();
     this.newId = options.newId ?? newSaveId;
+    this.rootTitle = options.rootTitle;
+    this.follow = options.follow ?? (() => true);
+    this.moved = options.moved;
     this.queue = new SaveQueue((e) => { this.failed++; this.tell(this.path, `save failed: ${e.message}`); });
   }
 
@@ -213,6 +239,15 @@ export class FileSaver implements Saver {
     this.known = bytes;
     this.outside = bytes;
     this.keep(doc, bytes, true);
+    this.sawTitle(doc);
+  }
+
+  /** The map was read, or came from outside or a merge: its title is not one changed here (FN2); nothing renames for it. */
+  private sawTitle(doc: XmindDoc): void {
+    if (!this.rootTitle) return;
+    this.titleSeen = this.rootTitle(doc);
+    this.writtenTitle = this.titleSeen;
+    this.titleBefore = null;
   }
 
   save(doc: XmindDoc): void {
@@ -227,6 +262,14 @@ export class FileSaver implements Saver {
     // The bytes are made now: a later edit does not change what this save writes.
     const bytes = this.stamped(doc);
     const generation = this.generation;
+    // A title changed here (FN1): its words, and the rename step queued behind the write.
+    const title = this.rootTitle && this.titleSeen !== null ? this.rootTitle(doc) : null;
+    const titleChanged = title !== null && title !== this.titleSeen;
+    if (titleChanged) {
+      this.titleBefore ??= this.titleSeen;
+      this.titleSeen = title;
+      this.titleSaves++;
+    }
     this.count++;
     this.queue.add(async () => {
       try {
@@ -238,12 +281,73 @@ export class FileSaver implements Saver {
           this.toldClosed = true;
         } else if (generation === this.generation) {
           await this.write(bytes, doc);
+          if (this.known === bytes && title !== null) this.writtenTitle = title; // the file has these words now
         } // else a save from before the map was merged with a newer file: its edit is in the merged map, already written
 
       } finally {
         this.count--;
       }
     });
+    if (titleChanged) {
+      this.queue.add(async () => {
+        this.titleSaves--;
+        if (this.titleSaves > 0) return; // a later title change is queued: it renames, to the last name (FN3)
+        const before = this.titleBefore;
+        this.titleBefore = null;
+        if (before !== null) await this.renameFor(this.writtenTitle, before);
+      });
+    }
+  }
+
+  /** Names the file after the central Node once, whatever it is called now; from then on it follows (FN13). */
+  nameAfterRoot(): void {
+    if (this.closed || !this.rootTitle) return;
+    this.checks++;
+    this.queue.add(async () => {
+      try {
+        const store = this.store;
+        if (store) await this.renameFor(this.rootTitle?.(store.doc) ?? '', null);
+      } finally {
+        this.checks--;
+      }
+    });
+  }
+
+  /**
+   * Renames the file to the name the central Node's words [title] give (FN1). [before]: the words before the change, to
+   * tell whether the file follows its Node (choice A); null for the command, which renames whatever the file is called.
+   * Never an .xmind, a file whose saves are paused, or when the setting is off (FN4, FN13). A refusal changes nothing (FN12).
+   */
+  private async renameFor(title: string, before: string | null): Promise<void> {
+    const path = this.path;
+    const dot = path.lastIndexOf('.');
+    const ext = path.slice(dot);
+    const slash = path.lastIndexOf('/') + 1;
+    const base = path.slice(slash, dot);
+    const asked = before === null;
+    if (extOf(path) !== 'forma' || this.closed || this.broken || this.unsaved || !this.files.rename) return;
+    if (!asked && (!this.follow() || !follows(base, before))) return;
+    const dir = path.slice(0, slash);
+    const taken = new Set((await this.files.list?.(dir.replace(/\/$/, '')).catch(() => [] as string[]) ?? []).filter((p) => p !== path).map((p) => nameOf(p).toLowerCase()));
+    const name = fileNameFor(title, (n) => taken.has(`${n}${ext}`.toLowerCase()));
+    if (name === '') {
+      if (asked) this.tell(path, `${nameOf(path)} was not renamed: the central Node has no words to make a file name from.`);
+      return;
+    }
+    if (sameName(name, base)) {
+      if (asked) this.tell(path, `${nameOf(path)} is named after the central Node already.`);
+      return;
+    }
+    if (this.path !== path) return; // moved meanwhile (by hand)
+    const to = `${dir}${name}${ext}`;
+    try {
+      await this.files.rename(path, to);
+    } catch (e) {
+      this.tell(path, `${nameOf(path)} could not be renamed to ${name}${ext} (${(e as Error).message}).`);
+      return;
+    }
+    this.path = to;
+    this.moved?.(path, to);
   }
 
   check(): void {
@@ -292,6 +396,7 @@ export class FileSaver implements Saver {
   /** The bytes to write for [doc], with a new save id in front of its chain (a .forma only). */
   private stamped(doc: XmindDoc): Uint8Array {
     setSaves(doc, [this.newId(), ...savesOf(doc)]);
+    setNames(doc, withName(namesOf(doc), nameOf(this.path))); // the names the file has had (FN11)
     return writeMap(doc, extOf(this.path));
   }
 
@@ -377,6 +482,7 @@ export class FileSaver implements Saver {
       this.known = disk;
       this.outside = disk;
       this.keep(next, disk, true);
+      this.sawTitle(next);
       if (store.reload(next)) this.tell(this.path, `${name} was changed elsewhere and is updated. Its undo history is cleared.`);
       return;
     }
@@ -390,10 +496,12 @@ export class FileSaver implements Saver {
     // Where both changed the same thing, the side that lost keeps its whole map in a copy.
     const copy = r.clashes.length ? await this.copyOf(later === 'mine' ? disk : writeMap(mine, extOf(this.path))) : null;
     setSaves(r.doc, joinChains(savesOf(mine), savesOf(next)));
+    setNames(r.doc, joinNames(namesOf(mine), namesOf(next)));
     this.generation++;
     this.known = disk;
     this.unsaved = false;
     store.reload(r.doc);
+    this.sawTitle(r.doc);
     await this.put(this.stamped(store.doc), store.doc);
     this.tell(this.path, `${name} was also changed elsewhere: both are merged into one map. Its undo history is cleared.${clashNote(r.clashes, copy, later)}`);
   }
@@ -430,8 +538,10 @@ export class FileSaver implements Saver {
     const lost = r.clashes.length ? (later === 'theirs' ? await this.copyOf(writeMap(mine, extOf(this.path))) : path) : null;
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
+      setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));
       this.generation++;
       store.reload(r.doc);
+      this.sawTitle(r.doc);
       await this.put(this.stamped(store.doc), store.doc);
     } else if (id) {
       // Nothing new from the copy, but the file remembers it was merged (its chain takes the copy's ids).

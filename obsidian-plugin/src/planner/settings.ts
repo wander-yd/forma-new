@@ -16,6 +16,9 @@ export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'planne
   /** Quick capture's master map (vault path; '' = not picked yet), and saving it. */
   captureMap: string;
   saveCaptureMap(path: string): Promise<void>;
+  /** Rename a Forma file after its central Node (FN13), and saving it. */
+  fileFollowsRoot: boolean;
+  saveFileFollowsRoot(on: boolean): Promise<void>;
   plannerWeeks: Weeks;
   savePlannerTemplates(ts: NamedTemplate[], weeks?: Weeks, folder?: string): Promise<void>;
   savePlannerCategory(c: Category, style: CategoryStyle): Promise<void>;
@@ -116,6 +119,10 @@ export class PlannerSettings extends PluginSettingTab {
         if (p.captureMap && !maps.includes(p.captureMap)) d.addOption(p.captureMap, `${p.captureMap} (missing)`);
         d.setValue(p.captureMap).onChange(async (v) => { await p.saveCaptureMap(v); });
       });
+    new Setting(el).setName('Files').setHeading();
+    new Setting(el).setName('File name follows the central Node')
+      .setDesc('A Forma file that is untitled, or named like its central Node, is renamed when you change that Node. A name you chose yourself stays. The command "Name file after central Node" starts it for one file.')
+      .addToggle((t) => t.setValue(p.fileFollowsRoot).onChange(async (v) => { await p.saveFileFollowsRoot(v); }));
     new Setting(el).setName('Daywheel').setHeading();
 
     new Setting(el).setName('Rules').setClass('pl-rules')
