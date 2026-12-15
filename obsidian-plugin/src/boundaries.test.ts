@@ -186,4 +186,23 @@ const OBSIDIAN_RUNTIME = [
   assert.deepEqual(gone, [], `these files no longer import Obsidian at run time: delete them from OBSIDIAN_RUNTIME in src/boundaries.test.ts: ${gone.join(', ')}`);
 }
 
+// ---------------------------------------------------------------- the web version (web/, docs/design/web-shell.md)
+// A second shell around the same map screen. The plugin must not carry it, and it must not need Obsidian: nothing in src/
+// imports web/, and web/ imports no Obsidian at run time, none of the whitelisted files above (the ones that do), and
+// nothing from a test or smoke/.
+{
+  const webFiles = sources('web');
+  assert.ok(webFiles.length >= 6, 'the web sources were found (the rule would check nothing)');
+  for (const f of all) for (const d of deps(f)) assert.ok(!/^web(\/|$)/.test(target(f, d.spec)), `${f} imports ${d.spec}: the plugin does not include the web version`);
+  for (const f of webFiles) {
+    for (const d of deps(f)) {
+      assert.ok(d.spec !== 'obsidian' || d.typeOnly, `${f} imports Obsidian at run time: the web version has no Obsidian`);
+      assert.ok(!/\.test$|\/smoke\//.test(d.spec), `${f} imports ${d.spec}`);
+      if (!d.spec.startsWith('.')) continue;
+      const to = resolve(f, d.spec);
+      assert.ok(!d.typeOnly ? !OBSIDIAN_RUNTIME.includes(to) : true, `${f} imports ${to}, which imports Obsidian at run time`);
+    }
+  }
+}
+
 console.log('module boundaries ok');

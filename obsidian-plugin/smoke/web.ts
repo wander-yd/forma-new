@@ -1,0 +1,111 @@
+// Web version smoke test, page side: the real web app (web/shell.ts) in a page, with the browser's own private folder (OPFS) as
+// the folder the person picks (it has the same handle API as a real folder). smoke/web.mjs drives it with real mouse and touch input.
+
+import { WebApp } from '../web/shell';
+import { newForma, readMap, writeMap } from '../src/forma';
+import { addChild } from '../src/edit';
+import { attached, findTopic, type RawTopic } from '../src/xmind';
+import { textToNote } from '../src/note';
+import { newSaveId, savesOf, setSaves } from '../src/store/saves';
+
+const names = (t: RawTopic): string => `${t.title ?? ''}${attached(t).length ? `(${attached(t).map(names).join(',')})` : ''}`;
+
+async function folder(): Promise<FileSystemDirectoryHandle> { return navigator.storage.getDirectory(); }
+async function walk(dir: FileSystemDirectoryHandle, path: string): Promise<FileSystemFileHandle | null> {
+  const parts = path.split('/');
+  const name = parts.pop()!;
+  let d = dir;
+  for (const p of parts) d = await d.getDirectoryHandle(p).catch(() => null as never);
+  return d ? d.getFileHandle(name).catch(() => null) : null;
+}
+
+const api = {
+  app: null as WebApp | null,
+  /** Empties the folder. */
+  async clear(): Promise<void> {
+    const root = await folder();
+    for await (const h of (root as unknown as { values(): AsyncIterable<{ name: string }> }).values()) await root.removeEntry(h.name, { recursive: true });
+  },
+  /** Writes [data] (text, or bytes as numbers) at [path] in the folder. */
+  async put(path: string, data: string | number[]): Promise<void> {
+    const root = await folder();
+    const parts = path.split('/');
+    const name = parts.pop()!;
+    let d = root;
+    for (const p of parts) d = await d.getDirectoryHandle(p, { create: true });
+    const w = await (await d.getFileHandle(name, { create: true })).createWritable();
+    await w.write(typeof data === 'string' ? data : new Uint8Array(data));
+    await w.close();
+  },
+  async get(path: string): Promise<number[] | null> {
+    const h = await walk(await folder(), path);
+    if (!h) return null;
+    for (let i = 0; ; i++) { // a File is a snapshot: read again when the file was written meanwhile
+      try { return [...new Uint8Array(await (await h.getFile()).arrayBuffer())]; } catch (e) { if (i >= 5) throw e; await new Promise((r) => setTimeout(r, 30)); }
+    }
+  },
+  async exists(path: string): Promise<boolean> { return (await walk(await folder(), path)) !== null; },
+  async names(folderPath = ''): Promise<string[]> {
+    let d = await folder();
+    for (const p of folderPath.split('/').filter(Boolean)) d = await d.getDirectoryHandle(p);
+    const out: string[] = [];
+    for await (const h of (d as unknown as { values(): AsyncIterable<{ name: string }> }).values()) out.push(h.name);
+    return out.sort();
+  },
+  /** A .forma with the central Node and [titles] as its children, as the plugin would save it (bytes as numbers). */
+  sample(titles: string[], saveChain?: boolean): number[] {
+    const doc = readMap(newForma());
+    const root = doc.sheets[0].rootTopic;
+    root.title = 'Central';
+    for (const t of titles) { const id = addChild(root, root.id)!; findTopic(root, id)!.title = t; }
+    void saveChain;
+    return [...writeMap(doc, 'forma')];
+  },
+  /** A space with the central Node and one note box with [text] (a link in it, for instance). */
+  sampleWithNote(text: string): number[] {
+    const doc = readMap(newForma());
+    const root = doc.sheets[0].rootTopic;
+    root.title = 'Central';
+    const n = textToNote(text);
+    n.id = 'note1';
+    n.position = { x: 300, y: 200 };
+    root.children ??= {};
+    root.children.detached = [n];
+    return [...writeMap(doc, 'forma')];
+  },
+  /** The sample plus one more child, made from [bytes] (what another device's copy of the file looks like). */
+  withChild(bytes: number[], title: string): number[] {
+    const doc = readMap(new Uint8Array(bytes));
+    const root = doc.sheets[0].rootTopic;
+    const id = addChild(root, root.id)!;
+    findTopic(root, id)!.title = title;
+    setSaves(doc, [newSaveId(), ...savesOf(doc)]); // another device's save: a new id in front of the ones it came from
+    return [...writeMap(doc, 'forma')];
+  },
+  /** The tree of the map saved at [path]: "Central(A,B(B1))", or null when it does not read. */
+  tree(bytes: number[]): string | null {
+    try { return names(readMap(new Uint8Array(bytes)).sheets[0].rootTopic); } catch { return null; }
+  },
+  /** The sheets of a map without its save chain (what must not change when nothing was edited). */
+  sheets(bytes: number[]): string { return JSON.stringify(readMap(new Uint8Array(bytes)).sheets); },
+  /** How many saves the file's id chain remembers (more after each save). */
+  saves(bytes: number[]): number { return savesOf(readMap(new Uint8Array(bytes))).length; },
+  start(phone: boolean): Promise<void> {
+    const root = document.getElementById('app')!;
+    root.replaceChildren();
+    this.app = new WebApp(root, { pick: folder as never, phone });
+    return this.app.start();
+  },
+  /** Every map topic title drawn now. */
+  drawn(): string[] { return [...document.querySelectorAll('.fw-screen g[data-id]')].map((g) => g.textContent ?? ''); },
+  /** Middle of the drawn topic whose text is [title]. */
+  point(title: string): { x: number; y: number } | null {
+    const g = [...document.querySelectorAll('.fw-screen g[data-id]')].find((e) => (e.textContent ?? '') === title);
+    const r = g?.querySelector('rect')?.getBoundingClientRect();
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  },
+  /** Opens the file in the page, as a click on its list row does. */
+  open(path: string): Promise<void> { return this.app!.openFile(path); },
+  poll(): Promise<void> { return this.app!.poll(); },
+};
+(window as unknown as { web: typeof api }).web = api;

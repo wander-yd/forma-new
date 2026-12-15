@@ -64,3 +64,13 @@ WebKit has no Chrome DevTools protocol, so a part that sends touch with `Input.d
 the run fails if fewer than 6 phone parts passed. `WEBKIT_KNOWN` in `smoke/engine.mjs` lists the parts that fail on WebKit today and why (they still run, a failure is printed as known, and a pass fails the job until the part is taken off the list). Run it locally with `npx playwright install webkit`, then `SMOKE_BROWSER=webkit node smoke/map.mjs`
 (`PART=<words>` picks parts). A separate unit test, `src/note/css.test.ts`, guards that no style inside a note's foreignObject uses position,
 transform or opacity (WebKit draws such HTML in the wrong place, bug 23113).
+
+## 5. Web version smoke test (automatic)
+
+`smoke/web.mjs` opens the web version (`web/shell.ts`, docs/design/web-shell.md) in Chromium over the browser's own private folder (OPFS: the
+same folder handle API as a folder a person picks; Playwright cannot use the system's folder picker). It serves the page from `http://localhost`
+(OPFS needs a secure context). Real mouse and touch input: open a folder, open a space, type a Node and have it saved, the right-click menu with a sub menu,
+a reload that brings the same space back, a Syncthing conflict copy merged and removed, a file changed elsewhere read in, a half-written file refused and
+the last good version restored, a link into a folder not looked at yet, an edit and its undo leaving the same saved content, and a phone-sized page
+(list over the map, 44 px touch areas, the menu by tap). `smoke/web.ts` is the page side; `SMOKE_SHOT=<file.png>` saves a screenshot of the phone page.
+`npm run smoke` runs it beside the other smoke tests.

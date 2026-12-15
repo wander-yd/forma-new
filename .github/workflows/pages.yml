@@ -1,0 +1,44 @@
+# Publishes the web version (obsidian-plugin/web/, docs/design/web-shell.md) at https://wander-yd.github.io/forma-new/ whenever
+# main changes the plugin's code. A trial page: it reads and writes a folder the person gives it, on their own device only.
+# Separate from the plugin's release (release.yml): no version bump, no GitHub release, BRAT is not involved.
+# One-time setting (the workflow cannot make it): repository Settings > Pages > Source: GitHub Actions. Until then the deploy step fails.
+name: Publish web version
+
+on:
+  push:
+    branches: [main]
+    paths: ['obsidian-plugin/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: obsidian-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build:web
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: obsidian-plugin/build/web
+      - id: deployment
+        uses: actions/deploy-pages@v4
