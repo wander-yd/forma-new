@@ -1069,6 +1069,110 @@ export async function localCardChecks({ part, open, same, ok }) {
     same((await size()).slice(0, 2), [w0, h0], 'and the board is as it was at first');
   });
 
+  for (const zoom of [1, 1.5]) await scenario('drag an edge to resize the board at ' + zoom, async ({ m, page, board, card, convert, topic, view, stable }) => {
+    await seed(m, [1800 - 450 / zoom, 1000 - 330 / zoom, zoom]);
+    await convert('Research Project');
+    const b = board('project');
+    const size = () => b.evaluate(el => [el.offsetWidth, el.offsetHeight]);
+    const scale = (await b.evaluate(el => el.getBoundingClientRect().width / el.offsetWidth));
+    const [w0, h0] = await size();
+    const before = await view();
+    const box = async () => { await b.hover(); return b.boundingBox(); };
+    // A grab 3 screen px inside the edge, in the middle of the other side: where an edge is.
+    const grab = async (side, dx, dy) => {
+      const r = await box();
+      const at = side === 'right' ? { x: r.x + r.width - 3, y: r.y + r.height / 2 } : { x: r.x + r.width / 2, y: r.y + r.height - 3 };
+      const cursor = await page.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [at.x, at.y]);
+      same(cursor, side === 'right' ? 'ew-resize' : 'ns-resize', 'the ' + side + ' edge shows its cursor');
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.mouse.move(at.x + dx * scale, at.y + dy * scale, { steps: 6 });
+      await page.mouse.up();
+    };
+    await grab('right', 60, 40);
+    let [w1, h1] = await size();
+    ok(Math.abs(w1 - (w0 + 60)) <= 2, 'the right edge makes the board wider by what the mouse moved (' + w0 + ' -> ' + w1 + ')');
+    same(h1, h0, 'and not taller, whatever the mouse did sideways');
+    same([(await topic('project')).formaKanban.width, (await topic('project')).formaKanban.height], [w1, undefined], 'only the width is saved');
+    await grab('bottom', 60, 50);
+    const [w2, h2] = await size();
+    ok(Math.abs(h2 - (h1 + 50)) <= 2, 'the bottom edge makes it taller by what the mouse moved (' + h1 + ' -> ' + h2 + ')');
+    same(w2, w1, 'and not wider');
+    same([(await topic('project')).formaKanban.width, (await topic('project')).formaKanban.height], [w2, h2], 'both are saved');
+    await stable(before, 'board edge resize');
+    await m(() => map.undo());
+    same(await size(), [w1, h1], 'one undo takes back the last edge drag');
+    await m(() => map.undo());
+    same(await size(), [w0, h0], 'and one more the first');
+    // A card near the right edge is still a card: the edge is a thin strip.
+    await card('contact').click();
+    same(await m(() => map.selected()), ['Contact Dr J'], 'a card is still selected by a click');
+  });
+
+  for (const zoom of [1, 1.5]) await scenario('drag the title bar to move the board at ' + zoom, async ({ m, page, board, convert, topic, view, stable }) => {
+    await seed(m, [1800 - 620 / zoom, 1000 - 380 / zoom, zoom]);
+    await convert('Research Project');
+    const b = board('project');
+    const scale = (await b.evaluate(el => el.getBoundingClientRect().width / el.offsetWidth));
+    const corner = async () => { const r = await b.boundingBox(); return [r.x, r.y, r.width, r.height]; };
+    const home = await corner();
+    const at0 = (await topic('project')).position;
+    const bar = await b.locator('.fk-name').boundingBox();
+    const from = { x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 120, from.y + 80, { steps: 8 });
+    await page.mouse.up();
+    const now = await corner();
+    ok(Math.hypot(now[0] - home[0] - 120, now[1] - home[1] - 80) <= 2, 'the board is where the mouse put it (' + home + ' to ' + now + ')');
+    same(now.slice(2), home.slice(2), 'and is the same size');
+    const at1 = (await topic('project')).position;
+    ok(Math.abs(at1.x - at0.x - 120 / scale) <= 2 && Math.abs(at1.y - at0.y - 80 / scale) <= 2, 'the new position is saved (' + JSON.stringify(at0) + ' to ' + JSON.stringify(at1) + ')');
+    same(await m(() => map.selected()), ['Research Project'], 'the board is selected');
+    same((await topic('project')).formaKanban.open, true, 'and still a board');
+    await m(() => map.undo());
+    same(await corner(), home, 'one undo puts it back');
+    await m(() => map.redo());
+    ok(Math.abs((await corner())[0] - home[0] - 120) <= 2, 'and redo moves it again');
+    // A press on a button is still the button's, and a click on the bar is no move.
+    const mid = (await topic('project')).position;
+    await b.getByRole('button', { name: 'Display', exact: true }).click();
+    same((await topic('project')).position, mid, 'a button does not move the board');
+    await b.locator('.fk-name').click();
+    same((await topic('project')).position, mid, 'a click on the bar does not move it');
+  });
+
+  await scenario('the title bar of the central Node\'s board moves nothing, and a board in a branch moves like a Node', async ({ m, page, board, convert, topic }) => {
+    const bar = async scope => {
+      const r = await board(scope).locator('.fk-name').boundingBox();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    };
+    const tree = async () => JSON.parse(await m(() => map.current()))[0].rootTopic;
+    const slide = async (from, dx, dy) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + dx, from.y + dy, { steps: 8 });
+      await page.mouse.up();
+    };
+    // A board in a branch: let go on empty space and it floats there, as any Node does.
+    await convert('A');
+    const a0 = await board('a').boundingBox();
+    await slide(await bar('a'), 40, 300);
+    const root = await tree();
+    same((root.children.attached ?? []).map(t => t.id), ['b'], 'a board in a branch lifted by its title bar leaves the branch like any Node');
+    same((root.children.detached ?? []).some(t => t.id === 'a' && t.position), true, 'and floats where it was let go');
+    same((await topic('a')).formaKanban.open, true, 'still a board');
+    await m(() => map.undo());
+    same((await tree()).children.attached.map(t => t.id), ['a', 'b'], 'one undo puts it back in its branch');
+    // The central Node's board stays where it is: nothing lifts it.
+    await convert('Central');
+    const before = JSON.stringify(await tree());
+    await slide(await bar('root'), 120, 80);
+    same(JSON.stringify(await tree()), before, 'the central Node stays put');
+    same((await topic('root')).formaKanban.open, true, 'and stays a board');
+    same(await m(() => map.selected()), ['Central'], 'and selected');
+  });
+
   await scenario('Lanes All: a new board has a lane for every Node under it', async ({ m, page, board, card, cards, convert, topic, children, view, stable }) => {
     await seed(m, [1200, 600, 1], { ...project, formaKanban: null });
     const before = await view();
