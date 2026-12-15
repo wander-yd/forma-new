@@ -7,17 +7,18 @@ import { openDialog } from './dialog';
 import { openPicker } from './picker';
 
 export function plainDialogs(doc: Document): Dialogs {
+  const open = (content: DialogContent): Promise<void> => {
+    return new Promise((resolve) => {
+      let cleanup: void | (() => void);
+      const dialog = openDialog(doc, { onClose: () => { if (typeof cleanup === 'function') cleanup(); resolve(); } });
+      if (content.title) dialog.el.appendChild(doc.createElement('h3')).textContent = content.title;
+      try { cleanup = content.build(dialog.el, () => dialog.close()); } catch (e) { dialog.close(); throw e; }
+      // Closed while it was being built: the cleanup missed its chance.
+      if (!dialog.isOpen && typeof cleanup === 'function') cleanup();
+    });
+  };
   return {
-    open(content: DialogContent): Promise<void> {
-      return new Promise((resolve) => {
-        let cleanup: void | (() => void);
-        const dialog = openDialog(doc, { onClose: () => { if (typeof cleanup === 'function') cleanup(); resolve(); } });
-        if (content.title) dialog.el.appendChild(doc.createElement('h3')).textContent = content.title;
-        cleanup = content.build(dialog.el, () => dialog.close());
-        // Closed while it was being built: the cleanup missed its chance.
-        if (!dialog.isOpen && typeof cleanup === 'function') cleanup();
-      });
-    },
+    open,
     pick<T>(items: T[], label: (item: T) => string, placeholder = ''): Promise<T | null> {
       return new Promise((resolve) => {
         let picked = false;
@@ -34,7 +35,7 @@ export function plainDialogs(doc: Document): Dialogs {
       return new Promise((resolve) => {
         let answered = false;
         const answer = (v: boolean, close: () => void): void => { answered = true; resolve(v); close(); };
-        void this.open({
+        void open({
           build(el, close) {
             el.appendChild(doc.createElement('p')).textContent = message;
             const row = el.appendChild(doc.createElement('div'));

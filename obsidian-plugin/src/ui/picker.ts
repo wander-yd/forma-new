@@ -55,8 +55,7 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
     if (item === undefined) return;
     picking = true;
     dialog.close();
-    opts.onPick(item);
-    opts.onClose?.();
+    try { opts.onPick(item); } finally { opts.onClose?.(); }
   };
   input.addEventListener('input', fill);
   input.addEventListener('keydown', (e) => {

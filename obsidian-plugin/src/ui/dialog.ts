@@ -19,6 +19,10 @@ export interface DialogOptions {
   onClose?: () => void;
 }
 
+/** The dialogs open on each page, oldest first. */
+const stacks = new WeakMap<Document, Dialog[]>();
+const stack = (doc: Document): Dialog[] => { let s = stacks.get(doc); if (!s) stacks.set(doc, s = []); return s; };
+
 /** Opens a dialog in [doc] (the document of the element it belongs to) and returns it. */
 export function openDialog(doc: Document, opts: DialogOptions = {}): Dialog {
   const container = doc.createElement('div');
@@ -45,6 +49,7 @@ export function openDialog(doc: Document, opts: DialogOptions = {}): Dialog {
       if (!open) return;
       open = false;
       doc.removeEventListener('keydown', onKey, true);
+      stack(doc).splice(stack(doc).indexOf(dialog), 1);
       container.remove();
       // Back to where the keyboard was (the map), as a closing Obsidian window does.
       if (before?.isConnected) before.focus?.();
@@ -53,13 +58,15 @@ export function openDialog(doc: Document, opts: DialogOptions = {}): Dialog {
   };
   const onKey = (e: KeyboardEvent): void => {
     // Escape that ends an IME composition is not a close.
-    if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); dialog.close(); }
+    // Only the newest dialog on the page answers; the ones under it stay.
+    if (e.key === 'Escape' && !e.isComposing && stack(doc)[stack(doc).length - 1] === dialog) { e.preventDefault(); dialog.close(); }
   };
   // A click on the backdrop closes; a text selection that ends outside the box is no click on it.
   bg.addEventListener('click', () => dialog.close());
   closeButton.addEventListener('click', () => dialog.close());
   // Escape is heard on the page, not only inside the box: the big-file question has nothing to focus but the box.
   doc.addEventListener('keydown', onKey, true);
+  stack(doc).push(dialog);
   // Other keys stay in the dialog: the map's shortcuts and Obsidian's hotkeys must not act behind it.
   container.addEventListener('keydown', (e) => e.stopPropagation());
   doc.body.appendChild(container);
