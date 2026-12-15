@@ -652,7 +652,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       const id = row?.dataset.row;
       if (!row || !id || id === DIRECT || id === lane || scopeOf(row) !== scope) {
         over = null;
-        out = hit && !hit.closest('[data-local-board],[data-sprint-box]') && this.landing(hit) !== undefined ? { x: e.clientX, y: e.clientY } : null;
+        out = hit && !hit.closest('[data-local-board],[data-sprint-box]') && this.landing(hit, scope) !== undefined ? { x: e.clientX, y: e.clientY } : null;
         ghost.classList.toggle('fk-ghost-out', out !== null);
         return mark(null);
       }
@@ -700,7 +700,6 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     };
     this.stopLaneDrag?.();
     this.stopLaneDrag = cancel;
-    this.dragScope = scope;
     doc.addEventListener('pointercancel', cancel);
     doc.defaultView?.addEventListener('blur', cancel);
     doc.addEventListener('pointermove', move);
@@ -811,8 +810,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    * undefined when it does not leave (its own or another board, a Sprint box, a note box, anything that is not the
    * map's own picture, such as a toolbar icon).
    */
-  private landing(hit: Element): string | null | undefined {
-    const map = this.elements.get(this.dragScope)?.closest('svg');
+  private landing(hit: Element, scope = this.dragScope): string | null | undefined {
+    const map = this.elements.get(scope)?.closest('svg');
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!map || !root || hit.closest('svg') !== map || hit.closest('[data-local-board],[data-sprint-box]')) return undefined;
     const id = hit.closest<SVGGElement>('g[data-id]')?.dataset.id;
@@ -849,7 +848,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private laneOut(scope: string, lane: string, x: number, y: number): void {
     const root = this.host.doc?.sheets[0].rootTopic;
     const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
-    const land = hit ? this.landing(hit) : undefined;
+    const land = hit ? this.landing(hit, scope) : undefined;
     if (!root || !this.active.has(scope) || land === undefined) return;
     const at = this.fx.world(x, y);
     const was = this.fx.corner(scope);
