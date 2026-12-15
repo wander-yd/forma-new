@@ -15,10 +15,11 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 | Sprint box | [Design](design/sprint-module.md); S1-S3 and phone list done | S4 and the Daywheel link, after go |
 | Kanban | In-place board shipped; [Note Box round trip](design/kanban-notebox-roundtrip.md) 6a, 6b and 6c (Split by line, checkboxes as Done) done | Check the design for what is left |
 | Internal links | [Design](design/internal-links.md); 8a and 8b built | Not done: link to another file shown as typed, Ctrl+K on a phone, backlinks |
-| Review follow-up (2026-12-15) | Findings N1-N9 from the review of mature apps; each needs plan and go | N1 lint in CI done (`npm run lint`, rules in `obsidian-plugin/lint/`; `no-dupe-else-if` joins with the N2 NBSP fix). Next: bug batch (N2) |
+| Review follow-up (2026-12-15) | Findings N1-N9 from the review of mature apps; each needs plan and go | N1 lint in CI done (`npm run lint`, rules in `obsidian-plugin/lint/`; `no-dupe-else-if` joins with the N2 NBSP fix); N6 done (the calculation list in `boundaries.test.ts` is computed, kept in `obsidian-plugin/calc-files.json`). Next: bug batch (N2) |
 | Note editor | [Design](design/note-editor.md); formatted editor, tables, links, paste HTML shipped | Remaining steps are in the design; phone typing is in Phone notes |
 | Attachments | [Design](design/attachments.md); A0-A2 shipped (pictures, video, audio, PDF and file cards); A3-A5 not all shipped | Check the design before using them |
 | Open check | A9: Forma-to-Forma copy on the owner's phone | Owner tries it |
+| Safe saving and sync (Syncthing) | [Design](design/file-sync.md) (N3, rules FS1-FS16): one document per file for tabs and pop-outs, check disk before save, reload on outside change; owner chose merge when both devices changed a map | N4 (shared document), then N5, N5b, each after go |
 | Year view | [Design](design/year-view.md) decided | Not started |
 | Dates and planner views | [Design](design/planner-views.md): one date range per Node | Not started |
 
