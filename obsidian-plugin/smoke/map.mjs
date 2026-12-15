@@ -1886,6 +1886,29 @@ await part('attachments (desktop)', async () => {
   same((await frees()).length, freesShot + 1, 'Ctrl+V with a screenshot on empty space makes a free picture');
   ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test((await frees()).at(-1).title), 'it is stored at 300 wide');
   await m(() => map.undo()); await settle();
+  // with a Node selected a screenshot becomes its picture child (like a free picture dragged onto it); no note, no free picture
+  const childrenBefore = (await m(() => map.childPictures())).length, freesNode = (await frees()).length, notesNode = (await notesNow()).length;
+  await m(() => map.select(['A'])); await m(() => map.focus());
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
+  const kids = await m(() => map.childPictures());
+  same(kids.length, childrenBefore + 1, 'Ctrl+V with a screenshot and a Node selected makes a picture child');
+  same(kids.at(-1)?.parent, 'a', '…of that Node');
+  ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test(kids.at(-1)?.title ?? ''), '…stored at 300 wide');
+  same(kids.at(-1)?.hasPosition, false, '…placed by the tree');
+  same([(await frees()).length, (await notesNow()).length], [freesNode, notesNode], '…no free picture and no note');
+  same(await m(() => map.selected()), [kids.at(-1)?.title], '…and it is selected');
+  await m(() => map.undo()); await settle();
+  same((await m(() => map.childPictures())).length, childrenBefore, 'one undo takes it away');
+  // while the Node's title is typed in: the picture's line goes into the title in place of the selected words
+  await m(() => map.select(['A'])); await m(() => map.focus());
+  await page.keyboard.press('F2'); await settle();
+  same(await m(() => map.editing()), 'A', 'the title is open for typing');
+  await m(([b]) => map.pastePicture(b), [[...makePng(30, 20, [9, 9, 9])]]);
+  for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
+  ok(/^!\[\[Pasted image [^\]]+\.png\|30x20\]\]$/.test(await m(() => map.editing()) ?? ''), `a pasted screenshot goes into the title (${await m(() => map.editing())})`);
+  await page.keyboard.press('Enter'); await settle();
+  ok((await m(() => map.tree())).includes('Pasted image'), 'the title keeps it');
+  await m(() => map.undo()); await settle();
   // text on the clipboard still pastes as text
   await m(() => map.setClipboard('plain words'));
   const countBefore = (await notesNow()).length;
