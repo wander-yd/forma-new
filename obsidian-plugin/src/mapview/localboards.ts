@@ -19,7 +19,7 @@ import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
-import { DIRECT, addObjectCard, canDropIntoBoard, canDropPicturesOnCard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, reorderLane } from '../board/objectcards';
+import { DIRECT, addObjectCard, addSubtask, canDropIntoBoard, canDropPicturesOnCard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, reorderLane } from '../board/objectcards';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
 import { BoardDrag, type Destination, type DragMarks, clearCells, markCell } from '../board/drag';
@@ -76,8 +76,11 @@ export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pa
  */
 export interface BoardDrop { scope: string; row: string; status: Status; before: string | null; onto?: string }
 
-/** Where a card being written sits: over an existing card, or below the last card of a cell. */
-type Place = { id: string } | { scope: string; row: string; status: Status };
+/**
+ * Where a card being written sits: over an existing card, or below the last card of a cell. [parent]: a subtask being
+ * typed under that card (the editor opens over the card); it is in the file only once it has text.
+ */
+type Place = { id: string } | { parent: string } | { scope: string; row: string; status: Status };
 
 const CARD = '[data-task],[data-sub]';
 const idOf = (el: Element | null | undefined): string | undefined => {
@@ -252,11 +255,12 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.fx.redraw();
   }
 
-  /** A card takes the Board's keys: Enter, Space and F2 edit it; Tab, / and the arrows mean nothing inside a board. */
+  /** A card takes the Board's keys: Enter, Space and F2 edit it; Tab adds a subtask; / and the arrows mean nothing inside a board. */
   keyOn(id: string, key: string): ObjectKey | undefined {
     if (!this.shows(id)) return undefined;
     if (['Enter', ' ', 'F2'].includes(key)) return 'edit';
-    return key === 'Tab' || key === '/' || key.startsWith('Arrow') ? 'stop' : 'pass';
+    if (key === 'Tab') return 'subtask';
+    return key === '/' || key.startsWith('Arrow') ? 'stop' : 'pass';
   }
 
   /** The card or subtask drawn at a point of the page. */
@@ -846,6 +850,20 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return true;
   }
 
+  /** Add subtask: opens an empty editor for a new child of the card [id]. False when [id] is not a card of a visible board. */
+  addChild(id: string): boolean {
+    if (!this.fx.desktop) return false; // a phone's list has no card editor
+    return this.addSubtask(id);
+  }
+
+  private addSubtask(id: string): boolean {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!this.shown.has(id) || childPicture(root ? findTopic(root, id) : null)) return false; // a picture has no subtasks
+    this.host.finishEditing?.(true);
+    if (this.shown.has(id)) this.write({ parent: id });
+    return true;
+  }
+
   /** Opens the picture of picture card [id] full screen. False when [id] is not a picture card. */
   private view(id: string): boolean {
     const root = this.host.doc?.sheets[0].rootTopic;
@@ -864,7 +882,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   private anchor(place: Place): HTMLElement | null {
     const all = (selector: string) => Array.from(this.fx.container.querySelectorAll<HTMLElement>(selector));
-    if ('id' in place) return all(CARD).find(el => idOf(el) === place.id) ?? null;
+    if ('id' in place || 'parent' in place) return all(CARD).find(el => idOf(el) === ('id' in place ? place.id : place.parent)) ?? null;
     const row = all('[data-local-board]').find(el => el.dataset.localBoard === place.scope)
       ?.querySelectorAll<HTMLElement>('[data-row]');
     return Array.from(row ?? []).find(el => el.dataset.row === place.row)
@@ -901,6 +919,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       if (!save || !now || text === initial || !text.trim()) return;
       // A card that gets longer, or a new one, makes the board taller: it keeps its top-left corner.
       if ('id' in place) return this.keeping(this.boardOf(place.id), () => this.host.change(() => writeCard(now, place.id, text)));
+      if ('parent' in place) return this.keeping(this.boardOf(place.parent), () => this.host.change(() => addSubtask(now, place.parent, text)));
       const owner = findTopic(now, place.scope);
       const display = owner ? displayOf(owner) : undefined;
       if (display && this.active.has(place.scope)) {
