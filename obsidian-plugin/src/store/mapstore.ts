@@ -149,7 +149,10 @@ export interface SaverOptions {
  */
 export class FileSaver implements Saver {
   private readonly queue: SaveQueue;
+  /** Saves queued and not finished (edits here that the file may not have yet). */
   private count = 0;
+  /** Checks queued and not finished. */
+  private checks = 0;
   private failed = 0;
   /** The bytes Forma last read from or wrote to the file (FS6); null before the first read. */
   known: Uint8Array | null = null;
@@ -179,12 +182,14 @@ export class FileSaver implements Saver {
     this.queue = new SaveQueue((e) => { this.failed++; this.tell(this.path, `save failed: ${e.message}`); });
   }
 
-  get pending(): number { return this.count; }
+  /** Saves and checks not finished (the store is kept until they are). */
+  get pending(): number { return this.count + this.checks; }
   get failures(): number { return this.failed; }
 
   save(doc: XmindDoc): void {
     if (this.closed) {
       this.failed++;
+      this.unsaved = true; // if the file comes back (Syncthing may delete and make it again), this goes into a copy
       if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
       this.toldClosed = true;
       return;
@@ -195,7 +200,9 @@ export class FileSaver implements Saver {
     this.count++;
     this.queue.add(async () => {
       try {
-        if (!this.closed && generation === this.generation) await this.write(bytes);
+        // A save from before the map was replaced by a newer file holds an older map: its edit is in the conflict copy.
+        if (this.closed || generation !== this.generation) this.failed++;
+        else await this.write(bytes);
       } finally {
         this.count--;
       }
@@ -203,7 +210,21 @@ export class FileSaver implements Saver {
   }
 
   check(): void {
-    if (!this.closed) this.queue.add(() => this.look());
+    if (this.closed) return;
+    this.checks++;
+    this.queue.add(async () => {
+      try {
+        await this.look();
+      } finally {
+        this.checks--;
+      }
+    });
+  }
+
+  /** The file came back after a delete (Syncthing may replace a file by deleting it and making it again). */
+  reopen(): void {
+    this.closed = false;
+    this.toldClosed = false;
   }
 
   typingEnded(): void {
@@ -216,25 +237,39 @@ export class FileSaver implements Saver {
 
   /** One save: written only when the disk still has what Forma last knew there (FS5). */
   private async write(bytes: Uint8Array): Promise<void> {
-    if (this.broken) {
-      this.failed++;
-      this.unsaved = true;
-      return;
-    }
     const disk = await this.disk();
     if (disk !== null && this.known !== null && !same(disk, this.known)) {
-      // Written over from elsewhere since: this edit (and any after it) is not on disk.
+      // Written over from elsewhere since (or unreadable): this edit (and any after it) is not on disk. A caller
+      // waiting for its save (quick capture) learns it did not go in.
+      this.failed++;
+      if (this.store?.typing) {
+        // FS11: not under the typing; it goes in with what is typed when the editor closes.
+        this.unsaved = true;
+        this.waiting = true;
+        return;
+      }
       await this.newer(disk, true);
       return;
     }
     await this.files.writeBytes(this.path, bytes);
     this.known = bytes;
+    this.broken = false;
+    this.unsaved = false;
   }
 
   /** A check (FS7, FS8): our own write, or nothing new, is left alone; a newer file is read in. */
   private async look(): Promise<void> {
     const disk = await this.disk();
-    if (disk === null || (this.known !== null && same(disk, this.known))) return;
+    if (disk === null) return;
+    if (this.known !== null && same(disk, this.known)) {
+      // The file is what Forma last knew (again, after being unreadable): edits that could not be saved meanwhile go in.
+      this.broken = false;
+      if (this.unsaved && this.store) {
+        this.unsaved = false;
+        this.save(this.store.doc);
+      }
+      return;
+    }
     if (this.store?.typing) {
       this.waiting = true; // FS11: not under the typing
       return;

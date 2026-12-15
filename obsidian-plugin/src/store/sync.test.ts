@@ -7,6 +7,7 @@ import { ViewHost, type ViewEffects } from '../viewhost';
 import { findTopic, type XmindDoc } from '../xmind';
 import { newForma, readMap, writeMap } from '../forma';
 import { MapStores } from './registry';
+import { captureToFile } from '../capture';
 import type { MapStore } from './mapstore';
 
 class MemFiles implements Files {
@@ -190,6 +191,71 @@ async function run(): Promise<void> {
     assert.equal(titleOf(A.host.doc!, 'b'), 'B from the phone', 'FS11: after the typing the newer version shows');
     assert.equal(fileTitle(files, 'Life.forma', 'b'), 'B from the phone');
     assert.equal(fileTitle(files, 'Life (conflict 2026-12-15 1312).forma', 'a'), 'typed', 'FS11: what was typed is kept');
+  }
+
+  // FS11 on the save path too: a save while typing (the phone's note page keeps what is typed as it goes) finds the
+  // newer file and waits for the typing, instead of replacing the map under the open editor.
+  {
+    const { files, store, A } = await opened();
+    files.replace('Life.forma', setTitle('b', 'B from the phone'));
+    A.host.finishEditing = (save) => { A.host.finishEditing = null; if (save) A.host.setTitle('a', 'typed, the end'); };
+    A.host.setTitle('a', 'typed so far'); // kept while the editor stays open
+    await store.idle();
+    assert.equal(titleOf(A.host.doc!, 'b'), 'B', 'FS11: the map is not replaced under the typing');
+    assert.equal(fileTitle(files, 'Life.forma', 'b'), 'B from the phone', 'and the newer file is not saved over');
+    A.host.finishEditing!(true);
+    await store.idle();
+    await store.idle();
+    assert.equal(titleOf(A.host.doc!, 'b'), 'B from the phone');
+    assert.equal(fileTitle(files, 'Life (conflict 2026-12-15 1312).forma', 'a'), 'typed, the end', 'FS11: the whole typing is in the copy');
+  }
+
+  // A file that was unreadable for a moment and then is just what Forma last wrote again: saving goes on, and what
+  // was edited meanwhile is saved.
+  {
+    const { files, stores, store, A } = await opened();
+    const good = files.data.get('Life.forma')!;
+    files.data.set('Life.forma', new Uint8Array([9, 9]));
+    stores.changedOutside('Life.forma');
+    A.host.setTitle('a', 'edited while unreadable');
+    await store.idle();
+    files.data.set('Life.forma', good);
+    stores.changedOutside('Life.forma');
+    await store.idle();
+    await store.idle();
+    assert.equal(fileTitle(files, 'Life.forma', 'a'), 'edited while unreadable', 'the edit made meanwhile is saved');
+    A.host.setTitle('a', 'and after');
+    await store.idle();
+    assert.equal(fileTitle(files, 'Life.forma', 'a'), 'and after', 'saving goes on');
+  }
+
+  // Deleted and made again (some file watchers report Syncthing's replace like that): the open map goes on with the
+  // file that came back, and an edit made in between is kept in a copy.
+  {
+    const { files, stores, store, A, told } = await opened();
+    const bytes = files.data.get('Life.forma')!;
+    files.data.delete('Life.forma');
+    stores.deleted('Life.forma');
+    A.host.setTitle('a', 'edited while gone');
+    files.data.set('Life.forma', bytes);
+    files.replace('Life.forma', setTitle('b', 'B from the phone'));
+    stores.changedOutside('Life.forma');
+    await store.idle();
+    assert.equal(titleOf(A.host.doc!, 'b'), 'B from the phone', 'the file that came back shows');
+    assert.equal(fileTitle(files, 'Life (conflict 2026-12-15 1312).forma', 'a'), 'edited while gone');
+    A.host.setTitle('b', 'saved again');
+    await store.idle();
+    assert.equal(fileTitle(files, 'Life.forma', 'b'), 'saved again', 'saving goes on');
+    assert.ok(told.some((m) => /deleted/.test(m)));
+    stores.release(store, A.host);
+  }
+
+  // Quick capture into an open map whose file was just replaced: the capture went into the conflict copy, not the
+  // file, so the capture says it could not be saved (its notice would otherwise offer an Undo for nothing).
+  {
+    const { files, stores } = await opened();
+    files.replace('Life.forma', setTitle('b', 'B from the phone'));
+    await assert.rejects(captureToFile(stores, 'Life.forma', 'Milk', null), /could not be saved/);
   }
 
   // A check with nothing changed outside reads the file and does nothing else.

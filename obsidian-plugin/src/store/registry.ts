@@ -18,6 +18,8 @@ interface Entry {
 
 export class MapStores {
   private readonly entries = new Map<string, Entry>();
+  /** Stores whose file was deleted while views still hold them: a file made again at that path brings them back. */
+  private readonly gone = new Map<string, Entry>();
 
   /** [tell]: something the person must know about the file at path (a failed save, a newer version read in). */
   constructor(private readonly files: Files, private readonly tell: (path: string, message: string) => void, private readonly options: Omit<SaverOptions, 'tell'> = {}) {}
@@ -62,6 +64,12 @@ export class MapStores {
    */
   release(store: MapStore, view?: StoreView): void {
     if (view) store.detach(view);
+    const gone = [...this.gone].find(([, e]) => e.saver === store.saver);
+    if (gone) {
+      gone[1].holds = Math.max(0, gone[1].holds - 1);
+      if (gone[1].holds === 0) this.gone.delete(gone[0]);
+      return;
+    }
     const entry = [...this.entries.values()].find((e) => e.saver === store.saver);
     if (!entry) return;
     entry.holds = Math.max(0, entry.holds - 1);
@@ -75,6 +83,13 @@ export class MapStores {
 
   /** The vault says the file at [path] changed (or was made): its store, if open, looks at it (FS7, FS8). */
   changedOutside(path: string): void {
+    const back = this.entries.has(path) ? undefined : this.gone.get(path);
+    if (back) {
+      // Deleted and made again (how some file watchers report Syncthing replacing a file): the open map goes on.
+      this.gone.delete(path);
+      back.saver.reopen();
+      this.entries.set(path, back);
+    }
     const entry = this.entries.get(path);
     if (entry?.store) entry.store.check();
     else void entry?.ready.then((s) => s.check(), () => {}); // still being read: it reads the newest anyway, but look once more
@@ -100,6 +115,7 @@ export class MapStores {
       if (p !== path && !p.startsWith(`${path}/`)) continue;
       entry.saver.closed = true;
       this.entries.delete(p);
+      if (entry.holds > 0) this.gone.set(p, entry);
     }
   }
 
