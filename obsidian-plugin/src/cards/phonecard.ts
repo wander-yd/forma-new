@@ -21,6 +21,8 @@ export interface PhoneRow {
   tick: boolean;
   /** A card folded into a note: no id to act on. */
   folded?: boolean;
+  /** A picture card (F3b): a small picture in front of the title (its file's name). [url] is null when the file is missing. */
+  picture?: { url: string | null; target: string };
 }
 
 /** Draws [row] in [parent]. */
@@ -40,6 +42,15 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
     box.setAttribute('aria-label', (done ? 'Not done: ' : 'Done: ') + row.title);
     box.textContent = done ? '✓' : '';
     card.appendChild(box);
+  }
+  if (row.picture?.url) {
+    const img = card.ownerDocument.createElement('img');
+    img.className = 'fsp-thumb';
+    img.src = row.picture.url;
+    img.alt = row.title;
+    img.draggable = false;
+    img.dataset.embed = row.picture.target;
+    card.appendChild(img);
   }
   part(card, 'fsp-title', row.title);
   if (row.tag) part(card, 'fsp-tag', row.tag);

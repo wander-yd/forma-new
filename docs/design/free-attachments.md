@@ -1,6 +1,6 @@
 # 自由图片和文件：不用笔记框，直接放在 Forma space 上
 
-**状态（2026-12-15）：已决定。** Andrew 3 个选择都按推荐（见文末“已决定”），已记入 [decisions.md](../decisions.md)。F1（自由图片）已做，F5（裁剪，只在电脑上）已做（见下面“F5 怎么做的”），F4（文件卡片）在 PR 里，见 [progress.md](../progress.md)；F2 已合并；F3（图片拖到 Node 上成为子 Node）在 PR 里，看板里的图片卡片（F3b）还没做。F4：空白处拖入或粘贴视频、音频、PDF、其他文件，变成自由的文件卡片（大小固定 260 x 64，视频可以拖角改大小，最窄 210，没有裁剪）；双击（手机：选中后再点一下）打开 PDF 和其他文件，或播放视频和音频。
+**状态（2026-12-15）：已决定。** Andrew 3 个选择都按推荐（见文末“已决定”），已记入 [decisions.md](../decisions.md)。F1（自由图片）已做，F5（裁剪，只在电脑上）已做（见下面“F5 怎么做的”），F4（文件卡片）在 PR 里，见 [progress.md](../progress.md)；F2 已合并；F3（图片拖到 Node 上成为子 Node）已合并，看板里的图片卡片（F3b）在 PR 里。F4：空白处拖入或粘贴视频、音频、PDF、其他文件，变成自由的文件卡片（大小固定 260 x 64，视频可以拖角改大小，最窄 210，没有裁剪）；双击（手机：选中后再点一下）打开 PDF 和其他文件，或播放视频和音频。
 
 > 以仓库里这份文件为准。上游：[附件设计](attachments.md)（文件放哪、`![[...]]` 一行、A0-A2 已做）、[代码架构](code-architecture.md)（R8 的 SpaceObject）、[架构](../architecture.md) §5 Hybrid Canvas（“同一个无限画布允许同时存在 … Images”）、[产品决策](../decisions.md)、[手机笔记](phone-notes.md)（P1 的看大图、P3 的触摸工具、P4 的 📎）。
 
@@ -110,8 +110,17 @@ Andrew 记得的“上下左右是裁剪，角落是调大小”是 Canva 的做
 - **子 Node 的图片**：像别的 Node 一样可以选中、拖进别的分支、改大小（角上的点，手机是右边的圆点）、裁剪（桌面）；自己不能再有子 Node（拖东西到它旁边不会成为它的子 Node）。
 - **拖回空白处**：变回自由图片，左上角在松手的位置，大小不变。
 - **和别的东西一起拖**：图片仍然只是移动（和 F1 一样），不会因为带着它被拉进分支。文件卡片（视频、PDF 等）还是只移动，不成为子 Node。
-- **和笔记框、看板**：拖到笔记框上还是 F2（进笔记框）；拖到看板格子或卡片上，现在还是只移动，**看板里显示图片的卡片没有做**（要让卡片画图片，并改看板的几处规则）；这一项留作 F3b，等 Andrew 说要。
+- **和笔记框、看板**：拖到笔记框上还是 F2（进笔记框）；拖到看板上见下面 F3b。
 - 代码：`space/objects/files.ts`（`panels()` 现在也量子 Node 里的图片，带 `leaf`；`landsFree` 只管浮动的；新问题 `canBeChild`）、`attach/free.ts`（`childPicture`、`setPictureRect` 的 `floating`）、`space/nodedrag.ts`（只拖图片时先问笔记框，再看看板/对象是否拒绝，再按 Node 的落点规则）、`drop.ts`（`leaf` 不接收子 Node）、`layout.ts`（`Box.leaf`）。
+
+## F3b 实际做了什么（2026-12-15）
+
+- **图片卡片**：只显示一张图的 Node（自由图片拖进来的，或 F3 的子 Node）在看板里画成图片本身：宽度按那一行里的大小（格子放不下就缩到格子宽），先按比例占好位置，所以图还没读完时看板的大小就是对的；裁剪过的按裁剪后的样子画；文件找不到时是灰卡“Missing: 文件名”。它没有状态点、Progress 和文字，在格子里和别的卡一样排、一样能拖到别的列（列就是它的状态）。双击（或右键 Open）全屏看大图，不开卡片编辑器；右键菜单没有 Edit、Move to、Status。
+- **图片不算任务**：挂在一张卡下面的图片不算它的子任务（`isTaskChild`）：卡片不会因为拖了一张图就变成“有子任务”的卡、丢掉自己的状态或多出 Progress。
+- **拖到看板上**：只拖自由图片（一张或几张一起选中）。落在格子里（蓝框标出那一列和位置）：成为那一格的图片卡片，状态是那一列；落在一张卡的中间一半：成为这张卡的子 Node，在卡里面显示（“子任务”显示为卡片时是子卡片）。拖动时按 Esc 取消，一次撤销。视频、PDF 等文件卡片和笔记框不进看板，仍然只移动。
+- **手机**：看板的列表里，图片卡片是一行：小图 + 文件名，没有勾选框；点小图全屏看，点别处是卡片菜单。
+- **Sprint 框**：不变，图片不是任务，不能加进 Sprint，所以 Sprint 框里没有图片卡片。
+- 代码：`cards/picturecard.ts`（画）、`board/objectcards.ts`（`canDropIntoBoard` 收图片，`canDropPicturesOnCard` / `dropPicturesOnCard`）、`board/model.ts`（`isTaskChild`）、`mapview/localboards.ts`（`pictureDropAt` / `pictureDropIn`，F2 同一套 SpaceObject 问题）、`cards/phonecard.ts`、`board/phoneboard.ts`。
 
 ## 不做的，或以后再说
 
