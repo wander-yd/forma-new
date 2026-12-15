@@ -7,7 +7,7 @@
 // last drawing and a note a link from another file asked for. The way the map moves is the viewport's (space/viewport.ts).
 
 import type { Box } from '../layout';
-import type { LinkFiles } from '../obsidian/links';
+import type { LinkFiles } from '../vault/linkfiles';
 import { OPEN_SCHEMES } from '../note/html';
 import { relinkId } from '../note/linkindex';
 import { WikiParts, isLocalTo, parseWiki, wikiOf } from '../note/wikilink';

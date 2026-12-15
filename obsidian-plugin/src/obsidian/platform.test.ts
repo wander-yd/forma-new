@@ -37,7 +37,7 @@ const shown: Array<[string, number | undefined]> = [];
 class FakeNotice { constructor(m: string, ms?: number) { shown.push([m, ms]); } }
 const p = obsidianPlatform({
   files: {} as never, Notice: FakeNotice, setIcon: () => {}, isMobile: true,
-  newMenu: () => new FakeMenu(), dialogs: {} as never, links: {} as never, settings: {} as never,
+  newMenu: () => new FakeMenu(), dialogs: {} as never, links: {} as never, vault: {} as never, settings: {} as never,
 });
 p.notice('hi', 100);
 assert.deepEqual(shown, [['hi', 100]]);

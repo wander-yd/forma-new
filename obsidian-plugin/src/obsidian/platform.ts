@@ -3,7 +3,7 @@
 // OBSIDIAN_RUNTIME whitelist and can be tested with stand-ins. The caller (main.ts, later the map shell) fills it in.
 
 import type { Files } from '../core/files';
-import type { Dialogs, FormaPlatform, IconFn, Links, MenuItem, MenuPoint, Settings } from '../core/platform';
+import type { Dialogs, FormaPlatform, IconFn, Links, MenuItem, MenuPoint, Settings, Vault } from '../core/platform';
 
 /** A menu as Obsidian's Menu class builds it: the parts Forma uses. */
 export interface ObsidianMenu {
@@ -29,6 +29,7 @@ export interface ObsidianApi {
   newMenu(): ObsidianMenu;
   dialogs: Dialogs;
   links: Links;
+  vault: Vault;
   settings: Settings;
 }
 
@@ -59,6 +60,7 @@ export function obsidianPlatform(api: ObsidianApi): FormaPlatform {
     menu: (items, at) => { const m = api.newMenu(); fillMenu(m, items); m.showAtPosition(at); },
     dialogs: api.dialogs,
     links: api.links,
+    vault: api.vault,
     settings: api.settings,
   };
 }
