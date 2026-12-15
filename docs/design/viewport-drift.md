@@ -1,5 +1,7 @@
 # Forma space 飘移审查
 
+> Links to `wander-yd/forma` and PR numbers up to #166 point to an earlier private repository and do not open for others. They are history.
+
 **待审阅 · 2026-12-13 · 0.4.1 · [7efa532](https://github.com/wander-yd/forma/commit/7efa5322b8d8efd7c7e61a12e62f38c62e3b66b4)**　范围为 Obsidian 插件。仅设计，未修改代码。
 
 **剪切整个笔记框和删除浮动导图共用同一条跳转路径。** 操作把选中项交给中央节点，200 ms 后，程序为显示它而平移整个画面。中央节点已在可视区内时，跳转可能完全看不出来。另有两种局部位移，即笔记尺寸变化和旧对象缺少坐标。

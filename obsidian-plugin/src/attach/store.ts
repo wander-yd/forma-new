@@ -1,6 +1,6 @@
 // Saving an attachment into the vault and the line that points at it. The files live in the vault's attachment
 // folder (Obsidian's "Default location for new attachments"), never inside the .forma: a save of the map must
-// not rewrite a video. Platform-neutral: the host (src/obsidian/attach.ts) chooses paths and finds files.
+// not rewrite a video. Platform-neutral: the host (src/vault/attachhost.ts, from the platform) chooses paths and finds files.
 
 import { baseName } from './embed';
 import { Embed, writeEmbedLine } from '../note/syntax/embed';

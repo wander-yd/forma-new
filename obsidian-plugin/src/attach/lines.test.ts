@@ -1,7 +1,7 @@
 // Saving the files that came in and their lines (src/attach/lines.ts). Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { linesFor } from './lines';
+import { linesFor, pastedFiles } from './lines';
 import type { AttachServices, Incoming } from './lines';
 import { ASK_ABOVE } from './store';
 import type { Saved } from './store';
@@ -52,6 +52,23 @@ function services(over: Partial<AttachServices> = {}): AttachServices & { asked:
     const svc = services({ save: async (name) => { if (name === 'bad.pdf') throw new Error('disk full'); return saved(name); } }), said: string[] = [];
     assert.deepEqual(await linesFor(svc, [file('bad.pdf'), file('ok.pdf')], (m) => said.push(m)), ['![[ok.pdf]]']);
     assert.deepEqual(said, ['Could not add bad.pdf: disk full']);
+  }
+  // A paste event's files (pastedFiles): which of them the map adds.
+  {
+    const f = (name: string, type: string, size = 5) => ({ name, type, size });
+    const video = f('Screen Recording.mp4', 'video/mp4', 9000000);
+    const shot = f('image.png', 'image/png');
+    // A video copied in Snipping Tool or a file manager has no text with it: it is added.
+    assert.deepEqual(pastedFiles([video], ''), [video]);
+    // A picture with no text is a screenshot; a picture beside text is the picture words copied from Word or a web page carry of themselves.
+    assert.deepEqual(pastedFiles([shot], ''), [shot]);
+    assert.deepEqual(pastedFiles([shot], 'some words'), []);
+    // A file that is no picture is added even when the clipboard holds its name as text (Finder does that), and so are pictures copied with it.
+    assert.deepEqual(pastedFiles([video], 'Screen Recording.mp4'), [video]);
+    assert.deepEqual(pastedFiles([shot, video], ''), [shot, video]);
+    // A folder copied in a file manager arrives as an empty file: nothing to add.
+    assert.deepEqual(pastedFiles([f('Folder', '', 0)], ''), []);
+    assert.deepEqual(pastedFiles([], 'text'), []);
   }
   console.log('attach lines ok');
 })().catch((e) => { console.error(e); process.exit(1); });

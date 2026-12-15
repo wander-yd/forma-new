@@ -10,6 +10,9 @@ import { STATUS_TITLES, isLeafTask, isReference, manualOf, progressOf, rolledSta
 import { priorityOf } from '../board/priority';
 import { fk, fkButton } from './dom';
 import { priorityBadge, progressText } from './badges';
+import { childPicture } from '../attach/free';
+import type { Pictures } from '../note/html';
+import { drawPicture } from './picturecard';
 
 /** What a card asks of its board. */
 export interface CardHooks {
@@ -25,6 +28,8 @@ export interface CardHooks {
   card(el: HTMLElement, t: RawTopic): void;
   /** Is the Node [id] pinned to an open Sprint? It wears a pin. */
   pinned(id: string): boolean;
+  /** Where a picture card's file is loaded from (F3b). Without it a picture card shows its name. */
+  pictures?: Pictures;
 }
 
 /** One board's cards as they are drawn now: its Display choices and what is open this session. */
@@ -105,6 +110,14 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
     if (card?.parent !== undefined) row.dataset.nested = 'true';
   }
   hooks.card(row, t);
+  // A Node that is only a picture is drawn as the picture (F3b): no status, Progress or text.
+  const picture = childPicture(t);
+  if (picture) {
+    row.classList.add('fk-picture');
+    drawPicture(row, t, picture, hooks.pictures);
+    if (card?.parent !== undefined) fk(row, 'path', '↳ ' + card.parent).title = card.path || card.parent;
+    return;
+  }
   const line = fk(row, 'line');
   // The arrow, the dot and the title stay together at the top left; only the badges wrap below them.
   const head = fk(line, 'head');

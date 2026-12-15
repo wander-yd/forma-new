@@ -1,0 +1,102 @@
+// The command list and the settings list (src/commands.ts, src/prefs.ts, src/obsidian/commands.ts). Run with `npm test`.
+import assert from 'node:assert/strict';
+import { formaCommands } from './commands';
+import type { CommandHost, MapTarget } from './commands';
+import { registerCommands } from './obsidian/commands';
+import type { ObsidianCommand } from './obsidian/commands';
+import { parsePrefs } from './prefs';
+import { setMasterMap } from './sprint/master';
+
+async function main(): Promise<void> {
+const log: string[] = [];
+const target = (over: Partial<MapTarget> = {}): MapTarget => ({
+  file: { path: 'a.forma', extension: 'forma' }, hasFile: true, canShowSprint: false,
+  askSprint: (b) => log.push(`ask:${b}`), showSprint: () => log.push('show'), pasteSeparateNotes: () => { log.push('paste'); },
+  noteSizeReport: () => 'report', moveTo: () => log.push('move'), searchSpace: () => log.push('search'), ...over,
+});
+let active: MapTarget | null = null;
+const host: CommandHost = {
+  activeMap: () => active,
+  newMap: async () => { log.push('new'); }, convertMap: async (p) => { log.push(`convert:${p}`); },
+  dumpClipboard: async () => { log.push('dump'); }, copyText: async (t) => { log.push(`copy:${t}`); },
+  notify: (m) => log.push(`note:${m}`), quickCapture: () => log.push('capture'), openDaywheel: async () => { log.push('wheel'); },
+};
+const cmds = formaCommands(host);
+const by = (id: string) => cmds.find((c) => c.id === id)!;
+
+// ids are unique and kept (users bind hotkeys to them)
+assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'search-space', 'quick-capture', 'open-day-planner']);
+assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'save-clipboard-formats', 'quick-capture', 'open-day-planner']);
+
+// no map in focus: every map command is off
+for (const id of ['convert-to-forma', 'new-sprint', 'show-sprint', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'search-space']) assert.equal(by(id).available!(), false, id);
+
+// convert applies to .xmind only
+active = target();
+assert.equal(by('convert-to-forma').available!(), false);
+active = target({ file: { path: 'b.xmind', extension: 'xmind' } });
+assert.equal(by('convert-to-forma').available!(), true);
+by('convert-to-forma').run();
+assert.deepEqual(log.splice(0), ['convert:b.xmind']);
+
+// New Sprint: on the master map, or while none is picked
+active = target();
+setMasterMap(() => '');
+assert.equal(by('new-sprint').available!(), true);
+setMasterMap(() => 'other.forma');
+assert.equal(by('new-sprint').available!(), false);
+setMasterMap(() => 'a.forma');
+assert.equal(by('new-sprint').available!(), true);
+by('new-sprint').run();
+assert.deepEqual(log.splice(0), ['ask:false']);
+active = target({ hasFile: false, file: null });
+assert.equal(by('new-sprint').available!(), false);
+
+// Show Sprint
+active = target();
+assert.equal(by('show-sprint').available!(), false);
+active = target({ canShowSprint: true });
+assert.equal(by('show-sprint').available!(), true);
+
+// the rest
+by('move-to').run(); by('search-space').run(); by('paste-separate-notes').run(); by('new-mind-map').run(); by('quick-capture').run(); by('open-day-planner').run();
+assert.deepEqual(log.splice(0), ['move', 'search', 'paste', 'new', 'capture', 'wheel']);
+by('debug-note-sizes').run();
+await Promise.resolve(); await Promise.resolve();
+assert.deepEqual(log.splice(0), ['copy:report', 'note:Forma: note size report copied. Paste it into the chat.']);
+const failing: CommandHost = { ...host, dumpClipboard: async () => { throw new Error('denied'); } };
+formaCommands(failing).find((c) => c.id === 'save-clipboard-formats')!.run();
+await Promise.resolve(); await Promise.resolve();
+assert.deepEqual(log.splice(0), ['note:Forma: could not read the clipboard: denied']);
+
+// Obsidian registration: callback when always on, checkCallback otherwise
+const added: ObsidianCommand[] = [];
+registerCommands((c) => added.push(c), cmds);
+assert.equal(added.length, cmds.length);
+const reg = (id: string) => added.find((c) => c.id === id)!;
+assert.ok(reg('new-mind-map').callback && !reg('new-mind-map').checkCallback);
+active = null;
+assert.equal(reg('move-to').checkCallback!(true), false);
+assert.equal(reg('move-to').checkCallback!(false), false);
+active = target();
+assert.equal(reg('move-to').checkCallback!(true), true);
+assert.deepEqual(log.splice(0), [], 'checking only asks');
+assert.equal(reg('move-to').checkCallback!(false), true);
+assert.deepEqual(log.splice(0), ['move']);
+
+// settings list: defaults, wrong kinds, stored values
+const def = parsePrefs(undefined);
+assert.deepEqual(parsePrefs({}), def);
+assert.deepEqual(parsePrefs({ plannerMode: 'x', plannerSplit: 3, plannerRules: 5, captureMap: 1, plannerCategories: 'no' }), def);
+assert.equal(def.plannerMode, 'single'); assert.equal(def.plannerSplit, 'ampm'); assert.equal(def.plannerActivities, true);
+assert.equal(def.plannerNumbers, false); assert.equal(def.captureMap, ''); assert.equal(def.plannerFolder, 'My week');
+assert.deepEqual(def.plannerCategories, {});
+const set = parsePrefs({ captureMap: 'Inbox/M.forma', plannerMode: 'dual', plannerSplit: 'sunnight', plannerRules: 'r', plannerSquare: true, plannerQuarters: true,
+  plannerActivities: false, plannerNumbers: true, plannerDebug: true, plannerTimeLabels: true, plannerFolder: 'nope' });
+assert.equal(set.captureMap, 'Inbox/M.forma'); assert.equal(set.plannerMode, 'dual'); assert.equal(set.plannerSplit, 'sunnight');
+assert.equal(set.plannerRules, 'r'); assert.equal(set.plannerSquare, true); assert.equal(set.plannerQuarters, true);
+assert.equal(set.plannerActivities, false); assert.equal(set.plannerNumbers, true); assert.equal(set.plannerDebug, true); assert.equal(set.plannerTimeLabels, true);
+assert.equal(set.plannerFolder, 'My week', 'a plan that does not exist falls back to the first');
+console.log('commands and settings ok');
+}
+main().catch((e) => { console.error(e); process.exit(1); });

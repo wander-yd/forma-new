@@ -28,6 +28,7 @@ import { noteOf, setNote, textToNote } from './model';
 import { LineSrc, ROOT_TITLE, SRC_KEY, Style, ordinalOf, srcOf } from './source';
 import { CHECKBOX, EMPTY_ITEM, HEADING, indentOf, itemMarker } from './markers';
 import { picturesOnly } from './syntax/embed';
+import { splitLineId } from './syntax/lineid';
 
 interface Line {
   kind: 'blank' | 'heading' | 'item' | 'text';
@@ -43,6 +44,8 @@ interface Line {
   path?: string; // for a level written 1.1 / 1.1.1: its whole number
   /** A line of a table, of a code block or with only pictures: never a topic of its own (blocks). */
   block?: boolean;
+  /** Its line id (" ^k3x9ab" at the end of [raw]), which [text] does not have (note conversions only). */
+  lid?: string;
 }
 
 function scan(line: string): Line {
@@ -173,22 +176,26 @@ const asBlock = (l: Line, raw: string, text: string): Line => ({
 
 /**
  * Text into topics (fresh ids). Structured text gives one topic per heading
- * and list item, nested; text with no structure gives one topic with a note.
+ * and list item, nested; text with no structure gives one topic with a note. [split] (Kanban 6c, "Split by line"):
+ * the headings nest as before and stay the lanes, but every other line is a topic of its own, flat under the
+ * heading above it (a list's indents and a paragraph's lines are no nesting); tables, code and pictures need
+ * [keepBlocks] to stay in the note of the line above.
  */
-export function textToTree(text: string, keepBlocks = false): RawTopic[] {
+export function textToTree(text: string, keepBlocks = false, split = false): RawTopic[] {
   // A note turned into a map or a board keeps tables, pictures and code in the note above ([keepBlocks]); pasted text
   // is read line by line as before.
   const scanned = text.replace(/\r\n?/g, '\n').split('\n').map(scan);
   const lines = keepBlocks ? blocks(scanned) : scanned;
+  if (keepBlocks) for (const l of lines) if (!l.block && l.kind !== 'blank' && l.text.includes(' ^')) { const s = splitLineId(l.text); if (s.lid) { l.text = s.text; l.lid = s.lid; } }
   if (lines.every((l) => l.kind === 'blank')) return [];
-  if (unstructured(lines) && !hasBlankBetween(lines)) {
+  if (!split && unstructured(lines) && !hasBlankBetween(lines)) {
     // One paragraph: one topic: no indent on its title, no blank lines atop its note.
     const t = textToNote(text);
     t.title = (t.title ?? '').trim();
     setNote(t, noteOf(t).replace(/^(?:[ \t\u00a0]*\n)+/, ''));
     return [t];
   }
-  if (indentOnly(lines)) {
+  if (!split && indentOnly(lines)) {
     for (const l of lines) if (l.kind === 'text' && !l.block) { l.kind = 'item'; l.style = 'plain'; }
   }
 
@@ -211,6 +218,7 @@ export function textToTree(text: string, keepBlocks = false): RawTopic[] {
     const src: LineSrc = {
       n, up: parent ? parent.src.n : -1, k: parent ? attached(parent.topic).length : roots.length, gap, line: l.raw, title: l.text, indent: l.indentStr, head: l.head, notes: [],
     };
+    if (l.lid) src.lid = l.lid;
     if (kind === 'item') {
       src.style = extra.style;
       if (l.marker !== undefined && extra.style) { src.mark = l.marker; src.ord = ordinalOf(l.marker, extra.style); }
@@ -229,13 +237,22 @@ export function textToTree(text: string, keepBlocks = false): RawTopic[] {
       return;
     }
     const afterBlank = gap.length > 0;
-    const level = l.kind === 'text' && !l.block ? numberedLevel(l, stack) : null;
+    const level = l.kind === 'text' && !l.block && !split ? numberedLevel(l, stack) : null;
     if (level) l = level;
 
     if (l.kind === 'heading') {
       const rank = sizes.indexOf(l.level!);
       while (top() && (top()!.kind !== 'heading' || top()!.rank >= rank)) pop();
       open('heading', l, i, { rank, indent: 0 });
+      gap = [];
+      return;
+    }
+
+    // Split by line: a line is a card of its own, under the heading above (or at the top), never under another line.
+    if (split && !l.block) {
+      while (top() && top()!.kind !== 'heading') pop();
+      if (l.kind === 'item') open('item', l, i, { style: l.style });
+      else open('lead', l, i);
       gap = [];
       return;
     }
@@ -360,14 +377,17 @@ export function textToMap(text: string): RawTopic[] {
   const t = roots[0];
   delete t.notes;
   const indentStr = (s: string): string => /^[\s　]*/.exec(s)![0];
-  t[SRC_KEY] = tidy({ n: first, up: -1, k: 0, line: lines[first], title: t.title ?? '', indent: indentStr(lines[first]), head: '' });
+  const split = splitLineId(t.title ?? '');
+  const own = { text: split.text, lid: split.lid ?? srcOf(t)?.lid };
+  t.title = own.text;
+  t[SRC_KEY] = tidy({ n: first, up: -1, k: 0, line: lines[first], title: own.text, indent: indentStr(lines[first]), head: '', ...(own.lid ? { lid: own.lid } : {}) });
   const kids: RawTopic[] = [];
   let gap: string[] = [];
   lines.forEach((line, i) => {
     if (i <= first) return;
     if (line.trim() === '') { gap.push(line); return; }
-    const title = line.trim();
-    kids.push({ id: newId(), title, [SRC_KEY]: tidy({ n: i, up: first, k: kids.length, gap, line, title, indent: indentStr(line), head: '', style: 'plain' }) });
+    const { text: title, lid } = splitLineId(line.trim());
+    kids.push({ id: newId(), title, [SRC_KEY]: tidy({ n: i, up: first, k: kids.length, gap, line, title, indent: indentStr(line), head: '', style: 'plain', ...(lid ? { lid } : {}) }) });
     gap = [];
   });
   t.children = { ...(t.children ?? {}), attached: kids };
@@ -419,11 +439,25 @@ export function withRoot(parts: RawTopic[]): RawTopic[] {
 }
 
 /**
+ * Split by line has no list for a short first line to lead, so that line names the board (as it does without Split)
+ * and every other part goes under it. A first line that is a heading, a list item or a long sentence is left as it
+ * is. [parts] is what textToTree made with [split].
+ */
+function titleFirst(parts: RawTopic[]): RawTopic[] {
+  const [first, ...rest] = parts;
+  const s = first && srcOf(first);
+  if (!s || rest.length === 0 || s.style !== undefined || s.head !== '' || s.n < 0 || attached(first).length > 0 || !isLabel(first.title ?? '')) return parts;
+  first.children = { ...(first.children ?? {}), attached: rest };
+  reindex(rest, first);
+  return [first];
+}
+
+/**
  * The one tree a note gives as a board (Kanban 6b): the root rule of withRoot, and when the note still has
  * several top-level parts, all of them under one made root that is no line of the note. Null for an empty note.
  */
-export function boardRoot(parts: RawTopic[]): RawTopic | null {
-  const tops = withRoot(parts);
+export function boardRoot(parts: RawTopic[], split = false): RawTopic | null {
+  const tops = withRoot(split ? titleFirst(parts) : parts);
   if (tops.length <= 1) return tops[0] ?? null;
   const [first, ...rest] = tops;
   // withRoot already made a root for a list at the top: the parts after the list join it, in their order.

@@ -2,8 +2,9 @@
 // The editor's own DOM, with one change: a filled cell gets its colour as a solid pastel (fill.ts), not the
 // canvas's see-through tint, because an app with its own page colour (Word, OneNote) has no theme to tint over.
 
-import { DOMOutputSpec, DOMSerializer, Fragment, Node } from 'prosemirror-model';
+import { DOMOutputSpec, DOMSerializer, Fragment, Mark as PMMark, Node } from 'prosemirror-model';
 import { Fill, fillSolid } from '../fill';
+import { hlCopyAttrs } from '../syntax/highlight';
 import { numberItems } from '../markdown';
 import { shownMarker } from '../html';
 import { blocksOf } from './convert';
@@ -21,7 +22,10 @@ function build(): DOMSerializer {
       return [tag, { ...attrs, style: `${attrs.style ?? ''}background-color:${fillSolid(fill)};` }, 0];
     };
   }
-  return new MarkedSerializer(nodes, DOMSerializer.marksFromSchema(schema));
+  // A coloured highlight is a solid colour for the same reason as a cell.
+  const marks = DOMSerializer.marksFromSchema(schema);
+  marks.highlight = (mark: PMMark): DOMOutputSpec => (mark.attrs.hl ? ['mark', hlCopyAttrs(mark.attrs.hl as string), 0] : ['mark', 0]);
+  return new MarkedSerializer(nodes, marks);
 }
 
 /**

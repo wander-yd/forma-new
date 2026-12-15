@@ -14,14 +14,14 @@ const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): R
 
 {
   const t = leaf('board');
-  assert.deepEqual(displayOf(t), { open: false, grouping: 'auto', style: 'left', hideReference: false, folded: [], hidden: [], compact: false, showDone: false, doneOpen: [], width: null, height: null, subtasks: 'inside' });
+  assert.deepEqual(displayOf(t), { open: false, grouping: 'auto', style: 'left', hideReference: false, folded: [], hidden: [], compact: false, showDone: false, doneOpen: [], width: null, height: null, subtasks: 'inside', split: false });
   assert.equal(setDisplay(t, {}), false, 'nothing to write');
   assert.equal(KANBAN_KEY in t, false);
   assert.equal(setDisplay(t, { open: true }), true);
   assert.deepEqual(t[KANBAN_KEY], { open: true }, 'only what differs from the default');
   setDisplay(t, { style: 'top', grouping: 'none', hideReference: true, folded: ['a', 'b'] });
   assert.deepEqual(t[KANBAN_KEY], { open: true, grouping: 'none', style: 'top', hideReference: true, folded: ['a', 'b'] });
-  assert.deepEqual(displayOf(t), { open: true, grouping: 'none', style: 'top', hideReference: true, folded: ['a', 'b'], hidden: [], compact: false, showDone: false, doneOpen: [], width: null, height: null, subtasks: 'inside' });
+  assert.deepEqual(displayOf(t), { open: true, grouping: 'none', style: 'top', hideReference: true, folded: ['a', 'b'], hidden: [], compact: false, showDone: false, doneOpen: [], width: null, height: null, subtasks: 'inside', split: false });
   setDisplay(t, { style: 'left', grouping: 'auto', hideReference: false, folded: [] });
   assert.deepEqual(t[KANBAN_KEY], { open: true }, 'back to the default leaves no trace');
   assert.equal(setDisplay(t, { open: true }), false, 'the same value changes nothing');

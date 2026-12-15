@@ -9,7 +9,7 @@ import { Command, EditorState, TextSelection, Transaction } from 'prosemirror-st
 import { history, undo, redo } from 'prosemirror-history';
 import { tableEditing } from 'prosemirror-tables';
 import { docFromText, textFromSlice, textOf } from './convert';
-import { fitTableWidth, resetSizes, setColumnWidth, setRowHeight, tableActions } from './table-tools';
+import { distributeColumns, fitTableWidth, resetSizes, setColumnWidths, setColumnWidth, setRowHeight, tableActions } from './table-tools';
 import { isResize, markResize, scaleHeights, scaleWidths, applySizes, sizesOf } from './sizes';
 
 const TABLE = '| A | B | C |\n| --- | --- | --- |\n| D | E | F |\n| G | H | I |';
@@ -161,4 +161,35 @@ const rows = (e: Ed): { cells: unknown[]; height: unknown }[] => {
     cmd(ed(SIZED, 1).state, (t) => { seen = t; });
     assert.ok(seen && isResize(seen), 'a table size command is a resize');
   }
+}
+
+// 11. Distribute columns evenly (the phone's long-press menu): every column the same width, the table as wide as it is
+// drawn now (the pixel that does not divide goes to one column); no change says no; one undo; the heights stay.
+{
+  const e = ed(TABLE, 4);
+  const even = distributeColumns([100, 200, 300]);
+  assert.equal(text(press(e, even)).split('\n')[0], '| <!--w:200-->A | <!--w:200-->B | <!--w:200-->C |');
+  const odd = text(press(e, distributeColumns([100, 100, 101]))).split('\n')[0];
+  assert.equal(odd, '| <!--w:101-->A | <!--w:100-->B | <!--w:100-->C |', 'within a pixel, the total stays');
+  assert.equal(distributeColumns([200, 200, 200])(press(e, even).state), false, 'already even');
+  assert.equal(text(press(press(e, even), undo)), TABLE, 'one undo');
+  assert.ok(text(press(ed(SIZED, 4), distributeColumns([120, 200, 80]))).includes('<!--h:50-->D'), 'the row heights stay');
+  assert.ok(typeof tableActions['Distribute columns evenly'] === 'function', 'it is in the table menu');
+  assert.equal(tableActions['Distribute columns evenly'](ed(TABLE, 4).state, undefined), true, 'enabled inside a table (nothing to measure with)');
+  assert.equal(tableActions['Distribute columns evenly'](EditorState.create({ doc: docFromText('plain').doc }), undefined), false, 'not outside a table');
+}
+
+// 12. Fit to content: every column gets the width it is given (measured by the menu), no change says no, one undo.
+{
+  const e = ed(TABLE, 4);
+  const fit = setColumnWidths([60, 90, 45]);
+  assert.equal(text(press(e, fit)).split('\n')[0], '| <!--w:60-->A | <!--w:90-->B | <!--w:45-->C |');
+  assert.equal(setColumnWidths([60, 90, 45])(press(e, fit).state), false, 'already those widths');
+  assert.equal(text(press(press(e, fit), undo)), TABLE, 'one undo');
+  assert.equal(text(press(ed(SIZED, 4), setColumnWidths([60, 90, 45]))).split('\n')[0], '| <!--w:60-->A | <!--w:90-->B | <!--w:45-->C |', 'it replaces the widths there were');
+  assert.ok(text(press(ed(SIZED, 4), setColumnWidths([60, 90, 45]))).includes('<!--h:50-->D'), 'the row heights stay');
+  assert.ok(typeof tableActions['Fit to content'] === 'function', 'it is in the table menu');
+  let seen: Transaction | null = null;
+  setColumnWidths([60, 90, 45])(ed(TABLE, 1).state, (t) => { seen = t; });
+  assert.ok(seen && isResize(seen), 'a table size command is a resize');
 }

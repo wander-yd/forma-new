@@ -143,3 +143,16 @@ console.log('ok - left-side drop regions');
   }
 }
 console.log('ok - drop side on a childless floating topic');
+
+// F3: a picture child takes no children: nothing is dropped beside it, only into the Node it hangs from.
+{
+  const tree: RawTopic = { id: 'r', title: 'R', children: { attached: [{ id: 'n', title: 'N', children: { attached: [{ id: 'pic', title: '![[a.png|100x50]]', formaFile: {} }] } }, { id: 'z', title: 'Z' }] } };
+  const lay = layoutTree(tree, () => ({ w: 60, h: 20, lines: ['x'] }), () => ({ w: 60, h: 20, lines: ['x'] }),
+    { right: null, measure: (t) => (t.id === 'pic' ? { w: 100, h: 50, anchor: { w: 0, h: 0 }, leaf: true } : undefined) });
+  const pb = lay.find((b) => b.id === 'pic')!;
+  assert.equal(pb.leaf, true);
+  // Just right of the picture would be its first child, but a picture takes none.
+  const d = dropTarget(tree, lay, 'z', pb.x + pb.w + H_GAP / 2, pb.y + pb.h / 2);
+  assert.ok(!(d?.kind === 'into' && d.parentId === 'pic'), 'nothing goes into a picture child');
+}
+console.log('ok - a picture child takes no children');
