@@ -1,6 +1,6 @@
 # Sprint 框里的泳道：卡片拖成泳道，泳道拖成子任务（设计）
 
-**状态（2026-12-15）：已决定。** Andrew 选了 A（变泳道只改框里的画法，导图不动）。没有代码。实现 PR（SL1、SL2）开工前还要 go。
+**状态（2026-12-15）：已决定。** Andrew 选了 A（变泳道只改框里的画法，导图不动）。**SL1 已做（见最后一节，PR 开着，要合并卡片）；SL2（拖动）还没有代码，开工前要 go。**
 
 > 以仓库里这份文件为准。上游：[Sprint 模块](sprint-module.md)（一个 Sprint 一个框、Rows by area、M4 拖进框、M5 手机列表）、[Sprint 视图](sprint-view.md)（图钉规则、End Sprint）、[原位看板](kanban-per-object.md)（泳道 = 看板 Node 下面有任务的 Node）、[产品决策](../decisions.md)（2026-12-15 泳道、卡片、子任务是同一棵树；卡片停 0.5 秒才变子任务）。代码：`sprint/cards.ts`（`sprintColumns`、`sprintRows`、`subsOf`）、`sprint/subtasks.ts`（`takeOutSubtask`、`nestInSprint`）、`sprint/drop.ts`、`sprint/end.ts`、`sprint/box.ts`（`formaSprintBox`）、`mapview/sprintboxes.ts`（`BoardDrag`、`drawRows`）、`board/level.ts`（`changeLevel`、`takeStatus`）、`sprint/phonelist.ts`。
 
@@ -100,3 +100,26 @@ Andrew（2026-12-15）：“Sprint 卡片能不能拖出来变成泳道？” �
 - 主分支不能在框里拖成子任务：保守，避免一次拖动移动整个领域。
 - 泳道不算一张卡，算它里面的卡（照看板）。
 - End Sprint 时泳道整条一起走，到了下一个框仍是泳道：保守，保留 Andrew 自己排好的样子。
+
+## SL1 做出来的样子（2026-12-15）
+
+只做画法和菜单；所有拖动（卡片拖到泳道列、泳道拖成子任务、泳道换顺序）是 SL2，没做。
+
+- **文件**：框 Node 的 `formaSprintBox` 多三个可选字段：`laneCards`（变成泳道的卡片 id，按行的顺序）、`style`（只写 `"top"`；没有这个字段读成 Left column）、`foldedRows`（Top bar 下折起的行）。新建的 Sprint 框写 `style: "top"`（和新看板一样），旧框不变。旧文件读起来照旧，Forma 不认识的字段照常保留。
+- **菜单**：卡片右键 **Show as lane**；泳道的行名右键 **Show as card**（可以多选，全是卡片或全是泳道才出现）。泳道里的任务（行里的卡片）和子任务一样：没有 Remove from Sprint，也不能再变泳道。每次一个撤销步，只改框，导图、图钉、看板不动。
+- **画法**：框只要有泳道就按行画。其余卡片是一行「Cards」；开了 Rows by area 时，其余卡片按领域分行，泳道排在它自己领域那一行后面（那个领域没有别的卡片时行本身不画，泳道照原位置），浮动 Node 的泳道排最后。泳道的顺序是变成泳道的先后。泳道的任务是它的第一层子任务，按各自的状态进格子，下面的任务照旧在卡片里列成清单。
+- **Top bar**：框里有行时标题栏多一个 **Top bar** 开关。开：行名是一条横条，在这一行上面，带 ▾/▸ 折起这一行（折起只收起显示，不动 Node）；关：行名在左边一列。泳道行名带它的 Progress，颜色是它领域的颜色。Rows by area 的行也跟着这个开关。
+- **数**：标题栏「完成几张 / 共几张」数泳道里的任务，不数泳道本身（空泳道不算）。手机：没有泳道行，泳道的任务按状态各自出现，标题下面用小字写泳道名。
+- **End Sprint**：泳道还是一张卡，整条走；走到下一个 Sprint 时，如果有那个框，泳道的 id 也写进那个框的 `laneCards`（同一个撤销步）。已结束的框保留原来的列表。
+
+### Deviations（SL1，不明确处选了保守的）
+
+- 字段名：设计里说“另一个字段名”，选了 `laneCards`；样式字段沿用看板的 `style` 取值（`top`）。
+- 样式开关只有一个 **Top bar** 按钮（开/关），不像看板放两个按钮；因为框只有这两种样子。
+- 折起的行用行的名字（`~cards`、领域 id、`lane:<卡片 id>`）记在 `foldedRows` 里，只记 id，不写进 Node。
+- 记录卡和 Copy 文字：泳道在记录里还是一行（标题加 Progress），不写成“完成 2 / 共 3”的专门格式；这样已结束 Sprint 的记录不变。框本身没有 Ctrl+C（一框一个 Sprint，不复制），所以设计里的“Copy 框”没有对应的东西，只有记录卡的 Copy，没改。
+- 框里列表里过时的 id（Node 删了、图钉换到别的 Sprint）画的时候忽略；写列表的时候只清掉已经不存在的 Node 的 id，换了 Sprint 的 id 留着（它回来时仍是泳道）。
+- 泳道的行名可以选中、右键、双击打开导图，但不能拖（SL2）。
+- 泳道里的任务拖到另一个 Sprint 的框，照现有规则把这个任务钉到那边（不是泳道）。
+- 泳道的任务如果已经钉到别的 Sprint，就不画在这一行里（它是那个 Sprint 的框的卡片），也不数；钉在这个 Sprint 上的照常算。（代码审查发现，避免同一个任务在两个框里重复算。）
+- 泳道变回卡片、或它的 Node 删了，行名记在 `foldedRows` 里的折起状态一起清掉。

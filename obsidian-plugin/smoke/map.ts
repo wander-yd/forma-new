@@ -255,6 +255,8 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
   tree,
+  /** Gives the tag [name] to the topics titled [titles], as one undo step (seeding tags a test needs). */
+  tagNodes(titles: string[], name: string): void { host.setTagOn(titles.map(idOf), name, true); },
   /** The tags of the topic titled [title] as saved (XMind's labels field). */
   labels(title: string): string[] { return (findTopic(root(), idOf(title))?.labels as string[] | undefined) ?? []; },
   /** The tag chips drawn on the map for [title]: the tag, the words on the chip, its fill, and whether it sits inside the Node's outline. */
@@ -789,6 +791,12 @@ const map = {
   pinSelected(): void { host.send({ do: 'sprint-pin', sprint: ((host.doc!.sheets[0].formaSprints as { id: string }[])[0]).id }); },
   /** The ids of the Sprints in the file, current first. */
   sprintIds: (): string[] => (host.doc!.sheets[0].formaSprints as { id: string }[]).map((x) => x.id),
+  /** Shows the Sprint's cards named by title as lanes in its box (the menu's Show as lane); the box must be on the map. */
+  sprintLanes(titles: string[]): void {
+    const root = host.doc!.sheets[0].rootTopic;
+    const box = (root.children?.detached ?? []).find((t) => (t as { formaSprintBox?: unknown }).formaSprintBox);
+    host.send({ do: 'sprint-lane', box: box!.id, ids: titles.map(idOf), on: true });
+  },
   /** A plugin command on the view: show-sprint (Show Sprint). */
   command(id: string, sprint?: string): void {
     if (id === 'show-sprint') (v as unknown as { showSprint(id?: string): void }).showSprint(sprint);
