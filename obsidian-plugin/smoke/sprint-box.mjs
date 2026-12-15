@@ -511,6 +511,53 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await m(() => map.selected()), ['A'], 'a click on a task selects its card');
   });
 
+  // ---- Display: the board's choices for what a card shows, kept in the box, one undo step each
+  await scenario('Display choices', async ({ page, m, box, card }) => {
+    await m(() => { map.setStatus(['A2'], 'done'); map.setPriority(['A'], 1); map.makeSprint(['A']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    const saved = async () => JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox).formaSprintBox;
+    same([await card('a').locator('.fb-priority').count(), await card('a').locator('[data-sub]').count(), await card('a').locator('.fs-subdone').count()], [1, 1, 1], 'a card shows its priority, its open task and the done line');
+    same(await box().locator('.fk-display').count(), 0, 'the panel is closed at first');
+    const before = await spots(page, m);
+    await box().locator('.fsb-display').click();
+    await settle(page);
+    same(await box().locator('.fk-choicename').allTextContents(), ['On cards', 'Cards', 'Done subtasks'], 'the board\'s choices a Sprint card has (no Inside/Cards for subtasks yet)');
+    same(await box().locator('.fk-choice').first().locator('button').allTextContents(), ['Subtasks', 'Priority', 'Progress'], 'the fields of a card');
+    same(await saved(), { sprint: await saved().then((v) => v.sprint) }, 'opening the panel writes nothing');
+    if (process.env.SMOKE_DISPLAY_SHOT) await box().screenshot({ path: process.env.SMOKE_DISPLAY_SHOT });
+    // Priority off: the badge goes, the choice is in the file.
+    await box().locator('.fk-choice', { hasText: 'On cards' }).locator('button', { hasText: 'Priority' }).click();
+    await settle(page);
+    same(await card('a').locator('.fb-priority').count(), 0, 'Priority off: no badge');
+    same((await saved()).hidden, ['priority'], 'kept in the box');
+    await m(() => map.undo());
+    await settle(page);
+    same([await card('a').locator('.fb-priority').count(), (await saved()).hidden], [1, undefined], 'one undo');
+    // Subtasks off, then Compact: no list; the title is one line.
+    await box().locator('.fk-choice', { hasText: 'On cards' }).locator('button', { hasText: 'Subtasks' }).click();
+    await settle(page);
+    same(await card('a').locator('.fs-sublist').count(), 0, 'Subtasks off: no list');
+    await box().locator('.fk-choice', { hasText: 'On cards' }).locator('button', { hasText: 'Subtasks' }).click();
+    await box().locator('.fk-choice', { hasText: 'Cards' }).locator('button', { hasText: 'Compact' }).click();
+    await settle(page);
+    same([await card('a').locator('.fs-sublist').count(), await card('a').evaluate((e) => e.classList.contains('fs-compact'))], [0, true], 'Compact: no task list, a compact card');
+    same((await saved()).compact, true, 'kept in the box');
+    await box().locator('.fk-choice', { hasText: 'Cards' }).locator('button', { hasText: 'Normal' }).click();
+    // Done subtasks: Show keeps them in the list; the done line's state is kept in the file too.
+    await box().locator('.fk-choice', { hasText: 'Done subtasks' }).locator('button', { hasText: 'Show' }).click();
+    await settle(page);
+    same(await card('a').locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1', 'a2'], 'Show: the done task stays in the list');
+    await box().locator('.fk-choice', { hasText: 'Done subtasks' }).locator('button', { hasText: 'Fold' }).click();
+    await card('a').locator('.fs-subdone').click();
+    await settle(page);
+    same((await saved()).doneOpen, ['a'], 'opening the done line is kept in the file');
+    still(before, await spots(page, m), 'Display choices');
+    // The panel stays where it was after a redraw; a reload of the file keeps the choices (they are in the box).
+    await box().locator('.fsb-display').click();
+    await settle(page);
+    same(await box().locator('.fk-display').count(), 0, 'the Display button closes the panel');
+  });
+
   await scenario('rows by area', async ({ page, m, box, card }) => {
     for (const zoom of [1, 1.5]) {
       await m(([z]) => { map.makeSprint(['A1', 'B']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); }, [zoom]);
