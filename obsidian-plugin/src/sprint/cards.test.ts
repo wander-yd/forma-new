@@ -6,7 +6,8 @@ import { RawSheet, RawTopic, findTopic } from '../xmind';
 import { textToNote } from '../note';
 import { setPriority } from '../board/priority';
 import { setSprint } from './model';
-import { type CandidateFilter, NO_FILTER, areaChoices, candidates, rangeText, sprintColumns, sprintRows, sprintTally, toggledPriority, usableFilter } from './cards';
+import { type CandidateFilter, NO_FILTER, areaChoices, candidates, rangeText, sprintColumns, sprintRows, sprintTally, subRows, toggledPriority, usableFilter } from './cards';
+import { DEFAULT_DISPLAY } from '../board/display';
 
 const T = (id: string, title: string, extra: Partial<RawTopic> = {}, kids: RawTopic[] = []): RawTopic =>
   ({ id, title, ...extra, ...(kids.length ? { children: { attached: kids } } : {}) });
@@ -186,5 +187,41 @@ assert.equal(rangeText({ start: '2026-12-30', end: '2027-01-05' }), 'Wed 30 Dec 
   assert.equal(usableFilter(s, { ...NO_FILTER, area: 'refs' }).area, null, 'Reference is no area to pick');
   assert.equal(usableFilter(s, { ...NO_FILTER, area: 'gone' }).area, null, 'a deleted branch: all areas');
   assert.equal(usableFilter(s, { ...NO_FILTER, area: 'gone', notDone: false }).notDone, false, 'the rest is kept');
+}
+
+// ---- subtasks on a card (the Node's child tasks, as a tree, Reference and hidden ones left out)
+{
+  const s = make();
+  setSprint(topic(s, 'lit'), 'now');
+  setSprint(topic(s, 'email'), 'now');
+  topic(s, 'crit').formaTask = { hidden: true };
+  topic(s, 'lit').children!.attached!.push({ id: 'refkid', title: 'Background', formaTask: { kind: 'reference' } });
+  const first = sprintColumns(s, 'now');
+  const lit = [...first.backlog, ...first.wip, ...first.done].find((c) => c.topic.id === 'lit')!;
+  assert.deepEqual(lit.subs.map((x) => [x.id, x.title, x.status, x.leaf]), [['search', 'Search papers', 'backlog', true], ['read', 'Read papers', 'done', true]],
+    'the tasks under the card in map order: no Reference, no hidden one');
+  assert.deepEqual(sprintColumns(s, 'now').backlog.find((c) => c.topic.id === 'email')!.subs, [], 'a card with no tasks has no subtasks');
+  // A subtask with tasks of its own keeps them, and its status is rolled up from them.
+  topic(s, 'search').children = { attached: [T('s1', 'Scholar', { formaTask: { status: 'done' } }), T('s2', 'Arxiv', { formaTask: { status: 'done' } })] };
+  const again = sprintColumns(s, 'now');
+  const card = [...again.backlog, ...again.wip, ...again.done].find((c) => c.topic.id === 'lit')!;
+  const search = card.subs[0];
+  assert.equal(search.leaf, false);
+  assert.equal(search.status, 'done', 'rolled up from its two done tasks');
+  assert.deepEqual(search.subs.map((x) => x.id), ['s1', 's2']);
+  // What is drawn under the card: open by default, the done ones folded into one "N done" line per list.
+  topic(s, 's2').formaTask = { status: 'wip' };
+  const cols = sprintColumns(s, 'now');
+  const lit2 = [...cols.backlog, ...cols.wip, ...cols.done].find((c) => c.topic.id === 'lit')!;
+  const rows2 = (over: Partial<typeof DEFAULT_DISPLAY> = {}, expanded = new Map<string, boolean>()) =>
+    subRows(lit2.subs, 'lit', { ...DEFAULT_DISPLAY, ...over }, expanded)
+      .map((r) => r.kind === 'sub' ? `${'  '.repeat(r.depth)}${r.sub.id}${r.arrow ? (r.open ? ' v' : ' >') : ''}` : `${'  '.repeat(r.depth)}${r.unfolded ? 'v' : '>'} ${r.count} done`);
+  assert.deepEqual(rows2(), ['search v', '  s2', '  > 1 done', '> 1 done'], 'default open; done ones fold, per list');
+  assert.equal(lit2.subs[0].status, 'wip', 'search has a task in progress now');
+  assert.deepEqual(rows2({ doneOpen: ['lit'] }), ['search v', '  s2', '  > 1 done', 'v 1 done', 'read'], 'the card\'s done line open');
+  assert.deepEqual(rows2({ showDone: true }), ['search v', '  s1', '  s2', 'read'], 'Show done: nothing folds');
+  assert.deepEqual(rows2({}, new Map([['search', false]])), ['search >', '> 1 done'], 'a subtask folded by hand hides its list');
+  // A card that can be added shows no list: candidates carry no subtasks.
+  assert.ok(candidates(s, 'next', ANY).every((c) => c.subs.length === 0), 'candidates draw no subtasks');
 }
 console.log('sprint cards ok');

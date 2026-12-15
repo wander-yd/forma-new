@@ -20,7 +20,8 @@ import { type CandidateFilter, NO_FILTER, type SprintCard, type SprintColumns, r
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint } from '../sprint/drop';
-import { drawSprintCard, drawSprintRecord } from '../cards/sprintcard';
+import { type SubContext, drawSprintCard, drawSprintRecord } from '../cards/sprintcard';
+import { DEFAULT_DISPLAY } from '../board/display';
 import { drawPhoneCard } from '../cards/phonecard';
 import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '../sprint/phonelist';
 import { takesStatus } from '../viewmenu';
@@ -116,6 +117,9 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly listTop = new Map<string, number>();
   /** A phone: the boxes whose Done group is open. */
   private readonly doneOpen = new Set<string>();
+  /** The cards and tasks whose "N done" line is open, and the tasks folded or opened by hand (this session only, like the filters). */
+  private readonly subDone = new Set<string>();
+  private readonly subOpen = new Map<string, boolean>();
 
   constructor(private readonly host: ViewHost, private readonly fx: SprintBoxEffects) {
     this.drag = new BoardDrag(fx.container, (id, to) => {
@@ -155,6 +159,21 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.filters.clear();
     this.listTop.clear();
     this.doneOpen.clear();
+    this.subDone.clear();
+    this.subOpen.clear();
+  }
+
+  /** How the cards of every box list their tasks now. A tick is the same status edit as a drag to another column. */
+  private subs(): SubContext {
+    return {
+      display: { ...DEFAULT_DISPLAY, doneOpen: [...this.subDone] },
+      expanded: this.subOpen,
+      hooks: {
+        tick: (id, status) => { this.host.setStatusOf([id], tickedStatus(status)); },
+        fold: (parent) => { if (!this.subDone.delete(parent)) this.subDone.add(parent); this.fx.redraw(); },
+        open: (id, open) => { this.subOpen.set(id, open); this.fx.redraw(); },
+      },
+    };
   }
 
   /** Does box [id] show its Add cards column? Only a Sprint that has not ended takes cards. */
@@ -607,7 +626,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         } else part(head, 'fsp-grouptitle', groupTitle(g));
         if (!g.shown) continue;
         for (const c of g.cards) {
-          const card = drawPhoneCard(list, c, this.fx.colours, !c.folded && takesStatus(root, c.topic));
+          const card = drawPhoneCard(list, c, this.fx.colours, !c.folded && takesStatus(root, c.topic), this.subs());
           card.setAttribute('aria-current', String(selected.has(c.topic.id)));
           this.cards.set(c.topic.id, id);
         }
@@ -710,7 +729,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   private drawCard(parent: HTMLElement, c: SprintCard, box: string, selected: Set<string>): void {
-    const card = drawSprintCard(parent, c, this.fx.colours);
+    const card = drawSprintCard(parent, c, this.fx.colours, undefined, this.subs());
     card.setAttribute('aria-pressed', String(selected.has(c.topic.id)));
     this.cards.set(c.topic.id, box);
   }

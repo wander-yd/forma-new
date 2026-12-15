@@ -599,6 +599,25 @@ body {
 .fs-cardtop { display: flex; gap: 8px; align-items: flex-start; }
 .fs-title { font-weight: 600; flex: 1; min-width: 0; }
 .fs-card[data-status=done] .fs-title { text-decoration: line-through; color: var(--forma-text-muted); }
+/* The tasks listed under a Sprint card (src/cards/sprintcard.ts): an arrow, a tick or a dot, and the title; indented by --fs-depth. */
+.fs-sublist { margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--fb-line); cursor: default; }
+.fs-sub { display: flex; align-items: flex-start; gap: 4px; padding-left: calc(var(--fs-depth, 0) * 14px); font-size: 12px; font-weight: 400; color: var(--forma-text-muted); }
+.fs-sub + .fs-sub, .fs-sub + .fs-subdone, .fs-subdone + .fs-sub { margin-top: 4px; }
+.fs-sub[data-status=done] .fs-subtitle { opacity: .55; text-decoration: line-through; }
+.fs-subtitle { flex: 1; min-width: 0; line-height: 18px; }
+.fsb .fs-sublist button { height: auto; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: inherit; cursor: pointer; }
+.fsb .fs-sublist button.fs-subarrow { flex: none; width: 14px; height: 18px; font-size: 10px; line-height: 18px; }
+.fs-subgap { flex: none; width: 14px; }
+.fsb .fs-sublist button.fs-subtick { flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; }
+.fs-subdot { flex: none; box-sizing: border-box; width: 10px; height: 10px; margin: 4px 4px 0 0; display: flex; align-items: center; justify-content: center;
+  border: 1.5px solid #929ba9; border-radius: 50%; }
+.fs-subtick .fs-subdot { margin: 0; }
+.fs-sub > .fs-subdot { margin: 4px 4px 0 4px; }
+.fs-subdot[data-state=wip] { background: #e4a24b; border-color: #e4a24b; }
+.fs-subdot[data-state=done] { background: #4aa887; border-color: #4aa887; }
+.fs-subtick:hover .fs-subdot[data-state=backlog] { border-color: #4aa887; }
+.fs-subtick .fs-subdot[data-state=done]::after { content: ''; width: 3px; height: 6px; margin-top: -1px; border: solid #fff; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.fsb .fs-sublist button.fs-subdone { display: block; margin-left: calc(var(--fs-depth, 0) * 14px + 18px); font-size: 11px; color: var(--forma-text-muted); }
 .fs-foot { display: flex; gap: 8px; align-items: center; margin-top: 6px; color: var(--forma-text-muted); font-size: 12px; }
 .fs-foot .fb-priority { margin-left: 0; }
 .fs-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -682,6 +701,9 @@ body {
   color: #fff; background: var(--forma-color-green); border-color: var(--forma-color-green); }
 .fsp-title { flex: 1; min-width: 0; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .fsp-card[data-status=done] .fsp-title { text-decoration: line-through; color: var(--forma-text-muted); }
+.fsp-card[data-sub] { margin-left: calc(var(--fs-pdepth, 1) * 14px); min-height: 36px; border-left-width: 2px; }
+.fsp-card[data-sub] .fsp-title { font-weight: 400; font-size: 13px; }
+.fsb .fsp-subdone { display: block; width: 100%; min-height: 44px; margin-left: calc(var(--fs-pdepth, 1) * 14px); padding: 0 8px; border: 0; background: none; text-align: left; font-size: 12px; color: var(--forma-text-muted); }
 .fsp-thumb { flex: none; display: block; width: 56px; height: 40px; margin: 2px 0; border-radius: 4px; object-fit: cover; background: var(--forma-background-secondary); }
 .fsp-tag { flex: none; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--forma-text-muted); font-size: 12px; }
 

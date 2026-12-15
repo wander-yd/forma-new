@@ -479,6 +479,38 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await m(() => map.selected()), ['A1'], 'Ctrl+click on a card selects its Node, not the box');
   });
 
+  // ---- the tasks of a card: listed open under its title, a tick on the ones with no tasks of their own, the done ones in one line
+  await scenario('subtasks on a card', async ({ page, m, box, card }) => {
+    await m(() => { map.setStatus(['A2'], 'done'); map.makeSprint(['A']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    const sub = (id) => card('a').locator('[data-sub="' + id + '"]');
+    const status = async (id) => (await m(async () => JSON.parse(await map.saved())[0].rootTopic))
+      .children.attached.flatMap((t) => [t, ...(t.children?.attached ?? [])]).find((t) => t.id === id)?.formaTask?.status ?? 'backlog';
+    same(await card('a').locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1'], 'the card lists its open tasks (A2 is done: folded)');
+    same(await card('a').locator('.fs-subdone').textContent(), '▸ 1 done', 'and one line for the done ones');
+    same(await sub('a1').locator('button.fs-subtick').count(), 1, 'a task with no tasks of its own has a tick');
+    const before = await spots(page, m);
+    const picked = await m(() => map.selected());
+    await sub('a1').locator('button.fs-subtick').click();
+    await settle(page);
+    same(await status('a1'), 'done', 'a click on the tick sets Done');
+    same(await m(() => map.selected()), picked, 'and the selection stays as it was');
+    same(await card('a').locator('.fs-subdone').textContent(), '▸ 2 done', 'the task joins the done line');
+    still(before, await spots(page, m), 'a tick');
+    await m(() => map.undo());
+    await settle(page);
+    same(await status('a1'), 'backlog', 'one undo takes it back');
+    await card('a').locator('.fs-subdone').click();
+    await settle(page);
+    same(await card('a').locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1', 'a2'], 'the done line opens');
+    same(await sub('a2').getAttribute('data-status'), 'done', 'the done task is marked done');
+    if (process.env.SMOKE_SUBS_SHOT) await box().screenshot({ path: process.env.SMOKE_SUBS_SHOT });
+    // The card still drags by its title, and a press on a task is a press on its card.
+    await sub('a1').locator('.fs-subtitle').click();
+    await settle(page);
+    same(await m(() => map.selected()), ['A'], 'a click on a task selects its card');
+  });
+
   await scenario('rows by area', async ({ page, m, box, card }) => {
     for (const zoom of [1, 1.5]) {
       await m(([z]) => { map.makeSprint(['A1', 'B']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); }, [zoom]);
@@ -782,6 +814,40 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       same(await m(() => map.selected()), ['Sprint 1'], 'a tap on the title selects the box');
       same((await m(() => map.pills())).topic, null, 'the topic menu does not open on a box');
       ok(await m(() => { const shown = [...document.querySelectorAll('button[aria-label^="Add "]')].filter((b) => b.offsetParent !== null); return shown.length > 0 && shown.every((b) => b.disabled); }), 'and nothing is added to it (the add buttons are off)');
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
+  });
+
+  // ---- the tasks of a card on a phone: rows under it with their own tick; a tap on one never opens the card
+  await part('phone sprint box subtasks', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2800);
+    const tap = async (loc) => { const b = await loc.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await settle(page); };
+    const box = () => page.locator('.fsb');
+    const status = async (id) => (await m(async () => JSON.parse(await map.saved())[0].rootTopic))
+      .children.attached.flatMap((t) => [t, ...(t.children?.attached ?? [])]).find((t) => t.id === id)?.formaTask?.status ?? 'backlog';
+    try {
+      await m(() => map.setMaster(true));
+      await m(() => { map.setStatus(['A2'], 'done'); map.makeSprint(['A']); map.select([]); map.command('show-sprint'); });
+      await settle(page);
+      same(await box().locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard)), ['a'], 'one card: A, with its tasks under it');
+      same(await box().locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1'], 'its open task is a row (A2 is done: folded)');
+      const row = await box().locator('[data-sub="a1"]').boundingBox();
+      ok(row.height >= 36, `a task row is tall enough to touch (${row.height})`);
+      const tick = await box().locator('[data-sub="a1"] .fsp-tick').boundingBox();
+      ok(tick.width >= 44 && tick.height >= 44, 'its tick is a 44 px touch area');
+      same(await box().locator('.fsp-subdone').textContent(), '▸ 1 done', 'one line for the done ones');
+      await tap(box().locator('[data-sub="a1"] .fsp-tick'));
+      same(await status('a1'), 'done', 'a tap on the tick sets Done');
+      same(await m(() => map.notePage()), null, 'and opens nothing');
+      await m(() => map.undo());
+      await settle(page);
+      same(await status('a1'), 'backlog', 'one undo');
+      await tap(box().locator('.fsp-subdone'));
+      same(await box().locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub)), ['a1', 'a2'], 'the done line opens');
+      if (process.env.SMOKE_SUBS_PHONE_SHOT) await page.screenshot({ path: process.env.SMOKE_SUBS_PHONE_SHOT });
     } finally {
       await m(() => map.setMaster(false));
       await page.close();
