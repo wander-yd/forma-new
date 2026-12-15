@@ -1168,6 +1168,48 @@ export async function localCardChecks({ part, open, same, ok }) {
     same((await topic('read')).position, undefined, 'with no place of its own');
   });
 
+  // Drag a lane out of its board and let go on the map: a board of its own (owner's answer 2026-12-15).
+  for (const zoom of [1, 1.5]) await scenario('drag a lane out to the map at ' + zoom, async ({ m, page, board, card, cards, convert, topic, drag, view, stable }) => {
+    await seed(m, [1800 - 620 / zoom, 1000 - 330 / zoom, zoom]);
+    await convert('Research Project');
+    const box = async () => { const b = await board('project').boundingBox(); return { x: b.x, y: b.y }; };
+    const near = (a, b, name, d = 2) => ok(Math.hypot(a.x - b.x, a.y - b.y) < d, name + ' (' + JSON.stringify([a, b]) + ')');
+    const floating = async () => (JSON.parse(await m(() => map.current()))[0].rootTopic.children?.detached ?? []).map(t => t.id);
+    const lane = id => board('project').locator('[data-lane-title="' + id + '"]');
+    const b0 = await board('project').boundingBox();
+    const spot = { x: Math.max(b0.x, 0) + 80, y: Math.min(b0.y + b0.height + 90, 760) };
+    const corner = await box();
+
+    // Let go inside the board but on the title bar: nothing changes.
+    const header = await board('project').locator('.fk-name').boundingBox();
+    await drag(lane('review'), { x: header.x + 20, y: header.y + header.height / 2 });
+    same(await lane('review').count(), 1, 'a drop on the title bar changes nothing');
+
+    const before = await view();
+    let outside = null;
+    await drag(lane('review'), spot, async () => {
+      outside = await page.locator('.fk-ghost.fk-ghost-out').count();
+      await page.mouse.up();
+    });
+    same(outside, 1, 'over the map the carried lane shows it will become a Node');
+    same(await lane('review').count(), 0, 'the lane leaves the board');
+    ok((await floating()).includes('review'), 'it is a floating Node of the map');
+    same((await topic('review')).formaKanban?.open, true, 'shown as a board');
+    same((await topic('review')).formaKanban?.grouping, 'none', 'with no lanes: its cards stay cards');
+    same(await page.locator('[data-local-board="review"]').count(), 1, 'the board is on the map');
+    same(await page.locator('[data-local-board="review"] [data-task="search"]').count(), 1, 'with its cards');
+    near(await box(), corner, 'the board it left keeps its top-left corner');
+    await stable(before, 'lane out');
+
+    await page.keyboard.press('Control+z');
+    same(await lane('review').count(), 1, 'one undo puts the lane back');
+    same(await page.locator('[data-local-board="review"]').count(), 0, 'and no board is left on the map');
+    ok(!(await floating()).includes('review'));
+    await page.keyboard.press('Control+y');
+    same(await lane('review').count(), 0, 'redo takes it out again');
+    ok((await floating()).includes('review'));
+  });
+
   // Drag a Node from the map back into a board: it goes where it is let go, its status follows the column.
   for (const zoom of [1, 1.5]) await scenario('drag a Node into a board at ' + zoom, async ({ m, page, board, card, cell, cards, convert, topic, drag, top, view, stable }) => {
     // The whole board on screen, its corner near the top left.

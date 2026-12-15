@@ -2,8 +2,8 @@
 import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { addChild, contains, moveTopic } from '../edit';
-import { type Status, STATUSES, isReference, setStatus, taskOf, today } from './model';
-import { displayOf } from './display';
+import { type Status, STATUSES, isLane, isReference, setStatus, taskOf, today } from './model';
+import { displayOf, openBoard, setDisplay } from './display';
 import { type Card, type Grouping, type Subtasks } from './projection';
 import { insertAt, preserveSourceOrder, writeCard } from './cards';
 import { DIRECT, cardTakesSubtask, changeLevel, rowsOf, takeStatus, wouldBeLane } from './level';
@@ -161,6 +161,30 @@ export function dragOutCard(
   root: RawTopic, scopeId: string, id: string, pos: { x: number; y: number }, under: string | null = null,
 ): string | null {
   return changeLevel(root, { id: scopeId, grouping: 'auto', subtasks: 'inside' }, id, { to: 'map', pos, under });
+}
+
+/**
+ * A lane dragged out of its board (owner's answer 2026-12-15): the lane Node, with its cards and their subtasks, leaves
+ * the board and is a board of its own, floating centred at [pos], or hanging under the map Node [under] it is let go on
+ * (a Node of that same board is refused). It has no lanes: what were the lane's cards stay its cards (with Lanes on, a
+ * card with subtasks would be a lane), and it keeps the look of the board it left (lane style, compact cards, fields,
+ * subtasks, done ones). Only a lane, a Node right under the board's Node. The caller wraps it in one change.
+ */
+export function dragOutLane(
+  root: RawTopic, scopeId: string, laneId: string, pos: { x: number; y: number }, under: string | null = null,
+): string | null {
+  const scope = findTopic(root, scopeId);
+  const lane = findTopic(root, laneId);
+  if (!scope || !lane || !attached(scope).includes(lane)) return null;
+  const was = displayOf(scope);
+  if (was.grouping === 'none' || !isLane(lane, was.grouping === 'all')) return null;
+  if (changeLevel(root, { id: scopeId, grouping: was.grouping, subtasks: was.subtasks }, laneId, { to: 'map', pos, under }) === null) return null;
+  openBoard(lane);
+  setDisplay(lane, {
+    grouping: 'none', style: was.style, hideReference: was.hideReference, hidden: [...was.hidden], compact: was.compact,
+    showDone: was.showDone, doneOpen: [...was.doneOpen], subtasks: was.subtasks,
+  });
+  return laneId;
 }
 
 /**
