@@ -1,0 +1,790 @@
+// Sprint boxes in the Forma space (docs/design/sprint-module.md, M1), in the real view with real mouse input: New Sprint
+// here, the cards and a drag between columns, the menus, moving and resizing the box, Delete and Show Sprint, and the
+// view never moving by itself (1× and 1.5×). The map is Central with A (A1, A2), B and a floating note.
+export async function sprintBoxChecks({ part, open, same, ok }) {
+  const scenario = (name, run) => part('desktop sprint box ' + name, async () => {
+    const ctx = await open(false);
+    const { page, m } = ctx;
+    page.setDefaultTimeout(2800);
+    try {
+      await m(() => map.setMaster(true));
+      await run({
+        ...ctx,
+        box: () => page.locator('.fsb'),
+        card: (id) => page.locator('.fsb [data-scard="' + id + '"]'),
+        col: (s) => page.locator('.fsb [data-column="' + s + '"]'),
+      });
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
+  });
+  const titles = (menu) => (menu ?? []).filter((i) => i !== '---').map((i) => (i.sub ? [i.title, titles(i.sub)] : i.title));
+  const settle = (page) => page.waitForTimeout(450);
+  // Where things are on screen: the central Node, and the box's top-left corner.
+  const spots = async (page, m, el = page.locator('.fsb')) => ({
+    root: await m(() => map.rect('Central')),
+    box: await el.boundingBox(),
+    view: await m(() => map.viewport()),
+  });
+  const near = (a, b) => Math.abs(a - b) < 1;
+  const still = (before, after, what) => {
+    ok(near(before.root.left, after.root.left) && near(before.root.top, after.root.top), what + ': the map stays where it was');
+    ok(near(before.box.x, after.box.x) && near(before.box.y, after.box.y), what + ': the box keeps its top-left corner');
+    same(after.view, before.view, what + ': the view does not move');
+  };
+  // Like still, but for a box that opened to the left: only its right edge and top are kept.
+  const still2 = (before, after, what) => {
+    ok(near(before.root.left, after.root.left) && near(before.root.top, after.root.top), what + ': the map stays where it was');
+    ok(near(before.box.x + before.box.width, after.box.x + after.box.width) && near(before.box.y, after.box.y), what + ': the box keeps its right edge and top');
+    same(after.view, before.view, what + ': the view does not move');
+  };
+  // Pans the view so the element's top-left corner is at [at] on the page (the box starts right of the map, off a small page at zoom).
+  const bring = async (page, m, el, at = { x: 30, y: 60 }) => {
+    const b = await el.boundingBox();
+    const v = await m(() => map.viewport());
+    await m(([tx, ty, s]) => map.look(-tx / s, -ty / s, s), [v.tx + at.x - b.x, v.ty + at.y - b.y, v.scale]);
+    await settle(page);
+  };
+  const rightClick = async (page, m, x, y) => {
+    await page.mouse.move(x, y, { steps: 2 });
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.up({ button: 'right' });
+    await m(([a, b]) => map.contextMenu(a, b), [x, y]);
+    return m(() => map.menu());
+  };
+
+  await scenario('new here, cards, menus, move, resize, delete', async ({ page, m, box, card, col }) => {
+    await m(() => map.look(-200, -150, 1));
+    await settle(page);
+    const before = await m(() => map.rect('Central'));
+    // ---- New Sprint here: the box's top-left corner is where the right-click was
+    const menu = await rightClick(page, m, 420, 430);
+    same(titles(menu), ['New Sprint here…', 'Paste', 'Paste as separate notes'], 'empty space of the master map: New Sprint here (no Sprint without a box yet)');
+    await m(() => map.pick(['New Sprint here…']));
+    same(await m(() => map.fillSprint({ Goal: 'Gym started' })), { open: false, message: '' }, 'the New Sprint window makes it');
+    await settle(page);
+    same(await box().count(), 1, 'the Sprint is a box on the map');
+    const b0 = await box().boundingBox();
+    ok(near(b0.x, 420) && near(b0.y, 430), `its top-left corner is where the right-click was (${b0.x}, ${b0.y})`);
+    same(await box().locator('.fs-name').textContent(), 'Sprint 1', 'named');
+    same(await box().locator('.fs-goal').textContent(), 'Goal: Gym started', 'with its goal');
+    same(await box().locator('.fs-tally').textContent(), '0 of 0 done', 'no cards yet');
+    const r0 = await m(() => map.rect('Central'));
+    ok(near(r0.left, before.left) && near(r0.top, before.top), 'making it moves nothing else');
+    const saved0 = JSON.parse(await m(() => map.saved()));
+    const node = saved0[0].rootTopic.children.detached.find((t) => t.formaSprintBox);
+    same([node.title, node.formaSprintBox.sprint === saved0[0].formaSprints[0].id], ['Sprint 1', true], 'the file has the box Node');
+    // The box is no task: not a card to add, not in its own Sprint.
+    await m(() => map.undo());
+    same([await box().count(), await m(() => map.sprints())], [0, undefined], 'one undo takes back the Sprint and its box');
+    await m(() => map.redo());
+    await settle(page);
+
+    // ---- cards: pinned Nodes, in their columns; a drag sets the status
+    await m(() => { map.select(['A1', 'A2']); map.pinSelected(); map.select([]); });
+    await settle(page);
+    same(await col('backlog').locator('[data-scard]').count(), 2, 'pinned Nodes are cards in Backlog');
+    const spot0 = await spots(page, m);
+    const a = await card('a1').boundingBox(), w = await col('wip').boundingBox();
+    await page.mouse.move(a.x + 16, a.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(w.x + w.width / 2, w.y + 40, { steps: 12 });
+    await page.mouse.up();
+    await settle(page);
+    same(await col('wip').locator('[data-scard]').count(), 1, 'a drag to WIP moves the card');
+    const status = await m(async () => JSON.parse(await map.saved())[0].rootTopic.children.attached[0].children.attached[0].formaTask.status);
+    same(status, 'wip', 'it is the Node status in the file');
+    same(await m(() => map.badges()), { A: 'wip', A1: 'wip' }, 'and the map shows it');
+    still(spot0, await spots(page, m), 'a drag between columns');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same(await col('wip').locator('[data-scard]').count(), 0, 'Ctrl+Z takes the drop back');
+    still(spot0, await spots(page, m), 'undo');
+
+    // ---- a click on a card selects its Node; the card menu
+    await card('a2').click();
+    await settle(page);
+    same(await m(() => map.selected()), ['A2'], 'a click on a card selects its Node');
+    same(await card('a2').getAttribute('aria-pressed'), 'true', 'the card shows it');
+    const c = await card('a2').boundingBox();
+    same(titles(await rightClick(page, m, c.x + 20, c.y + 10)).map((i) => (Array.isArray(i) ? i[0] : i)), ['Status', 'Priority', 'Remove from Sprint', 'Open in map'], 'right-click a card');
+    await m(() => map.pick(['Remove from Sprint']));
+    await settle(page);
+    same(await box().locator('[data-scard]').count(), 1, 'Remove from Sprint takes the card out');
+
+    // Keep the box clear of the map's own controls in the page's corner: its title may wrap with a slower font, and the corner then sits lower.
+    await bring(page, m, box(), { x: 200, y: 80 });
+    // ---- the box's own menu
+    const head = await box().locator('.fs-range').boundingBox();
+    same(titles(await rightClick(page, m, head.x + 4, head.y + 6)), ['End Sprint…', 'Delete'], 'right-click the box: End Sprint and Delete');
+    same(await m(() => map.selected()), ['Sprint 1'], 'right-click selects the box');
+    await m(() => map.closeMenu());
+    await settle(page);
+
+    // ---- moving it by its head: only the box moves, and the file keeps its new corner
+    const spot1 = await spots(page, m);
+    await page.mouse.move(head.x + 4, head.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(head.x - 56, head.y + 46, { steps: 8 });
+    await page.mouse.move(head.x - 116, head.y + 86, { steps: 8 });
+    await page.mouse.up();
+    await settle(page);
+    const moved = await spots(page, m);
+    ok(near(moved.box.x, spot1.box.x - 120) && near(moved.box.y, spot1.box.y + 80), `the box moved with the mouse (${moved.box.x - spot1.box.x}, ${moved.box.y - spot1.box.y})`);
+    ok(near(moved.root.left, spot1.root.left) && near(moved.root.top, spot1.root.top), 'the map did not');
+    same(moved.view, spot1.view, 'nor the view');
+    const tree = JSON.parse(await m(() => map.saved()))[0].rootTopic;
+    same(tree.children.detached.filter((t) => t.formaSprintBox).length, 1, 'still one box, floating: it never goes into a branch');
+
+    // ---- resizing by its corner, one undo step; a double click is the automatic size again
+    const corner = await box().locator('.fsb-resize').boundingBox();
+    await page.mouse.move(corner.x + 7, corner.y + 7);
+    await page.mouse.down();
+    await page.mouse.move(corner.x + 107, corner.y + 7, { steps: 8 });
+    await page.mouse.up();
+    await settle(page);
+    const wide = await box().boundingBox();
+    ok(near(wide.width, moved.box.width + 100), `the corner makes it wider (${wide.width})`);
+    ok(near(wide.x, moved.box.x) && near(wide.y, moved.box.y), 'from its top-left corner');
+    const field = JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox).formaSprintBox;
+    same(field.width, Math.round(moved.box.width + 100), 'the width is in the file');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    ok(near((await box().boundingBox()).width, moved.box.width), 'one undo');
+    await page.keyboard.press('Control+y');
+    await settle(page);
+    const c2 = await box().locator('.fsb-resize').boundingBox();
+    await page.mouse.dblclick(c2.x + 7, c2.y + 7);
+    await settle(page);
+    ok(near((await box().boundingBox()).width, moved.box.width), 'a double click on the corner: automatic size');
+
+    // ---- Delete takes the box away and leaves the Sprint; Show Sprint puts it back
+    const h2 = await box().locator('.fs-range').boundingBox();
+    await rightClick(page, m, h2.x + 4, h2.y + 6);
+    await m(() => map.pick(['Delete']));
+    await settle(page);
+    same(await box().count(), 0, 'Delete takes the box away');
+    same((await m(() => map.sprints())).length, 1, 'the Sprint stays');
+    same(await m(() => map.pins()), ['A1'], 'and so does its pin');
+    same(titles(await rightClick(page, m, 300, 470)), ['New Sprint here…', ['Show Sprint', ['Sprint 1']], 'Paste', 'Paste as separate notes'], 'Show Sprint lists the Sprint with no box');
+    await m(() => map.pick(['Show Sprint', 'Sprint 1']));
+    await settle(page);
+    const back = await box().boundingBox();
+    ok(near(back.x, 300) && near(back.y, 470), 'Show Sprint puts the box where the right-click was');
+    same(await box().locator('[data-scard]').count(), 1, 'with its card');
+  });
+
+  await scenario('keeps still at 1.5x', async ({ page, m, box, card, col }) => {
+    await m(() => { map.makeSprint(['A1', 'B']); map.look(-300, -250, 1.5); });
+    await m(() => map.command('show-sprint'));
+    await settle(page);
+    same(await box().count(), 1, 'Show Sprint puts the box of the Sprint that runs beside the map');
+    same(await m(() => map.selected()), ['Sprint 1'], 'selected');
+    await m(() => map.select([]));
+    await settle(page);
+    const spot0 = await spots(page, m);
+    const a = await card('b').boundingBox(), d = await col('done').boundingBox();
+    await page.mouse.move(a.x + 16, a.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(d.x + d.width / 2, d.y + 40, { steps: 12 });
+    await page.mouse.up();
+    await settle(page);
+    same(await box().locator('.fs-tally').textContent(), '1 of 2 done', 'a drag to Done at 1.5×');
+    still(spot0, await spots(page, m), '1.5×: a drag to Done');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    still(spot0, await spots(page, m), '1.5×: undo');
+    await page.keyboard.press('Control+y');
+    await settle(page);
+    still(spot0, await spots(page, m), '1.5×: redo');
+    // Adding a card makes the box taller: it grows down, its corner stays.
+    await m(() => { map.select(['A2']); map.pinSelected(); map.select([]); });
+    await settle(page);
+    still(spot0, await spots(page, m), '1.5×: a card added');
+  });
+
+  for (const zoom of [1, 1.5]) await scenario(`Add cards in the box at ${zoom}x`, async ({ page, m, box, card, col }) => {
+    const side = () => box().locator('.fsb-side');
+    const count = () => side().locator('.fs-count').getAttribute('data-count');
+    // The box opens to the left of where it was: a wide page keeps both the shut and the open box on screen.
+    await page.setViewportSize({ width: 2000, height: 900 });
+    {
+      await m(([z]) => { map.makeSprint([]); map.setPriority(['A1'], 1); map.setPriority(['B'], 2); map.look(-300, -250, z); map.command('show-sprint'); map.look(-300, -250, z); map.select([]); }, [zoom]);
+      await settle(page);
+      await bring(page, m, box(), { x: 700, y: 60 });
+      const shut = await spots(page, m);
+      const toggle = box().locator('.fsb-add');
+      same([await toggle.textContent(), await toggle.getAttribute('aria-pressed'), await side().count()], ['Add cards', 'false', 0], `${zoom}x: the candidate column is shut at first`);
+
+      // ---- opens on the left of the box: the right edge stays, nothing else moves, nothing is written
+      await toggle.click();
+      await settle(page);
+      const open = await spots(page, m);
+      same(await side().count(), 1, 'Add cards opens the candidate column');
+      ok(open.box.width > shut.box.width + 200, `the box is wider (${shut.box.width} -> ${open.box.width})`);
+      ok(near(open.box.x + open.box.width, shut.box.x + shut.box.width) && near(open.box.y, shut.box.y), 'its right edge and top stay: it opens to the left');
+      ok(near(open.root.left, shut.root.left) && near(open.root.top, shut.root.top), 'the map stays');
+      same(open.view, shut.view, 'the view does not move');
+      same(await toggle.getAttribute('aria-pressed'), 'true', 'the button shows it is open');
+      if (process.env.SMOKE_BOX_SHOT && zoom === 1) await page.screenshot({ path: process.env.SMOKE_BOX_SHOT });
+      same(await count(), '3', 'A1, A2 and B can be added; A (it has subtasks) and the note cannot');
+      same(await m(() => map.canUndo()), true, 'opening is no undo step of its own (the Sprint is');
+      same(JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox).formaSprintBox, { sprint: JSON.parse(await m(() => map.saved()))[0].formaSprints[0].id }, 'the file does not remember it');
+
+      // ---- the filter
+      await side().locator('[data-filter="p1"]').click();
+      same([await count(), await side().locator('[data-cand] .fs-title').allTextContents()], ['1', ['A1']], 'P1 finds A1 only');
+      await side().locator('[data-filter="p1"]').click();
+      await side().locator('.fs-area').selectOption({ label: 'A' });
+      same(await count(), '2', 'the area filter: A1 and A2');
+      await side().locator('.fs-area').selectOption({ label: 'All areas' });
+      same(await count(), '3', 'all areas again');
+      await side().locator('[data-filter="p3"]').click();
+      same(await count(), '0', 'P3 finds none');
+      await side().locator('[data-filter="p3"]').click();
+      await side().locator('[data-filter="notdone"]').click();
+      same(await side().locator('[data-filter="notdone"]').getAttribute('aria-pressed'), 'false', 'Not done is a switch');
+      await side().locator('[data-filter="notdone"]').click();
+      still2(open, await spots(page, m), 'the filter');
+
+      // ---- + adds one card, Add all the rest; each is one undo step; the box keeps its right edge and top
+      await side().getByRole('button', { name: 'Add A1' }).click();
+      await settle(page);
+      same(await col('backlog').locator('.fs-title').allTextContents(), ['A1'], 'the + puts the card in Backlog');
+      same([await count(), await box().locator('.fs-tally').textContent()], ['2', '0 of 1 done'], 'it is not offered again, and the tally follows');
+      const added = await spots(page, m);
+      ok(near(added.box.x + added.box.width, open.box.x + open.box.width) && near(added.box.y, open.box.y), 'the box keeps its right edge and top');
+      same(added.view, open.view, 'the view does not move');
+      await side().getByRole('button', { name: 'Add all 2' }).click();
+      await settle(page);
+      same([await box().locator('[data-scard]').count(), await count()], [3, '0'], 'Add all adds what the filter found');
+      await page.keyboard.press('Control+z');
+      await settle(page);
+      same([await box().locator('[data-scard]').count(), await count()], [1, '2'], 'one undo takes all of them back');
+      same(await side().count(), 1, 'the column stays open through undo');
+      same((await spots(page, m)).view, shut.view, 'undo: the view does not move');
+
+      // ---- the column is the box's own: a press in it neither selects nor moves the box
+      const title = await side().locator('.fs-sidetitle').boundingBox();
+      await page.mouse.move(title.x + 4, title.y + 6);
+      await page.mouse.down();
+      await page.mouse.move(title.x - 40, title.y + 36, { steps: 6 });
+      await page.mouse.up();
+      await settle(page);
+      const still3 = await spots(page, m);
+      ok(near(still3.box.x, added.box.x) && near(still3.box.y, added.box.y), 'a drag from the column does not move the box');
+      same(await m(() => map.selected()), [], 'nor select it');
+
+      // ---- a wheel over the column scrolls it, never the map
+      await side().locator('.fs-list').evaluate((el) => { el.style.maxHeight = '50px'; });
+      const list = await side().locator('.fs-list').boundingBox();
+      await page.mouse.move(list.x + 20, list.y + 20);
+      await page.mouse.wheel(0, 40);
+      await settle(page);
+      ok(await side().locator('.fs-list').evaluate((el) => el.scrollTop > 0), 'the wheel scrolls the list');
+      same((await spots(page, m)).view, shut.view, 'and the map does not pan');
+
+      // ---- an open box moves by its head like a shut one, and shut it has moved by the same
+      const head = await box().locator('.fs-range').boundingBox();
+      const before = await box().boundingBox();
+      await page.mouse.move(head.x + 4, head.y + 6);
+      await page.mouse.down();
+      await page.mouse.move(head.x + 24, head.y + 36, { steps: 6 });
+      await page.mouse.move(head.x + 64, head.y + 56, { steps: 6 });
+      await page.mouse.up();
+      await settle(page);
+      const dragged = await box().boundingBox();
+      ok(near(dragged.x, before.x + 60) && near(dragged.y, before.y + 50), `the open box moved with the mouse (${dragged.x - before.x}, ${dragged.y - before.y})`);
+      shut.box = { ...shut.box, x: shut.box.x + 60, y: shut.box.y + 50 };
+
+      // ---- kept through a redraw; shut again with the button, the box goes back where it was
+      await m(() => map.render());
+      await settle(page);
+      same(await side().count(), 1, 'a redraw keeps it open');
+      await toggle.click();
+      await settle(page);
+      same(await side().count(), 0, 'the button shuts it');
+      still(shut, await spots(page, m), 'shut again');
+    }
+  });
+
+  await scenario('Add cards: the next Sprint and a resized box', async ({ page, m, box }) => {
+    await m(() => { map.makeSprint([]); map.makeNextSprint(); map.look(-300, -250, 0.6); map.command('show-sprint'); map.command('show-sprint', map.sprintIds()[1]); map.look(-300, -250, 0.6); });
+    await settle(page);
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await bring(page, m, box().first(), { x: 400, y: 60 });
+    same(await box().count(), 2, 'a box for the Sprint that runs and one for the next');
+    const ids = await m(() => map.sprintIds());
+    const next = page.locator(`.fsb[data-sprint="${ids[1]}"]`), now = page.locator(`.fsb[data-sprint="${ids[0]}"]`);
+    await next.locator('.fsb-add').click();
+    await settle(page);
+    same([await now.locator('.fsb-side').count(), await next.locator('.fsb-side').count()], [0, 1], 'the column opens in the box whose button was pressed');
+    await next.locator('.fsb-side').getByRole('button', { name: 'Add all 3' }).click();
+    await settle(page);
+    same([await now.locator('[data-scard]').count(), await next.locator('[data-scard]').count()], [0, 3], 'Add all pins to the box\'s own Sprint');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same(await next.locator('[data-scard]').count(), 0, 'one undo');
+    // It opens over the box on its left (the right edge stays): shut it to reach that one.
+    await next.locator('.fsb-add').click();
+    await settle(page);
+    // The width the corner sets is the main part's: the column comes on top of it.
+    const field = async () => JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox?.sprint === ids[0]).formaSprintBox;
+    const shut = await now.boundingBox();
+    await now.locator('.fsb-add').click();
+    await settle(page);
+    const open = await now.boundingBox();
+    const extra = open.width - shut.width;
+    ok(near(extra, 274 * 0.6), `the column adds its width (${extra}px at 0.6x)`);
+    const c2 = await now.locator('.fsb-resize').boundingBox();
+    await page.mouse.move(c2.x + 7, c2.y + 7);
+    await page.mouse.down();
+    await page.mouse.move(c2.x + 107, c2.y + 7, { steps: 8 });
+    await page.mouse.up();
+    await settle(page);
+    ok(near((await now.boundingBox()).width, open.width + 100), 'the corner widens the open box by what was dragged');
+    ok(near((await field()).width, (shut.width + 100) / 0.6), 'the file keeps the width without the column');
+    await now.locator('.fsb-add').click();
+    await settle(page);
+    ok(near((await now.boundingBox()).width, shut.width + 100), 'shut: the saved width');
+  });
+
+  for (const zoom of [1, 1.5]) await scenario(`End Sprint from the box at ${zoom}x`, async ({ page, m, box }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await m(([z]) => { map.makeSprint(['A1', 'B']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); }, [zoom]);
+    await settle(page);
+    const ids = await m(() => map.sprintIds());
+    const old = page.locator(`.fsb[data-sprint="${ids[0]}"]`);
+    const spot0 = await spots(page, m, old);
+    const old0 = await old.boundingBox();
+    await old.locator('.fs-end').click();
+    const dialog = page.locator('.forma-endsprint');
+    ok(await dialog.isVisible(), 'the box\'s End Sprint opens the End Sprint window');
+    same(await dialog.locator('.fe-title').textContent(), 'End Sprint 1', 'for its Sprint');
+    await page.locator('.fe-end').click();
+    await settle(page);
+    same(await dialog.count(), 0, 'it ends');
+    const idsAfter = await m(() => map.sprintIds());
+    const fresh = page.locator(`.fsb[data-sprint="${idsAfter[1]}"]`);
+    same(await box().count(), 2, 'the ended Sprint\'s box stays and the new Sprint has a box too');
+    // The ended Sprint's box is a record card now: folded, in the same place; the new box sits right of it, at its height.
+    const folded = await old.boundingBox();
+    ok(near(folded.x, old0.x) && near(folded.y, old0.y), 'the record card keeps the corner of the box it was');
+    ok(near(folded.width, 380 * zoom), `and is a card, not a Sprint box (${folded.width})`);
+    const fresh0 = await fresh.boundingBox();
+    ok(near(fresh0.x, folded.x + (380 + 40) * zoom) && near(fresh0.y, folded.y), `the new Sprint's box is right of it, at its height (${fresh0.x - folded.x}, ${fresh0.y - folded.y})`);
+    const spot1 = await spots(page, m, old);
+    ok(near(spot1.root.left, spot0.root.left) && near(spot1.root.top, spot0.root.top), 'the map did not move');
+    same(spot1.view, spot0.view, 'nor the view');
+    same(await old.locator('.fs-late').textContent(), `Ended ${(await m(() => map.sprints()))[0].ended}.`, 'the card shows it ended');
+    same(await old.locator('.fs-tally').textContent(), '0 of 2 done', 'and how many were done');
+    same(await old.locator('.fsb-fold').getAttribute('aria-expanded'), 'false', 'folded');
+    same(await old.locator('[data-rec]').count(), 0, 'what it held is not drawn');
+    same([await old.locator('.fsb-resize').count(), await old.locator('[data-scard]').count(), await old.locator('.fsb-add').count()], [0, 0, 0], 'a card has no corner, cards or Add cards');
+    // Copy works folded.
+    await old.locator('.fs-copy').click();
+    same((await m(() => map.clipboard())).split('\n').slice(0, 2), [`Sprint 1 · ${await old.locator('.fs-range').textContent()}`, 'Done 0 of 2'], 'Copy on the folded card');
+    // Every Sprint has a box: Show Sprint has nothing to offer.
+    same(titles(await rightClick(page, m, 1500, 700)), ['New Sprint here…', 'Paste', 'Paste as separate notes'], 'both Sprints have a box: Show Sprint has nothing to put back');
+    await m(() => map.closeMenu());
+    // ▸ opens it: the record is drawn, the corner stays, one undo step
+    await old.locator('.fsb-fold').click();
+    await settle(page);
+    same(await old.locator('.fsb-fold').getAttribute('aria-expanded'), 'true', 'opened');
+    same(await old.locator('[data-rec=next] .fs-rec-item').allTextContents(), ['A1', 'B'], 'what went on');
+    const open = await old.boundingBox();
+    ok(near(open.x, old0.x) && near(open.y, old0.y) && near(open.width, 380 * zoom), `opened: the same corner and width, so it never covers the next box (${open.width})`);
+    same(await m(() => map.selected()), [], 'folding and opening select nothing and move nothing');
+    same(await old.locator('.fsb-resize').count(), 0, 'a record card has no corner, so a width the Sprint box had cannot make it cover the next box');
+    same(await m(() => map.viewport()), spot0.view, 'opening does not move the view');
+    const field = async () => JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox?.sprint === idsAfter[0]).formaSprintBox;
+    same((await field()).open, true, 'the file keeps it open');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same(await old.locator('.fsb-fold').getAttribute('aria-expanded'), 'false', 'one undo folds it');
+    same((await field()).open, undefined, 'folded is no field');
+    // One more undo takes the whole ending back: the Sprint runs, its box is as wide as before, the new box is gone.
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same(await box().count(), 1, 'one undo of the ending: the new Sprint and its box are gone');
+    same(await box().locator('.fs-end').count(), 1, 'the Sprint runs again');
+    const back = await box().boundingBox();
+    ok(near(back.x, old0.x) && near(back.y, old0.y) && near(back.width, old0.width), 'its box is as it was');
+    same(await m(() => map.viewport()), spot0.view, 'and the view did not move');
+  });
+
+  await scenario('End Sprint with a next Sprint, the record and Copy', async ({ page, m, box, card, col }) => {
+    await m(() => { map.makeSprint(['A1', 'A2', 'B']); map.makeNextSprint(); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    const a = await card('a1').boundingBox(), b = await col('done').boundingBox();
+    await page.mouse.move(a.x + 16, a.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + 40, { steps: 12 });
+    await page.mouse.up();
+    await settle(page);
+    const dialog = page.locator('.forma-endsprint');
+    const pressed = (id) => dialog.locator(`.fe-row[data-card="${id}"] [aria-pressed=true]`).getAttribute('data-choice');
+    await box().locator('.fs-end').click();
+    same(await dialog.locator('.fe-row').count(), 2, 'a row for each card that is not done');
+    same([await pressed('a2'), await pressed('b')], ['next', 'next'], 'the default is the next Sprint');
+    await dialog.locator('.fe-row[data-card="a2"] [data-choice="backlog"]').click();
+    await dialog.locator('.fe-note').fill('Slow week');
+    await page.locator('.fe-end').click();
+    await settle(page);
+    const list = await m(() => map.sprints());
+    const sprintIds = await m(() => map.sprintIds());
+    const old = page.locator(`.fsb[data-sprint="${sprintIds[0]}"]`);
+    await old.locator('.fsb-fold').click();
+    await settle(page);
+    same([list[0].note, list[0].moved], ['Slow week', [{ title: 'A2', to: 'backlog' }, { title: 'B', to: 'next' }]], 'the file keeps the note and what moved');
+    same(await box().count(), 2, 'the Sprint made ahead had no box: it has one now, beside the record card');
+    same(await old.locator('[data-rec=done] .fs-rec-item').allTextContents(), ['A1'], 'the record: what was done');
+    same(await old.locator('[data-rec=next] .fs-rec-item').allTextContents(), ['B'], 'what went on');
+    same(await old.locator('[data-rec=backlog] .fs-rec-item').allTextContents(), ['A2'], 'what went back');
+    same(await old.locator('[data-rec=note] .fs-rec-note').textContent(), 'Slow week', 'and the note');
+    await old.locator('.fs-copy').click();
+    same((await m(() => map.clipboard())).split('\n').slice(0, 3), [(await old.locator('.fs-name').textContent()) + ' · ' + (await old.locator('.fs-range').textContent()), 'Done 1 of 3', '✓ A1'], 'Copy puts the record on the clipboard as text');
+  });
+
+  await scenario('with Nodes selected too', async ({ page, m, box, card }) => {
+    await m(() => { map.makeSprint(['A1']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    // A box and a Node selected together: a drag by the box moves the box only, the Node stays in its branch.
+    await m(() => map.select(['B', 'Sprint 1']));
+    await settle(page);
+    const head = await box().locator('.fs-range').boundingBox();
+    const b0 = await box().boundingBox();
+    await page.mouse.move(head.x + 4, head.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(head.x - 36, head.y + 26, { steps: 8 });
+    await page.mouse.move(head.x - 76, head.y + 46, { steps: 8 });
+    await page.mouse.up();
+    await settle(page);
+    const b1 = await box().boundingBox();
+    ok(near(b1.x, b0.x - 80) && near(b1.y, b0.y + 40), `the box moved (${b1.x - b0.x}, ${b1.y - b0.y})`);
+    const tree = JSON.parse(await m(() => map.saved()))[0].rootTopic;
+    same(tree.children.attached.map((t) => t.title), ['A', 'B'], 'the selected Node stays in its branch');
+    // Right-click on the box while Nodes are selected too: only the box, and its own menu.
+    await m(() => map.select(['A', 'B', 'Sprint 1']));
+    const h1 = await box().locator('.fs-range').boundingBox();
+    same(titles(await rightClick(page, m, h1.x + 4, h1.y + 6)), ['End Sprint…', 'Delete'], 'right-click the box in a selection: its own menu');
+    same(await m(() => map.selected()), ['Sprint 1'], 'and only the box is selected');
+    await m(() => map.closeMenu());
+    // Ctrl+click on a card picks its Node, never the box.
+    await m(() => map.select([]));
+    await settle(page);
+    await card('a1').click({ modifiers: ['Control'] });
+    await settle(page);
+    same(await m(() => map.selected()), ['A1'], 'Ctrl+click on a card selects its Node, not the box');
+  });
+
+  await scenario('rows by area', async ({ page, m, box, card }) => {
+    for (const zoom of [1, 1.5]) {
+      await m(([z]) => { map.makeSprint(['A1', 'B']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); }, [zoom]);
+      await settle(page);
+      same(await box().locator('.fsb-row').count(), 0, 'rows are off at first: the three columns');
+      const before = await spots(page, m);
+      const toggle = box().locator('.fsb-rows');
+      same(await toggle.getAttribute('aria-pressed'), 'false', 'the switch is off');
+      await toggle.click();
+      await settle(page);
+      same(await box().locator('.fsb-row').evaluateAll((r) => r.map((x) => x.dataset.area)), ['a', 'b'], `one row for each main branch with cards (${zoom}x)`);
+      same(await box().locator('.fsb-lane').allTextContents(), ['A', 'B'], 'named on the left');
+      same(await box().locator('.fsb-row[data-area=a] [data-column=backlog] [data-scard]').count(), 1, 'A1 is in its row');
+      same(await box().locator('.fsb-row[data-area=b] [data-column=backlog] [data-scard]').count(), 1, 'B is in its row');
+      still(before, await spots(page, m), 'switching rows on');
+      same(JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox).formaSprintBox.lanes, true, 'saved in the box field');
+      // A real drag of a card to Done within its row sets its status, and the row stays.
+      const from = await card('a1').boundingBox();
+      const to = await box().locator('.fsb-row[data-area=a] [data-column=done]').boundingBox();
+      await page.mouse.move(from.x + 20, from.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 60, from.y + 14, { steps: 6 });
+      await page.mouse.move(to.x + to.width / 2, to.y + 20, { steps: 10 });
+      await page.mouse.up();
+      await settle(page);
+      same(await box().locator('.fsb-row[data-area=a] [data-column=done] [data-scard]').count(), 1, 'A1 is Done, in its row');
+      still(before, await spots(page, m), 'a card dragged');
+      // Dropped in another branch's row it does not count: the card stays where it was.
+      const other = await box().locator('.fsb-row[data-area=b] [data-column=wip]').boundingBox();
+      const doneCard = await card('a1').boundingBox();
+      await page.mouse.move(doneCard.x + 20, doneCard.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(doneCard.x + 60, doneCard.y + 30, { steps: 6 });
+      await page.mouse.move(other.x + other.width / 2, other.y + 20, { steps: 10 });
+      await page.mouse.up();
+      await settle(page);
+      same(await box().locator('.fsb-row[data-area=a] [data-column=done] [data-scard]').count(), 1, 'a drop in another branch\'s row changes nothing');
+      await m(() => map.undo());
+      await settle(page);
+      await m(() => map.undo());
+      await settle(page);
+      same(await box().locator('.fsb-row').count(), 0, 'undo: rows off');
+      still(before, await spots(page, m), 'undo');
+      await m(() => map.undo());
+      await m(() => map.undo());
+      await settle(page);
+    }
+  });
+
+  // ---- M4: dragging onto a box pins to its Sprint, with the column's status; nothing moves
+  // Presses at [from] and lets go at [to] (page points), with [during] run before the button comes up.
+  const dragTo = async (page, from, to, during = async () => {}) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 });
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    await during();
+    await page.mouse.up();
+    await settle(page);
+  };
+  const middle = async (el) => { const b = await el.boundingBox(); return { x: b.x + b.width / 2, y: b.y + Math.min(b.height / 2, 40) }; };
+  const nodeAt = async (m, title) => { const r = await m((t) => map.rect(t), title); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; };
+  const marked = (el) => el.evaluate((e) => e.classList.contains('fs-target'));
+  const taskOf = async (m, id) => {
+    const find = (t) => (t.id === id ? t : [...(t.children?.attached ?? []), ...(t.children?.detached ?? [])].map(find).find(Boolean));
+    return find(JSON.parse(await m(() => map.saved()))[0].rootTopic)?.formaTask ?? {};
+  };
+
+  for (const zoom of [1, 1.5]) await scenario(`drag a Node onto the box at ${zoom}x`, async ({ page, m, box, card, col }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await m(([z]) => { map.makeSprint(['A1']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); map.select([]); }, [zoom]);
+    await settle(page);
+    await bring(page, m, box(), { x: 1000, y: 80 });
+    const ids = await m(() => map.sprintIds());
+    const shape = await m(() => map.tree());
+    const spot0 = await spots(page, m);
+    const b0 = await m(() => map.rect('B'));
+
+    // Let go on the box's title: no column, nothing happens (the Node does not float off either).
+    await dragTo(page, await nodeAt(m, 'A2'), await middle(box().locator('.fs-range')));
+    same([await card('a2').count(), await m(() => map.tree())], [0, shape], 'a drop on the title pins nothing and moves nothing');
+    still(spot0, await spots(page, m), 'a drop on the title');
+
+    let lit = null, slot = null;
+    await dragTo(page, await nodeAt(m, 'B'), await middle(col('wip')), async () => { lit = await marked(col('wip')); slot = await box().locator('.fs-before').count(); });
+    same(lit, true, 'the column under the pointer lights up');
+    same(slot, 0, 'with no line between cards: a box sorts its cards itself');
+    same(await col('wip').locator('[data-scard="b"]').count(), 1, 'B is a card of the Sprint, in the column it was let go on');
+    same([(await taskOf(m, 'b')).sprint, (await taskOf(m, 'b')).status], [ids[0], 'wip'], 'pinned, with the column\'s status');
+    same(await m(() => map.tree()), shape, 'B stays where it is on the map');
+    same(await m(() => map.pins()), ['A1', 'B'], 'and wears the pin');
+    const b1 = await m(() => map.rect('B'));
+    ok(near(b1.left, b0.left) && near(b1.top, b0.top), 'B does not move');
+    same(await m(() => map.selected()), ['B'], 'the dropped Node stays selected');
+    still(spot0, await spots(page, m), 'a Node dropped on the box');
+    same(await box().locator('.fs-target').count(), 0, 'no mark left after the drop');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same([await card('b').count(), (await taskOf(m, 'b')).sprint], [0, undefined], 'one undo takes it back');
+    still(spot0, await spots(page, m), 'undo');
+
+    // Again, on Done.
+    const note0 = await m(() => map.tree());
+    await dragTo(page, await nodeAt(m, 'B'), await middle(col('done')));
+    same((await taskOf(m, 'b')).status, 'done', 'Done column: Done');
+    same(await m(() => map.tree()), note0, 'nothing moved');
+
+    // A column's title takes the drop too, with rows by area as without.
+    await box().locator('.fsb-rows').click();
+    await settle(page);
+    const title = box().locator('.fsb-rowheads .fs-label[data-status="wip"]');
+    let head = null;
+    await dragTo(page, await nodeAt(m, 'A2'), await middle(title), async () => { head = await marked(title); });
+    same([head, (await taskOf(m, 'a2')).sprint, (await taskOf(m, 'a2')).status], [true, ids[0], 'wip'], 'rows by area: the WIP title lights up and takes the drop');
+  });
+
+  await scenario('drag a card to another box', async ({ page, m, box }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await m(() => { map.makeSprint(['A1', 'B']); map.makeNextSprint(); map.look(-300, -250, 1); map.command('show-sprint'); map.command('show-sprint', map.sprintIds()[1]); map.look(-300, -250, 1); map.select([]); });
+    await settle(page);
+    const ids = await m(() => map.sprintIds());
+    const now = page.locator(`.fsb[data-sprint="${ids[0]}"]`), next = page.locator(`.fsb[data-sprint="${ids[1]}"]`);
+    await bring(page, m, now, { x: 120, y: 80 });
+    const spot0 = await spots(page, m, now), next0 = await next.boundingBox();
+    const shape = await m(() => map.tree());
+    let lit = null;
+    const target = next.locator('[data-column="done"]');
+    await dragTo(page, await middle(now.locator('[data-scard="a1"]')), await middle(target), async () => { lit = await marked(target); });
+    same(lit, true, 'the other box\'s column lights up');
+    same([await now.locator('[data-scard]').count(), await next.locator('[data-column="done"] [data-scard="a1"]').count()], [1, 1], 'the card moves to the other box, in the column it was let go on');
+    same([(await taskOf(m, 'a1')).sprint, (await taskOf(m, 'a1')).status], [ids[1], 'done'], 'pinned to the other Sprint, with that status');
+    same(await m(() => map.tree()), shape, 'the map does not change');
+    still(spot0, await spots(page, m, now), 'a card to another box');
+    const next1 = await next.boundingBox();
+    ok(near(next1.x, next0.x) && near(next1.y, next0.y), 'the other box keeps its corner');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same([await now.locator('[data-scard]').count(), (await taskOf(m, 'a1')).sprint], [2, ids[0]], 'one undo puts it back');
+    // Both cards selected: both go.
+    await now.locator('[data-scard="a1"]').click();
+    await now.locator('[data-scard="b"]').click({ modifiers: ['Shift'] });
+    await dragTo(page, await middle(now.locator('[data-scard="b"]')), await middle(next.locator('[data-column="backlog"]')));
+    same([await now.locator('[data-scard]').count(), await next.locator('[data-scard]').count()], [0, 2], 'the selected cards go together');
+  });
+
+  await scenario('drag a board card onto the box', async ({ page, m, box, card, col, at }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await m(() => { map.makeSprint([]); map.look(-200, -150, 1); map.command('show-sprint'); map.select([]); });
+    await settle(page);
+    // A floating Node with one lane of two tasks below the box, made a board.
+    const corner = JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox).position;
+    const plan = { id: 'plan', title: 'Plan', position: { x: corner.x + 60, y: corner.y + 380 }, children: { attached: [
+      { id: 'lane', title: 'Lane', children: { attached: [{ id: 't1', title: 'T1' }, { id: 't2', title: 'T2' }] } },
+    ] } };
+    await m(([p]) => map.addFloating([p]), [plan]);
+    await m(() => map.render());
+    await bring(page, m, box(), { x: 300, y: 40 });
+    const a = await at('Plan');
+    await page.mouse.click(a.x, a.y, { button: 'right' });
+    await m(() => map.pick(['Turn into Kanban']));
+    await settle(page);
+    const board = page.locator('[data-local-board="plan"]');
+    same(await board.count(), 1, 'Plan is a board');
+    await bring(page, m, box(), { x: 300, y: 40 });
+    const board0 = await board.boundingBox(), spot0 = await spots(page, m);
+    let lit = null, out = null;
+    await dragTo(page, await middle(board.locator('[data-task="t2"]')), await middle(col('wip')), async () => {
+      lit = await marked(col('wip'));
+      out = await page.locator('.fk-ghost').evaluate((g) => g.classList.contains('fk-ghost-out'));
+    });
+    same([lit, out], [true, false], 'over the box: its column lights up, and the card is not shown leaving the board');
+    same(await card('t2').count(), 1, 'the card is in the Sprint');
+    same((await taskOf(m, 't2')).sprint, (await m(() => map.sprintIds()))[0], 'pinned');
+    same((await taskOf(m, 't2')).status, 'wip', 'with the column\'s status');
+    same(await board.locator('[data-task="t2"]').count(), 1, 'and it stays on its board');
+    const board1 = await board.boundingBox();
+    ok(near(board1.x, board0.x) && near(board1.y, board0.y), 'the board keeps its top-left corner');
+    still(spot0, await spots(page, m), 'a board card dropped on the box');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    same([await card('t2').count(), (await taskOf(m, 't2')).sprint], [0, undefined], 'one undo takes it back');
+  });
+
+  await scenario('not off the master map', async ({ page, m, box }) => {
+    await m(() => { map.makeSprint([]); map.command('show-sprint'); });
+    await settle(page);
+    same(await box().count(), 1, 'a box on the master map');
+    await m(() => map.setMaster(false));
+    await m(() => map.render());
+    await settle(page);
+    same(await box().count(), 0, 'another map draws no box');
+    same(titles(await rightClick(page, m, 1100, 60)), ['Paste', 'Paste as separate notes'], 'and offers no Sprint items');
+  });
+
+  // ---- M5: on a phone the box is one list: the cards by status, a tick on each, no planning (real touch, 411 x 917)
+  await part('phone sprint box', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2800);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(page); };
+    const centre = async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const swipe = async (a, b, n = 8) => {
+      await touch('touchStart', a);
+      for (let i = 1; i <= n; i++) { await touch('touchMove', { x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n }); await page.waitForTimeout(16); }
+      await touch('touchEnd');
+      await settle(page);
+    };
+    const box = () => page.locator('.fsb');
+    const status = async (id) => (await m(async () => JSON.parse(await map.saved())[0].rootTopic))
+      .children.attached.flatMap((t) => [t, ...(t.children?.attached ?? [])]).find((t) => t.id === id)?.formaTask?.status ?? 'backlog';
+    try {
+      await m(() => map.setMaster(true));
+      await m(() => { map.setStatus(['A2'], 'wip'); map.setStatus(['A1'], 'done'); map.makeSprint(['A1', 'A2', 'B', 'note:Shopping']); map.select([]); map.look(-300, -200, 1); });
+      await settle(page);
+      // Four Nodes were selected to pin: the multi-select bar is open until Done.
+      await tap(await centre(page.locator('button', { hasText: /^Done$/ })));
+      same(await box().count(), 0, 'a Sprint with no box draws nothing on a phone, as on a desktop');
+
+      // ---- the empty-space menu offers Sprint; it takes the view to the box, as wide as the screen
+      await tap({ x: 380, y: 800 });
+      same((await m(() => map.pills())).blank, ['Paste', 'Sprint'], 'a tap on empty space: Paste and Sprint');
+      await tap(await centre(page.locator('button', { hasText: /^Sprint$/ })));
+      same(await box().count(), 1, 'Sprint puts the box of the Sprint that runs on the map');
+      ok(await box().evaluate((e) => e.classList.contains('fsb-phone')), 'drawn as the phone\'s list');
+      const b0 = await box().boundingBox();
+      ok(near(b0.width, 395) && near(b0.x, 8), `its width fills the screen (x ${b0.x}, width ${b0.width})`);
+      same(await m(() => map.selected()), [], 'nothing is selected');
+      same((await m(() => map.sprints())).length, 1, 'it made no other Sprint');
+      same((await m(() => map.pills())).blank, null, 'the empty-space menu is gone');
+
+      // ---- the list: WIP, Backlog, Done folded; no planning controls
+      same(await box().locator('.fsp-group').allTextContents(), ['WIP · 1', 'Backlog · 2', 'Done · 1 ▸'], 'groups by status, WIP first, Done folded');
+      same(await box().locator('.fs-tally').textContent(), '1 of 4 done', 'the tally');
+      same(await box().locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard)), ['a2', 'b', 'note'], 'the cards of WIP and Backlog');
+      same([await box().locator('.fs-end, .fsb-add, .fsb-rows, .fsb-resize, .fs-plus').count(), await box().locator('.fs-col').count()], [0, 0], 'no End Sprint, Add cards, rows, corner or columns');
+      const rows = await box().locator('.fsp-card').evaluateAll((es) => es.map((e) => e.getBoundingClientRect().height));
+      ok(rows.every((h) => h >= 44), 'every card is at least 44 px high');
+      const ticks = await box().locator('.fsp-tick').evaluateAll((es) => es.map((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height]));
+      ok(ticks.length === 2 && ticks.every(([w, h]) => w >= 44 && h >= 44), 'a tick is a 44 px touch area, on the Nodes that take a status');
+      same(await box().locator('[data-scard="note"] .fsp-tick').count(), 0, 'a note box has no tick: it has no status');
+      same(await box().locator('.fsp-tag').allTextContents(), ['A'], 'one tag: the branch a card lives in (B is a branch itself)');
+
+      if (process.env.SMOKE_SPRINT_SHOT) await page.screenshot({ path: process.env.SMOKE_SPRINT_SHOT });
+      // ---- a tick: one undo step, the card moves to the group of its status
+      const view0 = await m(() => map.viewport());
+      await tap(await centre(box().locator('.fsp-tick[data-tick="b"]')));
+      same(await status('b'), 'done', 'a tick on a card sets Done');
+      same(await box().locator('.fsp-group').allTextContents(), ['WIP · 1', 'Backlog · 1', 'Done · 2 ▸'], 'and it joins Done');
+      same(await box().locator('.fs-tally').textContent(), '2 of 4 done', 'the tally follows');
+      same(await m(() => map.viewport()), view0, 'the view does not move');
+      await m(() => map.undo());
+      await settle(page);
+      same([await status('b'), await box().locator('.fsp-group').allTextContents()], ['backlog', ['WIP · 1', 'Backlog · 2', 'Done · 1 ▸']], 'one undo takes it back');
+
+      // ---- Done opens with a tap; a tick on a done card goes back to Backlog
+      await tap(await centre(box().locator('.fsp-done')));
+      same(await box().locator('.fsp-group').last().textContent(), 'Done · 1 ▾', 'Done opens');
+      same(await box().locator('[data-scard="a1"]').count(), 1, 'with its card');
+      await tap(await centre(box().locator('.fsp-tick[data-tick="a1"]')));
+      same(await status('a1'), 'backlog', 'a tick on a done card is Backlog again');
+      await m(() => map.undo());
+      await settle(page);
+      same(await status('a1'), 'done', 'one undo');
+      await tap(await centre(box().locator('.fsp-done')));
+      same(await box().locator('[data-scard="a1"]').count(), 0, 'Done folds again');
+
+      // ---- the text of a card: a Node is selected, a note opens as a page
+      await tap(await centre(box().locator('[data-scard="a2"] .fsp-title')));
+      same([await m(() => map.selected()), await status('a2')], [['A2'], 'wip'], 'a tap on a card selects its Node and changes nothing');
+      same(await m(() => map.notePage()), null, 'no page for a Node with no note');
+      same((await m(() => map.pills())).topic, null, 'the menu of a Node is not shown while its Node is off the screen');
+      await tap(await centre(box().locator('[data-scard="note"] .fsp-title')));
+      same((await m(() => map.notePage()))?.id, 'note', 'a tap on a note card opens its page');
+      await m(() => map.clickButton('Close'));
+      await settle(page);
+      same(await m(() => map.viewport()), view0, 'closing the page brings the view back to the list');
+
+      // ---- in the multi-select mode a tap on a card picks it, as on a Node
+      await m(() => map.select(['B', 'A1']));
+      await settle(page);
+      ok(await m(() => map.multiMode()), 'two Nodes selected: the mode is on');
+      await tap(await centre(box().locator('[data-scard="a2"] .fsp-title')));
+      same((await m(() => map.selected())).sort(), ['A1', 'A2', 'B'], 'multi-select: a tap on a card adds its Node');
+      await tap(await centre(box().locator('[data-scard="a2"] .fsp-title')));
+      same((await m(() => map.selected())).sort(), ['A1', 'B'], 'a second tap on it takes it off again');
+      ok(await m(() => map.multiMode()) && await m(() => map.notePage()) === null, 'and no page opened');
+      await tap(await centre(page.locator('button', { hasText: /^Done$/ })));
+      same(await m(() => map.multiMode()), false, 'Done leaves the mode');
+
+      // ---- a finger that moves pans the map, from a card as anywhere; the box is no topic to add to
+      await m(() => map.select([]));
+      await tap({ x: 300, y: 800 });
+      const before = await m(() => map.viewport());
+      await swipe(await centre(box().locator('[data-scard="b"]')), { x: 200, y: 400 });
+      const after = await m(() => map.viewport());
+      ok(Math.hypot(after.tx - before.tx, after.ty - before.ty) > 50, `a swipe from a card pans the map (${before.tx},${before.ty} to ${after.tx},${after.ty})`);
+      same(await status('b'), 'backlog', 'and ticks nothing');
+      const head = await box().locator('.fs-name').boundingBox();
+      await tap({ x: head.x + head.width + 4, y: head.y + head.height / 2 });
+      same(await m(() => map.selected()), ['Sprint 1'], 'a tap on the title selects the box');
+      same((await m(() => map.pills())).topic, null, 'the topic menu does not open on a box');
+      ok(await m(() => { const shown = [...document.querySelectorAll('button[aria-label^="Add "]')].filter((b) => b.offsetParent !== null); return shown.length > 0 && shown.every((b) => b.disabled); }), 'and nothing is added to it (the add buttons are off)');
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
+  });
+}

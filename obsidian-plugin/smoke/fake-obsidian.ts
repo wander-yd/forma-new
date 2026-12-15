@@ -1,0 +1,200 @@
+// A stand-in for the 'obsidian' module, so the real map view (src/view.ts) runs in a plain web page for
+// smoke/map.mjs. Only what the map view touches is here. Menus are recorded, not drawn: the test reads what a
+// menu offers and picks an item by title, as a person would. `?mobile` in the page URL makes it a phone.
+
+export type Modifier = 'Mod' | 'Ctrl' | 'Meta' | 'Shift' | 'Alt';
+
+export const Platform = {
+  get isMobile(): boolean { return location.search.includes('mobile'); },
+};
+
+export function setIcon(el: HTMLElement, name: string): void {
+  el.dataset.icon = name;
+}
+
+export const notices: string[] = [];
+export class Notice {
+  constructor(message: string) { notices.push(message); }
+}
+
+/** Every search box (SuggestModal) opened, oldest first; the open one is last until it closes. */
+export const modals: SuggestModal<unknown>[] = [];
+export abstract class SuggestModal<T> {
+  inputEl = document.createElement('input');
+  isOpen = false;
+  placeholder = '';
+  constructor(public app: unknown) {}
+  setPlaceholder(p: string): void { this.placeholder = p; }
+  open(): void { this.isOpen = true; modals.push(this as SuggestModal<unknown>); }
+  close(): void { this.isOpen = false; }
+  abstract getSuggestions(query: string): T[];
+  abstract renderSuggestion(value: T, el: HTMLElement): void;
+  abstract onChooseSuggestion(item: T, evt: MouseEvent | KeyboardEvent): void;
+}
+
+/** A dialog: its contentEl sits in the page while it is open. The last one opened is [openModals]' last. */
+export const openModals: Modal[] = [];
+export class Modal {
+  modalEl = document.createElement('div');
+  contentEl: HTMLElement;
+  constructor(public app: unknown) {
+    // On top of the map, as Obsidian's modal container is.
+    this.modalEl.style.cssText = 'position:fixed;left:0;right:0;top:40px;z-index:1000;background:#fff;padding:8px';
+    this.contentEl = this.modalEl.appendChild(document.createElement('div'));
+  }
+  open(): void { document.body.appendChild(this.modalEl); openModals.push(this); this.onOpen(); }
+  close(): void { this.onClose(); this.modalEl.remove(); openModals.splice(openModals.indexOf(this), 1); }
+  onOpen(): void {}
+  onClose(): void {}
+}
+
+export interface ShownMenu { menu: Menu; at: { x: number; y: number } }
+/** Every menu shown, oldest first; the open one is last until it hides. */
+export const menus: ShownMenu[] = [];
+
+export class MenuItem {
+  title = '';
+  icon = '';
+  checked = false;
+  disabled = false;
+  submenu: Menu | null = null;
+  click: (() => unknown) | null = null;
+  setTitle(t: string): this { this.title = t; return this; }
+  setIcon(i: string): this { this.icon = i; return this; }
+  setChecked(c: boolean): this { this.checked = c; return this; }
+  setDisabled(d: boolean): this { this.disabled = d; return this; }
+  onClick(f: () => unknown): this { this.click = f; return this; }
+  setSubmenu(): Menu { this.submenu = new Menu(); return this.submenu; }
+}
+
+export class Menu {
+  /** Items in order; null is a separator. */
+  items: (MenuItem | null)[] = [];
+  open = false;
+  private hides: (() => void)[] = [];
+  addItem(f: (i: MenuItem) => unknown): this { const i = new MenuItem(); f(i); this.items.push(i); return this; }
+  addSeparator(): this { this.items.push(null); return this; }
+  onHide(f: () => void): void { this.hides.push(f); }
+  showAtPosition(at: { x: number; y: number }): void { this.show(at); }
+  showAtMouseEvent(e: MouseEvent): void { this.show({ x: e.clientX, y: e.clientY }); }
+  hide(): void {
+    if (!this.open) return;
+    this.open = false;
+    for (const f of this.hides) f();
+  }
+  private show(at: { x: number; y: number }): void {
+    for (const m of menus) m.menu.hide(); // one menu at a time, like Obsidian
+    this.open = true;
+    menus.push({ menu: this, at });
+  }
+}
+
+/** Keys registered on a view's scope; the harness presses them (Obsidian's keymap is not here). */
+export class Scope {
+  keys: { mods: Modifier[]; key: string; run: (e: KeyboardEvent) => boolean | void }[] = [];
+  constructor(public parent?: Scope) {}
+  register(mods: Modifier[], key: string, run: (e: KeyboardEvent) => boolean | void): void { this.keys.push({ mods, key, run }); }
+}
+
+export class TFile {
+  /** The vault the files are in (one per page): a file's size is its bytes there. */
+  static vault: { files: Map<string, Uint8Array>; mtimes: Map<string, number> } | null = null;
+  constructor(public path: string) {}
+  get stat(): { size: number; mtime: number } {
+    return { size: TFile.vault?.files.get(this.path)?.length ?? 0, mtime: TFile.vault?.mtimes.get(this.path) ?? 0 };
+  }
+  get name(): string { return this.path.split('/').pop()!; }
+  get basename(): string { return this.name.replace(/\.[^.]+$/, ''); }
+  get extension(): string { return this.name.split('.').pop()!; }
+}
+
+const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', mp4: 'video/mp4', mp3: 'audio/mpeg', pdf: 'application/pdf' };
+
+/** Files kept in memory. */
+export class Vault {
+  /** When each file last changed (a counter): a file put or written again has a new time, as in Obsidian. */
+  mtimes = new Map<string, number>();
+  files: Map<string, Uint8Array> = (() => {
+    const mtimes = this.mtimes;
+    let n = 0;
+    return new (class extends Map<string, Uint8Array> {
+      set(k: string, v: Uint8Array): this { mtimes.set(k, ++n); return super.set(k, v); }
+    })();
+  })();
+  getFiles(): TFile[] { return [...this.files.keys()].map((p) => new TFile(p)); }
+  writes = 0;
+  constructor() { TFile.vault = this; }
+  private handlers: { name: string; f: (...a: unknown[]) => void }[] = [];
+  on(name: string, f: (...a: never[]) => void): unknown { this.handlers.push({ name, f: f as (...a: unknown[]) => void }); return {}; }
+  /** Tells whoever listens (the map view) that a file came, went or was renamed, as Obsidian does. */
+  emit(name: string, ...a: unknown[]): void { for (const h of this.handlers) if (h.name === name) h.f(...a); }
+  /** A address the page can load [f] from: its bytes as a blob. */
+  getResourcePath(f: TFile): string {
+    const bytes = this.files.get(f.path)!;
+    return URL.createObjectURL(new Blob([bytes.slice()], { type: MIME[f.extension.toLowerCase()] ?? 'application/octet-stream' }));
+  }
+  getAbstractFileByPath(p: string): TFile | null { return this.getFileByPath(p); }
+  adapter = {
+    exists: async (p: string) => this.files.has(p),
+    read: async (p: string) => new TextDecoder().decode(this.files.get(p)),
+    write: async (p: string, d: string) => { this.files.set(p, new TextEncoder().encode(d)); },
+    mkdir: async () => {},
+  };
+  getFileByPath(p: string): TFile | null { return this.files.has(p) ? new TFile(p) : null; }
+  async readBinary(f: TFile): Promise<ArrayBuffer> { const b = this.files.get(f.path)!; return b.slice().buffer; }
+  async modifyBinary(f: TFile, d: ArrayBuffer): Promise<void> { this.writes++; this.files.set(f.path, new Uint8Array(d)); }
+  async createBinary(p: string, d: ArrayBuffer): Promise<void> { this.writes++; this.files.set(p, new Uint8Array(d)); this.emit('create', new TFile(p)); }
+}
+
+export class WorkspaceLeaf {
+  /** Opens a file in this tab (the harness decides what that does). */
+  openFile: (file: TFile, state?: { eState?: unknown }) => Promise<void> = async () => {};
+  app: { vault: Vault; scope: Scope; metadataCache: unknown; fileManager: unknown };
+  constructor() {
+    const vault = new Vault();
+    this.app = {
+      vault,
+      scope: new Scope(),
+      // Obsidian's link index: a link means the first file of that name (or path) in the vault.
+      metadataCache: {
+        getFirstLinkpathDest: (link: string): TFile | null => {
+          for (const p of vault.files.keys()) if (p === link || p.endsWith(`/${link}`) || p === `${link}.md`) return new TFile(p);
+          return null;
+        },
+        on: () => ({}),
+        fileToLinktext: (f: TFile): string => f.basename,
+      },
+      // "Default location for new attachments": a folder next to the map, with a free name.
+      fileManager: {
+        getAvailablePathForAttachment: async (name: string): Promise<string> => {
+          const dot = name.lastIndexOf('.');
+          let path = `Attachments/${name}`;
+          for (let i = 1; vault.files.has(path); i++) path = `Attachments/${dot > 0 ? `${name.slice(0, dot)} ${i}${name.slice(dot)}` : `${name} ${i}`}`;
+          return path;
+        },
+      },
+    };
+  }
+}
+
+export class FileView {
+  app: WorkspaceLeaf['app'];
+  containerEl: HTMLElement;
+  contentEl: HTMLElement;
+  file: TFile | null = null;
+  scope: Scope | null = null;
+  private cleanups: (() => unknown)[] = [];
+  constructor(public leaf: WorkspaceLeaf) {
+    this.app = leaf.app;
+    this.containerEl = document.createElement('div');
+    this.contentEl = this.containerEl.appendChild(document.createElement('div'));
+  }
+  registerDomEvent(el: EventTarget, type: string, f: (e: never) => unknown, opts?: AddEventListenerOptions): void {
+    el.addEventListener(type, f as EventListener, opts);
+    this.cleanups.push(() => el.removeEventListener(type, f as EventListener, opts));
+  }
+  register(f: () => unknown): void { this.cleanups.push(f); }
+  registerEvent(_ref: unknown): void { /* events are the harness's own; nothing to undo */ }
+  /** Not in Obsidian's API: the harness closes the view with it. */
+  closeForTest(): void { for (const f of this.cleanups.splice(0)) f(); }
+}

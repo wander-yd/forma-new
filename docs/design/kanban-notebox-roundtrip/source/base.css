@@ -1,0 +1,41 @@
+*{box-sizing:border-box}
+body{margin:0;background:#111;color:#e6e6e6;font:14px/1.45 "Inter","Segoe UI","DejaVu Sans","WenQuanYi Zen Hei",sans-serif;padding:28px 32px 30px;width:1400px}
+h1{font-size:20px;margin:0 0 4px;font-weight:650}
+.sub{color:#9a9a9a;margin:0 0 22px;font-size:14px}
+.row{display:flex;gap:26px;align-items:flex-start}
+.cap{font-size:12.5px;color:#9a9a9a;margin:0 0 8px;letter-spacing:.02em}
+.note{background:#1a1a1a;border:1px solid #3a3a3a;border-radius:6px;padding:14px 18px 16px;width:372px;position:relative}
+.note .l{display:flex;align-items:flex-start;min-height:22px;white-space:pre}
+.note .h1{font-size:19px;font-weight:700;margin:0 0 2px}
+.note .h2{font-size:16px;font-weight:700;margin:2px 0}
+.note .gap{height:10px}
+.note .li::before{content:"•";width:18px;flex:none;color:#bbb}
+.note .li2{padding-left:22px}
+.n{flex:none;width:20px;height:20px;border-radius:50%;font-size:11.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;color:#111;margin-left:auto}
+.c1{background:#7cb7ff}.c2{background:#f2b45a}.c3{background:#c59bff}.c4{background:#6fd3a5}.c5{background:#ff9d9d}.c6{background:#d9d9d9}
+.arrow{align-self:center;color:#777;font-size:30px;padding-top:40px}
+.board{border:1px solid #2f6fd6;border-radius:10px;padding:14px 16px 16px;background:#141414;flex:1;min-width:0}
+.bh{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid #2c2c2c}
+.bh b{font-size:17px}
+.seg{margin-left:auto;display:flex;background:#1f1f1f;border:1px solid #333;border-radius:7px;padding:2px;font-size:12.5px;color:#aaa}
+.seg span{padding:3px 9px;border-radius:5px}.seg .on{background:#333;color:#fff}
+.btn{border:1px solid #3a3a3a;border-radius:7px;padding:4px 10px;font-size:12.5px;color:#ddd;background:#1b1b1b}
+.grid{display:grid;grid-template-columns:118px 1fr 1fr 1fr;column-gap:10px}
+.ch{padding:10px 6px 8px;font-weight:650;font-size:13.5px;display:flex;align-items:center;gap:7px;border-bottom:1px solid #2c2c2c}
+.ch i{margin-left:auto;font-style:normal;color:#888;font-weight:400;font-size:12px}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+.d0{border:1.5px solid #aaa}.d1{background:#f0a040}.d2{background:#3fb489}
+.lane{padding:16px 6px 10px 2px;font-weight:650;font-size:13.5px;border-right:1px solid #3a3a3a;margin:10px 0;display:flex;flex-direction:column;justify-content:center;gap:5px}
+.cell{background:#1c1c1c;border-radius:8px;margin:10px 0;padding:7px;min-height:58px}
+.sep{grid-column:1/-1;border-top:1px solid #2c2c2c}
+.card{background:#121212;border:1px solid #3a3a3a;border-radius:6px;padding:8px 10px;margin-bottom:7px;font-size:13.5px;display:flex;align-items:center;gap:6px}
+.card.col{flex-direction:column;align-items:stretch;gap:0}
+.card .t{display:flex;align-items:center;gap:6px}
+.card .st{border-top:1px solid #333;margin-top:7px;padding-top:6px;color:#bbb;font-size:12.5px;display:flex;flex-direction:column;gap:5px}
+.card .st div{display:flex;align-items:center;gap:7px}
+.plus{text-align:center;color:#666;font-size:13px}
+.ref{color:#9a9a9a;font-size:12.5px;font-weight:400}
+.prog{color:#9a9a9a;font-size:12px;font-weight:400;margin-left:auto}
+.legend{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 26px;margin-top:22px;font-size:13.5px;color:#d0d0d0}
+.legend div{display:flex;gap:9px;align-items:flex-start}
+.legend .n{margin:1px 0 0}

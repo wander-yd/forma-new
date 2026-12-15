@@ -1,0 +1,142 @@
+// Quick capture in Obsidian: the ribbon icon, the command and obsidian://forma-capture open the capture panel
+// for the master map (Settings → Quick capture; asked for the first time). The text goes in through the map's
+// view when the map is open (one undo step there), or straight into its file when it is not. A notice says
+// where it went, with Undo and Open.
+
+import { Notice, SuggestModal, TFile } from 'obsidian';
+import type { App } from 'obsidian';
+import { MAP_EXTENSIONS } from '../forma';
+import { BranchItem } from '../branchpick';
+import { Captured, captureToFile, readBranches, undoCapture } from '../capture';
+import { ObsidianFiles } from './files';
+import { ObsidianAttachHost } from './attach';
+import { VaultPictures } from './pictures';
+import { askLargeFiles } from './largefiles';
+import { saveAttachment } from '../attach/store';
+import { incomingFiles, linesFor } from '../attach/lines';
+import type { AttachServices } from '../attach/lines';
+import { CapturePanel } from './capturepanel';
+import { recentBranches, rememberBranch } from '../mapview/branchmodal';
+import { VIEW_TYPE, XmindView } from '../view';
+
+/** What quick capture needs from the plugin: the master map's path, and saving it. */
+export interface CaptureHost {
+  captureMap: string;
+  saveCaptureMap(path: string): Promise<void>;
+}
+
+/** Every map file in the vault, for the master map picker. */
+export function mapFiles(app: App): TFile[] {
+  return app.vault.getFiles().filter((f) => MAP_EXTENSIONS.includes(f.extension)).sort((a, b) => a.path.localeCompare(b.path));
+}
+
+class MapPicker extends SuggestModal<TFile> {
+  constructor(app: App, private onPick: (f: TFile) => void) {
+    super(app);
+    this.setPlaceholder('Pick your master map: quick capture puts things there');
+  }
+  getSuggestions(q: string): TFile[] {
+    const s = q.toLowerCase();
+    return mapFiles(this.app).filter((f) => f.path.toLowerCase().includes(s));
+  }
+  renderSuggestion(f: TFile, el: HTMLElement): void { el.textContent = f.path; }
+  onChooseSuggestion(f: TFile): void { this.onPick(f); }
+}
+
+/** The open view showing map [path], if any. */
+function openView(app: App, path: string): XmindView | null {
+  for (const leaf of app.workspace.getLeavesOfType(VIEW_TYPE)) {
+    const v = leaf.view as XmindView;
+    if (v.file?.path === path) return v;
+  }
+  return null;
+}
+
+/** Opens map [path] in a tab and shows topic [id] (once the map has loaded). */
+async function openAt(app: App, path: string, id: string): Promise<void> {
+  const file = app.vault.getFileByPath(path);
+  if (!file) return;
+  let v = openView(app, path);
+  if (!v) {
+    await app.workspace.getLeaf('tab').openFile(file);
+    v = openView(app, path);
+  } else {
+    app.workspace.revealLeaf(v.leaf);
+  }
+  // The file loads after the tab opens: try again briefly until the map is there.
+  for (let i = 0; i < 20 && v && !v.showTopic(id); i++) await new Promise((r) => window.setTimeout(r, 100));
+}
+
+/** "Added to Life › Health" with Undo and Open buttons. */
+function savedNotice(path: string, undo: () => Promise<boolean>, open: () => void): void {
+  const frag = document.createDocumentFragment();
+  frag.appendChild(document.createElement('span')).textContent = `Added to ${path}`;
+  let n: Notice | null = null;
+  const add = (label: string, run: () => void): void => {
+    const b = frag.appendChild(document.createElement('button'));
+    b.textContent = label;
+    b.style.marginLeft = '8px';
+    b.addEventListener('click', (e) => { e.stopPropagation(); n?.hide(); run(); });
+  };
+  add('Undo', () => void undo().then((ok) => { new Notice(ok ? 'Capture undone' : 'The map changed since: nothing undone'); }));
+  add('Open', open);
+  n = new Notice(frag, 6000);
+}
+
+/** Opens the capture panel for the master map, asking for the map first if none is set. [text] fills it in. */
+export async function quickCapture(app: App, host: CaptureHost, text = ''): Promise<void> {
+  const path = host.captureMap;
+  if (!path || !app.vault.getFileByPath(path)) {
+    if (mapFiles(app).length === 0) { new Notice('Forma: make a mind map first; quick capture puts things there.'); return; }
+    new MapPicker(app, (f) => void host.saveCaptureMap(f.path).then(() => quickCapture(app, host, text))).open();
+    return;
+  }
+  const files = new ObsidianFiles(app.vault);
+  let items: BranchItem[];
+  try {
+    items = openView(app, path)?.branchItems() ?? await readBranches(files, path);
+  } catch (e) {
+    new Notice(`Forma: could not read ${path}: ${(e as Error).message}`);
+    return;
+  }
+  const save = async (t: string, branch: BranchItem | null): Promise<boolean> => {
+    const view = openView(app, path);
+    const r = view?.captureHere(t, branch?.id ?? null);
+    if (view && r) {
+      if (branch) rememberBranch(path, branch.id);
+      savedNotice(r.path, async () => view.uncaptureHere(r.capture), () => void openAt(app, path, r.capture.id));
+      return true;
+    }
+    // The map is open but has not loaded yet, or is closed: write the file.
+    if (view?.branchItems() !== null && view) return false;
+    let c: Captured | null;
+    try {
+      c = await captureToFile(files, path, t, branch?.id ?? null);
+    } catch (e) {
+      new Notice(`Forma: could not save to ${path}: ${(e as Error).message}`);
+      return false;
+    }
+    if (!c) return false;
+    if (branch) rememberBranch(path, branch.id);
+    const done = c;
+    savedNotice(done.path, () => undoCapture(files, path, done), () => void openAt(app, path, done.id));
+    return true;
+  };
+  // Pictures and files in the text (📷 🖼 📎, a pasted screenshot): saved in the attachment folder, next to the master map's own place.
+  const pictures = new VaultPictures(app, () => path);
+  const attachHost = new ObsidianAttachHost(app);
+  const say = (m: string): void => { new Notice(m); };
+  const svc: AttachServices = {
+    state: () => (path.endsWith('.xmind') ? 'xmind' : 'ok'),
+    save: async (name, bytes) => {
+      const saved = await saveAttachment({ host: attachHost, files }, name, bytes, path);
+      pictures.remember(saved.path);
+      return saved;
+    },
+    askLarge: (fs) => askLargeFiles(app, fs),
+  };
+  new CapturePanel(app, {
+    items, recent: recentBranches(path), onSave: save, initial: text, key: path,
+    pictures, notice: say, pastePictures: (fs) => linesFor(svc, incomingFiles(fs, new Date()), say),
+  }).open();
+}

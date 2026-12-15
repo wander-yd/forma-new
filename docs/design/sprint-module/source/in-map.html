@@ -1,0 +1,67 @@
+<html><head><meta charset=utf-8><link rel=stylesheet href=common.css><style>
+.space{position:relative;width:1240px;height:640px;background:#fafaf8;border:1px solid #e2e2de;border-radius:8px;overflow:hidden}
+.node{position:absolute;padding:5px 10px;border-radius:6px;font-size:13px;white-space:nowrap}
+.root{background:#2b3a4e;color:#fff;font-weight:700;padding:9px 16px;border-radius:10px}
+.b1{border:1.5px solid var(--c);background:color-mix(in srgb,var(--c) 14%,#fff)}
+.leaf{background:transparent}
+.pinm{color:#c2185b;font-size:11px;margin-left:4px}
+svg.lines{position:absolute;left:0;top:0}
+.box{position:absolute;background:#fff;border:2px solid #9aa7b8;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.bh{padding:8px 12px;border-bottom:1px solid #e6e6e6;cursor:move}
+.bh .n{font-size:15px;font-weight:700}.bh .d{color:#666;margin-left:8px;font-size:12px}
+.bh .r{float:right;display:flex;gap:6px;align-items:center}
+.prog{font-weight:600;color:#2e7d32;font-size:12px}
+.goal{margin-top:4px;color:#444;font-style:italic;font-size:12px}
+.cols{display:flex;gap:8px;padding:8px}.col{flex:1;background:#f1f0ec;border-radius:7px;padding:6px}
+.col h4{margin:0 0 6px;font-size:11px;color:#555}.col h4 span{color:#999;font-weight:400}
+.box .card{margin-bottom:5px;padding:5px 7px 4px 10px}.box .card .t{font-size:12px}
+.done .t{color:#888;text-decoration:line-through}
+.corner{position:absolute;right:3px;bottom:2px;color:#aaa;font-size:11px}
+.rec{background:#f7f7f5;border-style:dashed}
+.ann{background:#fff;padding:1px 4px;border-radius:3px}
+</style></head><body><div class=frame>
+<div class=title>Sprint as a module in the Forma space (desktop, master map). The map, the Sprint 3 box and the ended Sprint 2 box sit side by side; each can be moved and resized. A pinned Node shows its pin on the map and its card in the box.</div>
+<div class=space>
+<svg class=lines width=1240 height=640><g stroke="#bbb" fill=none stroke-width=1.5>
+<path d="M140 300 C170 300 170 150 200 150"/><path d="M140 300 C170 300 170 300 200 300"/><path d="M140 300 C170 300 170 450 200 450"/>
+<path d="M290 150 C310 150 310 120 330 120"/><path d="M290 150 C310 150 310 180 330 180"/>
+<path d="M330 300 C350 300 350 275 370 275"/><path d="M330 300 C350 300 350 325 370 325"/>
+<path d="M270 450 C290 450 290 430 310 430"/><path d="M270 450 C290 450 290 470 310 470"/>
+</g></svg>
+<div class="node root" style="left:40px;top:284px">Life</div>
+<div class="node b1" style="--c:#7cc08a;left:200px;top:136px">Health</div>
+<div class="node leaf" style="left:330px;top:107px">Gym plan <span class=pinm>📌</span></div>
+<div class="node leaf" style="left:330px;top:167px">Buy running shoes <span class=pinm>📌</span></div>
+<div class="node b1" style="--c:#d8a35c;left:200px;top:286px">Research Project</div>
+<div class="node leaf" style="left:370px;top:262px">Literature Review <span class=pinm>📌</span></div>
+<div class="node leaf" style="left:370px;top:312px">Contact Dr J</div>
+<div class="node b1" style="--c:#7aa7d8;left:200px;top:436px">Admin</div>
+<div class="node leaf" style="left:310px;top:417px">Tax form <span class=pinm>📌</span></div>
+<div class="node leaf" style="left:310px;top:457px">Renew passport</div>
+
+<div class=box style="left:540px;top:70px;width:500px">
+ <div class=bh><span class=n>Sprint 3</span><span class=d>Mon 14 – Sun 20 Dec</span>
+  <span class=r><span class=prog>1 of 4 done</span><span class=btn>Add cards</span><span class=btn>End Sprint</span></span>
+  <div class=goal>Goal: gym routine started, paper draft sent</div></div>
+ <div class=cols>
+  <div class=col><h4>Backlog <span>1</span></h4>
+   <div class=card style="--c:#7cc08a"><div class=t>Buy running shoes</div><div class=f><span class="p p3">P3</span>Health</div></div></div>
+  <div class=col><h4>WIP <span>2</span></h4>
+   <div class=card style="--c:#d8a35c"><div class=t>Literature Review</div><div class=f><span class="p p1">P1</span>1/2 <span class=carried>carried 2×</span></div></div>
+   <div class=card style="--c:#7aa7d8"><div class=t>Tax form</div><div class=f><span class="p p2">P2</span>Admin</div></div></div>
+  <div class="col done"><h4>Done <span>1</span></h4>
+   <div class=card style="--c:#7cc08a"><div class=t>Gym plan</div><div class=f>Health</div></div></div>
+ </div><span class=corner>◢</span>
+</div>
+
+<div class="box rec" style="left:1060px;top:70px;width:160px">
+ <div class=bh style="border-bottom:none"><span class=n>▸ Sprint 2</span><div class=d style="margin:2px 0 0">7 – 13 Dec · ended</div>
+ <div class=prog style="margin-top:4px">5 of 7 done</div><div class=goal>“Too many errands.”</div>
+ <div style="margin-top:6px"><span class=btn>Copy</span></div></div>
+</div>
+
+<div class=ann style="left:560px;top:330px">← drag the title bar to move it; ◢ resizes; Delete removes only the box (the Sprint stays)</div>
+<div class=ann style="left:1060px;top:272px">ended Sprint: a folded record</div>
+<div class=ann style="left:560px;top:352px">Add cards opens a column of cards to add on the box's left (filters P1/P2/P3, area, Not done)</div>
+<div class=ann style="left:560px;top:540px">Right-click empty space → New Sprint here… / Show Sprint ▸</div>
+</div></div></body></html>

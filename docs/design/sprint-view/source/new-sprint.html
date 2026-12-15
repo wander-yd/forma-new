@@ -1,0 +1,22 @@
+<html><head><link rel=stylesheet href=common.css><style>
+.wrap{display:flex;gap:26px;align-items:flex-start}
+.dlg{width:330px;background:#fff;border:1px solid #ccc;border-radius:10px;padding:16px 18px;box-shadow:0 6px 24px rgba(0,0,0,.12)}
+h3{margin:0 0 10px;font-size:16px}label{display:block;font-size:11px;color:#666;margin:8px 0 3px}
+.in{border:1px solid #ccc;border-radius:5px;padding:5px 7px;background:#fff}
+.two{display:flex;gap:8px}.two>div{flex:1}
+.menu{width:230px;background:#fff;border:1px solid #ccc;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.12);padding:4px 0;font-size:13px}
+.menu div{padding:5px 12px}.menu .hl{background:#e8f0fc}.menu .sep{border-top:1px solid #eee;padding:0;margin:4px 0}
+.node{display:inline-block;border:1.5px solid #7cc08a;border-radius:6px;padding:5px 10px;background:#fff;font-weight:600;position:relative}
+</style></head><body><div class=frame>
+<div class=title>Left: start a Sprint. Right: pin a Node from its right-click menu (Map, Board or in-place board).</div>
+<div class=wrap>
+<div class=dlg><h3>New Sprint</h3>
+<label>Name</label><div class=in>Sprint 4</div>
+<div class=two><div><label>Starts</label><div class=in>Mon 21 Dec</div></div><div><label>Ends</label><div class=in>Sun 27 Dec</div></div></div>
+<div style="font-size:11px;color:#888;margin-top:4px">Default: Monday to Sunday. Any length.</div>
+<label>Goal (one line, optional)</label><div class=in style="color:#999">By Sunday I will …</div>
+<div style="text-align:right;margin-top:14px"><span class=btn>Cancel</span> <span class="btn primary">Start</span></div></div>
+<div><div class=node><svg class="pin" viewBox="0 0 16 16"><path d="M10.5 1.5l4 4-2 .8-2.7 2.7.4 3-1.2 1.2-2.6-2.6-3.6 3.6-.7-.7 3.6-3.6-2.6-2.6 1.2-1.2 3 .4 2.7-2.7z" fill="#c0392b"/></svg> Book trial class</div>
+<div class=menu style="margin-top:8px"><div>Status ▸</div><div>Priority ▸</div><div class=hl><svg class="pin" viewBox="0 0 16 16"><path d="M10.5 1.5l4 4-2 .8-2.7 2.7.4 3-1.2 1.2-2.6-2.6-3.6 3.6-.7-.7 3.6-3.6-2.6-2.6 1.2-1.2 3 .4 2.7-2.7z" fill="#c0392b"/></svg> Add to Sprint 4</div><div>Reference</div><div class=sep></div><div>Cut</div><div>Copy</div><div>Delete</div></div>
+<div style="font-size:11px;color:#888;margin-top:6px;width:240px">A pinned Node shows a small pin on the map and on its card, at any level.</div></div>
+</div></div></body></html>

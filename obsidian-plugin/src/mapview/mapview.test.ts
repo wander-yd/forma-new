@@ -1,0 +1,204 @@
+// The map view's modules (src/mapview/): the event bus, the menus as data, and the rule that the modules
+// don't import each other. The menus running in the real view are checked by smoke/map.mjs. Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Menu } from 'obsidian';
+import { RawTopic, findTopic } from '../xmind';
+import { layoutTree } from '../layout';
+import { textToNote } from '../note';
+import { Bus } from '../core/bus';
+import type { Command, MenuEntry } from '../viewhost';
+import { drawMenu } from '../viewmenu';
+import { blankMenu, cardMenu, moreMenu, topicMenu } from './menus';
+
+// ---------------------------------------------------------------- bus
+
+{
+  const bus = new Bus<{ ping: [number]; pong: [] }>();
+  const got: string[] = [];
+  const stop = bus.on('ping', (n) => got.push(`a${n}`));
+  bus.on('ping', (n) => got.push(`b${n}`));
+  bus.emit('ping', 1);
+  stop();
+  bus.emit('ping', 2);
+  bus.emit('pong'); // nobody listens: nothing happens
+  assert.deepEqual(got, ['a1', 'b1', 'b2'], 'listeners run in order; a stopped one no longer hears');
+  // A listener that stops itself while running does not upset the others.
+  const once: string[] = [];
+  const off = bus.on('pong', () => { once.push('x'); off(); });
+  bus.on('pong', () => once.push('y'));
+  bus.emit('pong');
+  bus.emit('pong');
+  assert.deepEqual(once, ['x', 'y', 'y']);
+  bus.clear();
+  bus.emit('ping', 3);
+  assert.deepEqual(got, ['a1', 'b1', 'b2'], 'clear stops every listener');
+}
+
+// --------------------------------------------------------------- menus
+
+function map(): RawTopic {
+  const note = textToNote('Shopping\n- eggs\n- milk');
+  note.id = 'note';
+  note.position = { x: 0, y: 260 };
+  return {
+    id: 'root', title: 'Central',
+    children: {
+      attached: [
+        { id: 'a', title: 'A', children: { attached: [{ id: 'a1', title: 'A1', formaTask: { status: 'wip' } }, { id: 'a2', title: 'A2', customWidth: 120 }] } },
+        { id: 'b', title: 'B', branch: 'folded', children: { attached: [{ id: 'b1', title: 'B1' }] } },
+      ],
+      detached: [note],
+    },
+  };
+}
+const measure = (t: string) => ({ w: 20 + t.length * 8, h: 30, lines: [t] });
+const root = map();
+const boxes = layoutTree(root, measure, (t) => ({ w: 100, h: 60, lines: t.split('\n') }));
+const box = (id: string) => boxes.find((b) => b.id === id)!;
+
+/** Titles, '-' for separators, [title, [...]] for a submenu. */
+type Shape = string | [string, Shape[]];
+const shape = (m: MenuEntry[]): Shape[] => m.map((e) => (e === '-' ? '-' : 'sub' in e ? [e.title, shape(e.sub)] : e.title));
+const item = (m: MenuEntry[], title: string): Command => {
+  for (const e of m) {
+    if (e === '-') continue;
+    if ('sub' in e) { const s = e.sub.find((x) => x !== '-' && x.title === title); if (s && s !== '-' && 'cmd' in s) return s.cmd; }
+    else if (e.title === title) return e.cmd;
+  }
+  throw new Error(`no item ${title} in ${JSON.stringify(shape(m))}`);
+};
+
+// Desktop right-click, by kind of topic (same lists as smoke/map.mjs checks in the real view).
+assert.deepEqual(shape(topicMenu(root, boxes, ['root'], box('root'))),
+  ['Copy', 'Paste', '-', ['Select', ['All Descendants', '-', 'Select All']], '-', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'central topic');
+const onA = topicMenu(root, boxes, ['a'], box('a'));
+// A topic with children takes a status by hand (Auto sets it back) and can be Reference (Kanban PR 4).
+assert.deepEqual(shape(onA), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '-', 'Delete', '-', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']],
+  ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '-',
+  ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', '-', 'Select All']], '-', 'Fold', '-', 'Turn into Kanban', 'Back to note', 'Copy as outline', 'Copy link'], 'main topic');
+assert.deepEqual(item(onA, 'All Descendants'), { do: 'select', ids: ['a1', 'a2'] });
+assert.deepEqual(item(onA, 'All Siblings'), { do: 'select', ids: ['a', 'b'] });
+assert.deepEqual(item(onA, 'Select All'), { do: 'select', ids: boxes.map((b) => b.id) });
+assert.deepEqual(item(onA, 'Back to note'), { do: 'note', key: 'note', id: 'a' });
+assert.deepEqual(item(onA, 'Cut'), { do: 'cut' });
+// A card of a board inside the map: only what acts on the selection, whatever the map draws around it.
+const names = (m: MenuEntry[]): Shape[] => shape(m).map((x) => (Array.isArray(x) ? x[0] : x));
+assert.deepEqual(names(cardMenu(root, ['a1'])), ['Edit', '-', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Status', 'Priority', 'Reference']);
+assert.deepEqual(item(cardMenu(root, ['a1']), 'Edit'), { do: 'edit' });
+assert.deepEqual(names(cardMenu(root, ['a'])), ['Edit', '-', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Status', 'Priority', 'Reference'], 'a parent card takes a status by hand');
+assert.deepEqual(names(cardMenu(root, ['a1', 'a2'])).slice(0, 2), ['Cut', 'Copy'], 'Edit needs one card');
+const onB = topicMenu(root, boxes, ['b'], box('b'));
+assert.ok(shape(onB).includes('Unfold') && !shape(onB).includes('Fold'), 'a folded topic offers Unfold');
+assert.deepEqual(item(onB, 'Unfold'), { do: 'fold' });
+const onA1 = topicMenu(root, boxes, ['a1'], box('a1'));
+assert.deepEqual(shape(onA1), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '-', 'Delete', '-', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '-',
+  ['Select', ['All Siblings', 'All Same Level Nodes', '-', 'Select All']], '-', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'subtopic (a leaf: it can have a status)');
+// The current status is ticked, and each item sends its status.
+const statusSub = (m: MenuEntry[]) => (m.find((e) => e !== '-' && 'sub' in e && e.title === 'Status') as { sub: MenuEntry[] }).sub;
+assert.deepEqual(statusSub(onA1).map((e) => e !== '-' && 'cmd' in e && e.checked), [false, true, false], 'a1 is WIP: only WIP is ticked');
+assert.deepEqual(statusSub(topicMenu(root, boxes, ['a2'], box('a2'))).map((e) => e !== '-' && 'cmd' in e && e.checked), [true, false, false], 'no status: Backlog is ticked');
+assert.deepEqual(item(onA1, 'Done'), { do: 'status', status: 'done' });
+assert.deepEqual(item(onA1, 'Backlog'), { do: 'status', status: 'backlog' });
+assert.ok(shape(onA).some((x) => Array.isArray(x) && x[0] === 'Status'), 'a topic with children takes a status by hand (its manual status)');
+// Several selected: Status is there if any of them can take one, and ticked only when all of those share it.
+const onAMany = topicMenu(root, boxes, ['a', 'a1', 'a2'], box('a'));
+assert.ok(shape(onAMany).some((x) => Array.isArray(x) && x[0] === 'Status'), 'right-click a parent with its subtopics selected: Status is offered');
+assert.deepEqual(statusSub(onAMany).map((e) => e !== '-' && 'cmd' in e && e.checked), [false, false, false, false, true], 'a1 is WIP and a2 is Backlog: none ticked; Auto is');
+// Priority ▸ is offered for any topic but the central one and note boxes (parents too), ticked when all share it.
+const prioSub = (m: MenuEntry[]) => (m.find((e) => e !== '-' && 'sub' in e && e.title === 'Priority') as { sub: MenuEntry[] } | undefined)?.sub;
+assert.deepEqual(prioSub(onA1)?.map((e) => e !== '-' && 'title' in e && e.title), ['Priority 1', 'Priority 2', 'Priority 3', 'No priority'], 'a subtopic offers Priority');
+assert.deepEqual(prioSub(onA1)?.map((e) => e !== '-' && 'cmd' in e && e.checked), [false, false, false, true], 'no priority: None ticked');
+assert.deepEqual(item(onA1, 'Priority 2'), { do: 'priority', priority: 2 });
+assert.deepEqual(item(onA1, 'No priority'), { do: 'priority', priority: 0 });
+assert.ok(prioSub(onA), 'a parent can have a priority too (unlike a status)');
+assert.equal(prioSub(topicMenu(root, boxes, ['root'], box('root'))), undefined, 'not the central topic');
+assert.ok(prioSub(moreMenu(root, findTopic(root, 'a1')!, false)), 'the phone ⋮ menu offers it too');
+
+assert.ok(!shape(topicMenu(root, boxes, ['root'], box('root'))).some((x) => Array.isArray(x) && x[0] === 'Status'), 'not on the central topic');
+assert.ok(!shape(topicMenu(root, boxes, ['note'], box('note'))).some((x) => Array.isArray(x) && x[0] === 'Status'), 'not on a note box');
+const onNote = topicMenu(root, boxes, ['note'], box('note'));
+assert.deepEqual(shape(onNote), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '-', 'Delete', '-',
+  ['Select', ['All Floating Nodes', '-', 'Select All']], '-',
+  'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'note');
+assert.deepEqual(item(onNote, 'Turn into mind map'), { do: 'note', key: 'map', id: 'note' });
+assert.deepEqual(item(onNote, 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' }, 'a Note Box becomes one board (Kanban 6b)');
+assert.ok(!shape(topicMenu(root, boxes, ['note'], box('note'), null, false, false)).includes('Turn into Kanban'), 'a phone draws no boards: no Turn into Kanban on a note');
+assert.deepEqual(item(onNote, 'All Floating Nodes'), { do: 'select', ids: ['note'] });
+// With the root among several selected, the menu is the root's (no Cut, Duplicate, Delete or Fold).
+assert.deepEqual(shape(topicMenu(root, boxes, ['a', 'root'], box('a'))).filter((x) => typeof x === 'string'),
+  ['Copy', 'Paste', '-', '-', '-', 'Back to note', 'Copy as outline', 'Copy link'], 'root in the selection (Status, for the parent a)');
+assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'paste' }, { do: 'paste-separate' }], 'empty space');
+
+// The phone's ⋮ menu.
+const t = (id: string) => findTopic(root, id)!;
+assert.deepEqual(shape(moreMenu(root, t('root'), false)), ['Fold', 'Multi-select', 'Copy as outline', 'Copy link'], '⋮ on the central topic');
+assert.deepEqual(shape(moreMenu(root, t('a'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Fold', 'Multi-select', 'Back to note', 'Copy as outline', 'Copy link'], '⋮ on a main topic');
+assert.deepEqual(shape(moreMenu(root, t('b'), true)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Unfold', 'Done selecting', 'Back to note', 'Copy as outline', 'Copy link'], '⋮ while multi-selecting');
+assert.deepEqual(shape(moreMenu(root, t('a2'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Multi-select', 'Copy as outline', 'Copy link', 'Reset width'], '⋮ on a topic with its own width');
+assert.deepEqual(shape(moreMenu(root, t('note'), false)),
+  ['Duplicate', 'Move to…', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], '⋮ on a note');
+
+// drawMenu fills an Obsidian menu: items, separators, ticks, a submenu, and the older Obsidian with no submenus.
+class FakeItem {
+  title = ''; icon = ''; checked: boolean | null = null; disabled = false; click: (() => void) | null = null; sub: FakeMenu | null = null;
+  setTitle(x: string) { this.title = x; return this; }
+  setIcon(x: string) { this.icon = x; return this; }
+  setChecked(x: boolean) { this.checked = x; return this; }
+  setDisabled(x: boolean) { this.disabled = x; return this; }
+  onClick(f: () => void) { this.click = f; return this; }
+}
+class FakeMenu {
+  items: (FakeItem | '-')[] = [];
+  constructor(private submenus: boolean) {}
+  addItem(f: (i: FakeItem) => void) {
+    const i = new FakeItem();
+    if (this.submenus) (i as unknown as { setSubmenu(): FakeMenu }).setSubmenu = () => (i.sub = new FakeMenu(true));
+    f(i);
+    this.items.push(i);
+    return this;
+  }
+  addSeparator() { this.items.push('-'); return this; }
+}
+const flat = (m: FakeMenu): unknown[] => m.items.map((i) => (i === '-' ? '-' : i.sub ? [i.title, flat(i.sub)] : `${i.title}${i.checked ? ' ✓' : ''}${i.disabled ? ' (off)' : ''}`));
+const ran: Command[] = [];
+const m1 = new FakeMenu(true);
+drawMenu(m1 as unknown as Menu, onA, (c) => ran.push(c));
+assert.deepEqual(JSON.parse(JSON.stringify(flat(m1)).replace(/ ✓/g, '')), shape(onA), 'drawn as described (ticks aside)');
+assert.ok(JSON.stringify(flat(m1)).includes('No priority ✓'), 'a ticked item is drawn checked');
+assert.equal((m1.items[0] as FakeItem).icon, 'scissors');
+((m1.items.find((i) => i !== '-' && i.title === 'Select') as FakeItem).sub!.items[1] as FakeItem).click!();
+assert.deepEqual(ran, [{ do: 'select', ids: ['a', 'b'] }], 'a submenu item sends its command');
+const m2 = new FakeMenu(false);
+drawMenu(m2 as unknown as Menu, onA, () => {});
+assert.ok(flat(m2).includes('Select (off)'), 'no submenus: Select is a greyed title');
+assert.ok(['  All Descendants', '  All Siblings', '  All Same Level Nodes', '  Select All'].every((x) => flat(m2).includes(x)), 'no submenus: its items follow, indented');
+
+// --------------------------------------------------- module boundaries
+
+// Map modules may use their local host and UI helpers, but cannot import each other.
+// The extracted code must also work without the Map presentation or Obsidian at run time.
+{
+  const dir = 'src/mapview';
+  const SHARED = new Set(['./host', './ui']);
+  const common = new Set(['../core/bus.ts', '../viewhost.ts', '../viewclipboard.ts', '../viewmenu.ts']);
+  const NO_OBSIDIAN = new Set(['menus.ts', 'notebox.ts', 'host.ts', ...common]);
+  const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+  assert.ok(files.includes('toolbar.ts') && files.includes('clipboard.ts'), 'src/mapview missing (run from obsidian-plugin/)');
+  for (const f of [...files, ...common]) {
+    const src = readFileSync(join(dir, f), 'utf8');
+    // import / export … from '…', a bare import '…', import('…') and require('…').
+    const re = /^(?:import|export)(\s+type)?[^'"]*?from\s*['"]([^'"]+)['"]|^import\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]/gm;
+    for (const m of src.matchAll(re)) {
+      const typeOnly = m[1];
+      const spec = m[2] ?? m[3] ?? m[4] ?? m[5];
+      if (common.has(f)) assert.ok(!spec.includes('mapview/'), `${f} depends on Map module ${spec}`);
+      else if (spec.startsWith('./')) assert.ok(SHARED.has(spec), `src/mapview/${f} imports "${spec}": modules talk through the bus, not each other`);
+      if (NO_OBSIDIAN.has(f) && !typeOnly) assert.notEqual(spec, 'obsidian', `src/mapview/${f} imports Obsidian: keep it plain (import type only)`);
+    }
+  }
+}
+
+console.log('ok - map view modules');

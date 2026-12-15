@@ -1,0 +1,788 @@
+// Map view smoke test, page side: the real map view (src/view.ts) in a plain web page, with the 'obsidian'
+// module swapped for smoke/fake-obsidian.ts (menus are recorded, files kept in memory) and an in-memory
+// system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
+
+import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, modals, notices, openModals } from './fake-obsidian';
+import type { ViewHost } from '../src/viewhost';
+import { XmindView } from '../src/view';
+import { CapturePanel } from '../src/obsidian/capturepanel';
+import { newForma, readMap, writeMap } from '../src/forma';
+import { RawTopic, attached, findTopic } from '../src/xmind';
+import { isNoteAt, noteOf, noteText, textToNote } from '../src/note';
+import { incomingFiles, linesFor } from '../src/attach/lines';
+import type { AttachServices } from '../src/attach/lines';
+import { installDomHelpers } from '../src/planner/dom';
+import { setMasterMap } from '../src/sprint/master';
+import type { Viewport } from '../src/space/viewport';
+
+installDomHelpers();
+
+// ---- the system clipboard ----
+let clip = '';
+/** HTML beside the text (a copy from OneNote, Word or a web page, or a note copied in Forma). */
+let clipHtml = '';
+/** A picture on the system clipboard (a screenshot): text and a picture are not both set. */
+let clipImage: { type: string; bytes: Uint8Array } | null = null;
+let lastCapture: (() => boolean) | null = null;
+Object.defineProperty(navigator, 'clipboard', {
+  value: {
+    readText: async () => clip,
+    writeText: async (t: string) => { clip = t; clipHtml = ''; },
+    // The async clipboard API: one item, either the picture or the text.
+    read: async () => {
+      if (clipImage) { const i = clipImage; return [{ types: [i.type], getType: async () => new Blob([i.bytes.slice()], { type: i.type }) }]; }
+      if (!clip && !clipHtml) return [];
+      const types = [...(clip ? ['text/plain'] : []), ...(clipHtml ? ['text/html'] : [])];
+      return [{ types, getType: async (t: string) => new Blob([t === 'text/html' ? clipHtml : clip], { type: t }) }];
+    },
+    write: async (items: ClipboardItem[]) => {
+      const item = items[0];
+      clip = item.types.includes('text/plain') ? await (await item.getType('text/plain')).text() : '';
+      clipHtml = item.types.includes('text/html') ? await (await item.getType('text/html')).text() : '';
+      clipImage = null;
+    },
+  },
+});
+
+// ---- links a note opens (window.open is recorded, not followed) ----
+const opened: string[] = [];
+const vaultLinks: string[] = [];
+let timed: { render: number[]; move: number[] } = { render: [], move: [] };
+window.open = ((url?: string | URL) => { opened.push(String(url)); return null; }) as typeof window.open;
+
+// ---- the map: Central with A (A1, A2) and B attached, and a floating note ----
+function startMap(): Uint8Array {
+  const doc = readMap(newForma());
+  const root = doc.sheets[0].rootTopic;
+  root.title = 'Central';
+  root.id = 'root';
+  const note = textToNote('Shopping\n- eggs\n- milk');
+  note.id = 'note';
+  note.position = { x: 0, y: 260 };
+  root.children = {
+    attached: [
+      { id: 'a', title: 'A', children: { attached: [{ id: 'a1', title: 'A1' }, { id: 'a2', title: 'A2' }] } },
+      { id: 'b', title: 'B' },
+    ],
+    detached: [note],
+  };
+  return writeMap(doc, 'forma');
+}
+
+const leaf = new WorkspaceLeaf();
+const cssChange: (() => void)[] = [];
+/** Files Obsidian was asked to open from a link, and how. */
+const openedFiles: { path: string; sub: string | null; newTab: boolean }[] = [];
+/** What opening a file from a link does in Obsidian: the tab shows that file, then is told where to look. */
+async function openFileFromLink(file: TFile, state: { eState?: unknown } | undefined, newTab: boolean): Promise<void> {
+  const sub = (state?.eState as { subpath?: string } | undefined)?.subpath ?? null;
+  openedFiles.push({ path: file.path, sub, newTab });
+  v.file = file as never;
+  await view.onLoadFile(file as never);
+  await frames();
+  view.setEphemeralState(state?.eState);
+}
+leaf.openFile = (file, state) => openFileFromLink(file, state, false);
+(leaf.app as unknown as { workspace: unknown }).workspace = {
+  openLinkText: (l: string) => { vaultLinks.push(l); },
+  getLeaf: () => ({ openFile: (file: TFile, state?: { eState?: unknown }) => openFileFromLink(file, state, true) }),
+  on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return {}; },
+};
+const vault = leaf.app.vault as Vault;
+const view = new XmindView(leaf as never);
+const host = (view as unknown as { host: ViewHost }).host;
+const v = view as unknown as Record<string, unknown> & FileView & { scope: Scope };
+
+/** The key event Obsidian's keymap hands a scope handler. */
+function scopeEvent(mods: string[], key: string): KeyboardEvent {
+  const mod = mods.includes('Mod') || mods.includes('Ctrl');
+  return new KeyboardEvent('keydown', { key: key.length === 1 ? key.toLowerCase() : key, ctrlKey: mod, shiftKey: mods.includes('Shift'), altKey: mods.includes('Alt'), bubbles: true, cancelable: true });
+}
+Object.assign(v.containerEl.style, { position: 'fixed', inset: '0' });
+v.contentEl.style.height = '100%';
+document.body.appendChild(v.containerEl);
+
+const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function root(): RawTopic {
+  return host.doc!.sheets[0].rootTopic;
+}
+
+/** The map as one line: Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]; "+" marks a folded topic. */
+function tree(): string {
+  const name = (t: RawTopic): string => {
+    const n = isNoteAt(root(), t.id) ? `note:${noteText(t).replace(/\n/g, '/')}` : t.title ?? '';
+    const kids = attached(t);
+    return kids.length ? `${n}${t.branch === 'folded' ? '+' : ''}(${kids.map(name).join(',')})` : n;
+  };
+  const r = root();
+  const floating = (r.children?.detached ?? []) as RawTopic[];
+  return name(r) + floating.map((t) => ` [${name(t)}]`).join('');
+}
+
+function titleOf(id: string): string {
+  const find = (t: RawTopic): RawTopic | null => {
+    if (t.id === id) return t;
+    for (const k of [...attached(t), ...((t.children?.detached ?? []) as RawTopic[])]) { const f = find(k); if (f) return f; }
+    return null;
+  };
+  const t = find(root());
+  return !t ? id : isNoteAt(root(), id) ? `note:${noteText(t).split('\n')[0]}` : t.title ?? '';
+}
+
+function idOf(title: string): string {
+  if (title.startsWith('note:')) {
+    const f = ((root().children?.detached ?? []) as RawTopic[]).find((t) => isNoteAt(root(), t.id) && noteText(t).startsWith(title.slice(5)));
+    if (!f) throw new Error(`no note ${title}`);
+    return f.id;
+  }
+  const find = (t: RawTopic): string | null => {
+    if (t.title === title) return t.id;
+    for (const k of [...attached(t), ...((t.children?.detached ?? []) as RawTopic[])]) { const f = find(k); if (f) return f; }
+    return null;
+  };
+  const id = find(root());
+  if (!id) throw new Error(`no topic ${title}`);
+  return id;
+}
+
+function menuData(m: Menu): unknown[] {
+  return m.items.map((i: MenuItem | null) => (i === null ? '---' : {
+    title: i.title, ...(i.icon ? { icon: i.icon } : {}), ...(i.checked ? { checked: true } : {}),
+    ...(i.disabled ? { disabled: true } : {}), ...(i.submenu ? { sub: menuData(i.submenu) } : {}),
+  }));
+}
+
+const openMenu = (): Menu | null => {
+  const last = menus[menus.length - 1];
+  return last && last.menu.open ? last.menu : null;
+};
+
+const shown = (el: HTMLElement | undefined): boolean => !!el && el.style.display !== 'none' && el.isConnected;
+
+const map = {
+  async ready(): Promise<void> {
+    vault.files.set('Map.forma', startMap());
+    await view.onOpen();
+    v.file = new TFile('Map.forma');
+    await view.onLoadFile(v.file as never);
+    await frames();
+  },
+  /** Seed floating maps and older files that omit position. */
+  addFloating(items: RawTopic[]): void {
+    const r = root();
+    r.children ??= {};
+    // A seeded map is an older file: a board in it was saved before Lanes All, so it is Auto. A Node seeded with
+    // formaKanban: null is a fresh one, which gets the default for a new board.
+    const seeded = items.map((t) => t.formaKanban === undefined ? { ...t, formaKanban: {} } : t.formaKanban === null ? (({ formaKanban, ...rest }) => rest)(t) : t);
+    r.children.detached = [...((r.children.detached ?? []) as RawTopic[]), ...seeded];
+    (v.render as () => void)();
+  },
+  /** Marks the Node [id] as one whose board was saved before Lanes All, so turning it into a board keeps it Auto. */
+  legacyBoard(id: string): void {
+    const t = findTopic(root(), id);
+    if (t) t.formaKanban = {};
+  },
+  /** Adds [child] as the last child of topic [parentId], as one undo step (seeding a tree a test needs). */
+  graft(parentId: string, child: RawTopic): void {
+    host.change(() => {
+      const p = findTopic(root(), parentId);
+      if (!p) return null;
+      p.children = { ...p.children, attached: [...attached(p), child] };
+      return child.id;
+    });
+  },
+  /** Screen point inside topic [title] (its middle), or on a note's grip with [where] = 'grip'. */
+  point(title: string, where: 'middle' | 'grip' | 'left' = 'middle'): { x: number; y: number } {
+    const g = document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement;
+    const r = g.getBoundingClientRect();
+    if (where === 'grip') return { x: r.left + r.width / 2, y: r.top - 4 };
+    if (where === 'left') return { x: r.left + 8, y: r.top + r.height / 2 };
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  tree,
+  /** The text drawn in the Node titled [title]: its pieces with their look, and whether they all sit inside its outline. */
+  drawn(title: string): { pieces: { text: string; weight: string; style: string; decoration: string; fill: string }[]; inside: boolean; bars: number } {
+    const g = document.querySelector(`g[data-id="${idOf(title)}"]`) as SVGGElement;
+    const outline = g.querySelector('rect')!.getBoundingClientRect();
+    const texts = Array.from(g.querySelectorAll('text'));
+    return {
+      pieces: texts.map((t) => ({
+        text: t.textContent ?? '', weight: t.getAttribute('font-weight') ?? '', style: t.getAttribute('font-style') ?? '',
+        decoration: t.getAttribute('text-decoration') ?? '', fill: t.getAttribute('fill') ?? '',
+      })),
+      inside: texts.every((t) => { const r = t.getBoundingClientRect(); return r.left >= outline.left - 1 && r.right <= outline.right + 1; }),
+      bars: g.querySelectorAll('rect').length - 1,
+    };
+  },
+  /**
+   * Pairs of drawn groups whose boxes overlap: the central map, and each floating note or map as one group.
+   * Empty when everything on the canvas keeps clear of everything else.
+   */
+  overlaps(): string[] {
+    const boxes = v.boxes as { id: string; parentId: string | null; x: number; y: number; w: number; h: number }[];
+    const byId = new Map(boxes.map((b) => [b.id, b]));
+    const group = (b: { id: string; parentId: string | null }): string => {
+      let t = b;
+      while (t.parentId && byId.has(t.parentId)) t = byId.get(t.parentId)!;
+      return titleOf(t.id);
+    };
+    const out = new Set<string>();
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      if (group(a) === group(b)) continue;
+      if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) out.add([group(a), group(b)].sort().join(' x '));
+    }
+    return [...out];
+  },
+  /** The map's pan and zoom, to see whether a drag moved it. */
+  viewport: (): { tx: number; ty: number; scale: number } => ({ tx: v.tx as number, ty: v.ty as number, scale: v.scale as number }),
+  /**
+   * Opens the quick capture panel for this open map, as the plugin does when the master map is open: saving goes
+   * through the view (one undo step). [recent]: branch ids used lately.
+   */
+  openCapture(recent: string[] = [], withFiles = false): void {
+    const xv = view as unknown as {
+      branchItems(): never[];
+      captureHere(t: string, b: string | null): { capture: unknown; path: string } | null;
+      uncaptureHere(c: unknown): boolean;
+    };
+    // Files chosen in the panel are saved into the fake vault as the plugin saves them (attachment folder).
+    const svc: AttachServices = {
+      state: () => 'ok',
+      save: async (name, bytes) => { const path = `Attachments/${name}`; vault.files.set(path, bytes); return { path, line: `![[${name}]]`, embed: { target: name } }; },
+      askLarge: async () => true,
+    };
+    new CapturePanel(leaf.app as never, {
+      items: xv.branchItems(),
+      recent,
+      key: 'smoke-map',
+      ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), (m) => { notices.push(m); }) } : {}),
+      onSave: async (t, b) => {
+        const r = xv.captureHere(t, b?.id ?? null);
+        if (r) { notices.push(`Added to ${r.path}`); lastCapture = () => xv.uncaptureHere(r.capture); }
+        return r !== null;
+      },
+    }).open();
+  },
+  /** Closes the open capture panel (what Escape does in Obsidian, whose modal keys the fake has none of). */
+  closeCapture(): void { openModals[openModals.length - 1]?.close(); },
+  /** The capture notice's Undo. */
+  undoCapture(): boolean { return lastCapture ? lastCapture() : false; },
+  /** The capture panel as it shows: the chip's text, the # list rows (title + path), and whether it is open. */
+  capturePanel(): { open: boolean; chip: string; rows: string[]; text: string; bar: string[]; pictures: number } {
+    const el = document.querySelector('.forma-capture') as HTMLElement | null;
+    if (!el || !el.isConnected) return { open: false, chip: '', rows: [], text: '', bar: [], pictures: 0 };
+    const list = el.querySelector('.forma-capture-list') as HTMLElement;
+    return {
+      open: true,
+      chip: (el.querySelector('.forma-capture-chip-label')?.textContent ?? ''),
+      rows: list.style.display === 'none' ? [] : [...list.querySelectorAll('.forma-capture-row')].map((r) => r.textContent ?? ''),
+      text: el.querySelector('.forma-capture-editor .fn-editor')?.textContent ?? '',
+      bar: [...el.querySelectorAll('.forma-capture-bar button')].map((b) => b.textContent ?? ''),
+      pictures: el.querySelectorAll('.forma-capture-editor .fn-editor > :is(.fn-pic, .fn-embed)').length,
+    };
+  },
+  /** The note of the topic titled [title] (a captured thought's lines), or null when there is no such topic. */
+  topicNote(title: string): string | null {
+    const find = (t: RawTopic): RawTopic | null => (t.title === title ? t : attached(t).map(find).find((x) => x) ?? null);
+    const t = find(root());
+    return t ? noteOf(t) : null;
+  },
+  /** The open search box: its placeholder and what it lists for [query], as each row reads. Null when none is open. */
+  suggest(query: string): { placeholder: string; rows: string[] } | null {
+    const md = modals[modals.length - 1];
+    if (!md || !md.isOpen) return null;
+    return {
+      placeholder: md.placeholder,
+      rows: md.getSuggestions(query).map((x) => { const el = document.createElement('div'); md.renderSuggestion(x, el); return el.textContent ?? ''; }),
+    };
+  },
+  /** Picks row [i] of what the open search box lists for [query], as a tap does; then it closes. */
+  choose(query: string, i: number): void {
+    const md = modals[modals.length - 1];
+    if (!md || !md.isOpen) throw new Error('no search box is open');
+    md.onChooseSuggestion(md.getSuggestions(query)[i], new MouseEvent('click'));
+    md.close();
+  },
+  /** Screen centre of the selected note's round width handle (phones), or null when none is drawn. */
+  handle(): { x: number; y: number } | null {
+    const h = document.querySelector('[data-forma="note-handle"]') as SVGCircleElement | null;
+    if (!h) return null;
+    const r = h.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  /** Screen rectangle of topic [title]. */
+  rect(title: string): { left: number; top: number; right: number; bottom: number } {
+    const r = (document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  },
+  /** The selection box drawn on the map while one is being dragged, or null. */
+  boxOverlay(): { left: number; top: number; width: number; height: number } | null {
+    const e = v.contentEl.querySelector('[aria-label="Selection box"]') as HTMLElement | null;
+    if (!e || !shown(e)) return null;
+    const r = e.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  },
+  /** Xmind's multi-select mode (the bar is open while it is on). */
+  multiMode: (): boolean => host.multiMode,
+  /** The multi-select bar's visible button labels, or null when it is not shown. */
+  selectBar(): string[] | null {
+    const e = v.contentEl.querySelector('[aria-label="Multi-select bar"]') as HTMLElement | null;
+    if (!e || !shown(e)) return null;
+    return [...e.querySelectorAll('button')].filter((b) => b.style.display !== 'none').map((b) => b.textContent ?? '');
+  },
+  /** Selects topics by title, as a menu's Select does. */
+  select(titles: string[]): void { host.selectedIds = titles.map(idOf); (v.render as () => void)(); },
+  selected: (): string[] => host.selectedIds.map(titleOf),
+  menu: (): unknown[] | null => { const m = openMenu(); return m ? menuData(m) : null; },
+  menuCount: (): number => menus.length,
+  /** Clicks the open menu's item at [path] (a submenu's title, then the item), then the menu hides. */
+  pick(path: string[]): void {
+    const m = openMenu();
+    if (!m) throw new Error('no menu is open');
+    let items = m.items;
+    let item: MenuItem | undefined;
+    for (const t of path) {
+      item = items.find((i): i is MenuItem => !!i && i.title === t);
+      if (!item) throw new Error(`no menu item "${t}" in ${JSON.stringify(menuData(m))}`);
+      if (item.submenu) items = item.submenu.items;
+    }
+    item!.click?.();
+    m.hide();
+  },
+  closeMenu(): void { openMenu()?.hide(); },
+  /**
+   * The context menu at [x, y], fired after the button is up (Windows' order, the user's desktop). Chromium on
+   * Linux fires it on the press, which the view ignores while a press is in progress.
+   */
+  contextMenu(x: number, y: number, mods: { ctrl?: boolean; button?: number } = {}): void {
+    const target = document.elementFromPoint(x, y) ?? v.contentEl;
+    target.dispatchEvent(new MouseEvent('contextmenu', { clientX: x, clientY: y, bubbles: true, cancelable: true, button: mods.button ?? 2, ctrlKey: !!mods.ctrl }));
+  },
+  /** Presses a key the view registered on its scope (Mod+C, Mod+V…); false if the view let it through. */
+  key(mod: string, key: string): boolean {
+    const k = v.scope.keys.find((x) => x.mods.includes(mod as never) && x.key === key);
+    if (!k) throw new Error(`no scope key ${mod}+${key}`);
+    return k.run(scopeEvent(k.mods, key)) === false;
+  },
+  /** Presses a scope key with exactly these modifiers (none for a bare Tab); false if the view let it through. */
+  scopeKey(mods: string[], key: string): boolean {
+    const k = v.scope.keys.find((x) => x.key === key && x.mods.length === mods.length && mods.every((m) => x.mods.includes(m as never)));
+    if (!k) throw new Error(`no scope key ${mods.join('+')} ${key}`);
+    return k.run(scopeEvent(k.mods, key)) === false;
+  },
+  /** The view's undo, however it is reached (the Undo button hides while a box is open, Ctrl+Z goes to the box). */
+  undo(): void { host.undo(); },
+  redo(): void { host.redo(); },
+  /** Gives the map the keyboard, as a click on it does. */
+  focus(): void { v.contentEl.focus(); },
+  setClipboard(t: string): void { clip = t; clipHtml = ''; clipImage = null; },
+  /** Puts text and its HTML on the system clipboard, as OneNote, Word or a browser copies. */
+  setClipboardHtml(html: string, text: string): void { clip = text; clipHtml = html; clipImage = null; },
+  clipboardHtml: (): string => clipHtml,
+  /** Puts a picture on the system clipboard, as a screenshot would (base64 of the file). */
+  setClipboardImage(type: string, base64: string): void { clipImage = { type, bytes: Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)) }; clip = ''; },
+  /** The vault's files: path → size. */
+  vaultFiles: (): Record<string, number> => Object.fromEntries([...vault.files].map(([p, b]) => [p, b.length])),
+  /** Puts a file in the vault (as if it were synced in). */
+  vaultPut(p: string, bytes: number[]): void { vault.files.set(p, new Uint8Array(bytes)); },
+  vaultBytes: (p: string): number[] | null => { const b = vault.files.get(p); return b ? [...b.slice(0, 16)] : null; },
+  /** Every open dialog's buttons (data-action), and a way to press one. */
+  dialogs: (): { text: string; actions: string[] }[] => openModals.map((d) => ({ text: d.contentEl.textContent ?? '', actions: [...d.contentEl.querySelectorAll('button')].map((b) => b.dataset.action ?? '') })),
+  pressDialog(action: string): void { (openModals[openModals.length - 1].contentEl.querySelector(`button[data-action="${action}"]`) as HTMLElement).click(); },
+  /** The pictures drawn in note [id]: their address loaded, their size on screen (CSS px). */
+  pictures(id: string): { src: string; loaded: boolean; w: number; h: number; alt: string }[] {
+    return [...document.querySelectorAll(`g[data-id="${id}"] img.fn-img`)].map((i) => {
+      const img = i as HTMLImageElement;
+      const r = img.getBoundingClientRect();
+      return { src: img.getAttribute('src') ?? '', loaded: img.complete && img.naturalWidth > 0, w: r.width, h: r.height, alt: img.alt };
+    });
+  },
+  /** The file cards (video, audio, PDF, other files) drawn in note [id]: icon, name, detail line, what a click does, size on screen. */
+  cards(id: string): { icon: string; name: string; detail: string; href: string | null; play: string | null; w: number; h: number; x: number; y: number }[] {
+    return [...document.querySelectorAll(`g[data-id="${id}"] .fn-card`)].map((e) => {
+      const r = e.getBoundingClientRect();
+      return { icon: e.querySelector('.fn-ic')?.textContent ?? '', name: e.querySelector('.fn-cn')?.textContent ?? '', detail: e.querySelector('.fn-cd')?.textContent ?? '',
+        href: e.getAttribute('data-href'), play: e.getAttribute('data-play'), w: r.width, h: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+  },
+  /** The open video or audio player (the HTML layer over the map): its element, source, rectangle on screen, and the card under it. */
+  player(): { kind: string; tag: string; src: string; x: number; y: number; w: number; h: number; text: string } | null {
+    const p = document.querySelector('.fn-player') as HTMLElement | null;
+    if (!p) return null;
+    const r = p.getBoundingClientRect();
+    const media = p.querySelector('video,audio');
+    return { kind: p.getAttribute('data-player') ?? '', tag: media?.tagName.toLowerCase() ?? '', src: media?.getAttribute('src') ?? '', x: r.left, y: r.top, w: r.width, h: r.height, text: p.textContent ?? '' };
+  },
+  /** Anything playing in the page (a detached player would keep sounding): how many media elements exist anywhere. */
+  mediaElements: (): number => document.querySelectorAll('video,audio').length,
+  /** A file pasted into the page (like Ctrl+V of files copied in a file manager). */
+  pasteFile(name: string, type: string, bytes: number[]): void {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(bytes)], name, { type }));
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  },
+  /** Gray cards of note [id]: their text and size. */
+  missing(id: string): { text: string; w: number; h: number }[] {
+    return [...document.querySelectorAll(`g[data-id="${id}"] .fn-missing`)].map((e) => { const r = e.getBoundingClientRect(); return { text: e.textContent ?? '', w: r.width, h: r.height }; });
+  },
+  /** Ids of the floating notes, in order. */
+  noteIds: (): string[] => ((root().children?.detached ?? []) as RawTopic[]).filter((t) => isNoteAt(root(), t.id)).map((t) => t.id),
+  noteTextOf: (id: string): string => noteText(((root().children?.detached ?? []) as RawTopic[]).find((t) => t.id === id)!),
+  /** The phone's note page (mapview/notepage.ts), or null when it is closed: the note it shows, its size, its text, its ‹ › buttons. */
+  notePage() {
+    const sheet = document.querySelector('[data-note-page]') as HTMLElement | null;
+    if (!sheet) return null;
+    const view = v.contentEl.getBoundingClientRect(), r = sheet.getBoundingClientRect();
+    const body = sheet.querySelector('.fn-page-body') as HTMLElement;
+    const note = body.querySelector('.fn-note') as HTMLElement | null;
+    const btn = (sel: string) => { const b = sheet.querySelector(sel) as HTMLButtonElement; return { text: b.textContent, off: b.disabled || b.offsetParent === null }; };
+    return {
+      id: sheet.getAttribute('data-note-id'), size: sheet.getAttribute('data-size'), top: r.top - view.top, height: r.height, viewH: view.height,
+      label: (sheet.querySelector('.fn-page-label') as HTMLElement).textContent, text: body.textContent, font: note ? parseFloat(getComputedStyle(note).fontSize) : 0,
+      prev: btn('.fn-page-nav button:first-child'), next: btn('.fn-page-nav button:last-child'), scroll: body.scrollTop,
+      viewer: document.querySelector('[data-picture-view]') !== null, player: sheet.querySelector('[data-player]')?.tagName ?? null,
+      back: (sheet.querySelector('.fn-page-back') as HTMLElement).style.display !== 'none',
+    };
+  },
+  /** The zoom of the full-screen picture (1 = fitted to the screen), or null when none is shown. */
+  pictureZoom(): number | null {
+    const img = document.querySelector('[data-picture-view] img') as HTMLElement | null;
+    return img ? Number(/scale\(([\d.]+)\)/.exec(img.style.transform)?.[1] ?? 1) : null;
+  },
+  /** The screen centre of the [n]th element matching [selector] in the note page (or the whole page, when [text] is given: the one holding it). */
+  pagePoint(selector: string, n = 0, text?: string): { x: number; y: number; w: number; h: number } {
+    const all = [...document.querySelectorAll(`[data-note-page] ${selector}`)].filter((e) => text === undefined || e.textContent?.includes(text));
+    const r = all[n].getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  },
+  /** The box of floating note [id] on screen. */
+  noteBox(id: string): { left: number; top: number; right: number; bottom: number } {
+    const r = (document.querySelector(`g[data-id="${id}"] rect`) as SVGRectElement).getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  },
+  clipboard: (): string => clip,
+  notices: (): string[] => [...notices],
+  chip(): { x: number; y: number } | null {
+    const b = v.contentEl.querySelector('button[aria-label="Paste options"]') as HTMLElement | null;
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  /** The chip's own text. */
+  /** The chip's tooltip sources: Obsidian shows aria-label as its own label, so a title attribute would add a second one. */
+  chipTooltip: () => { const b = v.contentEl.querySelector('button[aria-label="Paste options"]'); return b ? { label: b.getAttribute('aria-label'), nativeTitle: b.getAttribute('title') } : null; },
+  chipText: (): string | null => v.contentEl.querySelector('button[aria-label="Paste options"]')?.textContent?.trim() ?? null,
+  /** The open "Paste Options:" row: its label, an icon for each way to paste, and the Set as Default Paste button. */
+  pasteRow() {
+    const row = v.contentEl.querySelector('[data-forma="paste-options"]') as HTMLElement | null;
+    if (!row) return null;
+    const at = (b: Element) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; };
+    const d = row.querySelector('button[data-action="default"]');
+    return {
+      label: row.querySelector('[data-role="label"]')?.textContent ?? '',
+      modes: [...row.querySelectorAll('button[data-mode]')].map((b) => ({
+        mode: (b as HTMLElement).dataset.mode!, nativeTitle: b.getAttribute('title'), icon: (b as HTMLElement).dataset.icon ?? '', title: b.getAttribute('aria-label') ?? '',
+        selected: b.getAttribute('aria-pressed') === 'true', isDefault: (b as HTMLElement).dataset.default === 'true', ...at(b),
+      })),
+      setDefault: d ? { text: d.textContent?.trim() ?? '', ...at(d) } : null,
+    };
+  },
+  /** The phone's dark menus: the visible button labels of the topic menu and of the empty-space menu. */
+  pills(): { topic: string[] | null; blank: string[] | null } {
+    const pills = [...v.contentEl.children].filter((e) => (e as HTMLElement).style.background === 'rgb(34, 34, 34)') as HTMLElement[];
+    const labels = (p: HTMLElement): string[] | null => (shown(p) ? [...p.querySelectorAll('button')]
+      .filter((b) => b.style.display !== 'none').map((b) => b.textContent ?? '') : null);
+    return { topic: labels(pills[0]), blank: labels(pills[1]) };
+  },
+  /** The undo / redo buttons, when shown: [undo enabled, redo enabled]. */
+  undoButtons(): boolean[] | null {
+    const u = v.contentEl.querySelector('button[aria-label^="Undo"]') as HTMLButtonElement;
+    if (!shown(u.parentElement as HTMLElement)) return null;
+    const r = v.contentEl.querySelector('button[aria-label^="Redo"]') as HTMLButtonElement;
+    return [!u.disabled, !r.disabled];
+  },
+  /** The bottom add bar's buttons: visible and enabled. */
+  addBar(): boolean[] | null {
+    const s = v.contentEl.querySelector('button[aria-label="Add sibling (Enter)"]') as HTMLButtonElement;
+    if (!shown(s.parentElement as HTMLElement)) return null;
+    const c = v.contentEl.querySelector('button[aria-label="Add child (Tab)"]') as HTMLButtonElement;
+    return [!s.disabled, !c.disabled];
+  },
+  clickButton(label: string): void {
+    const named = [...v.contentEl.querySelectorAll('button')].filter((x) => x.getAttribute('aria-label') === label || x.textContent === label);
+    const b = named.find((x) => x.offsetParent !== null) ?? named[0]; // the one on screen first
+    if (!b) throw new Error(`no button ${label}`);
+    b.click();
+  },
+  /** The text in the open editor with the focus: a title's text box, or the note editor (its note text). */
+  editing: (): string | null => {
+    if (document.activeElement instanceof HTMLTextAreaElement) return document.activeElement.value;
+    const ed = (v as unknown as { editing: { editor: { text: string; view: { dom: Element } } | null } }).editing.editor;
+    return ed && ed.view.dom === document.activeElement ? ed.text : null;
+  },
+  /** Is the note editor open (the formatted one, desktop)? */
+  noteEditorOpen: (): boolean => document.querySelector('.fn-editor') !== null,
+  async saved(): Promise<string> {
+    await (v.saves as { idle(): Promise<void> }).idle();
+    const d = readMap(vault.files.get('Map.forma')!);
+    return JSON.stringify(d.sheets);
+  },
+  /** Makes the open file the master map (Sprints live there), or not. */
+  setMaster(on: boolean): void { setMasterMap(() => (on ? 'Map.forma' : '')); },
+  /** Sets the priority (1-3) of the Nodes with these titles, as the menu does. */
+  setPriority(titles: string[], priority: 1 | 2 | 3): void { map.select(titles); host.send({ do: 'priority', priority }); map.select([]); },
+  /** Gives the Nodes with these titles a status, as Status ▸ does. */
+  setStatus(titles: string[], status: 'backlog' | 'wip' | 'done'): void { map.select(titles); host.send({ do: 'status', status }); map.select([]); },
+  /** Makes a Sprint (this week) and pins the Nodes named by title, as the New Sprint window would. */
+  makeSprint(titles: string[]): void { map.select(titles); host.createSprint({}, host.selectedIds); },
+  /** Makes the Sprint ahead (far in the future, so it is after this week's), as New Sprint does when one runs. */
+  makeNextSprint(): void { host.createSprint({ start: '2099-01-04', end: '2099-01-10' }, []); },
+  /** Pins the selection to the current Sprint, as Add to Sprint does. */
+  pinSelected(): void { host.send({ do: 'sprint-pin', sprint: ((host.doc!.sheets[0].formaSprints as { id: string }[])[0]).id }); },
+  /** The ids of the Sprints in the file, current first. */
+  sprintIds: (): string[] => (host.doc!.sheets[0].formaSprints as { id: string }[]).map((x) => x.id),
+  /** A plugin command on the view: show-sprint (Show Sprint). */
+  command(id: string, sprint?: string): void {
+    if (id === 'show-sprint') (v as unknown as { showSprint(id?: string): void }).showSprint(sprint);
+    else throw new Error('no command ' + id);
+  },
+  /** Draws the map again, as a file change would. */
+  render(): void { (v.render as () => void)(); },
+  /** The Nodes that wear a Sprint pin on the drawn map, by title. */
+  pins(): string[] {
+    return [...v.contentEl.querySelectorAll('g[data-pin]')].map((b) => titleOf((b.parentElement as SVGGElement).dataset.id!)).sort();
+  },
+  /** The Sprints the first sheet holds, as the file keeps them. */
+  sprints: (): unknown => host.doc?.sheets[0].formaSprints,
+  /** Types into the New Sprint window (fields by their label) and presses Create; returns what the window says after. */
+  fillSprint(fields: Record<string, string>): { open: boolean; message: string } {
+    const d = openModals[openModals.length - 1];
+    for (const row of d.contentEl.querySelectorAll('label')) {
+      const label = row.querySelector('span')!.textContent!;
+      if (label in fields) {
+        const input = row.querySelector('input')!;
+        input.value = fields[label];
+      }
+    }
+    (d.contentEl.querySelector('button.mod-cta') as HTMLElement).click();
+    return { open: openModals.includes(d), message: d.contentEl.querySelector('.forma-sprint-message')?.textContent ?? '' };
+  },
+  sprintDialogOpen: (): boolean => openModals.some((d) => d.contentEl.classList.contains('forma-sprint')),
+  /** The Sprint window's fields as they start: label to value. */
+  sprintDefaults(): Record<string, string> {
+    const d = openModals[openModals.length - 1];
+    return Object.fromEntries([...d.contentEl.querySelectorAll('label')].map((row) => [row.querySelector('span')!.textContent!, row.querySelector('input')!.value]));
+  },
+  /** The status badges on the drawn map, as {title: 'wip' | 'done'}. */
+  badges(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const b of v.contentEl.querySelectorAll('g[data-badge]')) {
+      const id = (b.parentElement as SVGGElement).dataset.id!;
+      out[titleOf(id)] = (b as SVGGElement).dataset.badge!;
+    }
+    return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
+  },
+  /** The priority markers on the drawn map, as {title: '1' | '2' | '3'}. */
+  priorities(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const b of v.contentEl.querySelectorAll('g[data-priority]')) {
+      const id = (b.parentElement as SVGGElement).dataset.id!;
+      out[titleOf(id)] = (b as SVGGElement).dataset.priority!;
+    }
+    return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
+  },
+  current: (): string => JSON.stringify(host.doc!.sheets),
+  /** How big text [text] is as a plain note (what older Forma drew). */
+  plainSize: (text: string): { w: number; h: number } => (v.plainNote as (t: string) => { w: number; h: number })(text),
+  /** Links opened from notes (window.open), in order. */
+  opened: (): string[] => [...opened],
+  /** The debug note size report (command "Debug: copy note size report"). */
+  noteReport: (): string => (view as unknown as { noteSizeReport(): string }).noteSizeReport(),
+  /** Obsidian's css-change event (a theme, font or snippet changed). */
+  cssChange(): void { for (const f of cssChange) f(); },
+  /** Vault links opened from notes (Obsidian's openLinkText), in order. */
+  vaultLinks: (): string[] => [...vaultLinks],
+  /**
+   * Adds floating notes [notes] (text, top-left corner in map units, optional width) as if they had been saved
+   * there by an older Forma: positions are the centres of their plain-text size. Redraws; returns their ids.
+   */
+  addNotes(notes: { text: string; x: number; y: number; width?: number }[]): string[] {
+    const r = root();
+    r.children ??= {};
+    const list = (r.children.detached ?? []) as RawTopic[];
+    const plain = v.plainNote as (t: string, w?: number) => { w: number; h: number };
+    const ids = notes.map((n, i) => {
+      const t = textToNote(n.text);
+      t.id = `n${list.length + i}`;
+      if (n.width !== undefined) t.customWidth = n.width;
+      const s = plain(noteText(t), n.width);
+      t.position = { x: n.x + s.w / 2, y: n.y + s.h / 2 };
+      return t;
+    });
+    list.push(...ids);
+    r.children.detached = list;
+    (v.render as () => void)();
+    return ids.map((t) => t.id);
+  },
+  /** Note [id] as drawn: its box (map units), its formatted HTML and how it sits in the box (screen px). */
+  note(id: string) {
+    const box = (v.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((b) => b.id === id)!;
+    const g = document.querySelector(`g[data-id="${id}"]`)!;
+    const fo = g.querySelector('foreignObject');
+    const html = fo?.querySelector('.fn-note') as HTMLElement | null;
+    const rect = (g.querySelector('rect') as SVGRectElement).getBoundingClientRect();
+    const inner = html?.getBoundingClientRect();
+    return {
+      box: { x: box.x, y: box.y, w: box.w, h: box.h },
+      html: html?.innerHTML ?? null,
+      text: html?.textContent ?? null,
+      svgText: g.querySelectorAll('text').length,
+      shown: !!fo && fo.style.display !== 'none',
+      // The HTML fits inside the note's box (it is measured as drawn): its bottom is not below the box's.
+      fits: !!inner && inner.bottom <= rect.bottom + 0.5 && inner.right <= rect.right + 0.5,
+      scrollFits: !!html && html.scrollHeight <= html.clientHeight + 1,
+      tags: html ? [...new Set([...html.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()))].sort() : [],
+    };
+  },
+  /** Note [id]'s saved text (title line first), as in the file. */
+  noteSource(id: string): string | null {
+    const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);
+    return t ? noteText(t) : null;
+  },
+  /** Has the map an undo step? */
+  canUndo: (): boolean => host.canUndo,
+  /** The note editor's page box and its inner HTML (desktop), or null. */
+  noteEditor() {
+    const e = document.querySelector('.fn-editor') as HTMLElement | null;
+    if (!e) return null;
+    const r = e.getBoundingClientRect();
+    return { rect: { x: r.left, y: r.top, w: r.width, h: r.height }, html: e.innerHTML, text: e.textContent ?? '',
+      tags: [...new Set([...e.querySelectorAll('*')].map((x) => x.tagName.toLowerCase()))].sort(),
+      focused: document.activeElement === e, linkBox: document.querySelector('.fn-linkbox input') !== null };
+  },
+  /** The screen box of the drawn note's HTML (the part the editor covers). */
+  drawnRect(id: string) {
+    const html = document.querySelector(`g[data-id="${id}"] foreignObject .fn-note`) as HTMLElement | null;
+    if (!html) return null;
+    const r = html.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  },
+  /** Pastes [text] into the focused element, as the system clipboard would. */
+  pasteText(text: string): void {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', text);
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  },
+  /** Pastes [html] with its plain [text] into the focused element, as a copy from OneNote, Word or a web page comes. */
+  pasteHtml(html: string, text: string): void {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', text);
+    dt.setData('text/html', html);
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  },
+  /** Pastes a picture (bytes of a PNG) into the focused element, as a screenshot on the clipboard would come. */
+  pastePicture(bytes: number[]): void {
+    const dt = new DataTransfer();
+    dt.items.add(new File([new Uint8Array(bytes)], 'image.png', { type: 'image/png' }));
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  },
+  /** A link in note [id], by its text: its screen centre. */
+  linkPoint(id: string, text: string): { x: number; y: number } {
+    const a = [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].find((x) => x.textContent === text)!;
+    const r = a.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  /** Links to a note (a [[#^id|text]] link): the ids selected now, the ← button and the flash. */
+  selectedIds: (): string[] => [...host.selectedIds],
+  backButton(): { x: number; y: number; w: number; h: number } | null {
+    const b = v.contentEl.querySelector('[aria-label="Back (Alt+Left)"]') as HTMLElement | null;
+    if (!b || !shown(b) || !shown(b.parentElement as HTMLElement)) return null;
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  },
+  flashShown: (): boolean => !!v.contentEl.querySelector('.fn-flash'),
+  /** The classes of the link with [text] in note [id]. */
+  linkClasses(id: string, text: string): string {
+    return [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].find((x) => x.textContent === text)?.getAttribute('class') ?? '';
+  },
+  /** The view's centre in screen pixels, and where [title]'s box has its centre. */
+  centreOf(title: string): { view: { x: number; y: number }; box: { x: number; y: number } } {
+    const c = v.contentEl.getBoundingClientRect();
+    const r = (document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
+    return { view: { x: c.left + c.width / 2, y: c.top + c.height / 2 }, box: { x: r.left + r.width / 2, y: r.top + r.height / 2 } };
+  },
+  /** How many notes are drawn, hidden off screen, and built (mapview/noterender.ts). */
+  noteCounts: () => (v.notes as { counts(): { drawn: number; hidden: number; built: number } }).counts(),
+  /** Zooms to [scale] with map point [x, y] (map units) at the view's top-left corner. */
+  look(x: number, y: number, scale: number): void {
+    (v.viewport as Viewport).jumpTo({ tx: -x * scale, ty: -y * scale, scale });
+    (v.applyTransform as () => void)();
+  },
+  /** Times every redraw and every move of the map from now on, until stopTiming (ms each). */
+  startTiming(): void {
+    timed = { render: [], move: [] };
+    for (const [name, into] of [['render', timed.render], ['applyTransform', timed.move]] as const) {
+      const f = (Object.getPrototypeOf(view) as Record<string, () => void>)[name];
+      v[name] = function (this: unknown) { const s = performance.now(); try { f.call(this); } finally { into.push(performance.now() - s); } };
+    }
+  },
+  stopTiming(): { render: number[]; move: number[] } {
+    delete v.render;
+    delete v.applyTransform;
+    return timed;
+  },
+  /** Other Forma files and opening them from a link. */
+  putForma(path: string, items: { id: string; title?: string; text?: string }[]): void {
+    const doc = readMap(newForma());
+    const r = doc.sheets[0].rootTopic;
+    r.id = `root-${path}`;
+    r.title = path.replace(/^.*\//, '').replace(/\.forma$/, '');
+    const nodes: RawTopic[] = [];
+    const notes: RawTopic[] = [];
+    for (const it of items) {
+      if (it.text !== undefined) { const n = textToNote(it.text); n.id = it.id; n.position = { x: 0, y: 200 + 120 * notes.length }; notes.push(n); } else nodes.push({ id: it.id, title: it.title ?? it.id });
+    }
+    r.children = { attached: nodes, ...(notes.length ? { detached: notes } : {}) };
+    vault.files.set(path, writeMap(doc, 'forma'));
+  },
+  /** Writes the open file to the vault now (the notes a test put in with addNotes are not saved by themselves). */
+  saveNow(): void { vault.files.set(v.file!.path, writeMap(host.doc!, 'forma')); },
+  /** Renames or moves a file of the vault. */
+  moveFile(from: string, to: string): void { vault.files.set(to, vault.files.get(from)!); vault.files.delete(from); },
+  /** Shows the file [path] as a click on it in Obsidian's file list would. */
+  async openPath(path: string): Promise<void> { v.file = new TFile(path) as never; await view.onLoadFile(v.file as never); await frames(); },
+  /** The file the view shows now, and the files opened from links (path, where to look, new tab or not). */
+  currentPath: (): string => v.file!.path,
+  openedFiles: (): typeof openedFiles => openedFiles.map((o) => ({ ...o })),
+  /** What Obsidian does when a note of the vault links to [[File.forma#^id]]: it opens the file and says where to look. */
+  async setSubpath(subpath: string): Promise<void> { view.setEphemeralState({ subpath }); await frames(); },
+  /** The hover text of the link with [text] in note [id]. */
+  linkTitle(id: string, text: string): string {
+    return ([...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].find((x) => x.textContent === text) as HTMLElement | undefined)?.title ?? '';
+  },
+  /** The words of every link in note [id]. */
+  linkWords: (id: string): string[] => [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].map((x) => x.textContent ?? ''),
+  /** Closes the file as Obsidian does when the tab shows another one. */
+  async unload(): Promise<void> { await view.onUnloadFile(); },
+  /** Opens the map again from its saved file with nothing measured yet, as opening it does; the time it took (ms). */
+  async timeOpen(): Promise<number> {
+    vault.files.set('Map.forma', writeMap(host.doc!, 'forma'));
+    (v.notes as { reset(): void }).reset();
+    (v.viewport as Viewport).unfit();
+    const s = performance.now();
+    await view.onLoadFile(v.file as never);
+    await frames();
+    return performance.now() - s;
+  },
+  defaultPaste: (): string | null => localStorage.getItem('forma-paste-default'),
+  clearDefault: (): void => localStorage.removeItem('forma-paste-default'),
+  scale: (): number => v.scale as number,
+  /** Makes the open file an .xmind (or a .forma again), to see what the view does with it. */
+  setExtension(ext: string): void { v.file = new TFile(`Map.${ext}`) as never; },
+  frames,
+  wait,
+};
+(window as unknown as Record<string, unknown>).map = map;

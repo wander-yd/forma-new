@@ -1,0 +1,90 @@
+# Forma: guide for AI assistants
+
+Forma is an Obsidian plugin (mind map, canvas and Daywheel day planner, plus OneNote-style notes). All live code is in `obsidian-plugin/` (TypeScript). The Flutter app (`lib/`, `android/`, `windows/`) is an old prototype: do not extend it. `docs/HANDOVER.md` and the XMind research notes (not published) are history notes for that prototype.
+
+The owner (Andrew Low) writes in English and Chinese, tests on his own devices through BRAT (the plugin reads GitHub releases), and decides what gets built. Reply in the language he writes in.
+
+## Before planning a new feature
+
+Read [the overall architecture](docs/architecture.md) first, then [product decisions](docs/decisions.md) and the relevant [feature design](docs/design/). Check how the proposal fits the shared data model, independent views and mixed Forma space. Verify implementation details against current code.
+
+If the feature design conflicts with the architecture or a recorded decision, identify both sources, explain the trade-off and wait for Andrew to decide before proceeding with the affected work.
+
+## Rules, and why
+
+1. **Plan first, wait for "go".** Before any work (thread, code, merge, release) post a short, specific, step-by-step plan that names the model and effort, then wait for him to say go. "Fix the bug first" is ordering, not a go. *Why: he wants to see each step before deciding to do it.*
+2. **Bugs: failing test first.** Write a test that reproduces the bug and fails, then fix it. *Why: so the bug cannot come back.*
+3. **Green CI before the merge card.** Type check, unit tests, smoke and build must pass. *Why: a merge triggers a release to his devices.*
+4. **Code review before the merge card.** Run `/code-review` on the PR and fix what it finds.
+5. **One concern per PR; small fixes batched.** Docs-only and non-visible PRs merge without a release or version bump.
+6. **Same thread merges and releases its own PR.** *Why: a new thread would re-read all the context and cost more.*
+7. **Check the free version number at merge.** Parallel threads collide on versions (0.3.41 was used twice). Re-read `main` just before bumping.
+8. **Model and effort:** Sonnet medium for small fixes (default), Sonnet high for new features, Opus high for design, big refactors, or bugs that failed twice, Haiku medium for read-only or mechanical lookups. Details: [model guide](docs/design/model-and-effort.md).
+9. **Do not use words the UI does not need.** The product says "Forma space" (not canvas or board). Keep the UI vocabulary small.
+10. **Whoever merges a PR updates only their own line in `docs/progress.md`, in the same PR.** *Why: no separate thread, no extra CI or merge, and the page stays true.* Do not rewrite the whole page.
+11. **Reference apps: study first ("REA").** The owner's term for reverse engineering anything: before copying how XMind, OneNote or similar behaves, find out how it really works (docs, sources, behaviour) and write findings in `docs/`. Do not commit decompiled sources, APKs or screenshots of other apps; write the findings in your own words. *Why: he wants the same feel, not a guess.*
+12. **Smoke tests drive real input.** `smoke/map.mjs` uses a real mouse and CDP touch, so changes to gestures, selection or drag need a smoke check, not only unit tests. `PART=<words> npm run smoke` runs matching parts only.
+13. **Every feature must work on desktop and on a phone in portrait (touch). Phone = capture + view, desktop = big reorganising.** Touch rules (long-press 300 ms / 8 px, 44 px touch areas, portrait only) apply to every feature. Anything visible to him goes out as a release he tests through BRAT.
+14. **Do not mark a task done from memory.** Notes here and in design docs go stale. Check the repo, `git log` and the `docs/progress.md` first.
+
+## Commands
+
+Run everything from `obsidian-plugin/`. Node 22.
+
+| Task | Command |
+|---|---|
+| Install | `npm ci` |
+| Type check | `npx tsc --noEmit` (alias `npm run typecheck`) |
+| Unit tests | `npm test` (esbuild bundle, then `node build/test.cjs`; tests are found automatically: any `src/**/*.test.ts`, no list to edit; `obsidian-plugin/test-floor.json` fails the build if the count drops) |
+| Smoke (browser, Playwright, parallel) | `npm run smoke`. Serial: `npm run smoke:serial`. First time: `npx playwright install chromium` |
+| Build | `npm run build` (produces `main.js`) |
+
+CI (`.github/workflows/check.yml`) runs type check, `npm test`, the cache check and smoke on every push that touches `obsidian-plugin/`. Roughly 2 minutes.
+
+**Release:** change `version` in **both** `obsidian-plugin/manifest.json` and the root `manifest.json` (they must match, or the release job fails), and keep `obsidian-plugin/package.json` in step. When that lands on `main`, `.github/workflows/release.yml` runs smoke and build, then publishes a GitHub release named by the version. BRAT picks it up. Current version is in `obsidian-plugin/manifest.json`.
+
+## Code map
+
+`obsidian-plugin/src/`: `space/` (the shared map engine: viewport, gestures, typing, drawing, links, node drag; `space/objects/` registers the note box, in-place board and Sprint box), `cards/` (the one set of card drawing), `ui/` (shared touch helpers), `note/` (notes and Markdown; `note/syntax/` owns the `[[` and `<!--` grammar), `mapview/` (map modules that draw the space objects), `board/` (Kanban), `sprint/` (Sprint rules and box), `planner/` (Daywheel), `attach/` (attachments, early), `core/` and `obsidian/` (shared engine and Obsidian glue), plus flat modules for paste, drag, drop, selection and layout, each with a `*.test.ts` beside it. `src/boundaries.test.ts` fails when a layer reaches where it should not, and its `CALC` list names the files that only calculate (no page, no Obsidian at run time). Files that only calculate stay out of drawing code. Smoke tests are in `smoke/` and drive a real browser with a fake Obsidian.
+
+## Design documents and progress
+
+The repo copies are the source of truth (Claude artifacts are reading copies for the owner and other tools cannot open them). Each file starts with a status line. Update the file and `docs/progress.md` when work changes status.
+
+| Document | Status |
+|---|---|
+| [docs/progress.md](docs/progress.md) | Live. Start here. |
+| [docs/design/model-and-effort.md](docs/design/model-and-effort.md) | Decided |
+| [docs/design/thread-lifecycle.md](docs/design/thread-lifecycle.md) | Decided |
+| [docs/design/note-editor.md](docs/design/note-editor.md) | Decided, in progress (PR 4 done; next: PR 5 or 8) |
+| [docs/design/attachments.md](docs/design/attachments.md) | Waiting on the owner's answers |
+| [docs/design/free-attachments.md](docs/design/free-attachments.md) | Decided 2026-12-15: pictures and files straight on the Forma space (no note box), PRs F1-F5. Next: F1 after go. |
+| [docs/design/kanban.md](docs/design/kanban.md) | Desktop file Board shipped in 0.4.5 (#63); the whole-file Board tab was deleted 2026-12-15 (history only) |
+| [Object-level Kanban](docs/design/kanban-per-object.md) | In-place design, acceptance criteria and PR sequence. Check progress for the active phase. |
+| [docs/design/internal-links.md](docs/design/internal-links.md) | Decided 2026-12-14 (note editor PR 8). Next: PR 8a after go. |
+| [docs/design/kanban-notebox-roundtrip.md](docs/design/kanban-notebox-roundtrip.md) | Decided 2026-12-14 (in-place Kanban PR 6). Check progress for the active step. |
+| [docs/design/phone-experience.md](docs/design/phone-experience.md) | Partly outdated (notes part replaced by the note editor design) |
+| [docs/design/phone-notes.md](docs/design/phone-notes.md) | Decided 2026-12-14: phone note page as a half sheet (read first, tap text to type), touch tools, boards as a list; notes first (P1-P5). P1 (note page, read only) done in PR 132; P2 (type in the page, note editor PR 5) merged in #139; P3 (touch tools) merged in #145; P4 (add pictures and files) merged in #154; P5 (quick capture editor) PR open. Next: P6. |
+| [docs/design/sprint-view.md](docs/design/sprint-view.md) | Decided 2026-12-14 (10 answers). S1 (#95) and S2 (#102) merged, S3 (End Sprint, past Sprints) in progress. Next: S4 after go. Research: [docs/sprint-findings.md](docs/sprint-findings.md) |
+| [docs/design/sprint-module.md](docs/design/sprint-module.md) | Decided 2026-12-14: Sprint as a box in the Forma space (one box per Sprint), the full-screen tab goes. M1 merged (#114); next M1b (rows by area), then M2. |
+| [docs/design/year-view.md](docs/design/year-view.md) | Decided, not started |
+| [docs/design/planner-views.md](docs/design/planner-views.md) | Decided 2026-12-14: one date range per Node (`formaDate`), read by all future planner views; R8 keeps 3 hooks (K1-K3). No code yet; the rest is decided when built. |
+| [docs/design/code-architecture.md](docs/design/code-architecture.md) | Decided 2026-12-14: small-step refactor. Current code map, target module layout, PR order R0-R10 (section 7). |
+| [docs/design/archive/note-code-review.md](docs/design/archive/note-code-review.md) | Outdated, history only (refactor is done) |
+
+The old OneNote note-box spec (written for 0.3.11) is outdated and was not copied here. `docs/HANDOVER.md` is older background.
+
+## Words
+
+The UI says **Node**; code and the `.forma` format say **topic** (XMind's word). Same thing. Word list and words to avoid: [docs/glossary.md](docs/glossary.md).
+
+## Product decisions
+
+Settled choices (one dated line each) are in [docs/decisions.md](docs/decisions.md). Do not reopen them unless the owner asks; add a line when he decides something new.
+
+## Do not
+
+- Do not skip, disable or delete a test to get green.
+- Do not publish a release or bump the version for a docs-only change.
+- Do not rewrite or force-push `main`.
+- Do not start work the owner has not said go to, even if a design doc looks ready.

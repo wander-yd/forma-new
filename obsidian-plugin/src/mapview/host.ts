@@ -1,0 +1,49 @@
+// Only the Map presentation needs these coordinates, DOM elements and layout operations.
+// Every module sees the same per-file ViewHost through view.
+import { type Box, detached, floatingFallback } from '../layout';
+import type { ViewHost } from '../viewhost';
+
+export interface Point { x: number; y: number }
+
+export interface MapHost {
+  readonly view: ViewHost;
+  readonly contentEl: HTMLElement;
+  readonly svg: SVGSVGElement;
+  /** The topics as last drawn. */
+  readonly boxes: Box[];
+  /** Last tapped empty spot, in sheet coordinates (root centre = 0,0): where a paste on empty space lands. */
+  floatingPoint: Point | null;
+  /** Where empty space was last tapped (view pixels), for the phone's Paste menu there. */
+  blankTapAt: Point | null;
+  /** Where the last tap on the map landed (view pixels), for placing the selection menu. */
+  readonly lastTapPoint: Point | null;
+  readonly tx: number;
+  readonly ty: number;
+  readonly scale: number;
+  /** Fingers or a mouse button are down on the map. */
+  readonly pressing: boolean;
+  /** A link to a note was followed, so there is a place to go back to. */
+  readonly canLinkBack: boolean;
+  /** The phone's note page is open: it covers the bottom of the view, so the menus there stay hidden. */
+  readonly pageOpen: boolean;
+  /** Is Node [id] drawn as a Sprint box? A box is no topic to edit, cut or add to (the phone's bars skip it). */
+  isSprintBox(id: string): boolean;
+  /** Is there a Sprint box to show (a Sprint that runs, in the master map)? The phone's empty-space menu offers it. */
+  readonly canShowSprint: boolean;
+  /** Bottom offset clearing Obsidian mobile's nav bar. */
+  readonly liftBottom: string;
+  /** The current sheet laid out afresh (with any edit just made), without drawing it. */
+  layout(): Box[];
+  /** Adds a picture on the system clipboard as an attachment (mapview/attachtool.ts); false when there is none. */
+  pasteFiles?(): Promise<boolean>;
+}
+
+/** A paste must not need a camera jump. Keep an on-screen tap or the usual
+ * below-map spot. After panning away, start the new group in the visible area. */
+export function pastePoint(h: MapHost): Point {
+  const at = h.floatingPoint ?? floatingFallback(h.view.doc ? detached(h.view.doc.sheets[0].rootTopic).length : 0);
+  const { clientWidth: width, clientHeight: height } = h.contentEl;
+  const x = h.tx + at.x * h.scale, y = h.ty + at.y * h.scale;
+  if (!width || !height || (x >= 0 && x < width && y >= 0 && y < height)) return at;
+  return { x: (width / 2 - h.tx) / h.scale, y: (height / 2 - h.ty) / h.scale };
+}

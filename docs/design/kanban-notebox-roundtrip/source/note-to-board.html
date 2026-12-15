@@ -1,0 +1,65 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<h1>图 1 · Note Box → Turn into Kanban（按标题、列表、缩进）</h1>
+<p class="sub">同一个对象、同一个位置。左边是笔记，右键 Turn into Kanban 后变成右边的看板；文字一个字不改。</p>
+<div class="row">
+ <div>
+  <p class="cap">Note Box（转换前）</p>
+  <div class="note">
+   <div class="l h1">Research Project<span class="n c1">1</span></div>
+   <div class="gap"></div>
+   <div class="l">Research background: why this matters.<span class="n c2">2</span></div>
+   <div class="gap"></div>
+   <div class="l">Contact Dr J<span class="n c2">2</span></div>
+   <div class="gap"></div>
+   <div class="l h2">Literature Review<span class="n c3">3</span></div>
+   <div class="l li">Search papers<span class="n c4">4</span></div>
+   <div class="l li li2">Scopus<span class="n c5">5</span></div>
+   <div class="l li li2">PsycINFO<span class="n c5">5</span></div>
+   <div class="l li">Read papers<span class="n c4">4</span></div>
+   <div class="gap"></div>
+   <div class="l h2">Writing<span class="n c3">3</span></div>
+   <div class="l li">Draft<span class="n c4">4</span></div>
+  </div>
+ </div>
+ <div class="arrow">→</div>
+ <div style="flex:1;min-width:0">
+  <p class="cap">Kanban（转换后，原位展开）</p>
+  <div class="board">
+   <div class="bh"><b>Research Project</b><span class="n c1" style="margin-left:0">1</span>
+     <div class="seg"><span class="on">Auto</span><span>None</span><span>Next Level</span></div>
+     <span class="btn">↩ Mind Map</span><span class="btn">Back to note</span></div>
+   <div class="grid">
+    <div class="ch"></div>
+    <div class="ch"><span class="dot d0"></span>Backlog<span class="n c6" style="margin-left:4px">6</span><i>6</i></div>
+    <div class="ch"><span class="dot d1"></span>WIP<i>0</i></div>
+    <div class="ch"><span class="dot d2"></span>Done<i>0</i></div>
+
+    <div class="lane"><span>Literature Review</span><span class="n c3" style="margin-left:0">3</span></div>
+    <div class="cell">
+      <div class="card col"><div class="t">▾ Search papers<span class="n c4">4</span></div>
+        <div class="st"><div><span class="dot d0"></span>Scopus<span class="n c5">5</span></div><div><span class="dot d0"></span>PsycINFO<span class="n c5">5</span></div></div></div>
+      <div class="card">Read papers<span class="n c4">4</span></div>
+      <div class="plus">+</div></div>
+    <div class="cell"><div class="plus">+</div></div><div class="cell"><div class="plus">+</div></div>
+    <div class="sep"></div>
+
+    <div class="lane"><span>Writing</span><span class="n c3" style="margin-left:0">3</span></div>
+    <div class="cell"><div class="card">Draft<span class="n c4">4</span></div><div class="plus">+</div></div>
+    <div class="cell"><div class="plus">+</div></div><div class="cell"><div class="plus">+</div></div>
+    <div class="sep"></div>
+
+    <div class="lane"><span>Direct tasks</span></div>
+    <div class="cell"><div class="card">Research background: why this m…<span class="n c2">2</span></div><div class="card">Contact Dr J<span class="n c2">2</span></div><div class="plus">+</div></div>
+    <div class="cell"><div class="plus">+</div></div><div class="cell"><div class="plus">+</div></div>
+   </div>
+  </div>
+ </div>
+</div>
+<div class="legend">
+ <div><span class="n c1">1</span><span>第一行（标题）= 看板标题</span></div>
+ <div><span class="n c2">2</span><span>普通段落（用空行分开）= 一张卡片，段内换行留在卡片里</span></div>
+ <div><span class="n c3">3</span><span>下一级标题 = 泳道（只因为它下面有任务）</span></div>
+ <div><span class="n c4">4</span><span>列表项 = 卡片</span></div>
+ <div><span class="n c5">5</span><span>缩进的列表项 = 子任务</span></div>
+ <div><span class="n c6">6</span><span>第一次转换全部在 Backlog；标题叫 “Done” 也不会改变列</span></div>
+</div>

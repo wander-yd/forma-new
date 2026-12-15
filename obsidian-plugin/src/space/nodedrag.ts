@@ -1,0 +1,206 @@
+// Nodes lifted and dragged over the map (Xmind): the originals fade, a preview follows the pointer, a blue line and
+// block show where they would land, and letting go moves them as one undo step: into a branch, into a space object that
+// takes them (an in-place board's cell, space/objects/), or to a free spot. Moved out of view.ts (refactor R7d, docs/design/code-architecture.md).
+//
+// The gestures (space/gestures.ts) say when a press lifts a Node and feed this the pointer; this draws the preview and
+// writes the drop. It never moves the map: the scrolling near an edge is the gestures'.
+
+import { Box, centreFor } from '../layout';
+import { moveTopics, floatTopics } from '../edit';
+import { Drop, DRAG_COLOUR, dropTarget, subtreeIds } from '../drop';
+import { topLevel } from '../selection';
+import { findTopic } from '../xmind';
+import type { ViewHost } from '../viewhost';
+import type { Viewport } from './viewport';
+import type { ObjectDrop, SpaceObjects } from './objects/registry';
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+interface Point { x: number; y: number }
+
+/** What a drag of Nodes asks of the view. */
+export interface NodeDragSurface {
+  /** The open document, its selection and undo steps (viewhost.ts). */
+  readonly host: ViewHost;
+  /** Where the map is on screen. Read only here. */
+  readonly viewport: Pick<Viewport, 'toWorld'>;
+  /** The boxes as drawn now. */
+  boxes(): readonly Box[];
+  /** What the map is drawn on: the preview goes here, and a redraw takes it away. */
+  world(): SVGGElement;
+  /** Where the map's drawing is in the window (a board is asked in window px). */
+  viewRect(): { left: number; top: number };
+  /** Draws the map and its chrome again. */
+  render(): void;
+  updateChrome(): void;
+  /**
+   * The space objects: which Nodes move on their own (never into a branch, nothing dropped into them), and what the
+   * Nodes [ids] would land in at a window point (K3: null over an object that does not take them there, undefined over
+   * none), with the drop.
+   */
+  readonly objects: Pick<SpaceObjects, 'alone' | 'dropAt' | 'endDrop' | 'dropIn'>;
+  /** [id] was put where it is seen: a screen shift that held its corner goes (space/pins.ts). */
+  unpin(id: string): void;
+}
+
+export class NodeDrag {
+  /**
+   * The Nodes being dragged: where they were picked up and where they would land (world coords). [id]: the Node under
+   * the finger; [ids]: every Node moving (the selection, top-level only). [into]: over a space object that takes them,
+   * where they would land (drag-in); then [drop] is null.
+   */
+  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null } | null = null;
+
+  constructor(private readonly view: NodeDragSurface) {}
+
+  /** Are Nodes being dragged? */
+  get active(): boolean { return this.drag !== null; }
+
+  /** Can [id] be lifted at all? Not with no file open, and never the central Node: it stays put. */
+  can(id: string): boolean {
+    const doc = this.view.host.doc;
+    return !!doc && id !== doc.sheets[0].rootTopic.id;
+  }
+
+  /**
+   * Lifts Node [id] (see [can]) at [at] (view px): selects it, fades it and its branch, and adds the preview. False
+   * when nothing moves (only the central Node was selected).
+   */
+  start(id: string, at: Point): boolean {
+    const host = this.view.host;
+    if (!host.doc) return false;
+    host.finishEditing?.(true);
+    // Xmind: lifting a selected topic moves the whole selection; any other topic moves alone.
+    const root = host.doc.sheets[0].rootTopic;
+    if (!host.selectedIds.includes(id)) host.selected = id;
+    // An object that moves on its own (a Sprint box): lifted by it, only the selected ones like it move; lifted by a
+    // Node, they stay.
+    const lifted = topLevel(root, host.selectedIds);
+    const alone = (x: string): boolean => this.view.objects.alone(x);
+    const ids = alone(id) ? lifted.filter(alone) : lifted.filter((x) => !alone(x));
+    if (ids.length === 0) return false; // only the root was selected
+    this.view.render();
+    const world = this.view.world();
+    const from = this.view.viewport.toWorld(at);
+    this.drag = { id, ids, from, to: from, drop: null };
+    // Xmind: the originals fade to 30 %, a 70 % preview follows the finger.
+    for (const top of ids) {
+      for (const x of subtreeIds(this.view.boxes(), top)) {
+        world.querySelectorAll(`[data-id="${x}"]`).forEach((n) => ((n as SVGElement).style.opacity = '0.3'));
+      }
+    }
+    const overlay = document.createElementNS(SVG, 'g');
+    overlay.classList.add('xmind-drag');
+    overlay.style.pointerEvents = 'none';
+    // Xmind's indicator: a blue line from the new parent to a 50×18 block
+    // where the topic would sit, like a placeholder child.
+    const link = document.createElementNS(SVG, 'path');
+    link.classList.add('xmind-drop-line');
+    link.setAttribute('fill', 'none');
+    link.setAttribute('stroke', DRAG_COLOUR);
+    link.setAttribute('stroke-width', '2');
+    link.style.display = 'none';
+    overlay.appendChild(link);
+    const marker = document.createElementNS(SVG, 'rect');
+    marker.classList.add('xmind-drop-marker');
+    marker.setAttribute('rx', '4');
+    marker.setAttribute('fill', DRAG_COLOUR);
+    marker.style.display = 'none';
+    overlay.appendChild(marker);
+    // One preview per moving topic, all in one group that follows the finger.
+    const ghosts = document.createElementNS(SVG, 'g');
+    for (const top of ids) {
+      const g = world.querySelector(`g[data-id="${top}"]`);
+      if (!g) continue;
+      const ghost = g.cloneNode(true) as SVGGElement;
+      ghost.removeAttribute('data-id');
+      ghost.querySelector('[data-forma="note-handle"]')?.remove(); // the width handle stays behind
+      ghost.style.opacity = '0.7';
+      ghost.querySelector('rect')?.setAttribute('stroke', DRAG_COLOUR);
+      ghosts.appendChild(ghost);
+    }
+    ghosts.classList.add('xmind-drag-ghosts');
+    // Under the indicator: the landing spot is usually right under the finger.
+    overlay.insertBefore(ghosts, overlay.firstChild);
+    world.appendChild(overlay);
+    this.view.updateChrome();
+    return true;
+  }
+
+  /** The pointer is at [p] (view px): the preview follows, and the landing spot shows. */
+  move(p: Point): void {
+    const d = this.drag;
+    const host = this.view.host;
+    if (!d || !host.doc) return;
+    d.to = this.view.viewport.toWorld(p);
+    // An object that moves on its own (a Sprint box) only moves: it never goes into a branch, nor into another object.
+    const objects = this.view.objects;
+    const alone = d.ids.some((id) => objects.alone(id));
+    // Over an object that takes Nodes they go into it or nowhere (drag-in, K3); elsewhere the map's rules.
+    const r = this.view.viewRect();
+    const into = alone ? undefined : objects.dropAt(d.ids, p.x + r.left, p.y + r.top);
+    d.into = into ?? null;
+    d.drop = alone ? { kind: 'float' } : into !== undefined ? null
+      : dropTarget(host.doc.sheets[0].rootTopic, this.view.boxes().filter((b) => !objects.alone(b.id)), d.ids, d.to.x, d.to.y);
+    const overlay = this.view.world().querySelector('g.xmind-drag');
+    if (!overlay) return;
+    const ghost = overlay.querySelector('g.xmind-drag-ghosts') as SVGGElement;
+    ghost.setAttribute('transform', `translate(${d.to.x - d.from.x},${d.to.y - d.from.y})`);
+    const marker = overlay.querySelector('rect.xmind-drop-marker') as SVGRectElement;
+    const link = overlay.querySelector('path.xmind-drop-line') as SVGPathElement;
+    if (d.drop?.kind === 'into') {
+      const m = d.drop.marker;
+      marker.setAttribute('x', `${m.x}`);
+      marker.setAttribute('y', `${m.y}`);
+      marker.setAttribute('width', `${m.w}`);
+      marker.setAttribute('height', `${m.h}`);
+      marker.style.display = '';
+      // Same curve as the map's own lines (render()).
+      const { x1, y1, x2, y2 } = d.drop.line;
+      const midX = (x1 + x2) / 2;
+      link.setAttribute('d', `M${x1},${y1} C${midX},${y1} ${midX},${y2} ${x2},${y2}`);
+      link.style.display = '';
+    } else {
+      marker.style.display = 'none';
+      link.style.display = 'none';
+    }
+  }
+
+  /** Lets go: moves the Nodes (one undo step) if [drop] and the spot allows it. */
+  end(drop: boolean): void {
+    const host = this.view.host;
+    const d = this.drag;
+    this.drag = null;
+    this.view.objects.endDrop();
+    this.view.render(); // clears the preview whatever happens
+    // Undone (or deleted) while carried: nothing to drop.
+    if (d && host.doc && !d.ids.every((x) => findTopic(host.doc!.sheets[0].rootTopic, x))) return;
+    if (drop && d?.into && host.doc) {
+      this.view.objects.dropIn(d.ids, d.into);
+      return;
+    }
+    if (!drop || !d?.drop || !host.doc) return;
+    const root = host.doc.sheets[0].rootTopic;
+    const target = d.drop;
+    if (target.kind === 'into') {
+      host.change(() => moveTopics(root, d.ids, target.parentId, target.slot, target.side));
+    } else {
+      // Each lands where its preview was: its centre moved by the drag, so
+      // the group keeps its shape.
+      const positions = d.ids.map((x) => {
+        const b = this.view.boxes().find((bx) => bx.id === x)!;
+        const dx = d.to.x - d.from.x, dy = d.to.y - d.from.y;
+        // A note's position is the centre of its anchor size, not of its drawn box (layout.ts cornerOf).
+        return b.anchor ? centreFor(b, { x: b.x + dx, y: b.y + dy }) : { x: b.x + b.w / 2 + dx, y: b.y + b.h / 2 + dy };
+      });
+      host.change(() => floatTopics(root, d.ids, positions));
+      // The dragged position already holds the shift, so it must not be applied twice.
+      for (const x of d.ids) this.view.unpin(x);
+    }
+    // Xmind: the dropped topics stay selected.
+    if (d.ids.every((x) => findTopic(root, x))) {
+      host.selectedIds = d.ids.filter((x) => x !== d.id).concat(d.id);
+      this.view.render();
+    }
+  }
+}

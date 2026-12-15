@@ -1,0 +1,1251 @@
+// Editing inside an in-place Kanban: true mouse and keyboard input on the desktop map.
+export async function localCardChecks({ part, open, same, ok }) {
+  const project = {
+    id: 'project', title: 'Research Project', position: { x: 1800, y: 1000 },
+    children: { attached: [
+      { id: 'review', title: 'Literature Review', children: { attached: [
+        { id: 'search', title: 'Search papers', children: { attached: [
+          { id: 'scopus', title: 'Scopus', formaTask: { status: 'done' } }, { id: 'psyc', title: 'PsycINFO' },
+        ] } },
+        { id: 'read', title: 'Read papers' },
+        { id: 'criteria', title: 'Define criteria', formaTask: { status: 'done' } },
+      ] } },
+      { id: 'write', title: 'Writing', children: { attached: [{ id: 'draft', title: 'Draft' }] } },
+      { id: 'contact', title: 'Contact Dr J' },
+    ] },
+  };
+  const pin = { id: 'pin', title: 'Pin', position: { x: 1800, y: 1560 } };
+  const find = (t, id) => {
+    if (t.id === id) return t;
+    for (const child of [...(t.children?.attached ?? []), ...(t.children?.detached ?? [])]) {
+      const hit = find(child, id);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const scenario = (label, run) => part('desktop in-place Kanban cards ' + label, async () => {
+    const ctx = await open(false);
+    const { page, m, at } = ctx;
+    page.setDefaultTimeout(2500);
+    const board = id => page.locator('[data-local-board="' + id + '"]');
+    const card = id => page.locator('[data-task="' + id + '"]');
+    const cell = (scope, row, status) => board(scope).locator('[data-row="' + row + '"] [data-column="' + status + '"]');
+    const cards = (scope, row, status) => cell(scope, row, status).locator('[data-task]')
+      .evaluateAll(els => els.map(el => el.dataset.task));
+    const convert = async (title, command = 'Turn into Kanban') => {
+      const p = await at(title);
+      await page.mouse.click(p.x, p.y, { button: 'right' });
+      await m(c => map.pick([c]), command);
+    };
+    const topic = async id => find(JSON.parse(await m(() => map.current()))[0].rootTopic, id);
+    const saved = async id => find(JSON.parse(await m(() => map.saved()))[0].rootTopic, id);
+    const children = async id => ((await topic(id)).children?.attached ?? []).map(t => t.title);
+    const middle = async target => {
+      if (typeof target.x === 'number') return target;
+      const b = await target.boundingBox();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    const top = async target => {
+      const b = await target.boundingBox();
+      return { x: b.x + b.width / 2, y: b.y + 3 };
+    };
+    const drag = async (from, to, finish = () => page.mouse.up()) => {
+      const a = await middle(from), b = await middle(to);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 5 });
+      await page.mouse.move(b.x, b.y, { steps: 5 });
+      await finish();
+    };
+    const view = () => m(() => [map.viewport(), map.rect('Pin')]);
+    // The viewport and an independent object must not move, now or after any delayed reveal.
+    const stable = async (before, name) => {
+      for (const delay of [0, 450]) {
+        if (delay) await page.waitForTimeout(delay);
+        const [viewport, rect] = await view();
+        same(viewport, before[0], name + ': viewport at ' + delay);
+        ok(Math.hypot(rect.left - before[1].left, rect.top - before[1].top) < 1, name + ': pin at ' + delay);
+      }
+    };
+    try {
+      await run({ ...ctx, board, card, cell, cards, convert, topic, saved, children, drag, top, view, stable });
+    } catch (error) {
+      throw new Error(error.message.split('\n').slice(0, 10).join(' '));
+    } finally { await page.close(); }
+  });
+  const seed = (m, look = [1200, 600, 1], tree = project) => m(([items, [x, y, z]]) => {
+    map.addFloating(items);
+    map.look(x, y, z);
+  }, [[tree, pin], look]);
+
+  await scenario('select, edit, add and delete', async ({ m, page, board, card, cell, cards, convert, topic, saved, children, drag }) => {
+    await seed(m);
+    await convert('Research Project');
+    await card('read').click();
+    same(await m(() => map.selected()), ['Read papers'], 'a click selects the card');
+    same(await card('read').getAttribute('data-selected'), 'true', 'the selected card is marked');
+    same(await board('project').count(), 1, 'the board stays open');
+    await card('contact').click({ modifiers: ['Shift'] });
+    same(await m(() => map.selected()), ['Read papers', 'Contact Dr J'], 'Shift adds a card');
+    await board('project').locator('.fk-name').click();
+    same(await m(() => map.selected()), ['Research Project'], 'the board itself is still selectable');
+
+    await card('read').dblclick();
+    ok(await m(() => map.noteEditorOpen()), 'a double click opens the note editor');
+    same(await m(() => map.editing()), 'Read papers', 'the editor holds the card text');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText('Read ten papers');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('Start with reviews');
+    await page.keyboard.press('Escape');
+    ok(!await m(() => map.noteEditorOpen()), 'Escape closes the editor');
+    same(await card('read').locator('.fk-text').first().innerText(), 'Read ten papers', 'the card shows the new title');
+    ok((await card('read').innerText()).includes('Start with reviews'), 'the card shows the text under the title');
+    const edited = await saved('read');
+    same([edited.title, edited.notes.plain.content], ['Read ten papers', 'Start with reviews'], 'the edit is saved to the file');
+    same(await m(() => map.selected()), ['Read ten papers'], 'the edited card stays selected');
+    await page.keyboard.press('Control+z');
+    same((await topic('read')).title, 'Read papers', 'one undo restores the text');
+    same(await board('project').count(), 1, 'undo keeps the board');
+    await page.keyboard.press('Control+y');
+    same((await topic('read')).title, 'Read ten papers', 'redo applies it again');
+
+    await page.keyboard.press('Enter');
+    ok(await m(() => map.noteEditorOpen()), 'Enter edits the selected card');
+    await page.keyboard.press('Escape');
+    same(await m(() => map.canUndo()), true, 'history is unchanged by an edit without changes');
+    const untouched = await m(() => map.current());
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('ArrowDown');
+    same(await m(() => map.current()), untouched, 'map structure keys do nothing on a card');
+    same(await m(() => map.selected()), ['Read ten papers'], 'arrows do not leave the card');
+
+    await cell('project', 'review', 'wip').getByRole('button', { name: /Add card/ }).click();
+    ok(await m(() => map.noteEditorOpen()), 'Add card opens an empty editor');
+    await page.keyboard.insertText('Screen abstracts');
+    await page.keyboard.press('Escape');
+    same(await children('review'), ['Search papers', 'Read ten papers', 'Define criteria', 'Screen abstracts'], 'the new card is a child of its lane');
+    const added = (await topic('review')).children.attached[3];
+    same(await cards('project', 'review', 'wip'), ['search', added.id], 'the new card is last in its column');
+    same(added.formaTask.status, 'wip', 'the new card takes the column status');
+    same((await saved(added.id)).title, 'Screen abstracts', 'the new card is saved');
+    same(await m(() => map.selected()), ['Screen abstracts'], 'the new card is selected');
+    await page.keyboard.press('Control+z');
+    same(await children('review'), ['Search papers', 'Read ten papers', 'Define criteria'], 'one undo removes the new card');
+    await page.keyboard.press('Control+y');
+
+    await cell('project', 'direct', 'done').getByRole('button', { name: /Add card/ }).click();
+    await page.keyboard.insertText('Book a room');
+    await cell('project', 'write', 'backlog').getByRole('button', { name: /Add card/ }).click();
+    same((await children('project')).slice(-1), ['Book a room'], 'starting another card keeps the first as a direct task');
+    await page.keyboard.press('Escape');
+    same(await children('write'), ['Draft'], 'an empty new card is dropped');
+    same(await page.locator('.fk-editor').count(), 0, 'no editor is left behind');
+
+    await card('contact').click();
+    await page.keyboard.press('Delete');
+    same(await card('contact').count(), 0, 'Delete removes the selected card');
+    await page.keyboard.press('Control+z');
+    same(await card('contact').count(), 1, 'undo brings the card back');
+
+    await card('contact').click({ button: 'right' });
+    same(await m(() => map.selected()), ['Contact Dr J'], 'a right click selects the card');
+    const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
+    same(titles, ['Edit', '---', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Status', 'Priority', 'Reference', 'Make lane'], 'the card menu uses the shared items');
+    await m(() => map.pick(['Status', 'Done']));
+    same(await cards('project', 'direct', 'done'), ['contact', (await topic('project')).children.attached[3].id], 'the menu changes the column, in map order');
+    await card('contact').click({ button: 'right' });
+    await m(() => map.pick(['Edit']));
+    ok(await m(() => map.noteEditorOpen()), 'the menu opens the editor');
+    await page.keyboard.press('Escape');
+
+    // The shared clipboard keys act on the selected card.
+    await card('contact').click();
+    await m(() => map.scopeKey(['Mod'], 'D'));
+    same((await children('project')).filter(t => t === 'Contact Dr J').length, 2, 'Duplicate copies the selected card');
+    await m(() => map.scopeKey(['Mod'], 'X'));
+    same((await children('project')).filter(t => t === 'Contact Dr J').length, 1, 'Cut removes the selected card');
+    same(await board('project').count(), 1, 'the board stays open through clipboard edits');
+
+    // A subtask is selected and edited where it is. Only whole cards are carried.
+    const sub = page.locator('[data-sub="psyc"]');
+    const settled = await m(() => map.current());
+    await drag(sub, cell('project', 'review', 'done'));
+    same(await m(() => map.current()), settled, 'a subtask cannot be dragged out of its card');
+    same(await m(() => map.selected()), ['PsycINFO'], 'the pressed subtask stays selected');
+    await sub.dblclick();
+    same(await m(() => map.editing()), 'PsycINFO', 'a double click edits a subtask');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText('PsycINFO and ERIC');
+    await page.keyboard.press('Escape');
+    same((await topic('psyc')).title, 'PsycINFO and ERIC', 'the subtask text is saved');
+    same(await children('search'), ['Scopus', 'PsycINFO and ERIC'], 'the subtask stays under its card');
+
+    // A press that changes only the selection still redraws the map around the board.
+    await m(() => map.select(['Pin']));
+    const stroke = () => page.locator('g[data-id="pin"] rect').first().getAttribute('stroke');
+    const marked = await stroke();
+    await drag(card('draft'), { x: 30, y: 30 });
+    same(await m(() => map.selected()), ['Draft'], 'a drag that drops nowhere keeps the pressed card selected');
+    ok(await stroke() !== marked, 'the Node selected before no longer looks selected');
+
+    const before = await m(() => map.saved());
+    await m(() => map.timeOpen());
+    same(await page.locator('[data-local-board]').count(), 1, 'a reopened file is still a board');
+    same(await m(() => map.current()), before, 'the reopened file holds every edit');
+
+    // Text still being typed is kept when the tab moves to another file. The reopened file is still a board.
+    await cell('project', 'write', 'wip').getByRole('button', { name: /Add card/ }).click();
+    await page.keyboard.insertText('Typed just before leaving');
+    await m(() => map.unload());
+    ok((await m(() => map.saved())).includes('Typed just before leaving'), 'closing the file saves the open card');
+    same(await page.locator('.fk-editor').count(), 0, 'closing the file closes the editor');
+  });
+
+  await scenario('drag between columns and lanes', async ({ m, page, board, card, cell, cards, convert, topic, saved, children, drag, top }) => {
+    await seed(m);
+    await convert('Research Project');
+    const order = await children('review');
+    await drag(card('read'), cell('project', 'review', 'done').getByRole('button', { name: /Add card/ }));
+    same(await cards('project', 'review', 'done'), ['criteria', 'read'], 'a drop on another column sets the status');
+    same((await saved('read')).formaTask.status, 'done', 'the status is saved');
+    same(await children('review'), order, 'a status change keeps the map order');
+    same(await m(() => map.selected()), ['Read papers'], 'the dropped card is selected');
+    same(await page.locator('.fk-ghost').count(), 0, 'the drag preview is removed');
+    await page.keyboard.press('Control+z');
+    same(await cards('project', 'review', 'backlog'), ['read'], 'undo returns the card to its column');
+    same((await topic('read')).formaTask, undefined, 'undo restores the stored status');
+    await page.keyboard.press('Control+y');
+    await drag(card('read'), await top(card('criteria')));
+    same(await cards('project', 'review', 'done'), ['read', 'criteria'], 'a drop above a card places it before that card');
+    same(await children('review'), order, 'reordering keeps the map order');
+
+    await drag(card('read'), cell('project', 'write', 'wip'));
+    same(await children('write'), ['Draft', 'Read papers'], 'a drop on another lane moves the Node on the map');
+    same(await children('review'), ['Search papers', 'Define criteria'], 'the Node left its old parent');
+    same(await cards('project', 'write', 'wip'), ['read'], 'the card takes the column it was dropped on');
+    same((await saved('write')).children.attached.map(t => t.id), ['draft', 'read'], 'the move is saved');
+    await page.keyboard.press('Control+z');
+    same([await children('review'), await children('write')], [order, ['Draft']], 'one undo moves the Node back');
+    same(await cards('project', 'review', 'done'), ['read', 'criteria'], 'undo restores the column and order');
+    await page.keyboard.press('Control+y');
+    await drag(card('read'), cell('project', 'direct', 'backlog'));
+    same((await children('project')).slice(-1), ['Read papers'], 'a drop on Direct tasks moves it under the board Node');
+    same(await cards('project', 'direct', 'backlog'), ['contact', 'read'], 'direct tasks show the moved card');
+
+    const settled = await m(() => map.current());
+    const parent = card('search').locator('.fk-text').first();
+    await drag(parent, cell('project', 'review', 'done'));
+    same((await topic('search')).formaTask.manual, 'done', 'a parent card dropped in another column sets its manual status (Kanban PR 4)');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), settled, 'one undo restores the map');
+    await drag(parent, cell('project', 'direct', 'backlog'));
+    same(await m(() => map.current()), settled, 'a parent card does not become a lane by a drop on Direct tasks');
+    await drag(parent, cell('project', 'write', 'done'));
+    same(await cards('project', 'write', 'done'), ['search'], 'a parent card can change lanes and takes the column it is dropped in');
+    same(await children('search'), ['Scopus', 'PsycINFO'], 'its tasks move with it');
+    await page.keyboard.press('Control+z');
+
+    const start = await m(() => map.current());
+    await drag(card('contact'), cell('project', 'direct', 'done'), () => page.keyboard.press('Escape'));
+    await page.mouse.up();
+    same(await m(() => map.current()), start, 'Escape cancels a drag');
+    same(await page.locator('.fk-ghost').count(), 0, 'a cancelled drag leaves no preview');
+    await drag(card('contact'), { x: 30, y: 30 });
+    same(await m(() => map.current()), start, 'a drop outside the board changes nothing');
+    await card('contact').click();
+    same(await m(() => map.current()), start, 'a click is not a drag');
+
+    await m(() => map.look(-420, -420, 0.8));
+    await m(() => map.legacyBoard('a'));
+    await convert('A');
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await m(() => map.look(900, 300, 0.6));
+    const both = await m(() => map.current());
+    await drag(card('contact'), board('a').locator('[data-column="done"]'));
+    same(await m(() => map.current()), both, 'a card cannot be dropped on another board');
+  });
+
+  await scenario('reference, manual status and progress', async ({ m, page, board, card, cell, cards, convert, topic, drag, view, stable }) => {
+    await seed(m);
+    await convert('Research Project');
+    const row = page.locator('[data-local-board="project"] [data-row="review"]');
+    same(await row.locator('.fk-lane .fk-progress').innerText(), '1/3', 'Literature Review shows Progress: one of its three tasks is done');
+    same(await card('search').locator('.fk-progress').innerText(), '1/2', 'a parent card shows its own Progress');
+
+    const before = await view();
+    await card('read').click({ button: 'right' });
+    await m(c => map.pick([c]), 'Reference');
+    same(await card('read').count(), 0, 'a Reference Node is not a card');
+    same(await row.locator('.fk-lane .fk-progress').innerText(), '1/2', 'and it is left out of Progress');
+    const toggle = row.locator('.fk-reftoggle');
+    same(await toggle.innerText(), '▸ Reference (1)', 'the Reference line is folded under the lane title');
+    await stable(before, 'reference');
+    await toggle.click();
+    same(await row.locator('.fk-refitem').innerText(), 'Read papers', 'unfolded, the line lists the Reference Node');
+    await toggle.click();
+    await page.keyboard.press('Control+z');
+    same(await card('read').count(), 1, 'undo brings the card back');
+    same(await row.locator('.fk-reftoggle').count(), 0, 'and the Reference line goes');
+    await stable(before, 'reference undo');
+    await page.keyboard.press('Control+y');
+    same(await card('read').count(), 0, 'redo makes it Reference again');
+
+    const beforeManual = await view();
+    await drag(card('search').locator('.fk-text').first(), cell('project', 'review', 'done'));
+    same((await topic('search')).formaTask.manual, 'done', 'a parent card dropped in Done sets its manual status');
+    same(await card('search').locator('.fk-manual').count(), 1, 'and shows the Manual mark');
+    await stable(beforeManual, 'manual');
+    await card('search').locator('.fk-manual').click();
+    same((await topic('search')).formaTask?.manual, undefined, 'Back to Auto removes the manual status');
+    same(await cards('project', 'review', 'wip'), ['search'], 'and the card is back in WIP, from its tasks');
+    await page.keyboard.press('Control+z');
+    same((await topic('search')).formaTask.manual, 'done', 'one undo puts the manual status back');
+    await stable(beforeManual, 'manual back-to-auto undo');
+  });
+
+  await scenario('a card that loses its tasks keeps its column', async ({ m, page, card, cell, cards, convert, topic, drag, view, stable }) => {
+    await seed(m);
+    await convert('Research Project');
+    // Done subtasks fold by default; these checks work on the subtasks themselves, so they stay listed.
+    const listDone = async () => {
+      await page.locator('[data-local-board="project"]').getByRole('button', { name: 'Display', exact: true }).click();
+      await page.locator('[data-local-board="project"] .fk-display').getByRole('button', { name: 'Show', exact: true }).click();
+    };
+    await listDone();
+    await drag(card('search').locator('.fk-text').first(), cell('project', 'review', 'done'));
+    same((await topic('search')).formaTask.manual, 'done', 'the parent card is Done by hand');
+    const before = await view();
+    for (const id of ['scopus', 'psyc']) {
+      await page.locator('[data-sub="' + id + '"]').click();
+      await page.keyboard.press('Delete');
+    }
+    same(((await topic('search')).children?.attached ?? []).length, 0, 'both of its tasks are deleted');
+    same((await cards('project', 'review', 'done')).sort(), ['criteria', 'search'], 'the card stays in Done');
+    const task = (await topic('search')).formaTask;
+    same([task.status, task.manual], ['done', undefined], 'Done is its own status now, with no manual status left');
+    same(await card('search').locator('.fk-manual').count(), 0, 'and the Manual mark is gone');
+    await stable(before, 'tasks deleted');
+    await page.keyboard.press('Control+z');
+    same((await topic('search')).formaTask.manual, 'done', 'one undo brings back the task and the manual status');
+    same(((await topic('search')).children?.attached ?? []).map(t => t.id), ['psyc'], 'together');
+    await stable(before, 'tasks deleted undo');
+  });
+
+  await scenario('subtask tick and Manual mark', async ({ m, page, card, cell, cards, convert, topic, drag, view, stable }) => {
+    await seed(m);
+    await convert('Research Project');
+    // Done subtasks fold by default; these checks work on the subtasks themselves, so they stay listed.
+    const listDone = async () => {
+      await page.locator('[data-local-board="project"]').getByRole('button', { name: 'Display', exact: true }).click();
+      await page.locator('[data-local-board="project"] .fk-display').getByRole('button', { name: 'Show', exact: true }).click();
+    };
+    await listDone();
+    const sub = id => page.locator('[data-sub="' + id + '"]');
+    const tick = id => sub(id).locator('.fk-tick');
+    const before = await view();
+    await tick('psyc').click();
+    same((await topic('psyc')).formaTask.status, 'done', 'a click on the dot marks the subtask Done');
+    same(await tick('psyc').getAttribute('aria-checked'), 'true', 'the dot shows it as ticked');
+    same(await sub('psyc').getAttribute('data-done'), 'true', 'and the subtask is faded');
+    same(await sub('psyc').getAttribute('data-selected'), 'false', 'the dot does not select the subtask');
+    same((await cards('project', 'review', 'done')).sort(), ['criteria', 'search'], 'with every task Done, the parent card is Done on Auto');
+    same(await card('search').locator('.fk-progress').first().innerText(), '2/2', 'and its Progress counts it');
+    await stable(before, 'tick');
+    await tick('psyc').click();
+    same((await topic('psyc')).formaTask?.status, undefined, 'a second click puts it back to Backlog');
+    same(await cards('project', 'review', 'wip'), ['search'], 'and the parent is WIP again');
+    await stable(before, 'untick');
+    await page.keyboard.press('Control+z');
+    same((await topic('psyc')).formaTask.status, 'done', 'one undo undoes one click');
+    await page.keyboard.press('Control+z');
+    same((await topic('psyc')).formaTask?.status, undefined, 'and one more undoes the first');
+    await stable(before, 'tick undo');
+    same(await tick('search').count(), 0, 'a subtask with tasks of its own has no dot to click (its status comes from them)');
+    await sub('psyc').locator('.fk-text').click();
+    same(await sub('psyc').getAttribute('data-selected'), 'true', 'a click on the text still selects the subtask');
+
+    // The Manual mark sits beside Progress, not over it.
+    await drag(card('search').locator('.fk-text').first(), cell('project', 'review', 'done'));
+    const progress = await card('search').locator('.fk-line .fk-progress').first().boundingBox();
+    const manual = card('search').locator('.fk-manual');
+    const box = await manual.boundingBox();
+    // They may share a line or sit on two (a narrow card wraps), but never on top of each other.
+    ok(progress.x + progress.width <= box.x + 0.5 || box.x + box.width <= progress.x + 0.5
+      || progress.y + progress.height <= box.y + 0.5 || box.y + box.height <= progress.y + 0.5,
+      'the Manual mark does not overlap Progress');
+    ok(await manual.evaluate(el => el.scrollWidth <= el.clientWidth), 'the Manual mark is wide enough for its text');
+  });
+
+  await scenario('subtask dot stays on the text line', async ({ m, page, convert }) => {
+    const long = 'from which account to which account should the automatic payment go every month';
+    await m(([items, [x, y, z]]) => { map.addFloating(items); map.look(x, y, z); }, [[{
+      id: 'p2', title: 'Money', position: { x: 1800, y: 1000 },
+      children: { attached: [{ id: 'lane', title: 'Accounts', children: { attached: [{ id: 'c1', title: 'Uses of each account', children: { attached: [
+        { id: 's1', title: long },
+        { id: 's2', title: 'what auto payment can I make, and should I keep track of the expense', children: { attached: [
+          { id: 's3', title: long }, { id: 's4', title: 'when do they need to stop' },
+        ] } },
+      ] } }] } }] },
+    }], [1200, 600, 1]]);
+    await convert('Money');
+    await page.locator('[data-sub="s2"] > .fk-line button[aria-expanded]').click();
+    for (const id of ['s1', 's2', 's3', 's4']) {
+      const line = page.locator('[data-sub="' + id + '"] > .fk-line');
+      const text = await line.locator('.fk-text').boundingBox();
+      const dot = await line.locator('.fk-dot, .fk-toggle').first().boundingBox();
+      ok(text.y < dot.y + dot.height, 'the text of ' + id + ' starts on the dot line (text top ' + text.y + ', dot bottom ' + (dot.y + dot.height) + ')');
+      ok(text.x >= dot.x, 'and beside the dot, not below it');
+    }
+  });
+
+  await scenario('card menu: Priority shows on the card, Reference leaves the board', async ({ m, page, board, card, convert, topic }) => {
+    await seed(m);
+    await convert('Research Project');
+    await card('read').click({ button: 'right' });
+    await m(() => map.pick(['Priority', 'Priority 2']));
+    ok((await card('read').innerText()).includes('P2'), 'the priority shows on the card');
+    await card('read').click({ button: 'right' });
+    await m(() => map.pick(['Reference']));
+    same(await card('read').count(), 0, 'a card marked Reference leaves the board');
+    await page.keyboard.press('Control+z');
+    same(await card('read').count(), 1, 'undo brings it back');
+    same((await topic('read')).formaTask?.kind, undefined, 'and it is no Reference Node');
+  });
+
+  await scenario('lane title status, Manual mark and menu', async ({ m, page, board, convert, topic, view, stable }) => {
+    await seed(m);
+    await convert('Research Project');
+    const lane = id => board('project').locator('[data-lane-title="' + id + '"]');
+    const state = id => lane(id).locator('.fk-dot').first().getAttribute('data-state');
+    same(await state('review'), 'wip', 'a lane with some tasks done shows WIP');
+    same(await state('write'), 'backlog', 'a lane with nothing started shows Backlog');
+    same(await lane('review').locator('.fk-manual').count(), 0, 'no Manual mark while the status is Auto');
+    const before = await view();
+    await lane('review').click({ button: 'right' });
+    const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
+    ok(titles.includes('Status') && titles.includes('Reference'), 'a right-click on a lane title offers Status and Reference: ' + titles);
+    const status = (await m(() => map.menu())).find(i => i.title === 'Status').sub.map(i => i === '---' ? i : i.title);
+    ok(status.includes('Auto'), 'and Status offers Auto: ' + status);
+    await m(p => map.pick(p), ['Status', 'Done']);
+    same((await topic('review')).formaTask.manual, 'done', 'Status Done sets the lane\'s manual status');
+    same(await state('review'), 'done', 'the lane shows it');
+    same(await lane('review').locator('.fk-manual').count(), 1, 'with a Manual mark');
+    same(await board('project').count(), 1, 'the board stays open');
+    await stable(before, 'lane status');
+    await lane('review').locator('.fk-manual').click();
+    same((await topic('review')).formaTask?.manual, undefined, 'the Manual mark goes back to Auto');
+    same(await state('review'), 'wip', 'and the lane shows what its tasks say');
+    await stable(before, 'lane back to Auto');
+    await page.keyboard.press('Control+z');
+    same((await topic('review')).formaTask.manual, 'done', 'one undo puts the manual status back');
+    await stable(before, 'lane back to Auto undo');
+  });
+
+  await scenario('a Reference Node is not offered as a board', async ({ m, page, board, at, topic }) => {
+    await seed(m);
+    const offered = async title => {
+      const p = await at(title);
+      await page.mouse.click(p.x, p.y, { button: 'right' });
+      const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
+      return titles.includes('Turn into Kanban');
+    };
+    ok(await offered('Literature Review'), 'an ordinary Node offers Turn into Kanban');
+    await m(p => map.pick(p), ['Reference']);
+    ok(!await offered('Literature Review'), 'a Reference Node does not');
+    await m(() => map.closeMenu());
+    ok(!await offered('Search papers'), 'nor a Node under it');
+    await m(() => map.closeMenu());
+    ok(await offered('Contact Dr J'), 'a Node beside it still does');
+    await m(() => map.closeMenu());
+    await m(() => map.undo());
+    ok(await offered('Literature Review'), 'undo makes it a task again, and it offers it again');
+    await m(() => map.closeMenu());
+  });
+
+  await scenario('deleting a board Node and undoing brings the board back', async ({ m, page, board, convert, topic, view, stable }) => {
+    await seed(m);
+    await convert('Research Project');
+    const before = await view();
+    same(await board('project').count(), 1, 'the board is open');
+    await page.keyboard.press('Delete');
+    same(await board('project').count(), 0, 'deleting its Node removes the board');
+    await page.keyboard.press('Control+z');
+    same((await topic('project'))?.title, 'Research Project', 'undo brings the Node back');
+    same(await board('project').count(), 1, 'and its board, as it was');
+    await stable(before, 'delete and undo');
+  });
+
+  await scenario('marking a board Node Reference closes its board', async ({ m, page, board, convert, at, topic }) => {
+    await seed(m);
+    await convert('Literature Review');
+    await convert('Research Project');
+    same(await page.locator('[data-local-board]').count(), 1, 'the outer board hides the board inside it');
+    await board('project').locator('.fk-name').click({ button: 'right' });
+    await m(p => map.pick(p), ['Reference']);
+    same((await topic('project')).formaTask.kind, 'reference', 'the board Node is Reference');
+    same(await page.locator('[data-local-board]').count(), 0, 'its board closed, and the one inside it did not come back');
+    const p = await at('Research Project');
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
+    ok(!titles.includes('Turn into Kanban'), 'and it does not offer to open one again');
+    await m(() => map.closeMenu());
+  });
+
+  await scenario('lane style: top bar, fold, thin empty cells, compact cards', async ({ m, page, board, card, cell, cards, convert, topic, drag, view, stable }) => {
+    const exp = { id: 'exp', title: 'Experience Reward', formaTask: { manual: 'wip' }, children: { attached: [
+      { id: 'e1', title: 'Survey' }, { id: 'e2', title: 'Pilot', formaTask: { status: 'done' } }] } };
+    await seed(m);
+    await m(t => { map.graft('review', t); }, exp);
+    await convert('Research Project');
+    const b = board('project');
+    const style = name => b.getByRole('button', { name, exact: true });
+    const lane = id => b.locator('[data-lane-title="' + id + '"]');
+    const history = () => m(() => map.canUndo());
+    const before = await view();
+    const wasHistory = await history();
+
+    // The left column is the default and looks as it did.
+    same(await b.evaluate(el => el.classList.contains('fk-top')), false, 'the board starts with the left column');
+    same(await style('Left column').getAttribute('aria-pressed'), 'true', 'and says so');
+    const left = await lane('review').boundingBox(), backlog = await cell('project', 'review', 'backlog').boundingBox();
+    ok(left.x + left.width <= backlog.x + 1, 'the lane title is left of the first column');
+    const emptyLeft = await cell('project', 'write', 'wip').boundingBox();
+    ok(emptyLeft.height < 40, 'an empty cell is one thin row, also in the left column: ' + emptyLeft.height);
+    ok(await cell('project', 'write', 'wip').locator('.fk-add').isVisible(), 'with its + still there');
+    const wrapLeft = await card('exp').locator('.fk-text').first().boundingBox();
+    ok(wrapLeft.height < 24, 'a long title with Progress and Manual stays on one line: ' + wrapLeft.height);
+
+    // Each lane has its own colour, shared by its row's lane, cells and cards; Direct tasks are grey.
+    const colourOf = (id) => b.evaluate((el, id) => getComputedStyle(el.querySelector(`[data-row="${id}"]`)).getPropertyValue('--fk-c').trim(), id);
+    const reviewColour = await colourOf('review'), writeColour = await colourOf('write');
+    ok(reviewColour && writeColour && reviewColour !== writeColour, 'two lanes have two colours: ' + reviewColour + ' ' + writeColour);
+    same(await b.evaluate(el => getComputedStyle(el.querySelector('.fk-task')).borderLeftWidth), '4px', 'a card has a coloured left edge');
+    same(await b.evaluate(el => getComputedStyle(el.querySelector('.fk-lane')).borderLeftWidth), '5px', 'a lane has a coloured left edge');
+    same(await colourOf('direct'), '#8a8f98', 'Direct tasks are grey');
+
+    // The top bar.
+    await style('Top bar').click();
+    same(await b.evaluate(el => el.classList.contains('fk-top')), true, 'Top bar is on');
+    same(await colourOf('review'), reviewColour, 'a lane keeps its colour in the top bar');
+    same(await style('Top bar').getAttribute('aria-pressed'), 'true', 'and says so');
+    const bar = await lane('review').boundingBox(), first = await cell('project', 'review', 'backlog').boundingBox();
+    ok(bar.y + bar.height <= first.y + 1, 'the lane title is a bar above its row');
+    ok(bar.width > first.width * 2.5, 'and spans the three columns: ' + bar.width + ' vs ' + first.width);
+    ok(first.width > backlog.width, 'the columns take the room the left column had: ' + first.width + ' vs ' + backlog.width);
+    same(await cards('project', 'review', 'wip'), ['search', 'exp'], 'the same cards are in the same columns');
+    ok((await card('exp').locator('.fk-text').first().boundingBox()).height < 24, 'the title stays on one line in the top bar too');
+    ok(await lane('review').locator('.fk-progress').isVisible(), 'the bar shows Progress');
+    await stable(before, 'lane style');
+    same(await history(), true, 'a lane style is an undo step (it is kept in the file)');
+
+    // Fold: the row goes, the tree stays.
+    const size = ((await topic('review')).children?.attached ?? []).length;
+    // The board itself stays where it is: its top left corner does not move when its height changes.
+    const corner = async () => { const r = await b.boundingBox(); return [r.x, r.y]; };
+    const still = async (was, name) => {
+      for (const delay of [0, 450]) {
+        if (delay) await page.waitForTimeout(delay);
+        const now = await corner();
+        ok(Math.hypot(now[0] - was[0], now[1] - was[1]) < 1, name + ': board corner at ' + delay + ' (' + was + ' to ' + now + ')');
+      }
+    };
+    const home = await corner();
+    await b.getByRole('button', { name: 'Fold Literature Review' }).click();
+    await still(home, 'fold');
+    same(await b.locator('[data-row="review"] [data-column]').count(), 0, 'a folded lane shows no cells');
+    same(await b.locator('[data-row="review"] .fk-lane').count(), 1, 'but keeps its bar');
+    same(((await topic('review')).children?.attached ?? []).length, size, 'the tree is unchanged');
+    same(await history(), true, 'folding is an undo step too');
+    await stable(before, 'fold');
+    await b.getByRole('button', { name: 'Unfold Literature Review' }).click();
+    await still(home, 'unfold');
+    await b.getByRole('button', { name: 'Collapse Search papers' }).click();
+    await still(home, 'collapse a card');
+    await b.getByRole('button', { name: 'Expand Search papers' }).click();
+    await still(home, 'expand a card');
+    same(await cards('project', 'review', 'wip'), ['search', 'exp'], 'unfolding brings the cards back');
+
+    // An empty cell opens to a full drop target under a card being carried.
+    const thin = await cell('project', 'write', 'wip').boundingBox();
+    ok(thin.height < 40, 'an empty cell is thin: ' + thin.height);
+    let open = 0;
+    await drag(card('draft').locator('.fk-text').first(), cell('project', 'write', 'wip'), async () => {
+      open = (await cell('project', 'write', 'wip').boundingBox()).height;
+      await page.mouse.up();
+    });
+    ok(open >= 50, 'it opens while a card is over it: ' + open);
+    same(await cards('project', 'write', 'wip'), ['draft'], 'and the drop lands in it');
+    await stable(before, 'drop into a thin cell');
+
+    // Back to the left column keeps everything.
+    await style('Left column').click();
+    same(await b.evaluate(el => el.classList.contains('fk-top')), false, 'Left column is back');
+    same(await cards('project', 'review', 'wip'), ['search', 'exp'], 'with the same cards');
+  });
+
+  await scenario('back to note keeps statuses, and restores cards', async ({ m, page, board, card, cards, convert, topic, view, stable }) => {
+    await seed(m);
+    await convert('Research Project', 'Back to note');
+    const folded = await topic('project');
+    same(folded.children?.attached, undefined, 'Back to note folds the branch into a note');
+    ok(Array.isArray(folded.formaKeep?.lines), 'the note keeps what its lines had');
+    same(await topic('scopus'), null, 'its Nodes are gone from the map');
+    await convert('Research Project', 'Turn into mind map');
+    same((await topic('scopus'))?.formaTask, { status: 'done' }, 'opened again, Scopus is Done under its own id');
+    same((await topic('criteria'))?.formaTask, { status: 'done' }, 'and so is Define criteria');
+    same(await m(() => map.canUndo()), true, 'each step is undoable');
+
+    // A note that kept a status whose line was edited away offers to bring it back as a card.
+    const plan = {
+      id: 'plan', title: 'Plan', formaNote: true, position: { x: 1800, y: 1900 },
+      notes: { plain: { content: '- one\n- two' } },
+      formaKeep: { v: 1, orphans: [{ n: -1, h: 'x', id: 'gone', title: 'Call Dr J', task: { status: 'wip' } }] },
+    };
+    await m(([items]) => { map.addFloating(items); map.look(1300, 1500, 1); }, [[plan]]);
+    await convert('Plan', 'Turn into mind map');
+    await convert('Plan');
+    const restore = board('plan').locator('.fk-restore');
+    same(await restore.innerText(), 'Restore 1 card', 'the board says one status is waiting');
+    const before = await view();
+    await restore.click();
+    same(await cards('plan', 'direct', 'wip'), ['gone'], 'it comes back as a WIP card, with its old id');
+    same(await card('gone').locator('.fk-text').first().innerText(), 'Call Dr J', 'and its title');
+    same(await restore.count(), 0, 'nothing is waiting any more');
+    same((await topic('plan')).formaKeep, undefined, 'the note keeps nothing now');
+    await stable(before, 'restore');
+    await page.keyboard.press('Control+z');
+    same(await topic('gone'), null, 'one undo takes the card away again');
+    same(await board('plan').locator('.fk-restore').count(), 1, 'and it waits again');
+  });
+
+  // Kanban 6b: a Note Box becomes one board in place and folds back, statuses kept, its corner where it was.
+  for (const zoom of [1, 1.5]) await scenario('a Note Box turns into Kanban and back at ' + zoom, async ({ m, page, board, card, cell, cards, convert, topic, drag, view, stable }) => {
+    const text = 'Trip\n- Book flight\n- Pack\n- Visa';
+    // A note's first line is its title; the rest is its plain note.
+    const trip = { id: 'trip', title: 'Trip', formaNote: true, position: { x: 1800, y: 1000 }, notes: { plain: { content: text.slice(5) } } };
+    await m(([items, z]) => { map.addFloating(items); map.look(1800 - 300 / z, 1000 - 250 / z, z); }, [[trip, pin], zoom]);
+    const corner = () => m(() => { const r = document.querySelector('g[data-id="trip"] > rect').getBoundingClientRect(); return { x: r.left, y: r.top }; });
+    const near = (a, b, name) => ok(Math.hypot(a.x - b.x, a.y - b.y) < 1.5, name + ': top-left corner kept (' + JSON.stringify([a, b]) + ')');
+    const mark = page.locator('g[data-id="trip"] [data-forma="note-progress"] text');
+    const at0 = await corner();
+    let before = await view();
+    await convert('note:Trip');
+    same(await board('trip').count(), 1, 'the Note Box is a board');
+    const ids = ((await topic('trip')).children?.attached ?? []).map(t => t.id);
+    same(ids.length, 3, 'one card per list item');
+    same(await cards('trip', 'direct', 'backlog'), ids, 'all in Backlog, in the order of the note');
+    same((await topic('trip')).formaNote, undefined, 'it is no note any more');
+    near(await corner(), at0, 'turn into Kanban');
+    await stable(before, 'turn into Kanban');
+
+    before = await view();
+    await page.keyboard.press('Control+z');
+    same(await board('trip').count(), 0, 'one undo gives the note back');
+    same((await topic('trip')).children?.attached, undefined, 'with no Nodes under it');
+    near(await corner(), at0, 'undo');
+    await page.keyboard.press('Control+y');
+    same(await board('trip').count(), 1, 'redo shows the board again');
+    near(await corner(), at0, 'redo');
+    await stable(before, 'undo and redo');
+
+    await drag(card(ids[0]), cell('trip', 'direct', 'done'));
+    same((await topic(ids[0])).formaTask?.status, 'done', 'a card dragged to Done');
+    // A card move can change the board's height; Back to note keeps the corner the board has now.
+    const at1 = await corner();
+    before = await view();
+    await board('trip').locator('.fk-tonote').click();
+    same(await board('trip').count(), 0, 'Back to note on the board');
+    const note = await topic('trip');
+    same(note.children?.attached, undefined, 'the cards fold into the note');
+    same(note.formaKeep?.progress, { done: 1, total: 3 }, 'which keeps the Progress it had');
+    same(await mark.textContent(), '▦ 1/3', 'and shows it by its corner');
+    near(await corner(), at1, 'back to note');
+    await stable(before, 'back to note');
+
+    await convert('note:Trip');
+    same(await cards('trip', 'direct', 'done'), [ids[0]], 'the same card is Done again, under its own id');
+    same(await cards('trip', 'direct', 'backlog'), ids.slice(1), 'the others in Backlog');
+    same(await mark.count(), 0, 'a board shows no kept Progress');
+    same(await m(() => map.tree()).then(t => t.includes('note:Trip')), false, 'and no note is left beside it');
+    near(await corner(), at1, 'turn into Kanban again');
+    await page.keyboard.press('Control+z');
+    same(await mark.textContent(), '▦ 1/3', 'undo: the note with its mark');
+  });
+
+  for (const zoom of [1, 1.5]) for (const far of [false, true]) {
+    await scenario('viewport ' + zoom + (far ? ' far' : ' near'), async ctx => {
+      const { m, page, card, cell, convert, topic, drag, view, stable } = ctx;
+      // Near: a branch of the central map on screen. Far: a floating map with the central Node off screen.
+      await m(([p, ref, z, far]) => {
+        if (!far) ref.position = { x: -70, y: 330 };
+        map.addFloating([p, ref]);
+        map.look(far ? 1800 - 560 / z : -150, far ? 1000 - 330 / z : -200, z);
+      }, [project, pin, zoom, far]);
+      const scope = far ? 'project' : 'a';
+      const row = far ? 'review' : 'direct';
+      const first = far ? 'read' : 'a1';
+      if (!far) await m(() => map.legacyBoard('a'));
+      await convert(far ? 'Research Project' : 'A');
+      const step = async (name, act, changed) => {
+        const before = await view();
+        await act();
+        ok(await changed(), name + ': the change happened');
+        await stable(before, name);
+        const done = await view();
+        await page.keyboard.press('Control+z');
+        ok(!await changed(), name + ': undone');
+        await stable(done, name + ' undo');
+        await page.keyboard.press('Control+y');
+        ok(await changed(), name + ': redone');
+        await stable(done, name + ' redo');
+      };
+      const count = async () => ((await topic(far ? 'review' : 'a')).children?.attached ?? []).length;
+      const size = await count();
+      await step('add', async () => {
+        await cell(scope, row, 'wip').getByRole('button', { name: /Add card/ }).click();
+        await page.keyboard.insertText('Added\nwith a second line');
+        await page.keyboard.press('Escape');
+      }, async () => await count() === size + 1);
+      await step('edit', async () => {
+        await card(first).dblclick();
+        await page.keyboard.press('Control+End');
+        await page.keyboard.insertText(' and a much longer title that wraps onto more lines of the card');
+        await page.keyboard.press('Escape');
+      }, async () => (await topic(first)).title.includes('much longer'));
+      await step('status', () => drag(card(first), cell(scope, row, 'done')),
+        async () => (await topic(first)).formaTask?.status === 'done');
+      // A floating board keeps its top-left corner when a card drag changes its height (it did not once).
+      if (far) await step('lane', async () => {
+        const corner = async () => { const r = await page.locator('[data-local-board="project"]').boundingBox(); return [r.x, r.y]; };
+        const home = await corner();
+        await drag(card(first), cell(scope, 'write', 'backlog'));
+        for (const delay of [0, 450]) {
+          if (delay) await page.waitForTimeout(delay);
+          const now = await corner();
+          ok(Math.hypot(now[0] - home[0], now[1] - home[1]) < 1, 'the board corner stays after a card drag at ' + delay + ' (' + home + ' to ' + now + ')');
+        }
+      }, async () => (await topic('write')).children.attached.some(t => t.id === first));
+      await step('delete', async () => {
+        await card(first).click();
+        await page.keyboard.press('Delete');
+      }, async () => await topic(first) === null);
+    });
+  }
+  await scenario('display choices are kept in the file and each is one undo step', async ({ m, page, board, cell, cards, convert, topic, view, stable }) => {
+    await seed(m);
+    await m(t => { map.graft('project', t); }, { id: 'lit', title: 'Papers', formaTask: { kind: 'reference' } });
+    await convert('Research Project');
+    const b = board('project');
+    const button = name => b.getByRole('button', { name, exact: true });
+    const before = await view();
+    same((await topic('project')).formaKanban, { open: true }, 'a board writes only that it is open');
+    await button('Top bar').click();
+    await button('None').click();
+    await button('Hide').click();
+    same((await topic('project')).formaKanban, { open: true, grouping: 'none', style: 'top', hideReference: true }, 'every choice is in the file');
+    await stable(before, 'display choices');
+    await m(() => map.undo());
+    same((await topic('project')).formaKanban.hideReference, undefined, 'one undo takes one choice back');
+    same((await topic('project')).formaKanban.grouping, 'none', 'and no more');
+    await m(() => map.undo());
+    await m(() => map.undo());
+    same((await topic('project')).formaKanban, { open: true }, 'three undos are back to the defaults');
+    await m(() => map.undo());
+    same(await page.locator('[data-local-board]').count(), 0, 'undoing the open step closes the board');
+    await m(() => map.redo());
+    same(await page.locator('[data-local-board]').count(), 1, 'redo opens it again');
+    await button('Top bar').click();
+    await b.getByRole('button', { name: 'Fold Literature Review' }).click();
+    same((await topic('project')).formaKanban.folded, ['review'], 'a folded lane is in the file');
+    await m(() => map.timeOpen());
+    same(await board('project').locator('[data-row="review"] [data-column]').count(), 0, 'and stays folded after a reopen');
+    same(await button('None').getAttribute('aria-pressed'), 'false', 'with Lanes Auto, as it was left');
+  });
+
+  await scenario('lane titles drag to a new order', async ({ m, page, board, convert, topic, children, drag }) => {
+    await seed(m);
+    await convert('Research Project');
+    same(await children('project'), ['Literature Review', 'Writing', 'Contact Dr J'], 'the map order to begin with');
+    const lane = id => board('project').locator('[data-lane-title="' + id + '"]');
+    const box = await lane('review').boundingBox();
+    const to = await lane('write').boundingBox();
+    // Drop on the lower half of Writing: Literature Review goes after it.
+    await page.mouse.move(box.x + 8, box.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 8, to.y + to.height - 4, { steps: 12 });
+    same(await page.locator('.fk-lane-target').count(), 1, 'the row it would go next to is marked');
+    await page.mouse.up();
+    same(await children('project'), ['Writing', 'Literature Review', 'Contact Dr J'], 'the map order follows');
+    same(await page.locator('[data-local-board] [data-row]').evaluateAll(rows => rows.map(r => r.dataset.row)), ['write', 'review', 'direct'], 'and so do the rows');
+    await m(() => map.undo());
+    same(await children('project'), ['Literature Review', 'Writing', 'Contact Dr J'], 'one undo puts it back');
+    await page.mouse.move(box.x + 8, box.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 8, to.y + to.height - 4, { steps: 12 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    same(await children('project'), ['Literature Review', 'Writing', 'Contact Dr J'], 'Escape drops nothing');
+  });
+
+  await scenario('Make lane and Show as card change only the display', async ({ m, page, board, card, cards, convert, topic, children }) => {
+    await seed(m);
+    await convert('Research Project');
+    const tree = async () => JSON.stringify((await topic('project')).children);
+    const names = ['Literature Review', 'Writing', 'Contact Dr J'];
+    const menuTitles = async () => (await m(() => map.menu())).filter(i => i !== '---').map(i => i.title);
+    // A card with no subtasks becomes a lane.
+    await card('contact').click({ button: 'right' });
+    ok((await menuTitles()).includes('Make lane'), 'a card offers Make lane');
+    await m(() => map.pick(['Make lane']));
+    same(await board('project').locator('[data-lane-title="contact"]').count(), 1, 'it is a lane now');
+    same(await children('project'), names, 'the map is not touched');
+    same((await topic('contact')).formaTask, { lane: true }, 'the choice is in the file');
+    // A lane shows as a card, with its subtasks inside.
+    await board('project').locator('[data-lane-title="write"]').click({ button: 'right' });
+    ok((await menuTitles()).includes('Show as card'), 'a lane offers Show as card');
+    await m(() => map.pick(['Show as card']));
+    same(await board('project').locator('[data-lane-title="write"]').count(), 0, 'it is no lane now');
+    same(await card('write').count(), 1, 'but a card in Direct tasks');
+    same((await topic('write')).formaTask, { lane: false }, 'and the file says so');
+    same(await children('project'), names, 'the map is still the same');
+    await m(() => map.timeOpen());
+    same(await board('project').locator('[data-lane-title="contact"]').count(), 1, 'a reopened file keeps both choices');
+    same(await card('write').count(), 1, 'also the card');
+    await board('project').locator('.fk-name').click({ button: 'right' }).catch(() => {});
+    await m(() => map.closeMenu());
+    await card('write').click({ button: 'right' });
+    await m(() => map.pick(['Make lane']));
+    same(await card('write').count(), 0, 'Make lane puts Writing back as a lane');
+    same((await topic('write')).formaTask, undefined, 'and leaves no field behind, since that is the rule');
+  });
+
+  await scenario('card display: fields, compact, folded done subtasks, two-line titles, + always there', async ({ m, page, board, card, cell, cards, convert, topic, view, stable }) => {
+    await seed(m);
+    const long = 'A very long card title that keeps going and going so that it needs far more than two lines in a narrow column of the board';
+    await m(t => { map.graft('project', t); }, { id: 'long', title: long, notes: { plain: { content: 'Some words under the title' } } });
+    await convert('Research Project');
+    const sub = id => page.locator('[data-sub="' + id + '"]');
+    const panel = board('project').locator('.fk-display');
+    const pick = name => panel.getByRole('button', { name, exact: true });
+    const before = await view();
+
+    // Done subtasks fold into one line under their parent. The line is in the file per parent.
+    same(await sub('scopus').count(), 0, 'a done subtask is folded by default');
+    same(await sub('psyc').count(), 1, 'an open subtask stays listed');
+    const fold = card('search').locator('.fk-donefold');
+    same((await fold.innerText()).trim().replace(/^[▸▾]\s*/, ''), '1 done', 'the folded line says how many are done');
+    same(await fold.getAttribute('aria-expanded'), 'false', 'and it is closed');
+    await fold.click();
+    same(await sub('scopus').count(), 1, 'a click on the line lists the done subtasks');
+    same((await topic('project')).formaKanban.doneOpen, ['search'], 'the open line is saved in the file, per parent');
+    await stable(before, 'unfold done');
+    await m(() => map.timeOpen());
+    same(await sub('scopus').count(), 1, 'it stays open after the file is reopened');
+    before.splice(0, before.length, ...await view());
+    await card('search').locator('.fk-donefold').click();
+    same(await sub('scopus').count(), 0, 'a second click folds it again');
+    same((await topic('project')).formaKanban.doneOpen, undefined, 'and the file is back to the default');
+    await sub('psyc').locator('.fk-tick').click();
+    same(await sub('psyc').count(), 0, 'a subtask just ticked moves into the done line');
+    same((await card('search').locator('.fk-donefold').innerText()).trim().replace(/^[▸▾]\s*/, ''), '2 done', 'which counts it');
+    await page.keyboard.press('Control+z');
+    same(await sub('psyc').count(), 1, 'undo brings it back');
+
+    // A title is at most two lines; the whole text is in the hover.
+    const text = card('long').locator('.fk-text').first();
+    const rows = el => Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight));
+    const lines = await text.evaluate(rows);
+    same(lines, 2, 'a long title takes two lines');
+    same(await text.getAttribute('title'), long, 'the hover shows the whole title');
+    same(await board('project').locator('.fk-preview').count() > 0, true, 'the note preview shows by default');
+
+    // The + is on every cell at all times, not only on hover.
+    const adds = await board('project').locator('.fk-add').evaluateAll(els => els.map(el => {
+      const c = getComputedStyle(el);
+      return el.offsetWidth > 20 && el.offsetHeight > 12 && c.display !== 'none' && c.visibility !== 'hidden' && Number(c.opacity) >= 0.4;
+    }));
+    same(adds, adds.map(() => true), 'every cell shows its +');
+    ok(adds.length >= 9, 'there is a + in every cell');
+
+    // Display: which fields a card shows, and compact cards. Each choice is one undo step and is saved.
+    same(await panel.count(), 0, 'the panel is closed until asked for');
+    await board('project').getByRole('button', { name: 'Display', exact: true }).click();
+    same(await panel.count(), 1, 'Display opens the choices');
+    await pick('Note').click();
+    same(await board('project').locator('.fk-preview').count(), 0, 'Note off hides the note preview');
+    same((await topic('project')).formaKanban.hidden, ['note'], 'only what is off is saved');
+    await pick('Progress').click();
+    same(await board('project').locator('.fk-task .fk-progress').count(), 0, 'Progress off hides the 1/2 counts on cards');
+    await pick('Progress').click();
+    await pick('Note').click();
+    same((await topic('project')).formaKanban.hidden, undefined, 'the defaults leave nothing in the file');
+    if (process.env.SMOKE_DISPLAY_SHOT) await page.screenshot({ path: process.env.SMOKE_DISPLAY_SHOT });
+    await pick('Compact').click();
+    if (process.env.SMOKE_DISPLAY_SHOT) await page.screenshot({ path: process.env.SMOKE_DISPLAY_SHOT.replace('.png', '-compact.png') });
+    same((await topic('project')).formaKanban.compact, true, 'Compact is saved');
+    same(await board('project').locator('[data-sub]').count(), 0, 'compact cards have no subtask list');
+    same(await board('project').locator('.fk-preview').count(), 0, 'and no note preview');
+    ok((await board('project').locator('.fk-task .fk-progress').count()) > 0, 'but keep the Progress');
+    const one = await text.evaluate(rows);
+    same(one, 1, 'a compact title takes one line');
+    same(await text.getAttribute('title'), long, 'with the whole title in the hover');
+    await pick('Normal').click();
+    await pick('Show').click();
+    same((await topic('project')).formaKanban.showDone, true, 'Show done subtasks is saved');
+    same(await sub('scopus').count(), 1, 'done subtasks are listed again, in place');
+    same(await card('search').locator('.fk-donefold').count(), 0, 'with no done line');
+    await stable(before, 'display choices');
+  });
+
+  await scenario('arrows and dots sit top left, level with the first line of the text', async ({ m, page, board, convert }) => {
+    await seed(m);
+    const words = 'what are the expenses and incomes that I can make payment for each month';
+    await m(t => { map.graft('project', t); }, { id: 'lanewide', title: 'A lane with a long name that has to wrap over several lines', children: { attached: [
+      { id: 'wide', title: words, children: { attached: [
+        { id: 'wide1', title: words, children: { attached: [{ id: 'wide11', title: 'x' }] } }, { id: 'wide2', title: 'y' },
+      ] } },
+      { id: 'lw1', title: 'z' },
+    ] } });
+    await convert('Research Project');
+    // First line of an element's text, in screen px, and the middle of a control.
+    const probe = (scope, sel, textSel) => page.locator(scope).evaluate((root, [sel, textSel]) => {
+      const control = root.querySelector(sel), text = root.querySelector(textSel);
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const first = range.getClientRects()[0], c = control.getBoundingClientRect(), t = text.getBoundingClientRect();
+      return { middle: (c.top + c.bottom) / 2, top: first.top, bottom: first.bottom, controlRight: c.right, textLeft: t.left };
+    }, [sel, textSel]);
+    const level = (p, label) => {
+      ok(p.middle >= p.top - 1 && p.middle <= p.bottom + 1, label + ': level with the first line (' + JSON.stringify(p) + ')');
+      ok(p.controlRight <= p.textLeft + 1, label + ': before the text, not above it');
+    };
+    level(await probe('[data-task="wide"] > .fk-line', 'button', '.fk-text'), 'card arrow');
+    level(await probe('[data-sub="wide1"] > .fk-line', 'button', '.fk-text'), 'subtask arrow');
+    level(await probe('[data-sub="wide1"] > .fk-line', '.fk-dot', '.fk-text'), 'subtask dot');
+    level(await probe('[data-row="lanewide"] .fk-lane', '.fk-dot', '.fk-lanename'), 'lane dot');
+    const b = board('project');
+    if (process.env.SMOKE_ALIGN_SHOT) await page.screenshot({ path: process.env.SMOKE_ALIGN_SHOT });
+    await b.getByRole('button', { name: 'Top bar', exact: true }).click();
+    level(await probe('[data-row="lanewide"] .fk-lane', '.fk-fold', '.fk-lanename'), 'lane fold arrow, top bar');
+    level(await probe('[data-row="lanewide"] .fk-lane', '.fk-dot', '.fk-lanename'), 'lane dot, top bar');
+    const align = await page.locator('[data-task="wide"] .fk-text').first().evaluate(el => getComputedStyle(el).textAlign);
+    ok(align === 'left' || align === 'start', 'text is left aligned, not justified (' + align + ')');
+  });
+
+  await scenario('drag the corner to resize the whole board', async ({ m, page, board, card, convert, topic, view, stable }) => {
+    await seed(m);
+    await convert('Research Project');
+    const b = board('project');
+    const size = () => b.evaluate(el => [el.offsetWidth, el.offsetHeight, parseFloat(getComputedStyle(el.querySelector('.fk-grid')).gridTemplateColumns.split(' ')[0])]);
+    const [w0, h0, lane0] = await size();
+    const before = await view();
+    same(await b.locator('.fk-resize').count(), 1, 'the board has a handle in its corner');
+    const handle = async () => { await b.hover(); const r = await b.locator('.fk-resize').boundingBox(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+    const zoom = (await b.evaluate(el => el.getBoundingClientRect().width / el.offsetWidth));
+    let h = await handle();
+    await page.mouse.move(h.x, h.y);
+    await page.mouse.down();
+    await page.mouse.move(h.x + 90 * zoom, h.y + 70 * zoom, { steps: 6 });
+    await page.mouse.up();
+    let [w1, h1, lane1] = await size();
+    ok(Math.abs(w1 - (w0 + 90)) <= 2, 'the board is wider by what the mouse moved (' + w0 + ' -> ' + w1 + ')');
+    ok(Math.abs(h1 - (h0 + 70)) <= 2, 'and taller by it (' + h0 + ' -> ' + h1 + ')');
+    ok(lane1 > lane0 + 5 && Math.abs(lane1 / lane0 - w1 / w0) < 0.03, 'the lane column grows in proportion (' + lane0 + ' -> ' + lane1 + ')');
+    same([(await topic('project')).formaKanban.width, (await topic('project')).formaKanban.height], [w1, h1], 'the size is saved in the file');
+    await stable(before, 'board resize');
+    // The click after a drag is an ordinary click, not swallowed by the drag.
+    await card('read').click();
+    same(await m(() => map.selected()), ['Read papers'], 'the first click after a resize selects the card');
+    await m(() => map.undo());
+    same((await size()).slice(0, 2), [w0, h0], 'one undo is back to the automatic size');
+    await m(() => map.redo());
+    same((await size()).slice(0, 2), [w1, h1], 'and redo brings the size back');
+    await m(() => map.timeOpen());
+    same((await size()).slice(0, 2), [w1, h1], 'it stays that size after a reopen');
+    // Smaller than the cards need: width stops at the minimum, height at what the content needs.
+    h = await handle();
+    await page.mouse.move(h.x, h.y);
+    await page.mouse.down();
+    await page.mouse.move(h.x - 1500 * zoom, h.y - 1500 * zoom, { steps: 6 });
+    await page.mouse.up();
+    [w1, h1] = await size();
+    ok(w1 >= 420 && w1 <= 424, 'the board stops at its least width (' + w1 + ')');
+    same((await topic('project')).formaKanban.height, undefined, 'dragged up to its content, the height is automatic again');
+    // Escape puts it back.
+    h = await handle();
+    const keep = await size();
+    await page.mouse.move(h.x, h.y);
+    await page.mouse.down();
+    await page.mouse.move(h.x + 100 * zoom, h.y + 100 * zoom, { steps: 4 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    same(await size(), keep, 'Escape during the drag leaves the size as it was');
+    // A double click on the handle is automatic size.
+    h = await handle();
+    await page.mouse.dblclick(h.x, h.y);
+    same((await topic('project')).formaKanban, { open: true }, 'a double click on the handle is automatic size');
+    same((await size()).slice(0, 2), [w0, h0], 'and the board is as it was at first');
+  });
+
+  await scenario('Lanes All: a new board has a lane for every Node under it', async ({ m, page, board, card, cards, convert, topic, children, view, stable }) => {
+    await seed(m, [1200, 600, 1], { ...project, formaKanban: null });
+    const before = await view();
+    await convert('Research Project');
+    same((await topic('project')).formaKanban, { open: true, grouping: 'all' }, 'a new board is saved with Lanes All');
+    const lanes = () => board('project').locator('[data-row]').evaluateAll(els => els.map(el => el.dataset.row));
+    same(await lanes(), ['review', 'write', 'contact'], 'every Node under the board is a lane, in map order, with no Direct tasks row');
+    same(await board('project').locator('[data-row="contact"] [data-task]').count(), 0, 'a Node with no tasks is an empty lane');
+    same(await board('project').locator('[data-row="contact"] .fk-lanename').innerText(), 'Contact Dr J', 'with its name');
+    same(await cards('project', 'review', 'backlog'), ['read'], 'the cards of a lane are its own tasks');
+    await stable(before, 'lanes all');
+    const b = board('project');
+    const mode = name => b.getByRole('button', { name, exact: true });
+    same(await mode('All').getAttribute('aria-pressed'), 'true', 'All is the chosen Lanes');
+    await mode('Auto').click();
+    same(await lanes(), ['review', 'write', 'direct'], 'Auto: only a Node with tasks is a lane; the others are cards in Direct tasks');
+    same((await topic('project')).formaKanban, { open: true }, 'Auto is the unwritten default');
+    // A board that is closed and opened again keeps its Lanes: Auto stays Auto, it does not become a new board.
+    await b.getByRole('button', { name: 'Mind Map', exact: true }).click();
+    same(await page.locator('[data-local-board]').count(), 0, 'Mind Map closes the board');
+    await convert('Research Project');
+    same(await lanes(), ['review', 'write', 'direct'], 'opened again it is still Auto');
+    await m(() => map.undo());
+    await m(() => map.undo());
+    await m(() => map.undo());
+    same(await lanes(), ['review', 'write', 'contact'], 'undo steps are back to All');
+    await b.locator('[data-row="contact"] .fk-lane').click({ button: 'right' });
+    await m(() => map.pick(['Show as card']));
+    same(await lanes(), ['review', 'write', 'direct'], 'Show as card still works under All');
+    same((await topic('contact')).formaTask, { lane: false }, 'and is the one case that writes the flag');
+  });
+
+  // Drag a card out of the board and let go on the map: a plain floating Node there (owner's answer 2026-12-14).
+  for (const zoom of [1, 1.5]) await scenario('drag a card out to the map at ' + zoom, async ({ m, page, board, card, cell, cards, convert, topic, drag, view, stable }) => {
+    await seed(m, [1800 - 450 / zoom, 1000 - 330 / zoom, zoom]);
+    await convert('Research Project');
+    const box = async () => { const b = await board('project').boundingBox(); return { x: b.x, y: b.y }; };
+    const near = (a, b, name, d = 1.5) => ok(Math.hypot(a.x - b.x, a.y - b.y) < d, name + ' (' + JSON.stringify([a, b]) + ')');
+    const floating = async () => (JSON.parse(await m(() => map.current()))[0].rootTopic.children?.detached ?? []).map(t => t.id);
+    const b0 = await board('project').boundingBox();
+    // Below the board, on the empty map.
+    const spot = { x: Math.max(b0.x, 0) + 80, y: b0.y + b0.height + 70 };
+    const corner = await box();
+
+    // Let go inside the board but on no cell (its title bar): nothing changes.
+    const header = await board('project').locator('.fk-name').boundingBox();
+    await drag(card('criteria'), { x: header.x + 20, y: header.y + header.height / 2 });
+    same(await cards('project', 'review', 'done'), ['criteria'], 'a drop on the title bar changes nothing');
+
+    let before = await view();
+    let outside = null;
+    await drag(card('criteria'), spot, async () => {
+      outside = await page.locator('.fk-ghost.fk-ghost-out').count();
+      await page.mouse.up();
+    });
+    same(outside, 1, 'over the map the carried card shows it will become a Node');
+    same(await card('criteria').count(), 0, 'the card leaves the board');
+    ok((await floating()).includes('criteria'), 'it is a floating Node of the map');
+    same((await topic('criteria')).formaTask?.status, 'done', 'with its status');
+    same((await topic('criteria')).title, 'Define criteria', 'and its title');
+    const r = await m(() => map.rect('Define criteria'));
+    near({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }, spot, 'centred where it was let go', 2);
+    same(await m(() => map.selected()), ['Define criteria'], 'and selected');
+    near(await box(), corner, 'the board keeps its top-left corner');
+    await stable(before, 'drag out');
+
+    before = await view();
+    await page.keyboard.press('Control+z');
+    same(await cards('project', 'review', 'done'), ['criteria'], 'one undo puts the card back');
+    ok(!(await floating()).includes('criteria'), 'and no Node is left on the map');
+    await page.keyboard.press('Control+y');
+    same(await card('criteria').count(), 0, 'redo takes it out again');
+    ok((await floating()).includes('criteria'));
+    await stable(before, 'undo and redo');
+
+    // Let go over an icon that is not the map's own picture (a toolbar button): the card stays.
+    const icon = await m(() => {
+      const b = [...document.querySelectorAll('button[data-icon]')].find(x => x.getBoundingClientRect().width > 0);
+      if (!b) return null;
+      b.insertAdjacentHTML('beforeend', '<svg width="16" height="16" class="smoke-icon"><rect width="16" height="16"/></svg>');
+      const r = b.querySelector('.smoke-icon').getBoundingClientRect();
+      return { x: r.left + 8, y: r.top + 8 };
+    });
+    ok(icon !== null, 'a toolbar button to drop on');
+    if (icon) {
+      const was = await cards('project', 'review', 'backlog');
+      ok(was.includes('read'), 'Read papers is a card in Backlog');
+      await drag(card('read'), icon);
+      same(await cards('project', 'review', 'backlog'), was, 'a drop on a toolbar icon leaves the card on the board');
+    }
+
+    // Let go on a Node of the map: the card becomes its last child, like a map drag.
+    // Define criteria is a Node on the map now, where it was let go.
+    await drag(card('read'), spot);
+    same(await card('read').count(), 0, 'dropped on a Node it leaves the board');
+    same(((await topic('criteria')).children?.attached ?? []).map(t => t.id), ['read'], 'and is that Node\'s last child');
+    same((await topic('read')).position, undefined, 'with no place of its own');
+  });
+
+  // Drag a Node from the map back into a board: it goes where it is let go, its status follows the column.
+  for (const zoom of [1, 1.5]) await scenario('drag a Node into a board at ' + zoom, async ({ m, page, board, card, cell, cards, convert, topic, drag, top, view, stable }) => {
+    // The whole board on screen, its corner near the top left.
+    await seed(m, [1373, 735, zoom]);
+    await convert('Research Project');
+    const box = async () => { const b = await board('project').boundingBox(); return { x: b.x, y: b.y }; };
+    const near = (a, b, name) => ok(Math.hypot(a.x - b.x, a.y - b.y) < 1.5, name + ' (' + JSON.stringify([a, b]) + ')');
+    const floating = async () => (JSON.parse(await m(() => map.current()))[0].rootTopic.children?.detached ?? []).map(t => t.id);
+    const nodeAt = async title => { const r = await m(t => map.rect(t), title); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; };
+    const b0 = await board('project').boundingBox();
+    const spot = { x: b0.x + 80, y: b0.y + b0.height + 40 };
+    // A card taken out to the map first (drag-out), so it is a plain Node there.
+    await drag(card('criteria'), spot);
+    ok((await floating()).includes('criteria'), 'Define criteria is a Node on the map');
+    const corner = await box();
+
+    // Let go on the board's title bar: no cell, nothing changes.
+    const header = await board('project').locator('.fk-name').boundingBox();
+    await drag(await nodeAt('Define criteria'), { x: header.x + 20, y: header.y + header.height / 2 });
+    ok((await floating()).includes('criteria'), 'a drop on the title bar leaves the Node on the map');
+
+    const before = await view();
+    let marked = null;
+    await drag(await nodeAt('Define criteria'), await top(cell('project', 'review', 'wip')), async () => {
+      marked = await cell('project', 'review', 'wip').evaluate(el => el.classList.contains('fk-target'));
+      await page.mouse.up();
+    });
+    same(marked, true, 'the cell under the pointer lights up');
+    ok(!(await floating()).includes('criteria'), 'it leaves the map');
+    same((await cards('project', 'review', 'wip'))[0], 'criteria', 'it is the first card of the cell it was let go on');
+    same((await topic('criteria')).formaTask?.status, 'wip', 'its status is the column\'s');
+    same((await topic('criteria')).position, undefined, 'it has no place of its own');
+    near(await box(), corner, 'the board keeps its top-left corner');
+    await stable(before, 'drag in');
+    await page.keyboard.press('Control+z');
+    ok((await floating()).includes('criteria'), 'one undo puts it back on the map');
+    same(await card('criteria').count(), 0);
+    await page.keyboard.press('Control+y');
+    same((await cards('project', 'review', 'wip'))[0], 'criteria', 'redo puts it in the board again');
+
+  });
+
+  // Drop a Note Box into a board cell: its text is read as a tree into one card (owner's answer 2026-12-14).
+  for (const zoom of [1, 1.5]) await scenario('drop a Note Box into a board at ' + zoom, async ({ m, page, board, card, cell, cards, convert, topic, drag, top, view, stable }) => {
+    await seed(m, [1373, 735, zoom]);
+    await convert('Research Project');
+    const b0 = await board('project').boundingBox();
+    const spot = { x: b0.x + 120, y: b0.y + b0.height + 50 };
+    const world = await m(([x, y]) => {
+      const r = document.querySelector('svg').getBoundingClientRect(), v = map.viewport();
+      return { x: (x - r.left - v.tx) / v.scale, y: (y - r.top - v.ty) / v.scale };
+    }, [spot.x, spot.y]);
+    await m(([p]) => map.addFloating([{ id: 'memo', title: 'Trip', formaNote: true, position: p, notes: { plain: { content: '- Book flight\n- Pack' } } }]), [world]);
+    same(await m(() => map.tree()).then(t => t.includes('note:Trip/- Book flight/- Pack')), true, 'a note box on the map');
+    const corner = await board('project').boundingBox();
+    const before = await view();
+    let marked = null;
+    await page.mouse.move(spot.x, spot.y);
+    const grip = await m(() => map.point('note:Trip', 'grip'));
+    await drag(grip, await top(cell('project', 'review', 'wip')), async () => {
+      marked = await cell('project', 'review', 'wip').evaluate(el => el.classList.contains('fk-target'));
+      await page.mouse.up();
+    });
+    same(marked, true, 'the cell lights up for a note box too');
+    same((await cards('project', 'review', 'wip'))[0], 'memo', 'it is one card where it was let go');
+    const t = await topic('memo');
+    same(t.title, 'Trip', 'titled by its first line');
+    same((t.children?.attached ?? []).map(c => c.title), ['Book flight', 'Pack'], 'with the lines under it as subtasks');
+    same(t.formaNote, undefined, 'no note box any more');
+    const after = await board('project').boundingBox();
+    ok(Math.hypot(after.x - corner.x, after.y - corner.y) < 1.5, 'the board keeps its top-left corner');
+    await stable(before, 'note box in');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.tree()).then(t => t.includes('note:Trip/- Book flight/- Pack')), true, 'one undo gives the note box back');
+    same(await card('memo').count(), 0);
+    await page.keyboard.press('Control+y');
+    same((await cards('project', 'review', 'wip'))[0], 'memo', 'redo makes it the card again');
+  });
+
+  await scenario('subtasks as cards: Display, column, order and row', async ({ m, page, board, card, cell, cards, convert, topic, saved, children, drag, top, view, stable }) => {
+    await seed(m, [1200, 600, 1], { ...project, formaKanban: null });
+    const before = await view();
+    await convert('Research Project');
+    const b = board('project');
+    await b.getByRole('button', { name: 'Display', exact: true }).click();
+    await b.locator('.fk-display').getByRole('button', { name: 'Cards', exact: true }).click();
+    same((await topic('project')).formaKanban, { open: true, grouping: 'all', subtasks: 'cards' }, 'Cards is saved in the file');
+    same(await cards('project', 'review', 'backlog'), ['psyc', 'read'], 'a subtask is a card of its own, after its parent in tree order');
+    same(await cards('project', 'review', 'wip'), ['search'], 'the parent card stays, with its rolled status');
+    same(await cards('project', 'review', 'done'), ['scopus', 'criteria'], 'a Done subtask is in Done');
+    same(await b.locator('.fk-heads .fk-count').allInnerTexts(), ['3', '1', '2'], 'the column numbers count the cards drawn');
+    same(await card('psyc').locator('.fk-path').innerText(), '↳ Search papers', 'a subtask card says what it belongs to');
+    same(await card('psyc').locator('.fk-path').getAttribute('title'), 'Search papers', 'with the whole path on hover');
+    same(await card('search').locator('.fk-sub').count(), 0, 'the parent card no longer lists its subtasks');
+    same(await b.locator('.fk-display').getByRole('button', { name: 'Subtasks', exact: true }).count(), 0, 'no On cards Subtasks switch while they are cards');
+    await stable(before, 'subtasks as cards');
+
+    const order = await children('search');
+    await drag(card('psyc'), cell('project', 'review', 'done').getByRole('button', { name: /Add card/ }));
+    same((await topic('psyc')).formaTask.status, 'done', 'a drop on another column sets the subtask status');
+    same((await cards('project', 'review', 'done')).sort(), ['criteria', 'psyc', 'scopus', 'search'], 'the parent is Done too, all its tasks are');
+    same(await children('search'), order, 'the tree order is untouched');
+    same(await m(() => map.selected()), ['PsycINFO'], 'the dropped card is selected');
+    await drag(card('psyc'), await top(card('scopus')));
+    const done = await cards('project', 'review', 'done');
+    ok(done.indexOf('psyc') < done.indexOf('scopus'), 'a drop above a card places it before that card');
+    same(await children('search'), order, 'reordering changes no Node position');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    same((await topic('psyc')).formaTask, undefined, 'two undos bring the subtask back to Backlog');
+    same(await cards('project', 'review', 'wip'), ['search'], 'and its parent to WIP');
+
+    const start = await m(() => map.current());
+    await drag(card('psyc'), cell('project', 'write', 'wip'));
+    same(await children('write'), ['Draft', 'PsycINFO'], 'a subtask card dropped on another row moves under that row Node');
+    same(await children('search'), ['Scopus'], 'and leaves its parent');
+    same(await cards('project', 'write', 'wip'), ['psyc'], 'it takes the column it was dropped on');
+    same((await saved('write')).children.attached.map(t => t.id), ['draft', 'psyc'], 'the move is saved');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo moves it back');
+    await page.keyboard.press('Control+y');
+    await drag(card('scopus'), cell('project', 'write', 'done'));
+    same(await children('search'), [], 'a parent that lost its last task has none left');
+    same((await cards('project', 'review', 'done')).includes('search'), true, 'and stays in the column it showed');
+    same((await topic('search')).formaTask?.status, 'done', 'with that status as its own');
+    same(await cards('project', 'write', 'done'), ['scopus'], 'the second subtask lands in its column');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'two undos bring everything back');
+    await b.getByRole('button', { name: 'Auto', exact: true }).click();
+    const auto = await m(() => map.current());
+    await drag(card('psyc'), cell('project', 'direct', 'backlog'));
+    same(await children('project'), ['Literature Review', 'Writing', 'Contact Dr J', 'PsycINFO'], 'a subtask card can go to Direct tasks');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), auto, 'one undo');
+    await b.getByRole('button', { name: 'All', exact: true }).click();
+    same((await topic('project')).formaKanban, { open: true, grouping: 'all', subtasks: 'cards' }, 'Lanes All again');
+    await drag(card('psyc'), cell('project', 'write', 'done'), () => page.keyboard.press('Escape'));
+    await page.mouse.up();
+    same(await m(() => map.current()), start, 'Escape cancels a drag');
+    await stable(before, 'after the drags');
+
+    await m(() => map.timeOpen());
+    same(await cards('project', 'review', 'backlog'), ['psyc', 'read'], 'Cards stay after the file is opened again');
+    await b.getByRole('button', { name: 'Display', exact: true }).click();
+    await b.getByRole('button', { name: 'Inside', exact: true }).click();
+    same((await topic('project')).formaKanban, { open: true, grouping: 'all' }, 'Inside is the unwritten default');
+    same(await card('psyc').count(), 0, 'Inside: a subtask is no card');
+    same(await card('search').locator('.fk-sub').count() > 0, true, 'Inside: it is listed in its card');
+  });
+
+  await part('phone draws a saved board as the map', async () => {
+    const ctx = await open(true);
+    const { page, m } = ctx;
+    page.setDefaultTimeout(2500);
+    await m(t => { map.addFloating([t]); map.look(1200, 600, 1); }, { ...project, formaKanban: { open: true, style: 'top' } });
+    same(await page.locator('[data-local-board]').count(), 0, 'a phone draws no in-place board');
+    same(await page.locator('g[data-id="review"]').count(), 1, 'it draws the map');
+    const kept = JSON.parse(await m(() => map.current()))[0].rootTopic.children.detached.find(t => t.id === 'project');
+    same(kept.formaKanban, { open: true, style: 'top' }, 'and the board settings stay in the file');
+  });
+}

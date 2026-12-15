@@ -1,0 +1,72 @@
+// What a space object is (refactor R8, docs/design/code-architecture.md, docs/design/planner-views.md section 2): a Node
+// of the map that is drawn as something other than a title, such as a note box, an in-place board or a Sprint box.
+// Each kind is registered once, by the topic field that makes a Node that kind (K1), with one of two placements (K2),
+// and may take Nodes dragged onto it (K3). The drawing (space/render.ts), the pointers (space/gestures.ts) and the Node
+// drag (space/nodedrag.ts) ask the registry (registry.ts); they never ask which kind a Node is.
+//
+// A kind lives where its DOM lives (mapview/localboards.ts, mapview/sprintboxes.ts, space/objects/notes.ts): this file
+// is types only, so a later kind (a week plan, a Gantt) plugs in without a change to the view, the drawing or the gestures.
+
+import type { RawTopic } from '../../xmind';
+import type { Box, BranchPanels } from '../../layout';
+
+/**
+ * K2, where an object sits.
+ * - 'in-place': drawn instead of a Node's subtree, where the tree puts that Node; it moves with the tree (an in-place board).
+ * - 'floating': a Node of its own off the tree, placed by its stored position and never moved by the layout (a Sprint
+ *   box keeps its top-left corner; a note box keeps the centre of its anchor size, layout.ts cornerOf).
+ */
+export type Placement = 'in-place' | 'floating';
+
+/**
+ * One kind of space object. Only [kind], [field], [placement], [draws] and [draw] are needed; the rest is asked only
+ * of the kinds that have it.
+ */
+export interface SpaceObject<Drop extends object = object> {
+  /** Its name, for tests and debugging ('note', 'board', 'sprint'). */
+  readonly kind: string;
+  /** K1: the topic field that makes a Node this kind (NOTE_FLAG, KANBAN_KEY, SPRINT_BOX_KEY). One kind per field. */
+  readonly field: string;
+  readonly placement: Placement;
+
+  /** Does this kind draw box [b], as laid out now? */
+  draws(b: Box): boolean;
+  /** Draws box [b] into its group [g]; [rect] is the box's outline, already in [g]. */
+  draw(g: SVGGElement, rect: SVGRectElement, b: Box, selected: boolean): void;
+
+  /**
+   * The Nodes this kind draws instead of their subtree, measured, for the layout; undefined when it draws none now.
+   * Called once at the start of every layout: what it measured is what [draw] shows.
+   */
+  panels?(): BranchPanels | undefined;
+  /**
+   * Does a main-button press at [target] belong to the object's own controls (a card, a button, its corner)? The map then
+   * leaves the press alone. [ctrl]: the Ctrl key is down.
+   */
+  ownsPress?(target: EventTarget | null, ctrl: boolean): boolean;
+  /**
+   * A finger pressed on content of the object that is not a control (a card of a phone's list): the action a tap that
+   * lifts there runs, or null. Asked at the press (the pointer is taken after it). The map then does nothing else with
+   * the tap, and still pans when the finger moves.
+   */
+  tapAt?(target: EventTarget | null): (() => void) | null;
+  /** Is Node [id] drawn as this kind, so that it moves only with others of its kind and never goes into a branch? */
+  alone?(id: string): boolean;
+  /** Escape: a drag inside the object stops. True when one was running (the key is then used up). */
+  cancelDrag?(): boolean;
+  /** A new file, or none: whatever the object kept for this session goes. */
+  reset?(): void;
+  /** The ids of [ids] that are still shown; one hidden inside an object becomes what shows it. */
+  visibleSelection?(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[];
+  /** Explicit navigation to Node [id]: opens what hides it. True when the layout changes. */
+  reveal?(root: RawTopic, id: string): boolean;
+  /** Opens the editor over Node [id] when this kind draws it inside (a card). False when it does not. */
+  edit?(id: string): boolean;
+
+  // K3: Nodes dragged onto the object. While the drag runs, [dropAt] says what the Nodes would land in at window point
+  // (x, y) (null: over the object, but nothing takes them there; undefined: not over the object) and marks it; [endDrop]
+  // takes the marks away; [dropIn] lets go there and writes the change as one ViewHost.change.
+  dropAt?(ids: string[], x: number, y: number): Drop | null | undefined;
+  endDrop?(): void;
+  dropIn?(ids: string[], to: Drop): void;
+}

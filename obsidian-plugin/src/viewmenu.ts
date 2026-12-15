@@ -1,0 +1,139 @@
+// Menu items and rendering shared by presentation modes. Pass ViewHost.send to drawMenu.
+import type { Menu } from 'obsidian';
+import { RawTopic, findTopic } from './xmind';
+import { isNoteAt, noteActions } from './note';
+import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
+import { displayOf } from './board/display';
+import { parentOf } from './edit';
+import { PRIORITIES, priorityOf } from './board/priority';
+import type { Command, MenuEntry } from './viewhost';
+import { isSprintBox } from './sprintboxkey';
+
+export const CUT: MenuEntry = { title: 'Cut', icon: 'scissors', cmd: { do: 'cut' } };
+export const COPY: MenuEntry = { title: 'Copy', icon: 'copy', cmd: { do: 'copy' } };
+export const DUPLICATE: MenuEntry = { title: 'Duplicate', icon: 'copy-plus', cmd: { do: 'duplicate' } };
+export const DELETE: MenuEntry = { title: 'Delete', icon: 'trash-2', cmd: { do: 'delete' } };
+export const COPY_LINK: MenuEntry = { title: 'Copy link', icon: 'link', cmd: { do: 'copy-link' } };
+export const COPY_OUTLINE: MenuEntry = { title: 'Copy as outline', icon: 'list-ordered', cmd: { do: 'copy-outline' } };
+
+/**
+ * Can topic [t] take a status? Not the central topic, a note box, a Reference Node (it has none), or anything under
+ * reference material. A topic with children takes a status by hand (its manual status); Auto sets it back.
+ */
+export function takesStatus(root: RawTopic, t: RawTopic | null): t is RawTopic {
+  return canMarkReference(root, t) && !isReference(t);
+}
+
+/** Can topic [t] be marked as reference material, or turned back? Not the central topic, a note box, a Sprint box, or anything under reference material. */
+export function canMarkReference(root: RawTopic, t: RawTopic | null): t is RawTopic {
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !underReference(root, t.id);
+}
+
+/**
+ * Status ▸ Backlog, WIP, Done for the selected topics [ids] that can have one (see takesStatus), and Auto for
+ * those with child tasks; null when none can. A status is ticked when every one of them shows it.
+ */
+export function statusMenu(root: RawTopic, ids: string[]): MenuEntry | null {
+  const ts = ids.map((id) => findTopic(root, id)).filter((t): t is RawTopic => takesStatus(root, t));
+  if (ts.length === 0) return null;
+  const sub: MenuEntry[] = STATUSES.map((status) => ({ title: STATUS_TITLES[status], checked: ts.every((t) => rolledStatus(t) === status), cmd: { do: 'status', status } }));
+  if (ts.some((t) => !isLeafTask(t))) {
+    sub.push('-', { title: 'Auto', checked: ts.every((t) => isLeafTask(t) || manualOf(t) === null), cmd: { do: 'auto' } });
+  }
+  return { title: 'Status', icon: 'circle-dot', sub };
+}
+
+/** Reference: one tick item for the selected topics [ids]; ticked when all of them are reference material. */
+export function referenceItem(root: RawTopic, ids: string[]): MenuEntry | null {
+  const ts = ids.map((id) => findTopic(root, id)).filter((t): t is RawTopic => canMarkReference(root, t));
+  if (ts.length === 0) return null;
+  const on = ts.every((t) => isReference(t));
+  return { title: 'Reference', icon: 'bookmark', checked: on, cmd: { do: 'reference', on: !on } };
+}
+
+/** Can [t] show as a lane or a card? It sits directly under a board that has lanes on, and is no Reference. */
+export function canSetLane(root: RawTopic, t: RawTopic | null): t is RawTopic {
+  if (!t || isReference(t)) return false;
+  const at = parentOf(root, t.id);
+  if (at?.list !== 'attached') return false;
+  const board = displayOf(at.parent);
+  return board.open && board.grouping !== 'none' && !underReference(root, t.id) && canBeBoard(root, at.parent);
+}
+
+/** Does the board [t] sits under make every Node a lane (Lanes All)? */
+export function laneRuleAll(root: RawTopic, t: RawTopic): boolean {
+  const at = parentOf(root, t.id);
+  return !!at && at.list === 'attached' && displayOf(at.parent).grouping === 'all';
+}
+
+/** Make lane / Show as card, for one Node directly under a board with lanes. Display only: the map is not touched. */
+export function laneItem(root: RawTopic, ids: string[]): MenuEntry | null {
+  if (ids.length !== 1) return null;
+  const t = findTopic(root, ids[0]);
+  if (!canSetLane(root, t)) return null;
+  const lane = isLane(t, laneRuleAll(root, t));
+  return { title: lane ? 'Show as card' : 'Make lane', icon: lane ? 'square' : 'rows-3', cmd: { do: 'lane', on: !lane } };
+}
+
+/** Right-click on a lane title of a board: the lane Node's own status (with Auto), Reference mark and Show as card. */
+export function laneMenu(root: RawTopic, ids: string[]): MenuEntry[] {
+  return [statusMenu(root, ids), referenceItem(root, ids), laneItem(root, ids)].filter((x): x is MenuEntry => !!x);
+}
+
+/** Can topic [t] take a priority? Any but the central topic, a note box and a Sprint box. */
+export function takesPriority(root: RawTopic, t: RawTopic | null): t is RawTopic {
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t);
+}
+
+/**
+ * Priority ▸ 1, 2, 3, No priority for the selected topics [ids] that can have one (any but the central topic and note
+ * boxes); null when none can. An item is ticked when every one of them has it.
+ */
+export function priorityMenu(root: RawTopic, ids: string[]): MenuEntry | null {
+  const ts = ids.map((id) => findTopic(root, id)).filter((t): t is RawTopic => takesPriority(root, t));
+  if (ts.length === 0) return null;
+  return {
+    title: 'Priority', icon: 'flag',
+    sub: [
+      ...PRIORITIES.map((priority): MenuEntry => ({ title: `Priority ${priority}`, checked: ts.every((t) => priorityOf(t) === priority), cmd: { do: 'priority', priority } })),
+      { title: 'No priority', checked: ts.every((t) => priorityOf(t) === 0), cmd: { do: 'priority', priority: 0 } },
+    ],
+  };
+}
+
+/** The smart paste actions for topic [id] (src/note/), then Copy as outline: in both topic menus. */
+export function noteItems(root: RawTopic, id: string): MenuEntry[] {
+  return [
+    ...noteActions(root, id).map((a): MenuEntry => ({ title: a.title, icon: a.icon, cmd: { do: 'note', key: a.key, id } })),
+    COPY_OUTLINE,
+    COPY_LINK,
+  ];
+}
+
+/** Fills Obsidian menu [m] with [entries]; a picked item runs [run] with its command. */
+export function drawMenu(m: Menu, entries: MenuEntry[], run: (c: Command) => void): void {
+  for (const e of entries) {
+    if (e === '-') { m.addSeparator(); continue; }
+    if ('sub' in e) {
+      m.addItem((i) => {
+        i.setTitle(e.title);
+        if (e.icon) i.setIcon(e.icon);
+        // setSubmenu is in current Obsidian but not in these type definitions.
+        const withSub = i as unknown as { setSubmenu?: () => Menu };
+        if (withSub.setSubmenu) drawMenu(withSub.setSubmenu(), e.sub, run);
+        else {
+          // Older Obsidian: the submenu's items follow, indented, under a greyed title.
+          i.setDisabled(true);
+          for (const s of e.sub) if (s !== '-' && !('sub' in s)) m.addItem((x) => x.setTitle(`  ${s.title}`).onClick(() => run(s.cmd)));
+        }
+      });
+      continue;
+    }
+    m.addItem((i) => {
+      i.setTitle(e.title);
+      if (e.icon) i.setIcon(e.icon);
+      if (e.checked !== undefined) i.setChecked(e.checked);
+      i.onClick(() => run(e.cmd));
+    });
+  }
+}

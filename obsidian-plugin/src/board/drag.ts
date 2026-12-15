@@ -1,0 +1,198 @@
+import type { Status } from './model';
+
+export interface Destination { lane: string; status: Status; before: string | null }
+
+/** How one kind of board names its parts, so the file Board and a board inside the map share the gesture. */
+export interface DragMarks {
+  /** Data attributes holding a card's topic id and its row's id. */
+  card: string;
+  row: string;
+  /** Class prefix of the preview and of the marks on the source, the target cell and the card after the slot. */
+  prefix: string;
+  /** Inside a card: its title, shown in the preview. */
+  title: string;
+  /** Inside a cell: the control below the last card. */
+  add: string;
+  /** Cards keep the order they are dropped in; false: the board sorts them itself, so a drop marks no slot. */
+  ordered?: boolean;
+  /** Scroll the pane while the pointer is near its edge. */
+  edgeScroll: boolean;
+  /** The cell a drop over [hit] goes to, or null when [source] cannot go there. Every cell is open by default. */
+  cell?(source: HTMLElement, hit: HTMLElement): HTMLElement | null;
+  /** A drag ended, dropped or not. The click that follows belongs to it. */
+  ended?(): void;
+  /**
+   * A card let go on no cell over [hit], at client point ([x], [y]): true when it leaves the board there (the map
+   * around an in-place board). While that holds the preview wears the "-ghost-out" mark; on release [out] is called.
+   */
+  outside?(hit: Element, x: number, y: number): boolean;
+  out?(id: string, x: number, y: number): void;
+  /**
+   * A card over no cell of its board, at client point ([x], [y]): true when something there takes card [id] without
+   * moving it (a Sprint box pins it), which marks the spot itself. Asked on every move, so it clears its old marks. On
+   * release there [take] is called, not [out].
+   */
+  takes?(id: string, x: number, y: number): boolean;
+  take?(id: string, x: number, y: number): void;
+}
+
+interface Press {
+  id: number;
+  card: HTMLElement | null;
+  x: number; y: number;
+  left: number; top: number;
+}
+
+/** Mouse gestures stay in the scroll pane. Only a valid drop reaches the document. */
+export class BoardDrag {
+  private press?: Press;
+  private ghost?: HTMLElement;
+  private frame = 0;
+  private x = 0;
+  private y = 0;
+
+  constructor(private pane: HTMLElement, private drop: (id: string, to: Destination) => void, private marks: DragMarks) {
+    pane.addEventListener('pointermove', e => this.move(e));
+    pane.addEventListener('pointerup', e => {
+      const p = this.press;
+      if (!p || p.id !== e.pointerId) return;
+      const dest = this.ghost && this.target(e.clientX, e.clientY);
+      const taken = !!this.ghost && this.taken(e.clientX, e.clientY, !dest);
+      const leaves = !!this.ghost && !dest && !taken && this.leaves(e.clientX, e.clientY);
+      this.cancel();
+      const id = p.card?.dataset[this.marks.card];
+      if (id && dest) this.drop(id, dest);
+      else if (id && taken) this.marks.take?.(id, e.clientX, e.clientY);
+      else if (id && leaves) this.marks.out?.(id, e.clientX, e.clientY);
+    });
+    for (const name of ['pointercancel', 'lostpointercapture'] as const) {
+      pane.addEventListener(name, e => { if (this.press?.id === e.pointerId) this.cancel(); });
+    }
+  }
+
+  start(e: PointerEvent, card: HTMLElement | null): void {
+    if (this.press || (card ? e.button !== 0 : e.button !== 2)) return;
+    this.press = { id: e.pointerId, card, x: e.clientX, y: e.clientY,
+      left: this.pane.scrollLeft, top: this.pane.scrollTop };
+    // Capture on the card so two ordinary clicks can still become a double-click.
+    (card ?? this.pane).setPointerCapture(e.pointerId);
+  }
+
+  /** True while a card is being carried, not for a press that has not moved yet. */
+  get dragging(): boolean { return !!this.ghost; }
+
+  cancel(): void {
+    const p = this.press;
+    this.press = undefined;
+    if (!p) return;
+    const owner = p.card ?? this.pane;
+    if (owner.hasPointerCapture(p.id)) owner.releasePointerCapture(p.id);
+    p.card?.classList.remove(this.marks.prefix + '-dragging');
+    if (this.ghost) this.marks.ended?.();
+    this.ghost?.remove();
+    this.ghost = undefined;
+    cancelAnimationFrame(this.frame);
+    this.clearTarget();
+  }
+
+  private move(e: PointerEvent): void {
+    const p = this.press;
+    if (!p || p.id !== e.pointerId) return;
+    this.x = e.clientX;
+    this.y = e.clientY;
+    const dx = this.x - p.x, dy = this.y - p.y;
+    if (!p.card) {
+      this.pane.scrollTo(p.left - dx, p.top - dy);
+      return;
+    }
+    if (!this.ghost) {
+      if (Math.hypot(dx, dy) < 5) return;
+      const ghost = this.pane.ownerDocument.createElement('div');
+      ghost.className = this.marks.prefix + '-ghost';
+      ghost.textContent = p.card.querySelector(this.marks.title)?.textContent ?? '';
+      this.ghost = this.pane.appendChild(ghost);
+      p.card.classList.add(this.marks.prefix + '-dragging');
+      if (this.marks.edgeScroll) this.frame = requestAnimationFrame(() => this.scroll());
+    }
+    this.ghost.style.transform = 'translate(' + (this.x + 12) + 'px,' + (this.y + 12) + 'px)';
+    const dest = this.target(this.x, this.y);
+    const taken = this.taken(this.x, this.y, !dest);
+    this.ghost.classList.toggle(this.marks.prefix + '-ghost-out', !dest && !taken && this.leaves(this.x, this.y));
+  }
+
+  /**
+   * Would something off the board take the carried card at ([x], [y])? Asked over a cell too ([free] false), so the
+   * old marks go; only off the cells ([free]) does it count.
+   */
+  private taken(x: number, y: number, free: boolean): boolean {
+    const id = this.press?.card?.dataset[this.marks.card];
+    return !!this.marks.takes && !!id && this.marks.takes(id, x, y) && free;
+  }
+
+  private scroll(): void {
+    if (!this.ghost) return;
+    const r = this.pane.getBoundingClientRect();
+    const step = (x: number, a: number, b: number) => x < a + 35 ? -10 : x > b - 35 ? 10 : 0;
+    const dx = step(this.x, r.left, r.right), dy = step(this.y, r.top, r.bottom);
+    if (dx || dy) {
+      this.pane.scrollBy(dx, dy);
+      this.target(this.x, this.y);
+    }
+    this.frame = requestAnimationFrame(() => this.scroll());
+  }
+
+  /** Would a card let go at ([x], [y]), on no cell, leave its board? */
+  private leaves(x: number, y: number): boolean {
+    if (!this.marks.outside) return false;
+    const hit = this.pane.ownerDocument.elementFromPoint(x, y);
+    return !!hit && this.pane.contains(hit) && this.marks.outside(hit, x, y);
+  }
+
+  private clearTarget(): void {
+    clearCells(this.pane, this.marks.prefix);
+  }
+
+  private target(x: number, y: number): Destination | null {
+    this.clearTarget();
+    const hit = this.pane.ownerDocument.elementFromPoint(x, y);
+    if (!hit || !this.pane.contains(hit)) return null;
+    const { card, row } = this.marks;
+    const header = hit.closest<HTMLElement>('[data-header]')?.dataset.header;
+    const source = this.press!.card!;
+    const under = header
+      ? source.closest('[data-' + row + ']')?.querySelector<HTMLElement>('[data-column="' + header + '"]')
+      : hit.closest<HTMLElement>('[data-column]');
+    const cell = under && this.marks.cell ? this.marks.cell(source, under) : under;
+    if (!cell) return null;
+    // Over a column title the card goes first in that column.
+    const before = markCell(cell, header ? -Infinity : y, this.marks, source.dataset[card]);
+    return { lane: cell.closest<HTMLElement>('[data-' + row + ']')!.dataset[row]!,
+      status: cell.dataset.column as Status, before };
+  }
+}
+
+/**
+ * Marks [cell] as where a drop at client height [y] lands, and the card the drop goes before (or the cell's add
+ * control, for the end); returns that card's id, or null for the end. Cells that sort their cards themselves
+ * ([ordered] false) only light up, and the answer is null. [skip] is the carried card's id, compared by id
+ * because a redraw during the drag replaces its element. A card drag, a map Node dragged into a board and anything
+ * dragged onto a Sprint box mark cells alike. Clear the marks with [clearCells].
+ */
+export function markCell(cell: HTMLElement, y: number, marks: Pick<DragMarks, 'card' | 'prefix' | 'add' | 'ordered'>, skip?: string): string | null {
+  const { card, prefix } = marks;
+  cell.classList.add(prefix + '-target');
+  if (marks.ordered === false) return null;
+  const before = Array.from(cell.querySelectorAll<HTMLElement>('[data-' + card + ']')).find(el => {
+    if (skip !== undefined && el.dataset[card] === skip) return false;
+    const r = el.getBoundingClientRect();
+    return y < r.top + r.height / 2;
+  });
+  (before ?? cell.querySelector(marks.add))?.classList.add(prefix + '-before');
+  return before?.dataset[card] ?? null;
+}
+
+/** The marks [markCell] left inside [scope] (selector [within] narrows it), gone. */
+export function clearCells(scope: Element, prefix: string, within = ''): void {
+  const target = prefix + '-target', before = prefix + '-before';
+  scope.querySelectorAll(within + ' .' + target + ',' + within + ' .' + before).forEach(el => el.classList.remove(target, before));
+}

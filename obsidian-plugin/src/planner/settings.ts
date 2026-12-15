@@ -1,0 +1,316 @@
+// Daywheel Settings tab: rules line, category names and colours, the AM/PM vs Sun/Moon split, and the
+// templates grouped into week plans (drag to reorder or move between plans).
+
+import { App, Menu, Plugin, PluginSettingTab, Setting, setIcon } from 'obsidian';
+import { Brush, palette, paintBox } from './editors';
+import { CATEGORY_COLOR, CATEGORY_NAME, CategoryStyle, emptyStroke, GOOGLE_COLOURS, PALETTE, SHORT_PALETTE, colourOf, shown } from './colours';
+import { halfIcon } from './icons';
+import { hh } from './svg';
+import { mapFiles } from '../obsidian/capture';
+import { Split } from './clock';
+import { PlannerHost } from './app';
+import { CATEGORIES, Category, EMPTY_TEMPLATE, NamedTemplate, Weeks, usableIn } from './model';
+
+/** What the Settings tab needs from the plugin. */
+export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'plannerRules' | 'plannerDebug' | 'plannerTemplates' | 'plannerFolder' | 'savePlanner'> {
+  /** Quick capture's master map (vault path; '' = not picked yet), and saving it. */
+  captureMap: string;
+  saveCaptureMap(path: string): Promise<void>;
+  plannerWeeks: Weeks;
+  savePlannerTemplates(ts: NamedTemplate[], weeks?: Weeks, folder?: string): Promise<void>;
+  savePlannerCategory(c: Category, style: CategoryStyle): Promise<void>;
+}
+
+export class PlannerSettings extends PluginSettingTab {
+  constructor(app: App, private plugin: Plugin & SettingsHost) { super(app, plugin); }
+
+  /** Redraw if the settings page is showing (e.g. the split changed in the planner). */
+  refresh(): void { if (this.containerEl.isShown()) this.display(); }
+
+  /** Which template has its Quarter editor open, if any. */
+  private open: number | null = null;
+  /** The Quarter editor's brush, like the clock's: a colour or the eraser; it stays picked. */
+  private brush: Brush = CATEGORIES[0];
+  /** Which category has its colours open, if any. */
+  private openCat: Category | null = null;
+  private openFolders = new Set<string>();
+  private seenPlans = false; // the plan in use starts open
+  /** True just after a drag, so the tap that ends it does nothing else. */
+  private dragged = false;
+
+  /**
+   * Pressing the ⠿ handle lifts a template row; dragging shows where it lands:
+   * before another row, or at the end of a plan card (closed ones too). Drop calls `drop(folder, beforeId)`.
+   */
+  private dragRow(row: HTMLElement, grip: HTMLElement, t: NamedTemplate, drop: (folder: string, before: string | null) => void): void {
+    grip.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      let ghost: HTMLElement | null = null, target: { folder: string; before: string | null } | null = null;
+      const marks = () => document.querySelectorAll('.pl-drop-before, .pl-drop-into').forEach((m) => m.removeClass('pl-drop-before', 'pl-drop-into'));
+      const noScroll = (ev: TouchEvent) => { if (ghost) ev.preventDefault(); };
+      const timer = window.setTimeout(() => {
+        ghost = row.cloneNode(true) as HTMLElement;
+        ghost.addClass('pl-drag-ghost');
+        ghost.style.width = `${row.offsetWidth}px`;
+        document.body.appendChild(ghost);
+        row.addClass('is-lifted');
+        move(e);
+        navigator.vibrate?.(15);
+      }, 0); // the handle lifts at once
+      const move = (ev: PointerEvent) => {
+        if (!ghost) return;
+        ghost.style.left = `${ev.clientX - 20}px`;
+        ghost.style.top = `${ev.clientY - 20}px`;
+        marks();
+        const under = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+        const card = under?.closest<HTMLElement>('.pl-plan');
+        if (!card) { target = null; return; }
+        const r = under?.closest<HTMLElement>('.pl-trowt');
+        const lower = r && ev.clientY > r.getBoundingClientRect().top + r.offsetHeight / 2;
+        const next = lower ? r?.nextElementSibling?.closest<HTMLElement>('.pl-trowt') ?? null : r;
+        target = { folder: card.dataset.plan ?? '', before: next && next !== row ? next.dataset.id ?? null : null };
+        if (next && next !== row) next.addClass('pl-drop-before'); else card.addClass('pl-drop-into');
+      };
+      const end = () => {
+        window.clearTimeout(timer);
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        document.removeEventListener('pointercancel', end);
+        document.removeEventListener('touchmove', noScroll);
+        marks();
+        row.removeClass('is-lifted');
+        ghost?.remove();
+        const was = ghost; ghost = null;
+        return was;
+      };
+      const up = () => {
+        const lifted = end();
+        if (!lifted) return;
+        this.dragged = true; window.setTimeout(() => (this.dragged = false), 50);
+        if (target) drop(target.folder, target.before);
+      };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+      document.addEventListener('pointercancel', end);
+      document.addEventListener('touchmove', noScroll, { passive: false });
+    });
+  }
+  private moreCols = false; // Categories: all 11 Google colours, not just the short list
+
+  display(): void {
+    const el = this.containerEl;
+    const scrollers = [el, el.parentElement].filter((x): x is HTMLElement => !!x).map((x) => [x, x.scrollTop] as const);
+    window.requestAnimationFrame(() => { for (const [x, t] of scrollers) x.scrollTop = t; }); // redraw keeps the place
+    el.empty();
+    const p = this.plugin;
+    const save = async (ts: NamedTemplate[], weeks = p.plannerWeeks, f = p.plannerFolder) => { await p.savePlannerTemplates(ts, weeks, f); this.display(); };
+
+    // Quick capture: the master map it puts things in (src/obsidian/capture.ts).
+    new Setting(el).setName('Quick capture').setHeading();
+    const maps = mapFiles(this.app).map((f) => f.path);
+    new Setting(el).setName('Master map').setDesc('Quick capture adds to this map: under the branch you pick with #, or in Inbox. Sprints live here too.')
+      .addDropdown((d) => {
+        d.addOption('', '(pick a map)');
+        for (const m of maps) d.addOption(m, m);
+        if (p.captureMap && !maps.includes(p.captureMap)) d.addOption(p.captureMap, `${p.captureMap} (missing)`);
+        d.setValue(p.captureMap).onChange(async (v) => { await p.saveCaptureMap(v); });
+      });
+    new Setting(el).setName('Daywheel').setHeading();
+
+    new Setting(el).setName('Rules').setClass('pl-rules')
+      .addTextArea((t) => t.setPlaceholder('e.g. max 1 big, 1 medium, 1 small task a day').setValue(p.plannerRules)
+        .onChange(async (v) => { await p.savePlanner({ plannerRules: v }); }));
+
+    new Setting(el).setName('Debug readout').setDesc('Shows the activity panel and keyboard numbers on the Daywheel, for a screenshot.')
+      .addToggle((t) => t.setValue(p.plannerDebug === true).onChange(async (v) => { await p.savePlanner({ plannerDebug: v }); }));
+
+    new Setting(el).setName('Categories').setHeading();
+    for (const c of CATEGORIES) {
+      const row = el.createDiv({ cls: 'pl-crow' });
+      const dot = row.createDiv({ cls: 'pl-tdot', attr: { 'aria-label': 'Colour' } });
+      dot.style.background = colourOf(c);
+      dot.toggleClass('is-open', this.openCat === c);
+      dot.onclick = () => { this.openCat = this.openCat === c ? null : c; this.display(); };
+      const name = row.createEl('input', { type: 'text', cls: 'pl-cname', value: CATEGORY_NAME[c], attr: { 'aria-label': 'Category name' } });
+      name.onchange = () => {
+        const v = name.value.trim();
+        if (!v) { name.value = CATEGORY_NAME[c]; return; }
+        void p.savePlannerCategory(c, { name: v, colour: CATEGORY_COLOR[c] });
+      };
+      if (this.openCat === c) {
+        const pal = el.createDiv({ cls: 'pl-cpal' });
+        const cols = this.moreCols ? PALETTE : PALETTE.filter((x) => SHORT_PALETTE.includes(x) || x === CATEGORY_COLOR[c]); // the current pick always shows
+        for (const col of cols) {
+          const sw = pal.createDiv({ attr: { 'aria-label': GOOGLE_COLOURS.find((g) => g.hex === col)?.name ?? col } });
+          sw.style.background = shown(col);
+          sw.toggleClass('is-active', col === CATEGORY_COLOR[c]);
+          sw.onclick = async () => { this.openCat = null; await p.savePlannerCategory(c, { name: CATEGORY_NAME[c], colour: col }); this.display(); };
+        }
+        const more = pal.createEl('button', { cls: 'pl-cmore', text: this.moreCols ? 'Fewer colours' : 'More colours' });
+        more.onclick = () => { this.moreCols = !this.moreCols; this.display(); };
+      }
+    }
+
+    // heading with the split switch (same setting as the planner's View panel)
+    const head = new Setting(el).setHeading(); // just the split switch
+    const seg = head.controlEl.createDiv({ cls: 'pl-seg' });
+    for (const [v, label] of [['ampm', 'AM / PM'], ['sunnight', 'Sun / Moon']] as [Split, string][]) {
+      const b = seg.createDiv({ cls: 'pl-tday', attr: { 'aria-label': label } });
+      if (v === 'sunnight') b.innerHTML = `${halfIcon('sun', 14)} / ${halfIcon('moon', 14)}`; else b.setText(label);
+      b.toggleClass('is-active', p.plannerSplit === v);
+      b.onclick = () => { if (p.plannerSplit !== v) void p.savePlanner({ plannerSplit: v }); };
+    }
+
+    if (!this.seenPlans) { this.seenPlans = true; this.openFolders.add(p.plannerFolder); }
+    const ts = p.plannerTemplates;
+    const plans = Object.keys(p.plannerWeeks);
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const sun = p.plannerSplit === 'sunnight';
+    // quarters per ring of the mini clock and the Quarter editor: AM/PM, or Sun 06–18 / Moon 18–06
+    const rings: [string, number[]][] = sun ? [['Sun', [2, 3, 4, 5]], ['Moon', [6, 7, 0, 1]]] : [['AM', [0, 1, 2, 3]], ['PM', [4, 5, 6, 7]]];
+    const setT = (t: NamedTemplate, patch: Partial<NamedTemplate> | null, weeks = p.plannerWeeks) => {
+      const out = patch === null ? ts.filter((x) => x !== t) : ts.map((x) => (x === t ? { ...x, ...patch } : x));
+      return save(out.map((x) => (x.folder === undefined ? (({ folder: _, ...r }) => r)(x) : x)), weeks);
+    };
+
+    /** One template: ⠿ · name (edit in place) · mini clock (tap = edit Quarters) · 🗑; drag ⠿ to move it to another plan or place. */
+    const row = (box: HTMLElement, t: NamedTemplate) => {
+      const k = ts.indexOf(t);
+      const r = box.createDiv({ cls: 'pl-trowt' });
+      r.dataset.id = t.id;
+      const grip = r.createDiv({ cls: 'pl-tgrip', attr: { 'aria-label': 'Drag to move' } });
+      setIcon(grip, 'grip-vertical');
+      const name = r.createEl('input', { type: 'text', cls: 'pl-tname', value: t.name, attr: { 'aria-label': 'Template name' } });
+      name.onchange = () => { const v = name.value.trim(); if (!v) { name.value = t.name; return; } void setT(t, { name: v }); };
+      const mini = r.createDiv({ cls: 'pl-tmini', attr: { 'aria-label': 'Edit Quarters' } });
+      mini.innerHTML = miniClock(t, rings);
+      mini.onclick = () => { if (this.dragged) return; this.open = this.open === k ? null : k; this.display(); };
+      if (ts.length > 1) {
+        const del = r.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': 'Delete template' } });
+        setIcon(del, 'trash-2');
+        del.onclick = () => { this.open = null; void setT(t, null); };
+      }
+      this.dragRow(r, grip, t, (folder, before) => {
+        const rest = ts.filter((x) => x !== t);
+        const moved: NamedTemplate = (({ folder: _, ...x }) => (folder ? { ...x, folder } : x))(t);
+        let at = before ? rest.findIndex((x) => x.id === before) : -1;
+        if (at < 0) { const last = rest.map((x) => x.folder ?? '').lastIndexOf(folder); at = last < 0 ? rest.length : last + 1; }
+        rest.splice(at, 0, moved);
+        void save(rest);
+      });
+      if (this.open !== k) return;
+      // Quarter editor: Q1–Q4 per ring, then the palette; tap a colour (or the eraser) = brush, tap a Q = paint it
+      const ed = box.createDiv({ cls: 'pl-tedit' });
+      for (const [label, idx] of rings) {
+        const line = ed.createDiv({ cls: 'pl-trow' });
+        const lab = line.createSpan({ cls: 'pl-tlabel', attr: { 'aria-label': label } });
+        if (sun) lab.innerHTML = halfIcon(label === 'Sun' ? 'sun' : 'moon', 18); else lab.setText(label);
+        for (const [n, i] of idx.entries()) {
+          const dot = line.createDiv({ cls: 'pl-tdot', attr: { 'aria-label': `${label} Q${n + 1}, ${hh(i * 3)}–${hh(i * 3 + 3)}` } });
+          dot.createSpan({ text: `Q${n + 1}` });
+          paintBox(dot, colourOf(t.quarters[i]));
+          dot.onclick = () => {
+            const c = this.brush === 'clear' ? null : this.brush;
+            if ((t.quarters[i] ?? null) === c) return;
+            const qs = [...t.quarters]; qs[i] = c;
+            void setT(t, { quarters: qs });
+          };
+        }
+      }
+      const pal = ed.createDiv({ cls: 'pl-tpal' });
+      const drawPal = () => { pal.empty(); palette(pal, this.brush, (c) => { this.brush = c; drawPal(); }, setIcon); };
+      drawPal();
+    };
+
+    /** A group of templates: a week plan (tap = use it) or Ungrouped. */
+    const group = (plan: string | null) => {
+      const mine = ts.filter((t) => (t.folder ?? null) === plan);
+      const key = plan ?? '';
+      const isOpen = this.openFolders.has(key);
+      const card = el.createDiv({ cls: 'pl-plan' });
+      card.dataset.plan = key;
+      card.toggleClass('is-active', plan !== null && p.plannerFolder === plan);
+      const top = card.createDiv({ cls: 'pl-plan-head' });
+      if (plan !== null) top.createSpan({ cls: 'pl-plan-dot' }).toggleClass('is-on', p.plannerFolder === plan); // ◉ in use, ○ not
+      if (plan !== null && isOpen) {
+        const nm = top.createEl('input', { type: 'text', cls: 'pl-tname', value: plan, attr: { 'aria-label': 'Plan name' } });
+        nm.onclick = (e) => e.stopPropagation();
+        nm.onchange = () => {
+          const v = nm.value.trim();
+          if (!v || v === plan || plans.includes(v)) { nm.value = plan; return; }
+          const weeks = Object.fromEntries(Object.entries(p.plannerWeeks).map(([f, w]) => [f === plan ? v : f, w]));
+          this.openFolders.delete(plan); this.openFolders.add(v);
+          void p.savePlannerTemplates(ts.map((t) => (t.folder === plan ? { ...t, folder: v } : t)), weeks, p.plannerFolder === plan ? v : p.plannerFolder).then(() => this.display());
+        };
+      } else top.createSpan({ cls: 'pl-plan-name', text: plan ?? 'Ungrouped' });
+      if (!isOpen) top.createSpan({ cls: 'pl-plan-count', text: String(mine.length), attr: { 'aria-label': `${mine.length} templates` } });
+      if (plan !== null && isOpen && plans.length > 1) {
+        const more = top.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': 'Plan options' } });
+        setIcon(more, 'more-horizontal');
+        more.onclick = (e) => {
+          e.stopPropagation();
+          const m = new Menu();
+          m.addItem((i) => i.setTitle('Delete plan (templates go to Ungrouped)').setIcon('trash-2').onClick(() => {
+            const { [plan]: _, ...weeks } = p.plannerWeeks;
+            void save(ts.map((t) => (t.folder === plan ? (({ folder: _f, ...r }) => r)(t) : t)), weeks);
+          }));
+          m.showAtMouseEvent(e);
+        };
+      }
+      const tw = top.createDiv({ cls: 'clickable-icon', attr: { 'aria-label': isOpen ? 'Close' : 'Open' } });
+      setIcon(tw, isOpen ? 'chevron-down' : 'chevron-right');
+      tw.onclick = (e) => { e.stopPropagation(); if (isOpen) this.openFolders.delete(key); else this.openFolders.add(key); this.display(); };
+      top.onclick = () => { if (plan !== null && p.plannerFolder !== plan) void save(ts, p.plannerWeeks, plan); else tw.click(); };
+      if (!isOpen) return;
+      if (plan !== null) {
+        const wd = p.plannerWeeks[plan];
+        const ok = usableIn(ts, plan);
+        const week = card.createDiv({ cls: 'pl-trow pl-tdays' });
+        for (const d of [1, 2, 3, 4, 5, 6, 0]) {
+          const chip = week.createDiv({ cls: 'pl-tday pl-twd' });
+          chip.createDiv({ text: days[d] });
+          chip.createDiv({ cls: 'pl-twd-name', text: ts.find((t) => t.id === wd[d])?.name ?? '' });
+          chip.onclick = (e) => {
+            const m = new Menu();
+            for (const t of ok) m.addItem((i) => i.setTitle(t.name).setChecked(t.id === wd[d]).onClick(() => {
+              const nw = [...wd]; nw[d] = t.id; void save(ts, { ...p.plannerWeeks, [plan]: nw });
+            }));
+            m.showAtMouseEvent(e);
+          };
+        }
+      }
+      for (const t of mine) row(card, t);
+      const add = card.createDiv({ cls: 'pl-plan-add', text: '+ Add template' });
+      add.onclick = () => {
+        const id = `t${Date.now().toString(36)}`;
+        void save([...ts, { id, name: `Template ${ts.length + 1}`, quarters: [...EMPTY_TEMPLATE], ...(plan ? { folder: plan } : {}) }]);
+      };
+    };
+
+    new Setting(el).setName('Week plans').setHeading();
+    for (const f of plans) group(f);
+    group(null);
+    const np = el.createDiv({ cls: 'pl-plan-add', text: '+ New week plan' });
+    np.onclick = () => {
+      let n = plans.length + 1; while (plans.includes(`Plan ${n}`)) n++;
+      const name = `Plan ${n}`;
+      this.openFolders.add(name);
+      void save(ts, { ...p.plannerWeeks, [name]: [] });
+    };
+  }
+}
+
+/** Mini clock of a template: inner ring = first half, outer = second, one piece per Quarter. */
+function miniClock(t: NamedTemplate, rings: [string, number[]][]): string {
+  const c = 20, gap = 0.12;
+  const pt = (r: number, a: number) => `${(c + r * Math.sin(a)).toFixed(2)} ${(c - r * Math.cos(a)).toFixed(2)}`;
+  let s = '<svg width="40" height="40" viewBox="0 0 40 40">';
+  for (const [ri, [, idx]] of rings.entries()) {
+    const [r0, r1] = ri === 0 ? [3, 11] : [11.6, 19.5];
+    for (const i of idx) {
+      const a0 = ((i * 3) % 12) / 12 * 2 * Math.PI + gap, a1 = (((i * 3) % 12) + 3) / 12 * 2 * Math.PI - gap;
+      s += `<path d="M${pt(r1, a0)}A${r1} ${r1} 0 0 1 ${pt(r1, a1)}L${pt(r0, a1)}A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z" ${t.quarters[i] ? `fill="${colourOf(t.quarters[i])}"` : `fill="none" ${emptyStroke(1, '2 1.5')}`}/>`;
+    }
+  }
+  return s + '</svg>';
+}

@@ -1,0 +1,197 @@
+// Note text <-> the editor's document. Both ways go through markdown.ts's blocks, so the editor reads what the canvas
+// shows, and an unedited note (or block) is written back exactly as it was typed.
+
+import { Fragment, Mark as PMMark, Node, Slice } from 'prosemirror-model';
+import { Align, Block, BlockSrc, MdDoc, Mark, Run, keyOf, readInline, readMarkdown, tidyRuns, writeInline, writeMarkdown } from '../markdown';
+import { parseEmbedLine } from '../syntax/embed';
+import { Fill } from '../fill';
+import { marks, nodes, schema } from './schema';
+import { sizesOf } from './sizes';
+
+const MARKS: Mark[] = ['bold', 'italic', 'strike', 'highlight', 'underline', 'code'];
+const BLANK_KEY = keyOf({ type: 'blank' });
+
+// ------------------------------------------------------------------ text -> editor
+
+/** Runs as inline nodes: text with marks, and a line break (a table cell's "\n") as a hard break. */
+export function inlineNodes(runs: Run[]): Node[] {
+  const out: Node[] = [];
+  for (const r of runs) {
+    const ms: PMMark[] = [];
+    if (r.href !== undefined) ms.push(marks.link.create({ href: r.href }));
+    for (const m of r.marks ?? []) ms.push(marks[m].create());
+    r.text.split('\n').forEach((part, i) => {
+      if (i > 0) out.push(nodes.hard_break.create(null, null, ms));
+      if (part !== '') out.push(schema.text(part, ms));
+    });
+  }
+  return out;
+}
+
+const widthAttr = (w: number | null | undefined): number[] | null => (w ? [w] : null);
+
+function blockNode(b: Block): Node {
+  const src = b.src ?? null;
+  switch (b.type) {
+    case 'blank': return nodes.paragraph.create({ depth: 0, src });
+    case 'paragraph': return nodes.paragraph.create({ depth: b.depth, src }, inlineNodes(b.content));
+    case 'heading': return nodes.heading.create({ level: b.level, src }, inlineNodes(b.content));
+    case 'item': return nodes.item.create({ style: b.style, depth: b.depth, checked: b.checked ?? null, src }, inlineNodes(b.content));
+    case 'code': return nodes.code_block.create({ lang: b.lang, src }, b.text ? schema.text(b.text) : null);
+    case 'embed': return nodes.embed.create({ target: b.target, alias: b.alias ?? null, width: b.width ?? null, height: b.height ?? null, depth: b.depth, src });
+    case 'table': {
+      const rows = b.rows.map((row, ri) => nodes.table_row.create(b.heights?.[ri] ? { height: b.heights[ri] } : null, row.map((c, ci) =>
+        (ri === 0 ? nodes.table_header : nodes.table_cell).create({
+          align: b.align[ci] ?? null, fill: b.fill?.[ri]?.[ci] ?? null, colwidth: widthAttr(b.widths?.[ci]),
+        }, inlineNodes(c)))));
+      return nodes.table.create({ src }, rows);
+    }
+  }
+}
+
+/** Blocks as the editor's top-level nodes. */
+export const blockNodes = (blocks: Block[]): Node[] => blocks.map(blockNode);
+
+/** A note's text as an editor document, and what it was read from (to write it back unchanged). */
+export function docFromText(text: string): { doc: Node; md: MdDoc } {
+  const md = readMarkdown(text);
+  return { doc: nodes.doc.create(null, blockNodes(md.blocks)), md };
+}
+
+// ------------------------------------------------------------------ editor -> text
+
+/** Inline content as runs (marks in markdown.ts's order; a hard break is "\n" with the marks around it). */
+export function runsOf(n: Node): Run[] {
+  const runs: Run[] = [];
+  n.forEach((c) => {
+    const text = c.type === nodes.hard_break ? '\n' : c.isText ? c.text ?? '' : '';
+    const r: Run = { text };
+    const ms = MARKS.filter((m) => c.marks.some((x) => x.type === marks[m]));
+    if (ms.length) r.marks = ms;
+    const link = c.marks.find((x) => x.type === marks.link);
+    if (link) r.href = link.attrs.href as string;
+    runs.push(r);
+  });
+  return tidyRuns(runs);
+}
+
+const srcOf = (n: Node): BlockSrc | undefined => (n.attrs.src as BlockSrc | null) ?? undefined;
+
+/** A block with its src (if it has one). Keys go in readMarkdown's order, so an unedited block keeps its key. */
+function withSrc<B extends Block>(b: B, src: BlockSrc | undefined): B {
+  if (src) b.src = src;
+  return b;
+}
+
+/** One top-level node as a block. */
+export function blockOf(n: Node): Block {
+  const src = srcOf(n);
+  switch (n.type) {
+    case nodes.heading: return withSrc({ type: 'heading', level: n.attrs.level as number, content: runsOf(n) }, src);
+    case nodes.item: {
+      const b: Block = { type: 'item', style: n.attrs.style as never, depth: n.attrs.depth as number, content: runsOf(n) };
+      if (n.attrs.checked !== null) b.checked = n.attrs.checked as boolean;
+      return withSrc(b, src);
+    }
+    case nodes.code_block: return withSrc({ type: 'code', lang: n.attrs.lang as string, text: n.textContent }, src);
+    case nodes.embed: {
+      const b: Block = { type: 'embed', depth: n.attrs.depth as number, target: n.attrs.target as string };
+      if (n.attrs.alias !== null) b.alias = n.attrs.alias as string;
+      if (n.attrs.width !== null) b.width = n.attrs.width as number;
+      if (n.attrs.height !== null) b.height = n.attrs.height as number;
+      return withSrc(b, src);
+    }
+    case nodes.table: {
+      const rows: Run[][][] = [];
+      const align: Align[] = [];
+      const fill: (Fill | null)[][] = [];
+      n.forEach((row, _, ri) => {
+        const cells: Run[][] = [];
+        const colours: (Fill | null)[] = [];
+        row.forEach((c, __, ci) => {
+          cells.push(runsOf(c));
+          colours.push((c.attrs.fill as Fill | null) ?? null);
+          if (ri === 0) align[ci] = (c.attrs.align as Align) ?? null;
+        });
+        rows.push(cells);
+        fill.push(colours);
+      });
+      // Every row has one cell per column (a pipe table can't say less).
+      const cols = rows[0]?.length ?? 0;
+      for (const r of rows) while (r.length < cols) r.push([]);
+      for (const r of fill) while (r.length < cols) r.push(null);
+      const coloured = fill.some((r) => r.some((f) => f !== null));
+      const sizes = sizesOf(n);
+      const pad = (a: (number | null)[], len: number): (number | null)[] => Array.from({ length: len }, (_, i) => a[i] ?? null);
+      return withSrc({
+        type: 'table', align: align.slice(0, cols), rows: rows.map((r) => r.slice(0, cols)),
+        ...(coloured ? { fill: fill.map((r) => r.slice(0, cols)) } : {}),
+        ...(sizes.widths.some((w) => w !== null) ? { widths: pad(sizes.widths, cols) } : {}),
+        ...(sizes.heights.some((h) => h !== null) ? { heights: sizes.heights } : {}),
+      }, src);
+    }
+    default: {
+      const content = runsOf(n);
+      // An empty line is a blank line, as readMarkdown reads it; it keeps its src only if it was one.
+      if (content.length === 0) return withSrc({ type: 'blank' }, src?.key === BLANK_KEY ? src : undefined);
+      return withSrc({ type: 'paragraph', depth: n.attrs.depth as number, content }, src);
+    }
+  }
+}
+
+/** The editor's document as blocks. */
+export function blocksOf(doc: Node | Fragment): Block[] {
+  const out: Block[] = [];
+  doc.forEach((n) => { out.push(blockOf(n)); });
+  return out;
+}
+
+/** The note text for the editor's document. [md]: what it was read from; nothing edited gives that text back. */
+export function textOf(doc: Node, md?: MdDoc): string {
+  return writeMarkdown({ blocks: blocksOf(doc), source: md?.source, key: md?.key });
+}
+
+// ------------------------------------------------------------------ clipboard
+
+/** Text pasted into the editor, read as Markdown (ChatGPT's copy is Markdown; the editor's own copy too). */
+export function sliceFromText(text: string, inCell: boolean): Slice {
+  const clean = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  // A table cell holds one line: the lines are joined. One line is only its words, except an attachment line (a cut
+  // picture), which is a block of its own, put between lines rather than into the words around the caret.
+  if (inCell || (!clean.includes('\n') && parseEmbedLine(clean) === null)) {
+    const runs = readInline(inCell ? clean.replace(/\n+/g, ' ') : clean);
+    return new Slice(Fragment.from(nodes.paragraph.create(null, inlineNodes(runs))), 1, 1);
+  }
+  const blocks = readMarkdown(clean).blocks.map((b) => { delete b.src; return b; });
+  const content = blockNodes(blocks);
+  const open = (n: Node | undefined): number => (n?.isTextblock ? 1 : 0);
+  return new Slice(Fragment.fromArray(content), open(content[0]), open(content[content.length - 1]));
+}
+
+/**
+ * A copied part of a note as Markdown (the editor's own paste reads it back with its formatting). A part of one line
+ * (or of one table cell) is only its words; whole lines keep their markers, headings and tables.
+ */
+export function textFromSlice(slice: Slice): string {
+  let content = slice.content;
+  let openStart = slice.openStart, openEnd = slice.openEnd;
+  // A copy keeps the nodes around the selection (an item, a table, a row, a cell): go in while there is only one.
+  while (content.childCount === 1 && openStart > 0 && openEnd > 0 && !content.firstChild!.isTextblock) {
+    content = content.firstChild!.content;
+    openStart--;
+    openEnd--;
+  }
+  // Selected table cells copy as rows or cells (prosemirror-tables): one cell is its words, more are a small table.
+  const first = content.firstChild?.type;
+  if (first === nodes.table_cell || first === nodes.table_header) {
+    if (content.childCount === 1) return writeInline(runsOf(content.firstChild!));
+    content = Fragment.from(nodes.table_row.create(null, content));
+  }
+  if (content.firstChild?.type === nodes.table_row) content = Fragment.from(nodes.table.create(null, content));
+  const only = content.childCount === 1 ? content.firstChild! : null;
+  if (only?.isTextblock && openStart > 0 && openEnd > 0) return only.type.spec.code ? only.textContent : writeInline(runsOf(only));
+  // Inline content alone: one line's words.
+  if (content.firstChild?.isInline) return writeInline(runsOf(nodes.paragraph.create(null, content)));
+  const blocks = blocksOf(content).map((b) => { delete b.src; return b; });
+  return writeMarkdown({ blocks });
+}

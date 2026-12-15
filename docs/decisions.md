@@ -1,0 +1,138 @@
+# Product decisions
+
+Settled by the owner (Andrew Low). One line each, dated. Add a line when he decides something new; do not reopen these without his ask. Design details are in [design/](design/).
+
+## Product and workflow
+
+- 2026-12-09: One master map with area branches. The week starts Monday; review is Sunday evening. The agenda backlog is the master board.
+- 2026-12-09: Build order: smart paste, then board view, then sprint view.
+- 2026-12-09: Xmind compatibility is not required. Plan Xmind import and export for later. `.xmind` files still open and are never overwritten by a conversion.
+- 2026-12-09: New maps are `.forma` (an Xmind-style zip plus `forma.json`). Convert to `.forma` writes a verified copy and leaves the original untouched.
+- 2026-12-11: The product word is "Forma space" (not canvas or board). Keep UI words few; only add terms the UI needs.
+- 2026-12-11: The logo is black and white blocks.
+
+## Notes, paste and convert
+
+- 2026-12-14: Table cell colour is stored in the note's Markdown text as a hidden marker at the start of the cell, `<!--bg:yellow-->`, by name (yellow, orange, red, pink, purple, blue, green, gray). Fill only; text colour later. Shading button remembers the last colour per device; right-click in a cell has the colours too. New rows and columns start with no colour. Copy out from the editor carries a solid colour as HTML; whole-note copy and pasting coloured tables come with note editor PR 4.
+- 2026-12-14: Table column width and row height are stored in the note's Markdown text as hidden markers, like cell colour. A width is `<!--w:120-->` at the start of each header cell (one per column); a row's minimum height is `<!--h:48-->` at the start of its first cell, and the text can still make the row taller. Desktop drags a column's right border or a row's bottom border; double-click on a column border fits that column to its content, on a row border sets it to automatic; the table menu has Reset widths and heights. The phone shows sizes and does not edit them. A table with widths is not held to the 600 px cap, and the note box (also one with a width set by hand) grows to hold it.
+- 2026-12-14: A table can be scaled as a whole, like Word's table resize handle: on desktop a small square appears at the table's bottom-right corner when the mouse is on it. Dragging left or right scales every column in proportion, dragging up or down scales every row in proportion (each row then gets its own minimum height), one undo step. The table menu has Fit to note width, which stretches the columns to the note's width, keeping their proportions.
+
+- 2026-12-13: In a table cell, Tab and Shift+Tab change the current list item’s depth. Otherwise move to the next or previous cell, adding a row after the last cell. Only Node titles containing tables use formatted display. Ordinary Nodes keep their SVG appearance and size.
+
+- 2026-12-14: A note becomes one map with one root, the same whether it is converted in place, pasted as a mind map, or copied as an outline, pasted and converted. A heading, or one short line (under about 60 characters) right before the list, is the root, and its closing ":" is dropped. A long sentence there is no name: it stays a node under "Central Node". Otherwise a note that starts with items at one level gets a root named "Central Node", and those items are its children. Back to note leaves a Central Node out of the text, unless the owner renamed it or gave it a note. Levels written 1. / 1.1 / 1.1.1 nest by their numbers (1.1, then 1.2, 1.3; "1.5 litres" is text).
+
+- 2026-12-09: Turn into mind map: headings are parents; each paragraph is a topic (extra lines become its note); a list right after a paragraph nests under it; no leftover note box; Back to note restores exactly. "Turn into one topic" keeps a note whole.
+- 2026-12-09: Back to note restores only the selected maps, in canvas order.
+- 2026-12-10: Double-click or double-tap on empty space makes a new note. An empty new note is deleted without an undo step.
+- 2026-12-10: Paste options: a "(Ctrl)" chip opens a "Paste Options" row (one note, separate notes, mind map, plain text, plus "Keep as copied" for Forma's own copies). "Set as Default Paste" is stored per device.
+- 2026-12-11: Note storage is Markdown text, not HTML. Canvas shows it formatted; editing uses a ProseMirror editor.
+- 2026-12-11: A table stays whole in the note of the topic above it, also when converting to a map.
+- 2026-12-11: Desktop shows a small format bar when text is selected. Old notes with `**` and similar show formatted at once; the text is unchanged.
+- 2026-12-11: Copy out to other apps keeps formatting (HTML and Markdown on the clipboard).
+- 2026-12-11: Paste drops font, size and colour by default; a "keep source formatting" icon keeps colour and size.
+- 2026-12-11: Internal links (jump to another note, topic or file, Obsidian `[[wikilink]]` style) come after the desktop editor.
+- 2026-12-14: Internal links store the target's id, not its name: `[[#^id|text]]` in the same file, `[[File.forma#^id|text]]` to another file (Obsidian block-reference style). They point to note boxes and Nodes, here or in other Forma files, and to Obsidian notes. A link to one line inside a note comes later. See [design/internal-links.md](design/internal-links.md).
+- 2026-12-14: Links are made like OneNote: Ctrl+K opens a link box (text to display, address, search Forma for a place), and right-click Copy link copies a link to a note box or Node.
+- 2026-12-14: Clicking a link centres the target, zooms in to 100% only when zoomed out further, selects it and flashes it. Alt+← and a ← button go back (also on the phone).
+- 2026-12-14: A link's text never changes when the target is renamed; hovering shows the current title. When a linked file was renamed or moved, the click finds the id in all Forma files and fixes the link.
+
+## Selection and gestures
+
+- 2026-12-10: Box select follows Xmind: long-press 300 ms / 8 px on blank then drag (touch), left-drag on blank (mouse). A topic is hit when it overlaps. Ctrl or Shift adds.
+- 2026-12-10: With the multi-select bar open, tapping blank space does nothing; only Done closes it (Xmind behaviour). Tapping the last selected topic unselects it and the bar stays.
+
+## Phone
+
+- 2026-12-10: Phone is mainly for capture and viewing; desktop is for big reorganising. Portrait only.
+- 2026-12-10: Quick capture stores topics in the master map (not separate files). Untagged capture goes to an Inbox branch.
+- 2026-12-10: Tap selects a note first; a second tap edits. No edge resize on phone: a round handle at the right-middle shows when selected (44 px touch area).
+- 2026-12-10: Portrait order: Outline view and Focus branch first, then search and jump.
+- 2026-12-11: The new note editor replaces the old full-width phone edit panel plan.
+- 2026-12-14: On the phone, the second tap on a note box opens its note page as a half sheet with the map still visible above (tap another note to switch); pull up for full screen; tapping the text to type makes it full screen. Read first, type on tap. See [design/phone-notes.md](design/phone-notes.md).
+- 2026-12-14: On the phone, an in-place Kanban board and a Sprint box are drawn as one list grouped by status (WIP, Backlog, Done folded), with a tick box per card (tap: Done or back). Same list for both. Replaces the 2026-12-10 one-column-with-tabs idea, which was for the whole-file Board.
+- 2026-12-14: Phone order: notes first (note page, phone editor, touch tools, attachments, capture: P1 to P5), then the board list (P6), then Jump to / Focus (P7) and Outline (P8). Replaces the 2026-12-10 order that put Outline and Focus first.
+
+## Kanban board
+
+- 2026-12-10: The board is a Map / Board switch of the same view and file, not a new file.
+- 2026-12-10: Every leaf topic is a card. Floating notes appear only after "Send to board" (Inbox lane). Status is a tag, not branches.
+- 2026-12-10: Dragging a card to another lane moves the topic on the map, with Undo.
+- 2026-12-10: Phone shows one column at a time with tabs plus an "All columns" switch (a per-device setting).
+- 2026-12-10: Enter makes a new line in a card. Priority uses Xmind priority markers 1 to 3. Done cards fold away on Monday.
+
+- 2026-12-14: Reference is a Node marked as reference material (formaTask.kind = reference). It is not a card, not a lane, not counted, and neither is anything under it. Turning it back restores its status. A folded "Reference (n)" line shows it under the board, a lane or a card.
+- 2026-12-14: A Node with child tasks has a manual status (formaTask.manual) set from the Status menu or by dragging its card to another column. Auto, the default, reads the status each direct child task shows. Back to Auto removes the manual status.
+- 2026-12-14: Progress is the number of direct child tasks showing Done, out of all direct child tasks (Reference left out). No Progress when a Node has no tasks.
+- 2026-12-14: On the map a Reference Node shows a small grey "Ref" mark; the Node takes no status badge.
+- 2026-12-14: Kanban display options (answers, detail in [design/kanban-display-options.md](design/kanban-display-options.md)): the Node's board settings are stored on that Node (`formaKanban`); changing one is one undo step and saves at once; a Node that is a board stays a board after reopening the file (the phone cannot draw in-place boards yet). Next Level is removed; Auto and None remain.
+- 2026-12-14: A Node can be promoted to a lane or shown as a card by hand (`formaTask.lane`), and only that Node changes. A child card can be dragged to another row, which moves the task in the tree (with Undo). Subtask cards show every level, with the parent name at the foot of the card.
+- 2026-12-14: Hide Reference applies only to the in-place board. A Reference Node has no Turn into Kanban. Lane titles show a status dot, a Manual mark (back to Auto), and a right-click menu; the whole-file Board gets the same Reference fixes.
+- 2026-12-14: In-place board lane style: Left column (default) or Top bar (a thin bar above each row with the lane name, Progress and a fold arrow; folding never changes the tree). Both styles show an empty cell as one thin row with its +, which opens under a card being carried, and cards are compact. The style is kept for the session only; where to save it is for 5b.
+- 2026-12-14: A Node that loses all its child tasks (deleted, moved away or marked Reference) keeps the status it was showing as its own, and its manual status is removed. The card does not change column; undo restores it.
+- 2026-12-14: In the in-place board a subtask's dot is a tick box: a click toggles Done and Backlog (one undo step). WIP stays in the Status menu. A subtask that has tasks of its own has no tick: its status comes from them.
+- 2026-12-14: Note Box and Kanban convert into each other (text and Node tree), they are not two views of one tree. Back to note keeps what text cannot hold (status, Reference, manual status, order, ids) in an optional `formaKeep` field on the note. See [design/kanban-notebox-roundtrip.md](design/kanban-notebox-roundtrip.md).
+- 2026-12-14: A status whose line can no longer be found after the note text was edited is never dropped: it stays with the note, and the board's title bar offers to bring it back as a card.
+- 2026-12-14: A note that holds board data shows only a small Progress mark; a line's own status shows on the board. `- [ ]` and `- [x]` on lines that already have a box follow Done both ways. Paragraphs never become Reference by themselves.
+- 2026-12-14: Split by line is a tick item in the board title's menu, not a second item in the Note Box menu. A board made from a note gets a Back to note button, stays a board after reopening, and Turn into Kanban is hidden on the phone until the phone board exists.
+
+- 2026-12-14: 5b: folded lanes are saved in the file too (`formaKanban.folded`), so folding is an undo step. Opening a board is an undo step and saved (`formaKanban.open`). A phone ignores `open` and draws the map; the settings stay in the file. Dragging a lane title moves the lane Node among its siblings (one undo step).
+- 2026-12-14: In-place board card display (detail in [design/kanban-card-display.md](design/kanban-card-display.md)): a Display panel chooses which fields a card shows (Subtasks, Note, Priority, Progress) and Normal or Compact cards; done subtasks fold into one "N done" line whose open or closed state is kept in the file; a card title is at most two lines with the whole text on hover; the "+" in every cell is always visible. Not built: Reference tag beside the title, lane progress bar, indent guide lines.
+- 2026-12-14: The in-place board can be resized by dragging its bottom-right corner (width and height, saved in the file, lane column keeps its share; a double click is automatic size). The arrow and dot sit at the top left level with the first line of the text, and text is left aligned.
+- 2026-12-14: Lanes has three values: Auto, All and None. All makes every Node directly under the board a lane (a Node with no tasks is an empty lane, no Direct tasks row). A new board starts as All; a board saved before keeps Auto. Show as card still beats All.
+
+## Sprint
+
+- 2026-12-14: A card enters a Sprint by a pin (Add to Sprint), not by priority. P1 only sorts and filters the cards you can add.
+- 2026-12-14: Any Node can be pinned, at any level. The pin stays on that Node when it later gets child tasks; it then shows as one card with Progress.
+- 2026-12-14: A Sprint is its own module: start one any time with a name, start and end dates (default Monday to Sunday) and cards added by pin. Filters (priority, area, status) only find cards to add, one at a time or all at once. See [design/sprint-view.md](design/sprint-view.md).
+- 2026-12-14: Ending a Sprint is done by hand (End Sprint). Each unfinished card defaults to the next Sprint and can be changed to Backlog or kept in the old Sprint, card by card. Nothing rolls over by itself.
+- 2026-12-14: The first Sprint version takes Nodes from the master map only (the Master map setting). Other Forma files come later; the design keeps room for them.
+- 2026-12-14: Only one Sprint runs at a time. Add to Sprint adds to the current one; the next one can be made and filled ahead and starts when the current one ends.
+- 2026-12-14: Each Sprint has an optional one-line goal, shown at the top and at End Sprint.
+- 2026-12-14: No WIP limit, on the Sprint or the boards. This drops the optional WIP limit in the 2026-12-10 board design; the glossary keeps WIP Limit out of the UI.
+- 2026-12-14: Sprint is built for desktop first; the phone view (current Sprint's cards, tap to tick done) follows right after. Planning and ending a Sprint stay on desktop.
+- 2026-12-14: The Daywheel link (pick a card from the current Sprint into an hour or quarter) comes after the Sprint PRs, as its own step.
+- 2026-12-14: Sprint is a box in the Forma space on the master map, not a full-screen tab (the tab goes). One box per Sprint: it can be moved and resized; Delete removes only the box; an ended Sprint's box folds into a record card and the next Sprint gets its own box beside it. See [design/sprint-module.md](design/sprint-module.md).
+- 2026-12-14: A Sprint box gets a switch to show its cards in one row per area (main branch), like the in-place board's Left column, right after M1 (M1b).
+
+## Attachments
+
+- 2026-12-11: Files live in Obsidian's attachment folder; the note holds a `![[name]]` line.
+- 2026-12-11: A single canvas image is a note holding only the image.
+- 2026-12-11: A pasted or dropped file goes to the end of the selected note.
+- 2026-12-11: Ask before copying a file above 50 MB.
+- 2026-12-11: For `.xmind` maps, ask to Convert to `.forma` before adding attachments.
+- 2026-12-11: Web and YouTube cards come later, after the core attachment work.
+- 2026-12-14: Pictures side by side: picture lines next to each other flow in one row while the note box is wide enough, with the file unchanged (one `![[name|WxH]]` line per picture). A line of text or a blank line between them keeps them apart. Pictures are resized by dragging a handle (size stored in the line) and moved by cut and paste or drag between lines.
+- 2026-12-14: A picture's size stays in its line, and the note box grows to hold a bigger picture (the same rule as a sized table), so pictures on Nodes and cards can follow the same rule. Free placement of pictures (a position per picture, like OneNote) is a later step; see [design/attachments.md](design/attachments.md).
+- 2026-12-15: A picture or file dropped or pasted on empty space is a free picture placed straight on the Forma space, with no note box (replaces the 2026-12-11 line "A single canvas image is a note holding only the image"). Dropped on a note box, or pasted while one is selected, it still goes into that note. Existing note boxes holding only a picture stay as they are. See [design/free-attachments.md](design/free-attachments.md).
+- 2026-12-15: A free picture dragged onto a Node becomes its child Node, which shows only the picture (the same as a picture line in a note turned into a map). Onto a board card, the same rule. Dragged back to empty space, it is a free picture again.
+- 2026-12-15: A free picture's handles work like Canva's: dragging a corner resizes it (shape kept), dragging an edge crops it, without a crop mode. Cropping never changes the file; a double click on an edge restores the whole picture. Crop is desktop only; the phone has one round handle to resize. Pictures inside a note box keep their own handles.
+
+## Dates and planner views
+
+- 2026-12-14: A Node has one date range (start to end; the end is the deadline), no separate deadline. Every future planner view (week, Gantt, month, quarter, year) reads it; Sprint dates stay on the Sprint. See [design/planner-views.md](design/planner-views.md).
+- 2026-12-14: The week planner, when built, is a "by day" layout of the Sprint box, not a separate box.
+
+## Year view
+
+- 2026-12-09: Option B (Year, Month, Day linked views), plus Option A as a switch in the first build. See [design/year-view.md](design/year-view.md).
+## Words
+
+- 2026-12-11: UI says Node, not topic; code and the .forma / .xmind format keep topic. No Category (branch is the category, Tag crosses branches). Group only as Group By. Epic, Story, Deliverable, WIP Limit and Checkpoint stay out of the UI. See [glossary.md](glossary.md).
+
+## Board and Sprint tabs
+
+- 2026-12-14: The full-screen Board and Sprint tabs are switched off for now (owner: dislikes tabs; may return later). Nothing is deleted. One flag, `TABS.enabled` in `obsidian-plugin/src/tabs.ts`, turns them back on. In-place Kanban boards and Sprint data keep working.
+
+- 2026-12-14: The Sprint tab code is deleted (refactor R9); the Sprint box replaces it.
+- 2026-12-15: The whole-file Board tab is deleted (owner): `board/view.ts`, `smoke/board.mjs`, the Board/Map mode switch, its commands and `src/tabs.ts`. In-place Kanban boards and all Kanban data in files are unchanged. To bring a full-screen Board back, it would be new work.
+
+## Code architecture
+
+- 2026-12-14: Refactor in small steps, not a rewrite (owner). Target layout and the PR order R0, R3, R7a, R4, R5, R9, R7b-e, R8, R10, R6 are in [design/code-architecture.md](design/code-architecture.md). One PR per step, behaviour unchanged, `view.ts` frozen to other threads during R7b-e.
+
+## Kanban levels
+
+- 2026-12-14: Kanban levels are told apart by one colour per lane running through lane, cell top edge, card left edge and subtask dots (option D, owner). Not shape (C), not a colour per level (A), not shadows (B).
+- 2026-12-15: A Node title is drawn with its inline formatting (bold, italic, strike, underline, highlight, code, links) without the symbols, whichever way the Node was made, the same rules as a note box; a to-do line (`- [ ]` / `- [x]`) shows ☐ / ☑. The file keeps the text as typed. A title being typed shows its symbols. Headings show as branch levels.

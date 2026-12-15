@@ -1,0 +1,63 @@
+# Publishes the Obsidian plugin as a GitHub release whenever its version changes on main,
+# so BRAT (Obsidian42 BRAT) can update every device. Tag = the exact version in obsidian-plugin/manifest.json.
+name: Release plugin
+
+on:
+  push:
+    branches: [main]
+    paths: ['obsidian-plugin/manifest.json', 'manifest.json', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: obsidian-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read version
+        id: v
+        run: |
+          v=$(node -p "require('./manifest.json').version")
+          root=$(node -p "require('../manifest.json').version")
+          if [ "$v" != "$root" ]; then echo "manifest.json at the repo root ($root) must match obsidian-plugin/manifest.json ($v)"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Skip if released
+        id: seen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.v.outputs.version }}" >/dev/null 2>&1; then echo "done=true" >> "$GITHUB_OUTPUT"; else echo "done=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.seen.outputs.done == 'false'
+        run: npm ci && npx tsc --noEmit && npm test
+      - name: Playwright version
+        id: pw
+        if: steps.seen.outputs.done == 'false'
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browser
+        id: pwcache
+        if: steps.seen.outputs.done == 'false'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.seen.outputs.done == 'false' && steps.pwcache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.seen.outputs.done == 'false' && steps.pwcache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - if: steps.seen.outputs.done == 'false'
+        run: npm run smoke && npm run build
+      - if: steps.seen.outputs.done == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.v.outputs.version }}" main.js manifest.json styles.css \
+            --title "Forma ${{ steps.v.outputs.version }}" --notes "$(git log -1 --format=%B -- manifest.json | head -1)" --target "${{ github.sha }}"

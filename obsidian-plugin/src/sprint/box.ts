@@ -1,0 +1,150 @@
+// Sprint boxes (docs/design/sprint-module.md, M1): a Sprint is drawn as a box in the Forma space of the master map,
+// beside the map, the boards and the note boxes. The box is a floating Node of the central Node with one field,
+// formaSprintBox { sprint, width?, height? }; the Sprint itself stays in the sheet's formaSprints and its cards are
+// the Nodes pinned to it. One box per Sprint. Deleting the box leaves the Sprint and its pins as they are.
+//
+// The box's position is its top-left corner (a floating Node's position is otherwise its centre): the box grows down
+// and to the right as cards come and go, and never moves.
+
+import { type RawSheet, type RawTopic, detachedOf } from '../xmind';
+import { newId } from '../edit';
+import { SPRINT_BOX_KEY, isSprintBox } from '../sprintboxkey';
+import { type Sprint, openSprints, sprintsOf } from './model';
+
+export { SPRINT_BOX_KEY, isSprintBox };
+
+/** The narrowest and widest a box is drawn, and the least and most height set by its corner. */
+export const BOX_MIN_WIDTH = 480, BOX_MAX_WIDTH = 3000, BOX_MIN_HEIGHT = 120, BOX_MAX_HEIGHT = 4000;
+export const clampBoxWidth = (n: number): number => Math.min(BOX_MAX_WIDTH, Math.max(BOX_MIN_WIDTH, Math.round(n)));
+export const clampBoxHeight = (n: number): number => Math.min(BOX_MAX_HEIGHT, Math.max(BOX_MIN_HEIGHT, Math.round(n)));
+
+/** An ended Sprint's box is a record card this wide until it is opened (M3). */
+export const FOLDED_WIDTH = 380;
+/** The gap between a Sprint's box and the one made for the Sprint that follows it. */
+export const BOX_GAP = 40;
+
+export interface BoxInfo {
+  /** The id of the Sprint it shows. */
+  sprint: string;
+  /** Set by dragging the corner, in the map's own px; null: automatic. */
+  width: number | null;
+  height: number | null;
+  /** Rows by area: one row per main branch, the cards of floating Nodes in a last row. */
+  lanes: boolean;
+  /** An ended Sprint's record card is opened (▾) rather than folded (▸). */
+  open: boolean;
+}
+
+const size = (v: unknown, least: number, clamp: (n: number) => number): number | null =>
+  typeof v === 'number' && Number.isFinite(v) && v >= least ? clamp(v) : null;
+
+/** What the box field of [t] says, or null when [t] is no box or the field names no Sprint. */
+export function boxInfo(t: RawTopic): BoxInfo | null {
+  if (!isSprintBox(t)) return null;
+  const v = t[SPRINT_BOX_KEY] as Record<string, unknown>;
+  if (typeof v.sprint !== 'string' || v.sprint === '') return null;
+  return { sprint: v.sprint, width: size(v.width, 1, clampBoxWidth), height: size(v.height, BOX_MIN_HEIGHT, clampBoxHeight), lanes: v.lanes === true, open: v.open === true };
+}
+
+export interface SprintBox { topic: RawTopic; sprint: Sprint; info: BoxInfo }
+
+/**
+ * The boxes drawn in [sheet]: floating Nodes of the central Node with a box field that names a Sprint of this sheet,
+ * one per Sprint (the first in the file; a second one, from a hand edit or a copy, is drawn as a plain Node).
+ */
+export function sprintBoxes(sheet: RawSheet): SprintBox[] {
+  const byId = new Map(sprintsOf(sheet).map((s) => [s.id, s]));
+  const out: SprintBox[] = [];
+  const seen = new Set<string>();
+  for (const t of detachedOf(sheet.rootTopic)) {
+    const info = boxInfo(t);
+    const sprint = info ? byId.get(info.sprint) : undefined;
+    if (!info || !sprint || seen.has(sprint.id)) continue;
+    seen.add(sprint.id);
+    out.push({ topic: t, sprint, info });
+  }
+  return out;
+}
+
+/** The box of Sprint [id], or null when it has none. */
+export function boxOfSprint(sheet: RawSheet, id: string): RawTopic | null {
+  return sprintBoxes(sheet).find((b) => b.sprint.id === id)?.topic ?? null;
+}
+
+/** The Sprints that have no box, for Show Sprint: the open ones first (current, then next), then the ended ones, latest first. */
+export function sprintsWithoutBox(sheet: RawSheet): Sprint[] {
+  const boxed = new Set(sprintBoxes(sheet).map((b) => b.sprint.id));
+  const open = openSprints(sheet);
+  const ended = sprintsOf(sheet).filter((s) => s.ended)
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => (a.s.ended! < b.s.ended! ? 1 : a.s.ended! > b.s.ended! ? -1 : b.i - a.i))
+    .map(({ s }) => s);
+  return [...open, ...ended].filter((s) => !boxed.has(s.id));
+}
+
+/**
+ * Puts the box of Sprint [sprintId] in [sheet] with its top-left corner at [corner] (map coordinates, the central
+ * Node's centre is 0,0). Returns the box Node, or null with nothing written when the Sprint is not in this sheet or
+ * already has a box.
+ */
+export function addSprintBox(sheet: RawSheet, sprintId: string, corner: { x: number; y: number }, id: string = newId()): RawTopic | null {
+  const sprint = sprintsOf(sheet).find((s) => s.id === sprintId);
+  if (!sprint || boxOfSprint(sheet, sprintId)) return null;
+  const root = sheet.rootTopic;
+  const t: RawTopic = {
+    id, title: sprint.name,
+    position: { x: Math.round(corner.x * 10) / 10, y: Math.round(corner.y * 10) / 10 },
+    [SPRINT_BOX_KEY]: { sprint: sprintId },
+  };
+  const children = (root.children ??= {});
+  children.detached = [...detachedOf(root), t];
+  return t;
+}
+
+/** Sets the size of box [t] (null: automatic). Returns whether anything changed. */
+export function setBoxSize(t: RawTopic, width: number | null, height: number | null): boolean {
+  const info = boxInfo(t);
+  if (!info) return false;
+  const before = JSON.stringify(t[SPRINT_BOX_KEY]);
+  const out: Record<string, unknown> = { ...(t[SPRINT_BOX_KEY] as Record<string, unknown>) };
+  delete out.width;
+  delete out.height;
+  if (width !== null) out.width = clampBoxWidth(width);
+  if (height !== null) out.height = clampBoxHeight(height);
+  t[SPRINT_BOX_KEY] = out;
+  return JSON.stringify(out) !== before;
+}
+
+/** Turns rows by area on or off for box [t]; off is no field. Returns whether anything changed. */
+export function setBoxLanes(t: RawTopic, on: boolean): boolean {
+  const info = boxInfo(t);
+  if (!info || info.lanes === on) return false;
+  const out: Record<string, unknown> = { ...(t[SPRINT_BOX_KEY] as Record<string, unknown>) };
+  delete out.lanes;
+  if (on) out.lanes = true;
+  t[SPRINT_BOX_KEY] = out;
+  return true;
+}
+
+/** Opens or folds the record card of an ended Sprint's box [t]; folded is no field. Returns whether anything changed. */
+export function setBoxOpen(t: RawTopic, on: boolean): boolean {
+  const info = boxInfo(t);
+  if (!info || info.open === on) return false;
+  const out: Record<string, unknown> = { ...(t[SPRINT_BOX_KEY] as Record<string, unknown>) };
+  delete out.open;
+  if (on) out.open = true;
+  t[SPRINT_BOX_KEY] = out;
+  return true;
+}
+
+/**
+ * Right after Sprint [endedId] ended: the box of Sprint [nextId] goes right of the ended Sprint's box (now a folded record
+ * card), at its height. Nothing is made when the ended Sprint has no box (nobody asked for one), or the next one has its own.
+ * It does not look for other boxes in the way: a box dropped there is moved by hand, as anywhere in the space.
+ */
+export function placeNextBox(sheet: RawSheet, endedId: string, nextId: string): RawTopic | null {
+  const old = boxOfSprint(sheet, endedId);
+  const at = old?.position as { x: number; y: number } | undefined;
+  if (!at || boxOfSprint(sheet, nextId)) return null;
+  return addSprintBox(sheet, nextId, { x: at.x + FOLDED_WIDTH + BOX_GAP, y: at.y });
+}

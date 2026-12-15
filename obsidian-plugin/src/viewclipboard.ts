@@ -1,0 +1,153 @@
+// Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
+import type { ViewHost } from './viewhost';
+import { clipHtml, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './note/pasted';
+import { deleteTopics } from './edit';
+import { topLevel } from './selection';
+import { findTopic } from './xmind';
+import { linkTextFor } from './note/linkcopy';
+
+/** Shared by every open map, like a real clipboard. */
+const clipboard = new TopicClipboard();
+
+const DEFAULT_KEY = 'forma-paste-default';
+
+/** Puts [text] on the system clipboard, and [html] beside it when there is any (a note, formatted for other apps). */
+async function writeClipboard(text: string, html: string | null = null): Promise<void> {
+  try {
+    if (html !== null && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+        'text/html': new Blob([html], { type: 'text/html' }),
+      })]);
+      return;
+    }
+  } catch {
+    // No rich clipboard here (some phones): the text alone below.
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // No system clipboard access: the in-memory copy still works here.
+  }
+}
+
+/** The clipboard's text and HTML. The HTML is asked for as copied (Chrome 120+), since the cleaned-up one loses Word's lists. */
+async function readRich(): Promise<{ text: string; html: string } | null> {
+  const read = navigator.clipboard.read?.bind(navigator.clipboard) as ((o?: { unsanitized?: string[] }) => Promise<ClipboardItems>) | undefined;
+  if (!read) return null;
+  let items: ClipboardItems;
+  try {
+    items = await read({ unsanitized: ['text/html'] });
+  } catch {
+    items = await read();
+  }
+  let text = '', html = '';
+  for (const item of items) {
+    if (!text && item.types.includes('text/plain')) text = await (await item.getType('text/plain')).text();
+    if (!html && item.types.includes('text/html')) html = await (await item.getType('text/html')).text();
+  }
+  return text || html ? { text, html } : null;
+}
+
+/** What is on the system clipboard: as note text, and as the plain text it came with. */
+export interface Pasted {
+  /**
+   * For a note (Markdown): the formatted copy of OneNote, Word or a web page read as Markdown (note/pasted.ts), else
+   * the plain text. Null when the clipboard can't be read (then our own copy is used).
+   */
+  text: string | null;
+  /** The plain text, for Nodes in a map (one line each: Markdown symbols would show in their titles). */
+  plain: string | null;
+}
+
+async function readClipboard(): Promise<Pasted> {
+  try {
+    const rich = await readRich();
+    if (rich) {
+      const text = pastedMarkdown(rich.html, rich.text) ?? (rich.text || (rich.html.length > MAX_HTML ? '' : htmlToMarkdown(rich.html)));
+      return { text, plain: rich.text || text };
+    }
+  } catch {
+    // No rich clipboard access: the plain text below.
+  }
+  try {
+    const text = await navigator.clipboard.readText();
+    return { text, plain: text };
+  } catch {
+    return { text: null, plain: null }; // fall back to our own copy
+  }
+}
+
+export class ViewClipboard {
+  constructor(private readonly host: ViewHost, private readonly notice: (message: string) => void, private readonly filePath: () => string | null = () => null) {
+    host.bus.on('command', (c) => {
+      switch (c.do) {
+        case 'copy': void this.copy(); break;
+        case 'cut': void this.cut(); break;
+        case 'copy-outline':
+          if (host.doc) void writeClipboard(outlineText(host.doc.sheets[0], host.selectedIds));
+          break;
+        case 'copy-link': void this.copyLink(); break;
+      }
+    });
+  }
+
+  private async copy(): Promise<void> {
+    const { doc, selected, selectedIds } = this.host;
+    if (!selected || !doc) return;
+    const clip = copyTopics(doc.sheets[0], selectedIds);
+    if (clip.topics.length === 0) return;
+    await writeClipboard(clipboard.put(clip), clipHtml(clip));
+    this.notice('Copied');
+  }
+
+  /** A link to the selected note box or node, as text: pasted into a note it becomes a link (Obsidian reads it too). */
+  private async copyLink(): Promise<void> {
+    const { doc, selected } = this.host;
+    const t = doc && selected ? findTopic(doc.sheets[0].rootTopic, selected) : null;
+    if (!t) return;
+    await writeClipboard(linkTextFor(this.filePath(), t));
+    this.notice('Link copied');
+  }
+
+  private async cut(): Promise<void> {
+    const h = this.host;
+    const doc = h.doc;
+    if (!h.selected || !doc) return;
+    const ids = topLevel(doc.sheets[0].rootTopic, h.selectedIds); // never the root
+    if (ids.length === 0) return;
+    let text = '';
+    let html: string | null = null;
+    h.change(() => {
+      const root = doc.sheets[0].rootTopic;
+      const next = deleteTopics(structuredClone(root), ids); // where the selection goes
+      const clip = cut(doc.sheets[0], ids);
+      if (clip.topics.length === 0) return null;
+      text = clipboard.put(clip);
+      html = clipHtml(clip);
+      return next;
+    });
+    if (text) await writeClipboard(text, html);
+  }
+
+  read(): Promise<Pasted> { return readClipboard(); }
+
+  setDefault(mode: TextPasteMode): void {
+    window.localStorage.setItem(DEFAULT_KEY, mode);
+  }
+
+  /** What a plain paste on empty space does with text from another app ("Set as default paste"). */
+  defaultMode(): TextPasteMode {
+    const v = window.localStorage.getItem(DEFAULT_KEY);
+    return isPasteMode(v) ? v : 'note';
+  }
+
+  /** Decode once, leaving the destination and paste options to the caller. */
+  decode(text: string | null, blank: boolean, split = false, mode?: TextPasteMode) {
+    const external = blank && !clipboard.isOwn(text) && !!text && text.trim() !== '';
+    const how: TextPasteMode = split ? 'separate' : mode ?? this.defaultMode();
+    const clip = external ? textToClipAs(text!, how) : clipboard.get(text, blank, split);
+    return { external, how, clip };
+  }
+}

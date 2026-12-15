@@ -1,0 +1,235 @@
+// The map's bars, laid out like Xmind's app (XMind screenshots (not published)): undo / redo at the top left (hidden when
+// there is nothing to undo or redo), add buttons at the bottom (centre on phones, right on wide screens), a
+// dark menu above the selected topic and a Paste menu on tapped empty space (phones), and add / done buttons
+// above the keyboard while typing. Buttons send commands on the bus; update() shows, hides and places it all.
+
+import { Platform } from 'obsidian';
+import { placeMenu } from '../menu';
+import type { Command } from '../viewhost';
+import type { MapHost } from './host';
+import { iconButton, pill, stopMapEvents } from './ui';
+
+export class Toolbar {
+  private undoBox: HTMLDivElement;
+  private undoBtn: HTMLButtonElement;
+  private redoBtn: HTMLButtonElement;
+  /** Under undo / redo: back to where the map was before a link to a note was followed. */
+  private backBox: HTMLDivElement;
+  private bottomBar: HTMLDivElement;
+  private childBtn: HTMLButtonElement;
+  private siblingBtn: HTMLButtonElement;
+  /** The dark menu above the selected topic (phones). */
+  private menu: HTMLDivElement;
+  private menuDelete: HTMLButtonElement;
+  private menuCut: HTMLButtonElement;
+  /** Edit, or Open on a note box (a phone opens its page, P1). */
+  private menuEdit: HTMLButtonElement;
+  /** Xmind's multi-select bar (phone): Cut, Copy, Paste, Delete, ⋮, Done; open while the mode is on. */
+  private selBar: HTMLDivElement;
+  private selCut: HTMLButtonElement;
+  private selDelete: HTMLButtonElement;
+  /** Menu shown where empty space was tapped (Xmind: OnTapBlankArea). */
+  private blankMenu: HTMLDivElement;
+  /** Its Sprint button: the view goes to the Sprint box (the master map, a Sprint that runs). */
+  private sprintBtn: HTMLButtonElement;
+  private typingBar: HTMLDivElement;
+  /** Obsidian mobile's keyboard is up (its keyboardDidShow / keyboardDidHide events). */
+  keyboardOpen = false;
+
+  /** [register]: cleanup to run when the view closes. [onKeyboard]: the keyboard opened or closed. */
+  constructor(private host: MapHost, register: (cleanup: () => void) => void, onKeyboard: () => void) {
+    const el = host.contentEl;
+    const send = (c: Command) => (): void => { host.view.send(c); };
+    const button = (icon: string, label: string, c: Command): HTMLButtonElement =>
+      iconButton(icon, label, () => { send(c)(); this.update(); });
+
+    // Top left: undo / redo.
+    this.undoBox = pill(el, { left: '8px', top: '8px', background: 'transparent', boxShadow: 'none', padding: '0' });
+    this.undoBtn = button('undo-2', 'Undo (Ctrl+Z)', { do: 'undo' });
+    this.redoBtn = button('redo-2', 'Redo (Ctrl+Shift+Z)', { do: 'redo' });
+    for (const b of [this.undoBtn, this.redoBtn]) {
+      b.style.width = '36px';
+      b.style.height = '36px';
+    }
+    this.undoBox.append(this.undoBtn, this.redoBtn);
+
+    this.backBox = pill(el, { left: '8px', top: '56px', padding: '0', display: 'none' });
+    const back = button('arrow-left', 'Back (Alt+Left)', { do: 'link-back' });
+    back.style.width = '44px';
+    back.dataset.fnBack = '1';
+    this.backBox.append(back);
+
+    // Bottom: add sibling / add child. On phones the view runs under
+    // Obsidian's own nav bar, so lift the bar above it.
+    this.bottomBar = pill(el, { bottom: host.liftBottom, padding: '6px 14px' });
+    this.siblingBtn = button('plus', 'Add sibling (Enter)', { do: 'add-sibling' });
+    this.childBtn = button('corner-down-right', 'Add child (Tab)', { do: 'add-child' });
+    this.bottomBar.append(this.siblingBtn, this.childBtn);
+
+    // Dark menu above the selected topic.
+    this.menu = pill(el, {
+      background: '#222', color: '#fff', transform: 'translate(-50%, -100%)', padding: '2px 6px',
+      whiteSpace: 'nowrap',
+    });
+    const textButton = (label: string, cmd: (e: MouseEvent) => Command): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      Object.assign(b.style, {
+        background: 'transparent', boxShadow: 'none', color: '#fff', fontSize: '15px',
+        height: '44px', padding: '0 9px',
+      } as Partial<CSSStyleDeclaration>);
+      b.addEventListener('click', (e) => {
+        host.view.send(cmd(e));
+        this.update();
+      });
+      return b;
+    };
+    this.menuCut = textButton('Cut', () => ({ do: 'cut' }));
+    this.menuDelete = textButton('Delete', () => ({ do: 'delete' }));
+    this.menuEdit = textButton('Edit', () => ({ do: 'edit' }));
+    this.menu.append(
+      this.menuEdit,
+      this.menuCut,
+      textButton('Copy', () => ({ do: 'copy' })),
+      textButton('Paste', () => ({ do: 'paste' })),
+      this.menuDelete,
+      textButton('⋮', (event) => ({ do: 'more', event })),
+    );
+    this.blankMenu = pill(el, {
+      background: '#222', color: '#fff', transform: 'translate(-50%, -100%)', padding: '2px 6px',
+      whiteSpace: 'nowrap', display: 'none',
+    });
+    this.sprintBtn = textButton('Sprint', () => ({ do: 'sprint-show' }));
+    this.blankMenu.append(textButton('Paste', () => ({ do: 'paste', fromBlank: true })), this.sprintBtn);
+
+    // The multi-select bar takes the bottom of the screen while the mode is on; it acts on every selected topic.
+    this.selBar = pill(el, {
+      background: '#222', color: '#fff', padding: '2px 6px', whiteSpace: 'nowrap', display: 'none',
+      bottom: host.liftBottom, left: '50%', transform: 'translateX(-50%)',
+    });
+    this.selBar.setAttribute('aria-label', 'Multi-select bar');
+    this.selCut = textButton('Cut', () => ({ do: 'cut' }));
+    this.selDelete = textButton('Delete', () => ({ do: 'delete' }));
+    this.selBar.append(
+      this.selCut,
+      textButton('Copy', () => ({ do: 'copy' })),
+      textButton('Paste', () => ({ do: 'paste' })),
+      this.selDelete,
+      textButton('⋮', (event) => ({ do: 'more', event })),
+      textButton('Done', () => ({ do: 'multi-select' })),
+    );
+
+    // While typing: add sibling / child on the left, done on the right,
+    // just above the keyboard.
+    this.typingBar = document.createElement('div');
+    Object.assign(this.typingBar.style, {
+      position: 'absolute', left: '12px', right: '12px', display: 'none',
+      justifyContent: 'space-between', zIndex: '11', pointerEvents: 'none',
+    } as Partial<CSSStyleDeclaration>);
+    stopMapEvents(this.typingBar);
+    const group = (...bs: HTMLButtonElement[]): HTMLDivElement => {
+      const g = document.createElement('div');
+      Object.assign(g.style, {
+        display: 'flex', gap: '2px', padding: '4px 8px', borderRadius: '999px', pointerEvents: 'auto',
+        background: 'var(--background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
+      } as Partial<CSSStyleDeclaration>);
+      g.append(...bs);
+      return g;
+    };
+    this.typingBar.append(
+      group(
+        button('plus', 'Add sibling (Enter)', { do: 'add-from-editor', child: false }),
+        button('corner-down-right', 'Add child (Tab)', { do: 'add-from-editor', child: true }),
+      ),
+      group(button('check', 'Done', { do: 'done-editing' })),
+    );
+    el.appendChild(this.typingBar);
+    // Obsidian mobile shrinks this view to sit above the keyboard and
+    // fires these events (visualViewport does not change there).
+    for (const [name, open] of [['keyboardDidShow', true], ['keyboardDidHide', false]] as const) {
+      const f = (): void => {
+        this.keyboardOpen = open;
+        this.update();
+        onKeyboard();
+      };
+      window.addEventListener(name, f);
+      register(() => window.removeEventListener(name, f));
+    }
+    this.update();
+  }
+
+  /** Shows, hides, places and enables the bars for the current state. */
+  update(): void {
+    const h = this.host;
+    const el = h.contentEl;
+    const typing = h.view.typing;
+    const root = h.view.doc?.sheets[0].rootTopic;
+
+    this.undoBtn.disabled = !h.view.canUndo;
+    this.redoBtn.disabled = !h.view.canRedo;
+    this.undoBox.style.display = h.view.canUndo || h.view.canRedo ? 'flex' : 'none';
+    this.backBox.style.display = h.canLinkBack && !typing ? 'flex' : 'none';
+    // A Sprint box is no topic: nothing is added to it, and the topic menu does not open on it (M5).
+    const onBox = h.view.selectedIds.some((id) => h.isSprintBox(id));
+    this.childBtn.disabled = !h.view.selected || onBox;
+    this.siblingBtn.disabled = !h.view.selected || onBox;
+    for (const b of [this.undoBtn, this.redoBtn, this.childBtn, this.siblingBtn]) {
+      b.style.opacity = b.disabled ? '0.35' : '1';
+    }
+
+    // Phones: centred. Wide screens (tablets, desktop): bottom right.
+    const wide = el.clientWidth >= 700;
+    Object.assign(this.bottomBar.style, wide
+      ? { left: 'auto', right: '16px', transform: 'none' }
+      : { left: '50%', right: 'auto', transform: 'translateX(-50%)' });
+    const multi = Platform.isMobile && h.view.multiMode && !typing;
+    this.bottomBar.style.display = typing || multi || h.pageOpen ? 'none' : 'flex';
+    this.selBar.style.display = multi ? 'flex' : 'none';
+    // The central topic can't be cut or deleted: with only it selected those two go.
+    const onlyRoot = h.view.selectedIds.every((id) => id === root?.id);
+    for (const b of [this.selCut, this.selDelete]) b.style.display = onlyRoot ? 'none' : '';
+    // Typing in the note page: the page has its own bar (format buttons above the keyboard, ✓ at the top).
+    const titleTyping = typing && !h.pageOpen;
+    this.typingBar.style.display = titleTyping ? 'flex' : 'none';
+    if (titleTyping) this.placeTypingBar();
+
+    const box = h.boxes.find((x) => x.id === h.view.selected);
+    const blank = h.blankTapAt;
+    const showBlank = Platform.isMobile && !!blank && !h.view.selected && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen;
+    this.blankMenu.style.display = showBlank ? 'flex' : 'none';
+    this.sprintBtn.style.display = h.canShowSprint ? '' : 'none';
+    if (blank && showBlank) {
+      const W = el.clientWidth;
+      const mw = this.blankMenu.offsetWidth;
+      this.blankMenu.style.transform = 'none';
+      this.blankMenu.style.left = `${Math.min(Math.max(8, blank.x - mw / 2), Math.max(8, W - 8 - mw))}px`;
+      this.blankMenu.style.top = `${Math.max(56, blank.y - 12 - this.blankMenu.offsetHeight)}px`;
+    }
+    // Desktop Xmind has no selection toolbar (right-click instead). Nor for a Node that is off the screen (a tap on a card of
+    // a Sprint box selects its Node, which may be far away): Cut and Delete must not sit under a finger for what is not seen.
+    const seen = !!box && h.tx + box.x * h.scale < el.clientWidth && h.tx + (box.x + box.w) * h.scale > 0
+      && h.ty + box.y * h.scale < el.clientHeight && h.ty + (box.y + box.h) * h.scale > 0;
+    const show = Platform.isMobile && !!box && seen && !onBox && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen;
+    this.menu.style.display = show ? 'flex' : 'none';
+    if (box && show) {
+      for (const b of [this.menuDelete, this.menuCut]) b.style.display = box.id === root?.id ? 'none' : '';
+      this.menuEdit.textContent = box.noteLines ? 'Open' : 'Edit';
+      // Xmind's placement (menu.ts).
+      const W = el.clientWidth, H = el.clientHeight;
+      const r = { x: h.tx + box.x * h.scale, y: h.ty + box.y * h.scale, w: box.w * h.scale, h: box.h * h.scale };
+      const { left, top } = placeMenu(r, this.menu.offsetWidth, this.menu.offsetHeight, W, H, 56, 0, h.lastTapPoint);
+      this.menu.style.transform = 'none';
+      this.menu.style.left = `${left}px`;
+      this.menu.style.top = `${top}px`;
+    }
+  }
+
+  /**
+   * Typing bar: right above the keyboard while it is open (the view has
+   * shrunk to end there), else at the bottom bar's height.
+   */
+  private placeTypingBar(): void {
+    this.typingBar.style.top = 'auto';
+    this.typingBar.style.bottom = this.keyboardOpen ? '12px' : this.host.liftBottom;
+  }
+}

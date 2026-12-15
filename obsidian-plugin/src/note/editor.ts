@@ -1,0 +1,440 @@
+// The note editor on the canvas (desktop): ProseMirror over the note, drawn with the canvas's own HTML and styles
+// (html.ts, css.ts), so nothing moves or changes look when a note opens for typing. Design 2026-12-11, step 3.
+//
+// The view (view.ts) places it over the note, scaled to the zoom, and saves the text when it closes. Everything a
+// key does is in pm/commands.ts; this file is the DOM: the list markers, the to-do boxes, the link box (Ctrl+K),
+// paste and copy as Markdown.
+
+import { Node, Slice } from 'prosemirror-model';
+import { EditorState, NodeSelection, Plugin, TextSelection } from 'prosemirror-state';
+import { Decoration, DecorationSet, EditorView, NodeView } from 'prosemirror-view';
+import { keydownHandler } from 'prosemirror-keymap';
+import { history } from 'prosemirror-history';
+import { baseKeymap } from 'prosemirror-commands';
+import { gapCursor } from 'prosemirror-gapcursor';
+import { dropCursor } from 'prosemirror-dropcursor';
+import { CellSelection, tableEditing } from 'prosemirror-tables';
+import { tableSizing } from './pm/sizing';
+import { touchTools } from './pm/touch';
+import { isResize } from './pm/sizes';
+import { MdDoc, numberItems } from './markdown';
+import { DEPTH_PX, Pictures, shownMarker } from './html';
+import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf } from './pm/convert';
+import { isAddress, keys, linkTarget, setLink, typingRules, wikiPlain } from './pm/commands';
+import { copySerializer } from './pm/copy';
+import { caretAfter } from './pm/pictures';
+import { EmbedView } from './pm/picture-view';
+import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './pasted';
+import { nodes } from './pm/schema';
+import { TableBar } from './table-bar';
+import { WIKI, singleWiki, stripOwnFile, wikiOf } from './wikilink';
+import type { LinkSource } from './linkindex';
+import { openLinkDialog } from './linkdialog';
+
+export interface NoteEditorHost {
+  /**
+   * The text changed (every change, for the live layout). [moveCaret]: the caret may have moved, so the view may need
+   * to follow it; false while something is only resized (a drag on a table border or a picture).
+   */
+  changed(text: string, moveCaret: boolean): void;
+  /** Ctrl+click (Cmd+click) on a link; [newTab] (Ctrl+Alt+click): in a new tab, where the link leads to a file. */
+  openLink(href: string, newTab?: boolean): void;
+  /** Where a link can lead to: the search of the Ctrl+K box and the name of an address. */
+  links?: LinkSource;
+  /** The open file's path: a link copied with Copy link, pasted into this file, drops the file's name (so it survives a rename). */
+  ownFile?(): string | null;
+  /** The focus left the editor (and its link box): the edit is over. */
+  left(): void;
+  /** Escape. */
+  escape(): void;
+  /** Files pasted (a screenshot, or files copied in a file manager; no text with them): saved as attachments; their lines go in at the caret. */
+  pastePictures?(files: File[]): Promise<string[]>;
+  /** The text or the caret changed (the phone's format bar lights its buttons for the caret). */
+  moved?(): void;
+  /**
+   * The phone's note page (P3): a finger's long press lifts a picture or opens a table cell's menu, and the link box
+   * is a full-screen list that fills [linkScreen] instead of a small box at the caret.
+   */
+  touch?: { linkScreen(): HTMLElement };
+}
+
+/** Each list item's marker as shown ("1.", "b)", "•"), a node decoration the item view reads. */
+function markerPlugin(): Plugin {
+  const build = (doc: Node): DecorationSet => {
+    const blocks = blocksOf(doc);
+    const nums = numberItems(blocks);
+    const decos: Decoration[] = [];
+    let i = 0;
+    doc.forEach((n, pos) => {
+      if (n.type === nodes.item) {
+        // A to-do shows its box alone (OneNote), unless it is numbered (html.ts does the same).
+        const mark = n.attrs.checked !== null && nums[i] === null ? '' : shownMarker(blocks, i, nums);
+        decos.push(Decoration.node(pos, pos + n.nodeSize, {}, { mark }));
+      }
+      i++;
+    });
+    return DecorationSet.create(doc, decos);
+  };
+  return new Plugin({
+    state: {
+      init: (_, s) => build(s.doc),
+      apply: (tr, old) => (tr.docChanged ? build(tr.doc) : old),
+    },
+    props: { decorations(state) { return this.getState(state); } },
+  });
+}
+
+/** A list item: its marker, its to-do box (a click ticks it), and its text. Same DOM as the canvas (html.ts). */
+class ItemView implements NodeView {
+  dom: HTMLElement;
+  contentDOM: HTMLElement;
+  private mark: HTMLElement;
+  private box: HTMLElement;
+
+  constructor(private node: Node, view: EditorView, getPos: () => number | undefined, decos: readonly Decoration[]) {
+    const doc = view.dom.ownerDocument;
+    this.dom = doc.createElement('div');
+    this.dom.className = 'fn-li';
+    this.mark = doc.createElement('span');
+    this.mark.className = 'fn-mark';
+    this.mark.contentEditable = 'false';
+    this.box = doc.createElement('span');
+    this.box.contentEditable = 'false';
+    this.box.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const pos = getPos();
+      if (pos === undefined) return;
+      const n = view.state.doc.nodeAt(pos);
+      if (n?.type === nodes.item && n.attrs.checked !== null) view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, checked: !n.attrs.checked }));
+    });
+    this.contentDOM = doc.createElement('div');
+    this.contentDOM.className = 'fn-c';
+    this.dom.append(this.mark, this.box, this.contentDOM);
+    this.draw(node, decos);
+  }
+
+  private draw(node: Node, decos: readonly Decoration[]): void {
+    this.node = node;
+    const depth = node.attrs.depth as number;
+    this.dom.style.paddingLeft = depth > 0 ? `${depth * DEPTH_PX}px` : '';
+    const mark = (decos.find((d) => (d.spec as { mark?: string }).mark !== undefined)?.spec as { mark?: string } | undefined)?.mark ?? '';
+    this.mark.textContent = mark;
+    this.mark.style.display = mark === '' ? 'none' : '';
+    const checked = node.attrs.checked as boolean | null;
+    this.box.className = checked === null ? '' : checked ? 'fn-box fn-done' : 'fn-box';
+    this.box.style.display = checked === null ? 'none' : '';
+  }
+
+  update(node: Node, decos: readonly Decoration[]): boolean {
+    if (node.type !== this.node.type) return false;
+    this.draw(node, decos);
+    return true;
+  }
+
+  ignoreMutation(m: { type: string; target: globalThis.Node }): boolean {
+    return m.type !== 'selection' && !this.contentDOM.contains(m.target);
+  }
+}
+
+/** Is [el] the attachment itself (its picture, card or link), not the empty space around it? */
+function onObject(el: HTMLElement): boolean {
+  return !!el.closest?.('img, .fn-card, .fn-missing, a');
+}
+
+/**
+ * Pictures on lines next to each other sit in one row. Where the line at [y] is such a row, the position just after its
+ * last picture, else null.
+ */
+function rowEndAt(view: EditorView, y: number): number | null {
+  const pics: { end: number; top: number; bottom: number }[] = [];
+  view.state.doc.forEach((n, pos) => {
+    if (n.type !== nodes.embed) return;
+    const dom = view.nodeDOM(pos) as HTMLElement | null;
+    if (!dom?.classList.contains('fn-pic')) return; // pictures only: a card is a line of its own
+    const r = dom.getBoundingClientRect();
+    pics.push({ end: pos + n.nodeSize, top: r.top, bottom: r.bottom });
+  });
+  // The row is the pictures that start at the same height as the one under [y] (they are aligned at the top).
+  const hit = pics.find((p) => y >= p.top && y <= p.bottom);
+  if (!hit) return null;
+  return Math.max(...pics.filter((p) => Math.abs(p.top - hit.top) < 1.5).map((p) => p.end));
+}
+
+export class NoteEditor {
+  /** The editor's element (the view places and scales it). */
+  readonly dom: HTMLElement;
+  readonly view: EditorView;
+  readonly tableBar: TableBar;
+  private md: MdDoc;
+  private initial: Node;
+  private lastKey: KeyboardEvent | null = null;
+  private linkBox: HTMLElement | null = null;
+  private closed = false;
+  private readonly onKey: (view: EditorView, e: KeyboardEvent) => boolean;
+
+  /** [pics]: the pictures the canvas shows, so a picture in the note looks the same while it is edited. */
+  constructor(private doc: Document, text: string, private host: NoteEditorHost, pics?: Pictures) {
+    const { doc: pmDoc, md } = docFromText(text);
+    this.md = md;
+    this.initial = pmDoc;
+    // The editor's keys first, then ProseMirror's usual ones (Delete, Ctrl+A ...), so the browser never edits the
+    // document on its own (it would break a list item's marker).
+    this.onKey = keydownHandler({ ...baseKeymap, ...keys });
+    this.dom = doc.createElement('div');
+    this.dom.className = 'fn-editor-wrap';
+    const state = EditorState.create({
+      doc: pmDoc,
+      // gapCursor: a place for the caret after a table, code block or attachment at the end (to type below it).
+      plugins: [history(), typingRules(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--interactive-accent, #2f80ed)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : [])],
+    });
+    this.view = new EditorView(this.dom, {
+      state,
+      attributes: { class: 'fn-note fn-editor', spellcheck: 'true' },
+      nodeViews: { item: (n, v, g, d) => new ItemView(n, v, g, d), embed: (n, v, g) => new EmbedView(n, v, g, pics) },
+      dispatchTransaction: (tr) => {
+        if (this.closed) return;
+        this.view.updateState(this.view.state.apply(tr));
+        if (tr.docChanged || tr.selectionSet) this.tableBar.update();
+        if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) this.host.moved?.();
+        if (tr.docChanged) this.host.changed(this.text, !isResize(tr));
+      },
+      handleKeyDown: (_, e) => this.key(e),
+      handleClickOn: (view, _pos, node, nodePos, e, direct) => {
+        // The empty space beside an attachment is not the attachment: the caret goes there (a click on the picture itself selects it).
+        if (!direct || node.type !== nodes.embed || onObject(e.target as HTMLElement)) return false;
+        view.dispatch(caretAfter(view.state, nodePos + node.nodeSize).scrollIntoView());
+        return true;
+      },
+      handleClick: (view, pos, e) => {
+        // The empty space to the right of a row of pictures: the caret goes after the row.
+        if (e.target === view.dom) {
+          const end = rowEndAt(view, e.clientY);
+          if (end !== null) {
+            view.dispatch(caretAfter(view.state, end).scrollIntoView());
+            return true;
+          }
+        }
+        // Ctrl+click (Cmd on a Mac) opens a link, as in OneNote and Obsidian; a plain click puts the caret in it.
+        if (!(e.ctrlKey || e.metaKey)) return false;
+        const a = (e.target as HTMLElement).closest?.('a.fn-a');
+        const href = a?.getAttribute('data-href');
+        if (!href) return false;
+        this.host.openLink(href, e.altKey);
+        return true;
+      },
+      handlePaste: (view, e) => {
+        const raw = e.clipboardData?.getData('text/plain') ?? '';
+        const own = this.host.ownFile?.();
+        const text = own ? stripOwnFile(raw, own) : raw;
+        // Files with no text (a screenshot, files copied in a file manager): saved as attachments.
+        const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.size > 0); // a folder copied in a file manager is no file
+        if (text === '' && files.length > 0 && this.host.pastePictures) {
+          void this.host.pastePictures(files).then((lines) => { if (lines.length) this.insertLines(lines.join('\n')); });
+          return true;
+        }
+        const html = e.clipboardData?.getData('text/html') ?? '';
+        if (text === '' && html === '') return false;
+        const { state } = view;
+        if (isAddress(text) && !(state.selection.$from.parent.type.spec.code)) {
+          const t = state.selection.empty ? { from: state.selection.from, to: state.selection.from } : state.selection;
+          setLink(t.from, t.to, text.trim())(state, view.dispatch);
+          return true;
+        }
+        const wiki = singleWiki(text);
+        if (wiki !== null && !state.selection.empty && !state.selection.$from.parent.type.spec.code) {
+          // A link copied with Copy link, over selected words: those words become the link (as with a web address).
+          setLink(state.selection.from, state.selection.to, WIKI + wiki)(state, view.dispatch);
+          return true;
+        }
+        const $from = state.selection.$from;
+        if ($from.parent.type.spec.code) return false; // plain text into a code block
+        const inCell = $from.depth > 1;
+        // OneNote, Word and web pages: their HTML has the tables, lists and bold that the plain text loses (pasted.ts).
+        // Some apps put only HTML on the clipboard: it is read the same way, never by the browser's own paste.
+        const md = pastedMarkdown(html, text) ?? (text !== '' || html.length > MAX_HTML ? text : htmlToMarkdown(html));
+        if (md.trim() === '') return true;
+        view.dispatch(state.tr.replaceSelection(sliceFromText(md, inCell)).scrollIntoView());
+        return true;
+      },
+      clipboardTextSerializer: (slice) => textFromSlice(slice),
+      clipboardSerializer: copySerializer,
+    });
+    this.tableBar = new TableBar(this.view);
+    this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
+    this.view.dom.addEventListener('contextmenu', (e) => this.contextMenu(e));
+    this.view.dom.addEventListener('blur', (e) => this.blurred(e));
+  }
+
+  /**
+   * Right-click in a table cell: the colours and the table actions at the pointer. The cell under the pointer gets the
+   * caret, unless it is one of the cells already selected (then they are all coloured). Elsewhere the system's menu.
+   */
+  private contextMenu(e: MouseEvent): void {
+    if (!(e.target as HTMLElement).closest?.('td, th')) return;
+    if (this.tableMenuAt(e.clientX, e.clientY)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }
+
+  /** The table menu at a point on screen, for the cell there (right-click, or a finger held on it). False when no cell is there. */
+  tableMenuAt(clientX: number, clientY: number): boolean {
+    const at = this.view.posAtCoords({ left: clientX, top: clientY });
+    if (!at) return false;
+    const { state } = this.view;
+    const $at = state.doc.resolve(at.pos);
+    let cell = -1;
+    for (let d = $at.depth; d > 0 && cell < 0; d--) if ($at.node(d).type === nodes.table_cell || $at.node(d).type === nodes.table_header) cell = $at.before(d);
+    if (cell < 0) return false;
+    let inside = false;
+    if (state.selection instanceof CellSelection) state.selection.forEachCell((_, pos) => { if (pos === cell) inside = true; });
+    if (!inside) this.view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(cell + 1))));
+    this.view.focus();
+    this.tableBar.openContext(clientX, clientY);
+    return true;
+  }
+
+  /** The note's text now: the text it opened with, unless something was edited. */
+  get text(): string {
+    return this.view.state.doc.eq(this.initial) ? this.md.source ?? '' : textOf(this.view.state.doc, this.md);
+  }
+
+  /** Focus, with the caret at a point on screen (where the note was clicked), else at the end. */
+  focus(at?: { clientX: number; clientY: number }): void {
+    this.view.focus();
+    const { state } = this.view;
+    let pos: number | null = null;
+    let inside = -1;
+    if (at && this.doc.elementFromPoint(at.clientX, at.clientY) === this.view.dom) {
+      const end = rowEndAt(this.view, at.clientY); // beside a row of pictures
+      if (end !== null) { this.view.dispatch(caretAfter(state, end)); return; }
+    }
+    if (at) {
+      const hit = this.view.posAtCoords({ left: at.clientX, top: at.clientY });
+      pos = hit?.pos ?? null;
+      inside = hit?.inside ?? -1;
+    }
+    // An attachment under the click: selected if the click is on the picture itself, else the caret goes after it.
+    const hitEmbed = inside >= 0 ? state.doc.nodeAt(inside) : null;
+    if (hitEmbed?.type === nodes.embed) {
+      const under = at ? this.doc.elementFromPoint(at.clientX, at.clientY) : null;
+      const onIt = !!under && this.view.dom.contains(under) && onObject(under as HTMLElement);
+      this.view.dispatch(onIt ? state.tr.setSelection(NodeSelection.create(state.doc, inside)) : caretAfter(state, inside + hitEmbed.nodeSize));
+      return;
+    }
+    const sel = pos !== null ? TextSelection.near(state.doc.resolve(pos)) : TextSelection.atEnd(state.doc);
+    // Nothing but an attachment there (the end of a note that ends with one): the caret goes after it, to type below.
+    if (sel instanceof NodeSelection && sel.node.type === nodes.embed) this.view.dispatch(caretAfter(state, sel.to));
+    else this.view.dispatch(state.tr.setSelection(sel));
+  }
+
+  /**
+   * A key, from the editor or from the view's scope (Obsidian offers keys to the scope before the page; the same key
+   * may then reach the editor too: it runs once).
+   */
+  key(e: KeyboardEvent): boolean {
+    if (e === this.lastKey) return true;
+    if (e.key === 'Escape' && !e.isComposing) {
+      this.lastKey = e;
+      e.preventDefault();
+      if (!this.tableBar.close()) this.host.escape();
+      return true;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+      this.lastKey = e;
+      e.preventDefault();
+      this.openLinkBox();
+      return true;
+    }
+    const done = this.onKey(this.view, e);
+    if (done) { this.lastKey = e; e.preventDefault(); }
+    return done;
+  }
+
+  /** Puts note text (attachment lines) in at the caret, as lines of their own. */
+  insertLines(text: string): void {
+    if (this.closed) return;
+    const blocks = docFromText(text).doc.content;
+    const { state } = this.view;
+    const tr = state.tr.replaceSelection(new Slice(blocks, 0, 0));
+    this.view.dispatch(tr.scrollIntoView());
+  }
+
+  /** Runs a named key ("Tab", "Shift-Tab", "Enter") as if pressed (the view's scope and buttons). */
+  command(name: string): void {
+    const cmd = keys[name];
+    if (cmd) cmd(this.view.state, this.view.dispatch, this.view);
+  }
+
+  private blurred(e: FocusEvent): void {
+    const to = e.relatedTarget as globalThis.Node | null;
+    if (to && (this.dom.contains(to) || this.linkBox?.contains(to))) return;
+    // A window losing focus (alt+tab) keeps the editor; it is still the active element when the window comes back.
+    if (this.doc.activeElement === this.view.dom) return;
+    this.host.left();
+  }
+
+  // ------------------------------------------------------------------ link box
+
+  /** Ctrl+K: the link box (linkdialog.ts): the words to show, the address, a search for a place. OK sets the link, an empty address takes it off. */
+  openLinkBox(): void {
+    this.closeLinkBox();
+    const target = linkTarget(this.view.state);
+    const screen = this.host.touch?.linkScreen() ?? null;
+    const parent = screen ?? this.dom.parentElement ?? this.doc.body;
+    const c = this.view.coordsAtPos(target.to);
+    const pr = parent.getBoundingClientRect();
+    const wiki = wikiOf(target.href);
+    // The editor takes the focus back before the box goes (a focused element that is removed may report a blur).
+    const back = (): void => { this.view.focus(); this.closeLinkBox(); };
+    const dialog = openLinkDialog({
+      doc: this.doc, parent,
+      at: { left: c.left - pr.left, top: c.bottom - pr.top + 4 },
+      full: screen !== null,
+      text: target.text,
+      href: target.href,
+      label: wiki === null ? null : (this.host.links?.label(wiki) ?? null),
+      search: (q) => this.host.links?.search(q) ?? Promise.resolve([]),
+      done: (made) => {
+        if (made) setLink(target.from, target.to, made.href, made.text)(this.view.state, this.view.dispatch);
+        back();
+      },
+      left: (to) => {
+        if (this.linkBox !== dialog.box) return; // closed already
+        this.closeLinkBox();
+        if (to && this.dom.contains(to as globalThis.Node)) return;
+        if (!this.closed) this.host.left();
+      },
+    });
+    this.linkBox = dialog.box;
+    dialog.focus();
+    // A link to a place of another file shows its name once that file has been read.
+    if (wiki !== null && this.host.links?.ready) {
+      void this.host.links.ready(wiki).then(() => {
+        const name = this.host.links?.label(wiki);
+        if (name && this.linkBox === dialog.box) dialog.setLabel(name);
+      });
+    }
+  }
+
+  private closeLinkBox(): void {
+    const box = this.linkBox;
+    this.linkBox = null;
+    box?.remove();
+  }
+
+  /** Is the link box open (tests, and the view's keys)? */
+  get linkBoxOpen(): boolean {
+    return this.linkBox !== null;
+  }
+
+  destroy(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.closeLinkBox();
+    this.tableBar.dom.remove();
+    this.view.destroy();
+    this.dom.remove();
+  }
+}
+

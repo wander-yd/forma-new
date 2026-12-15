@@ -1,0 +1,268 @@
+// The viewport: where the content of a view is on screen (a pan in px and a zoom), and the only code that changes it
+// (refactor R7a, docs/design/code-architecture.md). Everything else reads tx / ty / scale and asks here for a move:
+// a pan, a zoom, a fit, a jump, or a reveal. A reveal names its reason, and only some reasons may move the view, so a
+// redraw, a paste or a size drag cannot make it drift (docs/design/viewport-drift.md).
+//
+// Nothing here knows what is drawn: points and rectangles only. The Forma space uses it today; anything else that
+// pans and zooms (a Gantt, a planner page: docs/design/planner-views.md) can own one the same way. No DOM, no
+// Obsidian: the owner says how big the view is and draws the new position when told.
+
+import { MAX_ZOOM, MIN_ZOOM } from '../zoom';
+
+export interface Point { x: number; y: number }
+export interface Size { w: number; h: number }
+export interface Rect extends Point, Size {}
+
+/** Where the content is: screen = content × scale + (tx, ty). */
+export interface Pan { tx: number; ty: number; scale: number }
+
+/**
+ * Why something should be brought into view. The first four may move the view; the last two never do, they are named
+ * so that the code that asks says what it is doing.
+ * - navigate: the user went somewhere (arrow keys, Open on a notice, Show Sprint, a followed link).
+ * - caret: the user's own edit moved the caret (typing, a new line, an indent).
+ * - editor: an editor opened, and its caret must be seen.
+ * - keyboard: the visible part of the view changed under an open editor (the soft keyboard, the pane's size).
+ * - resize: a size drag (a table border, a picture, a box). The caret did not move.
+ * - content: the content changed without the user going anywhere (paste, delete, undo, a redraw).
+ */
+export type RevealReason = 'navigate' | 'caret' | 'editor' | 'keyboard' | 'resize' | 'content';
+
+const MOVES: Record<RevealReason, boolean> = {
+  navigate: true, caret: true, editor: true, keyboard: true, resize: false, content: false,
+};
+
+/** May a reveal for [reason] move the view? */
+export function mayReveal(reason: RevealReason): boolean { return MOVES[reason]; }
+
+/** What to bring into view, in screen px. */
+export interface RevealTarget {
+  rect: Rect;
+  /** Text is being typed there: an axis the target is not cut off on gets no margin. */
+  typing: boolean;
+  /** Px at the bottom of the view that something covers (the buttons while typing). */
+  below?: number;
+}
+
+/** A reveal that happens in a moment, if it is still wanted then. */
+export interface RevealRequest {
+  /** Is it still about what it was made for (the same file, selection and editor, no finger down)? */
+  current(): boolean;
+  /** What to show, measured when the delay is over. Null: nothing. */
+  target(): RevealTarget | null;
+}
+
+/** How long a reveal waits (ms): the layout and the keyboard settle first, and a newer request replaces it. */
+export const REVEAL_DELAY = 200;
+
+/** What the viewport needs of its owner. */
+export interface ViewportHost {
+  /** The size of the view now, in px. */
+  size(): Size;
+  /** Draws the content at the new position. Called after every move but a fit and a jump (see fit, jumpTo). */
+  apply(): void;
+  /** The clock a reveal waits on, for the tests. The page's own timers by default. */
+  timers?: { later(f: () => void, ms: number): number; cancel(id: number): void };
+}
+
+const CLOCK: NonNullable<ViewportHost['timers']> = {
+  later: (f, ms) => setTimeout(f, ms) as unknown as number,
+  cancel: (id) => clearTimeout(id),
+};
+
+/**
+ * The pan and zoom that show all of [content] in a view of [view] px with [pad] px clear all round, never zoomed in
+ * past [max]. Null when there is nothing to fit or no room to fit it in.
+ */
+export function fitPan(content: Rect | null, view: Size, pad = 24, max = 1.5): Pan | null {
+  if (!content || view.w <= 2 * pad || view.h <= 2 * pad) return null;
+  const scale = Math.min(max, (view.w - 2 * pad) / content.w, (view.h - 2 * pad) / content.h);
+  return {
+    scale,
+    tx: (view.w - content.w * scale) / 2 - content.x * scale,
+    ty: (view.h - content.h * scale) / 2 - content.y * scale,
+  };
+}
+
+/**
+ * How far to move the view so that [r] (screen px) is seen, like Xmind's viewportMetricsToRevealArea: the visible
+ * area is the view minus a margin of max(20 px, 5%); the least move that fits the rectangle inside, or its middle to
+ * the middle when it does not fit. While [typing], [below] px at the bottom are covered, and the margin applies only
+ * on an axis the rectangle is cut off on: a keyboard covering the bottom must not pull a visible first column
+ * sideways. Less than a pixel is no move.
+ */
+export function revealShift(r: Rect, view: Size, typing: boolean, below = 0): Point {
+  const none = { x: 0, y: 0 };
+  const W = view.w, H = view.h;
+  if (!W || !H) return none;
+  const usableH = H - below;
+  if (usableH <= 0) return none;
+  const mx = typing && r.x >= 0 && r.x + r.w <= W ? 0 : Math.max(20, 0.05 * W);
+  const my = typing && r.y >= 0 && r.y + r.h <= usableH ? 0 : Math.max(20, 0.05 * H);
+  const top = my, left = mx, right = W - mx, bottom = usableH - my;
+  let dx = 0, dy = 0;
+  if (r.w <= right - left && r.h <= bottom - top) {
+    if (r.x < left) dx = left - r.x;
+    else if (r.x + r.w > right) dx = right - (r.x + r.w);
+    if (r.y < top) dy = top - r.y;
+    else if (r.y + r.h > bottom) dy = bottom - (r.y + r.h);
+  } else {
+    dx = (left + right) / 2 - (r.x + r.w / 2);
+    dy = (top + bottom) / 2 - (r.y + r.h / 2);
+  }
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return none;
+  return { x: dx, y: dy };
+}
+
+export class Viewport {
+  /** The numbers. Written in this file only (src/space/viewport.test.ts checks). */
+  private readonly at: Pan = { tx: 40, ty: 40, scale: 1 };
+  private wasFitted = false;
+  /** The lowest zoom now: the limit, or lower where a fit or a jump put the view (a very wide space). */
+  private floor: number;
+  private timer = 0;
+
+  constructor(
+    private readonly host: ViewportHost,
+    private readonly limits: { min: number; max: number } = { min: MIN_ZOOM, max: MAX_ZOOM },
+  ) { this.floor = limits.min; }
+
+  get tx(): number { return this.at.tx; }
+  get ty(): number { return this.at.ty; }
+  get scale(): number { return this.at.scale; }
+  /** Where the view is, as a value to keep (the way back from a link). */
+  get pan(): Pan { return { ...this.at }; }
+  /** Was the content fitted to the view since the last unfit? */
+  get fitted(): boolean { return this.wasFitted; }
+
+  // ---------------------------------------------------------------- content <-> screen
+
+  /** The content point under screen point [p]. */
+  toWorld(p: Point): Point {
+    return { x: (p.x - this.at.tx) / this.at.scale, y: (p.y - this.at.ty) / this.at.scale };
+  }
+
+  /** Where content point [p] is on screen. */
+  toScreen(p: Point): Point {
+    return { x: this.at.tx + p.x * this.at.scale, y: this.at.ty + p.y * this.at.scale };
+  }
+
+  /** Where content rectangle [r] is on screen. */
+  rectToScreen(r: Rect): Rect {
+    return { ...this.toScreen(r), w: r.w * this.at.scale, h: r.h * this.at.scale };
+  }
+
+  /** The part of the content that a view of [size] px shows. */
+  visible(size: Size): Rect {
+    return { x: -this.at.tx / this.at.scale, y: -this.at.ty / this.at.scale, w: size.w / this.at.scale, h: size.h / this.at.scale };
+  }
+
+  // ---------------------------------------------------------------- moves the user makes
+
+  /** Moves the content [dx, dy] px on screen (a drag, a wheel, the edge while dragging). */
+  panBy(dx: number, dy: number): void {
+    this.at.tx += dx;
+    this.at.ty += dy;
+    this.host.apply();
+  }
+
+  /** Zooms to [scale] (kept within the limits); the content under screen point [p] stays there. */
+  zoomAt(p: Point, scale: number): void {
+    this.zoomAbout(p, scale);
+    this.host.apply();
+  }
+
+  /**
+   * Two fingers: zooms to [scale] about [from], where their middle was, then follows the middle to [to]. One move, so
+   * it is drawn once.
+   */
+  pinch(from: Point, to: Point, scale: number): void {
+    this.zoomAbout(from, scale);
+    this.at.tx += to.x - from.x;
+    this.at.ty += to.y - from.y;
+    this.host.apply();
+  }
+
+  private zoomAbout(p: Point, scale: number): void {
+    // A scale that is not a number (two fingers that began on one point) is ignored. A fit may sit below the lowest
+    // zoom (a very wide space): the floor is then where the fit put the view, so zooming out never zooms in, and a
+    // pinch back in a gesture can still return to it.
+    if (!Number.isFinite(scale)) return;
+    const s = Math.min(this.limits.max, Math.max(this.floor, scale));
+    if (s >= this.limits.min) this.floor = this.limits.min; // back in the normal range: the limit holds again
+    this.at.tx = p.x - ((p.x - this.at.tx) * s) / this.at.scale;
+    this.at.ty = p.y - ((p.y - this.at.ty) * s) / this.at.scale;
+    this.at.scale = s;
+  }
+
+  // ---------------------------------------------------------------- jumps
+
+  // A jump and a fit set the whole position, zoom included, and what is drawn depends on the zoom: the owner draws
+  // everything again after a jump, and asks for a fit in the middle of a draw. So neither calls apply. Both take the
+  // numbers as they are given: the zoom limits are for the user's own zooming (a very wide map fits below them).
+
+  /** Goes to [pan] as it is: where a followed link lands, and the way back. The owner then draws again. */
+  jumpTo(pan: Pan): void {
+    this.at.tx = pan.tx;
+    this.at.ty = pan.ty;
+    this.at.scale = pan.scale;
+    this.floor = Math.min(this.limits.min, pan.scale);
+  }
+
+  /**
+   * Fits [content] into a view of [view] px (see fitPan); false when it cannot yet (nothing drawn, no size), and
+   * then the view stays unfitted. The draw that asks for it shows it.
+   */
+  fit(content: Rect | null, view: Size, pad?: number, max?: number): boolean {
+    const to = fitPan(content, view, pad, max);
+    if (!to) return false;
+    this.at.tx = to.tx;
+    this.at.ty = to.ty;
+    this.at.scale = to.scale;
+    this.floor = Math.min(this.limits.min, to.scale);
+    this.wasFitted = true;
+    return true;
+  }
+
+  /** The next draw fits the content again (a file was opened). */
+  unfit(): void { this.wasFitted = false; }
+
+  // ---------------------------------------------------------------- reveal
+
+  /**
+   * Brings [target] into view now, by the least move, if [reason] may move the view. True when the view moved.
+   */
+  reveal(reason: RevealReason, target: RevealTarget | null): boolean {
+    if (!MOVES[reason] || !target) return false;
+    const d = revealShift(target.rect, this.host.size(), target.typing, target.below ?? 0);
+    if (d.x === 0 && d.y === 0) return false;
+    this.at.tx += d.x;
+    this.at.ty += d.y;
+    this.host.apply();
+    return true;
+  }
+
+  /**
+   * Brings what [request] names into view in a moment, if [reason] may move the view. A newer request takes the place
+   * of the one waiting: an old request is never pointed at a new target. Null: there is nothing to show, and nothing
+   * waits any more. A reason that may not move the view starts nothing and stops nothing.
+   */
+  revealSoon(reason: RevealReason, request: RevealRequest | null): void {
+    if (!MOVES[reason]) return;
+    this.cancelReveal();
+    if (!request) return;
+    this.timer = (this.host.timers ?? CLOCK).later(() => {
+      this.timer = 0;
+      if (request.current()) this.reveal(reason, request.target());
+    }, REVEAL_DELAY);
+  }
+
+  /** Drops the reveal that is waiting: the user did something else. */
+  cancelReveal(): void {
+    if (this.timer) (this.host.timers ?? CLOCK).cancel(this.timer);
+    this.timer = 0;
+  }
+
+  /** Is a reveal waiting? */
+  get revealPending(): boolean { return this.timer !== 0; }
+}

@@ -1,0 +1,153 @@
+// The styles of notes drawn with their formatting (src/note/html.ts, noterender.ts). They are injected as a <style>
+// element by the renderer, not kept in styles.css: a note's size is measured from them, and a measurement taken while
+// styles.css was missing or reloading (a theme or snippet change) came out wrong (a note as wide as the page, or with
+// the browser's paragraph margins, so a box taller than its text).
+//
+// Nothing inside a foreignObject gets position, transform or opacity: WebKit draws such HTML in the wrong place
+// (bug 23113). The text is 13 CSS px and the zoom is the SVG's, so Android's smallest font size never applies;
+// text-size-adjust keeps Chrome on Android from enlarging text in the wide measuring box.
+
+import { fillCss } from './fill';
+
+export const NOTE_CSS = `
+.fn-measure { position: absolute; left: 0; top: 0; width: 4000px; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.fn-measure .fn-note.fn-natural { display: inline-block; vertical-align: top; }
+.fn-fo { overflow: hidden; pointer-events: none; }
+.fn-note { display: flow-root; box-sizing: border-box; margin: 0; padding: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; font-family: sans-serif; font-size: 13px; line-height: 1.4; color: var(--text-normal); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; user-select: none; -webkit-user-select: none; }
+.fn-note.fn-natural > .fn-p, .fn-note.fn-natural > .fn-h, .fn-note.fn-natural > .fn-li, .fn-note.fn-natural > .fn-code { max-width: 300px; }
+.fn-note.fn-natural > .fn-tw:not(.fn-sized) { max-width: 600px; }
+.fn-note .fn-p, .fn-note .fn-h { margin: 0; padding-top: 0; padding-bottom: 0; }
+.fn-note { --fn-h1: #1b3f66; --fn-h2: #2a6aa8; --fn-h3: #4a8fd0; }
+.theme-dark .fn-note { --fn-h1: #b0d0e8; --fn-h2: #68a4d8; --fn-h3: #307cc0; }
+.fn-note .fn-h { font-weight: 600; line-height: 1.3; }
+.fn-note h1.fn-h { font-size: 1.45em; color: var(--fn-h1); }
+.fn-note h2.fn-h { font-size: 1.25em; color: var(--fn-h2); }
+.fn-note h3.fn-h { font-size: 1.1em; color: var(--fn-h3); }
+.fn-note h4.fn-h { font-size: 1em; font-style: italic; color: var(--fn-h3); }
+.fn-note h5.fn-h { font-size: 1em; color: var(--fn-h2); }
+.fn-note h6.fn-h { font-size: 1em; font-style: italic; color: var(--fn-h2); }
+.fn-note .fn-li { display: flex; }
+.fn-note .fn-mark { flex: none; min-width: 1.3em; padding-right: 0.35em; white-space: nowrap; }
+.fn-note .fn-box { flex: none; box-sizing: border-box; width: 0.9em; height: 0.9em; margin: 0.25em 0.45em 0 0; border: 1px solid var(--text-muted); border-radius: 2px; }
+.fn-note .fn-box.fn-done { background: var(--interactive-accent, #2f80ed); border-color: var(--interactive-accent, #2f80ed); }
+.fn-note .fn-c { flex: 1 1 auto; min-width: 0; }
+.fn-note .fn-tw { margin: 2px 0; }
+.fn-note.fn-natural > .fn-pic:not(.fn-sized) { max-width: 300px; }
+.fn-note .fn-pic { display: inline-block; vertical-align: top; max-width: 100%; margin: 0 6px 0 0; }
+.fn-note .fn-img { display: block; height: auto; max-width: 100%; object-fit: fill; }
+.fn-note .fn-pic.fn-sized, .fn-note .fn-pic.fn-sized .fn-img, .fn-note .fn-pic.fn-sized .fn-missing { max-width: none; }
+.fn-note .fn-missing { box-sizing: border-box; display: flex; align-items: center; justify-content: center; max-width: 100%; min-height: 28px; padding: 2px 8px; border: 1px dashed var(--text-faint, #999); border-radius: 3px; background: var(--background-secondary); color: var(--text-muted); font-size: 0.92em; line-height: 1.3; text-align: center; overflow: hidden; }
+.fn-note .fn-embed { margin: 2px 0; }
+.fn-note.fn-natural > .fn-embed { max-width: 300px; }
+.fn-note .fn-card { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 180px; min-height: 44px; max-width: 100%; padding: 6px 8px; border: 1px solid var(--background-modifier-border-hover, #9a9a9a); border-radius: 6px; background: var(--background-secondary); color: var(--text-normal); text-decoration: none; white-space: normal; cursor: pointer; pointer-events: auto; }
+.fn-note a.fn-a.fn-card { color: var(--text-normal); text-decoration: none; }
+.fn-note .fn-ic { flex: none; font-size: 22px; line-height: 1; }
+.fn-note .fn-cb { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.fn-note .fn-cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.fn-note .fn-cd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 0.85em; }
+.fn-player { position: absolute; z-index: 15; box-sizing: border-box; display: flex; align-items: center; gap: 4px; background: var(--background-primary, #000); border: 1px solid var(--background-modifier-border, #ccc); border-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); overflow: hidden; }
+.fn-player video, .fn-player audio { flex: 1 1 auto; min-width: 0; width: 100%; height: 100%; background: #000; }
+.fn-player audio { background: transparent; }
+.fn-player .fn-pclose { position: absolute; top: 4px; right: 4px; z-index: 1; width: 36px; height: 36px; padding: 0; line-height: 1; border: none; border-radius: 18px; background: rgba(0, 0, 0, 0.55); color: #fff; box-shadow: none; cursor: pointer; }
+.fn-player.fn-audio .fn-pclose { position: static; flex: none; width: 44px; height: 44px; border-radius: 0; background: transparent; color: var(--text-normal); }
+.fn-player .fn-perr { flex: 1 1 auto; padding: 0 36px 0 8px; color: var(--text-muted); font-size: 13px; }
+.fn-central-table .fn-note { background: var(--background-primary); }
+.fn-note .fn-table { border-collapse: collapse; tab-size: 4; }
+.fn-note .fn-table.fn-sized { table-layout: fixed; }
+.fn-note .fn-table th, .fn-note .fn-table td { border: 1px solid var(--background-modifier-border-hover, #9a9a9a); padding: 1px 6px; vertical-align: top; text-align: left; }
+.fn-note .fn-table :is(th,td):empty::before { content: "\\200b"; }
+.fn-note .fn-table th { font-weight: 600; background: var(--background-secondary); }
+${fillCss()}
+.fn-note .fn-code { margin: 0; padding: 2px 4px; border-radius: 3px; background: var(--background-secondary); font-family: var(--font-monospace, monospace); font-size: 0.92em; white-space: pre-wrap; }
+.fn-note code { font-family: var(--font-monospace, monospace); font-size: 0.92em; }
+.fn-note :not(pre) > code { padding: 0 2px; border-radius: 3px; background: var(--background-secondary); }
+.fn-note mark { background: var(--text-highlight-bg, #fff59d); color: inherit; }
+.fn-note a.fn-a { color: var(--link-external-color, var(--text-accent, #2f80ed)); text-decoration: underline; pointer-events: auto; cursor: pointer; }
+.fn-note a.fn-wiki { color: var(--link-color, var(--text-accent, #2f80ed)); text-decoration: underline; }
+.fn-note a.fn-broken { color: var(--text-faint, #999); text-decoration: line-through; cursor: default; }
+.fn-editor-wrap { position: absolute; z-index: 10; margin: 0; padding: 0; transform-origin: 0 0; }
+.fn-note.fn-editor { user-select: text; -webkit-user-select: text; outline: none; cursor: text; caret-color: var(--text-normal); }
+.fn-editor-wrap .fn-editor { white-space: break-spaces; }
+.fn-sizing > .fn-editor > :is(.fn-p,.fn-h,.fn-li,.fn-code,.fn-pic:not(.fn-sized)) { max-width: 300px; }
+.fn-sizing > .fn-editor > .fn-tw:not(.fn-sized) { max-width: 600px; }
+.fn-editor .fn-tholder { position: relative; display: block; width: fit-content; }
+.fn-editor .fn-thandle { display: none; position: absolute; z-index: 2; right: -5px; bottom: -5px; box-sizing: border-box; width: 10px; height: 10px; border: 1px solid var(--text-muted, #666); background: var(--background-primary, #fff); cursor: nwse-resize; user-select: none; -webkit-user-select: none; }
+@media (hover: hover) and (pointer: fine) { .fn-editor .fn-tholder:hover > .fn-thandle { display: block; } }
+.fn-editor.fn-corner-resize .fn-thandle { display: block; }
+.fn-editor.fn-corner-resize, .fn-editor.fn-corner-resize * { cursor: nwse-resize; }
+.fn-editor.fn-col-resize, .fn-editor.fn-col-resize * { cursor: col-resize; }
+.fn-editor.fn-row-resize, .fn-editor.fn-row-resize * { cursor: row-resize; }
+.fn-editor .fn-mark { user-select: none; -webkit-user-select: none; cursor: default; }
+.fn-editor .fn-box { cursor: pointer; }
+.fn-editor a.fn-a { cursor: text; }
+.fn-editor .fn-pic { position: relative; }
+.fn-editor .fn-resize { position: absolute; z-index: 2; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--interactive-accent, #2f80ed); border-radius: 2px; background: var(--background-primary, #fff); }
+.fn-editor .fn-resize::before { content: ""; position: absolute; inset: -6px; }
+.fn-editor .fn-resize-right { cursor: ew-resize; }
+.fn-editor .fn-resize-corner { cursor: nwse-resize; }
+.fn-editor .ProseMirror-selectednode { outline: 2px solid var(--interactive-accent, #2f80ed); }
+.fn-editor .selectedCell { box-shadow: inset 0 0 0 9999px var(--text-selection, rgba(47, 128, 237, 0.2)); }
+.fn-editor.ProseMirror-hideselection *::selection { background: transparent; }
+.fn-editor.ProseMirror-hideselection { caret-color: transparent; }
+.fn-editor .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
+.fn-editor .ProseMirror-gapcursor:after { content: ""; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid var(--text-normal); animation: fn-caret-blink 1.1s steps(2, start) infinite; }
+.fn-editor.ProseMirror-focused .ProseMirror-gapcursor { display: block; }
+@keyframes fn-caret-blink { to { visibility: hidden; } }
+.fn-table-bar { position: absolute; z-index: 19; font: 13px sans-serif; }
+.fn-table-bar button { cursor: pointer; color: var(--text-normal); font: inherit; padding: 4px 9px; border: none; box-shadow: none; border-radius: 4px; background: transparent; }
+.fn-table-bar > button, .fn-shade > button, :is(.fn-table-menu, .fn-shade-menu) { background: var(--background-primary, #fff); border: 1px solid var(--background-modifier-border, #ccc); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+.fn-table-bar button:disabled { opacity: .45; cursor: default; }
+.fn-table-bar button:enabled:hover, .fn-table-bar button[aria-expanded="true"] { background: var(--background-modifier-hover, #eee); }
+:is(.fn-table-menu, .fn-shade-menu) { position: absolute; top: calc(100% + 4px); width: max-content; padding: 3px; overflow-y: auto; box-sizing: border-box; }
+:is(.fn-table-menu, .fn-shade-menu)[hidden] { display: none; }
+:is(.fn-table-menu, .fn-shade-menu).fn-above { top: auto; bottom: calc(100% + 4px); }
+:is(.fn-table-menu, .fn-shade-menu) button { display: block; width: 100%; text-align: left; }
+:is(.fn-table-menu, .fn-shade-menu) > button:last-child { color: var(--text-error, #b33); }
+.fn-table-bar { display: flex; gap: 4px; align-items: flex-start; }
+.fn-shade { position: relative; display: flex; gap: 2px; }
+.fn-shade[hidden], .fn-table-bar [hidden] { display: none; }
+.fn-shade > button { display: flex; align-items: center; gap: 6px; }
+.fn-sw { display: inline-block; box-sizing: border-box; width: 14px; height: 14px; border: 1px solid var(--background-modifier-border-hover, #999); border-radius: 3px; vertical-align: middle; }
+.fn-palette { display: grid; grid-template-columns: repeat(4, 26px); gap: 6px; padding: 5px; }
+.fn-table-bar .fn-palette button.fn-sw { width: 26px; height: 26px; padding: 0; border: 1px solid var(--background-modifier-border-hover, #999); border-radius: 5px; }
+.fn-table-bar .fn-palette button.fn-sw.fn-on { outline: 2px solid var(--interactive-accent, #2f80ed); outline-offset: 1px; }
+.fn-table-bar .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; }
+:is(.fn-table-menu, .fn-shade-menu) hr { margin: 3px 0; border: none; border-top: 1px solid var(--background-modifier-border, #ccc); }
+:is(.fn-table-menu, .fn-shade-menu).fn-ctx { bottom: auto; }
+.fn-linkbox { position: absolute; z-index: 20; box-sizing: border-box; width: 340px; padding: 8px; font: 13px sans-serif; color: var(--text-normal); background: var(--background-primary, #fff); border: 1px solid var(--background-modifier-border, #ccc); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+.fn-lb-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.fn-lb-name { flex: 0 0 96px; color: var(--text-muted); }
+.fn-linkbox input { flex: 1; min-width: 0; font-size: 13px; }
+.fn-lb-list { max-height: 220px; overflow-y: auto; margin: 2px 0 6px; border: 1px solid var(--background-modifier-border, #ccc); border-radius: 4px; }
+.fn-lb-list[hidden] { display: none; }
+.fn-lb-hit { display: flex; flex-direction: column; justify-content: center; min-height: 36px; padding: 3px 8px; cursor: pointer; }
+.fn-lb-hit.fn-on, .fn-lb-hit:hover { background: var(--background-modifier-hover, #eee); }
+.fn-lb-detail { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-lb-hit[data-kind="note"] .fn-lb-label::before { content: "📄 "; }
+.fn-lb-buttons { display: flex; justify-content: flex-end; gap: 6px; }
+.fn-lb-buttons button { cursor: pointer; font: inherit; padding: 4px 12px; }
+.fn-lb-ok { background: var(--interactive-accent, #2f80ed); color: var(--text-on-accent, #fff); }
+`;
+
+/**
+ * Adds the styles to [doc] once (or refreshes them, after the plugin was updated without a restart). They go first in
+ * the page's head, where styles.css used to load: a theme or CSS snippet with the same selectors still wins.
+ */
+export function ensureNoteStyles(doc: Document): void {
+  const old = doc.getElementById(STYLE_ID);
+  if (old) {
+    if (old.textContent !== NOTE_CSS) old.textContent = NOTE_CSS;
+    return;
+  }
+  const el = doc.createElement('style');
+  el.id = STYLE_ID;
+  el.textContent = NOTE_CSS;
+  doc.head.prepend(el);
+}
+
+/** Takes the styles out of [doc] (the plugin is unloaded). */
+export function removeNoteStyles(doc: Document): void {
+  doc.getElementById(STYLE_ID)?.remove();
+}
+
+const STYLE_ID = 'forma-note-styles';

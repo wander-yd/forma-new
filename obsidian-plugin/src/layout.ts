@@ -1,0 +1,385 @@
+// Tree layout like Xmind's default "map" (MapClockWise): the root's
+// branches are split between the right and the left side, and the left side
+// reads bottom-to-top (clockwise). How many go right follows Xmind's own
+// split (see rightCount). A root whose structureClass is logic.right or
+// tree.right keeps everything on the right. Children of a folded topic are
+// hidden.
+//
+// Floating (detached) topics: Xmind stores their `position` as the topic's
+// centre, with the central topic's centre as the origin (see
+// the XMind research notes (not published), "Floating (detached) topics"). Each one lays out
+// its own branch, growing away from the root (left of it grows left).
+
+import { RawTopic, attached, isFolded } from './xmind';
+import { checkOf, isNoteBox, noteText, type Check, type Mark } from './note';
+
+/** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
+export interface TitleSpan {
+  text: string;
+  marks?: Mark[];
+  href?: string;
+  x: number;
+  w: number;
+}
+
+export interface Box {
+  id: string;
+  title: string;
+  depth: number;
+  x: number; // left
+  y: number; // top
+  w: number;
+  h: number;
+  parentId: string | null;
+  folded: boolean;
+  /** Hidden topics under a folded topic: all descendants (Xmind's count). */
+  hiddenChildren: number;
+  /** Has children, so it can fold. */
+  foldable: boolean;
+  /** A floating topic (top of a detached branch): no line to the root. */
+  floating?: boolean;
+  /** An embedded view occupies the whole branch. */
+  panel?: boolean;
+  /** The title as drawn, already wrapped (see wrap.ts). */
+  lines: string[];
+  /**
+   * The title's pieces for each of [lines], when it has formatting to draw (bold, a link, a to-do's box; see
+   * note/titletext.ts): [lines] are then the words it shows, without the symbols.
+   */
+  spans?: TitleSpan[][];
+  /** A formatted table title still behaves as a topic, never as a note box. */
+  tableTitle?: boolean;
+  /** The topic's customWidth (Xmind: whole box width), if set. */
+  customWidth?: number;
+  /** Which way its branch grows: 1 right, -1 left (the root: 1). */
+  side: 1 | -1;
+  /**
+   * A floating note (see isNoteBox, like a OneNote box): all its text, title
+   * first, already wrapped. It is drawn as plain text without a box.
+   */
+  noteLines?: string[];
+  /** A note's text (title first), as stored; drawn with its formatting (mapview/noterender.ts). */
+  noteText?: string;
+  /**
+   * A note's position is the centre of this size, not of the drawn box: the size its text takes as plain text
+   * (what the editor shows). So a note's top-left corner stays put whatever its formatting makes the drawn box
+   * (like OneNote, whose note containers keep their top-left and grow down), and notes saved before formatting was
+   * drawn keep their place. See cornerOf / centreFor.
+   */
+  anchor?: { w: number; h: number };
+}
+
+/** Box [b]'s top-left corner for a stored centre [p]. */
+export function cornerOf(b: { w: number; h: number; anchor?: { w: number; h: number } }, p: Point): Point {
+  const a = b.anchor ?? b;
+  return { x: p.x - a.w / 2, y: p.y - a.h / 2 };
+}
+
+/** The centre to store so that box [b] has its top-left corner at [corner] (a tenth of a unit). */
+export function centreFor(b: { w: number; h: number; anchor?: { w: number; h: number } }, corner: Point): Point {
+  const a = b.anchor ?? b;
+  return { x: Math.round((corner.x + a.w / 2) * 10) / 10, y: Math.round((corner.y + a.h / 2) * 10) / 10 };
+}
+
+/** A note box's text: 13 px, with its own padding. */
+export const NOTE = { size: 13, lineH: 1.4, padX: 8, padY: 6, minW: 60 };
+
+/** Tabs to spaces, to the next stop every 4 columns (the typing box uses the same tab size). */
+export function expandTabs(text: string): string {
+  return text.split('\n').map((line) => {
+    let out = '';
+    for (const ch of line) out += ch === '\t' ? ' '.repeat(4 - (out.length % 4)) : ch;
+    return out;
+  }).join('\n');
+}
+
+/**
+ * Size and wrapped lines (as plain text) of a note's text, at its [customWidth] or as wide as the text needs.
+ * [anchor]: the size its stored position is the centre of, when not the drawn size (see Box.anchor).
+ */
+export type MeasureNote = (text: string, customWidth?: number, id?: string) => { w: number; h: number; lines: string[]; anchor?: { w: number; h: number } };
+
+/**
+ * Size of a topic's box and its wrapped lines. [customWidth]: the box
+ * width the user set (Xmind's customWidth), or undefined for the default.
+ */
+export type Measure = (text: string, depth: number, customWidth?: number, id?: string, check?: Check) => {
+  w: number; h: number; lines?: string[]; spans?: TitleSpan[][]; tableTitle?: boolean;
+};
+
+/** Xmind caps customWidth at 3000. */
+export const MAX_CUSTOM_WIDTH = 3000;
+
+export function customWidthOf(t: RawTopic): number | undefined {
+  const w = t.customWidth;
+  return typeof w === 'number' && w > 0 ? Math.min(w, MAX_CUSTOM_WIDTH) : undefined;
+}
+
+export const H_GAP = 36;
+export const V_GAP = 10;
+
+/** Where a floating topic goes when it has no position (Xmind's default is the origin). */
+export interface Point { x: number; y: number }
+
+export function detached(t: RawTopic): RawTopic[] {
+  return (t.children?.detached as RawTopic[] | undefined) ?? [];
+}
+
+export function positionOf(t: RawTopic): Point | null {
+  const p = t.position as { x?: unknown; y?: unknown } | undefined;
+  if (!p || typeof p.x !== 'number' || typeof p.y !== 'number') return null;
+  return { x: p.x, y: p.y };
+}
+
+function descendants(t: RawTopic): number {
+  return attached(t).reduce((n, c) => n + 1 + descendants(c), 0);
+}
+
+/** Lays out one branch growing right, with its top topic's left edge at x = 0. */
+/** Optional, session-only replacement for a visible subtree. */
+export interface BranchPanels {
+  right: number | null;
+  /**
+   * The panel's size, or undefined for a topic drawn as usual. [anchor]: for a floating panel, the size its stored
+   * position is the centre of (see Box.anchor); { w: 0, h: 0 } makes the position its top-left corner (a Sprint box).
+   */
+  measure(t: RawTopic): { w: number; h: number; anchor?: { w: number; h: number } } | undefined;
+}
+
+function markPanel(box: Box): void {
+  box.panel = true;
+  box.foldable = box.folded = false;
+  box.hiddenChildren = 0;
+}
+
+function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, measure: Measure, panels?: BranchPanels): Box[] {
+  const boxes: Box[] = [];
+  let nextY = 0;
+
+  // Returns the vertical centre of the placed subtree.
+  function place(t: RawTopic, depth: number, x: number, pid: string | null): number {
+    const title = t.title ?? '';
+    const cw = customWidthOf(t);
+    const panel = panels?.measure(t);
+    const { w, h, lines, spans, tableTitle }: ReturnType<Measure> = panel ?? measure(title, depth, cw, t.id, checkOf(t));
+    const kids = panel || isFolded(t) ? [] : attached(t);
+    const box: Box = {
+      id: t.id, title, depth, x, y: 0, w, h, parentId: pid,
+      folded: isFolded(t), hiddenChildren: isFolded(t) ? descendants(t) : 0, foldable: attached(t).length > 0,
+      lines: lines ?? title.split('\n'), side: 1,
+    };
+    if (panel) markPanel(box);
+    if (panel?.anchor) box.anchor = panel.anchor;
+    if (spans) box.spans = spans;
+    if (tableTitle) box.tableTitle = true;
+    if (cw !== undefined) box.customWidth = cw;
+    boxes.push(box);
+    let centre: number;
+    if (kids.length === 0) {
+      box.y = nextY;
+      nextY += h + V_GAP;
+      centre = box.y + h / 2;
+    } else {
+      const centres = kids.map((k) => place(k, depth + 1, x + w + H_GAP, t.id));
+      centre = (centres[0] + centres[centres.length - 1]) / 2;
+      box.y = centre - h / 2;
+      // A tall parent must not overlap what comes after it.
+      nextY = Math.max(nextY, box.y + h + V_GAP);
+    }
+    return centre;
+  }
+
+  place(top, topDepth, 0, parentId);
+  return boxes;
+}
+
+/** Flips a right-growing branch so it grows left from x = 0. */
+function mirror(branch: Box[]): void {
+  for (const b of branch) {
+    b.x = -b.x - b.w;
+    b.side = -1;
+  }
+}
+
+function shift(branch: Box[], dx: number, dy: number): void {
+  for (const b of branch) {
+    b.x += dx;
+    b.y += dy;
+  }
+}
+
+function vertical(branch: Box[]): { top: number; bottom: number } {
+  return { top: Math.min(...branch.map((b) => b.y)), bottom: Math.max(...branch.map((b) => b.y + b.h)) };
+}
+
+const RIGHT_ONLY = /logic\.right|tree\.right/;
+
+/** Xmind's saved "right-number" (a map whose sides were set by hand), or null. */
+export function savedRightNumber(root: RawTopic): number | null {
+  const exts = root.extensions;
+  if (!Array.isArray(exts)) return null;
+  for (const e of exts as { provider?: unknown; content?: unknown }[]) {
+    if (e?.provider !== 'org.xmind.ui.map.unbalanced' || !Array.isArray(e.content)) continue;
+    const c = (e.content as { name?: unknown; content?: unknown }[])[0];
+    if (c && typeof c.content === 'string') {
+      const n = parseInt(c.content, 10);
+      if (!isNaN(n)) return n;
+    }
+  }
+  return null;
+}
+
+/**
+ * How many of the root's branches (with these heights) go on the right; the
+ * rest go left. Xmind (viewer-kit `LS`): take branches from both ends,
+ * adding each to the side that is shorter so far, the first one on the
+ * right; when the first two are both short, at least two go right. A saved
+ * right-number wins (`hS`).
+ */
+export function rightCount(heights: number[], saved: number | null = null): number {
+  const n = heights.length;
+  if (saved !== null) {
+    if (n === 0 || saved === 0) return 0;
+    for (let r = 0; r < n; r++) if (r + 1 >= saved && r + 1 < n) return r + 1;
+    return Math.min(saved, n);
+  }
+  if (n < 1) return 0;
+  if (n === 1) return 1;
+  let lo = 0, hi = n, at = lo, right = 0, left = 0, count = 0;
+  while (lo < hi) {
+    const h = heights[at];
+    if (at === hi) {
+      if (left > 0) left += V_GAP;
+      left += h;
+    } else {
+      if (right > 0) right += V_GAP;
+      right += h;
+      count += 1;
+    }
+    if (right > left) at = --hi;
+    else at = ++lo;
+  }
+  const short = (h: number): boolean => h < 180 * (Math.log(n) + 1);
+  return short(heights[0]) && short(heights[1]) ? Math.max(count, 2) : count;
+}
+
+export function layoutTree(root: RawTopic, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels): Box[] {
+  const rootTitle = root.title ?? '';
+  const rcw = customWidthOf(root);
+  const panel = panels?.measure(root);
+  const rm: ReturnType<Measure> = panel ?? measure(rootTitle, 0, rcw, root.id, checkOf(root));
+  const rootBox: Box = {
+    id: root.id, title: rootTitle, depth: 0, x: -rm.w / 2, y: -rm.h / 2, w: rm.w, h: rm.h,
+    parentId: null, folded: isFolded(root), hiddenChildren: isFolded(root) ? descendants(root) : 0, foldable: attached(root).length > 0,
+    lines: rm.lines ?? rootTitle.split('\n'), side: 1,
+  };
+  if (panel) markPanel(rootBox);
+  if (rm.spans) rootBox.spans = rm.spans;
+  if (rm.tableTitle) rootBox.tableTitle = true;
+  if (rcw !== undefined) rootBox.customWidth = rcw;
+  const boxes: Box[] = [rootBox];
+
+  const kids = panel || isFolded(root) ? [] : attached(root);
+  const branches = kids.map((k) => layoutBranch(k, 1, root.id, measure, panels));
+  const heights = branches.map((br) => { const v = vertical(br); return v.bottom - v.top; });
+  const nRight = typeof root.structureClass === 'string' && RIGHT_ONLY.test(root.structureClass)
+    ? kids.length
+    : rightCount(heights, panels?.right ?? savedRightNumber(root));
+
+  // Right side top-to-bottom; left side bottom-to-top (clockwise, like Xmind).
+  const stack = (idx: number[], side: 1 | -1): void => {
+    if (idx.length === 0) return;
+    const total = idx.reduce((s, i) => s + heights[i], 0) + V_GAP * (idx.length - 1);
+    let y = -total / 2;
+    for (const i of idx) {
+      const br = branches[i];
+      if (side < 0) mirror(br);
+      const v = vertical(br);
+      shift(br, side > 0 ? rootBox.x + rootBox.w + H_GAP : rootBox.x - H_GAP, y - v.top);
+      y += heights[i] + V_GAP;
+    }
+  };
+  const all = kids.map((_, i) => i);
+  stack(all.slice(0, nRight), 1);
+  stack(all.slice(nRight).reverse(), -1);
+  for (const br of branches) boxes.push(...br);
+
+  detached(root).forEach((f, i) => {
+    if (measureNote && isNoteBox(f, true)) {
+      const text = noteText(f);
+      const m = measureNote(text, customWidthOf(f), f.id);
+      const c = cornerOf(m, positionOf(f) ?? floatingFallback(i));
+      const title = f.title ?? '';
+      boxes.push({
+        id: f.id, title, depth: 1, x: c.x, y: c.y, w: m.w, h: m.h, parentId: null,
+        folded: false, hiddenChildren: 0, foldable: false, floating: true, lines: title.split('\n'), side: 1,
+        noteLines: m.lines, noteText: text, ...(m.anchor ? { anchor: m.anchor } : {}),
+        ...(customWidthOf(f) !== undefined ? { customWidth: customWidthOf(f) } : {}),
+      });
+      return;
+    }
+    const branch = layoutBranch(f, 1, null, measure, panels);
+    const top = branch[0];
+    top.floating = true;
+    const p = positionOf(f) ?? floatingFallback(i);
+    // Left of the root grows left (Xmind), unless a drop saved a side (growSide). A panel with its own anchor has
+    // no branch to grow: it sits where its anchor says.
+    if (!top.anchor && (f.growSide === 'left' || (f.growSide !== 'right' && p.x < 0))) mirror(branch);
+    const a = top.anchor ?? top;
+    shift(branch, p.x - (top.x + a.w / 2), p.y - (top.y + a.h / 2));
+    boxes.push(...branch);
+  });
+  if (panels) clearPanelOverlaps(boxes);
+  return boxes;
+}
+
+// The branch stack already separates siblings. Detached objects have fixed anchors
+// and may fall inside a newly enlarged branch. Move only the displayed panel to the
+// nearest clear vertical interval, without moving any independent map or note.
+function clearPanelOverlaps(boxes: Box[]): void {
+  // A panel with its own anchor (a Sprint box) stays where it was put: it is an obstacle, never moved.
+  const fixed = boxes.filter(b => !b.panel || b.anchor);
+  for (const panel of boxes) {
+    if (!panel.panel || panel.anchor) continue;
+    const obstacles = fixed.filter(b => b.x < panel.x + panel.w && panel.x < b.x + b.w);
+    if (obstacles.some(b => b.y < panel.y + panel.h && panel.y < b.y + b.h)) {
+      let above = panel.y, below = panel.y;
+      obstacles.sort((a, b) => a.y - b.y);
+      for (const b of obstacles) {
+        if (b.y < below + panel.h + V_GAP && below < b.y + b.h + V_GAP) below = b.y + b.h + V_GAP;
+      }
+      obstacles.sort((a, b) => (b.y + b.h) - (a.y + a.h));
+      for (const b of obstacles) {
+        if (b.y < above + panel.h + V_GAP && above < b.y + b.h + V_GAP) above = b.y - panel.h - V_GAP;
+      }
+      panel.y = below - panel.y < panel.y - above ? below : above;
+    }
+    fixed.push(panel);
+  }
+}
+
+/** A floating topic saved without a position: stack them below the map. */
+export function floatingFallback(index: number): Point {
+  return { x: 0, y: 200 + 60 * index };
+}
+
+/**
+ * Reconcile existing floating objects once per committed edit, using the undo snapshot.
+ * A missing position belongs to the old list order. A changed note grows from its old
+ * corner. New objects, explicit moves and ordinary branch layout keep their own rules.
+ */
+export function preserveFloatingPositions(before: RawTopic, after: RawTopic, plain: MeasureNote): void {
+  const current = new Map(detached(after).map((t) => [t.id, t]));
+  detached(before).forEach((old, index) => {
+    const t = current.get(old.id);
+    if (!t) return;
+    const centre = positionOf(old) ?? floatingFallback(index);
+    if (!positionOf(t)) t.position = centre;
+    if (!isNoteBox(old, true) || !isNoteBox(t, true)) return;
+    const from = noteText(old), to = noteText(t);
+    const oldWidth = customWidthOf(old), width = customWidthOf(t);
+    if (from === to && oldWidth === width) return;
+    const corner = cornerOf(plain(from, oldWidth), centre);
+    t.position = centreFor(plain(to, width), corner);
+  });
+}

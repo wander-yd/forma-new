@@ -1,0 +1,126 @@
+// Map-specific menu lists. Shared items and rendering live in viewmenu.ts.
+import { RawTopic, findTopic } from '../xmind';
+import { canBeBoard } from '../board/model';
+import { canTurnIntoBoard } from '../note';
+import type { Box } from '../layout';
+import { selectFloating, selectSameLevel, selectSiblings, selectSubtopics } from '../selection';
+import type { MenuEntry } from '../viewhost';
+import { type Sprint } from '../sprint/model';
+import { sprintBoxMenu, sprintItems } from '../sprint/menu';
+import { isSprintBox } from '../sprintboxkey';
+import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu } from '../viewmenu';
+
+const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
+
+const hasChildren = (t: RawTopic | null): boolean => (t?.children?.attached?.length ?? 0) > 0;
+
+function foldItem(t: RawTopic): MenuEntry {
+  const folded = t.branch === 'folded';
+  return { title: folded ? 'Unfold' : 'Fold', icon: folded ? 'chevrons-up-down' : 'chevrons-down-up', cmd: { do: 'fold' } };
+}
+
+/**
+ * Desktop Xmind's right-click menu on topic [box] (the XMind research notes (not published), "Desktop Xmind"), with the items
+ * this plugin supports, in Xmind's order. [selectedIds] already holds the right-clicked topic.
+ */
+export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, boards = true): MenuEntry[] {
+  // [sprintBox]: [box] is drawn as a Sprint box (on the master map); elsewhere its Node gets the usual menu.
+  // [boards]: boards are drawn (a desktop); a phone gets no Turn into Kanban on a note.
+  const own = findTopic(root, box.id);
+  if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
+  const isRoot = selectedIds.includes(root.id);
+  const m: MenuEntry[] = [];
+  if (!isRoot) m.push(CUT);
+  m.push(COPY);
+  m.push({ title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } });
+  if (!isRoot) {
+    m.push(DUPLICATE, MOVE_TO);
+    m.push('-', DELETE);
+  }
+  const st = statusMenu(root, selectedIds);
+  // Not when the central topic is selected too: this is its menu, and it takes no priority.
+  const pr = isRoot ? null : priorityMenu(root, selectedIds);
+  const ref = isRoot ? null : referenceItem(root, selectedIds);
+  const marks = [st, pr, ref].filter((x): x is MenuEntry => !!x);
+  if (marks.length) m.push('-', ...marks);
+  // Sprints: only on the master map, and not for the central Node.
+  const pins = isRoot ? [] : sprintItems(root, selectedIds, sprints);
+  if (pins.length) m.push('-', ...pins);
+  // Xmind's Select submenu: items depend on the right-clicked topic's kind.
+  const picks: [string, string[]][] = [];
+  if (box.floating) picks.push(['All Floating Nodes', selectFloating(boxes)]);
+  const subtopics = selectSubtopics(boxes, selectedIds);
+  if (subtopics.length > 0) picks.push(['All Descendants', subtopics]);
+  if (!isRoot && !box.floating) {
+    picks.push(['All Siblings', selectSiblings(boxes, selectedIds)]);
+    picks.push(['All Same Level Nodes', selectSameLevel(boxes, selectedIds)]);
+  }
+  const sub: MenuEntry[] = picks.map(([title, ids]) => ({ title, cmd: { do: 'select', ids } }));
+  sub.push('-', { title: 'Select All', cmd: { do: 'select', ids: boxes.map((b) => b.id) } });
+  m.push('-', { title: 'Select', icon: 'mouse-pointer-2', sub });
+  const t = findTopic(root, box.id);
+  if (!isRoot && !box.panel && t && hasChildren(t)) m.push('-', foldItem(t));
+  m.push('-');
+  // Reference material is no task, so it is no board either; a board that is open can always be closed.
+  // A Note Box becomes one board too (Kanban 6b): its text read as a tree.
+  // Boards are drawn on a desktop only ([boards]): a phone offers no Turn into Kanban on a note.
+  if (selectedIds.length === 1 && box.noteLines && boards && canTurnIntoBoard(root, box.id)) {
+    m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: box.id } });
+  } else if (selectedIds.length === 1 && !box.noteLines && (box.panel || canBeBoard(root, findTopic(root, box.id)))) {
+    m.push({ title: box.panel ? 'Turn into Mind Map' : 'Turn into Kanban', icon: box.panel ? 'network' : 'kanban',
+      cmd: { do: 'toggle-kanban', id: box.id } });
+  }
+  m.push(...noteItems(root, box.id));
+  return m;
+}
+
+/** Right-click on a card of a board inside the map: the shared items that act on the selection alone. */
+export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null): MenuEntry[] {
+  const m: MenuEntry[] = [];
+  if (selectedIds.length === 1) m.push({ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, '-');
+  m.push(CUT, COPY, ...(selectedIds.length === 1 ? [COPY_LINK] : []), DUPLICATE, MOVE_TO, '-', DELETE);
+  const st = statusMenu(root, selectedIds);
+  const pr = priorityMenu(root, selectedIds);
+  const ref = referenceItem(root, selectedIds);
+  const lane = laneItem(root, selectedIds);
+  const marks = [st, pr, ref, lane].filter((x): x is MenuEntry => !!x);
+  if (marks.length) m.push('-', ...marks);
+  const pins = sprintItems(root, selectedIds, sprints);
+  if (pins.length) m.push('-', ...pins);
+  return m;
+}
+
+/**
+ * Desktop right-click on empty space: paste there. On the master map ([boxes]): New Sprint here… (while fewer than two
+ * Sprints are open), and Show Sprint ▸ with the Sprints that have no box, to put one there.
+ */
+export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null = null): MenuEntry[] {
+  const here: MenuEntry[] = [];
+  if (boxes?.canNew) here.push({ title: 'New Sprint here…', icon: 'pin', cmd: { do: 'sprint-new', pin: false, here: true } });
+  if (boxes && boxes.without.length > 0) {
+    here.push({ title: 'Show Sprint', icon: 'pin', sub: boxes.without.map((s): MenuEntry => ({ title: s.ended ? `${s.name} (ended)` : s.name, cmd: { do: 'sprint-show', id: s.id, here: true } })) });
+  }
+  return [
+    ...(here.length ? [...here, '-' as const] : []),
+    { title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } },
+    { title: 'Paste as separate notes', icon: 'clipboard-list', cmd: { do: 'paste-separate' } },
+  ];
+}
+
+/** The phone's ⋮ menu for the active topic [t]. */
+export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean): MenuEntry[] {
+  const m: MenuEntry[] = [];
+  if (t.id !== root.id) m.push(DUPLICATE, MOVE_TO);
+  const st = statusMenu(root, [t.id]);
+  if (st) m.push(st);
+  const pr = priorityMenu(root, [t.id]);
+  if (pr) m.push(pr);
+  const ref = t.id === root.id ? null : referenceItem(root, [t.id]);
+  if (ref) m.push(ref);
+  if (hasChildren(t)) m.push(foldItem(t));
+  m.push({ title: multiMode ? 'Done selecting' : 'Multi-select', icon: multiMode ? 'check' : 'list-checks', cmd: { do: 'multi-select' } });
+  m.push(...noteItems(root, t.id));
+  // Xmind offers "reset width" only when the topic has one.
+  if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });
+  return m;
+}

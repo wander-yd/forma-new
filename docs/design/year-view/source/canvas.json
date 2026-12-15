@@ -1,0 +1,82 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-09T10:55:00Z"
+ },
+ "title": "Forma year view: two options",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "B2-month.dc.html": {
+   "x": 1020,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "B2 · Month (weeks and days)"
+  },
+  "B3-day.dc.html": {
+   "x": 1490,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "B3 · Day (Daywheel, built)"
+  },
+  "A-nested.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "A · One nested wheel"
+  },
+  "B1-year.dc.html": {
+   "x": 550,
+   "y": 0,
+   "w": 390,
+   "h": 844,
+   "title": "B1 · Year (quarters and months)"
+  }
+ },
+ "order": [
+  "B1-year.dc.html",
+  "B2-month.dc.html",
+  "B3-day.dc.html",
+  "A-nested.dc.html"
+ ],
+ "notes": {
+  "title": {
+   "x": 0,
+   "y": -260,
+   "text": "Year view: A one nested wheel · B three linked views",
+   "kind": "title1",
+   "maxW": 1880
+  },
+  "a": {
+   "x": 0,
+   "y": 964,
+   "w": 390,
+   "size": "m",
+   "fill": "orange",
+   "text": "Option A: one nested wheel\n+ The whole year at a glance, every day visible.\n− A day cell is about 6 × 20 px on a phone: too small to tap or label.\n− 4- and 5-week months give uneven bands.\n− Opening a day still needs a zoom step, which is Option B's month view anyway."
+  },
+  "b": {
+   "x": 550,
+   "y": 964,
+   "w": 620,
+   "size": "m",
+   "fill": "green",
+   "text": "Option B (recommended): Year › Month › Day\nYear and Day are the same wheel: 12 pieces, 4 Quarters, Quarter dots. Tap a month to open it, tap a day to open its Daywheel; pinch or the tabs go back up.\nMonth is the one new view: a strip of 4 or 5 week rows × 7 days, each day a mini 24h ring. The Sunday dot is the weekly review, and a week row is that week's sprint.\nLater, Option A's day grid can come back as a read-only texture on the year wheel."
+  },
+  "w": {
+   "x": 1260,
+   "y": 964,
+   "w": 620,
+   "size": "m",
+   "fill": "blue",
+   "text": "How weeks fit months\nA week (Mon–Sun) belongs to the month that holds its Thursday, the ISO week rule. Each month gets 4 or 5 whole weeks; 2026: Jan, Apr, Jul, Oct, Dec have 5. Dates stay real and week numbers match the W50 labels in the sprint view."
+  }
+ },
+ "designSystems": []
+}

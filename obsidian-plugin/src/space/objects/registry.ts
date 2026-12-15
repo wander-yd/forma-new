@@ -1,0 +1,125 @@
+// The space objects of one map view (refactor R8): every kind registered once, and the questions the drawing, the
+// pointers and the Node drag ask of them all. The view builds it with its kinds (src/view.ts); nothing here knows a kind.
+// Kinds are asked in the order they were registered.
+
+import type { RawTopic } from '../../xmind';
+import type { Box, BranchPanels } from '../../layout';
+import type { SpaceObject } from './object';
+
+/** Where dragged Nodes would land: in which kind, and what that kind said (K3). */
+export interface ObjectDrop {
+  readonly object: SpaceObject;
+  readonly to: object;
+}
+
+export class SpaceObjects {
+  readonly kinds: readonly SpaceObject[];
+
+  constructor(kinds: SpaceObject[]) {
+    // K1: one kind per name and per field, so a Node's field says which kind it is.
+    for (const key of ['kind', 'field'] as const) {
+      const seen = new Set<string>();
+      for (const k of kinds) {
+        if (seen.has(k[key])) throw new Error(`Forma: two space objects with the ${key} "${k[key]}"`);
+        seen.add(k[key]);
+      }
+    }
+    this.kinds = [...kinds];
+  }
+
+  /** What the layout leaves room for: every kind's panels, the first kind that measures a Node wins. */
+  panels(): BranchPanels | undefined {
+    const all = this.kinds.map((k) => k.panels?.()).filter((p): p is BranchPanels => p !== undefined);
+    if (all.length === 0) return undefined;
+    if (all.length === 1) return all[0];
+    return {
+      // How many main branches go right is the first kind's that keeps one (the boards; a Sprint box keeps none).
+      right: all.find((p) => p.right !== null)?.right ?? null,
+      measure: (t) => {
+        for (const p of all) {
+          const size = p.measure(t);
+          if (size !== undefined) return size;
+        }
+        return undefined;
+      },
+    };
+  }
+
+  /** Draws box [b] if a kind draws it: true, and nothing else is drawn in [g]. */
+  draw(g: SVGGElement, rect: SVGRectElement, b: Box, selected: boolean): boolean {
+    const k = this.kinds.find((x) => x.draws(b));
+    if (!k) return false;
+    k.draw(g, rect, b, selected);
+    return true;
+  }
+
+  /** Does a main-button press at [target] belong to an object's own controls? */
+  ownsPress(target: EventTarget | null, ctrl: boolean): boolean {
+    return this.kinds.some((k) => k.ownsPress?.(target, ctrl) ?? false);
+  }
+
+  /** What a tap on an object's own content (not a control) does, asked of every kind at the press: the first answer, or null. */
+  tapAt(target: EventTarget | null): (() => void) | null {
+    for (const k of this.kinds) {
+      const act = k.tapAt?.(target);
+      if (act) return act;
+    }
+    return null;
+  }
+
+  /** Is Node [id] an object that moves on its own (never into a branch, and lifted only with its own kind)? */
+  alone(id: string): boolean {
+    return this.kinds.some((k) => k.alone?.(id) ?? false);
+  }
+
+  /** Escape: the first kind with a drag running stops it (true); the kinds after it are not asked. */
+  cancelDrag(): boolean {
+    return this.kinds.some((k) => k.cancelDrag?.() ?? false);
+  }
+
+  /** A new file, or none. */
+  reset(): void {
+    for (const k of this.kinds) k.reset?.();
+  }
+
+  /** The selection, with what is hidden inside an object replaced by what shows it. */
+  visibleSelection(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[] {
+    return this.kinds.reduce((at, k) => k.visibleSelection?.(root, at, boxes) ?? at, ids);
+  }
+
+  /** Explicit navigation to [id]: every kind opens what hides it. True when any did. */
+  reveal(root: RawTopic, id: string): boolean {
+    return this.kinds.map((k) => k.reveal?.(root, id) ?? false).some(Boolean);
+  }
+
+  /** Opens the editor over [id] if a kind draws it inside. */
+  edit(id: string): boolean {
+    return this.kinds.some((k) => k.edit?.(id) ?? false);
+  }
+
+  /**
+   * K3: where Nodes [ids] dragged to window point (x, y) would land. Every kind that takes Nodes is asked, so the
+   * ones not under the point take their marks away; the first that answers wins. undefined: over no object, the map's
+   * own rules apply; null: over an object that does not take them there.
+   */
+  dropAt(ids: string[], x: number, y: number): ObjectDrop | null | undefined {
+    let found: ObjectDrop | null | undefined;
+    for (const k of this.kinds) {
+      if (!k.dropAt) continue;
+      const to = k.dropAt(ids, x, y);
+      if (found !== undefined || to === undefined) continue;
+      found = to === null ? null : { object: k, to };
+    }
+    return found;
+  }
+
+  /** The drag ended: every kind takes its marks away. */
+  endDrop(): void {
+    for (const k of this.kinds) k.endDrop?.();
+  }
+
+  /** Lets go of Nodes [ids] where [dropAt] said: that kind writes the change. */
+  dropIn(ids: string[], drop: ObjectDrop): void {
+    drop.object.dropIn?.(ids, drop.to);
+  }
+}

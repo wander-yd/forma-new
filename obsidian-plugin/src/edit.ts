@@ -1,0 +1,302 @@
+// Editing a map: add, delete, keyboard navigation and undo / redo.
+//
+// Pure functions on the raw content.json topics, ported from the Flutter
+// app (lib/editor/commands.dart, editor_state.dart). Each edit returns the
+// id the view should select (and, for adds, start editing).
+
+import { History as CoreHistory, MAX_STEPS } from './core/history';
+import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
+
+/** Random 32-hex id, the same shape Xmind uses. */
+export function newId(): string {
+  const b = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(b);
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+export interface ParentInfo {
+  parent: RawTopic;
+  index: number;
+  /** Which child list holds it: attached, or detached (a floating topic). */
+  list: 'attached' | 'detached';
+}
+
+/** The parent of [id], which child list holds it and the index there. */
+export function parentOf(root: RawTopic, id: string): ParentInfo | null {
+  for (const list of ['attached', 'detached'] as const) {
+    const kids = list === 'attached' ? attached(root) : detachedOf(root);
+    for (const [i, c] of kids.entries()) {
+      if (c.id === id) return { parent: root, index: i, list };
+      const f = parentOf(c, id);
+      if (f) return f;
+    }
+  }
+  return null;
+}
+
+/** The array that holds the topic described by [at]. */
+export function siblingsOf(at: ParentInfo): RawTopic[] {
+  return at.parent.children![at.list] as RawTopic[];
+}
+
+function newTopic(parent: RawTopic, root: RawTopic): RawTopic {
+  return { id: newId(), title: parent === root ? 'Main Node' : 'Child Node' };
+}
+
+function insert(parent: RawTopic, index: number, t: RawTopic): void {
+  parent.children ??= {};
+  parent.children.attached ??= [];
+  parent.children.attached.splice(index, 0, t);
+  // Adding under a folded topic unfolds it, so the new topic is visible.
+  if (parent.branch === 'folded') delete parent.branch;
+}
+
+/** Tab: new last child. Returns the new topic's id. */
+export function addChild(root: RawTopic, parentId: string): string | null {
+  const parent = findTopic(root, parentId);
+  if (!parent) return null;
+  const t = newTopic(parent, root);
+  insert(parent, attached(parent).length, t);
+  return t.id;
+}
+
+/** Enter / Shift+Enter: new sibling after (or before). On the root it adds a child. */
+export function addSibling(root: RawTopic, id: string, before = false): string | null {
+  const at = parentOf(root, id);
+  if (!at) return id === root.id ? addChild(root, id) : null;
+  // A floating topic has no siblings to sit between: add a child (Flutter does the same).
+  if (at.list === 'detached') return addChild(root, id);
+  const t = newTopic(at.parent, root);
+  insert(at.parent, before ? at.index : at.index + 1, t);
+  return t.id;
+}
+
+/**
+ * Delete: removes the topic and everything under it. The root cannot be
+ * deleted. Returns what to select next: the next sibling, else the
+ * previous one, else the parent (same as Flutter).
+ */
+export function deleteTopic(root: RawTopic, id: string): string | null {
+  const at = parentOf(root, id);
+  if (!at) return null;
+  const list = siblingsOf(at);
+  list.splice(at.index, 1);
+  // A deleted floating topic hands the selection to the root (as in Flutter).
+  if (at.list === 'detached') return at.parent.id;
+  const next = list[at.index] ?? list[at.index - 1] ?? at.parent;
+  return next.id;
+}
+
+/** Fold / unfold (/ and Ctrl+/). Topics without children cannot fold. */
+export function toggleFold(root: RawTopic, id: string): string | null {
+  const t = findTopic(root, id);
+  if (!t || attached(t).length === 0) return null;
+  if (t.branch === 'folded') delete t.branch;
+  else t.branch = 'folded';
+  return id;
+}
+
+/** True if [id] is [t] or anywhere below it. */
+export function contains(t: RawTopic, id: string): boolean {
+  return findTopic(t, id) !== null;
+}
+
+/**
+ * Drag onto a topic or between siblings: [id] becomes a child of
+ * [parentId], before the [slot]-th of its other children (slot = their
+ * count means last). Works for floating topics too. Not allowed for the
+ * root, or into the topic itself or its descendants. Returns [id].
+ */
+export function moveTopic(root: RawTopic, id: string, parentId: string, slot: number): string | null {
+  const t = findTopic(root, id);
+  const parent = findTopic(root, parentId);
+  const at = parentOf(root, id);
+  if (!t || !parent || !at || contains(t, parentId)) return null;
+  siblingsOf(at).splice(at.index, 1);
+  delete t.position; // only floating topics have one
+  const kids = attached(parent);
+  insert(parent, Math.max(0, Math.min(slot, kids.length)), t);
+  return id;
+}
+
+/**
+ * Several dragged topics (map order, from selection.ts topLevel) become
+ * children of [parentId] together, starting before its [slot]-th other
+ * child and keeping their order. One undo step for the view. Null if the
+ * drop is not allowed for any of them (into itself or its descendants).
+ */
+export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot: number, side?: 1 | -1): string | null {
+  if (ids.length === 0) return null;
+  for (const id of ids) {
+    const t = findTopic(root, id);
+    if (!t || id === root.id || contains(t, parentId)) return null;
+  }
+  // Take them all out first, so [slot] counts only the other children; then
+  // put them in one after another.
+  const moving = ids.map((id) => {
+    const at = parentOf(root, id)!;
+    const t = siblingsOf(at).splice(at.index, 1)[0];
+    delete t.position; // only floating topics have one
+    delete t.growSide;
+    return t;
+  });
+  const parent = findTopic(root, parentId)!;
+  // A childless floating topic grows its first child on the side it was dropped on.
+  if (side && attached(parent).length === 0 && detachedOf(root).includes(parent)) parent.growSide = side < 0 ? 'left' : 'right';
+  const start = Math.max(0, Math.min(slot, attached(parent).length));
+  moving.forEach((t, i) => insert(parent, start + i, t));
+  return ids[ids.length - 1];
+}
+
+/**
+ * Several dragged topics become floating topics, each centred at its
+ * [positions] entry (sheet coordinates). Returns the last id.
+ */
+export function floatTopics(root: RawTopic, ids: string[], positions: { x: number; y: number }[]): string | null {
+  if (ids.length === 0 || ids.includes(root.id)) return null;
+  ids.forEach((id, i) => floatTopic(root, id, positions[i]));
+  return ids[ids.length - 1];
+}
+
+/** Delete with several selected: each top-level one goes; then select as deleteTopic does for the last. */
+export function deleteTopics(root: RawTopic, ids: string[]): string | null {
+  let next: string | null = null;
+  for (const id of ids) next = deleteTopic(root, id) ?? next;
+  return next && findTopic(root, next) ? next : next === null ? null : root.id;
+}
+
+/**
+ * Drag onto empty space: [id] becomes (or stays) a floating topic centred at
+ * [pos] (sheet coordinates: the root's centre is 0,0). Returns [id].
+ */
+export function floatTopic(root: RawTopic, id: string, pos: { x: number; y: number }): string | null {
+  const at = parentOf(root, id);
+  const t = findTopic(root, id);
+  if (!at || !t) return null;
+  siblingsOf(at).splice(at.index, 1);
+  t.position = { x: Math.round(pos.x), y: Math.round(pos.y) };
+  root.children ??= {};
+  const list = (root.children.detached as RawTopic[] | undefined) ?? [];
+  // A floating topic keeps its place in the list; others go last.
+  list.splice(at.list === 'detached' && at.parent === root ? at.index : list.length, 0, t);
+  root.children.detached = list;
+  return id;
+}
+
+/**
+ * Dragging a topic's left or right border: sets customWidth (Xmind: the
+ * whole box width) to [w], kept between [min] and 3000. [oldW] is the box
+ * width before the drag; a floating topic's centre moves so the border on
+ * the other side stays put. Returns [id].
+ */
+export function setWidth(
+  root: RawTopic, id: string, w: number, oldW: number, edge: 'left' | 'right', min = 1,
+): string | null {
+  const t = findTopic(root, id);
+  if (!t) return null;
+  const nw = Math.round(Math.min(3000, Math.max(min, w)));
+  const p = t.position as { x?: unknown; y?: unknown } | undefined;
+  if (p && typeof p.x === 'number' && typeof p.y === 'number') {
+    const shift = (nw - oldW) / 2;
+    t.position = { x: Math.round(p.x + (edge === 'right' ? shift : -shift)), y: p.y };
+  }
+  t.customWidth = nw;
+  return id;
+}
+
+/** Xmind's "reset width": back to the default wrap. Null if it had none. */
+export function resetWidth(root: RawTopic, id: string): string | null {
+  const t = findTopic(root, id);
+  if (!t || t.customWidth === undefined) return null;
+  delete t.customWidth;
+  return id;
+}
+
+export type Direction = 'up' | 'down' | 'left' | 'right';
+
+/**
+ * Arrow keys (Xmind's navigation rules). For a branch growing right:
+ * up / down = previous / next sibling, right = first child (if not
+ * folded), left = parent. A branch growing left ([sideOf] gives -1) is the
+ * mirror: left = first child, right = parent. The root's left half is
+ * stacked bottom-up, so there up = next sibling and down = previous one.
+ * On the root, right = first child and left = last child (the top one on
+ * the left), when they are on that side.
+ */
+export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id: string) => 1 | -1 = () => 1): string {
+  const at = parentOf(root, id);
+  const t = findTopic(root, id);
+  if (!t) return root.id;
+  const kids = t.branch !== 'folded' ? attached(t) : [];
+  if (id === root.id) {
+    if (dir === 'right') return kids.length > 0 && sideOf(kids[0].id) > 0 ? kids[0].id : id;
+    if (dir === 'left') {
+      const last = kids[kids.length - 1];
+      return last && sideOf(last.id) < 0 ? last.id : id;
+    }
+    return id;
+  }
+  const side = sideOf(id);
+  const outward = side > 0 ? 'right' : 'left';
+  if (dir === outward) return kids.length > 0 ? kids[0].id : id;
+  if (dir === 'left' || dir === 'right') {
+    // A floating topic is not drawn next to the root: stay.
+    return at && at.list === 'attached' ? at.parent.id : id;
+  }
+  if (!at) return id;
+  const sibs = siblingsOf(at);
+  const bottomUp = side < 0 && at.parent.id === root.id;
+  const step = (dir === 'up' ? -1 : 1) * (bottomUp ? -1 : 1);
+  const s = sibs[at.index + step];
+  // Root children: only move along the same side.
+  if (!s || (at.parent.id === root.id && at.list === 'attached' && sideOf(s.id) !== side)) return id;
+  return s.id;
+}
+
+/**
+ * Undo / redo by whole-map snapshots (content.json as a string). Call
+ * [record] before each change; maps are small, so this stays cheap and can
+ * never miss a field. The lists of steps (limit, redo cleared on a new edit)
+ * are Forma Core's (src/core/history.ts); undo and redo swap a step with
+ * what is on screen.
+ */
+interface Snapshot { json: string; selected: string | null }
+
+export class History {
+  static readonly LIMIT = MAX_STEPS;
+  private steps = new CoreHistory<Snapshot>({ limit: History.LIMIT });
+
+  record(sheets: RawSheet[], selected: string | null): void {
+    this.steps.record({ json: JSON.stringify(sheets), selected });
+  }
+
+  get canUndo(): boolean {
+    return this.steps.canUndo;
+  }
+
+  get canRedo(): boolean {
+    return this.steps.canRedo;
+  }
+
+  /** Returns the sheets and selection to go back to, or null. */
+  undo(current: RawSheet[], selected: string | null): { sheets: RawSheet[]; selected: string | null } | null {
+    return this.swap(this.steps.undo(), current, selected);
+  }
+
+  redo(current: RawSheet[], selected: string | null): { sheets: RawSheet[]; selected: string | null } | null {
+    return this.swap(this.steps.redo(), current, selected);
+  }
+
+  clear(): void {
+    this.steps.clear();
+  }
+
+  /** The step now holds what was on screen; what it held is returned. */
+  private swap(step: Snapshot | null, current: RawSheet[], selected: string | null): { sheets: RawSheet[]; selected: string | null } | null {
+    if (!step) return null;
+    const out = { sheets: JSON.parse(step.json) as RawSheet[], selected: step.selected };
+    step.json = JSON.stringify(current);
+    step.selected = selected;
+    return out;
+  }
+}

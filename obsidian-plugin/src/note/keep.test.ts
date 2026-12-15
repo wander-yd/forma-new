@@ -1,0 +1,540 @@
+// What "Back to note" keeps (docs/design/kanban-notebox-roundtrip.md, PR 6a): a branch that folds into a note and
+// is turned into a map again comes back with its statuses, Reference, manual status, order, priority, fold, ids
+// and connections, also after the note's text was edited. What finds no line any more is never dropped: it
+// stays with the Node until it is brought back as a card. Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { ViewHost } from '../viewhost';
+import { RawSheet, RawTopic, XmindDoc, attached, findTopic } from '../xmind';
+import { isNoteAt, noteOf, noteText, setNoteText, textToNote, turnIntoMap, turnIntoNote, turnIntoTopic } from './index';
+import { KEEP_KEY, keptOf, restoreKept, waitingCount } from './keep';
+import { TASK_KEY, manualOf, rolledStatus, setManual, setReference, setStatus, statusOf, taskOf } from '../board/model';
+import { writeCard } from '../board/cards';
+import { setSprint, sprintOf } from '../sprint/model';
+import { NOTE_SAMPLES } from '../note.samples';
+
+const DAY = '2026-12-14';
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+
+function sheetWith(floating: RawTopic[], main: RawTopic[] = []): RawSheet {
+  const root: RawTopic = { id: 'root', title: 'Central' };
+  floating.forEach((t, i) => { t.position ??= { x: 0, y: i * 400 }; });
+  root.children = { attached: main, detached: floating };
+  return { id: 'sheet', title: 'Sheet', rootTopic: root } as unknown as RawSheet;
+}
+
+/** The first Node under the sheet's root (floating ones too) with this title. */
+function byTitle(sheet: RawSheet, title: string, nth = 0): RawTopic {
+  const found: RawTopic[] = [];
+  const walk = (t: RawTopic): void => {
+    if (t.title === title) found.push(t);
+    for (const list of Object.values(t.children ?? {})) if (Array.isArray(list)) (list as RawTopic[]).forEach(walk);
+  };
+  walk(sheet.rootTopic);
+  assert.ok(found[nth], `a Node titled "${title}" (${nth})`);
+  return found[nth];
+}
+
+/** A note made of [text], turned into a map. Returns the sheet and the note's id. */
+function mapOf(text: string, perParagraph = false): { sheet: RawSheet; id: string } {
+  const note = textToNote(text);
+  const sheet = sheetWith([note]);
+  assert.ok(turnIntoMap(sheet, note.id, perParagraph).length > 0, 'the note turns into a map');
+  return { sheet, id: note.id };
+}
+
+const floating = (sheet: RawSheet): RawTopic[] => sheet.rootTopic.children!.detached as RawTopic[];
+const fold = (sheet: RawSheet): string => turnIntoNote(sheet, floating(sheet).map((t) => t.id))[0];
+const statuses = (t: RawTopic, out: Record<string, unknown> = {}): Record<string, unknown> => {
+  if (t[TASK_KEY]) out[t.title ?? ''] = t[TASK_KEY];
+  attached(t).forEach((c) => statuses(c, out));
+  return out;
+};
+
+const RESEARCH = `# Research Project
+
+Research background: why this matters.
+
+Contact Dr J
+
+## Literature Review
+- Search papers
+\t- Scopus
+\t- PsycINFO
+- Read papers
+
+## Writing
+- Draft`;
+
+/** The research map with everything a board can put on it. */
+function workedOn(): { sheet: RawSheet; id: string } {
+  const made = mapOf(RESEARCH);
+  const { sheet } = made;
+  setStatus(byTitle(sheet, 'Scopus'), 'done', DAY);
+  setStatus(byTitle(sheet, 'Contact Dr J'), 'wip', DAY);
+  setReference(byTitle(sheet, 'Research background: why this matters.'), true);
+  setManual(byTitle(sheet, 'Literature Review'), 'done');
+  byTitle(sheet, 'Read papers')[TASK_KEY] = { rank: 'K' };
+  byTitle(sheet, 'Draft').markers = [{ markerId: 'priority-1' }];
+  byTitle(sheet, 'Search papers').branch = 'folded';
+  byTitle(sheet, 'Writing').customWidth = 180;
+  return made;
+}
+
+// ---------------------------------------------------------------- nothing changed: everything comes back
+
+{
+  const { sheet, id } = workedOn();
+  const before = clone(findTopic(sheet.rootTopic, id)!);
+  assert.equal(fold(sheet), id);
+  const note = findTopic(sheet.rootTopic, id)!;
+  assert.equal(noteText(note), RESEARCH, 'the text is the note as it was typed');
+  assert.ok(isNoteAt(sheet.rootTopic, id), 'a note box again');
+  assert.equal(note[TASK_KEY], undefined, 'a note box takes no status');
+  assert.equal(attached(note).length, 0);
+  assert.ok(turnIntoMap(sheet, id).length > 0);
+  assert.deepEqual(findTopic(sheet.rootTopic, id), before, 'the same tree: ids, statuses, Reference, manual, rank, priority, fold, width');
+  assert.equal(waitingCount(findTopic(sheet.rootTopic, id)!), 0);
+  // Any number of times.
+  for (let i = 0; i < 3; i++) {
+    fold(sheet);
+    assert.equal(noteText(findTopic(sheet.rootTopic, id)!), RESEARCH);
+    turnIntoMap(sheet, id);
+  }
+  assert.deepEqual(findTopic(sheet.rootTopic, id), before, 'and after three more round trips');
+}
+console.log('ok - kept: a branch folded into a note and opened again is the same tree');
+
+// Every sample note: map → note → map gives the same tree, ids included (both ways of making the map).
+for (const perParagraph of [false, true]) {
+  for (const s of NOTE_SAMPLES) {
+    const note = textToNote(s.text);
+    const sheet = sheetWith([note]);
+    if (turnIntoMap(sheet, note.id, perParagraph).length === 0) continue;
+    const before = clone(floating(sheet));
+    const text = noteText(note);
+    void text;
+    fold(sheet);
+    const folded = noteText(findTopic(sheet.rootTopic, note.id)!);
+    turnIntoMap(sheet, note.id, perParagraph);
+    assert.deepEqual(floating(sheet), before, `${s.name}${perParagraph ? ' (each paragraph)' : ''}: the same tree again`);
+    fold(sheet);
+    assert.equal(noteText(findTopic(sheet.rootTopic, note.id)!), folded, `${s.name}: and the same text`);
+  }
+}
+console.log('ok - kept: every sample note keeps its Node ids through map → note → map');
+
+// ---------------------------------------------------------------- lines that look the same
+
+{
+  const { sheet, id } = mapOf('Tasks:\n- Email\n- Email\n- Call');
+  setStatus(byTitle(sheet, 'Email', 1), 'done', DAY);
+  fold(sheet);
+  turnIntoMap(sheet, id);
+  assert.equal(statusOf(byTitle(sheet, 'Email', 0)), 'backlog');
+  assert.equal(statusOf(byTitle(sheet, 'Email', 1)), 'done', 'the second of two equal lines keeps its own status');
+}
+console.log('ok - kept: equal lines keep their own statuses');
+
+// ---------------------------------------------------------------- the note's text was edited
+
+/** Folds the worked-on research map, lets [edit] change the note's text, and opens it again. */
+function edited(edit: (text: string) => string): { sheet: RawSheet; id: string } {
+  const made = workedOn();
+  fold(made.sheet);
+  const note = findTopic(made.sheet.rootTopic, made.id)!;
+  setNoteText(note, edit(noteText(note)));
+  assert.ok(turnIntoMap(made.sheet, made.id).length > 0);
+  return made;
+}
+
+{
+  // A line reworded where it stands keeps what it had.
+  const { sheet, id } = edited((t) => t.replace('- Scopus', '- Scopus and Web of Science'));
+  assert.equal(statusOf(byTitle(sheet, 'Scopus and Web of Science')), 'done');
+  assert.equal(statusOf(byTitle(sheet, 'Contact Dr J')), 'wip');
+  assert.equal(manualOf(byTitle(sheet, 'Literature Review')), 'done');
+  assert.equal(waitingCount(findTopic(sheet.rootTopic, id)!), 0);
+}
+{
+  // Lines added: every other line keeps what it had, the new ones start with nothing.
+  const { sheet } = edited((t) => t.replace('- Search papers', '- Plan the search\n- Search papers').replace('- Draft', '- Outline\n- Draft'));
+  assert.equal(statusOf(byTitle(sheet, 'Scopus')), 'done');
+  assert.deepEqual(taskOf(byTitle(sheet, 'Read papers')), { rank: 'K' });
+  assert.deepEqual(byTitle(sheet, 'Draft').markers, [{ markerId: 'priority-1' }]);
+  assert.equal(byTitle(sheet, 'Plan the search')[TASK_KEY], undefined);
+  assert.equal(byTitle(sheet, 'Outline')[TASK_KEY], undefined);
+  assert.equal(byTitle(sheet, 'Outline').markers, undefined);
+}
+{
+  // Lines moved: what they had follows their text.
+  const { sheet } = edited((t) => t.replace('Contact Dr J\n\n', '').replace('- Draft', '- Draft\n\nContact Dr J'));
+  assert.equal(statusOf(byTitle(sheet, 'Contact Dr J')), 'wip');
+  assert.equal(statusOf(byTitle(sheet, 'Scopus')), 'done');
+}
+{
+  // A numbered list counted again after a line was removed: the numbers change, the statuses stay with their text.
+  const { sheet, id } = mapOf('Plan\n1. Alpha\n2. Beta\n3. Gamma');
+  setStatus(byTitle(sheet, 'Beta'), 'done', DAY);
+  setStatus(byTitle(sheet, 'Gamma'), 'wip', DAY);
+  fold(sheet);
+  setNoteText(findTopic(sheet.rootTopic, id)!, 'Plan\n1. Beta\n2. Gamma');
+  turnIntoMap(sheet, id);
+  assert.equal(statusOf(byTitle(sheet, 'Beta')), 'done');
+  assert.equal(statusOf(byTitle(sheet, 'Gamma')), 'wip');
+}
+console.log('ok - kept: reworded, added, moved and renumbered lines keep their statuses');
+
+{
+  // A line that is gone: its status is not dropped. It waits on the Node, and comes back as a card.
+  const { sheet, id } = edited((t) => t.replace('\t- Scopus\n', '').replace('\n\nContact Dr J', ''));
+  const scope = (): RawTopic => findTopic(sheet.rootTopic, id)!;
+  assert.equal(statusOf(byTitle(sheet, 'PsycINFO')), 'backlog', 'the line next to it does not take its status');
+  assert.equal(manualOf(byTitle(sheet, 'Literature Review')), 'done');
+  assert.equal(waitingCount(scope()), 2, 'two statuses have no line now');
+  // They survive another round trip...
+  fold(sheet);
+  assert.equal(waitingCount(scope()), 2);
+  turnIntoMap(sheet, id);
+  assert.equal(waitingCount(scope()), 2);
+  // ...and come back as cards of this Node, with the text and status they had.
+  const made = restoreKept(sheet, id);
+  assert.equal(made.length, 2);
+  const cards = made.map((x) => findTopic(sheet.rootTopic, x)!);
+  assert.deepEqual(cards.map((c) => c.title).sort(), ['Contact Dr J', 'Scopus']);
+  assert.equal(statusOf(cards.find((c) => c.title === 'Scopus')!), 'done');
+  assert.equal(statusOf(cards.find((c) => c.title === 'Contact Dr J')!), 'wip');
+  assert.ok(attached(scope()).includes(cards[0]), 'as tasks of the Node itself');
+  assert.equal(waitingCount(scope()), 0);
+  assert.equal(scope()[KEEP_KEY], undefined, 'nothing is left behind');
+  assert.deepEqual(restoreKept(sheet, id), []);
+}
+{
+  // A line that is gone and then typed again finds what it had.
+  const { sheet, id } = edited((t) => t.replace('\t- Scopus\n', ''));
+  assert.equal(waitingCount(findTopic(sheet.rootTopic, id)!), 1);
+  fold(sheet);
+  const note = findTopic(sheet.rootTopic, id)!;
+  setNoteText(note, noteText(note).replace('- Read papers', '- Read papers\n- Scopus'));
+  turnIntoMap(sheet, id);
+  assert.equal(statusOf(byTitle(sheet, 'Scopus')), 'done');
+  assert.equal(waitingCount(findTopic(sheet.rootTopic, id)!), 0);
+}
+{
+  // Restore keeps what the Node still holds for its other lines (review of PR 78).
+  const sheet = sheetWith([], [{ id: 'p', title: 'Project', children: { attached: [
+    { id: 'a', title: 'Alpha', [TASK_KEY]: { status: 'done', done: DAY } }, { id: 'b', title: 'Beta', [TASK_KEY]: { status: 'wip' } },
+  ] } }]);
+  turnIntoNote(sheet, 'p');
+  const p = (): RawTopic => findTopic(sheet.rootTopic, 'p')!;
+  const shown = keptOf(p())!.shown;
+  assert.equal(shown, 'wip');
+  // Keep a line waiting while the Node stays folded with lines of its own: restoring must not forget them.
+  const k = keptOf(p())!;
+  p()[KEEP_KEY] = { ...k, orphans: [{ n: -1, h: 'x', id: 'gone', title: 'Gone', task: { status: 'wip' } }] } as never;
+  assert.equal(restoreKept(sheet, 'p').length, 1);
+  assert.equal(keptOf(p())?.shown, 'wip', 'the status it showed when folded is still known');
+  assert.deepEqual(keptOf(p())?.lines, k.lines, 'and its lines');
+}
+{
+  // A Node folded on its own, inside a branch that is folded too, whose line is then deleted: Restore brings back
+  // what it had, its manual status and fold included (review of PR 78).
+  const sheet = sheetWith([], [{ id: 'p', title: 'Project', children: { attached: [
+    { id: 'x', title: 'X', branch: 'folded', markers: [{ markerId: 'priority-2' }], [TASK_KEY]: { manual: 'done', rank: 'Q' }, children: { attached: [{ id: 'y', title: 'Y' }] } },
+    { id: 'z', title: 'Z' },
+  ] } }]);
+  turnIntoNote(sheet, 'x');
+  turnIntoNote(sheet, 'p');
+  const p = findTopic(sheet.rootTopic, 'p')!;
+  assert.equal(noteText(p), 'Project\n1. X\n\tY\n2. Z', 'X folded: its child is a line of its note');
+  setNoteText(p, 'Project\n1. Z');
+  turnIntoMap(sheet, 'p');
+  const back = restoreKept(sheet, 'p').map((i) => findTopic(sheet.rootTopic, i)!);
+  const x = back.find((t) => t.id === 'x')!;
+  assert.ok(x, 'X comes back under its own id');
+  assert.equal(taskOf(x).manual, 'done', 'with its manual status');
+  assert.equal(taskOf(x).rank, 'Q', 'its rank');
+  assert.deepEqual(x.markers, [{ markerId: 'priority-2' }], 'its priority');
+  assert.equal(x.branch, 'folded', 'and its fold');
+}
+console.log('ok - kept: a status whose line is gone waits, and comes back as a card');
+
+// ---------------------------------------------------------------- a branch that never was a note
+
+{
+  const leaf = (title: string, task?: Record<string, unknown>): RawTopic => ({ id: `id-${title}`, title, ...(task ? { [TASK_KEY]: task } : {}) });
+  const branch = (): RawTopic => ({
+    id: 'p', title: 'Project', [TASK_KEY]: { manual: 'wip' },
+    children: { attached: [
+      leaf('Alpha', { status: 'done', done: DAY }),
+      { id: 'b', title: 'Beta', children: { attached: [leaf('Beta one', { status: 'wip' }), leaf('Beta two', { kind: 'reference' })] } },
+      leaf('Gamma', { rank: 'M' }),
+    ] },
+  });
+  // On the main map (it keeps its parent)...
+  const sheet = sheetWith([], [branch()]);
+  const before = statuses(findTopic(sheet.rootTopic, 'p')!);
+  assert.deepEqual(turnIntoNote(sheet, 'p'), ['p']);
+  const folded = findTopic(sheet.rootTopic, 'p')!;
+  assert.equal(attached(folded).length, 0);
+  assert.equal(statusOf(folded), 'wip', 'folded, it shows the status the branch showed');
+  assert.equal(manualOf(folded), null);
+  assert.ok(turnIntoMap(sheet, 'p').length > 0);
+  const again = findTopic(sheet.rootTopic, 'p')!;
+  assert.deepEqual(statuses(again), before, 'statuses, Reference, manual status and rank are back');
+  assert.deepEqual(attached(again).map((c) => c.id), ['id-Alpha', 'b', 'id-Gamma'], 'under the ids they had');
+  assert.equal(findTopic(sheet.rootTopic, 'id-Beta one')!.title, 'Beta one');
+
+  // ...and floating, where it becomes a note box.
+  const loose = sheetWith([branch()]);
+  turnIntoNote(loose, 'p');
+  assert.ok(isNoteAt(loose.rootTopic, 'p'));
+  assert.equal(findTopic(loose.rootTopic, 'p')![TASK_KEY], undefined);
+  turnIntoMap(loose, 'p');
+  assert.deepEqual(statuses(findTopic(loose.rootTopic, 'p')!), before);
+
+  // Children that are single lines give plain lines: "each paragraph" reads them back.
+  const flat = sheetWith([{ id: 'f', title: 'List', children: { attached: [leaf('One', { status: 'done', done: DAY }), leaf('Two'), leaf('Three', { status: 'wip' })] } }]);
+  turnIntoNote(flat, 'f');
+  assert.equal(noteText(findTopic(flat.rootTopic, 'f')!), 'List\nOne\nTwo\nThree');
+  assert.ok(turnIntoMap(flat, 'f', true).length > 0);
+  assert.deepEqual(statuses(findTopic(flat.rootTopic, 'f')!), { One: { status: 'done', done: DAY }, Three: { status: 'wip' } });
+  assert.deepEqual(attached(findTopic(flat.rootTopic, 'f')!).map((c) => c.id), ['id-One', 'id-Two', 'id-Three']);
+}
+console.log('ok - kept: a branch that never was a note keeps its statuses too');
+
+// ---------------------------------------------------------------- the root that is no line of the note
+
+{
+  const { sheet, id } = mapOf('- a\n- b\n- c');
+  assert.equal(findTopic(sheet.rootTopic, id)!.title, 'Central Node');
+  setStatus(byTitle(sheet, 'b'), 'done', DAY);
+  setManual(findTopic(sheet.rootTopic, id)!, 'wip');
+  fold(sheet);
+  assert.equal(noteText(findTopic(sheet.rootTopic, id)!), '- a\n- b\n- c');
+  turnIntoMap(sheet, id);
+  assert.equal(statusOf(byTitle(sheet, 'b')), 'done');
+  assert.equal(manualOf(findTopic(sheet.rootTopic, id)!), 'wip', 'the made root has no line, and still keeps its manual status');
+}
+console.log('ok - kept: a made root keeps what it had');
+
+// ---------------------------------------------------------------- a card title with several lines
+
+{
+  const { sheet, id } = mapOf('Plan\n- one\n- two');
+  const one = byTitle(sheet, 'one');
+  writeCard(sheet.rootTopic, one.id, 'one A\none B');
+  one.title = 'one A\none B';
+  one.notes = { plain: { content: 'its note' } };
+  fold(sheet);
+  assert.equal(noteText(findTopic(sheet.rootTopic, id)!), 'Plan\n- one A\n\tone B\n\tits note\n- two', 'the line break is kept');
+  turnIntoMap(sheet, id);
+  const back = findTopic(sheet.rootTopic, one.id)!;
+  assert.equal(back.title, 'one A\none B', 'and the title has its two lines again');
+  assert.equal(noteOf(back), 'its note');
+  fold(sheet);
+  assert.equal(noteText(findTopic(sheet.rootTopic, id)!), 'Plan\n- one A\n\tone B\n\tits note\n- two');
+}
+{
+  // The title's second line deleted from the note: the note's own lines stay in the note (review of PR 78).
+  const { sheet, id } = mapOf('Plan\n- one\n- two');
+  const one = byTitle(sheet, 'one');
+  one.title = 'one A\none B';
+  one.notes = { plain: { content: 'its note' } };
+  fold(sheet);
+  const note = findTopic(sheet.rootTopic, id)!;
+  setNoteText(note, noteText(note).replace('\tone B\n', ''));
+  turnIntoMap(sheet, id);
+  assert.equal(findTopic(sheet.rootTopic, one.id)!.title, 'one A', 'a title line that is gone is not made up from the note');
+  assert.equal(noteOf(findTopic(sheet.rootTopic, one.id)!), 'its note');
+  // ...and with no note lines left at all.
+  fold(sheet);
+  setNoteText(note, noteText(note).replace('\tits note\n', ''));
+  turnIntoMap(sheet, id);
+  assert.equal(findTopic(sheet.rootTopic, one.id)!.title, 'one A');
+}
+{
+  // A plain branch whose own title has several lines stays one branch (review of PR 78).
+  const sheet = sheetWith([], [{ id: 'p', title: 'Proj line1\nline2', children: { attached: [
+    { id: 'a', title: 'A', [TASK_KEY]: { status: 'done', done: DAY } }, { id: 'b', title: 'B', children: { attached: [{ id: 'c', title: 'C' }] } },
+  ] } }]);
+  turnIntoNote(sheet, 'p');
+  assert.ok(turnIntoMap(sheet, 'p').length > 0);
+  const p = findTopic(sheet.rootTopic, 'p')!;
+  assert.equal(p.title, 'Proj line1\nline2', 'its title has both lines');
+  assert.deepEqual(attached(p).map((c) => c.id), ['a', 'b'], 'and its children are still its own');
+  assert.equal(sheet.rootTopic.children!.attached!.length, 1, 'no second branch appears');
+  assert.equal(statusOf(findTopic(sheet.rootTopic, 'a')!), 'done');
+}
+console.log('ok - kept: a card title with several lines keeps them');
+
+// ---------------------------------------------------------------- connections
+
+{
+  const { sheet, id } = mapOf(RESEARCH);
+  const a = byTitle(sheet, 'Scopus').id, b = byTitle(sheet, 'Draft').id;
+  sheet.rootTopic.children!.attached = [{ id: 'out', title: 'Outside' }];
+  sheet.relationships = [
+    { id: 'r1', end1Id: a, end2Id: b },
+    { id: 'r2', end1Id: 'out', end2Id: a },
+    { id: 'r3', end1Id: 'out', end2Id: 'root' },
+  ];
+  fold(sheet);
+  assert.deepEqual((sheet.relationships as { id: string }[]).map((r) => r.id), ['r3'], 'no connection points at a Node that is not there');
+  turnIntoMap(sheet, id);
+  assert.deepEqual((sheet.relationships as { id: string }[]).map((r) => r.id).sort(), ['r1', 'r2', 'r3'], 'they are back with their Nodes');
+  assert.deepEqual((sheet.relationships as { id: string; end1Id: string; end2Id: string }[]).find((r) => r.id === 'r1'), { id: 'r1', end1Id: a, end2Id: b });
+}
+console.log('ok - kept: connections come back with their Nodes');
+
+// ---------------------------------------------------------------- a copy of a note that holds kept data
+
+{
+  const { sheet, id } = workedOn();
+  fold(sheet);
+  const copy = clone(findTopic(sheet.rootTopic, id)!);
+  copy.id = 'copy';
+  copy.position = { x: 900, y: 0 };
+  floating(sheet).push(copy);
+  turnIntoMap(sheet, id);
+  turnIntoMap(sheet, 'copy');
+  const seen = new Set<string>();
+  const walk = (t: RawTopic): void => {
+    assert.ok(!seen.has(t.id), `id ${t.id} is used once`);
+    seen.add(t.id);
+    for (const list of Object.values(t.children ?? {})) if (Array.isArray(list)) (list as RawTopic[]).forEach(walk);
+  };
+  walk(sheet.rootTopic);
+  const scopus = [byTitle(sheet, 'Scopus', 0), byTitle(sheet, 'Scopus', 1)];
+  assert.deepEqual(scopus.map(statusOf), ['done', 'done'], 'both copies have their statuses');
+}
+console.log('ok - kept: a copied note opens with ids of its own');
+
+// ---------------------------------------------------------------- one node and back
+
+{
+  const { sheet, id } = workedOn();
+  const before = clone(findTopic(sheet.rootTopic, id)!);
+  fold(sheet);
+  turnIntoTopic(sheet, id);
+  assert.deepEqual(turnIntoNote(sheet, id), [id]);
+  assert.equal(noteText(findTopic(sheet.rootTopic, id)!), RESEARCH);
+  turnIntoMap(sheet, id);
+  assert.deepEqual(findTopic(sheet.rootTopic, id), before, 'Turn into one node and Back to note do not touch what the note keeps');
+}
+console.log('ok - kept: Turn into one node leaves the kept data alone');
+
+// ---------------------------------------------------------------- a folded branch inside a branch that folds
+
+{
+  const { sheet, id } = workedOn();
+  const lane = byTitle(sheet, 'Literature Review');
+  turnIntoNote(sheet, lane.id);
+  assert.equal(attached(findTopic(sheet.rootTopic, lane.id)!).length, 0, 'the lane alone is a note now');
+  fold(sheet);
+  turnIntoMap(sheet, id);
+  assert.equal(statusOf(byTitle(sheet, 'Scopus')), 'done', 'what the inner note kept is on its lines again');
+  assert.equal(manualOf(byTitle(sheet, 'Literature Review')), 'done');
+  assert.equal(byTitle(sheet, 'Search papers').branch, 'folded');
+  assert.deepEqual(taskOf(byTitle(sheet, 'Read papers')), { rank: 'K' });
+  assert.equal(waitingCount(findTopic(sheet.rootTopic, id)!), 0);
+}
+console.log('ok - kept: a folded branch inside a folded branch keeps its statuses');
+
+// ---------------------------------------------------------------- damaged or outdated kept data
+
+for (const bad of [null, 7, 'x', [], {}, { v: 1, lines: 'x' }, { v: 1, lines: [null, 3, { n: 'a' }, { n: 1, h: 2, id: 5 }], orphans: {}, links: 4 }, { v: 99, lines: [{ n: 1, h: 'a', id: 'q', task: { status: 'done' } }] }]) {
+  const note = textToNote('Plan\n- one\n- two');
+  note[KEEP_KEY] = bad as never;
+  const sheet = sheetWith([note]);
+  assert.ok(turnIntoMap(sheet, note.id).length > 0, `opens with ${JSON.stringify(bad)}`);
+  assert.deepEqual(statuses(findTopic(sheet.rootTopic, note.id)!), {});
+  assert.equal(waitingCount(findTopic(sheet.rootTopic, note.id)!), 0);
+  fold(sheet);
+  assert.equal(noteText(findTopic(sheet.rootTopic, note.id)!), 'Plan\n- one\n- two');
+}
+{
+  // A Forma that does not know the field turned the note into a map: the kept lines are of no use any more.
+  const { sheet, id } = workedOn();
+  fold(sheet);
+  const stale = clone(keptOf(findTopic(sheet.rootTopic, id)!));
+  turnIntoMap(sheet, id);
+  setStatus(byTitle(sheet, 'Scopus'), 'backlog', DAY);
+  findTopic(sheet.rootTopic, id)![KEEP_KEY] = stale as never;
+  fold(sheet);
+  turnIntoMap(sheet, id);
+  assert.equal(statusOf(byTitle(sheet, 'Scopus')), 'backlog', 'the tree wins over kept lines left behind');
+  assert.equal(waitingCount(findTopic(sheet.rootTopic, id)!), 0);
+}
+{
+  // A long note whose lines were all reordered opens quickly, with no huge table (review of PR 78).
+  const lines = Array.from({ length: 6000 }, (_, i) => `- item ${i}`);
+  const { sheet, id } = mapOf(`Long\n${lines.join('\n')}`);
+  setStatus(byTitle(sheet, 'item 10'), 'done', DAY);
+  fold(sheet);
+  const note = findTopic(sheet.rootTopic, id)!;
+  setNoteText(note, `Long\n${[...lines].reverse().join('\n')}`);
+  const started = Date.now();
+  turnIntoMap(sheet, id);
+  assert.ok(Date.now() - started < 3000, `opened in ${Date.now() - started} ms`);
+  assert.equal(statusOf(byTitle(sheet, 'item 10')), 'done', 'a moved line still finds its status');
+}
+console.log('ok - kept: damaged or outdated kept data never breaks a note');
+
+// ---------------------------------------------------------------- through the view host: one undo step each
+
+{
+  const host = new ViewHost({
+    cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => true,
+    plainNote: (text) => ({ w: 40, h: 20, lines: text.split('\n') }), notice: () => {},
+  });
+  const kid = (id: string, task?: Record<string, unknown>): RawTopic => ({ id, title: id, ...(task ? { [TASK_KEY]: task } : {}) });
+  const doc: XmindDoc = { entries: {}, sheets: [{ id: 'sheet', rootTopic: { id: 'root', children: { attached: [
+    { id: 'p', title: 'p', [TASK_KEY]: { manual: 'done' }, children: { attached: [kid('x'), kid('y', { status: 'wip' })] } },
+    { id: 'q', title: 'q', [TASK_KEY]: { manual: 'done' }, children: { attached: [kid('u'), kid('v')] } },
+  ] } } }] };
+  host.open(doc);
+  const sheet = (): RawSheet => host.doc!.sheets[0];
+  const topic = (id: string): RawTopic => findTopic(sheet().rootTopic, id)!;
+  const start = clone(sheet());
+
+  host.change(() => turnIntoNote(sheet(), 'p')[0] ?? null);
+  assert.equal(attached(topic('p')).length, 0);
+  assert.equal(rolledStatus(topic('p')), 'done', 'folded, the Node shows the status it had by hand');
+  host.change(() => turnIntoMap(sheet(), 'p', true)[0] ?? null); // single-line children give plain lines
+  // It was never a note, so now it also remembers its lines (formaSrc); everything else is as it was.
+  const noLines = (t: RawTopic): RawTopic => JSON.parse(JSON.stringify(t, (k, v) => (k === 'formaSrc' ? undefined : v)));
+  assert.deepEqual(noLines(topic('p')), findTopic(start.rootTopic, 'p'), 'opened again: the manual status and the tasks are as they were');
+
+  // A status set while it was folded is what it shows afterwards.
+  host.change(() => turnIntoNote(sheet(), 'q')[0] ?? null);
+  host.change(() => (setStatus(topic('q'), 'wip', DAY) ? 'q' : null));
+  host.change(() => turnIntoMap(sheet(), 'q', true)[0] ?? null);
+  assert.equal(rolledStatus(topic('q')), 'wip');
+  assert.equal(manualOf(topic('q')), 'wip', 'as its manual status, now that it has tasks again');
+
+  for (let i = 0; i < 5; i++) host.send({ do: 'undo' });
+  assert.deepEqual(sheet(), start, 'five undo steps bring back the file as it was');
+  assert.equal(host.canUndo, false);
+}
+// ---- A Sprint pin on a note box survives Turn into mind map and Back to note (Sprint S1)
+{
+  const note = textToNote('Plan\n- one\n- two');
+  const sheet = sheetWith([note]);
+  setSprint(note, 'sp');
+  assert.ok(turnIntoMap(sheet, note.id).length > 0);
+  assert.equal(sprintOf(findTopic(sheet.rootTopic, note.id)!), 'sp', 'the pin goes to the map it became');
+  fold(sheet);
+  assert.equal(sprintOf(findTopic(sheet.rootTopic, note.id)!), 'sp', 'and stays on the note box when it folds back');
+  // A pin put on the note box while it is a note box comes back on the map, and goes again with the note.
+  setSprint(findTopic(sheet.rootTopic, note.id)!, 'other');
+  turnIntoMap(sheet, note.id);
+  assert.equal(sprintOf(findTopic(sheet.rootTopic, note.id)!), 'other');
+  setSprint(findTopic(sheet.rootTopic, note.id)!, null);
+  fold(sheet);
+  assert.equal(sprintOf(findTopic(sheet.rootTopic, note.id)!), null, 'a pin taken off stays off');
+  turnIntoMap(sheet, note.id);
+  assert.equal(sprintOf(findTopic(sheet.rootTopic, note.id)!), null, 'an old pin does not come back from what the note kept');
+}
+
+console.log('ok - kept: folding and opening are one undo step each, and keep a manual status');

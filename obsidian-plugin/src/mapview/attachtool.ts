@@ -1,0 +1,106 @@
+// Files added to the map: dropped on it, or a picture pasted (a screenshot). Each file is saved into the vault's
+// attachment folder (src/attach/store.ts) and its line (![[pic.png|300x169]]) goes where [whereTo] says: into the
+// note it was dropped on or that is selected, or a new note on empty space (design 2026-12-11, attachments A1).
+// While a note is open for typing, a picture pasted or a file dropped on it goes in at the caret (linesFor); a file
+// dropped anywhere else first saves what was typed.
+
+import { Notice } from 'obsidian';
+import { pasteIntoNote } from '../note';
+import { pasteFloating, textToNoteClip } from '../paste';
+import { placeClear } from '../placement';
+import { incomingFiles, linesFor } from '../attach/lines';
+import type { AttachServices, Incoming } from '../attach/lines';
+import { extensionOfMime } from '../attach/imagesize';
+import { pastedName } from '../attach/names';
+import { boxAt, sheetPoint, whereTo } from '../attach/place';
+import type { RawTopic } from '../xmind';
+import { type MapHost, type Point, pastePoint } from './host';
+
+export type { Incoming, AttachServices };
+
+const hasFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+
+export class AttachTool {
+  constructor(private host: MapHost, private svc: AttachServices) {
+    const el = host.contentEl;
+    el.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); // allow the drop
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    });
+    el.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation(); // Obsidian would otherwise take a dropped file into the vault itself
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      const r = host.svg.getBoundingClientRect();
+      const p = { x: e.clientX - r.left, y: e.clientY - r.top };
+      const hit = boxAt(host.boxes, { x: (p.x - host.tx) / host.scale, y: (p.y - host.ty) / host.scale });
+      void this.add(files.map((f) => ({ name: f.name, size: f.size, bytes: async () => new Uint8Array(await f.arrayBuffer()) })),
+        hit?.id ?? null, sheetPoint(host.boxes, host, p));
+    });
+  }
+
+  /**
+   * A picture on the system clipboard (a screenshot) is added like a dropped file. False when there is none, and
+   * for a clipboard that also has text: words copied from Office or a web page carry a picture of themselves too.
+   */
+  async pasteFromClipboard(): Promise<boolean> {
+    if (typeof navigator.clipboard?.read !== 'function') return false;
+    let items: ClipboardItem[];
+    try { items = await navigator.clipboard.read(); } catch { return false; }
+    const files: Incoming[] = [];
+    for (const item of items) {
+      if (item.types.includes('text/plain')) return false;
+      const type = item.types.find((t) => t.startsWith('image/'));
+      if (!type) continue;
+      const blob = await item.getType(type);
+      files.push({ name: pastedName(new Date(), extensionOfMime(type)), size: blob.size, bytes: async () => new Uint8Array(await blob.arrayBuffer()) });
+    }
+    if (files.length === 0) return false;
+    const h = this.host;
+    await this.add(files, h.view.selectedIds.length === 1 ? h.view.selected : null, pastePoint(h));
+    return true;
+  }
+
+  /**
+   * Files pasted into the note being typed in (the note editor's paste): saved like dropped files; their lines, for
+   * the editor to put at the caret. Empty when nothing could be added. A screenshot has no name of its own (Chromium
+   * calls it image.png): it is named like Obsidian names one; a file from a file manager keeps its name.
+   */
+  async pastedLines(files: File[]): Promise<string[]> {
+    return this.linesFor(incomingFiles(files, new Date()));
+  }
+
+  private linesFor(files: Incoming[]): Promise<string[]> {
+    return linesFor(this.svc, files, (m) => new Notice(m));
+  }
+
+  /** Saves [files] and puts their lines where [id] (the note or node they belong to; null: empty space) and [point] say. */
+  private async add(files: Incoming[], id: string | null, point: Point): Promise<void> {
+    const h = this.host;
+    const doc = h.view.doc;
+    if (files.length === 0 || !doc) return;
+    const lines = await this.linesFor(files);
+    if (lines.length === 0) return;
+    // The map may have been closed or switched while files were read and saved: the lines belong to the old one.
+    if (h.view.doc !== doc) { new Notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
+    // Dropped on the note open for typing: at its caret, and it stays open.
+    if (id !== null && h.view.insertInEditor(id, lines.join('\n'))) return;
+    this.place(lines.join('\n'), id, point);
+  }
+
+  private place(text: string, id: string | null, point: Point): void {
+    const h = this.host;
+    // A note open for typing is saved first: closing it later would write its text over the new line.
+    if (h.view.typing) h.view.send({ do: 'done-editing' });
+    h.view.change(() => {
+      const sheet = h.view.doc!.sheets[0];
+      const where = whereTo(sheet.rootTopic as RawTopic, h.boxes, id, point);
+      if (where.kind === 'into-note') return pasteIntoNote(sheet, where.id, text) ? where.id : null;
+      const made = pasteFloating(sheet, textToNoteClip(text), where.at);
+      placeClear(sheet, [made], () => h.layout());
+      return made[0] ?? null;
+    });
+  }
+}

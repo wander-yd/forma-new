@@ -1,0 +1,43 @@
+<html><head><link rel=stylesheet href=common.css><style>
+.wrap{display:flex;gap:14px;width:960px}
+.side{width:230px;background:#ecebe7;border-radius:8px;padding:10px}
+.main{flex:1}
+.head{background:#fff;border:1px solid #ddd;border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.head .n{font-size:16px;font-weight:700}.head .d{color:#666;margin-left:8px}
+.prog{float:right;font-weight:600;color:#2e7d32}
+.goal{margin-top:6px;color:#444;font-style:italic}
+.cols{display:flex;gap:10px}.col{flex:1;background:#ecebe7;border-radius:8px;padding:8px}
+.col h4{margin:0 0 8px;font-size:12px;color:#555}.col h4 span{color:#999;font-weight:400}
+.side h4{margin:0 0 6px;font-size:12px}
+.cand{display:flex;justify-content:space-between;align-items:center}
+.add{font-weight:700;color:#2f6fd0;font-size:15px;padding-left:6px}
+.done .t{color:#888;text-decoration:line-through}
+</style></head><body><div class=frame>
+<div class=title>Sprint tab (desktop). Right: the Sprint (every card here is pinned). Left: cards you can add, found with filters.</div>
+<div class=wrap>
+<div class=side>
+<h4>Add cards</h4>
+<div><span class="chip on">P1</span><span class=chip>P2</span><span class=chip>P3</span><span class=chip>Health ▾</span><span class="chip on">Not done</span></div>
+<div style="margin:4px 0 8px;font-size:11px;color:#666">4 cards · <span style="color:#2f6fd0;font-weight:600">Add all 4</span></div>
+<div class=card style="--c:#7cc08a"><div class=cand><div class=t>Book trial class</div><span class=add>+</span></div><div class=f><span class="p p1">P1</span>Health › Gym plan</div></div>
+<div class=card style="--c:#d8a35c"><div class=cand><div class=t>Email Dr J about ethics</div><span class=add>+</span></div><div class=f><span class="p p1">P1</span>Research Project</div></div>
+<div class=card style="--c:#d8a35c"><div class=cand><div class=t>Literature Review</div><span class=add>+</span></div><div class=f><span class="p p1">P1</span>Research Project · 1/3</div></div>
+<div class=card style="--c:#7aa7d8"><div class=cand><div class=t>Renew passport</div><span class=add>+</span></div><div class=f><span class="p p1">P1</span>Admin</div></div>
+</div>
+<div class=main>
+<div class=head><span class=n>Sprint 3</span><span class=d>Mon 14 – Sun 20 Dec</span><span class=prog>3 of 7 done</span>
+<div class=goal>Goal: gym routine started and the paper draft sent to Dr J</div></div>
+<div class=cols>
+<div class=col><h4>Backlog <span>2</span></h4>
+<div class=card style="--c:#7cc08a"><div class=t>Buy running shoes</div><div class=f><span class="p p3">P3</span>Health › Gym plan</div></div>
+<div class=card style="--c:#d8a35c"><div class=t>Fix figure 2</div><div class=f>Research Project › Draft <span class=carried>carried 2×</span></div></div>
+</div>
+<div class=col><h4>WIP <span>2</span></h4>
+<div class=card style="--c:#d8a35c"><div class=t>Search papers</div><div class=f><span class="p p1">P1</span>Literature Review · 1/2</div></div>
+<div class=card style="--c:#7aa7d8"><div class=t>Tax form</div><div class=f><span class="p p2">P2</span>Admin</div></div>
+</div>
+<div class="col done"><h4>Done <span>3</span></h4>
+<div class=card style="--c:#7cc08a"><div class=t>Plan 3 workouts</div><div class=f>Health › Gym plan</div></div>
+<div class=card style="--c:#d8a35c"><div class=t>Write method section</div><div class=f>Research Project › Draft</div></div>
+<div class=card style="--c:#7aa7d8"><div class=t>Pay rent</div><div class=f>Admin</div></div>
+</div></div></div></div></div></body></html>

@@ -1,0 +1,743 @@
+// The pointers on the map: one finger or the mouse (a tap, a double tap, a pan, a 300 ms hold or a mouse drag that
+// lifts a Node or draws a selection box, a border drag), two fingers (pinch and pan), the wheel, the right button and
+// its menu, and the mouse hovering over a note. Moved out of view.ts (refactor R7d, docs/design/code-architecture.md).
+//
+// This tells the gestures apart and says what each one means; it asks the view for the rest through [GesturesSurface].
+// It moves the map only by asking the viewport (space/viewport.ts), never writes the document's tree itself (a tap
+// changes the selection; a drop is space/nodedrag.ts, a new width space/widthdrag.ts, typing space/editing.ts), reads
+// what a press began on through [PressTargets] (the view knows its elements), and has no Obsidian in it. Its timers
+// (the hold, the scrolling near an edge) are the surface's, so a test can run them.
+
+import type { Box } from '../layout';
+import { foldButton, hitFoldButton, FOLD_R, UNFOLD_R } from '../fold';
+import { DragGesture, MAP_LONG_PRESS_MS, edgeScroll, wheelAction, RESIZE_TOLERANCE_MOUSE, RESIZE_TOLERANCE_TOUCH } from '../drag';
+import { BlankTap, DOUBLE_TAP_MS, isDoubleBlankTap } from '../newnote';
+import { toggle, addRange, boxHits, boxMode, boxSelection, spanned, BoxMode } from '../selection';
+import { gripHeight, gripShown, onGrip, onHandle } from './objects/notegeometry';
+import type { ViewHost } from '../viewhost';
+import type { Editing } from './editing';
+import type { NodeDrag } from './nodedrag';
+import type { Viewport } from './viewport';
+import type { WidthDrag } from './widthdrag';
+
+const TAP_SLOP = 10; // px a finger may move and still count as a tap
+
+interface Point { x: number; y: number }
+
+/** What a press, a wheel or a touch began on, read from the page. */
+export interface PressTargets {
+  /** A place where text is typed (a title's text box, the note editor or its link box): the map leaves it alone. */
+  typing(target: EventTarget | null): boolean;
+  /** A text box, which scrolls its own long text with the wheel. */
+  textBox(target: EventTarget | null): boolean;
+  /**
+   * A control of a space object (space/objects/: a card, a button, a corner) that a main-button press, with [ctrl] down
+   * or not, began on: the click is the object's own. The rest of an object selects or moves it like a Node.
+   */
+  inObject(target: EventTarget | null, ctrl: boolean): boolean;
+  /** The link (its target) in a drawn note that the press is on, if any. */
+  link(target: EventTarget | null): string | null;
+  /** The video or audio card in a drawn note that the press is on, if any. */
+  play(target: EventTarget | null): HTMLElement | null;
+  /**
+   * What a tap that lifts where the press began does, when the press is on a space object's own content that is not a
+   * control (a card of a phone's Sprint list): the object's action, or null. Asked at the press, because the pointer is
+   * taken by the view after it. The tap runs it and does nothing else; a press that moves still pans the map.
+   */
+  object?(target: EventTarget | null): (() => void) | null;
+}
+
+/** What the gestures ask of the view. */
+export interface GesturesSurface {
+  /** The open document and its selection (viewhost.ts). */
+  readonly host: ViewHost;
+  /** Where the map is on screen, and the only thing that moves it. */
+  readonly viewport: Pick<Viewport, 'tx' | 'ty' | 'scale' | 'toWorld' | 'panBy' | 'zoomAt' | 'pinch' | 'cancelReveal'>;
+  /** The page's timers (its window): the hold that lifts a Node, the frames of the scrolling near an edge. */
+  readonly timers: {
+    setTimeout(f: () => void, ms: number): number;
+    clearTimeout(id: number): void;
+    requestAnimationFrame(f: () => void): number;
+    cancelAnimationFrame(id: number): void;
+  };
+  /** The time now (ms), for the pause between a right button going up and its menu event. */
+  now(): number;
+  /** A phone or tablet: no grip on a note, a hold lifts, the first tap on a note only selects it. */
+  mobile(): boolean;
+  /** The boxes as drawn now. */
+  boxes(): readonly Box[];
+  /** Where the map's drawing is in the window, and its size. */
+  viewRect(): { left: number; top: number; width: number; height: number };
+  /** The height of the view (a wheel that scrolls by pages). */
+  viewHeight(): number;
+  /** The view takes the keys, and keeps pointer [pointerId] until it is up, wherever it goes. */
+  capture(pointerId: number): void;
+  /** The mouse cursor over the map ('' for the usual one). */
+  cursor(css: string): void;
+  /** Draws the map and its chrome again. */
+  render(): void;
+  updateChrome(): void;
+  /** Asks the viewport to show the selected note in a moment (reason 'navigate'). */
+  revealSoon(): void;
+  /** What a press began on. */
+  readonly targets: PressTargets;
+  /** The phone's ⋮ menu is open, or was a moment ago: map taps belong to the menu. */
+  menuBusy(): boolean;
+  /** The right-click menu for what is under the pointer of [e]. */
+  showMenu(e: MouseEvent): void;
+  /** Folds or unfolds what is selected (a tap on a fold button). */
+  toggleFold(): void;
+  /** A link in a note was tapped; [from]: that note. */
+  openLink(href: string, newTab: boolean, from: string): void;
+  /** A video or audio card in a note was tapped: it plays over the card. */
+  play(card: HTMLElement): void;
+  /** The phone's note page: is it open, and on which note. */
+  readonly notePage: { readonly isOpen: boolean; readonly id: string | null };
+  /** Opens note [id] as a page (a phone reads a note there first). */
+  openNotePage(id: string): void;
+  /** Typing on the map (space/editing.ts): which press opens an edit is decided here. */
+  readonly editing: Pick<Editing, 'preview' | 'start' | 'newNoteAt'>;
+  /** The rectangle of a selection box being dragged (mapview/selectbox.ts), once the view is open. */
+  selectBox(): { show(a: Point, b: Point): void; hide(): void } | null;
+  /** Nodes lifted and dropped (space/nodedrag.ts). */
+  readonly lift: Pick<NodeDrag, 'active' | 'can' | 'start' | 'move' | 'end'>;
+  /** A selected Node's border dragged (space/widthdrag.ts). */
+  readonly width: Pick<WidthDrag, 'active' | 'edgeAt' | 'start' | 'move' | 'end'>;
+}
+
+export class Gestures {
+  private pointers = new Map<number, Point>();
+  /** Two fingers: where they were when the pinch was last measured from. */
+  private pinch: { startDist: number; startScale: number; midX: number; midY: number } | null = null;
+  private downAt: { x: number; y: number; t: number } | null = null;
+  /** The link in a note that the press began on, if any: a tap on it opens it. */
+  private downLink: string | null = null;
+  /** The video or audio card in a note that the press began on, if any: a tap on it plays it. */
+  private downPlay: HTMLElement | null = null;
+  /** What a tap does where the press began, when that is a space object's own content (a card of a list), if anything. */
+  private downObject: (() => void) | null = null;
+  /** Where the last tap on the map landed (screen), for placing the menu. */
+  private tapPoint: Point | null = null;
+  private lastTap: { id: string; t: number } | null = null;
+  /** The last tap on empty space, to tell a double tap (a new note) from two single ones. */
+  private lastBlankTap: BlankTap | null = null;
+  /** The one-finger (or mouse) gesture in progress: tap, pan or drag. */
+  private press: DragGesture | null = null;
+  private holdTimer = 0;
+  /**
+   * A selection box being dragged (Xmind: a lift on empty canvas). [start]: where it began, on the map;
+   * [original]: the selection then; [mode]: how the box combines with it.
+   */
+  private boxSel: { start: Point; original: string[]; mode: BoxMode } | null = null;
+  /** Ctrl / Cmd / Shift as the press began (a box with one of them adds to the selection). */
+  private pressKeys = { ctrl: false, meta: false, shift: false };
+  /** When a right mouse button last went up: its context menu event follows at once on Windows. */
+  private rightUpAt = 0;
+  /** Mac Ctrl+click opened the menu on the press; its button-up must not also select or toggle. */
+  private ctrlMenuOpened = false;
+  /** Last pointer position during a drag (view pixels), for edge scrolling. */
+  private dragPointer: Point | null = null;
+  private scrollFrame = 0;
+  /** The note box under the mouse (its grip and outline show, like OneNote's). */
+  private hover: string | null = null;
+  /** A gesture was ended by Escape or the menu while the button is still down: the pointer does nothing until it is up. */
+  private ended = false;
+
+  /** Where empty space was last tapped, in view pixels (for the blank menu). The paste tool clears it. */
+  blankTapAt: Point | null = null;
+  /** Xmind's floatingPoint: last tapped empty spot, sheet coords (root centre = 0,0). A paste and a new box go there. */
+  floatingPoint: Point | null = null;
+
+  constructor(private readonly view: GesturesSurface) {}
+
+  // ------------------------------------------------------------ what the view reads
+
+  /** Fingers or a mouse button are down on the map. */
+  get pressing(): boolean { return this.pointers.size > 0; }
+  /** Where the last tap on the map landed (view pixels), for placing the selection menu. */
+  get lastTapPoint(): Point | null { return this.tapPoint; }
+  /** The note box under the mouse, if any. */
+  get hoverId(): string | null { return this.hover; }
+
+  /** The next tap on a Node is a first tap, whatever the last one was (a board was just opened or closed there). */
+  forgetTap(): void { this.lastTap = null; }
+
+  /** Something else takes the screen (the Board): what is in progress ends, undone, and nothing is pressed or hovered. */
+  leave(): void {
+    this.cancelPress();
+    this.pointers.clear();
+    this.lastTap = null;
+    this.hover = null;
+    this.ended = false;
+  }
+
+  /** Another file opens (or none): [leave], and nothing the last file was tapped on is remembered. */
+  reset(): void {
+    this.leave();
+    this.downAt = null;
+    this.downLink = null;
+    this.downPlay = null;
+    this.downObject = null;
+    this.tapPoint = null;
+    this.lastBlankTap = null;
+    this.blankTapAt = null;
+    this.floatingPoint = null;
+    this.ctrlMenuOpened = false;
+    this.dragPointer = null;
+    this.view.timers.cancelAnimationFrame(this.scrollFrame);
+  }
+
+  /**
+   * Escape: a lifted Node goes back, a dragged border goes back, a selection box goes and the selection it began with
+   * returns. Letting go afterwards changes nothing. False when none of these is running.
+   */
+  escape(): boolean {
+    const v = this.view;
+    if (!v.lift.active && !v.width.active && !this.boxSel) return false;
+    v.timers.clearTimeout(this.holdTimer);
+    this.press = null;
+    this.downAt = null;
+    this.ended = true;
+    if (v.lift.active) this.endDrag(false);
+    if (v.width.active) v.width.end(false);
+    if (this.boxSel) {
+      const original = this.boxSel.original;
+      this.endBox();
+      v.host.selectedIds = original;
+      v.render();
+    }
+    return true;
+  }
+
+  /** The mouse left the map ([pressed]: a button is down, the map still has the pointer): its hover outline goes. */
+  pointerLeave(pressed: boolean): void {
+    if (pressed || this.pointers.size > 0 || this.hover === null) return;
+    this.hover = null;
+    this.view.render();
+  }
+
+  /** The point of [e] in view pixels. */
+  local(e: { clientX: number; clientY: number }): Point {
+    const r = this.view.viewRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  /** The box at the view point [p], if any. */
+  hit(p: Point): Box | null {
+    const { x, y } = this.view.viewport.toWorld(p);
+    const boxes = this.view.boxes();
+    const inside = boxes.find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+    if (inside) return inside;
+    // A shown note's grip sits just above it.
+    const gh = gripHeight(this.view.viewport.scale, this.view.mobile());
+    return boxes.find((b) => b.noteLines && this.gripShown(b)
+      && x >= b.x && x <= b.x + b.w && y >= b.y - gh && y < b.y) ?? null;
+  }
+
+  /** A note's grip shows when it is selected or hovered, never on a phone (see notebox.gripShown). */
+  gripShown(b: Box): boolean {
+    return gripShown(b, this.view.host.selected, this.hover, this.view.mobile());
+  }
+
+  /** Is the view point [p] on a note's grip? */
+  private onGrip(b: Box, p: Point): boolean {
+    return onGrip(b, this.view.viewport.toWorld(p).y);
+  }
+
+  // ------------------------------------------------------------ the events (the view registers them)
+
+  down(e: PointerEvent): void {
+    const v = this.view, host = v.host;
+    v.viewport.cancelReveal();
+    host.bus.emit('press');
+    if (v.targets.typing(e.target)) return;
+    // Let an object's own controls receive the click without starting a map drag or edit.
+    if (e.button === 0 && v.targets.inObject(e.target, e.ctrlKey)) {
+      e.preventDefault();
+      return;
+    }
+    // On the phone, a tap on a menu item can reach the map too; as a tap on
+    // empty space it would clear the selection the item acts on.
+    if (v.menuBusy()) return;
+    v.capture(e.pointerId);
+    const p = this.local(e);
+    this.pointers.set(e.pointerId, p);
+    if (this.pointers.size === 1) {
+      this.ended = false;
+      this.ctrlMenuOpened = false; // a new press: a stale flag (lost button-up) never eats this click
+      const scale = v.viewport.scale;
+      // A selected topic's side border resizes it, at once (Xmind: quick lifting).
+      const sel = v.boxes().find((b) => b.id === host.selected);
+      const tol = e.pointerType === 'touch' ? RESIZE_TOLERANCE_TOUCH : RESIZE_TOLERANCE_MOUSE;
+      const w = v.viewport.toWorld(p);
+      // The fold button sits just outside the edge: on it, it wins.
+      const fb = sel ? foldButton(sel, true, scale) : null;
+      const onFold = fb !== null && Math.hypot(w.x - fb.cx, w.y - fb.cy) <= (fb.folded ? UNFOLD_R : FOLD_R) * 1.5;
+      // On a phone a note's width changes only by its round handle: its edges are too easy to catch by mistake.
+      // The handle shows only on a lone selected note that is not being edited; another topic under it wins.
+      const handleOnly = v.mobile() && !!sel?.noteLines;
+      const handleLive = !!sel && host.selectedIds.length === 1 && v.editing.preview?.id !== sel.id
+        && onHandle(sel, w, scale) && [null, sel.id].includes(this.hit(p)?.id ?? null);
+      const edge = !sel || onFold || !(e.pointerType === 'touch' || e.button === 0) ? null // only the main button resizes
+        : handleOnly ? (handleLive ? 'right' : null)
+        : v.width.edgeAt(sel, w, tol);
+      if (sel && edge) {
+        this.downAt = null;
+        v.width.start(sel, edge, p);
+        return;
+      }
+      this.downAt = { ...p, t: e.timeStamp };
+      this.downLink = v.targets.link(e.target);
+      this.downPlay = v.targets.play(e.target);
+      this.downObject = v.targets.object?.(e.target) ?? null;
+      // On a desktop a note moves only by its grip (it drags at once); pressing its middle pans the map, and a
+      // click there edits. On a phone or tablet there is no grip: any finger, pen or mouse holds a note anywhere
+      // for 300 ms to lift it, as it does a topic.
+      const hb = this.hit(p);
+      const byGrip = !!hb && this.gripShown(hb) && this.onGrip(hb, p);
+      const phone = v.mobile();
+      // Empty space: a left-drag with a mouse, or a 300 ms hold with a finger, draws a selection box; the
+      // right and middle mouse buttons only pan.
+      const panOnly = e.pointerType !== 'touch' && e.button !== 0;
+      const touch = (e.pointerType === 'touch' || phone) && !byGrip;
+      const press = new DragGesture(hb?.noteLines && !byGrip && !phone ? null : hb?.id ?? null, p, touch, !hb, panOnly);
+      this.press = press;
+      this.pressKeys = { ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey };
+      v.timers.clearTimeout(this.holdTimer);
+      if (press.touch && (press.topicId || press.box)) {
+        this.holdTimer = v.timers.setTimeout(() => {
+          if (this.press !== press || this.pointers.size !== 1 || !press.hold()) return;
+          if (press.topicId) this.startDrag(press.topicId, press.start);
+          else this.startBox(press.start);
+        }, MAP_LONG_PRESS_MS);
+      }
+    } else if (this.pointers.size === 2) {
+      this.downAt = null; // a pinch is never a tap
+      this.cancelPress();
+      this.startPinch();
+    }
+  }
+
+  /** Records where the two fingers on the screen are now; a pinch is measured from here. */
+  private startPinch(): void {
+    const [a, b] = [...this.pointers.values()];
+    this.pinch = {
+      startDist: Math.hypot(a.x - b.x, a.y - b.y),
+      startScale: this.view.viewport.scale,
+      midX: (a.x + b.x) / 2,
+      midY: (a.y + b.y) / 2,
+    };
+  }
+
+  move(e: PointerEvent): void {
+    const v = this.view;
+    const prev = this.pointers.get(e.pointerId);
+    if (!prev) {
+      if (e.pointerType === 'mouse') this.hoverCursor(this.local(e));
+      return;
+    }
+    const p = this.local(e);
+    this.pointers.set(e.pointerId, p);
+    if (this.ended) return; // Escape ended it: the button is still down, but nothing follows
+    if (v.width.active && this.pointers.size === 1) {
+      v.width.move(p);
+      return;
+    }
+    if (this.pointers.size === 1 && this.press) {
+      const mode = this.press.move(p);
+      if (mode === 'drag') {
+        if (!v.lift.active) this.startDrag(this.press.topicId!, this.press.start);
+        this.moveDrag(p);
+        return;
+      }
+      if (mode === 'box') {
+        if (!this.boxSel) this.startBox(this.press.start);
+        this.moveBox(p);
+        return;
+      }
+      // Holding still on a topic or empty space may become a drag or a box: don't nudge the map yet.
+      if (mode === 'pending' && (this.press.topicId || this.press.box)) return;
+    }
+    if (this.pointers.size === 1) {
+      if (this.downAt && Math.hypot(p.x - this.downAt.x, p.y - this.downAt.y) > TAP_SLOP) {
+        this.downAt = null;
+      }
+      v.viewport.panBy(p.x - prev.x, p.y - prev.y);
+    } else if (this.pointers.size === 2 && this.pinch) {
+      const [a, b] = [...this.pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      // Two fingers moving together also pan.
+      v.viewport.pinch({ x: this.pinch.midX, y: this.pinch.midY }, mid, (this.pinch.startScale * dist) / this.pinch.startDist);
+      this.pinch.midX = mid.x;
+      this.pinch.midY = mid.y;
+    }
+  }
+
+  /** A pointer is up, or (with [cancelled]) was taken away by the system: nothing it began is written. */
+  up(e: PointerEvent, cancelled = false): void {
+    const v = this.view;
+    if (!this.pointers.has(e.pointerId)) return; // its pointerdown was ignored
+    this.pointers.delete(e.pointerId);
+    if (this.pointers.size < 2) this.pinch = null;
+    // A third finger came and went: the two left start a new pinch from where they are, not from where they were.
+    else if (this.pointers.size === 2) this.startPinch();
+    if (this.pointers.size === 0) {
+      v.timers.clearTimeout(this.holdTimer);
+      const press = this.press;
+      this.press = null;
+      if (this.ended || this.ctrlMenuOpened) {
+        // Escape or the menu ended it while the button was down: nothing is dropped, set or tapped.
+        this.ended = false;
+        this.ctrlMenuOpened = false;
+        this.downAt = null;
+        if (v.lift.active) this.endDrag(false);
+        if (this.boxSel) this.endBox();
+        if (v.width.active) v.width.end(false);
+        v.updateChrome();
+        return;
+      }
+      if (e.pointerType !== 'touch' && e.button === 2) {
+        this.rightUpAt = v.now();
+        // A right-click that did not move opens the menu; one that moved panned the map.
+        if (!cancelled && !v.mobile() && press?.mode === 'pending') {
+          this.downAt = null;
+          v.updateChrome();
+          v.showMenu(e);
+          return;
+        }
+      }
+      if (this.boxSel) {
+        this.downAt = null;
+        this.endBox();
+        return;
+      }
+      if (v.width.active) {
+        this.downAt = null;
+        v.width.end(!cancelled);
+        return;
+      }
+      if (v.lift.active) {
+        this.downAt = null;
+        this.endDrag(!cancelled);
+        return;
+      }
+    }
+    const down = this.downAt;
+    this.downAt = null;
+    v.updateChrome(); // show the menu again once the fingers lift
+    if (cancelled || !down || this.pointers.size > 0) return;
+    if (e.pointerType !== 'touch' && e.button > 0) return; // a click of the middle or right button is not a tap
+    this.tap(e);
+  }
+
+  /** A tap or a click at [e]: select, or edit on the second tap; a fold button, a link, a new note. */
+  private tap(e: PointerEvent): void {
+    const v = this.view, host = v.host;
+    const { tx, ty, scale } = v.viewport;
+    // A tap on a fold / unfold button: select that topic and toggle it (Xmind).
+    if (host.doc && !host.multiMode) {
+      const p = this.local(e);
+      const fid = hitFoldButton(v.boxes(), host.selectedIds, scale, (p.x - tx) / scale, (p.y - ty) / scale);
+      if (fid) {
+        this.lastTap = null;
+        this.blankTapAt = null;
+        host.selected = fid;
+        v.toggleFold();
+        v.render();
+        return;
+      }
+    }
+    const at = this.local(e);
+    this.tapPoint = at;
+    const act = this.downObject;
+    this.downObject = null;
+    if (act && host.doc) {
+      // A card of an object: the object takes the tap, and nothing else happens (no selection, no edit).
+      this.lastTap = null;
+      this.blankTapAt = null;
+      this.lastBlankTap = null;
+      act();
+      return;
+    }
+    const box = this.hit(this.local(e));
+    const now = e.timeStamp;
+    if (box) this.lastBlankTap = null; // a tap on a topic or note breaks a blank double tap, whichever way it goes on
+    if (host.doc && box?.noteLines && this.downLink !== null && (e.ctrlKey || e.metaKey) && !e.shiftKey && !host.multiMode) {
+      // Ctrl+click (Cmd on a Mac) on a link in a note opens it in a new tab, as in Obsidian; it does not select the note.
+      const href = this.downLink;
+      this.downLink = null;
+      this.lastTap = null;
+      this.blankTapAt = null;
+      v.openLink(href, true, box.id);
+      return;
+    }
+    if (host.doc && box && (e.ctrlKey || e.metaKey || e.shiftKey || host.multiMode)) {
+      // Xmind: Ctrl / Cmd (and the multi-select mode) toggle; Shift adds the siblings in between.
+      const root = host.doc.sheets[0].rootTopic;
+      host.selectedIds = e.shiftKey && !host.multiMode
+        ? addRange(root, host.selectedIds, box.id)
+        : toggle(host.selectedIds, box.id, host.multiMode);
+      this.lastTap = null;
+      this.blankTapAt = null;
+      v.render();
+      return;
+    }
+    const link = this.downLink;
+    this.downLink = null;
+    const play = this.downPlay;
+    this.downPlay = null;
+    if (host.doc && box?.noteLines && play !== null) {
+      // A video or audio card in a note plays over the card; the note is not edited.
+      this.lastTap = null;
+      this.blankTapAt = null;
+      v.play(play);
+      return;
+    }
+    if (host.doc && box?.noteLines && link !== null) {
+      // A link in a note opens (OneNote); the note is not edited.
+      this.lastTap = null;
+      this.blankTapAt = null;
+      v.openLink(link, false, box.id);
+      return;
+    }
+    if (host.doc && box?.noteLines && v.notePage.isOpen) {
+      // The note page is open: another note tapped on the map takes its place there.
+      this.lastTap = null;
+      this.blankTapAt = null;
+      if (box.id !== v.notePage.id) {
+        host.selected = box.id;
+        v.render();
+        v.revealSoon();
+      }
+      return;
+    }
+    if (host.doc && v.notePage.isOpen && !box?.noteLines) { this.lastTap = null; this.blankTapAt = null; return; } // the page stays until it is closed
+    if (host.doc && box?.noteLines) {
+      // A note. Desktop: its grip selects it; its middle edits the text at once (OneNote). Phone or tablet: the
+      // first tap selects it (and shows the menu), a tap on it once selected edits, so the keyboard opens only on
+      // purpose.
+      const wasOnly = host.selected === box.id && host.selectedIds.length === 1;
+      this.lastTap = null;
+      this.blankTapAt = null;
+      host.selected = box.id;
+      v.render();
+      const fresh = v.boxes().find((b) => b.id === box.id);
+      const edit = v.mobile() ? wasOnly : !this.onGrip(box, at);
+      if (fresh && edit) {
+        if (v.mobile()) v.openNotePage(fresh.id);
+        else v.editing.start(fresh, at);
+      }
+      return;
+    }
+    // Xmind: in multi-select mode only Done leaves it; a tap on empty space does nothing.
+    if (!box && host.multiMode) return;
+    if (box && this.lastTap?.id === box.id && now - this.lastTap.t < DOUBLE_TAP_MS) {
+      this.lastTap = null;
+      v.editing.start(box);
+      return;
+    }
+    this.lastTap = box ? { id: box.id, t: now } : null;
+    if (!box && host.doc) {
+      // Xmind: a double click on empty space makes a floating note (a phone's double tap too).
+      const tap = { x: at.x, y: at.y, t: now };
+      if (isDoubleBlankTap(this.lastBlankTap, tap)) {
+        this.lastBlankTap = null;
+        this.blankTapAt = null;
+        v.editing.newNoteAt(at);
+        return;
+      }
+      this.lastBlankTap = tap;
+    } else this.lastBlankTap = null;
+    if (!box) {
+      const wasSelected = host.selected !== null;
+      this.floatingPoint = v.viewport.toWorld(at);
+      // First tap on empty space deselects; a tap with nothing selected shows Paste.
+      this.blankTapAt = wasSelected || this.blankTapAt ? null : at;
+    } else {
+      this.blankTapAt = null;
+    }
+    host.selected = box?.id ?? null;
+    v.render();
+  }
+
+  /** Xmind: two-finger trackpad / wheel pans; Ctrl or Cmd (and a trackpad pinch) zooms at the pointer. */
+  wheel(e: WheelEvent): void {
+    const v = this.view;
+    if (v.targets.textBox(e.target)) return; // let a long title scroll in its editor
+    const a = wheelAction(e);
+    if (!a) return;
+    e.preventDefault();
+    v.viewport.cancelReveal();
+    if (a.kind === 'zoom') {
+      v.viewport.zoomAt(this.local(e), v.viewport.scale * a.factor);
+    } else {
+      // Line / page wheels (rare in Obsidian's Chromium) still move a sensible amount.
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? v.viewHeight() : 1;
+      v.viewport.panBy(a.dx * unit, a.dy * unit);
+    }
+  }
+
+  /**
+   * The browser's context menu event. A long press also fires it: not while lifting a topic. The right button pans
+   * when dragged, so its menu opens when the button goes up without having moved ([up]), whichever order the system
+   * sends its events in (Windows: after the button is up; Linux and Mac: on the press). This event only gets the
+   * browser's own menu out of the way.
+   */
+  contextMenu(e: MouseEvent): void {
+    const v = this.view;
+    if (v.targets.typing(e.target)) return;
+    // Mac: Ctrl+click is a right-click. The system sends the context menu on the press of the left button
+    // (Ctrl held); the button-up that follows is then not a click.
+    const press = this.press;
+    if (press && !v.mobile() && press.mode === 'pending' && !press.touch && !press.panOnly && this.pressKeys.ctrl) {
+      e.preventDefault();
+      this.ctrlMenuOpened = true;
+      v.timers.clearTimeout(this.holdTimer);
+      this.press = null;
+      this.ended = true; // the button is still down: moving it lifts nothing
+      v.showMenu(e);
+      return;
+    }
+    if (this.press || v.lift.active) {
+      e.preventDefault();
+      return;
+    }
+    // Desktop Xmind: right-click opens a menu at the pointer (+2, +2). Not again if [up] just did.
+    if (!v.mobile()) {
+      e.preventDefault();
+      if (v.now() - this.rightUpAt > 400) v.showMenu(e);
+    }
+  }
+
+  /**
+   * Obsidian mobile opens its side panels on horizontal swipes it hears from touch events bubbling up. Keep touches
+   * on the map to ourselves (the pointer events still see them). The title editor is left alone so text selection
+   * keeps working.
+   */
+  keepTouch(e: TouchEvent): void {
+    if (this.view.targets.typing(e.target)) return;
+    e.stopPropagation();
+    if (e.type === 'touchmove') e.preventDefault();
+  }
+
+  // ------------------------------------------------------------ a Node lifted (the drop: space/nodedrag.ts)
+
+  /** Lifts topic [id] at [at] (view px); the root stays put, and the gesture becomes nothing. */
+  private startDrag(id: string, at: Point): void {
+    const lift = this.view.lift;
+    if (!lift.can(id)) {
+      this.press = null;
+      return;
+    }
+    this.downAt = null;
+    if (!lift.start(id, at)) {
+      this.press = null; // only the root was selected
+      return;
+    }
+    this.dragPointer = { ...at };
+    this.scrollFrame = this.view.timers.requestAnimationFrame(() => this.edgeScrollFrame());
+  }
+
+  /** While dragging, near an edge, pans the map a little each frame (Xmind's startReveal). */
+  private edgeScrollFrame(): void {
+    const v = this.view;
+    if (!(v.lift.active || this.boxSel) || !this.dragPointer) return;
+    const r = v.viewRect();
+    const { dx, dy } = edgeScroll(this.dragPointer, r.width, r.height, v.mobile() ? 100 : 0);
+    if (dx !== 0 || dy !== 0) {
+      v.viewport.panBy(dx, dy);
+      // The finger now points at another spot on the map.
+      if (v.lift.active) this.moveDrag(this.dragPointer);
+      else this.moveBox(this.dragPointer);
+    }
+    this.scrollFrame = v.timers.requestAnimationFrame(() => this.edgeScrollFrame());
+  }
+
+  private moveDrag(p: Point): void {
+    const v = this.view;
+    if (!v.lift.active || !v.host.doc) return;
+    this.dragPointer = { ...p };
+    v.lift.move(p);
+  }
+
+  /** Lets go: the Nodes move (one undo step) if [drop] and the spot allows it. */
+  private endDrag(drop: boolean): void {
+    this.dragPointer = null;
+    this.view.timers.cancelAnimationFrame(this.scrollFrame);
+    this.view.lift.end(drop);
+  }
+
+  private cancelPress(): void {
+    const v = this.view;
+    v.timers.clearTimeout(this.holdTimer);
+    this.press = null;
+    if (v.lift.active) this.endDrag(false);
+    if (this.boxSel) this.endBox();
+    if (v.width.active) v.width.end(false);
+  }
+
+  // ------------------------------------------------------ selection box
+
+  /**
+   * Starts a selection box at [at] (view pixels): Xmind's lift on empty canvas. With Ctrl, Cmd or Shift
+   * the box adds to the selection; in multi-select mode it toggles; otherwise it replaces it.
+   */
+  private startBox(at: Point): void {
+    const v = this.view, host = v.host;
+    if (!host.doc) return;
+    host.finishEditing?.(true);
+    this.downAt = null;
+    this.lastTap = null;
+    this.blankTapAt = null;
+    this.boxSel = { start: v.viewport.toWorld(at), original: [...host.selectedIds], mode: boxMode(this.pressKeys, host.multiMode) };
+    this.dragPointer = { ...at };
+    v.updateChrome();
+    v.timers.cancelAnimationFrame(this.scrollFrame);
+    this.scrollFrame = v.timers.requestAnimationFrame(() => this.edgeScrollFrame());
+  }
+
+  /** The pointer is at [p]: draws the box and selects what it touches, live (Xmind). */
+  private moveBox(p: Point): void {
+    const v = this.view, host = v.host;
+    const b = this.boxSel;
+    if (!b) return;
+    this.dragPointer = { ...p };
+    const { tx, ty, scale } = v.viewport;
+    const now = v.viewport.toWorld(p);
+    const hits = boxHits(v.boxes(), spanned(b.start, now));
+    const next = boxSelection(b.original, hits, b.mode);
+    v.selectBox()?.show({ x: b.start.x * scale + tx, y: b.start.y * scale + ty }, p);
+    if (next.length === host.selectedIds.length && next.every((id, i) => id === host.selectedIds[i])) return;
+    host.selectedIds = next;
+    v.render();
+  }
+
+  /** The finger or button is up: the box goes, the selection stays. */
+  private endBox(): void {
+    this.boxSel = null;
+    this.dragPointer = null;
+    this.view.timers.cancelAnimationFrame(this.scrollFrame);
+    this.view.selectBox()?.hide();
+    this.view.updateChrome();
+  }
+
+  // ---------------------------------------------------------- the mouse over the map
+
+  /** Mouse over a selected topic's side border: the ew-resize cursor (Xmind). Over a note: its grip and outline show. */
+  private hoverCursor(p: Point): void {
+    const v = this.view;
+    const sel = v.boxes().find((b) => b.id === v.host.selected);
+    const edge = sel ? v.width.edgeAt(sel, v.viewport.toWorld(p), RESIZE_TOLERANCE_MOUSE) : null;
+    // A note shows its grip and outline while the mouse is over it.
+    const over = v.lift.active || v.width.active ? null : this.hit(p);
+    const hover = over?.noteLines ? over.id : null;
+    if (hover !== this.hover) {
+      const was = this.hover;
+      this.hover = hover;
+      if (was !== null || hover !== null) v.render();
+    }
+    v.cursor(edge ? 'ew-resize'
+      : over?.noteLines ? (this.onGrip(over, p) ? 'grab' : 'text') : '');
+  }
+}

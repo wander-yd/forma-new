@@ -1,0 +1,152 @@
+// Following links (src/space/links.ts) with a stand-in for the view: where an address goes, the jump to a note of this
+// file and the way back, the arrival from another file, a link that cannot be found. Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { wikiHref } from '../note/wikilink';
+import type { Box } from '../layout';
+import type { RawTopic } from '../xmind';
+import { Links, LinksSurface } from './links';
+import type { Pan } from './viewport';
+
+// The flash draws one SVG rect in the map's document: a stand-in that keeps what was set on it.
+const flashes: Array<Record<string, string>> = [];
+const page = {
+  createElementNS: () => {
+    const attrs: Record<string, string> = {};
+    flashes.push(attrs);
+    return { setAttribute: (k: string, v: string) => { attrs[k] = v; }, style: {}, remove: () => {} };
+  },
+};
+
+const root: RawTopic = {
+  id: 'root',
+  children: { attached: [{ id: 'a', title: 'A' }, { id: 'f', title: 'F', branch: 'folded', children: { attached: [{ id: 'deep', title: 'Deep' }] } }] },
+};
+const box = (id: string): Box => ({ id, x: 100, y: 50, w: 200, h: 100 } as unknown as Box);
+
+function make(over: Partial<LinksSurface> = {}, opts: { fitted?: boolean; drawn?: string[] } = {}) {
+  const log: string[] = [];
+  let pan: Pan = { tx: 5, ty: 6, scale: 0.5 };
+  let selected: string[] = ['a'];
+  let drawn = opts.drawn ?? ['root', 'a', 'f'];
+  let time = 10_000;
+  const surface: LinksSurface = {
+    files: {
+      resolve: () => null, isForma: () => true, has: async () => true, locate: async () => null, here: () => [], titleOf: async () => null,
+    },
+    filePath: () => 'Dir/Own.forma',
+    root: () => root,
+    boxes: () => drawn.map(box),
+    world: () => ({ ownerDocument: page, appendChild: () => { log.push('world+'); } }) as never,
+    viewSize: () => ({ w: 1000, h: 600 }),
+    scale: () => pan.scale,
+    pan: () => pan,
+    jumpTo: (p) => { pan = p; log.push('jump'); },
+    fitted: () => opts.fitted ?? true,
+    render: () => { log.push('render'); },
+    updateChrome: () => { log.push('chrome'); },
+    revealSoon: () => { log.push('revealSoon'); },
+    cancelReveal: () => { log.push('cancelReveal'); },
+    finishEditing: () => { log.push('finish'); },
+    selectedIds: () => selected,
+    setSelectedIds: (ids) => { selected = ids; },
+    select: (id) => { selected = [id]; log.push(`select ${id}`); },
+    change: (f) => { log.push(`change ${f()}`); drawn = [...drawn, 'deep']; },
+    setNoteBody: () => {},
+    revealLocal: () => false,
+    openInVault: (l, t) => { log.push(`vault ${l} ${t}`); },
+    openExternal: (h) => { log.push(`external ${h}`); },
+    openFile: (p, id, t) => { log.push(`file ${p} ${id} ${t}`); return true; },
+    notice: (m) => { log.push(`notice ${m}`); },
+    now: () => time,
+    ...over,
+  };
+  return { links: new Links(surface), log, pan: () => pan, selected: () => selected, tick: (ms: number) => { time += ms; } };
+}
+
+void (async () => {
+// Where an address goes: the browser, Obsidian, or the vault.
+{
+  const t = make();
+  t.links.open('https://example.com');
+  t.links.open('mailto:a@b.c');
+  t.links.open('Some%20Note.md', true);
+  t.links.open('50%off');
+  assert.deepEqual(t.log, ['external https://example.com', 'external mailto:a@b.c', 'vault Some Note.md true', 'vault 50%off false']);
+}
+
+// A link to a note of this file: the note is selected and centred, zoomed to 100%, with one flash; the way back returns.
+{
+  const t = make();
+  assert.equal(t.links.canGoBack, false);
+  assert.equal(t.links.goTo('a'), true);
+  assert.deepEqual(t.pan(), { tx: 500 - 200, ty: 300 - 100, scale: 1 });
+  assert.deepEqual(t.selected(), ['a']);
+  assert.equal(flashes.length, 1, 'one flash');
+  assert.equal(flashes[0].width, `${200 + 8}`);
+  assert.equal(t.links.canGoBack, true);
+  t.links.goBack();
+  assert.deepEqual(t.pan(), { tx: 5, ty: 6, scale: 0.5 });
+  assert.equal(t.links.canGoBack, false);
+  assert.equal(t.links.goTo('nope'), false, 'no such note');
+  assert.equal(t.links.canGoBack, false);
+}
+
+// A note under a folded branch: the branch opens first; one that is not drawn even then only asks the map to move.
+{
+  const t = make();
+  assert.equal(t.links.goTo('deep'), true);
+  assert.ok(t.log.includes('change deep'), 'the folded branch opens');
+  const u = make({}, { drawn: ['root'] });
+  assert.equal(u.links.goTo('a'), true);
+  assert.ok(u.log.includes('revealSoon'));
+  assert.equal(u.links.canGoBack, false, 'nothing to go back to when the map did not move');
+}
+
+// A wiki link: this file (by no name, or its path), another Forma file, and one that cannot be found.
+{
+  const t = make();
+  t.links.open(wikiHref('#^a'));
+  await Promise.resolve();
+  assert.ok(t.log.includes('select a'));
+  const u = make({ files: { resolve: () => ({ path: 'Other.forma' } as never), isForma: () => true, has: async () => true, locate: async () => null, here: () => [], titleOf: async () => null } });
+  u.links.open(wikiHref('Other.forma#^zz'), true);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(u.log.includes('file Other.forma zz true'), u.log.join('|'));
+  const v = make({ files: { resolve: () => null, isForma: () => true, has: async () => true, locate: async () => null, here: () => [], titleOf: async () => null } });
+  v.links.open(wikiHref('Gone.forma#^zz'));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(v.log.includes('notice Forma: cannot find that note'), v.log.join('|'));
+  const w = make();
+  w.links.open(wikiHref('Plain note'));
+  await Promise.resolve();
+  assert.ok(w.log.includes('vault Plain note false'), 'a link without an id is a note of the vault');
+}
+
+// Arrival from another file: the note is shown when the file has a size; the way back is Obsidian's then.
+{
+  const t = make({}, { fitted: false });
+  t.links.opened();
+  t.links.askFor('#^a');
+  assert.ok(!t.log.includes('select a'), 'not before the map has a size');
+  const later = make({}, { fitted: true });
+  later.links.opened();
+  later.links.askFor('#^a');
+  assert.ok(later.log.includes('select a'));
+  assert.equal(later.links.canGoBack, false, 'the arrival keeps no way back inside the file');
+  later.links.askFor('#ignored');
+  later.links.askFor(undefined);
+  const late = make({}, { fitted: true });
+  late.links.opened();
+  late.tick(5000);
+  late.links.askFor('#^a');
+  assert.equal(late.links.canGoBack, true, 'a link followed in a file that was open already keeps the way back');
+  const bad = make({}, { fitted: true });
+  bad.links.askFor('#^missing');
+  assert.ok(bad.log.includes('notice Forma: cannot find that note'));
+  const gone = make({}, { fitted: false });
+  gone.links.askFor('#^a');
+  gone.links.closed();
+  assert.ok(!gone.log.some((l) => l.startsWith('select')), 'a note asked for is not shown in the next file');
+}
+})();

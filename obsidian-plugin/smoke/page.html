@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../../styles.css">
+<style>
+  /* the bits of Obsidian's mobile layout the Daywheel sits in */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #ddd; font: 16px sans-serif;
+    --text-normal: #ddd; --text-muted: #aaa; --text-faint: #777; --interactive-accent: #7f6df2; --background-modifier-border: #333;
+    --font-ui-small: 13px; --font-monospace: monospace; --background-primary: #111; --background-modifier-hover: #222; --text-on-accent: #fff; }
+  .app { position: fixed; top: 0; left: 0; right: 0; height: 100%; display: flex; flex-direction: column; }
+  .app-header { flex: none; height: 56px; line-height: 56px; text-align: center; }
+  .app > .pl-view { flex: 1; min-height: 0; overflow: hidden; }
+  .pl-bar { flex: none; height: 48px; }
+  .fake-clock { height: 100%; aspect-ratio: 1; border-radius: 50%; background: #2a2a2a; }
+  .pl-dock { flex: none; }
+  input[type=text] { font-size: 18px; padding: 8px; }
+  .pl-list-row { min-height: 40px; }
+  .mobile-navbar { position: absolute; left: 0; right: 0; bottom: 0; height: 72px; background: #1a1a1a; }
+  .fake-keyboard { display: none; position: fixed; left: 0; right: 0; bottom: 0; height: 40%; background: #333; z-index: 100; }
+</style></head>
+<body class="is-mobile"><script src="harness.js"></script></body></html>

@@ -1,0 +1,145 @@
+// Drop targets (src/drop.ts), Xmind's regions. Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { RawTopic } from './xmind';
+import { layoutTree, Box, H_GAP } from './layout';
+import { dropTarget, subtreeIds } from './drop';
+
+const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 40 });
+const root: RawTopic = {
+  id: 'root', title: 'Root',
+  children: {
+    attached: [
+      { id: 'a', title: 'A', children: { attached: [{ id: 'a1', title: 'A1' }, { id: 'a2', title: 'A2' }] } },
+      { id: 'b', title: 'B' },
+    ],
+    detached: [{ id: 'f', title: 'Free', position: { x: 400, y: 300 } }],
+  },
+};
+const boxes = layoutTree(root, measure);
+const box = (id: string): Box => boxes.find((b) => b.id === id)!;
+const mid = (id: string): [number, number] => [box(id).x + box(id).w / 2, box(id).y + box(id).h / 2];
+const rightOf = (id: string): [number, number] => [box(id).x + box(id).w + H_GAP / 2, box(id).y + box(id).h / 2];
+const into = (d: ReturnType<typeof dropTarget>): unknown => (d?.kind === 'into' ? [d.parentId, d.slot] : d?.kind ?? null);
+
+assert.deepEqual([...subtreeIds(boxes, 'a')].sort(), ['a', 'a1', 'a2']);
+
+// To the right of a childless topic: its first child.
+assert.deepEqual(into(dropTarget(root, boxes, 'b', ...rightOf('a1'))), ['a1', 0], 'right of a1');
+assert.deepEqual(into(dropTarget(root, boxes, 'a', ...rightOf('b'))), ['b', 0], 'right of b');
+// ...and it reaches 30 above and below.
+assert.deepEqual(into(dropTarget(root, boxes, 'b', rightOf('a1')[0], box('a1').y - 25)), ['a1', 0]);
+
+// On a sibling: reorder, above or below its middle.
+assert.deepEqual(into(dropTarget(root, boxes, 'b', mid('a2')[0], box('a2').y + 5)), ['a', 1], 'top half of a2: before it');
+assert.deepEqual(into(dropTarget(root, boxes, 'b', mid('a2')[0], box('a2').y + 35)), ['a', 2], 'bottom half: after it');
+assert.deepEqual(into(dropTarget(root, boxes, 'b', mid('a1')[0], box('a1').y - 20)), ['a', 0], 'above the first child');
+// On a's own box (a has children): a slot among root's children.
+assert.deepEqual(into(dropTarget(root, boxes, 'b', mid('a')[0], box('a').y + 5)), ['root', 0], 'top half of a: before it');
+assert.deepEqual(into(dropTarget(root, boxes, 'b', mid('a')[0], box('a').y + 35)), ['root', 1], 'bottom half: after it');
+
+// Dragged topics are never targets, and slots skip them.
+assert.notDeepEqual(into(dropTarget(root, boxes, 'a', ...rightOf('a1'))), ['a1', 0], 'not into its own child');
+assert.deepEqual(into(dropTarget(root, boxes, ['a1', 'b'], mid('a2')[0], box('a2').y + 35)), ['a', 1], 'a has one other child (a2)');
+assert.equal(dropTarget(root, boxes, ['b', 'root'], ...mid('a')), null, 'the root never moves');
+assert.equal(dropTarget(root, boxes, 'root', 0, 0), null);
+
+// A floating topic takes children to its right.
+assert.deepEqual(into(dropTarget(root, boxes, 'b', ...rightOf('f'))), ['f', 0]);
+
+// Empty space: floating.
+assert.deepEqual(dropTarget(root, boxes, 'b', -500, -500), { kind: 'float' });
+
+// The indicator sits where the child would go, with a line from the parent.
+{
+  const d = dropTarget(root, boxes, 'b', ...rightOf('a1'));
+  assert.ok(d?.kind === 'into');
+  if (d?.kind === 'into') {
+    const a1 = box('a1');
+    assert.equal(d.marker.x, a1.x + a1.w + H_GAP);
+    assert.deepEqual([d.line.x1, d.line.y1], [a1.x + a1.w, a1.y + a1.h / 2]);
+    assert.equal(d.line.y2, d.marker.y + d.marker.h / 2);
+  }
+}
+console.log('ok - drop targets');
+
+// The left side: mirrored regions; the root's left half counts bottom-up.
+{
+  const kids = ['a', 'b', 'c', 'd'].map((id) => ({ id, title: id.toUpperCase(), children: { attached: [{ id: id + '1', title: 'x' }] } }));
+  const r: RawTopic = { id: 'r', title: 'Root', children: { attached: kids } };
+  const bs = layoutTree(r, measure);
+  const bx = (id: string): Box => bs.find((b) => b.id === id)!;
+  assert.equal(bx('d').side, -1);
+  const leftOf = (id: string): [number, number] => [bx(id).x - H_GAP / 2, bx(id).y + bx(id).h / 2];
+  // left of d1 (childless, left side): its first child; indicator on its left
+  const d = dropTarget(r, bs, 'a', ...leftOf('d1'));
+  assert.deepEqual(into(d), ['d1', 0]);
+  assert.ok(d?.kind === 'into' && d.marker.x + d.marker.w < bx('d1').x);
+  // right of d1 is not its region
+  assert.notDeepEqual(into(dropTarget(r, bs, 'a', bx('d1').x + bx('d1').w + H_GAP / 2, bx('d1').y + 20)), ['d1', 0]);
+  // root's left half: d (last) is on top, c below it. Dragging b:
+  // others are a, c, d. Top half of d -> above d -> after d (slot 3).
+  const mx = (id: string): number => bx(id).x + bx(id).w / 2;
+  assert.deepEqual(into(dropTarget(r, bs, 'b', mx('d'), bx('d').y + 5)), ['r', 3]);
+  // bottom half of c -> below c -> before c (slot 1)
+  assert.deepEqual(into(dropTarget(r, bs, 'b', mx('c'), bx('c').y + 35)), ['r', 1]);
+}
+console.log('ok - left-side drop regions');
+
+// A floating topic with no children, left of the root (a note turned into a map): its child grows
+// left, but a drop on its right side must attach too, as it does on a note box.
+{
+  const r: RawTopic = {
+    id: 'root', title: 'Root',
+    children: { detached: [
+      { id: 'L', title: 'Left', position: { x: -400, y: 300 } },
+      { id: 'R', title: 'Right', position: { x: 400, y: 300 } },
+    ] },
+  };
+  const bs = layoutTree(r, measure);
+  const b = (id: string): Box => bs.find((x) => x.id === id)!;
+  const cy = (id: string): number => b(id).y + b(id).h / 2;
+  for (const id of ['L', 'R']) {
+    assert.deepEqual(into(dropTarget(r, bs, 'zz', b(id).x + b(id).w + H_GAP / 2, cy(id))), [id, 0], `${id}: drop on its right attaches`);
+    assert.deepEqual(into(dropTarget(r, bs, 'zz', b(id).x - H_GAP / 2, cy(id))), [id, 0], `${id}: drop on its left attaches`);
+    assert.equal(into(dropTarget(r, bs, 'zz', b(id).x + b(id).w / 2, cy(id) + 200)), 'float', `${id}: far away still floats`);
+  }
+}
+
+// A folded floating topic already has a side (its hidden children): no drop zone on the other one.
+{
+  const r: RawTopic = {
+    id: 'root', title: 'Root',
+    children: { detached: [{ id: 'F', title: 'Folded', position: { x: -400, y: 300 }, branch: 'folded', children: { attached: [{ id: 'k', title: 'K' }] } } as RawTopic] },
+  };
+  const bs = layoutTree(r, measure);
+  const f = bs.find((x) => x.id === 'F')!;
+  assert.equal(f.hiddenChildren > 0, true, 'folded');
+  assert.equal(into(dropTarget(r, bs, 'zz', f.x + f.w + H_GAP / 2, f.y + f.h / 2)), 'float', 'folded: far side floats');
+}
+
+// A childless floating topic takes the side you drop on: the marker and the saved side follow it.
+{
+  const r: RawTopic = {
+    id: 'root', title: 'Root',
+    children: { detached: [
+      { id: 'L', title: 'Left', position: { x: -400, y: 300 } },
+      { id: 'R', title: 'Right', position: { x: 400, y: 300 } },
+    ] },
+  };
+  const bs = layoutTree(r, measure);
+  const b = (id: string): Box => bs.find((x) => x.id === id)!;
+  const cy = (id: string): number => b(id).y + b(id).h / 2;
+  for (const id of ['L', 'R']) {
+    const onRight = dropTarget(r, bs, 'zz', b(id).x + b(id).w + H_GAP / 2, cy(id));
+    const onLeft = dropTarget(r, bs, 'zz', b(id).x - H_GAP / 2, cy(id));
+    assert.ok(onRight?.kind === 'into' && onLeft?.kind === 'into');
+    if (onRight?.kind === 'into' && onLeft?.kind === 'into') {
+      assert.equal(onRight.side, 1, `${id}: dropped right grows right`);
+      assert.equal(onLeft.side, -1, `${id}: dropped left grows left`);
+      assert.ok(onRight.marker.x >= b(id).x + b(id).w, `${id}: marker right of it`);
+      assert.ok(onLeft.marker.x + onLeft.marker.w <= b(id).x, `${id}: marker left of it`);
+    }
+  }
+}
+console.log('ok - drop side on a childless floating topic');

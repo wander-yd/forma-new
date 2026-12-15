@@ -1,0 +1,51 @@
+// placeClear (src/placement.ts): new floating topics keep clear of what is on the canvas. Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { RawSheet, RawTopic } from './xmind';
+import { layoutTree } from './layout';
+import { placeClear } from './placement';
+
+const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 30 });
+const measureNote = (t: string): { w: number; h: number; lines: string[] } => ({ w: 100, h: 20 * t.split('\n').length, lines: t.split('\n') });
+const note = (id: string, x: number, y: number, text: string): RawTopic => ({ id, title: text, position: { x, y }, formaNote: true } as RawTopic);
+const sheetOf = (...floats: RawTopic[]): RawSheet => ({
+  id: 's', title: 'Sheet', rootTopic: { id: 'root', title: 'Root', children: { attached: [{ id: 'a', title: 'A' }], detached: floats } },
+} as RawSheet);
+const layoutOf = (s: RawSheet) => () => layoutTree(s.rootTopic, measure, measureNote);
+const overlap = (s: RawSheet, a: string, b: string): boolean => {
+  const boxes = layoutOf(s)();
+  const [p, q] = [a, b].map((id) => boxes.find((x) => x.id === id)!);
+  return p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+};
+const posY = (s: RawSheet, id: string): number => ((s.rootTopic.children!.detached as RawTopic[]).find((t) => t.id === id)!.position as { y: number }).y;
+
+// A free spot stays where it is.
+let s = sheetOf(note('n1', 400, 0, 'one'));
+placeClear(s, [['n1']], layoutOf(s));
+assert.equal(posY(s, 'n1'), 0);
+
+// On top of another note: moved down until clear.
+s = sheetOf(note('n1', 400, 0, 'one\ntwo'), note('n2', 400, 5, 'new'));
+assert.ok(overlap(s, 'n1', 'n2'));
+placeClear(s, [['n2']], layoutOf(s));
+assert.ok(!overlap(s, 'n1', 'n2'), 'clear of the other note');
+assert.equal(posY(s, 'n1'), 0, 'the one already there does not move');
+
+// On top of the central map.
+s = sheetOf(note('n1', 0, 0, 'one'));
+assert.ok(overlap(s, 'root', 'n1'));
+placeClear(s, [['n1']], layoutOf(s));
+assert.ok(!overlap(s, 'root', 'n1'));
+
+// A group moves together, and later groups keep clear of earlier ones.
+s = sheetOf(note('n1', 400, 0, 'one'), note('n2', 400, 40, 'two'), note('n3', 400, 5, 'three'));
+placeClear(s, [['n2', 'n3'], ['n1']], layoutOf(s));
+assert.equal(posY(s, 'n3') - posY(s, 'n2'), 5 - 40, 'the group keeps its shape');
+for (const [a, b] of [['n1', 'n2'], ['n1', 'n3']]) assert.ok(!overlap(s, a, b), `${a} ${b}`);
+
+// A floating map with children is moved as a whole; attached topics never move.
+s = sheetOf(note('n1', 400, 0, 'one'), { id: 'm', title: 'Map', position: { x: 400, y: 0 }, children: { attached: [{ id: 'm1', title: 'Kid' }] } });
+placeClear(s, [['m']], layoutOf(s));
+assert.ok(!overlap(s, 'n1', 'm') && !overlap(s, 'n1', 'm1'));
+placeClear(s, [['a']], layoutOf(s)); // not floating: ignored
+console.log('placement ok');

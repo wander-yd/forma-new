@@ -1,0 +1,267 @@
+// A tree back into note text ("Back to note", "Copy as outline").
+//
+// Back to note writes each topic on the line it came from (source.ts): an
+// untouched topic gives back its line as typed, blank lines above it and
+// note lines below it included, so note → map → note is lossless. Topics
+// edited in the map keep their line's indent and marker around the new
+// title; topics added in the map copy the marker of the topic next to them;
+// numbers are counted again only where the order or count of a list changed.
+// A branch with no source at all (an Xmind map) is written as before: a
+// numbered outline, or plain lines when the children are single lines.
+
+import { RawTopic, attached } from '../xmind';
+import { noteOf } from './model';
+import { LineSrc, ORDERED, Style, isMadeRoot, markFor, srcOf } from './source';
+
+/** 1. / a. / i. for the first three levels, then bullets. */
+function marker(depth: number, n: number): string {
+  if (depth === 0) return `${n}.`;
+  if (depth === 1) return `${markFor(n, 'alpha')}.`;
+  if (depth === 2) return `${markFor(n, 'roman')}.`;
+  return '-';
+}
+
+const oneLine = (s: string | undefined): string => (s ?? '').replace(/\s*\n\s*/g, ' ');
+
+/** One line of the text, with the blank lines above it. [id]: the topic whose own line it is. */
+interface Out { gap: string[]; line: string; id?: string }
+
+/**
+ * A topic's one line in a note, and what goes below it: a title with several lines (a card's, or a note turned
+ * into one node) keeps its first line as the line, and its other lines lead the note, so no line break is lost.
+ */
+function lead(t: RawTopic): { title: string; note: string } {
+  const [title, ...more] = (t.title ?? '').replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n');
+  const note = noteOf(t);
+  if (more.length === 0) return { title, note };
+  const rest = more.join('\n');
+  return { title, note: note === '' ? rest : `${rest}\n${note}` };
+}
+
+/** [topics] as a numbered outline, one Out per line. [whole]: titles keep all their lines (see lead). */
+function outlineLines(topics: RawTopic[], depth: number, whole: boolean, out: Out[]): void {
+  topics.forEach((t, i) => {
+    const pad = '\t'.repeat(depth);
+    const { title, note } = whole ? lead(t) : { title: oneLine(t.title), note: noteOf(t) };
+    out.push({ gap: [], line: `${pad}${marker(depth, i + 1)} ${title}`, id: t.id });
+    if (note) for (const n of note.split('\n')) out.push({ gap: [], line: n.trim() === '' ? '' : `${pad}\t${n.trim()}` });
+    outlineLines(attached(t), depth + 1, whole, out);
+  });
+}
+
+/**
+ * Topics as a numbered outline (Copy as outline): a tab per level,
+ * 1. / a. / i. / -, each note under its topic, one tab further in.
+ */
+export function treeToOutline(topics: RawTopic[], depth = 0): string {
+  const out: Out[] = [];
+  outlineLines(topics, depth, false, out);
+  return out.map((o) => o.line).join('\n');
+}
+
+/** Children that are only single lines (no note, no children of their own): numbering them would invent a list. */
+function flatLines(topics: RawTopic[]): boolean {
+  return topics.every((k) => attached(k).length === 0 && noteOf(k) === '' && !/\n/.test((k.title ?? '').trimEnd()));
+}
+
+/**
+ * A branch with no source lines (made in the map, or from Xmind): its title, its note, then its children as an
+ * outline (plain lines when they are single lines), with a blank line between the note and the children.
+ */
+function plainBranch(t: RawTopic): Out[] {
+  // Its title's other lines lead its note (lead), with a blank line before the children, so they read back as its note.
+  const { title, note } = lead(t);
+  const out: Out[] = [{ gap: [], line: title, id: t.id }];
+  if (note !== '') for (const line of note.split('\n')) out.push({ gap: [], line });
+  const kids: Out[] = [];
+  if (flatLines(attached(t))) for (const k of attached(t)) kids.push({ gap: [], line: oneLine(k.title), id: k.id });
+  else outlineLines(attached(t), 0, true, kids);
+  // An outline of nothing but empty titles is no text at all, as before.
+  if (kids.some((k) => k.line !== '')) {
+    if (note !== '') kids[0] = { ...kids[0], gap: [''] };
+    out.push(...kids);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ lossless
+
+/** How one topic's line starts: its indent and marker, and whether that is its own (else copied or made up). */
+interface Tpl {
+  indent: string;
+  head: string;
+  style?: Style;
+  mark?: string;
+  ord?: number;
+  own?: LineSrc;
+}
+
+interface Ctx {
+  /** The parent's source (its children's [up] point at its [n]), if it has one. */
+  parent?: LineSrc;
+  /** The parent's indent as typed, and as written now (they differ when a topic moved or became the title). */
+  fromIndent: string;
+  toIndent: string;
+  /** Children of a list item go one tab further in; children of a heading or plain line stay at its margin. */
+  parentIsItem: boolean;
+  depth: number;
+}
+
+/** [s] with its leading [from] swapped for [to]. */
+const rebase = (s: string, from: string, to: string): string => (from !== to && s.startsWith(from) ? to + s.slice(from.length) : s);
+
+/**
+ * The parts as the note wrote them: a made root (Central Node) that nobody renamed or gave a note is not a
+ * line of the note, so its children stand in its place.
+ */
+function unrooted(parts: RawTopic[]): RawTopic[] {
+  return parts.flatMap((p) => (isMadeRoot(srcOf(p)) && p.title === srcOf(p)!.title && !noteOf(p) ? attached(p) : [p]));
+}
+
+function hasSource(t: RawTopic): boolean {
+  return !!srcOf(t) || attached(t).some(hasSource);
+}
+
+function templates(sibs: RawTopic[], ctx: Ctx): Tpl[] {
+  const own = sibs.map((t): Tpl | undefined => {
+    const s = srcOf(t);
+    const inPlace = s && (ctx.parent ? s.up === ctx.parent.n : s.up === -1);
+    if (!s || !inPlace) return undefined;
+    return { indent: rebase(s.indent, ctx.fromIndent, ctx.toIndent), head: s.head, style: s.style, mark: s.mark, ord: s.ord, own: s };
+  });
+  return sibs.map((_, i) => {
+    if (own[i]) return own[i]!;
+    // A topic added (or moved) here: like the nearest sibling that has a line of its own.
+    for (let d = 1; d < sibs.length; d++) {
+      const near = own[i - d] ?? own[i + d];
+      if (near) return { ...near, own: undefined };
+    }
+    if (ctx.parent) {
+      return { indent: ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent, head: '- ', style: 'bullet' };
+    }
+    // Nothing to go by: Copy as outline's 1. / a. / i. / -, a tab per level.
+    const style: Style = (['num', 'alpha', 'roman'] as Style[])[ctx.depth] ?? 'bullet';
+    const mark = ORDERED.has(style) ? markFor(1, style) : undefined;
+    return { indent: ctx.depth === 0 ? ctx.toIndent : `${ctx.toIndent}\t`, head: mark ? `${mark}. ` : '- ', style, mark, ord: mark ? 1 : undefined };
+  });
+}
+
+/**
+ * Counts a numbered run again where a topic was added, removed or moved. A
+ * run whose items are all still in their places keeps its numbers as typed
+ * (even Markdown's lazy 1. 1. 1.).
+ */
+function renumber(tpls: Tpl[]): void {
+  for (let i = 0; i < tpls.length;) {
+    const style = tpls[i].style;
+    let j = i + 1;
+    while (j < tpls.length && tpls[j].style === style && tpls[j].indent === tpls[i].indent) j++;
+    if (style && ORDERED.has(style)) {
+      const run = tpls.slice(i, j);
+      const k0 = run[0].own?.k ?? -1;
+      const inPlace = run.every((t, n) => t.own && t.own.k === k0 + n)
+        && (k0 === 0 || tpls[i - 1]?.own?.k === k0 - 1);
+      if (!inPlace) {
+        // Where the list started (5. stays 5.), else 1.
+        const owned = run.filter((t) => t.own).map((t) => t.own!.ord! - t.own!.k);
+        const start = Math.max(1, owned.length ? Math.min(...owned) : 1);
+        run.forEach((t, n) => {
+          const mark = markFor(start + n, style);
+          if (t.mark !== undefined) t.head = t.head.replace(t.mark, mark);
+          t.mark = mark;
+          t.ord = start + n;
+        });
+      }
+    }
+    i = j;
+  }
+}
+
+/**
+ * A topic's note lines: as typed if its note is unchanged (moved along with
+ * the topic's line, at [indent]), else its note now, lined up with its old
+ * note lines, or one tab in from a list item ([deeper]).
+ */
+function noteLines(note: string, s: LineSrc | undefined, indent: string, deeper: boolean, out: Out[]): void {
+  if (s && note === (s.note ?? '')) {
+    for (const n of s.notes ?? []) out.push({ gap: n.gap ?? [], line: rebase(n.line, s.indent, indent) });
+    return;
+  }
+  if (note === '') return;
+  const first = s?.notes?.[0];
+  const at = first ? /^[\s　]*/.exec(rebase(first.line, s!.indent, indent))![0] : deeper ? `${indent}\t` : indent;
+  for (const n of note.split('\n')) out.push({ gap: [], line: n.trim() === '' ? '' : at + n.replace(/\s+$/, '') });
+}
+
+function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
+  const tpls = templates(sibs, ctx);
+  renumber(tpls);
+  sibs.forEach((t, i) => {
+    const tp = tpls[i];
+    const s = tp.own;
+    const { title, note } = lead(t);
+    let line: string;
+    if (s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
+      line = s.line; // untouched: as typed, byte for byte
+    } else if (s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head)) {
+      line = tp.indent + tp.head + s.line.slice(s.indent.length + s.head.length);
+    } else {
+      line = tp.indent + tp.head + title;
+    }
+    out.push({ gap: s?.gap ?? [], line, id: t.id });
+    const own = srcOf(t);
+    noteLines(note, own, tp.indent, tp.style !== undefined, out);
+    writeList(attached(t), {
+      parent: own, fromIndent: own?.indent ?? tp.indent, toIndent: tp.indent,
+      parentIsItem: tp.style !== undefined, depth: ctx.depth + 1,
+    }, out);
+  });
+}
+
+/**
+ * The text "Back to note" makes of [parts]: one topic and its branch, or
+ * the top-level parts that one note became, in order. The first line is the
+ * note's title. A part keeps its marker ("1. Health"); a topic from inside a
+ * list gives just its title, with its own lines moved to the margin.
+ */
+export function branchText(all: RawTopic[]): string {
+  return branchLines(all).text;
+}
+
+/**
+ * branchText, and the line of that text each topic stands on ([at], by topic id, counted from 0). A topic with
+ * no line of its own (a made root that is left out) is not in [at].
+ */
+export function branchLines(all: RawTopic[]): { text: string; at: Map<string, number> } {
+  const parts = unrooted(all);
+  if (parts.length === 0) return { text: '', at: new Map() };
+  const t = parts[0];
+  const s = srcOf(t);
+  let out: Out[] = [];
+  const plain = parts.length === 1 && !hasSource(t);
+  if (plain) {
+    out = plainBranch(t);
+  } else if (parts.length > 1 || s?.up === -1) {
+    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0 }, out);
+  } else {
+    const { title, note } = lead(t);
+    out.push({ gap: [], line: title, id: t.id });
+    noteLines(note, s, '', false, out);
+    const kids: Out[] = [];
+    writeList(attached(t), {
+      parent: s, fromIndent: s?.indent ?? '', toIndent: '', parentIsItem: false, depth: 0,
+    }, kids);
+    // A topic's own note and its children's lines: a blank line between, as an outline has.
+    if (!s && out.length > 1 && kids.length && kids[0].gap.length === 0) kids[0] = { ...kids[0], gap: [''] };
+    out.push(...kids);
+  }
+  const lines: string[] = [];
+  const at = new Map<string, number>();
+  out.forEach((o, i) => {
+    if (i > 0) lines.push(...o.gap);
+    if (o.id !== undefined) at.set(o.id, lines.length);
+    lines.push(o.line);
+  });
+  const text = lines.join('\n');
+  return { text: plain ? text : text.replace(/\s+$/, ''), at };
+}

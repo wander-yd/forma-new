@@ -1,0 +1,56 @@
+# Daywheel phone keyboard checks
+
+Keyboard and scroll bugs in the activity panel only show with a real screen layout, so the unit tests
+(fakedom, no layout) can't see them. Two checks cover that.
+
+## 1. Smoke test (automatic)
+
+`npm run smoke` opens `harness.ts` in Chromium at the bug-report phone's size (411×917) with a fake keyboard
+(40% of the screen) and fake Capacitor keyboard events. For every kind of text field in the panel (Today,
+hour rows, Quarter rows, Next Day, and any new field made with `ActivityPanel.textField`), and for each way
+Obsidian may shrink its box (before, after, or in steps around "keyboard did show"), it opens the keyboard
+and checks the field is fully visible above it. It also taps other fields while the keyboard is up, and
+checks Back lets the field go.
+
+The same run then opens `app.ts`: the whole Daywheel screen (`src/planner/app.ts`) in a plain web page, with
+in-memory files and no Obsidian. It checks the clock and panel are drawn, typing in Today saves the day file,
+Next day changes the date, coming back on screen re-reads a file that changed, a day file changed elsewhere
+(today's and yesterday's) is never overwritten and a message says so, and closing stops listening
+(`SMOKE_APP_SHOT=<file.png>` saves a screenshot of it).
+
+Its waits (and the map test's) run on a Playwright page clock that is moved ahead instead of slept through, so the whole
+smoke run takes about half a minute: `await page.waitForTimeout(450)` moves the page clock 450 ms ahead (firing every timer due in that time, in order), so the plugin's own
+double-click window, tap guard and reveal delay behave the same. `SMOKE_REAL_TIME=1` sleeps for real (when debugging a timing bug).
+`run-all.mjs` runs the map test in 4 slices at once (`SHARD=<i>/4`: every 4th part); it fails if the slices together did not run every part.
+The parts that time the page ("speed", "performance") run alone after the slices (`SMOKE_PERF=skip` / `only`). Each part prints how long it took.
+
+It runs on every push (`.github/workflows/check.yml`), and the release workflow publishes nothing if it
+fails. To run it locally: `npm ci`, `npx playwright install chromium` once, then `npm run smoke`
+(`PLAYWRIGHT_CHROMIUM=<path>` to use a Chromium that is already installed; `SMOKE_SHOT=<file.png>` saves a screenshot).
+
+## 2. Phone checklist (about 30 seconds, after each panel update)
+
+Open the Daywheel with the keyboard down each time:
+
+1. Tap **Today**: the keyboard opens and Today stays visible.
+2. Tap an **hour row** near the bottom of the list: it scrolls up above the keyboard.
+3. Tap a **Quarter row** (🔆 Q…): it stays visible above the keyboard.
+4. Scroll to the end and tap **Next Day**: it stays visible above the keyboard.
+5. Press **Back**: the keyboard closes, no gap is left under the list, and the bottom bar is back.
+
+## 3. Map view smoke test (automatic)
+
+`npm run smoke` also runs `map.mjs`: the real map view (`src/view.ts`) in Chromium, with `fake-obsidian.ts` in place
+of Obsidian (menus are recorded instead of drawn, files and the clipboard are kept in memory). With real mouse and
+touch input it checks, on a desktop and on a phone: what the right-click menu, the dark selection menu and the ⋮
+menu offer for each kind of topic (central, main, sub, note, empty space), that their items work, and what copy,
+cut, paste, duplicate, delete, undo and redo do, including text from another app (a note on empty space, child
+topics under a topic, added into a selected note), Paste as separate notes, the paste options chip (re-paste
+another way as one undo step, Set as default paste). Right-clicks are fired in Windows' order (button up, then the
+menu). It also checks box selection: a mouse left-drag on empty space (live, touching is enough, Ctrl adds, the
+map scrolls at the edge), a right-drag that pans, and on the phone a 300 ms hold then drag (a quicker move pans),
+the multi-select bar that opens at the second selected topic and stays until Done, and that its buttons and
+Back to note act on every selected topic.
+
+It also checks the new note made by double-clicking (desktop) or double-tapping (phone) empty space: it opens empty with the caret in it
+at the spot, typing keeps it, one undo removes it, an empty one leaves nothing behind, and a double-click on a topic or a note still edits that one.

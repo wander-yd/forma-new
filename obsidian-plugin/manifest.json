@@ -1,0 +1,9 @@
+{
+  "id": "xmind-trial",
+  "name": "Forma",
+  "version": "0.4.31",
+  "minAppVersion": "1.4.0",
+  "description": "Mind map, canvas and Daywheel day planner.",
+  "author": "wander-yd",
+  "isDesktopOnly": false
+}

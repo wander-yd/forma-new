@@ -1,0 +1,188 @@
+// Layout of floating topics (src/layout.ts). Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { RawTopic } from './xmind';
+import { layoutTree, preserveFloatingPositions, detached } from './layout';
+
+const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 30 });
+const root: RawTopic = {
+  id: 'root', title: 'Root',
+  children: {
+    attached: [{ id: 'a', title: 'A' }],
+    detached: [
+      { id: 'f', title: 'Free', position: { x: 300, y: -200 }, children: { attached: [{ id: 'f1', title: 'F1' }] } },
+      { id: 'g', title: 'NoPos' },
+    ],
+  },
+};
+const boxes = layoutTree(root, measure);
+const by = new Map(boxes.map((b) => [b.id, b]));
+const centre = (id: string): { x: number; y: number } => {
+  const b = by.get(id)!;
+  return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+};
+const r = centre('root');
+
+// position = the floating topic's centre, measured from the root's centre
+assert.deepEqual({ x: centre('f').x - r.x, y: centre('f').y - r.y }, { x: 300, y: -200 });
+assert.equal(by.get('f')!.floating, true);
+assert.equal(by.get('f')!.parentId, null, 'no line to the root');
+// its child grows to its right and keeps the parent link
+assert.equal(by.get('f1')!.parentId, 'f');
+assert.ok(by.get('f1')!.x > by.get('f')!.x + by.get('f')!.w);
+// no position: stacked below the map
+assert.deepEqual({ x: centre('g').x - r.x, y: centre('g').y - r.y }, { x: 0, y: 260 }); // second floating topic
+// the main tree is unchanged by floating topics
+assert.equal(by.get('a')!.parentId, 'root');
+console.log('ok - floating topics laid out at their positions');
+
+// customWidth reaches the measurer, capped at 3000.
+{
+  const seen: (number | undefined)[] = [];
+  const m = (t: string, _d: number, cw?: number): { w: number; h: number } => {
+    seen.push(cw);
+    return { w: cw ?? 50, h: 30 };
+  };
+  const r: RawTopic = {
+    id: 'r', title: 'R',
+    children: { attached: [{ id: 'x', title: 'X', customWidth: 180 }, { id: 'y', title: 'Y', customWidth: 99999 }, { id: 'z', title: 'Z', customWidth: 'bad' }] },
+  };
+  const bs = layoutTree(r, m);
+  assert.deepEqual(seen, [undefined, 180, 3000, undefined]);
+  assert.equal(bs.find((b) => b.id === 'x')!.w, 180);
+  assert.equal(bs.find((b) => b.id === 'x')!.customWidth, 180);
+  assert.deepEqual(bs[0].lines, ['R'], 'lines default to the title');
+}
+console.log('ok - customWidth in layout');
+
+// Two sides, Xmind's split (rightCount = viewer-kit LS).
+{
+  const { rightCount } = require('./layout') as typeof import('./layout');
+  assert.equal(rightCount([]), 0);
+  assert.equal(rightCount([40]), 1);
+  assert.equal(rightCount([40, 40]), 2, 'two short branches: both right');
+  assert.equal(rightCount([40, 40, 40, 40]), 2);
+  assert.equal(rightCount([40, 40, 40, 40, 40]), 3, 'odd: the extra one goes right');
+  assert.equal(rightCount([900, 40, 40, 40]), 1, 'one tall branch balances three short ones');
+  assert.equal(rightCount([40, 40, 40, 40], 3), 3, 'saved right-number wins');
+  assert.equal(rightCount([40, 40], 0), 0);
+
+  const kids = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, title: id.toUpperCase(), children: { attached: [{ id: id + '1', title: 'x' }] } }));
+  const bs = layoutTree({ id: 'r', title: 'Root', children: { attached: kids } }, measure);
+  const b = (id: string) => bs.find((x) => x.id === id)!;
+  const rootB = b('r');
+  for (const id of ['a', 'b', 'c']) {
+    assert.equal(b(id).side, 1);
+    assert.ok(b(id).x > rootB.x + rootB.w, `${id} right of the root`);
+    assert.ok(b(id + '1').x > b(id).x + b(id).w, `${id}1 grows right`);
+  }
+  for (const id of ['d', 'e']) {
+    assert.equal(b(id).side, -1);
+    assert.ok(b(id).x + b(id).w < rootB.x, `${id} left of the root`);
+    assert.ok(b(id + '1').x + b(id + '1').w < b(id).x, `${id}1 grows left`);
+  }
+  assert.ok(b('a').y < b('b').y && b('b').y < b('c').y, 'right side reads down');
+  assert.ok(b('e').y < b('d').y, 'left side reads up (clockwise)');
+  // no overlaps
+  for (const p of bs) for (const q of bs) if (p !== q) {
+    assert.ok(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y, `${p.id} overlaps ${q.id}`);
+  }
+  // logic.right: all on the right
+  const lr = layoutTree({ id: 'r', title: 'Root', structureClass: 'org.xmind.ui.logic.right', children: { attached: kids } }, measure);
+  assert.ok(lr.every((x) => x.side === 1));
+  // a floating topic left of the root grows left
+  const fl = layoutTree({ id: 'r', title: 'R', children: { detached: [{ id: 'f', title: 'F', position: { x: -300, y: 0 }, children: { attached: [{ id: 'f1', title: 'G' }] } }] } }, measure);
+  const f = fl.find((x) => x.id === 'f')!, f1 = fl.find((x) => x.id === 'f1')!;
+  assert.ok(f1.x + f1.w < f.x);
+}
+console.log('ok - two-sided layout');
+
+// A floating topic's saved growSide beats its position.
+{
+  const mk = (growSide?: string): RawTopic => ({ id: 'r', title: 'R', children: { detached: [{ id: 'f', title: 'F', position: { x: 300, y: 0 }, ...(growSide ? { growSide } : {}), children: { attached: [{ id: 'f1', title: 'G' }] } }] } });
+  const get = (r: RawTopic): { f: { x: number; w: number }; f1: { x: number; w: number } } => {
+    const bs = layoutTree(r, measure);
+    return { f: bs.find((x) => x.id === 'f')!, f1: bs.find((x) => x.id === 'f1')! };
+  };
+  let g = get(mk());
+  assert.ok(g.f1.x > g.f.x + g.f.w, 'right of the root: grows right');
+  g = get(mk('left'));
+  assert.ok(g.f1.x + g.f1.w < g.f.x, 'saved left: grows left');
+}
+console.log('ok - saved grow side');
+
+// A mutation can combine reordering, text changes, explicit moves and new objects.
+// Only the resized note needs measuring. No-op edits must not round other saved centres.
+{
+  const prev: RawTopic = { id: 'root', children: { detached: [
+    { id: 'removed' },
+    { id: 'note', formaNote: true, title: 'a' },
+    { id: 'moved', position: { x: 10, y: 20 } },
+    { id: 'same', formaNote: true, title: 'a', position: { x: 10.225, y: -12.5 } },
+  ] } };
+  const next: RawTopic = { id: 'root', children: { detached: [
+    { id: 'moved', position: { x: 80, y: 90 } },
+    { id: 'same', formaNote: true, title: 'a', position: { x: 10.225, y: -12.5 } },
+    { id: 'note', formaNote: true, title: 'abc' },
+    { id: 'new', position: { x: 0, y: 5 } },
+  ] } };
+  const snapshot = JSON.stringify(prev);
+  const measured: string[] = [];
+  preserveFloatingPositions(prev, next, (t) => {
+    measured.push(t);
+    return { w: t.length * 20, h: t.length * 10, lines: [t] };
+  });
+  assert.equal(JSON.stringify(prev), snapshot, 'undo snapshot stays intact');
+  assert.deepEqual(measured, ['a', 'abc']);
+  assert.deepEqual(detached(next).map((t) => t.position), [
+    { x: 80, y: 90 }, { x: 10.225, y: -12.5 }, { x: 20, y: 270 }, { x: 0, y: 5 },
+  ]);
+}
+console.log('ok - existing note corners and legacy positions');
+
+{
+  const tree: RawTopic = { id: 'r', children: { attached: [
+    { id: 'first', children: { attached: [{ id: 'child' }] } },
+    { id: 'second' }, { id: 'third' }, { id: 'last' },
+  ], detached: [{ id: 'pin', position: { x: -800, y: 410 } }] } };
+  const original = structuredClone(tree);
+  let calls = 0;
+  const plain = layoutTree(tree, text => { calls++; return measure(text); });
+  assert.equal(calls, 7, 'one measurement per visible topic on an ordinary map');
+  const right = plain.filter(b => b.parentId === 'r' && b.side === 1).length;
+  const sizes = new Map([['first', { w: 660, h: 880 }], ['child', { w: 440, h: 180 }]]);
+  const options = { right, measure: (t: RawTopic) => sizes.get(t.id) };
+  const draw = () => layoutTree(tree, measure, undefined, options);
+  const projected = draw();
+  const first = projected.find(b => b.id === 'first')!;
+  assert.equal(first.w, 660);
+  assert.equal(first.parentId, 'r');
+  assert.equal(first.foldable, false);
+  assert.ok(!projected.some(b => b.id === 'child'));
+  for (const b of projected) {
+    const old = plain.find(p => p.id === b.id)!;
+    assert.equal(b.side, old.side);
+    if (b.id === 'pin') assert.deepEqual(b, old);
+    if (b !== first) assert.ok(b.x + b.w <= first.x || first.x + first.w <= b.x ||
+      b.y + b.h <= first.y || first.y + first.h <= b.y, 'board has room beside ' + b.id);
+  }
+  sizes.delete('first');
+  assert.equal(draw().find(b => b.id === 'child')!.w, 440);
+  sizes.set('r', { w: 600, h: 300 });
+  assert.deepEqual(draw().map(b => b.id), ['r', 'pin']);
+  assert.deepEqual(tree, original);
+  assert.deepEqual(layoutTree(tree, measure), plain);
+}
+
+{
+  // An independent object in the space newly occupied by a panel stays fixed.
+  const pinned: RawTopic = { id: 'free', position: { x: 215, y: 0 } };
+  const map: RawTopic = { id: 'r', children: { attached: [{ id: 'a' }], detached: [pinned] } };
+  const normal = layoutTree(map, measure);
+  const [r, panel, ref] = layoutTree(map, measure, undefined, {
+    right: 1, measure: t => t.id === 'a' ? { w: 600, h: 220 } : undefined,
+  });
+  assert.deepEqual(ref, normal[2]);
+  assert.deepEqual(r, normal[0]);
+  assert.ok(panel.y + panel.h <= ref.y || panel.y >= ref.y + ref.h, 'floating neighbour stays unobscured');
+}

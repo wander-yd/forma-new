@@ -1,0 +1,203 @@
+// Module boundaries: which layer may import which. Reads the sources, runs nothing. Run with `npm test`.
+// Covers what exists now: core/, space/, cards/, ui/, note/syntax/ and the Obsidian whitelist. The mapview modules
+// not importing each other is checked in mapview/mapview.test.ts; space/viewport.test.ts owns "only the viewport
+// writes tx/ty/scale"; note/syntax/syntax.test.ts owns "no [[ or <!-- regex outside note/syntax/".
+// space/gestures.test.ts owns "only the gestures pan and pinch the map" and what the gestures may not use (R7d).
+// space/render.test.ts owns what drawing may not do and what the view may not draw (R7e). space/objects/objects.test.ts
+// owns the space object rules (R8): kinds registered once by field, and no kind named in the drawing or the gestures.
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, posix } from 'node:path';
+
+assert.ok(existsSync(join('src', 'space', 'viewport.ts')), 'run from obsidian-plugin/');
+
+const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
+  const p = `${dir}/${f}`;
+  if (statSync(p).isDirectory()) return sources(p);
+  return f.endsWith('.ts') && !f.endsWith('.test.ts') ? [p] : [];
+});
+const all = sources('src');
+assert.ok(all.length > 100, 'the sources were found');
+
+interface Dep { spec: string; typeOnly: boolean }
+// A `/*` only opens a comment after whitespace or punctuation, never inside a string like 'a/**/*.ts'.
+const comments = (t: string): string => t.replace(/(^|[\s;{}(),])\/\*[\s\S]*?\*\//g, '$1').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+/** Every import / export-from / import() / require() of a file. A type-only import (`import type`, or all names `type x`) is erased at run time. */
+const deps = (file: string): Dep[] => parse(readFileSync(file, 'utf8'));
+function parse(source: string): Dep[] {
+  const text = comments(source);
+  const out: Dep[] = [];
+  const re = /^(?:import|export)(\s+type\b)?([^'"]*?)from\s*['"]([^'"]+)['"]|^import\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)(\.)?|require\(\s*['"]([^'"]+)['"]/gm;
+  for (const m of text.matchAll(re)) {
+    const names = m[2] ?? '';
+    const inline = /^\s*\{[^}]*\}\s*$/.test(names) && names.replace(/[{}]/g, '').split(',').map((s) => s.trim()).filter(Boolean).every((s) => s.startsWith('type '));
+    // `import('x').Name` is a type; `await import('x')` is a run-time import.
+    out.push({ spec: m[3] ?? m[4] ?? m[5] ?? m[7], typeOnly: !!m[1] || inline || (m[5] !== undefined && !!m[6]) });
+  }
+  return out;
+}
+/** The src file an import points at ('obsidian' and other packages stay as they are). */
+const target = (file: string, spec: string): string => spec.startsWith('.') ? posix.join(posix.dirname(file), spec) : spec;
+const inDir = (path: string, dir: string): boolean => path === dir || path.startsWith(`${dir}/`);
+const under = (dir: string): string[] => all.filter((f) => inDir(f, `src/${dir}`));
+
+// The checker itself: it must see what it should (a rule that matches nothing proves nothing).
+{
+  assert.ok(deps('src/space/links.ts').some((d) => d.spec === '../obsidian/links' && d.typeOnly), 'a type import is seen as one');
+  assert.ok(deps('src/obsidian/clipboard-dump.ts').some((d) => d.spec === 'obsidian' && !d.typeOnly), 'a value import is seen as one');
+  assert.ok(deps('src/space/editing.ts').some((d) => d.spec === './viewport'), 'a relative import is seen');
+  const specs = (src: string): string => parse(src).map((d) => `${d.spec}${d.typeOnly ? ':type' : ''}`).join(' ');
+  assert.equal(specs("import typeUtil from 'obsidian';"), 'obsidian', 'a default import called typeUtil is a run-time import');
+  assert.equal(specs("import type { A } from 'obsidian';"), 'obsidian:type');
+  assert.equal(specs("import { type A, type B } from 'obsidian';"), 'obsidian:type');
+  assert.equal(specs("import { type A, B } from 'obsidian';"), 'obsidian');
+  assert.equal(specs("let a: import('obsidian').App; const m = await import('../view');"), 'obsidian:type ../view');
+  assert.equal(specs("const g = 'src/**/*.ts';\nimport { x } from '../view';\n/* import { y } from 'obsidian'; */"), '../view', 'a glob in a string does not hide an import; a comment does');
+}
+
+interface Rule {
+  /** Folder under src/ the rule is about. */
+  dir: string;
+  /** Run-time imports of the 'obsidian' package are not allowed (type imports are). */
+  noObsidian?: boolean;
+  /** Paths under src/ (a folder, or a file with its .ts) these files may not import at all, not even as a type. */
+  forbid: string[];
+  /** The same, but only for a run-time import. */
+  forbidValue?: string[];
+  /** If set, the only paths (folders or files, without .ts) these files may import. */
+  only?: string[];
+  /** Exact import targets exempt from the rule, per file, with why. */
+  allow?: Record<string, { to: string; why: string }>;
+}
+const rules: Rule[] = [
+  // The engine: plain TypeScript, imports nothing of the app.
+  { dir: 'core', noObsidian: true, forbid: ['view.ts', 'viewhost.ts', 'mapview', 'space', 'cards', 'ui', 'note', 'board', 'sprint', 'planner', 'attach', 'obsidian'] },
+  // The shared space: no Obsidian package at run time, nor the src/obsidian glue; not the view shell, the boards or Sprint views
+  // or the map modules. It talks to the view through surfaces (type imports of the glue are fine).
+  { dir: 'space', noObsidian: true, forbid: ['view.ts', 'cards', 'board/view.ts', 'sprint/view.ts', 'planner', 'mapview'], forbidValue: ['obsidian'] },
+  // Cards: drawing only; they never reach into the space, the view, the map modules or the Obsidian glue, nor the Board and Sprint tabs.
+  { dir: 'cards', noObsidian: true, forbid: ['view.ts', 'viewhost.ts', 'mapview', 'space', 'ui', 'obsidian', 'planner', 'board/view.ts', 'sprint/view.ts'] },
+  // Shared UI helpers: no space, no cards, no view.
+  { dir: 'ui', noObsidian: true, forbid: ['view.ts', 'viewhost.ts', 'mapview', 'space', 'cards', 'board', 'sprint', 'planner', 'obsidian'] },
+  // The one grammar of links and cell marks: imports only itself and the two small helpers that know the cell marks' sizes.
+  { dir: 'note/syntax', noObsidian: true, forbid: ['obsidian'], only: ['note/syntax', 'note/fill', 'note/tablesize'] },
+];
+const hits = (to: string, path: string): boolean => to === `src/${path.replace(/\.ts$/, '')}` || inDir(to, `src/${path}`);
+for (const rule of rules) {
+  const files = under(rule.dir);
+  assert.ok(files.length > 0, `src/${rule.dir} has files (the rule would check nothing)`);
+  for (const f of files) {
+    for (const d of deps(f)) {
+      const to = target(f, d.spec);
+      if (rule.noObsidian && d.spec === 'obsidian') assert.ok(d.typeOnly, `${f} imports Obsidian at run time: use \`import type\`, or move the Obsidian part behind a surface`);
+      if (!d.spec.startsWith('.')) continue;
+      if (rule.allow?.[f]?.to === to) continue;
+      for (const bad of rule.forbid) assert.ok(!hits(to, bad), `${f} imports "${d.spec}": src/${rule.dir} may not depend on ${bad}`);
+      for (const bad of rule.forbidValue ?? []) assert.ok(d.typeOnly || !hits(to, bad), `${f} imports "${d.spec}" at run time: src/${rule.dir} may not`);
+      if (rule.only) assert.ok(rule.only.some((ok) => hits(to, ok)), `${f} imports "${d.spec}": src/${rule.dir} may only import ${rule.only.join(', ')}`);
+    }
+  }
+}
+// No file under src/ may reach into a test file or into smoke/ (the bundle would carry it).
+for (const f of all) for (const d of deps(f)) assert.ok(!/\.test$|\/smoke\//.test(d.spec), `${f} imports ${d.spec}`);
+
+// ---------------------------------------------------------------- the calculation files
+// Files that only calculate (the data, the task rules, the Markdown and the layout): no page, no Obsidian at run time,
+// and they import only each other (a type import is exempt). The list may grow; a file on it that starts to touch the
+// page fails here, so it moves to a screen file or leaves the list on purpose. board/ and note/ mix both kinds in one
+// folder, so a folder rule cannot say this. A calculation file in board/ does not know Sprint (the Sprint rules read
+// the board's, never the other way round; the one field they share is src/sprintboxkey.ts).
+const CALC = [
+  'src/board/display.ts',
+  'src/board/model.ts',
+  'src/board/priority.ts',
+  'src/board/projection.ts',
+  'src/clipboard-format.ts',
+  'src/drag.ts',
+  'src/edit.ts',
+  'src/forma.ts',
+  'src/indent.ts',
+  'src/labels.ts',
+  'src/menu.ts',
+  'src/note.samples.ts',
+  'src/note/fill.ts',
+  'src/note/htmltree.ts',
+  'src/note/keep.ts',
+  'src/note/levels.ts',
+  'src/note/markers.ts',
+  'src/note/model.ts',
+  'src/note/parse.ts',
+  'src/note/pasted.samples.ts',
+  'src/note/source.ts',
+  'src/note/syntax/embed.ts',
+  'src/note/syntax/link.ts',
+  'src/note/syntax/scan.ts',
+  'src/note/syntax/table.ts',
+  'src/note/write.ts',
+  'src/notelook.ts',
+  'src/placement.ts',
+  'src/sprint/box.ts',
+  'src/sprint/master.ts',
+  'src/sprint/model.ts',
+  'src/sprintboxkey.ts',
+  'src/wrap.ts',
+  'src/xmind.sample.ts',
+  'src/xmind.ts',
+  'src/zoom.ts',
+].sort();
+{
+  const PAGE = /\b(?:document|window|HTMLElement|HTMLInputElement|SVGElement|createElement|createElementNS|createEl|requestAnimationFrame|localStorage|navigator|getComputedStyle|DOMParser|Notice|Platform)\b/;
+  const resolve = (f: string, spec: string): string => { const t = target(f, spec); return all.includes(`${t}.ts`) ? `${t}.ts` : all.includes(`${t}/index.ts`) ? `${t}/index.ts` : t; };
+  for (const f of CALC) {
+    assert.ok(all.includes(f), `${f} is on the calculation list but is gone: delete it from CALC in src/boundaries.test.ts`);
+    const text = comments(readFileSync(f, 'utf8')).replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''"); // words in a string are not the page
+    assert.ok(!PAGE.test(text), `${f} is a calculation file but uses the page (${PAGE.exec(text)?.[0]}): move that part to a screen file`);
+    for (const d of deps(f)) {
+      assert.ok(d.spec !== 'obsidian' || d.typeOnly, `${f} imports Obsidian at run time`);
+      if (!d.spec.startsWith('.') || d.typeOnly) continue;
+      const to = resolve(f, d.spec);
+      assert.ok(CALC.includes(to) || inDir(to, 'src/core'), `${f} imports "${d.spec}", which is not a calculation file (CALC in src/boundaries.test.ts; core/ is allowed)`);
+      if (f.startsWith('src/board/')) assert.ok(!inDir(to, 'src/sprint'), `${f} imports "${d.spec}": board calculations do not know Sprint`);
+    }
+  }
+  // The rule checks something: the review's files are on the list, and none twice.
+  for (const known of ['src/board/model.ts', 'src/sprint/model.ts', 'src/edit.ts', 'src/xmind.ts']) assert.ok(CALC.includes(known), `${known} is a calculation file`);
+  assert.equal(new Set(CALC).size, CALC.length);
+  // A board file that is not on the list may use Sprint only if it is a screen (the closed Board tab): a new one that
+  // imports Sprint is put on the list, and so under its rules, or named here.
+  for (const f of under('board')) {
+    if (CALC.includes(f)) continue;
+    for (const d of deps(f)) assert.ok(!d.spec.startsWith('.') || !inDir(resolve(f, d.spec), 'src/sprint'), `${f} imports Sprint and is not on CALC: add it to CALC if it only calculates (then it may not), or name it here`);
+  }
+}
+
+// ---------------------------------------------------------------- the Obsidian whitelist
+// The files that import 'obsidian' at run time. A new file is not allowed to; the list may only shrink: when a file
+// stops importing it, delete its line here (this test fails until you do), and never add one.
+const OBSIDIAN_RUNTIME = [
+  'src/mapview/attachtool.ts',
+  'src/mapview/branchmodal.ts',
+  'src/mapview/clipboard.ts',
+  'src/mapview/toolbar.ts',
+  'src/mapview/ui.ts',
+  'src/obsidian/attach.ts',
+  'src/obsidian/capture.ts',
+  'src/obsidian/capturepanel.ts',
+  'src/obsidian/clipboard-dump.ts',
+  'src/obsidian/daywheel.ts',
+  'src/obsidian/endsprintmodal.ts',
+  'src/obsidian/files.ts',
+  'src/obsidian/largefiles.ts',
+  'src/obsidian/sprintmodal.ts',
+  'src/planner/settings.ts',
+  'src/view.ts',
+].sort();
+{
+  const now = all.filter((f) => deps(f).some((d) => d.spec === 'obsidian' && !d.typeOnly)).sort();
+  const added = now.filter((f) => !OBSIDIAN_RUNTIME.includes(f));
+  const gone = OBSIDIAN_RUNTIME.filter((f) => !now.includes(f));
+  assert.deepEqual(added, [], `these files import Obsidian at run time but are not on the whitelist (use \`import type\` and a surface): ${added.join(', ')}`);
+  assert.deepEqual(gone, [], `these files no longer import Obsidian at run time: delete them from OBSIDIAN_RUNTIME in src/boundaries.test.ts: ${gone.join(', ')}`);
+}
+
+console.log('module boundaries ok');

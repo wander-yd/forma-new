@@ -1,0 +1,348 @@
+// Drawing the map (R7e): lays the tree out, with the text being typed in it, and draws every Node, line, note and
+// panel into the map's SVG group. It reads the document and the layout and never changes what is saved: it sets the
+// host's selection (which Nodes are still shown, the phone's multi-select mode) and puts the text being typed in a
+// topic for the layout only, restoring it at once. The one thing it moves is the first fit of a file, through the
+// viewport (space/viewport.ts). The view (src/view.ts) says
+// when to draw and gets the redraw back through `drawn()`; the parts that are DOM of the app (notes with their
+// formatting, badges) come in through the surface, because src/space does not import mapview/. What is drawn as a note
+// box, an in-place board or a Sprint box is the space objects' (space/objects/): drawing never asks which kind a Node is.
+
+import { findTopic, type RawTopic } from '../xmind';
+import { detached, layoutTree, customWidthOf, type Box, type MeasureNote } from '../layout';
+import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
+import { badgeMap } from '../board/model';
+import { priorityMap } from '../board/priority';
+import { pinMap } from '../sprint/model';
+import { foldButton, foldCount, FOLD_DISTANCE } from '../fold';
+import { typedNoteMeasure } from '../typing';
+import { entersMultiSelect } from '../selection';
+import type { ViewHost } from '../viewhost';
+import { font, spanFont } from './font';
+import type { Editing } from './editing';
+import type { Measuring } from './measure';
+import type { CornerPins } from './pins';
+import type { Viewport } from './viewport';
+import type { SpaceObjects } from './objects/registry';
+
+export const SVG_NS = 'http://www.w3.org/2000/svg';
+export const BRANCH_COLOURS = ['#e05a47', '#f0a030', '#3c9a5f', '#3d7fd6', '#8a5cd0', '#d0508a'];
+
+/** Notes drawn with their formatting, kept between redraws (mapview/noterender.ts). */
+export interface NoteDrawer {
+  /** Notes not measured yet, measured together. */
+  prewarm(items: { text: string; customWidth?: number }[]): void;
+  /** Note [b]'s formatted text, to add to its group. */
+  draw(b: Box): SVGElement;
+  /** After a redraw: forget notes that are gone (ids [kept] stay). */
+  sweep(kept: Set<string>): void;
+}
+
+/** The pieces of DOM the map is drawn with that live in mapview/ (mapview/badge.ts). */
+export interface RenderParts {
+  statusBadge(status: 'wip' | 'done', cx: number, cy: number): SVGGElement;
+  refBadge(cx: number, cy: number): SVGGElement;
+  priorityBadge(priority: 1 | 2 | 3, cx: number, cy: number): SVGGElement;
+  pinBadge(cx: number, cy: number): SVGGElement;
+}
+
+export interface RenderSurface {
+  host: ViewHost;
+  viewport: Viewport;
+  measuring: Measuring;
+  notes: NoteDrawer;
+  parts: RenderParts;
+  /** Maps shifted on screen so a board keeps its corner (space/pins.ts). */
+  pins: CornerPins;
+  editing: () => Editing;
+  /** The document the SVG elements are made in. */
+  page: Pick<Document, 'createElementNS'>;
+  /** The group everything is drawn into. */
+  world: () => SVGGElement;
+  /** The view's rectangle on screen, to fit a file into. */
+  viewRect: () => { width: number; height: number };
+  mobile: () => boolean;
+  /** The note boxes, in-place boards and Sprint boxes: what the layout leaves room for, and what they draw. */
+  objects: SpaceObjects;
+  /** A note being typed in, or a Node's width being dragged, keeps its top-left corner: where. */
+  pinned: () => { id: string; x: number; y: number } | null;
+  /** Pictures that were missing are looked up again by this draw. */
+  lookAgain: () => void;
+  /** Tells the notes which part of the map is on screen, so those off screen are not built. */
+  showView: () => void;
+  /** The map was drawn: what follows it (links, the transform, the note page, the bars). */
+  drawn: () => void;
+}
+
+export class MapRender {
+  /** The Nodes, notes and panels as laid out by the last draw. */
+  boxes: Box[] = [];
+
+  constructor(private readonly s: RenderSurface) {}
+
+  /** The tree laid out for the map, with the boards and Sprint boxes in it. */
+  layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note): Box[] {
+    return layoutTree(root, this.s.measuring.title, measureNote, this.s.objects.panels());
+  }
+
+  /** The first draw of a file with a usable size shows the whole map (never above 150%). */
+  private fit(): void {
+    if (this.boxes.length === 0) return;
+    const r = this.s.viewRect();
+    const minX = Math.min(...this.boxes.map((b) => b.x));
+    const minY = Math.min(...this.boxes.map((b) => b.y));
+    const maxX = Math.max(...this.boxes.map((b) => b.x + b.w));
+    const maxY = Math.max(...this.boxes.map((b) => b.y + b.h));
+    this.s.viewport.fit({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, { w: r.width, h: r.height });
+  }
+
+  /** Lays the map out and draws it. The view calls this with a document open and the map (not a tab) on screen. */
+  draw(): void {
+    const s = this.s, host = s.host;
+    if (!host.doc) return;
+    s.lookAgain(); // looking again below: only pictures still missing come back
+    // Xmind (phone): a second selected topic opens multi-select mode and its bar; only Done closes it.
+    if (s.mobile() && entersMultiSelect(host.selectedIds.length, host.multiMode)) host.multiMode = true;
+    const root = host.doc.sheets[0].rootTopic;
+    const ed = s.editing().preview;
+    this.layoutTyped(root, ed);
+    // A note being typed in grows right and down from its top-left corner, so the text does not drift.
+    // The same while its width is dragged (right edge only).
+    const pinned = ed?.note && ed.anchor ? { id: ed.id, ...ed.anchor } : s.pinned();
+    if (pinned) {
+      const nb = this.boxes.find((b) => b.id === pinned.id);
+      if (nb) { nb.x = pinned.x; nb.y = pinned.y; }
+    }
+    const byId = new Map(this.boxes.map((b) => [b.id, b]));
+    host.selectedIds = s.objects.visibleSelection(root, host.selectedIds, byId);
+    const colourOf = (b: Box): string => {
+      let p: Box = b;
+      // A parent that is not in the layout (a damaged file) ends the walk: it takes the first branch colour.
+      while (p.depth > 1 && p.parentId) {
+        const up = byId.get(p.parentId);
+        if (!up) break;
+        p = up;
+      }
+      const i = this.boxes.filter((x) => x.depth === 1).indexOf(p);
+      return BRANCH_COLOURS[Math.max(0, i) % BRANCH_COLOURS.length];
+    };
+
+    // Where the map will be on screen, before the notes are drawn, so those off screen are not built.
+    if (!s.viewport.fitted) this.fit();
+    s.showView();
+    const world = s.world();
+    world.replaceChildren();
+    // Lines first, so boxes sit on top.
+    for (const b of this.boxes) {
+      const parent = b.parentId ? byId.get(b.parentId) : undefined;
+      if (!parent) continue; // the central Node, or a parent that is not in the layout: no line
+      world.appendChild(this.line(b, parent, colourOf(b)));
+    }
+    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities: priorityMap(root), pins: pinMap(host.doc.sheets[0]) };
+    for (const b of this.boxes) world.appendChild(this.box(b, ctx));
+    s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle) && b.id !== ed?.id).map((b) => b.id)));
+    s.drawn();
+  }
+
+  /**
+   * Xmind lays the edited topic out with the text being typed, so its box grows and the map reflows live. The
+   * document keeps the old title until editing ends (one undo step): the typed text is put in for the layout only.
+   */
+  private layoutTyped(root: RawTopic, ed: Editing['preview']): void {
+    const s = this.s;
+    const edTopic = ed ? findTopic(root, ed.id) : null;
+    const oldTitle = edTopic?.title;
+    const oldNotes = edTopic?.notes;
+    const oldFlag = edTopic?.[NOTE_FLAG];
+    if (edTopic && ed) {
+      if (ed.note) setNoteText(edTopic, ed.text);
+      else edTopic.title = ed.text;
+    }
+    try {
+      // The saved text drops a trailing Enter or space: measure what is typed, so the box grows at once.
+      // A note typed in a plain text box (phone) is measured plain; in the note editor, as drawn.
+      const measureNote = edTopic && ed?.note ? typedNoteMeasure(s.measuring.note, edTopic.id, ed.text, s.measuring.typed) : s.measuring.note;
+      // Notes not measured yet are measured together, in one layout of the page.
+      s.notes.prewarm(detached(root).filter((t) => isNoteBox(t, true)).map((t) => ({ text: noteText(t), customWidth: customWidthOf(t) })));
+      this.boxes = this.layout(root, measureNote);
+      s.pins.apply(this.boxes, s.host.doc?.sheets);
+    } finally {
+      if (edTopic) {
+        if (oldTitle === undefined) delete edTopic.title;
+        else edTopic.title = oldTitle;
+        if (ed?.note) {
+          if (oldNotes === undefined) delete edTopic.notes;
+          else edTopic.notes = oldNotes;
+          if (oldFlag === undefined) delete edTopic[NOTE_FLAG];
+          else edTopic[NOTE_FLAG] = oldFlag;
+        }
+      }
+    }
+  }
+
+  /** The line from parent [p] to its child [b]. */
+  private line(b: Box, p: Box, colour: string): SVGPathElement {
+    // From the parent's edge facing the child to the child's inner edge.
+    const x1 = b.side > 0 ? p.x + p.w : p.x, y1 = p.y + p.h / 2;
+    const x2 = b.side > 0 ? b.x : b.x + b.w, y2 = b.y + b.h / 2;
+    // Xmind: below the root, lines run straight from the edge to the
+    // folding point (where the fold button sits) and split there.
+    const fx = p.depth > 0 ? x1 + b.side * FOLD_DISTANCE : x1;
+    const mid = (fx + x2) / 2;
+    const path = this.s.page.createElementNS(SVG_NS, 'path');
+    path.dataset.id = b.id;
+    path.setAttribute('d', `M${x1},${y1} H${fx} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', colour);
+    path.setAttribute('stroke-width', b.depth === 1 ? '2.5' : '1.5');
+    return path;
+  }
+
+  /**
+   * A title with formatting (see layout.ts TitleSpan): each piece is a text of its own at the place measure.ts gave
+   * it, so a piece can be bold, slanted, struck or underlined; a highlight (and `code`) has a bar behind it.
+   */
+  private drawSpans(g: SVGGElement, b: Box): void {
+    const page = this.s.page, f = font(b.depth);
+    const plain = b.depth === 0 ? '#fff' : 'var(--text-normal)';
+    b.spans!.forEach((line, i) => {
+      const top = b.y + f.padY + f.size * 1.3 * i;
+      for (const sp of line) {
+        const x = b.x + f.padX + sp.x;
+        const bar = sp.marks?.includes('highlight') ? 'var(--text-highlight-bg, rgba(255, 208, 0, 0.4))' : sp.marks?.includes('code') ? 'var(--code-background, rgba(128, 128, 128, 0.2))' : null;
+        if (bar) {
+          const r = page.createElementNS(SVG_NS, 'rect');
+          r.setAttribute('x', `${x - 1}`);
+          r.setAttribute('y', `${top + f.size * 0.1}`);
+          r.setAttribute('width', `${sp.w + 2}`);
+          r.setAttribute('height', `${f.size * 1.2}`);
+          r.setAttribute('rx', '2');
+          r.setAttribute('fill', bar);
+          g.appendChild(r);
+        }
+        const sf = spanFont(b.depth, sp.marks);
+        const t = page.createElementNS(SVG_NS, 'text');
+        t.setAttribute('x', `${x}`);
+        t.setAttribute('y', `${top + f.size}`);
+        t.setAttribute('font-size', `${f.size}`);
+        t.setAttribute('font-weight', `${sf.weight}`);
+        if (sf.style !== 'normal') t.setAttribute('font-style', sf.style);
+        t.setAttribute('font-family', sf.family);
+        t.setAttribute('fill', sp.href !== undefined && b.depth > 0 ? 'var(--link-color, var(--interactive-accent, #4a8cf0))' : plain);
+        const lines = [sp.marks?.includes('strike') ? 'line-through' : '', sp.marks?.includes('underline') || sp.href !== undefined ? 'underline' : ''].filter(Boolean);
+        if (lines.length) t.setAttribute('text-decoration', lines.join(' '));
+        t.textContent = sp.text;
+        g.appendChild(t);
+      }
+    });
+  }
+
+  /** One Node, note or panel as an SVG group. */
+  private box(b: Box, c: DrawContext): SVGGElement {
+    const s = this.s, page = s.page, ed = c.ed;
+    const f = font(b.depth);
+    const colour = c.colourOf(b);
+    const g = page.createElementNS(SVG_NS, 'g');
+    g.dataset.id = b.id;
+    const rect = page.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('x', `${b.x}`);
+    rect.setAttribute('y', `${b.y}`);
+    rect.setAttribute('width', `${b.w}`);
+    rect.setAttribute('height', `${b.h}`);
+    rect.setAttribute('rx', b.depth === 0 ? '10' : '6');
+    rect.setAttribute('fill', b.depth === 0 ? '#2b3a4e' : b.depth === 1 ? colour + '22' : 'transparent');
+    const sel = s.host.selectedIds.includes(b.id);
+    rect.setAttribute('stroke', sel ? '#2f80ed' : b.depth === 1 ? colour : 'transparent');
+    rect.setAttribute('stroke-width', sel ? '3' : '1.5');
+    g.appendChild(rect);
+    // A panel (a box the layout measured as an object) has the panel outline and nothing of a Node's own, whichever
+    // object draws in it.
+    if (b.panel) {
+      rect.setAttribute('rx', '10');
+      rect.setAttribute('stroke', sel ? '#568bde' : colour);
+      rect.setAttribute('stroke-width', sel ? '4' : '2');
+      s.objects.draw(g, rect, b, sel);
+      return g;
+    }
+    if (s.objects.draw(g, rect, b, sel)) return g;
+    // The topic being edited shows the editor's text instead (Xmind hides its own).
+    if (b.tableTitle && b.id !== ed?.id) {
+      const table = s.notes.draw({ ...b, noteText: b.title });
+      table.classList.toggle('fn-central-table', b.depth === 0);
+      g.appendChild(table);
+    } else if (b.id !== ed?.id && b.spans) {
+      this.drawSpans(g, b);
+    } else if (b.id !== ed?.id) b.lines.forEach((line, i) => {
+      const t = page.createElementNS(SVG_NS, 'text');
+      t.setAttribute('x', `${b.x + f.padX}`);
+      t.setAttribute('y', `${b.y + f.padY + f.size * (1.3 * i + 1)}`);
+      t.setAttribute('font-size', `${f.size}`);
+      t.setAttribute('font-weight', `${f.weight}`);
+      t.setAttribute('font-family', 'sans-serif');
+      t.setAttribute('fill', b.depth === 0 ? '#fff' : 'var(--text-normal)');
+      t.textContent = line;
+      g.appendChild(t);
+    });
+    if (b.depth >= 2) {
+      // Xmind draws sub-topics as text on an underline.
+      const u = page.createElementNS(SVG_NS, 'path');
+      u.setAttribute('d', `M${b.x},${b.y + b.h} H${b.x + b.w}`);
+      u.setAttribute('stroke', colour);
+      u.setAttribute('stroke-width', '1.5');
+      g.appendChild(u);
+    }
+    const badge = c.badges.get(b.id);
+    if (badge) {
+      const bx = b.side > 0 ? b.x + b.w : b.x;
+      g.appendChild(badge === 'ref' ? s.parts.refBadge(bx, b.y) : s.parts.statusBadge(badge, bx, b.y));
+    }
+    const prio = c.priorities.get(b.id);
+    // Top corner nearest the parent, opposite the status badge.
+    if (prio) g.appendChild(s.parts.priorityBadge(prio, b.side > 0 ? b.x : b.x + b.w, b.y));
+    // In a Sprint: a pin on the bottom corner nearest the status badge (src/sprint/model.ts).
+    if (c.pins.has(b.id)) g.appendChild(s.parts.pinBadge(b.side > 0 ? b.x + b.w : b.x, b.y + b.h));
+    // Xmind's fold / unfold button (fold.ts).
+    const fb = foldButton(b, sel, s.viewport.scale);
+    if (fb) {
+      if (fb.folded) {
+        const line = page.createElementNS(SVG_NS, 'path');
+        line.setAttribute('d', `M${fb.edgeX},${fb.cy} H${fb.cx}`);
+        line.setAttribute('stroke', colour);
+        line.setAttribute('stroke-width', b.depth === 1 ? '2.5' : '1.5');
+        g.appendChild(line);
+      }
+      const circle = page.createElementNS(SVG_NS, 'circle');
+      circle.setAttribute('cx', `${fb.cx}`);
+      circle.setAttribute('cy', `${fb.cy}`);
+      circle.setAttribute('r', `${fb.r}`);
+      circle.setAttribute('fill', 'var(--background-primary)');
+      circle.setAttribute('stroke', colour);
+      circle.setAttribute('stroke-width', '1');
+      g.appendChild(circle);
+      if (fb.folded) {
+        const n = foldCount(b.hiddenChildren);
+        const t = page.createElementNS(SVG_NS, 'text');
+        t.setAttribute('x', `${fb.cx}`);
+        t.setAttribute('y', `${fb.cy}`);
+        t.setAttribute('text-anchor', 'middle');
+        t.setAttribute('dominant-baseline', 'central');
+        t.setAttribute('font-size', n === '···' ? '12' : '10');
+        t.setAttribute('font-weight', n === '···' ? '500' : '300');
+        t.setAttribute('font-family', 'Helvetica, Arial, sans-serif');
+        t.setAttribute('fill', colour);
+        t.textContent = n;
+        g.appendChild(t);
+      }
+    }
+    return g;
+  }
+}
+
+/** What drawing one box needs from the whole map. */
+interface DrawContext {
+  byId: ReadonlyMap<string, Box>;
+  colourOf: (b: Box) => string;
+  ed: Editing['preview'];
+  badges: ReturnType<typeof badgeMap>;
+  priorities: ReturnType<typeof priorityMap>;
+  pins: ReturnType<typeof pinMap>;
+}

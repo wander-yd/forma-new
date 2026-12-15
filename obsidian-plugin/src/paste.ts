@@ -1,0 +1,420 @@
+// Copy / paste / duplicate rules, ported from the Flutter app
+// (lib/editor/paste_rules.dart). Everything that decides WHAT is copied and
+// WHERE a paste goes lives here, as plain functions on content.json.
+//
+// The defaults follow Xmind (the XMind research notes (not published), "Copy and paste"):
+// - Copy takes each selected topic with all its children. A topic whose
+//   ancestor is also selected is skipped (it is already inside that copy).
+//   Relationships between copied topics come along.
+// - Paste puts a fresh copy (new ids) under EACH selected topic, as its last
+//   children, and unfolds it. The pasted topics end up selected.
+//   With nothing selected the copies become floating topics, like Xmind.
+// - Plain text from other apps (smart paste, src/note/): on a topic,
+//   headings, lists and indents become a nested tree; on empty space, the
+//   whole text becomes one floating note (title + note) to turn into a map
+//   later. Xmind itself makes one topic per line and ignores indents.
+// - Duplicate puts a copy right after each selected topic, as its sibling.
+
+import { RawSheet, RawTopic, attached, findTopic } from './xmind';
+import { clone } from './core/ids';
+import { newId, parentOf, siblingsOf } from './edit';
+import { SRC_KEY, isNoteAt, isNoteBox, noteText, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
+import { centreFor, cornerOf } from './layout';
+import { readMarkdown } from './note/markdown';
+import { remapKept } from './note/keep';
+import { blocksToHtml } from './note/tohtml';
+
+type Json = Record<string, unknown>;
+
+/** What is on the clipboard: deep copies of topics and the relationships between them. */
+export interface Clip {
+  topics: RawTopic[];
+  relationships: Json[];
+  /**
+   * A cut: the first paste keeps the ids of what was cut (nothing else has them now), so links to it still find it
+   * (design 2026-12-14, internal links). Cleared by that paste; a paste where an id is taken again (the cut was
+   * undone) is a copy with new ids, as is every later one.
+   */
+  keepIds?: boolean;
+  /** Ids of the copied topics that were note boxes where they were copied from (unset: judge each topic as floating). */
+  notes?: string[];
+}
+
+/** Is [t], one of [clip]'s topics, a note box (copied as its whole text)? */
+const clipNote = (clip: Clip, t: RawTopic): boolean => (clip.notes ? clip.notes.includes(t.id) : isNoteBox(t, true));
+
+/** Every topic below [t] (itself included): attached, detached and summary topics. */
+export function* walk(t: RawTopic): Generator<RawTopic> {
+  yield t;
+  const c = t.children;
+  if (!c) return;
+  for (const key of Object.keys(c)) {
+    const list = c[key];
+    if (Array.isArray(list)) for (const k of list as RawTopic[]) yield* walk(k);
+  }
+}
+
+/** The selected topics to copy, in document order, without those inside another selected topic. */
+export function topLevelSelection(root: RawTopic, ids: string[]): RawTopic[] {
+  const set = new Set(ids);
+  const out: RawTopic[] = [];
+  const visit = (t: RawTopic, insideSelected: boolean): void => {
+    const selected = set.has(t.id);
+    if (selected && !insideSelected) out.push(t);
+    const c = t.children;
+    if (!c) return;
+    for (const key of Object.keys(c)) {
+      const list = c[key];
+      if (Array.isArray(list)) for (const k of list as RawTopic[]) visit(k, insideSelected || selected);
+    }
+  };
+  visit(root, false);
+  return out;
+}
+
+/** Copy: the selected branches plus relationships that stay inside them. */
+export function copyTopics(sheet: RawSheet, ids: string[]): Clip {
+  const top = topLevelSelection(sheet.rootTopic, ids);
+  const inside = new Set<string>();
+  for (const t of top) for (const d of walk(t)) inside.add(d.id);
+  const rels = ((sheet.relationships as Json[] | undefined) ?? []).filter(
+    (r) => inside.has(r.end1Id as string) && inside.has(r.end2Id as string),
+  );
+  return { topics: top.map(clone), relationships: rels.map(clone), notes: top.filter((t) => isNoteAt(sheet.rootTopic, t.id)).map((t) => t.id) };
+}
+
+/**
+ * Fresh topics and relationships (new ids everywhere), so one clip can be pasted many times. A cut's first paste into
+ * [sheet] keeps its topics' ids, unless one of them is in [sheet] again.
+ */
+export function materialize(clip: Clip, sheet?: RawSheet): Clip {
+  const ids = new Map<string, string>();
+  let keep = clip.keepIds === true && !!sheet;
+  if (keep) {
+    const taken = new Set<string>();
+    for (const d of walk(sheet!.rootTopic)) taken.add(d.id);
+    keep = !clip.topics.some((t) => [...walk(t)].some((d) => taken.has(d.id)));
+  }
+  clip.keepIds = false;
+  const topics = clip.topics.map((j) => {
+    const t = clone(j);
+    // Like Xmind: a pasted branch takes the layout of where it lands.
+    delete t.structureClass;
+    for (const d of walk(t)) {
+      const fresh = keep ? d.id : newId();
+      ids.set(d.id, fresh);
+      d.id = fresh;
+    }
+    return t;
+  });
+  for (const t of topics) {
+    for (const d of walk(t)) {
+      for (const s of (d.summaries as Json[] | undefined) ?? []) {
+        s.id = newId();
+        const old = s.topicId as string | undefined;
+        if (old && ids.has(old)) s.topicId = ids.get(old);
+      }
+      for (const b of (d.boundaries as Json[] | undefined) ?? []) b.id = newId();
+      // What a folded note keeps (formaKeep) holds ids too: a copy must not share them with the original (a cut keeps them).
+      if (!keep) remapKept(d, ids, newId);
+      // A copy of a map made from a note belongs to the copied note, or to none.
+      const src = srcOf(d);
+      if (src?.from !== undefined) {
+        const { from, part, ...rest } = src;
+        d[SRC_KEY] = ids.has(from) ? { ...rest, from: ids.get(from), part } : rest;
+      }
+    }
+  }
+  const relationships: Json[] = [];
+  for (const j of clip.relationships) {
+    const a = ids.get(j.end1Id as string), b = ids.get(j.end2Id as string);
+    if (!a || !b) continue;
+    relationships.push({ ...clone(j), id: newId(), end1Id: a, end2Id: b });
+  }
+  return { topics, relationships };
+}
+
+/**
+ * The topic that receives pasted copies for one selected topic. A summary
+ * label passes them on to the topic it summarises (its parent), like Xmind.
+ */
+export function pasteParent(root: RawTopic, selected: RawTopic): RawTopic {
+  for (const t of walk(root)) {
+    const summary = t.children?.summary as RawTopic[] | undefined;
+    if (summary?.some((s) => s.id === selected.id)) return t;
+  }
+  return selected;
+}
+
+function addRelationships(sheet: RawSheet, rels: Json[]): void {
+  if (rels.length === 0) return;
+  const list = ((sheet.relationships as Json[] | undefined) ?? []);
+  list.push(...rels);
+  sheet.relationships = list;
+}
+
+/** Paste [clip] under each selected topic. Returns the new selection (pasted topic ids). */
+export function paste(sheet: RawSheet, ids: string[], clip: Clip): string[] {
+  const root = sheet.rootTopic;
+  const out: string[] = [];
+  for (const id of ids) {
+    const sel = findTopic(root, id);
+    if (!sel) continue;
+    const target = pasteParent(root, sel);
+    const fresh = materialize(clip, sheet);
+    if (fresh.topics.length === 0) continue;
+    target.children ??= {};
+    target.children.attached ??= [];
+    target.children.attached.push(...fresh.topics);
+    if (target.branch === 'folded') delete target.branch; // show what was pasted
+    addRelationships(sheet, fresh.relationships);
+    out.push(...fresh.topics.map((t) => t.id));
+  }
+  return out;
+}
+
+/** How far below the original a duplicated floating topic goes. */
+export const DUPLICATE_FLOATING_OFFSET = 80;
+
+/**
+ * Paste with nothing selected (Xmind): the copies become floating topics at
+ * [point], the spot last tapped on empty space, in sheet coordinates (the
+ * root's centre is the origin). Several are stacked 60 apart. Returns their ids.
+ */
+export function pasteFloating(sheet: RawSheet, clip: Clip, point: { x: number; y: number }): string[] {
+  const root = sheet.rootTopic;
+  const fresh = materialize(clip, sheet);
+  // Xmind (viewer-kit zA): the first lands on [point]; the others keep their
+  // offset from it (their own position, else i * 20 in x and y).
+  const own = fresh.topics.map((t, i) => {
+    const p = t.position as { x?: unknown; y?: unknown } | undefined;
+    return p && typeof p.x === 'number' && typeof p.y === 'number' ? { x: p.x, y: p.y } : { x: i * 20, y: i * 20 };
+  });
+  fresh.topics.forEach((t, i) => {
+    t.position = { x: Math.round(point.x + own[i].x - own[0].x), y: Math.round(point.y + own[i].y - own[0].y) };
+  });
+  root.children ??= {};
+  const list = ((root.children.detached as RawTopic[] | undefined) ?? []);
+  list.push(...fresh.topics);
+  root.children.detached = list;
+  addRelationships(sheet, fresh.relationships);
+  return fresh.topics.map((t) => t.id);
+}
+
+/** Cut: copy, then remove the copied branches (never the root). */
+export function cut(sheet: RawSheet, ids: string[]): Clip {
+  const root = sheet.rootTopic;
+  const clip = copyTopics(sheet, ids.filter((id) => id !== root.id));
+  for (const t of clip.topics) {
+    const at = parentOf(root, t.id);
+    if (at) siblingsOf(at).splice(at.index, 1);
+  }
+  // Relationships that now point at removed topics go too.
+  const left = new Set<string>();
+  for (const d of walk(root)) left.add(d.id);
+  const rels = (sheet.relationships as Json[] | undefined) ?? [];
+  sheet.relationships = rels.filter((r) => left.has(r.end1Id as string) && left.has(r.end2Id as string));
+  clip.keepIds = true;
+  return clip;
+}
+
+/** Duplicate: a copy right after each selected attached topic. Returns the copies' ids. */
+export function duplicate(sheet: RawSheet, ids: string[]): string[] {
+  const root = sheet.rootTopic;
+  const out: string[] = [];
+  // The root is never duplicated, and must not hide the topics under it.
+  for (const t of topLevelSelection(root, ids.filter((id) => id !== root.id))) {
+    const at = parentOf(root, t.id);
+    if (!at) continue; // the root (or a topic we cannot place) is not duplicated
+    const fresh = materialize(copyTopics(sheet, [t.id]));
+    if (at.list === 'detached') {
+      // A floating topic's copy goes a little below it (Flutter's offset;
+      // Xmind puts it just under the original's branch).
+      const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
+      for (const c of fresh.topics) c.position = { x: p.x, y: p.y + DUPLICATE_FLOATING_OFFSET };
+    }
+    siblingsOf(at).splice(at.index + 1, 0, ...fresh.topics);
+    addRelationships(sheet, fresh.relationships);
+    out.push(...fresh.topics.map((x) => x.id));
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ plain text
+
+/**
+ * The text of a copy made in Forma, for pasting it another way (the paste options): a note's whole text, a
+ * branch as an indented outline; several topics are told apart by a gap of two blank lines.
+ */
+export function clipSourceText(clip: Clip): string {
+  return clip.topics
+    .map((t) => (clipNote(clip, t) ? noteText(t) : clipToText({ topics: [t], relationships: [] })))
+    .join('\n\n\n');
+}
+
+/**
+ * What the paste options paste when switched to [mode]: the Forma copy [own] itself for "copy", otherwise
+ * [text] the way [mode] says. Null when that gives nothing (an empty text), so the paste stays as it is.
+ */
+export function repasteClip(mode: PasteMode, text: string, own: Clip | null): Clip | null {
+  const clip = mode === 'copy' ? own : textToClipAs(text, mode);
+  return clip && clip.topics.length > 0 ? clip : null;
+}
+
+/**
+ * Clipboard text for other apps: a note as its whole text (Markdown), other topics one line each, children indented
+ * with a tab. Several notes are told apart by a gap of two blank lines (as "Paste as separate notes" reads them).
+ */
+export function clipToText(clip: Clip): string {
+  const parts: string[] = [];
+  let lines: string[] = [];
+  const write = (t: RawTopic, depth: number): void => {
+    lines.push('\t'.repeat(depth) + (t.title ?? '').replace(/\n/g, ' '));
+    for (const c of attached(t)) write(c, depth + 1);
+  };
+  const endLines = (): void => { if (lines.length) parts.push(lines.join('\n').trimEnd()); lines = []; };
+  for (const t of clip.topics) {
+    if (clipNote(clip, t)) { endLines(); parts.push(noteText(t).trimEnd()); } else write(t, 0);
+  }
+  endLines();
+  return parts.join('\n\n\n');
+}
+
+/** Clipboard HTML for other apps when the copy is notes (formatted: lists, tables, bold); null for branches (text only). */
+export function clipHtml(clip: Clip): string | null {
+  if (clip.topics.length === 0 || !clip.topics.every((t) => clipNote(clip, t))) return null;
+  const blocks = clip.topics.flatMap((t, i) => [
+    ...(i > 0 ? [{ type: 'blank' as const }, { type: 'blank' as const }] : []),
+    ...readMarkdown(noteText(t)).blocks,
+  ]);
+  return blocksToHtml(blocks);
+}
+
+/**
+ * Plain text pasted from another app onto a topic: headings, lists and
+ * indents nest (src/note/parse.ts); text with no structure is one topic with a note.
+ */
+export function textToClip(text: string): Clip {
+  return { topics: textToTree(text), relationships: [] };
+}
+
+/**
+ * Splits pasted text into blocks at a gap of two or more blank lines (a line
+ * with only spaces counts as blank). One blank line stays inside its block.
+ * Each block loses its leading and trailing blank lines.
+ */
+export function splitBlocks(text: string): string[] {
+  return text.replace(/\r\n?/g, '\n')
+    .split(/\n(?:[ \t\u00a0]*\n){2,}/)
+    .map((b) => b.replace(/^(?:[ \t\u00a0]*\n)+/, '').replace(/(?:\n[ \t\u00a0]*)+$/, ''))
+    .filter((b) => b.trim() !== '');
+}
+
+/**
+ * Plain text pasted on empty space: one floating note, the text kept as it is
+ * (markers on the first line, indents and blank lines too). With [split] one
+ * note per block (see splitBlocks).
+ */
+export function textToNoteClip(text: string, split = false): Clip {
+  const blocks = split ? splitBlocks(text) : text.trim() === '' ? [] : [text];
+  return { topics: blocks.map((b) => textToNote(b)), relationships: [] };
+}
+
+/** The ways text from another app can be pasted on empty space (the chip after a paste switches between them). */
+export type TextPasteMode = 'note' | 'separate' | 'map' | 'plain';
+
+/** The ways [TextPasteMode] lists, plus "copy": a copy made inside Forma, pasted as it was. */
+export type PasteMode = TextPasteMode | 'copy';
+
+export const PASTE_MODES: { mode: TextPasteMode; label: string }[] = [
+  { mode: 'note', label: 'Paste as one note' },
+  { mode: 'separate', label: 'Paste as separate notes' },
+  { mode: 'map', label: 'Paste as mind map' },
+  { mode: 'plain', label: 'Paste as plain text' },
+];
+
+/** Is [v] a way to paste text (the only kind that can be the default paste)? */
+export function isPasteMode(v: unknown): v is TextPasteMode {
+  return v === 'note' || v === 'separate' || v === 'map' || v === 'plain';
+}
+
+/**
+ * One note with the text exactly as copied: its first line keeps any list marker or #.
+ * (A note now always keeps the text as it is, so this is the same as Paste as one note.)
+ */
+export function textToPlainClip(text: string): Clip {
+  return textToNoteClip(text);
+}
+
+/** Text from another app, pasted on empty space the way [mode] says. */
+export function textToClipAs(text: string, mode: TextPasteMode): Clip {
+  if (mode === 'separate') return textToNoteClip(text, true);
+  if (mode === 'map') return { topics: withRoot(textToTree(text)), relationships: [] };
+  if (mode === 'plain') return textToPlainClip(text);
+  return textToNoteClip(text);
+}
+
+/**
+ * Stacks floating notes [ids] top to bottom, [gap] apart, keeping the first
+ * one's top-left corner and the order. [size] gives each note's drawn size
+ * (positions are centres, of the anchor size for a note: layout.ts cornerOf).
+ */
+export function stackFloating(
+  sheet: RawSheet, ids: string[], size: (id: string) => { w: number; h: number; anchor?: { w: number; h: number } }, gap = 24,
+): void {
+  let left = 0, y = 0;
+  ids.forEach((id, i) => {
+    const t = findTopic(sheet.rootTopic, id);
+    const p = t?.position as { x: number; y: number } | undefined;
+    if (!t || !p) return;
+    const b = size(id);
+    if (i === 0) ({ x: left, y } = cornerOf(b, p));
+    t.position = centreFor(b, { x: left, y });
+    y += b.h + gap;
+  });
+}
+
+/**
+ * The clipboard for topics: plain text on the system clipboard (so other
+ * apps can paste it) plus the full copy kept in memory (like Xmind's
+ * cachedItems), used while the system clipboard still holds our text.
+ */
+export class TopicClipboard {
+  private clip: Clip | null = null;
+  private text: string | null = null;
+
+  /** Remember [clip]; returns the text to put on the system clipboard. */
+  put(clip: Clip): string {
+    this.clip = clip;
+    this.text = clipToText(clip);
+    return this.text;
+  }
+
+  /** Is [text] what a copy in this app put on the system clipboard (so it pastes as topics, not as other apps' text)? */
+  isOwn(text: string | null): boolean {
+    return !!this.clip && (text == null || text.trim() === '' || text === this.text);
+  }
+
+  /**
+   * What to paste for the system clipboard's [text]. Text from other apps
+   * becomes a tree, or with [asNote] (a paste on empty space) one note, or
+   * with [split] one note per block.
+   */
+  get(text: string | null, asNote = false, split = false): Clip | null {
+    if (text == null || text.trim() === '') return this.clip;
+    if (this.clip && text === this.text) return this.clip;
+    return asNote ? textToNoteClip(text, split) : textToClip(text);
+  }
+}
+
+// ------------------------------------------------------------ note <-> map (src/note/convert.ts)
+
+export {
+  SPLIT_MAP_OFFSET, canTurnIntoMap, canTurnIntoNote, canTurnIntoTopic, noteHasStructure, pasteIntoNote,
+  turnIntoMap, turnIntoNote, turnIntoTopic,
+} from './note';
+
+/** "Copy as outline": the selected branches as numbered text for OneNote or a Markdown note. */
+export function outlineText(sheet: RawSheet, ids: string[]): string {
+  return treeToOutline(topLevelSelection(sheet.rootTopic, ids));
+}

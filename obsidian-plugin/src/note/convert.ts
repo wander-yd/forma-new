@@ -1,0 +1,252 @@
+// Note <-> map: "Turn into mind map", "Turn each paragraph into a node",
+// "Back to note", and pasting into a selected note.
+
+import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
+import { parentOf, siblingsOf } from '../edit';
+import { NOTE_FLAG, isNoteAt, isNoteBox, noteOf, noteText, setNote, setNoteText } from './model';
+import { boardRoot, hasStructure, textToMap, textToTree, withRoot } from './parse';
+import { SRC_KEY, srcOf } from './source';
+import { branchLines } from './write';
+import { readMarkdown } from './markdown';
+import { KEEP_KEY, foldKept, keptOf, settleFolded, unfoldKept } from './keep';
+import { closeBoard, displayOf, setDisplay } from '../board/display';
+import { canBeBoard, progressOf } from '../board/model';
+
+/** How far apart the maps from one note go, when it has several top-level parts. */
+export const SPLIT_MAP_OFFSET = 160;
+
+/** Every topic id under [t], itself included (attached, detached and summary topics). */
+function ids(t: RawTopic, out = new Set<string>()): Set<string> {
+  out.add(t.id);
+  for (const list of Object.values(t.children ?? {})) {
+    if (Array.isArray(list)) for (const k of list as RawTopic[]) ids(k, out);
+  }
+  return out;
+}
+
+/** Relationships whose ends are gone go too. */
+function dropDanglingLines(sheet: RawSheet): void {
+  const left = ids(sheet.rootTopic);
+  const rels = sheet.relationships as Record<string, unknown>[] | undefined;
+  if (rels) sheet.relationships = rels.filter((r) => left.has(r.end1Id as string) && left.has(r.end2Id as string));
+}
+
+/** A topic whose text can become a map: it has more than a title, and no children yet. */
+export function canTurnIntoMap(root: RawTopic, id: string): boolean {
+  const t = findTopic(root, id);
+  return !!t && t !== root && noteOf(t) !== '' && attached(t).length === 0;
+}
+
+/** Does the note's text have a list, heading or indent for "Turn into mind map" to build a tree from? */
+export function noteHasStructure(root: RawTopic, id: string): boolean {
+  const t = findTopic(root, id);
+  return !!t && hasStructure(noteText(t));
+}
+
+/** The top-level parts that the note [t] was turned into (t among them), in their order in the note. */
+function partsOf(root: RawTopic, t: RawTopic): RawTopic[] {
+  const from = srcOf(t)?.from;
+  const at = parentOf(root, t.id);
+  if (!from || !at) return [t];
+  const seen = new Set<number>();
+  return siblingsOf(at)
+    .filter((x) => srcOf(x)?.from === from)
+    .sort((a, b) => srcOf(a)!.part! - srcOf(b)!.part!)
+    .filter((x) => !seen.has(srcOf(x)!.part!) && !!seen.add(srcOf(x)!.part!));
+}
+
+/**
+ * A branch that can fold back into one note: a topic (not the root) with children, a part of a note
+ * turned into a map, or a floating topic of its own (a note turned into one node, or any plain one).
+ */
+export function canTurnIntoNote(root: RawTopic, id: string): boolean {
+  const t = findTopic(root, id);
+  if (!t || t === root) return false;
+  if (attached(t).length > 0 || partsOf(root, t).length > 1 || srcOf(t)?.from !== undefined) return true;
+  const at = parentOf(root, id);
+  return !!at && at.list === 'detached' && at.parent === root && !isNoteBox(t, true);
+}
+
+/**
+ * "Turn into mind map": the topic's text is read as an outline (parse.ts)
+ * and becomes a tree in the same place. The topic keeps its id, position
+ * and style, so lines to it stay. When the text has several top-level
+ * parts, the others go right after it (floating ones below it). Every
+ * topic remembers its line, and every part which note it came from, so
+ * "Back to note" gives the same text back. Text with no list, heading or
+ * indent stays as it is (nothing to build); [perParagraph] makes one topic
+ * per line of it instead. Returns the ids of the top-level topics.
+ */
+export function turnIntoMap(sheet: RawSheet, id: string, perParagraph = false): string[] {
+  const root = sheet.rootTopic;
+  const at = parentOf(root, id);
+  const t = findTopic(root, id);
+  if (!at || !t || !canTurnIntoMap(root, id)) return [];
+  const text = noteText(t);
+  if (!perParagraph && !hasStructure(text)) return [];
+  const parts = withRoot(perParagraph ? textToMap(text) : textToTree(text, true));
+  if (parts.length === 0) return [];
+  return unfold(sheet, at, t, parts);
+}
+
+/** A note that Turn into Kanban can work on: a Note Box with text. */
+export function canTurnIntoBoard(root: RawTopic, id: string): boolean {
+  const t = findTopic(root, id);
+  // Reference material is no board (canBeBoard): such a note stays a note.
+  return !!t && isNoteAt(root, id) && attached(t).length === 0 && noteText(t).trim() !== '' && canBeBoard(root, t);
+}
+
+/**
+ * "Turn into Kanban" on a Note Box (docs/design/kanban-notebox-roundtrip.md, 6b): the text is read as Turn into
+ * mind map reads it, but always into one tree, so the note is one board: its one top-level part is the board, or
+ * several parts go under a title that is no line of the note (Back to note leaves it out). The note keeps its id;
+ * what Back to note kept comes back (keep.ts), and the board opens, with Lanes Auto unless it was set before.
+ * Returns the board's id.
+ */
+export function turnIntoBoard(sheet: RawSheet, id: string): string[] {
+  if (!canTurnIntoBoard(sheet.rootTopic, id)) return [];
+  const made = turnIntoCard(sheet, id);
+  if (made.length) setDisplay(findTopic(sheet.rootTopic, id)!, { open: true });
+  return made;
+}
+
+/** The one tree a note's text makes for a board or a card (6b title rule): null for a note with no text. */
+export function cardTree(t: RawTopic): RawTopic | null {
+  return boardRoot(textToTree(noteText(t), true));
+}
+
+/**
+ * A Note Box dropped into a board cell (drag-in, owner's answer 2026-12-14) becomes one card: its text read into one
+ * tree as Turn into Kanban reads it, but no board opens. Same id; what Back to note kept comes back. Returns its id.
+ */
+export function turnIntoCard(sheet: RawSheet, id: string): string[] {
+  const root = sheet.rootTopic;
+  const at = parentOf(root, id);
+  const t = findTopic(root, id);
+  if (!at || !t || !isNoteAt(root, id)) return [];
+  const one = cardTree(t);
+  if (!one) return [];
+  return unfold(sheet, at, t, [one]).slice(0, 1);
+}
+
+/** The note [t] (at [at]) takes the first of [parts] as itself; the others go after it. Returns their ids. */
+function unfold(sheet: RawSheet, at: NonNullable<ReturnType<typeof parentOf>>, t: RawTopic, parts: RawTopic[]): string[] {
+  const kept = t[KEEP_KEY] !== undefined ? keptOf(t) : null;
+  parts.forEach((p, i) => {
+    const s = srcOf(p);
+    if (s) p[SRC_KEY] = { ...s, from: t.id, part: i };
+  });
+  const [first, ...rest] = parts;
+  t.title = first.title;
+  setNote(t, noteOf(first));
+  t.children = { ...(t.children ?? {}), attached: attached(first) };
+  if (first[SRC_KEY]) t[SRC_KEY] = first[SRC_KEY];
+  else delete t[SRC_KEY];
+  delete t.branch;
+  delete t[NOTE_FLAG]; // a map now, not a note box
+  if (at.list === 'detached') {
+    const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
+    rest.forEach((r, i) => { r.position = { x: p.x, y: p.y + SPLIT_MAP_OFFSET * (i + 1) }; });
+  }
+  siblingsOf(at).splice(at.index + 1, 0, ...rest);
+  // What the note kept for its lines (statuses, ids and the rest) goes back on them (keep.ts).
+  if (kept) unfoldKept(sheet, t, kept, [t, ...rest]);
+  return [t.id, ...rest.map((r) => r.id)];
+}
+
+/** Canvas order: top to bottom, then left to right. Without a spot for every topic: their order in the note, then as given. */
+function canvasOrder(ts: RawTopic[]): RawTopic[] {
+  const at = (t: RawTopic): { x: number; y: number } | undefined => t.position as { x: number; y: number } | undefined;
+  const placed = ts.every((t) => !!at(t));
+  return ts.map((t, i) => ({ t, i })).sort((a, b) => (placed
+    ? at(a.t)!.y - at(b.t)!.y || at(a.t)!.x - at(b.t)!.x
+    : (srcOf(a.t)?.part ?? 0) - (srcOf(b.t)?.part ?? 0)) || a.i - b.i).map((x) => x.t);
+}
+
+/**
+ * "Back to note": the selected topics [ids] fold back into one note, written in canvas order (top to
+ * bottom, then left to right) in the top one (or the topic that was the note itself, if selected); a single id is just that topic. The ones not
+ * selected stay as they are, even if they came from the same note. Each topic gives its text as typed
+ * when it is unchanged (so the whole group, untouched, gives the original note exactly) and is written
+ * from its current content with the same format rules when not (write.ts). Relationships to the
+ * removed topics go. Returns the note's id.
+ */
+export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] {
+  const root = sheet.rootTopic;
+  const want = new Set(typeof ids === 'string' ? [ids] : ids);
+  // Not inside another selected topic (it folds in with that one), and able to go back.
+  const picked = [...want].map((id) => findTopic(root, id)).filter((t): t is RawTopic => !!t && canTurnIntoNote(root, t.id));
+  const parts = canvasOrder(picked.filter((t) => !picked.some((o) => o !== t && findTopic(o, t.id))));
+  if (parts.length === 0) return [];
+  // The topmost takes the note's place; if the topic that was the note itself is among them, it keeps its id.
+  const keep = parts.find((p) => p.id === srcOf(p)?.from) ?? parts[0];
+  const { text, at: lineOf } = branchLines(parts); // in canvas order, whichever topic hosts it
+  // What text has no place for is kept on the note (keep.ts). A topic with nothing under it only changes its
+  // shape: what it keeps from before stays as it is.
+  const place = parentOf(root, keep.id);
+  const noteBox = !!place && place.list === 'detached' && place.parent === root;
+  // A board that becomes a note box shows its Progress on the note (Kanban 6b): read before its tasks fold away.
+  const progress = noteBox && displayOf(keep).open && canBeBoard(root, keep) ? progressOf(keep) : null;
+  const kept = parts.length === 1 && attached(keep).length === 0 ? null : foldKept(sheet, parts, keep, lineOf, noteBox);
+  if (kept && progress) kept.progress = progress;
+  setNoteText(keep, text);
+  delete keep[SRC_KEY];
+  // Summaries and boundaries span children that are gone now.
+  delete keep.summaries;
+  delete keep.boundaries;
+  if (keep.children) {
+    delete keep.children.attached;
+    delete keep.children.summary;
+    if (Object.keys(keep.children).length === 0) delete keep.children;
+  }
+  delete keep.branch;
+  const gone = new Set(parts.filter((p) => p !== keep).map((p) => p.id));
+  for (const p of parts) {
+    if (p === keep) continue;
+    const at = parentOf(root, p.id);
+    if (at) at.parent.children![at.list] = siblingsOf(at).filter((x) => !gone.has(x.id));
+  }
+  if (kept) settleFolded(keep, kept);
+  // A board folded into a note box is no board any more: Turn into Kanban opens it again with its choices. A branch
+  // that is no note box stays a board, so Turn into mind map gives the board back as before.
+  if (noteBox && displayOf(keep).open) closeBoard(keep);
+  dropDanglingLines(sheet);
+  return [keep.id];
+}
+
+/** A note that "Turn into one node" can work on: a note box that did not come from a map. */
+export function canTurnIntoTopic(root: RawTopic, id: string): boolean {
+  const t = findTopic(root, id);
+  return !!t && isNoteAt(root, id) && !srcOf(t);
+}
+
+/**
+ * "Turn into one node": the note becomes an ordinary topic (a node of a map, not a text box) whose
+ * title is all of the note's text, line breaks included. Nothing is cut or reworded, so "Back to note"
+ * gives the very same text. Returns the topic's id.
+ */
+export function turnIntoTopic(sheet: RawSheet, id: string): string[] {
+  const t = findTopic(sheet.rootTopic, id);
+  if (!t || !canTurnIntoTopic(sheet.rootTopic, id)) return [];
+  t.title = noteText(t);
+  delete t.notes;
+  delete t[NOTE_FLAG];
+  return [t.id];
+}
+
+/**
+ * Pasting while a note is selected (OneNote): the text goes into that note, on a new line at its end,
+ * not under it as child topics. Returns false if [id] is not a note.
+ */
+export function pasteIntoNote(sheet: RawSheet, id: string, text: string): boolean {
+  if (!isNoteAt(sheet.rootTopic, id)) return false;
+  const t = findTopic(sheet.rootTopic, id)!;
+  const add = text.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '');
+  if (add === '') return false;
+  const now = noteText(t);
+  // After a table the new text starts a new block: right under it, a pipe in the text would split it into cells.
+  const kept = now.replace(/\s+$/, '');
+  const gap = readMarkdown(kept).blocks.slice(-1)[0]?.type === 'table' ? '\n\n' : '\n';
+  setNoteText(t, now === '' ? add : `${kept}${gap}${add}`);
+  return true;
+}

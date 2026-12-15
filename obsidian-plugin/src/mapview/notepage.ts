@@ -1,0 +1,573 @@
+// The note page on a phone (P1, docs/design/phone-notes.md): a note box opens as a sheet from the bottom of the view,
+// a bit more than half of it, with the map still showing above. Pulled up (or a tap on the handle) it covers the view;
+// pulled down it closes. It shows the note at 16 px and as wide as the screen: a tick box ticks, a link follows,
+// a picture opens full screen, a video or audio card plays in the page.
+//
+// A tap on the text types there (P2): the page becomes the whole view and the note opens in the same editor as the
+// desktop's (note/editor.ts), so no hidden marker ever shows; a row of format buttons sits right above the keyboard
+// (note/format-bar.ts). ✓ goes back to reading at the size it was; ✓, ←, ✕, Escape, another note, or the app going
+// to the background keep what was typed (the view writes it: one undo step for the whole edit).
+//
+// What is shown is the note's own HTML (note/html.ts, the same as on the map). This file draws it and handles the
+// presses; which note, and what a tick, a link or the typed text does to the file, is the view's (NotePageHost).
+// The numbers (sizes, where a pull ends, the order of notes) are in note/page.ts.
+
+import { playKind } from '../attach/card';
+import { Pictures, cardOnError, noteTree, pictureKey, toDom } from '../note/html';
+import { ensureNoteStyles } from '../note/css';
+import { PAGE, PageMode, neighbours, pageLabel, sheetHeight, snapAfterDrag, taskCount } from '../note/page';
+import { barRoom } from '../planner/keyboard';
+import { PictureViewer } from '../ui/pictureview';
+import { pickFiles } from '../ui/pick-files';
+import { NoteEditor } from '../note/editor';
+import { FormatBar } from '../note/format-bar';
+import { inCell, insertTable } from '../note/pm/table-tools';
+import type { LinkSource } from '../note/linkindex';
+
+/** What the page needs of the view. */
+export interface NotePageHost {
+  readonly contentEl: HTMLElement;
+  readonly pictures: Pictures & { url(target: string): string | null };
+  filePath(): string | null;
+  /** The note's text, or null when there is no such note (deleted, or another file). */
+  text(id: string): string | null;
+  /** The note's first line, for the ‹ and › buttons. */
+  title(id: string): string;
+  /** The note boxes in reading order (readingOrder in note/page.ts). */
+  order(): string[];
+  /** Another note was asked for (‹ ›): select it and bring it into view above the sheet. */
+  show(id: string): void;
+  /** Tick box number [n] of note [id] turned over (one undo step). */
+  toggleTask(id: string, n: number): void;
+  openLink(href: string, id: string): void;
+  /** Where a link typed in the page can lead (the link box's search). */
+  links?(): LinkSource | undefined;
+  /** The open file's path (a link copied with Copy link, pasted into this file, drops the file's name). */
+  ownFile(): string | null;
+  /** Files pasted while typing: saved as attachments; their lines go in at the caret. */
+  pastePictures?(files: File[]): Promise<string[]>;
+  /** A short message for the person (a toast). */
+  notice(message: string): void;
+  /** A real keyboard is in use (the soft keyboard is not opened for typing); a finger on the text turns it off. */
+  hardwareKeyboard: boolean;
+  /**
+   * Typing began in the page ([editor], and [end] to finish it, keeping the text or not) or ended (both null). The
+   * view sends its keys to the editor and ends the typing when something else needs the map.
+   */
+  typing(id: string, editor: NoteEditor | null, end: ((save: boolean) => void) | null): void;
+  /**
+   * What was typed in note [id] (it opened with [initial]): the view writes it as one undo step. [save] false: the
+   * typing was dropped. An empty note goes away, as on the desktop.
+   */
+  typed(id: string, text: string, initial: string, save: boolean): void;
+  /** The sheet's size changed, or it opened or closed: the map above may need to move. */
+  layoutChanged(): void;
+}
+
+const STYLE_ID = 'forma-note-page-styles';
+const PAGE_CSS = `
+.fn-page { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; background: var(--background-primary); color: var(--text-normal); border-radius: 16px 16px 0 0; box-shadow: 0 -2px 14px rgba(0,0,0,0.3); }
+.fn-page.fn-full { border-radius: 0; }
+.fn-page-top { flex: none; padding: 6px 6px 0 12px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.fn-page-grab { width: 40px; height: 5px; border-radius: 3px; margin: 2px auto 0; background: var(--text-faint); }
+.fn-page-bar { display: flex; align-items: center; gap: 2px; min-height: 44px; }
+.fn-page-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text-muted); }
+.fn-page-btn { flex: none; min-width: 44px; height: 44px; padding: 0 8px; background: transparent; box-shadow: none; border: none; font-size: 16px; color: var(--text-normal); }
+.fn-page-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px var(--fn-room, 64px); touch-action: pan-y; }
+.fn-page.fn-full .fn-page-body { padding-bottom: 12px; }
+.fn-page-body .fn-note { font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
+.fn-page-body .fn-tw { max-width: 100%; overflow-x: auto; touch-action: pan-x pan-y; }
+.fn-page-body .fn-img { max-width: 100%; height: auto; display: block; }
+.fn-page-body .fn-box { position: relative; }
+.fn-page-body .fn-box::after { content: ''; position: absolute; left: -14px; right: -14px; top: -14px; bottom: -14px; }
+.fn-page-body .fn-a { cursor: pointer; }
+.fn-page-body .fn-media { cursor: pointer; }
+.fn-page-body .fn-pgmedia { display: block; box-sizing: border-box; width: 100%; max-width: 100%; }
+.fn-page-body video.fn-pgmedia { max-height: 60vh; background: #000; }
+.fn-page-nav { flex: none; display: none; justify-content: space-between; gap: 8px; padding: 4px 8px var(--fn-room, 64px); border-top: 1px solid var(--background-modifier-border); }
+.fn-page.fn-full .fn-page-nav { display: flex; }
+.fn-page-nav button { flex: 1; min-width: 0; height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; box-shadow: none; border: none; color: var(--text-normal); font-size: 14px; }
+.fn-page-nav button:first-child { text-align: left; }
+.fn-page-nav button:last-child { text-align: right; }
+.fn-page-nav button:disabled { opacity: 0.3; }
+.fn-page-undo, .fn-page-done { display: none; }
+.fn-page.fn-typing .fn-page-undo, .fn-page.fn-typing .fn-page-done { display: block; }
+.fn-page.fn-typing .fn-page-x, .fn-page.fn-typing .fn-page-nav { display: none; }
+.fn-page.fn-typing .fn-page-grab { visibility: hidden; }
+.fn-page-typer { position: relative; }
+.fn-page-body .fn-editor-wrap { position: static; z-index: auto; transform: none; }
+.fn-page-body .fn-note.fn-editor { min-height: 40vh; padding-bottom: 24px; }
+.fn-page-fmt { flex: none; display: flex; gap: 2px; overflow-x: auto; overscroll-behavior: contain; padding: 2px 6px var(--fn-room, 64px); border-top: 1px solid var(--background-modifier-border); background: var(--background-secondary); touch-action: pan-x; scrollbar-width: none; }
+.fn-page.fn-kb .fn-page-fmt { padding-bottom: 2px; }
+.fn-page-fmt .fn-fmt { font-weight: 600; border-radius: 6px; }
+.fn-page-fmt .fn-fmt[data-format="italic"] { font-style: italic; }
+.fn-page-fmt .fn-fmt.fn-on { background: var(--interactive-accent); color: var(--text-on-accent); }
+.fn-page .fn-linkbox.fn-lb-full { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; width: auto; max-width: none; padding: 4px 14px 12px; border: none; border-radius: 0; font-size: 16px; }
+.fn-lb-full .fn-lb-title { flex: none; display: flex; align-items: center; min-height: 44px; font-size: 18px; font-weight: 600; }
+.fn-lb-full .fn-lb-row { flex: none; margin-bottom: 8px; }
+.fn-lb-full .fn-lb-name { flex-basis: 110px; font-size: 14px; }
+.fn-lb-full input { min-height: 44px; font-size: 16px; }
+.fn-lb-full .fn-lb-list { flex: 1; min-height: 0; max-height: none; margin: 4px 0 8px; }
+.fn-lb-full .fn-lb-hit { min-height: 52px; padding: 6px 12px; }
+.fn-lb-full .fn-lb-label { font-size: 16px; }
+.fn-lb-full .fn-lb-detail { font-size: 12px; }
+.fn-lb-full .fn-lb-buttons { flex: none; gap: 10px; }
+.fn-lb-full .fn-lb-buttons button { min-width: 96px; min-height: 44px; font-size: 16px; }
+.fn-page .fn-editor .fn-resize-right { display: none; }
+.fn-page .fn-editor .fn-resize-corner { width: 16px; height: 16px; margin: -3px 0 0 -3px; border-radius: 8px; touch-action: none; }
+.fn-page .fn-editor .fn-resize-corner::before { inset: -14px; }
+.fn-page .fn-editor :is(.fn-pic, .fn-card, .fn-missing, .fn-media) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.fn-lifted { opacity: 0.45; }
+.fn-holding, .fn-holding * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none; }
+.fn-drop { position: fixed; z-index: 60; pointer-events: none; border-radius: 2px; background: var(--interactive-accent, #2f80ed); }
+.fn-page .fn-table-bar .fn-palette { grid-template-columns: repeat(4, 44px); gap: 8px; }
+.fn-page .fn-table-bar .fn-palette button.fn-sw { width: 44px; height: 44px; }
+.fn-page .fn-table-bar > :not(.fn-ctx) { display: none; }
+.fn-page .fn-table-bar .fn-ctx button { min-height: 44px; }
+.fn-pview { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.92); touch-action: none; overflow: hidden; }
+.fn-pview img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; user-select: none; -webkit-user-select: none; }
+.fn-pview-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border: none; border-radius: 22px; background: rgba(0,0,0,0.5); color: #fff; font-size: 18px; box-shadow: none; }
+`;
+
+function ensurePageStyles(doc: Document): void {
+  let el = doc.getElementById(STYLE_ID);
+  if (!el) {
+    el = doc.createElement('style');
+    el.id = STYLE_ID;
+    doc.head.appendChild(el);
+  }
+  if (el.textContent !== PAGE_CSS) el.textContent = PAGE_CSS;
+}
+
+export class NotePage {
+  private sheet: HTMLElement | null = null;
+  private label!: HTMLElement;
+  private body!: HTMLElement;
+  private prevBtn!: HTMLButtonElement;
+  private nextBtn!: HTMLButtonElement;
+  private noteId: string | null = null;
+  private shown = '';
+  private mode: PageMode = 'half';
+  private viewer: PictureViewer;
+  private off: (() => void) | null = null;
+  /** The handle is being pulled: a redraw must not put the sheet back to its size under the finger. */
+  private pulling = false;
+  /** While typing: the editor, its format bar, the text it opened with, and the size to go back to. */
+  private typer: { editor: NoteEditor; bar: FormatBar; initial: string; before: PageMode; off: () => void } | null = null;
+
+  constructor(private readonly host: NotePageHost) {
+    this.viewer = new PictureViewer(host.contentEl);
+  }
+
+  get isOpen(): boolean { return this.sheet !== null; }
+  /** The note the page shows, or null when it is closed. */
+  get id(): string | null { return this.noteId; }
+  get size(): PageMode { return this.mode; }
+  /** Is the note being typed in? */
+  get isTyping(): boolean { return this.typer !== null; }
+  /** How many px of the bottom of the view the sheet covers (0 when it is closed). */
+  get cover(): number { return this.sheet ? this.sheet.offsetHeight || sheetHeight(this.mode, this.host.contentEl.clientHeight) : 0; }
+
+  /** Opens the page on note [id] (a half sheet), or shows [id] if it is open already. */
+  open(id: string): void {
+    if (this.sheet) { this.showNote(id); return; }
+    const doc = this.host.contentEl.ownerDocument;
+    ensureNoteStyles(doc);
+    ensurePageStyles(doc);
+    const sheet = doc.createElement('div');
+    sheet.className = 'fn-page';
+    sheet.setAttribute('data-note-page', '1');
+    const top = doc.createElement('div');
+    top.className = 'fn-page-top';
+    const grab = doc.createElement('div');
+    grab.className = 'fn-page-grab';
+    const bar = doc.createElement('div');
+    bar.className = 'fn-page-bar';
+    const back = this.button(doc, '←', 'Close', () => this.close());
+    back.classList.add('fn-page-back');
+    this.label = doc.createElement('div');
+    this.label.className = 'fn-page-label';
+    // While typing: ↶ undoes the last change, ✓ is done (back to reading).
+    const undo = this.button(doc, '↶', 'Undo typing', () => { this.typer?.editor.command('Mod-z'); this.typer?.editor.view.focus(); });
+    undo.classList.add('fn-page-undo');
+    undo.addEventListener('mousedown', (e) => e.preventDefault()); // the keyboard stays up
+    const done = this.button(doc, '✓', 'Done', () => this.stopTyping(true));
+    done.classList.add('fn-page-done');
+    const x = this.button(doc, '✕', 'Close', () => this.close());
+    x.classList.add('fn-page-x');
+    bar.append(back, this.label, undo, done, x);
+    top.append(grab, bar);
+    this.body = doc.createElement('div');
+    this.body.className = 'fn-page-body';
+    const nav = doc.createElement('div');
+    nav.className = 'fn-page-nav';
+    this.prevBtn = this.button(doc, '', 'Previous note', () => this.step(-1));
+    this.nextBtn = this.button(doc, '', 'Next note', () => this.step(1));
+    nav.append(this.prevBtn, this.nextBtn);
+    sheet.append(top, this.body, nav);
+    this.pull(top, sheet);
+    this.press(sheet);
+    // Nothing on the map under it hears what is done on the page.
+    for (const t of ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'mousedown', 'mouseup', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'click', 'dblclick', 'wheel', 'keydown', 'keyup', 'contextmenu']) {
+      sheet.addEventListener(t, (e) => e.stopPropagation());
+    }
+    const esc = (e: KeyboardEvent): void => {
+      // Not when the key is for a window or menu over the page, the link box, or the picture viewer.
+      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox')) return;
+      e.stopPropagation();
+      e.preventDefault();
+      // Typing: Escape first closes the table's menu, then ends the typing (keeping it); reading, it closes the page.
+      if (this.typer) { if (!this.typer.editor.tableBar.close()) this.stopTyping(true); }
+      else this.close();
+    };
+    doc.addEventListener('keydown', esc, true);
+    // The phone's keyboard shrinks the view (Obsidian), so the page follows the view's size, and the caret stays in sight.
+    const ro = new ResizeObserver(() => {
+      if (this.pulling || !this.sheet) return;
+      this.applyMode();
+      const ed = this.typer?.editor;
+      if (ed) ed.view.dispatch(ed.view.state.tr.scrollIntoView());
+    });
+    ro.observe(this.host.contentEl);
+    // Switching to another app may end Obsidian without a word: what is typed is kept first.
+    const away = (): void => { if (doc.visibilityState === 'hidden') this.keepTyped(); };
+    doc.addEventListener('visibilitychange', away);
+    const resized = (): void => this.measureRoom();
+    doc.defaultView?.addEventListener('resize', resized);
+    this.off = () => {
+      doc.defaultView?.removeEventListener('resize', resized);
+      doc.removeEventListener('keydown', esc, true);
+      doc.removeEventListener('visibilitychange', away);
+      ro.disconnect();
+    };
+    this.host.contentEl.appendChild(sheet);
+    this.sheet = sheet;
+    this.noteId = id;
+    this.mode = 'half';
+    this.shown = '';
+    this.sync();
+    this.host.layoutChanged();
+  }
+
+  close(): void {
+    if (!this.sheet) return;
+    this.stopTyping(true);
+    if (!this.sheet) return; // the note was emptied and went away: that closed the page already
+    this.viewer.close();
+    this.off?.();
+    this.off = null;
+    this.sheet.remove();
+    this.sheet = null;
+    this.noteId = null;
+    this.shown = '';
+    this.host.layoutChanged();
+  }
+
+  /** Shows note [id] in the open page (a note tapped on the map, a link, ‹ ›). */
+  showNote(id: string): void {
+    if (!this.sheet || id === this.noteId) return;
+    this.stopTyping(true);
+    if (!this.sheet) return;
+    this.noteId = id;
+    this.shown = '';
+    this.body.scrollTop = 0;
+    this.sync();
+    this.host.layoutChanged();
+  }
+
+  /** Makes the page what the file says now: the note's text (after a tick, an undo, an edit elsewhere), its place in the order, the size. */
+  sync(): void {
+    const sheet = this.sheet, id = this.noteId;
+    if (!sheet || id === null) return;
+    const text = this.host.text(id);
+    if (text === null) { this.stopTyping(false); this.close(); return; } // the note is gone (an undo, another file)
+    const key = `${text}\u0000${pictureKey(text, this.host.pictures)}`;
+    if (!this.typer && key !== this.shown) { // while typing the editor is what shows
+      const doc = sheet.ownerDocument;
+      this.shown = key;
+      const keep = this.body.scrollTop;
+      const tree = toDom(noteTree(text, this.host.pictures), doc) as HTMLElement;
+      tree.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
+      this.body.replaceChildren(tree);
+      this.body.scrollTop = keep;
+    }
+    this.label.textContent = pageLabel(this.host.filePath());
+    const { prev, next } = neighbours(this.host.order(), id);
+    this.fill(this.prevBtn, prev, '‹ ');
+    this.fill(this.nextBtn, next, ' ›');
+    sheet.setAttribute('data-note-id', id);
+    if (!this.pulling) this.applyMode();
+  }
+
+  private fill(btn: HTMLButtonElement, id: string | null, mark: string): void {
+    btn.disabled = id === null;
+    btn.dataset.target = id ?? '';
+    const t = id === null ? '' : this.host.title(id);
+    btn.textContent = mark.startsWith('‹') ? `${mark}${t}` : `${t}${mark}`;
+  }
+
+  private step(by: -1 | 1): void {
+    const id = this.noteId;
+    if (id === null) return;
+    const { prev, next } = neighbours(this.host.order(), id);
+    const to = by < 0 ? prev : next;
+    if (to !== null) this.host.show(to);
+  }
+
+  private setMode(mode: PageMode): void {
+    this.mode = mode;
+    this.applyMode();
+    this.host.layoutChanged();
+  }
+
+  private applyMode(): void {
+    const sheet = this.sheet;
+    if (!sheet) return;
+    sheet.style.height = `${sheetHeight(this.mode, this.host.contentEl.clientHeight)}px`;
+    sheet.classList.toggle('fn-full', this.mode === 'full');
+    sheet.setAttribute('data-size', this.mode);
+    (sheet.querySelector('.fn-page-back') as HTMLElement).style.display = this.mode === 'full' ? '' : 'none';
+    this.measureRoom();
+  }
+
+  /**
+   * Obsidian's bottom bar floats over the view's last rows (about 80 px on a phone with gesture bar): the page pads
+   * its bottom by what it measures there, so the format bar and the last line stay clear of it. No bar: the default.
+   */
+  private measureRoom(): void {
+    const sheet = this.sheet;
+    if (!sheet) return;
+    const nav = sheet.ownerDocument.querySelector<HTMLElement>('.mobile-navbar');
+    if (!nav) { sheet.style.removeProperty('--fn-room'); return; }
+    const cs = getComputedStyle(nav);
+    const shown = cs.display !== 'none' && cs.visibility !== 'hidden' ? nav.getBoundingClientRect() : null;
+    const room = barRoom(this.host.contentEl.getBoundingClientRect().bottom, shown);
+    sheet.style.setProperty('--fn-room', `${room + 4}px`);
+  }
+
+  // ------------------------------------------------------------------ typing (P2)
+
+  /**
+   * Starts typing in the note shown: the page becomes the whole view, the caret goes where the text was tapped
+   * ([at], screen coordinates), else at the end.
+   */
+  startTyping(at?: { clientX: number; clientY: number }, touch = false): void {
+    const sheet = this.sheet, id = this.noteId;
+    if (!sheet || id === null || this.typer) return;
+    const initial = this.host.text(id);
+    if (initial === null) return;
+    const doc = sheet.ownerDocument;
+    // Where the tap was, in the text: the same spot once the page is the whole view.
+    const b0 = this.body.getBoundingClientRect();
+    const spot = at ? { x: at.clientX - b0.left, y: at.clientY - b0.top } : null;
+    const scroll = this.body.scrollTop;
+    const editor = new NoteEditor(doc, initial, {
+      changed: () => undefined, // nothing on the map follows the typing: the page covers it
+      moved: () => this.typer?.bar.update(),
+      openLink: (href) => { this.stopTyping(true); this.host.openLink(href, id); }, // Ctrl+click (a real keyboard)
+      links: this.host.links?.(),
+      ownFile: () => this.host.ownFile(),
+      left: () => undefined, // typing ends with ✓, ←, ✕ or Escape, not when the focus wanders (a menu, the keyboard hidden)
+      escape: () => this.stopTyping(true),
+      pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files) : undefined,
+      touch: { linkScreen: () => sheet }, // a long press lifts a picture or opens a cell's menu; the link box fills the page
+    }, this.host.pictures);
+    const bar = new FormatBar(editor.view, {
+      link: () => editor.openLinkBox(),
+      attach: this.host.pastePictures ? (kind) => {
+        const add = this.host.pastePictures!;
+        // What is chosen is saved as attachments and their lines go in at the caret, as a pasted screenshot does.
+        void pickFiles(doc, kind).then((files) => (files.length > 0 ? add(files) : [])).then((lines) => {
+          // The page may have closed while the files were saved: they are in the attachment folder, the note is not where the line goes.
+          if (lines.length === 0) return;
+          if (this.typer?.editor !== editor) { this.host.notice('The page closed before the files were added to the note. They are saved in the attachment folder.'); return; }
+          editor.insertLines(lines.join('\n'));
+          editor.focus();
+        }).catch((e) => this.host.notice(`Could not add files: ${e instanceof Error ? e.message : String(e)}`));
+      } : undefined,
+      table: () => {
+        const v = editor.view;
+        if (!inCell(v.state)) { insertTable(v.state, v.dispatch); return; }
+        const c = v.coordsAtPos(v.state.selection.head);
+        editor.tableBar.openContext(c.left, c.bottom);
+      },
+    });
+    // The editor sits in a holder that scrolls with the text, so the link box lines up with the caret.
+    const holder = doc.createElement('div');
+    holder.className = 'fn-page-typer';
+    holder.appendChild(editor.dom);
+    this.body.replaceChildren(holder);
+    sheet.insertBefore(bar.dom, sheet.querySelector('.fn-page-nav'));
+    // The table menu (▦, or a long press in a cell) opens over the page.
+    editor.tableBar.place(sheet, 0, 0);
+    // A real keyboard: no soft keyboard pops up; a finger on the text (this tap too) brings it back.
+    const dom = editor.view.dom as HTMLElement;
+    if (touch) this.host.hardwareKeyboard = false;
+    if (this.host.hardwareKeyboard) dom.inputMode = 'none';
+    const finger = (e: PointerEvent): void => {
+      if (e.pointerType !== 'touch') return;
+      this.host.hardwareKeyboard = false;
+      dom.inputMode = '';
+    };
+    const key = (e: KeyboardEvent): void => { if (e.code && e.key !== 'Enter' && e.key !== 'Backspace' && !e.isComposing) this.host.hardwareKeyboard = true; };
+    dom.addEventListener('pointerdown', finger);
+    dom.addEventListener('keydown', key);
+    // Obsidian's keyboard events: the format bar sits on the keyboard while it is up, above the app's bar otherwise.
+    const win = doc.defaultView;
+    const kb = (open: boolean) => (): void => {
+      sheet.classList.toggle('fn-kb', open);
+      // The bar comes back a moment after the keyboard goes: measure again then.
+      if (!open) for (const ms of [0, 150, 400]) win?.setTimeout(() => this.measureRoom(), ms);
+    };
+    const show = kb(true), hide = kb(false);
+    win?.addEventListener('keyboardDidShow', show);
+    win?.addEventListener('keyboardDidHide', hide);
+    this.typer = {
+      editor, bar, initial, before: this.mode,
+      off: () => {
+        dom.removeEventListener('pointerdown', finger);
+        dom.removeEventListener('keydown', key);
+        win?.removeEventListener('keyboardDidShow', show);
+        win?.removeEventListener('keyboardDidHide', hide);
+      },
+    };
+    sheet.classList.add('fn-typing');
+    this.mode = 'full';
+    this.applyMode();
+    this.body.scrollTop = scroll;
+    const b1 = this.body.getBoundingClientRect();
+    editor.focus(spot ? { clientX: b1.left + spot.x, clientY: b1.top + spot.y } : undefined);
+    editor.view.dispatch(editor.view.state.tr.scrollIntoView());
+    this.host.typing(id, editor, (save) => this.stopTyping(save));
+    this.host.layoutChanged();
+  }
+
+  /** Ends the typing: [save] keeps the text (the view writes it); the page shows the note again, at the size it had. */
+  stopTyping(save: boolean): void {
+    const t = this.typer, id = this.noteId;
+    if (!t || !this.sheet) return;
+    this.typer = null;
+    const text = t.editor.text;
+    const doc = this.sheet.ownerDocument;
+    const hadFocus = t.editor.dom.contains(doc.activeElement);
+    t.off();
+    t.bar.dom.remove();
+    t.editor.destroy();
+    this.sheet.classList.remove('fn-typing', 'fn-kb');
+    this.mode = t.before;
+    this.shown = '';
+    // The map gets the keys back (a real keyboard's shortcuts); a phone's soft keyboard goes down with the editor.
+    if (hadFocus || doc.activeElement === doc.body) this.host.contentEl.focus({ preventScroll: true });
+    this.host.typing(id ?? '', null, null);
+    // The view writes the text and redraws once, with it (may empty the note away, which closes the page).
+    if (id !== null) this.host.typed(id, text, t.initial, save);
+    if (!this.sheet) return;
+    this.sync();
+    this.host.layoutChanged();
+  }
+
+  /** The app goes to the background while typing: the text so far is written (typing goes on). An empty note waits for ✓. */
+  private keepTyped(): void {
+    const t = this.typer, id = this.noteId;
+    if (!t || id === null) return;
+    const text = t.editor.text;
+    if (text === t.initial || text.trim() === '') return;
+    const before = t.initial;
+    t.initial = text; // ✓ later writes only what changes after this
+    this.host.typed(id, text, before, true);
+  }
+
+  private button(doc: Document, text: string, label: string, run: () => void): HTMLButtonElement {
+    const b = doc.createElement('button');
+    b.type = 'button';
+    b.className = 'fn-page-btn';
+    b.textContent = text;
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', run);
+    return b;
+  }
+
+  /** The handle and the top row pull the sheet (up: all of the view; down: half, then closed). The text below never does. */
+  private pull(top: HTMLElement, sheet: HTMLElement): void {
+    let drag: { id: number; y0: number; dy: number; h0: number } | null = null;
+    top.addEventListener('pointerdown', (e) => {
+      if (this.typer || (e.target as HTMLElement).closest('button')) return; // typing: the page stays the whole view
+      top.setPointerCapture?.(e.pointerId);
+      drag = { id: e.pointerId, y0: e.clientY, dy: 0, h0: sheet.offsetHeight };
+      this.pulling = true;
+    });
+    top.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.dy = e.clientY - drag.y0;
+      const H = this.host.contentEl.clientHeight;
+      sheet.style.height = `${Math.min(H, Math.max(PAGE.least, drag.h0 - drag.dy))}px`;
+    });
+    const end = (e: PointerEvent): void => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const { dy } = drag;
+      drag = null;
+      this.pulling = false;
+      if (e.type === 'pointercancel') { this.applyMode(); return; }
+      if (Math.abs(dy) < PAGE.tap) { this.setMode(this.mode === 'half' ? 'full' : 'half'); return; }
+      const to = snapAfterDrag(this.mode, dy, this.host.contentEl.clientHeight);
+      if (to === 'closed') this.close();
+      else this.setMode(to);
+    };
+    top.addEventListener('pointerup', end);
+    top.addEventListener('pointercancel', end);
+  }
+
+  /** Taps in the text: a tick box, a link, a picture, a card; anywhere else, typing. */
+  private press(sheet: HTMLElement): void {
+    // Only a press that began in the page types: the tap that opened it ends with a click that may land on the text.
+    let down = false, touch = false;
+    sheet.addEventListener('pointerdown', (e) => { down = this.body.contains(e.target as Node); touch = e.pointerType === 'touch'; });
+    // While typing, a press on the page around the text (its margins, the header, a phone's mouse events that follow
+    // the double tap that made the note) leaves the focus in the note, so the keyboard stays up.
+    sheet.addEventListener('mousedown', (e) => {
+      const t = e.target as HTMLElement;
+      if (this.typer && !this.typer.editor.dom.contains(t) && !t.closest('input, textarea, select, .fn-linkbox')) e.preventDefault();
+    });
+    sheet.addEventListener('click', (e) => {
+      const began = down;
+      down = false;
+      const id = this.noteId;
+      const t = e.target as HTMLElement;
+      if (id === null || this.typer || !this.body.contains(t)) return; // typing: the editor has its own presses
+      const box = t.closest('.fn-box');
+      if (box) {
+        const n = [...this.body.querySelectorAll('.fn-box')].indexOf(box);
+        if (n >= 0 && n < taskCount(this.host.text(id) ?? '')) this.host.toggleTask(id, n);
+        return;
+      }
+      const link = t.closest('a[data-href]');
+      if (link) { e.preventDefault(); this.host.openLink(link.getAttribute('data-href') ?? '', id); return; }
+      const card = t.closest('.fn-media[data-play]');
+      if (card) { this.play(card as HTMLElement); return; }
+      const img = t.closest('img.fn-img') as HTMLImageElement | null;
+      if (img) { this.viewer.open(img.src, img.alt); return; }
+      // Anywhere else in the text (or the space below it): type there.
+      if (!began || t.closest('video, audio, .fn-media')) return;
+      this.startTyping({ clientX: e.clientX, clientY: e.clientY }, touch);
+    });
+  }
+
+  /** A video or audio card plays where it is, in the page. */
+  private play(card: HTMLElement): void {
+    const target = card.getAttribute('data-play') ?? '';
+    const kind = playKind(target);
+    const src = this.host.pictures.url(target);
+    if (!kind || !src) return;
+    const doc = card.ownerDocument;
+    const media = doc.createElement(kind);
+    media.className = 'fn-pgmedia';
+    media.setAttribute('data-player', kind);
+    media.controls = true;
+    media.autoplay = true;
+    media.preload = 'metadata';
+    if (media instanceof HTMLVideoElement) media.playsInline = true;
+    media.src = src;
+    card.replaceWith(media);
+    void media.play?.().catch(() => undefined); // refused without a recent press in some webviews: the controls are there
+  }
+}

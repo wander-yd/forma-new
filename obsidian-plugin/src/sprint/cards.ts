@@ -1,0 +1,221 @@
+// What a Sprint shows, without any view: the cards of a Sprint (the Nodes pinned to it), the cards that can
+// be added to it, and the filter that finds them. A card is a Node; its status is the one the boards show (rolledStatus),
+// so dragging a card to another column is the same edit as on a board. Sprint is its own module: this reads the tree and
+// writes nothing.
+
+import { type RawTopic, type RawSheet, attached, detachedOf } from '../xmind';
+import { isNoteAt, noteText } from '../note';
+import { plainTitle } from '../note/wikilink';
+import { type Status, TASK_KEY, isLeafTask, isReference, progressOf, rolledStatus, taskOf } from '../board/model';
+import { type Priority, priorityOf } from '../board/priority';
+import { type Sprint, openSprints, pinMap, sprintOf } from './model';
+import { isSprintBox } from '../sprintboxkey';
+import { type KeptLine, keptOf } from '../note/keep';
+
+export interface SprintCard {
+  topic: RawTopic;
+  /** The Node's own text, first line: a note box shows its first line. */
+  title: string;
+  /** The Nodes above it, from the main branch down, joined with ›: where this card lives. '' for a floating Node. */
+  path: string;
+  /** Index of its main branch (the colour bar), or -1 for a floating Node. */
+  area: number;
+  /** The id of its main branch (what the area filter compares), or null. */
+  areaId: string | null;
+  priority: Priority;
+  status: Status;
+  /** Done of its child tasks, for a Node that has some. */
+  progress: { done: number; total: number } | null;
+  /** How many times it was carried to the next Sprint (set when a Sprint ends, S3). */
+  carried: number;
+  /**
+   * Set for a card that is folded into a note ("Back to note"): `topic` is then a stand-in made from the record the note
+   * keeps (id, title, task fields), not a Node of the tree, and this is that record. Ending a Sprint writes back to it.
+   */
+  folded?: KeptLine;
+}
+
+export type SprintColumns = Record<Status, SprintCard[]>;
+
+/** The Nodes a walk of the tree visits, in map order, each with the Nodes above it (the central Node left out). */
+interface Visit { topic: RawTopic; above: RawTopic[]; order: number }
+
+/** Every Node under the central Node, main branches first, floating ones after; Reference material and what is under it, and Sprint boxes, left out. */
+function visits(root: RawTopic): Visit[] {
+  const out: Visit[] = [];
+  const walk = (t: RawTopic, above: RawTopic[]): void => {
+    if (isReference(t) || isSprintBox(t)) return;
+    out.push({ topic: t, above, order: out.length });
+    for (const c of attached(t)) walk(c, [...above, t]);
+  };
+  for (const c of attached(root)) walk(c, []);
+  for (const f of detachedOf(root)) walk(f, []);
+  return out;
+}
+
+/** The records of a note's formaKeep that are pinned to Sprint [id], as cards: the note is their path, their stand-in Node holds what the record kept. */
+function foldedCards(root: RawTopic, v: Visit, id: string): SprintCard[] {
+  const lines = keptOf(v.topic)?.lines;
+  if (!lines) return [];
+  const out: SprintCard[] = [];
+  for (const line of lines) {
+    // The note's own line is the note itself; a Reference record makes no card.
+    if (line.id === v.topic.id || line.task?.sprint !== id || line.task.kind === 'reference') continue;
+    const stand: RawTopic = { id: line.id, title: line.title ?? '', [TASK_KEY]: JSON.parse(JSON.stringify(line.task)) };
+    const card = cardOf(root, { topic: stand, above: [...v.above, v.topic], order: v.order });
+    card.folded = line;
+    out.push(card);
+  }
+  return out;
+}
+
+const cardOf = (root: RawTopic, v: Visit): SprintCard => {
+  const area = v.above[0] ?? (attached(root).includes(v.topic) ? v.topic : null);
+  const t = v.topic;
+  return {
+    topic: t,
+    title: plainTitle(noteText(t).split('\n')[0]) || 'Untitled',
+    path: v.above.map((a) => plainTitle(a.title ?? '') || 'Untitled').join(' › '),
+    area: area ? attached(root).indexOf(area) : -1,
+    areaId: area && attached(root).includes(area) ? area.id : null,
+    priority: priorityOf(t),
+    status: rolledStatus(t),
+    progress: progressOf(t),
+    carried: typeof taskOf(t).carried === 'number' ? (taskOf(t).carried as number) : 0,
+  };
+};
+
+/** P1, P2, P3, then no priority; the order of the map inside each. */
+const byPriority = (a: { card: SprintCard; order: number }, b: { card: SprintCard; order: number }): number =>
+  (a.card.priority || 4) - (b.card.priority || 4) || a.order - b.order;
+
+/**
+ * The cards of Sprint [id]: the Nodes pinned to it, outermost only. A Node and its subtasks both pinned give one card
+ * (the Node's, with its Progress), so a subtask is not counted twice. A pin on Reference material or the central Node
+ * makes no card. Sorted by priority, then map order.
+ */
+function sprintVisits(sheet: RawSheet, id: string): { card: SprintCard; order: number }[] {
+  const root = sheet.rootTopic;
+  const out: { card: SprintCard; order: number }[] = [];
+  const covered = new Set<RawTopic>();
+  for (const v of visits(root)) {
+    const mine = sprintOf(v.topic) === id;
+    if (v.above.some((a) => covered.has(a) || sprintOf(a) === id)) {
+      if (mine) covered.add(v.topic);
+      continue;
+    }
+    if (mine) {
+      covered.add(v.topic);
+      out.push({ card: cardOf(root, v), order: v.order });
+      continue;
+    }
+    // A note this Node was folded into: what it keeps for Nodes pinned to this Sprint still counts, as cards.
+    for (const card of foldedCards(root, v, id)) out.push({ card, order: v.order });
+  }
+  return out.sort(byPriority);
+}
+
+/** The cards pinned to Sprint [id], open or ended (an ended Sprint's pins are its record), by priority then map order. */
+export function pinnedCards(sheet: RawSheet, id: string): SprintCard[] {
+  return sprintVisits(sheet, id).map((x) => x.card);
+}
+
+/** The cards of Sprint [id] by column. Only an open Sprint of this file has cards: an ended one is a record (S3) and an unknown id has none. */
+export function sprintColumns(sheet: RawSheet, id: string): SprintColumns {
+  const columns: SprintColumns = { backlog: [], wip: [], done: [] };
+  if (!openSprints(sheet).some((s) => s.id === id)) return columns;
+  for (const { card } of sprintVisits(sheet, id)) columns[card.status].push(card);
+  return columns;
+}
+
+/** One row of a Sprint box with rows by area: a main branch (areaId null: the floating Nodes) and its cards by column. */
+export interface SprintRow { areaId: string | null; title: string; area: number; columns: SprintColumns }
+
+/**
+ * The cards of Sprint [id] by main branch, in map order, then the floating Nodes' cards in a last row ("Other"). A
+ * branch with no card has no row. The cards are those of sprintColumns, so the two views always agree.
+ */
+export function sprintRows(sheet: RawSheet, id: string): SprintRow[] {
+  const root = sheet.rootTopic;
+  const rows = new Map<string | null, SprintRow>();
+  if (!openSprints(sheet).some((s) => s.id === id)) return [];
+  for (const { card } of sprintVisits(sheet, id)) {
+    let row = rows.get(card.areaId);
+    if (!row) {
+      const area = card.areaId ? attached(root).find((a) => a.id === card.areaId) : undefined;
+      row = { areaId: card.areaId, title: area ? area.title || 'Untitled' : 'Other', area: card.area, columns: { backlog: [], wip: [], done: [] } };
+      rows.set(card.areaId, row);
+    }
+    row.columns[card.status].push(card);
+  }
+  return [...rows.values()].sort((a, b) => (a.areaId === null ? 1 : 0) - (b.areaId === null ? 1 : 0) || a.area - b.area);
+}
+
+/** "3 of 7 done": the cards of Sprint [id] that show Done, and all of them. */
+export function sprintTally(sheet: RawSheet, id: string): { done: number; total: number } {
+  const c = sprintColumns(sheet, id);
+  return { done: c.done.length, total: c.backlog.length + c.wip.length + c.done.length };
+}
+
+// ------------------------------------------------------------------ finding cards to add
+
+/** What the filter bar says. [priorities] empty means any (and none); [area] is a main branch's id, null for all areas. */
+export interface CandidateFilter { priorities: Priority[]; area: string | null; notDone: boolean }
+
+export const NO_FILTER: CandidateFilter = { priorities: [], area: null, notDone: true };
+
+/** The main branches (Reference left out), for the area picker. */
+export function areaChoices(sheet: RawSheet): { id: string; title: string }[] {
+  return attached(sheet.rootTopic).filter((a) => !isReference(a)).map((a) => ({ id: a.id, title: a.title || 'Untitled' }));
+}
+
+/** [filter] with priority [p] turned on or off. */
+export function toggledPriority(filter: CandidateFilter, p: Priority): CandidateFilter {
+  const has = filter.priorities.includes(p);
+  return { ...filter, priorities: has ? filter.priorities.filter((x) => x !== p) : [...filter.priorities, p] };
+}
+
+/** [filter] for this file: an area that is not a main branch any more (deleted, or Reference) means all areas. */
+export function usableFilter(sheet: RawSheet, filter: CandidateFilter): CandidateFilter {
+  return filter.area !== null && !areaChoices(sheet).some((a) => a.id === filter.area) ? { ...filter, area: null } : filter;
+}
+
+/**
+ * The cards that can be added to Sprint [id], found with [filter]: tasks (Nodes with no subtasks) and any Node that has a
+ * priority, so a branch worth a Sprint of its own can be found by its P1. Not the central Node, a note box (add it from its
+ * menu), Reference material, nor anything under it. Not a Node already pinned to an open Sprint (move it from its menu),
+ * nor one under a Node pinned to [id]: that Node's card holds it. Sorted by priority, then map order.
+ */
+export function candidates(sheet: RawSheet, id: string, filter: CandidateFilter): SprintCard[] {
+  const root = sheet.rootTopic;
+  const pinned = pinMap(sheet);
+  const out: { card: SprintCard; order: number }[] = [];
+  for (const v of visits(root)) {
+    const t = v.topic;
+    if (pinned.has(t.id) || isNoteAt(root, t.id)) continue;
+    if (v.above.some((a) => sprintOf(a) === id)) continue;
+    if (!isLeafTask(t) && !priorityOf(t)) continue;
+    const card = cardOf(root, v);
+    if (filter.notDone && card.status === 'done') continue;
+    if (filter.priorities.length && !filter.priorities.includes(card.priority)) continue;
+    if (filter.area !== null && card.areaId !== filter.area) continue;
+    out.push({ card, order: v.order });
+  }
+  return out.sort(byPriority).map((x) => x.card);
+}
+
+// ------------------------------------------------------------------ the header
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "Mon 14 – Sun 20 Dec": the Sprint's days. The month is said once when both ends share it, and the year only across years. */
+export function rangeText(s: Pick<Sprint, 'start' | 'end'>): string {
+  const [a, b] = [s.start, s.end].map((d) => {
+    const [y, m, day] = d.split('-').map(Number);
+    return { y, m: m - 1, day, dow: DAYS[new Date(Date.UTC(y, m - 1, day)).getUTCDay()] };
+  });
+  const sameYear = a.y === b.y;
+  const first = `${a.dow} ${a.day}${a.m === b.m && sameYear ? '' : ` ${MONTHS[a.m]}`}${sameYear ? '' : ` ${a.y}`}`;
+  return `${first} – ${b.dow} ${b.day} ${MONTHS[b.m]}${sameYear ? '' : ` ${b.y}`}`;
+}

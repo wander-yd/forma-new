@@ -1,0 +1,393 @@
+// Drawing the map (src/space/render.ts) and measuring what is drawn (src/space/measure.ts) with a stand-in page: the
+// order things are drawn in, what each Node gets, the typed text that is laid out without touching the file, the first
+// fit, and the rules of the module. The note itself (formatted text, the editor) needs a real page: smoke/map.mjs
+// covers it. Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Box } from '../layout';
+import { textToNote } from '../note';
+import { findTopic, type XmindDoc } from '../xmind';
+import { ViewHost } from '../viewhost';
+import { CornerPins } from './pins';
+import { Measuring, type MeasureSurface } from './measure';
+import { MapRender, type RenderSurface } from './render';
+import { NoteBoxes, type NoteBoxSurface, type NoteLook } from './objects/notes';
+import type { SpaceObject } from './objects/object';
+import { SpaceObjects } from './objects/registry';
+import { Viewport } from './viewport';
+import { font } from './font';
+
+// ---------------------------------------------------------------- a stand-in page: SVG elements that keep what was set
+class Node {
+  readonly attrs: Record<string, string> = {};
+  readonly children: Node[] = [];
+  readonly dataset: Record<string, string> = {};
+  readonly classes = new Set<string>();
+  textContent = '';
+  constructor(readonly tag: string) {}
+  setAttribute(k: string, v: string): void { this.attrs[k] = v; }
+  getAttribute(k: string): string | null { return this.attrs[k] ?? null; }
+  appendChild(c: Node): Node { this.children.push(c); return c; }
+  replaceChildren(): void { this.children.length = 0; }
+  get classList() { return { toggle: (c: string, on: boolean) => { if (on) this.classes.add(c); else this.classes.delete(c); } }; }
+}
+const page = { createElementNS: (_ns: string, tag: string) => new Node(tag) };
+
+// ---------------------------------------------------------------- measuring
+
+/** Every character 10 px wide. */
+const ctx = { font: '', measureText: (s: string) => ({ width: s.length * 10 }) } as unknown as CanvasRenderingContext2D;
+
+function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; text: string } | null = null) {
+  const sized: string[] = [];
+  const recorded: string[] = [];
+  const drawn = () => ({ w: 150, h: 40, lines: [] as string[] });
+  const surface: MeasureSurface = {
+    ctx,
+    notes: {
+      measure: drawn,
+      size: (text) => { sized.push(text); return { w: 200, h: 80 }; },
+      record: (reason) => { recorded.push(reason); },
+    },
+    preview: () => preview,
+    editor: () => null,
+    scale: () => 1,
+    ...over,
+  };
+  return { m: new Measuring(surface), sized, recorded };
+}
+
+{
+  const { m } = measuring();
+  const f = font(2);
+  assert.deepEqual(m.title('Hello', 2, undefined, 'x'), { w: 50 + 2 * f.padX, h: 1 * f.size * 1.3 + 2 * f.padY, lines: ['Hello'] }, 'a title is as wide as its text, plus its padding');
+  assert.equal(m.title('Hello', 2, 300, 'x').w, 300, 'a custom width is the width');
+  const long = m.title('word '.repeat(80), 2, 200, 'x');
+  assert.ok(long.lines!.length > 1 && long.h > 2 * font(2).size, 'a custom width wraps the title');
+  assert.ok(m.title('A', 0, undefined, 'x').w >= 2 * font(0).padX, 'the central Node has its own padding');
+}
+
+// The title being typed counts a space just typed, a saved title does not.
+{
+  const typing = measuring({}, { id: 'a', text: 'Hi ' });
+  const typed = typing.m.title('Hi ', 2, undefined, 'a').w;
+  const saved = measuring().m.title('Hi ', 2, undefined, 'a').w;
+  assert.ok(typed > saved, `a typed space shows at once (${typed} > ${saved})`);
+}
+
+// A table written in a title is measured like a note; the title being edited is a plain text box.
+{
+  const table = 'a | b\n- | -\n1 | 2';
+  const { m, sized } = measuring();
+  const r = m.title(table, 2, undefined, 'x');
+  assert.deepEqual([r.w, r.h, r.lines, r.tableTitle], [200, 80, [], true]);
+  assert.deepEqual(sized, [table]);
+  const editing = measuring({}, { id: 'x', text: table });
+  assert.equal(editing.m.title(table, 2, undefined, 'x').tableTitle, undefined, 'while it is typed in, it is plain text');
+  assert.equal(editing.sized.length, 0);
+}
+
+// A title with bold, italic, a link or a check box is measured by the words it shows (no symbols), in pieces with
+// their own weight; the title being typed in is plain text.
+{
+  const { m } = measuring();
+  const f = font(2);
+  const r = m.title('**Buy** milk', 2, undefined, 'x');
+  assert.deepEqual(r.lines, ['Buy milk'], 'the lines are the words, without the symbols');
+  assert.equal(r.w, 80 + 2 * f.padX, 'as wide as the words it shows');
+  assert.deepEqual(r.spans, [[
+    { text: 'Buy', marks: ['bold'], x: 0, w: 30 },
+    { text: 'milk', x: 40, w: 40 },
+  ]], 'each piece starts where the one before it ends; spaces are not drawn, they only move the next piece');
+  const plain = m.title('Hello', 2, undefined, 'x');
+  assert.equal(plain.spans, undefined, 'a title with nothing to draw is as before');
+  const wrapped = m.title('**bold** word and more words here', 2, 120, 'x');
+  assert.ok(wrapped.lines!.length > 1 && wrapped.spans!.length === wrapped.lines!.length, 'a long title wraps, each line with its pieces');
+  assert.deepEqual(wrapped.spans![0][0].marks, ['bold']);
+  const done = m.title('milk', 2, undefined, 'x', 'done');
+  assert.deepEqual(done.lines, ['☑ milk'], 'a done item shows a ticked box');
+  assert.deepEqual(m.title('milk', 2, undefined, 'x', 'open').lines, ['☐ milk']);
+  const editing = measuring({}, { id: 'x', text: '**Buy** milk' });
+  const typed = editing.m.title('**Buy** milk', 2, undefined, 'x');
+  assert.deepEqual([typed.lines, typed.spans], [['**Buy** milk'], undefined], 'the title being typed in is the text as typed');
+  assert.equal(editing.m.title('milk', 2, undefined, 'x', 'done').lines![0], 'milk', 'no check box while it is typed in');
+}
+
+// A line of formatted words never runs past the wrap: fixed-width `code` is wider than the rest and breaks by its own width.
+{
+  const wide = { font: '', measureText(s: string) { return { width: s.length * ((this as { font: string }).font.includes('monospace') ? 14 : 10) }; } } as unknown as CanvasRenderingContext2D;
+  const { m } = measuring({ ctx: wide });
+  const f = font(2);
+  const r = m.title('`aaaaaaaaaaaaaaaaaaaaaaaa` text', 2, 150, 'x');
+  assert.ok(r.lines!.length > 2, 'a long code word is cut into lines');
+  const ends = r.spans!.map((line) => Math.max(...line.map((sp) => sp.x + sp.w)));
+  assert.ok(ends.every((e) => e <= 150 - 2 * f.padX), `every line fits the wrap width (${ends})`);
+}
+
+// A note that is not the one typed in is measured as drawn; without an open editor the drawn size is all there is.
+{
+  const { m, recorded } = measuring({}, { id: 'n', text: 'typed' });
+  assert.deepEqual(m.typed('x', undefined, 'other'), { w: 150, h: 40, lines: [] });
+  assert.deepEqual(m.typed('x', undefined, 'n'), { w: 150, h: 40, lines: [] }, 'no editor open: the drawn size');
+  assert.equal(recorded.length, 0);
+}
+
+// ---------------------------------------------------------------- drawing
+
+interface Stand { render: MapRender; host: ViewHost; world: Node; viewport: Viewport; log: string[]; looks: Map<string, NoteLook>; doc: XmindDoc; set(over: Partial<RenderSurface>): void }
+
+/** [note]: what the note box is told of its surroundings; [panel]: one more kind of space object, asked first. */
+interface Extra { note?: Partial<NoteBoxSurface>; panel?: SpaceObject }
+
+function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: string; note?: boolean; anchor?: { x: number; y: number } } | null = null, extra: Extra = {}): Stand {
+  const log: string[] = [];
+  const looks = new Map<string, NoteLook>();
+  const note = textToNote('Note line\nsecond');
+  note.id = 'n';
+  note.position = { x: 100, y: 300 };
+  const doc: XmindDoc = {
+    entries: {},
+    sheets: [{ id: 'sheet', rootTopic: { id: 'root', title: 'Root', children: { attached: [
+      { id: 'a', title: 'A', children: { attached: [{ id: 'a1', title: 'A1' }] } },
+      { id: 'b', title: 'B' },
+    ], detached: [note] } } }],
+  };
+  const host = new ViewHost({ cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: () => ({ w: 120, h: 40, lines: [] }), notice: () => {} });
+  host.open(doc);
+  const world = new Node('g');
+  const viewport = new Viewport({ size: () => ({ w: 800, h: 600 }), apply: () => { log.push('apply'); } });
+  const m = measuring({}, preview);
+  const notes: RenderSurface['notes'] = {
+    prewarm: () => { log.push('prewarm'); },
+    draw: (b) => { log.push(`note ${b.id}`); return new Node('foreignObject') as unknown as SVGElement; },
+    sweep: (kept) => { log.push(`sweep ${[...kept].sort().join(',')}`); },
+  };
+  const surface: RenderSurface = {
+    host,
+    viewport,
+    measuring: m.m,
+    notes,
+    parts: {
+      statusBadge: (status) => new Node(`status-${status}`) as unknown as SVGGElement,
+      refBadge: () => new Node('ref') as unknown as SVGGElement,
+      priorityBadge: () => new Node('priority') as unknown as SVGGElement,
+      pinBadge: () => new Node('pin') as unknown as SVGGElement,
+    },
+    pins: new CornerPins(),
+    editing: () => ({ preview } as never),
+    page: page as unknown as Pick<Document, 'createElementNS'>,
+    world: () => world as unknown as SVGGElement,
+    viewRect: () => ({ width: 800, height: 600 }),
+    mobile: () => false,
+    pinned: () => null,
+    lookAgain: () => { log.push('lookAgain'); },
+    showView: () => { log.push('showView'); },
+    drawn: () => { log.push('drawn'); },
+    objects: new SpaceObjects([...(extra.panel ? [extra.panel] : []), new NoteBoxes({
+      drawNote: (_g, _r, b, look) => { looks.set(b.id, look); },
+      content: (b) => notes.draw(b),
+      editing: () => preview?.id,
+      selectedIds: () => host.selectedIds,
+      hovered: () => null,
+      gripShown: () => false,
+      mobile: () => surface.mobile(),
+      scale: () => viewport.scale,
+      pageTyping: () => false,
+      progress: () => null,
+      ...extra.note,
+    })]),
+    ...over,
+  };
+  return { render: new MapRender(surface), host, world, viewport, log, looks, doc, set: (o) => Object.assign(surface, o) };
+}
+
+// A first draw: lines first, then one group per box; the file is fitted; what follows a redraw is told once, last.
+{
+  const s = stand();
+  s.host.selectedIds = ['b'];
+  s.render.draw();
+  const kids = s.world.children.map((c) => c.tag);
+  const lines = kids.filter((t) => t === 'path').length;
+  assert.equal(lines, 3, 'a line to each of A, B and A1');
+  assert.deepEqual(kids.slice(0, lines), ['path', 'path', 'path'], 'the lines are drawn first, so boxes sit on top');
+  assert.deepEqual(kids.slice(lines), ['g', 'g', 'g', 'g', 'g'], 'a group for Root, A, B, A1 and the note');
+  assert.deepEqual(s.render.boxes.map((b) => b.id).sort(), ['a', 'a1', 'b', 'n', 'root']);
+  assert.equal(s.log[0], 'lookAgain');
+  assert.equal(s.log.filter((l) => l === 'drawn').length, 1);
+  assert.equal(s.log[s.log.length - 1], 'drawn', 'the redraw is reported last');
+  assert.ok(s.log.indexOf('showView') < s.log.indexOf('note n'), 'the notes are told what is on screen before they are drawn');
+  assert.ok(s.log.some((l) => l.startsWith('sweep ') && l.includes('n')), 'notes gone from the map are swept');
+  assert.ok(s.viewport.fitted, 'the first draw fits the map');
+
+  const group = (id: string) => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === id)!;
+  const rect = (id: string) => group(id).children[0];
+  assert.equal(rect('b').attrs.stroke, '#2f80ed', 'the selected Node has the selection outline');
+  assert.equal(rect('b').attrs['stroke-width'], '3');
+  assert.equal(rect('a').attrs.stroke, '#e05a47', 'the first main branch has the first colour');
+  assert.equal(rect('a').attrs.fill, '#e05a4722');
+  assert.equal(rect('b').attrs.rx, '6');
+  assert.equal(rect('root').attrs.rx, '10');
+  assert.equal(rect('root').attrs.fill, '#2b3a4e');
+  assert.equal(group('a').children.find((c) => c.tag === 'text')!.textContent, 'A');
+  assert.equal(group('a1').children.filter((c) => c.tag === 'path').length, 1, 'a sub-Node has its underline');
+  // The line from A to A1 takes A1's branch colour (A's).
+  const lineTo = (id: string) => s.world.children.find((c) => c.tag === 'path' && c.dataset.id === id)!;
+  assert.equal(lineTo('a1').attrs.stroke, '#e05a47');
+  assert.equal(lineTo('a').attrs['stroke-width'], '2.5');
+  assert.equal(lineTo('a1').attrs['stroke-width'], '1.5');
+  // The note went to the note box drawing, with its look.
+  const look = s.looks.get('n')!;
+  assert.deepEqual([look.selected, look.hovered, look.editing, look.mobile, look.handle], [false, false, false, false, false]);
+
+  // A second draw does not fit again, and replaces what was drawn.
+  const before = s.viewport.pan;
+  s.render.draw();
+  assert.deepEqual(s.viewport.pan, before);
+  assert.equal(s.world.children.length, kids.length);
+}
+
+// A formatted title is drawn in pieces: bold and italic by weight and style, strike and underline by decoration, a
+// highlight on a bar behind the words, a link in the accent colour.
+{
+  const s = stand();
+  const a = findTopic(s.doc.sheets[0].rootTopic, 'a')!;
+  a.title = '**Bold** *it* ==hi== ~~no~~ [go](http://x.y)';
+  s.render.draw();
+  const group = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!;
+  const texts = group.children.filter((c) => c.tag === 'text');
+  assert.deepEqual(texts.map((t) => t.textContent), ['Bold', 'it', 'hi', 'no', 'go'], 'one piece of text for each formatted piece');
+  const by = (w: string) => texts.find((t) => t.textContent === w)!;
+  assert.equal(by('Bold').attrs['font-weight'], '700');
+  assert.equal(by('it').attrs['font-style'], 'italic');
+  assert.equal(by('no').attrs['text-decoration'], 'line-through');
+  assert.equal(by('go').attrs['text-decoration'], 'underline');
+  assert.match(by('go').attrs.fill, /link/, 'a link has the link colour');
+  assert.equal(group.children.filter((c) => c.tag === 'rect').length, 2, 'the Node\'s outline and the highlight bar');
+  assert.ok(Number(by('it').attrs.x) > Number(by('Bold').attrs.x), 'the pieces follow each other');
+  assert.equal(new Set(texts.map((t) => t.attrs.y)).size, 1, 'on one baseline');
+  // A title with no formatting is one piece of text, as before.
+  const plain = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'b')!;
+  assert.deepEqual(plain.children.filter((c) => c.tag === 'text').map((t) => t.textContent), ['B']);
+}
+
+// What the note box is told about its surroundings.
+{
+  const s = stand({ mobile: () => true }, null, { note: { hovered: () => 'n', gripShown: () => true, progress: () => ({ done: 1, total: 3 }) } });
+  s.host.selectedIds = ['n'];
+  s.render.draw();
+  const look = s.looks.get('n')!;
+  assert.deepEqual([look.selected, look.hovered, look.grip, look.handle, look.mobile, look.progress], [true, true, true, true, true, { done: 1, total: 3 }]);
+  assert.equal(look.scale, s.viewport.scale);
+  // A phone typing in the page has no width handle.
+  const typing = stand({ mobile: () => true }, null, { note: { pageTyping: () => true } });
+  typing.host.selectedIds = ['n'];
+  typing.render.draw();
+  assert.equal(typing.looks.get('n')!.handle, false);
+}
+
+// The text being typed is laid out in place of the title, and the file keeps the old one.
+{
+  const plain = stand();
+  plain.render.draw();
+  const narrow = plain.render.boxes.find((b) => b.id === 'a')!.w;
+  const s = stand({}, { id: 'a', text: 'A much longer title typed' });
+  s.render.draw();
+  const typed = s.render.boxes.find((b) => b.id === 'a')!;
+  assert.ok(typed.w > narrow, 'the box grows with the typed text');
+  assert.equal(findTopic(s.doc.sheets[0].rootTopic, 'a')!.title, 'A', 'the file keeps the old title');
+  const group = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!;
+  assert.ok(!group.children.some((c) => c.tag === 'text'), 'the edited Node shows the editor\'s text, none of its own');
+}
+
+// A note being typed in keeps its top-left corner while it grows.
+{
+  const s = stand({}, { id: 'n', text: 'a note that grows\nand grows', note: true, anchor: { x: 11, y: 22 } });
+  s.render.draw();
+  const note = s.render.boxes.find((b) => b.id === 'n')!;
+  assert.deepEqual([note.x, note.y], [11, 22]);
+  assert.equal(s.looks.get('n')!.editing, true);
+  assert.equal(findTopic(s.doc.sheets[0].rootTopic, 'n')!.notes !== undefined, true, 'its text is put back as it was');
+  // A width drag pins its Node the same way.
+  const drag = stand({ pinned: () => ({ id: 'b', x: 5, y: 6 }) });
+  drag.render.draw();
+  const b = drag.render.boxes.find((x) => x.id === 'b')!;
+  assert.deepEqual([b.x, b.y], [5, 6]);
+}
+
+// A panel (an in-place board or a Sprint box) is drawn by the space object that measured it, inside the panel outline;
+// it gets no text, no underline and no fold button of its own.
+{
+  const drawn: string[] = [];
+  const panel = (draw: SpaceObject['draw']): SpaceObject => ({
+    kind: 'board', field: 'formaKanban', placement: 'in-place',
+    panels: () => ({ right: null, measure: (t) => (t.id === 'a' ? { w: 300, h: 200 } : undefined) }),
+    draws: (b) => !!b.panel && b.id === 'a',
+    draw,
+  });
+  const s = stand({}, null, { panel: panel((g, _rect, b) => { drawn.push(b.id); g.appendChild(new Node('panel-content') as unknown as SVGElement); }) });
+  s.host.selectedIds = ['a'];
+  s.render.draw();
+  assert.deepEqual(drawn, ['a']);
+  const group = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!;
+  assert.deepEqual(group.children.map((c) => c.tag), ['rect', 'panel-content'], 'the outline, then what the panel draws');
+  assert.deepEqual([group.children[0].attrs.rx, group.children[0].attrs.stroke, group.children[0].attrs['stroke-width']], ['10', '#568bde', '4'], 'selected panel outline');
+  assert.ok(!s.render.boxes.some((b) => b.id === 'a1'), 'what is inside a panel is not laid out as Nodes');
+  const other = stand({}, null, { panel: panel(() => {}) });
+  other.render.draw();
+  const outline = other.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!.children[0];
+  assert.deepEqual([outline.attrs.stroke, outline.attrs['stroke-width']], ['#e05a47', '2'], 'an unselected panel has its branch colour');
+  // A panel no kind draws stays an empty outline: never a Node's title or badges.
+  const lost = stand({}, null, { panel: { ...panel(() => {}), draws: () => false } });
+  lost.render.draw();
+  assert.deepEqual(lost.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!.children.map((c) => c.tag), ['rect']);
+}
+
+// A box whose parent is not in the layout (a file that is not as expected) is drawn without its line; the map is not blank.
+{
+  const s = stand();
+  // The parent A is missing from the boxes after the layout, as a damaged file or a hidden branch would leave it.
+  s.set({ pins: { apply: (boxes: Box[]) => { const i = boxes.findIndex((b) => b.id === 'a'); if (i >= 0) boxes.splice(i, 1); } } as unknown as CornerPins });
+  assert.doesNotThrow(() => s.render.draw(), 'drawing with a missing parent');
+  const ids = s.world.children.filter((c) => c.tag === 'g').map((c) => c.dataset.id).sort();
+  assert.deepEqual(ids, ['a1', 'b', 'n', 'root'], 'the other Nodes are still drawn');
+  assert.equal(s.world.children.filter((c) => c.tag === 'path' && c.dataset.id === 'a1').length, 0, 'no line to a parent that is not there');
+  assert.equal(s.log[s.log.length - 1], 'drawn', 'and the redraw finishes');
+}
+
+// No document: nothing is drawn.
+{
+  const s = stand();
+  s.host.open(null);
+  s.render.draw();
+  assert.deepEqual(s.log, []);
+}
+
+// ---------------------------------------------------------------- the rules of the module
+{
+  assert.ok(existsSync(join('src', 'space', 'render.ts')), 'run from obsidian-plugin/');
+  const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    if (statSync(p).isDirectory()) return sources(p);
+    return /\.ts$/.test(f) && !/\.test\.ts$/.test(f) ? [p] : [];
+  });
+  const files = sources('src').map((p) => p.split('\\').join('/'));
+  assert.ok(files.length > 100, 'the sources were found');
+  // Comments may say anything.
+  const code = (p: string): string => readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+
+  // The map is drawn in src/space/render.ts: the view makes no SVG element and has no part of the drawing.
+  const view = code('src/view.ts');
+  for (const drawn of [/createElementNS\([^)]*'(?:path|rect|text|circle)'/, /\bfoldButton\b/, /\bbadgeMap\b/, /\bpriorityMap\b/, /\bpinMap\b/, /\btypedNoteMeasure\b/, /\bwrapLines\b/, /\bthis\.boxes\s*=(?!=)/]) {
+    assert.ok(!drawn.test(view), `src/view.ts has ${drawn}: that is src/space/render.ts or measure.ts`);
+  }
+  // Drawing never writes the file (it sets the host's selection, and puts the typed text in for the layout only), never waits, never moves the map by itself (the first fit asks the
+  // viewport), and knows nothing of Obsidian, the window or the page it is shown in.
+  const own = code('src/space/render.ts') + code('src/space/measure.ts');
+  for (const banned of [/\bsetTimeout\b/, /\bsetInterval\b/, /\brequestAnimationFrame\b/, /from 'obsidian'/, /\.(?:change|send|setNoteBody|undo|redo)\(/, /\.(?:panBy|zoomAt|pinch|jumpTo|reveal|revealSoon)\(/, /\bwindow\./, /\bdocument\./, /\bPlatform\b/]) {
+    assert.ok(!banned.test(own), `src/space/render.ts or measure.ts has ${banned}`);
+  }
+}
+
+console.log('space render ok');

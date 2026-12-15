@@ -1,0 +1,293 @@
+// The quick capture panel: the note editor (the same as a note's: bold, lists, to-dos, pictures) with the cursor in
+// it, a # list of branches above it (whole path, recent first), the picked branch as a chip, and a short row of format
+// buttons (#, B, •, ☐ and 📷 🖼 📎 for pictures and files). Saves through [onSave]; the plugin decides where the text
+// goes (src/obsidian/capture.ts). What the text becomes, and the # rules, are src/capture.ts. Design: phone-notes.md
+// section 6.
+
+import { Modal } from 'obsidian';
+import type { App } from 'obsidian';
+import { BranchItem, rankBranches } from '../branchpick';
+import { hashQuery } from '../capture';
+import { NoteEditor } from '../note/editor';
+import { FormatBar } from '../note/format-bar';
+import { ensureNoteStyles } from '../note/css';
+import type { Pictures } from '../note/html';
+import { pickFiles } from '../ui/pick-files';
+
+/** How many branches the # list shows at once. */
+export const SUGGEST_ROWS = 6;
+
+/** What the panel opens with and where its text goes. */
+export interface CaptureOptions {
+  /** The branches the # list offers. */
+  items: BranchItem[];
+  /** Ids of branches used lately, first in the # list. */
+  recent: string[];
+  /** Puts the text under the branch (null = Inbox); true when it was saved. */
+  onSave: (text: string, branch: BranchItem | null) => Promise<boolean>;
+  /** Text to start with (a capture link's text). */
+  initial?: string;
+  /** Unsaved text is kept under this key when the panel closes (Escape, Back, a tap outside) and comes back next time. */
+  key?: string;
+  /** Where a picture in the text is loaded from. */
+  pictures?: Pictures;
+  /** Files chosen with 📷 🖼 📎 or pasted: saved as attachments, their lines go in at the caret. Without it the three buttons are not shown. */
+  pastePictures?(files: File[]): Promise<string[]>;
+  /** A short message for the person. */
+  notice?(message: string): void;
+}
+
+/** The buttons of the short bar, in order ("hash" is the # button; the rest are the note editor's). */
+const BAR = ['hash', 'bold', 'bullet', 'todo', 'camera', 'photos', 'files'] as const;
+
+/** Text typed but not saved when a panel closed, by [CaptureOptions.key]. */
+const drafts = new Map<string, { text: string; branchId: string | null }>();
+
+export class CapturePanel extends Modal {
+  private branch: BranchItem | null = null;
+  private editor: NoteEditor | null = null;
+  private bar: FormatBar | null = null;
+  private holder!: HTMLElement;
+  private barHolder!: HTMLElement;
+  private closed = false;
+  /** When the # list was last hidden by Escape: the same key must not also close the panel. */
+  private hidAt = 0;
+  private chip!: HTMLElement;
+  private list!: HTMLElement;
+  private rows: BranchItem[] = [];
+  private busy = false;
+  private items: BranchItem[];
+  private recent: string[];
+  private onSave: CaptureOptions['onSave'];
+
+  constructor(app: App, private opts: CaptureOptions) {
+    super(app);
+    this.items = opts.items;
+    this.recent = opts.recent;
+    this.onSave = opts.onSave;
+  }
+
+  onOpen(): void {
+    this.closed = false;
+    const el = this.contentEl;
+    el.empty?.();
+    el.classList.add('forma-capture');
+    this.modalEl?.classList.add('forma-capture-modal');
+    this.chip = el.appendChild(document.createElement('div'));
+    this.chip.className = 'forma-capture-chip';
+    this.list = el.appendChild(document.createElement('div'));
+    this.list.className = 'forma-capture-list';
+    this.list.setAttribute('role', 'listbox');
+    const hint = el.appendChild(document.createElement('div'));
+    hint.className = 'forma-capture-hint';
+    hint.textContent = 'Type a thought. # picks a branch; none goes to Inbox.';
+    ensureNoteStyles(el.ownerDocument);
+    this.holder = el.appendChild(document.createElement('div'));
+    this.holder.className = 'forma-capture-editor';
+    this.barHolder = el.appendChild(document.createElement('div'));
+    this.barHolder.className = 'forma-capture-bar';
+    const draft = this.opts.key !== undefined ? drafts.get(this.opts.key) : undefined;
+    if (this.opts.key !== undefined) drafts.delete(this.opts.key);
+    this.branch = this.items.find((i) => i.id === draft?.branchId) ?? null;
+    // Keys go to the # list and to Ctrl+Enter before the editor sees them.
+    this.holder.addEventListener('keydown', (e) => this.key(e), true);
+    this.mount([draft?.text ?? '', this.opts.initial ?? ''].filter((t) => t !== '').join('\n'));
+    const buttons = el.appendChild(document.createElement('div'));
+    buttons.className = 'forma-capture-buttons';
+    const button = (label: string, cta: boolean, next: boolean): void => {
+      const b = buttons.appendChild(document.createElement('button'));
+      b.textContent = label;
+      if (cta) b.classList.add('mod-cta');
+      // Keep the keyboard up: the text box keeps focus when a button is pressed.
+      b.addEventListener('pointerdown', (e) => e.preventDefault());
+      b.addEventListener('click', () => void this.save(next));
+    };
+    button('Save and next', false, true);
+    button('Save', true, false);
+    // Escape with the # list showing hides the list, not the panel (Obsidian's modal keys see Escape too).
+    this.scope?.register([], 'Escape', () => {
+      if (this.rows.length === 0 && performance.now() - this.hidAt > 100) return true;
+      this.hideList();
+      return false;
+    });
+    this.drawChip();
+    this.suggest();
+  }
+
+  onClose(): void {
+    if (this.closed) return; // closed already
+    this.closed = true;
+    const text = this.editor?.text ?? '';
+    if (this.opts.key !== undefined && text.trim() !== '') drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? null });
+    this.unmount();
+    this.contentEl.empty?.();
+  }
+
+  /** The editor (and its format buttons) with [text] in it, the cursor at its end. */
+  private mount(text: string): void {
+    const doc = this.contentEl.ownerDocument;
+    const editor = new NoteEditor(doc, text, {
+      changed: () => undefined,
+      moved: () => { this.bar?.update(); this.suggest(); },
+      openLink: () => undefined,
+      left: () => undefined, // typing ends with Save or a close, not when the focus wanders (a button, the # list)
+      escape: () => undefined, // Escape is the panel's own (key), before the editor sees it
+      pastePictures: this.opts.pastePictures,
+    }, this.opts.pictures);
+    this.editor = editor;
+    this.holder.appendChild(editor.dom);
+    const bar = new FormatBar(editor.view, {
+      attach: this.opts.pastePictures ? (kind) => this.attach(editor, kind) : undefined,
+    }, BAR);
+    // The # button is the panel's own: it types a # (after a space) and the list opens.
+    const hash = doc.createElement('button');
+    hash.type = 'button';
+    hash.tabIndex = -1;
+    hash.className = 'fn-page-btn fn-fmt';
+    hash.textContent = '#';
+    hash.setAttribute('aria-label', 'Pick a branch');
+    hash.addEventListener('mousedown', (e) => e.preventDefault());
+    hash.addEventListener('click', () => this.typeHash(editor));
+    bar.dom.prepend(hash);
+    this.bar = bar;
+    this.barHolder.replaceChildren(bar.dom);
+    window.setTimeout(() => { if (this.editor === editor) editor.focus(); }, 0);
+  }
+
+  private unmount(): void {
+    this.bar = null;
+    this.editor?.destroy();
+    this.editor = null;
+    this.barHolder?.replaceChildren();
+  }
+
+  /** 📷 🖼 📎: the phone's picker; what is chosen is saved as attachments and goes in at the caret. */
+  private attach(editor: NoteEditor, kind: Parameters<typeof pickFiles>[1]): void {
+    const add = this.opts.pastePictures;
+    if (!add) return;
+    void pickFiles(this.contentEl.ownerDocument, kind).then((files) => (files.length > 0 ? add(files) : [])).then((lines) => {
+      if (lines.length === 0) return;
+      // Save and next may have given the panel a new editor meanwhile: the files go in where the person is typing now.
+      const now = this.closed ? null : this.editor;
+      if (!now) { this.opts.notice?.('The panel closed before the files were added. They are saved in the attachment folder.'); return; }
+      now.insertLines(lines.join('\n'));
+      now.focus();
+    }).catch((e) => this.opts.notice?.(`Could not add files: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  /** The # button: a # at the caret, with a space before it unless one is there. */
+  private typeHash(editor: NoteEditor): void {
+    const { state } = editor.view;
+    const { $from } = state.selection;
+    const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+    const lead = before === '' || /\s$/.test(before) ? '' : ' ';
+    editor.view.dispatch(state.tr.insertText(`${lead}#`));
+    editor.focus();
+  }
+
+  /** The keys the panel takes before the editor: Escape, Ctrl+Enter saves, Enter picks the first branch of the # list. */
+  private key(e: KeyboardEvent): void {
+    // Enter that ends an IME composition (Chinese, Japanese…) is not a pick or a save.
+    if (e.isComposing || e.keyCode === 229) return;
+    // Escape hides the # list when it is showing (or was a moment ago: Obsidian's own key handler may have got there first), else closes the panel.
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      if (this.rows.length > 0 || performance.now() - this.hidAt < 100) this.hideList(); else this.close();
+      return;
+    }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); void this.save(false); return; }
+    if (e.key === 'Enter' && !e.shiftKey && this.rows.length > 0) { e.preventDefault(); e.stopPropagation(); this.pick(this.rows[0]); }
+  }
+
+  /** The #word being typed before the caret (in its line), where it is in the document, or null. */
+  private hashAtCaret(): { query: string; from: number; to: number } | null {
+    const sel = this.editor?.view.state.selection;
+    if (!sel || !sel.empty || !sel.$from.parent.isTextblock) return null;
+    const before = sel.$from.parent.textBetween(0, sel.$from.parentOffset, undefined, '\ufffc'); // an inline atom counts as one character, as it does in positions
+    const q = hashQuery(before, before.length);
+    return q ? { query: q.query, from: sel.$from.start() + q.start, to: sel.from } : null;
+  }
+
+  /** Shows the # list for the word being typed, or hides it. */
+  private suggest(): void {
+    const q = this.hashAtCaret();
+    this.rows = q ? rankBranches(this.items, q.query, this.recent).slice(0, SUGGEST_ROWS) : [];
+    this.list.replaceChildren();
+    this.list.style.display = this.rows.length ? '' : 'none';
+    for (const item of this.rows) {
+      const row = this.list.appendChild(document.createElement('button'));
+      row.className = 'forma-capture-row';
+      row.setAttribute('role', 'option');
+      const title = row.appendChild(document.createElement('span'));
+      title.className = 'forma-capture-row-title';
+      title.textContent = item.title;
+      const path = row.appendChild(document.createElement('small'));
+      path.className = 'forma-capture-row-path';
+      path.textContent = item.path;
+      row.addEventListener('pointerdown', (e) => e.preventDefault());
+      row.addEventListener('click', () => this.pick(item));
+    }
+  }
+
+  private hideList(): void {
+    this.rows = [];
+    this.hidAt = performance.now();
+    this.list.replaceChildren();
+    this.list.style.display = 'none';
+  }
+
+  /** Branch [item] picked from the list: it becomes the chip and the #word leaves the text. */
+  private pick(item: BranchItem): void {
+    const q = this.hashAtCaret(), editor = this.editor;
+    if (q && editor) {
+      // The #word leaves the text, and one of the spaces it leaves doubled.
+      const { state } = editor.view;
+      const para = state.selection.$from.parent;
+      const start = state.selection.$from.start();
+      const beforeText = para.textBetween(0, q.from - start, undefined, '\ufffc'), afterText = para.textBetween(q.to - start, para.content.size, undefined, '\ufffc');
+      let from = q.from, to = q.to;
+      if (afterText.startsWith(' ') && (beforeText === '' || beforeText.endsWith(' '))) to++;
+      else if (afterText === '' && beforeText.endsWith(' ')) from--;
+      editor.view.dispatch(state.tr.delete(from, to));
+    }
+    this.branch = item;
+    this.drawChip();
+    this.hideList();
+    this.editor?.focus();
+  }
+
+  private drawChip(): void {
+    this.chip.replaceChildren();
+    const b = this.branch;
+    const label = this.chip.appendChild(document.createElement('span'));
+    label.textContent = b ? b.path : 'Inbox';
+    label.className = b ? 'forma-capture-chip-label' : 'forma-capture-chip-label is-default';
+    if (!b) return;
+    const x = this.chip.appendChild(document.createElement('button'));
+    x.textContent = '×';
+    x.setAttribute('aria-label', 'Back to Inbox');
+    x.addEventListener('pointerdown', (e) => e.preventDefault());
+    x.addEventListener('click', () => { this.branch = null; this.drawChip(); this.editor?.focus(); });
+  }
+
+  /** Saves; [next] keeps the panel open (and the branch) for another one. */
+  private async save(next: boolean): Promise<void> {
+    const text = this.editor?.text ?? '';
+    if (this.busy || text.trim() === '') return;
+    this.busy = true;
+    try {
+      const ok = await this.onSave(text, this.branch);
+      if (!ok) return;
+      if (next) {
+        this.hideList();
+        this.unmount();
+        this.mount('');
+      } else {
+        this.unmount();
+        this.close();
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+}

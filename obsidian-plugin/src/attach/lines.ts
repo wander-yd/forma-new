@@ -1,0 +1,47 @@
+// Saving the files that came in (dropped, pasted, or chosen with the phone's pickers) and the lines that point at
+// them. Platform-neutral: the map's attach tool and the quick capture panel give it their own vault side.
+
+import { attachLine } from './line';
+import { extensionOfMime } from './imagesize';
+import { pasteName } from './names';
+import { needsConfirm } from './store';
+import type { Saved } from './store';
+
+/** A file to add: its name, its size, and its bytes when they are needed. */
+export interface Incoming { name: string; size: number; bytes(): Promise<Uint8Array> }
+
+/** What the caller provides: the vault side of saving. */
+export interface AttachServices {
+  /** Can files be added here? An .xmind map has to become a .forma first. */
+  state(): 'ok' | 'xmind' | 'none';
+  save(name: string, bytes: Uint8Array): Promise<Saved>;
+  /** Asks about files over the size limit; true = copy them. */
+  askLarge(files: { name: string; size: number }[]): Promise<boolean>;
+}
+
+/** Saves [files] (asking first about big ones) and gives their lines; empty when nothing could be added. [say] tells the person why. */
+export async function linesFor(svc: AttachServices, files: Incoming[], say: (message: string) => void): Promise<string[]> {
+  const state = svc.state();
+  if (state !== 'ok') {
+    say(state === 'xmind' ? 'Attachments need a .forma map: use "Convert to .forma" first.' : 'Save the map first.');
+    return [];
+  }
+  let todo = files;
+  const big = files.filter((f) => needsConfirm(f.size));
+  if (big.length > 0 && !(await svc.askLarge(big))) todo = files.filter((f) => !big.includes(f));
+  const lines: string[] = [];
+  for (const f of todo) {
+    try {
+      const bytes = await f.bytes();
+      lines.push(attachLine(await svc.save(f.name, bytes), bytes));
+    } catch (e) {
+      say(`Could not add ${f.name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return lines;
+}
+
+/** [files] from a paste or a picker as files to add: a screenshot or camera photo has no name of its own, so it is named like Obsidian names one. */
+export function incomingFiles(files: File[], now: Date): Incoming[] {
+  return files.map((f) => ({ name: pasteName(f, now, extensionOfMime), size: f.size, bytes: async () => new Uint8Array(await f.arrayBuffer()) }));
+}

@@ -1,0 +1,610 @@
+// What a note keeps for the branch it was folded from (docs/design/kanban-notebox-roundtrip.md).
+//
+// A map remembers the text it came from in formaSrc: what text has and a tree has no place for (markers,
+// indents, blank lines). This is the other direction. "Back to note" removes the child topics, so everything a
+// tree has and text has no place for goes into one field on the note, formaKeep: one record per line that was a
+// topic, with its id, its task fields (status, Reference, manual, rank), and every other field it carried
+// (priority markers, fold, width, position, what a newer Forma adds). When the note becomes a map again, each
+// record goes back to its line, also after the text was edited (see match).
+//
+// Nothing is dropped. A record that finds no line any more waits on the topic (orphans) until its line comes
+// back or restoreKept turns it into a child topic again. Damaged data counts as none: a note always opens.
+
+import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
+import { clone } from '../core/ids';
+import { newId } from '../edit';
+import { noteOf, setNote } from './model';
+import { SRC_KEY, srcOf } from './source';
+import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
+
+export const KEEP_KEY = 'formaKeep';
+
+type Json = Record<string, unknown>;
+
+/** What one line keeps. */
+export interface KeptLine {
+  /** The line of the note's text it stood on, counted from 0 as formaSrc.n is; -1 for a root that is no line. */
+  n: number;
+  /** A fingerprint of its title's first line, without indent and marker, so renumbering does not change it. */
+  h: string;
+  /** The topic's id: it gets it back if no other topic uses it by then. */
+  id: string;
+  /** Its title, when it carries something: so a record whose line is gone can still become a card with its text. */
+  title?: string;
+  /** Its formaTask, as it was. */
+  task?: Json;
+  /** Every other field text has no place for. */
+  more?: Json;
+  /** How many lines its title had, when more than one. */
+  tl?: number;
+  /** A floating part that folded into another part's note: where it stood. */
+  at?: Point;
+  /** It was folded itself when its branch was folded: what its own note kept about it. */
+  fold?: KeptFold;
+  /** A line of the note of a topic that was folded itself: that topic's id. */
+  of?: string;
+}
+
+/** What a folded topic kept about itself, carried by its record while it is a line of another note. */
+export interface KeptFold {
+  shown?: Status;
+  task?: Json;
+  more?: Json;
+  orphans?: KeptLine[];
+}
+
+interface Point { x: number; y: number }
+
+export interface Kept {
+  v: 1;
+  /** A topic that kept its parent: the status it showed when it was folded (to see a change made since). */
+  shown?: Status;
+  /** Where the note stood when other floating parts folded into it (they go back to where they were from it). */
+  at?: Point;
+  lines?: KeptLine[];
+  /** Records that found no line the last time the note became a map. They are never dropped. */
+  orphans?: KeptLine[];
+  /** Relationships cut because one of their ends was folded away. */
+  links?: Json[];
+  /** A note box that was a board (Kanban 6b): its Progress when it folded, shown as a mark on the note. */
+  progress?: { done: number; total: number };
+}
+
+const isObject = (v: unknown): v is Json => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isStatus = (s: unknown): s is Status => s === 'backlog' || s === 'wip' || s === 'done';
+
+const isPoint = (v: unknown): v is Point => isObject(v) && Number.isFinite(v.x) && Number.isFinite(v.y);
+
+function validFold(v: unknown): v is KeptFold {
+  return isObject(v) && (v.shown === undefined || isStatus(v.shown)) && (v.task === undefined || isObject(v.task))
+    && (v.more === undefined || isObject(v.more)) && (v.orphans === undefined || (Array.isArray(v.orphans) && v.orphans.every(validLine)));
+}
+
+function validLine(v: unknown): v is KeptLine {
+  return isObject(v) && typeof v.n === 'number' && Number.isInteger(v.n) && typeof v.h === 'string' && typeof v.id === 'string'
+    && (v.title === undefined || typeof v.title === 'string') && (v.task === undefined || isObject(v.task))
+    && (v.more === undefined || isObject(v.more)) && (v.tl === undefined || (typeof v.tl === 'number' && v.tl > 1))
+    && (v.at === undefined || isPoint(v.at)) && (v.fold === undefined || validFold(v.fold)) && (v.of === undefined || typeof v.of === 'string');
+}
+
+const validLink = (v: unknown): v is Json => isObject(v) && typeof v.end1Id === 'string' && typeof v.end2Id === 'string';
+
+/** What [t] keeps, read with care: null for none, for another version and for damaged data; bad entries are left out. */
+export function keptOf(t: RawTopic): Kept | null {
+  const v = t[KEEP_KEY];
+  if (!isObject(v) || v.v !== 1) return null;
+  const list = (x: unknown): KeptLine[] => (Array.isArray(x) ? x.filter(validLine) : []);
+  const out: Kept = { v: 1 };
+  if (isStatus(v.shown)) out.shown = v.shown;
+  if (isPoint(v.at)) out.at = { x: v.at.x, y: v.at.y };
+  const lines = list(v.lines), orphans = list(v.orphans);
+  const links = Array.isArray(v.links) ? v.links.filter(validLink) : [];
+  if (lines.length) out.lines = lines;
+  if (orphans.length) out.orphans = orphans;
+  if (links.length) out.links = links;
+  const p = v.progress;
+  if (isObject(p) && Number.isInteger(p.done) && Number.isInteger(p.total) && (p.total as number) > 0
+    && (p.done as number) >= 0 && (p.done as number) <= (p.total as number)) out.progress = { done: p.done as number, total: p.total as number };
+  return out;
+}
+
+function putKept(t: RawTopic, k: Kept): void {
+  if (!k.lines?.length) delete k.lines;
+  if (!k.orphans?.length) delete k.orphans;
+  if (!k.links?.length) delete k.links;
+  if (k.lines || k.orphans || k.links) t[KEEP_KEY] = k;
+  else delete t[KEEP_KEY];
+}
+
+/** Every record of [t]'s formaKeep, in its lines, its orphans and the orphans a folded record carries; damaged data is skipped. */
+function keptRecords(t: RawTopic): Json[] {
+  const k = t[KEEP_KEY];
+  if (!isObject(k)) return [];
+  const out: Json[] = [];
+  const add = (list: unknown): void => {
+    if (!Array.isArray(list)) return;
+    for (const r of list) {
+      if (!isObject(r)) continue;
+      out.push(r);
+      if (isObject(r.fold)) add(r.fold.orphans);
+    }
+  };
+  add(k.lines);
+  add(k.orphans);
+  return out;
+}
+
+/**
+ * For a copy of [t] (copy and paste): every id its formaKeep holds becomes another one, through [fresh] (an id that
+ * [tree] already knows keeps what the paste gave it), and so does what points at those ids: a record's `of` and the
+ * ends of the connections it holds. Two copies of one note then never share kept ids. Changes [t] (a copy) in place.
+ */
+export function remapKept(t: RawTopic, tree: Map<string, string>, fresh: () => string): void {
+  const records = keptRecords(t);
+  if (!records.length) return;
+  const to = new Map(tree);
+  for (const r of records) if (typeof r.id === 'string' && !to.has(r.id)) to.set(r.id, fresh());
+  const map = (v: unknown): unknown => (typeof v === 'string' && to.has(v) ? to.get(v) : v);
+  for (const r of records) {
+    r.id = map(r.id);
+    if (r.of !== undefined) r.of = map(r.of);
+  }
+  const links = (t[KEEP_KEY] as Json).links;
+  if (Array.isArray(links)) {
+    for (const l of links) {
+      if (!isObject(l)) continue;
+      l.end1Id = map(l.end1Id);
+      l.end2Id = map(l.end2Id);
+      if (typeof l.id === 'string') l.id = fresh();
+    }
+  }
+}
+
+/** The Progress a note box showed when it was a board (Kanban 6b); null when it was none or has no tasks. */
+export function keptProgress(t: RawTopic): { done: number; total: number } | null {
+  return keptOf(t)?.progress ?? null;
+}
+
+/** How many kept records of [t] have no line now: what restoreKept would bring back as cards. */
+export function waitingCount(t: RawTopic): number {
+  return keptOf(t)?.orphans?.length ?? 0;
+}
+
+/**
+ * The ids of the topics under [root] that are folded with kept lines. Opening one gives it its child tasks and its
+ * manual status back: that is no new first child task, which would take the manual status off (settleTasks).
+ */
+export function foldedIds(root: RawTopic): Set<string> {
+  const out = new Set<string>();
+  const walk = (t: RawTopic): void => {
+    if (t[KEEP_KEY] !== undefined && attached(t).length === 0 && keptOf(t)?.lines) out.add(t.id);
+    for (const c of everyChild(t)) walk(c);
+  };
+  walk(root);
+  return out;
+}
+
+function everyChild(t: RawTopic): RawTopic[] {
+  const out: RawTopic[] = [];
+  for (const list of Object.values(t.children ?? {})) {
+    if (Array.isArray(list)) for (const c of list) if (isObject(c) && typeof c.id === 'string') out.push(c as RawTopic);
+  }
+  return out;
+}
+
+function everyId(t: RawTopic, out = new Set<string>()): Set<string> {
+  out.add(t.id);
+  for (const c of everyChild(t)) everyId(c, out);
+  return out;
+}
+
+/** The first line of a title, as a line of a note gives it back. */
+const firstLine = (title: string | undefined): string => (title ?? '').replace(/\r\n?/g, '\n').split('\n')[0].trim();
+const titleLines = (title: string | undefined): number => (title ?? '').replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n').length;
+
+/** A short fingerprint of a title's first line (FNV-1a), so the text is not stored twice. */
+function fingerprint(title: string | undefined): string {
+  let h = 0x811c9dc5;
+  for (const ch of firstLine(title)) {
+    h ^= ch.codePointAt(0)!;
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+// ------------------------------------------------------------------ fold: a branch into a note
+
+/** The fields a line of text gives back by itself: everything else on a topic is kept. */
+const REMADE = new Set(['id', 'title', 'notes', 'children', SRC_KEY, TASK_KEY]);
+/** What "Back to note" takes off the topic that stays as the note (its children are gone, so these point at nothing). */
+const TAKEN = ['branch', 'summaries', 'boundaries'];
+
+function moreOf(x: RawTopic, stays: boolean): Json | undefined {
+  const out: Json = {};
+  if (stays) {
+    for (const k of TAKEN) if (x[k] !== undefined) out[k] = clone(x[k]);
+    if (x.children?.summary !== undefined) out.children = { summary: clone(x.children.summary) };
+  } else {
+    for (const [k, v] of Object.entries(x)) if (!REMADE.has(k) && v !== undefined) out[k] = clone(v);
+    const lists = Object.entries(x.children ?? {}).filter(([k]) => k !== 'attached');
+    if (lists.length) out.children = clone(Object.fromEntries(lists));
+    // Xmind's rich copy of a note (realHTML): text cannot hold it, and it is only right while the note is unchanged.
+    if (isObject(x.notes) && Object.keys(x.notes).some((k) => k !== 'plain')) out.notes = clone(x.notes);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+const hasData = (r: KeptLine): boolean => (!!r.task && Object.keys(r.task).length > 0) || !!r.more || !!r.fold;
+
+/**
+ * The task fields a topic has once it is a parent again. [live] is what it carries now, folded; [shown] the status
+ * it showed when it was folded; [was] its task fields from before. Unchanged since: as before. A status set while
+ * it was folded is what it shows afterwards: its manual status if it has child tasks again ([parent]).
+ */
+function taskAgain(live: TaskInfo, shown: Status | undefined, was: Json | undefined, parent: boolean): Json {
+  if (shown === undefined) {
+    // It was a note box: no status of its own to compare. Its Sprint pin is the one thing a note box has, so the pin
+    // it has now is the one it gets (one taken off while it was a note box stays off).
+    const out: Json = clone(was ?? {});
+    for (const k of NOTE_BOX_FIELDS) {
+      delete out[k];
+      if (live[k] !== undefined) out[k] = clone(live[k]);
+    }
+    return out;
+  }
+  const now: Status = isStatus(live.status) ? live.status : 'backlog';
+  const out: Json = { ...clone(live) };
+  if (now === shown || parent) {
+    for (const k of ['status', 'done', 'manual']) {
+      delete out[k];
+      if (was?.[k] !== undefined) out[k] = clone(was[k]);
+    }
+    if (now !== shown) out.manual = now;
+  }
+  return out;
+}
+
+/**
+ * What the note that [keep] is about to become must keep: called by "Back to note" before it removes the parts'
+ * children. [parts] are the branches that fold into the note (keep among them, or their made root), [at] the line
+ * of the new text each topic stands on (write.ts branchLines), [noteBox] whether the result is a note box (which
+ * takes no status) and not a topic under a parent. Changes nothing.
+ */
+export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, at: Map<string, number>, noteBox: boolean): Kept {
+  const lines: KeptLine[] = [];
+  const orphans: KeptLine[] = [];
+  const links: Json[] = [];
+  const gone = new Set<string>();
+  const taken = new Set(at.values());
+
+  const record = (x: RawTopic, top: boolean): void => {
+    const stays = x === keep;
+    if (!stays) gone.add(x.id);
+    const n = at.get(x.id) ?? -1;
+    const rec: KeptLine = { n, h: fingerprint(x.title), id: x.id };
+    const task: Json = clone(taskOf(x));
+    let more = moreOf(x, stays);
+    if (top && !stays && more && isPoint(more.position)) {
+      rec.at = more.position;
+      delete more.position;
+    }
+    // What this topic keeps from a fold of its own.
+    const inner = x[KEEP_KEY] !== undefined ? keptOf(x) : null;
+    if (inner) {
+      if (more) delete more[KEEP_KEY];
+      const self = inner.lines?.find((r) => r.id === x.id && r.n <= 0);
+      // Its note's lines follow its own line in the new text, and their records go with them. A record whose
+      // line is a topic's line now is outdated: a Forma that does not know this field opened the note.
+      if (n >= 0) {
+        for (const r of inner.lines ?? []) if (r.n > 0 && !taken.has(n + r.n)) lines.push({ ...clone(r), n: n + r.n, of: r.of ?? x.id });
+      }
+      const fold: KeptFold = {};
+      if (attached(x).length === 0) {
+        // Still folded: what it kept about itself waits on its record, until it is a parent again.
+        if (inner.shown) fold.shown = inner.shown;
+        if (self?.task) fold.task = clone(self.task);
+        if (self?.more) fold.more = clone(self.more);
+      }
+      if (stays) orphans.push(...clone(inner.orphans ?? []));
+      else if (inner.orphans) fold.orphans = clone(inner.orphans);
+      links.push(...clone(inner.links ?? []));
+      if (Object.keys(fold).length) rec.fold = fold;
+    }
+    if (more && Object.keys(more).length === 0) more = undefined;
+    if (Object.keys(task).length) rec.task = task;
+    if (more) rec.more = more;
+    if (titleLines(x.title) > 1) rec.tl = titleLines(x.title);
+    if (hasData(rec) || rec.tl) rec.title = x.title ?? '';
+    lines.push(rec);
+    for (const c of attached(x)) record(c, false);
+  };
+  for (const p of parts) record(p, true);
+  // What is under the parts in other lists (summary topics, callouts) goes with them too.
+  for (const p of parts) for (const id of everyId(p)) if (id !== keep.id) gone.add(id);
+
+  for (const r of (sheet.relationships as Json[] | undefined) ?? []) {
+    if (isObject(r) && (gone.has(r.end1Id as string) || gone.has(r.end2Id as string))) links.push(clone(r));
+  }
+  lines.sort((a, b) => a.n - b.n);
+  const kept: Kept = { v: 1, lines, orphans, links };
+  if (!noteBox) kept.shown = rolledStatus(keep);
+  if (isPoint(keep.position) && lines.some((r) => r.at)) kept.at = { x: keep.position.x, y: keep.position.y };
+  return kept;
+}
+
+/** The task fields a note box has itself: its Sprint pin and how often it was carried to the next Sprint. */
+const NOTE_BOX_FIELDS: readonly string[] = ['sprint', 'carried'];
+
+/**
+ * After the fold: the note [keep] gets what it keeps. A note box takes no status, so its task fields are only in
+ * its record. A topic under a parent goes on as a task: it shows the status its branch showed, and keeps its rank.
+ */
+export function settleFolded(keep: RawTopic, kept: Kept): void {
+  if (kept.shown === undefined) {
+    // A note box can be pinned to a Sprint (src/sprint/model.ts): that stays on it, the rest waits in the record.
+    const own = taskOf(keep), pin: Record<string, unknown> = {};
+    for (const k of NOTE_BOX_FIELDS) if (own[k] !== undefined) pin[k] = own[k];
+    if (Object.keys(pin).length) keep[TASK_KEY] = pin;
+    else delete keep[TASK_KEY];
+  } else {
+    const task: TaskInfo = { ...taskOf(keep) };
+    delete task.manual;
+    if (Object.keys(task).length) keep[TASK_KEY] = task;
+    else delete keep[TASK_KEY];
+    setStatus(keep, kept.shown, today());
+  }
+  putKept(keep, kept);
+}
+
+// ------------------------------------------------------------------ unfold: a note into a map again
+
+/** The most cells the line table may have (a 2,000 by 2,000 edited middle): about 16 MB. */
+const ALIGN_LIMIT = 4_000_000;
+
+/** The longest run of pairs (i of [a], j of [b]) with equal values, in order: which old line is which new line. */
+function align(a: string[], b: string[]): { pairs: [number, number][]; whole: boolean } {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let ea = a.length, eb = b.length;
+  while (ea > start && eb > start && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+  const pairs: [number, number][] = [];
+  for (let i = 0; i < start; i++) pairs.push([i, i]);
+  const n = ea - start, m = eb - start;
+  // A huge edited middle gets no table (memory n*m): the later passes still pair lines by place and by title.
+  if (n > 0 && m > 0 && n * m <= ALIGN_LIMIT) {
+    const w = m + 1;
+    const len = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        len[i * w + j] = a[start + i] === b[start + j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
+      }
+    }
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (a[start + i] === b[start + j]) pairs.push([start + i++, start + j++]);
+      else if (len[(i + 1) * w + j] >= len[i * w + j + 1]) i++;
+      else j++;
+    }
+  }
+  for (let i = ea, j = eb; i < a.length; i++, j++) pairs.push([i, j]);
+  return { pairs, whole: n === 0 || m === 0 || n * m <= ALIGN_LIMIT };
+}
+
+/**
+ * Which record belongs to which topic now. In order:
+ * 1. the records and the topics' lines are lined up by their titles, in order (two equal lines keep their order);
+ * 2. between two lines that matched, records and lines left over in equal number pair up in order: a line that
+ *    was reworded where it stands;
+ * 3. what is still left pairs up by title where the title is there once on each side: a line that was moved, or
+ *    one that was gone and is typed again ([waiting], the records left over from earlier times).
+ * Returns the pairs and the records that found no line.
+ */
+function match(recs: KeptLine[], waiting: KeptLine[], now: { topic: RawTopic; h: string }[]): { pairs: [KeptLine, RawTopic][]; left: KeptLine[] } {
+  const pairs: [KeptLine, RawTopic][] = [];
+  const usedRec = new Set<number>(), usedNow = new Set<number>();
+  const take = (i: number, j: number): void => {
+    pairs.push([recs[i], now[j].topic]);
+    usedRec.add(i);
+    usedNow.add(j);
+  };
+  const { pairs: lined, whole } = align(recs.map((r) => r.h), now.map((x) => x.h));
+  for (const [i, j] of lined) take(i, j);
+  // Pairing by place needs the lines lined up first: without the table, only titles pair them.
+  const stops: [number, number][] = whole ? [...lined, [recs.length, now.length]] : [];
+  let pi = 0, pj = 0;
+  for (const [i, j] of stops) {
+    if (i - pi === j - pj) for (let k = 0; k < i - pi; k++) take(pi + k, pj + k);
+    pi = i + 1;
+    pj = j + 1;
+  }
+  const leftRecs = [...recs.filter((_, i) => !usedRec.has(i)), ...waiting];
+  const leftNow = now.filter((_, j) => !usedNow.has(j));
+  const count = (hs: string[]): Map<string, number> => hs.reduce((m, h) => m.set(h, (m.get(h) ?? 0) + 1), new Map<string, number>());
+  const recCount = count(leftRecs.map((r) => r.h)), nowCount = count(leftNow.map((x) => x.h));
+  const left: KeptLine[] = [];
+  for (const r of leftRecs) {
+    const to = recCount.get(r.h) === 1 && nowCount.get(r.h) === 1 ? leftNow.find((x) => x.h === r.h) : undefined;
+    if (to) pairs.push([r, to.topic]);
+    else left.push(r);
+  }
+  return { pairs, left };
+}
+
+/** Puts a record's fields back on its topic. [own]: the topic had fields of its own before (the note), which win. */
+function putBack(t: RawTopic, rec: KeptLine, own: boolean): void {
+  if (rec.tl && rec.tl > 1 && rec.title !== undefined) {
+    // The title's other lines were written in front of the note: they are the title's again, if they are still there.
+    const lines = noteOf(t) === '' ? [] : noteOf(t).split('\n');
+    const rest = rec.title.replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n').slice(1);
+    if (rest.length === rec.tl - 1 && lines.length >= rest.length && rest.every((l, i) => l.trim() === lines[i].trim())) {
+      t.title = [t.title ?? '', ...lines.slice(0, rec.tl - 1)].join('\n');
+      setNote(t, lines.slice(rec.tl - 1).join('\n'));
+    }
+  }
+  for (const [k, v] of Object.entries(rec.more ?? {})) {
+    if (k === 'children') {
+      if (!isObject(v)) continue;
+      for (const [list, kids] of Object.entries(v)) {
+        if (list === 'attached' || t.children?.[list] !== undefined) continue;
+        t.children = { ...(t.children ?? {}), [list]: clone(kids) };
+      }
+    } else if (k === 'notes') {
+      const plain = isObject(v) && isObject(v.plain) ? v.plain.content : undefined;
+      if (typeof plain === 'string' && plain === noteOf(t)) t.notes = clone(v) as RawTopic['notes'];
+    } else if (!REMADE.has(k) && !(own && t[k] !== undefined)) {
+      t[k] = clone(v);
+    }
+  }
+}
+
+/**
+ * The other half of foldKept: [t] was a note holding [kept] and has just become a map again ([tops]: the
+ * top-level parts it became, t first, already in the sheet). Every record goes back to its line's topic: id,
+ * task fields and the rest. Records with something on them that found no line stay on t, with the relationships
+ * that still miss an end.
+ */
+export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTopic[]): void {
+  const now: { topic: RawTopic; n: number; h: string }[] = [];
+  let madeRoot: RawTopic | null = null;
+  const walk = (x: RawTopic): void => {
+    const n = srcOf(x)?.n;
+    if (n !== undefined && n < 0) madeRoot = x;
+    else if (n !== undefined) now.push({ topic: x, n, h: fingerprint(x.title) });
+    for (const c of attached(x)) walk(c);
+  };
+  tops.forEach(walk);
+  now.sort((a, b) => a.n - b.n);
+
+  const all = kept.lines ?? [];
+  const { pairs, left } = match(all.filter((r) => r.n >= 0), kept.orphans ?? [], now);
+  const rootless = all.filter((r) => r.n < 0);
+  // A root that is no line of the note has one record at most, which needs no line to find it.
+  const made = madeRoot as RawTopic | null;
+  if (made && rootless.length) pairs.push([rootless.shift()!, made]);
+  left.push(...rootless);
+  // The note's own record is the note's, whether its first line is the root this time or not.
+  const own = left.findIndex((r) => r.id === t.id);
+  if (own >= 0 && !pairs.some(([, topic]) => topic === t)) pairs.push(...left.splice(own, 1).map((r): [KeptLine, RawTopic] => [r, t]));
+
+  const used = everyId(sheet.rootTopic);
+  const move = kept.at && isPoint(t.position) ? { x: t.position.x - kept.at.x, y: t.position.y - kept.at.y } : { x: 0, y: 0 };
+  for (const [rec, topic] of pairs) {
+    if (topic === t) {
+      const again = rec.id === t.id ? taskAgain(taskOf(t), kept.shown, rec.task, !isLeafTask(t)) : clone(rec.task ?? {});
+      if (Object.keys(again).length) t[TASK_KEY] = again;
+      else delete t[TASK_KEY];
+      putBack(t, rec, true);
+      continue;
+    }
+    if (topic.id !== rec.id && !used.has(rec.id)) {
+      used.delete(topic.id);
+      topic.id = rec.id;
+      used.add(rec.id);
+    }
+    if (rec.task && Object.keys(rec.task).length) topic[TASK_KEY] = clone(rec.task);
+    putBack(topic, rec, false);
+    if (rec.at && tops.includes(topic)) topic.position = { x: rec.at.x + move.x, y: rec.at.y + move.y };
+  }
+
+  // Records with no line. One that was a line of a folded topic's note goes back to that topic while it still has
+  // a note for it to be a line of; the others wait on the note, if they carry anything.
+  const topicOf = new Map<KeptLine, RawTopic>(pairs);
+  const byId = new Map(all.map((r) => [r.id, r]));
+  const holder = (r: KeptLine): { rec: KeptLine; topic: RawTopic } | null => {
+    for (let of = r.of, hops = 0; of !== undefined && hops < 50; hops++) {
+      const rec = byId.get(of);
+      if (!rec) return null;
+      const topic = topicOf.get(rec);
+      if (topic) return { rec, topic };
+      of = rec.of;
+    }
+    return null;
+  };
+  const inside = new Map<RawTopic, KeptLine[]>();
+  const waiting: KeptLine[] = [];
+  const wait = (r: KeptLine): void => {
+    const { of: _of, at: _at, fold, ...rest } = r;
+    // A Node that was folded on its own: what it kept about itself (its manual status, its fold) goes with it.
+    if (fold?.task) rest.task = { ...clone(fold.task), ...(rest.task ?? {}), ...(fold.task.manual !== undefined ? { manual: fold.task.manual } : {}) };
+    if (fold?.more) rest.more = { ...clone(fold.more), ...(rest.more ?? {}) };
+    if (rest.task || rest.more) rest.title ??= '';
+    if (hasData(rest)) waiting.push({ ...rest, n: -1 });
+    for (const o of fold?.orphans ?? []) wait(o);
+  };
+  for (const r of left) {
+    const to = holder(r);
+    if (!to || noteOf(to.topic) === '' || r.n <= to.rec.n) wait(r);
+    else {
+      const line: KeptLine = { ...r, n: r.n - to.rec.n };
+      if (line.of === to.rec.id) delete line.of;
+      inside.set(to.topic, [...(inside.get(to.topic) ?? []), line]);
+    }
+  }
+
+  // Topics that were folded themselves. With children again, each is the parent it was; still without, it is the
+  // folded topic it was, with what it kept.
+  for (const [rec, topic] of pairs) {
+    const fold = rec.fold, lines = inside.get(topic) ?? [];
+    if (!fold && !lines.length) continue;
+    const open = attached(topic).length > 0;
+    const k: Kept = { v: 1, lines, orphans: clone(fold?.orphans ?? []) };
+    if (fold && open) {
+      const again = taskAgain(taskOf(topic), fold.shown, fold.task, !isLeafTask(topic));
+      if (fold.shown !== undefined || fold.task) {
+        if (Object.keys(again).length) topic[TASK_KEY] = again;
+        else delete topic[TASK_KEY];
+      }
+      putBack(topic, { n: 0, h: '', id: topic.id, more: fold.more }, true);
+    } else if (fold) {
+      const self: KeptLine = { n: 0, h: fingerprint(topic.title), id: topic.id };
+      if (fold.task) self.task = clone(fold.task);
+      if (fold.more) self.more = clone(fold.more);
+      if (fold.shown !== undefined) k.shown = fold.shown;
+      k.lines = [self, ...lines];
+    }
+    if (topic === t) waiting.push(...(k.orphans ?? [])); // the note's own are written below
+    else putKept(topic, k);
+  }
+  putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? [], everyId(sheet.rootTopic)) });
+}
+
+/** Puts back the relationships whose two ends are there again; returns the ones that still miss an end. */
+function restoreLinks(sheet: RawSheet, links: Json[], ids: Set<string>): Json[] {
+  const rels = ((sheet.relationships as Json[] | undefined) ?? []).slice();
+  const have = new Set(rels.map((r) => r.id));
+  const left: Json[] = [];
+  let any = false;
+  for (const l of links) {
+    if (!ids.has(l.end1Id as string) || !ids.has(l.end2Id as string)) left.push(l);
+    else if (!have.has(l.id)) {
+      rels.push(clone(l));
+      have.add(l.id);
+      any = true;
+    }
+  }
+  if (any) sheet.relationships = rels;
+  return left;
+}
+
+/**
+ * Brings back, as child topics of [id], the kept records that have no line: each with the title, task fields and
+ * other fields it had (and its id, if free). Returns the new topics' ids; none when nothing is waiting.
+ */
+export function restoreKept(sheet: RawSheet, id: string): string[] {
+  const t = findTopic(sheet.rootTopic, id);
+  const kept = t ? keptOf(t) : null;
+  if (!t || !kept?.orphans?.length) return [];
+  const used = everyId(sheet.rootTopic);
+  const made: RawTopic[] = [];
+  for (const rec of kept.orphans) {
+    const topic: RawTopic = { id: used.has(rec.id) ? newId() : rec.id, title: (rec.title ?? '').trim() === '' ? 'Untitled' : rec.title };
+    used.add(topic.id);
+    if (rec.task && Object.keys(rec.task).length) topic[TASK_KEY] = clone(rec.task);
+    putBack(topic, { ...rec, tl: undefined }, false);
+    delete topic.position; // it was a floating part once; now it is a child
+    for (const c of everyChild(topic)) everyId(c, used);
+    made.push(topic);
+  }
+  t.children = { ...(t.children ?? {}), attached: [...attached(t), ...made] };
+  putKept(t, { ...kept, orphans: undefined, links: restoreLinks(sheet, kept.links ?? [], used) });
+  return made.map((m) => m.id);
+}

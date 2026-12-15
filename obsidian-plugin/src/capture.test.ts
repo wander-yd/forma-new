@@ -1,0 +1,173 @@
+// Quick capture (src/capture.ts): text into a topic under a branch of the master map. Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import type { RawTopic } from './xmind';
+import { attached, findTopic } from './xmind';
+import { noteOf } from './note';
+import { newForma, readMap, writeMap } from './forma';
+import type { Files } from './core/files';
+import { capture, captureToFile, captureTopic, hashQuery, inboxOf, readBranches, removeToken, uncapture, undoCapture } from './capture';
+
+function life(): RawTopic {
+  return {
+    id: 'root', title: 'Life',
+    children: { attached: [
+      { id: 'h', title: 'Health', branch: 'folded', children: { attached: [{ id: 'mh', title: 'Mental health' }] } },
+      { id: 'w', title: 'Work' },
+    ] },
+  };
+}
+
+// ---- the topic: first line is the title, the rest its note; blank edges go; nothing typed is nothing ----
+{
+  const t = captureTopic('\n  Buy milk  \nfull fat\n- 2 litres\n\n')!;
+  assert.equal(t.title, 'Buy milk');
+  assert.equal(noteOf(t), 'full fat\n- 2 litres');
+  assert.equal(t.formaNote, undefined, 'it is a topic in the map, not a floating note box');
+  assert.equal(captureTopic('Walk')!.notes, undefined);
+  assert.equal(captureTopic('  \n \n'), null);
+}
+
+// ---- typed in the formatted editor: the title is plain words; a picture first has no words to be the title ----
+{
+  const title = (text: string): string | undefined => captureTopic(text)!.title;
+  assert.equal(title('**Buy** milk'), 'Buy milk', 'bold marks are not part of the title');
+  assert.equal(title('# Trip plan\nday one'), 'Trip plan', 'a heading mark goes');
+  assert.equal(title('- [ ] call Ana'), 'call Ana', 'a to-do box goes');
+  assert.equal(title('- eggs\n- milk'), 'eggs');
+  assert.equal(title('1. first\n2. second'), 'first');
+  assert.equal(title('==important== thing'), 'important thing', 'a highlight mark goes');
+  assert.equal(title('see [[#^abc|Beta]]'), 'see [[#^abc|Beta]]', 'a link stays as typed, as in any title');
+  assert.equal(noteOf(captureTopic('**Buy** milk\n- 2 litres')!), '- 2 litres', 'the rest is the note, as typed');
+  // A picture or file first: the title is its name, and the line stays in the note.
+  const p = captureTopic('![[Pasted image 20261215101500.png|300x200]]\nat the shop')!;
+  assert.equal(p.title, 'Pasted image 20261215101500');
+  assert.equal(noteOf(p), '![[Pasted image 20261215101500.png|300x200]]\nat the shop');
+  const f = captureTopic('![[folder/paper.pdf]]')!;
+  assert.equal(f.title, 'paper');
+  assert.equal(noteOf(f), '![[folder/paper.pdf]]');
+}
+
+// A first line of only marks (an empty to-do or bullet) is not a title; words that only look like a list mark stay.
+{
+  assert.equal(captureTopic('- [ ]'), null, 'an empty to-do is nothing typed');
+  assert.equal(captureTopic('-\n\n'), null);
+  assert.equal(captureTopic('- [ ]\nmilk')!.title, 'milk', 'empty marks first: the next line is the title');
+  assert.equal(captureTopic('2024. plan the year')!.title, '2024. plan the year', 'a year with a dot is words');
+  assert.equal(captureTopic('a) call Ana')!.title, 'a) call Ana');
+}
+
+// ---- where it goes ----
+// Into the picked branch, as its last child; folded branches above it open.
+{
+  const root = life();
+  const r = capture(root, 'Walk 10 min', 'mh')!;
+  assert.deepEqual(attached(findTopic(root, 'mh')!).map((t) => t.title), ['Walk 10 min']);
+  assert.equal(r.branchId, 'mh');
+  assert.equal(findTopic(root, r.id)!.title, 'Walk 10 min');
+  assert.equal(findTopic(root, 'h')!.branch, undefined);
+}
+// No branch: Inbox, made at the end of the main branches the first time, found again after (any case).
+{
+  const root = life();
+  const a = capture(root, 'Milk', null)!;
+  assert.deepEqual(attached(root).map((t) => t.title), ['Health', 'Work', 'Inbox']);
+  const b = capture(root, 'Eggs', null)!;
+  assert.equal(a.branchId, b.branchId);
+  assert.deepEqual(attached(findTopic(root, a.branchId)!).map((t) => t.title), ['Milk', 'Eggs']);
+  const r2 = life();
+  attached(r2).push({ id: 'ib', title: ' inbox ' });
+  assert.equal(inboxOf(r2), 'ib');
+}
+// A branch that is gone (deleted since the list was made) falls back to Inbox; empty text does nothing.
+{
+  const root = life();
+  const r = capture(root, 'Lost', 'nope')!;
+  assert.equal(findTopic(root, r.branchId)!.title, 'Inbox');
+  const before = JSON.stringify(root);
+  assert.equal(capture(root, '   ', 'w'), null);
+  assert.equal(JSON.stringify(root), before);
+}
+
+// Undo of a capture in an open map: takes the topic out, and Inbox too when the capture made it and it is empty.
+// Nothing is undone once the topic was edited or got children (Undo must not delete more than it added).
+{
+  const root = life();
+  const a = capture(root, 'Milk', null)!;
+  assert.ok(a.made, 'the capture made Inbox');
+  assert.equal(uncapture(root, a), true);
+  assert.deepEqual(attached(root).map((t) => t.title), ['Health', 'Work'], 'Inbox it made goes too');
+  const b = capture(root, 'Walk', 'mh')!;
+  assert.equal(b.made, null);
+  findTopic(root, b.id)!.title = 'Walk 20 min';
+  assert.equal(uncapture(root, b), false, 'renamed since: nothing undone');
+  assert.equal(findTopic(root, b.id)!.title, 'Walk 20 min');
+  const c = capture(root, 'Run', 'mh')!;
+  findTopic(root, c.id)!.children = { attached: [{ id: 'kid', title: 'Shoes' }] };
+  assert.equal(uncapture(root, c), false, 'children since: nothing undone');
+  const d = capture(root, 'One', null)!, e = capture(root, 'Two', null)!;
+  assert.equal(uncapture(root, e), true);
+  assert.ok(findTopic(root, d.branchId), 'Inbox stays while it holds something');
+  assert.equal(e.made, null);
+  assert.equal(uncapture(root, { id: 'gone', branchId: 'x', made: null, snapshot: '' }), false);
+}
+
+// ---- typing # in the text: the word being typed after #, and taking it out once a branch is picked ----
+assert.deepEqual(hashQuery('Walk #men', 9), { start: 5, end: 9, query: 'men' });
+assert.deepEqual(hashQuery('#', 1), { start: 0, end: 1, query: '' });
+assert.deepEqual(hashQuery('a\n#He', 5), { start: 2, end: 5, query: 'He' });
+assert.equal(hashQuery('Walk #men', 4), null, 'caret not after a # word');
+assert.equal(hashQuery('C#', 2), null, 'a # inside a word is not a tag');
+assert.equal(hashQuery('#done now', 9), null);
+assert.deepEqual(removeToken('Walk #men', 5, 9), { text: 'Walk', caret: 4 });
+assert.deepEqual(removeToken('#men walk', 0, 4), { text: 'walk', caret: 0 });
+assert.deepEqual(removeToken('a #b c', 2, 4), { text: 'a c', caret: 2 });
+assert.deepEqual(removeToken('Buy\n#sho today', 4, 8), { text: 'Buy\ntoday', caret: 4 }, 'no space left at a line start');
+
+// ---- the master map file ----
+class MemFiles implements Files {
+  data = new Map<string, Uint8Array>();
+  async exists(p: string) { return this.data.has(p); }
+  async read(): Promise<string> { throw new Error('no text'); }
+  async write(): Promise<void> { throw new Error('no text'); }
+  async mkdir(): Promise<void> {}
+  async readBytes(p: string) { const b = this.data.get(p); if (!b) throw new Error(`${p} not found`); return b; }
+  async writeBytes(p: string, b: Uint8Array) { this.data.set(p, b); }
+}
+async function fileTests(): Promise<void> {
+  const files = new MemFiles();
+  const doc = readMap(newForma());
+  doc.sheets[0].rootTopic = life();
+  files.data.set('Life.forma', writeMap(doc, 'forma'));
+
+  // The branch list read from the file (same as Move to…).
+  const items = await readBranches(files, 'Life.forma');
+  assert.deepEqual(items.map((i) => i.path), ['Life', 'Life › Health', 'Life › Health › Mental health', 'Life › Work']);
+
+  // Saved into the file, read back the same; undo puts the old bytes back.
+  const before = files.data.get('Life.forma')!;
+  const r = await captureToFile(files, 'Life.forma', 'Walk\nslowly', 'mh');
+  assert.ok(r);
+  const root = readMap(files.data.get('Life.forma')!).sheets[0].rootTopic;
+  const t = attached(findTopic(root, 'mh')!)[0];
+  assert.equal(t.title, 'Walk');
+  assert.equal(noteOf(t), 'slowly');
+  assert.equal(r!.path, 'Life › Health › Mental health');
+  assert.equal(await undoCapture(files, 'Life.forma', r!), true);
+  assert.deepEqual(files.data.get('Life.forma'), before);
+
+  // Undo does nothing once the file changed again since (it would lose that change).
+  const r2 = (await captureToFile(files, 'Life.forma', 'Milk', null))!;
+  assert.equal(r2.path, 'Life › Inbox');
+  await captureToFile(files, 'Life.forma', 'Eggs', null);
+  assert.equal(await undoCapture(files, 'Life.forma', r2), false);
+  const inbox = attached(readMap(files.data.get('Life.forma')!).sheets[0].rootTopic).find((x) => x.title === 'Inbox')!;
+  assert.deepEqual(attached(inbox).map((x) => x.title), ['Milk', 'Eggs']);
+
+  // Nothing typed: nothing written.
+  const n = files.data.get('Life.forma');
+  assert.equal(await captureToFile(files, 'Life.forma', ' ', 'w'), null);
+  assert.equal(files.data.get('Life.forma'), n);
+  console.log('ok - quick capture');
+}
+export const captureDone = fileTests();

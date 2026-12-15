@@ -1,0 +1,521 @@
+// Typing on the map: the text box over a Node's title, the note editor over a note on a desktop (note/editor.ts), and
+// the note a double tap made that nothing was typed in yet. A phone types a note in its note page instead
+// (mapview/notepage.ts, P2): the page lends its editor here ([pageTyping]) and hands the text back ([typed]). One edit
+// is open at a time; it starts and ends here. Moved out of view.ts (refactor R7c, docs/design/code-architecture.md).
+//
+// This asks the view for what it needs through [EditingSurface]: the document and its undo steps (ViewHost), where the
+// map is (the viewport, read only), the drawing, and what the note editor needs from the vault. It never moves the map
+// and has no timer of its own: it asks for a reveal with its reason (space/viewport.ts decides whether the map moves).
+// The cards of a board have their own editors (mapview/localboards.ts); they lend this the open one
+// ([lend]) so its keys reach it.
+
+import { Box, MeasureNote, NOTE, centreFor } from '../layout';
+import { EDITOR_WRAP_SLACK } from '../notelook';
+import { noteText, setNoteText } from '../note';
+import { deleteTopics } from '../edit';
+import { addNoteAt, removeNote } from '../newnote';
+import { textareaCaretRect } from './caret';
+import { NoteEditor } from '../note/editor';
+import type { Pictures } from '../note/html';
+import type { LinkSource } from '../note/linkindex';
+import { RawTopic, findTopic } from '../xmind';
+import type { ViewHost } from '../viewhost';
+import { font } from './font';
+import type { RevealReason, Viewport } from './viewport';
+
+/** The Node or note being typed in and its text so far: the map is laid out with it, live (Xmind's editing preview). */
+export interface EditPreview {
+  id: string;
+  text: string;
+  /** A note (all its text, in the note editor), not a Node's title. */
+  note?: boolean;
+  /** A note's top-left corner when the edit began: it stays there while the note grows right and down. */
+  anchor?: { x: number; y: number };
+}
+
+/** A note just made by a double tap and not typed in yet: how the sheet was before, for one undo step. */
+interface PendingNote { id: string; before: string; selected: string | null; selectedIds: string[] }
+
+/** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text'>;
+
+/** What typing on the map asks of the view. */
+export interface EditingSurface {
+  /** The open document, its selection and undo steps, and the close action of the open edit (viewhost.ts). */
+  readonly host: ViewHost;
+  /** Where the map is on screen. Read only here: an editor sits over its Node. */
+  readonly viewport: Pick<Viewport, 'tx' | 'ty' | 'scale' | 'toWorld'>;
+  /** The view's element: the editors go in it, and it takes the keys back when one closes. */
+  readonly container: HTMLElement;
+  /**
+   * The page a text box is made in: the app's own (main window's), also for a view in a pop-out window. An element
+   * made there is a text box to every `instanceof HTMLTextAreaElement` in the map's code, wherever it is shown.
+   */
+  readonly page: Document;
+  /** The map's drawing (a click on a note becomes a place in its text). */
+  svg(): SVGSVGElement;
+  /** A phone or tablet: a note is typed in its note page there, not on the map. */
+  mobile(): boolean;
+  /** A phone: opens note [id] in its page (if it is not open) and starts typing there. */
+  typeInPage(id: string): void;
+  /** The boxes as drawn now. */
+  boxes(): readonly Box[];
+  /** The map laid out from [root] as it is saved (no text being typed). */
+  layout(root: RawTopic): Box[];
+  /** A note's size as plain text (an empty new note's first size). */
+  plainNote: MeasureNote;
+  /** Draws the map and its chrome again. */
+  render(): void;
+  updateChrome(): void;
+  /** Asks the viewport to show the caret in a moment, and says why ([reason], see RevealReason). */
+  revealSoon(reason: RevealReason): void;
+  cancelReveal(): void;
+  /** Is the phone's soft keyboard up (the typing bar knows)? */
+  keyboardOpen(): boolean;
+  /** A link in the note being typed in was followed; [from]: that note. */
+  openLink(href: string, newTab: boolean | undefined, from: string | undefined): void;
+  /** The open file's path, none for a file not saved yet. */
+  ownFile(): string | null;
+  /** Where a link can lead to (the Ctrl+K box). */
+  readonly links: LinkSource;
+  /** Files pasted while typing, saved as attachments: their lines. */
+  pastePictures(files: File[]): Promise<string[]>;
+  /** The pictures notes show. */
+  readonly pictures: Pictures;
+}
+
+export class Editing {
+  /** A note just made by a double tap and not typed in yet. */
+  private pendingNote: PendingNote | null = null;
+  /** The open editor's element, if any (moved with the map when the keyboard opens): a text box, or the note editor's. */
+  private editingInput: HTMLElement | null = null;
+  /** The note editor while a note is edited on desktop (note/editor.ts), or the one a board's card lent. */
+  private richEditor: OpenEditor | null = null;
+  /** Editor kept focused between topics when adding from the typing bar (no keyboard flash). */
+  private handoffInput: HTMLTextAreaElement | null = null;
+  /** Seen a hardware key (KeyboardEvent.code set); new editors then skip the soft keyboard. */
+  private hardwareKeyboard = false;
+  /** Inserts a line break in the open title editor (Ctrl/Cmd+Enter via Obsidian's keymap). */
+  private editorNewline: (() => void) | null = null;
+  /** Tab / Shift+Tab in the open editor (null when no box is open). */
+  private editorIndent: ((back: boolean) => void) | null = null;
+  /** The topic being edited and the text typed so far (laid out live, Xmind's editing preview). */
+  private editingPreview: EditPreview | null = null;
+  /** Puts the title editor over its topic's text; set while editing. */
+  private placeEditor: (() => void) | null = null;
+  /** The note typed in in the phone's note page, while it is. */
+  private pageNote: string | null = null;
+
+  constructor(private readonly view: EditingSurface) {}
+
+  // ------------------------------------------------------------ what the view reads
+
+  /** The Node or note being typed in and its text so far, null when nothing is. */
+  get preview(): Readonly<EditPreview> | null { return this.editingPreview; }
+  /** The open editor's element (a text box, or the note editor's), null when none is open on the map. */
+  get input(): HTMLElement | null { return this.editingInput; }
+  /** The open note editor: the map's own, or the one of a board's card. */
+  get editor(): OpenEditor | null { return this.richEditor; }
+
+  /** A board's card opened ([editor]) or closed (null) its own note editor: the keys of Obsidian's keymap go to it. */
+  lend(editor: OpenEditor | null): void { this.richEditor = editor; }
+
+  /** The map moved or was drawn again: the open editor stays over its Node. */
+  place(): void { this.placeEditor?.(); }
+
+  /** A key with a code was pressed on the map: a hardware keyboard is in use (see the Enter rule in [start]). */
+  hardwareKey(): void { this.hardwareKeyboard = true; }
+  /** A finger on the text: the soft keyboard is wanted again. */
+  softKey(): void { this.hardwareKeyboard = false; }
+  /** Is a hardware keyboard in use (new editors then skip the soft keyboard)? */
+  get hardware(): boolean { return this.hardwareKeyboard; }
+
+  /**
+   * The phone's note page began typing in note [id] with [editor] ([end] closes it, keeping the text or not), or
+   * ended (null). Obsidian's keys go to that editor, and whatever needs the map first ends it as any edit.
+   */
+  pageTyping(typing: { id: string; editor: OpenEditor; end: (save: boolean) => void } | null): void {
+    this.richEditor = typing?.editor ?? null;
+    this.pageNote = typing?.id ?? null;
+    this.view.host.finishEditing = typing?.end ?? null;
+  }
+
+  /**
+   * Where the caret of the open editor is, in px of the view: what a reveal keeps on screen while typing. Null when
+   * no editor is open.
+   */
+  caret(): { x: number; y: number; w: number; h: number } | null {
+    const input = this.editingInput;
+    if (this.richEditor) {
+      // A note can be taller than the viewport. Revealing its entire box would
+      // centre it after each pause in typing and push the first line off screen.
+      const view = this.richEditor.view;
+      const caret = view.coordsAtPos(view.state.selection.head);
+      const cr = this.view.container.getBoundingClientRect();
+      return { x: caret.left - cr.left, y: caret.top - cr.top, w: 0, h: caret.bottom - caret.top };
+    }
+    if (input) {
+      // On-screen size: the editor may be scaled down with a transform (start).
+      const ir = isTextBox(input) ? textareaCaretRect(input, this.view.container) : input.getBoundingClientRect();
+      const cr = this.view.container.getBoundingClientRect();
+      return { x: ir.left - cr.left, y: ir.top - cr.top, w: ir.width, h: ir.height };
+    }
+    return null;
+  }
+
+  /** Text pasted for the note [id] goes in at the caret when that note is open in the note editor. */
+  insert(id: string, text: string): boolean {
+    const typing = this.editingPreview?.id ?? this.pageNote; // on the map, or in the phone's note page
+    if (!this.richEditor || typing !== id) return false;
+    this.richEditor.insertLines(text);
+    return true;
+  }
+
+  // ------------------------------------------------------------ keys Obsidian's keymap hands over
+  // Each returns true when the key is not used here (Obsidian then goes on with it), false when it was.
+
+  /** Ctrl/Cmd+Enter: a line break in the open editor. */
+  enterKey(e: KeyboardEvent): boolean {
+    if (this.richEditor?.linkBoxOpen) return true; // the link box's own Enter
+    // The editor runs a key once, whoever passes it on; a key it has no use for goes on to Obsidian.
+    if (this.richEditor) return !this.richEditor.key(e);
+    if (!this.editorNewline) return true; // not typing: leave it to Obsidian
+    this.editorNewline();
+    return false;
+  }
+
+  /** Tab / Shift+Tab ([back]) while a box is open indent its text. */
+  tabKey(e: KeyboardEvent, back: boolean): boolean {
+    if (this.richEditor?.linkBoxOpen) return true;
+    if (this.richEditor) return !this.richEditor.key(e);
+    if (!this.editorIndent) return true; // not typing: leave it to Obsidian
+    this.editorIndent(back);
+    return false;
+  }
+
+  /** One of the note editor's own keys (pm/commands.ts). */
+  editorKey(e: KeyboardEvent): boolean {
+    // Not typing in a note, or typing in its link box: leave the key alone.
+    if (!this.richEditor || this.richEditor.linkBoxOpen) return true;
+    return !this.richEditor.key(e);
+  }
+
+  // ------------------------------------------------------------ starting and ending an edit
+
+  /** Typing bar: keep the title being typed, then [add] the next topic (it opens in the same text box). */
+  handOver(add: () => void): void {
+    // Keep the same focused text box for the new topic, so the keyboard
+    // stays up (Xmind does not flash it either).
+    this.handoffInput = this.editingInput && isTextBox(this.editingInput) ? this.editingInput : null;
+    this.view.host.finishEditing?.(true);
+    add();
+    if (this.handoffInput) {
+      // Nothing was added (e.g. no selection): close it properly.
+      this.handoffInput.remove();
+      this.handoffInput = null;
+      this.view.container.focus({ preventScroll: true });
+    }
+  }
+
+  /**
+   * A double tap on empty space at [p] (map-view coordinates): an empty floating note whose text starts there,
+   * open for typing. Nothing is recorded until something is typed: an empty note goes away without a trace, and one
+   * with text is a single undo step that makes the note (see finish in start).
+   */
+  newNoteAt(p: { x: number; y: number }): void {
+    const host = this.view.host;
+    if (!host.doc) return;
+    host.finishEditing?.(true);
+    this.view.cancelReveal();
+    host.bus.emit('change');
+    const before = JSON.stringify(host.doc.sheets);
+    const sheet = host.doc.sheets[0];
+    // The text starts just under the finger (the caret where it tapped, as in OneNote), so the finger is inside the
+    // new editor: a phone's mouse events after the tap then land on it and do not take the focus away.
+    const k = this.view.viewport.scale, slack = 4;
+    const corner = this.view.viewport.toWorld({ x: p.x - (NOTE.padX * k + slack), y: p.y - (NOTE.padY * k + slack) });
+    const id = addNoteAt(sheet, corner, this.view.plainNote('', undefined));
+    this.pendingNote = { id, before, selected: host.selected, selectedIds: [...host.selectedIds] };
+    host.selected = id;
+    this.view.render();
+    const box = this.view.boxes().find((b) => b.id === id);
+    if (box) this.start(box);
+    else this.discardPendingNote();
+  }
+
+  /** Takes a new note that was never typed in out of the sheet, leaving no undo step. */
+  private discardPendingNote(): void {
+    const host = this.view.host;
+    const pending = this.pendingNote;
+    this.pendingNote = null;
+    if (!pending || !host.doc) return;
+    removeNote(host.doc.sheets[0], pending.id);
+    host.selectedIds = pending.selectedIds;
+    this.view.render();
+    this.view.updateChrome(); // the dark menu was drawn for the note that is gone
+  }
+
+  /**
+   * What was typed in note [id] (it opened with [initial]) is written as one undo step: a note made by a double tap is
+   * made with it ([corner]: where it was made), a note left empty goes away (OneNote), an unchanged one stays.
+   * [save] false drops the typing (and a new note with it). The note editor on the map ends here, and so does the
+   * phone's note page.
+   */
+  typed(id: string, text: string, initial: string, save: boolean, corner: { x: number; y: number } | null): void {
+    const host = this.view.host;
+    const pending = this.pendingNote?.id === id ? this.pendingNote : null;
+    if (pending && host.doc) {
+      if (!save || text.trim() === '' || !corner) this.discardPendingNote();
+      else this.commitPendingNote(pending, text, corner);
+    } else if (save && text.trim() === '' && host.doc) {
+      const root = host.doc.sheets[0].rootTopic;
+      host.change(() => deleteTopics(root, [id]), false, true);
+    } else if (save && text !== initial) host.setNoteBody(id, text);
+    else this.view.render();
+  }
+
+  /** The first text of a note made by a double tap: one undo step back to before the note existed. */
+  private commitPendingNote(pending: { id: string; before: string; selected: string | null }, text: string, corner: { x: number; y: number }): void {
+    this.pendingNote = null;
+    const root = this.view.host.doc!.sheets[0].rootTopic;
+    const t = findTopic(root, pending.id);
+    if (!t) { this.view.render(); return; }
+    setNoteText(t, text);
+    const b = this.view.layout(root).find((x) => x.id === pending.id);
+    if (b) t.position = centreFor(b, corner);
+    this.view.host.commitNewNote(pending);
+  }
+
+  /** Opens [box] for typing. [at]: where the note was clicked (map-view coordinates), so the caret starts there. */
+  start(box: Box, at?: { x: number; y: number }): void {
+    const host = this.view.host, container = this.view.container, viewport = this.view.viewport;
+    if (box.panel) return;
+    if (host.finishEditing) host.finishEditing(true); // one title editor at a time
+    // A note edits all its text (title, then body) in the note editor, formatted: on a desktop over the note, on a
+    // phone in its note page (P2). The text box below is for titles only.
+    if (box.noteLines) {
+      const noteTopic = host.doc ? findTopic(host.doc.sheets[0].rootTopic, box.id) : null;
+      if (this.view.mobile()) this.view.typeInPage(box.id);
+      else this.startNoteEditor(box, noteTopic ? noteText(noteTopic) : box.title, at);
+      return;
+    }
+    const initial = box.title;
+    const f = font(box.depth);
+    const doc = this.view.page;
+    // Reuse the editor handed over by the typing bar, else make a new one.
+    const reused = this.handoffInput;
+    this.handoffInput = null;
+    const input = reused ?? doc.createElement('textarea');
+    const listeners = new AbortController();
+    input.value = initial;
+    this.editingPreview = { id: box.id, text: initial };
+    Object.assign(input.style, {
+      position: 'absolute',
+      boxSizing: 'border-box',
+      margin: '0',
+      fontWeight: `${f.weight}`,
+      fontFamily: 'sans-serif',
+      lineHeight: '1.3',
+      tabSize: '4',
+      color: box.depth === 0 ? '#fff' : 'var(--text-normal)',
+      outline: 'none',
+      boxShadow: 'none',
+      overflow: 'hidden',
+      whiteSpace: 'pre-wrap',
+      overflowWrap: 'anywhere',
+      zIndex: '10',
+      resize: 'none',
+    } as Partial<CSSStyleDeclaration>);
+    // Xmind: the editor sits exactly over the topic's text, with no border,
+    // background or padding, and the topic's own text is hidden (the view's render).
+    // Android will not draw text under 14px, so the editor is laid out k
+    // times larger and scaled back down with a transform: it always matches
+    // the topic, at any zoom.
+    const place = (): void => {
+      const b = this.view.boxes().find((x) => x.id === box.id);
+      if (!b) return;
+      const sc = viewport.scale;
+      const k = Math.max(1, 14 / (f.size * sc));
+      Object.assign(input.style, {
+        left: `${viewport.tx + (b.x + f.padX) * sc}px`,
+        top: `${viewport.ty + (b.y + f.padY) * sc}px`,
+        // A hair of slack so the browser wraps where wrap.ts did, not sooner. More than a pixel
+        // let a word that wrap.ts had pushed down jump back up when a note was clicked.
+        width: `${((b.w - 2 * f.padX) * sc + EDITOR_WRAP_SLACK) * k}px`,
+        height: `${(b.h - 2 * f.padY) * sc * k}px`,
+        padding: '0',
+        fontSize: `${f.size * sc * k}px`,
+        background: 'none',
+        border: 'none',
+        borderRadius: '0',
+        transformOrigin: '0 0',
+        transform: k > 1 ? `scale(${1 / k})` : '',
+      } as Partial<CSSStyleDeclaration>);
+    };
+    // Each change re-lays out the map with the typed text, then re-places the editor.
+    const update = (): void => {
+      if (this.editingPreview?.id !== box.id) return;
+      this.editingPreview.text = input.value;
+      this.view.render(); // ends with the view's applyTransform, which calls place
+    };
+    const insertNewline = (): void => {
+      input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
+      update();
+      this.view.revealSoon('caret');
+    };
+    // A title has nothing to indent, but Tab must not leave the box.
+    const indent = (): void => undefined;
+    input.addEventListener('input', () => {
+      update();
+      this.view.revealSoon('caret'); // Keep the caret visible as the text grows.
+    }, { signal: listeners.signal });
+    // Hardware keyboard in use: open without the soft keyboard (Xmind does
+    // not pop it up either). A finger tap on the box brings it back.
+    input.inputMode = this.view.mobile() && this.hardwareKeyboard ? 'none' : '';
+    input.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      this.hardwareKeyboard = false;
+      input.inputMode = '';
+    }, { signal: listeners.signal });
+    if (!reused) container.appendChild(input);
+    this.placeEditor = place;
+    update();
+    // preventScroll: otherwise the browser scrolls the whole view to the
+    // box and every button slides off-screen.
+    input.focus({ preventScroll: true });
+    input.select();
+
+    let done = false;
+    const finish = (save: boolean): void => {
+      if (done) return;
+      done = true;
+      this.view.cancelReveal();
+      listeners.abort();
+      if (host.finishEditing === finish) host.finishEditing = null; // a card editor may own it by now
+      this.editingInput = null;
+      this.editorNewline = null;
+      this.editorIndent = null;
+      if (this.editingPreview?.id === box.id) this.editingPreview = null;
+      if (this.placeEditor === place) this.placeEditor = null;
+      const text = input.value;
+      if (this.handoffInput !== input) {
+        input.remove();
+        // Give the keys back to the map (Tab / Enter after typing a title).
+        container.focus({ preventScroll: true });
+      }
+      this.view.updateChrome();
+      if (save && text !== box.title) host.setTitle(box.id, text);
+      else this.view.render(); // show the topic's own text again
+    };
+    // Enter, as in Xmind (the XMind research notes (not published)): hardware Enter finishes,
+    // soft-keyboard Enter inserts a line break. Enter itself cannot tell
+    // them apart (the phone's Gboard sends code "Enter" like a hardware
+    // key), so use what came before: other soft keys have code "" while
+    // hardware keys carry a code. Ctrl/Cmd+Enter arrives through the view
+    // Scope (enterKey); Shift+Enter also inserts a line break.
+    input.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation(); // before other plugins' Tab hotkeys
+        indent();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const hardware = !this.view.mobile() || this.hardwareKeyboard || !this.view.keyboardOpen();
+        if (e.ctrlKey || e.metaKey || e.shiftKey || !hardware) insertNewline();
+        else finish(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      } else if (e.code && e.key !== 'Backspace') {
+        this.hardwareKeyboard = true; // see the Enter rule above
+      }
+    }, { signal: listeners.signal });
+    input.addEventListener('blur', () => finish(true), { signal: listeners.signal });
+    host.finishEditing = finish;
+    this.editingInput = input;
+    this.editorNewline = insertNewline;
+    this.editorIndent = indent;
+    this.view.updateChrome();
+    this.view.revealSoon('editor');
+  }
+
+  /**
+   * A note in the note editor (note/editor.ts): over the note, at the zoom, looking just like it. The map lays the
+   * note out with the text being typed, so it grows live; closing saves it as one undo step, as the text box does.
+   */
+  private startNoteEditor(box: Box, initial: string, at?: { x: number; y: number }): void {
+    const host = this.view.host, container = this.view.container, viewport = this.view.viewport;
+    const doc = container.ownerDocument;
+    let done = false;
+    const editor = new NoteEditor(doc, initial, {
+      changed: (text, moveCaret) => {
+        if (this.editingPreview?.id !== box.id) return;
+        this.editingPreview.text = text;
+        this.view.render(); // ends with the view's applyTransform, which calls place
+        // A size drag does not move the caret: the view stays where the user put it (R2).
+        this.view.revealSoon(moveCaret ? 'caret' : 'resize');
+      },
+      openLink: (href, newTab) => this.view.openLink(href, newTab, this.editingPreview?.id),
+      ownFile: () => this.view.ownFile(),
+      links: this.view.links,
+      left: () => finish(true),
+      escape: () => finish(true), // a note keeps what was typed
+      // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
+      pastePictures: (files) => this.view.pastePictures(files),
+    }, this.view.pictures);
+    const wrap = editor.dom;
+    this.richEditor = editor;
+    this.editingPreview = { id: box.id, text: initial, note: true, anchor: { x: box.x, y: box.y } };
+    const place = (): void => {
+      const b = this.view.boxes().find((x) => x.id === box.id);
+      if (!b) return;
+      const sc = viewport.scale;
+      editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc);
+      // The note's own size and font, scaled to the zoom: the same layout as the note drawn on the map.
+      Object.assign(wrap.style, {
+        left: `${viewport.tx + (b.x + NOTE.padX) * sc}px`,
+        top: `${viewport.ty + (b.y + NOTE.padY) * sc}px`,
+        width: `${Math.max(0, b.w - 2 * NOTE.padX)}px`,
+        transform: `scale(${sc})`,
+      } as Partial<CSSStyleDeclaration>);
+    };
+    container.appendChild(wrap);
+    this.placeEditor = place;
+    this.view.render();
+    // The caret goes where the note was clicked (OneNote), else at the end.
+    const svgRect = this.view.svg().getBoundingClientRect();
+    editor.focus(at ? { clientX: svgRect.left + at.x, clientY: svgRect.top + at.y } : undefined);
+
+    const finish = (save: boolean): void => {
+      if (done) return;
+      done = true;
+      this.view.cancelReveal();
+      const text = editor.text;
+      if (host.finishEditing === finish) host.finishEditing = null; // a card editor may own it by now
+      this.editingInput = null;
+      this.editorNewline = null;
+      this.editorIndent = null;
+      if (this.richEditor === editor) this.richEditor = null; // not a card's
+      if (this.editingPreview?.id === box.id) this.editingPreview = null;
+      if (this.placeEditor === place) this.placeEditor = null;
+      const hadFocus = wrap.contains(doc.activeElement);
+      editor.destroy();
+      // Give the keys back to the map; not when the focus went somewhere else on purpose.
+      if (hadFocus || doc.activeElement === doc.body) container.focus({ preventScroll: true });
+      this.view.updateChrome();
+      this.typed(box.id, text, initial, save, { x: box.x, y: box.y });
+    };
+    host.finishEditing = finish;
+    this.editingInput = wrap;
+    this.editorNewline = () => editor.command('Enter');
+    this.editorIndent = (back) => editor.command(back ? 'Shift-Tab' : 'Tab');
+    this.view.updateChrome();
+    this.view.revealSoon('editor');
+  }
+}
+
+/** Is [el] a plain text box (a title's), not the note editor's element? */
+function isTextBox(el: HTMLElement): el is HTMLTextAreaElement {
+  return el.tagName === 'TEXTAREA';
+}

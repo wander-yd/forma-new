@@ -1,0 +1,697 @@
+// An in-place board is a space object (space/objects/object.ts): a Node drawn, in place of its subtree, as a measured
+// board. This is its control (input, drags, the card editor, Nodes dropped in); its DOM is board/inplace.ts. The owning
+// map keeps the viewport and the keys. Selection, edits and undo go through the shared ViewHost. No document objects
+// are kept between renders.
+import { parentOf } from '../edit';
+import type { Box, BranchPanels } from '../layout';
+import { type RawTopic, attached, detachedOf, findTopic } from '../xmind';
+import type { ViewHost } from '../viewhost';
+import { toggle } from '../selection';
+import { isNoteAt, noteText, restoreKept } from '../note';
+import { isSprintBox } from '../sprintboxkey';
+import { NoteEditor, type NoteEditorHost } from '../note/editor';
+import { ensureNoteStyles } from '../note/css';
+import type { Pictures } from '../note/html';
+import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, openBoard, setDisplay } from '../board/display';
+import { type Status, canBeBoard, isLane, isLeafTask, setManual, setStatus, statusOf, today } from '../board/model';
+import { pinMap } from '../sprint/model';
+import { writeCard } from '../board/cards';
+import { DIRECT, addObjectCard, canDropIntoBoard, dragOutCard, dropNodesIntoBoard, moveObjectCard, reorderLane } from '../board/objectcards';
+import { BoardDrag, type Destination, type DragMarks, clearCells, markCell } from '../board/drag';
+import { dragCorner } from '../board/cornerresize';
+import { type BoardPreference, buildBoard, laneWidth } from '../board/inplace';
+import type { SpaceObject } from '../space/objects/object';
+
+export type { LaneStyle };
+
+export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pastePictures' | 'ownFile' | 'links'> {
+  container: HTMLElement;
+  /** Select the board's own Node. With [back] it becomes a map branch again. */
+  act(id: string, back: boolean): void;
+  /** Fold the board that a Note Box became back into that note (Back to note, Kanban 6b). */
+  note(id: string): void;
+  /** Draw the map again and give it the keys. */
+  redraw(): void;
+  /** Boards are drawn on a desktop only. A phone keeps what the file says but draws the map. */
+  desktop: boolean;
+  /** A board's top-left corner on the map now, and a call that keeps it there after the board changed size. */
+  corner(id: string): { x: number; y: number } | null;
+  pin(id: string, x: number, y: number): void;
+  /** The map point (sheet coordinates) under client point ([x], [y]). */
+  world(x: number, y: number): { x: number; y: number };
+  /** How many of the root's branches go on the right, laid out without any board. */
+  sides(): number | null;
+  editor(editor: NoteEditor | null): void;
+  pictures: Pictures;
+  /**
+   * A Sprint box under client point ([x], [y]) that takes card [id] (Sprint module M4): it marks its column and says
+   * true; with [drop] the card is pinned there now (one undo step). The Sprint boxes live in their own module.
+   */
+  sprint(id: string, x: number, y: number, drop: boolean): boolean;
+}
+
+/** A board cell that map Nodes dragged in would land in: the board's Node, the row, the column and the card after. */
+export interface BoardDrop { scope: string; row: string; status: Status; before: string | null }
+
+/** Where a card being written sits: over an existing card, or below the last card of a cell. */
+type Place = { id: string } | { scope: string; row: string; status: Status };
+
+const CARD = '[data-task],[data-sub]';
+const idOf = (el: Element | null | undefined): string | undefined => {
+  const card = el?.closest<HTMLElement>(CARD);
+  return card?.dataset.task ?? card?.dataset.sub;
+};
+const LANE = '[data-lane-title]';
+/** How a board's cells are marked during a drag: by its own card drag and by a map Node dragged in. */
+const MARKS: Pick<DragMarks, 'card' | 'prefix' | 'add'> = { card: 'task', prefix: 'fk', add: '.fk-add' };
+const scopeOf = (el: Element | null | undefined): string | undefined =>
+  el?.closest<HTMLElement>('[data-local-board]')?.dataset.localBoard;
+
+export class LocalBoards implements SpaceObject<BoardDrop> {
+  readonly kind = 'board';
+  readonly field = KANBAN_KEY;
+  readonly placement = 'in-place';
+
+  // The Nodes drawn as boards now: formaKanban.open in the file, read again by every panels() call, so undo, redo and
+  // a reopened file agree. [hidden] holds boards that navigation closed for now (reveal); the file is not touched.
+  private active = new Set<string>();
+  private readonly hidden = new Set<string>();
+  private readonly preferences = new Map<string, BoardPreference>();
+  private right: number | null = null;
+  private readonly elements = new Map<string, HTMLElement>();
+  // Every card and subtask a visible board draws, with the board that draws it.
+  private readonly shown = new Map<string, string>();
+  private readonly drag: BoardDrag;
+  // For the map drag in progress: may these Nodes go into that row of that board (dropAt)?
+  private readonly dropFits = new Map<string, boolean>();
+  private dragScope = '';
+  private dragged = false;
+  // The card or subtask the current press began on.
+  private pressed: string | null = null;
+  private closeEditor: ((save: boolean) => void) | null = null;
+  // Ends a lane title drag in progress, whatever ended it.
+  private stopLaneDrag: (() => void) | null = null;
+
+  constructor(private readonly host: ViewHost, private readonly fx: LocalBoardEffects) {
+    this.drag = new BoardDrag(fx.container, (id, to) => this.move(id, to), {
+      ...MARKS, row: 'row', title: '.fk-text', edgeScroll: false,
+      cell: (source, hit) => {
+        if (scopeOf(hit) !== this.dragScope) return null;
+        // A parent card takes the column it is dropped in (its manual status, Kanban PR 4). Under the board's own
+        // Node it would become a lane, not a direct task, so it stays out of Direct tasks while lanes are shown.
+        const row = hit.closest<HTMLElement>('[data-row]');
+        if (row?.dataset.row === DIRECT && source.closest<HTMLElement>('[data-row]')?.dataset.row !== DIRECT && this.becomesLane(source)) return null;
+        return hit;
+      },
+      // Let go on the map, not on a board or a Sprint box: the card becomes a plain Node there (drag-out).
+      outside: hit => this.landing(hit) !== undefined,
+      out: (id, x, y) => this.dragOut(id, x, y),
+      // Let go on a Sprint box: pinned to its Sprint with the column's status; the card stays on its board.
+      takes: (id, x, y) => this.fx.sprint(id, x, y, false),
+      take: (id, x, y) => this.toSprint(id, x, y),
+      // The press already moved the selection. Show it on the map too, whether or not the drop changes anything.
+      ended: () => {
+        this.dragged = true;
+        this.fx.redraw();
+      },
+    });
+  }
+
+  /** A new file starts as a map. */
+  reset(): void {
+    this.closeEditor?.(false);
+    this.drag.cancel();
+    this.stopLaneDrag?.();
+    this.active.clear();
+    this.hidden.clear();
+    this.preferences.clear();
+    this.elements.clear();
+    this.shown.clear();
+    this.right = null;
+  }
+
+  /** Is [id] drawn as a card or a subtask of a visible board? */
+  shows(id: string | null): boolean {
+    return !!id && this.shown.has(id);
+  }
+
+  /** Arrow keys walk the map: a step into a board stops at the board itself. */
+  owners(ids: string[]): string[] {
+    return [...new Set(ids.map(id => this.shown.get(id) ?? id))];
+  }
+
+  /** The card or subtask drawn at a point of the page. */
+  cardAt(x: number, y: number): string | null {
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const id = this.fx.container.contains(hit) ? idOf(hit) : undefined;
+    return id && this.shown.has(id) ? id : null;
+  }
+
+  /** The lane title drawn at a point of the page: the lane Node's id. */
+  laneAt(x: number, y: number): string | null {
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const id = this.fx.container.contains(hit) ? hit?.closest<HTMLElement>(LANE)?.dataset.laneTitle : undefined;
+    return id && this.shown.has(id) ? id : null;
+  }
+
+  /** Escape during a drag puts the card back. */
+  cancelDrag(): boolean {
+    this.stopLaneDrag?.();
+    const dragging = this.drag.dragging;
+    this.drag.cancel();
+    return dragging;
+  }
+
+  // Explicit navigation may expose a child through several nested boards.
+  reveal(root: RawTopic, id: string): boolean {
+    if (!this.active.size) return false;
+    let changed = false;
+    for (let at = parentOf(root, id); at?.list === 'attached'; at = parentOf(root, at.parent.id)) {
+      if (this.active.delete(at.parent.id)) changed = true;
+      this.hidden.add(at.parent.id);
+      this.forget(at.parent.id);
+    }
+    return changed;
+  }
+
+  // The file Board, undo and arrow keys can select a child hidden inside a panel.
+  // Keep subsequent map commands on what is visible: its card, or else the board that owns it.
+  // Detached branches are independent.
+  visibleSelection(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[] {
+    if (!this.elements.size || ids.every(id => boxes.has(id) || this.shown.has(id))) return ids;
+    const visible = ids.map(id => {
+      if (this.shown.has(id)) return id;
+      let at = parentOf(root, id);
+      while (at?.list === 'attached') {
+        const parent = at.parent.id;
+        if (boxes.get(parent)?.panel) return parent;
+        at = parentOf(root, parent);
+      }
+      return id;
+    });
+    return [...new Set(visible)];
+  }
+
+  /** Turns the Node into a board or back into branches, as one undo step. The file remembers it. */
+  toggle(id: string, boxes: Box[]): void {
+    if (!this.fx.desktop) return;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, id) : null;
+    if (!t) return;
+    const on = !(this.active.has(id) && displayOf(t).open);
+    if (on && !this.active.size) {
+      const children = boxes.filter(b => b.depth === 1 && !b.floating);
+      this.right = children.length ? children.filter(b => b.side === 1).length : null;
+    }
+    this.hidden.delete(id);
+    this.host.finishEditing?.(true);
+    // A new board has a lane for every Node under it (Lanes All). A board saved before that stays Auto, and so do
+    // the ones that are closed and opened again with their choice still in the file.
+    this.host.change(() => ((on ? openBoard(t) : closeBoard(t)) ? id : null), false, true);
+    if (!on) this.forget(id);
+  }
+
+  // One display choice of a board, as one undo step. The selection stays as it is.
+  private show(scope: string, change: Partial<Display>): void {
+    this.host.finishEditing?.(true);
+    const was = this.fx.corner(scope);
+    this.host.change(() => {
+      const root = this.host.doc?.sheets[0].rootTopic;
+      const t = root ? findTopic(root, scope) : null;
+      return t && setDisplay(t, change) ? scope : null;
+    }, false, true);
+    // A board that got taller or shorter keeps its corner, like a note box.
+    if (was) this.fx.pin(scope, was.x, was.y);
+  }
+
+  private groupingOf(scope: string): 'auto' | 'all' | 'none' {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, scope) : null;
+    return t ? displayOf(t).grouping : 'auto';
+  }
+
+  // Would [card] be a lane, not a direct task, under its board's Node? (Lanes None: never.)
+  private becomesLane(card: HTMLElement): boolean {
+    const grouping = this.groupingOf(this.dragScope);
+    if (grouping === 'none') return false;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root && card.dataset.task ? findTopic(root, card.dataset.task) : null;
+    return !t || isLane(t, grouping === 'all');
+  }
+
+  private forget(scope: string): void {
+    this.elements.delete(scope);
+    for (const [id, owner] of this.shown) if (owner === scope) this.shown.delete(id);
+  }
+
+  // Only visible branches reach measure. A parent board simply masks nested modes.
+  panels(): BranchPanels | undefined {
+    this.elements.clear();
+    this.shown.clear();
+    // The file says which Nodes are boards. A Node that became Reference material (or sits under one) is no board,
+    // though the file keeps the choice: unmarking it brings the board back.
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const open = new Set<string>();
+    if (root && this.fx.desktop) {
+      const walk = (t: RawTopic): void => {
+        if (displayOf(t).open && !this.hidden.has(t.id) && canBeBoard(root, t)) open.add(t.id);
+        for (const c of [...attached(t), ...detachedOf(t)]) walk(c);
+      };
+      walk(root);
+    }
+    this.active = open;
+    if (!this.active.size) {
+      this.right = null;
+      return;
+    }
+    if (this.right === null) this.right = this.fx.sides();
+    const container = this.fx.container;
+    return {
+      right: this.right,
+      measure: t => {
+        if (!this.active.has(t.id)) return;
+        const el = this.build(t);
+        el.style.visibility = 'hidden';
+        container.appendChild(el);
+        const size = { w: el.offsetWidth, h: el.offsetHeight };
+        el.remove();
+        el.style.visibility = '';
+        this.elements.set(t.id, el);
+        return size;
+      },
+    };
+  }
+
+  /** Does the press at [target] belong to a board (a card, a button)? Not with Ctrl down: that press is the map's. */
+  ownsPress(target: EventTarget | null, ctrl: boolean): boolean {
+    return !ctrl && target instanceof Element && target.closest('[data-local-board]') !== null;
+  }
+
+  /** The boards the last layout measured are the ones drawn. */
+  draws(box: Box): boolean {
+    return !!box.panel && this.elements.has(box.id);
+  }
+
+  draw(group: SVGGElement, _rect: SVGRectElement, box: Box): void {
+    const body = this.elements.get(box.id)!;
+    const frame = group.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
+    for (const [key, value] of Object.entries({ x: box.x, y: box.y, width: box.w, height: box.h })) {
+      frame.setAttribute(key, String(value));
+    }
+    // An empty cell opens under a card being carried: the board may grow past its measured size until the drop.
+    frame.style.overflow = 'visible';
+    frame.appendChild(body);
+    group.appendChild(frame);
+  }
+
+  // ------------------------------------------------------------- input
+
+  private build(scope: RawTopic): HTMLElement {
+    const id = scope.id;
+    const selected = new Set(this.host.selectedIds);
+    const pins = pinMap(this.host.doc!.sheets[0]);
+    if (!this.preferences.has(id)) this.preferences.set(id, { expanded: new Map(), references: new Map(), displayOpen: false });
+    const root = buildBoard(this.fx.container.ownerDocument, scope, this.preferences.get(id)!, displayOf(scope), {
+      show: change => this.show(id, change),
+      act: back => this.fx.act(id, back),
+      note: () => this.fx.note(id),
+      add: (row, status) => this.add({ scope: id, row, status }),
+      auto: nodeId => this.auto(nodeId),
+      tick: nodeId => this.tick(nodeId),
+      restore: () => this.restore(id),
+      pinned: nodeId => pins.has(nodeId),
+      card: (el, t) => {
+        this.shown.set(t.id, id);
+        el.dataset.selected = String(selected.has(t.id));
+      },
+    });
+    root.addEventListener('pointerdown', e => this.press(e, id));
+    root.addEventListener('click', e => this.click(e, id));
+    return root;
+  }
+
+  // Back to Auto from a card's Manual mark: the status comes from the card's tasks again, as one undo step.
+  private auto(id: string): void {
+    this.host.finishEditing?.(true);
+    this.host.change(() => {
+      const root = this.host.doc?.sheets[0].rootTopic;
+      const t = root ? findTopic(root, id) : null;
+      return t && setManual(t, null) ? id : null;
+    });
+  }
+
+  // The statuses whose lines are gone from the note's text come back as cards, as one undo step.
+  private restore(id: string): void {
+    this.host.finishEditing?.(true);
+    this.host.change(() => {
+      const sheet = this.host.doc?.sheets[0];
+      return sheet ? restoreKept(sheet, id)[0] ?? null : null;
+    });
+  }
+
+  // A click on a subtask's dot: Done, or back to Backlog. One undo step, and the selection stays as it is.
+  private tick(id: string): void {
+    this.host.finishEditing?.(true);
+    this.host.change(() => {
+      const root = this.host.doc?.sheets[0].rootTopic;
+      const t = root ? findTopic(root, id) : null;
+      if (!t || !isLeafTask(t)) return null;
+      return setStatus(t, statusOf(t) === 'done' ? 'backlog' : 'done', today()) ? id : null;
+    }, false, true);
+  }
+
+  // The map ignores a plain left press inside a board. Selection changes in place, so the pressed
+  // card survives for a drag or a second click.
+  private press(e: PointerEvent, scope: string): void {
+    this.dragged = false;
+    this.pressed = null;
+    const target = e.target as Element;
+    // An open editor keeps the focus until the click, which saves it first.
+    if (e.button !== 0 || e.ctrlKey || target.closest('button') || this.host.typing) return;
+    const corner = target.closest<HTMLElement>('.fk-resize');
+    if (corner) return this.resizeDrag(e, scope, corner.closest<HTMLElement>('.fk-board')!);
+    const laneEl = target.closest<HTMLElement>(LANE);
+    if (laneEl && !e.shiftKey) return this.laneDrag(e, scope, laneEl.dataset.laneTitle!);
+    const id = idOf(target);
+    if (!id) return;
+    this.pressed = id;
+    const cards = this.host.selectedIds.filter(x => this.shown.has(x));
+    if (e.shiftKey) this.host.selectedIds = toggle(cards, id, true);
+    else this.host.selected = id;
+    const ids = new Set(this.host.selectedIds);
+    this.fx.container.querySelectorAll<HTMLElement>(CARD).forEach(el => {
+      el.dataset.selected = String(ids.has(idOf(el)!));
+    });
+    this.fx.container.focus({ preventScroll: true });
+    // Only whole cards are carried. A subtask stays inside its card.
+    const card = target.closest<HTMLElement>(CARD)!;
+    if (!card.dataset.task || e.shiftKey) return;
+    this.dragScope = scope;
+    this.drag.start(e, card);
+  }
+
+  // The corner dragged: the board's width and height, in the map's own px. The board follows the mouse at once (it may
+  // grow past its frame until the drop); the file is written once, as one undo step. Escape puts it back. A height at
+  // or under what the cards need is automatic again.
+  private resizeDrag(down: PointerEvent, scope: string, el: HTMLElement): void {
+    const lanes = el.classList.contains('fk-grouped') && !el.classList.contains('fk-top');
+    this.stopLaneDrag?.();
+    this.stopLaneDrag = dragCorner(down, el, {
+      width: clampBoardWidth,
+      wasSized: el.classList.contains('fk-sized'),
+      sized: on => el.classList.toggle('fk-sized', on),
+      widthChanged: width => { if (lanes) el.style.setProperty('--fk-lane', laneWidth(width)); },
+      done: size => this.show(scope, size),
+      stopped: () => { this.stopLaneDrag = null; },
+    });
+  }
+
+  // A lane title dragged up or down: the lane Node moves among its siblings, so the map order follows. One undo step.
+  // Nothing happens to the file until the drop; Escape or a drop outside the rows puts it back.
+  private laneDrag(down: PointerEvent, scope: string, lane: string): void {
+    const doc = this.fx.container.ownerDocument;
+    let over: { id: string; after: boolean } | null = null, moving = false;
+    const mark = (el: HTMLElement | null, after = false): void => {
+      doc.querySelectorAll('.fk-lane-target').forEach(x => x.classList.remove('fk-lane-target'));
+      if (!el) return;
+      el.classList.add('fk-lane-target');
+      el.dataset.after = String(after);
+    };
+    const move = (e: PointerEvent): void => {
+      if (!moving && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 6) return;
+      moving = true;
+      const row = doc.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-row]');
+      const id = row?.dataset.row;
+      if (!row || !id || id === DIRECT || id === lane || scopeOf(row) !== scope) {
+        over = null;
+        return mark(null);
+      }
+      const r = row.getBoundingClientRect();
+      over = { id, after: e.clientY > r.top + r.height / 2 };
+      mark(row, over.after);
+    };
+    const stop = (): void => {
+      doc.removeEventListener('pointermove', move);
+      doc.removeEventListener('pointerup', up);
+      doc.removeEventListener('pointercancel', cancel);
+      doc.removeEventListener('keydown', key, true);
+      doc.defaultView?.removeEventListener('blur', cancel);
+      this.stopLaneDrag = null;
+      mark(null);
+    };
+    const cancel = (): void => {
+      if (moving) this.dragged = true;
+      over = null;
+      moving = false;
+      stop();
+    };
+    const up = (): void => {
+      stop();
+      if (!moving) return;
+      this.dragged = true;
+      const hit = over;
+      if (hit) {
+        this.host.finishEditing?.(true);
+        this.host.change(() => {
+          const root = this.host.doc?.sheets[0].rootTopic;
+          return root ? reorderLane(root, scope, lane, hit.id, hit.after) : null;
+        }, false, true);
+      }
+    };
+    const key = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      cancel();
+    };
+    this.stopLaneDrag?.();
+    this.stopLaneDrag = cancel;
+    doc.addEventListener('pointercancel', cancel);
+    doc.defaultView?.addEventListener('blur', cancel);
+    doc.addEventListener('pointermove', move);
+    doc.addEventListener('pointerup', up);
+    doc.addEventListener('keydown', key, true);
+  }
+
+  private click(e: MouseEvent, scope: string): void {
+    const target = e.target as Element;
+    if (target.closest('button')) return;
+    if (target.closest('.fk-resize')) {
+      // A double click on the corner is the automatic size again.
+      if (e.detail > 1) this.show(scope, { width: null, height: null });
+      return;
+    }
+    if (this.dragged) {
+      this.dragged = false;
+      return;
+    }
+    const id = idOf(target);
+    // A press that slid off its card is neither a click on the card nor on the board.
+    if (this.pressed && id !== this.pressed) return this.fx.redraw();
+    const typed = this.host.typing;
+    this.host.finishEditing?.(true);
+    if (!id || !findTopic(this.host.doc!.sheets[0].rootTopic, id)) return this.fx.act(scope, false);
+    if (typed) this.host.selected = id;
+    this.fx.redraw();
+    if (e.detail > 1 && this.host.selectedIds.length === 1) this.edit(id);
+  }
+
+  private move(id: string, to: Destination): void {
+    const scope = this.dragScope;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const display = root ? displayOf(findTopic(root, scope) ?? { id: '', title: '' }) : undefined;
+    if (!root || !display || !this.active.has(scope)) return;
+    // A move that makes the board taller or shorter keeps its top-left corner, like a display choice does.
+    const was = this.fx.corner(scope);
+    let moved = false;
+    this.host.change(() => { const next = moveObjectCard(root, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks); moved = next !== null && next !== undefined; return next; });
+    if (moved && was) this.fx.pin(scope, was.x, was.y);
+  }
+
+  /**
+   * Where a card let go over [hit] lands off its board: null for the empty map, a Node's id to go under it, or
+   * undefined when it does not leave (its own or another board, a Sprint box, a note box, anything that is not the
+   * map's own picture, such as a toolbar icon).
+   */
+  private landing(hit: Element): string | null | undefined {
+    const map = this.elements.get(this.dragScope)?.closest('svg');
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!map || !root || hit.closest('svg') !== map || hit.closest('[data-local-board],[data-sprint-box]')) return undefined;
+    const id = hit.closest<SVGGElement>('g[data-id]')?.dataset.id;
+    if (!id) return null;
+    const t = findTopic(root, id);
+    if (!t || this.active.has(id) || isNoteAt(root, id) || isSprintBox(t)) return undefined;
+    return id;
+  }
+
+  /**
+   * A card let go on the map at client point ([x], [y]) becomes a plain Node there (floating, or under the Node it
+   * was let go on), with its id, status, note and own tasks (owner's answer 2026-12-14). One undo step; the board
+   * keeps its top-left corner.
+   */
+  private dragOut(id: string, x: number, y: number): void {
+    const scope = this.dragScope;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const land = hit ? this.landing(hit) : undefined;
+    if (!root || !this.active.has(scope) || land === undefined) return;
+    const at = this.fx.world(x, y);
+    const was = this.fx.corner(scope);
+    let moved = false;
+    // The change selects the new Node (only it: other selected cards stay where they are) and draws the map.
+    this.host.change(() => { const next = dragOutCard(root, scope, id, at, land); moved = next !== null; return next; });
+    if (moved && was) this.fx.pin(scope, was.x, was.y);
+  }
+
+  /** Card [id] let go on a Sprint box at client point ([x], [y]): pinned there; its board keeps its top-left corner (the status may move the card). */
+  private toSprint(id: string, x: number, y: number): void {
+    const scope = this.dragScope;
+    const was = this.fx.corner(scope);
+    if (this.fx.sprint(id, x, y, true) && was) this.fx.pin(scope, was.x, was.y);
+  }
+
+  /**
+   * A map drag of the Nodes [ids] over client point ([x], [y]) (drag-in): the board cell they would land in, marked
+   * as a card drag marks it; null over a board where they cannot land (its title bar, a refused row); undefined when
+   * the point is on no board, so the map's own drop rules apply.
+   */
+  dropAt(ids: string[], x: number, y: number): BoardDrop | null | undefined {
+    this.clearDropMarks();
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const scope = scopeOf(hit);
+    if (!hit || scope === undefined) return undefined;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    // Over the faded original of a board that is itself being dragged: the map's own rules.
+    if (root && ids.some(id => { const d = findTopic(root, id); return !!d && !!findTopic(d, scope); })) return undefined;
+    const t = root ? findTopic(root, scope) : null;
+    const cell = hit.closest<HTMLElement>('[data-column]');
+    const row = cell?.closest<HTMLElement>('[data-row]')?.dataset.row;
+    if (!root || !t || !cell || row === undefined || !this.active.has(scope) || scopeOf(cell) !== scope) return null;
+    const display = displayOf(t);
+    // A Note Box comes in too, as the one card its text makes. The answer is kept for the rest of this drag: judging
+    // a note means converting a copy of the file.
+    const key = ids.join(',') + '|' + scope + '|' + row;
+    const fits = this.dropFits.get(key) ?? canDropIntoBoard(root, scope, display.grouping, ids, row, display.subtasks, true);
+    this.dropFits.set(key, fits);
+    if (!fits) return null;
+    const before = markCell(cell, y, MARKS);
+    return { scope, row, status: cell.dataset.column as Status, before };
+  }
+
+  /** A map drag ended: its marks go, and what dropAt worked out for it. */
+  endDrop(): void {
+    this.dropFits.clear();
+    this.clearDropMarks();
+  }
+
+  /** The marks dropAt left, gone. */
+  clearDropMarks(): void {
+    clearCells(this.fx.container, MARKS.prefix, '[data-local-board]');
+  }
+
+  /**
+   * Lets go of the map Nodes [ids] on a board cell (drag-in): a Note Box becomes one card first (its text read as a
+   * tree). One undo step; the board keeps its top-left corner.
+   */
+  dropIn(ids: string[], to: BoardDrop): void {
+    this.clearDropMarks();
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, to.scope) : null;
+    if (!root || !t || !this.active.has(to.scope)) return;
+    const display = displayOf(t);
+    const was = this.fx.corner(to.scope);
+    let moved = false;
+    // The dropped Nodes stay selected, as after a map drop (the map drag selected them).
+    this.host.change(() => {
+      const next = dropNodesIntoBoard(this.host.doc!.sheets[0], to.scope, display.grouping, ids, to.row, to.status, to.before, display.subtasks);
+      moved = next !== null;
+      return next;
+    }, false, true);
+    if (moved && was) this.fx.pin(to.scope, was.x, was.y);
+  }
+
+  // ----------------------------------------------------------- editing
+
+  /** Opens the note editor over a card of a visible board. False when [id] is not such a card. */
+  edit(id: string): boolean {
+    if (!this.shown.has(id)) return false;
+    this.host.finishEditing?.(true);
+    if (this.shown.has(id)) this.write({ id });
+    return true;
+  }
+
+  private add(place: { scope: string; row: string; status: Status }): void {
+    // Committing the previous draft rebuilds the cells. The new card is placed again by its ids.
+    this.host.finishEditing?.(true);
+    this.write(place);
+  }
+
+  private anchor(place: Place): HTMLElement | null {
+    const all = (selector: string) => Array.from(this.fx.container.querySelectorAll<HTMLElement>(selector));
+    if ('id' in place) return all(CARD).find(el => idOf(el) === place.id) ?? null;
+    const row = all('[data-local-board]').find(el => el.dataset.localBoard === place.scope)
+      ?.querySelectorAll<HTMLElement>('[data-row]');
+    return Array.from(row ?? []).find(el => el.dataset.row === place.row)
+      ?.querySelector<HTMLElement>('[data-column="' + place.status + '"] .fk-add') ?? null;
+  }
+
+  // The editor floats over the board at the map's zoom. A redraw replaces the board, never the editor,
+  // and the board takes its new size only when the text is saved.
+  private write(place: Place): void {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const container = this.fx.container;
+    const doc = container.ownerDocument;
+    if (!root || this.closeEditor || !this.anchor(place)) return;
+    const existing = 'id' in place ? findTopic(root, place.id) : null;
+    if ('id' in place && !existing) return;
+    const initial = existing ? noteText(existing) : '';
+    const wrap = doc.createElement('div');
+    wrap.className = 'fk-editor';
+    let closed = false;
+    const finish = (save: boolean): void => {
+      if (closed) return;
+      closed = true;
+      const text = editor.text;
+      this.closeEditor = null;
+      this.host.finishEditing = null;
+      this.fx.editor(null);
+      stop();
+      const focused = wrap.contains(doc.activeElement);
+      editor.destroy();
+      wrap.remove();
+      // Give the keys back to the map; not when the focus went somewhere else on purpose.
+      if (focused || doc.activeElement === doc.body) container.focus({ preventScroll: true });
+      const now = this.host.doc?.sheets[0].rootTopic;
+      if (!save || !now || text === initial || !text.trim()) return;
+      if ('id' in place) return this.host.change(() => writeCard(now, place.id, text));
+      const owner = findTopic(now, place.scope);
+      const display = owner ? displayOf(owner) : undefined;
+      if (display && this.active.has(place.scope)) {
+        this.host.change(() => addObjectCard(now, place.scope, display.grouping, place.row, place.status, text, display.subtasks));
+      }
+    };
+    ensureNoteStyles(doc);
+    const editor = new NoteEditor(doc, initial, {
+      changed: () => {}, openLink: this.fx.openLink, ownFile: this.fx.ownFile, links: this.fx.links, pastePictures: this.fx.pastePictures,
+      left: () => finish(true),
+      escape: () => finish(true), // a card keeps what was typed, like a note
+    }, this.fx.pictures);
+    const put = (): void => {
+      const anchor = this.anchor(place);
+      if (!anchor || !anchor.offsetWidth) return;
+      const at = anchor.getBoundingClientRect(), base = container.getBoundingClientRect();
+      Object.assign(wrap.style, {
+        left: at.left - base.left + 'px', top: at.top - base.top + 'px',
+        width: anchor.offsetWidth + 'px', minHeight: anchor.offsetHeight + 'px',
+        transform: 'scale(' + at.width / anchor.offsetWidth + ')',
+      } as Partial<CSSStyleDeclaration>);
+    };
+    const stop = this.host.bus.on('moved', put);
+    this.closeEditor = finish;
+    this.host.finishEditing = finish;
+    this.fx.editor(editor);
+    wrap.appendChild(editor.dom);
+    container.appendChild(wrap);
+    put();
+    editor.focus();
+  }
+}

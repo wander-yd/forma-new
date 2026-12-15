@@ -1,0 +1,601 @@
+// Sprint boxes in the Forma space (docs/design/sprint-module.md, M1): each Sprint of the master map can have one box, a
+// floating Node drawn as a measured part of the map, like an in-place board. The box shows the Sprint's name, days, how
+// many cards are done, its goal and its cards in Backlog / WIP / Done; a drag between columns sets the status. The map
+// keeps the viewport, the keys and the right-click menus; every edit is one ViewHost.change. Nothing is kept between
+// renders but the elements the last layout measured. A Sprint box is a floating space object (space/objects/object.ts):
+// it keeps its top-left corner and moves only on its own. On a phone (M5) it is one list: the cards under each other,
+// grouped by status, a tick on each; nothing is planned or dragged there.
+import type { Box, BranchPanels } from '../layout';
+import type { RawSheet } from '../xmind';
+import type { ViewHost } from '../viewhost';
+import { toggle } from '../selection';
+import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
+import { BoardDrag, type DragMarks, clearCells, markCell } from '../board/drag';
+import { dragCorner } from '../board/cornerresize';
+import { button, part } from '../cards/dom';
+import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
+import { type CandidateFilter, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintColumns, sprintRows, sprintTally } from '../sprint/cards';
+import { type Sprint, openSprints } from '../sprint/model';
+import { recordOf, recordText } from '../sprint/end';
+import { canDropOnSprint } from '../sprint/drop';
+import { drawSprintCard, drawSprintRecord } from '../cards/sprintcard';
+import { drawPhoneCard } from '../cards/phonecard';
+import { PHONE_WIDTH, groupTitle, phoneGroups, tickedStatus } from '../sprint/phonelist';
+import { takesStatus } from '../viewmenu';
+import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
+import type { SpaceObject } from '../space/objects/object';
+
+export interface SprintBoxEffects {
+  container: HTMLElement;
+  /** A desktop draws the box as columns; a phone (or tablet) as one list with ticks (M5). */
+  desktop: boolean;
+  /** Is the open file the master map? Sprints live there, and only there are boxes drawn. */
+  master(): boolean;
+  /** Colours of the main branches, by their order. */
+  colours: string[];
+  /** Draw the map again and give it the keys. */
+  redraw(): void;
+  /** The End Sprint window for Sprint [id]. */
+  end(id: string): void;
+  /** Select Node [id] on the map and bring it on screen. */
+  openMap(id: string): void;
+  /** Puts [text] on the clipboard. */
+  copy(text: string): void;
+  /** A phone tapped the text of card [id]: its note opens as a page, else the Node is selected. */
+  openCard(id: string): void;
+}
+
+/** A box's position is its top-left corner: it grows down and right and never moves by itself. */
+const CORNER = { w: 0, h: 0 };
+/**
+ * With the Add cards column open the box is wider by the column, on its left: its right edge and top stay, so the
+ * stored corner is the shut box's. (A position is the centre of its anchor: this anchor puts the corner one column left.)
+ */
+const WITH_COLUMN = { w: 2 * ADD_EXTRA, h: 0 };
+/** The width of a box with no width set (styles.css). */
+const DEFAULT_WIDTH = 720;
+const CARD = '[data-scard]';
+/**
+ * How a box's cells are marked during a drag: by its own card drag and by Nodes or cards dragged onto it (M4). A box
+ * sorts its cards (priority, then map order), so a drop lights up the column and marks no slot between cards.
+ */
+const MARKS: Pick<DragMarks, 'card' | 'prefix' | 'add' | 'ordered'> = { card: 'scard', prefix: 'fs', add: '.fs-add', ordered: false };
+const boxOf = (el: Element | null | undefined): string | undefined => el?.closest<HTMLElement>('[data-sprint-box]')?.dataset.sprintBox;
+
+/** Where Nodes dragged onto a Sprint box would go: its Sprint, and the column under the pointer (their new status). */
+export interface SprintDrop { sprint: string; status: Status }
+
+export class SprintBoxes implements SpaceObject<SprintDrop> {
+  readonly kind = 'sprint';
+  readonly field = SPRINT_BOX_KEY;
+  readonly placement = 'floating';
+
+  /** The boxes the last layout drew, by their Node's id. */
+  private boxes = new Map<string, SprintBox>();
+  private readonly elements = new Map<string, HTMLElement>();
+  /** Every card a drawn box shows, with the box that shows it. A Node can be a card in one box only (one Sprint). */
+  private readonly cards = new Map<string, string>();
+  private readonly drag: BoardDrag;
+  private dragBox: string | null = null;
+  /** A drag or a corner resize has just ended: the click that follows it is not a pick. */
+  private dragged = false;
+  private pressed: string | null = null;
+  private stopResize: (() => void) | null = null;
+  // This session only (nothing is written to the file): which boxes have their Add cards column open, the filter of
+  // each, and how far its list is scrolled.
+  private readonly adding = new Set<string>();
+  private readonly filters = new Map<string, CandidateFilter>();
+  private readonly listTop = new Map<string, number>();
+  /** A phone: the boxes whose Done group is open. */
+  private readonly doneOpen = new Set<string>();
+
+  constructor(private readonly host: ViewHost, private readonly fx: SprintBoxEffects) {
+    this.drag = new BoardDrag(fx.container, (id, to) => {
+      const ids = this.carried(id);
+      // A row of a box is named by the box: a drop on another box moves the cards to its Sprint (M4).
+      if (to.lane === this.dragBox) host.setStatusOf(ids, to.status);
+      else {
+        const box = this.boxes.get(to.lane);
+        if (box) host.dropOnSprint(ids, box.sprint.id, to.status);
+      }
+    }, {
+      ...MARKS, row: 'srow', title: '.fs-title', edgeScroll: false,
+      // In the box the card is in, with rows, only its own row: a card stays in its branch. Another box takes the cards
+      // in any of its cells when they can go to its Sprint.
+      cell: (source, hit) => {
+        const to = boxOf(hit);
+        if (to === this.dragBox) return hit.closest('[data-area]')?.getAttribute('data-area') === source.closest('[data-area]')?.getAttribute('data-area') ? hit : null;
+        const box = to ? this.boxes.get(to) : undefined, sheet = this.host.doc?.sheets[0];
+        const id = source.dataset.scard;
+        return box && sheet && id && canDropOnSprint(sheet, this.carried(id), box.sprint.id) ? hit : null;
+      },
+      ended: () => {
+        this.dragged = true;
+        this.fx.redraw();
+      },
+    });
+  }
+
+  /** A new file: nothing drawn. */
+  reset(): void {
+    this.drag.cancel();
+    this.stopResize?.();
+    this.boxes.clear();
+    this.elements.clear();
+    this.cards.clear();
+    this.adding.clear();
+    this.filters.clear();
+    this.listTop.clear();
+    this.doneOpen.clear();
+  }
+
+  /** Does box [id] show its Add cards column? Only a Sprint that has not ended takes cards. */
+  private adds(box: SprintBox): boolean {
+    return !box.sprint.ended && this.adding.has(box.topic.id);
+  }
+
+  /** Is the box Node [id] drawn as a Sprint box now? */
+  has(id: string | null | undefined): boolean {
+    return !!id && this.boxes.has(id);
+  }
+
+  /** The ids of the boxes drawn now. */
+  get ids(): string[] {
+    return [...this.boxes.keys()];
+  }
+
+  /** Is Node [id] drawn as a card in a box? */
+  shows(id: string | null | undefined): boolean {
+    return !!id && this.cards.has(id);
+  }
+
+  /** The box that shows Node [id] as a card, or null. */
+  boxOfCard(id: string): string | null {
+    return this.cards.get(id) ?? null;
+  }
+
+  /** The card drawn at a point of the page, with its box. */
+  cardAt(x: number, y: number): { card: string; box: string } | null {
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    if (!hit || !this.fx.container.contains(hit)) return null;
+    const card = hit.closest<HTMLElement>(CARD)?.dataset.scard;
+    const box = boxOf(hit);
+    return card && box && this.cards.get(card) === box ? { card, box } : null;
+  }
+
+  /** A Sprint box moves on its own: never into a branch, and lifted only with other boxes. */
+  alone(id: string): boolean {
+    return this.has(id);
+  }
+
+  /** The boxes the last layout measured (panels) are the ones drawn. */
+  draws(b: Box): boolean {
+    return !!b.panel && this.has(b.id);
+  }
+
+  /**
+   * Does the press at [target] belong to a box's own controls (a card, a button, the corner), not to the map? Ctrl or
+   * not: the rest of the box selects or moves it like a Node.
+   */
+  ownsPress(target: EventTarget | null): boolean {
+    if (!(target instanceof Element) || !boxOf(target)) return false;
+    // A phone's list scrolls and pans with the map: only its buttons (the ticks, the fold) are its own.
+    if (!this.fx.desktop) return !!target.closest('button');
+    return !!target.closest(CARD + ',button,select,input,.fsb-resize,.fsb-side');
+  }
+
+  /**
+   * A press on a card of a phone's list (not on its tick): the tap that lifts there opens the card, its note as a page, else
+   * the Node selected. The map asks at the press and runs this at the lift; a finger that moves pans the map as anywhere.
+   */
+  tapAt(target: EventTarget | null): (() => void) | null {
+    if (this.fx.desktop || !(target instanceof Element) || !boxOf(target) || target.closest('button')) return null;
+    const id = target.closest<HTMLElement>('.fsp-card')?.dataset.scard;
+    return id && this.cards.get(id) === boxOf(target) ? () => this.fx.openCard(id) : null;
+  }
+
+  /** Escape during a drag puts the card back. */
+  cancelDrag(): boolean {
+    const dragging = this.drag.dragging;
+    this.drag.cancel();
+    return dragging;
+  }
+
+  /** The cards a drag of card [id] carries: a card that is part of the selection takes the other selected cards of its box with it, as Status does. */
+  private carried(id: string): string[] {
+    const ids = this.selectedCards(this.dragBox);
+    return ids.includes(id) ? ids : [id];
+  }
+
+  // ------------------------------------------------------------- dropping onto a box (M4)
+
+  /**
+   * Nodes [ids] dragged from the map or a board over client point ([x], [y]): the Sprint and column they would be
+   * pinned in, marked as a card drag marks it; null over a box that does not take them (its title, an ended Sprint's
+   * record, Nodes that cannot be pinned there); undefined on no box, so the drag's own rules apply.
+   */
+  dropAt(ids: string[], x: number, y: number): SprintDrop | null | undefined {
+    this.clearDropMarks();
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const id = boxOf(hit);
+    if (!hit || !id || !this.fx.container.contains(hit)) return undefined;
+    const box = this.boxes.get(id), sheet = this.host.doc?.sheets[0];
+    const cell = hit.closest<HTMLElement>('[data-column]');
+    if (!box || !sheet || !cell || boxOf(cell) !== id || !canDropOnSprint(sheet, ids, box.sprint.id)) return null;
+    markCell(cell, y, MARKS);
+    return { sprint: box.sprint.id, status: cell.dataset.column as Status };
+  }
+
+  /**
+   * A card of an in-place board carried to window point ([x], [y]) (the board's own drag, not a Node drag): true when
+   * a box there takes it, which marks its column; with [drop] it is pinned there now (one undo step).
+   */
+  pinCard(id: string, x: number, y: number, drop: boolean): boolean {
+    const to = this.dropAt([id], x, y);
+    if (!drop || !to) return !!to;
+    return this.dropIn([id], to);
+  }
+
+  /** The marks dropAt left, gone. */
+  clearDropMarks(): void {
+    clearCells(this.fx.container, MARKS.prefix, '[data-sprint-box]');
+  }
+
+  /** A drag ended: the marks of dropAt go. */
+  endDrop(): void {
+    this.clearDropMarks();
+  }
+
+  /** Lets go of Nodes [ids] on a box: pinned to its Sprint with the column's status, one undo step. Nothing moves. */
+  dropIn(ids: string[], to: SprintDrop): boolean {
+    this.clearDropMarks();
+    return this.host.dropOnSprint(ids, to.sprint, to.status);
+  }
+
+  /** The selected Nodes that are cards of box [box]. */
+  private selectedCards(box: string | null): string[] {
+    return this.host.selectedIds.filter((id) => box !== null && this.cards.get(id) === box);
+  }
+
+  // ------------------------------------------------------------- layout
+
+  /** The boxes to draw, measured, for layoutTree. Undefined when none (a phone, a file that is not the master map). */
+  panels(): BranchPanels | undefined {
+    this.elements.clear();
+    this.cards.clear();
+    this.boxes.clear();
+    const sheet = this.host.doc?.sheets[0];
+    if (!sheet || !this.fx.master()) return;
+    for (const b of sprintBoxes(sheet)) this.boxes.set(b.topic.id, b);
+    // A box that is gone (deleted, or its file changed) keeps no session state.
+    for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); }
+    if (this.boxes.size === 0) return;
+    const open = openSprints(sheet);
+    const selected = new Set(this.host.selectedIds);
+    const container = this.fx.container;
+    return {
+      right: null,
+      measure: (t) => {
+        const box = this.boxes.get(t.id);
+        if (!box) return;
+        const el = this.fx.desktop ? this.build(sheet, box, open, selected) : this.buildPhone(sheet, box, selected);
+        el.style.visibility = 'hidden';
+        container.appendChild(el);
+        const size = { w: el.offsetWidth, h: el.offsetHeight };
+        el.remove();
+        el.style.visibility = '';
+        this.elements.set(t.id, el);
+        return { ...size, anchor: this.fx.desktop && this.adds(box) ? WITH_COLUMN : CORNER };
+      },
+    };
+  }
+
+  draw(group: SVGGElement, _rect: SVGRectElement, box: Box): void {
+    const body = this.elements.get(box.id);
+    if (!body) return;
+    const frame = group.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
+    for (const [key, value] of Object.entries({ x: box.x, y: box.y, width: box.w, height: box.h })) frame.setAttribute(key, String(value));
+    frame.style.overflow = 'visible';
+    frame.appendChild(body);
+    group.appendChild(frame);
+    // A list scrolled before a redraw stays where it was (only an attached element can scroll).
+    const list = body.querySelector<HTMLElement>('.fsb-list');
+    if (list) list.scrollTop = this.listTop.get(box.id) ?? 0;
+  }
+
+  // ------------------------------------------------------------- drawing
+
+  private build(sheet: RawSheet, box: SprintBox, open: Sprint[], selected: Set<string>): HTMLElement {
+    const doc = this.fx.container.ownerDocument;
+    const el = doc.createElement('div');
+    el.className = 'fsb';
+    const id = box.topic.id, sprint = box.sprint;
+    el.dataset.sprintBox = id;
+    el.dataset.sprint = sprint.id;
+    const adds = this.adds(box);
+    const record = sprint.ended ? recordOf(sheet, sprint.id) : null;
+    // An ended Sprint is a record card, folded until opened (▸): a card's width, no corner.
+    const folded = !!record && !box.info.open;
+    // The width set by the corner is the columns' own: the Add cards column comes on top of it.
+    // Its record is a list, not columns: folded or opened it is a card's width whatever width the Sprint box had, so it
+    // never grows over the box of the Sprint that follows it (placed a card's width on). It has no corner.
+    if (record) el.style.width = FOLDED_WIDTH + 'px';
+    else if (box.info.width !== null || adds) el.style.width = (box.info.width ?? DEFAULT_WIDTH) + (adds ? ADD_EXTRA : 0) + 'px';
+    if (box.info.height !== null && !record) el.style.minHeight = box.info.height + 'px';
+    if (folded) el.classList.add('fsb-folded');
+    const head = part(el, 'fsb-head');
+    const title = part(head, 'fs-titleline');
+    if (record) {
+      const fold = button(title, folded ? '▸' : '▾', () => this.host.setSprintBoxOpen(id, folded));
+      fold.className = 'fsb-fold';
+      fold.setAttribute('aria-expanded', String(!folded));
+      fold.setAttribute('aria-label', folded ? 'Show what this Sprint held' : 'Fold');
+    }
+    part(title, 'fs-name', sprint.name);
+    part(title, 'fs-range', rangeText(sprint));
+    const body = folded ? null : part(el, 'fsb-body');
+    if (body) body.style.gap = ADD_COLUMN.gap + 'px';
+    const main = body ? part(body, 'fsb-main') : null;
+    if (record) {
+      const count = part(title, 'fs-tally', `${record.done.length} of ${record.total} done`);
+      count.dataset.tally = `${record.done.length}/${record.total}`;
+      button(title, 'Copy', () => { const t = recordText(sheet, sprint.id); if (t) this.fx.copy(t); }).className = 'fs-copy';
+      if (sprint.goal && !folded) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
+      part(head, 'fs-late', `Ended ${sprint.ended}.`);
+      if (main) this.drawRecord(main, record);
+    } else if (body && main) {
+      const tally = sprintTally(sheet, sprint.id);
+      const count = part(title, 'fs-tally', `${tally.done} of ${tally.total} done`);
+      count.dataset.tally = `${tally.done}/${tally.total}`;
+      // Only the Sprint that runs can end: the one made ahead waits for its turn.
+      if (open[0]?.id === sprint.id) button(title, 'End Sprint', () => this.fx.end(sprint.id)).className = 'fs-end';
+      else part(title, 'fsb-next', 'Next');
+      const add = button(title, 'Add cards', () => this.toggleAdd(id));
+      add.className = 'fsb-add';
+      add.setAttribute('aria-pressed', String(adds));
+      add.title = 'Cards that can be added to this Sprint';
+      const rows = button(title, 'Rows by area', () => this.host.setSprintBoxLanes(id, !box.info.lanes));
+      rows.className = 'fsb-rows';
+      rows.setAttribute('aria-pressed', String(box.info.lanes));
+      rows.title = 'One row for each main branch';
+      if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
+      if (open[0]?.id === sprint.id && sprint.end < today()) part(head, 'fs-late', 'Past its end date.');
+      if (adds) this.drawAdd(body, sheet, box);
+      this.drawColumns(main, sheet, box, sprint, selected);
+    }
+    if (!record) {
+      const corner = part(el, 'fsb-resize');
+      corner.title = 'Drag to resize. Double-click: automatic size.';
+    }
+    el.addEventListener('pointerdown', (e) => this.press(e, id, el));
+    el.addEventListener('click', (e) => this.click(e, id));
+    return el;
+  }
+
+  /**
+   * The phone's box (M5): one column the width of a phone. The title row (name, days, how many are done, the goal), then the
+   * cards by status, WIP first and Done folded into one line; a Sprint that ended is its record card, as on a desktop.
+   * No End Sprint, Add cards, rows or corner: planning is for a desktop.
+   */
+  private buildPhone(sheet: RawSheet, box: SprintBox, selected: Set<string>): HTMLElement {
+    const doc = this.fx.container.ownerDocument;
+    const el = doc.createElement('div');
+    el.className = 'fsb fsb-phone';
+    const id = box.topic.id, sprint = box.sprint;
+    el.dataset.sprintBox = id;
+    el.dataset.sprint = sprint.id;
+    el.style.width = PHONE_WIDTH + 'px';
+    const record = sprint.ended ? recordOf(sheet, sprint.id) : null;
+    const folded = !!record && !box.info.open;
+    if (folded) el.classList.add('fsb-folded');
+    const head = part(el, 'fsb-head');
+    const title = part(head, 'fs-titleline');
+    if (record) {
+      const fold = button(title, folded ? '▸' : '▾', () => this.host.setSprintBoxOpen(id, folded));
+      fold.className = 'fsb-fold';
+      fold.setAttribute('aria-expanded', String(!folded));
+      fold.setAttribute('aria-label', folded ? 'Show what this Sprint held' : 'Fold');
+    }
+    part(title, 'fs-name', sprint.name);
+    part(title, 'fs-range', rangeText(sprint));
+    const tally = record ? { done: record.done.length, total: record.total } : sprintTally(sheet, sprint.id);
+    const count = part(title, 'fs-tally', `${tally.done} of ${tally.total} done`);
+    count.dataset.tally = `${tally.done}/${tally.total}`;
+    if (sprint.goal && !folded) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
+    if (record) {
+      part(head, 'fs-late', `Ended ${sprint.ended}.`);
+      if (!folded) this.drawRecord(part(el, 'fsb-body'), record);
+    } else {
+      const list = part(el, 'fsp-list');
+      const groups = phoneGroups(sprintColumns(sheet, sprint.id), this.doneOpen.has(id));
+      if (groups.length === 0) part(list, 'fsp-empty', 'No cards yet.');
+      const root = sheet.rootTopic;
+      for (const g of groups) {
+        const head = part(list, 'fsp-group');
+        head.dataset.status = g.status;
+        // Done is one line that opens and folds; WIP and Backlog are only a heading.
+        if (g.status === 'done') {
+          const b = button(head, groupTitle(g), () => this.toggleDone(id));
+          b.className = 'fsp-done';
+          b.setAttribute('aria-expanded', String(g.shown));
+        } else part(head, 'fsp-grouptitle', groupTitle(g));
+        if (!g.shown) continue;
+        for (const c of g.cards) {
+          const card = drawPhoneCard(list, c, this.fx.colours, !c.folded && takesStatus(root, c.topic));
+          card.setAttribute('aria-current', String(selected.has(c.topic.id)));
+          this.cards.set(c.topic.id, id);
+        }
+      }
+    }
+    el.addEventListener('click', (e) => this.phoneClick(e));
+    return el;
+  }
+
+  private toggleDone(id: string): void {
+    if (!this.doneOpen.delete(id)) this.doneOpen.add(id);
+    this.fx.redraw();
+  }
+
+  /** A tap on a tick of the phone's list: Done, or back to Backlog when it was done. One undo step. (The text of a card opens it: tapAt.) */
+  private phoneClick(e: MouseEvent): void {
+    const tick = (e.target as Element).closest<HTMLElement>('.fsp-tick');
+    const id = tick?.dataset.tick, status = tick?.closest<HTMLElement>('.fsp-card')?.dataset.status as Status | undefined;
+    if (id && status) this.host.setStatusOf([id], tickedStatus(status));
+  }
+
+  private toggleAdd(id: string): void {
+    if (!this.adding.delete(id)) this.adding.add(id);
+    this.fx.redraw();
+  }
+
+  /** The Add cards column, left of the columns: the candidates of this Sprint, with this box's filter. */
+  private drawAdd(body: HTMLElement, sheet: RawSheet, box: SprintBox): void {
+    const id = box.topic.id;
+    const { side, list } = drawAddCards(body, sheet, box.sprint.id, this.filters.get(id) ?? NO_FILTER, {
+      colours: this.fx.colours,
+      filter: (next) => {
+        this.filters.set(id, next);
+        this.listTop.delete(id);
+        this.fx.redraw();
+      },
+      add: (ids) => {
+        this.host.pinNodes(ids, box.sprint.id);
+      },
+    });
+    body.insertBefore(side, body.firstChild);
+    list.addEventListener('scroll', () => this.listTop.set(id, list.scrollTop));
+    // A wheel over a list that can scroll that way scrolls it, not the map (a pinch or Ctrl+wheel still zooms).
+    list.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || e.metaKey || e.deltaY === 0) return;
+      const more = e.deltaY > 0 ? list.scrollTop + list.clientHeight < list.scrollHeight - 1 : list.scrollTop > 0;
+      if (more) e.stopPropagation();
+    });
+  }
+
+  private drawColumns(el: HTMLElement, sheet: RawSheet, box: SprintBox, sprint: Sprint, selected: Set<string>): void {
+    const id = box.topic.id;
+    if (box.info.lanes && sprintRows(sheet, sprint.id).length > 0) return this.drawRows(el, sheet, id, sprint, selected);
+    const columns = sprintColumns(sheet, sprint.id);
+    const grid = part(el, 'fs-cols fsb-cols');
+    grid.dataset.srow = id;
+    for (const status of STATUSES) {
+      const col = part(grid, 'fs-col');
+      col.dataset.column = status;
+      const label = part(col, 'fs-label');
+      label.dataset.status = status;
+      part(label, 'fs-labeltext', STATUS_TITLES[status]);
+      part(label, 'fb-count', String(columns[status].length));
+      for (const card of columns[status]) this.drawCard(col, card, id, selected);
+      part(col, 'fs-add');
+    }
+  }
+
+  // Rows by area: the three column titles once, then one row for each main branch that has cards, its name on the left
+  // as in an in-place board's Left column. The cards are the same as without rows; only where they sit differs.
+  private drawRows(el: HTMLElement, sheet: RawSheet, id: string, sprint: Sprint, selected: Set<string>): void {
+    const rows = sprintRows(sheet, sprint.id);
+    const total: SprintColumns = { backlog: [], wip: [], done: [] };
+    for (const r of rows) for (const status of STATUSES) total[status].push(...r.columns[status]);
+    const heads = part(el, 'fsb-rows-grid fsb-rowheads');
+    // A title is a cell of its column for what is dropped onto the box (M4), as the titles inside columns are; a
+    // card of this box dragged there stays in its own row (it has no area).
+    heads.dataset.srow = id;
+    part(heads, 'fsb-lane-corner');
+    for (const status of STATUSES) {
+      const label = part(heads, 'fs-label');
+      label.dataset.status = status;
+      label.dataset.column = status;
+      part(label, 'fs-labeltext', STATUS_TITLES[status]);
+      part(label, 'fb-count', String(total[status].length));
+    }
+    for (const r of rows) {
+      const grid = part(el, 'fsb-rows-grid fsb-row');
+      grid.dataset.srow = id;
+      grid.dataset.area = r.areaId ?? '~floating';
+      const name = part(grid, 'fsb-lane', r.title);
+      name.title = r.title;
+      for (const status of STATUSES) {
+        const col = part(grid, 'fs-col');
+        col.dataset.column = status;
+        for (const card of r.columns[status]) this.drawCard(col, card, id, selected);
+        part(col, 'fs-add');
+      }
+    }
+  }
+
+  private drawCard(parent: HTMLElement, c: SprintCard, box: string, selected: Set<string>): void {
+    const card = drawSprintCard(parent, c, this.fx.colours);
+    card.setAttribute('aria-pressed', String(selected.has(c.topic.id)));
+    this.cards.set(c.topic.id, box);
+  }
+
+  /** An ended Sprint: what it held when it ended (folding it into a record card comes with M3). */
+  private drawRecord(el: HTMLElement, r: NonNullable<ReturnType<typeof recordOf>>): void {
+    drawSprintRecord(el, r, 'fs-record fsb-record');
+  }
+
+  // ------------------------------------------------------------- input
+
+  // A left press on a card selects it (Shift or Ctrl adds) and may start a drag to another column; on the corner it
+  // resizes. Anywhere else in the box the map takes the press: it selects the box, or moves it when dragged.
+  private press(e: PointerEvent, box: string, el: HTMLElement): void {
+    this.dragged = false;
+    this.pressed = null;
+    if (!this.fx.desktop) return;
+    const target = e.target as Element;
+    if (e.button !== 0 || target.closest('button,select,input') || this.host.typing) return;
+    if (target.closest('.fsb-resize')) return this.resizeDrag(e, box, el);
+    const cardEl = target.closest<HTMLElement>(CARD);
+    const id = cardEl?.dataset.scard;
+    if (!cardEl || !id) return;
+    this.pressed = id;
+    const mine = this.selectedCards(box);
+    if (e.shiftKey || e.ctrlKey || e.metaKey) this.host.selectedIds = toggle(mine, id, true);
+    // A press on a card that is already selected keeps the selection: it may be the start of a drag of all of them.
+    else if (!this.host.selectedIds.includes(id) || mine.length !== this.host.selectedIds.length) this.host.selected = id;
+    const ids = new Set(this.host.selectedIds);
+    this.fx.container.querySelectorAll<HTMLElement>(CARD).forEach((c) => c.setAttribute('aria-pressed', String(ids.has(c.dataset.scard!))));
+    this.fx.container.focus({ preventScroll: true });
+    if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+    this.dragBox = box;
+    this.drag.start(e, cardEl);
+  }
+
+  private click(e: MouseEvent, box: string): void {
+    const target = e.target as Element;
+    if (target.closest('button,select,input')) return;
+    if (target.closest('.fsb-resize')) {
+      // A double click on the corner is the automatic size again.
+      if (e.detail > 1) this.host.setSprintBoxSize(box, null, null);
+      return;
+    }
+    const id = target.closest<HTMLElement>(CARD)?.dataset.scard;
+    if (!id) return;
+    if (this.dragged) {
+      this.dragged = false;
+      return;
+    }
+    // A press that slid off its card is no click on it.
+    if (this.pressed !== id) return this.fx.redraw();
+    // A plain click on one of several selected cards picks just that one (the press kept them, for a drag).
+    if (!(e.shiftKey || e.ctrlKey || e.metaKey) && this.host.selectedIds.length > 1) this.host.selected = id;
+    if (e.detail > 1) return this.fx.openMap(id);
+    this.fx.redraw();
+  }
+
+  // The corner dragged (mapview/cornerresize.ts, shared with the in-place boards): the size is written once, at the drop.
+  private resizeDrag(down: PointerEvent, box: string, el: HTMLElement): void {
+    this.stopResize?.();
+    // With the Add cards column open the box is a column wider than its saved width: the drag keeps that apart.
+    const extra = el.querySelector('.fsb-side') ? ADD_EXTRA : 0;
+    this.stopResize = dragCorner(down, el, {
+      width: (n) => clampBoxWidth(n - extra) + extra,
+      height: clampBoxHeight,
+      done: (size) => {
+        this.dragged = true;
+        if (!this.host.setSprintBoxSize(box, size.width - extra, size.height)) this.fx.redraw();
+      },
+      stopped: () => { this.stopResize = null; },
+    });
+  }
+}

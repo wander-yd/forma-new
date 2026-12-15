@@ -1,0 +1,222 @@
+// Space objects (refactor R8, src/space/objects/): the registry asked by the drawing, the pointers and the Node drag,
+// with stand-in kinds; and the rules: every kind is registered once by its field (K1), declares its placement (K2), and
+// the drawing, the pointers, the editing and the Node drag never ask which kind a Node is. What each kind draws and does
+// on screen is smoke/local-*.mjs, smoke/sprint-box.mjs and smoke/map.mjs. Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Box, BranchPanels } from '../../layout';
+import type { RawTopic } from '../../xmind';
+import { KANBAN_KEY } from '../../board/display';
+import { SPRINT_BOX_KEY } from '../../sprintboxkey';
+import { NOTE_FLAG } from '../../note/model';
+import type { SpaceObject } from './object';
+import { SpaceObjects } from './registry';
+import { NoteBoxes, type NoteLook } from './notes';
+
+assert.ok(existsSync(join('src', 'space', 'objects', 'registry.ts')), 'run from obsidian-plugin/');
+
+const box = (id: string, extra: Partial<Box> = {}): Box => ({ id, x: 0, y: 0, w: 10, h: 10, depth: 1, side: 1, parentId: null, title: id, lines: [id], ...extra } as Box);
+const topic = (id: string): RawTopic => ({ id, title: id });
+
+/** A stand-in kind that logs what it is asked. */
+function kind(name: string, log: string[], over: Partial<SpaceObject> = {}): SpaceObject {
+  return {
+    kind: name, field: `f-${name}`, placement: 'floating',
+    draws: (b) => b.id.startsWith(name),
+    draw: (_g, _r, b, sel) => { log.push(`${name} draw ${b.id} ${sel}`); },
+    ...over,
+  };
+}
+const g = {} as SVGGElement, rect = {} as SVGRectElement;
+
+// K1: one kind per name and per field.
+{
+  const log: string[] = [];
+  assert.throws(() => new SpaceObjects([kind('a', log), kind('a', log, { field: 'other' })]), /kind "a"/);
+  assert.throws(() => new SpaceObjects([kind('a', log), kind('b', log, { field: 'f-a' })]), /field "f-a"/);
+  assert.doesNotThrow(() => new SpaceObjects([kind('a', log), kind('b', log)]));
+}
+
+// Drawing: the first kind that draws a box draws it; a box no kind draws is the map's.
+{
+  const log: string[] = [];
+  const objects = new SpaceObjects([kind('a', log), kind('b', log), kind('ab', log)]);
+  assert.equal(objects.draw(g, rect, box('a1'), true), true);
+  assert.equal(objects.draw(g, rect, box('ab1'), false), true);
+  assert.equal(objects.draw(g, rect, box('x'), false), false);
+  assert.deepEqual(log, ['a draw a1 true', 'a draw ab1 false'], 'kinds are asked in the order they were registered');
+}
+
+// The layout: no panels at all is undefined (the layout then skips its panel pass); one kind's panels are its own;
+// several are merged, the first kind that measures a Node wins and the first side count kept is used.
+{
+  const log: string[] = [];
+  const panels = (right: number | null, ids: string[], w: number): (() => BranchPanels) => () => ({
+    right, measure: (t) => (ids.includes(t.id) ? { w, h: 1 } : undefined),
+  });
+  assert.equal(new SpaceObjects([kind('a', log), kind('b', log, { panels: () => undefined })]).panels(), undefined);
+  const one = panels(3, ['x'], 5)();
+  assert.equal(new SpaceObjects([kind('a', log, { panels: () => one }), kind('b', log)]).panels(), one);
+  const merged = new SpaceObjects([
+    kind('a', log, { panels: panels(null, ['x'], 1) }),
+    kind('b', log, { panels: panels(2, ['x', 'y'], 2) }),
+    kind('c', log, { panels: panels(4, ['z'], 3) }),
+  ]).panels()!;
+  assert.equal(merged.right, 2);
+  assert.deepEqual(['x', 'y', 'z', 'n'].map((id) => merged.measure(topic(id))?.w), [1, 2, 3, undefined]);
+  // Every kind is asked at the start of every layout: each forgets what it measured last time.
+  let asked = 0;
+  new SpaceObjects([kind('a', log, { panels: () => { asked++; return undefined; } }), kind('b', log, { panels: () => { asked++; return undefined; } })]).panels();
+  assert.equal(asked, 2);
+}
+
+// Presses, Nodes that move alone, Escape, a new file, navigation and editing.
+{
+  const log: string[] = [];
+  const objects = new SpaceObjects([
+    kind('a', log, {
+      ownsPress: (t, ctrl) => !ctrl && (t as unknown) === 'a-card',
+      cancelDrag: () => { log.push('a cancel'); return true; },
+      reset: () => { log.push('a reset'); },
+      reveal: (_root, id) => { log.push(`a reveal ${id}`); return false; },
+      edit: (id) => id === 'card',
+      visibleSelection: (_root, ids) => ids.map((id) => (id === 'hidden' ? 'board' : id)),
+    }),
+    kind('b', log, {
+      ownsPress: (t) => (t as unknown) === 'b-card',
+      alone: (id) => id === 'box',
+      cancelDrag: () => { log.push('b cancel'); return true; },
+      reset: () => { log.push('b reset'); },
+      reveal: (_root, id) => { log.push(`b reveal ${id}`); return true; },
+      visibleSelection: (_root, ids) => [...new Set(ids)],
+    }),
+    kind('c', log),
+  ]);
+  assert.equal(objects.ownsPress('a-card' as never, false), true);
+  assert.equal(objects.ownsPress('a-card' as never, true), false, 'a kind may leave a Ctrl press to the map');
+  assert.equal(objects.ownsPress('b-card' as never, true), true);
+  assert.equal(objects.ownsPress('map' as never, false), false);
+  assert.deepEqual(['box', 'node'].map((id) => objects.alone(id)), [true, false]);
+  assert.equal(objects.cancelDrag(), true);
+  assert.deepEqual(log.splice(0), ['a cancel'], 'Escape stops the first drag found; the kinds after it are not asked');
+  objects.reset();
+  assert.deepEqual(log.splice(0), ['a reset', 'b reset'], 'every kind forgets its session');
+  assert.equal(objects.reveal(topic('r'), 'n'), true);
+  assert.deepEqual(log.splice(0), ['a reveal n', 'b reveal n'], 'every kind opens what hides the Node');
+  assert.deepEqual([objects.edit('card'), objects.edit('node')], [true, false]);
+  assert.deepEqual(objects.visibleSelection(topic('r'), ['hidden', 'board', 'x'], new Map()), ['board', 'x'], 'each kind in turn');
+  const none = new SpaceObjects([kind('a', log)]);
+  assert.deepEqual([none.ownsPress(null, false), none.alone('x'), none.cancelDrag(), none.reveal(topic('r'), 'x'), none.edit('x')], [false, false, false, false, false]);
+  assert.deepEqual(none.visibleSelection(topic('r'), ['x'], new Map()), ['x']);
+}
+
+// K3: Nodes dragged onto an object. Every kind that takes Nodes is asked (so the ones not under the pointer take their
+// marks away), the first answer wins, the drop goes to the kind that answered.
+{
+  const log: string[] = [];
+  const taker = (name: string, at: (x: number) => object | null | undefined): SpaceObject => kind(name, log, {
+    dropAt: (ids, x) => { log.push(`${name} at ${ids.join('+')} ${x}`); return at(x); },
+    endDrop: () => { log.push(`${name} end`); },
+    dropIn: (ids, to) => { log.push(`${name} in ${ids.join('+')} ${JSON.stringify(to)}`); },
+  });
+  const objects = new SpaceObjects([
+    taker('a', (x) => (x === 1 ? { cell: 'a1' } : x === 2 ? null : undefined)),
+    kind('plain', log),
+    taker('b', (x) => (x === 1 || x === 3 ? { cell: 'b' } : undefined)),
+  ]);
+  const into = objects.dropAt(['n', 'm'], 1, 0);
+  assert.deepEqual(log.splice(0), ['a at n+m 1', 'b at n+m 1'], 'every kind that takes Nodes is asked');
+  assert.equal(into?.object.kind, 'a', 'the first answer wins');
+  assert.equal(objects.dropAt(['n'], 2, 0), null, 'over an object that does not take them there');
+  assert.equal(objects.dropAt(['n'], 3, 0)?.object.kind, 'b');
+  assert.equal(objects.dropAt(['n'], 9, 0), undefined, 'over no object: the map\'s own rules');
+  log.length = 0;
+  objects.endDrop();
+  assert.deepEqual(log.splice(0), ['a end', 'b end']);
+  objects.dropIn(['n', 'm'], into!);
+  assert.deepEqual(log.splice(0), ['a in n+m {"cell":"a1"}'], 'only the kind that answered writes the drop');
+  assert.equal(new SpaceObjects([kind('plain', log)]).dropAt(['n'], 1, 0), undefined, 'no kind takes Nodes');
+}
+
+// The note box: what it is told about its surroundings becomes its look.
+{
+  const looks: NoteLook[] = [];
+  const surface = {
+    drawNote: (_g: SVGGElement, _r: SVGRectElement, _b: Box, look: NoteLook) => { looks.push(look); },
+    content: () => ({ tag: 'content' } as unknown as SVGElement),
+    editing: (): string | undefined => undefined,
+    selectedIds: () => ['n'],
+    hovered: () => 'n',
+    gripShown: () => true,
+    mobile: () => true,
+    scale: () => 2,
+    pageTyping: () => false,
+    progress: () => ({ done: 1, total: 2 }),
+  };
+  const notes = new NoteBoxes(surface);
+  assert.equal(notes.draws(box('n', { noteLines: ['x'] })), true);
+  assert.equal(notes.draws(box('t')), false, 'a Node is no note box');
+  notes.draw(g, rect, box('n', { noteLines: ['x'] }), true);
+  const look = looks.pop()!;
+  assert.deepEqual([look.selected, look.hovered, look.editing, look.grip, look.handle, look.scale, look.mobile, look.progress],
+    [true, true, false, true, true, 2, true, { done: 1, total: 2 }]);
+  assert.ok(look.content, 'its formatted text');
+  new NoteBoxes({ ...surface, editing: () => 'n' }).draw(g, rect, box('n', { noteLines: ['x'] }), true);
+  const editing = looks.pop()!;
+  assert.deepEqual([editing.editing, editing.content, editing.handle], [true, undefined, false], 'the editor shows the text; no handle while typed in');
+  new NoteBoxes({ ...surface, selectedIds: () => ['n', 'm'] }).draw(g, rect, box('n', { noteLines: ['x'] }), true);
+  assert.equal(looks.pop()!.handle, false, 'the width handle is for a lone selected note');
+}
+
+// ---------------------------------------------------------------- the rules
+{
+  const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    if (statSync(p).isDirectory()) return sources(p);
+    return /\.ts$/.test(f) && !/\.test\.ts$/.test(f) ? [p] : [];
+  });
+  const files = sources('src').map((p) => p.split('\\').join('/'));
+  assert.ok(files.length > 100, 'the sources were found');
+  // Comments may say anything.
+  const code = (p: string): string => readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+
+  // K1: the kinds are the classes that implement SpaceObject, each registered by the real field that makes a Node that kind.
+  const fields: Record<string, { file: string; constant: string; value: string }> = {
+    LocalBoards: { file: 'src/mapview/localboards.ts', constant: 'KANBAN_KEY', value: KANBAN_KEY },
+    SprintBoxes: { file: 'src/mapview/sprintboxes.ts', constant: 'SPRINT_BOX_KEY', value: SPRINT_BOX_KEY },
+    NoteBoxes: { file: 'src/space/objects/notes.ts', constant: 'NOTE_FLAG', value: NOTE_FLAG },
+  };
+  const kinds = files.flatMap((p) => [...code(p).matchAll(/\bclass\s+(\w+)(?:<[^>]*>)?\s+implements\s+SpaceObject\b/g)].map((m) => ({ name: m[1], file: p })));
+  assert.deepEqual(kinds.map((k) => k.name).sort(), Object.keys(fields).sort(), 'the kinds of space object (a new one gets a line here)');
+  for (const k of kinds) {
+    const f = fields[k.name];
+    assert.equal(k.file, f.file);
+    assert.match(code(k.file), new RegExp(`readonly field = ${f.constant};`), `${k.name} is registered by ${f.constant}`);
+    assert.match(code(k.file), /readonly placement = '(?:in-place|floating)';/, `${k.name} says where it sits (K2)`);
+  }
+  assert.equal(new Set(Object.values(fields).map((f) => f.value)).size, 3, 'one field per kind');
+
+  // The view registers every kind once, in one registry, and asks the registry, not a kind, what every kind is asked.
+  const view = code('src/view.ts');
+  const made = files.filter((p) => /\bnew SpaceObjects\(/.test(code(p)));
+  assert.deepEqual(made, ['src/view.ts'], 'one registry, made by the view');
+  const list = view.slice(view.indexOf('new SpaceObjects(['), view.indexOf(']);', view.indexOf('new SpaceObjects([')));
+  assert.ok(list.length > 0);
+  for (const k of kinds) {
+    const field = view.match(new RegExp(`private readonly (\\w+) = new ${k.name}\\(`))?.[1];
+    assert.ok(list.includes(`new ${k.name}(`) || (field !== undefined && list.includes(`this.${field},`)), `${k.name} is registered in the view's SpaceObjects`);
+  }
+  assert.ok(!/\b(?:localBoards|sprintBoxes)\.(?:panels|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone)\(/.test(view),
+    'src/view.ts asks a kind what the registry answers for all of them');
+
+  // The drawing, the pointers, the editing and the Node drag never ask which kind a Node is (the note box's own input
+  // rules, read from its box's noteLines, stay where they are).
+  const KIND = /\b(?:isSprintBox|inBoard|inSprintBox|drawPanel|localBoards|sprintBoxes|LocalBoards|SprintBoxes|KANBAN_KEY|SPRINT_BOX_KEY|formaKanban|formaSprintBox)\b|data-local-board|data-sprint-box|\.dropCell\(/;
+  for (const p of ['src/space/render.ts', 'src/space/gestures.ts', 'src/space/editing.ts', 'src/space/nodedrag.ts', 'src/space/objects/registry.ts', 'src/space/objects/object.ts']) {
+    assert.ok(!KIND.test(code(p)), `${p} names a kind of space object (${code(p).match(KIND)?.[0]}): ask src/space/objects/registry.ts`);
+  }
+}
+
+console.log('space objects ok');
