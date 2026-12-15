@@ -25,6 +25,9 @@ import { remapKept } from './note/keep';
 import { blocksToHtml } from './note/tohtml';
 import { stripLineIds } from './note/syntax/lineid';
 import { FILE_KEY, hasFileKey, pictureLine } from './attach/free';
+import { titlePieces } from './note/titletext';
+import { parseEmbedLine } from './note/syntax/embed';
+import { fileKind } from './attach/embed';
 
 type Json = Record<string, unknown>;
 
@@ -43,7 +46,7 @@ export interface Clip {
 }
 
 /** Is [t], one of [clip]'s topics, a note box (copied as its whole text)? */
-const clipNote = (clip: Clip, t: RawTopic): boolean => (clip.notes ? clip.notes.includes(t.id) : isNoteBox(t, true));
+export const clipNote = (clip: Clip, t: RawTopic): boolean => (clip.notes ? clip.notes.includes(t.id) : isNoteBox(t, true));
 
 /**
  * A pasted Node whose whole title is one picture embed (a picture cut out of a note, or copied as its line) is a picture
@@ -318,6 +321,62 @@ export function clipToText(clip: Clip): string {
   return parts.join('\n\n\n');
 }
 
+/** Is [line] only one picture embed (a line of a note that shows a picture)? */
+function pictureOnlyLine(line: string): boolean {
+  const e = parseEmbedLine(line);
+  return !!e && fileKind(e.target) === 'image';
+}
+
+/** [line] without its picture embeds (![[pic.png|300x90]]): the words only, spaces closed up. Null when it holds none. */
+function withoutPictures(line: string): string | null {
+  const pieces = titlePieces(line);
+  if (!pieces) return null;
+  let out = '';
+  let seam = false; // a picture was just taken out
+  for (const p of pieces) {
+    if (!('text' in p)) { seam = true; continue; }
+    // Where a picture was, the words each side keep one space between them (and are not glued when they had none).
+    if (seam && out !== '' && !out.endsWith(' ') && !p.text.startsWith(' ')) out += ' ';
+    else if (seam && out.endsWith(' ') && p.text.startsWith(' ')) out = out.slice(0, -1);
+    out += p.text;
+    seam = false;
+  }
+  return out.trim();
+}
+
+/**
+ * Clipboard text for other apps when the copy holds pictures: the same as [clipToText] with the picture embeds left
+ * out (another app cannot show them, and would paste the raw ![[...]]), a line that was only a picture leaving no
+ * empty line. The pictures themselves travel as HTML (attach/richcopy.ts). When nothing is left (a copy of pictures
+ * only) it is [clipToText], so the clipboard is never given an empty text.
+ */
+export function clipToPlain(clip: Clip): string {
+  const parts: string[] = [];
+  let lines: string[] = [];
+  const write = (t: RawTopic, depth: number): void => {
+    const title = (t.title ?? '').replace(/\n/g, ' ');
+    const words = withoutPictures(title);
+    if (words === null || words !== '') lines.push('\t'.repeat(depth) + (words ?? title));
+    for (const c of attached(t)) write(c, depth + 1);
+  };
+  const endLines = (): void => { if (lines.length) parts.push(lines.join('\n').trimEnd()); lines = []; };
+  for (const t of clip.topics) {
+    if (clipNote(clip, t)) {
+      endLines();
+      // A note shows a picture only on a line of its own (note/html.ts): that line goes, words around an embed stay as typed.
+      let fenced = false;
+      const kept = noteText(t).trimEnd().split('\n').filter((line) => {
+        if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+        return fenced || !pictureOnlyLine(line); // (a picture line inside a code block is code)
+      });
+      parts.push(kept.join('\n'));
+    } else write(t, 0);
+  }
+  endLines();
+  const text = parts.join('\n\n\n');
+  return text.trim() === '' ? clipToText(clip) : text;
+}
+
 /** Clipboard HTML for other apps when the copy is notes (formatted: lists, tables, bold); null for branches (text only). */
 export function clipHtml(clip: Clip): string | null {
   if (clip.topics.length === 0 || !clip.topics.every((t) => clipNote(clip, t))) return null;
@@ -420,17 +479,23 @@ export function stackFloating(
 export class TopicClipboard {
   private clip: Clip | null = null;
   private text: string | null = null;
+  /** The text as written ([clipToText]) when it differs from [text]: a copy with pictures read back from its own HTML. */
+  private raw: string | null = null;
 
-  /** Remember [clip]; returns the text to put on the system clipboard. */
-  put(clip: Clip): string {
+  /**
+   * Remember [clip]; returns the text to put on the system clipboard: the words only when the copy holds pictures (they
+   * travel as HTML), or with [keepPictures] (one picture beside its PNG) the lines as written.
+   */
+  put(clip: Clip, keepPictures = false): string {
     this.clip = clip;
-    this.text = clipToText(clip);
+    this.raw = clipToText(clip);
+    this.text = keepPictures ? this.raw : clipToPlain(clip);
     return this.text;
   }
 
   /** Is [text] what a copy in this app put on the system clipboard (so it pastes as topics, not as other apps' text)? */
   isOwn(text: string | null): boolean {
-    return !!this.clip && (text == null || text.trim() === '' || text === this.text);
+    return !!this.clip && (text == null || text.trim() === '' || text === this.text || text === this.raw);
   }
 
   /**
@@ -440,7 +505,7 @@ export class TopicClipboard {
    */
   get(text: string | null, asNote = false, split = false): Clip | null {
     if (text == null || text.trim() === '') return this.clip;
-    if (this.clip && text === this.text) return this.clip;
+    if (this.clip && (text === this.text || text === this.raw)) return this.clip;
     return asNote ? textToNoteClip(text, split) : textToClip(text);
   }
 }
