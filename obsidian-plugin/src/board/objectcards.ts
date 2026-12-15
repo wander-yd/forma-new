@@ -6,7 +6,7 @@ import { type Status, STATUSES, isLane, isReference, setStatus, taskOf, today } 
 import { displayOf, openBoard, setDisplay } from './display';
 import { type Card, type Grouping, type Subtasks } from './projection';
 import { insertAt, preserveSourceOrder, writeCard } from './cards';
-import { DIRECT, cardTakesSubtask, changeLevel, rowsOf, takeStatus, wouldBeLane } from './level';
+import { DIRECT, cardTakesSubtask, changeLevel, pinLaneColours, rowsOf, takeStatus, wouldBeLane } from './level';
 import { isNoteAt } from '../note/model';
 import { turnIntoCard } from '../note/convert';
 import { isSprintBox } from '../sprintboxkey';
@@ -147,6 +147,8 @@ export function reorderLane(root: RawTopic, scopeId: string, laneId: string, tar
   const at = rest.findIndex(k => k.id === targetId) + (after ? 1 : 0);
   const next = [...rest.slice(0, at).map(k => k.id), laneId, ...rest.slice(at).map(k => k.id)];
   if (next.every((id, i) => id === kids[i].id)) return null;
+  const d = displayOf(scope);
+  pinLaneColours(root, { id: scopeId, grouping: d.grouping, subtasks: d.subtasks });
   return moveTopic(root, laneId, scopeId, at);
 }
 

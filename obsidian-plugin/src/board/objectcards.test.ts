@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { moveTopic } from '../edit';
+import { colourIndexes } from '../core/colours';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { noteText } from '../note';
 import { objectBoard } from './projection';
@@ -605,4 +607,28 @@ console.log('ok - object board cards');
   assert.equal(dropIntoBoard(root, 'project', 'auto', ['other'], 'write', 'backlog', null), 'other');
   assert.equal(taskOf(findTopic(root, 'other')!).lane, undefined, 'the lane mark goes');
   console.log('ok - a board let go on the lane column is a new lane');
+}
+
+{
+  // A lane dragged out keeps its colour, the lanes left keep theirs, and dragging it back gives the same colour.
+  const root = make();
+  const colours = (): number[] => colourIndexes(objectBoard(root, 'project')!.lanes.map(l => l.area));
+  assert.deepEqual(colours(), [0, 1], 'an old file shows the colours it always had');
+  assert.equal(dragOutCard(root, 'project', 'review', { x: 400, y: 0 }), 'review');
+  assert.deepEqual(colours(), [1], 'the lane left keeps its colour');
+  assert.deepEqual(colourIndexes(root.children!.detached as RawTopic[]), [0], 'the lane that went out keeps its colour');
+  assert.ok(moveTopic(root, 'review', 'project', 0));
+  assert.deepEqual(colours(), [0, 1], 'and it has it again when it goes back');
+  dragOutCard(root, 'project', 'review', { x: 400, y: 0 });
+  attached(findTopic(root, 'project')!).push({ id: 'new', title: 'New', children: { attached: [{ id: 'n1', title: 'x' }] } });
+  assert.deepEqual(colours(), [1, 0], 'a new lane takes the colour the lane that left had');
+}
+
+{
+  // Reordering lanes does not recolour them: the colour belongs to the lane.
+  const root = make();
+  assert.equal(reorderLane(root, 'project', 'write', 'review', false), 'write');
+  const lanes = objectBoard(root, 'project')!.lanes.map(l => l.area);
+  assert.deepEqual(lanes.map(l => l.id), ['write', 'review']);
+  assert.deepEqual(colourIndexes(lanes), [1, 0]);
 }

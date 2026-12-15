@@ -137,6 +137,8 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
       const wasNote = (clip.notes ?? []).includes(d.id);
       d.id = fresh;
       // Only a note box has lines with ids (its first line is its title): other Nodes' titles are left as they are.
+      // A copy is a new branch: it takes the next unused colour, not the original's (a cut keeps it).
+      if (!keep) delete d.formaColour;
       if (!keep) { if (wasNote && d.title?.includes(' ^')) d.title = stripLineIds(d.title); dropLineIds(d); }
     }
     return t;

@@ -9,6 +9,7 @@ import { type Status, isLane, isLeafTask, isReference, laneByRule, laneFlagOf, r
 import { KANBAN_KEY, displayOf } from './display';
 import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } from './projection';
 import { insertAt } from './cards';
+import { pinColours } from '../core/colours';
 import { isNoteAt } from '../note/model';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
@@ -116,6 +117,14 @@ export function cardTakesSubtask(root: RawTopic, scope: BoardScope, t: RawTopic,
  * for the map that it is under the board. Null when it did not move; nothing is written then. A floating Node's side is forgotten, as
  * a map drop forgets it.
  */
+/**
+ * Writes the colour each lane of the board shows into it before a lane leaves, moves or changes place, so the lanes left
+ * keep their colours and the one that goes takes its own with it (core/colours.ts).
+ */
+export function pinLaneColours(root: RawTopic, scope: BoardScope): void {
+  pinColours((objectBoard(root, scope.id, scope.grouping, scope.subtasks)?.lanes ?? []).map(l => l.area));
+}
+
 export function changeLevel(root: RawTopic, scope: BoardScope, id: string, dest: Dest): string | null {
   const t = findTopic(root, id);
   const scopeTopic = findTopic(root, scope.id);
@@ -156,9 +165,10 @@ export function changeLevel(root: RawTopic, scope: BoardScope, id: string, dest:
     }
     case 'map': {
       if (!contains(scopeTopic, id)) return null;
-      if (dest.under === null) return floatTopic(root, id, dest.pos);
+      if (dest.under === null) { pinLaneColours(root, scope); return floatTopic(root, id, dest.pos); }
       const parent = findTopic(root, dest.under);
       if (!parent || contains(scopeTopic, dest.under)) return null;
+      pinLaneColours(root, scope);
       return moveTopic(root, id, dest.under, attached(parent).length);
     }
   }

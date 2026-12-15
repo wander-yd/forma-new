@@ -9,7 +9,7 @@ import { drawPhoneRow } from '../cards/phonecard';
 import { type Display } from './display';
 import { isLeafTask, rolledStatus } from './model';
 import { objectBoard } from './projection';
-import { DIRECT_COLOUR, branchColour } from '../core/colours';
+import { DIRECT_COLOUR, branchColour, colourIndexes } from '../core/colours';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
 import type { Pictures } from '../note/html';
@@ -47,8 +47,9 @@ export function buildPhoneBoard(doc: Document, scope: RawTopic, state: PhonePref
   tally.dataset.tally = `${done}/${total}`;
   if (!sections.length) fk(root, 'pempty', 'No cards yet.');
   const lanes = data.lanes.map((l) => l.area.id);
+  const laneColours = colourIndexes(data.lanes.map((l) => l.area));
   for (const s of sections) {
-    const colour = s.area && lanes.includes(s.id) ? branchColour(lanes.indexOf(s.id)) : DIRECT_COLOUR;
+    const colour = s.area && lanes.includes(s.id) ? branchColour(laneColours[lanes.indexOf(s.id)]) : DIRECT_COLOUR;
     if (data.lanes.length) {
       // A lane: one 44 px line that folds it, with the lane's name and how many of its cards are done.
       const lane = fkButton(root, '', () => {

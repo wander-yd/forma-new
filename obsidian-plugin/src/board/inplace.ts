@@ -1,7 +1,7 @@
 // The DOM of one in-place board (refactor R8 split it from mapview/localboards.ts, which keeps the control: input,
 // drags, the card editor, the drop of Nodes). Drawn from the file and this session's choices; it calls back through
 // its hooks and keeps nothing itself.
-import { DIRECT_COLOUR, branchColour } from '../core/colours';
+import { DIRECT_COLOUR, branchColour, colourIndexes } from '../core/colours';
 import { type RawTopic, attached } from '../xmind';
 import { srcOf, waitingCount } from '../note';
 import { objectBoard } from './projection';
@@ -129,12 +129,13 @@ export function buildBoard(doc: Document, scope: RawTopic, state: BoardPreferenc
     const total = data.lanes.reduce((n, lane) => n + lane.columns[status].length, data.direct[status].length);
     div(head, 'count', String(total));
   }
+  const laneColours = colourIndexes(data.lanes.map(l => l.area));
   const section = (id: string, title: string, columns: typeof data.direct, area: RawTopic | null) => {
     const row = div(root, 'grid fk-row');
     row.dataset.row = id;
     if (data.lanes.length) {
       const at = data.lanes.findIndex(l => l.area.id === id);
-      row.style.setProperty('--fk-c', at < 0 ? DIRECT_COLOUR : branchColour(at));
+      row.style.setProperty('--fk-c', at < 0 ? DIRECT_COLOUR : branchColour(laneColours[at]));
     }
     const top = display.style === 'top' && data.lanes.length > 0;
     const folded = top && display.folded.includes(id);
