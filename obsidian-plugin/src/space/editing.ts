@@ -505,6 +505,7 @@ export class Editing {
       if (!b) return;
       const sc = viewport.scale;
       editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc);
+      editor.selectionBar.place(container);
       // The note's own size and font, scaled to the zoom: the same layout as the note drawn on the map.
       Object.assign(wrap.style, {
         left: `${viewport.tx + (b.x + NOTE.padX) * sc}px`,

@@ -1716,6 +1716,103 @@ await part('note editor (desktop)', async () => {
   await page.close();
 });
 
+// The small bar beside selected words (design highlight-colours.md, H2): real mouse and keys.
+await part('note editor: bar beside selected words (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const typedText = async () => (await m(() => map.editing())) ?? '(no editor)';
+  const bar = () => page.evaluate(() => {
+    const b = document.querySelector('.fn-sel-bar');
+    if (!b || b.hidden) return null;
+    const r = b.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+  });
+  const word = (w) => page.evaluate((w) => {
+    const walker = document.createTreeWalker(document.querySelector('.fn-editor'), NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = n.textContent.indexOf(w);
+      if (i < 0) continue;
+      const r = document.createRange();
+      r.setStart(n, i); r.setEnd(n, i + w.length);
+      const b = r.getBoundingClientRect();
+      return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2, left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+    }
+    return null;
+  }, w);
+  const press = (sel) => page.click(`.fn-sel-bar ${sel}`);
+  const [id] = await m(() => map.addNotes([{ text: 'alpha beta gamma\n\n\n\n\nsecond line here', x: 600, y: -200 }]));
+  await m(() => map.look(400, -300, 1.5));
+  const at = await m(([i]) => { const g = document.querySelector(`g[data-id="${i}"] .fn-note p`).getBoundingClientRect(); return { x: g.left + 3, y: g.top + g.height / 2 }; }, [id]);
+  await page.mouse.click(at.x, at.y); await settle();
+  same(await bar(), null, 'no bar while only the caret is in the note');
+
+  // A double-click on a word selects it: the bar shows over it (under it when the Table button is in the way, on the first line).
+  let w = await word('beta');
+  await page.mouse.dblclick(w.x, w.y); await settle();
+  let b = await bar();
+  ok(b !== null && (b.bottom <= w.top || b.top >= w.bottom), `selecting a word shows the bar, clear of the word (${JSON.stringify(b)} vs ${JSON.stringify(w)})`);
+  w = await word('line');
+  await page.mouse.dblclick(w.x, w.y); await settle();
+  b = await bar();
+  ok(b !== null && b.bottom <= w.top, `the bar is over the word (${JSON.stringify(b)} vs ${JSON.stringify(w)})`);
+  ok(w.x >= b.left && w.x <= b.right, 'and over the middle of it');
+  w = await word('beta');
+  await page.mouse.dblclick(w.x, w.y); await settle();
+
+  // The colours: ▾ opens the eight and No colour; blue is written by its name, the bar stays, the choice is remembered.
+  await press('[data-sel="colours"]');
+  same(await page.evaluate(() => document.querySelectorAll('.fn-sel-palette:not([hidden]) button.fn-sw').length), 8, 'the arrow opens the eight colours');
+  await press('.fn-sel-palette [data-fill="blue"]');
+  ok((await typedText()).includes('alpha <mark class="hl-blue">beta</mark> gamma'), `blue is applied to the word (${await typedText()})`);
+  ok((await bar()) !== null, 'the bar stays for more changes');
+  same(await page.evaluate(() => document.querySelector('.fn-sel-palette').hidden), true, 'the colours close after a pick');
+  same(await page.evaluate(() => document.activeElement?.closest?.('.fn-editor') !== null), true, 'the note keeps the focus');
+  // 🖍 on highlighted words takes the highlight off; again, the last colour is back.
+  await press('[data-sel="highlight"]');
+  ok((await typedText()).includes('alpha beta gamma'), 'the highlight button takes the colour off');
+  await press('[data-sel="highlight"]');
+  ok((await typedText()).includes('<mark class="hl-blue">beta</mark>'), 'and puts the last colour (blue) back');
+  await press('[data-sel="colours"]');
+  await press('.fn-sel-palette .fn-none');
+  ok((await typedText()).includes('alpha beta gamma'), 'No colour takes it off');
+
+  // B, I and U; the buttons light for the words; clear formatting takes them all off.
+  await press('[data-sel="bold"]');
+  await press('[data-sel="italic"]');
+  await press('[data-sel="underline"]');
+  ok((await typedText()).includes('<u>***beta***</u>') || /<u>.*beta.*<\/u>/.test(await typedText()), `bold, italic and underline on the word (${await typedText()})`);
+  same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button.fn-on')].map((x) => x.dataset.sel)), ['bold', 'italic', 'underline'], 'those three light up');
+  await press('[data-sel="clear"]');
+  ok((await typedText()).includes('alpha beta gamma'), 'clear formatting takes them all off');
+
+  // Dragging with the mouse: no bar until the button is let go; a click elsewhere takes it away.
+  const a = await word('alpha'), g = await word('gamma');
+  await page.mouse.move(a.left + 1, a.y); await page.mouse.down(); await page.mouse.move(g.right - 1, g.y, { steps: 6 });
+  same(await bar(), null, 'no bar while the mouse button is still down');
+  await page.mouse.up(); await settle();
+  b = await bar();
+  ok(b !== null, 'the bar shows when the button is let go');
+  const tb = await page.evaluate(() => { const r = document.querySelector('.fn-table-bar').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+  ok(b.right <= tb.left || b.left >= tb.right || b.bottom <= tb.top || b.top >= tb.bottom, `the bar does not sit on the Table button (${JSON.stringify(b)} vs ${JSON.stringify(tb)})`);
+  await page.mouse.click(g.left + 2, g.y); await settle();
+  same(await bar(), null, 'a click on the text takes the bar away');
+
+  // The keyboard: Shift+arrows show it at once; Ctrl+Alt+H uses the colour used last (blue), and again takes it off.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+Control+ArrowRight'); await settle();
+  ok((await bar()) !== null, 'Shift+Ctrl+Right selects a word and shows the bar');
+  await page.keyboard.press('Control+Alt+h');
+  ok((await typedText()).startsWith('<mark class="hl-blue">alpha</mark> beta'), `Ctrl+Alt+H uses the colour used last (${await typedText()})`);
+  await page.keyboard.press('Control+Alt+h');
+  ok((await typedText()).startsWith('alpha beta'), 'again: off');
+  // Typing over the selection closes the bar; so does Escape (the note closes).
+  await page.keyboard.type('x'); await settle();
+  same(await bar(), null, 'typing replaces the words and the bar goes');
+  await page.keyboard.press('Escape'); await settle();
+  same(await page.evaluate(() => document.querySelector('.fn-sel-bar')), null, 'closing the note removes the bar');
+  await page.close();
+});
+
 // The box of a note being typed in is as tall as the editor really is, even when the editor lays its text out a little
 // differently from the drawn note (a theme's rules for lists, a font that loaded later): the last lines must not fall
 // outside the grey box (reported 2026-12-14, not seen with the stock styles).

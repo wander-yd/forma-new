@@ -29,6 +29,7 @@ import { EmbedView } from './pm/picture-view';
 import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './pasted';
 import { nodes } from './pm/schema';
 import { TableBar } from './table-bar';
+import { SelectionBar } from './select-bar';
 import { WIKI, singleWiki, stripOwnFile, wikiOf } from './wikilink';
 import { writeEmbedLine } from './syntax/embed';
 import type { LinkSource } from './linkindex';
@@ -181,6 +182,8 @@ export class NoteEditor {
   readonly dom: HTMLElement;
   readonly view: EditorView;
   readonly tableBar: TableBar;
+  /** The small bar beside selected words (desktop only; the map places it). */
+  readonly selectionBar: SelectionBar;
   private md: MdDoc;
   private initial: Node;
   private lastKey: KeyboardEvent | null = null;
@@ -213,6 +216,7 @@ export class NoteEditor {
         if (this.closed) return;
         this.view.updateState(this.view.state.apply(tr));
         if (tr.docChanged || tr.selectionSet) this.tableBar.update();
+        if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) this.selectionBar.update();
         if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) this.host.moved?.();
         if (tr.docChanged) this.host.changed(this.text, !isResize(tr));
       },
@@ -254,6 +258,7 @@ export class NoteEditor {
       clipboardSerializer: copySerializer,
     });
     this.tableBar = new TableBar(this.view);
+    this.selectionBar = new SelectionBar(this.view, !host.touch, () => this.tableBar.dom);
     this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
     // A cut keeps the ids of its lines (the text pasted back has them, so links to the lines follow); a copy does not.
     this.view.dom.addEventListener('cut', () => { this.cutting = true; queueMicrotask(() => { this.cutting = false; }); }, true);
@@ -539,6 +544,7 @@ export class NoteEditor {
     this.host.pictureDrag?.(null);
     this.closeLinkBox();
     this.tableBar.dom.remove();
+    this.selectionBar.destroy();
     this.view.destroy();
     this.dom.remove();
   }
