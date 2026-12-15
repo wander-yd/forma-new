@@ -744,24 +744,22 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const display = t ? displayOf(t) : null;
     // A card that lists no subtasks (the Subtasks field off) would hide what is let go on it.
     if (!root || !from || !display || (display.subtasks === 'inside' && !fieldShown(display, 'subtasks'))) return null;
-    // The innermost card under the pointer that takes it, going outwards (a picture subtask is no target: its card is).
-    for (let card = at.closest<HTMLElement>(CARD); card; card = card.parentElement?.closest<HTMLElement>(CARD) ?? null) {
-      const id = idOf(card);
-      if (!id || scopeOf(card) !== this.dragScope) return null;
-      if (card === source || source.contains(card)) continue;
-      const r = card.getBoundingClientRect();
-      const edge = Math.min(r.height / 4, 10);
-      if (y < r.top + edge || y > r.bottom - edge) continue;
-      // Asked on every move: the answer is kept for the rest of this drag.
-      const key = from + '|' + id;
-      let fits = this.nestFits.get(key);
-      if (fits === undefined) {
-        fits = canNestCard(root, this.dragScope, from, id, display.grouping);
-        this.nestFits.set(key, fits);
-      }
-      if (fits) return card;
+    // The innermost card under the pointer. A picture subtask is no target: the card around it is.
+    let card = at.closest<HTMLElement>(CARD);
+    while (card?.classList.contains('fk-picture') && card.dataset.sub) card = card.parentElement?.closest<HTMLElement>(CARD) ?? null;
+    const id = idOf(card);
+    if (!card || !id || scopeOf(card) !== this.dragScope || card === source || source.contains(card)) return null;
+    const r = card.getBoundingClientRect();
+    const edge = Math.min(r.height / 4, 10);
+    if (y < r.top + edge || y > r.bottom - edge) return null;
+    // Asked on every move: the answer is kept for the rest of this drag.
+    const key = from + '|' + id;
+    let fits = this.nestFits.get(key);
+    if (fits === undefined) {
+      fits = canNestCard(root, this.dragScope, from, id, display.grouping);
+      this.nestFits.set(key, fits);
     }
-    return null;
+    return fits ? card : null;
   }
 
   /** Card or subtask [id] let go on card [onto] after resting there: its subtask now, as one undo step; the board keeps its corner. */

@@ -124,8 +124,8 @@ export function canNestCard(root: RawTopic, scopeId: string, id: string, ontoId:
   if (!scope || !t || !onto || t === scope || onto === scope || t === onto) return false;
   if (!contains(scope, id) || !contains(scope, ontoId) || contains(t, ontoId) || attached(onto).includes(t)) return false;
   if (isReference(onto) || taskOf(onto).hidden || hasFileKey(onto) || isNoteAt(root, ontoId) || isSprintBox(onto) || displayOf(onto).open) return false;
-  // A Node right under the board's Node may be a lane: a row, not a card. A card of Direct tasks that gets its first
-  // task would turn into a lane while lanes are shown (unless it is shown as a card by hand), so it takes none.
+  // A Node right under the board's Node may be a lane: a row, not a card. A card of Direct tasks would turn into a lane
+  // with its first task while lanes are shown, so it takes none then (only a leftover "show as card" mark keeps it a card).
   const up = parentOf(root, ontoId);
   if (up?.parent === scope && grouping !== 'none') {
     if (isLane(onto, grouping === 'all') || (isLeafTask(onto) && laneFlagOf(onto) !== false)) return false;
