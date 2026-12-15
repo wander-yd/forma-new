@@ -14,12 +14,16 @@ import { NOTE_CSS } from './css';
 import { htmlOf, noteTree } from './html';
 
 /** Properties that give an element its own layer (or move it). WebKit draws these in the wrong place inside a foreignObject. */
-const LAYER = ['position', 'transform', 'translate', 'rotate', 'scale', 'opacity', 'will-change', 'filter', 'backdrop-filter', 'mix-blend-mode', 'clip-path', 'mask'];
-const isLayer = (prop: string): boolean => LAYER.includes(prop.trim().toLowerCase());
+const LAYER = ['position', 'transform', 'translate', 'rotate', 'scale', 'opacity', 'will-change', 'filter', 'backdrop-filter', 'mix-blend-mode', 'clip-path', 'isolation', 'perspective', 'contain'];
+/** Also the `-webkit-` form of each, and every `mask-*` property. */
+const isLayer = (prop: string): boolean => {
+  const p = prop.trim().toLowerCase().replace(/^-webkit-/, '');
+  return LAYER.includes(p) || p === 'mask' || p.startsWith('mask-');
+};
 
 /** Parts of the page outside the foreignObject: a selector that names one of them is not about a note drawn on the canvas. */
-const OUTSIDE = /\.fn-(editor|measure|sizing|editor-wrap|page|player|table-bar|linkbox)\b/;
-const INSIDE = /\.fn-(note|fo)\b/;
+const OUTSIDE = /\.fn-(editor|measure|sizing|editor-wrap|page|player|table-bar|linkbox)(?![\w-])/;
+const INSIDE = /\.fn-(note|fo)(?![\w-])/;
 
 interface Rule { selector: string; body: string }
 
@@ -89,6 +93,8 @@ function inlineProps(html: string): string[] {
   assert.deepEqual(breaks('@media (hover: hover) { .fn-note .fn-c { transform: none } }'), ['.fn-note .fn-c { transform }']);
   assert.deepEqual(breaks('.fn-note :is(th, td):hover { will-change: transform }'), ['.fn-note :is(th, td):hover { will-change }']);
   assert.deepEqual(breaks('.fn-fo { filter: blur(1px) }'), ['.fn-fo { filter }']);
+  assert.deepEqual(breaks('.fn-note img { -webkit-transform: translateZ(0); mask-image: none }'), ['.fn-note img { -webkit-transform }', '.fn-note img { mask-image }'], 'a vendor form and a mask-* property');
+  assert.deepEqual(breaks('.fn-note-extra { position: absolute } .fn-pagex .fn-note { color: red }'), [], 'a class that only starts with fn-note is another class');
   assert.deepEqual(breaks('.fn-editor .fn-pic { position: relative } .fn-measure { position: absolute }'), [], 'the editor and the measuring box are outside');
   assert.deepEqual(breaks('.fn-note .fn-p { color: red; margin: 0 } /* position: fixed */'), [], 'an allowed property and a comment are fine');
 }

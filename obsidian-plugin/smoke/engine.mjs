@@ -21,7 +21,7 @@ export function limitPage(page) {
 }
 
 /**
- * The page options of a phone: 411 x 917 CSS px, touch. WebKit gets no `isMobile`: with it Playwright's touchscreen.tap sends nothing at all there
+ * The page options of a phone: 411 x 917 CSS px, touch. (What the map treats as a phone is the page's `?mobile`, read by smoke/fake-obsidian.ts, not the browser's mobile emulation, so WebKit takes the same phone path.) WebKit gets no `isMobile`: with it Playwright's touchscreen.tap sends nothing at all there
  * (checked in CI: no touch, pointer or click event reaches the page), and without it a tap sends the whole chain a finger does (touch, pointer, mouse, click).
  */
 export const phoneOptions = () => ({ viewport: { width: 411, height: 917 }, hasTouch: true, ...(isWebkit ? {} : { isMobile: true }) });

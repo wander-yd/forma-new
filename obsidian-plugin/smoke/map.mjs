@@ -44,10 +44,12 @@ const same = (got, want, what) => {
 };
 const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
 
+const openPages = []; // every page a part opened, so a part that skips itself can close them
 async function open(mobile) {
   const page = limitPage(await browser.newPage(mobile
     ? phoneOptions()
     : { viewport: { width: 1200, height: 800 } }));
+  openPages.push(page);
   page.on('pageerror', (e) => fails.push(`${mobile ? 'phone' : 'desktop'} page error: ${e}`));
   // The timed parts (SMOKE_PERF=only) read the page's clock, so they sleep for real.
   if (!process.env.SMOKE_REAL_TIME && process.env.SMOKE_PERF !== 'only' && !isWebkit) { // (WebKit sleeps for real: its rendering does not keep step with a page clock that jumps)
@@ -102,9 +104,13 @@ const part = async (name, run) => {
   if (isWebkit && !/phone|\(P\d\)/i.test(name)) return; // WebKit runs the phone parts only (SMOKE_BROWSER=webkit, see engine.mjs)
   ran++;
   const t0 = Date.now();
-  const known = isWebkit ? WEBKIT_KNOWN[name] : undefined, failsBefore = fails.length;
+  const known = isWebkit ? WEBKIT_KNOWN[name] : undefined, failsBefore = fails.length, pagesBefore = openPages.length;
   try { await run(); } catch (e) {
-    if (e instanceof NeedsChromium) { skipped++; console.log(`  part ${name}: skipped, ${e.message}`); return; }
+    if (e instanceof NeedsChromium) { // not run on this browser: nothing it did counts, and its pages go
+      fails.splice(failsBefore);
+      for (const p of openPages.splice(pagesBefore)) await p.close().catch(() => {});
+      skipped++; console.log(`  part ${name}: skipped, ${e.message}`); return;
+    }
     fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`);
   }
   if (known) { // a part that is known to fail on WebKit: its failures are printed, not counted; passing is news
