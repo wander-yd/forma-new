@@ -255,6 +255,7 @@ export class MapScreen {
     svg: () => this.svg,
     mobile: () => this.shell.platform.isPhone,
     typeInPage: (id) => this.typeInNotePage(id),
+    otherTags: () => this.linkFiles.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags))),
     boxes: () => this.boxes,
     layout: (root) => this.mapLayout(root),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
@@ -1767,5 +1768,5 @@ export class MapScreen {
 /** Is [t] a place where text is typed (a title's text box, the note editor or its link box)? The map leaves its keys and presses alone. */
 function typingIn(t: EventTarget | null): boolean {
   if (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) return true;
-  return t instanceof Element && t.closest('.fn-editor, .fn-linkbox') !== null;
+  return t instanceof Element && t.closest('.fn-editor, .fn-linkbox, .forma-inline-list') !== null;
 }
