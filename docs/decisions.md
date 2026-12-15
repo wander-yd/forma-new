@@ -142,3 +142,4 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 ## Saving and sync
 
 - 2026-12-15: When the phone and the desktop both changed the same map before syncing (Syncthing), Forma merges them into one map: changes on different Nodes are both kept; the same thing changed on both sides takes the later file's value, and the other side's version stays in the conflict copy. Detail and rules FS1-FS16 in [design/file-sync.md](design/file-sync.md).
+- 2026-12-15: A phone can crop a free picture: select it, ⋮ in the dark menu, Crop. The edge bars show with 44 px touch areas and a Done button until Done is pressed (a tap elsewhere ends it too); long-press still lifts the picture to move it. It uses the same stored crop as the desktop. The table menu gets Distribute columns evenly and Fit to content (a finger cannot drag a border).

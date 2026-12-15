@@ -109,7 +109,7 @@ function pinned(table: HTMLTableElement, known: (number | null)[]): number[] {
 }
 
 /** How wide column [col] must be to hold its longest line on one line (measured in a copy, so the editor is not touched). */
-function fitWidth(view: EditorView, table: HTMLTableElement, col: number): number {
+export function fitWidth(view: EditorView, table: HTMLTableElement, col: number): number {
   const doc = table.ownerDocument;
   const host = view.dom.parentElement ?? view.dom;
   const probe = doc.createElement('div');
