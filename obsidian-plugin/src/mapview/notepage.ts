@@ -40,6 +40,8 @@ export interface NotePageHost {
   title(id: string): string;
   /** The note boxes in reading order (readingOrder in note/page.ts). */
   order(): string[];
+  /** The page shows the note of a Node, not a note box (NP3): [id]'s title is the heading, and the page can only be read (typing in it is NP4). */
+  nodeTitle?(id: string): string | null;
   /** Another note was asked for (‹ ›): select it and bring it into view above the sheet. */
   show(id: string): void;
   /** Tick box number [n] of note [id] turned over (one undo step). */
@@ -96,6 +98,7 @@ const PAGE_CSS = `
 .fn-page-btn { flex: none; min-width: 44px; height: 44px; padding: 0 8px; background: transparent; box-shadow: none; border: none; font-size: 16px; color: var(--forma-text-normal); }
 .fn-page-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px var(--fn-room, 64px); touch-action: pan-y; }
 .fn-page.fn-full .fn-page-body { padding-bottom: 12px; }
+.fn-page-heading { margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--forma-background-modifier-border); font-size: 18px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .fn-page-body .fn-note { font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
 .fn-page-body .fn-tw { max-width: 100%; overflow-x: auto; touch-action: pan-x pan-y; }
 .fn-page-body .fn-img { max-width: 100%; height: auto; display: block; }
@@ -263,6 +266,7 @@ export class NotePage {
     this.host.contentEl.appendChild(sheet);
     this.sheet = sheet;
     this.noteId = id;
+    this.nodeNote = this.host.nodeTitle?.(id) != null;
     this.mode = 'half';
     this.shown = '';
     this.sync();
@@ -307,6 +311,7 @@ export class NotePage {
     this.stopTyping(true);
     if (!this.sheet) return;
     this.noteId = id;
+    this.nodeNote = this.host.nodeTitle?.(id) != null;
     this.shown = '';
     this.body.scrollTop = 0;
     this.sync();
@@ -320,7 +325,8 @@ export class NotePage {
     const text = this.host.text(id);
     if (text === null) { this.stopTyping(false); this.close(); return; } // the note is gone (an undo, another file)
     const linked = this.host.linked(id);
-    const key = `${text}\u0000${pictureKey(text, this.host.pictures)}\u0000${linked.map((b) => `${b.kind}|${b.path}|${b.from}|${b.line ?? ''}|${b.snippet?.text ?? ''}`).join('\u0001')}`;
+    const heading = this.host.nodeTitle?.(id) ?? null;
+    const key = `${heading ?? ''}\u0002${text}\u0000${pictureKey(text, this.host.pictures)}\u0000${linked.map((b) => `${b.kind}|${b.path}|${b.from}|${b.line ?? ''}|${b.snippet?.text ?? ''}`).join('\u0001')}`;
     if (!this.typer && key !== this.shown) { // while typing the editor is what shows
       const doc = sheet.ownerDocument;
       this.shown = key;
@@ -329,7 +335,9 @@ export class NotePage {
       tree.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
       // Who links here, folded at the bottom of the page.
       const more = linked.length === 0 ? [] : [this.linkedList(doc, linked)];
-      this.body.replaceChildren(tree, ...more);
+      // A Node's note: its title as a heading above the note (the page of a note box has the note only).
+      const head = heading === null || heading === '' ? [] : [this.heading(doc, heading)];
+      this.body.replaceChildren(...head, tree, ...more);
       this.body.scrollTop = keep;
     }
     this.label.textContent = pageLabel(this.host.filePath());
@@ -339,6 +347,16 @@ export class NotePage {
     sheet.setAttribute('data-note-id', id);
     if (!this.pulling) this.applyMode();
   }
+
+  private heading(doc: Document, title: string): HTMLElement {
+    const h = doc.createElement('div');
+    h.className = 'fn-page-heading';
+    h.textContent = title;
+    return h;
+  }
+
+  /** The page shows the note of a Node (read only), not a note box: decided when the note is put on the page. */
+  private nodeNote = false;
 
   /** "Linked from (N)": folded, and the same list as beside a count on a desktop. */
   private linkedList(doc: Document, linked: Backlink[]): HTMLElement {
@@ -404,7 +422,7 @@ export class NotePage {
    */
   startTyping(at?: { clientX: number; clientY: number }, touch = false): void {
     const sheet = this.sheet, id = this.noteId;
-    if (!sheet || id === null || this.typer) return;
+    if (!sheet || id === null || this.typer || this.nodeNote) return; // a Node's note is only read here (NP4 types in it)
     const initial = this.host.text(id);
     if (initial === null) return;
     const doc = sheet.ownerDocument;
@@ -616,6 +634,7 @@ export class NotePage {
       if (id === null || this.typer || !this.body.contains(t) || t.closest('.fn-page-linked')) return; // typing: the editor has its own presses; the list of links in has its own
       const box = t.closest('.fn-box');
       if (box) {
+        if (this.nodeNote) return; // a to-do shows but does not tick
         const n = [...this.body.querySelectorAll('.fn-box')].indexOf(box);
         if (n >= 0 && n < taskCount(this.host.text(id) ?? '')) this.host.toggleTask(id, n);
         return;

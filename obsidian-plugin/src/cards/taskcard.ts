@@ -5,11 +5,11 @@ import { type RawTopic, attached } from '../xmind';
 import { noteOf } from '../note';
 import { plainTitle } from '../note/wikilink';
 import type { Card } from '../board/projection';
-import { type Display, fieldShown, splitDone } from '../board/display';
+import { type Display, fieldShown, noteMarkShown, splitDone } from '../board/display';
 import { STATUS_TITLES, isLeafTask, isReference, manualOf, progressOf, rolledStatus, taskOf } from '../board/model';
 import { priorityOf } from '../board/priority';
 import { fk, fkButton } from './dom';
-import { priorityBadge, progressText, tagChips } from './badges';
+import { noteIcon, priorityBadge, progressText, tagChips } from './badges';
 import { tagsOf } from '../tags';
 import { childPicture } from '../attach/free';
 import type { Pictures } from '../note/html';
@@ -151,6 +151,8 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
   }
   const text = fk(head, 'text', name);
   text.title = name; // a title shows at most two lines (one when compact); the hover has all of it
+  // A note whose text is not on the card: its page icon, which opens the note window on hover (NP1b).
+  if (noteOf(t).trim() !== '' && noteMarkShown(display, depth)) noteIcon(head, t.id, 'fk-noteicon');
   if (!isLeafTask(t) && fieldShown(display, 'progress')) progressBadge(line, t);
   // A manual status only means something on a Node with child tasks.
   if (!depth && !isLeafTask(t) && manualOf(t)) manualButton(line, t, name, hooks);
