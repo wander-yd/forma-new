@@ -5,7 +5,7 @@ import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { noteText } from '../note';
 import { objectBoard } from './projection';
 import { displayOf, setDisplay } from './display';
-import { addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropOnCard, dropOnCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from './objectcards';
+import { addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropOnCard, dropOnCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropNodesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from './objectcards';
 import { isNoteAt, textToNote } from '../note/model';
 import { branchLines } from '../note/write';
 import { turnIntoNote } from '../note/convert';
@@ -518,6 +518,55 @@ console.log('ok - object board cards');
   assert.equal(nestCard(two, 'project', 'read', 'ethics', 'none'), null, 'still not onto reference material');
   assert.equal(nestCard(two, 'project', 'criteria', 'draft', 'none'), 'criteria');
   console.log('ok - a card let go on another card is its subtask');
+}
+
+{
+  // A Note Box let go on a card (K2): its text is read as one tree (the same reader as a drop into a cell, 6b), and that
+  // card is the last subtask of the card; the parts under its first line are its own subtasks. Same id, no board status
+  // of its own (the column of the card decides), and a refused drop writes nothing.
+  const root = make();
+  const text = 'Trip\n- Book flight\n- Pack';
+  const note = textToNote(text);
+  note.position = { x: 500, y: 500 };
+  root.children!.detached = [note];
+  const sheet = { id: 's', title: 'S', rootTopic: root } as unknown as RawSheet;
+  assert.equal(canDropOnCard(root, 'project', 'auto', [note.id], 'read'), false, 'only when notes are asked for');
+  assert.equal(canDropOnCard(root, 'project', 'auto', [note.id], 'read', true), true, 'a note box can be let go on a card');
+  assert.equal(canDropOnCard(root, 'project', 'auto', [note.id], 'project', true), false, 'not on the board\'s own Node');
+  assert.equal(dropNodesOnCard(sheet, 'project', 'auto', [note.id], 'read'), note.id);
+  const card = findTopic(sheet.rootTopic, note.id)!;
+  assert.equal(card.title, 'Trip', 'titled by its first line');
+  assert.deepEqual(attached(card).map(t => t.title), ['Book flight', 'Pack'], 'the lines under it are its subtasks');
+  assert.equal(isNoteAt(sheet.rootTopic, note.id), false, 'no note box any more');
+  assert.equal(card.position, undefined, 'no floating place');
+  assert.deepEqual(attached(findTopic(sheet.rootTopic, 'read')!).map(t => t.id), [note.id], 'the last subtask of the card');
+  assert.equal(branchText(card), text, 'Back to note would give the same text');
+  // A Node and a Note Box together, in order, after what the card has.
+  const mixed = make();
+  const n2 = textToNote('Call Sam');
+  n2.position = { x: 0, y: 0 };
+  mixed.children!.detached = [n2, { id: 'x', title: 'X', position: { x: 0, y: 50 } } as RawTopic];
+  findTopic(mixed, 'criteria')!.children = { attached: [{ id: 'c1', title: 'Had' }] };
+  const mixedSheet = { id: 's', title: 'S', rootTopic: mixed } as unknown as RawSheet;
+  assert.equal(dropNodesOnCard(mixedSheet, 'project', 'auto', [n2.id, 'x'], 'criteria'), 'x');
+  assert.deepEqual(attached(findTopic(mixed, 'criteria')!).map(t => t.id), ['c1', n2.id, 'x']);
+  // Refused, nothing written (the note stays a note box): no text to read, a card that takes no subtasks.
+  const no = make();
+  const empty = textToNote('');
+  empty.position = { x: 0, y: 0 };
+  const full = textToNote('Plan\n- a');
+  full.position = { x: 0, y: 90 };
+  no.children!.detached = [empty, full];
+  findTopic(no, 'ethics')!.formaTask = { kind: 'reference' };
+  const noSheet = { id: 's', title: 'S', rootTopic: no } as unknown as RawSheet;
+  const before = JSON.stringify(noSheet);
+  assert.equal(dropNodesOnCard(noSheet, 'project', 'auto', [empty.id], 'read'), null, 'an empty note');
+  assert.equal(dropNodesOnCard(noSheet, 'project', 'auto', [full.id], 'ethics'), null, 'onto reference material');
+  assert.equal(dropNodesOnCard(noSheet, 'project', 'auto', [full.id], 'project'), null, 'onto the board\'s Node');
+  assert.equal(dropNodesOnCard(noSheet, 'project', 'auto', [full.id, empty.id], 'read'), null, 'one that cannot go stops all');
+  assert.equal(JSON.stringify(noSheet), before, 'a refused drop writes nothing');
+  assert.equal(isNoteAt(no, full.id), true);
+  console.log('ok - a Note Box let go on a card is its subtask');
 }
 
 {

@@ -17,7 +17,7 @@ import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
-import { DIRECT, addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropOnCard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropOnCard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
+import { DIRECT, addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropOnCard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropNodesOnCard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
 import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
@@ -948,7 +948,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       if (y < r.top + edge || y > r.bottom - edge) continue;
       // Asked on every move: the answer is kept for the rest of this drag.
       const key = ids.join(',') + '|' + scope + '|onto|' + id;
-      const fits = this.dropFits.get(key) ?? canDropOnCard(root, scope, display.grouping, ids, id);
+      const fits = this.dropFits.get(key) ?? canDropOnCard(root, scope, display.grouping, ids, id, true);
       this.dropFits.set(key, fits);
       if (fits) return card;
     }
@@ -1102,7 +1102,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // Let go on a lit card: its subtasks (K1). Resting on a card that never lit, over no cell: nothing.
     const onto = to.onto;
     if (onto) {
-      this.intoCard(to.scope, onto, () => dropOnCard(root, to.scope, display.grouping, ids, onto), true);
+      this.intoCard(to.scope, onto, () => dropNodesOnCard(this.host.doc!.sheets[0], to.scope, display.grouping, ids, onto), true);
       return;
     }
     if (to.wait) return;
