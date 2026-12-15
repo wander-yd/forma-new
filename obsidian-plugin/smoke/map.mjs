@@ -351,7 +351,10 @@ await part('desktop', async () => {
   same(await m(() => map.pasteRow()), null, 'Escape closes the row');
   ok((await m(() => map.chip())) !== null, 'but keeps the chip');
   same(await m(() => map.selected()), ['Plan'], 'and does not deselect the paste');
+  // A real Ctrl+V in this page would also paste (the browser's own paste event; the fake Obsidian has no keymap in front of it): stopped here.
+  await m(() => { (window).__noV = (e) => { if (e.key === 'v') e.preventDefault(); }; window.addEventListener('keydown', (window).__noV, true); });
   await page.keyboard.down('Control'); await page.keyboard.press('v'); await page.keyboard.up('Control');
+  await m(() => window.removeEventListener('keydown', (window).__noV, true));
   same(await m(() => map.pasteRow()), null, 'Ctrl+V (Ctrl with another key) does not open the row');
   await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control');
   same(await m(() => map.pasteRow()), null, 'Ctrl held to zoom with the wheel does not open the row');
