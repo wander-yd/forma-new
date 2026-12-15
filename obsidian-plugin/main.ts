@@ -20,11 +20,14 @@ import { PlannerSettings, SettingsHost } from './src/planner/settings';
 import { Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
 import { formaCommands } from './src/commands';
 import { registerCommands } from './src/obsidian/commands';
-import { parsePrefs } from './src/prefs';
+import { followCapture, parsePrefs } from './src/prefs';
+import { rootTitle } from './src/store/rootname';
 
 export default class FormaPlugin extends Plugin implements PlannerHost, SettingsHost, CaptureHost {
   /** The master map quick capture puts things in (vault path; '' = not picked yet). */
   captureMap = '';
+  /** A Forma file is renamed after its central Node (docs/design/file-name-follows-root.md, FN13). */
+  fileFollowsRoot = true;
   plannerMode: Mode = 'single';
   plannerSplit: Split = 'ampm';
   plannerRules = '';
@@ -47,7 +50,11 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     new ObsidianFiles(this.app.vault, this.app.fileManager),
     (_path, message) => { new Notice(`Forma: ${message}`, 10000); },
     // The vault's own id where Obsidian has one (two vaults can share a name), else its name.
-    { versions: new DeviceVersions((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()) },
+    {
+      versions: new DeviceVersions((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()),
+      rootTitle,
+      follow: () => this.fileFollowsRoot,
+    },
   );
 
   private async store(patch: Record<string, unknown>): Promise<void> {
@@ -90,6 +97,11 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.settingsTab?.refresh();
   }
 
+  async saveFileFollowsRoot(on: boolean): Promise<void> {
+    this.fileFollowsRoot = on;
+    await this.store({ fileFollowsRoot: on });
+  }
+
   /** Creates Untitled.forma (Untitled 1.forma, … if taken) in `folder`, or where new notes go, and opens it. */
   async newMindMap(folder?: TFolder): Promise<void> {
     const parent = folder ?? this.app.fileManager.getNewFileParent(this.app.workspace.getActiveFile()?.path ?? '');
@@ -116,7 +128,12 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   async onload(): Promise<void> {
     this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
-    this.registerEvent(this.app.vault.on('rename', (file, old) => this.stores.rename(old, file.path)));
+    this.registerEvent(this.app.vault.on('rename', (file, old) => {
+      this.stores.rename(old, file.path);
+      // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
+      const capture = followCapture(this.captureMap, old, file.path);
+      if (capture !== this.captureMap) void this.saveCaptureMap(capture);
+    }));
     this.registerEvent(this.app.vault.on('delete', (file) => this.stores.deleted(file.path)));
     // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
     this.registerEvent(this.app.vault.on('modify', (file) => this.stores.changedOutside(file.path)));

@@ -175,6 +175,15 @@ export class WorkspaceLeaf {
       },
       // "Default location for new attachments": a folder next to the map, with a free name.
       fileManager: {
+        // Obsidian's own rename: the file moves, and the vault says so (the plugin passes that on to the map's store).
+        renameFile: async (f: TFile, to: string): Promise<void> => {
+          if (vault.files.has(to)) throw new Error('Destination file already exists!');
+          const old = f.path;
+          vault.files.set(to, vault.files.get(old)!);
+          vault.files.delete(old);
+          vault.emit('rename', new TFile(to), old);
+        },
+        trashFile: (f: TFile): Promise<void> => vault.trash(f),
         getAvailablePathForAttachment: async (name: string): Promise<string> => {
           const dot = name.lastIndexOf('.');
           let path = `Attachments/${name}`;

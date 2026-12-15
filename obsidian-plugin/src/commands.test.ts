@@ -12,7 +12,7 @@ const log: string[] = [];
 const target = (over: Partial<MapTarget> = {}): MapTarget => ({
   file: { path: 'a.forma', extension: 'forma' }, hasFile: true, canShowSprint: false,
   askSprint: (b) => log.push(`ask:${b}`), showSprint: () => log.push('show'), pasteSeparateNotes: () => { log.push('paste'); },
-  noteSizeReport: () => 'report', moveTo: () => log.push('move'), openTags: () => log.push('tags'), searchSpace: () => log.push('search'), recentre: () => log.push('recentre'), toggleTopBar: () => log.push('topbar'), ...over,
+  noteSizeReport: () => 'report', moveTo: () => log.push('move'), openTags: () => log.push('tags'), searchSpace: () => log.push('search'), recentre: () => log.push('recentre'), nameFileAfterRoot: () => log.push('name'), toggleTopBar: () => log.push('topbar'), ...over,
 });
 let active: MapTarget | null = null;
 const host: CommandHost = {
@@ -25,11 +25,11 @@ const cmds = formaCommands(host);
 const by = (id: string) => cmds.find((c) => c.id === id)!;
 
 // ids are unique and kept (users bind hotkeys to them)
-assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'toggle-top-bar', 'quick-capture', 'open-day-planner']);
+assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'name-file-after-root', 'toggle-top-bar', 'quick-capture', 'open-day-planner']);
 assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'save-clipboard-formats', 'quick-capture', 'open-day-planner']);
 
 // no map in focus: every map command is off
-for (const id of ['convert-to-forma', 'new-sprint', 'show-sprint', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'toggle-top-bar']) assert.equal(by(id).available!(), false, id);
+for (const id of ['convert-to-forma', 'new-sprint', 'show-sprint', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'name-file-after-root', 'toggle-top-bar']) assert.equal(by(id).available!(), false, id);
 
 // convert applies to .xmind only
 active = target();
@@ -51,6 +51,14 @@ by('new-sprint').run();
 assert.deepEqual(log.splice(0), ['ask:false']);
 active = target({ hasFile: false, file: null });
 assert.equal(by('new-sprint').available!(), false);
+
+// Name file after central Node: a .forma file only (FN13)
+active = target({ file: { path: 'a.xmind', extension: 'xmind' } });
+assert.equal(by('name-file-after-root').available!(), false);
+active = target({ file: { path: 'a.forma', extension: 'forma' } });
+assert.equal(by('name-file-after-root').available!(), true);
+by('name-file-after-root').run();
+assert.deepEqual(log.splice(0), ['name']);
 
 // Show Sprint
 active = target();

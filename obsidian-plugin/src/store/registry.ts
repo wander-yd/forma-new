@@ -33,7 +33,7 @@ export class MapStores {
     let entry = this.entries.get(path);
     if (!entry) {
       // A conflict copy opens read-only (FS16): nothing typed there would survive its merge into the map.
-      const saver = isConflictCopy(path) ? new ReadOnlySaver(path, this.tell) : new FileSaver(this.files, path, { ...this.options, tell: this.tell });
+      const saver = isConflictCopy(path) ? new ReadOnlySaver(path, this.tell) : new FileSaver(this.files, path, { ...this.options, tell: this.tell, moved: (from, to) => this.rename(from, to) });
       const made: Entry = {
         saver,
         holds: 0,

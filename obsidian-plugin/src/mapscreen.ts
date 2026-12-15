@@ -1617,6 +1617,9 @@ export class MapScreen {
     if (this.viewport.recentre(centreRect(this.boxes), view)) this.render();
   }
 
+  /** Names the file after the central Node once, and it follows from then on (docs/design/file-name-follows-root.md, FN13). */
+  nameFileAfterRoot(): void { this.store?.nameFileAfterRoot(); }
+
   private zoomCentre(newScale: number): void {
     this.cancelReveal();
     this.viewport.zoomAt({ x: this.contentEl.clientWidth / 2, y: this.contentEl.clientHeight / 2 }, newScale);

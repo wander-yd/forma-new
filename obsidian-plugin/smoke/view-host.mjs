@@ -142,6 +142,45 @@ export async function hostChecks({ part, open, same, ok }) {
     await page.close();
   });
 
+  // The file is named after the central Node (docs/design/file-name-follows-root.md, FN1): a file named like its
+  // central Node follows when that Node's title is typed and confirmed; a file named by hand does not.
+  await part('central Node renames the file (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => map.renameFileTo('Map.forma', 'Central.forma'));
+    const root = await m(() => map.pointIn(1, 'Central'));
+    await page.mouse.dblclick(root.x, root.y);
+    await page.waitForTimeout(450);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Trip plan');
+    await m(() => map.settled());
+    same(await m(() => map.filesNamed('.forma')), ['Central.forma'], 'rename: not while typing');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    await m(() => map.settled());
+    same(await m(() => map.filesNamed('.forma')), ['Trip plan.forma'], 'rename: the file is named after the central Node once its title is confirmed');
+    ok((await m(() => map.fileTitles('Trip plan.forma'))).includes('Trip plan'), 'rename: the renamed file has the new title');
+    // The map goes on saving into the renamed file (no Central.forma again).
+    const a1 = await m(() => map.pointIn(1, 'A1'));
+    await page.mouse.click(a1.x, a1.y);
+    await page.keyboard.press('Delete');
+    await page.waitForTimeout(100);
+    await m(() => map.settled());
+    same(await m(() => map.filesNamed('.forma')), ['Trip plan.forma'], 'rename: later edits save into the renamed file');
+    ok(!(await m(() => map.fileTitles('Trip plan.forma'))).includes('A1'), 'rename: the later edit is in the renamed file');
+    // A name chosen by hand stays: the file renamed to Mine does not follow the next title.
+    await m(() => map.renameFileTo('Trip plan.forma', 'Mine.forma'));
+    const r2 = await m(() => map.pointIn(1, 'Trip plan'));
+    await page.mouse.dblclick(r2.x, r2.y);
+    await page.waitForTimeout(450);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Another');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    await m(() => map.settled());
+    same(await m(() => map.filesNamed('.forma')), ['Mine.forma'], 'rename: a name chosen by hand stays');
+    await page.close();
+  });
+
   // A newer file from elsewhere (Syncthing) while the map is open (docs/design/file-sync.md FS5-FS10): it shows
   // without the map moving, it is never saved over, and an edit made here meanwhile is kept in a conflict copy.
   await part('newer file from another device (desktop)', async () => {
