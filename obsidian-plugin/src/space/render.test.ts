@@ -224,7 +224,7 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   assert.equal(lineTo('f11').attrs.stroke, BRANCH_COLOURS[0], 'a sub-Node keeps its branch colour');
   assert.equal(lineTo('a').attrs.stroke, BRANCH_COLOURS[0], 'main branches are not shifted by a floating Node');
   assert.equal(lineTo('b').attrs.stroke, BRANCH_COLOURS[1]);
-  assert.equal(lineTo('f').attrs.stroke, BRANCH_COLOURS[0], 'a floating Node counts among the floating ones');
+  assert.equal(s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'f')!.children[0].attrs.stroke, BRANCH_COLOURS[1], 'a floating Node counts among the floating ones (the note box is the first)');
   assert.equal(branchColour(BRANCH_COLOURS.length), BRANCH_COLOURS[0], 'the palette wraps');
 }
 
