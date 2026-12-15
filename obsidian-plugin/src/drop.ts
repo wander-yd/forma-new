@@ -132,7 +132,8 @@ export function dropTarget(root: RawTopic, boxes: Box[], dragged: string | strin
   };
 
   for (const p of boxes) {
-    if (inside.has(p.id)) continue;
+    // A picture child takes no children (F3).
+    if (inside.has(p.id) || p.leaf) continue;
     const kids = kidsOf.get(p.id) ?? [];
     if (p.depth > 0 || p.floating) {
       // A floating topic with no children yet (a note, say) has no side until it gets one: let go

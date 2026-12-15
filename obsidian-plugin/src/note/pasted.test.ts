@@ -109,14 +109,15 @@ assert.equal(md(ARTICLE), [
 {
   assert.equal(
     md('<p><span style="font-weight:700">b</span> <span style="font-style:italic">i</span> <span style="text-decoration:underline">u</span> <span style="text-decoration:line-through">s</span> <span style="background:yellow">h</span> <code>c</code></p>'),
-    '**b** *i* <u>u</u> ~~s~~ ==h== `c`',
+    // A highlight keeps its own colour (decided 2026-12-15, highlight.test.ts).
+    '**b** *i* <u>u</u> ~~s~~ <mark style="background: #ffff00">h</mark> `c`',
   );
   assert.equal(md('<b style="font-weight:normal" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:700">Bold</span><span> plain</span></p></b>'), '**Bold** plain');
   assert.equal(md('<a href="https://a.b/c" style="color:blue;text-decoration:underline">t</a>'), '[t](https://a.b/c)');
   // Only words are highlighted: a paragraph's background, white and grey are not highlights.
   assert.equal(md('<p style="background:yellow">x</p>'), 'x');
   assert.equal(md('<p><span style="background-color:#f5f5f5">x</span><span style="background:white">y</span></p>'), 'xy');
-  assert.equal(md('<p><span style="mso-highlight:yellow">m</span></p>'), '==m==');
+  assert.equal(md('<p><span style="mso-highlight:yellow">m</span></p>'), '<mark style="background: #ffff00">m</mark>');
 }
 
 // 8. Lists: items with paragraphs inside, nesting inside an item, start numbers, list types.

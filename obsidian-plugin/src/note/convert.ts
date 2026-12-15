@@ -9,8 +9,10 @@ import { SRC_KEY, srcOf } from './source';
 import { branchLines } from './write';
 import { readMarkdown } from './markdown';
 import { KEEP_KEY, foldKept, keptOf, settleFolded, unfoldKept } from './keep';
+import { readBoxes } from './checkbox';
 import { closeBoard, displayOf, setDisplay } from '../board/display';
-import { canBeBoard, progressOf } from '../board/model';
+import { canBeBoard, progressOf, settleTasks, today } from '../board/model';
+import { clone } from '../core/ids';
 
 /** How far apart the maps from one note go, when it has several top-level parts. */
 export const SPLIT_MAP_OFFSET = 160;
@@ -110,9 +112,46 @@ export function turnIntoBoard(sheet: RawSheet, id: string): string[] {
   return made;
 }
 
-/** The one tree a note's text makes for a board or a card (6b title rule): null for a note with no text. */
+/**
+ * The one tree a note's text makes for a board or a card (6b title rule): null for a note with no text. A note whose
+ * board was set to Split by line (6c) is read by line: every line below a heading is a card of its own.
+ */
 export function cardTree(t: RawTopic): RawTopic | null {
-  return boardRoot(textToTree(noteText(t), true));
+  const split = displayOf(t).split;
+  return boardRoot(textToTree(noteText(t), true, split), split);
+}
+
+/** A floating board that came from a note (a Note Box turned into Kanban): the one kind Split by line is for. */
+export function canSplitBoard(root: RawTopic, id: string): boolean {
+  const t = findTopic(root, id);
+  const at = t ? parentOf(root, id) : null;
+  return !!t && !!at && at.list === 'detached' && at.parent === root && srcOf(t)?.from === id && displayOf(t).open && canTurnIntoNote(root, id);
+}
+
+/**
+ * Split by line on a board that came from a note, on or off (Kanban 6c): the board folds back into its note, keeping
+ * what it knew about each line, and is read again by line (or as nested cards again) and opened. The text is never
+ * changed. The caller makes it one undo step. Returns the board's id, or nothing when it cannot be done.
+ */
+export function splitBoard(sheet: RawSheet, id: string, on: boolean): string[] {
+  const root = sheet.rootTopic;
+  if (!canSplitBoard(root, id) || displayOf(findTopic(root, id)!).split === on) return [];
+  const before = clone(findTopic(root, id)!) as RawTopic;
+  const saved = JSON.stringify(sheet);
+  if (!turnIntoNote(sheet, id).length) return [];
+  const t = findTopic(root, id)!;
+  setDisplay(t, { split: on });
+  const made = turnIntoBoard(sheet, id);
+  if (!made.length) {
+    // It cannot be read as a board again: leave the file as it was, never a board folded away for good.
+    Object.assign(sheet, JSON.parse(saved));
+    return [];
+  }
+  // A card whose subtasks became cards of their own (or the other way round) settles as an edit of the map would:
+  // it keeps the status it showed. The text has the last word for the lines that have a box.
+  settleTasks(before, t, today());
+  readBoxes([t]);
+  return made;
 }
 
 /**
@@ -151,6 +190,8 @@ function unfold(sheet: RawSheet, at: NonNullable<ReturnType<typeof parentOf>>, t
   siblingsOf(at).splice(at.index + 1, 0, ...rest);
   // What the note kept for its lines (statuses, ids and the rest) goes back on them (keep.ts).
   if (kept) unfoldKept(sheet, t, kept, [t, ...rest]);
+  // A line that already had a box ("- [x]") is Done or not by it, whatever the board remembered (Kanban 6c).
+  readBoxes([t, ...rest]);
   return [t.id, ...rest.map((r) => r.id)];
 }
 

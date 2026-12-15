@@ -186,3 +186,61 @@ console.log('ok - existing note corners and legacy positions');
   assert.deepEqual(r, normal[0]);
   assert.ok(panel.y + panel.h <= ref.y || panel.y >= ref.y + ref.h, 'floating neighbour stays unobscured');
 }
+
+{
+  // A tall Node (a table) whose children are short must not climb over the Node before it: the parent is centred on
+  // its children, so its top used to rise above where its branch starts.
+  const heights: Record<string, number> = { table: 200 };
+  const m = (_t: string, _d: number, _cw?: number, id?: string): { w: number; h: number } => ({ w: 60, h: heights[id ?? ''] ?? 30 });
+  const apart = (a: { y: number; h: number }, b: { y: number; h: number }): boolean => a.y + a.h <= b.y || b.y + b.h <= a.y;
+  for (const where of ['middle', 'first', 'nested'] as const) {
+    const table: RawTopic = { id: 'table', children: { attached: [{ id: 'kid' }] } };
+    const sibs = where === 'first' ? [table, { id: 'after' }] : [{ id: 'before' }, table, { id: 'after' }];
+    const attachedKids = where === 'nested' ? [{ id: 'g', children: { attached: [{ id: 'above' }, table] } }] : sibs;
+    const map: RawTopic = { id: 'r', structureClass: 'org.xmind.ui.logic.right', children: { attached: attachedKids } };
+    const bs = layoutTree(map, m);
+    const flat = bs.filter((b) => b.id !== 'r' && b.id !== 'g');
+    for (const a of flat) for (const b of flat) {
+      if (a.id < b.id && a.x === b.x) assert.ok(apart(a, b), `${where}: ${a.id} and ${b.id} overlap`);
+    }
+    const t = bs.find((b) => b.id === 'table')!, k = bs.find((b) => b.id === 'kid')!;
+    assert.ok(Math.abs(t.y + t.h / 2 - (k.y + k.h / 2)) < 1e-6, `${where}: the table stays centred on its child`);
+  }
+}
+console.log('ok - a tall parent with short children does not overlap its siblings');
+
+{
+  // Tags (design 2026-12-15, T2): a Node with tags is taller by the chip row and as wide as it; the row says where it sits
+  // inside the box. A note box grows too but keeps its top-left corner (the anchor stays the plain text's size).
+  const m = (_t: string, _d: number, cw?: number): { w: number; h: number } => ({ w: cw ?? 60, h: 30 });
+  const tagBlock: import('./layout').MeasureTags = (names, kind, size, cw) => {
+    if (names.length === 0) return null;
+    const w = cw ?? Math.max(size.w, 100);
+    return { w, h: size.h + 19, row: { chips: names.map((n, i) => ({ name: n, text: n, x: 6 + i * 40, w: 36 })), y: size.h - 4 + 3, h: 16 } };
+  };
+  const map: RawTopic = { id: 'r', children: { attached: [{ id: 'a', title: 'A', labels: ['Waiting', 'urgent'] }, { id: 'b', title: 'B' }] } };
+  const bs = layoutTree(map, m, undefined, undefined, tagBlock);
+  const a = bs.find((b) => b.id === 'a')!, b = bs.find((x) => x.id === 'b')!;
+  assert.equal(a.h, 49);
+  assert.equal(a.w, 100);
+  assert.deepEqual(a.tags!.chips.map((c) => c.name), ['Waiting', 'urgent']);
+  assert.equal(b.h, 30);
+  assert.equal(b.tags, undefined);
+  assert.ok(a.y + a.h <= b.y || b.y + b.h <= a.y, 'siblings stay apart');
+  // Nothing changes without a tag measurer, or without tags.
+  assert.deepEqual(layoutTree(map, m).find((x) => x.id === 'a')!.h, 30);
+
+  // A note box: taller, same top-left corner as without the tags.
+  const note: RawTopic = { id: 'n', title: 'Note', notes: { plain: { content: 'Note\nmore' } }, position: { x: 200, y: 100 }, labels: ['x'], formaNote: true };
+  const root: RawTopic = { id: 'r', children: { detached: [note] } };
+  const measureNote = (): { w: number; h: number; lines: string[] } => ({ w: 120, h: 40, lines: ['Note'] });
+  const plain = layoutTree(root, m, measureNote).find((x) => x.id === 'n')!;
+  const tagged = layoutTree(root, m, measureNote, undefined, tagBlock).find((x) => x.id === 'n')!;
+  if (plain.noteLines) {
+    assert.equal(tagged.x, plain.x);
+    assert.equal(tagged.y, plain.y, 'the corner does not move');
+    assert.equal(tagged.h, plain.h + 19);
+    assert.ok(tagged.tags);
+  }
+}
+console.log('ok - tag chips make a Node taller');

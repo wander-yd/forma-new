@@ -6,7 +6,7 @@
 // Hours are solid colours only; grey = nothing set.
 // Pure geometry + an SVG string, so it is testable in node and previewable in a browser.
 
-import { Day, checkpointAt, hourAt, hourCategory, quarterCategory } from './model';
+import { Day, checkpointAt, hourAt, hourCategory } from './model';
 import { ClockMode, faceQuarterStart, quarterName, ringHours } from './clock';
 import { Face, FaceOptions, Hit } from './face';
 import { CATEGORY_NAME, NONE_COLOUR, colourOf, emptyStroke, quarterColours, quarterTint } from './colours';
@@ -272,7 +272,7 @@ export function renderCircle(day: Day, o: CircleOptions): string {
   const sel = o.sel;
   if (sel) {
     const at = find(rs, sel[0]);
-    if (at) out.push(`<path class="pl-sel" d="${ringPath(at.g.r0 - 3, at.g.r1 + 3, at.p, at.p + sel[1] - sel[0] + 1)}" fill="none" stroke="var(--interactive-accent, #7b6cd9)" stroke-width="3" pointer-events="none"/>`);
+    if (at) out.push(`<path class="pl-sel" d="${ringPath(at.g.r0 - 3, at.g.r1 + 3, at.p, at.p + sel[1] - sel[0] + 1)}" fill="none" stroke="var(--forma-interactive-accent)" stroke-width="3" pointer-events="none"/>`);
   }
 
   // the 4 Quarter lines with their labels (lines are not tappable: the button at the end is)
@@ -284,10 +284,10 @@ export function renderCircle(day: Day, o: CircleOptions): string {
     const side = lp === 3 || lp === 9;
     const [tx, ty] = polar(dotR + btnR + (side ? 4 : 12), a); // just outside the dot, along its line
     const anchor = lp === 3 ? 'start' : lp === 9 ? 'end' : 'middle'; // side labels grow away from the dot, so they stay inside the face
-    out.push(`<text x="${f(tx)}" y="${f(ty)}" font-size="13" fill="var(--text-muted, #bbb)" text-anchor="${anchor}" dominant-baseline="central" pointer-events="none">${hh(rs[0].hours[lp])}</text>`);
+    out.push(`<text x="${f(tx)}" y="${f(ty)}" font-size="13" fill="var(--forma-text-muted)" text-anchor="${anchor}" dominant-baseline="central" pointer-events="none">${hh(rs[0].hours[lp])}</text>`);
     if (rs.length > 1) { // 24h: the inner ring's hour just outside its own dot, on the line in the gap between two outer pieces
       const [ix, iy] = polar(lineEnd(rs, lp, 1) + QBTN_DOT + 9, a);
-      out.push(`<text class="pl-inner-label" x="${f(ix)}" y="${f(iy)}" font-size="11" font-weight="600" fill="var(--text-muted, #bbb)" stroke="${BG_COLOUR}" stroke-width="4" paint-order="stroke" text-anchor="middle" dominant-baseline="central" pointer-events="none">${hh(rs[1].hours[lp])}</text>`);
+      out.push(`<text class="pl-inner-label" x="${f(ix)}" y="${f(iy)}" font-size="11" font-weight="600" fill="var(--forma-text-muted)" stroke="${BG_COLOUR}" stroke-width="4" paint-order="stroke" text-anchor="middle" dominant-baseline="central" pointer-events="none">${hh(rs[1].hours[lp])}</text>`);
     }
   }
 

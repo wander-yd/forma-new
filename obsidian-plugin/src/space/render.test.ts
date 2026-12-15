@@ -13,6 +13,7 @@ import { ViewHost } from '../viewhost';
 import { CornerPins } from './pins';
 import { Measuring, type MeasureSurface } from './measure';
 import { MapRender, type RenderSurface } from './render';
+import { BRANCH_COLOURS, branchColour } from '../core/colours';
 import { NoteBoxes, type NoteBoxSurface, type NoteLook } from './objects/notes';
 import type { SpaceObject } from './objects/object';
 import { SpaceObjects } from './objects/registry';
@@ -77,6 +78,16 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.ok(typed > saved, `a typed space shows at once (${typed} > ${saved})`);
 }
 
+// Spaces typed at the end of the FIRST line of a two-line title widen the Node too, not only those at the very end.
+{
+  const text = 'Hi there \nsecond';
+  const typed = measuring({}, { id: 'a', text }).m.title(text, 2, undefined, 'a').w;
+  const saved = measuring().m.title(text, 2, undefined, 'a').w;
+  assert.ok(typed > saved, `a space typed in the first of two lines shows at once (${typed} > ${saved})`);
+  const none = measuring({}, { id: 'a', text: 'Hi there\nsecond' }).m.title('Hi there\nsecond', 2, undefined, 'a').w;
+  assert.equal(saved, none, 'a saved title ignores its trailing spaces');
+}
+
 // A table written in a title is measured like a note; the title being edited is a plain text box.
 {
   const table = 'a | b\n- | -\n1 | 2';
@@ -126,6 +137,39 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.ok(ends.every((e) => e <= 150 - 2 * f.padX), `every line fits the wrap width (${ends})`);
 }
 
+// A picture written among the words of a title (![[pic.png|300x90]]) is measured and drawn as a picture, words and
+// pictures in order, one under the other; the title being typed in is the text as typed. A file the vault does not have
+// is a gray card; a note embed stays text.
+{
+  const pics = { url: (t: string) => (t === 'gone.png' ? null : `vault://${t}`), natural: (t: string) => (t === 'wide.png' ? { w: 400, h: 100 } : null) };
+  const { m } = measuring({ pictures: pics });
+  const f = font(2), row = f.size * 1.3;
+  const r = m.title('node![[Pasted image 1.png|300x90]]', 2, undefined, 'x');
+  assert.deepEqual(r.lines, ['node'], 'the words are the lines, the picture is no line');
+  assert.deepEqual(r.pictures, [{ target: 'Pasted image 1.png', x: 0, y: row + 4, w: 300, h: 90 }], 'the picture sits under the words');
+  assert.deepEqual(r.rowY, [0]);
+  assert.equal(r.w, 300 + 2 * f.padX, 'as wide as the picture');
+  assert.equal(r.h, row + 4 + 90 + 2 * f.padY);
+  const first = m.title('![[a.png|50x20]] after', 2, undefined, 'x');
+  assert.deepEqual(first.pictures, [{ target: 'a.png', x: 0, y: 0, w: 50, h: 20 }], 'a picture first goes first');
+  assert.deepEqual(first.rowY, [24], 'the words follow it');
+  const two = m.title('a ![[a.png|50x20]] b ![[b.png|10x10]]', 2, undefined, 'x');
+  assert.deepEqual(two.pictures!.map((p) => p.y), [row + 4, row + 4 + 20 + 4 + row + 4], 'in order');
+  assert.deepEqual(two.lines, ['a', 'b']);
+  const natural = m.title('x ![[wide.png]]', 2, undefined, 'x').pictures![0];
+  assert.deepEqual([natural.w, natural.h], [300, 75], 'no size in the line: the file shape, no wider than the wrap');
+  const unloaded = m.title('![[nope.png]]', 2, undefined, 'x').pictures![0];
+  assert.deepEqual([unloaded.w, unloaded.h], [200, 150], 'not loaded yet: a placeholder');
+  assert.deepEqual(m.title('![[a.png|600x300]] hi', 2, 200, 'x').pictures![0], { target: 'a.png', x: 0, y: 0, w: 188, h: 94 }, 'a picture wider than the box is made to fit it');
+  assert.equal(m.title('see ![[n.md]]', 2, undefined, 'x').pictures, undefined, 'a note embed is text');
+  const check = m.title('![[a.png|50x20]] milk', 2, undefined, 'x', 'done');
+  assert.ok(check.lines![0].startsWith('☑'), 'a to-do box goes before the first words');
+  const typing = measuring({ pictures: pics }, { id: 'x', text: 'node![[a.png|50x20]]' });
+  const typed = typing.m.title('node![[a.png|50x20]]', 2, undefined, 'x');
+  assert.deepEqual([typed.lines, typed.pictures], [['node![[a.png|50x20]]'], undefined], 'while it is typed in: the symbols');
+  assert.equal(measuring().m.title('node![[a.png|50x20]]', 2, undefined, 'x').pictures, undefined, 'a surface with no pictures draws as before');
+}
+
 // A note that is not the one typed in is measured as drawn; without an open editor the drawn size is all there is.
 {
   const { m, recorded } = measuring({}, { id: 'n', text: 'typed' });
@@ -135,6 +179,9 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
 }
 
 // ---------------------------------------------------------------- drawing
+
+/** How many places link to each box (what the view's backlinks say). */
+const linked = new Map<string, number>();
 
 interface Stand { render: MapRender; host: ViewHost; world: Node; viewport: Viewport; log: string[]; looks: Map<string, NoteLook>; doc: XmindDoc; set(over: Partial<RenderSurface>): void }
 
@@ -174,14 +221,19 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
       refBadge: () => new Node('ref') as unknown as SVGGElement,
       priorityBadge: () => new Node('priority') as unknown as SVGGElement,
       pinBadge: () => new Node('pin') as unknown as SVGGElement,
+      linkBadge: (count, id) => new Node(`link-${id}-${count}`) as unknown as SVGGElement,
     },
+    linkCounts: () => linked,
     pins: new CornerPins(),
     editing: () => ({ preview } as never),
     page: page as unknown as Pick<Document, 'createElementNS'>,
     world: () => world as unknown as SVGGElement,
     viewRect: () => ({ width: 800, height: 600 }),
+    remembered: () => null,
     mobile: () => false,
     pinned: () => null,
+    pictures: { url: () => null, natural: () => null },
+    probe: () => {},
     lookAgain: () => { log.push('lookAgain'); },
     showView: () => { log.push('showView'); },
     drawn: () => { log.push('drawn'); },
@@ -201,6 +253,47 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
     ...over,
   };
   return { render: new MapRender(surface), host, world, viewport, log, looks, doc, set: (o) => Object.assign(surface, o) };
+}
+
+// Branches of a floating Node take their own colours, like the lanes of a board made from it (core/colours.ts).
+{
+  const s = stand();
+  (s.doc.sheets[0].rootTopic.children!.detached as unknown[]).push({ id: 'f', title: 'Float', position: { x: 600, y: 0 }, children: { attached: [
+    { id: 'f1', title: 'One', children: { attached: [{ id: 'f11', title: 'Deep' }] } },
+    { id: 'f2', title: 'Two' },
+  ] } } as never);
+  s.host.open(s.doc);
+  s.render.draw();
+  const lineTo = (id: string) => s.world.children.find((c) => c.tag === 'path' && c.dataset.id === id)!;
+  assert.equal(lineTo('f1').attrs.stroke, BRANCH_COLOURS[0], 'the first branch of a floating Node has the first colour');
+  assert.equal(lineTo('f2').attrs.stroke, BRANCH_COLOURS[1], 'the second branch has the second');
+  assert.equal(lineTo('f11').attrs.stroke, BRANCH_COLOURS[0], 'a sub-Node keeps its branch colour');
+  assert.equal(lineTo('a').attrs.stroke, BRANCH_COLOURS[0], 'main branches are not shifted by a floating Node');
+  assert.equal(lineTo('b').attrs.stroke, BRANCH_COLOURS[1]);
+  assert.equal(s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'f')!.children[0].attrs.stroke, BRANCH_COLOURS[1], 'a floating Node counts among the floating ones (the note box is the first)');
+  assert.equal(branchColour(BRANCH_COLOURS.length), BRANCH_COLOURS[0], 'the palette wraps');
+}
+
+// A Node whose title has pictures among its words draws the words where they are measured, and each picture at its place
+// (an image, or a gray card with the name for a file the vault does not have); a picture with no size is looked at.
+{
+  const pics = { url: (t: string) => (t === 'gone.png' ? null : `vault://${t}`), natural: () => null };
+  const probed: string[] = [];
+  const s = stand({ measuring: measuring({ pictures: pics }).m, pictures: pics, probe: (t) => { probed.push(t); } });
+  const root = s.doc.sheets[0].rootTopic;
+  root.children!.attached![1].title = 'hi![[a.png|50x20]] and ![[gone.png|40x30]] and ![[free.png]]';
+  s.host.open(s.doc);
+  s.render.draw();
+  const g = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'b')!;
+  const box = s.render.boxes.find((x) => x.id === 'b')!;
+  const f = font(1);
+  const images = g.children.filter((c) => c.tag === 'image');
+  assert.deepEqual(images.map((i) => i.attrs.href), ['vault://a.png', 'vault://free.png']);
+  assert.deepEqual([images[0].attrs.x, images[0].attrs.y, images[0].attrs.width, images[0].attrs.height], [`${box.x + f.padX}`, `${box.y + f.padY + box.pictures![0].y}`, '50', '20'], 'the picture is where the layout put it');
+  assert.ok(g.children.some((c) => c.tag === 'text' && c.textContent === 'Missing: gone.png'), 'a file that is not in the vault is a card with its name');
+  const words = g.children.filter((c) => c.tag === 'text' && c.textContent === 'hi');
+  assert.equal(words.length, 1, 'the words are drawn');
+  assert.deepEqual(probed, ['free.png'], 'only a picture with no size is looked at for its shape');
 }
 
 // A first draw: lines first, then one group per box; the file is fitted; what follows a redraw is told once, last.
@@ -246,6 +339,22 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   s.render.draw();
   assert.deepEqual(s.viewport.pan, before);
   assert.equal(s.world.children.length, kids.length);
+}
+
+// Who links to a box: a count on it, on a note at its top right, on an attached Node at its bottom; none zoomed far out.
+{
+  linked.clear();
+  linked.set('a1', 2);
+  linked.set('n', 1);
+  const s = stand();
+  s.render.draw();
+  const tags = (id: string) => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === id)!.children.map((c) => c.tag);
+  assert.ok(tags('a1').includes('link-a1-2') && tags('n').includes('link-n-1'), 'a count on what is linked');
+  assert.ok(!tags('a').some((t) => t.startsWith('link-')), 'nothing on what is not');
+  s.viewport.jumpTo({ tx: 0, ty: 0, scale: 0.2 });
+  s.render.draw();
+  assert.ok(!tags('a1').some((t) => t.startsWith('link-')), 'zoomed far out: no counts');
+  linked.clear();
 }
 
 // A formatted title is drawn in pieces: bold and italic by weight and style, strike and underline by decoration, a
@@ -378,9 +487,9 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   const code = (p: string): string => readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 
   // The map is drawn in src/space/render.ts: the view makes no SVG element and has no part of the drawing.
-  const view = code('src/view.ts');
+  const view = code('src/mapscreen.ts') + code('src/view.ts'); // the map screen and its Obsidian shell (S5)
   for (const drawn of [/createElementNS\([^)]*'(?:path|rect|text|circle)'/, /\bfoldButton\b/, /\bbadgeMap\b/, /\bpriorityMap\b/, /\bpinMap\b/, /\btypedNoteMeasure\b/, /\bwrapLines\b/, /\bthis\.boxes\s*=(?!=)/]) {
-    assert.ok(!drawn.test(view), `src/view.ts has ${drawn}: that is src/space/render.ts or measure.ts`);
+    assert.ok(!drawn.test(view), `the map screen (src/mapscreen.ts, src/view.ts) has ${drawn}: that is src/space/render.ts or measure.ts`);
   }
   // Drawing never writes the file (it sets the host's selection, and puts the typed text in for the layout only), never waits, never moves the map by itself (the first fit asks the
   // viewport), and knows nothing of Obsidian, the window or the page it is shown in.

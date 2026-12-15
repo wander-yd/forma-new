@@ -9,6 +9,10 @@
 
 import type { RawTopic } from '../../xmind';
 import type { Box, BranchPanels } from '../../layout';
+import type { Command, MenuEntry } from '../../viewhost';
+
+/** What a key pressed while a Node drawn inside an object is selected does (see [SpaceObject.keyOn]). */
+export type ObjectKey = 'edit' | 'subtask' | 'stop' | 'pass';
 
 /**
  * K2, where an object sits.
@@ -52,6 +56,16 @@ export interface SpaceObject<Drop extends object = object> {
   tapAt?(target: EventTarget | null): (() => void) | null;
   /** Is Node [id] drawn as this kind, so that it moves only with others of its kind and never goes into a branch? */
   alone?(id: string): boolean;
+  /**
+   * Is Node [id] drawn as this kind, so that in a drag with other Nodes it only travels with them and lands free (never
+   * into a branch, a board or another object), while the others land by the usual rules? A free picture does.
+   */
+  landsFree?(id: string): boolean;
+  /**
+   * Is Node [id] a free picture that becomes a child Node (showing only the picture) when it is lifted alone, or with
+   * other pictures, and let go on a Node (F3)? Otherwise it only lands free, as in a mixed drag.
+   */
+  canBeChild?(id: string): boolean;
   /** Escape: a drag inside the object stops. True when one was running (the key is then used up). */
   cancelDrag?(): boolean;
   /** A new file, or none: whatever the object kept for this session goes. */
@@ -62,6 +76,35 @@ export interface SpaceObject<Drop extends object = object> {
   reveal?(root: RawTopic, id: string): boolean;
   /** Opens the editor over Node [id] when this kind draws it inside (a card). False when it does not. */
   edit?(id: string): boolean;
+  /** Add subtask: opens an empty editor for a new child of Node [id] when this kind draws it inside (a card). False when it does not. */
+  addChild?(id: string): boolean;
+
+  // Menus and keys (N7): what the view used to decide by asking which kind a Node is.
+  /**
+   * A desktop right-click at window point (x, y) on box [b] (null: on blank space): the object's own menu there, or
+   * null when it has none (the map's menu then shows). It first makes the selection the menu acts on; the view draws.
+   */
+  menuAt?(b: Box | null, x: number, y: number): MenuEntry[] | null;
+  /** Is Node [id] left out when Nodes are cut, copied, duplicated, pasted into or moved by a Node's menu (a Sprint box)? */
+  staysOut?(id: string): boolean;
+  /**
+   * A key [key] pressed (no Ctrl) while Node [id] is selected, when this kind draws [id] inside (a card): 'edit' opens
+   * its editor, 'stop' uses the key up and does nothing, 'pass' leaves it to the page; undefined: not this kind's.
+   * Delete and Backspace are never asked (they delete, as on the map).
+   */
+  keyOn?(id: string, key: string): ObjectKey | undefined;
+  /** Arrow navigation landed on [ids]: each one drawn inside this kind becomes what shows it (a card's board). */
+  owners?(ids: string[]): string[];
+
+  // Commands (S5): what the map shell used to run itself for one kind (Turn into Kanban, Show Sprint, a picture's items).
+  /**
+   * A command from a menu, a bar or a key that is this kind's own: runs it and says true; false when it is not this
+   * kind's (the map runs it). Every command is offered, in the order the kinds were registered; the first that takes it
+   * runs it.
+   */
+  run?(c: Command): boolean;
+  /** The phone's ⋮ menu for the selected Node [id] when this kind has its own list for it ([multi]: the multi-select mode); null: the map's. */
+  moreMenu?(id: string, multi: boolean): MenuEntry[] | null;
 
   // K3: Nodes dragged onto the object. While the drag runs, [dropAt] says what the Nodes would land in at window point
   // (x, y) (null: over the object, but nothing takes them there; undefined: not over the object) and marks it; [endDrop]
@@ -69,4 +112,10 @@ export interface SpaceObject<Drop extends object = object> {
   dropAt?(ids: string[], x: number, y: number): Drop | null | undefined;
   endDrop?(): void;
   dropIn?(ids: string[], to: Drop): void;
+
+  // The same for free pictures (F2). A drag of free pictures only (they land free, see [landsFree]) asks these instead
+  // of [dropAt]: an object that takes pictures (the note box) says where they would go and writes them in. [endDrop]
+  // takes the marks away for both.
+  pictureDropAt?(ids: string[], x: number, y: number): Drop | null | undefined;
+  pictureDropIn?(ids: string[], to: Drop): void;
 }

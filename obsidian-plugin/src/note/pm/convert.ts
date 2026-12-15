@@ -19,7 +19,7 @@ export function inlineNodes(runs: Run[]): Node[] {
   for (const r of runs) {
     const ms: PMMark[] = [];
     if (r.href !== undefined) ms.push(marks.link.create({ href: r.href }));
-    for (const m of r.marks ?? []) ms.push(marks[m].create());
+    for (const m of r.marks ?? []) ms.push(marks[m].create(m === 'highlight' && r.hl !== undefined ? { hl: r.hl } : null));
     r.text.split('\n').forEach((part, i) => {
       if (i > 0) out.push(nodes.hard_break.create(null, null, ms));
       if (part !== '') out.push(schema.text(part, ms));
@@ -32,13 +32,14 @@ const widthAttr = (w: number | null | undefined): number[] | null => (w ? [w] : 
 
 function blockNode(b: Block): Node {
   const src = b.src ?? null;
+  const lid = b.lid ?? null;
   switch (b.type) {
     case 'blank': return nodes.paragraph.create({ depth: 0, src });
-    case 'paragraph': return nodes.paragraph.create({ depth: b.depth, src }, inlineNodes(b.content));
-    case 'heading': return nodes.heading.create({ level: b.level, src }, inlineNodes(b.content));
-    case 'item': return nodes.item.create({ style: b.style, depth: b.depth, checked: b.checked ?? null, src }, inlineNodes(b.content));
+    case 'paragraph': return nodes.paragraph.create({ depth: b.depth, src, lid }, inlineNodes(b.content));
+    case 'heading': return nodes.heading.create({ level: b.level, src, lid }, inlineNodes(b.content));
+    case 'item': return nodes.item.create({ style: b.style, depth: b.depth, checked: b.checked ?? null, src, lid }, inlineNodes(b.content));
     case 'code': return nodes.code_block.create({ lang: b.lang, src }, b.text ? schema.text(b.text) : null);
-    case 'embed': return nodes.embed.create({ target: b.target, alias: b.alias ?? null, width: b.width ?? null, height: b.height ?? null, depth: b.depth, src });
+    case 'embed': return nodes.embed.create({ target: b.target, alias: b.alias ?? null, width: b.width ?? null, height: b.height ?? null, depth: b.depth, src, lid });
     case 'table': {
       const rows = b.rows.map((row, ri) => nodes.table_row.create(b.heights?.[ri] ? { height: b.heights[ri] } : null, row.map((c, ci) =>
         (ri === 0 ? nodes.table_header : nodes.table_cell).create({
@@ -70,6 +71,8 @@ export function runsOf(n: Node): Run[] {
     if (ms.length) r.marks = ms;
     const link = c.marks.find((x) => x.type === marks.link);
     if (link) r.href = link.attrs.href as string;
+    const hl = c.marks.find((x) => x.type === marks.highlight)?.attrs.hl as string | null | undefined;
+    if (hl) r.hl = hl;
     runs.push(r);
   });
   return tidyRuns(runs);
@@ -77,8 +80,9 @@ export function runsOf(n: Node): Run[] {
 
 const srcOf = (n: Node): BlockSrc | undefined => (n.attrs.src as BlockSrc | null) ?? undefined;
 
-/** A block with its src (if it has one). Keys go in readMarkdown's order, so an unedited block keeps its key. */
-function withSrc<B extends Block>(b: B, src: BlockSrc | undefined): B {
+/** A block with its line id and src (if it has them). Keys go in readMarkdown's order (the id last), so an unedited block keeps its key. */
+function withSrc<B extends Block>(b: B, src: BlockSrc | undefined, lid?: unknown): B {
+  if (typeof lid === 'string') b.lid = lid;
   if (src) b.src = src;
   return b;
 }
@@ -87,11 +91,11 @@ function withSrc<B extends Block>(b: B, src: BlockSrc | undefined): B {
 export function blockOf(n: Node): Block {
   const src = srcOf(n);
   switch (n.type) {
-    case nodes.heading: return withSrc({ type: 'heading', level: n.attrs.level as number, content: runsOf(n) }, src);
+    case nodes.heading: return withSrc({ type: 'heading', level: n.attrs.level as number, content: runsOf(n) }, src, n.attrs.lid);
     case nodes.item: {
       const b: Block = { type: 'item', style: n.attrs.style as never, depth: n.attrs.depth as number, content: runsOf(n) };
       if (n.attrs.checked !== null) b.checked = n.attrs.checked as boolean;
-      return withSrc(b, src);
+      return withSrc(b, src, n.attrs.lid);
     }
     case nodes.code_block: return withSrc({ type: 'code', lang: n.attrs.lang as string, text: n.textContent }, src);
     case nodes.embed: {
@@ -99,7 +103,7 @@ export function blockOf(n: Node): Block {
       if (n.attrs.alias !== null) b.alias = n.attrs.alias as string;
       if (n.attrs.width !== null) b.width = n.attrs.width as number;
       if (n.attrs.height !== null) b.height = n.attrs.height as number;
-      return withSrc(b, src);
+      return withSrc(b, src, n.attrs.lid);
     }
     case nodes.table: {
       const rows: Run[][][] = [];
@@ -134,7 +138,7 @@ export function blockOf(n: Node): Block {
       const content = runsOf(n);
       // An empty line is a blank line, as readMarkdown reads it; it keeps its src only if it was one.
       if (content.length === 0) return withSrc({ type: 'blank' }, src?.key === BLANK_KEY ? src : undefined);
-      return withSrc({ type: 'paragraph', depth: n.attrs.depth as number, content }, src);
+      return withSrc({ type: 'paragraph', depth: n.attrs.depth as number, content }, src, n.attrs.lid);
     }
   }
 }
@@ -170,9 +174,9 @@ export function sliceFromText(text: string, inCell: boolean): Slice {
 
 /**
  * A copied part of a note as Markdown (the editor's own paste reads it back with its formatting). A part of one line
- * (or of one table cell) is only its words; whole lines keep their markers, headings and tables.
+ * (or of one table cell) is only its words; whole lines keep their markers, headings and tables. [keepIds]: a cut.
  */
-export function textFromSlice(slice: Slice): string {
+export function textFromSlice(slice: Slice, keepIds = false): string {
   let content = slice.content;
   let openStart = slice.openStart, openEnd = slice.openEnd;
   // A copy keeps the nodes around the selection (an item, a table, a row, a cell): go in while there is only one.
@@ -192,6 +196,7 @@ export function textFromSlice(slice: Slice): string {
   if (only?.isTextblock && openStart > 0 && openEnd > 0) return only.type.spec.code ? only.textContent : writeInline(runsOf(only));
   // Inline content alone: one line's words.
   if (content.firstChild?.isInline) return writeInline(runsOf(nodes.paragraph.create(null, content)));
-  const blocks = blocksOf(content).map((b) => { delete b.src; return b; });
+  // A copy carries no line ids (the lines would have them twice); a cut does, so its links follow the lines to where they are pasted.
+  const blocks = blocksOf(content).map((b) => { delete b.src; if (!keepIds) delete b.lid; return b; });
   return writeMarkdown({ blocks });
 }

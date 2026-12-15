@@ -6,6 +6,7 @@
 
 import { RawTopic, attached, detachedOf } from '../xmind';
 import { isSprintBox } from '../sprintboxkey';
+import { hasFileKey } from '../filekey';
 
 /** The topic field that holds a topic's task data. */
 export const TASK_KEY = 'formaTask';
@@ -58,7 +59,16 @@ export function statusOf(t: RawTopic): Status {
  * so a Node whose only children are reference material keeps its own status. A parent's status rolls up.
  */
 export function isLeafTask(t: RawTopic): boolean {
-  return attached(t).every(isReference);
+  return attached(t).every(c => !isTaskChild(c));
+}
+
+/**
+ * Does child [c] count as a task of its parent? Not reference material, and not a Node marked formaFile (a picture or
+ * file, which is no task anywhere, see filekey.ts). F3b: a picture hung on a card is a picture card on the board, but it
+ * changes neither the card's status nor its Progress.
+ */
+export function isTaskChild(c: RawTopic): boolean {
+  return !isReference(c) && !hasFileKey(c);
 }
 
 /** A Node marked as reference material. It is not a card, it is not counted, and neither is anything under it. */
@@ -134,11 +144,14 @@ export function setManual(t: RawTopic, status: Status | null): boolean {
  */
 export function rolledStatus(t: RawTopic): Status {
   if (isLeafTask(t)) return statusOf(t);
-  const manual = manualOf(t);
-  if (manual) return manual;
+  return manualOf(t) ?? autoStatus(t);
+}
+
+/** What a Node with child tasks shows when no status is set by hand: all children Done is Done (see rolledStatus). */
+export function autoStatus(t: RawTopic): Status {
   let done = 0, wip = 0, total = 0;
   for (const c of attached(t)) {
-    if (isReference(c)) continue;
+    if (!isTaskChild(c)) continue;
     total++;
     const s = rolledStatus(c);
     if (s === 'done') done++;
@@ -157,7 +170,7 @@ export function progressOf(t: RawTopic): { done: number; total: number } | null 
   if (isLeafTask(t)) return null;
   let done = 0, total = 0;
   for (const c of attached(t)) {
-    if (isReference(c)) continue;
+    if (!isTaskChild(c)) continue;
     total++;
     if (rolledStatus(c) === 'done') done++;
   }
@@ -167,6 +180,16 @@ export function progressOf(t: RawTopic): { done: number; total: number } | null 
 /** Sets a status from the map or a board: a task takes it; a Node with child tasks gets it as its manual status. */
 export function setTaskStatus(t: RawTopic, status: Status, day: string): boolean {
   return isLeafTask(t) ? setStatus(t, status, day) : setManual(t, status);
+}
+
+/**
+ * [setTaskStatus] for the status menu on the map: a Node with child tasks that is asked for what its children already
+ * show stays Auto (or goes back to it) instead of getting a status by hand, so it keeps following them. Only for Done:
+ * Done on a branch and everything under it at once does not freeze the parents. Backlog or WIP chosen on purpose stays.
+ */
+export function setStatusFollowingTasks(t: RawTopic, status: Status, day: string): boolean {
+  if (isLeafTask(t)) return setStatus(t, status, day);
+  return setManual(t, status === 'done' && autoStatus(t) === 'done' ? null : status);
 }
 
 /** Is the Node [id] under reference material (a Reference Node above it)? Such a Node has no status and no Progress. */
@@ -185,7 +208,7 @@ export function underReference(root: RawTopic, id: string): boolean {
 
 /** Can [t] be turned into an in-place board? Not reference material, not anything under it, not a Sprint box: those are no tasks. */
 export function canBeBoard(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && !isReference(t) && !isSprintBox(t) && !underReference(root, t.id);
+  return !!t && !isReference(t) && !isSprintBox(t) && !hasFileKey(t) && !underReference(root, t.id);
 }
 
 /** The badge the map draws on a topic: null for Backlog, so a map nobody tagged looks exactly as before. */
@@ -199,16 +222,17 @@ export type Badge = Exclude<Status, 'backlog'> | 'ref';
 
 /**
  * The badge of every topic under [root] that has one (floating branches too), in one walk: what a redraw uses.
- * A Reference Node gets 'ref' and nothing under it gets a badge. The central topic has none: it is the whole
+ * A Reference Node gets 'ref'; under it only another Reference Node does (it was marked on purpose). The central topic has none: it is the whole
  * board, and a badge there would only say "something is going on".
  */
 export function badgeMap(root: RawTopic): Map<string, Badge> {
   const out = new Map<string, Badge>();
   const walk = (t: RawTopic, underRef: boolean): void => {
     const ref = underRef || isReference(t);
-    if (t !== root && !underRef) {
+    if (t !== root) {
+      // A Node marked Reference on purpose keeps its mark even under another Reference Node; nothing else has a badge there.
       if (isReference(t)) out.set(t.id, 'ref');
-      else {
+      else if (!underRef) {
         const s = rolledStatus(t);
         if (s !== 'backlog') out.set(t.id, s);
       }
@@ -272,7 +296,7 @@ export function settleTasks(before: RawTopic, after: RawTopic, day: string, isNo
       const shown = rolledStatus(old);
       setStatus(t, shown, day);
       if (shown === 'done') {
-        const days = attached(old).filter((c) => !isReference(c) && rolledStatus(c) === 'done')
+        const days = attached(old).filter((c) => isTaskChild(c) && rolledStatus(c) === 'done')
           .map((c) => taskOf(c).done).filter((d): d is string => typeof d === 'string').sort();
         t[TASK_KEY] = { ...taskOf(t), done: days.pop() ?? day };
       }

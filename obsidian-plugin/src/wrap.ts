@@ -49,8 +49,26 @@ export function wrapLines(text: string, maxW: number, widthOf: (s: string) => nu
   return out;
 }
 
-/** Width of the spaces at the very end of [text] (wrapLines drops them): the box must reach the caret while typing. */
+/** Width of the spaces at the end of [text]'s last line (wrapLines drops them): the box must reach the caret while typing. */
 export function trailingSpaceWidth(text: string, widthOf: (s: string) => number): number {
   const m = /[ \t]+$/.exec(text.slice(text.lastIndexOf('\n') + 1));
   return m ? widthOf(m[0]) : 0;
+}
+
+/**
+ * [text] wrapped like wrapLines, with each line's width. The spaces at the end of a line break (wrapLines drops them)
+ * count in that line's last wrapped line, wherever the caret is, so typing a space in the first of two lines widens
+ * the box too. Used only for the text being typed in.
+ */
+export function wrapWithTails(text: string, maxW: number, widthOf: (s: string) => number): { lines: string[]; widths: number[] } {
+  const lines: string[] = [];
+  const widths: number[] = [];
+  for (const para of text.split('\n')) {
+    const wrapped = wrapLines(para, maxW, widthOf);
+    const w = wrapped.map(widthOf);
+    w[w.length - 1] += trailingSpaceWidth(para, widthOf);
+    lines.push(...wrapped);
+    widths.push(...w);
+  }
+  return { lines, widths };
 }
