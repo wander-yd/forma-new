@@ -136,3 +136,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 - 2026-12-14: Kanban levels are told apart by one colour per lane running through lane, cell top edge, card left edge and subtask dots (option D, owner). Not shape (C), not a colour per level (A), not shadows (B).
 - 2026-12-15: A Node title is drawn with its inline formatting (bold, italic, strike, underline, highlight, code, links) without the symbols, whichever way the Node was made, the same rules as a note box; a to-do line (`- [ ]` / `- [x]`) shows ☐ / ☑. The file keeps the text as typed. A title being typed shows its symbols. Headings show as branch levels.
+
+## Deviations
+
+- 2026-12-15: Ctrl+. in a table cell bullets every selected line (typed `• `, same as typing `- ` there). Unclear: should Ctrl+/ number cell lines too, and should a line with another marker keep it? Chose the conservative option: Ctrl+/ in a cell stays unchanged (no numbering), and a line with another marker is switched to the bullet rather than getting two markers. Logged for the owner; revisit if he wants numbering in cells.

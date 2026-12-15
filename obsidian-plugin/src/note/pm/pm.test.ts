@@ -274,6 +274,27 @@ function type(e: Ed, s: string): Ed {
   assert.equal(text(e), '## milk\n## eggs', 'Ctrl+Alt+2 makes headings');
 }
 {
+  // Ctrl+. inside a table cell: each selected line of the cell gets a bullet, and again takes them off.
+  const grid = (s: string) => '| a | b |\n| --- | --- |\n| 1 | ' + s + ' |';
+  let e = ed(grid('‸milk<br>eggs<br>tea‸'));
+  e = press(e, keys['Mod-.']);
+  assert.equal(text(e), grid('• milk<br>• eggs<br>• tea'), 'Ctrl+. bullets every selected line of a cell');
+  e = press(e, keys['Mod-.']);
+  assert.equal(text(e), grid('milk<br>eggs<br>tea'), 'again: plain lines');
+  e = ed(grid('milk<br>e‸gg‸s<br>tea'));
+  e = press(e, keys['Mod-.']);
+  assert.equal(text(e), grid('milk<br>• eggs<br>tea'), 'only the touched line');
+  e = ed(grid('• milk<br>‸eggs‸'));
+  e = press(e, keys['Mod-.']);
+  assert.equal(text(e), grid('• milk<br>• eggs'), 'a line that is already bulleted stays, the rest get one');
+  e = press(ed(grid('• one‸')), indent);
+  e = press(press(e, keys['Mod-.']), keys['Mod-.']);
+  assert.equal(e.state.selection.$from.parent.textContent, '\t• one', 'off and on again keeps the indent');
+  e = ed(grid('‸'));
+  e = press(e, keys['Mod-.']);
+  assert.equal(e.state.selection.$from.parent.textContent, '• ', 'an empty cell gets a bullet, as typing "- " does');
+}
+{
   // An unedited note gives back its own text, even with odd spacing and markers.
   const t = 'Title\n•  one\n\ta)  two\n\n| x | y |\n|:-|-:|\n| 1 | 2 |';
   const e = ed(t + '‸');
