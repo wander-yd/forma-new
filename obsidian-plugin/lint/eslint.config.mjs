@@ -16,9 +16,8 @@ const ON = [
 	'obsidianmd/no-misused-promises',
 	'@typescript-eslint/no-floating-promises',
 	'@typescript-eslint/no-unused-vars',
+	'no-dupe-else-if', // a branch that can never run (it found the NBSP indent bug)
 ];
-// Not yet: no-dupe-else-if finds the NBSP indent branch in note/markers.ts that never runs (a bug fix of its own,
-// "N2"); switch it on there.
 
 const recommended = obsidianmd.configs.recommended;
 const allRules = new Set(recommended.flatMap((c) => Object.keys(c.rules ?? {})));

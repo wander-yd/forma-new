@@ -4,7 +4,7 @@
 import { linkAt } from './link';
 import { codeEnd } from './scan';
 
-/** [s] split at every `|` that no backslash comes before (a regex lookbehind would do it, but iOS before 16.4 cannot read one). */
+/** Splits at every bar that does not follow a backslash (a lookbehind would not parse on iOS before 16.4). */
 function splitBars(s: string): string[] {
   const out: string[] = [];
   let from = 0;
