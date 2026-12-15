@@ -9,7 +9,7 @@ import { MAP_EXTENSIONS, readMap, writeMap } from './forma';
 import { SaveQueue } from './core/files';
 import { ObsidianFiles } from './obsidian/files';
 import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
-import { canTurnIntoBoard, keptProgress, lineStatuses, noteText, splitBoard, turnIntoBoard } from './note';
+import { canTurnIntoBoard, keptProgress, lineStatuses, splitBoard, turnIntoBoard } from './note';
 import { type Status, canBeBoard, today } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { placeClear } from './placement';

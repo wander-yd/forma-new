@@ -159,10 +159,10 @@ function drawMarks(g: SVGGElement, b: Box, marks: LineMark[]): void {
   const r = 2.7, cx = b.x + NOTE.padX / 2 - 0.3;
   for (const m of marks) {
     const cy = b.y + NOTE.padY + m.y + m.h / 2;
-    const dot = document.createElementNS(SVG, 'g');
+    const dot = activeDocument.createElementNS(SVG, 'g');
     dot.dataset.forma = 'line-mark';
     dot.dataset.status = m.status;
-    const ring = document.createElementNS(SVG, 'circle');
+    const ring = activeDocument.createElementNS(SVG, 'circle');
     ring.setAttribute('cx', `${cx}`);
     ring.setAttribute('cy', `${cy}`);
     ring.setAttribute('r', `${r}`);
@@ -172,12 +172,12 @@ function drawMarks(g: SVGGElement, b: Box, marks: LineMark[]): void {
     dot.appendChild(ring);
     if (m.status === 'wip') {
       // The left half filled.
-      const half = document.createElementNS(SVG, 'path');
+      const half = activeDocument.createElementNS(SVG, 'path');
       half.setAttribute('d', `M${cx},${cy - r} A${r},${r} 0 0 0 ${cx},${cy + r} Z`);
       half.setAttribute('fill', MARK_COLOURS.wip);
       dot.appendChild(half);
     }
-    const tip = document.createElementNS(SVG, 'title');
+    const tip = activeDocument.createElementNS(SVG, 'title');
     tip.textContent = m.status === 'done' ? 'Done' : m.status === 'wip' ? 'WIP' : 'Backlog';
     dot.appendChild(tip);
     g.appendChild(dot);
