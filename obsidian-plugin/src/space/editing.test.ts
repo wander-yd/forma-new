@@ -114,6 +114,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     host,
     lineMenu: () => undefined,
     otherLineIds: () => new Set<string>(),
+    topInset: () => 0,
     viewport,
     container: container as unknown as HTMLElement,
     page: page as unknown as Document,

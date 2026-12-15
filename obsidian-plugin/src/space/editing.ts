@@ -38,7 +38,7 @@ export interface EditPreview {
 interface PendingNote { id: string; before: string; selected: string | null; selectedIds: string[] }
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -59,6 +59,8 @@ export interface EditingSurface {
   mobile(): boolean;
   /** A phone: opens note [id] in its page (if it is not open) and starts typing there. */
   typeInPage(id: string): void;
+  /** Px at the top of the view that the format bar covers (0 when it is not there): the editors' own bars keep below it. */
+  topInset(): number;
   /** The boxes as drawn now. */
   boxes(): readonly Box[];
   /** The map laid out from [root] as it is saved (no text being typed). */
@@ -125,7 +127,10 @@ export class Editing {
   get editor(): OpenEditor | null { return this.richEditor; }
 
   /** A board's card opened ([editor]) or closed (null) its own note editor: the keys of Obsidian's keymap go to it. */
-  lend(editor: OpenEditor | null): void { this.richEditor = editor; }
+  lend(editor: OpenEditor | null): void {
+    this.richEditor = editor;
+    this.view.updateChrome(); // the bar at the top follows the editor that has the keys
+  }
 
   /** Is a picture of the open note being dragged (it may be let go on empty space)? */
   get draggingPicture(): boolean { return this.pictureDragged !== null && this.richEditor !== null && this.pendingNote?.id !== this.editingPreview?.id; }
@@ -523,7 +528,9 @@ export class Editing {
       const b = this.view.boxes().find((x) => x.id === box.id);
       if (!b) return;
       const sc = viewport.scale;
-      editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc);
+      const inset = this.view.topInset();
+      editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc, inset);
+      editor.selectionBar.place(container, inset);
       // The note's own size and font, scaled to the zoom: the same layout as the note drawn on the map.
       Object.assign(wrap.style, {
         left: `${viewport.tx + (b.x + NOTE.padX) * sc}px`,

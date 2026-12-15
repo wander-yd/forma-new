@@ -492,7 +492,7 @@ export class NotePage {
     const doc = this.sheet.ownerDocument;
     const hadFocus = t.editor.dom.contains(doc.activeElement);
     t.off();
-    t.bar.dom.remove();
+    t.bar.destroy();
     t.editor.destroy();
     this.sheet.classList.remove('fn-typing', 'fn-kb');
     this.mode = t.before;

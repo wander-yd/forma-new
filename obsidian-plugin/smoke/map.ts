@@ -9,7 +9,7 @@ import { XmindView } from '../src/view';
 import { CapturePanel } from '../src/obsidian/capturepanel';
 import { newForma, readMap, writeMap } from '../src/forma';
 import { RawTopic, attached, findTopic } from '../src/xmind';
-import { isNoteAt, noteOf, noteText, textToNote } from '../src/note';
+import { isNoteAt, noteOf, noteText, setNote, textToNote } from '../src/note';
 import { incomingFiles, linesFor } from '../src/attach/lines';
 import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
@@ -359,6 +359,30 @@ const map = {
     const t = find(root());
     return t ? noteOf(t) : null;
   },
+  /** Gives the Node titled [title] the note [text] (one undo step); an empty text takes the note away. */
+  setNoteOf(title: string, text: string): void {
+    const id = idOf(title);
+    host.change(() => { const t = findTopic(root(), id); if (t) setNote(t, text); return id; });
+  },
+  /** The page icon drawn on the Node titled [title]: where it is on screen and whether it sits inside the Node's outline; null when it has none. */
+  noteMark(title: string): { x: number; y: number; w: number; h: number; inside: boolean } | null {
+    const g = document.querySelector(`g[data-id="${idOf(title)}"]`);
+    const icon = g?.querySelector('[data-forma="note-mark"]');
+    if (!g || !icon) return null;
+    const r = icon.getBoundingClientRect(), box = (g.querySelector('rect') as SVGRectElement).getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height, inside: r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom };
+  },
+  /** The note window of a Node as it is on screen now, or null when none is open. */
+  preview(): { id: string; title: string; text: string; x: number; y: number; w: number; h: number; tables: number; strong: number; boxes: number; scrolls: boolean } | null {
+    const el = document.querySelector('.fn-preview') as HTMLElement | null;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {
+      id: el.dataset.id ?? '', title: el.querySelector('.fn-preview-title')?.textContent ?? '', text: el.querySelector('.fn-note')?.textContent ?? '',
+      x: r.left, y: r.top, w: r.width, h: r.height, tables: el.querySelectorAll('table').length, strong: el.querySelectorAll('strong').length,
+      boxes: el.querySelectorAll('.fn-box').length, scrolls: el.scrollHeight > el.clientHeight + 1,
+    };
+  },
   /** The open search box (a dialog with a text field): its placeholder and what it lists for [query], as each row reads. Null when none is open. */
   suggest(query: string): { placeholder: string; rows: string[] } | null {
     const box = searchBox(query);
@@ -633,10 +657,12 @@ const map = {
   },
   /** The undo / redo buttons, when shown: [undo enabled, redo enabled]. */
   undoButtons(): boolean[] | null {
-    const u = v.contentEl.querySelector('button[aria-label^="Undo"]') as HTMLButtonElement;
-    if (!shown(u.parentElement as HTMLElement)) return null;
-    const r = v.contentEl.querySelector('button[aria-label^="Redo"]') as HTMLButtonElement;
-    return [!u.disabled, !r.disabled];
+    // The ones on screen: the bar at the top of the space has its own (grey is aria-disabled, not disabled), the round ones are for a phone.
+    const on = (prefix: string): HTMLButtonElement | undefined => [...v.contentEl.querySelectorAll<HTMLButtonElement>(`button[aria-label^="${prefix}"]`)].find((b) => b.offsetParent !== null);
+    const u = on('Undo'), r = on('Redo');
+    if (!u || !r) return null;
+    const enabled = (b: HTMLButtonElement): boolean => !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+    return [enabled(u), enabled(r)];
   },
   /** The bottom add bar's buttons: visible and enabled. */
   addBar(): boolean[] | null {
@@ -864,6 +890,27 @@ const map = {
     const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);
     return t ? { title: t.title ?? '', position: { ...(t.position as { x: number; y: number }) } } : null;
   },
+  /** A Node's stored title and custom width (the pictures written in a title are resized there). */
+  topicOf(id: string): { title: string; customWidth: number | null } | null {
+    const t = findTopic(root(), id);
+    return t ? { title: t.title ?? '', customWidth: typeof t.customWidth === 'number' ? t.customWidth : null } : null;
+  },
+  /** The pictures drawn among the words of Node titles: their Node, drawn size and the screen centre of each. */
+  titlePictures(): { id: string; w: number; h: number; x: number; y: number }[] {
+    return [...document.querySelectorAll('image[data-forma="title-picture"]')].map((i) => {
+      const r = i.getBoundingClientRect();
+      return { id: (i.closest('g[data-id]') as SVGGElement).dataset.id!, w: Number(i.getAttribute('width')), h: Number(i.getAttribute('height')), x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+  },
+  /** The screen centre of a handle of the picked pictures in Node titles (nw, ne, sw, se; e on a phone), or null. */
+  titleHandle(grip: string): { x: number; y: number; w: number; h: number } | null {
+    const h = document.querySelector(`[data-forma="title-picture-handle"][data-grip="${grip}"]`) as SVGGraphicsElement | null;
+    if (!h) return null;
+    const r = h.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  },
+  /** How many boxes are drawn around picked title pictures (a single picture's, or one for a group). */
+  titleFrames: (): number => document.querySelectorAll('[data-forma="title-picture-frame"]').length,
   /** The crop stored on free picture [id] (null: none), and the part of the picture drawn (the window's viewBox). */
   cropOf(id: string): { stored: { l: number; t: number; r: number; b: number } | null; view: string | null } {
     const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);
