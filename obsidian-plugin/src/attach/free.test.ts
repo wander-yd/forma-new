@@ -188,6 +188,9 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
   assert.deepEqual(restoreCrop(cut.rect, cut.crop), { x: 100, y: 90, w: 200, h: 100 }, 'the picture grows on every cut side');
   assert.deepEqual(restoreCrop({ x: 1, y: 2, w: 30, h: 40 }, NO_CROP), { x: 1, y: 2, w: 30, h: 40 }, 'nothing to restore');
   assert.equal(restoreCrop({ x: 0, y: 0, w: 100, h: 100 }, { l: 0.99, t: 0, r: 0, b: 0 }).w, MAX_PICTURE_WIDTH, 'a picture is never wider than the most');
+  // Scaled down to the most, what was shown stays at its place: its left edge is still at 99 % of the whole picture.
+  const big = restoreCrop({ x: 500, y: 0, w: 100, h: 100 }, { l: 0.99, t: 0, r: 0, b: 0 });
+  assert.equal(Math.round(big.x + 0.99 * big.w), 500, 'the shown part keeps its left edge');
 }
 
 // Writing a crop: the crop and the size change together; other formaFile keys stay; no crop leaves the plain mark.
@@ -197,6 +200,9 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
   assert.deepEqual(t.formaFile, { other: 1, crop: { l: 0.1235, t: 0, r: 0, b: 0.5 } }, 'rounded to 4 decimals');
   setPictureCrop(t, NO_CROP);
   assert.deepEqual(t.formaFile, { other: 1 }, 'no crop leaves no crop key');
+  const ordered = pic('![[a.png|200x100]]', { formaFile: { crop: { l: 0.1, t: 0, r: 0, b: 0 }, other: 1 } });
+  setPictureCrop(ordered, { l: 0.2, t: 0, r: 0, b: 0 });
+  assert.deepEqual(Object.keys(ordered.formaFile as object), ['crop', 'other'], 'the keys keep their order');
   const plain = pic('![[a.png|200x100]]');
   setPictureCrop(plain, NO_CROP);
   assert.deepEqual(plain.formaFile, {}, 'a picture that never had a crop keeps {}');
@@ -206,6 +212,7 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
 {
   assert.deepEqual(pictureBox({ target: 'a.png', width: 150, height: 100 }, { w: 999, h: 999 }, { l: 0.25, t: 0, r: 0, b: 0 }), { w: 150, h: 100 });
   assert.deepEqual(pictureBox({ target: 'a.png' }, { w: 1200, h: 600 }, { l: 0.5, t: 0, r: 0, b: 0.5 }), { w: 150, h: 75 }, 'half of 300 x 150, each way');
+  assert.deepEqual(pictureBox({ target: 'a.png', width: 300 }, { w: 1200, h: 600 }, { l: 0.5, t: 0, r: 0, b: 0 }), { w: 300, h: 300 }, 'a width alone is the width shown: half of a 2:1 picture is 1:1');
 }
 
 // Resizing a cropped picture keeps the cropped shape; Reset size gives the file's own scale of the shown part.

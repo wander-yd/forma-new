@@ -182,15 +182,17 @@ export class FreeFiles implements SpaceObject {
         g.appendChild(h);
         handles.push({ at, el: h });
       };
-      if (!phone) {
+      if (!phone && url) {
         for (const edge of EDGES) {
           const across = edge === 'left' || edge === 'right';
           // Short on a small picture, so that the bars do not run into the corners.
           const len = Math.max(8, Math.min(BAR_LEN, ((across ? b.h : b.w) * scale) / 3)) / scale;
           const thick = BAR_THICK / scale, hit = el('rect'), bar = el('rect');
           const w = across ? thick : len, h = across ? len : thick, hw = across ? BAR_HIT / scale : len, hh = across ? len : BAR_HIT / scale;
-          for (const [r, rw, rh] of [[bar, w, h], [hit, hw, hh]] as const) {
-            r.setAttribute('x', `${-rw / 2}`); r.setAttribute('y', `${-rh / 2}`);
+          // The press area is mostly outside the picture (as thick as the bar inside it): a press on the picture itself moves it.
+          const out = (BAR_HIT - BAR_THICK) / 2 / scale, sx = edge === 'left' ? -out : edge === 'right' ? out : 0, sy = edge === 'top' ? -out : edge === 'bottom' ? out : 0;
+          for (const [r, rw, rh, ox, oy] of [[bar, w, h, 0, 0], [hit, hw, hh, sx, sy]] as const) {
+            r.setAttribute('x', `${ox - rw / 2}`); r.setAttribute('y', `${oy - rh / 2}`);
             r.setAttribute('width', `${rw}`); r.setAttribute('height', `${rh}`);
           }
           bar.setAttribute('rx', `${thick / 2}`);

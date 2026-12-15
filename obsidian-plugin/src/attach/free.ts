@@ -45,12 +45,13 @@ export function freePicture(t: RawTopic | null | undefined, floating: boolean): 
  * width alone keeps it), else a placeholder; without a stored size, only the part that is not cropped away.
  */
 export function pictureBox(e: Embed, natural: Size | null, crop: Crop = NO_CROP): Size {
+  // A size in the line is the size shown, cropped or not.
   if (e.width !== undefined && e.height !== undefined) return { w: e.width, h: e.height };
   const ratio = natural ? natural.h / natural.w : PLACEHOLDER.h / PLACEHOLDER.w;
-  const w = e.width ?? (natural ? storedSize(natural)!.w : PLACEHOLDER.w);
-  const whole = { w, h: Math.max(1, Math.round(w * ratio)) };
-  if (!isCropped(crop)) return whole;
-  return { w: Math.max(1, Math.round(whole.w * (1 - crop.l - crop.r))), h: Math.max(1, Math.round(whole.h * (1 - crop.t - crop.b))) };
+  const kept = { w: 1 - crop.l - crop.r, h: 1 - crop.t - crop.b };
+  if (e.width !== undefined) return { w: e.width, h: Math.max(1, Math.round((e.width * ratio * kept.h) / kept.w)) };
+  const w = natural ? storedSize(natural)!.w : PLACEHOLDER.w;
+  return { w: Math.max(1, Math.round(w * kept.w)), h: Math.max(1, Math.round(w * ratio * kept.h)) };
 }
 
 /** A new free picture for [line] with its top-left corner at [at]. */
@@ -134,16 +135,16 @@ const clean = (c: Crop): Crop => ({ l: hundredth(c.l), t: hundredth(c.t), r: hun
 export function restoreCrop(r: Rect, c: Crop): Rect {
   if (!isCropped(c)) return r;
   const whole = wholeSize(r, c);
-  const x = r.x - c.l * whole.w, y = r.y - c.t * whole.h;
   const s = Math.min(1, MAX_PICTURE_WIDTH / whole.w);
+  const x = r.x - c.l * whole.w * s, y = r.y - c.t * whole.h * s;
   return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, w: Math.round(whole.w * s), h: Math.max(1, Math.round(whole.h * s)) };
 }
 
 /** Writes crop [c] into free picture [t]'s mark: the key is there only while something is cut; other keys stay. */
 export function setPictureCrop(t: RawTopic, c: Crop): void {
   const mark = { ...(hasFileKey(t) ? (t[FILE_KEY] as Record<string, unknown>) : {}) };
-  delete mark.crop;
-  if (isCropped(c)) mark.crop = clean(c);
+  if (isCropped(c)) mark.crop = clean(c); // (an existing key keeps its place)
+  else delete mark.crop;
   t[FILE_KEY] = mark;
 }
 
