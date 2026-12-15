@@ -31,10 +31,14 @@ export function termsOf(query: string): string[] {
 const SNIPPET = 90;
 const LEAD = 24;
 
-/** Lower case that keeps every letter where it was (a letter that grows when lowered is kept as it is). */
+/** Lower case that keeps every letter where it was (a letter that would grow when lowered, like the dotted İ, stays as it is). */
 const lower = (s: string): string => {
-  const l = s.toLowerCase();
-  return l.length === s.length ? l : s;
+  let out = '';
+  for (const c of s) {
+    const l = c.toLowerCase();
+    out += l.length === c.length ? l : c;
+  }
+  return out;
 };
 
 /** Where [terms] are in [text] (left to right, overlapping stretches joined). */
@@ -54,20 +58,34 @@ export function spansOf(text: string, terms: string[]): Span[] {
   return out;
 }
 
+/** An entry's lower-case words, made once (typing a word again must not lower every note of the space again). */
+interface Lowered { title: string; text: string; trail: string }
+const lowered = new WeakMap<SearchEntry[], Lowered[]>();
+function loweredOf(entries: SearchEntry[]): Lowered[] {
+  let l = lowered.get(entries);
+  if (!l) {
+    l = entries.map((e) => ({ title: lower(e.title), text: lower(e.text), trail: lower(e.trail) }));
+    lowered.set(entries, l);
+  }
+  return l;
+}
+
 /** 0 when the title starts with [w], 1 at a word start, 2 inside the title, 3 in the text, 4 in the trail, null nowhere. */
-function rankOf(w: string, title: string, text: string, trail: string): number | null {
-  const t = lower(title);
-  if (t.startsWith(w)) return 0;
-  if (t.split(/[\s_\-/.,;:()[\]|›]+/).some((x) => x.startsWith(w))) return 1;
-  if (t.includes(w)) return 2;
-  if (lower(text).includes(w)) return 3;
-  return lower(trail).includes(w) ? 4 : null;
+function rankOf(w: string, e: Lowered): number | null {
+  if (e.title.startsWith(w)) return 0;
+  if (e.title.split(/[\s_\-/.,;:()[\]|›]+/).some((x) => x.startsWith(w))) return 1;
+  if (e.title.includes(w)) return 2;
+  if (e.text.includes(w)) return 3;
+  return e.trail.includes(w) ? 4 : null;
 }
 
 /** The line of [text] to show: the first one with a typed word (not the first line of a note when the title has them all). */
 function snippetOf(e: SearchEntry, terms: string[], titleHasAll: boolean): { snippet: string; marks: Span[] } {
   const lines = e.text.split('\n');
-  const from = e.kind === 'note' && titleHasAll ? 1 : 0;
+  // A note's first line with words is what names it: not shown again when the title has every word.
+  const head = lines.findIndex((l) => l.trim() !== '');
+  const name = lower(e.title).replace(/…$/, '');
+  const from = e.kind === 'note' && titleHasAll && head >= 0 && lower(lines[head]).includes(name) ? head + 1 : 0;
   const first = terms[0];
   const has = (l: string, w: string): boolean => lower(l).includes(w);
   const firstHit = lines.findIndex((l, i) => i >= from && has(l, first));
@@ -92,10 +110,11 @@ export function search(entries: SearchEntry[], query: string, limit = 50): Searc
   const terms = termsOf(query);
   if (terms.length === 0) return [];
   const ranked: { e: SearchEntry; score: number; i: number }[] = [];
+  const low = loweredOf(entries);
   entries.forEach((e, i) => {
     let score = 0;
     for (const w of terms) {
-      const r = rankOf(w, e.title, e.text, e.trail);
+      const r = rankOf(w, low[i]);
       if (r === null) return;
       score = Math.max(score, r);
     }

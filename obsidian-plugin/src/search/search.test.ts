@@ -129,3 +129,24 @@ const tree = (): RawTopic => ({
   t.children!.attached![0].branch = 'folded';
   assert.ok(entriesIn(t).some((e) => e.id === 'a1'));
 }
+
+// A letter that grows when lowered (the dotted İ) does not stop the rest of the text being found; the text still matches.
+{
+  const e = entriesIn({ id: 'r', title: 'İstanbul Trip notes' });
+  assert.deepEqual(search(e, 'trip').map((h) => h.id), ['r']);
+  assert.deepEqual(search(e, 'TRIP')[0].titleMarks, [[9, 13]]);
+}
+
+// A Node with no words adds nothing to the trail below it (no "Trip ›  › X").
+{
+  const e = entriesIn({ id: 'r', title: 'Trip', children: { attached: [{ id: 'u', title: '', children: { attached: [{ id: 'k', title: 'Kid' }] } }] } });
+  assert.equal(e.find((x) => x.id === 'k')!.trail, 'Trip');
+}
+
+// A note box whose first line is longer than its title is cut: a word beyond the cut still shows its line.
+{
+  const first = `${'long '.repeat(20)}needle`;
+  const e = entriesIn({ id: 'r', title: 'r', children: { detached: [note('l', `${first}\nsecond`)] } });
+  const hit = search(e, 'needle')[0];
+  assert.ok(hit.snippet.includes('needle'));
+}

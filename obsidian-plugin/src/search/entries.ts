@@ -1,5 +1,5 @@
 // What the search reads of a Forma file: every note box and node as one entry (its words, the words below its first
-// line, the nodes above it). Pure calculation: no page, no Obsidian. Design 2026-12-15, docs/design/search.md.
+// line, the nodes above it). Touches no page and no Obsidian. Design 2026-12-15, docs/design/search.md.
 
 import { RawTopic, attached, detachedOf } from '../xmind';
 import { isNoteBox, noteOf, noteText } from '../note/model';
@@ -38,7 +38,7 @@ export function entriesIn(root: RawTopic): SearchEntry[] {
     const title = note ? linkTitle(t) : words;
     const text = note ? wordsOfText(noteText(t)) : wordsOfText(noteOf(t));
     if (note || words !== '' || text !== '') out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text });
-    const next = trail === '' ? title : `${trail}${SEP}${title}`;
+    const next = title === '' ? trail : trail === '' ? title : `${trail}${SEP}${title}`; // a Node with no words adds nothing to the trail
     const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl); };
     below(attached(t), false);
     below(detachedOf(t), t === root);
