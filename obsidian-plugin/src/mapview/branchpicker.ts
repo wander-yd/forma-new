@@ -50,12 +50,12 @@ export function pickBranch(dialogs: Dialogs, file: string, items: BranchItem[], 
           row.style.padding = '8px 4px';
           row.style.minHeight = '44px';
           row.style.cursor = 'pointer';
-          if (i === at) row.style.background = 'var(--background-modifier-hover)';
+          if (i === at) row.style.background = 'var(--forma-background-modifier-hover)';
           const title = row.appendChild(el.ownerDocument.createElement('div'));
           title.textContent = item.title;
           const path = row.appendChild(el.ownerDocument.createElement('small'));
           path.textContent = item.path;
-          path.style.color = 'var(--text-muted)';
+          path.style.color = 'var(--forma-text-muted)';
           row.addEventListener('click', () => choose(item));
         });
       };
