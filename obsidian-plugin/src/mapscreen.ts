@@ -1251,13 +1251,15 @@ export class MapScreen {
 
   /** Pictures written among the words of a Node's title whose own shape is being read (once each). */
   private readonly probing = new Set<string>();
+  /** The ones that would not load: not asked for again (every draw would otherwise start another load). */
+  private readonly unreadable = new Set<string>();
   private probe(target: string): void {
     const url = this.pictures.url(target);
-    if (!url || this.probing.has(target) || typeof Image === 'undefined') return;
+    if (!url || this.probing.has(target) || this.unreadable.has(url) || typeof Image === 'undefined') return;
     this.probing.add(target);
     const img = new Image();
     img.onload = () => { this.probing.delete(target); if (img.naturalWidth > 0 && this.pictures.learn(target, { w: img.naturalWidth, h: img.naturalHeight })) this.drawSoon(); };
-    img.onerror = () => { this.probing.delete(target); };
+    img.onerror = () => { this.probing.delete(target); this.unreadable.add(url); };
     img.src = url;
   }
 
