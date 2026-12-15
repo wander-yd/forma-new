@@ -7,6 +7,8 @@ import { linkTitle } from '../note/linkcopy';
 import { plainText, readMarkdown } from '../note/markdown';
 import { plainTitle } from '../note/wikilink';
 import { tagsOf } from '../tags';
+import { Priority, priorityOf } from '../board/priority';
+import { Status, isReference, rolledStatus } from '../board/model';
 
 /** One note box or node the search can take you to. */
 export interface SearchEntry {
@@ -20,6 +22,10 @@ export interface SearchEntry {
   text: string;
   /** Its tags (design 2026-12-15, docs/design/tags.md), in the order added, the first spelling of each. */
   tags: string[];
+  /** Its priority, 1 to 3 (0 for none; a note box has none). */
+  priority: Priority;
+  /** The status its badge shows (a parent rolls its tasks up); null where a Node has none: the central Node, Reference material and what is under it, a note box. */
+  status: Status | null;
 }
 
 const SEP = ' › ';
@@ -30,23 +36,28 @@ export function wordsOfText(markdown: string): string {
 }
 
 /**
- * Every note box and node of the sheet [root] in the order they are drawn. A node with no title and no note is left
+ * Every note box and node of the sheet [root] in the order they are drawn. A node with no title, no note and no tag is left
  * out (nothing to find). Folded branches are read too: a jump opens them.
  */
 export function entriesIn(root: RawTopic): SearchEntry[] {
   const out: SearchEntry[] = [];
-  const visit = (t: RawTopic, trail: string, floating: boolean): void => {
+  const visit = (t: RawTopic, trail: string, floating: boolean, underRef: boolean): void => {
     const note = isNoteBox(t, floating);
     const words = plainTitle(t.title ?? '');
-    const title = note ? linkTitle(t) : words;
     const text = note ? wordsOfText(noteText(t)) : wordsOfText(noteOf(t));
-    const tags = tagsOf(t); // a Node with no words stays out even with a tag: a row with no name cannot be shown
-    if (note || words !== '' || text !== '') out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text, tags });
-    const next = title === '' ? trail : trail === '' ? title : `${trail}${SEP}${title}`; // a Node with no words adds nothing to the trail
-    const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl); };
+    const tags = tagsOf(t);
+    const name = note ? linkTitle(t) : words;
+    // A Node with tags but no title and no note is named by its tags ("#a #b"): that is what a row shows for it. It adds nothing to the trail below.
+    const title = !note && name === '' && text === '' ? tags.map((x) => `#${x}`).join(' ') : name;
+    const ref = underRef || isReference(t);
+    if (note || title !== '' || text !== '') {
+      out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text, tags, priority: priorityOf(t), status: note || t === root || ref ? null : rolledStatus(t) });
+    }
+    const next = name === '' ? trail : trail === '' ? name : `${trail}${SEP}${name}`; // a Node with no words adds nothing to the trail
+    const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl, ref); };
     below(attached(t), false);
     below(detachedOf(t), t === root);
   };
-  visit(root, '', false);
+  visit(root, '', false, false);
   return out;
 }

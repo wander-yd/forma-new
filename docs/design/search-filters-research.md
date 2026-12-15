@@ -1,6 +1,6 @@
 # Search filters by tag, status and priority: research
 
-Status: research; owner chose option B on 2026-12-15 ("先跟現在這個方案"). Not built yet: needs a plan and go (F1). Original note: owner said "dun do yet". Builds on [search.md](search.md) (built, S1-S4) and [tags.md](tags.md) (owner answered 2026-12-15: colours automatic, several tags = ALL, chips on the map, `@tag` in quick capture).
+Status: option B chosen by the owner on 2026-12-15 ("先跟現在這個方案") and built (T3 and F1 in one PR): chips for tag, priority and status in the search box (`src/search/chips.ts`, `src/mapview/searchbox.ts`), a Node with only tags is found by its tag names. Not built: a click on a tag or priority mark opening search, `!1` in quick capture (still an open question), the Sprint Add cards filter. Original note: owner said "dun do yet". Builds on [search.md](search.md) (built, S1-S4) and [tags.md](tags.md) (owner answered 2026-12-15: colours automatic, several tags = ALL, chips on the map, `@tag` in quick capture).
 
 ## What the owner wants
 

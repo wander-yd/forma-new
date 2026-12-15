@@ -63,6 +63,7 @@
     "src/planner/store.ts",
     "src/planner/svg.ts",
     "src/prefs.ts",
+    "src/search/chips.ts",
     "src/search/match.ts",
     "src/space/centre.ts",
     "src/space/font.ts",
