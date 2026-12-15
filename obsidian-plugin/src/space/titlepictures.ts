@@ -7,7 +7,7 @@
 // picture is made wider than the width it has; it never narrows. Escape puts everything back. The sizes are worked out in
 // space/titlescale.ts, the drag rules are the shared ones of ui/resize-drag.ts. A drag never moves the map.
 
-import type { Box, TitlePicture } from '../layout';
+import type { Box } from '../layout';
 import type { ViewHost } from '../viewhost';
 import { type RawTopic, findTopic } from '../xmind';
 import { resizeTitlePictures, titlePictureCount } from '../note/titletext';
