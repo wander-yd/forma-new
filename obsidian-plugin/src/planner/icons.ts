@@ -32,9 +32,9 @@ export function centreMark(mode: ClockMode, cx: number, cy: number, r: number, f
     + `<mask id="pl-moon-cut"><rect x="-60" y="-60" width="120" height="120" fill="#fff"/><circle r="17" fill="#000"/><circle cx="7" cy="-7" r="22" fill="#000"/></mask>`
     + `<circle cx="-6" cy="6" r="30" fill="${HALF_COLOUR.moon}" mask="url(#pl-moon-cut)"/><circle r="14" fill="${HALF_COLOUR.sun}"/>`
     + `<g stroke="${HALF_COLOUR.sun}" stroke-width="3" stroke-linecap="round"><line y1="-19" y2="-26"/><line x1="19" x2="26"/><line x1="13" y1="-13" x2="18" y2="-18"/></g></g>`;
-  const txt = (y: number, size: number, t: string) => `<text x="0" y="${y}" font-size="${size}" fill="var(--text-normal, #eee)" text-anchor="middle" dominant-baseline="central">${t}</text>`;
+  const txt = (y: number, size: number, t: string) => `<text x="0" y="${y}" font-size="${size}" fill="var(--forma-text-normal)" text-anchor="middle" dominant-baseline="central">${t}</text>`;
   if (mode === '24h') return `<g transform="translate(${cx} ${cy}) scale(${s})" pointer-events="none">${txt(-29, 18, 'PM')}`
-    + `<circle cy="8" r="24" fill="none" stroke="var(--text-muted, #888)" stroke-width="1.5"/>${txt(8, 17, 'AM')}</g>`;
+    + `<circle cy="8" r="24" fill="none" stroke="var(--forma-text-muted)" stroke-width="1.5"/>${txt(8, 17, 'AM')}</g>`;
   if (mode === 'sun' || mode === 'night') return `<g transform="translate(${cx} ${cy}) scale(${f(r / 45)})" pointer-events="none">${halfMark(mode === 'sun' ? 'sun' : 'moon')}</g>`; // 12h Sun/Moon: the drawn mark, not an emoji
-  return `<text x="${cx}" y="${cy}" font-size="${fontSize}" fill="var(--text-normal, #eee)" text-anchor="middle" dominant-baseline="central" pointer-events="none">${CENTRE[mode][0]}</text>`;
+  return `<text x="${cx}" y="${cy}" font-size="${fontSize}" fill="var(--forma-text-normal)" text-anchor="middle" dominant-baseline="central" pointer-events="none">${CENTRE[mode][0]}</text>`;
 }

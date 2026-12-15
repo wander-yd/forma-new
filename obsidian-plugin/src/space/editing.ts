@@ -337,7 +337,7 @@ export class Editing {
       fontFamily: 'sans-serif',
       lineHeight: '1.3',
       tabSize: '4',
-      color: box.depth === 0 ? '#fff' : 'var(--text-normal)',
+      color: box.depth === 0 ? '#fff' : 'var(--forma-text-normal)',
       outline: 'none',
       boxShadow: 'none',
       overflow: 'hidden',

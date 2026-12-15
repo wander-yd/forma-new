@@ -102,7 +102,7 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
     dot.setAttribute('cx', `${b.x + b.w / 2 + dx * 6 / o.scale}`);
     dot.setAttribute('cy', `${b.y - gh / 2}`);
     dot.setAttribute('r', `${1.5 / o.scale}`);
-    dot.setAttribute('fill', 'var(--text-muted)');
+    dot.setAttribute('fill', 'var(--forma-text-muted)');
     g.appendChild(dot);
   }
   // Small left / right arrows at the bar's right end, like OneNote's.
@@ -110,7 +110,7 @@ export function drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, o: NoteDr
   for (const [x, dir] of [[ax, -1], [ax + 7 * u, 1]] as const) {
     const tri = activeDocument.createElementNS(SVG, 'path');
     tri.setAttribute('d', `M${x - dir * 2 * u},${ay - 3 * u} L${x + dir * 2 * u},${ay} L${x - dir * 2 * u},${ay + 3 * u} Z`);
-    tri.setAttribute('fill', 'var(--text-muted)');
+    tri.setAttribute('fill', 'var(--forma-text-muted)');
     g.appendChild(tri);
   }
 }
@@ -130,8 +130,8 @@ function drawProgress(g: SVGGElement, b: Box, p: { done: number; total: number }
   pill.setAttribute('width', `${w}`);
   pill.setAttribute('height', `${h}`);
   pill.setAttribute('rx', `${h / 2}`);
-  pill.setAttribute('fill', p.done === p.total ? '#e3f4e8' : 'var(--background-secondary, #f2f2f2)');
-  pill.setAttribute('stroke', p.done === p.total ? '#3a9b5c' : 'var(--background-modifier-border, #ccc)');
+  pill.setAttribute('fill', p.done === p.total ? '#e3f4e8' : 'var(--forma-background-secondary)');
+  pill.setAttribute('stroke', p.done === p.total ? '#3a9b5c' : 'var(--forma-background-modifier-border)');
   mark.appendChild(pill);
   const text = activeDocument.createElementNS(SVG, 'text');
   text.setAttribute('x', `${x + w / 2}`);
@@ -139,7 +139,7 @@ function drawProgress(g: SVGGElement, b: Box, p: { done: number; total: number }
   text.setAttribute('text-anchor', 'middle');
   text.setAttribute('font-size', '11');
   text.setAttribute('font-family', 'sans-serif');
-  text.setAttribute('fill', 'var(--text-muted)');
+  text.setAttribute('fill', 'var(--forma-text-muted)');
   text.textContent = label;
   mark.appendChild(text);
   const tip = activeDocument.createElementNS(SVG, 'title');

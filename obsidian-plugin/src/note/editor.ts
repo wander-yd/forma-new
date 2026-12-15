@@ -192,7 +192,7 @@ export class NoteEditor {
     const state = EditorState.create({
       doc: pmDoc,
       // gapCursor: a place for the caret after a table, code block or attachment at the end (to type below it).
-      plugins: [history(), typingRules(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--interactive-accent, #2f80ed)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : [])],
+      plugins: [history(), typingRules(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : [])],
     });
     this.view = new EditorView(this.dom, {
       state,

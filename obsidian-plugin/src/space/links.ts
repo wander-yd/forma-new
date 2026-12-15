@@ -254,7 +254,7 @@ export class Links {
     r.setAttribute('fill', 'none');
     r.setAttribute('pointer-events', 'none');
     r.setAttribute('vector-effect', 'non-scaling-stroke');
-    r.style.stroke = 'var(--interactive-accent, #2f80ed)';
+    r.style.stroke = 'var(--forma-interactive-accent)';
     r.style.strokeWidth = '4px';
     world.appendChild(r);
     const done = (): void => r.remove();
