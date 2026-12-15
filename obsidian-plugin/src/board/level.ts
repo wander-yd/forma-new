@@ -101,9 +101,9 @@ export function cardTakesSubtask(root: RawTopic, scope: BoardScope, t: RawTopic,
 /**
  * Moves Node [id] with all it holds to [dest] and writes what the new place means: a cell gives the column's status and
  * the slot, a card makes it its last subtask, the map floats it or hangs it under a Node. Same id, note and own tasks
- * all through. The Node must be under the board's Node, or (for a cell) anywhere the caller has judged it can come
- * from; only the destination is checked here (the Node is the board's Node or above it, a lane in Direct tasks, a map
- * Node under the board). Null when it did not move; nothing is written then. A floating Node's side is forgotten, as
+ * all through. Where the Node comes from is the caller's to judge (a card or subtask of the board, a map Node, a note
+ * box made into a card): only the destination is checked here, plus that it is not the board's Node or above it, and
+ * for the map that it is under the board. Null when it did not move; nothing is written then. A floating Node's side is forgotten, as
  * a map drop forgets it.
  */
 export function changeLevel(root: RawTopic, scope: BoardScope, id: string, dest: Dest): string | null {
@@ -117,8 +117,10 @@ export function changeLevel(root: RawTopic, scope: BoardScope, id: string, dest:
       if (!moveTopic(root, id, row.parent.id, attached(row.parent).length)) return null;
       delete t.growSide;
       takeStatus(t, dest.status);
-      placeInColumn(root, scope, t, dest.row, dest.status, rest =>
-        dest.after != null ? rest.findIndex(c => c.topic.id === dest.after) + 1 : slotBefore(rest, dest.before));
+      placeInColumn(root, scope, t, dest.row, dest.status, rest => {
+        const after = dest.after == null ? -1 : rest.findIndex(c => c.topic.id === dest.after);
+        return after >= 0 ? after + 1 : slotBefore(rest, dest.before);
+      });
       return id;
     }
     case 'card': {
