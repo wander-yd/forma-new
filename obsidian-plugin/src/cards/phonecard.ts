@@ -27,6 +27,8 @@ export interface PhoneRow {
   folded?: boolean;
   /** How far a task is indented under its card (0 for a card). */
   depth?: number;
+  /** A small line under the title: the lane a card sits in (SL1). */
+  sub?: string;
   /** The Node's tags, as chips under the title. */
   tags?: string[];
   /** A picture card (F3b): a small picture in front of the title (its file's name). [url] is null when the file is missing. */
@@ -61,7 +63,11 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
     img.dataset.embed = row.picture.target;
     card.appendChild(img);
   }
-  part(card, 'fsp-title', row.title);
+  if (row.sub) {
+    const text = part(card, 'fsp-text');
+    part(text, 'fsp-title', row.title);
+    part(text, 'fsp-lane', row.sub);
+  } else part(card, 'fsp-title', row.title);
   if (row.tag) part(card, 'fsp-tag', row.tag);
   if (row.tags?.length) tagChips(card, row.tags, 'fsp-tags');
   return card;
@@ -74,7 +80,7 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
 export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: string[], tick: boolean, subs?: SubContext): HTMLElement {
   const colour = c.area >= 0 ? colours[c.area % colours.length] : '#929ba9';
   const card = drawPhoneRow(parent, {
-    id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c, !subs || fieldShown(subs.display, 'priority')), tick, colour, folded: !!c.folded,
+    id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c, !subs || fieldShown(subs.display, 'priority')), tick, colour, folded: !!c.folded, sub: c.lane,
     tags: !subs || fieldShown(subs.display, 'tags') ? tagsOf(c.topic) : [],
   });
   if (subs && c.subs.length > 0 && fieldShown(subs.display, 'subtasks')) {

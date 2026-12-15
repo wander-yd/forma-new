@@ -789,6 +789,12 @@ const map = {
   pinSelected(): void { host.send({ do: 'sprint-pin', sprint: ((host.doc!.sheets[0].formaSprints as { id: string }[])[0]).id }); },
   /** The ids of the Sprints in the file, current first. */
   sprintIds: (): string[] => (host.doc!.sheets[0].formaSprints as { id: string }[]).map((x) => x.id),
+  /** Shows the Sprint's cards named by title as lanes in its box (the menu's Show as lane); the box must be on the map. */
+  sprintLanes(titles: string[]): void {
+    const root = host.doc!.sheets[0].rootTopic;
+    const box = (root.children?.detached ?? []).find((t) => (t as { formaSprintBox?: unknown }).formaSprintBox);
+    host.send({ do: 'sprint-lane', box: box!.id, ids: titles.map(idOf), on: true });
+  },
   /** A plugin command on the view: show-sprint (Show Sprint). */
   command(id: string, sprint?: string): void {
     if (id === 'show-sprint') (v as unknown as { showSprint(id?: string): void }).showSprint(sprint);
