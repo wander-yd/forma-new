@@ -2,6 +2,7 @@
 // module swapped for smoke/fake-obsidian.ts (menus are recorded, files kept in memory) and an in-memory
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
+import { savesOf, setSaves } from '../src/store/saves';
 import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, notices, openModals } from './fake-obsidian';
 import type { ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
@@ -664,6 +665,7 @@ const map = {
     const t = findTopic(d.sheets[0].rootTopic, idOf(title));
     if (!t) throw new Error(`no topic ${title}`);
     t.title = to;
+    setSaves(d, ['laptop1', ...savesOf(d)]); // saved by Forma on the other device: a save id of its own
     const copy = 'Map.sync-conflict-20261215-131300-ABCDEFG.forma';
     vault.files.set(copy, writeMap(d, 'forma'));
     stores.changedOutside(copy);

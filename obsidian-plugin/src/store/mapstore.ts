@@ -234,6 +234,8 @@ export class FileSaver implements Saver {
           // The file went away after this save was asked for: not saved, and merged in if the file comes back.
           this.failed++;
           this.unsaved = true;
+          if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
+          this.toldClosed = true;
         } else if (generation === this.generation) {
           await this.write(bytes, doc);
         } // else a save from before the map was merged with a newer file: its edit is in the merged map, already written
@@ -258,7 +260,7 @@ export class FileSaver implements Saver {
 
   /**
    * Syncthing left a conflict copy of this map at [copy] (FS12): it is merged into the map, and goes to the trash when
-   * nothing clashed (FS13).
+   * nothing clashed; when something did it stays (FS13), and is not merged again (its save id is in the map's chain).
    */
   takeIn(copy: string): void {
     if (this.closed) return;
@@ -414,24 +416,35 @@ export class FileSaver implements Saver {
       this.tell(this.path, `${nameOf(path)} (a conflict copy of ${name}) cannot be read (${(e as Error).message}); it is left as it is.`);
       return;
     }
+    // Merged before (its newest save is in the map's chain): a copy kept after a clash is not merged again.
+    const id = savesOf(other)[0];
+    if (id && savesOf(store.doc).includes(id)) return;
     const copyAt = (await this.files.modified?.(path)) ?? 0;
     const mainAt = Math.max((await this.files.modified?.(this.path)) ?? 0, this.editedAt);
     const later = copyAt > mainAt ? 'theirs' : 'mine';
     const base = await this.baseOf(other, store.doc, null); // the file's last version is no base for a copy made beside it
     const mine = copyDoc(store.doc);
     const r = mergeMaps(base, mine, other, later);
-    // Where both changed the same thing, the side that lost is kept in one of Forma's own conflict copies (FS16: not
-    // merged again on the next open, as Syncthing's copy would be). The winner is all in the map.
-    const lost = r.clashes.length ? await this.copyOf(later === 'theirs' ? writeMap(mine, extOf(this.path)) : bytes) : null;
+    // Where both changed the same thing: Syncthing's copy stays (FS13); when it won, the map's own version goes into a
+    // copy of Forma's, so the side that lost is always kept.
+    const lost = r.clashes.length ? (later === 'theirs' ? await this.copyOf(writeMap(mine, extOf(this.path))) : path) : null;
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       this.generation++;
       store.reload(r.doc);
       await this.put(this.stamped(store.doc), store.doc);
+    } else if (id) {
+      // Nothing new from the copy, but the file remembers it was merged (its chain takes the copy's ids).
+      setSaves(store.doc, joinChains(savesOf(store.doc), savesOf(other)));
+      await this.put(this.stamped(store.doc), store.doc);
+    }
+    const what = `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in`;
+    if (r.clashes.length) {
+      this.tell(this.path, `${what}.${clashNote(r.clashes, lost, later)}`);
+      return;
     }
     const gone = this.files.trash ? await this.files.trash(path).then(() => true, () => false) : false;
-    const where = gone ? ' and moved to the trash' : '; it can be deleted';
-    this.tell(this.path, `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in${where}.${clashNote(r.clashes, lost, later)}`);
+    this.tell(this.path, `${what}${gone ? ' and moved to the trash' : '; it can be deleted'}.`);
   }
 
   /**

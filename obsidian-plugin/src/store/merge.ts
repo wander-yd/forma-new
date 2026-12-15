@@ -278,7 +278,8 @@ function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet
       if (mine.rootTopic.id !== theirs.rootTopic.id) {
         // A different central Node on each side: the later tree, plus what only the other has; the other is in a copy.
         const root = JSON.parse(JSON.stringify((later === 'mine' ? mine : theirs).rootTopic)) as RawTopic;
-        addMissing(root, (later === 'mine' ? theirs : mine).rootTopic);
+        // The other central Node's branches go under this one (as branches, not floating).
+        addMissing(root, { ...(later === 'mine' ? theirs : mine).rootTopic, id: root.id });
         clashes.push({ id: root.id, title: root.title ?? '', what: 'place' });
         out[k] = root;
         continue;

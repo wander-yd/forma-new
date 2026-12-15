@@ -8,7 +8,7 @@ import { findTopic, type RawTopic, type XmindDoc } from '../xmind';
 import { newForma, readMap, writeMap } from '../forma';
 import { MapStores } from './registry';
 import type { MapStore } from './mapstore';
-import { CHAIN, MemoryVersions, isConflictCopy, joinChains, savesOf, setSaves, syncOriginal } from './saves';
+import { CHAIN, KEEP_BYTES, MemoryVersions, versionsToDrop, isConflictCopy, joinChains, savesOf, setSaves, syncOriginal } from './saves';
 
 class MemFiles implements Files {
   data = new Map<string, Uint8Array>();
@@ -152,8 +152,8 @@ async function run(): Promise<void> {
     assert.ok(told.some((m) => m.includes(copy) && /trash/.test(m)));
   }
 
-  // FS13: the copy and the file changed the same Node: the later one wins. The side that lost is kept in Forma's own
-  // conflict copy (which opens read-only and is not merged again on the next open); Syncthing's copy goes.
+  // FS13: the copy and the file changed the same Node: the later one wins, and Syncthing's copy stays (here it lost,
+  // so it holds the other side).
   {
     const { files, stores, store, told } = await opened();
     const copy = 'Life.sync-conflict-20261215-131300-ABCDEFG.forma';
@@ -171,17 +171,38 @@ async function run(): Promise<void> {
     await store.idle();
     await store.idle();
     assert.equal(titleOf(fileDoc(files, 'Life.forma'), 'a'), 'A on the phone', 'the later one is kept');
-    const kept = 'Life (conflict 2026-12-15 1312).forma';
-    assert.equal(titleOf(fileDoc(files, kept), 'a'), 'A on the laptop', 'FS13: the other side is kept in a copy');
-    assert.deepEqual(files.trashed, [copy], 'Syncthing\'s copy goes: it would be merged again on every open');
-    assert.ok(told.some((m) => m.includes(kept) && m.includes('A on the phone')), 'the message names the Node and the copy');
+    assert.ok(files.data.has(copy), 'FS13: the copy with the other side stays');
+    assert.deepEqual(files.trashed, []);
+    assert.ok(told.some((m) => m.includes(copy) && m.includes('A on the phone')), 'the message names the Node and the copy');
     // The map closed and opened again: nothing more is merged (Forma's copy is not Syncthing's).
     const again = new MapStores(files, (_p, m) => told.push(m));
     const before = files.writes.length;
     const s2 = await again.open('Life.forma');
     await s2.idle();
     await s2.idle();
-    assert.equal(files.writes.length, before, 'nothing merged again');
+    assert.equal(files.writes.length, before, 'FS13: a copy kept after a clash is not merged again on the next open');
+  }
+
+  // FS13: the copy changed the Node later than the file: the copy's version is kept in the map, Syncthing's copy stays,
+  // and the map's own version goes into a copy of Forma's (the side that lost is always kept).
+  {
+    const { files, stores, store } = await opened();
+    const copy = 'Life.sync-conflict-20261215-131300-ABCDEFG.forma';
+    files.at = 50;
+    files.saveOn('phone1', 'Life.forma', setTitle('a', 'A on the phone'));
+    files.at = 100;
+    files.saveOn('pc1', 'Life.forma', setTitle('a', 'A on the laptop'), copy);
+    const c = fileDoc(files, copy);
+    findTopic(c.sheets[0].rootTopic, 'a')!.title = 'A on the laptop';
+    setSaves(c, ['pc1', 'v0']);
+    files.put(copy, writeMap(c, 'forma'));
+    stores.changedOutside('Life.forma');
+    stores.changedOutside(copy);
+    await store.idle();
+    await store.idle();
+    assert.equal(titleOf(fileDoc(files, 'Life.forma'), 'a'), 'A on the laptop');
+    assert.equal(titleOf(fileDoc(files, 'Life (conflict 2026-12-15 1312).forma'), 'a'), 'A on the phone');
+    assert.ok(files.data.has(copy));
   }
 
   // FS12: a conflict copy left while the map was closed is merged in when the map is opened.
@@ -227,9 +248,29 @@ async function run(): Promise<void> {
     now += 3 * 24 * 60 * 60 * 1000;
     for (let i = 0; i < 20; i++) { now += 60_000; await v.put(`late${i}`, 'Life.forma', new Uint8Array([i])); }
     assert.ok(await v.get('id39'), 'an older day keeps its newest version');
+    // Twelve in the same millisecond: still the newest stay.
+    const same = new MemoryVersions(() => 5);
+    for (let i = 0; i < 12; i++) await same.put(`s${i}`, 'Life.forma', new Uint8Array([i]));
+    assert.ok((await same.get('s11')) && (await same.get('s10')), 'the newest of a millisecond stay');
+    // A version kept once stays as it was: reading back our own write does not make it the other device's.
+    await v.put('late19', 'Life.forma', new Uint8Array([19]), true);
+    for (let i = 0; i < 20; i++) { now += 60_000; await v.put(`next${i}`, 'Life.forma', new Uint8Array([i])); }
+    assert.deepEqual(await v.get('phone'), new Uint8Array([1]), 'the other device\'s version is still the one kept');
     now += 40 * 24 * 60 * 60 * 1000;
     await v.put('much later', 'Life.forma', new Uint8Array([0]));
     assert.equal(await v.get('id39'), null, 'nothing older than 30 days');
+  }
+  // Over the size budget: the oldest go first, but never a map's newest version or its newest from outside.
+  {
+    const big = KEEP_BYTES / 3;
+    const all = [
+      { id: 'work', path: 'Work.forma', at: 1, size: 10, outside: true },
+      { id: 'old', path: 'Life.forma', at: 2, size: big, outside: false },
+      { id: 'new1', path: 'Life.forma', at: 3, size: big, outside: false },
+      { id: 'new2', path: 'Life.forma', at: 4, size: big, outside: false },
+    ];
+    const drop = versionsToDrop(all, 'Life.forma', 5);
+    assert.deepEqual([...drop], ['old'], 'the oldest of the big map goes, not the other map\'s only version');
   }
   console.log('ok - merging and conflict copies (§7, FS12, FS13, FS16)');
 }

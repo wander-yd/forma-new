@@ -39,6 +39,14 @@ export interface VersionInfo {
 export function versionsToDrop(all: VersionInfo[], path: string, now: number): Set<string> {
   const drop = new Set<string>();
   const mine = all.filter((v) => v.path === path).sort((a, b) => b.at - a.at);
+  // Never dropped for size: each map's newest version and newest one from outside (its likely merge bases).
+  const guarded = new Set<string>();
+  for (const p of new Set(all.map((v) => v.path))) {
+    const of = all.filter((v) => v.path === p).sort((a, b) => b.at - a.at);
+    if (of[0]) guarded.add(of[0].id);
+    const out = of.find((v) => v.outside);
+    if (out) guarded.add(out.id);
+  }
   const keep = new Set(mine.slice(0, KEEP_RECENT).map((v) => v.id));
   const fromOutside = mine.find((v) => v.outside);
   if (fromOutside) keep.add(fromOutside.id);
@@ -50,7 +58,7 @@ export function versionsToDrop(all: VersionInfo[], path: string, now: number): S
   for (const v of mine) if (!keep.has(v.id)) drop.add(v.id);
   for (const v of all) if (now - v.at > KEEP_DAYS * DAY) drop.add(v.id);
   let total = all.filter((v) => !drop.has(v.id)).reduce((n, v) => n + v.size, 0);
-  for (const v of all.filter((x) => !drop.has(x.id) && x.id !== mine[0]?.id).sort((a, b) => a.at - b.at)) {
+  for (const v of all.filter((x) => !drop.has(x.id) && !guarded.has(x.id)).sort((a, b) => a.at - b.at)) {
     if (total <= KEEP_BYTES) break;
     drop.add(v.id);
     total -= v.size;
@@ -99,7 +107,10 @@ export function newSaveId(): string {
 /** The versions this device keeps (Obsidian: IndexedDB, outside the vault so Syncthing does not copy it). */
 export interface Versions {
   get(id: string): Promise<Uint8Array | null>;
-  /** Keeps [bytes] as version [id] of the map at [path]; [outside]: read from the file, not written here. */
+  /**
+   * Keeps [bytes] as version [id] of the map at [path]; [outside]: read from the file, not written here. A version
+   * already kept stays as it is (reading back our own write does not make it the other device's).
+   */
   put(id: string, path: string, bytes: Uint8Array, outside?: boolean): Promise<void>;
 }
 
@@ -111,8 +122,12 @@ export class MemoryVersions implements Versions {
 
   async get(id: string): Promise<Uint8Array | null> { return this.kept.get(id)?.bytes ?? null; }
 
+  private last = 0;
+
   async put(id: string, path: string, bytes: Uint8Array, outside = false): Promise<void> {
-    this.kept.set(id, { id, path, at: this.now(), size: bytes.length, outside, bytes });
+    if (this.kept.has(id)) return; // a version never changes: kept once, with where it first came from
+    this.last = Math.max(this.now(), this.last + 1); // two in the same millisecond still have an order
+    this.kept.set(id, { id, path, at: this.last, size: bytes.length, outside, bytes });
     for (const x of versionsToDrop([...this.kept.values()], path, this.now())) this.kept.delete(x);
   }
 

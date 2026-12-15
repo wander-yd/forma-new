@@ -12,6 +12,8 @@ const finished = (t: IDBTransaction): Promise<void> => new Promise((ok, fail) =>
 export class DeviceVersions implements Versions {
   private readonly db: Promise<IDBDatabase | null>;
   private readonly memory = new MemoryVersions();
+  /** The time given to the last version kept (two in the same millisecond still have an order). */
+  private last = 0;
 
   /** [vault]: the vault's own id, so two vaults on one device keep apart. */
   constructor(vault: string) {
@@ -43,7 +45,10 @@ export class DeviceVersions implements Versions {
     if (!db) return this.memory.put(id, path, bytes, outside);
     const t = db.transaction(['meta', 'bytes'], 'readwrite');
     const meta = t.objectStore('meta'), store = t.objectStore('bytes');
-    meta.put({ id, path, at: Date.now(), size: bytes.length, outside } satisfies VersionInfo);
+    // A version never changes: kept once, with where it first came from.
+    if ((await done(meta.getKey(id))) !== undefined) return finished(t);
+    this.last = Math.max(Date.now(), this.last + 1);
+    meta.put({ id, path, at: this.last, size: bytes.length, outside } satisfies VersionInfo);
     store.put(bytes.slice(), id);
     const all = (await done(meta.getAll())) as VersionInfo[];
     for (const x of versionsToDrop(all, path, Date.now())) { meta.delete(x); store.delete(x); }
