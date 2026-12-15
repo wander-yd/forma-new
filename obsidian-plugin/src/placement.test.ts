@@ -61,4 +61,25 @@ placeClear(s, [['p1'], ['p2']], layoutOf(s));
 assert.ok(posY(s, 'p1') < posY(s, 'p2'), `the first part stays above the second (${posY(s, 'p1')} / ${posY(s, 'p2')})`);
 for (const [a, b] of [['old', 'p1'], ['old', 'p2'], ['p1', 'p2'], ['k40', 'p2'], ['p1', 'p2a']]) assert.ok(!overlap(s, a, b), `${a} ${b} clear`);
 
+// Packed view: when clearing would push the group below the bottom of what is in view, it stays where it was
+// (overlapping), instead of drifting out of sight.
+const bottomOf = (s: RawSheet, id: string): number => { const b = layoutOf(s)().find((x) => x.id === id)!; return b.y + b.h; };
+s = sheetOf(note('n1', 400, 0, 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight'), note('n2', 400, 5, 'new'));
+placeClear(s, [['n2']], layoutOf(s), undefined, { maxBottom: 100 });
+assert.equal(posY(s, 'n2'), 5, 'no room in view: stays on the paste spot');
+assert.ok(overlap(s, 'n1', 'n2'), 'and overlaps');
+// Room in view: still moved clear.
+s = sheetOf(note('n1', 400, 0, 'one'), note('n2', 400, 5, 'new'));
+placeClear(s, [['n2']], layoutOf(s), undefined, { maxBottom: 400 });
+assert.ok(!overlap(s, 'n1', 'n2'));
+assert.ok(bottomOf(s, 'n2') <= 400);
+// A group goes back as a whole, and a later group is judged on its own.
+s = sheetOf(note('n1', 400, 0, 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight'), note('n2', 400, 5, 'a'), note('n3', 400, 30, 'b'), note('n4', 900, 0, 'free'));
+placeClear(s, [['n2', 'n3'], ['n4']], layoutOf(s), undefined, { maxBottom: 100 });
+assert.equal(posY(s, 'n2'), 5); assert.equal(posY(s, 'n3'), 30);
+assert.equal(posY(s, 'n4'), 0);
+// A paste that already starts below the view is not pushed further down.
+s = sheetOf(note('n1', 400, 500, 'one'), note('n2', 400, 505, 'new'));
+placeClear(s, [['n2']], layoutOf(s), undefined, { maxBottom: 100 });
+assert.equal(posY(s, 'n2'), 505);
 console.log('placement ok');
