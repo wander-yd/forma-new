@@ -13,7 +13,7 @@ import { foldButton, hitFoldButton, FOLD_R, UNFOLD_R } from '../fold';
 import { DragGesture, MAP_LONG_PRESS_MS, edgeScroll, wheelAction, RESIZE_TOLERANCE_MOUSE, RESIZE_TOLERANCE_TOUCH } from '../drag';
 import { BlankTap, DOUBLE_TAP_MS, isDoubleBlankTap } from '../newnote';
 import { toggle, addRange, boxHits, boxMode, boxSelection, spanned, BoxMode } from '../selection';
-import { onMarkTouch } from './notemark';
+import { onMark, onMarkTouch } from './notemark';
 import { gripHeight, gripShown, onGrip, onHandle } from './objects/notegeometry';
 import type { ViewHost } from '../viewhost';
 import type { Editing } from './editing';
@@ -96,6 +96,8 @@ export interface GesturesSurface {
   readonly notePage: { readonly isOpen: boolean; readonly id: string | null };
   /** Opens note [id] as a page (a phone reads a note there first). */
   openNotePage(id: string): void;
+  /** A desktop clicked the page icon of Node [id]: its note window stays open and is typed in (NP4). */
+  editNodeNote?(id: string): void;
   /** A free picture (space/objects/): is Node [id] one, and open it full screen. */
   readonly picture?: { is(id: string): boolean; open(id: string): void };
   /** Typing on the map (space/editing.ts): which press opens an edit is decided here. */
@@ -523,6 +525,15 @@ export class Gestures {
       this.lastTap = null;
       this.blankTapAt = null;
       v.openNotePage(box.id);
+      return;
+    }
+    if (host.doc && box?.noteMark && !v.mobile() && !host.multiMode && v.editNodeNote && onMark(box, (at.x - tx) / scale, (at.y - ty) / scale)) {
+      // A desktop: a click on the page icon selects the Node and types in its note, in the window (NP4).
+      this.lastTap = null;
+      this.blankTapAt = null;
+      host.selected = box.id;
+      v.render();
+      v.editNodeNote(box.id);
       return;
     }
     if (host.doc && box?.noteLines) {

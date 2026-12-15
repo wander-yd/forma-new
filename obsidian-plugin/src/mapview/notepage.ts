@@ -37,7 +37,7 @@ export interface NotePageHost {
   title(id: string): string;
   /** The note boxes in reading order (readingOrder in note/page.ts). */
   order(): string[];
-  /** The page shows the note of a Node, not a note box (NP3): [id]'s title is the heading, and the page can only be read (typing in it is NP4). */
+  /** The page shows the note of a Node, not a note box (NP3): [id]'s title is the heading above the note; typing writes the note only (NP4). */
   nodeTitle?(id: string): string | null;
   /** Another note was asked for (‹ ›): select it and bring it into view above the sheet. */
   show(id: string): void;
@@ -411,7 +411,7 @@ export class NotePage {
    */
   startTyping(at?: { clientX: number; clientY: number }, touch = false): void {
     const sheet = this.sheet, id = this.noteId;
-    if (!sheet || id === null || this.typer || this.nodeNote) return; // a Node's note is only read here (NP4 types in it)
+    if (!sheet || id === null || this.typer) return;
     const initial = this.host.text(id);
     if (initial === null) return;
     const doc = sheet.ownerDocument;
@@ -455,7 +455,9 @@ export class NotePage {
     const holder = doc.createElement('div');
     holder.className = 'fn-page-typer';
     holder.appendChild(editor.dom);
-    this.body.replaceChildren(holder);
+    // A Node's note keeps its title above it, so the text does not jump when typing starts.
+    const title = this.nodeNote ? this.host.nodeTitle?.(id) ?? '' : '';
+    this.body.replaceChildren(...(title === '' ? [] : [this.heading(doc, title)]), holder);
     sheet.insertBefore(bar.dom, sheet.querySelector('.fn-page-nav'));
     // The table menu (▦, or a long press in a cell) opens over the page.
     editor.tableBar.place(sheet, 0, 0);
