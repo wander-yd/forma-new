@@ -35,12 +35,16 @@ export const COPY_OUTLINE: MenuEntry = { title: 'Copy as outline', icon: 'list-o
  * reference material. A topic with children takes a status by hand (its manual status); Auto sets it back.
  */
 export function takesStatus(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return canMarkReference(root, t) && !isReference(t);
+  return canMarkReference(root, t) && !isReference(t) && !underReference(root, t.id);
 }
 
-/** Can topic [t] be marked as reference material, or turned back? Not the central topic, a note box, a Sprint box, or anything under reference material. */
+/**
+ * Can topic [t] be marked as reference material, or turned back? Not the central topic, a note box or a Sprint box.
+ * A Node under reference material can: its own mark is kept (and shown) when the Node above is marked later, and a
+ * multi-select that mixes both must not lose the item. Only the status stays out of reach there (takesStatus).
+ */
 export function canMarkReference(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t) && !underReference(root, t.id);
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t);
 }
 
 /**

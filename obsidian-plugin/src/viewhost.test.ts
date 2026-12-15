@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { ViewHost } from './viewhost';
 import { findTopic, type XmindDoc } from './xmind';
 import { textToNote, noteText } from './note';
+import { TASK_KEY, badgeMap, isReference } from './board/model';
+import { referenceItem } from './viewmenu';
 
 const makeDoc = (): XmindDoc => {
   const note = textToNote('First');
@@ -81,3 +83,34 @@ const makeDoc = (): XmindDoc => {
   assert.notEqual(host.doc, doc);
 }
 console.log('ok - shared view host');
+
+// Reference on a multi-select that mixes Reference and plain Nodes (the Nodes marked earlier end up under the one marked now).
+{
+  const doc: XmindDoc = { entries: {}, sheets: [{ id: 'sheet', rootTopic: { id: 'root', children: { attached: [
+    { id: 'top', title: 'Top', children: { attached: [
+      { id: 'mid', title: 'Mid', [TASK_KEY]: { kind: 'reference' }, children: { attached: [{ id: 'kid', title: 'Kid', [TASK_KEY]: { kind: 'reference' } }] } },
+      { id: 'plain', title: 'Plain' },
+    ] } },
+    { id: 'other', title: 'Other' },
+  ] } } }] };
+  const host = new ViewHost({
+    cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => true,
+    plainNote: (text) => ({ w: 40, h: 20, lines: text.split('\n') }), notice: () => {},
+  });
+  host.open(doc);
+  const root = doc.sheets[0].rootTopic;
+  const ids = ['kid', 'top', 'mid', 'plain', 'other'];
+  host.send({ do: 'select', ids });
+  const item = referenceItem(root, host.selectedIds);
+  assert.ok(item && item !== '-' && 'cmd' in item, 'the Reference item is offered on the mix');
+  host.send(item.cmd);
+  for (const id of ids) assert.equal(isReference(findTopic(root, id)!), true, `${id} is Reference`);
+  const badges = badgeMap(root);
+  for (const id of ids) assert.equal(badges.get(id), 'ref', `${id} shows the Ref mark`);
+  assert.deepEqual(host.selectedIds, ids, 'the selection stays');
+  const again = referenceItem(root, host.selectedIds);
+  assert.ok(again && again !== '-' && 'cmd' in again, 'and the item is still offered');
+  assert.equal(again.checked, true);
+  host.send(again.cmd);
+  for (const id of ids) assert.equal(isReference(findTopic(root, id)!), false, `${id} is a task again`);
+}

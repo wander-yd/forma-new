@@ -39,6 +39,8 @@ export interface BoxInfo {
   compact: boolean;
   showDone: boolean;
   doneOpen: string[];
+  /** The cards whose tasks are folded by hand (the ▸/▾ at a card's top right): their ids. None: every card shows its tasks. */
+  foldedCards: string[];
 }
 
 const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
@@ -52,7 +54,7 @@ export function boxInfo(t: RawTopic): BoxInfo | null {
   const v = t[SPRINT_BOX_KEY] as Record<string, unknown>;
   if (typeof v.sprint !== 'string' || v.sprint === '') return null;
   return { sprint: v.sprint, width: size(v.width, 1, clampBoxWidth), height: size(v.height, BOX_MIN_HEIGHT, clampBoxHeight), lanes: v.lanes === true, open: v.open === true,
-    hidden: strings(v.hidden), compact: v.compact === true, showDone: v.showDone === true, doneOpen: strings(v.doneOpen) };
+    hidden: strings(v.hidden), compact: v.compact === true, showDone: v.showDone === true, doneOpen: strings(v.doneOpen), foldedCards: strings(v.foldedCards) };
 }
 
 export interface SprintBox { topic: RawTopic; sprint: Sprint; info: BoxInfo }
@@ -130,7 +132,7 @@ export function boxDisplay(info: BoxInfo): Display {
 }
 
 /** The choices of Display a Sprint box takes. */
-export type BoxDisplayChange = Partial<Pick<Display, 'hidden' | 'compact' | 'showDone' | 'doneOpen'>>;
+export type BoxDisplayChange = Partial<Pick<Display, 'hidden' | 'compact' | 'showDone' | 'doneOpen'>> & { foldedCards?: string[] };
 
 /**
  * Writes the Display choices [change] on box [t]. Only what differs from the default is stored (a box on the defaults has no
@@ -139,15 +141,16 @@ export type BoxDisplayChange = Partial<Pick<Display, 'hidden' | 'compact' | 'sho
 export function setBoxDisplay(t: RawTopic, change: BoxDisplayChange): boolean {
   const info = boxInfo(t);
   if (!info) return false;
-  const next = { hidden: info.hidden, compact: info.compact, showDone: info.showDone, doneOpen: info.doneOpen, ...change };
+  const next = { hidden: info.hidden, compact: info.compact, showDone: info.showDone, doneOpen: info.doneOpen, foldedCards: info.foldedCards, ...change };
   const before = JSON.stringify(t[SPRINT_BOX_KEY]);
   const out: Record<string, unknown> = { ...(t[SPRINT_BOX_KEY] as Record<string, unknown>) };
-  for (const k of ['hidden', 'compact', 'showDone', 'doneOpen']) delete out[k];
+  for (const k of ['hidden', 'compact', 'showDone', 'doneOpen', 'foldedCards']) delete out[k];
   // The order of the keys is the file's: sprint first, the choices after what was there.
   if (next.hidden.length) out.hidden = [...next.hidden];
   if (next.compact) out.compact = true;
   if (next.showDone) out.showDone = true;
   if (next.doneOpen.length) out.doneOpen = [...next.doneOpen];
+  if (next.foldedCards.length) out.foldedCards = [...next.foldedCards];
   t[SPRINT_BOX_KEY] = out;
   return JSON.stringify(out) !== before;
 }
