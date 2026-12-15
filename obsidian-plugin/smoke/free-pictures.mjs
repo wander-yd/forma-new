@@ -514,6 +514,17 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(() => map.undo()); await m(() => map.undo()); await settle();
     same(await m(([i]) => map.noteSource(i), [note]), '![[pic.png|200x100]]', 'two undos: the note as it was');
     same((await m(() => map.freePictures())).length, 2, '…and no extra free picture');
+    // Turn into one node on a note that is only a picture shows the picture (not the raw ![[…]] line), where it was drawn.
+    const [lone] = await m(() => map.addNotes([{ text: '![[pic.png|200x100]]', x: 640, y: 700 }]));
+    await settle();
+    const loneDrawn = await imgRect(lone);
+    ok((await menu(lone)).includes('Turn into one node'), 'a note that is only a picture offers Turn into one node');
+    await m(() => map.pick(['Turn into one node'])); await settle();
+    const loneFree = (await m(() => map.freePictures())).find((f) => f.id === lone);
+    ok(!!loneFree && loneFree.image, 'Turn into one node: the picture is drawn, not its line of text');
+    near(ok, loneFree.rect.x, loneDrawn.x, '…it did not move (x)', 1); near(ok, loneFree.rect.y, loneDrawn.y, '…(y)', 1);
+    await m(() => map.undo()); await settle();
+    same(await m(([i]) => map.noteSource(i), [lone]), '![[pic.png|200x100]]', 'one undo: the note as it was');
     // A note with words is not offered it.
     ok(!(await menu(words)).includes('Take out of note box'), 'a note with other text is not offered Take out of note box');
     await m(() => map.closeMenu());

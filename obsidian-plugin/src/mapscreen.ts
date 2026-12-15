@@ -719,6 +719,8 @@ export class MapScreen {
       case 'note': {
         const a = NOTE_ACTIONS.find((x) => x.key === c.key);
         if (!a || !this.host.doc) break;
+        // A note that is only a picture turned into one node is a picture Node, drawn where it was (a plain Node would show the raw ![[…]] line).
+        if (a.key === 'topic' && this.notePictures.takeOut(c.id)) break;
         // A board folded back into a note keeps its top-left corner, as the note did when it became the board (6b).
         const board = a.key === 'note' ? this.boxes.find((b) => b.id === c.id && b.panel && b.floating) : undefined;
         const corner = board ? { x: board.x, y: board.y } : null;
