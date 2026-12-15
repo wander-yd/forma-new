@@ -141,7 +141,7 @@ assert.deepEqual(item(onNote, 'All Floating Nodes'), { do: 'select', ids: ['note
 // With the root among several selected, the menu is the root's (no Cut, Duplicate, Delete or Fold).
 assert.deepEqual(shape(topicMenu(root, boxes, ['a', 'root'], box('a'))).filter((x) => typeof x === 'string'),
   ['Copy', 'Paste', '-', 'Tags…', '-', '-', 'Back to note', 'Copy as outline', 'Copy link'], 'root in the selection (Status, for the parent a)');
-assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'paste' }, { do: 'paste-separate' }], 'empty space');
+assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'paste' }, { do: 'paste-separate' }, false, { do: 'recentre' }], 'empty space');
 
 // The phone's ⋮ menu.
 const t = (id: string) => findTopic(root, id)!;

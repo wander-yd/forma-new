@@ -1049,8 +1049,14 @@ const map = {
   linkWords: (id: string): string[] => [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].map((x) => x.textContent ?? ''),
   /** Closes the file as Obsidian does when the tab shows another one. */
   async unload(): Promise<void> { await view.onUnloadFile(); },
-  /** Opens the map again from its saved file with nothing measured yet, as opening it does; the time it took (ms). */
+  /**
+   * Opens the map again from its saved file with nothing measured yet, as opening it does; the time it took (ms). A first
+   * open: the position kept from earlier moves is forgotten, so the map is fitted (reopening where it was left is
+   * checked on its own, smoke/viewport.mjs).
+   */
   async timeOpen(): Promise<number> {
+    window.localStorage.removeItem('forma-last-views');
+    (sc.seenPath as unknown) = null;
     vault.files.set('Map.forma', writeMap(host.doc!, 'forma'));
     (sc.notes as { reset(): void }).reset();
     (sc.viewport as Viewport).unfit();

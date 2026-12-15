@@ -48,6 +48,8 @@ export class XmindView extends FileView {
         this.registerEvent(ref);
         return () => this.app.workspace.offref(ref);
       },
+      // Where each file was last seen: kept on this device, not in the file.
+      memory: { get: (k) => window.localStorage.getItem(k), set: (k, v) => { window.localStorage.setItem(k, v); } },
       // Back to this tab: the file may have synced in meanwhile (an Android phone may send no change event for it).
       onFront: (f) => {
         const ref = this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) f(); });
@@ -102,6 +104,7 @@ export class XmindView extends FileView {
   moveTo(): void { this.screen.moveTo(); }
   openTags(): void { this.screen.openTags(); }
   searchSpace(): void { this.screen.searchSpace(); }
+  recentre(): void { this.screen.recentre(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
   noteSizeReport(): string { return this.screen.noteSizeReport(); }
   branchItems(): BranchItem[] | null { return this.screen.branchItems(); }

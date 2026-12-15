@@ -60,7 +60,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     const before = await m(() => map.rect('Central'));
     // ---- New Sprint here: the box's top-left corner is where the right-click was
     const menu = await rightClick(page, m, 420, 430);
-    same(titles(menu), ['New Sprint here…', 'Paste', 'Paste as separate notes'], 'empty space of the master map: New Sprint here (no Sprint without a box yet)');
+    same(titles(menu), ['New Sprint here…', 'Paste', 'Paste as separate notes', 'Recentre'], 'empty space of the master map: New Sprint here (no Sprint without a box yet)');
     await m(() => map.pick(['New Sprint here…']));
     same(await m(() => map.fillSprint({ Goal: 'Gym started' })), { open: false, message: '' }, 'the New Sprint window makes it');
     await settle(page);
@@ -198,7 +198,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await box().count(), 0, 'Delete takes the box away');
     same((await m(() => map.sprints())).length, 1, 'the Sprint stays');
     same(await m(() => map.pins()), ['A1'], 'and so does its pin');
-    same(titles(await rightClick(page, m, 300, 470)), ['New Sprint here…', ['Show Sprint', ['Sprint 1']], 'Paste', 'Paste as separate notes'], 'Show Sprint lists the Sprint with no box');
+    same(titles(await rightClick(page, m, 300, 470)), ['New Sprint here…', ['Show Sprint', ['Sprint 1']], 'Paste', 'Paste as separate notes', 'Recentre'], 'Show Sprint lists the Sprint with no box');
     await m(() => map.pick(['Show Sprint', 'Sprint 1']));
     await settle(page);
     const back = await box().boundingBox();
@@ -430,7 +430,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await old.locator('.fs-copy').click();
     same((await m(() => map.clipboard())).split('\n').slice(0, 2), [`Sprint 1 · ${await old.locator('.fs-range').textContent()}`, 'Done 0 of 2'], 'Copy on the folded card');
     // Every Sprint has a box: Show Sprint has nothing to offer.
-    same(titles(await rightClick(page, m, 1500, 700)), ['New Sprint here…', 'Paste', 'Paste as separate notes'], 'both Sprints have a box: Show Sprint has nothing to put back');
+    same(titles(await rightClick(page, m, 1500, 700)), ['New Sprint here…', 'Paste', 'Paste as separate notes', 'Recentre'], 'both Sprints have a box: Show Sprint has nothing to put back');
     await m(() => map.closeMenu());
     // ▸ opens it: the record is drawn, the corner stays, one undo step
     await old.locator('.fsb-fold').click();
@@ -960,7 +960,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await m(() => map.render());
     await settle(page);
     same(await box().count(), 0, 'another map draws no box');
-    same(titles(await rightClick(page, m, 1100, 60)), ['Paste', 'Paste as separate notes'], 'and offers no Sprint items');
+    same(titles(await rightClick(page, m, 1100, 60)), ['Paste', 'Paste as separate notes', 'Recentre'], 'and offers no Sprint items');
   });
 
   // ---- M5: on a phone the box is one list: the cards by status, a tick on each, no planning (real touch, 411 x 917)

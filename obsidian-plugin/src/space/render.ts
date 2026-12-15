@@ -22,7 +22,7 @@ import { font, spanFont } from './font';
 import type { Editing } from './editing';
 import type { Measuring } from './measure';
 import type { CornerPins } from './pins';
-import type { Viewport } from './viewport';
+import type { Pan, Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 import { hlFill } from '../note/syntax/highlight';
 import type { Pictures } from '../note/html';
@@ -67,6 +67,8 @@ export interface RenderSurface {
   world: () => SVGGElement;
   /** The view's rectangle on screen, to fit a file into. */
   viewRect: () => { width: number; height: number };
+  /** Where this file was last seen on this device (space/viewmemory.ts), or null: the first draw then fits. */
+  remembered: () => Pan | null;
   mobile: () => boolean;
   /** How many places link to each Node and note box (note/backlinks.ts). */
   linkCounts: () => ReadonlyMap<string, number>;
@@ -100,7 +102,7 @@ export class MapRender {
     return layoutTree(root, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
   }
 
-  /** The first draw of a file with a usable size shows the whole map (never above 150%). */
+  /** The first draw of a file with a usable size shows where it was last seen, else the whole map (never above 150%). */
   private fit(): void {
     if (this.boxes.length === 0) return;
     const r = this.s.viewRect();
@@ -108,7 +110,7 @@ export class MapRender {
     const minY = Math.min(...this.boxes.map((b) => b.y));
     const maxX = Math.max(...this.boxes.map((b) => b.x + b.w));
     const maxY = Math.max(...this.boxes.map((b) => b.y + b.h));
-    this.s.viewport.fit({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, { w: r.width, h: r.height });
+    this.s.viewport.open({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, { w: r.width, h: r.height }, this.s.remembered());
   }
 
   /** Lays the map out and draws it. The view calls this with a document open and the map (not a tab) on screen. */
