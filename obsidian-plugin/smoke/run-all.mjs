@@ -1,7 +1,7 @@
 // Runs the smoke tests side by side (they mostly wait, so this is far faster than one after the other):
-// the Daywheel test, the web version's test and the map test in MAP_SHARDS slices (SHARD=<i>/<n>, see map.mjs). The map test's waits run on a page clock, so a
+// the Daywheel test and the map test in MAP_SHARDS slices (SHARD=<i>/<n>, see map.mjs). The map test's waits run on a page clock, so a
 // slice takes seconds; the slices share a few CPU cores in CI, so more of them stop helping.
-// The timed parts (speed limits) run after the slices, alone.
+// The timed parts (speed limits) and the web version's test run after the slices, alone.
 // Each one's output is printed whole when it finishes. The exit code is non-zero if any failed, or if the slices did not run every part between them.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -10,11 +10,12 @@ const MAP_SHARDS = 4;
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const jobs = [
   ['daywheel', 'smoke.mjs', {}],
-  ['web', 'web.mjs', {}], // the web version (web/, docs/design/web-shell.md): its own page, opened over the browser's private folder
   ...Array.from({ length: MAP_SHARDS }, (_, i) => [`map ${i + 1}/${MAP_SHARDS}`, 'map.mjs', { SHARD: `${i + 1}/${MAP_SHARDS}`, SMOKE_PERF: 'skip' }]),
 ];
 // the parts that time the page run alone afterwards: beside the slices a busy CPU made a redraw look slow
 const timedJob = ['map (timed parts)', 'map.mjs', { SMOKE_PERF: 'only' }];
+// the web version's test (web/, docs/design/web-shell.md) has real waits and a reload, so it also runs alone, after the slices
+const webJob = ['web', 'web.mjs', { DEBUG: 'pw:browser' }]; // TEMPORARY: browser log, to find why the browser closed in CI
 const start = Date.now();
 const run = ([name, file, env]) => new Promise((done) => {
   let out = '';
@@ -28,6 +29,7 @@ const run = ([name, file, env]) => new Promise((done) => {
 });
 const results = await Promise.all(jobs.map(run));
 results.push(await run(timedJob));
+results.push(await run(webJob));
 let good = results.every((r) => r.ok);
 
 // every map part must have run in exactly one slice

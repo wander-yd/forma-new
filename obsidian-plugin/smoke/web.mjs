@@ -43,12 +43,18 @@ const until = async (page, f, arg, what, ms = 8000) => { try { await page.waitFo
 async function open(mobile) {
   const page = await browser.newPage(mobile ? phoneOptions() : { viewport: { width: 1200, height: 800 } });
   page.on('pageerror', (e) => fails.push(`${mobile ? 'phone' : 'desktop'} page error: ${e}`));
+  page.on('crash', () => fails.push(`${mobile ? 'phone' : 'desktop'} page crashed`));
   await page.goto(url);
   await page.waitForFunction(() => 'web' in window);
   await page.evaluate(() => web.clear());
   return page;
 }
+/** Waits until a title is being typed (a text box or editor with the focus inside the map), so typing is not lost to a slow machine. */
+const editorOpen = async (page) => { await until(page, () => { const a = document.activeElement; return !!a && !!a.closest('.fw-screen') && /^(INPUT|TEXTAREA)$/.test(a.tagName) || a?.isContentEditable; }, null, 'a title is being typed'); await wait(100); };
 const treeOf = (page, path) => page.evaluate(async (p) => { const b = await web.get(p); return b ? web.tree(b) : null; }, path);
+let stepNo = 0;
+/** Prints where the run is (so a crash in CI shows after which step). */
+const step = (what) => console.log(`  step ${++stepNo}: ${what}`);
 const part = async (name, run) => {
   const t0 = Date.now();
   try { await run(); } catch (e) { fails.push(`${name} stopped: ${e.message.split('\n')[0]}`); }
@@ -75,7 +81,7 @@ await part('web desktop', async () => {
   await page.mouse.click(p.x, p.y);
   await wait(450);
   await page.keyboard.press('Tab');
-  await wait(450);
+  await editorOpen(page);
   await page.keyboard.type('Child');
   await page.keyboard.press('Enter');
   await until(page, async () => { const b = await web.get('Home.forma'); return b && web.tree(b).includes('Child'); }, null, 'desktop: a Node typed on the map reaches the file');
@@ -95,9 +101,12 @@ await part('web desktop', async () => {
   await until(page, () => !document.querySelector('.fw-menu'), null, 'desktop: Esc closes the menu and its sub menus');
 
   // ---- a reload: the folder and the file are remembered ----
+  step('reload');
   await page.reload();
   await page.waitForFunction(() => 'web' in window);
+  step('start after reload');
   await page.evaluate(() => web.start(false));
+  step('started');
   await until(page, () => web.drawn().includes('Child'), null, 'desktop: after a reload the same space is open again, with the edit');
 
   // ---- Syncthing's conflict copy of the open file: merged, and removed ----
@@ -125,7 +134,7 @@ await part('web desktop', async () => {
 
   // ---- words still being typed in a note box are saved when the page goes to the background (a phone switching apps) ----
   await page.mouse.dblclick(1050, 650); // a new note box on blank space
-  await wait(450);
+  await editorOpen(page);
   await page.keyboard.type('Unsent words');
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   await until(page, async () => { const b = await web.get('Home.forma'); return b && web.notes(b).some((n) => n.includes('Unsent words')); }, null, 'desktop: words being typed in a note box reach the file when the page is hidden');
@@ -153,7 +162,7 @@ await part('web desktop', async () => {
   await page.mouse.click(p.x, p.y);
   await wait(450);
   await page.keyboard.press('Tab');
-  await wait(450);
+  await editorOpen(page);
   await page.keyboard.type('x');
   await page.keyboard.press('Enter');
   await wait(450);

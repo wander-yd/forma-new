@@ -44,7 +44,8 @@ jobs:
         uses: actions/configure-pages@v5
         continue-on-error: true
       - if: steps.pages.outcome == 'failure'
-        run: echo "::warning::GitHub Pages is not switched on for this repository. Set Settings > Pages > Source: GitHub Actions, then run this workflow again."
+        run: |
+          echo "::warning::GitHub Pages is not switched on for this repository. In Settings > Pages set Source to GitHub Actions, then run this workflow again."
       - if: steps.pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
