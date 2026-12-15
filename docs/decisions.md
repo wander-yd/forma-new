@@ -139,5 +139,5 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 ## Default lane style and subtask indent
 
-- 2026-12-15 (owner): a new Kanban board starts with the Top bar lane style. A board saved earlier keeps the style it has (no style field reads as Left column). Subtasks sit indented under their card's title to show the level, in boards and Sprint boxes (the same card code).
-- Deviations (2026-12-15): (1) The Sprint box has no Top bar style, only "Rows by area" (a left name column, off by default), so "Top bar as default for Sprint" was not done: a new lane style there is a feature of its own. Chose to leave the Sprint box as it is and ask. (2) Indent is a fixed 14 px in CSS, with no setting.
+- 2026-12-15 (owner): a new Kanban board starts with the Top bar lane style. A board saved earlier keeps the style it has (no style field reads as Left column). Subtasks sit indented under their card's title to show the level, in boards and Sprint boxes (the same card code). Open: the same default for the Sprint box (see Deviations).
+- Deviations (2026-12-15): (1) The Sprint box has no Top bar style, only "Rows by area" (a left name column, off by default), so "Top bar as default for Sprint" was not done and is still open (owner to say if he wants a Top bar style there): a new lane style there is a feature of its own. Chose to leave the Sprint box as it is and ask. (2) Indent is a fixed 14 px in CSS, with no setting.

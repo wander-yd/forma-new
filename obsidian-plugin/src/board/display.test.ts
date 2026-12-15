@@ -246,6 +246,7 @@ const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): R
   closeBoard(old);
   openBoard(old);
   assert.deepEqual([displayOf(old).open, displayOf(old).grouping], [true, 'auto'], 'a saved Auto board stays Auto after a close and reopen');
+  assert.equal(displayOf(old).style, 'left', 'and stays Left column, not a new board with Top bar');
   // So does a new board that was switched to Auto.
   const picked = leaf('picked');
   openBoard(picked);
