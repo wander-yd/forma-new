@@ -6,7 +6,8 @@ import { canTakeOut } from './attach/intonote';
 import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
 import { displayOf } from './board/display';
 import { parentOf } from './edit';
-import { PRIORITIES, priorityOf } from './board/priority';
+import { PRIORITIES, priorityOf, setPriority, type Priority } from './board/priority';
+import { addTag } from './tags';
 import type { Command, MenuEntry } from './viewhost';
 import type { MenuItem } from './core/platform';
 import { isSprintBox } from './sprintboxkey';
@@ -119,6 +120,16 @@ const tableTitle = (t: RawTopic): boolean => {
  */
 export function takesTags(_root: RawTopic, t: RawTopic | null): t is RawTopic {
   return !!t && !isSprintBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+}
+
+/** What was picked from "@waiting" and "!1" while text was typed (src/tokenpick.ts). */
+export interface Picked { tags: string[]; priority: Priority | undefined }
+
+/** Gives [t] the tags and the priority [picked] when it takes them (a note box takes no priority). The caller wraps it in one change. */
+export function applyPicked(root: RawTopic, t: RawTopic, picked: Picked | undefined): void {
+  if (!picked) return;
+  if (takesTags(root, t)) for (const name of picked.tags) addTag(t, name);
+  if (picked.priority !== undefined && takesPriority(root, t)) setPriority(t, picked.priority);
 }
 
 /** Tags… for the selected topics [ids] that can have tags (design 2026-12-15, tags T2): opens the tag box. */

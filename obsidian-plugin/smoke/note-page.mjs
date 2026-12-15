@@ -319,6 +319,44 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     void C;
   });
 
+  // "@word" typed in the phone's note page (docs/design/typing-tags-priority.md, I3): the list above the keyboard, 44 px rows,
+  // a tap picks, the note box gets the tag when the page closes; no priority for a note.
+  await part('typed tags in the note page (phone)', async () => {
+    const { page, m, at } = await open(true);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(page); };
+    const pt = (sel, n = 0, text) => m(([s, i, t]) => map.pagePoint(s, i, t), [sel, n, text]);
+    const rows = () => m(() => [...document.querySelectorAll('.forma-inline-list .forma-inline-row')].map((r) => ({ row: r.dataset.row, h: Math.round(r.getBoundingClientRect().height) })));
+    const [A] = await m(() => map.addNotes([{ text: 'Alpha\nthe first note', x: 0, y: 1000, width: 230 }]));
+    await m(() => map.look(-10, 950, 0.7));
+    await settle(page);
+    await tap(await at('note:Alpha'));
+    await tap(await at('note:Alpha'));
+    ok((await m(() => map.notePage())) !== null, 'the page is open');
+    const before = await m(([i]) => map.noteTextOf(i), [A]);
+    await tap(await pt('.fn-p', 0, 'Alpha'));
+    ok(await m(() => map.noteEditorOpen()), 'a tap on the text opens the editor in the page');
+    await page.keyboard.type(' @Fam');
+    const r = await rows();
+    same(r.map((x) => x.row), ['new:Fam'], 'typing @Fam lists the new tag');
+    ok(r.every((x) => x.h >= 44), `the rows are at least 44 px tall (${r.map((x) => x.h)})`);
+    const box = await m(() => { const l = document.querySelector('.forma-inline-list').getBoundingClientRect(); return { top: l.top, bottom: l.bottom, left: l.left, right: l.right, vw: innerWidth, vh: innerHeight }; });
+    ok(box.top >= 0 && box.left >= 0 && box.right <= box.vw && box.bottom <= box.vh, `the list is on screen (${JSON.stringify(box)})`);
+    const row = await m(() => { const x = document.querySelector('.forma-inline-list .forma-inline-row').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
+    await tap(row);
+    same(await m(() => map.editing()), before, 'a tap picks: the word leaves the text');
+    ok(await m(() => map.noteEditorOpen()), '…and the editor keeps the focus');
+    same(await m(() => [...document.querySelectorAll('[data-note-page] .forma-picks .fm-tag')].map((c) => c.textContent)), ['Fam'], 'a chip under the text shows it is kept');
+    await page.keyboard.type(' !1');
+    same(await rows(), [], 'a note takes no priority: !1 opens no list');
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
+    await tap(await pt('.fn-page-done', 0));
+    same(await m(() => map.labels('note:Alpha')), ['Fam'], '✓: the note box has the tag');
+    same(await m(([i]) => map.noteTextOf(i), [A]), before, '…and the text is as it was');
+    await m(() => map.clickButton('Undo (Ctrl+Z)')); await settle(page);
+    same(await m(() => map.labels('note:Alpha')), [], 'one undo takes the tag back');
+    await page.close();
+  });
+
   // P3 (docs/design/phone-notes.md sections 3 to 5): the touch tools in the page. A picture's 44 px dot resizes it, a
   // long press lifts it to another line, a long press on a table cell opens its menu with the colours, no column
   // drag on a phone, and 🔗 opens a full-screen list of places.

@@ -20,6 +20,9 @@ import { barRoom } from '../planner/keyboard';
 import { PictureViewer } from '../ui/pictureview';
 import { pickFiles } from '../ui/pick-files';
 import { NoteEditor } from '../note/editor';
+import { pickChips } from '../note/pickchips';
+import type { NoteTokenSurface } from '../note/pm/tokens';
+import type { Picked } from '../viewmenu';
 import { FormatBar } from '../note/format-bar';
 import { inCell, insertTable } from '../note/pm/table-tools';
 import type { Backlink } from '../note/backlinks';
@@ -69,9 +72,17 @@ export interface NotePageHost {
    * What was typed in note [id] (it opened with [initial]): the view writes it as one undo step. [save] false: the
    * typing was dropped. An empty note goes away, as on the desktop.
    */
-  typed(id: string, text: string, initial: string, save: boolean): void;
+  typed(id: string, text: string, initial: string, save: boolean, picked?: Picked): void;
+  /** What "@waiting" typed in note [id]'s page can do (the note's tags to offer); undefined when it takes none. */
+  tokens?(id: string): Pick<NoteTokenSurface, 'can' | 'rows' | 'others' | 'has'> | undefined;
   /** The sheet's size changed, or it opened or closed: the map above may need to move. */
   layoutChanged(): void;
+}
+
+/** What was picked from "@tag" typed in [editor] (none when nothing was). */
+function picksOf(editor: NoteEditor): Picked | undefined {
+  const p = editor.tokens;
+  return p?.any ? { tags: [...p.picks.tags], priority: p.picks.priority } : undefined;
 }
 
 const STYLE_ID = 'forma-note-page-styles';
@@ -401,7 +412,11 @@ export class NotePage {
     const b0 = this.body.getBoundingClientRect();
     const spot = at ? { x: at.clientX - b0.left, y: at.clientY - b0.top } : null;
     const scroll = this.body.scrollTop;
-    const editor = new NoteEditor(doc, initial, {
+    // "@waiting" typed in the page tags the whole note; what was picked shows as chips under the text.
+    const chips = pickChips(doc);
+    const source = this.host.tokens?.(id);
+    const editor: NoteEditor = new NoteEditor(doc, initial, {
+      tokens: source ? { ...source, parent: sheet, above: true, changed: () => chips.set(editor.tokens!.picks) } : undefined,
       changed: () => undefined, // nothing on the map follows the typing: the page covers it
       moved: () => this.typer?.bar.update(),
       openLink: (href) => { this.stopTyping(true); this.host.openLink(href, id); }, // Ctrl+click (a real keyboard)
@@ -436,7 +451,7 @@ export class NotePage {
     // The editor sits in a holder that scrolls with the text, so the link box lines up with the caret.
     const holder = doc.createElement('div');
     holder.className = 'fn-page-typer';
-    holder.appendChild(editor.dom);
+    holder.append(editor.dom, chips.el);
     this.body.replaceChildren(holder);
     sheet.insertBefore(bar.dom, sheet.querySelector('.fn-page-nav'));
     // The table menu (▦, or a long press in a cell) opens over the page.
@@ -489,6 +504,7 @@ export class NotePage {
     if (!t || !this.sheet) return;
     this.typer = null;
     const text = t.editor.text;
+    const picked = picksOf(t.editor);
     const doc = this.sheet.ownerDocument;
     const hadFocus = t.editor.dom.contains(doc.activeElement);
     t.off();
@@ -501,7 +517,7 @@ export class NotePage {
     if (hadFocus || doc.activeElement === doc.body) this.host.contentEl.focus({ preventScroll: true });
     this.host.typing(id ?? '', null, null);
     // The view writes the text and redraws once, with it (may empty the note away, which closes the page).
-    if (id !== null) this.host.typed(id, text, t.initial, save);
+    if (id !== null) this.host.typed(id, text, t.initial, save, picked);
     if (!this.sheet) return;
     this.sync();
     this.host.layoutChanged();
@@ -512,10 +528,11 @@ export class NotePage {
     const t = this.typer, id = this.noteId;
     if (!t || id === null) return;
     const text = t.editor.text;
-    if (text === t.initial || text.trim() === '') return;
+    const picked = picksOf(t.editor);
+    if ((text === t.initial && !picked) || text.trim() === '') return;
     const before = t.initial;
     t.initial = text; // ✓ later writes only what changes after this
-    this.host.typed(id, text, before, true);
+    this.host.typed(id, text, before, true, picked);
   }
 
   private button(doc: Document, text: string, label: string, run: () => void): HTMLButtonElement {

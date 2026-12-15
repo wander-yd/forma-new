@@ -22,9 +22,9 @@ import { RawTopic, findTopic } from '../xmind';
 import type { ViewHost } from '../viewhost';
 import { font } from './font';
 import { TAG } from '../tagrow';
-import { tagsOf } from '../tags';
+import { addTag, tagsOf } from '../tags';
 import { tagRows } from '../tagpick';
-import { takesPriority, takesTags } from '../viewmenu';
+import { type Picked, takesPriority, takesTags } from '../viewmenu';
 import type { Priority } from '../board/priority';
 import { TitleTokens } from './titletokens';
 import type { RevealReason, Viewport } from './viewport';
@@ -308,26 +308,27 @@ export class Editing {
    * [save] false drops the typing (and a new note with it). The note editor on the map ends here, and so does the
    * phone's note page.
    */
-  typed(id: string, text: string, initial: string, save: boolean, corner: { x: number; y: number } | null): void {
+  typed(id: string, text: string, initial: string, save: boolean, corner: { x: number; y: number } | null, picked?: Picked): void {
     const host = this.view.host;
     const pending = this.pendingNote?.id === id ? this.pendingNote : null;
     if (pending && host.doc) {
       if (!save || text.trim() === '' || !corner) this.discardPendingNote();
-      else this.commitPendingNote(pending, text, corner);
+      else this.commitPendingNote(pending, text, corner, picked);
     } else if (save && text.trim() === '' && host.doc) {
       const root = host.doc.sheets[0].rootTopic;
       host.change(() => deleteTopics(root, [id]), false, true);
-    } else if (save && text !== initial) host.setNoteBody(id, text);
+    } else if (save && (text !== initial || picked)) host.setNoteBody(id, text, picked);
     else this.view.render();
   }
 
   /** The first text of a note made by a double tap: one undo step back to before the note existed. */
-  private commitPendingNote(pending: { id: string; before: string; selected: string | null }, text: string, corner: { x: number; y: number }): void {
+  private commitPendingNote(pending: { id: string; before: string; selected: string | null }, text: string, corner: { x: number; y: number }, picked?: Picked): void {
     this.pendingNote = null;
     const root = this.view.host.doc!.sheets[0].rootTopic;
     const t = findTopic(root, pending.id);
     if (!t) { this.view.render(); return; }
     setNoteText(t, text);
+    if (picked) for (const name of picked.tags) addTag(t, name); // a note box takes tags, no priority
     const b = this.view.layout(root).find((x) => x.id === pending.id);
     if (b) t.position = centreFor(b, corner);
     this.view.host.commitNewNote(pending);
@@ -540,9 +541,29 @@ export class Editing {
     const host = this.view.host, container = this.view.container, viewport = this.view.viewport;
     const doc = container.ownerDocument;
     let done = false;
+    // "@waiting" typed in the note tags the whole note box (docs/design/typing-tags-priority.md, I3); no priority there.
+    const root = host.doc?.sheets[0].rootTopic, topic = root ? findTopic(root, box.id) : null;
+    const tokens = root && topic && takesTags(root, topic) ? {
+      parent: container,
+      can: { tag: true, priority: false },
+      rows: (query: string, others: string[]) => tagRows(root, [topic], others, query),
+      others: () => this.view.otherTags(),
+      has: (name: string) => tagsOf(topic).some((x) => x.toLowerCase() === name.toLowerCase()),
+      changed: () => { showPicks(); this.view.render(); },
+      above: this.view.mobile(),
+    } : undefined;
+    // What was picked shows at once, as the chips at the note's foot, and is written with the text when it closes.
+    const showPicks = (): void => {
+      const p = editor.tokens?.picks;
+      if (this.editingPreview?.id !== box.id) return;
+      if (p && p.tags.length > 0) this.editingPreview.tags = [...tagsOf(topic!), ...p.tags];
+      else delete this.editingPreview.tags;
+    };
     const editor = new NoteEditor(doc, initial, {
+      tokens,
       changed: (text, moveCaret) => {
         if (this.editingPreview?.id !== box.id) return;
+        showPicks();
         this.editingPreview.text = text;
         this.view.render(); // ends with the view's applyTransform, which calls place
         // A size drag does not move the caret: the view stays where the user put it (R2).
@@ -569,6 +590,7 @@ export class Editing {
       const inset = this.view.topInset();
       editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc, inset);
       editor.selectionBar.place(container, inset);
+      editor.tokens?.place();
       // The note's own size and font, scaled to the zoom: the same layout as the note drawn on the map.
       Object.assign(wrap.style, {
         left: `${viewport.tx + (b.x + NOTE.padX) * sc}px`,
@@ -589,6 +611,7 @@ export class Editing {
       done = true;
       this.view.cancelReveal();
       const text = editor.text;
+      const picked = editor.tokens?.any ? { tags: [...editor.tokens.picks.tags], priority: editor.tokens.picks.priority } : undefined;
       if (host.finishEditing === finish) host.finishEditing = null; // a card editor may own it by now
       this.editingInput = null;
       this.editorNewline = null;
@@ -601,7 +624,7 @@ export class Editing {
       // Give the keys back to the map; not when the focus went somewhere else on purpose.
       if (hadFocus || doc.activeElement === doc.body) container.focus({ preventScroll: true });
       this.view.updateChrome();
-      this.typed(box.id, text, initial, save, { x: box.x, y: box.y });
+      this.typed(box.id, text, initial, save, { x: box.x, y: box.y }, picked);
     };
     host.finishEditing = finish;
     this.editingInput = wrap;

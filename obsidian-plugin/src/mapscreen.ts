@@ -73,6 +73,7 @@ import { MapCapture, capture, uncapture } from './capture';
 import { openSearch } from './mapview/searchbox';
 import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
+import { tagsOf } from './tags';
 import { takesTags } from './viewmenu';
 import { entriesIn } from './search/entries';
 import { drawNote, noteMeasurer } from './mapview/notebox';
@@ -255,7 +256,7 @@ export class MapScreen {
     svg: () => this.svg,
     mobile: () => this.shell.platform.isPhone,
     typeInPage: (id) => this.typeInNotePage(id),
-    otherTags: () => this.linkFiles.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags))),
+    otherTags: () => this.otherTags(),
     boxes: () => this.boxes,
     layout: (root) => this.mapLayout(root),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
@@ -282,6 +283,8 @@ export class MapScreen {
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
     pastePictures: files => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    otherTags: () => this.otherTags(),
+    above: this.shell.platform.isPhone,
   };
 
   private readonly localBoards = new LocalBoards(this.host, {
@@ -1482,6 +1485,11 @@ export class MapScreen {
   }
 
   /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
+  /** The tags of the other Forma files (the list after "@" offers them too). */
+  private otherTags(): Promise<string[]> {
+    return this.linkFiles.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags)));
+  }
+
   private makeNotePage(): NotePage {
     const note = (id: string): Box | undefined => this.boxes.find((b) => b.id === id && b.noteLines);
     const editing = (): Editing => this.editing;
@@ -1524,9 +1532,20 @@ export class MapScreen {
         if (editor) this.render(); // no width handle on the note while it is typed in
         else this.updateChrome(); // the redraw comes with the text (typed)
       },
-      typed: (id, text, initial, save) => {
+      typed: (id, text, initial, save, picked) => {
         const box = note(id);
-        this.editing.typed(id, text, initial, save, box ? { x: box.x, y: box.y } : null);
+        this.editing.typed(id, text, initial, save, box ? { x: box.x, y: box.y } : null, picked);
+      },
+      // "@waiting" typed in the page tags the whole note (a note takes tags, no priority).
+      tokens: (id) => {
+        const root = this.host.doc?.sheets[0].rootTopic, t = root ? findTopic(root, id) : null;
+        if (!root || !t || !takesTags(root, t)) return undefined;
+        return {
+          can: { tag: true, priority: false },
+          rows: (query, others) => tagRows(root, [t], others, query),
+          others: () => this.otherTags(),
+          has: (name) => tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()),
+        };
       },
       layoutChanged: () => {
         if (!this.notePage.isOpen && this.sprintReturn) {

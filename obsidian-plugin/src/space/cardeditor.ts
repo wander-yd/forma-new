@@ -6,12 +6,44 @@ import type { ViewHost } from '../viewhost';
 import { NoteEditor, type NoteEditorHost } from '../note/editor';
 import { ensureNoteStyles } from '../note/css';
 import type { Pictures } from '../note/html';
+import { pickChips } from '../note/pickchips';
+import type { NoteTokenSurface } from '../note/pm/tokens';
+import { type Picked, takesPriority, takesTags } from '../viewmenu';
+import { findTopic } from '../xmind';
+import { tagsOf } from '../tags';
+import { tagRows } from '../tagpick';
 
 export interface CardEditorEffects extends Pick<NoteEditorHost, 'openLink' | 'pastePictures' | 'ownFile' | 'links'> {
   container: HTMLElement;
   /** The editor that has the keys now (the map lends them), or none. */
   editor(editor: NoteEditor | null): void;
   pictures: Pictures;
+  /** A phone: the tag list hangs above the caret (the keyboard is under it). */
+  above?: boolean;
+  /** The tags of the other Forma files, for the list after "@". */
+  otherTags?(): Promise<string[]>;
+}
+
+/** What "@waiting" and "!1" typed in the card need from the caller: what the card can take and the tags to offer. */
+export type CardTokens = Pick<NoteTokenSurface, 'can' | 'rows' | 'others' | 'has'>;
+
+/**
+ * What "@waiting" and "!1" typed in the card of Node [id] can do (a card being made has no Node yet: [id] null, which takes both).
+ * Undefined when the card takes neither.
+ */
+export function cardTokens(host: ViewHost, fx: CardEditorEffects, id: string | null): CardTokens | undefined {
+  const root = host.doc?.sheets[0].rootTopic;
+  if (!root) return undefined;
+  const t = id === null ? null : findTopic(root, id);
+  if (id !== null && !t) return undefined;
+  const can = t ? { tag: takesTags(root, t), priority: takesPriority(root, t) } : { tag: true, priority: true };
+  if (!can.tag && !can.priority) return undefined;
+  return {
+    can,
+    rows: (query, others) => tagRows(root, t ? [t] : [], others, query),
+    others: () => fx.otherTags?.() ?? Promise.resolve([]),
+    has: (name) => !!t && tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()),
+  };
 }
 
 export interface CardEditing {
@@ -19,8 +51,13 @@ export interface CardEditing {
   initial: string;
   /** The element it covers, found again whenever the map moves (a redraw replaces it). Null: it waits where it is. */
   anchor(): HTMLElement | null;
-  /** The editor closed with text that differs from [initial] and is not blank (Escape and a click away both keep it). */
-  save(text: string): void;
+  /**
+   * The editor closed with text that differs from [initial] and is not blank (Escape and a click away both keep it).
+   * [picked]: the tags and priority picked from "@word" and "!1" typed in it, when [tokens] were given.
+   */
+  save(text: string, picked?: Picked): void;
+  /** "@waiting" and "!1" typed in the card tag it (design docs/design/typing-tags-priority.md, I3). Not given: nothing is offered. */
+  tokens?: CardTokens;
   /** The editor closed, saved or not, before [save] runs. */
   closed(): void;
 }
@@ -40,6 +77,8 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
     if (closed) return;
     closed = true;
     const text = editor.text;
+    const p = editor.tokens;
+    const picked = p?.any ? { tags: [...p.picks.tags], priority: p.picks.priority } : undefined;
     host.finishEditing = null;
     fx.editor(null);
     stop();
@@ -49,10 +88,12 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
     // Give the keys back to the map; not when the focus went somewhere else on purpose.
     if (focused || doc.activeElement === doc.body) container.focus({ preventScroll: true });
     edit.closed();
-    if (save && text !== edit.initial && text.trim()) edit.save(text);
+    if (save && (text !== edit.initial || picked) && text.trim()) edit.save(text, picked);
   };
   ensureNoteStyles(doc);
+  const chips = pickChips(doc);
   const editor = new NoteEditor(doc, edit.initial, {
+    tokens: edit.tokens ? { ...edit.tokens, parent: container, above: !!fx.above, changed: () => chips.set(editor.tokens!.picks) } : undefined,
     changed: () => {}, openLink: fx.openLink, ownFile: fx.ownFile, links: fx.links, pastePictures: fx.pastePictures,
     left: () => finish(true),
     escape: () => finish(true), // a card keeps what was typed, like a note
@@ -66,11 +107,12 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
       width: anchor.offsetWidth + 'px', minHeight: anchor.offsetHeight + 'px',
       transform: 'scale(' + at.width / anchor.offsetWidth + ')',
     } as Partial<CSSStyleDeclaration>);
+    editor.tokens?.place(); // the tag list stays at the caret when the map moves
   };
   const stop = host.bus.on('moved', put);
   host.finishEditing = finish;
   fx.editor(editor);
-  wrap.appendChild(editor.dom);
+  wrap.append(editor.dom, chips.el);
   container.appendChild(wrap);
   put();
   editor.focus();
