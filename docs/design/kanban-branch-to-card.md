@@ -1,6 +1,6 @@
 # 把导图上的一串 Node 拖到看板卡片上（设计）
 
-**状态（2026-12-15）：设计，等 Andrew 回答 2 个问题。** 没有代码。实现 PR（K1、K2）开工前还要 go。
+**状态（2026-12-15）：已决定。** Andrew 两个问题都选了 A（见下面「已确认的决定」）。没有代码。实现 PR（K1、K2）开工前还要 go。
 
 > 以仓库里这份文件为准。上游：[原位看板](kanban-per-object.md)（Reference 的定义）、[显示选项](kanban-display-options.md)（Subtasks Inside / Cards）、[产品决策](../decisions.md)（2026-12-14 Reference；2026-12-15 卡片停 0.5 秒才变子任务）。代码：`board/level.ts`（`changeLevel`、`cardTakesSubtask`）、`board/objectcards.ts`（`canDropIntoBoard`、`comesIn`、`canNestCard`）、`mapview/localboards.ts`（`dropAt`、`pictureDropAt`、`dropIn`）、`space/nodedrag.ts`。
 
@@ -29,8 +29,9 @@ Andrew（2026-12-15）：“我还是不能把一串 Node 拖进看板，变成�
 3. **Direct tasks 行的卡。** 显示泳道时，Direct 行的卡一旦有子任务就会变成泳道，所以它不接受（同 B2）。这时放下就和现在一样，落在格子里成为新卡。
 4. **一次撤销**（一个 `ViewHost.change`），浮动看板保持左上角不动（`fx.pin`，同 drag-in）。浮动 Node 拖进去后不再浮动，`growSide` 去掉。
 5. **多选几个 Node 一起拖：** 按顺序都成为这张卡的子任务（排在最后）。
-6. **不接受：** 中心 Node、看板自己的 Node 或它上面的 Node、本看板已有的卡（那是卡片拖动）、Sprint 盒子、隐藏的 Node、本身是看板或里面有看板的 Node、文件卡（图片照旧走 F3b）。Note Box 第一版不接受（见 K2）。
-7. **手机：** 手机上看板是列表，不在导图上画，所以没有这种拖法。手机用现有的 Move to…。（规则 13：手机负责记录和查看，大整理在桌面。）
+6. **不接受：** 中心 Node、看板自己的 Node 或它上面的 Node、本看板已有的卡（那是卡片拖动）、Sprint 盒子、隐藏的 Node、下面还有看板的 Node、文件卡（图片照旧走 F3b）。Note Box 第一版不接受（见 K2）。和放进格子一样（`comesIn`）：一个看板拖进来就不再是看板，用这个看板的样子（2026-12-15 的已有决定）。只有 Reference 不同：放进格子不行（格子不画 Reference），放到卡片上可以（卡片有「Reference (n)」）。
+7. **代码要补的检查：** `cardTakesSubtask` 只检查目标卡片，不检查被拖的 Node；`changeLevel` 的 `card` 分支也没有 `cell` 分支做的 `joinBoard` 和去掉泳道标记。K1 要对每个被拖的 Node 先跑 `comesIn`（Reference 放宽），并在 `card` 分支里同样去掉看板和泳道标记，否则会出现卡片里套看板或残留的泳道标记。
+8. **手机：** 手机上看板是列表，不在导图上画，所以没有这种拖法。手机用现有的 Move to…。（规则 13：手机负责记录和查看，大整理在桌面。）
 
 ## 别的应用怎么做（REA）
 
@@ -47,7 +48,14 @@ Andrew（2026-12-15）：“我还是不能把一串 Node 拖进看板，变成�
 2. 卡片自动展开，让新子任务看得见（同 B2）。
 3. Reference 见问题 1、2。
 
-## 要问 Andrew 的 2 个问题
+## 已确认的决定（2026-12-15）
+
+| # | 问题 | Andrew 的选择 |
+|---|---|---|
+| 1 | 拖到卡上时怎么选子任务还是 Reference | **A**：一律变子任务；导图上已标 Reference 的 Node 拖上去还是 Reference；放下后可右键切换。 |
+| 2 | Reference 是移动还是链接 | **A**：移到卡片下（现在 Reference 的意思），导图原位置不再有它。要链接就在卡片 note 里用内部链接。 |
+
+## 当时问 Andrew 的 2 个问题
 
 **问题 1：拖到卡上时，怎么决定变子任务还是 Reference？**
 
@@ -64,7 +72,7 @@ Andrew（2026-12-15）：“我还是不能把一串 Node 拖进看板，变成�
 
 | PR | 内容 | 模型 |
 |---|---|---|
-| K1 | 导图 Node 停在看板卡片上变成子任务（按问题 1、2 的答案处理 Reference）。`LocalBoards.dropAt` 加“卡片”目标和 0.5 秒计时，`dropIn` 走 `changeLevel` 的 `card`。先写失败的测试：`objectcards.test.ts`（能否放、整串、状态汇总、Reference、拒绝的情况、一次撤销），smoke 部分“drag a branch onto a card”（真鼠标，1 倍和 1.5 倍缩放，看板左上角不动）。 | Opus high（拖动代码） |
+| K1 | 导图 Node 停在看板卡片上变成子任务；已标 Reference 的 Node 照样是 Reference，进卡片的「Reference (n)」。`LocalBoards.dropAt` 加“卡片”目标和 0.5 秒计时，`dropIn` 走 `changeLevel` 的 `card`。先写失败的测试：`objectcards.test.ts`（能否放、整串、状态汇总、Reference、拒绝的情况、一次撤销），smoke 部分“drag a branch onto a card”（真鼠标，1 倍和 1.5 倍缩放，看板左上角不动）。 | Opus high（跨导图和看板的拖动代码，同 B2、L3） |
 | K2 | 同样的拖法用到 Sprint 盒子的卡片（Andrew：看板能做的 Sprint 盒子也要能做；Sprint 不显示 Reference），以及 Note Box 拖到卡上（先 `turnIntoCard` 读成一串）。 | Sonnet high |
 
-两个都是用户看得见的改动，按项目规则 CI 全绿、代码审查无遗留后自动合并，由批量发版线程发版。不改文件格式（只移动 Node、写已有的状态字段）。
+两个都是用户看得见的改动。按 Andrew 2026-12-15 的项目规则（所有 PR 在 CI 全绿、代码审查无遗留后自动合并，只有存文件、同步或 .forma 格式的改动要合并卡），由批量发版线程发版。这两个 PR 不改文件格式（只移动 Node、写已有的状态字段），所以不要合并卡；若实现时发现要改格式，就改为发合并卡。

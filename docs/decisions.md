@@ -163,6 +163,10 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 - 2026-12-15: Search finds a Node or note box by the words in its title, note, note text (table cells too) and the titles above it, and goes there like a link (centre, select, flash, Alt+← back). It is a list with the matching line shown; the map does not highlight every hit. First version searches the open Forma space only (all Forma files later); on a phone the search button always shows in the toolbar. See [design/search.md](design/search.md).
 
+## Branch onto a card
+
+- 2026-12-15: A map Node (with its whole branch) rested about 0.5 s on a card of an in-place board and let go becomes that card's last subtask; a Node already marked Reference stays Reference and shows in the card's "Reference (n)" (owner chose A). Reference keeps its meaning: the branch moves under the card, it is not a link (owner chose A). Switch afterwards with right-click Reference. Detail in [design/kanban-branch-to-card.md](design/kanban-branch-to-card.md).
+
 ## Tags
 
 - 2026-12-15: Nodes and note boxes can have Tags (a trait across branches, such as "waiting"), kept in XMind's `labels` field. Each tag gets a soft colour from its name automatically. Tags show as chips under the title on the map and on board and Sprint cards. Several tags in a search filter mean all of them (AND). Quick capture adds a tag with `@word` (`#` still picks the branch). Detail and PRs T1-T4 in [design/tags.md](design/tags.md).
