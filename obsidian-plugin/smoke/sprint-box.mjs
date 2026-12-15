@@ -159,6 +159,37 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await settle(page);
     ok(near((await box().boundingBox()).width, moved.box.width), 'a double click on the corner: automatic size');
 
+    // ---- the right and bottom edges resize one way; a double click on an edge is automatic width or height
+    const edgeDrag = async (side, dx, dy) => {
+      const r = await box().boundingBox();
+      const at = side === 'right' ? { x: r.x + r.width - 3, y: r.y + r.height / 2 } : { x: r.x + r.width / 2, y: r.y + r.height - 3 };
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.mouse.move(at.x + dx, at.y + dy, { steps: 6 });
+      await page.mouse.up();
+      await settle(page);
+      return at;
+    };
+    const auto = await box().boundingBox();
+    await edgeDrag('right', 90, 40);
+    const e1 = await box().boundingBox();
+    ok(near(e1.width, auto.width + 90) && e1.height <= auto.height + 1, `the right edge makes it wider, and no taller (${e1.width} x ${e1.height}: the cards fit in less height when wider)`);
+    same(JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox).formaSprintBox.height, undefined, 'only the width is in the file');
+    await edgeDrag('bottom', 60, 80);
+    const e2 = await box().boundingBox();
+    ok(near(e2.height, e1.height + 80) && near(e2.width, e1.width), `the bottom edge makes it taller and no wider (${e2.width} x ${e2.height})`);
+    const f2 = JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox).formaSprintBox;
+    same([f2.width, f2.height], [Math.round(e2.width), Math.round(e2.height)], 'both are in the file');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    const e3 = await box().boundingBox();
+    ok(near(e3.height, e1.height) && near(e3.width, e1.width), 'one undo takes back the bottom edge only');
+    const at = await edgeDrag('right', 0, 0);
+    await page.mouse.dblclick(at.x, at.y);
+    await settle(page);
+    const e4 = await box().boundingBox();
+    ok(near(e4.width, auto.width) && near(e4.height, auto.height), `a double click on the right edge: automatic width (${e4.width} x ${e4.height})`);
+
     // ---- Delete takes the box away and leaves the Sprint; Show Sprint puts it back
     const h2 = await box().locator('.fs-range').boundingBox();
     await rightClick(page, m, h2.x + 4, h2.y + 6);
