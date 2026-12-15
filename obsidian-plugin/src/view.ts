@@ -1,7 +1,7 @@
 // FileView owns one ViewHost for the open document (its file's MapStore is shared with the other views of that file). Map drawing, placement and the menus stay here; the pointers
 // are space/gestures.ts. The modules in mapview/ share the host through MapHost.
 
-import { EventRef, FileView, TFile, WorkspaceLeaf, Notice, Menu, Platform, Scope, Modifier } from 'obsidian';
+import { EventRef, FileView, TFile, WorkspaceLeaf, Notice, Menu, Platform, Scope, Modifier, Modal, setIcon } from 'obsidian';
 import { LocalBoards } from './mapview/localboards';
 import { SprintBoxes } from './mapview/sprintboxes';
 import { RawTopic, RawSheet, detachedOf, findTopic } from './xmind';
@@ -18,7 +18,8 @@ import { zoomInLevel, zoomOutLevel } from './zoom';
 import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } from './edit';
 import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
-import type { MapHost } from './mapview/host';
+import type { MapHost, MapPlatform } from './mapview/host';
+import type { DialogContent } from './core/platform';
 import { drawMenu, laneMenu } from './viewmenu';
 import { blankMenu, cardMenu, moreMenu, pictureMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
@@ -35,7 +36,7 @@ import { ObsidianAttachHost } from './obsidian/attach';
 import { askLargeFiles } from './obsidian/largefiles';
 import { VaultPictures } from './obsidian/pictures';
 import { PlayerLayer } from './mapview/playerlayer';
-import { BranchModal } from './mapview/branchmodal';
+import { pickBranch } from './mapview/branchmodal';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Pan, RevealReason, RevealTarget, Viewport } from './space/viewport';
@@ -495,11 +496,56 @@ export class XmindView extends FileView {
     this.drawFrame = window.setTimeout(() => { this.drawFrame = 0; if (this.host.doc) this.render(); }, 50);
   }
 
+  /** What the map modules use of the app (core/platform.ts), here made from Obsidian's own pieces. */
+  private platformSlice: MapPlatform | null = null;
+  private mapPlatform(): MapPlatform {
+    if (this.platformSlice) return this.platformSlice;
+    const open = (c: DialogContent): Promise<void> => new Promise((done) => {
+      const m = new Modal(this.app);
+      let cleanup: void | (() => void);
+      if (c.title) m.titleEl.setText(c.title);
+      m.onOpen = () => { cleanup = c.build(m.contentEl, () => m.close()); };
+      m.onClose = () => { if (cleanup) cleanup(); done(); };
+      m.open();
+    });
+    return this.platformSlice = {
+      notice: (message, ms) => { new Notice(message, ms); },
+      icon: setIcon,
+      isPhone: Platform.isMobile,
+      dialogs: {
+        open,
+        pick: <T>(items: T[], label: (item: T) => string, placeholder?: string) => new Promise<T | null>((done) => {
+          let chosen: T | null = null;
+          void open({ build: (el, close) => {
+            const field = el.createEl('input', { type: 'text', placeholder });
+            const list = el.createDiv();
+            const draw = (q: string): void => {
+              list.empty();
+              for (const it of items.filter((x) => label(x).toLowerCase().includes(q.toLowerCase()))) list.createDiv({ text: label(it) }).onclick = () => { chosen = it; close(); };
+            };
+            field.oninput = () => draw(field.value);
+            setTimeout(() => field.focus(), 0);
+            draw('');
+          } }).then(() => done(chosen));
+        }),
+        confirm: (message, yes = 'Yes', no = 'No') => new Promise<boolean>((done) => {
+          let ok = false;
+          void open({ build: (el, close) => {
+            el.createDiv({ text: message });
+            el.createEl('button', { text: yes }).onclick = () => { ok = true; close(); };
+            el.createEl('button', { text: no }).onclick = () => close();
+          } }).then(() => done(ok));
+        }),
+      },
+    };
+  }
+
   /** The bars, the paste tool and the commands this view runs itself. */
   private buildModules(): void {
     const view = this;
     const host: MapHost = {
       view: this.host,
+      platform: this.mapPlatform(),
       contentEl: this.contentEl,
       svg: this.svg,
       get boxes() { return view.boxes; },
@@ -692,7 +738,7 @@ export class XmindView extends FileView {
     const ids = this.host.selectedIds.filter((x) => { const t = findTopic(root, x); return x !== root.id && !(t && hasFileKey(t)); });
     if (ids.length === 0) { new Notice('Select a node or note to move'); return; }
     const items = branchList(root, ids);
-    new BranchModal(this.app, this.file?.path ?? '', items, (item) => {
+    void pickBranch(this.mapPlatform().dialogs, this.file?.path ?? '', items, (item) => {
       if (!this.host.doc) return;
       const r = this.host.doc.sheets[0].rootTopic;
       const before = JSON.stringify(this.host.doc.sheets);
@@ -701,7 +747,7 @@ export class XmindView extends FileView {
       this.host.selectedIds = ids.filter((x) => findTopic(r, x));
       this.render();
       new Notice(`Moved to ${item.path}`);
-    }, 'Move to… (type a branch)').open();
+    }, 'Move to… (type a branch)');
   }
 
   // ------------------------------------------------------ quick capture (src/obsidian/capture.ts)

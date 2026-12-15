@@ -165,11 +165,6 @@ const CALC = computeCalc();
 // The files that import 'obsidian' at run time. A new file is not allowed to; the list may only shrink: when a file
 // stops importing it, delete its line here (this test fails until you do), and never add one.
 const OBSIDIAN_RUNTIME = [
-  'src/mapview/attachtool.ts',
-  'src/mapview/branchmodal.ts',
-  'src/mapview/clipboard.ts',
-  'src/mapview/toolbar.ts',
-  'src/mapview/ui.ts',
   'src/obsidian/attach.ts',
   'src/obsidian/capture.ts',
   'src/obsidian/capturepanel.ts',

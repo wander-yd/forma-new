@@ -1,7 +1,6 @@
 // Map paste destinations, floating positions and the paste options chip.
 // The shared ViewClipboard handles copying, cutting and reading the clipboard.
 
-import { Notice, setIcon } from 'obsidian';
 import { placeClear } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
@@ -38,7 +37,7 @@ export class PasteTool {
         case 'paste-default':
           host.view.clipboard.setDefault(c.mode);
           this.closePanel();
-          new Notice('Default paste set');
+          this.host.platform.notice('Default paste set');
           break;
       }
     });
@@ -151,11 +150,11 @@ export class PasteTool {
     Object.assign(b.style, { height: '26px', padding: '0 6px', boxShadow: 'none', background: 'transparent',
       display: 'flex', alignItems: 'center', gap: '3px', fontSize: '12px' } as Partial<CSSStyleDeclaration>);
     const icon = document.createElement('span');
-    setIcon(icon, 'clipboard-paste');
+    this.host.platform.icon(icon, 'clipboard-paste');
     const label = document.createElement('span');
     label.textContent = '(Ctrl)';
     const arrow = document.createElement('span');
-    setIcon(arrow, 'chevron-down');
+    this.host.platform.icon(arrow, 'chevron-down');
     for (const x of [icon, arrow]) Object.assign(x.style, { display: 'flex', width: '14px', height: '14px' } as Partial<CSSStyleDeclaration>);
     b.append(icon, label, arrow);
     b.addEventListener('pointerdown', (e) => e.preventDefault()); // the map keeps the keyboard
@@ -229,7 +228,7 @@ export class PasteTool {
     Object.assign(icons.style, { display: 'flex', gap: '2px' } as Partial<CSSStyleDeclaration>);
     for (const r of pasteOptionRows(c.mode, this.host.view.clipboard.defaultMode(), c.own)) {
       const b = document.createElement('button');
-      setIcon(b, r.icon);
+      this.host.platform.icon(b, r.icon);
       b.dataset.mode = r.mode;
       b.dataset.icon = r.icon;
       b.dataset.default = String(r.isDefault);
@@ -261,7 +260,7 @@ export class PasteTool {
   private addDefaultButton(panel: HTMLElement): void {
     const dflt = document.createElement('button');
     dflt.dataset.action = 'default';
-    setIcon(dflt, 'check');
+    this.host.platform.icon(dflt, 'check');
     dflt.append('Set as Default Paste');
     Object.assign(dflt.style, { height: '34px', padding: '0 8px', display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-start',
       boxShadow: 'none', background: 'transparent', fontSize: '13px' } as Partial<CSSStyleDeclaration>);
@@ -290,7 +289,7 @@ export class PasteTool {
     const { text, at } = c;
     // Built before the paste is undone: if the new way gives nothing (an empty copy), the paste stays.
     const clip = repasteClip(mode, text, c.clip);
-    if (!clip) { new Notice('Nothing to paste that way'); return; }
+    if (!clip) { this.host.platform.notice('Nothing to paste that way'); return; }
     this.hideChip();
     h.view.undo(); // the paste's own step goes
     h.view.selected = null;
