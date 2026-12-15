@@ -168,7 +168,7 @@ export class XmindView extends FileView {
     host: this.host,
     viewport: this.viewport,
     container: this.contentEl,
-    page: activeDocument,
+    page: this.contentEl.ownerDocument,
     svg: () => this.svg,
     mobile: () => Platform.isMobile,
     typeInPage: (id) => this.typeInNotePage(id),
@@ -366,7 +366,7 @@ export class XmindView extends FileView {
     el.style.overflow = 'hidden';
     el.style.touchAction = 'none'; // we handle pan / pinch ourselves
     el.style.padding = '0';
-    this.svg = activeDocument.createElementNS(SVG_NS, 'svg');
+    this.svg = this.contentEl.ownerDocument.createElementNS(SVG_NS, 'svg');
     this.svg.style.width = '100%';
     this.svg.style.height = '100%';
     this.svg.style.display = 'block';
@@ -374,7 +374,7 @@ export class XmindView extends FileView {
     // own drag and drop, which cancels the press (seen with the box selection).
     this.svg.style.userSelect = 'none';
     this.svg.style.webkitUserSelect = 'none';
-    this.world = activeDocument.createElementNS(SVG_NS, 'g');
+    this.world = this.contentEl.ownerDocument.createElementNS(SVG_NS, 'g');
     this.svg.appendChild(this.world);
     el.appendChild(this.svg);
 
@@ -414,7 +414,7 @@ export class XmindView extends FileView {
     ];
     for (const [key, run] of topicKeys) {
       this.scope.register(['Mod'], key, () => {
-        if (this.host.finishEditing || !this.host.doc || typingIn(activeDocument.activeElement)) return true;
+        if (this.host.finishEditing || !this.host.doc || typingIn(this.contentEl.ownerDocument.activeElement)) return true;
         // A Sprint box is not copied, cut, duplicated or pasted into (one box per Sprint): the rest of the selection is.
         if (['C', 'X', 'D', 'V'].includes(key) && this.host.selectedIds.some((id) => this.sprintBoxes.has(id))) {
           this.host.selectedIds = this.host.selectedIds.filter((id) => !this.sprintBoxes.has(id));
@@ -1166,7 +1166,7 @@ export class XmindView extends FileView {
     parts: { statusBadge, refBadge, priorityBadge, pinBadge },
     pins: this.pins,
     editing: () => this.editing,
-    page: activeDocument,
+    page: this.contentEl.ownerDocument,
     world: () => this.world,
     viewRect: () => this.svg.getBoundingClientRect(),
     mobile: () => Platform.isMobile,

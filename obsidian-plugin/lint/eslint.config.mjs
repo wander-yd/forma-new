@@ -9,7 +9,7 @@ import obsidianmd from 'eslint-plugin-obsidianmd';
 const ON = [
 	'obsidianmd/prefer-active-doc', // document/window of the wrong (main) window in a pop-out
 	'obsidianmd/prefer-instanceof', // `x instanceof HTMLElement` is false for a node of a pop-out window
-	'obsidianmd/prefer-window-timers', // timers of the wrong window
+	'obsidianmd/prefer-window-timers', // bare timers (note: `window` is the main window; use activeWindow where a view can sit in a pop-out)
 	'obsidianmd/no-global-this',
 	'obsidianmd/regex-lookbehind', // regex lookbehind breaks iOS before 16.4
 	'obsidianmd/no-unsupported-api', // an Obsidian API newer than manifest.json minAppVersion

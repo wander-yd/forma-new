@@ -37,9 +37,12 @@ function matches(el: FakeEl, sel: string): boolean {
   });
 }
 
+/** The stand-ins for the DOM classes, by tag name, so instanceOf can answer. */
+const FAKE_CLASSES: Record<string, unknown> = { input: class {}, textarea: class {} };
+
 export class FakeEl {
   /** Obsidian's Node#instanceOf: the fake elements are none of the real classes. */
-  instanceOf(_type: unknown): boolean { return false; }
+  instanceOf(type: unknown): boolean { return type === FAKE_CLASSES[this.tagName.toLowerCase()]; }
   _classes = new Set<string>();
   children: FakeEl[] = [];
   parentElement: FakeEl | null = null;
@@ -152,7 +155,8 @@ export function installFakeDom(): { doc: FakeDocument; box: HTMLElement } {
   const g = globalThis as Record<string, unknown>;
   g.document = doc;
   g.activeDocument = doc;
-  for (const k of ['HTMLInputElement', 'HTMLTextAreaElement', 'HTMLElement', 'Element']) g[k] ??= class {};
+  g.HTMLInputElement = FAKE_CLASSES.input; g.HTMLTextAreaElement = FAKE_CLASSES.textarea;
+  for (const k of ['HTMLElement', 'Element']) g[k] ??= class {};
   g.window = { requestAnimationFrame: (f: () => void) => { f(); return 0; }, setTimeout: (f: () => void) => { timers.push(f); return timers.length; }, clearTimeout: () => {} };
   g.getComputedStyle = () => ({ display: 'block' });
   g.createDiv = (o: Parameters<FakeEl['createEl']>[1]) => { const e = doc.createElement('div'); if (o?.cls) e.addClass(...o.cls.split(' ')); return e; };
