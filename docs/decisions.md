@@ -11,6 +11,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-11: The product word is "Forma space" (not canvas or board). Keep UI words few; only add terms the UI needs.
 - 2026-12-11: The logo is black and white blocks.
 - 2026-12-16: Direction (owner, from [research/architecture-routes.md](research/architecture-routes.md)): the Obsidian plugin stays the main product, and a web version (a second shell around the same core, opening the same `.forma` files) is built as a trial to check speed and the phone. Whether to make an installed app (Capacitor, Tauri or Electron) is decided after the trial. Not chosen: plugin only; a full standalone app now. The trial still needs its own plan and go.
+- 2026-12-16: A navigator (owner): use the Notebook Navigator plugin as it is for now; Forma does not fork it (GPL-3.0, about 35,000 lines of React) and does not build its own navigator yet. Whether Forma gets its own (spaces, then branches, then Nodes) is looked at again after the web version trial, which builds a list of Forma files anyway. Research: [research/architecture-routes.md](research/architecture-routes.md) section 6.
 
 ## Notes, paste and convert
 
