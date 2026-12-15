@@ -21,6 +21,52 @@ export async function viewportChecks({ part, open, ok, same, makePng }) {
     map.focus();
   }, zoom);
 
+  await part('viewport remembered between opens and Recentre (desktop)', async () => {
+    const { page, m } = await open(false);
+    const view = () => m(() => map.viewport());
+    const near = (a, b, what) => ok(Math.abs(a.tx - b.tx) < 0.01 && Math.abs(a.ty - b.ty) < 0.01 && Math.abs(a.scale - b.scale) < 1e-6, `${what}: ${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
+    const fitted = await view();
+    // Untouched: another open fits again (a fit is not the user's position).
+    await page.waitForTimeout(700);
+    await m(() => map.unload());
+    await m(() => map.openPath('Map.forma'));
+    near(await view(), fitted, 'an untouched map fits again');
+    // Moved: the next open of the same file is where it was left.
+    await m(() => map.look(-250, 90, 0.8));
+    await page.waitForTimeout(700); // kept half a second after the move
+    const left = await view();
+    await m(() => map.unload());
+    await m(() => map.openPath('Map.forma'));
+    near(await view(), left, 'reopening shows the last position and zoom');
+    // A move made just before the tab closes is kept too (no wait).
+    await m(() => map.look(-120, 60, 1.2));
+    const last = await view();
+    await m(() => map.unload());
+    await m(() => map.openPath('Map.forma'));
+    near(await view(), last, 'a move just before closing is kept');
+    // Another file has its own position.
+    await m(() => map.putForma('Other.forma', [{ id: 'o1', title: 'One' }]));
+    await m(() => map.openPath('Other.forma'));
+    ok(Math.abs((await view()).scale - last.scale) > 1e-6 || (await view()).tx !== last.tx, 'another file does not take the position');
+    await m(() => map.openPath('Map.forma'));
+    near(await view(), last, 'and the first one still has its own');
+
+    // Recentre, from far away: the central Node and its first branches fill the view.
+    await m(() => map.look(3000, 2000, 1));
+    await m(() => map.clickButton('Recentre'));
+    await page.waitForTimeout(100);
+    const cen = await m(() => { const r = map.rect('Central'); return { ...r, W: innerWidth, H: innerHeight, scale: map.viewport().scale }; });
+    ok(cen.left >= 0 && cen.top >= 0 && cen.right <= cen.W && cen.bottom <= cen.H, `the central Node is in view: ${JSON.stringify(cen)}`);
+    ok(cen.scale <= 1.5 + 1e-9, 'never zoomed in past 150%');
+    // It is kept like any move.
+    await page.waitForTimeout(700);
+    const home = await view();
+    await m(() => map.unload());
+    await m(() => map.openPath('Map.forma'));
+    near(await view(), home, 'Recentre is remembered');
+    await page.close();
+  });
+
   await part('viewport drift desktop removal and history', async () => {
     for (const [label, selected, cut, zoom] of [
       ['whole note cut', ['note:Cut me'], true, 1],

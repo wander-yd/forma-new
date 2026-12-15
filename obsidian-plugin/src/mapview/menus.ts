@@ -119,6 +119,8 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
     ...(here.length ? [...here, '-' as const] : []),
     { title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } },
     { title: 'Paste as separate notes', icon: 'clipboard-list', cmd: { do: 'paste-separate' } },
+    '-',
+    { title: 'Recentre', icon: 'locate-fixed', cmd: { do: 'recentre' } },
   ];
 }
 

@@ -48,6 +48,8 @@ import { pickBranch } from './mapview/branchpicker';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
+import { ViewMemory, type KeyValue } from './space/viewmemory';
+import { centreRect } from './space/centre';
 import { randomId } from './core/ids';
 import { Links, linkUnder } from './space/links';
 import { Measuring } from './space/measure';
@@ -104,6 +106,8 @@ export interface ScreenShell {
   onRestyle(f: () => void): () => void;
   /** Tells [f] when the screen comes to the front again (its tab is picked). Returns the way to stop. */
   onFront(f: () => void): () => void;
+  /** Where each file was last seen is kept here (this device, not the file). Left out: kept only while the screen lives. */
+  readonly memory?: KeyValue;
 }
 
 /** The count of who links that [target] is in (a mouse click on it opens the list), or null. */
@@ -116,9 +120,20 @@ function playUnder(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>('.fn-media[data-play]') : null;
 }
 
+/** A store that lives as long as the screen: where each file was seen, for an app that keeps nothing between runs. */
+function sessionStore(): KeyValue {
+  const m = new Map<string, string>();
+  return { get: (k) => m.get(k) ?? null, set: (k, v) => { m.set(k, v); } };
+}
+
 export class MapScreen {
   /** Maps shifted on screen so a board keeps its corner when its height changes (src/space/pins.ts). This session only. */
   private readonly pins = new CornerPins();
+  /** Where each file was last seen on screen, on this device (space/viewmemory.ts). */
+  private readonly seen = new ViewMemory(this.shell.memory ?? sessionStore());
+  /** The file whose position is kept as the view moves: the one shown, once it has loaded. */
+  private seenPath: string | null = null;
+  private seenTimer = 0;
   /** The view's size in px (kept by a ResizeObserver, so moving the map never asks the page for it). */
   private viewW = 0;
   private viewH = 0;
@@ -595,6 +610,7 @@ export class MapScreen {
     ro.observe(this.contentEl);
     this.register(() => ro.disconnect());
     this.register(() => this.cancelReveal());
+    this.register(() => this.keepView());
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
@@ -727,6 +743,7 @@ export class MapScreen {
       case 'board-open': this.showTopic(c.id); break;
       case 'link-back': this.links.goBack(); break;
       case 'search': this.searchSpace(); break;
+      case 'recentre': this.recentre(); break;
       case 'backlinks': this.showBacklinks(c.id); break;
       case 'add-child': this.addChildTopic(); break;
       case 'add-sibling': this.addSiblingTopic(false); break;
@@ -1194,6 +1211,8 @@ export class MapScreen {
 
   /** Shows [file] (the shell's file() from now on): its store is opened, or shared with another screen of it. */
   async load(file: ShownFile): Promise<void> {
+    this.keepView();
+    this.seenPath = null;
     this.cancelReveal();
     this.sprintReturn = null;
     this.gestures.reset();
@@ -1220,6 +1239,7 @@ export class MapScreen {
       return;
     }
     this.viewport.unfit();
+    this.seenPath = file.path;
     this.others = null;
     this.closeBacklinks();
     this.links.opened();
@@ -1278,6 +1298,8 @@ export class MapScreen {
   unload(): void {
     // Text still being typed is saved with the file, whichever editor holds it.
     this.host.finishEditing?.(true);
+    this.keepView();
+    this.seenPath = null;
     this.cancelReveal();
     this.players.close();
     this.sprintReturn = null;
@@ -1338,6 +1360,7 @@ export class MapScreen {
     page: this.contentEl.ownerDocument,
     world: () => this.world,
     viewRect: () => this.svg.getBoundingClientRect(),
+    remembered: () => (this.seenPath === null ? null : this.seen.get(this.seenPath)),
     mobile: () => this.shell.platform.isPhone,
     objects: this.objects,
     pinned: () => this.widthDrag.pinned,
@@ -1488,6 +1511,7 @@ export class MapScreen {
 
   /** Draws the map where the viewport says it is. The viewport calls this after a move; a redraw ends with it. */
   private applyTransform(): void {
+    this.keepViewSoon();
     this.world.setAttribute('transform', `translate(${this.tx},${this.ty}) scale(${this.scale})`);
     this.setNoteView();
     this.editing.place(); // the title editor stays over its topic
@@ -1499,6 +1523,28 @@ export class MapScreen {
   private resetWidthSelected(): void {
     const id = this.host.selected;
     if (id && this.host.doc) this.host.change(() => resetWidth(this.host.doc!.sheets[0].rootTopic, id));
+  }
+
+  /** Keeps where the view is for the file shown, if the user put it there (a fit of the whole map is not kept: the next open fits again). */
+  private keepView(): void {
+    if (this.seenTimer) window.clearTimeout(this.seenTimer);
+    this.seenTimer = 0;
+    if (this.seenPath !== null && this.host.doc && this.viewport.fitted && this.viewport.touched) this.seen.set(this.seenPath, this.viewport.pan);
+  }
+
+  /** A moving view is kept at most twice a second, and for good when the file or the screen closes. */
+  private keepViewSoon(): void {
+    if (this.seenTimer || !this.viewport.touched) return;
+    this.seenTimer = window.setTimeout(() => this.keepView(), 500);
+  }
+
+  /** Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts). */
+  recentre(): void {
+    if (!this.host.doc) return;
+    this.host.finishEditing?.(true);
+    this.cancelReveal();
+    const view = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
+    if (this.viewport.recentre(centreRect(this.boxes), view)) this.render();
   }
 
   private zoomCentre(newScale: number): void {

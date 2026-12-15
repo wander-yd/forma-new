@@ -65,7 +65,11 @@ export class Toolbar {
     const find = iconButton(host.platform.icon, 'search', 'Search', () => { send({ do: 'search' })(); this.update(); }, false);
     find.style.width = '44px';
     find.dataset.fnSearch = '1';
-    this.searchBox.append(find);
+    // Recentre: back to the central Node and its first branches, whole (also in the right-click menu and as a command).
+    const centre = iconButton(host.platform.icon, 'locate-fixed', 'Recentre', () => { send({ do: 'recentre' })(); this.update(); }, false);
+    centre.style.width = '44px';
+    centre.dataset.fnRecentre = '1';
+    this.searchBox.append(centre, find);
 
     // Bottom: add sibling / add child. On phones the view runs under
     // Obsidian's own nav bar, so lift the bar above it.

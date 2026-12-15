@@ -219,6 +219,7 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
     page: page as unknown as Pick<Document, 'createElementNS'>,
     world: () => world as unknown as SVGGElement,
     viewRect: () => ({ width: 800, height: 600 }),
+    remembered: () => null,
     mobile: () => false,
     pinned: () => null,
     pictures: { url: () => null, natural: () => null },
