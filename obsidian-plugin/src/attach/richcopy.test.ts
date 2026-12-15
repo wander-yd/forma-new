@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { textToNote } from '../note';
 import { TopicClipboard, clipToPlain, clipToText, type Clip } from '../paste';
 import type { RawTopic } from '../xmind';
+import { ownText } from '../note/pasted';
 import { clipRichHtml, outSize, pictureUses, type OutPicture } from './richcopy';
 
 const clipOf = (...topics: RawTopic[]): Clip => ({ topics, relationships: [] });
@@ -13,6 +14,8 @@ const pics: Record<string, OutPicture> = {
   'a.png': { src: 'data:image/png;base64,AAAA', w: 600, h: 300 },
   'b.jpg': { src: 'data:image/jpeg;base64,BBBB', w: 100, h: 50 },
 };
+/** The HTML without the text-as-written attribute (which holds the raw syntax on purpose). */
+const shown = (html: string): string => html.replace(/ data-forma-text="[^"]*"/, '');
 const lookup = (target: string): OutPicture | null => pics[target] ?? null;
 
 // The plain text of a Node with words and a picture: the words only, no ![[...]].
@@ -21,6 +24,8 @@ const lookup = (target: string): OutPicture | null => pics[target] ?? null;
   assert.equal(clipToPlain(clipOf(t)), 'Trip to Rome day one');
   assert.equal(clipToText(clipOf(t)), 'Trip to Rome ![[a.png|300x150]] day one', 'the text for Forma itself keeps the picture');
   assert.equal(clipToPlain(clipOf(node('only words'))), 'only words');
+  assert.equal(clipToPlain(clipOf(node('a  b ![[x.png]] c  d'))), 'a  b c  d', 'spaces away from a picture are left alone');
+  assert.equal(clipToPlain(clipOf(node('foo![[x.png]]bar'))), 'foo bar');
   // A file that is no picture stays as written.
   assert.equal(clipToPlain(clipOf(node('read ![[doc.pdf]]'))), 'read ![[doc.pdf]]');
 }
@@ -35,6 +40,8 @@ const lookup = (target: string): OutPicture | null => pics[target] ?? null;
 {
   const n = textToNote('Title\n![[a.png|300x150]]\nsee ![[b.jpg]] here\n- item');
   assert.equal(clipToPlain(clipOf(n)), 'Title\nsee ![[b.jpg]] here\n- item');
+  // …and one inside a code block is code.
+  assert.equal(clipToPlain(clipOf(textToNote('Title\n```\n![[a.png]]\n```\n![[a.png]]'))), 'Title\n```\n![[a.png]]\n```');
 }
 
 // Nothing but pictures: the text stays as it was, so the clipboard is never given an empty text.
@@ -68,7 +75,7 @@ assert.equal(clipToPlain(clipOf(node('![[a.png]]'), node('![[b.jpg]]'))), clipTo
 
 // The HTML of a Node: words in order with the pictures among them, data addresses, no raw syntax.
 {
-  const html = clipRichHtml(clipOf(node('Trip to Rome ![[a.png|300x150]] day **one**')), lookup);
+  const html = shown(clipRichHtml(clipOf(node('Trip to Rome ![[a.png|300x150]] day **one**')), lookup));
   assert.match(html, /^<div data-forma="1">/, 'Forma\'s own paste reads the text, not this HTML');
   assert.doesNotMatch(html, /!\[\[/);
   const words1 = html.indexOf('Trip to Rome');
@@ -80,14 +87,14 @@ assert.equal(clipToPlain(clipOf(node('![[a.png]]'), node('![[b.jpg]]'))), clipTo
 
 // Children are indented paragraphs; a picture the vault does not have is its name.
 {
-  const html = clipRichHtml(clipOf(node('Root', { children: { attached: [node('child ![[gone.png]]')] } })), lookup);
+  const html = shown(clipRichHtml(clipOf(node('Root', { children: { attached: [node('child ![[gone.png]]')] } })), lookup));
   assert.match(html, /<p>Root<\/p>/);
   assert.match(html, /<p style="margin-left:24px">child 📎 gone\.png<\/p>/);
 }
 
 // A note box with text and a picture: the picture is in the HTML (it was "📎 name").
 {
-  const html = clipRichHtml(clipOf(textToNote('Title\n![[b.jpg|100x50]]\nafter')), lookup);
+  const html = shown(clipRichHtml(clipOf(textToNote('Title\n![[b.jpg|100x50]]\nafter')), lookup));
   assert.match(html, /<h\d>Title<\/h\d>|<p>Title<\/p>/);
   assert.match(html, /<img src="data:image\/jpeg;base64,BBBB"[^>]*width="100" height="50"/);
   assert.doesNotMatch(html, /📎|!\[\[/);
@@ -96,13 +103,28 @@ assert.equal(clipToPlain(clipOf(node('![[a.png]]'), node('![[b.jpg]]'))), clipTo
 
 // A mixed copy: a note and a Node together.
 {
-  const html = clipRichHtml(clipOf(textToNote('Note\n![[a.png|60x30]]'), node('Node ![[b.jpg|20x10]]')), lookup);
+  const html = shown(clipRichHtml(clipOf(textToNote('Note\n![[a.png|60x30]]'), node('Node ![[b.jpg|20x10]]')), lookup));
   assert.equal(html.match(/<img /g)?.length, 2);
   assert.equal(html.match(/data-forma/g)?.length, 1, 'one wrapper');
 }
 
+// Another Forma window (or a reload) has no memory of the copy: the HTML hands back the text as written, pictures and all.
+{
+  const text = 'Trip "to" <Rome> & ![[a.png|300x150]] end';
+  const html = clipRichHtml(clipOf(node(text)), lookup);
+  assert.equal(ownText(html), text);
+  assert.equal(ownText('<div data-forma="1"><p>a note</p></div>'), null, 'a copy without pictures carries none');
+  assert.equal(ownText(null), null);
+  const board = new TopicClipboard();
+  const clip = clipOf(node(text));
+  board.put(clip);
+  assert.equal(board.isOwn(ownText(html)), true, 'in the same session the text as written is still its own copy');
+  assert.equal(board.get(ownText(html)), clip);
+}
+
 // Quotes and tags in words and names are escaped.
 assert.doesNotMatch(clipRichHtml(clipOf(node('<b>x</b> ![[a.png]]')), lookup), /<b>x/);
+assert.doesNotMatch(clipRichHtml(clipOf(node('say "hi" ![[a.png]]')), lookup).split(' data-forma-text="')[1].split('"')[0], /"/);
 
 // The size of a picture on the page: both numbers as written, a width alone keeps the shape, none: as stored (300 wide at most).
 assert.deepEqual(outSize({ width: 300, height: 150 }, { w: 1, h: 1 }), { w: 300, h: 150 });

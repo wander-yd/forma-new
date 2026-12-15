@@ -7,9 +7,8 @@
 import type { RawTopic } from '../xmind';
 import { attached } from '../xmind';
 import { noteText } from '../note/model';
-import { type Clip, clipNote } from '../paste';
-import { readMarkdown } from '../note/markdown';
-import { readInline } from '../note/markdown';
+import { type Clip, clipNote, clipToText } from '../paste';
+import { readInline, readMarkdown } from '../note/markdown';
 import { titlePieces } from '../note/titletext';
 import { type OutPicture, blocksToInner, inline, pictureHtml } from '../note/tohtml';
 import { fileKind } from './embed';
@@ -30,6 +29,8 @@ export function useKey(target: string, crop: Crop): string {
 function cropFor(t: RawTopic, title: string): Crop {
   return pictureLine(title.trim()) ? cropOf(t) : NO_CROP;
 }
+
+const escAttr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const titleOf = (t: RawTopic): string => (t.title ?? '').replace(/\n/g, ' ');
 
@@ -74,5 +75,7 @@ export function clipRichHtml(clip: Clip, pic: (target: string, crop: Crop) => Ou
       parts.push(blocksToInner(readMarkdown(noteText(t)).blocks, (target) => pic(target, NO_CROP)));
     } else write(t, 0);
   });
-  return `<div data-forma="1">${parts.join('')}</div>`;
+  // The text as written rides on the wrapper: a paste where Forma has no memory of this copy (another window or vault, after
+  // a reload) reads it back and keeps the pictures (note/pasted.ts ownText).
+  return `<div data-forma="1" data-forma-text="${escAttr(clipToText(clip))}">${parts.join('')}</div>`;
 }

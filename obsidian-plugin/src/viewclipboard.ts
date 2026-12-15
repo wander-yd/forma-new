@@ -1,7 +1,7 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
 import { type Clip, clipHtml, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
-import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './note/pasted';
+import { MAX_HTML, htmlToMarkdown, ownText, pastedMarkdown } from './note/pasted';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
 import { findTopic } from './xmind';
@@ -84,6 +84,8 @@ async function readClipboard(): Promise<Pasted> {
   try {
     const rich = await readRich();
     if (rich) {
+      const own = ownText(rich.html);
+      if (own !== null) return { text: own, plain: own };
       const text = pastedMarkdown(rich.html, rich.text) ?? (rich.text || (rich.html.length > MAX_HTML ? '' : htmlToMarkdown(rich.html)));
       return { text, plain: rich.text || text };
     }
@@ -125,8 +127,8 @@ export class ViewClipboard {
     if (!selected || !doc) return;
     const clip = copyTopics(doc.sheets[0], selectedIds);
     if (clip.topics.length === 0) return;
-    const text = clipboard.put(clip, pictureToCopy(clip.topics) !== null);
     const image = this.pictureOf(clip.topics);
+    const text = clipboard.put(clip, image !== null);
     await writeClipboard(text, image ? null : this.htmlOf(clip), image);
     this.notice('Copied');
   }
@@ -257,8 +259,8 @@ export class ViewClipboard {
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
       const clip = cut(doc.sheets[0], ids);
       if (clip.topics.length === 0) return null;
-      text = clipboard.put(clip, pictureToCopy(clip.topics) !== null);
       image = this.pictureOf(clip.topics);
+      text = clipboard.put(clip, image !== null);
       html = image ? null : this.htmlOf(clip);
       return next;
     });

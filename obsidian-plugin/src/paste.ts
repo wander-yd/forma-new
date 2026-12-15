@@ -331,7 +331,17 @@ function pictureOnlyLine(line: string): boolean {
 function withoutPictures(line: string): string | null {
   const pieces = titlePieces(line);
   if (!pieces) return null;
-  return pieces.map((p) => ('text' in p ? p.text : ' ')).join('').replace(/ {2,}/g, ' ').trim();
+  let out = '';
+  let seam = false; // a picture was just taken out
+  for (const p of pieces) {
+    if (!('text' in p)) { seam = true; continue; }
+    // Where a picture was, the words each side keep one space between them (and are not glued when they had none).
+    if (seam && out !== '' && !out.endsWith(' ') && !p.text.startsWith(' ')) out += ' ';
+    else if (seam && out.endsWith(' ') && p.text.startsWith(' ')) out = out.slice(0, -1);
+    out += p.text;
+    seam = false;
+  }
+  return out.trim();
 }
 
 /**
@@ -354,7 +364,11 @@ export function clipToPlain(clip: Clip): string {
     if (clipNote(clip, t)) {
       endLines();
       // A note shows a picture only on a line of its own (note/html.ts): that line goes, words around an embed stay as typed.
-      const kept = noteText(t).trimEnd().split('\n').filter((line) => !pictureOnlyLine(line));
+      let fenced = false;
+      const kept = noteText(t).trimEnd().split('\n').filter((line) => {
+        if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+        return fenced || !pictureOnlyLine(line); // (a picture line inside a code block is code)
+      });
       parts.push(kept.join('\n'));
     } else write(t, 0);
   }
@@ -465,6 +479,8 @@ export function stackFloating(
 export class TopicClipboard {
   private clip: Clip | null = null;
   private text: string | null = null;
+  /** The text as written ([clipToText]) when it differs from [text]: a copy with pictures read back from its own HTML. */
+  private raw: string | null = null;
 
   /**
    * Remember [clip]; returns the text to put on the system clipboard: the words only when the copy holds pictures (they
@@ -472,13 +488,14 @@ export class TopicClipboard {
    */
   put(clip: Clip, keepPictures = false): string {
     this.clip = clip;
-    this.text = keepPictures ? clipToText(clip) : clipToPlain(clip);
+    this.raw = clipToText(clip);
+    this.text = keepPictures ? this.raw : clipToPlain(clip);
     return this.text;
   }
 
   /** Is [text] what a copy in this app put on the system clipboard (so it pastes as topics, not as other apps' text)? */
   isOwn(text: string | null): boolean {
-    return !!this.clip && (text == null || text.trim() === '' || text === this.text);
+    return !!this.clip && (text == null || text.trim() === '' || text === this.text || text === this.raw);
   }
 
   /**
@@ -488,7 +505,7 @@ export class TopicClipboard {
    */
   get(text: string | null, asNote = false, split = false): Clip | null {
     if (text == null || text.trim() === '') return this.clip;
-    if (this.clip && text === this.text) return this.clip;
+    if (this.clip && (text === this.text || text === this.raw)) return this.clip;
     return asNote ? textToNoteClip(text, split) : textToClip(text);
   }
 }

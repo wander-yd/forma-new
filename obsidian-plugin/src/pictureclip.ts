@@ -30,6 +30,9 @@ export async function pictureBlob(bytes: Uint8Array, type: string, crop: Crop): 
   }
 }
 
+/** A picture file bigger than this is not put in the HTML of a copy (the clipboard and the page would stall). */
+const MAX_COPY_BYTES = 8_000_000;
+
 /** Types another app's page takes as they are; any other is made a PNG first. */
 const AS_IS = new Set(['image/png', 'image/jpeg', 'image/gif']);
 
@@ -38,6 +41,7 @@ const AS_IS = new Set(['image/png', 'image/jpeg', 'image/gif']);
  * read a path in the vault), with its size; null when it cannot be read.
  */
 export async function pictureDataUrl(bytes: Uint8Array, type: string, crop: Crop): Promise<OutPicture | null> {
+  if (bytes.length > MAX_COPY_BYTES) return null; // too big for a clipboard: it shows as its name
   let out = bytes, mime = type;
   if (!AS_IS.has(type) || isCropped(crop)) {
     const png = await pictureBlob(bytes, type, crop);

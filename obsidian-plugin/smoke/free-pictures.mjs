@@ -1080,7 +1080,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(() => map.focus());
     await m(() => map.key('Mod', 'C')); await page.waitForTimeout(450);
     same(await m(() => map.clipboard()), 'i cant edit the table in the node', 'the copy\'s text is the words, no ![[...]]');
-    const copiedHtml = await m(() => map.clipboardHtml());
+    const copiedHtml = (await m(() => map.clipboardHtml())).replace(/ data-forma-text="[^"]*"/, '');
     ok(/<img src="data:image\/png;base64,[A-Za-z0-9+/=]{20,}"[^>]*width="200" height="100"/.test(copiedHtml), 'the copy\'s HTML holds the picture as a data address at its size');
     ok(copiedHtml.indexOf('i cant edit the table in the node') < copiedHtml.indexOf('<img'), '…after the words');
     ok(!copiedHtml.includes('![['), '…and no symbols');
