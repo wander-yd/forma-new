@@ -1,6 +1,6 @@
 # 自由图片和文件：不用笔记框，直接放在 Forma space 上
 
-**状态（2026-12-15）：已决定。** Andrew 3 个选择都按推荐（见文末“已决定”），已记入 [decisions.md](../decisions.md)。没有代码；下一步 F1，先发计划等 go。
+**状态（2026-12-15）：已决定。** Andrew 3 个选择都按推荐（见文末“已决定”），已记入 [decisions.md](../decisions.md)。F1（自由图片）已做，见 [progress.md](../progress.md)；F2-F5 还没有开始。
 
 > 以仓库里这份文件为准。上游：[附件设计](attachments.md)（文件放哪、`![[...]]` 一行、A0-A2 已做）、[代码架构](code-architecture.md)（R8 的 SpaceObject）、[架构](../architecture.md) §5 Hybrid Canvas（“同一个无限画布允许同时存在 … Images”）、[产品决策](../decisions.md)、[手机笔记](phone-notes.md)（P1 的看大图、P3 的触摸工具、P4 的 📎）。
 

@@ -2,7 +2,7 @@
 
 Dec 14, 2026 · @Andrew Low
 
-**状态（2026-12-14）：已决定（3 个选择都答了：半屏起；看板一列清单；先做笔记 P1 到 P5），P1（笔记页，只看）已做，P2（笔记页里打字）已合并，P3（触控工具）已合并，P4（手机加附件）已合并，P5（快速记录用格式编辑器）PR 已开，下一步 P6。** 取代 [phone-experience.md](phone-experience.md) 里笔记的部分和 [note-editor.md](note-editor.md) 的「手机」一节；那两份里已做完的部分（手势、Move to…、快速记录）不变。
+**状态（2026-12-14）：已决定（3 个选择都答了：半屏起；看板一列清单；先做笔记 P1 到 P5），P1（笔记页，只看）已做，P2（笔记页里打字）已合并，P3（触控工具）已合并，P4（手机加附件）已合并，P5（快速记录用格式编辑器）已做，P6（手机看板清单）PR 已开，下一步 P7。** 取代 [phone-experience.md](phone-experience.md) 里笔记的部分和 [note-editor.md](note-editor.md) 的「手机」一节；那两份里已做完的部分（手势、Move to…、快速记录）不变。
 
 > **以仓库里这份文件为准。**
 
@@ -96,6 +96,7 @@ Dec 14, 2026 · @Andrew Low
 - 每张卡一行，高至少 44 px：左边勾选框（点一下 Done ↔ 原来的状态，一次撤销；M5 的 Sprint 框做成 Done ↔ Backlog，文件里没存原来的状态，见 [sprint-module.md](sprint-module.md) 的 M5 一节），标题最多两行，右边一个小标签（优先级、分支或 carried 2×，按桌面 Display 里选的字段取第一个）。
 - 点卡片文字：它有笔记就打开笔记页，没有就选中那个 Node。长按：Status ▸、Move to…、Open in map。
 - 手机上不能拖卡片、不能改列、不能 Add cards、不能 End Sprint（决定 9：规划和结束只在桌面）。
+- **做 P6 时的实际样子**：原位看板和 Sprint 框用同一种行（`cards/phonecard.ts`）。笔记框的 ⋮ 菜单有 **Turn into Kanban**，看板的 ⋮ 菜单有 **Turn into Mind Map**（和 Back to note）。点卡片文字：选中这张卡并在它下面打开它的菜单（Status、Priority、Move to…、复制、删除；没有 Edit，没有 Sprint 项）。**和设计的差别**：Done 打回去的是 Backlog，不是「原来的状态」（文件里没存原状态，Sprint 框也是这样）；有子任务的卡没有勾选框，它的状态由子任务算出，行尾的小标签显示「完成数/总数」；卡片的笔记不是笔记页（笔记页只给笔记框），所以点卡片是菜单，不是笔记页；长按留给整个看板（拖动位置），长按菜单没做。
 
 ## 8. 找东西
 
