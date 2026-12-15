@@ -20,7 +20,7 @@ import { linkChecks } from './links.mjs';
 import { pictureChecks } from './pictures.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
-import { NeedsChromium, isWebkit, launch, limitPage } from './engine.mjs';
+import { NeedsChromium, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // SHARD=<i>/<n> (i from 1): run every n-th part, starting with the i-th; npm run smoke runs all n at once (smoke/run-all.mjs).
@@ -46,7 +46,7 @@ const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
 
 async function open(mobile) {
   const page = limitPage(await browser.newPage(mobile
-    ? { viewport: { width: 411, height: 917 }, isMobile: true, hasTouch: true }
+    ? phoneOptions()
     : { viewport: { width: 1200, height: 800 } }));
   page.on('pageerror', (e) => fails.push(`${mobile ? 'phone' : 'desktop'} page error: ${e}`));
   // The timed parts (SMOKE_PERF=only) read the page's clock, so they sleep for real.

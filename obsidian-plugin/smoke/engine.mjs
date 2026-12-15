@@ -19,3 +19,9 @@ export function limitPage(page) {
   if (isWebkit) page.context().newCDPSession = async () => { throw new NeedsChromium(); };
   return page;
 }
+
+/**
+ * The page options of a phone: 411 x 917 CSS px, touch. WebKit gets no `isMobile`: with it Playwright's touchscreen.tap sends nothing at all there
+ * (checked in CI: no touch, pointer or click event reaches the page), and without it a tap sends the whole chain a finger does (touch, pointer, mouse, click).
+ */
+export const phoneOptions = () => ({ viewport: { width: 411, height: 917 }, hasTouch: true, ...(isWebkit ? {} : { isMobile: true }) });

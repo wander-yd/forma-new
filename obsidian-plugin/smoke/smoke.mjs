@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
-import { isWebkit, launch } from './engine.mjs';
+import { isWebkit, launch, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'build', 'smoke');
@@ -19,7 +19,7 @@ copyFileSync(join(here, 'app.html'), join(out, 'app.html'));
 
 const browser = await launch();
 // the phone in the bug report: 1080×2408 at 2.625 → 411×917 CSS px
-const page = await browser.newPage({ viewport: { width: 411, height: 917 }, isMobile: true, hasTouch: true });
+const page = await browser.newPage(phoneOptions());
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 if (!process.env.SMOKE_REAL_TIME && !isWebkit) { // (WebKit sleeps for real: its rendering does not keep step with a page clock that jumps)
