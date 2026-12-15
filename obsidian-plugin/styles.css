@@ -804,3 +804,19 @@ body {
 .forma-picker-list { display: flex; flex-direction: column; max-height: 50vh; overflow: auto; }
 .forma-picker-row { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .forma-picker-row.is-selected { background: var(--forma-background-modifier-hover); }
+
+/* A conflict copy is never saved (file sync FS16): one line at the top says so. */
+.forma-copy-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  padding: 6px 12px;
+  background: var(--forma-background-secondary);
+  color: var(--forma-text-muted);
+  font-family: var(--forma-font-interface);
+  font-size: var(--forma-font-ui-small);
+  text-align: center;
+  pointer-events: none;
+}

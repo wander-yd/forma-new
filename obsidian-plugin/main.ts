@@ -6,6 +6,7 @@ import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
 import { VIEW_TYPE, XmindView } from './src/view';
 import { MapStores } from './src/store/registry';
+import { DeviceVersions } from './src/obsidian/versions';
 import { viewsOf } from './src/core/leaves';
 import { dumpClipboard } from './src/obsidian/clipboard-dump';
 import { removeNoteStyles } from './src/note/css';
@@ -39,7 +40,12 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   get plannerWeekdays(): Weekdays { return this.plannerWeeks[this.plannerFolder] ?? Object.values(this.plannerWeeks)[0]; }
   plannerCategories: Partial<Record<Category, CategoryStyle>> = {};
   /** One document per map file, shared by every tab and window that shows it and by quick capture (docs/design/file-sync.md). */
-  readonly stores = new MapStores(new ObsidianFiles(this.app.vault), (_path, message) => { new Notice(`Forma: ${message}`, 10000); });
+  readonly stores = new MapStores(
+    new ObsidianFiles(this.app.vault, this.app.fileManager),
+    (_path, message) => { new Notice(`Forma: ${message}`, 10000); },
+    // The vault's own id where Obsidian has one (two vaults can share a name), else its name.
+    { versions: new DeviceVersions((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()) },
+  );
 
   private async store(patch: Record<string, unknown>): Promise<void> {
     await this.saveData({ ...((await this.loadData()) ?? {}), ...patch });

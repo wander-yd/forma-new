@@ -168,12 +168,30 @@ export async function hostChecks({ part, open, same, ok }) {
     await page.keyboard.press('Enter');
     await m(() => map.settled());
     await page.waitForTimeout(100);
-    ok((await m(() => map.fileTitles())).includes('A1 from the phone'), 'sync: the other device\'s file is not saved over');
-    const copies = await m(() => map.filesNamed('(conflict '));
-    same(copies.length, 1, 'sync: a conflict copy is made');
-    ok(copies.length === 1 && (await m((p) => map.fileTitles(p), copies[0])).includes('A typed here'), 'sync: it has the edit made here');
-    ok((await m(() => map.drawnTitles(1))).includes('A1 from the phone'), 'sync: the map shows the other version');
-    ok((await m(() => map.notices())).some((n) => n.includes(copies[0]?.split('/').pop() ?? '?')), 'sync: a message names the copy');
+    ok((await m(() => map.fileTitles())).includes('A1 from the phone'), 'sync: the other device\'s change is not lost');
+    ok((await m(() => map.fileTitles())).includes('A typed here'), 'sync: the edit made here is merged in');
+    same((await m(() => map.filesNamed('(conflict '))).length, 0, 'sync: nothing clashed, so no copy');
+    const drawn = await m(() => map.drawnTitles(1));
+    ok(drawn.includes('A1 from the phone') && drawn.includes('A typed here'), 'sync: the map shows the merged map');
+    ok((await m(() => map.notices())).some((n) => /merged/.test(n)), 'sync: a message says it was merged');
+    // Syncthing's own conflict copy: merged in, then moved to the trash.
+    const copy = await m(() => map.syncCopy('B from the phone', 'B from the laptop'));
+    await m(() => map.settled());
+    await page.waitForTimeout(100);
+    ok((await m(() => map.drawnTitles(1))).includes('B from the laptop'), 'sync: a Syncthing conflict copy is merged in');
+    same(await m(() => map.filesNamed('sync-conflict')), [], 'sync: and moved to the trash');
+    await page.close();
+  });
+
+  await part('conflict copy opens read-only (desktop)', async () => {
+    const { page, m } = await open(false);
+    const copy = 'Map (conflict 2026-12-15 1312).forma';
+    await m((p) => map.copyFile('Map.forma', p), copy);
+    await m((p) => map.openSecondTab(p), copy);
+    ok(/conflict copy/.test(await m(() => map.secondTabBar())), 'FS16: a line says it is a conflict copy');
+    const writes = await m(() => map.writes());
+    await m(() => map.closeSecondTab());
+    same(await m(() => map.writes()), writes, 'FS16: nothing written');
     await page.close();
   });
 }

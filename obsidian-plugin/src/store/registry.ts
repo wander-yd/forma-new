@@ -4,12 +4,13 @@
 
 import { readMap } from '../forma';
 import type { Files } from '../core/files';
-import { FileSaver, MapStore, type SaverOptions, type StoreView } from './mapstore';
+import { FileSaver, MapStore, ReadOnlySaver, type SaverOptions, type StoreView } from './mapstore';
+import { isConflictCopy, syncOriginal } from './saves';
 
 interface Entry {
   /** The store once the file is read (several openers at once share the one read). */
   ready: Promise<MapStore>;
-  saver: FileSaver;
+  saver: FileSaver | ReadOnlySaver;
   /** The store once read (so a check can start at once). */
   store?: MapStore;
   /** Openers that have not released it yet. */
@@ -31,18 +32,29 @@ export class MapStores {
   async open(path: string): Promise<MapStore> {
     let entry = this.entries.get(path);
     if (!entry) {
-      const saver = new FileSaver(this.files, path, { ...this.options, tell: this.tell });
+      // A conflict copy opens read-only (FS16): nothing typed there would survive its merge into the map.
+      const saver = isConflictCopy(path) ? new ReadOnlySaver(path, this.tell) : new FileSaver(this.files, path, { ...this.options, tell: this.tell });
       const made: Entry = {
         saver,
         holds: 0,
         ready: this.files.readBytes(path).then((bytes) => {
-          const store = new MapStore(readMap(bytes), saver);
-          saver.known = bytes;
-          saver.store = store;
+          const doc = readMap(bytes);
+          const store = new MapStore(doc, saver);
+          if (saver instanceof FileSaver) {
+            saver.read(bytes, doc);
+            saver.store = store;
+          }
           made.store = store;
           return store;
         }),
       };
+      // Syncthing's conflict copies of the map left while it was closed are merged in now (FS12).
+      if (saver instanceof FileSaver) {
+        void made.ready.then(async () => {
+          const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+          for (const p of (await this.files.list?.(dir).catch(() => [])) ?? []) if (syncOriginal(p) === saver.path) saver.takeIn(p);
+        }, () => {});
+      }
       // A file that cannot be read leaves nothing behind: the next open tries again.
       made.ready.catch(() => { if (this.entries.get(saver.path) === made) this.entries.delete(saver.path); });
       this.entries.set(path, (entry = made));
@@ -81,13 +93,22 @@ export class MapStores {
     else void store.idle().then(drop);
   }
 
-  /** The vault says the file at [path] changed (or was made): its store, if open, looks at it (FS7, FS8). */
+  /**
+   * The vault says the file at [path] changed (or was made): its store, if open, looks at it (FS7, FS8). A Syncthing
+   * conflict copy of an open map is merged into it (FS12); one of a closed map waits until the map is opened.
+   */
   changedOutside(path: string): void {
+    const original = syncOriginal(path);
+    if (original !== null) {
+      const saver = this.entries.get(original)?.saver;
+      if (saver instanceof FileSaver) saver.takeIn(path);
+      return;
+    }
     const back = this.entries.has(path) ? undefined : this.gone.get(path);
     if (back) {
       // Deleted and made again (how some file watchers report Syncthing replacing a file): the open map goes on.
       this.gone.delete(path);
-      back.saver.reopen();
+      if (back.saver instanceof FileSaver) back.saver.reopen();
       this.entries.set(path, back);
     }
     const entry = this.entries.get(path);

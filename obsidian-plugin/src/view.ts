@@ -104,6 +104,8 @@ export class XmindView extends FileView {
   private files = new ObsidianFiles(this.app.vault);
   /** The open file's document, undo and saving, shared by every view of the file (src/store/mapstore.ts). */
   private store: MapStore | null = null;
+  /** The line at the top of a conflict copy, which is never saved (FS16). */
+  private copyBar: HTMLElement | null = null;
   private measureCtx = document.createElement('canvas').getContext('2d')!;
   private toolbar: Toolbar | null = null;
   private pasteTool: PasteTool | null = null;
@@ -1174,6 +1176,12 @@ export class XmindView extends FileView {
       this.letGo();
       this.store = store;
       this.host.attach(store);
+      if (store.readOnly) {
+        this.copyBar = this.contentEl.ownerDocument.createElement('div');
+        this.copyBar.className = 'forma-copy-bar';
+        this.copyBar.textContent = 'This is a conflict copy. Changes here are not saved.';
+        this.contentEl.appendChild(this.copyBar);
+      }
     } catch (e) {
       this.host.open(null);
       this.contentEl.setText(`Cannot open ${file.name}: ${(e as Error).message}`);
@@ -1526,6 +1534,8 @@ export class XmindView extends FileView {
   private letGo(): void {
     const store = this.store;
     this.store = null;
+    this.copyBar?.remove();
+    this.copyBar = null;
     this.host.detach();
     if (store) this.stores.release(store, this.host);
   }
