@@ -145,4 +145,156 @@ export async function searchChecks({ part, open, ok, same }) {
     same(await m(() => map.selectedIds()), ['jp2'], 'the note is selected');
     await page.close();
   });
+
+  // Filters (docs/design/search-filters-research.md, option B): # picks a tag, ! a priority, a status word a status, - is not.
+  const seed = () => ({
+    graft: [
+      { id: 't1', title: 'Pay rent', labels: ['Waiting'], markers: [{ markerId: 'priority-1' }], formaTask: { status: 'wip' } },
+      { id: 't2', title: 'Call bank', labels: ['waiting', 'home'], formaTask: { status: 'done' } },
+      { id: 't3', title: '', labels: ['later', 'home'] },
+      { id: 't4', title: 'Buy milk', labels: ['home'], markers: [{ markerId: 'priority-2' }] },
+      { id: 't5', title: 'Done list' },
+    ],
+  });
+  const offers = (m) => m(() => [...document.querySelectorAll('.forma-picker-row[data-chip]')].map((r) => r.dataset.chip));
+  const hits = (m) => m(() => [...document.querySelectorAll('.forma-picker-row[data-id]')].map((r) => r.dataset.id));
+  const pills = (m) => m(() => [...document.querySelectorAll('.forma-search-chip')].map((b) => b.textContent));
+  const typed = (m) => m(() => document.querySelector('.forma-picker-input').value);
+
+  await part('search filters (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m((items) => { for (const c of items) map.graft('root', c); }, seed().graft);
+    await m(() => map.look(0, 100, 0.5));
+    await m(() => map.focus());
+    await settle(page);
+    await page.keyboard.press('Control+f'); await settle(page);
+
+    // # lists the tags that begin with what follows; Enter picks the first one: it becomes a chip, the box stays open and empty.
+    await page.keyboard.type('#wa'); await settle(page);
+    same(await offers(m), ['tag:waiting'], 'a tag the typed letters begin is offered (any case)');
+    ok((await m(() => document.querySelector('.forma-picker-row[data-chip]').textContent)).includes('#Waiting'), 'it shows the tag as the first Node spelled it');
+    await page.keyboard.press('Enter'); await settle(page);
+    same(await pills(m), ['#Waiting'], 'the picked tag is a chip');
+    same(await typed(m), '', 'the typed symbol left the box');
+    ok(await m(() => !!document.querySelector('.forma-picker-input')), 'the box stays open');
+    same(await hits(m), ['t1', 't2'], 'a chip alone lists every Node with the tag');
+
+    // Priority: !1 offers the priority; a second field narrows (tag AND priority).
+    await page.keyboard.type('!1'); await settle(page);
+    same(await offers(m), ['priority:1'], '!1 offers priority 1');
+    await page.keyboard.press('Enter'); await settle(page);
+    same(await hits(m), ['t1'], 'tag and priority both fit');
+    // Backspace in an empty box takes the last chip away.
+    await page.keyboard.press('Backspace'); await settle(page);
+    same(await pills(m), ['#Waiting'], 'Backspace in an empty box removes the last chip');
+    same(await hits(m), ['t1', 't2'], '…and the list widens');
+
+    // Status words: wip offers WIP, above the hits. Several values of one field mean any of them.
+    await page.keyboard.press('Backspace'); await settle(page);
+    same(await pills(m), [], 'no chip left');
+    await page.keyboard.type('wip'); await settle(page);
+    same(await offers(m), ['status:wip'], 'the word wip offers a status');
+    await page.keyboard.press('Enter'); await settle(page);
+    await page.keyboard.type('done'); await settle(page);
+    await page.keyboard.press('Enter'); await settle(page);
+    same(await pills(m), ['WIP', 'Done'], 'two statuses');
+    same(await hits(m), ['t1', 't2'], 'WIP or Done');
+
+    // - makes a not; a Node with a tag and no title is found by its tag names.
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await settle(page);
+    await page.keyboard.type('-done'); await settle(page);
+    same(await offers(m), ['status:done'], '-done offers Not Done');
+    ok((await m(() => document.querySelector('.forma-picker-row[data-chip]').textContent)).includes('-Done'), 'the offer says -Done');
+    await page.keyboard.press('Enter'); await settle(page);
+    await page.keyboard.type('＃ho'); await settle(page);
+    same(await offers(m), ['tag:home'], 'a full-width ＃ works like #');
+    await page.keyboard.press('Enter'); await settle(page);
+    same(await pills(m), ['-Done', '#home'], 'both chips');
+    same(await hits(m), ['t3', 't4'], 'not Done and tagged home');
+    const rows = await m(() => [...document.querySelectorAll('.forma-picker-row[data-id]')].map((r) => r.textContent));
+    ok(rows[0].includes('#later #home'), `the Node with no title is named by its tags (${rows[0]})`);
+
+    // Enter goes there like any hit: the Node with no title is selected and flashes.
+    await page.keyboard.press('Enter'); await page.waitForTimeout(120);
+    ok(!(await m(() => !!document.querySelector('.forma-picker-input'))), 'Enter closes the box');
+    ok(await m(() => map.flashShown()), 'the tagged Node flashes');
+    same(await m(() => map.selectedIds()), ['t3'], 'and is selected');
+
+    // A status word that also finds a Node: the hit stays first (Enter goes there), the offer is one arrow down.
+    await settle(page);
+    await page.keyboard.press('Control+f'); await settle(page);
+    await page.keyboard.type('done'); await settle(page);
+    same(await m(() => [...document.querySelectorAll('.forma-picker-row')].map((r) => r.dataset.id ?? r.dataset.chip)), ['t5', 'status:done'], 'the word done finds the Node first, then offers the status');
+    await page.keyboard.press('Escape'); await settle(page);
+
+    // A symbol that is not picked stays words: no chip is made, and a title with it can still be found.
+    await settle(page);
+    await page.keyboard.press('Control+f'); await settle(page);
+    await page.keyboard.type('#zzz'); await settle(page);
+    same(await offers(m), [], 'no tag begins with zzz');
+    same(await pills(m), [], 'and nothing became a chip');
+    ok((await m(() => document.querySelector('.forma-picker-empty')?.textContent)) === 'Nothing found', 'the words #zzz are searched as words');
+    await page.keyboard.press('Escape');
+    await page.close();
+  });
+
+  await part('search filters (phone)', async () => {
+    const { page, m } = await open(true);
+    await m((items) => { for (const c of items) map.graft('root', c); }, seed().graft);
+    await m(() => map.look(0, 100, 0.5));
+    await settle(page);
+    const tap = async (sel, text) => {
+      const r = await m(([s, t]) => {
+        const el = [...document.querySelectorAll(s)].find((x) => t === undefined || x.textContent.includes(t));
+        if (!el) return null;
+        const b = el.getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2, h: b.height };
+      }, [sel, text]);
+      ok(r !== null, `${sel} ${text ?? ''} is there`);
+      await page.touchscreen.tap(r.x, r.y); await settle(page);
+      return r;
+    };
+    const btn = await m(() => map.searchButton());
+    await page.touchscreen.tap(btn.x, btn.y); await settle(page);
+
+    // Tag / Priority / Status / Not buttons are fingers tall; no symbol is typed.
+    const heights = await m(() => [...document.querySelectorAll('.forma-search-filters button')].map((b) => [b.textContent, b.getBoundingClientRect().height]));
+    same(heights.map((h) => h[0]), ['Tag', 'Priority', 'Status', 'Not'], 'the filter buttons');
+    ok(heights.every((h) => h[1] >= 44), `each is 44 px or more (${JSON.stringify(heights)})`);
+
+    // Tag lists every tag; a tap on one makes the chip.
+    await tap('.forma-search-filters button', 'Tag');
+    same(await offers(m), ['tag:waiting', 'tag:home', 'tag:later'], 'the Tag button lists the tags of the space');
+    const row = await tap('.forma-picker-row[data-chip="tag:home"]');
+    ok(row.h >= 44, 'a tag row is 44 px or more');
+    same(await pills(m), ['#home'], 'a tap on a tag row makes a chip');
+    same(await hits(m), ['t2', 't3', 't4'], 'its Nodes are listed');
+    ok(await m(() => !!document.querySelector('.forma-picker-input')), 'the box stays open');
+
+    // Not, then Status, then Done: the Nodes that are not Done.
+    await tap('.forma-search-filters button', 'Not');
+    await tap('.forma-search-filters button', 'Status');
+    same(await offers(m), ['status:backlog', 'status:wip', 'status:done'], 'the Status button lists the statuses');
+    ok((await m(() => document.querySelector('.forma-picker-row[data-chip]').textContent)).includes('-Backlog'), 'after Not they are nots');
+    await tap('.forma-picker-row[data-chip="status:done"]');
+    same(await pills(m), ['#home', '-Done'], 'a not chip');
+    same(await hits(m), ['t3', 't4'], 'home, not Done');
+    ok(!(await m(() => document.querySelector('.forma-search-filters button[data-field="not"]').classList.contains('is-on'))), 'Not is off again');
+
+    // A tap on a chip takes it away.
+    await tap('.forma-search-chip', '-Done');
+    same(await pills(m), ['#home'], 'a tap on a chip removes it');
+    same(await hits(m), ['t2', 't3', 't4'], '…and the list widens');
+
+    // Priority list; a tap on the Node row goes there.
+    await tap('.forma-search-filters button', 'Priority');
+    same(await offers(m), ['priority:1', 'priority:2', 'priority:3', 'priority:0'], 'the Priority button lists 1, 2, 3 and none');
+    await tap('.forma-picker-row[data-chip="priority:2"]');
+    same(await hits(m), ['t4'], 'tag and priority 2');
+    await tap('.forma-picker-row[data-id="t4"]');
+    await page.waitForTimeout(120);
+    ok(!(await m(() => !!document.querySelector('.forma-picker-input'))), 'a tap on a row closes the box');
+    ok(await m(() => map.flashShown()), 'the Node flashes');
+    await page.close();
+  });
 }

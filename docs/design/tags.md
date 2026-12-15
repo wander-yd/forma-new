@@ -1,6 +1,6 @@
 # Tags on Nodes
 
-Status: decided 2026-12-15 (owner answered the four choices; the rest the design thread decided). Design merged in #61. T1 (core) merged in #83. T2 (show and edit) built, PR open. Next: T3 after go.
+Status: decided 2026-12-15 (owner answered the four choices; the rest the design thread decided). Design merged in #61. T1 (core) merged in #83. T2 (show and edit) merged in #100. T3 (filter in search) built: chips for tag, priority and status, see [search-filters-research.md](search-filters-research.md); not in T3: a click on a tag chip to search, the Sprint Add cards filter. Next: T4.
 
 ## What and why
 
