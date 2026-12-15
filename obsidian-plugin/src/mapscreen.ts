@@ -60,6 +60,8 @@ import { NotePictures } from './mapview/notepictures';
 import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './vault/linkfiles';
 import { MapCapture, capture, uncapture } from './capture';
+import { openSearch } from './mapview/searchbox';
+import { entriesIn } from './search/entries';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
 import { isMasterMap } from './sprint/master';
@@ -736,6 +738,17 @@ export class MapScreen {
         break;
       }
     }
+  }
+
+  /** Search (Ctrl+F, the Search command): a box to find a note or Node by its words; choosing one goes there like a link (docs/design/search.md). */
+  searchSpace(): void {
+    if (!this.host.doc) return;
+    this.host.finishEditing?.(true);
+    const entries = entriesIn(this.host.doc.sheets[0].rootTopic);
+    openSearch(this.contentEl.ownerDocument, entries, (id) => {
+      if (!this.links.goTo(id)) this.shell.platform.notice('Forma: cannot find that');
+      this.contentEl.focus(); // Alt+← goes back from here
+    });
   }
 
   /**
@@ -1436,6 +1449,13 @@ export class MapScreen {
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */
   private onKey(e: KeyboardEvent): void {
+    // Ctrl+F (Cmd+F) searches the space, also while a title or a note is being typed (that ends first).
+    if (this.host.doc && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing && (e.key.toLowerCase() === 'f' || e.code === 'KeyF')) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.searchSpace();
+      return;
+    }
     if (!this.host.doc || typingIn(e.target)) return;
     if (e.code && e.key !== 'Enter' && e.key !== 'Backspace') this.editing.hardwareKey();
     const ctrl = e.ctrlKey || e.metaKey;
