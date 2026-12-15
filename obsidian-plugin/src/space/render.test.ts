@@ -127,6 +127,39 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.ok(ends.every((e) => e <= 150 - 2 * f.padX), `every line fits the wrap width (${ends})`);
 }
 
+// A picture written among the words of a title (![[pic.png|300x90]]) is measured and drawn as a picture, words and
+// pictures in order, one under the other; the title being typed in is the text as typed. A file the vault does not have
+// is a gray card; a note embed stays text.
+{
+  const pics = { url: (t: string) => (t === 'gone.png' ? null : `vault://${t}`), natural: (t: string) => (t === 'wide.png' ? { w: 400, h: 100 } : null) };
+  const { m } = measuring({ pictures: pics });
+  const f = font(2), row = f.size * 1.3;
+  const r = m.title('node![[Pasted image 1.png|300x90]]', 2, undefined, 'x');
+  assert.deepEqual(r.lines, ['node'], 'the words are the lines, the picture is no line');
+  assert.deepEqual(r.pictures, [{ target: 'Pasted image 1.png', x: 0, y: row + 4, w: 300, h: 90 }], 'the picture sits under the words');
+  assert.deepEqual(r.rowY, [0]);
+  assert.equal(r.w, 300 + 2 * f.padX, 'as wide as the picture');
+  assert.equal(r.h, row + 4 + 90 + 2 * f.padY);
+  const first = m.title('![[a.png|50x20]] after', 2, undefined, 'x');
+  assert.deepEqual(first.pictures, [{ target: 'a.png', x: 0, y: 0, w: 50, h: 20 }], 'a picture first goes first');
+  assert.deepEqual(first.rowY, [24], 'the words follow it');
+  const two = m.title('a ![[a.png|50x20]] b ![[b.png|10x10]]', 2, undefined, 'x');
+  assert.deepEqual(two.pictures!.map((p) => p.y), [row + 4, row + 4 + 20 + 4 + row + 4], 'in order');
+  assert.deepEqual(two.lines, ['a', 'b']);
+  const natural = m.title('x ![[wide.png]]', 2, undefined, 'x').pictures![0];
+  assert.deepEqual([natural.w, natural.h], [300, 75], 'no size in the line: the file shape, no wider than the wrap');
+  const unloaded = m.title('![[nope.png]]', 2, undefined, 'x').pictures![0];
+  assert.deepEqual([unloaded.w, unloaded.h], [200, 150], 'not loaded yet: a placeholder');
+  assert.deepEqual(m.title('![[a.png|600x300]] hi', 2, 200, 'x').pictures![0], { target: 'a.png', x: 0, y: 0, w: 188, h: 94 }, 'a picture wider than the box is made to fit it');
+  assert.equal(m.title('see ![[n.md]]', 2, undefined, 'x').pictures, undefined, 'a note embed is text');
+  const check = m.title('![[a.png|50x20]] milk', 2, undefined, 'x', 'done');
+  assert.ok(check.lines![0].startsWith('☑'), 'a to-do box goes before the first words');
+  const typing = measuring({ pictures: pics }, { id: 'x', text: 'node![[a.png|50x20]]' });
+  const typed = typing.m.title('node![[a.png|50x20]]', 2, undefined, 'x');
+  assert.deepEqual([typed.lines, typed.pictures], [['node![[a.png|50x20]]'], undefined], 'while it is typed in: the symbols');
+  assert.equal(measuring().m.title('node![[a.png|50x20]]', 2, undefined, 'x').pictures, undefined, 'a surface with no pictures draws as before');
+}
+
 // A note that is not the one typed in is measured as drawn; without an open editor the drawn size is all there is.
 {
   const { m, recorded } = measuring({}, { id: 'n', text: 'typed' });
@@ -188,6 +221,8 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
     viewRect: () => ({ width: 800, height: 600 }),
     mobile: () => false,
     pinned: () => null,
+    pictures: { url: () => null, natural: () => null },
+    probe: () => {},
     lookAgain: () => { log.push('lookAgain'); },
     showView: () => { log.push('showView'); },
     drawn: () => { log.push('drawn'); },
@@ -226,6 +261,28 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   assert.equal(lineTo('b').attrs.stroke, BRANCH_COLOURS[1]);
   assert.equal(s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'f')!.children[0].attrs.stroke, BRANCH_COLOURS[1], 'a floating Node counts among the floating ones (the note box is the first)');
   assert.equal(branchColour(BRANCH_COLOURS.length), BRANCH_COLOURS[0], 'the palette wraps');
+}
+
+// A Node whose title has pictures among its words draws the words where they are measured, and each picture at its place
+// (an image, or a gray card with the name for a file the vault does not have); a picture with no size is looked at.
+{
+  const pics = { url: (t: string) => (t === 'gone.png' ? null : `vault://${t}`), natural: () => null };
+  const probed: string[] = [];
+  const s = stand({ measuring: measuring({ pictures: pics }).m, pictures: pics, probe: (t) => { probed.push(t); } });
+  const root = s.doc.sheets[0].rootTopic;
+  root.children!.attached![1].title = 'hi![[a.png|50x20]] and ![[gone.png|40x30]] and ![[free.png]]';
+  s.host.open(s.doc);
+  s.render.draw();
+  const g = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'b')!;
+  const box = s.render.boxes.find((x) => x.id === 'b')!;
+  const f = font(1);
+  const images = g.children.filter((c) => c.tag === 'image');
+  assert.deepEqual(images.map((i) => i.attrs.href), ['vault://a.png', 'vault://free.png']);
+  assert.deepEqual([images[0].attrs.x, images[0].attrs.y, images[0].attrs.width, images[0].attrs.height], [`${box.x + f.padX}`, `${box.y + f.padY + box.pictures![0].y}`, '50', '20'], 'the picture is where the layout put it');
+  assert.ok(g.children.some((c) => c.tag === 'text' && c.textContent === 'Missing: gone.png'), 'a file that is not in the vault is a card with its name');
+  const words = g.children.filter((c) => c.tag === 'text' && c.textContent === 'hi');
+  assert.equal(words.length, 1, 'the words are drawn');
+  assert.deepEqual(probed, ['free.png'], 'only a picture with no size is looked at for its shape');
 }
 
 // A first draw: lines first, then one group per box; the file is fitted; what follows a redraw is told once, last.
