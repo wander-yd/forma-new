@@ -13,6 +13,7 @@ import { type Priority, setPriority } from './board/priority';
 import { type NewSprint, type AddResult, addSprint, canPin, openSprints, setSprint } from './sprint/model';
 import { type BoxDisplayChange, type LaneStyle, addSprintBox, boxInfo, setBoxDisplay, setBoxFoldedRows, setBoxLaneCards, setBoxLanes, setBoxOpen, setBoxSize, setBoxStyle } from './sprint/box';
 import { type EndInput, type EndResult, endSprint } from './sprint/end';
+import { canBeLane } from './sprint/cards';
 import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
 import { ViewClipboard } from './viewclipboard';
@@ -423,8 +424,11 @@ export class ViewHost implements StoreView {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const t = findTopic(root, id);
-      const gone = new Set((t ? boxInfo(t)?.laneCards ?? [] : []).filter((x) => !findTopic(root, x)));
-      any = !!t && setBoxLaneCards(t, ids, on, gone);
+      const info = t ? boxInfo(t) : null;
+      const gone = new Set((info?.laneCards ?? []).filter((x) => !findTopic(root, x)));
+      // Only a card of the box's own Sprint can be a lane (not a task listed on a card, nor a card folded into a note).
+      const fit = on && info ? ids.filter((x) => canBeLane(this.doc!.sheets[0], info.sprint, x)) : ids;
+      any = !!t && setBoxLaneCards(t, fit, on, gone);
       return any ? '' : null;
     }, false, true);
     return any;

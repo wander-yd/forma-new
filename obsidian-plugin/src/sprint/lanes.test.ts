@@ -87,6 +87,18 @@ const make = (): RawSheet => {
   assert.deepEqual(sprintTally(s, 'now'), { done: 0, total: 4 });
 }
 
+// ---- a task of the lane planned for another Sprint is a card of that Sprint's box, not of this row
+{
+  const s = make();
+  setSprint(topic(s, 'deposit'), 'next');
+  const l = sprintLayout(s, 'now', ['move']);
+  assert.deepEqual(ids([...l.lanes[0].columns.backlog, ...l.lanes[0].columns.wip, ...l.lanes[0].columns.done]).sort(), ['pack', 'van']);
+  assert.deepEqual(sprintTally(s, 'now', ['move']), { done: 1, total: 5 });
+  // Pinned to this Sprint too: it stays in the row (the lane's card holds it).
+  setSprint(topic(s, 'deposit'), 'now');
+  assert.deepEqual(ids(sprintLayout(s, 'now', ['move']).lanes[0].columns.backlog), ['deposit']);
+}
+
 // ---- a lane with no tasks is a row, counts nothing, and a stale or unfit id is left out
 {
   const s = make();
@@ -146,6 +158,10 @@ const make = (): RawSheet => {
   assert.equal(setBoxFoldedRows(box, ['lane:move']), true);
   assert.equal(setBoxFoldedRows(box, ['lane:move']), false);
   assert.deepEqual(boxInfo(box)!.foldedRows, ['lane:move']);
+  assert.equal(setBoxLaneCards(box, ['move'], true), true);
+  assert.equal(setBoxFoldedRows(box, ['lane:move', '~cards']), true);
+  assert.equal(setBoxLaneCards(box, ['move'], false), true);
+  assert.deepEqual(boxInfo(box)!.foldedRows, ['~cards'], 'shown as a card again: the row is not remembered as folded');
   assert.equal(setBoxFoldedRows(box, []), true);
   assert.equal('foldedRows' in (box[SPRINT_BOX_KEY] as object), false);
   // A field a newer Forma wrote stays.
@@ -204,6 +220,9 @@ const make = (): RawSheet => {
   host.undo();
   // The command from the menu does the same for the cards it names.
   host.send({ do: 'sprint-lane', box: B, ids: ['read'], on: true });
+  assert.deepEqual(boxInfoNow().laneCards, ['plan', 'read']);
+  // A task listed on a card, or a Node that is no card of this Sprint, is never written as a lane.
+  host.send({ do: 'sprint-lane', box: B, ids: ['van', 'nowhere'], on: true });
   assert.deepEqual(boxInfoNow().laneCards, ['plan', 'read']);
   // Deleting a lane Node, then another change: the dead id leaves the list as it is written.
   host.send({ do: 'select', ids: ['plan'] });

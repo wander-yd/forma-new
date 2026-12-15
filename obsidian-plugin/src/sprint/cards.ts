@@ -189,6 +189,9 @@ export function sprintLayout(sheet: RawSheet, id: string, laneIds: readonly stri
     const above = [...(aboveOf.get(v.card.topic) ?? []), v.card.topic];
     for (const t of attached(v.card.topic)) {
       if (!isTaskChild(t) || taskOf(t).hidden || isNoteAt(root, t.id) || isSprintBox(t)) continue;
+      // A task planned for another Sprint is a card of that one's box, not of this lane's row.
+      const pin = sprintOf(t);
+      if (pin !== null && pin !== id) continue;
       const task = cardOf(root, { topic: t, above, order: v.order }, true);
       task.lane = v.card.title;
       columns[task.status].push(task);

@@ -177,7 +177,11 @@ export function setBoxLaneCards(t: RawTopic, ids: string[], on: boolean, gone: R
   if (!info) return false;
   const kept = info.laneCards.filter((x) => !gone.has(x) && !(!on && ids.includes(x)));
   const next = on ? [...kept, ...ids.filter((x) => !kept.includes(x))] : kept;
-  return writeList(t, 'laneCards', next);
+  const changed = writeList(t, 'laneCards', next);
+  // A row that is no lane any more (shown as a card, or its Node deleted) is not remembered as folded: as a lane again it opens.
+  const dropped = new Set(info.laneCards.filter((x) => !next.includes(x)).map((x) => 'lane:' + x));
+  const folded = info.foldedRows.filter((k) => !dropped.has(k));
+  return (folded.length !== info.foldedRows.length && writeList(t, 'foldedRows', folded)) || changed;
 }
 
 /** Sets the lane style of box [t]; Left column is no field. Returns whether anything changed. */
