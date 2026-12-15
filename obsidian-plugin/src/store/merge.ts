@@ -3,6 +3,7 @@
 // changed later wins and the other side's whole map stays in a copy. A pure calculation: three documents in, one
 // document and the list of clashes out. No page, no Obsidian, no time.
 
+import { isTagList, mergeTagLists } from '../tags';
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -145,7 +146,11 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       const keys = new Set([...Object.keys(m!.fields), ...Object.keys(t!.fields)]);
       const out: Record<string, unknown> = {};
       for (const k of keys) {
-        const v = pick(b?.fields[k], m!.fields[k], t!.fields[k], later, () => note(id, k));
+        // Tags (`labels`) changed on both sides: a set, so two devices that each added a tag keep both (no clash). Anything else: the usual way.
+        const bl = b?.fields[k], ml = m!.fields[k], tl = t!.fields[k];
+        const v = k === 'labels' && isTagList(bl) && isTagList(ml) && isTagList(tl) && canon(ml) !== canon(bl) && canon(tl) !== canon(bl) && canon(ml) !== canon(tl)
+          ? mergeTagLists(bl, ml, tl, later) // both sides changed it; a list only one side changed is taken as it is, so nothing is reordered
+          : pick(bl, ml, tl, later, () => note(id, k));
         if (v !== undefined) out[k] = v;
       }
       fields.set(id, out);

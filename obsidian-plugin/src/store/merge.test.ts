@@ -220,4 +220,56 @@ const base = life();
   assert.deepEqual(r.clashes, []);
 }
 
+// Tags (T1) are the `labels` list: two devices that each added a tag keep both, and "Waiting" / "waiting" is one tag.
+{
+  const withLabels = (d: XmindDoc, id: string, labels: string[] | undefined): void => { if (labels) t(d, id).labels = labels; else delete t(d, id).labels; };
+  const labelsOf = (d: XmindDoc, id: string): unknown => t(d, id).labels;
+  const b0 = edit((d) => withLabels(d, 'a', ['urgent']));
+  const mine = copy(b0), theirs = copy(b0);
+  withLabels(mine, 'a', ['urgent', 'home']);
+  withLabels(theirs, 'a', ['urgent', 'waiting']);
+  let r = mergeMaps(b0, mine, theirs, 'theirs');
+  assert.deepEqual(labelsOf(r.doc, 'a'), ['urgent', 'waiting', 'home'], 'both new tags stay');
+  assert.deepEqual(r.clashes, [], 'adding tags on two devices is not a clash');
+  r = mergeMaps(b0, mine, theirs, 'mine');
+  assert.deepEqual(labelsOf(r.doc, 'a'), ['urgent', 'home', 'waiting']);
+
+  // A list only one side changed is taken as it is: not reordered, not cleaned.
+  const b6 = edit((d) => withLabels(d, 'a', ['b', 'X', 'x', 'a']));
+  const m6 = copy(b6), t6 = copy(b6);
+  withLabels(t6, 'a', ['b', 'X', 'x', 'a', 'c']);
+  r = mergeMaps(b6, m6, t6, 'mine');
+  assert.deepEqual(labelsOf(r.doc, 'a'), ['b', 'X', 'x', 'a', 'c']);
+  r = mergeMaps(b6, t6, m6, 'theirs');
+  assert.deepEqual(labelsOf(r.doc, 'a'), ['b', 'X', 'x', 'a', 'c']);
+
+  // One removed, the other added.
+  const m2 = copy(b0), t2 = copy(b0);
+  withLabels(m2, 'a', undefined);
+  withLabels(t2, 'a', ['urgent', 'waiting']);
+  r = mergeMaps(b0, m2, t2, 'theirs');
+  assert.deepEqual(labelsOf(r.doc, 'a'), ['waiting']);
+  assert.deepEqual(r.clashes, []);
+
+  // The first tag on a Node on both devices, spelled two ways: one tag; both removed everything: no field.
+  const m3 = copy(life()), t3 = copy(life());
+  withLabels(m3, 'b', ['Waiting']);
+  withLabels(t3, 'b', ['waiting']);
+  r = mergeMaps(life(), m3, t3, 'theirs');
+  assert.deepEqual(labelsOf(r.doc, 'b'), ['Waiting'], 'the spelling of the side that changed first');
+  const m4 = copy(b0), t4 = copy(b0);
+  withLabels(m4, 'a', undefined);
+  withLabels(t4, 'a', undefined);
+  r = mergeMaps(b0, m4, t4, 'mine');
+  assert.ok(!('labels' in t(r.doc, 'a')));
+
+  // No shared version known: the later map as it is (the usual rule); and a damaged field is still a plain clash.
+  const m5 = copy(b0), t5 = copy(b0);
+  (t(m5, 'a') as Record<string, unknown>).labels = 'oops';
+  withLabels(t5, 'a', ['urgent', 'x']);
+  r = mergeMaps(b0, m5, t5, 'theirs');
+  assert.deepEqual(labelsOf(r.doc, 'a'), ['urgent', 'x']);
+  assert.deepEqual(r.clashes, [{ id: 'a', title: 'A', what: 'labels' }]);
+}
+
 console.log('ok - merging two versions of a map');
