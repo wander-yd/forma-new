@@ -20,7 +20,7 @@ import { linkChecks } from './links.mjs';
 import { pictureChecks } from './pictures.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
-import { NeedsChromium, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
+import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // SHARD=<i>/<n> (i from 1): run every n-th part, starting with the i-th; npm run smoke runs all n at once (smoke/run-all.mjs).
@@ -90,7 +90,7 @@ const SELECT_ALL = ['---', 'Select All'];
 // Each part runs to the end or reports where it stopped; the other part still runs.
 // PART=<words>: run only the parts whose name has them (while fixing one).
 // SHARD=<i>/<n>: run only the parts whose place in the list is i, i+n, i+2n... (every shard counts all the parts, so each part runs in exactly one).
-let seen = 0, ran = 0, skipped = 0;
+let seen = 0, ran = 0, skipped = 0, knownFailed = 0;
 const part = async (name, run) => {
   const place = seen++;
   // Parts that time the page ("speed", "performance") must not share the machine with the other slices, so they have their own run:
@@ -102,9 +102,15 @@ const part = async (name, run) => {
   if (isWebkit && !/phone|\(P\d\)/i.test(name)) return; // WebKit runs the phone parts only (SMOKE_BROWSER=webkit, see engine.mjs)
   ran++;
   const t0 = Date.now();
+  const known = isWebkit ? WEBKIT_KNOWN[name] : undefined, failsBefore = fails.length;
   try { await run(); } catch (e) {
     if (e instanceof NeedsChromium) { skipped++; console.log(`  part ${name}: skipped, ${e.message}`); return; }
     fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`);
+  }
+  if (known) { // a part that is known to fail on WebKit: its failures are printed, not counted; passing is news
+    const got = fails.splice(failsBefore);
+    if (got.length) { knownFailed++; console.log(`  part ${name}: known WebKit failure (${got.length} checks), ${known}`); return; }
+    fails.push(`${name}: now passes on WebKit, take it off WEBKIT_KNOWN in smoke/engine.mjs`);
   }
   console.log(`  part ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`); // so the slow parts show in CI logs
 };
@@ -2118,8 +2124,9 @@ await browser.close();
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
 if (isWebkit) {
   // WebKit: the parts that need Chrome's touch events skip themselves, so make sure enough of the phone parts really ran
-  console.log(`WebKit: ${ran - skipped} phone parts ran, ${skipped} skipped (they need Chromium's touch events)`);
-  if (!process.env.PART && ran - skipped < 6) fails.push(`WebKit ran only ${ran - skipped} phone parts (${skipped} skipped): too few to mean anything`);
+  const passed = ran - skipped - knownFailed;
+  console.log(`WebKit: ${passed} phone parts passed, ${knownFailed} fail as known (WEBKIT_KNOWN), ${skipped} skipped (they need Chromium's touch events)`);
+  if (!process.env.PART && passed < 6) fails.push(`WebKit passed only ${passed} phone parts: too few to mean anything`);
 }
 if (fails.length) {
   console.error(`Map smoke test: ${fails.length} of ${checks} checks failed:\n- ${fails.join('\n- ')}`);

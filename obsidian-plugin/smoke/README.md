@@ -61,6 +61,6 @@ at the spot, typing keeps it, one undo removes it, an empty one leaves nothing b
 (`SMOKE_BROWSER=webkit`, see `smoke/engine.mjs`). WebKit is the engine under Safari and every browser on an iPhone, and it draws and handles
 touch differently from Chromium. It is not an iPhone: it does not replace a check on the real device.
 WebKit has no Chrome DevTools protocol, so a part that sends touch with `Input.dispatchTouchEvent` skips itself there (it still runs on Chromium);
-the run fails if fewer than 6 phone parts really ran. Run it locally with `npx playwright install webkit`, then `SMOKE_BROWSER=webkit node smoke/map.mjs`
+the run fails if fewer than 6 phone parts passed. `WEBKIT_KNOWN` in `smoke/engine.mjs` lists the parts that fail on WebKit today and why (they still run, a failure is printed as known, and a pass fails the job until the part is taken off the list). Run it locally with `npx playwright install webkit`, then `SMOKE_BROWSER=webkit node smoke/map.mjs`
 (`PART=<words>` picks parts). A separate unit test, `src/note/css.test.ts`, guards that no style inside a note's foreignObject uses position,
 transform or opacity (WebKit draws such HTML in the wrong place, bug 23113).

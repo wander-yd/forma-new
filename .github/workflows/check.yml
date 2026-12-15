@@ -71,9 +71,6 @@ jobs:
         run: npx playwright install --with-deps webkit
       - if: steps.pwcache.outputs.cache-hit == 'true'
         run: npx playwright install-deps webkit
-      - name: probe
-        run: node smoke/webkit-probe.mjs
-        continue-on-error: true
       - name: Daywheel phone keyboard (WebKit)
         run: node smoke/smoke.mjs
         env:

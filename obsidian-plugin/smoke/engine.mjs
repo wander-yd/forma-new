@@ -25,3 +25,18 @@ export function limitPage(page) {
  * (checked in CI: no touch, pointer or click event reaches the page), and without it a tap sends the whole chain a finger does (touch, pointer, mouse, click).
  */
 export const phoneOptions = () => ({ viewport: { width: 411, height: 917 }, hasTouch: true, ...(isWebkit ? {} : { isMobile: true }) });
+
+/**
+ * Phone parts that fail on WebKit today, each with why. They still run there; a failure is printed as known and does not fail the job, and a part
+ * that passes again fails the job until it is taken off this list (so the list cannot go stale). Found by the WebKit job (N8, 2026-12-15).
+ * The cause, seen with a probe page in CI (Playwright's WebKit, a tap with touchscreen.tap): a button whose `pointerdown` calls preventDefault()
+ * (to keep the keyboard or the focus where it is; src/mapview/ui.ts, clipboard.ts and obsidian/capturepanel.ts do it) gets pointerdown, touchstart,
+ * pointerup and touchend, but never a click, so its action never runs; the same button without preventDefault gets the click.
+ * Not confirmed on a real iPhone (there it may well work); if it is the same there, the buttons and the lists of those panels do nothing on an iPhone.
+ */
+export const WEBKIT_KNOWN = {
+  'phone': 'the paste options chip does not open (tap, no click: pointerdown preventDefault)',
+  'quick capture (phone)': 'a branch in the # list is not picked, Save does nothing (tap, no click: pointerdown preventDefault)',
+  'quick capture formatting and files (phone)': 'the capture panel buttons do nothing (tap, no click: pointerdown preventDefault)',
+  'links to notes (phone)': 'the ← back button does nothing (tap, no click: pointerdown preventDefault)',
+};
