@@ -1,7 +1,7 @@
 // Dragging lanes in a Sprint box (SL2, docs/design/sprint-lanes.md): a card or subtask let go in the lane column becomes
 // a lane (only the box changes, the owner's choice A); lanes change order; a lane let go in a cell is a card again (the
 // map stays) or, in another lane's cell, a task of that lane (the map moves); a lane resting on a card becomes its
-// subtask (the map moves, its pin goes). Main branches are never nested by a drag in the box. No view. Run with `npm test`.
+// subtask (the map moves, its pin goes). A main branch is never nested into a lane, nor as a lane. No view. Run with `npm test`.
 
 import assert from 'node:assert/strict';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
@@ -9,7 +9,7 @@ import { TASK_KEY, manualOf, statusOf } from '../board/model';
 import { setSprint, sprintOf } from './model';
 import { addSprintBox, boxInfo, placeBoxLane, setBoxFoldedRows, setBoxLaneCards } from './box';
 import { canNestInSprint } from './subtasks';
-import { canMakeLane, canMoveIntoLane, laneToCard, makeLane, moveIntoLane, nestInBox } from './lanemoves';
+import { canMakeLane, canMoveIntoLane, canNestInBox, laneToCard, makeLane, moveIntoLane, nestInBox } from './lanemoves';
 
 const T = (id: string, title: string, extra: Partial<RawTopic> = {}, kids: RawTopic[] = []): RawTopic =>
   ({ id, title, ...extra, ...(kids.length ? { children: { attached: kids } } : {}) });
@@ -127,7 +127,7 @@ const tree = (s: RawSheet): string => JSON.stringify(s.rootTopic.children!.attac
   assert.equal(laneToCard(s, 'box', 'move', 'done'), 'move');
   assert.equal(manualOf(at(s, 'move')), 'done', 'a card with tasks in another column: set by hand (as on a board)');
   assert.deepEqual(lanes(s), []);
-  assert.equal(JSON.stringify(s.rootTopic.children!.attached.map((x) => x.id)), JSON.stringify(JSON.parse(before).map((x: RawTopic) => x.id)), 'nothing moved');
+  assert.equal(JSON.stringify(attached(s.rootTopic).map((x) => x.id)), JSON.stringify(JSON.parse(before).map((x: RawTopic) => x.id)), 'nothing moved');
   assert.deepEqual(kids(s, 'home'), ['move', 'plan', 'later']);
   assert.equal(laneToCard(s, 'box', 'read', 'done'), null, 'a card that is no lane: nothing');
   assert.equal(statusOf(at(s, 'read')), 'backlog');
@@ -174,12 +174,19 @@ const tree = (s: RawSheet): string => JSON.stringify(s.rootTopic.children!.attac
   setBoxLaneCards(at(t, 'box'), ['move'], true);
   assert.equal(nestInBox(t, 'box', 'read', 'plan'), 'read');
   assert.deepEqual(lanes(t), ['move']);
-  assert.equal(nestInBox(t, 'box', 'errands', 'plan'), null, 'a main branch: refused');
 }
 
-// ---- main branches stay where they are: no drag in a box nests one (design, Deviations)
+// ---- a main branch drawn as a lane stays where it is: resting on a card does not nest it (design: one drop would move a
+// whole area). As a plain card it nests as S-3 shipped it.
 {
   const s = make();
-  assert.equal(canNestInSprint(s, 'errands', 'plan', 'now'), false, 'a pinned main branch onto a card');
-  assert.equal(canNestInSprint(s, 'bank', 'plan', 'now'), true, 'its tasks still go');
+  setBoxLaneCards(at(s, 'box'), ['errands'], true);
+  assert.equal(canNestInBox(s, 'box', 'errands', 'plan'), false, 'a main branch lane onto a card');
+  assert.equal(nestInBox(s, 'box', 'errands', 'plan'), null, 'refused: nothing written');
+  assert.deepEqual(lanes(s), ['errands']);
+  assert.equal(canNestInBox(s, 'box', 'bank', 'plan'), true, 'its tasks still go');
+  assert.equal(canNestInBox(s, 'box', 'read', 'van'), canNestInSprint(s, 'read', 'van', 'now'), 'a card: the S-3 rule');
+  const t = make();
+  assert.equal(canNestInBox(t, 'box', 'errands', 'plan'), true, 'a main branch as a plain card: as S-3 shipped it');
+  assert.equal(nestInBox(t, 'box', 'errands', 'plan'), 'errands');
 }

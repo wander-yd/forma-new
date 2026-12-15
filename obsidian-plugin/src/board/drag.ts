@@ -11,6 +11,8 @@ export interface DragMarks {
   row: string;
   /** Data attribute of an item drawn inside a card (a subtask) that can be carried as a card is. */
   sub?: string;
+  /** Data attribute of a lane's name that can be carried as a card is (a Sprint box's lanes, SL2). */
+  lane?: string;
   /** Class prefix of the preview and of the marks on the source, the target cell and the card after the slot. */
   prefix: string;
   /** Inside a card: its title, shown in the preview. */
@@ -26,6 +28,8 @@ export interface DragMarks {
    * the element right under the pointer, inside [hit].
    */
   cell?(source: HTMLElement, hit: HTMLElement, at: Element): HTMLElement | null;
+  /** A press became a drag: the preview is up. */
+  started?(): void;
   /** A drag ended, dropped or not. The click that follows belongs to it. */
   ended?(): void;
   /**
@@ -106,7 +110,8 @@ export class BoardDrag {
 
   /** The topic id of a carried card, or of a subtask carried as one. */
   private idOf(el: HTMLElement | null | undefined): string | undefined {
-    return el?.dataset[this.marks.card] ?? (this.marks.sub ? el?.dataset[this.marks.sub] : undefined);
+    return el?.dataset[this.marks.card] ?? (this.marks.sub ? el?.dataset[this.marks.sub] : undefined)
+      ?? (this.marks.lane ? el?.dataset[this.marks.lane] : undefined);
   }
 
   /** True while a card is being carried, not for a press that has not moved yet. */
@@ -146,6 +151,7 @@ export class BoardDrag {
       this.ghost = this.pane.appendChild(ghost);
       p.card.classList.add(this.marks.prefix + '-dragging');
       if (this.marks.edgeScroll) this.frame = window.requestAnimationFrame(() => this.scroll());
+      this.marks.started?.();
     }
     this.ghost.style.transform = 'translate(' + (this.x + 12) + 'px,' + (this.y + 12) + 'px)';
     this.rest(this.under(this.x, this.y));

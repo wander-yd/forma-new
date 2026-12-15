@@ -896,6 +896,112 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await box().locator('.fsb-row').count(), 2, 'undo of the style and the fold');
   });
 
+  // ---- SL2: dragging lanes (docs/design/sprint-lanes.md). A card let go in the lane column is a lane (only the box changes);
+  // lanes change order; a card let go in a lane's cell is a task of it and a lane resting on a card is its subtask (the map
+  // moves); a lane let go among the plain cards is a card again; a main branch lane is never nested. One undo each.
+  for (const zoom of [1, 1.5]) await scenario(`drag lanes at ${zoom}x`, async ({ page, m, box, card }) => {
+    const saved = async () => JSON.parse(await m(() => map.saved()))[0].rootTopic.children.detached.find((t) => t.formaSprintBox).formaSprintBox;
+    const tree = async () => {
+      const kids = (t) => (t.children?.attached ?? []).map((c) => [c.title, ...(c.children?.attached?.length ? [kids(c)] : [])]);
+      return kids(JSON.parse(await m(() => map.saved()))[0].rootTopic);
+    };
+    const task = async (title) => {
+      const find = (t) => t.title === title ? t : (t.children?.attached ?? []).map(find).find(Boolean);
+      return find(JSON.parse(await m(() => map.saved()))[0].rootTopic)?.formaTask ?? {};
+    };
+    const rows = () => box().locator('.fsb-row').evaluateAll((r) => r.map((x) => x.dataset.area));
+    const name = (id) => box().locator('.fsb-lane[data-slane="' + id + '"]');
+    const lit = (el) => el.evaluate((e) => [e.classList.contains('fs-onto'), e.dataset.nest ?? null]);
+    // Presses on [from], carries it to the point [to] gives (asked once the drag is on, so the New lane strip shows),
+    // rests [rest] ms, runs [during], lets go.
+    const carry = async (from, to, { rest = 0, during } = {}) => {
+      const a = await from.boundingBox();
+      await page.mouse.move(a.x + 14, a.y + Math.min(10, a.height / 2));
+      await page.mouse.down();
+      await page.mouse.move(a.x + 40, a.y + 20, { steps: 6 });
+      const b = await to();
+      await page.mouse.move(b.x, b.y, { steps: 12 });
+      if (rest) await page.waitForTimeout(rest);
+      const seen = during ? await during() : undefined;
+      await page.mouse.up();
+      await settle(page);
+      return seen;
+    };
+    const at = (el, dy = 0.5) => async () => { const r = await el.boundingBox(); return { x: r.x + Math.min(30, r.width / 2), y: r.y + r.height * dy }; };
+    await page.setViewportSize({ width: 2000, height: 900 });
+    // C (with C1) under A: B is a main branch, A1 and C are cards under A.
+    await m(() => map.graft('a', { id: 'c', title: 'C', children: { attached: [{ id: 'c1', title: 'C1' }] } }));
+    await m(([z]) => { map.makeSprint(['B', 'C', 'A1']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); map.select([]); }, [zoom]);
+    await settle(page);
+    const start = await tree();
+    same(start, [['A', [['A1'], ['A2'], ['C', [['C1']]]]], ['B']], 'Central with A (A1, A2, C with C1) and B');
+    same(await rows(), [], 'three plain cards, no rows');
+    const before = await spots(page, m);
+    // ---- a card let go on the New lane strip: the box's first lane; the map stays
+    let strip = null;
+    await carry(card('c').locator('.fs-title'), async () => {
+      const s = await box().locator('.fsb-newlane').boundingBox();
+      strip = s;
+      if (process.env.SMOKE_LANE_SHOT && zoom === 1) {
+        await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2, { steps: 4 });
+        await page.screenshot({ path: process.env.SMOKE_LANE_SHOT });
+      }
+      return { x: s.x + s.width / 2, y: s.y + s.height / 2 };
+    });
+    ok(strip !== null && strip.height > 10, 'carrying a card shows the New lane strip');
+    same(await rows(), ['~cards', 'lane:c'], 'C is a lane, its task C1 a card of its row');
+    same([(await saved()).laneCards, await tree()], [['c'], start], 'only the box changed');
+    still(before, await spots(page, m), 'a card made a lane');
+    await m(() => map.undo());
+    await settle(page);
+    same(await rows(), [], 'one undo: a card again');
+    same(await box().locator('.fsb-newlane').evaluate((e) => getComputedStyle(e).display), 'none', 'the strip shows only during a drag');
+    await m(() => map.redo());
+    await settle(page);
+    // ---- a card let go in the lane's Done cell: under C in the map, its pin gone, Done
+    await carry(card('a1').locator('.fs-title'), at(box().locator('.fsb-row[data-area="lane:c"] [data-column=done]'), 0.3));
+    same(await tree(), [['A', [['A2'], ['C', [['C1'], ['A1']]]]], ['B']], 'A1 is C\'s last task in the map');
+    same([(await task('A1')).sprint, (await task('A1')).status], [undefined, 'done'], 'no pin of its own, the column\'s status');
+    same(await box().locator('.fsb-row[data-area="lane:c"] [data-column=done] [data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard)), ['a1'], 'a card of the lane\'s row');
+    await m(() => map.undo());
+    await settle(page);
+    same(await tree(), start, 'one undo');
+    // ---- the main branch B let go on the Cards row's name (below its middle): a lane before C
+    await carry(card('b').locator('.fs-title'), at(box().locator('.fsb-row[data-area="~cards"] .fsb-lane'), 0.8));
+    same([(await saved()).laneCards, await rows()], [['b', 'c'], ['~cards', 'lane:b', 'lane:c']], 'B is a lane, right after the row of cards');
+    same(await tree(), start, 'the map stays');
+    // ---- a lane's name let go on the upper half of another lane's name: before it
+    await carry(name('c').locator('.fsb-lanename'), at(name('b'), 0.25));
+    same((await saved()).laneCards, ['c', 'b'], 'C before B');
+    same(await tree(), start, 'only the box changed');
+    // ---- a lane's name let go in a cell of the plain cards: a card again, with the column's status
+    await carry(name('b').locator('.fsb-lanename'), at(box().locator('.fsb-row[data-area="~cards"] [data-column=wip]'), 0.5));
+    same([(await saved()).laneCards, (await task('B')).status, await card('b').count()], [['c'], 'wip', 1], 'B is a WIP card again');
+    same(await tree(), start, 'the map stays');
+    await m(() => map.undo());
+    await settle(page);
+    same((await saved()).laneCards, ['c', 'b'], 'one undo: a lane again');
+    // ---- a lane resting on a card: it lights up; let go, the lane is its subtask, in the map too
+    const seen = await carry(name('c').locator('.fsb-lanename'), at(card('a1'), 0.4), { rest: 650, during: () => lit(card('a1')) });
+    same(seen, [true, 'Make subtask of A1'], 'resting on A1 lights it up');
+    same(await tree(), [['A', [['A1', [['C', [['C1']]]]], ['A2']]], ['B']], 'C (with C1) is under A1');
+    same([(await task('C')).sprint, (await saved()).laneCards], [undefined, ['b']], 'its pin and its lane are gone');
+    same(await box().locator('.fs-onto, [data-nest]').count(), 0, 'no mark is left');
+    await m(() => map.undo());
+    await settle(page);
+    same([await tree(), (await saved()).laneCards], [start, ['c', 'b']], 'one undo puts the Node, its pin and its lane back');
+    // ---- a main branch lane resting on a card does not light it: it would move a whole area
+    const area = await carry(name('b').locator('.fsb-lanename'), at(card('a1'), 0.4), { rest: 650, during: async () => { const l = await lit(card('a1')); await page.keyboard.press('Escape'); return l; } });
+    same(area, [false, null], 'a main branch lane does not light a card');
+    same([await tree(), (await saved()).laneCards], [start, ['c', 'b']], 'nothing moved');
+    // ---- Left column: the corner above the names is the lane column's top
+    await box().locator('.fsb-style').click();
+    await settle(page);
+    await carry(name('b').locator('.fsb-lanename'), at(box().locator('.fsb-lane-corner'), 0.5));
+    same([(await saved()).laneCards, await tree()], [['b', 'c'], start], 'B let go on the corner: the first lane');
+    still(before, await spots(page, m), 'dragging lanes');
+  });
+
   // ---- M4: dragging onto a box pins to its Sprint, with the column's status; nothing moves
   // Presses at [from] and lets go at [to] (page points), with [during] run before the button comes up.
   const dragTo = async (page, from, to, during = async () => {}) => {

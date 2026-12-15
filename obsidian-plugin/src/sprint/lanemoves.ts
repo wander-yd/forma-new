@@ -4,10 +4,11 @@
 // plain cards is a card again (owner's choice A, 2026-12-15: the map and the boards do not move). What changes the tree
 // moves the Node in the map, as the box's other drags do (sprint/subtasks.ts): a card, task or lane let go in another
 // lane's cell goes under that lane's Node, a lane resting on a card becomes its subtask; its own pin goes, since the
-// Node above holds it. A main branch is never nested by a drag in the box. No view in here; the caller wraps each call
-// in one change (one undo step), so the list and the tree go back together.
+// Node above holds it. A main branch (an area) never goes into a lane, and as a lane it is never nested: one drop would
+// move a whole area (sprint-lanes.md, blind spots). As a plain card it nests as S-3 shipped it. No view in here; the
+// caller wraps each call in one change (one undo step), so the list and the tree go back together.
 
-import { type RawSheet, type RawTopic, findTopic } from '../xmind';
+import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { type Status, rolledStatus } from '../board/model';
 import { takeStatus } from '../board/level';
 import { boxInfo, placeBoxLane, setBoxLaneCards } from './box';
@@ -23,6 +24,9 @@ function boxOf(sheet: RawSheet, boxId: string): { box: RawTopic; sprint: string;
   if (!box || !info || !openSprints(sheet).some((s) => s.id === info.sprint)) return null;
   return { box, sprint: info.sprint, lanes: info.laneCards, gone: new Set(info.laneCards.filter((x) => !findTopic(root, x))) };
 }
+
+/** Is [id] a main branch (an area)? */
+const isArea = (sheet: RawSheet, id: string): boolean => attached(sheet.rootTopic).some((t) => t.id === id);
 
 /** Is [id] a lane of box [boxId] now: in its list and still a card of its Sprint? */
 export function isBoxLane(sheet: RawSheet, boxId: string, id: string): boolean {
@@ -72,7 +76,7 @@ export function laneToCard(sheet: RawSheet, boxId: string, id: string, status: S
  */
 export function canMoveIntoLane(sheet: RawSheet, boxId: string, id: string, lane: string): boolean {
   const b = boxOf(sheet, boxId);
-  return !!b && isBoxLane(sheet, boxId, lane) && canNestInSprint(sheet, id, lane, b.sprint);
+  return !!b && !isArea(sheet, id) && isBoxLane(sheet, boxId, lane) && canNestInSprint(sheet, id, lane, b.sprint);
 }
 
 /**
@@ -87,13 +91,19 @@ export function moveIntoLane(sheet: RawSheet, boxId: string, id: string, lane: s
   return id;
 }
 
+/** Can card, task or lane [id] of box [boxId] rest on [onto] to be its subtask? The S-3 rule, and a main branch lane stays. */
+export function canNestInBox(sheet: RawSheet, boxId: string, id: string, onto: string): boolean {
+  const b = boxOf(sheet, boxId);
+  return !!b && canNestInSprint(sheet, id, onto, b.sprint) && !(isArea(sheet, id) && isBoxLane(sheet, boxId, id));
+}
+
 /**
  * Card, task or lane [id] let go on [onto] after resting there (sprint/subtasks.ts nestInSprint): its last subtask, its
  * pin gone. A lane is a lane no more. Returns [id], or null (nothing written).
  */
 export function nestInBox(sheet: RawSheet, boxId: string, id: string, onto: string): string | null {
   const b = boxOf(sheet, boxId);
-  if (!b || !nestInSprint(sheet, id, onto, b.sprint)) return null;
+  if (!b || !canNestInBox(sheet, boxId, id, onto) || !nestInSprint(sheet, id, onto, b.sprint)) return null;
   if (b.lanes.includes(id)) setBoxLaneCards(b.box, [id], false, b.gone);
   return id;
 }

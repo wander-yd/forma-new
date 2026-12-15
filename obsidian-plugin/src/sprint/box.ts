@@ -191,13 +191,16 @@ export function setBoxLaneCards(t: RawTopic, ids: string[], on: boolean, gone: R
  */
 export function placeBoxLane(t: RawTopic, id: string, before: string | null, gone: ReadonlySet<string> = new Set()): boolean {
   const info = boxInfo(t);
-  if (!info) return false;
-  const rest = info.laneCards.filter((x) => x !== id && !gone.has(x));
-  const at = before === null || before === id ? -1 : rest.indexOf(before);
-  // Before itself: where it is now, that is before the lane that follows it.
-  const was = info.laneCards.indexOf(id);
-  const next = before === id && was >= 0 ? info.laneCards.filter((x) => !gone.has(x) || x === id) : at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)];
-  return writeList(t, 'laneCards', next);
+  return !!info && writeList(t, 'laneCards', laneOrder(info.laneCards, id, before, gone));
+}
+
+/** List [lanes] with [id] put just before [before] (null, or not in the list: last); before itself it stays where it is. */
+export function laneOrder(lanes: readonly string[], id: string, before: string | null, gone: ReadonlySet<string> = new Set()): string[] {
+  const kept = lanes.filter((x) => !gone.has(x));
+  if (before === id && kept.includes(id)) return kept;
+  const rest = kept.filter((x) => x !== id);
+  const at = before === null ? -1 : rest.indexOf(before);
+  return at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)];
 }
 
 /** Sets the lane style of box [t]; Left column is no field. Returns whether anything changed. */
