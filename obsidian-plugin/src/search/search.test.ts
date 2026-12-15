@@ -1,11 +1,11 @@
 // What the search reads and how it matches (src/search). Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import type { RawTopic } from '../xmind';
+import { findTopic, type RawTopic } from '../xmind';
 import { NOTE_FLAG, setNote, setNoteText } from '../note/model';
 import { placesIn } from '../note/linkindex';
 import { entriesIn } from './entries';
-import { search, spansOf, termsOf } from './match';
+import { search, searchAll, spansOf, termsOf } from './match';
 
 const note = (id: string, text: string): RawTopic => { const t: RawTopic = { id, title: '' }; setNoteText(t, text); t[NOTE_FLAG] = true; return t; };
 const node = (id: string, title: string, body = '', kids: RawTopic[] = []): RawTopic => {
@@ -85,11 +85,11 @@ const tree = (): RawTopic => ({
   const e = entriesIn(tree());
   assert.deepEqual(search(e, 'trip').map((h) => h.id), ['root', 'a', 'a1', 'b', 'b1', 'c', 'n1', 'f1']);
   const order = [
-    { id: 't', kind: 'node' as const, title: 'My car', trail: '', text: '' },
-    { id: 'u', kind: 'node' as const, title: 'carpet', trail: '', text: '' },
-    { id: 'v', kind: 'node' as const, title: 'scar', trail: '', text: '' },
-    { id: 'w', kind: 'node' as const, title: 'Garage', trail: '', text: 'a car inside' },
-    { id: 'x', kind: 'node' as const, title: 'Tyres', trail: 'Car ›', text: '' },
+    { id: 't', kind: 'node' as const, title: 'My car', trail: '', text: '', tags: [] },
+    { id: 'u', kind: 'node' as const, title: 'carpet', trail: '', text: '', tags: [] },
+    { id: 'v', kind: 'node' as const, title: 'scar', trail: '', text: '', tags: [] },
+    { id: 'w', kind: 'node' as const, title: 'Garage', trail: '', text: 'a car inside', tags: [] },
+    { id: 'x', kind: 'node' as const, title: 'Tyres', trail: 'Car ›', text: '', tags: [] },
   ];
   assert.deepEqual(search(order, 'car').map((h) => h.id), ['u', 't', 'v', 'w', 'x']);
   assert.deepEqual(search(order, 'car', 2).map((h) => h.id), ['u', 't']);
@@ -135,6 +135,49 @@ const tree = (): RawTopic => ({
   const e = entriesIn({ id: 'r', title: 'İstanbul Trip notes' });
   assert.deepEqual(search(e, 'trip').map((h) => h.id), ['r']);
   assert.deepEqual(search(e, 'TRIP')[0].titleMarks, [[9, 13]]);
+}
+
+// Tags (T1): an entry carries its tags; a tag is a word of the Node for plain search (ranked like its text); a tag filter
+// keeps the entries that have every chosen tag (case does not matter), alone or with words.
+{
+  const t = tree();
+  const by = (id: string): RawTopic => findTopic(t, id)!;
+  by('a1').labels = ['Urgent', 'home'];
+  by('b1').labels = ['urgent'];
+  by('c').labels = ['等回复'];
+  by('n1').labels = ['home'];
+  const e = entriesIn(t);
+  assert.deepEqual(e.find((x) => x.id === 'a1')!.tags, ['Urgent', 'home']);
+  assert.deepEqual(e.find((x) => x.id === 'a')!.tags, []);
+  // As a word of the Node.
+  assert.deepEqual(search(e, 'urgent').map((h) => h.id), ['a1', 'b1']);
+  assert.equal(search(e, 'urgent')[0].rank, 3, 'a tag hit ranks like a hit in the text');
+  assert.equal(search(e, 'urgent')[0].snippet, '');
+  assert.deepEqual(search(e, 'urgent')[0].tags, ['Urgent', 'home']);
+  assert.deepEqual(search(e, '等回').map((h) => h.id), ['c'], 'a word inside a Chinese tag');
+  assert.deepEqual(search(e, 'airport urgent').map((h) => h.id), ['a1'], 'a title word and a tag word');
+  // As a filter.
+  assert.deepEqual(search(e, '', 50, { tags: ['URGENT'] }).map((h) => h.id), ['a1', 'b1'], 'tags alone list every Node with it, in document order');
+  assert.deepEqual(search(e, '', 50, { tags: ['#urgent', 'home'] }).map((h) => h.id), ['a1'], 'several tags: all of them');
+  assert.deepEqual(search(e, '', 50, { tags: ['urgent', 'nothing'] }), []);
+  assert.deepEqual(search(e, 'museum', 50, { tags: ['urgent'] }).map((h) => h.id), ['b1'], 'words and tags together');
+  assert.deepEqual(search(e, 'airport', 50, { tags: ['home'] }).map((h) => h.id), ['a1']);
+  assert.deepEqual(search(e, 'museum', 50, { tags: ['home'] }), [], 'the words match but the tag does not');
+  assert.deepEqual(search(e, '', 50, { tags: ['2024'] }), [], 'a name that is no tag matches nothing');
+  assert.deepEqual(search(e, '', 50, { tags: [] }), [], 'no words and no tags: nothing');
+  assert.deepEqual(search(e, '', 50), []);
+  assert.deepEqual(search(e, '', 1, { tags: ['home'] }).map((h) => h.id), ['a1'], 'the limit counts');
+  assert.deepEqual(search(e, '', 50, { tags: ['home'] })[0].titleMarks, []);
+  // Other files too.
+  const all = searchAll(e.filter((x) => x.id === 'n1'), [{ path: 'Other.forma', entries: e.filter((x) => x.id === 'a1') }], '', 50, 30, { tags: ['home'] });
+  assert.deepEqual(all.map((h) => [h.id, h.file]), [['n1', undefined], ['a1', 'Other.forma']]);
+}
+
+// A Node's tags do not change what an untagged entry finds.
+{
+  const e = entriesIn(tree());
+  assert.ok(e.every((x) => x.tags.length === 0));
+  assert.deepEqual(search(e, 'airport').map((h) => h.id), ['a1']);
 }
 
 // A Node with no words adds nothing to the trail below it (no "Trip ›  › X").

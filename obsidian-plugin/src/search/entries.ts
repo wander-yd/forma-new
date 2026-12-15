@@ -6,6 +6,7 @@ import { isNoteBox, noteOf, noteText } from '../note/model';
 import { linkTitle } from '../note/linkcopy';
 import { plainText, readMarkdown } from '../note/markdown';
 import { plainTitle } from '../note/wikilink';
+import { tagsOf } from '../tags';
 
 /** One note box or node the search can take you to. */
 export interface SearchEntry {
@@ -17,6 +18,8 @@ export interface SearchEntry {
   trail: string;
   /** Its words as lines: a note box's whole text, a node's note. Formatting symbols and hidden markers are gone. */
   text: string;
+  /** Its tags (design 2026-12-15, docs/design/tags.md), in the order added, the first spelling of each. */
+  tags: string[];
 }
 
 const SEP = ' › ';
@@ -37,7 +40,8 @@ export function entriesIn(root: RawTopic): SearchEntry[] {
     const words = plainTitle(t.title ?? '');
     const title = note ? linkTitle(t) : words;
     const text = note ? wordsOfText(noteText(t)) : wordsOfText(noteOf(t));
-    if (note || words !== '' || text !== '') out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text });
+    const tags = tagsOf(t); // a Node with no words stays out even with a tag: a row with no name cannot be shown
+    if (note || words !== '' || text !== '') out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text, tags });
     const next = title === '' ? trail : trail === '' ? title : `${trail}${SEP}${title}`; // a Node with no words adds nothing to the trail
     const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl); };
     below(attached(t), false);
