@@ -1,4 +1,4 @@
-// The phone's format bar (P2, docs/design/phone-notes.md section 2): one row above the keyboard, B, I, highlight,
+// The phone's format bar (P2, docs/design/phone-notes.md section 2): one row above the keyboard, B, I, highlight (in the colour used last) with ▾ for the colours,
 // H, •, 1., ☐, ⇤, ⇥, 🔗, 📷, 🖼, 📎, ▦. A phone keyboard often sends no key the editor can read (Gboard), so every format is a
 // button. The buttons run the same commands as the desktop's keys (commands.ts); this file adds the two the keys do
 // not have (☐ and H turning round) and says which buttons light up where the caret is. No DOM: the bar itself is
@@ -12,6 +12,7 @@ import { keys, selectedLines, toggleHeading, toggleList } from './commands';
 import { inCell } from './table-tools';
 import { marks, nodes } from './schema';
 import { reshape } from './lineid';
+import { highlightLast } from './selection-tools';
 import type { PickKind } from '../../ui/pick-files';
 
 /** What is on at the caret: the buttons that light up. */
@@ -96,7 +97,9 @@ export interface FormatButton {
 export const FORMAT_BUTTONS: readonly FormatButton[] = [
   { id: 'bold', text: 'B', label: 'Bold', run: toggleMark(marks.bold), on: (f) => f.bold },
   { id: 'italic', text: 'I', label: 'Italic', run: toggleMark(marks.italic), on: (f) => f.italic },
-  { id: 'highlight', text: '🖍', label: 'Highlight', run: toggleMark(marks.highlight), on: (f) => f.highlight },
+  { id: 'highlight', text: '🖍', label: 'Highlight', run: highlightLast, on: (f) => f.highlight },
+  // ▾: the colours (a row the bar opens above itself, note/format-bar.ts).
+  { id: 'colours', text: '▾', label: 'Highlight colours' },
   { id: 'heading', text: 'H', label: 'Heading', run: nextHeading, on: (f) => f.heading > 0 },
   { id: 'bullet', text: '•', label: 'Bullets', run: toggleList('bullet'), on: (f) => f.list === 'bullet' },
   { id: 'num', text: '1.', label: 'Numbering', run: toggleList('num'), on: (f) => f.list === 'num' },

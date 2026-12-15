@@ -118,6 +118,12 @@ ${fillCss()}
 :is(.fn-table-menu, .fn-shade-menu).fn-ctx { bottom: auto; }
 /* The small bar beside selected words (select-bar.ts): under the Table button's menus (19), which open over it. */
 .fn-sel-bar { position: absolute; z-index: 18; display: flex; gap: 1px; align-items: center; padding: 2px; font: 13px sans-serif; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.fn-hl-row { flex: none; display: flex; gap: 6px; align-items: center; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; padding: 4px 8px; border-top: 1px solid var(--forma-background-modifier-border); background: var(--forma-background-secondary); }
+.fn-hl-row[hidden] { display: none; }
+.fn-hl-row button.fn-hl-sw { flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 8px; }
+.fn-hl-row button.fn-hl-sw.fn-on { outline: 2px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: 1px; }
+.fn-hl-row button.fn-hl-none { flex: none; min-width: 44px; height: 44px; padding: 0 12px; border-radius: 8px; white-space: nowrap; }
+.fn-fmt .fn-sw { width: 10px; height: 10px; margin-left: 2px; }
 .fn-sel-bar[hidden], .fn-sel-palette[hidden] { display: none; }
 .fn-sel-bar > button { display: flex; align-items: center; gap: 3px; min-width: 26px; justify-content: center; cursor: pointer; color: var(--forma-text-normal, #222222); font: inherit; padding: 3px 7px; border: none; box-shadow: none; border-radius: 4px; background: transparent; }
 .fn-sel-bar > button:hover, .fn-sel-bar > button[aria-expanded="true"] { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
