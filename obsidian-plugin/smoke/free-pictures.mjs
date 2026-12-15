@@ -102,6 +102,64 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     same((await pic(one)).title, '![[pic.png|200x100]]', 'a double press on a handle is the default size again');
     await m(() => map.undo()); await m(() => map.undo()); await settle();
 
+    // Crop (F5, like Canva): a bar in the middle of each edge cuts that side, the corners resize; the file is not changed.
+    for (const e of ['left', 'right', 'top', 'bottom']) ok(await m(([i, k]) => map.handleOf(i, k), [one, e]) !== null, `the ${e} edge bar shows`);
+    same(await m(([i]) => map.cropOf(i), [one]), { stored: null, view: '0 0 1 1' }, 'nothing is cropped at first');
+    const edge = (e) => m(([i, k]) => map.handleOf(i, k), [one, e]);
+    // An uncropped edge dragged outwards has nothing to bring back.
+    let bar = await edge('right');
+    await drag(bar, { x: bar.x + 40, y: bar.y }, 4);
+    same(await pic(one), start, 'dragging an uncropped edge outwards changes nothing');
+    // The right edge in by 50: 150 wide, the left edge and the top stay, a quarter is cut, the line has the shown size.
+    bar = await edge('right');
+    await drag(bar, { x: bar.x - 50, y: bar.y + 3 }, 6);
+    same((await pic(one)).title, '![[pic.png|150x100]]', 'the right edge dragged 50 in shows 150 x 100');
+    same((await pic(one)).position, start.position, '…the top-left corner stays');
+    same(await m(([i]) => map.cropOf(i), [one]), { stored: { l: 0, t: 0, r: 0.25, b: 0 }, view: '0 0 0.75 1' }, '…and a quarter is cut off the right');
+    const cropped = await rect(one);
+    near(ok, cropped.w, 150, 'drawn 150 wide'); near(ok, cropped.x, r1.x, 'drawn: left edge stays');
+    // Then the top edge in by 30 and the left edge in by 30: the picture itself does not move or scale.
+    bar = await edge('top');
+    await drag(bar, { x: bar.x, y: bar.y + 30 }, 6);
+    bar = await edge('left');
+    await drag(bar, { x: bar.x + 30, y: bar.y }, 6);
+    const cut2 = await pic(one);
+    same(cut2.title, '![[pic.png|120x70]]', 'then 30 off the top and the left: 120 x 70');
+    near(ok, cut2.position.x, start.position.x + 30, 'the corner moved in with the left edge', 0.6); near(ok, cut2.position.y, start.position.y + 30, '…and the top edge', 0.6);
+    const c2 = (await m(([i]) => map.cropOf(i), [one])).stored;
+    near(ok, c2.l, 0.15, 'left 15 % cut', 0.001); near(ok, c2.t, 0.3, 'top 30 % cut', 0.001); near(ok, c2.r, 0.25, 'right 25 % cut', 0.001);
+    // A corner still resizes (the cropped shape is kept, the crop stays).
+    const seC = await m(([i]) => map.handleOf(i, 'se'), [one]);
+    await drag(seC, { x: seC.x + 60, y: seC.y }, 6);
+    same((await pic(one)).title, '![[pic.png|180x105]]', 'a corner dragged 60 wider resizes the cropped picture');
+    same((await m(([i]) => map.cropOf(i), [one])).stored, c2, '…the crop is the same');
+    await m(() => map.undo()); await settle();
+    same((await pic(one)).title, '![[pic.png|120x70]]', 'one undo takes the resize back');
+    // An edge dragged back out gives back what was cut, never more than the whole picture.
+    bar = await edge('left');
+    await drag(bar, { x: bar.x - 200, y: bar.y }, 6);
+    same((await pic(one)).title, '![[pic.png|150x70]]', 'the left edge dragged far out stops at the whole picture');
+    same((await pic(one)).position, { x: start.position.x, y: cut2.position.y }, '…at the left edge of the picture');
+    await m(() => map.undo()); await settle();
+    // Escape in the middle of a crop puts it back and writes nothing.
+    bar = await edge('bottom');
+    await page.mouse.move(bar.x, bar.y); await page.mouse.down();
+    await page.mouse.move(bar.x, bar.y - 20, { steps: 4 });
+    ok((await rect(one)).h < 70, 'the picture follows the pointer while an edge is dragged');
+    await page.keyboard.press('Escape'); await page.mouse.up(); await settle();
+    same((await pic(one)).title, '![[pic.png|120x70]]', 'Escape puts the crop back');
+    near(ok, (await rect(one)).h, 70, '…and it is drawn as before');
+    // A double click on an edge bar shows the whole picture again, in the same place; one undo brings the crop back.
+    bar = await edge('top');
+    await page.mouse.click(bar.x, bar.y); await page.waitForTimeout(100); await page.mouse.click(bar.x, bar.y); await settle();
+    same(await pic(one), start, 'a double click on an edge gives the whole picture back');
+    same(await m(([i]) => map.cropOf(i), [one]), { stored: null, view: '0 0 1 1' }, '…with no crop left');
+    await m(() => map.undo()); await settle();
+    same((await pic(one)).title, '![[pic.png|120x70]]', 'one undo brings the crop back');
+    await m(() => map.undo()); await m(() => map.undo()); await m(() => map.undo()); await settle();
+    same(await pic(one), start, 'undoing every crop step gives the first state back');
+    same(await m(([i]) => map.cropOf(i), [one]), { stored: null, view: '0 0 1 1' }, '…and no crop is drawn');
+
     // A double click opens it full screen; Escape closes it; the map under it did not change.
     const p2 = await mid(one);
     await page.mouse.dblclick(p2.x, p2.y); await settle();
@@ -237,6 +295,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     const r = await rect(one);
     near(ok, h.x, r.x + r.w, 'phone: the handle is on the right edge', 3); near(ok, h.y, r.y + r.h / 2, 'phone: …in the middle', 3);
     same(await m(([i]) => map.handleOf(i, 'se'), [one]), null, 'phone: no corner handles');
+    same(await m(([i]) => map.handleOf(i, 'left'), [one]), null, 'phone: no crop bars (crop is for the desktop)');
 
     // Dragging the handle resizes it (the top-left corner stays, the map does not pan); one undo.
     const v0 = await m(() => map.viewport());
