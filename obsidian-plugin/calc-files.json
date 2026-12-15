@@ -37,6 +37,7 @@
     "src/note/pm/lineid.ts",
     "src/note/source.ts",
     "src/note/syntax/embed.ts",
+    "src/note/syntax/highlight.ts",
     "src/note/syntax/lineid.ts",
     "src/note/syntax/link.ts",
     "src/note/syntax/scan.ts",

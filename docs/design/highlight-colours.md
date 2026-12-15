@@ -1,6 +1,6 @@
 # 高亮颜色和格式条（设计）
 
-**状态（2026-12-15）：已决定，只有文档，还没写代码。** 问题 1：选中文字时的浮动小条；问题 2：粘贴时原来的高亮颜色原样保留，白色也算。下一步 H1-H3（等 go）。
+**状态（2026-12-15）：已决定，只有文档，还没写代码。** 问题 1：选中文字时的浮动小条；问题 2：粘贴时原来的高亮颜色原样保留，白色也算。H1 已做（PR 开着，见“H1 怎么做的”），下一步 H2、H3。
 
 > 以仓库里这份文件为准。上游：[笔记编辑器](note-editor.md)（第 7 步桌面小格式栏、第 9 步表格底色、PR 4 粘贴 HTML）、[手机笔记](phone-notes.md)（P2 的格式条）、[产品决策](../decisions.md)（2026-12-11“桌面选中文字时弹小格式条”、“粘贴丢掉字体、字号、颜色”，2026-12-14 表格底色）。
 
@@ -133,6 +133,13 @@ Andrew（12-15）：“保留颜色，白色也算啊，不改”。所以原来
 | H3 | 手机格式条 🖍 + ▾ 颜色行；smoke 测试 | Sonnet 5.5 medium | 自动合并 |
 
 H1 先做，H2、H3 在它之后（都用 H1 的颜色）。
+
+## H1 怎么做的（2026-12-15）
+
+- 颜色写在笔记文字里（`src/note/syntax/highlight.ts`）：`==字==` 普通高亮，`<mark class="hl-blue">` 调色板颜色，`<mark style="background: #ffffff">` 粘贴来的原色。读写在 `markdown.ts`（每段文字多一个 `hl`），编辑器的高亮带 `hl`（`pm/schema.ts`、`pm/convert.ts`），笔记框和编辑器画半透明底（`html.ts`），Node 标题的底条也用这个颜色（`space/render.ts`），复制出去是实心色（`tohtml.ts`、`pm/copy.ts`）。卡片、搜索和 Quick capture 标题去掉标签只留字。
+- 粘贴（`pasted.ts`）：`mso-highlight` 有颜色就用这个颜色（`white`、`#FFFFFF` 都算），`none` 是没有高亮；OneNote 的 HTML（头里写着 OneNote）里文字上的底色也都算高亮，白色也算；网页上白色、灰色、很淡的底色仍然不算（那是网页背景）。Word 或网页的黄色现在存成原来的 `#ffff00`，不再是主题黄。
+- 测试：`src/note/highlight.test.ts`（先写，先失败），smoke `paste keeps highlight colours (desktop)`。
+- 没做：选颜色的按钮（H2 桌面小条、H3 手机），所以现在只能靠粘贴得到颜色，Ctrl+Alt+H 和 `==` 仍是普通高亮。
 
 ## 要你选的
 

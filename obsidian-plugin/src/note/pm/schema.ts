@@ -16,6 +16,7 @@ import { tableNodes } from 'prosemirror-tables';
 import { fillFromDom } from '../fill';
 import { DEPTH_PX } from '../html';
 import { wikiOf } from '../wikilink';
+import { hlAttrs, hlOf } from '../syntax/highlight';
 import { tableLayout } from '../tablesize';
 
 const depthStyle = (depth: number): Record<string, string> => (depth > 0 ? { style: `padding-left:${depth * DEPTH_PX}px` } : {});
@@ -143,7 +144,12 @@ export const schema = new Schema({
     bold: { parseDOM: [{ tag: 'strong' }, { tag: 'b' }], toDOM: (): DOMOutputSpec => ['strong', 0] },
     italic: { parseDOM: [{ tag: 'em' }, { tag: 'i' }], toDOM: (): DOMOutputSpec => ['em', 0] },
     strike: { parseDOM: [{ tag: 's' }, { tag: 'del' }], toDOM: (): DOMOutputSpec => ['s', 0] },
-    highlight: { parseDOM: [{ tag: 'mark' }], toDOM: (): DOMOutputSpec => ['mark', 0] },
+    // hl: the colour (syntax/highlight.ts), null for the plain highlight. Two colours are two marks; one replaces the other.
+    highlight: {
+      attrs: { hl: { default: null } },
+      parseDOM: [{ tag: 'mark', getAttrs: (d) => ({ hl: hlOf((d as HTMLElement).getAttribute('data-hl')) ?? null }) }],
+      toDOM: (m: Mark): DOMOutputSpec => (m.attrs.hl ? ['mark', hlAttrs(m.attrs.hl as string), 0] : ['mark', 0]),
+    },
     underline: { parseDOM: [{ tag: 'u' }], toDOM: (): DOMOutputSpec => ['u', 0] },
     code: { parseDOM: [{ tag: 'code' }], toDOM: (): DOMOutputSpec => ['code', 0] },
   },

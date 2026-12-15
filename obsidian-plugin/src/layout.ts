@@ -18,6 +18,8 @@ export interface TitleSpan {
   text: string;
   marks?: Mark[];
   href?: string;
+  /** A highlight's colour (markdown.ts Run.hl). */
+  hl?: string;
   x: number;
   w: number;
 }

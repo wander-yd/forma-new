@@ -12,6 +12,7 @@
 import { baseName, fileKind } from '../attach/embed';
 import { cardDetail, cardIcon, isCard, playKind } from '../attach/card';
 import { Block, Mark, Run, headFor, numberItems, readMarkdown } from './markdown';
+import { hlAttrs } from './syntax/highlight';
 import { wikiOf } from './wikilink';
 import { isPlainNumber, levelMark } from './levels';
 import { tableLayout } from './tablesize';
@@ -87,7 +88,7 @@ function inline(runs: Run[]): HNode[] {
   for (const r of runs) {
     let kids = textKids(r.text);
     const marks = MARK_ORDER.filter((m) => r.marks?.includes(m));
-    for (let i = marks.length - 1; i >= 0; i--) kids = [el(MARK_TAG[marks[i]], kids)];
+    for (let i = marks.length - 1; i >= 0; i--) kids = [el(MARK_TAG[marks[i]], kids, marks[i] === 'highlight' && r.hl !== undefined ? hlAttrs(r.hl) : undefined)];
     const href = r.href === undefined ? null : safeHref(r.href);
     // A link to a note (wikilink.ts) has its own class: Forma follows it, and it looks like Obsidian's internal links.
     out.push(...(href === null ? kids : [el('a', kids, { class: wikiOf(href) === null ? 'fn-a' : 'fn-a fn-wiki', 'data-href': href })]));

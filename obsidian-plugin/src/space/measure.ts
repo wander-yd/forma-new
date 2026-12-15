@@ -101,6 +101,7 @@ export class Measuring {
           if (core !== '') {
             line.push({
               text: core, ...(r.marks?.length ? { marks: r.marks } : {}), ...(r.href !== undefined ? { href: r.href } : {}),
+              ...(r.hl !== undefined ? { hl: r.hl } : {}),
               x: x + (lead ? widthIn(lead, r.marks) : 0), w: widthIn(core, r.marks),
             });
           }

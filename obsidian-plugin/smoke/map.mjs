@@ -1518,6 +1518,28 @@ await part('paste from other apps (desktop)', async () => {
   ok(/B\(Table 1/.test(tree) && !/\*\*|\||<!--/.test(tree.split(' [')[0]), `Nodes pasted under B have plain titles (${tree})`);
 });
 
+await part('paste keeps highlight colours (desktop)', async () => {
+  const { page, m } = await open(false);
+  const notesNow = () => m(() => map.noteIds());
+  // OneNote's copy with a white and an aqua highlight (design highlight-colours.md: a highlight keeps its own colour).
+  const before = await notesNow();
+  await m(() => map.focus());
+  await m(() => map.setClipboardHtml(
+    '<html><head><meta name=ProgId content=OneNote.File><meta name=Generator content="Microsoft OneNote 15"></head><body><ol><li><span style="background:white;mso-highlight:white">Scope</span> first</li><li><span style="background:aqua;mso-highlight:aqua">Budget</span> next</li></ol></body></html>',
+    'Scope first\nBudget next'));
+  await m(() => map.scopeKey(['Mod'], 'V'));
+  let id = null;
+  for (let i = 0; i < 40 && !id; i++) { await page.waitForTimeout(50); id = (await notesNow()).find((x) => !before.includes(x)); }
+  ok(id, 'Ctrl+V on the map made a note');
+  same(await m(([i]) => map.noteTextOf(i), [id]),
+    '1. <mark style="background: #ffffff">Scope</mark> first\n2. <mark style="background: #00ffff">Budget</mark> next',
+    'the white and the aqua highlight keep their colours (not yellow)');
+  // Drawn on the Forma space with those colours, see-through.
+  const drawn = await page.evaluate(() => [...document.querySelectorAll('mark[data-hl]')].map((e) => [e.textContent, getComputedStyle(e).backgroundColor]));
+  same(drawn, [['Scope', 'rgba(255, 255, 255, 0.35)'], ['Budget', 'rgba(0, 255, 255, 0.35)']], 'the note box draws each highlight in its colour');
+  await page.close();
+});
+
 // ================================================================ the note editor (desktop)
 await part('deleting a note away from the root (desktop)', async () => {
   const { page, m } = await open(false);
