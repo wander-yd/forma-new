@@ -14,6 +14,8 @@ import { canTurnIntoBoard, keptProgress, lineStatuses, splitBoard, turnIntoBoard
 import { type Status, canBeBoard, today } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
+import { Backlink, backlinksFor, refsIn, type Others } from './note/backlinks';
+import { backlinkList, backlinkPopover, isolate } from './ui/backlinklist';
 import { placeClear } from './placement';
 import { zoomInLevel, zoomOutLevel } from './zoom';
 import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } from './edit';
@@ -26,7 +28,7 @@ import { pictureMoreMenu } from './space/objects/filemenu';
 import { Toolbar } from './mapview/toolbar';
 import { NotePage } from './mapview/notepage';
 import { clipToTop, readingOrder, toggleTask } from './note/page';
-import { pinBadge, priorityBadge, refBadge, statusBadge } from './mapview/badge';
+import { linkBadge, pinBadge, priorityBadge, refBadge, statusBadge } from './mapview/badge';
 import { SelectBoxView } from './mapview/selectbox';
 import { PasteTool } from './mapview/clipboard';
 import { AttachTool } from './mapview/attachtool';
@@ -72,6 +74,11 @@ import { boxOfSprint, sprintsWithoutBox } from './sprint/box';
 import { phonePan } from './sprint/phonelist';
 
 export const VIEW_TYPE = 'xmind-trial-view';
+
+/** The count of who links that [target] is in (a mouse click on it opens the list), or null. */
+function backlinkBadgeUnder(target: EventTarget | null): HTMLElement | SVGElement | null {
+  return target instanceof Element ? target.closest<SVGElement>('[data-forma="backlinks"]') : null;
+}
 
 /** The video or audio card that [target], an element a press began on, is in: a card in a drawn note. */
 function playUnder(target: EventTarget | null): HTMLElement | null {
@@ -367,7 +374,7 @@ export class XmindView extends FileView {
     targets: {
       typing: typingIn,
       textBox: (t) => t instanceof HTMLTextAreaElement,
-      inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl),
+      inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || backlinkBadgeUnder(t) !== null,
       object: (t) => this.objects.tapAt(t),
       link: linkUnder,
       play: playUnder,
@@ -430,6 +437,10 @@ export class XmindView extends FileView {
     this.registerDomEvent(el, 'pointercancel', (e) => this.gestures.up(e, true));
     this.registerDomEvent(el, 'wheel', (e) => this.gestures.wheel(e), { passive: false });
     this.registerDomEvent(el, 'contextmenu', (e) => this.gestures.contextMenu(e));
+    this.registerDomEvent(el, 'click', (e) => {
+      const badge = backlinkBadgeUnder(e.target);
+      if (badge?.dataset.id) { e.stopPropagation(); this.showBacklinks(badge.dataset.id); }
+    });
     this.registerDomEvent(el, 'pointerleave', (e) => this.gestures.pointerLeave(e.buttons !== 0));
     // Obsidian mobile's side panels must not hear the touches on the map.
     this.registerDomEvent(el, 'touchstart', (e) => this.gestures.keepTouch(e), { passive: false });
@@ -527,10 +538,13 @@ export class XmindView extends FileView {
     this.notes.onBuilt = (note) => this.links.mark(note);
     this.register(() => window.clearTimeout(this.drawFrame));
     // Only a picture going or moving can change what a note shows; a file coming or the link index catching up, a picture it missed.
+    // Who links here changes when another Forma file is saved, renamed or removed, or the link index catches up.
     this.register(this.vaultPlatform.vault.watch((event, f) => {
       if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) === 'image') this.drawSoon(); }
-      else if (this.pictures.missing.size > 0) this.drawSoon();
+      else if (event !== 'modify' && this.pictures.missing.size > 0) this.drawSoon();
+      if (event === 'index' || (f && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.refreshBacklinks();
     }));
+    this.register(() => window.clearTimeout(this.othersTimer));
   }
 
   private drawFrame = 0;
@@ -713,6 +727,7 @@ export class XmindView extends FileView {
       case 'board-open': this.showTopic(c.id); break;
       case 'split-lines': this.splitLines(c.id, c.on); break;
       case 'link-back': this.links.goBack(); break;
+      case 'backlinks': this.showBacklinks(c.id); break;
       case 'add-child': this.addChildTopic(); break;
       case 'add-sibling': this.addSiblingTopic(false); break;
       case 'add-from-editor': this.editing.handOver(() => (c.child ? this.addChildTopic() : this.addSiblingTopic(false))); break;
@@ -842,6 +857,105 @@ export class XmindView extends FileView {
       void navigator.clipboard.readText().then((text) => { if (text !== '') editor.pasteContent(text, '', []); }).catch(() => undefined);
     }));
     m.showAtPosition(at);
+  }
+
+  // ------------------------------------------------------------ who links here (note/backlinks.ts)
+
+  /** What is known of the other files and Obsidian notes that link to places of this file, as last read (obsidian/links.ts). */
+  private others: Others | null = null;
+  private othersTimer = 0;
+  /** Closes the open "Linked from" list (it takes its own listeners off), null when none is open. */
+  private listShut: (() => void) | null = null;
+
+  /** Who links to each note box and Node of this file: its own links, the other Forma files' and the notes' as last read. */
+  private backlinkMap(): Map<string, Backlink[]> {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!root) return new Map();
+    const o = this.others;
+    return backlinksFor(root, this.file?.path ?? '', refsIn(root), {
+      forma: o?.forma ?? [], notes: o?.notes ?? [], resolve: (name, from) => this.linkFiles.resolvePath(name, from),
+    });
+  }
+
+  private linkCounts(): ReadonlyMap<string, number> {
+    const out = new Map<string, number>();
+    for (const [id, list] of this.backlinkMap()) out.set(id, list.length);
+    return out;
+  }
+
+  /** The menu item that shows who links to [id], when somebody does. */
+  private linkedItem(id: string): MenuEntry | null {
+    return this.backlinkMap().has(id) ? { title: 'Linked from…', icon: 'link', cmd: { do: 'backlinks', id } } : null;
+  }
+
+  /** Reads the other files again in a moment (a burst of changes makes one read) and draws the counts when they changed. */
+  private refreshBacklinks(): void {
+    window.clearTimeout(this.othersTimer);
+    this.othersTimer = window.setTimeout(() => {
+      const at = this.file?.path;
+      if (!at) return;
+      void this.linkFiles.backlinkSources().then((o) => {
+        if (this.file?.path !== at) return; // another file was opened while it read
+        const before = this.backlinkKey();
+        this.others = o;
+        // Draws again only when what the map shows changed (a count or the Linked from… item), so a read in the middle of a drag costs nothing.
+        if (this.backlinkKey() !== before) this.render();
+      }, () => undefined);
+    }, 600);
+  }
+
+  /** What the map shows of who links, as one string (the counts). */
+  private backlinkKey(): string {
+    return [...this.linkCounts()].map(([id, n]) => `${id}:${n}`).join(',');
+  }
+
+  private closeBacklinks(): void {
+    const shut = this.listShut;
+    this.listShut = null;
+    shut?.();
+  }
+
+  /** What a pick in the list does: go to the note or Node that has the link, in this space, in another file, or in Obsidian. */
+  private openBacklink(b: Backlink): void {
+    this.closeBacklinks();
+    if (b.kind === 'here') {
+      this.links.goTo(b.from);
+      // A phone reads a note on its page.
+      if (Platform.isMobile && this.boxes.some((x) => x.id === b.from && x.noteLines)) this.openNotePage(b.from);
+    }
+    else if (b.kind === 'forma') this.openForma(b.path, b.from, false);
+    else this.openInVault(b.path, false);
+  }
+
+  /** The list of who links to [id]: beside its count on a desktop, a sheet over the bottom of the view on a phone. */
+  private showBacklinks(id: string): void {
+    const items = this.backlinkMap().get(id) ?? [];
+    if (items.length === 0) return;
+    this.closeBacklinks();
+    const doc = this.contentEl.ownerDocument;
+    const open = (b: Backlink): void => this.openBacklink(b);
+    if (Platform.isMobile) {
+      const sheet = doc.createElement('div');
+      sheet.className = 'fn-bl-sheet';
+      sheet.dataset.forma = 'backlink-list';
+      const head = doc.createElement('div');
+      head.className = 'fn-bl-head';
+      head.textContent = items.length === 1 ? 'Linked from 1 place' : `Linked from ${items.length} places`;
+      sheet.append(head, backlinkList(doc, items, open));
+      isolate(sheet);
+      const away = (e: Event): void => { if (!sheet.contains(e.target as Node)) this.closeBacklinks(); };
+      const timer = window.setTimeout(() => doc.addEventListener('pointerdown', away, true), 0);
+      this.contentEl.appendChild(sheet);
+      this.listShut = () => { window.clearTimeout(timer); doc.removeEventListener('pointerdown', away, true); sheet.remove(); };
+      return;
+    }
+    const b = this.boxes.find((x) => x.id === id);
+    const r = this.svg.getBoundingClientRect();
+    const { tx, ty, scale } = this.viewport;
+    const near = b
+      ? { left: r.left + tx + b.x * scale, top: r.top + ty + b.y * scale, right: r.left + tx + (b.x + b.w) * scale, bottom: r.top + ty + (b.y + b.h) * scale }
+      : { left: r.left + 20, top: r.top + 20, right: r.left + 20, bottom: r.top + 20 };
+    this.listShut = backlinkPopover(doc, this.contentEl, near, items, open, () => { this.listShut = null; });
   }
 
   /** The line ids of the file's note boxes other than [id]. */
@@ -1044,7 +1158,7 @@ export class XmindView extends FileView {
       this.host.selectedIds = this.objects.leaveOut(this.host.selectedIds);
       this.render();
       const line = box.noteLines ? this.lineAtPoint(box, this.viewport.toWorld(p).y) : null;
-      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintsForMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line));
+      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintsForMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.linkedItem(box.id));
     } else {
       this.host.selected = null;
       this.gestures.floatingPoint = this.viewport.toWorld(p);
@@ -1089,7 +1203,7 @@ export class XmindView extends FileView {
     this.render();
     // The redraw may have moved the list (the outline, a group that opened): the menu goes under the card where it is now.
     const row = this.contentEl.querySelector<HTMLElement>(`[data-local-board] [data-task="${CSS.escape(id)}"]`)?.getBoundingClientRect();
-    if (row) this.showMenu(cardMenu(doc.sheets[0].rootTopic, this.host.selectedIds, null, false), { x: row.left + 12, y: row.bottom });
+    if (row) this.showMenu(cardMenu(doc.sheets[0].rootTopic, this.host.selectedIds, null, false, this.linkedItem(id)), { x: row.left + 12, y: row.bottom });
   }
 
   /** The phone's ⋮ menu, under the button that opened it. */
@@ -1108,7 +1222,7 @@ export class XmindView extends FileView {
       })
       : null;
     if (entries) drawMenu(m, entries, this.host.send);
-    else drawMenu(m, moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id)), this.host.send);
+    else drawMenu(m, moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id)), this.host.send);
     this.menuOpen = true;
     m.onHide(() => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
     m.showAtMouseEvent(e);
@@ -1168,9 +1282,12 @@ export class XmindView extends FileView {
       return;
     }
     this.viewport.unfit();
+    this.others = null;
+    this.closeBacklinks();
     this.links.opened();
     this.measuredBecause('open', () => this.render());
     this.links.settle();
+    this.refreshBacklinks();
   }
 
   /** Runs [f], marking notes measured in it with [reason] (the debug report says why each was measured). */
@@ -1260,7 +1377,8 @@ export class XmindView extends FileView {
     viewport: this.viewport,
     measuring: this.measuring,
     notes: this.notes,
-    parts: { statusBadge, refBadge, priorityBadge, pinBadge },
+    parts: { statusBadge, refBadge, priorityBadge, pinBadge, linkBadge },
+    linkCounts: () => this.linkCounts(),
     pins: this.pins,
     editing: () => this.editing,
     page: this.contentEl.ownerDocument,
@@ -1332,6 +1450,8 @@ export class XmindView extends FileView {
         if (item) this.showMenu([item], at);
       },
       otherLineIds: (id) => this.otherLineIds(id),
+      linked: (id) => this.backlinkMap().get(id) ?? [],
+      openLinked: (b) => { this.notePage.close(); this.openBacklink(b); },
       toggleTask: (id, n) => {
         const next = toggleTask(note(id)?.noteText ?? '', n);
         if (next !== null) this.host.setNoteBody(id, next); // one undo step; the redraw updates the page

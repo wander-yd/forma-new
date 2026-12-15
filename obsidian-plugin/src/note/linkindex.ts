@@ -10,6 +10,7 @@ import { linkable, wordsOf } from './lines';
 import { readMarkdown } from './markdown';
 import { linkTitle } from './linkcopy';
 import { linkText, plainTitle } from './wikilink';
+import { LinkRef, refsIn } from './backlinks';
 import { retarget } from './syntax/link';
 import { srcOf } from './source';
 import { isLineId } from './syntax/lineid';
@@ -163,7 +164,7 @@ export interface IndexSource {
   read(path: string): Promise<Uint8Array>;
 }
 
-interface Cached { version: string; places: LinkPlace[] | null }
+interface Cached { version: string; places: LinkPlace[] | null; refs: LinkRef[] }
 
 /**
  * The places of the Forma files of the vault. A file is read once per version (its modified time and size), so a
@@ -186,9 +187,24 @@ export class FormaIndex {
     const hit = this.cache.get(f.path);
     if (hit && hit.version === version) return hit.places;
     let places: LinkPlace[] | null;
-    try { places = placesIn(readMap(await this.src.read(f.path)).sheets[0].rootTopic); } catch { places = null; }
-    this.cache.set(f.path, { version, places });
+    let refs: LinkRef[] = [];
+    try {
+      const root = readMap(await this.src.read(f.path)).sheets[0].rootTopic;
+      places = placesIn(root);
+      refs = refsIn(root);
+    } catch { places = null; }
+    this.cache.set(f.path, { version, places, refs });
     return places;
+  }
+
+  /** The links with an id in the text of every readable Forma file but [except] (who links to what, backlinks.ts). */
+  async allRefs(except?: string): Promise<{ path: string; refs: LinkRef[] }[]> {
+    const out: { path: string; refs: LinkRef[] }[] = [];
+    for (const f of this.src.files()) {
+      if (f.path === except) continue;
+      if (await this.read(f)) out.push({ path: f.path, refs: this.cache.get(f.path)?.refs ?? [] });
+    }
+    return out;
   }
 
   /** The places of [path] as last read (no read now, no check that the file is still the same), null when never read. */

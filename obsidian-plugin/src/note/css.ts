@@ -129,6 +129,18 @@ ${fillCss()}
 .fn-lb-buttons { display: flex; justify-content: flex-end; gap: 6px; }
 .fn-lb-buttons button { cursor: pointer; font: inherit; padding: 4px 12px; }
 .fn-lb-ok { background: var(--forma-interactive-accent, #7b6cd9); color: var(--forma-text-on-accent, #ffffff); }
+.fn-bl-pop, .fn-bl-sheet { position: absolute; z-index: 20; box-sizing: border-box; overflow-y: auto; padding: 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+.fn-bl-pop { width: 300px; max-height: 260px; }
+.fn-bl-sheet { left: 0; right: 0; bottom: 0; max-height: 60%; border-radius: 12px 12px 0 0; padding-bottom: var(--fn-room, 24px); }
+.fn-bl-head { font-weight: 600; margin-bottom: 4px; }
+.fn-bl-group { margin: 8px 0 2px; font-size: 11px; color: var(--forma-text-muted, #5f6068); }
+.fn-bl-item { box-sizing: border-box; min-height: 44px; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+.fn-bl-item:hover, .fn-bl-item:focus { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); outline: none; }
+.fn-bl-title { font-weight: 600; }
+.fn-bl-where { font-size: 11px; color: var(--forma-text-muted, #5f6068); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-bl-snippet { margin-top: 2px; font-size: 12px; }
+.fn-page-linked { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--forma-background-modifier-border, #d8d8de); font: 14px sans-serif; }
+.fn-page-linked > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--forma-text-muted, #5f6068); }
 `;
 
 /**

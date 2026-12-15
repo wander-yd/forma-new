@@ -116,3 +116,38 @@ export function pinBadge(cx: number, cy: number): SVGGElement {
   g.appendChild(tip);
   return g;
 }
+
+/** The small count of who links to a Node, note box or card: "🔗2" in a pill centred at ([cx], [cy]). [tap]: a mouse click on it opens the list. */
+export function linkBadge(count: number, id: string, cx: number, cy: number, tap: boolean): SVGGElement {
+  const g = activeDocument.createElementNS(SVG, 'g');
+  g.dataset.forma = 'backlinks';
+  g.dataset.id = id;
+  g.setAttribute('pointer-events', tap ? 'all' : 'none');
+  if (tap) g.style.cursor = 'pointer';
+  const label = `🔗${count}`;
+  const w = 12 + 7 * `${count}`.length + 6;
+  const pill = activeDocument.createElementNS(SVG, 'rect');
+  pill.setAttribute('x', `${cx - w / 2}`);
+  pill.setAttribute('y', `${cy - 7}`);
+  pill.setAttribute('width', `${w}`);
+  pill.setAttribute('height', '14');
+  pill.setAttribute('rx', '7');
+  pill.setAttribute('fill', 'var(--forma-background-primary)');
+  pill.setAttribute('stroke', 'var(--forma-background-modifier-border)');
+  pill.setAttribute('stroke-width', '1');
+  g.appendChild(pill);
+  const t = activeDocument.createElementNS(SVG, 'text');
+  t.setAttribute('x', `${cx}`);
+  t.setAttribute('y', `${cy}`);
+  t.setAttribute('text-anchor', 'middle');
+  t.setAttribute('dominant-baseline', 'central');
+  t.setAttribute('font-size', '9');
+  t.setAttribute('font-family', 'sans-serif');
+  t.setAttribute('fill', 'var(--forma-text-muted)');
+  t.textContent = label;
+  g.appendChild(t);
+  const tip = activeDocument.createElementNS(SVG, 'title');
+  tip.textContent = count === 1 ? 'Linked from 1 place' : `Linked from ${count} places`;
+  g.appendChild(tip);
+  return g;
+}

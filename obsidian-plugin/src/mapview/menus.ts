@@ -27,7 +27,7 @@ function foldItem(t: RawTopic): MenuEntry {
  * Desktop Xmind's right-click menu on topic [box] (the XMind research notes (not published), "Desktop Xmind"), with the items
  * this plugin supports, in Xmind's order. [selectedIds] already holds the right-clicked topic.
  */
-export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null): MenuEntry[] {
+export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null, linked: MenuEntry | null = null): MenuEntry[] {
   // [sprintBox]: [box] is drawn as a Sprint box (on the master map); elsewhere its Node gets the usual menu.
   const own = findTopic(root, box.id);
   if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
@@ -79,11 +79,13 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   m.push(...noteItems(root, box.id));
   // Right-click on a line of a note box: a link to that line (the plain Copy link is to the whole box).
   if (lineLink && selectedIds.length === 1) m.push(lineLink);
+  // Who links here (only when somebody does): the same list as the count on the box.
+  if (linked && selectedIds.length === 1) m.push(linked);
   return m;
 }
 
 /** Right-click on a card of a board inside the map: the shared items that act on the selection alone. [edit]: false on a phone's list, which has no card editor. */
-export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, edit = true): MenuEntry[] {
+export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, edit = true, linked: MenuEntry | null = null): MenuEntry[] {
   const m: MenuEntry[] = [];
   // A picture card has no text to edit: it opens full screen, and is not moved to a branch (F3b).
   const picture = selectedIds.length === 1 && childPicture(findTopic(root, selectedIds[0])) !== null;
@@ -97,6 +99,7 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   if (marks.length) m.push('-', ...marks);
   const pins = sprintItems(root, selectedIds, sprints);
   if (pins.length) m.push('-', ...pins);
+  if (linked && selectedIds.length === 1) m.push('-', linked);
   return m;
 }
 
@@ -121,7 +124,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
  * The phone's ⋮ menu for the active topic [t]. [box]: where it is drawn. A phone draws a board as a list (Kanban on a phone), so
  * a note box offers Turn into Kanban, and a board Turn into Mind Map (the same commands as on a desktop).
  */
-export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box): MenuEntry[] {
+export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null): MenuEntry[] {
   const m: MenuEntry[] = [];
   if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) ? [] : [MOVE_TO]));
   const st = statusMenu(root, [t.id]);
@@ -138,5 +141,6 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (goesInNote(t, detachedOf(root).includes(t))) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
   // Xmind offers "reset width" only when the topic has one.
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });
+  if (linked) m.push(linked);
   return m;
 }
