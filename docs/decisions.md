@@ -12,6 +12,7 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 - 2026-12-11: The logo is black and white blocks.
 - 2026-12-16: Direction (owner, from [research/architecture-routes.md](research/architecture-routes.md)): the Obsidian plugin stays the main product, and a web version (a second shell around the same core, opening the same `.forma` files) is built as a trial to check speed and the phone. Whether to make an installed app (Capacitor, Tauri or Electron) is decided after the trial. Not chosen: plugin only; a full standalone app now. The trial still needs its own plan and go.
 - 2026-12-16: A navigator (owner): use the Notebook Navigator plugin as it is for now; Forma does not fork it (GPL-3.0, about 35,000 lines of React) and does not build its own navigator yet. Whether Forma gets its own (spaces, then branches, then Nodes) is looked at again after the web version trial, which builds a list of Forma files anyway. Research: [research/architecture-routes.md](research/architecture-routes.md) section 6.
+- 2026-12-16: Very tall branches (owner, from [design/outline-view.md](design/outline-view.md)): first show one branch with main-branch tabs, fold to level 1-3 and unfold all (O1), then an outline in the side panel to look and jump (O2), then a minimap (O6). Columns for one branch come later, after these are used. Not chosen now: columns first; leave as it is. Each step still needs its own plan and go.
 
 ## Notes, paste and convert
 
