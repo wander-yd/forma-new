@@ -1,6 +1,6 @@
 # Tags on Nodes
 
-Status: proposed 2026-12-15, design only (no code). Four choices wait on the owner (section "Waiting on the owner"); the rest the design thread decided. Next: T1 after the answers and go.
+Status: decided 2026-12-15 (owner answered the four choices; the rest the design thread decided). Design merged in #61, no code yet. Next: T1 after go.
 
 ## What and why
 
@@ -45,7 +45,7 @@ What this says for Forma: everyone offers the tags already used while typing; cl
 
 - A Node's tags are XMind's own topic field `labels`: a list of strings, in the order added. Written only when not empty. Damaged values (not a list, not strings, empty strings) read as no tags and a file always opens, like priority.
 - Same rules as Obsidian for a tag's words: no spaces (a typed space becomes `-`), not only digits, any language (Chinese works), `/` allowed but not shown as a tree yet. Leading `#` is dropped. Case does not matter when comparing; the spelling kept is the one first used in that file.
-- Tag colours (if the owner wants colours, question 1) are not stored per Node: a tag's colour comes from its name in lower case (one of the 8 soft colours table cells already use, `note/fill.ts`), so "Urgent" and "urgent" get the same colour, so every file and device shows the same colour with nothing to sync. Changing a tag's colour by hand would need a stored list, which is left for later.
+- Tag colours (owner: automatic) are not stored per Node: a tag's colour comes from its name in lower case (one of the 8 soft colours table cells already use, `note/fill.ts`), so "Urgent" and "urgent" get the same colour, so every file and device shows the same colour with nothing to sync. Changing a tag's colour by hand would need a stored list, which is left for later.
 - No list of all tags is stored: the list is read from the Nodes (this file, and the other files the search index already reads), one row per lower-case name, shown in this file's spelling (else the first one found).
 
 ### Which things take tags
@@ -57,37 +57,37 @@ Any Node, a Kanban card or subtask, a Sprint card (it is a Node), and a note box
 - **Desktop:** right-click a Node or a note box (or several selected, Nodes and note boxes mixed) ▸ **Tags…** opens the shared picker box (`ui/picker.ts`, like Move to… and the search box). It lists the tags already used, this file first, then other Forma files, ticked when every selected Node has it. Type to narrow the list; Enter on a new word makes that tag. Click a row to add or remove it on all selected Nodes. One undo step per change. A command "Tags…" exists for a hotkey; no default key.
 - **Phone:** long press a Node ▸ **Tags** opens the same picker full width, rows 44 px (like the phone search list). The phone note page (half sheet) shows the note box's tags under its title and has the same Tags entry in its ⋮.
 - **Remove:** untick in the picker; on desktop also right-click a chip ▸ Remove tag.
-- **Quick capture:** see question 4.
+- **Quick capture:** `@word` adds a tag, used tags are offered as you type (as `#` offers branches); `#` still picks the branch.
 
 ### Show
 
 - On board cards and Sprint cards: small rounded chips under the title, at most one row; more than fit shows "+N".
-- On the map (only if question 3 says yes): the same chips under a Node's title, inside the Node, and on note boxes under the first line.
+- On the map (owner: yes): the same chips under a Node's title, inside the Node, and on note boxes under the first line.
 - Kanban and Sprint Display panels get a field **Tags** (on by default), next to Priority. Compact cards keep tags (like priority).
 
 ### Filter in search
 
 - Typing `#` at the start of a word in the search box lists the tags that begin with what follows (from this file, or all Forma files when the switch says so); picking one (Enter, click, tap) puts it as a chip at the start of the box. If no tag is picked (Esc closes the list, or a space is typed), `#word` stays text and is searched as words, as today, so `#Health` or `C#` written in a title can still be found. With a tag chip and no words, the list shows every Node with that tag. Words and tags together: the words must match and the tags must match.
 - Clicking a tag chip on a Node or card (desktop) opens search with that tag already chosen. On a phone the touch rules stay (decisions 2026-12-10: a tap selects first): a tap on a chip of a Node that is not selected selects the Node as before; a tap on a chip of the selected Node opens search with that tag; a long press still opens the Node's menu.
-- Several tags: question 2 (all of them, or any of them).
+- Several tags: a Node must have all of them (owner: AND).
 - A tag's words also count as words of the Node for plain search (typing `urgent` without `#` finds Nodes tagged urgent): `SearchEntry` gets the tags, and `rankOf` in `search/match.ts` ranks a tag hit like a hit in the text (3), after the title ranks.
 - The Sprint box's Add cards filter bar gets a Tag choice (same rule as the search).
 
-## Waiting on the owner (only what changes how he uses Forma)
+## Owner's answers (2026-12-15)
 
-1. **Colours.** Every tag gets a soft colour from its name automatically (recommended: easier to spot on cards, nothing to set); or all tags grey (XMind, Obsidian).
-2. **Several tags in a filter.** Show Nodes with *all* the chosen tags (recommended: narrows down, same as search words); or with *any* of them.
-3. **Tags on the map.** Chips under the title on the map and on cards (recommended); or only on cards, the phone note page and in search (the map stays as it is).
-4. **Tags in quick capture.** Type `@word` for a tag, since `#` already picks the branch (recommended, like Todoist and Workflowy); or no typing, add tags later with Tags….
+1. **Colours: automatic.** Every tag gets a soft colour from its name; nothing to set (not grey).
+2. **Several tags in a filter: all of them.** A Node shows only if it has every chosen tag (AND), the same rule as search words.
+3. **Tags on the map: yes.** Chips under the title on map Nodes and note boxes, as well as on cards.
+4. **Quick capture: `@word` adds a tag** (`#` still picks the branch); used tags are offered while typing.
 
 ## PRs (after go, one concern each)
 
 | PR | What | Merge | Model |
 |---|---|---|---|
 | T1 | Tag core: read and write `labels`, name rules, colour from name, sync merge as a set, search entries carry tags and the tag filter (calculation only, tests). No visible change. | Merge card (touches the .forma data and merge) | Sonnet 5.5 high |
-| T2 | Show and edit: Tags… on desktop and phone, chips on board and Sprint cards, Display field, chips on Nodes and note boxes only if question 3 says yes, smoke on desktop and phone (layout must not drift) | Merge card (writes the new field) | Sonnet 5.5 high |
+| T2 | Show and edit: Tags… on desktop and phone, chips on map Nodes, note boxes, board and Sprint cards, Display field, smoke on desktop and phone (layout must not drift) | Merge card (writes the new field) | Sonnet 5.5 high |
 | T3 | Filter in search: `#` in the box, tag chips, click a tag to search, all Forma files, Sprint Add cards filter | Auto merge | Sonnet 5.5 high |
-| T4 | Quick capture `@tag` (only if question 4 says yes) | Auto merge | Sonnet 5.5 medium |
+| T4 | Quick capture `@tag` (owner: yes), with used tags offered while typing | Auto merge | Sonnet 5.5 medium |
 
 Later, not planned: a Tags list to rename, recolour or delete a tag in every file; nested tags shown as a tree; Group By tag on a board; suggesting the vault's Obsidian tags; tags on single lines inside a note (OneNote's way).
 
