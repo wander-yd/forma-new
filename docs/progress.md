@@ -94,6 +94,8 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 
 - **Dates and planner views (design, docs only):** 2026-12-14 · [design/planner-views.md](design/planner-views.md): no Node has dates yet, so nothing to migrate. One date range per Node (`formaDate`, owner's choice); the week planner will be the Sprint box's "by day" layout. The refactor only adds 3 hooks to R8 (K1-K3). Gantt placement and the year/month details are decided when they are built.
 
+- **Standalone S1 (platform interface, 2026-12-15):** `src/core/platform.ts` defines `FormaPlatform` (files, notice, icon, isPhone, menu, dialogs, links, settings); `src/obsidian/platform.ts` builds it from Obsidian's functions. Nothing reads it yet; S2 (notices/icons in the map modules), S3 (plain-DOM dialogs) and S7 (theme colours) use it. No user-visible change, no release.
+
 ## Next, roughly in order
 
 1. Note editor PR 4 onwards (PR 3 shipped as 0.4.0).
@@ -103,5 +105,4 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 5. Map layout: root in the centre, branches left and right.
 6. Todoist-style syntax.
 7. Later: Xmind import and export.
-- **Standalone S1 (platform interface, 2026-12-15):** `src/core/platform.ts` defines `FormaPlatform` (files, notice, icon, isPhone, menu, dialogs, links, settings); `src/obsidian/platform.ts` builds it from Obsidian's functions. Nothing reads it yet; S2 (notices/icons in the map modules), S3 (plain-DOM dialogs) and S7 (theme colours) use it. No user-visible change, no release.
 Later: map layout with the root in the centre, Todoist-style syntax, XMind import and export.
