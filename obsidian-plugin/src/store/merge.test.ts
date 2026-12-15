@@ -234,6 +234,15 @@ const base = life();
   r = mergeMaps(b0, mine, theirs, 'mine');
   assert.deepEqual(labelsOf(r.doc, 'a'), ['urgent', 'home', 'waiting']);
 
+  // A list only one side changed is taken as it is: not reordered, not cleaned.
+  const b6 = edit((d) => withLabels(d, 'a', ['b', 'X', 'x', 'a']));
+  const m6 = copy(b6), t6 = copy(b6);
+  withLabels(t6, 'a', ['b', 'X', 'x', 'a', 'c']);
+  r = mergeMaps(b6, m6, t6, 'mine');
+  assert.deepEqual(labelsOf(r.doc, 'a'), ['b', 'X', 'x', 'a', 'c']);
+  r = mergeMaps(b6, t6, m6, 'theirs');
+  assert.deepEqual(labelsOf(r.doc, 'a'), ['b', 'X', 'x', 'a', 'c']);
+
   // One removed, the other added.
   const m2 = copy(b0), t2 = copy(b0);
   withLabels(m2, 'a', undefined);

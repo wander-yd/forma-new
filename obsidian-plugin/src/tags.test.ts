@@ -25,6 +25,9 @@ const topic = (labels?: unknown, id = 't'): RawTopic => (labels === undefined ? 
   assert.equal(tagName('#'), null);
   assert.equal(tagName('2024'), null, 'Obsidian: at least one character that is not a digit');
   assert.equal(tagName('2024a'), '2024a');
+  assert.equal(tagName('2024-01'), '2024-01', 'digits and a hyphen: the hyphen is not a digit');
+  assert.equal(tagName('1 2'), '1-2');
+  assert.equal(tagName('-'), null);
   assert.equal(tagName('１２３'), null, 'full-width digits are digits too');
   assert.equal(tagName(42 as unknown as string), null, 'not a string');
 }
@@ -139,6 +142,7 @@ const topic = (labels?: unknown, id = 't'): RawTopic => (labels === undefined ? 
 // Merging two lists changed on two devices: a set, without regard to case. Both devices' new tags stay.
 {
   const m = (b: string[] | undefined, a: string[] | undefined, c: string[] | undefined, later: 'mine' | 'theirs' = 'theirs'): string[] | undefined => mergeTagLists(b, a, c, later);
+  assert.deepEqual(m(['my label'], ['my-label', 'b'], ['my label', 'c']), ['my label', 'c', 'b'], '"my label" and "my-label" are one tag, as everywhere else');
   assert.deepEqual(m(['a'], ['a', 'b'], ['a', 'c']), ['a', 'c', 'b'], 'both additions stay, the later side first');
   assert.deepEqual(m(['a'], ['a', 'b'], ['a', 'c'], 'mine'), ['a', 'b', 'c']);
   assert.deepEqual(m(undefined, ['x'], ['y']), ['y', 'x'], 'no list before');

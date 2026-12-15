@@ -12,7 +12,7 @@ const FIELD = 'labels';
 export function tagName(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const name = raw.trim().replace(/^[#＃]+/, '').trim().replace(/[\s,，、]+/g, '-').replace(/^-+|-+$/g, '');
-  return name === '' || /^[\d０-９-]*$/.test(name) ? null : name;
+  return name === '' || /^[\d０-９]+$/.test(name) ? null : name;
 }
 
 /** What two spellings of one tag share: the name in lower case ("Urgent" and "urgent" are one tag); null when [raw] is no tag. */
@@ -63,9 +63,9 @@ export function setTags(t: RawTopic, names: string[]): boolean {
     else if (want.has(key) && !done.has(key)) { done.add(key); out.push(typeof x === 'string' && x === tagName(x) ? x : want.get(key)!); }
   }
   for (const [key, name] of want) if (!done.has(key)) out.push(name);
-  // A damaged field (not a list) is left alone unless there is a tag to write.
-  const same = Array.isArray(t[FIELD]) ? JSON.stringify(old) === JSON.stringify(out) : out.length === 0;
-  if (same) return false;
+  // The same tags (case and repeats aside) is no change, so a file is not saved for nothing; a damaged field (not a list) is left alone unless there is a tag to write.
+  const have = new Set(tagsOf(t).map((x) => x.toLowerCase()));
+  if (Array.isArray(t[FIELD]) ? have.size === want.size && [...want.keys()].every((k) => have.has(k)) : want.size === 0) return false;
   if (out.length === 0) delete t[FIELD];
   else t[FIELD] = out;
   return true;
@@ -121,7 +121,7 @@ export const isTagList = (v: unknown): v is string[] | undefined => v === undefi
  * base's spelling, else the side that was not changed last. The later side's order first. Undefined when nothing is left.
  */
 export function mergeTagLists(base: string[] | undefined, mine: string[] | undefined, theirs: string[] | undefined, later: 'mine' | 'theirs'): string[] | undefined {
-  const keyOf = (x: string): string => x.trim().toLowerCase();
+  const keyOf = (x: string): string => tagKey(x) ?? x.trim().toLowerCase(); // the same name as everywhere else ("my label" and "my-label" are one tag)
   const keys = (l: string[] | undefined): Set<string> => new Set((l ?? []).map(keyOf).filter((k) => k !== ''));
   const b = keys(base), m = keys(mine), t = keys(theirs);
   const final = new Set<string>();
