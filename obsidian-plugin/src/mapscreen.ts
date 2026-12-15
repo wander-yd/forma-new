@@ -41,7 +41,7 @@ import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
 import { firstPicture, pictureMime, titlePictureAt } from './attach/copyout';
 import { attachHost } from './vault/attachhost';
-import type { Dialogs, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
+import type { Dialogs, FileOut, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
 import { askLargeFiles } from './ui/largefiles';
 import { plainDialogs } from './ui/dialogs';
 import { VaultPictures } from './vault/pictures';
@@ -98,7 +98,7 @@ export interface ScreenKey {
 /** What the map screen needs from the app it runs in (Obsidian: src/view.ts). */
 export interface ScreenShell {
   /** The files, the vault, links, notices, icons, phone or not (core/platform.ts). The dialogs are the screen's own (plain page, ui/dialogs.ts). */
-  readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone'>;
+  readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone'> & { out?: FileOut };
   /** The file shown now, or null. The same object while one file is shown (a load compares it). */
   file(): ShownFile | null;
   /** Shows menu [items] at a point of the page, or where mouse event [at] happened; [hidden] runs when it closes. */
@@ -362,6 +362,7 @@ export class MapScreen {
     openFile: (target) => this.openInVault(target, true),
     vaultPath: (target) => this.pictures.path(target),
     openPath: (path) => this.vaultPlatform.links.open({ path }, true),
+    out: this.shell.platform.out ?? null,
     putIntoNote: (id) => this.notePictures.putIntoNote(id),
     takeOut: (id) => this.notePictures.takeOut(id),
     notice: (message) => { this.shell.platform.notice(message); },
