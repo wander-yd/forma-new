@@ -24,9 +24,8 @@ function foldItem(t: RawTopic): MenuEntry {
  * Desktop Xmind's right-click menu on topic [box] (the XMind research notes (not published), "Desktop Xmind"), with the items
  * this plugin supports, in Xmind's order. [selectedIds] already holds the right-clicked topic.
  */
-export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, boards = true): MenuEntry[] {
+export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false): MenuEntry[] {
   // [sprintBox]: [box] is drawn as a Sprint box (on the master map); elsewhere its Node gets the usual menu.
-  // [boards]: boards are drawn (a desktop); a phone gets no Turn into Kanban on a note.
   const own = findTopic(root, box.id);
   if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
   const isRoot = selectedIds.includes(root.id);
@@ -64,8 +63,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   m.push('-');
   // Reference material is no task, so it is no board either; a board that is open can always be closed.
   // A Note Box becomes one board too (Kanban 6b): its text read as a tree.
-  // Boards are drawn on a desktop only ([boards]): a phone offers no Turn into Kanban on a note.
-  if (selectedIds.length === 1 && box.noteLines && boards && canTurnIntoBoard(root, box.id)) {
+  if (selectedIds.length === 1 && box.noteLines && canTurnIntoBoard(root, box.id)) {
     m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: box.id } });
   } else if (selectedIds.length === 1 && !box.noteLines && (box.panel || canBeBoard(root, findTopic(root, box.id)))) {
     m.push({ title: box.panel ? 'Turn into Mind Map' : 'Turn into Kanban', icon: box.panel ? 'network' : 'kanban',
@@ -79,10 +77,10 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   return m;
 }
 
-/** Right-click on a card of a board inside the map: the shared items that act on the selection alone. */
-export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null): MenuEntry[] {
+/** Right-click on a card of a board inside the map: the shared items that act on the selection alone. [edit]: false on a phone's list, which has no card editor. */
+export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, edit = true): MenuEntry[] {
   const m: MenuEntry[] = [];
-  if (selectedIds.length === 1) m.push({ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, '-');
+  if (edit && selectedIds.length === 1) m.push({ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, '-');
   m.push(CUT, COPY, ...(selectedIds.length === 1 ? [COPY_LINK] : []), DUPLICATE, MOVE_TO, '-', DELETE);
   const st = statusMenu(root, selectedIds);
   const pr = priorityMenu(root, selectedIds);
@@ -112,8 +110,11 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
   ];
 }
 
-/** The phone's ⋮ menu for the active topic [t]. */
-export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean): MenuEntry[] {
+/**
+ * The phone's ⋮ menu for the active topic [t]. [box]: where it is drawn. A phone draws a board as a list (Kanban on a phone), so
+ * a note box offers Turn into Kanban, and a board Turn into Mind Map (the same commands as on a desktop).
+ */
+export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box): MenuEntry[] {
   const m: MenuEntry[] = [];
   if (t.id !== root.id) m.push(DUPLICATE, MOVE_TO);
   const st = statusMenu(root, [t.id]);
@@ -122,8 +123,10 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean): MenuE
   if (pr) m.push(pr);
   const ref = t.id === root.id ? null : referenceItem(root, [t.id]);
   if (ref) m.push(ref);
-  if (hasChildren(t)) m.push(foldItem(t));
+  if (hasChildren(t) && !box?.panel) m.push(foldItem(t));
   m.push({ title: multiMode ? 'Done selecting' : 'Multi-select', icon: multiMode ? 'check' : 'list-checks', cmd: { do: 'multi-select' } });
+  if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: t.id } });
+  else if (box?.panel && !box.noteLines) m.push({ title: 'Turn into Mind Map', icon: 'network', cmd: { do: 'toggle-kanban', id: t.id } });
   m.push(...noteItems(root, t.id));
   // Xmind offers "reset width" only when the topic has one.
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });

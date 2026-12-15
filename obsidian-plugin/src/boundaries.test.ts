@@ -110,6 +110,7 @@ for (const f of all) for (const d of deps(f)) assert.ok(!/\.test$|\/smoke\//.tes
 const CALC = [
   'src/board/display.ts',
   'src/board/model.ts',
+  'src/board/phonelist.ts',
   'src/board/priority.ts',
   'src/board/projection.ts',
   'src/clipboard-format.ts',
