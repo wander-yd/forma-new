@@ -147,8 +147,13 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 - 2026-12-15: When the phone and the desktop both changed the same map before syncing (Syncthing), Forma merges them into one map: changes on different Nodes are both kept; the same thing changed on both sides takes the later file's value, and the other side's version stays in the conflict copy. Detail and rules FS1-FS16 in [design/file-sync.md](design/file-sync.md).
 - 2026-12-15: A phone can crop a free picture: select it, ⋮ in the dark menu, Crop. The edge bars show with 44 px touch areas and a Done button until Done is pressed (a tap elsewhere ends it too); long-press still lifts the picture to move it. It uses the same stored crop as the desktop. The table menu gets Distribute columns evenly and Fit to content (a finger cannot drag a border).
+- 2026-12-15: An in-place Kanban board resizes by dragging its right edge (width), bottom edge (height) or corner (both), always there, not only when hovering the corner; a double click on an edge is automatic width or height. Its title bar (not its buttons) moves it like any Node: a floating board floats to where it is let go, a board in a branch leaves its branch on empty space, the central Node's board stays put.
 - 2026-12-15: A subtask can be dragged out of its card on an in-place board: let go in a cell it becomes a card of that row (under the row's Node, status from the column, one undo step). Dragging a card onto another card makes it a subtask only after the pointer rests on the card's middle for about half a second, when the card lights up with "Make subtask of …" (owner chose this over lighting up at once, to avoid nesting by accident). Move to… in the card menu sets any parent exactly.
 
 ## Search
 
 - 2026-12-15: Search finds a Node or note box by the words in its title, note, note text (table cells too) and the titles above it, and goes there like a link (centre, select, flash, Alt+← back). It is a list with the matching line shown; the map does not highlight every hit. First version searches the open Forma space only (all Forma files later); on a phone the search button always shows in the toolbar. See [design/search.md](design/search.md).
+
+## Deviations
+
+- 2026-12-15: Ctrl+. in a table cell bullets every selected line (typed `• `, same as typing `- ` there). Unclear: should Ctrl+/ number cell lines too, and should a line with another marker keep it? Chose the conservative option: Ctrl+/ in a cell stays unchanged (no numbering), and a line with another marker is switched to the bullet rather than getting two markers. Logged for the owner; revisit if he wants numbering in cells.
