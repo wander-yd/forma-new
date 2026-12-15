@@ -528,6 +528,13 @@ const map = {
     const r = h.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
   },
+  /** The screen centre of a handle of the box around several selected pictures (nw, ne, sw, se; e on a phone), or null when it has none now. */
+  groupHandleOf(grip: string): { x: number; y: number; w: number; h: number } | null {
+    const h = document.querySelector(`[data-forma="file-group-handle"][data-grip="${grip}"]`) as SVGGraphicsElement | null;
+    if (!h) return null;
+    const r = h.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  },
   /** Is the full-screen picture view open, and which picture does it show? */
   pictureView: (): string | null => (document.querySelector('[data-picture-view] img') as HTMLImageElement | null)?.getAttribute('alt') ?? null,
   noteTextOf: (id: string): string => noteText(((root().children?.detached ?? []) as RawTopic[]).find((t) => t.id === id)!),

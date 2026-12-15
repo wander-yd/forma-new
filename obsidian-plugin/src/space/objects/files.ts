@@ -18,7 +18,7 @@ import { baseName, fileKind } from '../../attach/embed';
 import { cardDetail, cardIcon, isCard, playKind } from '../../attach/card';
 import {
   type Crop, type CropEdge, type Embed, FILE_KEY, type Grip, MIN_CARD_WIDTH, NO_CROP, type Rect, canResize, childPicture, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
-  hasResetSize, isCropped, resizeRect, restoreCrop, setPictureCrop, setPictureRect,
+  hasResetSize, isCropped, resizeRect, restoreCrop, scaleGroup, setPictureCrop, setPictureRect,
 } from '../../attach/free';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
@@ -119,6 +119,11 @@ export class FreeFiles implements SpaceObject {
   private lastPress: { id: string; at: Handle; t: number } | null = null;
   /** The picture whose crop mode is on (a phone: Crop in the ⋮ menu); the bars and Done show on it until Done. */
   private cropping: string | null = null;
+  /** Several pictures selected: the pictures drawn so far this draw (the last one adds the handles of the group), and the box and handles drawn. */
+  private readonly groupSeen = new Set<string>();
+  private group: { frame: SVGRectElement; handles: { at: Grip; el: SVGGElement }[] } | null = null;
+  /** The group resize that is running: the rectangle each picture shows now, so that a draw in the middle of it shows the same. */
+  private groupLive: Map<string, Rect> | null = null;
 
   constructor(private readonly s: FreeFileSurface) {}
 
@@ -133,6 +138,8 @@ export class FreeFiles implements SpaceObject {
     this.floating.clear();
     this.crops.clear();
     this.drawn.clear();
+    this.groupSeen.clear();
+    this.group = null;
     const root = this.s.host.doc?.sheets[0].rootTopic;
     // The crop mode ends when something else is selected (or the picture is gone: checked below with the pictures).
     if (this.cropping && !(this.s.host.selectedIds.length === 1 && this.s.host.selectedIds[0] === this.cropping)) this.cropping = null;
@@ -301,7 +308,76 @@ export class FreeFiles implements SpaceObject {
     }
     const parts: Drawn = { frame, base: rect, face, view, label, card, handles };
     this.drawn.set(b.id, parts);
-    this.place(parts, this.live?.id === b.id ? this.live.rect : b, this.live?.id === b.id ? this.live.crop : (this.crops.get(b.id) ?? NO_CROP));
+    this.place(parts, this.live?.id === b.id ? this.live.rect : this.groupLive?.get(b.id) ?? b, this.live?.id === b.id ? this.live.crop : (this.crops.get(b.id) ?? NO_CROP));
+    // Several pictures selected: one box around them with its own handles, drawn once, with the last of them.
+    const members = selected ? this.groupIds() : [];
+    if (members.includes(b.id)) {
+      this.groupSeen.add(b.id);
+      if (members.every((id) => this.groupSeen.has(id))) this.drawGroup(g, members);
+    }
+  }
+
+  /**
+   * The ids of the pictures that are resized together: two or more are selected and every one of them is a free picture
+   * or video that can be resized (a card of a PDF has a fixed size, a picture child of a Node is placed by the tree).
+   * Empty otherwise: with anything else in the selection, the group has no handles.
+   */
+  private groupIds(): string[] {
+    const ids = this.s.host.selectedIds;
+    if (ids.length < 2) return [];
+    const ok = ids.every((id) => this.floating.has(id) && canResize(this.items.get(id)!.target));
+    return ok ? [...ids] : [];
+  }
+
+  /** The rectangles [ids] show now (a running group resize's, else where they were drawn), for the box around them. */
+  private groupRects(ids: string[]): { id: string; rect: Rect }[] {
+    return ids.flatMap((id) => { const rect = this.groupLive?.get(id) ?? this.rects.get(id); return rect ? [{ id, rect }] : []; });
+  }
+
+  /** The box around the group and its handles: the four corners with a mouse, the round one at the right edge on a phone. */
+  private drawGroup(g: SVGGElement, ids: string[]): void {
+    const doc = g.ownerDocument, scale = this.s.scale(), phone = this.s.mobile();
+    const el = <K extends keyof SVGElementTagNameMap>(name: K): SVGElementTagNameMap[K] => doc.createElementNS(SVG, name);
+    const frame = el('rect');
+    frame.dataset.forma = 'file-group-frame';
+    frame.setAttribute('fill', 'none');
+    frame.setAttribute('pointer-events', 'none');
+    frame.setAttribute('stroke', BLUE);
+    frame.setAttribute('stroke-width', `${1 / scale}`);
+    frame.setAttribute('stroke-dasharray', `${4 / scale} ${3 / scale}`);
+    g.appendChild(frame);
+    const handles: { at: Grip; el: SVGGElement }[] = [];
+    for (const grip of (phone ? ['e'] : ['nw', 'ne', 'sw', 'se']) as Grip[]) {
+      const h = el('g'), hit = el('circle'), dot = el('circle');
+      h.dataset.forma = 'file-group-handle';
+      h.dataset.grip = grip;
+      h.style.cursor = CURSORS[grip];
+      dot.setAttribute('r', `${(phone ? PHONE_DOT_R : DOT_R) / scale}`);
+      dot.setAttribute('fill', phone ? BLUE : '#fff');
+      dot.setAttribute('stroke', phone ? '#fff' : BLUE);
+      dot.setAttribute('stroke-width', `${(phone ? 1.5 : 2) / scale}`);
+      dot.setAttribute('pointer-events', 'none');
+      hit.setAttribute('r', `${(phone ? HIT_R_TOUCH : HIT_R_MOUSE) / scale}`);
+      hit.setAttribute('fill', 'transparent');
+      h.append(hit, dot);
+      h.addEventListener('pointerdown', (ev) => this.pressGroup(ev, ids, grip));
+      g.appendChild(h);
+      handles.push({ at: grip, el: h });
+    }
+    this.group = { frame, handles };
+    this.placeGroup(this.groupRects(ids).map((x) => x.rect));
+  }
+
+  /** Puts the group's box and handles around rectangles [rects]. */
+  private placeGroup(rects: Rect[]): void {
+    if (!this.group || rects.length === 0) return;
+    const x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));
+    const box: Rect = { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
+    for (const [k, v] of Object.entries({ x: box.x, y: box.y, width: box.w, height: box.h })) this.group.frame.setAttribute(k, `${v}`);
+    for (const h of this.group.handles) {
+      const [cx, cy] = handleAt(h.at, box);
+      h.el.setAttribute('transform', `translate(${cx},${cy})`);
+    }
   }
 
   /** Puts everything of one picture at rectangle [r], showing the part of the picture that [crop] leaves. */
@@ -363,7 +439,7 @@ export class FreeFiles implements SpaceObject {
 
   /** A press on a handle is the picture's own: the map leaves it alone. */
   ownsPress(target: EventTarget | null): boolean {
-    return target instanceof Element && !!target.closest('[data-forma="file-handle"]');
+    return target instanceof Element && !!target.closest('[data-forma="file-handle"], [data-forma="file-group-handle"]');
   }
 
   /** In a drag with other Nodes, a free picture or card travels along but lands free (a picture child moves like any Node). */
@@ -407,6 +483,9 @@ export class FreeFiles implements SpaceObject {
     this.probing.clear();
     this.lastPress = null;
     this.cropping = null;
+    this.groupSeen.clear();
+    this.group = null;
+    this.groupLive = null;
   }
 
   // ------------------------------------------------------------- what a person does with it
@@ -563,6 +642,59 @@ export class FreeFiles implements SpaceObject {
       return any ? id : null;
     }, false, true);
     return any;
+  }
+
+  /** Writes the rectangles [rects] into their pictures as one undo step; the selection stays. Whether anything changed. */
+  private writeGroup(rects: Map<string, Rect>): boolean {
+    let any = false;
+    this.s.host.change(() => {
+      const root = this.s.host.doc?.sheets[0].rootTopic;
+      if (!root) return null;
+      const before = JSON.stringify(root);
+      for (const [id, rect] of rects) {
+        const t = findTopic(root, id), e = freeFile(t, true);
+        if (t && e) setPictureRect(t, e, rect, true);
+      }
+      any = JSON.stringify(root) !== before;
+      return any ? [...rects.keys()][0] : null;
+    }, false, true);
+    return any;
+  }
+
+  /** A press on a handle of the group's box: every picture follows by the same ratio; the drop writes them all once. */
+  private pressGroup(ev: PointerEvent, ids: string[], at: Grip): void {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    const items = this.groupRects(ids).map(({ id, rect }) => ({ id, rect, least: isCard(this.items.get(id)!.target) ? MIN_CARD_WIDTH : undefined }));
+    if (items.length !== ids.length) return;
+    ev.preventDefault();
+    this.stop?.();
+    const doc = (ev.target as Element).ownerDocument;
+    const show = (rects: Map<string, Rect>): void => {
+      for (const [id, rect] of rects) {
+        const d = this.drawn.get(id);
+        if (d) this.place(d, rect, this.crops.get(id) ?? NO_CROP);
+      }
+      this.placeGroup([...rects.values()]);
+    };
+    let now = new Map(items.map((i) => [i.id, i.rect]));
+    this.stop = dragResize(doc, ev, {
+      zoom: this.s.scale(),
+      threshold: 2,
+      move: ({ dx, dy }) => {
+        now = scaleGroup(items, at, dx, dy).rects;
+        this.groupLive = now;
+        show(now);
+      },
+      end: ({ commit, moved }) => {
+        this.stop = null;
+        this.groupLive = null;
+        if (!commit || !moved) {
+          show(new Map(items.map((i) => [i.id, i.rect])));
+          return;
+        }
+        this.writeGroup(now);
+      },
+    });
   }
 
   // ------------------------------------------------------------- resizing and cropping

@@ -220,6 +220,36 @@ export function resizeRect(r: Rect, grip: Grip, dx: number, dy: number, least = 
   return { x: west ? r.x + r.w - w : r.x, y: north ? r.y + r.h - h : r.y, w, h };
 }
 
+/** One picture of a group that is resized together: its rectangle and the least width it may be drawn at (a video card's is MIN_CARD_WIDTH). */
+export interface GroupItem { id: string; rect: Rect; least?: number }
+
+/**
+ * Several pictures resized together by one grip of the box around them all (docs/design/free-attachments.md). One ratio
+ * for every picture: each keeps its own shape and its place in the group, and the corner opposite the grip stays put
+ * ('e', the phone's handle, keeps the top-left corner). The ratio is set as for one picture (whichever way the pointer
+ * went further), then held so that no picture goes under its least width (MIN_PICTURE_WIDTH) or over MAX_PICTURE_WIDTH.
+ * Sizes are whole units, positions tenths.
+ */
+export function scaleGroup(items: GroupItem[], grip: Grip, dx: number, dy: number): { ratio: number; rects: Map<string, Rect> } {
+  const rects = new Map<string, Rect>();
+  if (items.length === 0) return { ratio: 1, rects };
+  const left = Math.min(...items.map((i) => i.rect.x)), top = Math.min(...items.map((i) => i.rect.y));
+  const right = Math.max(...items.map((i) => i.rect.x + i.rect.w)), bottom = Math.max(...items.map((i) => i.rect.y + i.rect.h));
+  const west = grip === 'nw' || grip === 'sw', north = grip === 'nw' || grip === 'ne';
+  const anchor = { x: west ? right : left, y: north ? bottom : top };
+  const sw = (right - left + (west ? -dx : dx)) / (right - left);
+  const sh = grip === 'e' ? 1 : (bottom - top + (north ? -dy : dy)) / (bottom - top);
+  let ratio = Math.abs(sw - 1) >= Math.abs(sh - 1) ? sw : sh;
+  const lowest = Math.max(...items.map((i) => (i.least ?? MIN_PICTURE_WIDTH) / i.rect.w));
+  const highest = Math.min(...items.map((i) => MAX_PICTURE_WIDTH / i.rect.w));
+  ratio = Math.min(highest, Math.max(lowest, ratio));
+  for (const { id, rect: r } of items) {
+    const w = Math.round(r.w * ratio);
+    rects.set(id, { x: tenth(anchor.x + (r.x - anchor.x) * ratio), y: tenth(anchor.y + (r.y - anchor.y) * ratio), w, h: Math.max(1, Math.round((w * r.h) / r.w)) });
+  }
+  return { ratio, rects };
+}
+
 /**
  * The rectangle at the picture's default size: the file's own shape, at most 300 wide for the whole picture (the shape it
  * has now before the file loaded); a cropped picture shows its part of that. Its top-left corner stays.
