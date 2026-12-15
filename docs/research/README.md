@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 很高的分支：大纲、只看一个分支、分栏、小地图 | 2026-12-16 | XMind、MindNode、MindManager、Ayoa、MindMup、Miro、Workflowy、Logseq、OneNote、Obsidian Canvas | 大家靠“只看一部分 + 同步大纲 + 跳转”，不靠把图摊开；只有 XMind（一个分支换结构）和 Workflowy（Board）真的改排法 | [../design/outline-view.md](../design/outline-view.md) |
 | 架构路线、Markdown 存储、导航栏、启动速度、同步 | 2026-12-16 | Notebook Navigator、Excalidraw 插件、Kanban 插件、Obsidian、Logseq、Anytype、Remotely Save、LiveSync、Syncthing、Tauri、Capacitor、Electron、Everything | 插件为主，加一个网页版外壳试验；不 fork Notebook Navigator；先做搜索副本，不改文件格式；补一个缺口让合并不依赖 Syncthing | [architecture-routes.md](architecture-routes.md) |
 | Forma 能不能脱离 Obsidian | 2026-12-15 | Tauri 2、Capacitor、Electron、网页版 | 约 85% 的代码和 Obsidian 无关；先包一层平台接口（S1 到 S7，已做完），再做外壳 | [standalone-assessment.md](standalone-assessment.md) |
 | 代码结构对照成熟项目 | 2026-12-15 | Excalidraw 插件、obsidian-kanban、tldraw（读了源码）；Excalidraw、AFFiNE、JSON Canvas、Logseq、AppFlowy、simple-mind-map、Figma、Confluence 白板（读了文章） | 模块拆得够好，最大的差距在“文件、内存、多个窗口”（已由 N4、N5、N5b 修好） | [mature-apps-review.md](mature-apps-review.md) |
@@ -43,21 +44,22 @@
 
 | App | 看过的方面 | 文档 |
 |---|---|---|
-| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选 | tags、note-preview、file-name-follows-root、phone-experience（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里 |
-| OneNote | 链接、手机笔记、附件、格式栏、高亮 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours |
-| Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas、Bases 看板、链接写法、标签 | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes |
+| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构 | tags、note-preview、file-name-follows-root、phone-experience、outline-view（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里 |
+| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view |
+| Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签 | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
 | Notebook Navigator | 许可证、大小、缓存、启动代价 | [architecture-routes.md](architecture-routes.md) |
 | tldraw | 代码分层、裁剪、工具栏 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar |
-| Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links |
+| Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用、长页面的折叠和路径 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links、outline-view |
 | AFFiNE、Figma、AppFlowy、JSON Canvas | 文档模型和文件格式 | [mature-apps-review.md](mature-apps-review.md) |
 | Heptabase | 手机白板、反向链接 | phone-notes、internal-links |
 | Todoist | 快速添加的符号、筛选、标签 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings |
 | Linear、Jira | Sprint、泳道、快捷键、卡片 | sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display |
 | Notion | Sprint、看板、筛选、标签、手机 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes |
 | Trello | 看板、标签、悬停按键 | kanban、tags、typing-tags-priority、kanban-branch-to-card |
-| Workflowy、MindNode | 聚焦分支、标签 | phone-experience、tags |
+| Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board | phone-experience、tags、outline-view |
+| MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠 | outline-view |
 | Syncthing | 怎么换文件、冲突副本、Android App 的现状 | file-sync、[architecture-routes.md](architecture-routes.md) |
 | Tauri、Capacitor、Electron、网页版 | 外壳对比 | [standalone-assessment.md](standalone-assessment.md)、[architecture-routes.md](architecture-routes.md) |
 
