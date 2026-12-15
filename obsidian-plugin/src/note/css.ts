@@ -138,6 +138,32 @@ ${fillCss()}
 .fn-sel-palette .fn-palette button.fn-sw { width: 26px; height: 26px; padding: 0; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 5px; }
 .fn-sel-palette .fn-palette button.fn-sw.fn-on { outline: 2px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: 1px; }
 .fn-sel-palette .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; }
+/* The format bar fixed at the top of the space (mapview/topbar.ts): over the space, never pushing it; over the editors and their bars (19), under nothing. */
+.fn-top { position: absolute; left: 0; right: 0; top: 0; z-index: 21; box-sizing: border-box; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 6px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border-bottom: 1px solid var(--forma-background-modifier-border, #d8d8de); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.fn-top-grp { display: flex; align-items: center; gap: 1px; flex: none; }
+.fn-top-mid { display: flex; align-items: center; flex: 1 1 0; min-width: 0; overflow: hidden; margin-left: 4px; }
+.fn-top-mid > .fn-top-grp + .fn-top-grp, .fn-top-mid > .fn-top-more { margin-left: 5px; padding-left: 6px; border-left: 1px solid var(--forma-background-modifier-border, #d8d8de); }
+.fn-top-right { margin-left: auto; }
+.fn-top-btn { display: flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; min-width: 30px; height: 30px; padding: 0 6px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.fn-top-btn svg { width: 16px; height: 16px; }
+.fn-top-btn:not(.fn-off):hover, .fn-top-btn[aria-expanded="true"] { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-top-btn.fn-on { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); box-shadow: inset 0 0 0 1px var(--forma-interactive-accent, #7b6cd9); }
+.fn-top-btn.fn-off { opacity: .4; cursor: default; }
+.fn-top-style { justify-content: space-between; gap: 6px; min-width: 104px; }
+.fn-top-arrow { min-width: 16px; padding: 0 3px; }
+.fn-top-caret { font-size: 10px; }
+.fn-top .fn-sw { width: 10px; height: 10px; margin-left: 4px; }
+.fn-top-menu { position: absolute; top: calc(100% + 2px); z-index: 22; min-width: 140px; box-sizing: border-box; padding: 3px; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.fn-top-menu[hidden] { display: none; }
+.fn-top-item { display: block; width: 100%; box-sizing: border-box; padding: 5px 10px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fn-top-item:enabled:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-top-item:disabled { opacity: .4; cursor: default; }
+.fn-top-item.fn-on { box-shadow: inset 0 0 0 1px var(--forma-interactive-accent, #7b6cd9); }
+.fn-top-menu .fn-palette button.fn-sw { width: 26px; height: 26px; margin: 0; padding: 0; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 5px; cursor: pointer; }
+.fn-top-menu .fn-palette button.fn-sw.fn-on { outline: 2px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: 1px; }
+.fn-top-menu .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; padding: 4px 9px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+/* A touch screen on a desktop (a touch laptop): a finger is 44 px. */
+@media (pointer: coarse) { .fn-top { height: 44px; } .fn-top-btn, .fn-top-item { min-height: 44px; min-width: 44px; } .fn-top-style { min-width: 112px; } .fn-top-arrow { min-width: 28px; } }
 .fn-linkbox { position: absolute; z-index: 20; box-sizing: border-box; width: 340px; padding: 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
 .fn-lb-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .fn-lb-name { flex: 0 0 96px; color: var(--forma-text-muted, #5f6068); }

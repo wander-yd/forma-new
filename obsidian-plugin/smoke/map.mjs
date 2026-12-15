@@ -24,6 +24,7 @@ import { backlinkChecks } from './backlinks.mjs';
 import { pictureChecks } from './pictures.mjs';
 import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
+import { topBarChecks } from './top-bar.mjs';
 import { notePreviewChecks } from './note-preview.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
@@ -2378,6 +2379,7 @@ await backlinkChecks({ part, open, ok, same });
 await pictureChecks({ part, open, ok, same, makePng });
 await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
+await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });
 await browser.close();
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed

@@ -29,6 +29,7 @@ import { font } from './space/font';
 import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
 import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
+import { TopBar } from './mapview/topbar';
 import { NotePage } from './mapview/notepage';
 import { NotePreview } from './mapview/notepreview';
 import { onMark } from './space/notemark';
@@ -173,6 +174,8 @@ export class MapScreen {
   private copyBar: HTMLElement | null = null;
   private measureCtx = document.createElement('canvas').getContext('2d')!;
   private toolbar: Toolbar | null = null;
+  /** The format bar fixed at the top of the space (desktop, tablet). */
+  private topBar: TopBar | null = null;
   private pasteTool: PasteTool | null = null;
   private attachTool: AttachTool | null = null;
   /** The pictures notes show: the vault's files (vault/pictures.ts). */
@@ -260,6 +263,7 @@ export class MapScreen {
     revealSoon: (reason) => this.revealSoon(reason),
     cancelReveal: () => this.cancelReveal(),
     keyboardOpen: () => !!this.toolbar?.keyboardOpen,
+    topInset: () => this.topBar?.height ?? 0,
     openLink: (href, newTab, from) => this.links.open(href, newTab, from),
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
@@ -716,6 +720,7 @@ export class MapScreen {
       isSprintBox: (id) => view.sprintBoxes.has(id),
       isCropping: (id) => view.freeFiles.isCropping(id),
       get canShowSprint() { return view.canShowSprint; },
+      get topBarShown() { return !!view.topBar?.shown; },
       liftBottom: this.shell.liftBottom,
       layout: () => this.mapLayout(this.host.doc!.sheets[0].rootTopic),
       pasteFiles: () => this.attachTool?.pasteFromClipboard() ?? Promise.resolve(false),
@@ -733,6 +738,15 @@ export class MapScreen {
       },
       askLarge: (files) => askLargeFiles(this.dialogs, files),
     });
+    // A phone has no bar at the top (its format bar is above the keyboard): none is made.
+    if (!this.shell.platform.isPhone) {
+      this.topBar = new TopBar(host, {
+        editor: () => this.editing.editor,
+        pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+        changed: () => this.updateChrome(),
+      });
+      this.register(() => this.topBar?.destroy());
+    }
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
     });
@@ -1101,7 +1115,8 @@ export class MapScreen {
       const H = this.contentEl.clientHeight;
       r = clipToTop(r, H - cover - 2 * Math.max(20, 0.05 * H));
     }
-    return { rect: r, typing: !!input, below: input ? 64 : cover };
+    // The format bar fixed at the top covers the top of the view the way the typing buttons cover the bottom.
+    return { rect: r, typing: !!input, below: input ? 64 : cover, above: input ? (this.topBar?.height ?? 0) : 0 };
   }
 
   private cancelReveal(): void {
@@ -1232,6 +1247,7 @@ export class MapScreen {
 
   /** Shows, hides, places and enables the bars for the current state. */
   private updateChrome(): void {
+    this.topBar?.update(); // first: the round buttons step aside when it shows
     this.toolbar?.update();
   }
 
@@ -1588,6 +1604,9 @@ export class MapScreen {
     if (this.seenTimer || !this.viewport.touched) return;
     this.seenTimer = window.setTimeout(() => this.keepView(), 500);
   }
+
+  /** The command "Show / hide format toolbar". */
+  toggleTopBar(): void { this.topBar?.toggle(); }
 
   /** Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts). */
   recentre(): void {

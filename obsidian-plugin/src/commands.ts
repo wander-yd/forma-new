@@ -19,6 +19,8 @@ export interface MapTarget {
   openTags(): void;
   searchSpace(): void;
   recentre(): void;
+  /** Shows or hides the format bar at the top of the space (design top-toolbar.md). */
+  toggleTopBar(): void;
 }
 
 /** What the commands need from the app. */
@@ -89,6 +91,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
+    { id: 'toggle-top-bar', name: 'Show / hide format toolbar', available: onMap, run: () => map()?.toggleTopBar() },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },
   ];
