@@ -5,7 +5,7 @@ import { type XmindDoc, type RawSheet, type RawTopic, attached, detachedOf, find
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
-import { foldedIds, isNoteAt, setNoteText, type NoteAction } from './note';
+import { foldedIds, isNoteAt, setNote, setNoteText, type NoteAction } from './note';
 import { topLevel } from './selection';
 import { type Status, isLeafTask, setLane, setManual, setReference, setStatusFollowingTasks, settleTasks, today } from './board/model';
 import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus, takesTags } from './viewmenu';
@@ -525,6 +525,19 @@ export class ViewHost implements StoreView {
       if (!t) return null;
       setNoteText(t, text);
       applyPicked(root, t, picked); // "@waiting" typed in the note tags the whole note box
+      return id;
+    }, false, true);
+  }
+
+  /**
+   * Gives Node [id] the note [text] (the hover window and the phone page type in it, NP4): one undo step. Only the note
+   * changes: the title stays, no note flag is set, and an empty text takes the note away.
+   */
+  setNodeNote(id: string, text: string): void {
+    this.change(() => {
+      const t = findTopic(this.doc!.sheets[0].rootTopic, id);
+      if (!t) return null;
+      setNote(t, text);
       return id;
     }, false, true);
   }

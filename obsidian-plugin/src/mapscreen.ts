@@ -487,6 +487,7 @@ export class MapScreen {
     play: (card) => this.players.open(card),
     notePage: this.notePage,
     openNotePage: (id) => this.openNotePage(id),
+    editNodeNote: (id) => this.preview.edit(id),
     picture: { is: (id) => this.freeFiles.has(id), open: (id) => this.freeFiles.open(id) },
     editing: this.editing,
     selectBox: () => this.selectBox,
@@ -534,6 +535,17 @@ export class MapScreen {
       || this.listShut !== null || this.notePage.isOpen,
     openLink: (href, id) => this.links.open(href, false, id),
     built: (note) => this.links.mark(note),
+    // Typing in the window (NP4): the same editor and the same one undo step as a note box; the map's keys go to it.
+    links: () => this.linkFiles,
+    ownFile: () => this.shell.file()?.path ?? null,
+    otherLineIds: (id) => this.otherLineIds(id),
+    pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    topInset: () => this.topBar?.height ?? 0,
+    lend: (id, editor, end) => {
+      this.editing.pageTyping(editor && end ? { id, editor, end } : null);
+      this.updateChrome();
+    },
+    typed: (id, text, initial, save) => this.editing.nodeNoteTyped(id, text, initial, save),
   });
 
   /**
@@ -1564,12 +1576,14 @@ export class MapScreen {
       },
       typed: (id, text, initial, save, picked) => {
         const box = note(id);
+        if (!box && holder(id)) { this.editing.nodeNoteTyped(id, text, initial, save); return; } // a Node's note (NP4)
         this.editing.typed(id, text, initial, save, box ? { x: box.x, y: box.y } : null, picked);
       },
-      // "@waiting" typed in the page tags the whole note (a note takes tags, no priority).
+      // "@waiting" typed in the page tags the whole note box (a note takes tags, no priority). Not in a Node's note (NP4): its
+      // tags are the Node's, set in its own place.
       tokens: (id) => {
         const first = this.host.doc?.sheets[0].rootTopic;
-        if (!first || !takesTags(first, findTopic(first, id))) return undefined;
+        if (!note(id) || !first || !takesTags(first, findTopic(first, id))) return undefined;
         // Looked up again at each use: the file may be replaced while the page is typed in (an undo, a sync).
         const now = () => { const root = this.host.doc?.sheets[0].rootTopic; return root ? { root, t: findTopic(root, id) } : null; };
         return {
