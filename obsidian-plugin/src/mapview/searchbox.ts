@@ -1,7 +1,7 @@
 // The search box of a Forma space (Ctrl+F): type words, a list of the notes and Nodes that have them, Enter or a tap
 // goes there. Plain DOM in the shared picker (ui/picker.ts), which opens the keyboard on a phone. What is found and in
 // which order is src/search/. Design 2026-12-15, docs/design/search.md. Filters (tag, priority, status) are chips: typed
-// as # ! or a status word and picked from the list, or from the Tag / Priority / Status buttons (docs/design/search-filters-research.md).
+// as # (or @) ! or a status word and picked from the list, or from the Tag / Priority / Status buttons (docs/design/search-filters-research.md).
 
 import { openPicker } from '../ui/picker';
 import { SearchEntry } from '../search/entries';
