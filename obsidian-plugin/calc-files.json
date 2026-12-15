@@ -60,6 +60,7 @@
     "src/planner/store.ts",
     "src/planner/svg.ts",
     "src/prefs.ts",
+    "src/search/match.ts",
     "src/space/font.ts",
     "src/space/linkjump.ts",
     "src/space/objects/notegeometry.ts",
