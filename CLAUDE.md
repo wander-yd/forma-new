@@ -12,13 +12,13 @@ If the feature design conflicts with the architecture or a recorded decision, id
 
 ## Rules, and why
 
-1. **Plan first, wait for "go".** Before any work (thread, code, merge, release) post a short, specific, step-by-step plan that names the model and effort, then wait for him to say go. "Fix the bug first" is ordering, not a go. *Why: he wants to see each step before deciding to do it.*
+1. **Plan first, wait for "go".** Before any work (thread, code, merge, release) post a short, specific, step-by-step plan that names the model and effort, then wait for him to say go. "Fix the bug first" is ordering, not a go. *Why: he wants to see each step before deciding to do it.* Exceptions the owner decided: work whose design is already decided and merged runs in order without a go per step (one line when it starts); refactor PRs and docs, CI or test-only PRs that change nothing visible merge themselves once CI is green and the review has no open findings.
 2. **Bugs: failing test first.** Write a test that reproduces the bug and fails, then fix it. *Why: so the bug cannot come back.*
 3. **Green CI before the merge card.** Type check, unit tests, smoke and build must pass. *Why: a merge triggers a release to his devices.*
 4. **Code review before the merge card.** Run `/code-review` on the PR and fix what it finds.
 5. **One concern per PR; small fixes batched.** Docs-only and non-visible PRs merge without a release or version bump.
-6. **Same thread merges and releases its own PR.** *Why: a new thread would re-read all the context and cost more.*
-7. **Check the free version number at merge.** Parallel threads collide on versions (0.3.41 was used twice). Re-read `main` just before bumping.
+6. **A PR thread only merges; releases are batched (owner, 2026-12-14).** After the owner's merge card the thread merges and does not bump the version. A separate release thread (skill `batch-release`) releases after 3 merged PRs, at most 1 hour after an unreleased merge, or when the owner says so. *Why: one release per batch, and no version collisions.*
+7. **Only the release thread changes the version, and it re-reads `main` just before doing so.** Parallel threads collide on versions (0.3.41 was used twice).
 8. **Model and effort:** Sonnet medium for small fixes (default), Sonnet high for new features, Opus high for design, big refactors, or bugs that failed twice, Haiku medium for read-only or mechanical lookups. Details: [model guide](docs/design/model-and-effort.md).
 9. **Do not use words the UI does not need.** The product says "Forma space" (not canvas or board). Keep the UI vocabulary small.
 10. **Whoever merges a PR updates only their own line in `docs/progress.md`, in the same PR.** *Why: no separate thread, no extra CI or merge, and the page stays true.* Do not rewrite the whole page. It is the short "now" page; finished work moves to [docs/progress-history.md](docs/progress-history.md).
@@ -63,13 +63,13 @@ The repo copies are the source of truth (Claude artifacts are reading copies for
 | [docs/design/thread-lifecycle.md](docs/design/thread-lifecycle.md) | Decided |
 | [docs/design/note-editor.md](docs/design/note-editor.md) | Decided, in progress (PR 4 done; next: PR 5 or 8) |
 | [docs/design/attachments.md](docs/design/attachments.md) | Waiting on the owner's answers |
-| [docs/design/free-attachments.md](docs/design/free-attachments.md) | Decided 2026-12-15: pictures and files straight on the Forma space (no note box), PRs F1-F5. Next: F1 after go. |
+| [docs/design/free-attachments.md](docs/design/free-attachments.md) | Decided 2026-12-15: pictures and files straight on the Forma space (no note box), PRs F1-F5. F1 (free picture) in PR 165. Next: F2 and F4 after go. |
 | [docs/design/kanban.md](docs/design/kanban.md) | Desktop file Board shipped in 0.4.5 (#63); the whole-file Board tab was deleted 2026-12-15 (history only) |
 | [Object-level Kanban](docs/design/kanban-per-object.md) | In-place design, acceptance criteria and PR sequence. Check progress for the active phase. |
 | [docs/design/internal-links.md](docs/design/internal-links.md) | Decided 2026-12-14 (note editor PR 8). Next: PR 8a after go. |
 | [docs/design/kanban-notebox-roundtrip.md](docs/design/kanban-notebox-roundtrip.md) | Decided 2026-12-14 (in-place Kanban PR 6). Check progress for the active step. |
 | [docs/design/phone-experience.md](docs/design/phone-experience.md) | Partly outdated (notes part replaced by the note editor design) |
-| [docs/design/phone-notes.md](docs/design/phone-notes.md) | Decided 2026-12-14: phone note page as a half sheet (read first, tap text to type), touch tools, boards as a list; notes first (P1-P5). P1 (note page, read only) done in PR 132; P2 (type in the page, note editor PR 5) merged in #139; P3 (touch tools) merged in #145; P4 (add pictures and files) merged in #154; P5 (quick capture editor) PR open. Next: P6. |
+| [docs/design/phone-notes.md](docs/design/phone-notes.md) | Decided 2026-12-14: phone note page as a half sheet (read first, tap text to type), touch tools, boards as a list; notes first (P1-P5). P1 (note page, read only) done in PR 132; P2 (type in the page, note editor PR 5) merged in #139; P3 (touch tools) merged in #145; P4 (add pictures and files) merged in #154; P5 (quick capture editor) merged; P6 (board list on the phone) PR open. Next: P7. |
 | [docs/design/sprint-view.md](docs/design/sprint-view.md) | Decided 2026-12-14 (10 answers). S1 (#95) and S2 (#102) merged, S3 (End Sprint, past Sprints) in progress. Next: S4 after go. Research: [docs/sprint-findings.md](docs/sprint-findings.md) |
 | [docs/design/sprint-module.md](docs/design/sprint-module.md) | Decided 2026-12-14: Sprint as a box in the Forma space (one box per Sprint), the full-screen tab goes. M1 merged (#114); next M1b (rows by area), then M2. |
 | [docs/design/year-view.md](docs/design/year-view.md) | Decided, not started |

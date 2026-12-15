@@ -36,6 +36,12 @@ export interface Display {
   height: number | null;
   /** Where the subtasks of a card are drawn (Kanban 5c). */
   subtasks: Subtasks;
+  /**
+   * A board that came from a note reads its text by line (Kanban 6c, "Split by line"): the headings stay the lanes,
+   * every other non-empty line is a card of its own. Kept on the Node, so Back to note and Turn into Kanban again
+   * read it the same way.
+   */
+  split: boolean;
 }
 
 /** The narrowest a board is drawn (its lane column and three card columns), and the largest size either way. */
@@ -52,7 +58,7 @@ export type CardField = typeof CARD_FIELDS[number];
 
 export const DEFAULT_DISPLAY: Display = {
   open: false, grouping: 'auto', style: 'left', hideReference: false, folded: [],
-  hidden: [], compact: false, showDone: false, doneOpen: [], width: null, height: null, subtasks: 'inside',
+  hidden: [], compact: false, showDone: false, doneOpen: [], width: null, height: null, subtasks: 'inside', split: false,
 };
 
 const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
@@ -75,6 +81,7 @@ export function displayOf(t: RawTopic): Display {
     width: size(r.width, 1, clampBoardWidth),
     height: size(r.height, BOARD_MIN_HEIGHT, clampBoardHeight),
     subtasks: r.subtasks === 'cards' ? 'cards' : 'inside',
+    split: r.split === true,
   };
 }
 
@@ -85,7 +92,7 @@ export function setDisplay(t: RawTopic, change: Partial<Display>): boolean {
   const known = old !== null && typeof old === 'object' && !Array.isArray(old) ? (old as Record<string, unknown>) : {};
   // Keep fields a newer Forma wrote; replace only the ones this build owns.
   const out: Record<string, unknown> = { ...known };
-  for (const k of ['open', 'grouping', 'style', 'hideReference', 'folded', 'hidden', 'compact', 'showDone', 'doneOpen', 'width', 'height', 'subtasks']) delete out[k];
+  for (const k of ['open', 'grouping', 'style', 'hideReference', 'folded', 'hidden', 'compact', 'showDone', 'doneOpen', 'width', 'height', 'subtasks', 'split']) delete out[k];
   if (next.open) out.open = true;
   if (next.grouping !== 'auto') out.grouping = next.grouping;
   if (next.style !== 'left') out.style = next.style;
@@ -98,6 +105,7 @@ export function setDisplay(t: RawTopic, change: Partial<Display>): boolean {
   if (next.width !== null) out.width = clampBoardWidth(next.width);
   if (next.height !== null) out.height = clampBoardHeight(next.height);
   if (next.subtasks === 'cards') out.subtasks = 'cards';
+  if (next.split) out.split = true;
   const before = JSON.stringify(old ?? null);
   if (Object.keys(out).length === 0) delete t[KANBAN_KEY];
   else t[KANBAN_KEY] = out;

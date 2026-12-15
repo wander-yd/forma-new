@@ -124,9 +124,6 @@ const PAGE_CSS = `
 .fn-page .fn-table-bar .fn-palette button.fn-sw { width: 44px; height: 44px; }
 .fn-page .fn-table-bar > :not(.fn-ctx) { display: none; }
 .fn-page .fn-table-bar .fn-ctx button { min-height: 44px; }
-.fn-pview { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.92); touch-action: none; overflow: hidden; }
-.fn-pview img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; user-select: none; -webkit-user-select: none; }
-.fn-pview-x { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border: none; border-radius: 22px; background: rgba(0,0,0,0.5); color: #fff; font-size: 18px; box-shadow: none; }
 `;
 
 function ensurePageStyles(doc: Document): void {
