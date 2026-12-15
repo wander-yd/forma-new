@@ -30,10 +30,10 @@ import { AttachTool } from './mapview/attachtool';
 import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
 import { ObsidianAttachHost } from './obsidian/attach';
-import { askLargeFiles } from './obsidian/largefiles';
+import { askLargeFiles } from './ui/largefiles';
 import { VaultPictures } from './obsidian/pictures';
 import { PlayerLayer } from './mapview/playerlayer';
-import { BranchModal } from './mapview/branchmodal';
+import { openBranchPicker } from './mapview/branchpicker';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Pan, RevealReason, RevealTarget, Viewport } from './space/viewport';
@@ -54,8 +54,8 @@ import { LinkFiles } from './obsidian/links';
 import { MapCapture, capture, uncapture } from './capture';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
-import { SprintModal } from './obsidian/sprintmodal';
-import { EndSprintModal } from './obsidian/endsprintmodal';
+import { openSprintDialog } from './sprint/sprintdialog';
+import { openEndSprintDialog } from './sprint/endsprintdialog';
 import { endPlan } from './sprint/end';
 import { isMasterMap, masterMapPath } from './sprint/master';
 import { MAX_OPEN, Sprint, nextSprintName, openSprints, weekOf } from './sprint/model';
@@ -526,7 +526,7 @@ export class XmindView extends FileView {
         this.pictures.remember(saved.path);
         return saved;
       },
-      askLarge: (files) => askLargeFiles(this.app, files),
+      askLarge: (files) => askLargeFiles(this.contentEl.ownerDocument, files),
     });
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
@@ -687,7 +687,7 @@ export class XmindView extends FileView {
     const ids = this.host.selectedIds.filter((x) => { const t = findTopic(root, x); return x !== root.id && !(t && hasFileKey(t)); });
     if (ids.length === 0) { new Notice('Select a node or note to move'); return; }
     const items = branchList(root, ids);
-    new BranchModal(this.app, this.file?.path ?? '', items, (item) => {
+    openBranchPicker(this.contentEl.ownerDocument, this.file?.path ?? '', items, (item) => {
       if (!this.host.doc) return;
       const r = this.host.doc.sheets[0].rootTopic;
       const before = JSON.stringify(this.host.doc.sheets);
@@ -696,7 +696,7 @@ export class XmindView extends FileView {
       this.host.selectedIds = ids.filter((x) => findTopic(r, x));
       this.render();
       new Notice(`Moved to ${item.path}`);
-    }, 'Move to… (type a branch)').open();
+    }, 'Move to… (type a branch)');
   }
 
   // ------------------------------------------------------ quick capture (src/obsidian/capture.ts)
@@ -828,7 +828,7 @@ export class XmindView extends FileView {
     // Where the box goes is decided now too: the right-click spot, or beside the boxes as the map is now.
     // A phone draws no box (yet): the Sprint is made without one, and Show Sprint on a desktop puts it in.
     const at = Platform.isMobile ? undefined : here && this.gestures.floatingPoint ? { ...this.gestures.floatingPoint } : this.newBoxCorner();
-    new SprintModal(this.app, {
+    openSprintDialog(this.contentEl.ownerDocument, {
       start: week.start, end: week.end, namePlaceholder: nextSprintName(doc.sheets[0]),
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
@@ -840,7 +840,7 @@ export class XmindView extends FileView {
         return r.error === 'dates' ? 'The end day is before the start day, or a day is not a real date.'
           : 'A Sprint is running and the next one is made already.';
       },
-    }).open();
+    });
   }
 
   /** Is there a Sprint box to show: the master map, a Sprint that runs. A phone shows it too (a list, M5). */
@@ -916,7 +916,7 @@ export class XmindView extends FileView {
     const doc = this.host.doc;
     const plan = doc ? endPlan(doc.sheets[0], id, today()) : null;
     if (!plan) return;
-    new EndSprintModal(this.app, {
+    openEndSprintDialog(this.contentEl.ownerDocument, {
       plan,
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
@@ -924,7 +924,7 @@ export class XmindView extends FileView {
         if ('ended' in r) return null;
         return r.error === 'next' ? 'The next Sprint could not be made.' : 'This Sprint is not the one that runs.';
       },
-    }).open();
+    });
   }
 
   /**

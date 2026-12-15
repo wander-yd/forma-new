@@ -166,7 +166,6 @@ const CALC = computeCalc();
 // stops importing it, delete its line here (this test fails until you do), and never add one.
 const OBSIDIAN_RUNTIME = [
   'src/mapview/attachtool.ts',
-  'src/mapview/branchmodal.ts',
   'src/mapview/clipboard.ts',
   'src/mapview/toolbar.ts',
   'src/mapview/ui.ts',
@@ -175,10 +174,7 @@ const OBSIDIAN_RUNTIME = [
   'src/obsidian/capturepanel.ts',
   'src/obsidian/clipboard-dump.ts',
   'src/obsidian/daywheel.ts',
-  'src/obsidian/endsprintmodal.ts',
   'src/obsidian/files.ts',
-  'src/obsidian/largefiles.ts',
-  'src/obsidian/sprintmodal.ts',
   'src/planner/settings.ts',
   'src/view.ts',
 ].sort();

@@ -2,7 +2,7 @@
 // module swapped for smoke/fake-obsidian.ts (menus are recorded, files kept in memory) and an in-memory
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
-import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, modals, notices, openModals } from './fake-obsidian';
+import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, notices, openModals } from './fake-obsidian';
 import type { ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { CapturePanel } from '../src/obsidian/capturepanel';
@@ -161,6 +161,11 @@ const openMenu = (): Menu | null => {
 
 const shown = (el: HTMLElement | undefined): boolean => !!el && el.style.display !== 'none' && el.isConnected;
 
+/** The content elements of the plain-page dialogs (src/ui/dialog.ts) open now, oldest first. */
+function plainDialogs(): HTMLElement[] { return [...document.querySelectorAll<HTMLElement>('.forma-dialog .modal-content')]; }
+/** The newest dialog's content element: a plain one, or else a fake Obsidian window's. */
+function lastDialog(): HTMLElement { return plainDialogs().pop() ?? openModals[openModals.length - 1].contentEl; }
+
 const map = {
   async ready(): Promise<void> {
     vault.files.set('Map.forma', startMap());
@@ -290,22 +295,21 @@ const map = {
     const t = find(root());
     return t ? noteOf(t) : null;
   },
-  /** The open search box: its placeholder and what it lists for [query], as each row reads. Null when none is open. */
+  /** The open search box: its placeholder and what it lists for [query] (typed into it), as each row reads. Null when none is open. */
   suggest(query: string): { placeholder: string; rows: string[] } | null {
-    const md = modals[modals.length - 1];
-    if (!md || !md.isOpen) return null;
-    return {
-      placeholder: md.placeholder,
-      rows: md.getSuggestions(query).map((x) => { const el = document.createElement('div'); md.renderSuggestion(x, el); return el.textContent ?? ''; }),
-    };
+    const input = document.querySelector('.forma-dialog .forma-picker-input') as HTMLInputElement | null;
+    if (!input) return null;
+    input.value = query;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return { placeholder: input.placeholder, rows: [...document.querySelectorAll('.forma-dialog .forma-picker-row')].map((r) => r.textContent ?? '') };
   },
   /** Picks row [i] of what the open search box lists for [query], as a tap does; then it closes. */
   choose(query: string, i: number): void {
-    const md = modals[modals.length - 1];
-    if (!md || !md.isOpen) throw new Error('no search box is open');
-    md.onChooseSuggestion(md.getSuggestions(query)[i], new MouseEvent('click'));
-    md.close();
+    if (!map.suggest(query)) throw new Error('no search box is open');
+    (document.querySelectorAll('.forma-dialog .forma-picker-row')[i] as HTMLElement).click();
   },
+  /** Whether a search box is open. */
+  searchOpen: (): boolean => !!document.querySelector('.forma-dialog .forma-picker-input'),
   /** Screen centre of the selected note's round width handle (phones), or null when none is drawn. */
   handle(): { x: number; y: number } | null {
     const h = document.querySelector('[data-forma="note-handle"]') as SVGCircleElement | null;
@@ -394,8 +398,12 @@ const map = {
   vaultPut(p: string, bytes: number[]): void { vault.files.set(p, new Uint8Array(bytes)); },
   vaultBytes: (p: string): number[] | null => { const b = vault.files.get(p); return b ? [...b.slice(0, 16)] : null; },
   /** Every open dialog's buttons (data-action), and a way to press one. */
-  dialogs: (): { text: string; actions: string[] }[] => openModals.map((d) => ({ text: d.contentEl.textContent ?? '', actions: [...d.contentEl.querySelectorAll('button')].map((b) => b.dataset.action ?? '') })),
-  pressDialog(action: string): void { (openModals[openModals.length - 1].contentEl.querySelector(`button[data-action="${action}"]`) as HTMLElement).click(); },
+  dialogs: (): { text: string; actions: string[] }[] => [...openModals.map((d) => d.contentEl), ...plainDialogs()].map((el) => ({ text: el.textContent ?? '', actions: [...el.querySelectorAll('button')].map((b) => b.dataset.action ?? '') })),
+  pressDialog(action: string): void { (lastDialog().querySelector(`button[data-action="${action}"]`) as HTMLElement).click(); },
+  /** Presses Escape in the open plain dialog, as a key press does; returns whether it is still open. */
+  escapeDialog(): boolean { const d = lastDialog(); d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return d.isConnected; },
+  /** Taps the dim backdrop of the open plain dialog; returns whether it is still open. */
+  tapBackdrop(): boolean { const d = lastDialog(); (d.closest('.forma-dialog')!.querySelector('.modal-bg') as HTMLElement).click(); return d.isConnected; },
   /** The pictures drawn in note [id]: their address loaded, their size on screen (CSS px). */
   pictures(id: string): { src: string; loaded: boolean; w: number; h: number; alt: string }[] {
     return [...document.querySelectorAll(`g[data-id="${id}"] img.fn-img`)].map((i) => {
@@ -588,22 +596,22 @@ const map = {
   sprints: (): unknown => host.doc?.sheets[0].formaSprints,
   /** Types into the New Sprint window (fields by their label) and presses Create; returns what the window says after. */
   fillSprint(fields: Record<string, string>): { open: boolean; message: string } {
-    const d = openModals[openModals.length - 1];
-    for (const row of d.contentEl.querySelectorAll('label')) {
+    const d = lastDialog();
+    for (const row of d.querySelectorAll('label')) {
       const label = row.querySelector('span')!.textContent!;
       if (label in fields) {
         const input = row.querySelector('input')!;
         input.value = fields[label];
       }
     }
-    (d.contentEl.querySelector('button.mod-cta') as HTMLElement).click();
-    return { open: openModals.includes(d), message: d.contentEl.querySelector('.forma-sprint-message')?.textContent ?? '' };
+    (d.querySelector('button.mod-cta') as HTMLElement).click();
+    return { open: d.isConnected, message: d.querySelector('.forma-sprint-message')?.textContent ?? '' };
   },
-  sprintDialogOpen: (): boolean => openModals.some((d) => d.contentEl.classList.contains('forma-sprint')),
+  sprintDialogOpen: (): boolean => plainDialogs().some((d) => d.classList.contains('forma-sprint')),
   /** The Sprint window's fields as they start: label to value. */
   sprintDefaults(): Record<string, string> {
-    const d = openModals[openModals.length - 1];
-    return Object.fromEntries([...d.contentEl.querySelectorAll('label')].map((row) => [row.querySelector('span')!.textContent!, row.querySelector('input')!.value]));
+    const d = lastDialog();
+    return Object.fromEntries([...d.querySelectorAll('label')].map((row) => [row.querySelector('span')!.textContent!, row.querySelector('input')!.value]));
   },
   /** The status badges on the drawn map, as {title: 'wip' | 'done'}. */
   badges(): Record<string, string> {

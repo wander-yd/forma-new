@@ -1,17 +1,17 @@
 // The question before a big file is copied into the vault (design 2026-12-11: ask above 50 MB).
 
-import { Modal } from 'obsidian';
-import type { App } from 'obsidian';
+import { openDialog } from './dialog';
 import { formatSize } from '../attach/store';
 
 /** Asks whether to copy [files] (each over the limit) into the vault. True = copy them; false = leave them out. */
-export function askLargeFiles(app: App, files: { name: string; size: number }[]): Promise<boolean> {
+/** [doc] is the page of the map it was asked from. */
+export function askLargeFiles(doc: Document, files: { name: string; size: number }[]): Promise<boolean> {
   return new Promise((resolve) => {
-    const modal = new Modal(app);
     let answered = false;
-    const answer = (copy: boolean): void => { answered = true; resolve(copy); modal.close(); };
-    const el = modal.contentEl;
-    const doc = el.ownerDocument;
+    // Closing the dialog any other way (Escape, a tap outside) is "leave out".
+    const dialog = openDialog(doc, { onClose: () => { if (!answered) resolve(false); } });
+    const answer = (copy: boolean): void => { answered = true; resolve(copy); dialog.close(); };
+    const el = dialog.el;
     const title = doc.createElement('h3');
     title.textContent = files.length === 1 ? 'Copy this big file into your vault?' : `Copy these ${files.length} big files into your vault?`;
     const list = doc.createElement('ul');
@@ -35,9 +35,5 @@ export function askLargeFiles(app: App, files: { name: string; size: number }[])
     skip.addEventListener('click', () => answer(false));
     row.append(skip, copy);
     el.append(title, list, note, row);
-    // Closing the dialog any other way (Escape) is "leave out".
-    const close = modal.onClose.bind(modal);
-    modal.onClose = (): void => { close(); if (!answered) resolve(false); };
-    modal.open();
   });
 }

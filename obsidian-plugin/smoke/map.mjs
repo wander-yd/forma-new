@@ -706,6 +706,10 @@ await part('move to (phone)', async () => {
   ok(box !== null, 'move to: ⋮ › Move to… opens a search box');
   same(box?.rows, ['CentralCentral', 'ACentral › A', 'A2Central › A › A2', 'BCentral › B'], 'move to: it lists every branch but A1 itself, title then path');
   same((await m(() => map.suggest('b')))?.rows, ['BCentral › B'], 'move to: typing narrows the list');
+  ok(!(await m(() => map.tapBackdrop())) && !(await m(() => map.searchOpen())), 'move to: a tap outside closes the search box');
+  await tapPill('⋮');
+  await pick('Move to…');
+  ok(await m(() => map.searchOpen()), 'move to: it opens again');
   await m(() => map.choose('b', 0)); await settle();
   same(await m(() => map.tree()), 'Central(A(A2),B(A1)) [note:Shopping/- eggs/- milk]', 'move to: A1 is now under B');
   same(await m(() => map.selected()), ['A1'], 'move to: it stays selected');
@@ -1848,6 +1852,10 @@ await part('attachments (desktop)', async () => {
   await m(() => map.pressDialog('skip')); await page.waitForTimeout(300);
   same((await notesNow()).length, countAsk, 'Leave out: nothing is added');
   ok(!('Attachments/big.bin' in (await m(() => map.vaultFiles()))), '…and nothing is copied');
+  await drop([big], blank.x, blank.y);
+  ok((await m(() => map.dialogs())).length === 1 && !(await m(() => map.escapeDialog())), 'Escape closes the big-file question…');
+  await page.waitForTimeout(300);
+  same((await notesNow()).length, countAsk, '…as Leave out: nothing is added');
   await drop([big], blank.x, blank.y);
   await m(() => map.pressDialog('copy'));
   for (let i = 0; i < 50 && (await notesNow()).length === countAsk; i++) await page.waitForTimeout(100); // 51 MB takes a moment to read
