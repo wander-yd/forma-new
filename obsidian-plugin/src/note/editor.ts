@@ -23,6 +23,8 @@ import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf } from './p
 import { isAddress, keys, linkTarget, setLink, typingRules, wikiPlain } from './pm/commands';
 import { copySerializer } from './pm/copy';
 import { caretAfter } from './pm/pictures';
+import { lineIds } from './pm/lineid';
+import { newLineId } from './syntax/lineid';
 import { EmbedView } from './pm/picture-view';
 import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './pasted';
 import { nodes } from './pm/schema';
@@ -44,6 +46,11 @@ export interface NoteEditorHost {
   links?: LinkSource;
   /** The open file's path: a link copied with Copy link, pasted into this file, drops the file's name (so it survives a rename). */
   ownFile?(): string | null;
+  /**
+   * Right-click on a line of the note (not in a table cell): the view shows its menu (Copy link to line, Cut, Copy, Paste)
+   * at [at] (px of the page) for block [index]. When this is not given, the system's menu shows.
+   */
+  lineMenu?(index: number, at: { x: number; y: number }): void;
   /** The focus left the editor (and its link box): the edit is over. */
   left(): void;
   /** Escape. */
@@ -177,6 +184,8 @@ export class NoteEditor {
   private lastKey: KeyboardEvent | null = null;
   private linkBox: HTMLElement | null = null;
   private closed = false;
+  /** A cut is in progress: the text it puts on the clipboard keeps the lines' ids. */
+  private cutting = false;
   private readonly onKey: (view: EditorView, e: KeyboardEvent) => boolean;
 
   /** [pics]: the pictures the canvas shows, so a picture in the note looks the same while it is edited. */
@@ -192,7 +201,7 @@ export class NoteEditor {
     const state = EditorState.create({
       doc: pmDoc,
       // gapCursor: a place for the caret after a table, code block or attachment at the end (to type below it).
-      plugins: [history(), typingRules(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : [])],
+      plugins: [history(), typingRules(), lineIds(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : [])],
     });
     this.view = new EditorView(this.dom, {
       state,
@@ -234,47 +243,57 @@ export class NoteEditor {
         this.host.openLink(href, e.altKey);
         return true;
       },
-      handlePaste: (view, e) => {
-        const raw = e.clipboardData?.getData('text/plain') ?? '';
-        const own = this.host.ownFile?.();
-        const text = own ? stripOwnFile(raw, own) : raw;
-        // Files with no text (a screenshot, files copied in a file manager): saved as attachments.
-        const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.size > 0); // a folder copied in a file manager is no file
-        if (text === '' && files.length > 0 && this.host.pastePictures) {
-          void this.host.pastePictures(files).then((lines) => { if (lines.length) this.insertLines(lines.join('\n')); });
-          return true;
-        }
-        const html = e.clipboardData?.getData('text/html') ?? '';
-        if (text === '' && html === '') return false;
-        const { state } = view;
-        if (isAddress(text) && !(state.selection.$from.parent.type.spec.code)) {
-          const t = state.selection.empty ? { from: state.selection.from, to: state.selection.from } : state.selection;
-          setLink(t.from, t.to, text.trim())(state, view.dispatch);
-          return true;
-        }
-        const wiki = singleWiki(text);
-        if (wiki !== null && !state.selection.empty && !state.selection.$from.parent.type.spec.code) {
-          // A link copied with Copy link, over selected words: those words become the link (as with a web address).
-          setLink(state.selection.from, state.selection.to, WIKI + wiki)(state, view.dispatch);
-          return true;
-        }
-        const $from = state.selection.$from;
-        if ($from.parent.type.spec.code) return false; // plain text into a code block
-        const inCell = $from.depth > 1;
-        // OneNote, Word and web pages: their HTML has the tables, lists and bold that the plain text loses (pasted.ts).
-        // Some apps put only HTML on the clipboard: it is read the same way, never by the browser's own paste.
-        const md = pastedMarkdown(html, text) ?? (text !== '' || html.length > MAX_HTML ? text : htmlToMarkdown(html));
-        if (md.trim() === '') return true;
-        view.dispatch(state.tr.replaceSelection(sliceFromText(md, inCell)).scrollIntoView());
-        return true;
-      },
-      clipboardTextSerializer: (slice) => textFromSlice(slice),
+      handlePaste: (_view, e) => this.pasteContent(
+        e.clipboardData?.getData('text/plain') ?? '',
+        e.clipboardData?.getData('text/html') ?? '',
+        Array.from(e.clipboardData?.files ?? []).filter((f) => f.size > 0), // a folder copied in a file manager is no file
+      ),
+      clipboardTextSerializer: (slice) => textFromSlice(slice, this.cutting),
       clipboardSerializer: copySerializer,
     });
     this.tableBar = new TableBar(this.view);
     this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
+    // A cut keeps the ids of its lines (the text pasted back has them, so links to the lines follow); a copy does not.
+    this.view.dom.addEventListener('cut', () => { this.cutting = true; queueMicrotask(() => { this.cutting = false; }); }, true);
     this.view.dom.addEventListener('contextmenu', (e) => this.contextMenu(e));
     this.view.dom.addEventListener('blur', (e) => this.blurred(e));
+  }
+
+  /**
+   * Pastes [raw] (the clipboard's text), [html] and [files] as the editor does: addresses and links over selected words,
+   * attachments, Markdown from other apps. False: nothing to do here (the browser pastes).
+   */
+  pasteContent(raw: string, html: string, files: File[]): boolean {
+    const own = this.host.ownFile?.();
+    const text = own ? stripOwnFile(raw, own) : raw;
+    // Files with no text (a screenshot, files copied in a file manager): saved as attachments.
+    if (text === '' && files.length > 0 && this.host.pastePictures) {
+      void this.host.pastePictures(files).then((lines) => { if (lines.length) this.insertLines(lines.join('\n')); });
+      return true;
+    }
+    if (text === '' && html === '') return false;
+    const view = this.view;
+    const { state } = view;
+    if (isAddress(text) && !(state.selection.$from.parent.type.spec.code)) {
+      const t = state.selection.empty ? { from: state.selection.from, to: state.selection.from } : state.selection;
+      setLink(t.from, t.to, text.trim())(state, view.dispatch);
+      return true;
+    }
+    const wiki = singleWiki(text);
+    if (wiki !== null && !state.selection.empty && !state.selection.$from.parent.type.spec.code) {
+      // A link copied with Copy link, over selected words: those words become the link (as with a web address).
+      setLink(state.selection.from, state.selection.to, WIKI + wiki)(state, view.dispatch);
+      return true;
+    }
+    const $from = state.selection.$from;
+    if ($from.parent.type.spec.code) return false; // plain text into a code block
+    const inCell = $from.depth > 1;
+    // OneNote, Word and web pages: their HTML has the tables, lists and bold that the plain text loses (pasted.ts).
+    // Some apps put only HTML on the clipboard: it is read the same way, never by the browser's own paste.
+    const md = pastedMarkdown(html, text) ?? (text !== '' || html.length > MAX_HTML ? text : htmlToMarkdown(html));
+    if (md.trim() === '') return true;
+    view.dispatch(state.tr.replaceSelection(sliceFromText(md, inCell)).scrollIntoView());
+    return true;
   }
 
   /**
@@ -282,11 +301,22 @@ export class NoteEditor {
    * caret, unless it is one of the cells already selected (then they are all coloured). Elsewhere the system's menu.
    */
   private contextMenu(e: MouseEvent): void {
-    if (!(e.target as HTMLElement).closest?.('td, th')) return;
+    if (!(e.target as HTMLElement).closest?.('td, th')) { this.lineMenuAt(e); return; }
     if (this.tableMenuAt(e.clientX, e.clientY)) {
       e.preventDefault();
       e.stopPropagation();
     }
+  }
+
+  /** Right-click on a line: the host's menu for the line under the pointer, in place of the system's. */
+  private lineMenuAt(e: MouseEvent): void {
+    if (!this.host.lineMenu) return;
+    const at = this.view.posAtCoords({ left: e.clientX, top: e.clientY });
+    if (!at) return;
+    const index = this.view.state.doc.resolve(at.pos).index(0);
+    e.preventDefault();
+    e.stopPropagation();
+    this.host.lineMenu(Math.min(index, this.view.state.doc.childCount - 1), { x: e.clientX, y: e.clientY });
   }
 
   /** The table menu at a point on screen, for the cell there (right-click, or a finger held on it). False when no cell is there. */
@@ -304,6 +334,26 @@ export class NoteEditor {
     this.view.focus();
     this.tableBar.openContext(clientX, clientY);
     return true;
+  }
+
+  /**
+   * The id of line [index] (a block of the text) for a link to it: the one it has, else a new one that is none of
+   * [taken] (the ids of the file's other notes) nor of this note's, put on the line (one more edit). Null when there
+   * is no such line or it cannot have an id (a blank line, a table, a code block).
+   */
+  lineId(index: number, taken: Set<string>, make: (length: number) => string): string | null {
+    const { state } = this.view;
+    if (index < 0 || index >= state.doc.childCount) return null;
+    const node = state.doc.child(index);
+    if (node.type !== nodes.paragraph && node.type !== nodes.heading && node.type !== nodes.item && node.type !== nodes.embed) return null;
+    if (node.type !== nodes.embed && node.content.size === 0) return null; // a blank line
+    if (typeof node.attrs.lid === 'string') return node.attrs.lid;
+    state.doc.forEach((n) => { if (typeof n.attrs.lid === 'string') taken.add(n.attrs.lid); });
+    const lid = newLineId(taken, make);
+    let pos = 0;
+    state.doc.forEach((_n, p, i) => { if (i === index) pos = p; });
+    this.view.dispatch(state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, lid }));
+    return lid;
   }
 
   /** The note's text now: the text it opened with, unless something was edited. */

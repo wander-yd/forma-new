@@ -112,6 +112,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean } = {}) {
   boxes = layout(doc.sheets[0].rootTopic);
   const surface: EditingSurface = {
     host,
+    lineMenu: () => undefined,
     viewport,
     container: container as unknown as HTMLElement,
     page: page as unknown as Document,

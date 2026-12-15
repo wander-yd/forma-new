@@ -37,7 +37,7 @@ export interface EditPreview {
 interface PendingNote { id: string; before: string; selected: string | null; selectedIds: string[] }
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'pasteContent'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -82,6 +82,8 @@ export interface EditingSurface {
   pastePictures(files: File[]): Promise<string[]>;
   /** The pictures notes show. */
   readonly pictures: Pictures;
+  /** Right-click on block [index] of note [id] while it is typed in: the menu at [at] (px of the page). */
+  lineMenu(id: string, index: number, at: { x: number; y: number }): void;
 }
 
 export class Editing {
@@ -181,6 +183,12 @@ export class Editing {
       return { x: ir.left - cr.left, y: ir.top - cr.top, w: ir.width, h: ir.height };
     }
     return null;
+  }
+
+  /** The note editor typing in note [id] (on the map, or in the phone's note page), null when that note is not being typed in. */
+  editorFor(id: string): OpenEditor | null {
+    const typing = this.editingPreview?.id ?? this.pageNote;
+    return this.richEditor && typing === id ? this.richEditor : null;
   }
 
   /** Text pasted for the note [id] goes in at the caret when that note is open in the note editor. */
@@ -484,6 +492,7 @@ export class Editing {
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
       pastePictures: (files) => this.view.pastePictures(files),
       pictureDrag: (d) => { this.pictureDragged = d; },
+      lineMenu: (index, at) => this.view.lineMenu(box.id, index, at),
     }, this.view.pictures);
     const wrap = editor.dom;
     this.richEditor = editor;

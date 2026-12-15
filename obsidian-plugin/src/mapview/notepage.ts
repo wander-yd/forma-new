@@ -40,6 +40,8 @@ export interface NotePageHost {
   /** Tick box number [n] of note [id] turned over (one undo step). */
   toggleTask(id: string, n: number): void;
   openLink(href: string, id: string): void;
+  /** A finger was held on block [index] of note [id] (reading): the view's menu for it opens at [at] (Copy link to line). */
+  lineMenu(id: string, index: number, at: { x: number; y: number }): void;
   /** Where a link typed in the page can lead (the link box's search). */
   links?(): LinkSource | undefined;
   /** The open file's path (a link copied with Copy link, pasted into this file, drops the file's name). */
@@ -84,6 +86,8 @@ const PAGE_CSS = `
 .fn-page-body .fn-media { cursor: pointer; }
 .fn-page-body .fn-pgmedia { display: block; box-sizing: border-box; width: 100%; max-width: 100%; }
 .fn-page-body video.fn-pgmedia { max-height: 60vh; background: #000; }
+.fn-page-body .fn-lineflash { animation: fn-lineflash 1.2s ease-out; }
+@keyframes fn-lineflash { from { background: color-mix(in srgb, var(--forma-interactive-accent, #2f80ed) 35%, transparent); } to { background: transparent; } }
 .fn-page-nav { flex: none; display: none; justify-content: space-between; gap: 8px; padding: 4px 8px var(--fn-room, 64px); border-top: 1px solid var(--forma-background-modifier-border); }
 .fn-page.fn-full .fn-page-nav { display: flex; }
 .fn-page-nav button { flex: 1; min-width: 0; height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; box-shadow: none; border: none; color: var(--forma-text-normal); font-size: 14px; }
@@ -258,6 +262,24 @@ export class NotePage {
     this.noteId = null;
     this.shown = '';
     this.host.layoutChanged();
+  }
+
+  /**
+   * Scrolls the page to block [index] of the note (a link to a line) and flashes it once. Asked right after the page was
+   * opened or changed to the note, so it is drawn first.
+   */
+  showLine(index: number): void {
+    if (!this.sheet) return;
+    this.sync();
+    const el = this.body.querySelector<HTMLElement>(':scope > .fn-note')?.children[index] as HTMLElement | undefined;
+    if (!el) return;
+    // The line goes a little below the top, so the lines before it show above it.
+    const top = el.getBoundingClientRect().top - this.body.getBoundingClientRect().top + this.body.scrollTop;
+    this.body.scrollTop = Math.max(0, top - Math.round(this.body.clientHeight / 4));
+    el.classList.remove('fn-lineflash');
+    void el.offsetWidth; // the animation starts again
+    el.classList.add('fn-lineflash');
+    el.addEventListener('animationend', () => el.classList.remove('fn-lineflash'), { once: true });
   }
 
   /** Shows note [id] in the open page (a note tapped on the map, a link, ‹ ›). */
@@ -518,7 +540,27 @@ export class NotePage {
   private press(sheet: HTMLElement): void {
     // Only a press that began in the page types: the tap that opened it ends with a click that may land on the text.
     let down = false, touch = false;
-    sheet.addEventListener('pointerdown', (e) => { down = this.body.contains(e.target as Node); touch = e.pointerType === 'touch'; });
+    // A finger held on a line (300 ms, moved less than 8 px) opens the line's menu; the click that ends the hold does nothing.
+    let hold: { x: number; y: number; timer: number } | null = null;
+    let held = false;
+    const endHold = (): void => { if (hold) sheet.ownerDocument.defaultView?.clearTimeout(hold.timer); hold = null; };
+    sheet.addEventListener('pointerdown', (e) => {
+      down = this.body.contains(e.target as Node);
+      touch = e.pointerType === 'touch';
+      held = false;
+      endHold();
+      if (!down || !touch || this.typer || (e.target as HTMLElement).closest('a[data-href], .fn-box')) return;
+      const index = this.blockAt(e.target as HTMLElement);
+      const id = this.noteId;
+      if (index < 0 || id === null) return;
+      const win = sheet.ownerDocument.defaultView;
+      if (!win) return;
+      const at = { x: e.clientX, y: e.clientY };
+      hold = { x: e.clientX, y: e.clientY, timer: win.setTimeout(() => { hold = null; held = true; this.host.lineMenu(id, index, at); }, PAGE.hold) };
+    });
+    sheet.addEventListener('pointermove', (e) => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > PAGE.holdMove) endHold(); });
+    for (const t of ['pointerup', 'pointercancel']) sheet.addEventListener(t, endHold);
+    sheet.addEventListener('contextmenu', (e) => { if (touch && this.body.contains(e.target as Node)) e.preventDefault(); }); // the system's text menu does not come up over ours
     // While typing, a press on the page around the text (its margins, the header, a phone's mouse events that follow
     // the double tap that made the note) leaves the focus in the note, so the keyboard stays up.
     sheet.addEventListener('mousedown', (e) => {
@@ -528,6 +570,7 @@ export class NotePage {
     sheet.addEventListener('click', (e) => {
       const began = down;
       down = false;
+      if (held) { held = false; e.preventDefault(); return; }
       const id = this.noteId;
       const t = e.target as HTMLElement;
       if (id === null || this.typer || !this.body.contains(t)) return; // typing: the editor has its own presses
@@ -547,6 +590,14 @@ export class NotePage {
       if (!began || t.closest('video, audio, .fn-media')) return;
       this.startTyping({ clientX: e.clientX, clientY: e.clientY }, touch);
     });
+  }
+
+  /** The block of the note [el] (an element of the page's text) is in, from 0; -1 when it is none. */
+  private blockAt(el: HTMLElement): number {
+    const note = this.body.querySelector(':scope > .fn-note');
+    if (!note) return -1;
+    for (let e: HTMLElement | null = el; e && e !== note; e = e.parentElement) if (e.parentElement === note) return [...note.children].indexOf(e);
+    return -1;
   }
 
   /** A video or audio card plays where it is, in the page. */
