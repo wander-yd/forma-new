@@ -136,3 +136,8 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 
 - 2026-12-14: Kanban levels are told apart by one colour per lane running through lane, cell top edge, card left edge and subtask dots (option D, owner). Not shape (C), not a colour per level (A), not shadows (B).
 - 2026-12-15: A Node title is drawn with its inline formatting (bold, italic, strike, underline, highlight, code, links) without the symbols, whichever way the Node was made, the same rules as a note box; a to-do line (`- [ ]` / `- [x]`) shows ☐ / ☑. The file keeps the text as typed. A title being typed shows its symbols. Headings show as branch levels.
+
+## Paste placement
+
+- 2026-12-15: A paste puts the new Node or note clear of what is already there, but only while it stays in view. If the only clear place is below the bottom of the view, it stays on the paste spot and overlaps the others (owner). Other uses of the placement rule (note to maps, attach) are unchanged.
+  - Deviations (small, conservative): (1) "no room" means the group would end below the view's bottom, since the rule only ever moves down; (2) when it does not fit it goes back to the exact paste spot, not to a partly moved spot; (3) a paste that already starts below the view is not moved further down; (4) a group of several pasted notes goes back together.
