@@ -116,6 +116,22 @@ ${fillCss()}
 .fn-table-bar .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; }
 :is(.fn-table-menu, .fn-shade-menu) hr { margin: 3px 0; border: none; border-top: 1px solid var(--forma-background-modifier-border, #d8d8de); }
 :is(.fn-table-menu, .fn-shade-menu).fn-ctx { bottom: auto; }
+/* The small bar beside selected words (select-bar.ts): under the Table button's menus (19), which open over it. */
+.fn-sel-bar { position: absolute; z-index: 18; display: flex; gap: 1px; align-items: center; padding: 2px; font: 13px sans-serif; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.fn-sel-bar[hidden], .fn-sel-palette[hidden] { display: none; }
+.fn-sel-bar > button { display: flex; align-items: center; gap: 3px; min-width: 26px; justify-content: center; cursor: pointer; color: var(--forma-text-normal, #222222); font: inherit; padding: 3px 7px; border: none; box-shadow: none; border-radius: 4px; background: transparent; }
+.fn-sel-bar > button:hover, .fn-sel-bar > button[aria-expanded="true"] { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-sel-bar > button.fn-on { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); box-shadow: inset 0 0 0 1px var(--forma-interactive-accent, #7b6cd9); }
+.fn-sel-bar > button[data-sel="bold"] { font-weight: 700; }
+.fn-sel-bar > button[data-sel="italic"] { font-style: italic; }
+.fn-sel-bar .fn-sw { width: 10px; height: 10px; }
+.fn-sel-palette { position: absolute; top: calc(100% + 4px); width: max-content; padding: 3px; box-sizing: border-box; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.fn-sel-palette.fn-above { top: auto; bottom: calc(100% + 4px); }
+.fn-sel-palette button { cursor: pointer; color: var(--forma-text-normal, #222222); font: inherit; padding: 4px 9px; border: none; box-shadow: none; border-radius: 4px; background: transparent; }
+.fn-sel-palette button:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-sel-palette .fn-palette button.fn-sw { width: 26px; height: 26px; padding: 0; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 5px; }
+.fn-sel-palette .fn-palette button.fn-sw.fn-on { outline: 2px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: 1px; }
+.fn-sel-palette .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; }
 .fn-linkbox { position: absolute; z-index: 20; box-sizing: border-box; width: 340px; padding: 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
 .fn-lb-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .fn-lb-name { flex: 0 0 96px; color: var(--forma-text-muted, #5f6068); }

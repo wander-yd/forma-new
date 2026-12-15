@@ -27,6 +27,7 @@
     "src/labels.ts",
     "src/menu.ts",
     "src/note.samples.ts",
+    "src/note/barplace.ts",
     "src/note/checkbox.ts",
     "src/note/fill.ts",
     "src/note/htmltree.ts",
