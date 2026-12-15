@@ -2131,6 +2131,26 @@ await part('sprint pin (desktop)', async () => {
   await page.close();
 });
 
+// ================================================================ a note with two headings becomes two maps
+await part('note to map: two headings (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const TEXT = '# Final Deliverable\n1. Toolkit Prototype\n2. Module Draft\n3. Manual\n4. Documented shared decision log\n\n# Milestones\n1. an initial prototype\n   a. Mood board\n   b. Material board\n2. a revised working prototype\n   a. Revised working prototype\n   b. Module draft\n3. a final handover\n   a. Toolkit Prototype';
+  await m(([t]) => map.addNotes([{ text: t, x: 600, y: -200 }]), [TEXT]);
+  await m(() => map.look(400, -300, 1));
+  const note = await m(() => map.point('note:# Final Deliverable', 'grip'));
+  await page.mouse.move(note.x, note.y + 20, { steps: 2 });
+  const grip = await m(() => map.point('note:# Final Deliverable', 'grip'));
+  await page.mouse.click(grip.x, grip.y); await settle();
+  await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
+  await m(() => map.pick(['Turn into mind map'])); await settle();
+  same(await m(() => map.tree()).then((t) => t.includes('[Final Deliverable(Toolkit Prototype') && t.includes('[Milestones(an initial prototype')), true, 'two headings: the note became two maps, each with its branches');
+  const top = await m(() => map.point('Final Deliverable')), low = await m(() => map.point('Milestones'));
+  ok(top.y < low.y, `two headings: the first heading's map stays above the second's, as in the note (${top.y} / ${low.y})`);
+  same(await m(() => map.overlaps()), [], 'two headings: the two maps keep clear of each other and of the notes');
+  await page.close();
+});
+
 await localBoardChecks({ part, open, same, ok });
 await localCardChecks({ part, open, same, ok });
 await sprintBoxChecks({ part, open, same, ok });

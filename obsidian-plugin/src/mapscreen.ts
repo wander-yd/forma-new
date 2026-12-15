@@ -6,6 +6,7 @@
 // around it (a FileView); a browser or desktop app gives it another.
 import { LocalBoards } from './mapview/localboards';
 import { SprintBoxes } from './mapview/sprintboxes';
+import type { CardEditorEffects } from './space/cardeditor';
 import { RawTopic, RawSheet, detachedOf, findTopic } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
@@ -244,8 +245,18 @@ export class MapScreen {
     otherLineIds: (id) => this.otherLineIds(id),
   });
 
-  private readonly localBoards = new LocalBoards(this.host, {
+  /** What a card editor needs, shared by the in-place boards and the Sprint boxes (space/cardeditor.ts). */
+  private readonly cardEditing: CardEditorEffects = {
     container: this.contentEl, pictures: this.pictures,
+    editor: editor => this.editing.lend(editor),
+    openLink: (href, newTab) => this.links.open(href, newTab),
+    ownFile: () => this.shell.file()?.path ?? null,
+    links: this.linkFiles,
+    pastePictures: files => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+  };
+
+  private readonly localBoards = new LocalBoards(this.host, {
+    ...this.cardEditing,
     show: (src, alt) => this.viewer.open(src, alt),
     desktop: !this.shell.platform.isPhone,
     corner: id => { const b = this.boxes.find(x => x.id === id); return b ? { x: b.x, y: b.y } : null; },
@@ -269,11 +280,6 @@ export class MapScreen {
       this.run({ do: 'note', key: 'note', id });
     },
     redraw: () => { this.render(); this.contentEl.focus({ preventScroll: true }); },
-    editor: editor => this.editing.lend(editor),
-    openLink: (href, newTab) => this.links.open(href, newTab),
-    ownFile: () => this.shell.file()?.path ?? null,
-    links: this.linkFiles,
-    pastePictures: files => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     // A board card let go on a Sprint box is pinned there (Sprint module M4).
     sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),
     openCard: id => this.openBoardCard(id),
@@ -282,7 +288,7 @@ export class MapScreen {
 
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
   private readonly sprintBoxes = new SprintBoxes(this.host, {
-    container: this.contentEl, desktop: !this.shell.platform.isPhone, colours: BRANCH_COLOURS,
+    ...this.cardEditing, desktop: !this.shell.platform.isPhone, colours: BRANCH_COLOURS,
     master: () => isMasterMap(this.shell.file()?.path),
     redraw: () => { this.render(); this.contentEl.focus({ preventScroll: true }); },
     render: () => this.render(),

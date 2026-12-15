@@ -1,4 +1,5 @@
 import type { Status } from './model';
+import { longPress } from '../ui/long-press';
 
 export interface Destination { lane: string; status: Status; before: string | null }
 
@@ -294,4 +295,32 @@ export function markCell(cell: HTMLElement, y: number, marks: Pick<DragMarks, 'c
 export function clearCells(scope: Element, prefix: string, within = ''): void {
   const target = prefix + '-target', before = prefix + '-before', onto = prefix + '-onto';
   scope.querySelectorAll([target, before, onto].map(c => within + ' .' + c).join(',')).forEach(el => el.classList.remove(target, before, onto));
+}
+
+/**
+ * A finger lifts a subtask out of its card only after a hold (ui/long-press.ts: 300 ms, moving less than 8 px), as on
+ * the map: a swipe over a card's list never pulls a subtask out. [lift] runs when the hold is over; the call returned
+ * stops waiting (a lift, a cancel, Escape). The board's subtasks and a Sprint card's share it.
+ */
+export function holdToLift(down: PointerEvent, doc: Document, lift: () => void): () => void {
+  const win = doc.defaultView ?? window;
+  const stop = (): void => {
+    hold.cancel();
+    doc.removeEventListener('pointermove', move);
+    doc.removeEventListener('pointerup', stop);
+    doc.removeEventListener('pointercancel', stop);
+  };
+  const move = (e: PointerEvent): void => {
+    if (e.pointerId !== down.pointerId) return;
+    hold.move(e.clientX, e.clientY);
+    if (!hold.active && !hold.fired) stop();
+  };
+  const hold = longPress({ x: down.clientX, y: down.clientY }, {
+    timers: { set: (fn, ms) => win.setTimeout(fn, ms), clear: (h) => win.clearTimeout(h as number) },
+    fire: () => { stop(); lift(); },
+  });
+  doc.addEventListener('pointermove', move);
+  doc.addEventListener('pointerup', stop);
+  doc.addEventListener('pointercancel', stop);
+  return stop;
 }
