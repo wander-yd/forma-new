@@ -371,6 +371,22 @@ await part('desktop', async () => {
   same(await m(() => map.current()), before, 'one Ctrl+Z takes the paste away, however many times it was re-pasted');
   same(await m(() => map.chip()), null, 'undo hides the chip');
 
+  // Packed view: a second paste beside the first, near the bottom, has no clear place in view, so it stays on the
+  // paste spot and overlaps the first, instead of being pushed below the view.
+  await m(() => map.setClipboard('Packed one\n- a\n- b\n- c\n- d\n- e\n- f\n- g'));
+  await rightClick({ x: 500, y: 700 });
+  await pick('Paste');
+  const q1 = await at('note:Packed one');
+  const low = { x: q1.x + 120, y: 700 };
+  await m(() => map.setClipboard('Packed two\n- a\n- b\n- c\n- d'));
+  await rightClick(low);
+  await pick('Paste');
+  const q2 = await at('note:Packed two');
+  ok(Math.abs(q2.x - low.x) < 4 && Math.abs(q2.y - low.y) < 4, `a paste with no room in view stays on the paste spot (${JSON.stringify(q2)} vs ${JSON.stringify(low)})`);
+  await m(() => map.focus());
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
+  same(await m(() => map.current()), before, 'two Ctrl+Z take both pastes away');
+
   await m(() => map.setClipboard('First\n\n\nSecond line'));
   await rightClick(spot);
   await pick('Paste as separate notes');
@@ -1268,6 +1284,7 @@ await part('placement', async () => {
   // A note with several top-level parts turned into a map: the parts do not lie on each other.
   await m(() => map.setClipboard('Alpha\n- a1\n- a2\n- a3\n- a4\n- a5\n- a6\n- a7\n- a8\nBeta\n- b1\n- b2\nGamma\n- c1'));
   await page.keyboard.press('Escape'); // the pasted note is selected; paste again on empty space
+  await m(() => map.look(-400, -300, 0.5)); await settle(); // zoomed out: there is room in view to keep clear (without room it overlaps, see 'desktop')
   await m(() => map.key('Mod', 'V')); await settle();
   same(await m(() => map.overlaps()), [], 'a second note pasted the same way also keeps clear');
   const note = await m(() => map.point('note:Alpha', 'grip'));
