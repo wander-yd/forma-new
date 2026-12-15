@@ -13,6 +13,7 @@ import { copyLinkText } from './note/wikilink';
 import { randomId } from './core/ids';
 import { pictureToCopy } from './attach/copyout';
 import { pictureBlob } from './pictureclip';
+import { NO_CROP } from './attach/free';
 import type { RawTopic } from './xmind';
 
 /** Shared by every open map, like a real clipboard. */
@@ -112,6 +113,7 @@ export class ViewClipboard {
           break;
         case 'copy-link': void this.copyLink(); break;
         case 'copy-line-link': void this.copyLineLink(c.id, c.index); break;
+        case 'copy-picture': void this.copyPicture(c.target); break;
       }
     });
   }
@@ -139,6 +141,29 @@ export class ViewClipboard {
       if (!png) throw new Error('no picture');
       return png;
     });
+  }
+
+  /**
+   * Copy picture: the one picture [target] names (a picture inside a Node's title or a note box) as a PNG on the system
+   * clipboard, alone: the Node or note around it stays where it is. A picture the vault does not have or the page cannot
+   * read says so and leaves the clipboard as it was.
+   */
+  private async copyPicture(target: string): Promise<void> {
+    const failed = (): void => this.notice('Could not copy the picture');
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) { failed(); return; }
+    // The write is asked for at once (a browser only allows it while the click that began the copy is fresh) and waits
+    // for the picture inside the item.
+    const png = this.pictureFile(target).then(async (file) => {
+      const blob = file ? await pictureBlob(file.bytes, file.type, NO_CROP) : null;
+      if (!blob) throw new Error('no picture');
+      return blob;
+    });
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png as unknown as Blob })]);
+      this.notice('Copied');
+    } catch {
+      failed();
+    }
   }
 
   /** A link to the selected note box or node, as text: pasted into a note it becomes a link (Obsidian reads it too). */

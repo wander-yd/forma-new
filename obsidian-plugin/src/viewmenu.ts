@@ -19,6 +19,8 @@ export const CUT: MenuEntry = { title: 'Cut', icon: 'scissors', cmd: { do: 'cut'
 export const COPY: MenuEntry = { title: 'Copy', icon: 'copy', cmd: { do: 'copy' } };
 export const DUPLICATE: MenuEntry = { title: 'Duplicate', icon: 'copy-plus', cmd: { do: 'duplicate' } };
 export const DELETE: MenuEntry = { title: 'Delete', icon: 'trash-2', cmd: { do: 'delete' } };
+/** Copy picture: the picture [target] (the file, as its embed line names it) alone on the clipboard, for a picture inside a Node or a note box. */
+export const copyPictureItem = (target: string): MenuEntry => ({ title: 'Copy picture', icon: 'image', cmd: { do: 'copy-picture', target } });
 export const COPY_LINK: MenuEntry = { title: 'Copy link', icon: 'link', cmd: { do: 'copy-link' } };
 /** Copy link to line, for block [index] of note [id]; null when the note has no such line or it cannot be linked (a blank line, a table). */
 export function copyLineLinkItem(root: RawTopic, id: string, index: number): MenuEntry | null {
