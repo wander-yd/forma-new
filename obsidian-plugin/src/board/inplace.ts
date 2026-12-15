@@ -1,6 +1,7 @@
 // The DOM of one in-place board (refactor R8 split it from mapview/localboards.ts, which keeps the control: input,
 // drags, the card editor, the drop of Nodes). Drawn from the file and this session's choices; it calls back through
 // its hooks and keeps nothing itself.
+import { DIRECT_COLOUR, branchColour } from '../core/colours';
 import { type RawTopic, attached } from '../xmind';
 import { srcOf, waitingCount } from '../note';
 import { objectBoard } from './projection';
@@ -21,9 +22,7 @@ export interface BoardPreference {
   displayOpen: boolean;
 }
 
-// One colour per lane, in the map's branch colours (view.ts BRANCH_COLOURS); Direct tasks stay grey. Drawn by .fk-grouped in styles.css.
-export const LANE_COLOURS = ['#e05a47', '#f0a030', '#3c9a5f', '#3d7fd6', '#8a5cd0', '#d0508a'];
-export const DIRECT_COLOUR = '#8a8f98';
+// One colour per lane, in the map's branch colours (core/colours.ts); Direct tasks stay grey. Drawn by .fk-grouped in styles.css.
 // A board with lanes on the left is 774 px wide with a 120 px lane column; resized, the column keeps that share.
 const LANE_BASE = 774, LANE_COLUMN = 120;
 /** The lane column's width (--fk-lane) for a board [width] px wide. */
@@ -155,7 +154,7 @@ export function buildBoard(doc: Document, scope: RawTopic, state: BoardPreferenc
     row.dataset.row = id;
     if (data.lanes.length) {
       const at = data.lanes.findIndex(l => l.area.id === id);
-      row.style.setProperty('--fk-c', at < 0 ? DIRECT_COLOUR : LANE_COLOURS[at % LANE_COLOURS.length]);
+      row.style.setProperty('--fk-c', at < 0 ? DIRECT_COLOUR : branchColour(at));
     }
     const top = display.style === 'top' && data.lanes.length > 0;
     const folded = top && display.folded.includes(id);
