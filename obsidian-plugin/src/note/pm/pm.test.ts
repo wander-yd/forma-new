@@ -12,7 +12,7 @@ import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf } from './c
 import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
 import { MIN_PICTURE, caretAfter, resizedPicture } from './pictures';
 import { insertTable, tableActions } from './table-tools';
-import { schema } from './schema';
+import { nodes, schema } from './schema';
 
 const ALL = [...NOTE_SAMPLES, ...RICH_SAMPLES];
 
@@ -348,6 +348,21 @@ function type(e: Ed, s: string): Ed {
   let e = ed('‸A\nB\n‸C');
   e = press(e, toggleList('bullet'));
   assert.equal(text(e), '- A\n- B\nC', 'the line the selection only touches is not made a bullet');
+}
+
+{
+  // Lines joined by line breaks inside one paragraph (Shift+Enter, or pasted from a web page): each line becomes its own bullet.
+  const doc = nodes.doc.create(null, [
+    nodes.heading.create({ level: 2, src: null }, schema.text('Ask')),
+    nodes.paragraph.create({ depth: 0, src: null }, [schema.text('one'), nodes.hard_break.create(), schema.text('two'), nodes.hard_break.create(), schema.text('three')]),
+    nodes.paragraph.create({ depth: 0, src: null }, schema.text('four')),
+  ]);
+  const start = 1 + 'Ask'.length + 1 + 1; // inside "one"
+  let e: Ed = { state: EditorState.create({ doc, selection: TextSelection.create(doc, start, doc.content.size - 1) }), md: docFromText('').md };
+  e = press(e, toggleList('bullet'));
+  assert.equal(text(e), '## Ask\n- one\n- two\n- three\n- four', 'Ctrl+. bullets every line, also those joined by line breaks');
+  e = press(e, toggleList('num'));
+  assert.equal(text(e), '## Ask\n1. one\n2. two\n3. three\n4. four', 'Ctrl+/ numbers them');
 }
 
 // A link to a note is a link mark whose href carries the target; it goes through the editor and comes back as [[...]].

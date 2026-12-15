@@ -239,11 +239,32 @@ export function toggleList(style: Style): Command {
     const all = lines.every((l) => l.node.type === nodes.item && l.node.attrs.style === style);
     if (dispatch) {
       const tr = state.tr;
-      for (const l of lines) {
+      // Last line first, so earlier positions stay valid when a line is split.
+      for (const l of [...lines].reverse()) {
         const depth = l.node.type === nodes.heading ? 0 : (l.node.attrs.depth as number);
-        if (all) tr.setNodeMarkup(l.pos, nodes.paragraph, { depth, src: null });
-        else tr.setNodeMarkup(l.pos, nodes.item, { style, depth, checked: l.node.type === nodes.item ? l.node.attrs.checked : null, src: null });
+        if (all) {
+          tr.setNodeMarkup(l.pos, nodes.paragraph, { depth, src: null });
+          continue;
+        }
+        const checked = l.node.type === nodes.item ? l.node.attrs.checked : null;
+        // Lines joined by line breaks (Shift+Enter, pasted text) are separate lines to the user: one item each.
+        const pieces: Node[] = [];
+        let run: Node[] = [];
+        l.node.forEach((c) => {
+          if (c.type === nodes.hard_break && l.node.type !== nodes.heading) {
+            pieces.push(nodes.item.create({ style, depth, checked, src: null }, run));
+            run = [];
+          } else run.push(c);
+        });
+        pieces.push(nodes.item.create({ style, depth, checked, src: null }, run));
+        if (pieces.length === 1) tr.setNodeMarkup(l.pos, nodes.item, { style, depth, checked, src: null });
+        else tr.replaceWith(l.pos, l.pos + l.node.nodeSize, pieces);
       }
+      // Split lines are new nodes: keep the whole range selected so Ctrl+. then Ctrl+/ still reaches every line.
+      const { from, to } = state.selection;
+      const a = tr.mapping.map(from, -1);
+      const b = tr.mapping.map(to, 1);
+      if (!state.selection.empty && a < b) tr.setSelection(TextSelection.between(tr.doc.resolve(a), tr.doc.resolve(b)));
       dispatch(step(tr).scrollIntoView());
     }
     return true;
