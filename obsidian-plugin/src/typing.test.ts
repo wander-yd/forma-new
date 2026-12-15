@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { noteMeasurer } from './mapview/notebox';
 import { typedNoteMeasure } from './typing';
-import { trailingSpaceWidth, wrapLines } from './wrap';
+import { trailingSpaceWidth, wrapLines, wrapWithTails } from './wrap';
 import { noteText, setNoteText } from './note';
 import { RawTopic } from './xmind';
 
@@ -31,4 +31,13 @@ assert.equal(trailingSpaceWidth('abc\n', w), 0);
 assert.equal(trailingSpaceWidth('a b', w), 0);
 assert.equal(trailingSpaceWidth('a\nb  ', w), 16);
 assert.deepEqual(wrapLines('abc\n', 300, w), ['abc', ''], 'a topic title keeps a trailing line break');
+// Spaces at the end of any line count in that line's width, one width per wrapped line.
+{
+  const t = wrapWithTails('a  \n\nbc ', 300, w);
+  assert.deepEqual(t.lines, ['a', '', 'bc']);
+  assert.deepEqual(t.widths, [24, 0, 24], 'a space tail on the first line, none on an empty one');
+  const long = wrapWithTails('word '.repeat(40), 100, w);
+  assert.equal(long.widths.length, long.lines.length, 'a wrapped paragraph has one width per line');
+  assert.equal(long.widths[long.widths.length - 1], w('word') + 8, 'only the last wrapped line gets the tail');
+}
 console.log('ok - typed Enter and space show at once');

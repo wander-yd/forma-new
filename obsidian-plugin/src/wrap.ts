@@ -49,7 +49,7 @@ export function wrapLines(text: string, maxW: number, widthOf: (s: string) => nu
   return out;
 }
 
-/** Width of the spaces at the very end of [text] (wrapLines drops them): the box must reach the caret while typing. */
+/** Width of the spaces at the end of [text]'s last line (wrapLines drops them): the box must reach the caret while typing. */
 export function trailingSpaceWidth(text: string, widthOf: (s: string) => number): number {
   const m = /[ \t]+$/.exec(text.slice(text.lastIndexOf('\n') + 1));
   return m ? widthOf(m[0]) : 0;
