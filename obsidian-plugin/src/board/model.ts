@@ -144,8 +144,11 @@ export function setManual(t: RawTopic, status: Status | null): boolean {
  */
 export function rolledStatus(t: RawTopic): Status {
   if (isLeafTask(t)) return statusOf(t);
-  const manual = manualOf(t);
-  if (manual) return manual;
+  return manualOf(t) ?? autoStatus(t);
+}
+
+/** What a Node with child tasks shows when no status is set by hand: all children Done is Done (see rolledStatus). */
+export function autoStatus(t: RawTopic): Status {
   let done = 0, wip = 0, total = 0;
   for (const c of attached(t)) {
     if (!isTaskChild(c)) continue;
@@ -177,6 +180,16 @@ export function progressOf(t: RawTopic): { done: number; total: number } | null 
 /** Sets a status from the map or a board: a task takes it; a Node with child tasks gets it as its manual status. */
 export function setTaskStatus(t: RawTopic, status: Status, day: string): boolean {
   return isLeafTask(t) ? setStatus(t, status, day) : setManual(t, status);
+}
+
+/**
+ * [setTaskStatus] for the status menu on the map: a Node with child tasks that is asked for what its children already
+ * show stays Auto (or goes back to it) instead of getting a status by hand, so it keeps following them. Only for Done:
+ * Done on a branch and everything under it at once does not freeze the parents. Backlog or WIP chosen on purpose stays.
+ */
+export function setStatusFollowingTasks(t: RawTopic, status: Status, day: string): boolean {
+  if (isLeafTask(t)) return setStatus(t, status, day);
+  return setManual(t, status === 'done' && autoStatus(t) === 'done' ? null : status);
 }
 
 /** Is the Node [id] under reference material (a Reference Node above it)? Such a Node has no status and no Progress. */

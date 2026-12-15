@@ -45,3 +45,29 @@ export function pictureMime(name: string): string | null {
   const dot = name.lastIndexOf('.');
   return dot < 0 ? null : MIME[name.slice(dot + 1).toLowerCase()] ?? null;
 }
+
+/**
+ * The picture of a Node's title under [pt] (map units), for Copy picture: a title with pictures among its words draws
+ * each at [b].pictures (from the top-left of the words' area, which [pad] is the Node's padding to). The one under the
+ * pointer, never the first; null when the point is on words or beside every picture.
+ */
+export function titlePictureAt(
+  b: { x: number; y: number; pictures?: { target: string; x: number; y: number; w: number; h: number }[] },
+  pad: { padX: number; padY: number },
+  pt: { x: number; y: number },
+): string | null {
+  for (const p of b.pictures ?? []) {
+    const x = b.x + pad.padX + p.x, y = b.y + pad.padY + p.y;
+    if (pt.x >= x && pt.x <= x + p.w && pt.y >= y && pt.y <= y + p.h) return p.target;
+  }
+  return null;
+}
+
+/** The first picture line of a note's [text] (the file it means), or null: for a menu that has no pointer to say which. */
+export function firstPicture(text: string): string | null {
+  for (const line of text.split('\n')) {
+    const e = pictureLine(line.trim());
+    if (e) return e.target;
+  }
+  return null;
+}

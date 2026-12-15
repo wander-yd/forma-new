@@ -25,7 +25,8 @@ import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } fro
 import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
-import { copyLineLinkItem, menuItems } from './viewmenu';
+import { font } from './space/font';
+import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
 import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { NotePage } from './mapview/notepage';
@@ -36,7 +37,7 @@ import { PasteTool } from './mapview/clipboard';
 import { AttachTool } from './mapview/attachtool';
 import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
-import { pictureMime } from './attach/copyout';
+import { firstPicture, pictureMime, titlePictureAt } from './attach/copyout';
 import { attachHost } from './vault/attachhost';
 import type { Dialogs, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
 import { askLargeFiles } from './ui/largefiles';
@@ -857,6 +858,8 @@ export class MapScreen {
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!editor || !root) return;
     const m: MenuItem[] = [];
+    const picture = editor.pictureAt(index);
+    if (picture) m.push({ title: 'Copy picture', icon: 'image', onClick: () => this.host.send({ do: 'copy-picture', target: picture }) }, { separator: true });
     if (editor.linkable(index)) { // judged by the note as typed so far, not by what was last saved
       m.push({ title: 'Copy link to line', icon: 'link', onClick: () => this.host.send({ do: 'copy-line-link', id, index }) }, { separator: true });
     }
@@ -1060,7 +1063,8 @@ export class MapScreen {
       this.host.selectedIds = this.objects.leaveOut(this.host.selectedIds);
       this.render();
       const line = box.noteLines ? this.lineAtPoint(box, this.viewport.toWorld(p).y) : null;
-      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.linkedItem(box.id));
+      const target = this.pictureAt(box, e, p);
+      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.linkedItem(box.id), target === null ? null : copyPictureItem(target));
     } else {
       this.host.selected = null;
       this.gestures.floatingPoint = this.viewport.toWorld(p);
@@ -1070,6 +1074,25 @@ export class MapScreen {
         ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet) } : null);
     }
     this.showMenu(entries, { x: e.clientX + 2, y: e.clientY + 2 });
+  }
+
+  /**
+   * The picture inside [box] under the pointer, for Copy picture: one written among the words of a Node's title (where
+   * the layout put it), or one drawn in a note box (the page says which). Null on
+   * words, on a picture the vault does not have and on a box with no pictures.
+   */
+  private pictureAt(box: Box, e: MouseEvent, p: { x: number; y: number }): string | null {
+    const inTitle = box.pictures?.length ? titlePictureAt(box, font(box.depth), this.viewport.toWorld(p)) : null;
+    if (inTitle !== null || !box.noteLines) return inTitle;
+    // (A note's page lets pointers through, so its pictures are found by where they are drawn. Only this note's own
+    // group is searched: another Node or note drawn over it must not give its picture.)
+    const group = this.contentEl.querySelector(`g[data-id="${CSS.escape(box.id)}"]`);
+    const imgs = Array.from(group?.querySelectorAll<HTMLImageElement>('img.fn-img') ?? []);
+    for (const img of imgs.reverse()) {
+      const r = img.getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return img.dataset.embed || null;
+    }
+    return null;
   }
 
   /**
@@ -1094,6 +1117,13 @@ export class MapScreen {
     if (row) this.showMenu(cardMenu(doc.sheets[0].rootTopic, this.host.selectedIds, null, false, this.linkedItem(id)), { x: row.left + 12, y: row.bottom });
   }
 
+  /** Copy picture for the phone's ⋮ menu, which has no pointer to say which: the first picture of the Node or note, if it has one. */
+  private firstPictureItem(t: RawTopic): MenuEntry | null {
+    const box = this.boxes.find((b) => b.id === t.id);
+    const target = box?.pictures?.[0]?.target ?? (box?.noteLines ? firstPicture(box.noteText ?? '') : null);
+    return target ? copyPictureItem(target) : null;
+  }
+
   /** The phone's ⋮ menu, under the button that opened it. */
   private showMoreMenu(e: MouseEvent): void {
     const id = this.host.selected;
@@ -1101,7 +1131,7 @@ export class MapScreen {
     if (!t) return;
     const root = this.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
-    const entries = this.objects.moreMenu(t.id, this.host.multiMode) ?? moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id));
+    const entries = this.objects.moreMenu(t.id, this.host.multiMode) ?? moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id), this.host.multiMode ? null : this.firstPictureItem(t));
     this.menuOpen = true;
     this.shell.menu(menuItems(entries, this.host.send), e, () => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
   }
