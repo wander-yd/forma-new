@@ -186,3 +186,25 @@ console.log('ok - existing note corners and legacy positions');
   assert.deepEqual(r, normal[0]);
   assert.ok(panel.y + panel.h <= ref.y || panel.y >= ref.y + ref.h, 'floating neighbour stays unobscured');
 }
+
+{
+  // A tall Node (a table) whose children are short must not climb over the Node before it: the parent is centred on
+  // its children, so its top used to rise above where its branch starts.
+  const heights: Record<string, number> = { table: 200 };
+  const m = (_t: string, _d: number, _cw?: number, id?: string): { w: number; h: number } => ({ w: 60, h: heights[id ?? ''] ?? 30 });
+  const apart = (a: { y: number; h: number }, b: { y: number; h: number }): boolean => a.y + a.h <= b.y || b.y + b.h <= a.y;
+  for (const where of ['middle', 'first', 'nested'] as const) {
+    const table: RawTopic = { id: 'table', children: { attached: [{ id: 'kid' }] } };
+    const sibs = where === 'first' ? [table, { id: 'after' }] : [{ id: 'before' }, table, { id: 'after' }];
+    const attachedKids = where === 'nested' ? [{ id: 'g', children: { attached: [{ id: 'above' }, table] } }] : sibs;
+    const map: RawTopic = { id: 'r', structureClass: 'org.xmind.ui.logic.right', children: { attached: attachedKids } };
+    const bs = layoutTree(map, m);
+    const flat = bs.filter((b) => b.id !== 'r' && b.id !== 'g');
+    for (const a of flat) for (const b of flat) {
+      if (a.id < b.id && a.x === b.x) assert.ok(apart(a, b), `${where}: ${a.id} and ${b.id} overlap`);
+    }
+    const t = bs.find((b) => b.id === 'table')!, k = bs.find((b) => b.id === 'kid')!;
+    assert.equal(t.y + t.h / 2, k.y + k.h / 2, `${where}: the table stays centred on its child`);
+  }
+}
+console.log('ok - a tall parent with short children does not overlap its siblings');
