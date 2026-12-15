@@ -3,8 +3,11 @@
 // gives the same text; this only says what the map draws. Pure: no page, no canvas (space/measure.ts places the pieces).
 
 import { RawTopic } from '../xmind';
+import { fileKind } from '../attach/embed';
 import { Run, inlineText, readInline } from './markdown';
 import { srcOf } from './source';
+import { type Embed, parseEmbedLine } from './syntax/embed';
+import { linkAt } from './syntax/link';
 
 /** A to-do's box: open `- [ ]` or done `- [x]`. */
 export type Check = 'open' | 'done';
@@ -58,4 +61,32 @@ export function lineRuns(runs: Run[], lines: string[]): Run[][] {
     at = start + line.length;
     return slice(runs, start, at);
   });
+}
+
+/** One piece of a title line that holds pictures: the words before or between them, or a picture. */
+export type TitlePiece = { text: string } | { picture: Embed };
+
+/**
+ * A title line cut at its pictures (an image embed, ![[pic.png|300x90]], anywhere in the words), in order, or null when
+ * it holds none (it draws as before). Only pictures count: a note or another file written as an embed stays text, and
+ * so does a row of a table written in a title. The words are kept as they are (spaces too); empty ones are left out.
+ */
+export function titlePieces(line: string): TitlePiece[] | null {
+  if (line.trimStart().startsWith('|') || !line.includes('![[')) return null;
+  const out: TitlePiece[] = [];
+  let from = 0, at = 0, found = false;
+  for (;;) {
+    const i = line.indexOf('![[', at);
+    if (i < 0) break;
+    const l = linkAt(line, i + 1);
+    const e = l ? parseEmbedLine(line.slice(i, l.end)) : null;
+    if (!l || !e || fileKind(e.target) !== 'image') { at = i + 3; continue; }
+    if (i > from) out.push({ text: line.slice(from, i) });
+    out.push({ picture: e });
+    found = true;
+    from = at = l.end;
+  }
+  if (!found) return null;
+  if (from < line.length) out.push({ text: line.slice(from) });
+  return out;
 }

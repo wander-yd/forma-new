@@ -13,7 +13,7 @@ import { canPin, setSprint, sprintOf, sprintsOf } from './model';
 import { FOLDED_WIDTH, SPRINT_BOX_KEY, addSprintBox, boxInfo, boxOfSprint, isSprintBox, boxDisplay, setBoxDisplay, setBoxLanes, setBoxOpen, setBoxSize, sprintBoxes, sprintsWithoutBox } from './box';
 
 /** What boxInfo says of the Display choices when none is written. */
-const NO_DISPLAY = { hidden: [], compact: false, showDone: false, doneOpen: [] };
+const NO_DISPLAY = { hidden: [], compact: false, showDone: false, doneOpen: [], foldedCards: [] };
 
 const sheet = (): RawSheet => ({
   id: 's',
@@ -247,6 +247,22 @@ const sheet = (): RawSheet => ({
   assert.equal(boxInfo(box)!.lanes, true);
   // A Node that is no box has no display to set.
   assert.equal(setBoxDisplay(findTopic(s.rootTopic, 'a')!, { compact: true }), false);
+}
+// ---- The fold of a card's subtasks (the ▸/▾ at its top right): the ids of the folded cards, in the file; none is the default.
+{
+  const s = sheet();
+  const box = addSprintBox(s, 'now', { x: 0, y: 0 }, 'box1')!;
+  assert.equal(boxInfo(box)!.foldedCards.length, 0, 'open by default: no field');
+  assert.equal(setBoxDisplay(box, { foldedCards: ['a'] }), true);
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', foldedCards: ['a'] });
+  assert.deepEqual(boxDisplay(boxInfo(box)!).folded, [], 'a board\'s lane folds are not the cards\' folds');
+  assert.equal(setBoxDisplay(box, { foldedCards: ['a'] }), false, 'the same again changes nothing');
+  assert.equal(setBoxDisplay(box, { compact: true }), true);
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', compact: true, foldedCards: ['a'] }, 'other choices keep it');
+  assert.equal(setBoxDisplay(box, { foldedCards: [] }), true);
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', compact: true }, 'open again: the field is gone');
+  box[SPRINT_BOX_KEY] = { sprint: 'now', foldedCards: 'a' };
+  assert.deepEqual(boxInfo(box)!.foldedCards, [], 'damaged data reads as open');
 }
 {
   // One undo step, the selection stays (ViewHost).

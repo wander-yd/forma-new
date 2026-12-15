@@ -215,6 +215,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return {
       display,
       expanded: this.subOpen,
+      foldedCards: box.info.foldedCards,
       hooks: {
         tick: (id, status) => { this.host.setStatusOf([id], tickedStatus(status)); },
         // The "N done" line of a list: open or closed, kept in the file like the board's.
@@ -224,6 +225,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
           this.host.setSprintBoxDisplay(box.topic.id, { doneOpen: now.includes(parent) ? now.filter((x) => x !== parent) : [...now, parent] });
         },
         open: (id, open) => { this.subOpen.set(id, open); this.fx.redraw(); },
+        // A card's whole list folded: its id in the file, like the "N done" line. Read at the click, like fold.
+        foldCard: (id, fold) => {
+          // Ids of cards this box no longer draws (deleted, moved to another Sprint) are dropped as it is written.
+          const now = (boxInfo(box.topic)?.foldedCards ?? []).filter((x) => x !== id && this.cards.get(x) === box.topic.id);
+          this.host.setSprintBoxDisplay(box.topic.id, { foldedCards: fold ? [...now, id] : now });
+        },
       },
     };
   }

@@ -44,22 +44,26 @@ let clipHtml = '';
 let clipImage: { type: string; bytes: Uint8Array } | null = null;
 /** Files on the system clipboard, as a file manager or Snipping Tool copies them: only a paste event shows them (the async API does not). */
 let clipFiles: { name: string; type: string; bytes: Uint8Array }[] = [];
+/** The picture Forma wrote beside the text of a copy (a copied picture Node): it goes with the text, as in a real clipboard item. */
+let writtenImage: { type: string; bytes: Uint8Array } | null = null;
 let lastCapture: (() => boolean) | null = null;
 Object.defineProperty(navigator, 'clipboard', {
   value: {
     readText: async () => clip,
-    writeText: async (t: string) => { clip = t; clipHtml = ''; clipFiles = []; },
+    writeText: async (t: string) => { clip = t; clipHtml = ''; clipFiles = []; writtenImage = null; },
     // The async clipboard API: one item, either the picture or the text.
     read: async () => {
       if (clipImage) { const i = clipImage; return [{ types: [i.type], getType: async () => new Blob([i.bytes.slice()], { type: i.type }) }]; }
       if (!clip && !clipHtml) return [];
-      const types = [...(clip ? ['text/plain'] : []), ...(clipHtml ? ['text/html'] : [])];
-      return [{ types, getType: async (t: string) => new Blob([t === 'text/html' ? clipHtml : clip], { type: t }) }];
+      const types = [...(clip ? ['text/plain'] : []), ...(clipHtml ? ['text/html'] : []), ...(writtenImage ? [writtenImage.type] : [])];
+      return [{ types, getType: async (t: string) => (writtenImage && t === writtenImage.type ? new Blob([writtenImage.bytes.slice()], { type: t }) : new Blob([t === 'text/html' ? clipHtml : clip], { type: t })) }];
     },
     write: async (items: ClipboardItem[]) => {
       const item = items[0];
       clip = item.types.includes('text/plain') ? await (await item.getType('text/plain')).text() : '';
       clipHtml = item.types.includes('text/html') ? await (await item.getType('text/html')).text() : '';
+      const image = item.types.find((t) => t.startsWith('image/'));
+      writtenImage = image ? { type: image, bytes: new Uint8Array(await (await item.getType(image)).arrayBuffer()) } : null;
       clipImage = null; clipFiles = [];
     },
   },
@@ -422,7 +426,10 @@ const map = {
   redo(): void { host.redo(); },
   /** Gives the map the keyboard, as a click on it does. */
   focus(): void { v.contentEl.focus(); },
-  setClipboard(t: string): void { clip = t; clipHtml = ''; clipImage = null; clipFiles = []; },
+  setClipboard(t: string): void { clip = t; clipHtml = ''; clipImage = null; clipFiles = []; writtenImage = null; },
+  /** The picture Forma put on the clipboard with its text (base64 of a PNG, size and type), or null. */
+  copiedImage: (): { type: string; bytes: number } | null => (writtenImage ? { type: writtenImage.type, bytes: writtenImage.bytes.length } : null),
+  copiedImageData: (): string | null => (writtenImage ? btoa(Array.from(writtenImage.bytes, (b) => String.fromCharCode(b)).join('')) : null),
   /** Puts files on the system clipboard (a screen recording copied in Snipping Tool): no text, nothing the async API can read. */
   setClipboardFiles(files: { name: string; type: string; bytes: number[] }[]): void {
     clip = ''; clipHtml = ''; clipImage = null;
@@ -524,6 +531,13 @@ const map = {
   /** The screen centre of a free picture's handle (nw, ne, sw, se; e on a phone), or null when it has none now. */
   handleOf(id: string, grip: string): { x: number; y: number; w: number; h: number } | null {
     const h = document.querySelector(`g[data-id="${id}"] [data-forma="file-handle"][data-grip="${grip}"]`) as SVGGraphicsElement | null;
+    if (!h) return null;
+    const r = h.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  },
+  /** The screen centre of a handle of the box around several selected pictures (nw, ne, sw, se; e on a phone), or null when it has none now. */
+  groupHandleOf(grip: string): { x: number; y: number; w: number; h: number } | null {
+    const h = document.querySelector(`[data-forma="file-group-handle"][data-grip="${grip}"]`) as SVGGraphicsElement | null;
     if (!h) return null;
     const r = h.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
