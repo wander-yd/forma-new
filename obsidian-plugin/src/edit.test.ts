@@ -311,3 +311,11 @@ console.log('ok - move into with a side');
   moveTopic(r3, 'c', 'r', 0);
   assert.deepEqual(shown(r3), [2, 0, 1], 'reordering keeps each branch colour');
 }
+
+{
+  // Adding a branch in the middle of an old file does not recolour the ones after it.
+  const root = { id: 'r', children: { attached: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] } } as RawTopic;
+  addSibling(root, 'a');
+  const kids = root.children!.attached as RawTopic[];
+  assert.deepEqual(colourIndexes(kids), [0, 3, 1, 2], 'the new branch takes the next unused colour, the others keep theirs');
+}

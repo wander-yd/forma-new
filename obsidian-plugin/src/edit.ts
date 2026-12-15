@@ -66,6 +66,7 @@ function insert(parent: RawTopic, index: number, t: RawTopic): void {
 export function addChild(root: RawTopic, parentId: string): string | null {
   const parent = findTopic(root, parentId);
   if (!parent) return null;
+  pinBranchColours(root, parent);
   const t = newTopic(parent, root);
   insert(parent, attached(parent).length, t);
   return t.id;
@@ -77,6 +78,7 @@ export function addSibling(root: RawTopic, id: string, before = false): string |
   if (!at) return id === root.id ? addChild(root, id) : null;
   // A floating topic has no siblings to sit between: add a child (Flutter does the same).
   if (at.list === 'detached') return addChild(root, id);
+  pinBranchColours(root, at.parent);
   const t = newTopic(at.parent, root);
   insert(at.parent, before ? at.index : at.index + 1, t);
   return t.id;
@@ -147,7 +149,8 @@ export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot
   }
   // Take them all out first, so [slot] counts only the other children; then
   // put them in one after another.
-  pinBranchColours(root, findTopic(root, parentId)!);
+  const dest = findTopic(root, parentId);
+  if (dest) pinBranchColours(root, dest);
   const moving = ids.map((id) => {
     const at = parentOf(root, id)!;
     pinBranchColours(root, at.parent, at.list);

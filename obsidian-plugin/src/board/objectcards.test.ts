@@ -492,7 +492,6 @@ console.log('ok - object board cards');
   // Reordering lanes does not recolour them: the colour belongs to the lane.
   const root = make();
   assert.equal(reorderLane(root, 'project', 'write', 'review', false), 'write');
-  assert.deepEqual(objectBoard(root, 'project')!.lanes.map(l => [l.area.id, colourIndexes([l.area])[0]]).length, 2);
   const lanes = objectBoard(root, 'project')!.lanes.map(l => l.area);
   assert.deepEqual(lanes.map(l => l.id), ['write', 'review']);
   assert.deepEqual(colourIndexes(lanes), [1, 0]);

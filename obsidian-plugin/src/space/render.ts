@@ -124,6 +124,7 @@ export class MapRender {
     const topics = new Map<string, RawTopic>();
     const collect = (t: RawTopic): void => { topics.set(t.id, t); for (const k of [...attached(t), ...detachedOf(t)]) collect(k); };
     collect(root);
+    const groups = new Map<string, { ids: string[]; colours: number[] }>();
     const colourOf = (b: Box): string => {
       // The branch is found by walking up. Under the central Node it is a main branch; under a floating Node, one of that Node's
       // own branches (so a floating tree is not one colour, like the lanes of a board made from it).
@@ -137,9 +138,15 @@ export class MapRender {
       }
       // A main branch counts among the central Node's branches, a floating Node among the floating ones, so adding one
       // kind never recolours the other; a branch of a floating Node counts among that Node's branches.
-      const siblings = p.parentId && byId.get(p.parentId)?.floating ? this.boxes.filter((x) => x.parentId === p.parentId)
-        : this.boxes.filter((x) => x.depth === 1 && !!x.floating === !!p.floating);
-      return branchColour(colourIndexes(siblings.map((x) => topics.get(x.id) ?? {}))[siblings.indexOf(p)]);
+      const underFloating = !!p.parentId && !!byId.get(p.parentId)?.floating;
+      const key = underFloating ? p.parentId! : p.floating ? '/floating' : '/main';
+      let group = groups.get(key);
+      if (!group) {
+        const siblings = underFloating ? this.boxes.filter((x) => x.parentId === p.parentId)
+          : this.boxes.filter((x) => x.depth === 1 && !!x.floating === !!p.floating);
+        groups.set(key, group = { ids: siblings.map((x) => x.id), colours: colourIndexes(siblings.map((x) => topics.get(x.id) ?? {})) });
+      }
+      return branchColour(group.colours[group.ids.indexOf(p.id)]);
     };
 
     // Where the map will be on screen, before the notes are drawn, so those off screen are not built.
