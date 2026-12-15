@@ -1,3 +1,5 @@
+import { hoverTiming } from './hover-timing.mjs';
+
 // Editing inside an in-place Kanban: true mouse and keyboard input on the desktop map.
 export async function localCardChecks({ part, open, same, ok }) {
   const project = {
@@ -1916,9 +1918,8 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.mouse.move(body.x + 40, body.y + body.height - 3, { steps: 3 }); await wait(900);
     ok((await preview()) === null, 'resting on the card (not the icon) opens no window');
     const ib = await icon('noted').boundingBox();
-    await page.mouse.move(ib.x + ib.width / 2, ib.y + ib.height / 2, { steps: 3 }); await wait(150);
-    ok((await preview()) === null, 'the icon: not yet at 0.15 s');
-    await wait(100);
+    const iconOpened = await hoverTiming(page, wait, '.fn-preview').opens(() => page.mouse.move(ib.x + ib.width / 2, ib.y + ib.height / 2, { steps: 3 }));
+    ok(iconOpened !== null && iconOpened >= 200, `the icon: not before 0.2 s (it opened after ${iconOpened} ms)`);
     const w = await preview();
     ok(w !== null && w.id === 'noted' && w.title === 'Has a note', 'resting on the icon opens the window with the card\'s title');
     ok(w.text.includes('whole') && w.text.includes('second') && w.strong === 1 && w.boxes === 1, 'the whole note is there, formatted');

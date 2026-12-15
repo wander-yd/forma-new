@@ -1,5 +1,7 @@
 // The page icon after the title of a Node that has a note, and the window that shows the note when the mouse rests on
 // the Node (design docs/design/note-preview.md, PR NP1 + NP2). Real mouse and touch in the real view.
+import { hoverTiming } from './hover-timing.mjs';
+
 const NOTE = 'First **bold** words\n\n| col | other |\n|---|---|\n| 1 | 2 |\n\n- [ ] a to-do\n- item two';
 
 export async function notePreviewChecks({ part, open, ok, same }) {
@@ -30,9 +32,10 @@ export async function notePreviewChecks({ part, open, ok, same }) {
 
     // Resting on the Node for half a second opens the window; before that nothing shows.
     const a1 = await at('A1', 'left');
-    await moveTo(a1); await wait(400);
-    ok((await preview()) === null, 'no window before the mouse has rested 0.5 s');
-    await wait(200);
+    // (the delays are read from the page's clock: a slow machine cannot run past a fixed wait; see hover-timing.mjs)
+    const timing = hoverTiming(page, wait, '.fn-preview');
+    const opened = await timing.opens(() => moveTo(a1));
+    ok(opened !== null && opened >= 500, `no window before the mouse has rested 0.5 s (it opened after ${opened} ms)`);
     const w1 = await preview();
     ok(w1 !== null && w1.id !== '', 'resting on the Node opens the window');
     same([w1.title, w1.tables, w1.strong, w1.boxes], ['A1', 1, 1, 1], 'it shows the title, the formatted text, the table and the to-do box');
@@ -46,16 +49,14 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     // The mouse can cross to the window and stay; leaving both closes it after 0.3 s.
     await moveTo({ x: w1.x + 20, y: w1.y + 20 }); await wait(600);
     ok((await preview()) !== null, 'the window stays while the mouse is in it');
-    await moveTo({ x: 5, y: 700 }); await wait(200);
-    ok((await preview()) !== null, 'it closes only after 0.3 s away');
-    await wait(200);
+    const closed = await timing.closes(() => moveTo({ x: 5, y: 700 }));
+    ok(closed !== null && closed >= 300, `it closes only after 0.3 s away (${closed} ms)`);
     ok((await preview()) === null, 'it closes when the mouse has left the Node and the window');
 
     // On the icon it opens after 0.2 s.
     const icon = await m(() => map.noteMark('A1'));
-    await moveTo({ x: icon.x + icon.w / 2, y: icon.y + icon.h / 2 }); await wait(150);
-    ok((await preview()) === null, 'icon: not yet at 0.15 s');
-    await wait(100);
+    const iconOpened = await timing.opens(() => moveTo({ x: icon.x + icon.w / 2, y: icon.y + icon.h / 2 }));
+    ok(iconOpened !== null && iconOpened >= 200, `icon: not before 0.2 s (it opened after ${iconOpened} ms)`);
     ok((await preview()) !== null, 'resting on the icon opens it after 0.2 s');
 
     // The window is the same size at any zoom (screen pixels); the map zooming closes it.

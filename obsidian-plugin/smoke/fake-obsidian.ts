@@ -61,6 +61,7 @@ export class MenuItem {
   click: (() => unknown) | null = null;
   setTitle(t: string): this { this.title = t; return this; }
   setIcon(i: string): this { this.icon = i; return this; }
+  setSection(_s: string): this { return this; }
   setChecked(c: boolean): this { this.checked = c; return this; }
   setDisabled(d: boolean): this { this.disabled = d; return this; }
   onClick(f: () => unknown): this { this.click = f; return this; }
@@ -158,6 +159,9 @@ export class Vault {
 export class WorkspaceLeaf {
   /** Opens a file in this tab (the harness decides what that does). */
   openFile: (file: TFile, state?: { eState?: unknown }) => Promise<void> = async () => {};
+  /** How many times a tab's header was asked to read its name again (all the views of the page share this one leaf). */
+  headerUpdates = 0;
+  updateHeader(): void { this.headerUpdates++; }
   app: { vault: Vault; scope: Scope; metadataCache: unknown; fileManager: unknown };
   constructor() {
     const vault = new Vault();
@@ -207,6 +211,10 @@ export class FileView {
     this.containerEl = document.createElement('div');
     this.contentEl = this.containerEl.appendChild(document.createElement('div'));
   }
+  /** Obsidian's: what a tab keeps of itself in the layout (the file); a view adds its own keys. */
+  getState(): Record<string, unknown> { return { file: this.file?.path }; }
+  async setState(_state: unknown, _result: unknown): Promise<void> {}
+  onPaneMenu(menu: Menu, _source: string): void { menu.addItem((i) => i.setTitle('Close').setIcon('x')); }
   registerDomEvent(el: EventTarget, type: string, f: (e: never) => unknown, opts?: AddEventListenerOptions): void {
     el.addEventListener(type, f as EventListener, opts);
     this.cleanups.push(() => el.removeEventListener(type, f as EventListener, opts));
