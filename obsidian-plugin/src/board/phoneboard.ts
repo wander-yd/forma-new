@@ -10,6 +10,9 @@ import { type Display } from './display';
 import { isLeafTask, rolledStatus } from './model';
 import { objectBoard } from './projection';
 import { DIRECT_COLOUR, LANE_COLOURS } from './inplace';
+import { childPicture } from '../attach/free';
+import { baseName } from '../attach/embed';
+import type { Pictures } from '../note/html';
 import { type PhoneState, boardTag, groupTitle, phoneSections } from './phonelist';
 
 /** What a phone's board keeps for this session only: the lanes folded and the sections whose Done is open. */
@@ -23,6 +26,8 @@ export interface PhoneBoardHooks {
   card(el: HTMLElement, t: RawTopic): void;
   /** Something the person opened or folded changed: draw the board again. */
   redraw(): void;
+  /** Where a picture card's file is loaded from (F3b). */
+  pictures?: Pictures;
 }
 
 /** The width of a board on a phone, in map px: a phone's width at 100%, so one card is one row. */
@@ -75,9 +80,12 @@ export function buildPhoneBoard(doc: Document, scope: RawTopic, state: PhonePref
       for (const card of g.cards) {
         const t = card.topic;
         // A card with tasks of its own takes its status from them: there is nothing to tick on it.
+        // A Node that is only a picture is a picture card: a small picture and its file's name, no tick (F3b).
+        const picture = childPicture(t);
         const row = drawPhoneRow(root, {
-          id: t.id, attr: 'data-task', status: rolledStatus(t), title: plainTitle(t.title ?? '') || 'Untitled',
-          tag: boardTag(t, display.hidden, card.parent), tick: isLeafTask(t), colour: s.area ? colour : DIRECT_COLOUR,
+          id: t.id, attr: 'data-task', status: rolledStatus(t), title: picture ? baseName(picture.target) : plainTitle(t.title ?? '') || 'Untitled',
+          tag: picture ? null : boardTag(t, display.hidden, card.parent), tick: !picture && isLeafTask(t), colour: s.area ? colour : DIRECT_COLOUR,
+          ...(picture ? { picture: { url: hooks.pictures?.url(picture.target) ?? null, target: picture.target } } : {}),
         });
         hooks.card(row, t);
       }

@@ -195,6 +195,7 @@ export class XmindView extends FileView {
 
   private readonly localBoards = new LocalBoards(this.host, {
     container: this.contentEl, pictures: this.pictures,
+    show: (src, alt) => this.viewer.open(src, alt),
     desktop: !Platform.isMobile,
     corner: id => { const b = this.boxes.find(x => x.id === id); return b ? { x: b.x, y: b.y } : null; },
     pin: (id, x, y) => this.pinCorner(id, x, y),

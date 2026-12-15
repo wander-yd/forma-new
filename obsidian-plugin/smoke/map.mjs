@@ -2128,7 +2128,7 @@ await part('sprint pin (desktop)', async () => {
 await localBoardChecks({ part, open, same, ok });
 await localCardChecks({ part, open, same, ok });
 await sprintBoxChecks({ part, open, same, ok });
-await phoneBoardChecks({ part, open, same, ok });
+await phoneBoardChecks({ part, open, same, ok, makePng });
 await hostChecks({ part, open, same, ok });
 await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
