@@ -71,8 +71,9 @@ export function moveObjectCard(
 /**
  * A subtask dragged out of its card and let go in a cell (Subtasks Inside, B1): it leaves its parent and goes, with its
  * own tasks, under row [rowId]'s Node, in column [status] before card [beforeId] (null: at the end), and takes that
- * column's status (a subtask with tasks of its own gets it as its manual status). Only a subtask the board draws inside
- * one of its cards; a card of a row is moved by moveObjectCard. Under the board's own Node a subtask with tasks would be
+ * column's status (a subtask with tasks of its own gets it as its manual status). Only a subtask under one of the board's
+ * cards (the caller carries only what it draws there); a card of a row is moved by moveObjectCard. The card it leaves
+ * keeps the column it showed (ViewHost.change settles that). Under the board's own Node a subtask with tasks would be
  * a lane, so it stays out of Direct tasks while lanes are shown. The caller wraps it in one change.
  */
 export function subtaskToCard(

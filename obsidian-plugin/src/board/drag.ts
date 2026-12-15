@@ -19,8 +19,11 @@ export interface DragMarks {
   ordered?: boolean;
   /** Scroll the pane while the pointer is near its edge. */
   edgeScroll: boolean;
-  /** The cell a drop over [hit] goes to, or null when [source] cannot go there. Every cell is open by default. */
-  cell?(source: HTMLElement, hit: HTMLElement): HTMLElement | null;
+  /**
+   * The cell a drop over [hit] goes to, or null when [source] cannot go there. Every cell is open by default. [at] is
+   * the element right under the pointer, inside [hit].
+   */
+  cell?(source: HTMLElement, hit: HTMLElement, at: Element): HTMLElement | null;
   /** A drag ended, dropped or not. The click that follows belongs to it. */
   ended?(): void;
   /**
@@ -170,7 +173,7 @@ export class BoardDrag {
     const under = header
       ? source.closest('[data-' + row + ']')?.querySelector<HTMLElement>('[data-column="' + header + '"]')
       : hit.closest<HTMLElement>('[data-column]');
-    const cell = under && this.marks.cell ? this.marks.cell(source, under) : under;
+    const cell = under && this.marks.cell ? this.marks.cell(source, under, hit) : under;
     if (!cell) return null;
     // Over a column title the card goes first in that column.
     const before = markCell(cell, header ? -Infinity : y, this.marks, this.idOf(source));
