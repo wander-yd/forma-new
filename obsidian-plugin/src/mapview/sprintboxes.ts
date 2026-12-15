@@ -24,6 +24,8 @@ import { PHONE_WIDTH, groupTitle, phoneGroups, tickedStatus } from '../sprint/ph
 import { takesStatus } from '../viewmenu';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import type { SpaceObject } from '../space/objects/object';
+import type { MenuEntry } from '../viewhost';
+import { sprintCardMenu } from '../sprint/menu';
 
 export interface SprintBoxEffects {
   container: HTMLElement;
@@ -43,6 +45,8 @@ export interface SprintBoxEffects {
   copy(text: string): void;
   /** A phone tapped the text of card [id]: its note opens as a page, else the Node is selected. */
   openCard(id: string): void;
+  /** The menu of Sprint box [b] itself (mapview/menus.ts topicMenu for a Sprint box: End Sprint…, Delete). */
+  boxMenu(b: Box): MenuEntry[];
 }
 
 /** A box's position is its top-left corner: it grows down and right and never moves by itself. */
@@ -150,6 +154,29 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /** The box that shows Node [id] as a card, or null. */
+  /**
+   * A desktop right-click on a Sprint box (N7). On a card: Status, Priority, Remove from Sprint and Open in map, acting on
+   * the selected cards of this box only. Elsewhere on the box: the box's own menu (End Sprint…, Delete), on the box alone.
+   */
+  menuAt(b: Box | null, x: number, y: number): MenuEntry[] | null {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!b || !root || !this.has(b.id)) return null;
+    this.host.finishEditing?.(true);
+    const at = this.cardAt(x, y);
+    if (at) {
+      if (!this.host.selectedIds.includes(at.card)) this.host.selected = at.card;
+      this.host.selectedIds = this.host.selectedIds.filter((id) => this.boxOfCard(id) === at.box);
+      return sprintCardMenu(root, this.host.selectedIds);
+    }
+    this.host.selected = b.id;
+    return this.fx.boxMenu(b);
+  }
+
+  /** One box per Sprint: a box is never cut, copied, duplicated or pasted into, nor moved by a Node's menu. */
+  staysOut(id: string): boolean {
+    return this.has(id);
+  }
+
   boxOfCard(id: string): string | null {
     return this.cards.get(id) ?? null;
   }

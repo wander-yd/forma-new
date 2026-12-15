@@ -15,6 +15,9 @@ import type { Pictures } from '../note/html';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, openBoard, setDisplay } from '../board/display';
 import { type Status, canBeBoard, isLane, isLeafTask, setManual, setStatus, statusOf, today } from '../board/model';
 import { pinMap } from '../sprint/model';
+import type { MenuEntry } from '../viewhost';
+import type { ObjectKey } from '../space/objects/object';
+import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
 import { DIRECT, addObjectCard, canDropIntoBoard, canDropPicturesOnCard, dragOutCard, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, reorderLane } from '../board/objectcards';
 import { childPicture } from '../attach/free';
@@ -55,6 +58,8 @@ export interface LocalBoardEffects extends Pick<NoteEditorHost, 'openLink' | 'pa
    * true; with [drop] the card is pinned there now (one undo step). The Sprint boxes live in their own module.
    */
   sprint(id: string, x: number, y: number, drop: boolean): boolean;
+  /** The menu of the cards [ids] (mapview/menus.ts cardMenu, with the Sprints this file can add them to). */
+  cardMenu(ids: string[]): MenuEntry[];
 }
 
 /**
@@ -151,6 +156,29 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   /** Arrow keys walk the map: a step into a board stops at the board itself. */
   owners(ids: string[]): string[] {
     return [...new Set(ids.map(id => this.shown.get(id) ?? id))];
+  }
+
+  /**
+   * A desktop right-click on a card or a lane title of a board (N7): it becomes the selection, unless it is in it already,
+   * and the card's or lane's menu acts on the selection. A Sprint box is not a board (it has its own menu).
+   */
+  menuAt(b: Box | null, x: number, y: number): MenuEntry[] | null {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!b?.panel || !root || isSprintBox(findTopic(root, b.id))) return null;
+    const card = this.cardAt(x, y);
+    const lane = card ? null : this.laneAt(x, y);
+    const at = card ?? lane;
+    if (!at) return null;
+    this.host.finishEditing?.(true);
+    if (!this.host.selectedIds.includes(at)) this.host.selected = at;
+    return card ? this.fx.cardMenu(this.host.selectedIds) : laneMenu(root, this.host.selectedIds);
+  }
+
+  /** A card takes the Board's keys: Enter, Space and F2 edit it; Tab, / and the arrows mean nothing inside a board. */
+  keyOn(id: string, key: string): ObjectKey | undefined {
+    if (!this.shows(id)) return undefined;
+    if (['Enter', ' ', 'F2'].includes(key)) return 'edit';
+    return key === 'Tab' || key === '/' || key.startsWith('Arrow') ? 'stop' : 'pass';
   }
 
   /** The card or subtask drawn at a point of the page. */

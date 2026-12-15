@@ -20,8 +20,9 @@ import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } fro
 import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
-import { copyLineLinkItem, drawMenu, laneMenu } from './viewmenu';
-import { blankMenu, cardMenu, moreMenu, pictureMenu, pictureMoreMenu, topicMenu } from './mapview/menus';
+import { copyLineLinkItem, drawMenu } from './viewmenu';
+import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
+import { pictureMoreMenu } from './space/objects/filemenu';
 import { Toolbar } from './mapview/toolbar';
 import { NotePage } from './mapview/notepage';
 import { clipToTop, readingOrder, toggleTask } from './note/page';
@@ -67,7 +68,6 @@ import { isMasterMap, masterMapPath } from './sprint/master';
 import { MAX_OPEN, Sprint, nextSprintName, openSprints, weekOf } from './sprint/model';
 import { boxOfSprint, sprintsWithoutBox } from './sprint/box';
 import { phonePan } from './sprint/phonelist';
-import { sprintCardMenu } from './sprint/menu';
 
 export const VIEW_TYPE = 'xmind-trial-view';
 
@@ -234,6 +234,7 @@ export class XmindView extends FileView {
     // A board card let go on a Sprint box is pinned there (Sprint module M4).
     sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),
     openCard: id => this.openBoardCard(id),
+    cardMenu: ids => cardMenu(this.host.doc!.sheets[0].rootTopic, ids, this.sprintsForMenu()),
   });
 
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
@@ -256,6 +257,7 @@ export class XmindView extends FileView {
       } else { this.host.finishEditing?.(true); this.host.selected = id; this.render(); }
     },
     copy: text => { void navigator.clipboard.writeText(text).then(() => new Notice('Forma: copied.'), () => new Notice('Forma: could not copy.')); },
+    boxMenu: b => topicMenu(this.host.doc!.sheets[0].rootTopic, this.boxes, this.host.selectedIds, b, this.sprintsForMenu(), true),
   });
 
   /** A picture shown full screen (a free picture opened, ui/pictureview.ts). */
@@ -293,7 +295,8 @@ export class XmindView extends FileView {
 
   /**
    * Every kind of space object, registered once (space/objects/): the drawing, the pointers and the Node drag ask these,
-   * never which kind a Node is. The view still keeps the boards and Sprint boxes above for their own commands and menus.
+   * never which kind a Node is; so do the view's right-click menu, its clipboard keys and its arrow keys (N7). The view
+   * still keeps the boards and Sprint boxes above for their own commands (Turn into Kanban, Show Sprint, End Sprint).
    */
   private readonly objects = new SpaceObjects([
     this.localBoards,
@@ -459,10 +462,12 @@ export class XmindView extends FileView {
     for (const [key, run] of topicKeys) {
       this.scope.register(['Mod'], key, () => {
         if (this.host.finishEditing || !this.host.doc || typingIn(this.contentEl.ownerDocument.activeElement)) return true;
-        // A Sprint box is not copied, cut, duplicated or pasted into (one box per Sprint): the rest of the selection is.
-        if (['C', 'X', 'D', 'V'].includes(key) && this.host.selectedIds.some((id) => this.sprintBoxes.has(id))) {
-          this.host.selectedIds = this.host.selectedIds.filter((id) => !this.sprintBoxes.has(id));
-          if (key !== 'V' && this.host.selectedIds.length === 0) { this.render(); return false; }
+        // An object that stays out (a Sprint box: one box per Sprint) is not copied, cut, duplicated or pasted into: the
+        // rest of the selection is.
+        const kept = this.objects.leaveOut(this.host.selectedIds);
+        if (['C', 'X', 'D', 'V'].includes(key) && kept.length < this.host.selectedIds.length) {
+          this.host.selectedIds = kept;
+          if (key !== 'V' && kept.length === 0) { this.render(); return false; }
         }
         run();
         return false;
@@ -1024,45 +1029,17 @@ export class XmindView extends FileView {
     const root = this.host.doc.sheets[0].rootTopic;
     const p = this.gestures.local(e);
     const box = this.gestures.hit(p);
-    // A captured pointer reports the view as its target: look under the pointer instead.
-    const sprintBox = box && this.sprintBoxes.has(box.id) ? box.id : null;
-    const sprintCard = sprintBox ? this.sprintBoxes.cardAt(e.clientX, e.clientY) : null;
-    const card = box?.panel && !sprintBox ? this.localBoards.cardAt(e.clientX, e.clientY) : null;
-    const lane = box?.panel && !card && !sprintBox ? this.localBoards.laneAt(e.clientX, e.clientY) : null;
+    // An object's own menu first (a board's card or lane, a Sprint box or its card, a free picture). A captured pointer
+    // reports the view as its target, so the objects look under the pointer.
+    const own = this.objects.menuAt(box, e.clientX, e.clientY);
     let entries: MenuEntry[];
-    if (sprintCard) {
-      // Status, Priority, Remove from Sprint and Open in map act on the selected cards of this box only.
-      this.host.finishEditing?.(true);
-      if (!this.host.selectedIds.includes(sprintCard.card)) this.host.selected = sprintCard.card;
-      this.host.selectedIds = this.host.selectedIds.filter((id) => this.sprintBoxes.boxOfCard(id) === sprintCard.box);
+    if (own) {
       this.render();
-      entries = sprintCardMenu(root, this.host.selectedIds);
-    } else if (lane) {
-      this.host.finishEditing?.(true);
-      if (!this.host.selectedIds.includes(lane)) this.host.selected = lane;
-      this.render();
-      entries = laneMenu(root, this.host.selectedIds);
-    } else if (card) {
-      this.host.finishEditing?.(true);
-      if (!this.host.selectedIds.includes(card)) this.host.selected = card;
-      this.render();
-      entries = cardMenu(root, this.host.selectedIds, this.sprintsForMenu());
-    } else if (sprintBox) {
-      // The box's own menu (End Sprint…, Delete) acts on the box alone.
-      this.host.finishEditing?.(true);
-      this.host.selected = sprintBox;
-      this.render();
-      entries = topicMenu(root, this.boxes, this.host.selectedIds, box!, this.sprintsForMenu(), true);
-    } else if (box && this.freeFiles.has(box.id)) {
-      // A free picture: a menu of its own (no status, priority, Sprint or board).
-      this.host.finishEditing?.(true);
-      if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
-      this.render();
-      entries = pictureMenu(this.host.selectedIds, box.id, this.freeFiles.resizable(box.id), goesInNote(findTopic(root, box.id), detachedOf(root).some((x) => x.id === box.id)));
+      entries = own;
     } else if (box) {
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
-      // A Sprint box is not cut, copied, duplicated or moved by a Node's menu: the menu acts on the Nodes.
-      this.host.selectedIds = this.host.selectedIds.filter((id) => !this.sprintBoxes.has(id));
+      // An object that stays out (a Sprint box) is not cut, copied, duplicated or moved by a Node's menu: it acts on the Nodes.
+      this.host.selectedIds = this.objects.leaveOut(this.host.selectedIds);
       this.render();
       const line = box.noteLines ? this.lineAtPoint(box, this.viewport.toWorld(p).y) : null;
       entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintsForMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line));
@@ -1147,7 +1124,8 @@ export class XmindView extends FileView {
 
   private toggleFoldSelected(): void {
     const ids = this.host.selectedIds;
-    if (ids.length === 0 || this.boxes.some(b => b.panel && ids.includes(b.id)) || ids.some(id => this.localBoards.shows(id))) return;
+    // A box drawn as an object, or a Node drawn inside one (a board's card: shown by its board), does not fold.
+    if (ids.length === 0 || this.boxes.some(b => b.panel && ids.includes(b.id)) || ids.some(id => this.objects.owners([id])[0] !== id)) return;
     const id = this.host.selected!;
     // Several selected: all fold if the active one would fold, else all unfold.
     this.host.change(() => {
@@ -1502,11 +1480,11 @@ export class XmindView extends FileView {
     } else if (!this.host.selected) {
       // Like the Flutter app: an arrow with nothing selected picks the root.
       if (k.startsWith('Arrow')) run = () => { this.host.selected = root.id; this.render(); this.revealSoon('navigate'); };
-    } else if (this.localBoards.shows(this.host.selected) && !['Delete', 'Backspace'].includes(k)) {
-      // A card takes the file Board's keys. Map structure keys and arrows have no meaning inside a board.
-      if (['Enter', ' ', 'F2'].includes(k)) run = () => this.host.send({ do: 'edit' });
-      else if (k !== 'Tab' && k !== '/' && !k.startsWith('Arrow')) return;
-      else run = () => {};
+    } else if (!['Delete', 'Backspace'].includes(k) && this.objects.keyOn(this.host.selected, k) !== undefined) {
+      // A Node drawn inside an object (a board's card) takes the object's keys: map structure keys mean nothing there.
+      const does = this.objects.keyOn(this.host.selected, k);
+      if (does === 'pass') return;
+      run = does === 'edit' ? () => this.host.send({ do: 'edit' }) : () => {};
     } else if (['Tab', 'Enter', ' ', 'F2', '/'].includes(k) && this.boxes.some(b => b.id === this.host.selected && b.panel)) {
       e.preventDefault();
       e.stopPropagation();
@@ -1521,8 +1499,8 @@ export class XmindView extends FileView {
     } else if (k.startsWith('Arrow')) {
       const dir = k.slice(5).toLowerCase() as Direction;
       run = e.shiftKey
-        ? () => { this.host.selectedIds = this.localBoards.owners(extend(root, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)); this.render(); this.revealSoon('navigate'); }
-        : () => { this.host.selectedIds = this.localBoards.owners([navigate(root, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)]); this.render(); this.revealSoon('navigate'); };
+        ? () => { this.host.selectedIds = this.objects.owners(extend(root, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)); this.render(); this.revealSoon('navigate'); }
+        : () => { this.host.selectedIds = this.objects.owners([navigate(root, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)]); this.render(); this.revealSoon('navigate'); };
     }
     if (!run) return;
     e.preventDefault();

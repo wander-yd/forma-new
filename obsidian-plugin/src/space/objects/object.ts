@@ -9,6 +9,10 @@
 
 import type { RawTopic } from '../../xmind';
 import type { Box, BranchPanels } from '../../layout';
+import type { MenuEntry } from '../../viewhost';
+
+/** What a key pressed while a Node drawn inside an object is selected does (see [SpaceObject.keyOn]). */
+export type ObjectKey = 'edit' | 'stop' | 'pass';
 
 /**
  * K2, where an object sits.
@@ -72,6 +76,23 @@ export interface SpaceObject<Drop extends object = object> {
   reveal?(root: RawTopic, id: string): boolean;
   /** Opens the editor over Node [id] when this kind draws it inside (a card). False when it does not. */
   edit?(id: string): boolean;
+
+  // Menus and keys (N7): what the view used to decide by asking which kind a Node is.
+  /**
+   * A desktop right-click at window point (x, y) on box [b] (null: on blank space): the object's own menu there, or
+   * null when it has none (the map's menu then shows). It first makes the selection the menu acts on; the view draws.
+   */
+  menuAt?(b: Box | null, x: number, y: number): MenuEntry[] | null;
+  /** Is Node [id] left out when Nodes are cut, copied, duplicated, pasted into or moved by a Node's menu (a Sprint box)? */
+  staysOut?(id: string): boolean;
+  /**
+   * A key [key] pressed (no Ctrl) while Node [id] is selected, when this kind draws [id] inside (a card): 'edit' opens
+   * its editor, 'stop' uses the key up and does nothing, 'pass' leaves it to the page; undefined: not this kind's.
+   * Delete and Backspace are never asked (they delete, as on the map).
+   */
+  keyOn?(id: string, key: string): ObjectKey | undefined;
+  /** Arrow navigation landed on [ids]: each one drawn inside this kind becomes what shows it (a card's board). */
+  owners?(ids: string[]): string[];
 
   // K3: Nodes dragged onto the object. While the drag runs, [dropAt] says what the Nodes would land in at window point
   // (x, y) (null: over the object, but nothing takes them there; undefined: not over the object) and marks it; [endDrop]

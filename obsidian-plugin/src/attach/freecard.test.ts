@@ -9,7 +9,7 @@ import { type RawSheet, type RawTopic, detachedOf } from '../xmind';
 import { canBeBoard } from '../board/model';
 import { takesPriority, canMarkReference, takesStatus } from '../viewmenu';
 import { canPin } from '../sprint/model';
-import { pictureMenu, pictureMoreMenu } from '../mapview/menus';
+import { pictureMenu, pictureMoreMenu } from '../space/objects/filemenu';
 import {
   CARD_SIZE, MAX_PICTURE_WIDTH, MIN_CARD_WIDTH, addPictures, canResize, defaultFileRect, fileBox, fileLine, freeFile, freePicture, hasResetSize, pictureLine, resizeRect, splitFree,
 } from './free';
