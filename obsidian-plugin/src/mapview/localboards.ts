@@ -17,7 +17,7 @@ import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
-import { DIRECT, addObjectCard, addSubtask, canDropIntoBoard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
+import { DIRECT, addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
 import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
@@ -69,7 +69,11 @@ export interface LocalBoardEffects extends CardEditorEffects {
  * A board cell that map Nodes dragged in would land in: the board's Node, the row, the column and the card after. A free
  * picture over the middle of a card goes into that card instead ([onto], F3b).
  */
-export interface BoardDrop { scope: string; row: string; status: Status; before: string | null; onto?: string }
+export interface BoardDrop {
+  scope: string; row: string; status: Status; before: string | null; onto?: string;
+  /** Let go on the lane column: each Node is a new lane, before lane [before] (null: after the last). */
+  lane?: true;
+}
 
 /**
  * Where a card being written sits: over an existing card, or below the last card of a cell. [parent]: a subtask being
@@ -868,6 +872,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // Over the faded original of a board that is itself being dragged: the map's own rules.
     if (root && ids.some(id => { const d = findTopic(root, id); return !!d && !!findTopic(d, scope); })) return undefined;
     const t = root ? findTopic(root, scope) : null;
+    const lane = this.laneDropAt(ids, hit, scope, y);
+    if (lane !== undefined) return lane;
     const cell = hit.closest<HTMLElement>('[data-column]');
     const row = cell?.closest<HTMLElement>('[data-row]')?.dataset.row;
     if (!root || !t || !cell || row === undefined || !this.active.has(scope) || scopeOf(cell) !== scope) return null;
@@ -880,6 +886,37 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!fits) return null;
     const before = markCell(cell, y, MARKS);
     return { scope, row, status: cell.dataset.column as Status, before };
+  }
+
+  /**
+   * Map Nodes over the lane column of board [scope] (a board dragged back, most often; owner's answer 2026-12-15): the
+   * new lane's place, marked as a lane drag marks it, above the lane under the pointer or below it in its lower half (on
+   * Direct tasks: after the last lane). Null where they cannot be lanes; undefined off the lane column.
+   */
+  private laneDropAt(ids: string[], hit: Element, scope: string, y: number): BoardDrop | null | undefined {
+    const laneEl = hit.closest<HTMLElement>('.fk-lane');
+    const rowEl = laneEl?.closest<HTMLElement>('[data-row]');
+    const id = rowEl?.dataset.row;
+    if (!laneEl || !rowEl || id === undefined || scopeOf(rowEl) !== scope) return undefined;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, scope) : null;
+    if (!root || !t || !this.active.has(scope)) return null;
+    const r = laneEl.getBoundingClientRect();
+    const after = id === DIRECT || y > r.top + r.height / 2;
+    let before: string | null = id === DIRECT ? null : id;
+    if (id !== DIRECT && after) {
+      const rows = Array.from(rowEl.parentElement?.querySelectorAll<HTMLElement>(':scope > [data-row]') ?? []);
+      const next = rows[rows.indexOf(rowEl) + 1]?.dataset.row;
+      before = next === undefined || next === DIRECT ? null : next;
+    }
+    const key = ids.join(',') + '|' + scope + '|lane|' + before;
+    const fits = this.dropFits.get(key) ?? canDropAsLanes(root, scope, displayOf(t).grouping, ids, before);
+    this.dropFits.set(key, fits);
+    if (!fits) return null;
+    rowEl.classList.add('fk-lane-target');
+    // Direct tasks are drawn last: the line above them is after the last lane.
+    rowEl.dataset.after = String(id !== DIRECT && after);
+    return { scope, row: '', status: 'backlog', before, lane: true };
   }
 
   /**
@@ -940,6 +977,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   /** The marks dropAt left, gone. */
   clearDropMarks(): void {
     clearCells(this.fx.container, MARKS.prefix, '[data-local-board]');
+    this.fx.container.querySelectorAll<HTMLElement>('[data-local-board] .fk-lane-target').forEach(x => { x.classList.remove('fk-lane-target'); delete x.dataset.after; });
   }
 
   /**
@@ -956,7 +994,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     let moved = false;
     // The dropped Nodes stay selected, as after a map drop (the map drag selected them).
     this.host.change(() => {
-      const next = dropNodesIntoBoard(this.host.doc!.sheets[0], to.scope, display.grouping, ids, to.row, to.status, to.before, display.subtasks);
+      const next = to.lane ? dropAsLanes(root, to.scope, display.grouping, ids, to.before)
+        : dropNodesIntoBoard(this.host.doc!.sheets[0], to.scope, display.grouping, ids, to.row, to.status, to.before, display.subtasks);
       moved = next !== null;
       return next;
     }, false, true);
