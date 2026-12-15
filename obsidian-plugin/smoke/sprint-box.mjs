@@ -824,6 +824,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
   await part('phone sprint box subtasks', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2800);
+    await page.context().newCDPSession(page); // real Chromium touch, like the phone part above: WebKit skips this part
     const tap = async (loc) => { const b = await loc.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await settle(page); };
     const box = () => page.locator('.fsb');
     const status = async (id) => (await m(async () => JSON.parse(await map.saved())[0].rootTopic))
