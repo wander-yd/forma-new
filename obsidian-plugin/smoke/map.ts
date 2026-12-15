@@ -2,7 +2,7 @@
 // module swapped for smoke/fake-obsidian.ts (menus are recorded, files kept in memory) and an in-memory
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
-import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, modals, notices, openModals } from './fake-obsidian';
+import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, notices, openModals } from './fake-obsidian';
 import type { ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { CapturePanel } from '../src/obsidian/capturepanel';
@@ -13,6 +13,16 @@ import { incomingFiles, linesFor } from '../src/attach/lines';
 import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
 import { setMasterMap } from '../src/sprint/master';
+
+/** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
+function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
+  const d = openModals[openModals.length - 1];
+  const input = d?.contentEl.querySelector('input');
+  if (!d || !input) return null;
+  input.value = query;
+  input.dispatchEvent(new Event('input'));
+  return { input, rows: [...(input.nextElementSibling?.children ?? [])] as HTMLElement[] };
+}
 import type { Viewport } from '../src/space/viewport';
 
 installDomHelpers();
@@ -290,21 +300,16 @@ const map = {
     const t = find(root());
     return t ? noteOf(t) : null;
   },
-  /** The open search box: its placeholder and what it lists for [query], as each row reads. Null when none is open. */
+  /** The open search box (a dialog with a text field): its placeholder and what it lists for [query], as each row reads. Null when none is open. */
   suggest(query: string): { placeholder: string; rows: string[] } | null {
-    const md = modals[modals.length - 1];
-    if (!md || !md.isOpen) return null;
-    return {
-      placeholder: md.placeholder,
-      rows: md.getSuggestions(query).map((x) => { const el = document.createElement('div'); md.renderSuggestion(x, el); return el.textContent ?? ''; }),
-    };
+    const box = searchBox(query);
+    return box && { placeholder: box.input.placeholder, rows: box.rows.map((r) => r.textContent ?? '') };
   },
   /** Picks row [i] of what the open search box lists for [query], as a tap does; then it closes. */
   choose(query: string, i: number): void {
-    const md = modals[modals.length - 1];
-    if (!md || !md.isOpen) throw new Error('no search box is open');
-    md.onChooseSuggestion(md.getSuggestions(query)[i], new MouseEvent('click'));
-    md.close();
+    const box = searchBox(query);
+    if (!box) throw new Error('no search box is open');
+    box.rows[i].click();
   },
   /** Screen centre of the selected note's round width handle (phones), or null when none is drawn. */
   handle(): { x: number; y: number } | null {
