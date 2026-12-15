@@ -38,9 +38,19 @@ export function conflictOfCopy(folder: string, path: string): string | null {
   return path.startsWith(`${folder}/`) ? syncOriginal(path) : null;
 }
 
-/** A line of words that Obsidian cannot read as a tag or a link: "#word" and "[" are written with a backslash. */
+/**
+ * A line of words that Obsidian cannot read as a tag, a link, a code block, a comment or a formula: a #word (after a space
+ * or a mark), "[", a backtick, %% and $$ are written with a backslash, so one odd line cannot change how the lines
+ * below it are read. Searching for the same words still finds them.
+ */
 function safe(line: string): string {
-  return line.replace(/(^|\s)#(?=[^\s#])/g, '$1\\#').replace(/\[/g, '\\[').replace(/\s+$/, '');
+  return line
+    .replace(/(^|[^\p{L}\p{N}_#])#(?=[^\s#])/gu, '$1\\#')
+    .replace(/[[`]/g, '\\$&')
+    .replace(/%%/g, '\\%%')
+    .replace(/\$\$/g, '\\$$$$')
+    .replace(/^(\s*)~~~/, '$1\\~~~')
+    .replace(/\s+$/, '');
 }
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(FORMA, '');

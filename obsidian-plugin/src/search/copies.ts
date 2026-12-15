@@ -47,25 +47,42 @@ export class SearchCopies {
     if (!this.ready || !this.host.enabled()) return;
     const copy = conflictOfCopy(this.folder, path);
     if (copy !== null) {
-      // Syncthing kept two versions of a copy: it is made again from the file and the conflict copy goes.
+      // Syncthing kept two versions of a copy: it is made again from the file, and the conflict copy goes once the copy is there.
       const source = sourceOfCopy(this.folder, copy);
-      this.queue.add(async () => { if (source !== null) await this.write(source); await this.host.files.trash(path); });
+      this.queue.add(async () => {
+        if (source !== null) await this.write(source, false);
+        if (await this.host.files.exists(copy)) await this.host.files.trash(path);
+      });
       return;
     }
     if (hasCopy(this.folder, path)) this.soon(path);
   }
 
-  /** The vault says [from] is [to] now (a file, or a folder holding Forma files: each of those is told on its own, and a rebuild clears what is left). */
-  renamed(from: string, to: string): void {
+  /**
+   * The vault says [from] is [to] now. A Forma file moves its copy. A folder: Obsidian tells each file inside it as well, but
+   * a sweep (the copies that are out of date or have no file, as at start-up) makes sure, a few seconds later.
+   */
+  renamed(from: string, to: string, folder = false): void {
     if (!this.ready || !this.host.enabled()) return;
     if (hasCopy(this.folder, from)) this.queue.add(() => this.remove(from));
     if (hasCopy(this.folder, to)) this.soon(to);
+    if (folder && !inFolder(this.folder, from) && !inFolder(this.folder, to)) this.sweepSoon();
   }
 
-  /** The vault says [path] is gone. */
-  deleted(path: string): void {
+  /** The vault says [path] is gone ([folder]: a folder, which may have held Forma files). */
+  deleted(path: string, folder = false): void {
     if (!this.ready || !this.host.enabled()) return;
     if (hasCopy(this.folder, path)) this.queue.add(() => this.remove(path));
+    if (folder && !inFolder(this.folder, path)) this.sweepSoon();
+  }
+
+  private sweepSoon(): void {
+    if (this.due.has('')) return;
+    this.due.add('');
+    this.host.later(() => {
+      this.due.delete('');
+      this.queue.add(async () => { try { await this.sweep(false); } catch (e) { this.host.tell(`Search copy: ${(e as Error).message}`); } });
+    }, COPY_DELAY);
   }
 
   private soon(path: string): void {
@@ -73,27 +90,40 @@ export class SearchCopies {
     this.due.add(path);
     this.host.later(() => {
       this.due.delete(path);
-      this.queue.add(async () => { await this.write(path); });
+      this.queue.add(async () => { await this.write(path, false); });
     }, COPY_DELAY);
   }
 
   /**
    * Every copy made again where it is out of date (all of them with [all]), copies of files that are gone removed. Returns
-   * how many were written and removed. The copy of a file that cannot be read stays as it was.
+   * how many were written and removed. The copy of a file that cannot be read stays as it was. It runs in the same line as
+   * the saves, renames and deletes, so none of them touches a copy while it works.
    */
-  async rebuild(all: boolean): Promise<{ written: number; removed: number }> {
+  rebuild(all: boolean): Promise<{ written: number; removed: number }> {
+    return new Promise((resolve, reject) => {
+      this.queue.add(async () => { try { resolve(await this.sweep(all)); } catch (e) { reject(e); } });
+    });
+  }
+
+  private async sweep(all: boolean): Promise<{ written: number; removed: number }> {
     let written = 0;
     let removed = 0;
-    await this.queue.idle();
     const sources = new Set(this.host.sources().filter((p) => hasCopy(this.folder, p)));
     for (const path of [...sources].sort()) {
-      if (!all && !(await this.stale(path))) continue;
-      if (await this.write(path)) written++;
+      const stale = all || (await this.stale(path));
+      if (!stale) continue;
+      // Catching up (not all): a copy older than its file that says the same is touched, so the next start-up trusts it.
+      if ((await this.write(path, !all)) === 'changed') written++;
     }
     for (const path of this.host.inCopyFolder()) {
-      const source = sourceOfCopy(this.folder, conflictOfCopy(this.folder, path) ?? path);
-      if (source === null || !inFolder(this.folder, path)) continue;
-      if (conflictOfCopy(this.folder, path) !== null || !sources.has(source)) { await this.host.files.trash(path); removed++; }
+      const original = conflictOfCopy(this.folder, path);
+      const source = sourceOfCopy(this.folder, original ?? path);
+      if (source === null) continue;
+      // A conflict copy goes once the copy it belongs to is there; a copy goes when its file is gone.
+      if (original !== null ? sources.has(source) && (await this.host.files.exists(original)) : !sources.has(source)) {
+        await this.host.files.trash(path);
+        removed++;
+      }
     }
     return { written, removed };
   }
@@ -104,20 +134,24 @@ export class SearchCopies {
     return made === null || saved === null || made < saved;
   }
 
-  /** Writes the copy of [source] if its words changed. True when it wrote. A file that cannot be read (or is gone) leaves its copy as it is. */
-  private async write(source: string): Promise<boolean> {
+  /**
+   * Writes the copy of [source] if its words changed ([touch]: also when they did not, to give the copy the time of now).
+   * A file that cannot be read (or is gone) leaves its copy as it is.
+   */
+  private async write(source: string, touch: boolean): Promise<'changed' | 'same' | 'failed'> {
     let text: string;
     try {
       text = copyMarkdown(source, readMap(await this.host.files.readBytes(source)).sheets[0].rootTopic);
     } catch {
-      return false;
+      return 'failed';
     }
     const path = copyPathOf(this.folder, source);
-    if ((await this.host.files.exists(path)) && (await this.host.files.read(path)) === text) return false;
+    const same = (await this.host.files.exists(path)) && (await this.host.files.read(path)) === text;
+    if (same && !touch) return 'same';
     const dir = path.slice(0, path.lastIndexOf('/'));
     if (!(await this.host.files.exists(dir))) await this.host.files.mkdir(dir);
     await this.host.files.write(path, text);
-    return true;
+    return same ? 'same' : 'changed';
   }
 
   private async remove(source: string): Promise<void> {

@@ -153,12 +153,12 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.stores.rename(old, file.path);
-      this.copies.renamed(old, file.path);
+      this.copies.renamed(old, file.path, file instanceof TFolder);
       // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
       const capture = followCapture(this.captureMap, old, file.path);
       if (capture !== this.captureMap) void this.saveCaptureMap(capture);
     }));
-    this.registerEvent(this.app.vault.on('delete', (file) => { this.stores.deleted(file.path); this.copies.deleted(file.path); }));
+    this.registerEvent(this.app.vault.on('delete', (file) => { this.stores.deleted(file.path); this.copies.deleted(file.path, file instanceof TFolder); }));
     // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
     this.registerEvent(this.app.vault.on('modify', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
     this.registerEvent(this.app.vault.on('create', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
@@ -198,7 +198,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // The search copies follow from the moment the vault is known; the ones a sync left out of date while Obsidian was closed are made again then.
     this.app.workspace.onLayoutReady(() => {
       this.copies.start();
-      if (this.searchCopy) void this.copies.rebuild(false).catch(() => {});
+      if (this.searchCopy) void this.copies.rebuild(false).catch((e: Error) => { new Notice(`Forma: could not update the search copies: ${e.message}`, 10000); });
     });
 
     // Quick capture (src/obsidian/capture.ts), Day Planner (docs/architecture.md §10)

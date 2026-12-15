@@ -65,6 +65,17 @@ const tree = (): RawTopic => ({
   assert.equal(copyMarkdown('Plans/Trip.forma', tree()), md, 'the same space always gives the same text');
 }
 
+// One odd line cannot change how the lines below it are read: tags after a mark, code fences, comments, formulas.
+{
+  const md = copyMarkdown('a.forma', node('r', 'R', 'run ``` js\n\n(#todo) and #x\n\n%% hidden %%\n\n$$ x $$\n\nplain', [node('k', 'Next')]));
+  assert.ok(md.includes('run \\`\\`\\` js'), 'backticks are written with backslashes');
+  assert.ok(md.includes('(\\#todo) and \\#x'), 'a tag after a bracket is not a tag');
+  assert.ok(md.includes('\\%%') && md.includes('\\$$'));
+  assert.ok(!/(^|\n)\s*(```|~~~|%%|\$\$)/.test(md), 'no line starts a block that would swallow the lines below');
+  assert.ok(md.includes('[[a.forma#^k|Next]]'), 'the Node after the odd words is still a line of its own');
+  assert.ok(copyMarkdown('a.forma', node('r', 'R', 'issue#12 and C#')).includes('issue#12 and C#'), 'a # inside a word is left as it is');
+}
+
 // A tag is not written twice and a long title is whole (it is what a search looks for).
 {
   const long = 'x'.repeat(100);
@@ -237,6 +248,14 @@ async function run(): Promise<void> {
     files.put('Life.forma', space(node('r', 'Life 2')));
     assert.deepEqual(await copies.rebuild(false), { written: 1, removed: 0 });
     assert.deepEqual(files.writes, ['Forma search copies/Life.md']);
+  // A save that changed no words (a Node moved) leaves its copy older than the file: the catch-up touches it once, not at every start.
+  files.writes.length = 0;
+  files.put('Trip.forma', space(tree()));
+  assert.deepEqual(await copies.rebuild(false), { written: 0, removed: 0 });
+  assert.deepEqual(files.writes, ['Forma search copies/Trip.md'], 'touched');
+  files.writes.length = 0;
+  assert.deepEqual(await copies.rebuild(false), { written: 0, removed: 0 });
+  assert.deepEqual(files.writes, [], 'trusted from then on');
   }
 
   console.log('ok - search copies');
