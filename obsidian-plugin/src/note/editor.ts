@@ -35,6 +35,7 @@ import { writeEmbedLine } from './syntax/embed';
 import { fileKind } from '../attach/embed';
 import type { LinkSource } from './linkindex';
 import { openLinkDialog } from './linkdialog';
+import { NoteTokens, type NoteTokenSurface } from './pm/tokens';
 
 export interface NoteEditorHost {
   /**
@@ -74,6 +75,11 @@ export interface NoteEditorHost {
    * is a full-screen list that fills [linkScreen] instead of a small box at the caret.
    */
   touch?: { linkScreen(): HTMLElement };
+  /**
+   * "@waiting" and "!1" typed in the note (I3): where the list hangs and what the note can take. Not given: nothing is
+   * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
+   */
+  tokens?: NoteTokenSurface;
 }
 
 /** Each list item's marker as shown ("1.", "b)", "•"), a node decoration the item view reads. */
@@ -195,6 +201,8 @@ export class NoteEditor {
   /** A cut is in progress: the text it puts on the clipboard keeps the lines' ids. */
   private cutting = false;
   private readonly onKey: (view: EditorView, e: KeyboardEvent) => boolean;
+  /** The words "@tag" and "!1" typed in the note, when the host takes them. */
+  readonly tokens: NoteTokens | null;
 
   /** [pics]: the pictures the canvas shows, so a picture in the note looks the same while it is edited. */
   constructor(private doc: Document, text: string, private host: NoteEditorHost, pics?: Pictures) {
@@ -225,6 +233,7 @@ export class NoteEditor {
         }
         if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) this.host.moved?.();
         if (tr.docChanged) this.host.changed(this.text, !isResize(tr));
+        this.tokens?.after(tr); // after the map was laid out again: the list hangs at the caret as it is now
       },
       handleKeyDown: (_, e) => this.key(e),
       handleDOMEvents: {
@@ -263,6 +272,7 @@ export class NoteEditor {
       clipboardTextSerializer: (slice) => textFromSlice(slice, this.cutting),
       clipboardSerializer: copySerializer,
     });
+    this.tokens = host.tokens ? new NoteTokens(this.view, host.tokens) : null;
     this.tableBar = new TableBar(this.view);
     this.selectionBar = new SelectionBar(this.view, !host.touch, () => this.tableBar.dom);
     this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
@@ -307,7 +317,8 @@ export class NoteEditor {
     if (md.trim() === '') return true;
     const others = this.host.otherLineIds?.();
     if (others) md = stripLineIdsIn(md, others);
-    view.dispatch(state.tr.replaceSelection(sliceFromText(md, inCell)).scrollIntoView());
+    // (a paste: words in it that look like "@tag" open no list)
+    view.dispatch(state.tr.replaceSelection(sliceFromText(md, inCell)).setMeta('uiEvent', 'paste').scrollIntoView());
     return true;
   }
 
@@ -432,6 +443,8 @@ export class NoteEditor {
    */
   key(e: KeyboardEvent): boolean {
     if (e === this.lastKey) return true;
+    // The tag list (or a pick just made) has the key first: Enter and Tab pick, Escape closes the list, Backspace takes a pick back.
+    if (this.tokens && !e.isComposing && this.tokens.key(e)) { this.lastKey = e; return true; }
     if (e.key === 'Escape' && !e.isComposing) {
       this.lastKey = e;
       e.preventDefault();
@@ -497,6 +510,7 @@ export class NoteEditor {
 
   private blurred(e: FocusEvent): void {
     const to = e.relatedTarget as globalThis.Node | null;
+    if (!(to && this.dom.contains(to))) this.tokens?.hide();
     if (to && (this.dom.contains(to) || this.linkBox?.contains(to))) return;
     // A window losing focus (alt+tab) keeps the editor; it is still the active element when the window comes back.
     if (this.doc.activeElement === this.view.dom) return;
@@ -563,6 +577,7 @@ export class NoteEditor {
     if (this.closed) return;
     this.closed = true;
     this.watchers.clear();
+    this.tokens?.destroy();
     this.host.pictureDrag?.(null);
     this.closeLinkBox();
     this.tableBar.dom.remove();

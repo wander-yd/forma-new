@@ -8,7 +8,7 @@
 import type { Box, BranchPanels } from '../layout';
 import type { Dialogs } from '../core/platform';
 import type { Pan } from '../space/viewport';
-import type { RawSheet } from '../xmind';
+import { type RawSheet, findTopic } from '../xmind';
 import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
 import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
@@ -16,7 +16,8 @@ import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, ma
 import { fieldShown } from '../board/display';
 import { addSubtask } from '../board/objectcards';
 import { parentOf } from '../edit';
-import { type CardEditorEffects, openCardEditor } from '../space/cardeditor';
+import { type CardEditorEffects, cardTokens, openCardEditor } from '../space/cardeditor';
+import { applyPicked } from '../viewmenu';
 import { canDropOnSprintCard, canNestInSprint, canTakeOutSubtask, cardIdOf, dropOnSprintCard, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
 import { CardRest } from '../board/rest';
 import { dragCorner } from '../board/cornerresize';
@@ -511,14 +512,20 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       initial: '',
       anchor: () => this.itemEl(id),
       closed: () => { this.closeEditor = null; },
-      save: (text) => {
+      tokens: cardTokens(this.host, this.fx, null), // a new subtask: no Node yet
+      save: (text, picked) => {
         const root = this.host.doc?.sheets[0].rootTopic;
         if (!root) return;
         // The list it goes into shows, even if it was folded by hand.
         this.subOpen.set(id, true);
         this.showWholeList(id);
         let made: string | null = null;
-        this.host.change(() => (made = addSubtask(root, id, text)));
+        this.host.change(() => {
+          made = addSubtask(root, id, text);
+          const t = made ? findTopic(root, made) : null;
+          if (t) applyPicked(root, t, picked); // "@tag" and "!1" typed in it go on the new subtask
+          return made;
+        });
         if (made) this.picked = made;
       },
     });

@@ -8,7 +8,7 @@ import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { foldedIds, isNoteAt, setNote, setNoteText, type NoteAction } from './note';
 import { topLevel } from './selection';
 import { type Status, isLeafTask, setLane, setManual, setReference, setStatusFollowingTasks, settleTasks, today } from './board/model';
-import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus, takesTags } from './viewmenu';
+import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus, takesTags } from './viewmenu';
 import { addTag, removeTag } from './tags';
 import { type Priority, setPriority } from './board/priority';
 import { type NewSprint, type AddResult, addSprint, canPin, openSprints, setSprint } from './sprint/model';
@@ -518,12 +518,13 @@ export class ViewHost implements StoreView {
   }
 
   /** Like paste and resize, a text commit keeps the corner in change(). */
-  setNoteBody(id: string, text: string): void {
+  setNoteBody(id: string, text: string, picked?: Picked): void {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const t = findTopic(root, id);
       if (!t) return null;
       setNoteText(t, text);
+      applyPicked(root, t, picked); // "@waiting" typed in the note tags the whole note box
       return id;
     }, false, true);
   }
@@ -545,14 +546,13 @@ export class ViewHost implements StoreView {
    * Gives Node [id] its new [title], with the tags and priority picked while it was typed ("@waiting", "!1") when it takes
    * them: one undo step.
    */
-  setTitle(id: string, title: string, picked?: { tags: string[]; priority: Priority | undefined }): void {
+  setTitle(id: string, title: string, picked?: Picked): void {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const t = findTopic(root, id);
       if (!t) return null;
       t.title = title;
-      if (picked && takesTags(root, t)) for (const name of picked.tags) addTag(t, name);
-      if (picked?.priority !== undefined && takesPriority(root, t)) setPriority(t, picked.priority);
+      applyPicked(root, t, picked);
       return id;
     });
   }
