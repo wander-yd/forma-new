@@ -12,7 +12,7 @@ import { OPEN_SCHEMES } from '../note/html';
 import { relinkId } from '../note/linkindex';
 import { WikiParts, isLocalTo, parseWiki, wikiOf } from '../note/wikilink';
 import { isNoteAt, noteText } from '../note';
-import { findLine } from '../note/lines';
+import { findLine, nodeOfLine } from '../note/lines';
 import { isLineId } from '../note/syntax/lineid';
 import { walk } from '../paste';
 import { RawTopic, findTopic } from '../xmind';
@@ -218,8 +218,10 @@ export class Links {
     const root = v.root();
     if (!root) return false;
     const line = findTopic(root, wanted) ? null : findLine(root, wanted);
-    if (!line && !findTopic(root, wanted)) return false;
-    const id = line ? line.id : wanted;
+    // A line of a note that was turned into a map or a board is a node now (its id stays with it).
+    const node = line || findTopic(root, wanted) ? null : nodeOfLine(root, wanted);
+    if (!line && !node && !findTopic(root, wanted)) return false;
+    const id = line ? line.id : node ? node.id : wanted;
     v.finishEditing();
     v.cancelReveal();
     const here = { pan: v.pan(), selected: [...v.selectedIds()] };

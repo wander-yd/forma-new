@@ -499,6 +499,8 @@ export class NoteEditor {
       label: wiki === null ? null : (this.host.links?.label(wiki) ?? null),
       search: (q) => this.host.links?.search(q) ?? Promise.resolve([]),
       done: (made) => {
+        // The line the link is to gets its id first (a link in that very line changes its words, which find it).
+        if (made?.claim) this.host.links?.claim?.(made.claim);
         if (made) setLink(target.from, target.to, made.href, made.text)(this.view.state, this.view.dispatch);
         back();
       },

@@ -95,7 +95,7 @@ export interface ViewEffects {
   edit(id: string): void;
   insertInEditor(id: string, text: string): boolean;
   /** Note [id] is being typed in: gives block [index] its id (none of [taken]) and returns it with the text so far; null when the note is not being typed in. */
-  lineInEditor?(id: string, index: number, taken: Set<string>): { lid: string | null; text: string } | null;
+  lineInEditor?(id: string, index: number, taken: Set<string>, make?: (length: number) => string): { lid: string | null; text: string } | null;
   plainNote: MeasureNote;
   notice(message: string): void;
   /** The open file's path in the vault (Copy link writes it into the link); none for a file not saved yet. */
@@ -185,8 +185,8 @@ export class ViewHost implements StoreView {
     return this.effects.insertInEditor(id, text);
   }
 
-  lineInEditor(id: string, index: number, taken: Set<string>): { lid: string | null; text: string } | null {
-    return this.effects.lineInEditor?.(id, index, taken) ?? null;
+  lineInEditor(id: string, index: number, taken: Set<string>, make?: (length: number) => string): { lid: string | null; text: string } | null {
+    return this.effects.lineInEditor?.(id, index, taken, make) ?? null;
   }
 
   /** Stable callback for drawMenu, buttons and keyboard commands. */

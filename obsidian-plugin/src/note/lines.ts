@@ -4,6 +4,7 @@
 import type { RawTopic } from '../xmind';
 import { Block, inlineText, readMarkdown, writeMarkdown } from './markdown';
 import { isNoteBox, noteText } from './model';
+import { srcOf } from './source';
 import { newLineId } from './syntax/lineid';
 import { linkText } from './wikilink';
 
@@ -24,6 +25,18 @@ export function wordsOf(b: Block): string {
 
 /** Can a link point at block [b]? A paragraph, heading, list item or attachment line (not a blank line, a table or a code block). */
 export const linkable = (b: Block): boolean => b.type === 'paragraph' || b.type === 'heading' || b.type === 'item' || b.type === 'embed';
+
+/** The topic that came from the line with id [lid] when a note was turned into a map or a board (note/source.ts), null when none. */
+export function nodeOfLine(root: RawTopic, lid: string): RawTopic | null {
+  let found: RawTopic | null = null;
+  const visit = (t: RawTopic): void => {
+    if (found) return;
+    if (srcOf(t)?.lid === lid) { found = t; return; }
+    for (const list of Object.values(t.children ?? {})) for (const k of list as RawTopic[]) visit(k);
+  };
+  visit(root);
+  return found;
+}
 
 /** Where line id [lid] is: the note box and the block (from 0) of its text, or null. */
 export function findLine(root: RawTopic, lid: string): { id: string; index: number } | null {
@@ -52,6 +65,17 @@ export function allLineIds(root: RawTopic, except?: string): Set<string> {
 export function lineLinkText(text: string, index: number): string {
   const b = readMarkdown(text).blocks[index];
   return linkText(b ? wordsOf(b) : '');
+}
+
+/**
+ * Where the line with [words] (as lineLinkText gives them) is in [text] now: [index] when it still is there, else the
+ * first linkable line with no id that has them; -1 when the note has no such line any more.
+ */
+export function locateLine(text: string, index: number, words: string): number {
+  const blocks = readMarkdown(text).blocks;
+  const has = (b: Block | undefined): boolean => !!b && linkable(b) && linkText(wordsOf(b)) === words;
+  if (has(blocks[index]) && !blocks[index].lid) return index;
+  return blocks.findIndex((b) => has(b) && !b.lid);
 }
 
 /**

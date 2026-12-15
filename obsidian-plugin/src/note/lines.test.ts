@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { randomId } from '../core/ids';
 import { copyTopics, cut, materialize } from '../paste';
 import type { RawSheet, RawTopic } from '../xmind';
-import { allLineIds, ensureLineId, findLine, lineLinkText } from './lines';
+import { allLineIds, ensureLineId, findLine, lineLinkText, locateLine } from './lines';
 import { hitsFor, placesIn } from './linkindex';
 import { setNoteText } from './model';
+import { SRC_KEY } from './source';
 import { copyLinkText } from './wikilink';
 
 const note = (id: string, text: string): RawTopic => {
@@ -64,13 +65,31 @@ assert.equal(ensureLineId(a, 40, new Set(), randomId), null);
 {
   const places = placesIn(root);
   const line = places.find((p) => p.id === 'k3x9ab');
-  assert.deepEqual(line, { id: 'k3x9ab', title: 'Book the flight', trail: 'Root › Trip', line: true });
+  assert.deepEqual(line, { id: 'k3x9ab', title: 'Book the flight', trail: 'Root › Trip', line: true, note: 'n1', index: 1 });
   assert.ok(places.some((p) => p.id === 'n1' && !p.line));
-  // The search list does not offer them yet: only whole notes and nodes.
+  // The search list: a line whose words fit comes after the notes and nodes; nothing typed lists no lines.
   const hits = hitsFor('flight', { here: places, files: [], notes: [] }, 'Own.forma');
-  assert.deepEqual(hits, []);
+  assert.deepEqual(hits.map((h) => [h.label, h.target, h.detail]), [['Book the flight', '#^k3x9ab', 'Root › Trip']]);
+  assert.equal(hits[0].claim, undefined, 'it has its id already');
   const hits2 = hitsFor('trip', { here: places, files: [], notes: [] }, 'Own.forma');
-  assert.ok(hits2.length > 0 && hits2.every((h) => !h.target.includes('k3x9ab')));
+  assert.deepEqual(hits2.map((h) => h.label), ['Trip'], 'the words of the lines are what is searched, not the note above them');
+  assert.ok(hitsFor('', { here: places, files: [], notes: [] }, 'Own.forma').every((h) => !h.claim && h.target !== '#^k3x9ab'));
+  // A line with no id yet is listed with a new id and the claim that writes it when the link is made.
+  const all = placesIn(root, true);
+  const plain = hitsFor('plain', { here: all, files: [], notes: [] }, 'Own.forma', () => 'new123');
+  assert.equal(plain.length, 1);
+  assert.equal(plain[0].target, '#^new123');
+  assert.deepEqual(plain[0].claim, { note: 'n1', index: 3, lid: 'new123', words: 'plain' });
+  assert.deepEqual(hitsFor('plain', { here: all, files: [], notes: [] }, 'Own.forma'), [], 'no way to make an id: not listed');
+  // The lines of other files are listed when they have an id (the other file is not changed by a search).
+  const other = [{ path: 'B.forma', places: [{ id: 'abc123', title: 'Hotel booked', trail: 'B › Notes', line: true as const, note: 'x', index: 1 }, { id: '', title: 'Hotel plan', trail: 'B', line: true as const, note: 'x', index: 2 }] }];
+  const far = hitsFor('hotel', { here: [], files: other, notes: [] }, 'Own.forma', () => 'zzzzzz');
+  assert.deepEqual(far.map((h) => h.target), ['B.forma#^abc123']);
+  // A node that a line became (the note was turned into a map) is found by the line's id but is not listed twice.
+  const mapNode: RawTopic = { id: 'nodeid', title: 'Book the flight', [SRC_KEY]: { n: 1, up: -1, k: 0, line: 'x', title: 'Book the flight', indent: '', head: '', lid: 'k3x9ab' } };
+  const aliased = placesIn({ id: 'r', title: 'Root', children: { attached: [mapNode] } });
+  assert.ok(aliased.some((p) => p.id === 'k3x9ab' && p.alias));
+  assert.deepEqual(hitsFor('flight', { here: aliased, files: [], notes: [] }, 'Own.forma').map((h) => h.target), ['#^nodeid']);
 }
 
 // A copy has no line ids (the original keeps them); a cut keeps them for its first paste.
@@ -84,6 +103,15 @@ assert.equal(ensureLineId(a, 40, new Set(), randomId), null);
   const c = cut(s, ['n1']);
   const moved = materialize(c, s);
   assert.equal(findLine(sheetOf(moved.topics[0]).rootTopic, 'k3x9ab')?.index, 1, 'a cut keeps the ids of its lines');
+}
+
+// Finding the line again by its words when the note changed after the search.
+{
+  const text = 'Trip\nBook the flight\nPack the bag';
+  assert.equal(locateLine(text, 1, 'Book the flight'), 1, 'still there');
+  assert.equal(locateLine(`New line\n${text}`, 1, 'Book the flight'), 2, 'a line went in above');
+  assert.equal(locateLine('Trip\nBook the flight ^aaaa11', 1, 'Book the flight'), -1, 'it has an id by now');
+  assert.equal(locateLine('Trip\nOther words', 1, 'Book the flight'), -1, 'gone');
 }
 
 console.log('note lines ok');

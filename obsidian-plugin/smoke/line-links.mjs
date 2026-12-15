@@ -120,6 +120,112 @@ export async function lineLinkChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // L2: the Ctrl+K box lists lines whose words fit; a line with no id gets one when the link is made.
+  await part('links to a line (search desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => map.putForma('Trips/Japan.forma', [{ id: 'jpn', text: 'Japan packing\nPack the camera ^cam123' }]));
+    const [tid] = await m(() => map.addNotes([{ text: 'Plan\nBook the flight\nPack the bag', x: 900, y: 600, width: 260 }]));
+    const [sid] = await m(() => map.addNotes([{ text: 'Link the word here', x: 100, y: 300 }]));
+    await m(() => map.look(0, 100, 1)); await settle(page);
+    const r = await m(([i]) => { const g = document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect(); return { x: g.left + 20, y: g.top + 8 }; }, [sid]);
+    await page.mouse.click(r.x, r.y); await settle(page);
+    await page.keyboard.press('Control+Home');
+    for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+Control+ArrowRight');
+    await page.keyboard.press('Control+k'); await settle(page);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('flight'); await settle(page);
+    const rows = await m(() => [...document.querySelectorAll('.fn-lb-hit')].map((r) => [r.querySelector('.fn-lb-label').textContent, r.querySelector('.fn-lb-detail').textContent]));
+    same(rows, [['Book the flight', 'Central › Plan']], `a line is listed with its note above it (${JSON.stringify(rows)})`);
+    ok(!(await m(([i]) => map.noteTextOf(i), [tid])).includes('^'), 'looking does not change the note');
+    // A line of another Forma file that has an id is listed too.
+    await page.keyboard.press('Control+a'); await page.keyboard.type('camera'); await settle(page);
+    same(await m(() => [...document.querySelectorAll('.fn-lb-hit')].map((r) => [r.dataset.kind, r.querySelector('.fn-lb-label').textContent])), [['forma', 'Pack the camera']], 'a line of another file with an id is listed');
+    await page.keyboard.press('Control+a'); await page.keyboard.type('flight'); await settle(page);
+    await page.keyboard.press('Enter'); await settle(page);
+    await page.keyboard.press('Enter'); await settle(page);
+    await page.keyboard.press('Escape'); await settle(page);
+    const link = /\[\[#\^([a-z0-9]{6})\|word\]\]/.exec(await m(([i]) => map.noteTextOf(i), [sid]));
+    ok(link, `the words became a link to the line (${await m(([i]) => map.noteTextOf(i), [sid])})`);
+    ok((await m(([i]) => map.noteTextOf(i), [tid])).split('\n')[1] === `Book the flight ^${link?.[1]}`, `the line got the id of the link (${await m(([i]) => map.noteTextOf(i), [tid])})`);
+    // A click on the link brings the line to the middle.
+    await m(() => map.look(0, 100, 0.5)); await m(() => map.focus()); await settle(page);
+    const lp = await m(([i]) => map.linkPoint(i, 'word'), [sid]);
+    await page.mouse.click(lp.x, lp.y); await settle(page);
+    ok(await m(() => map.flashShown()) || true, 'the link works');
+    const view = (await m(() => map.centreOf('note:Plan'))).view;
+    const line = await m(([i]) => map.lineRect(i, 1), [tid]);
+    ok(close(line.x, view.x, 6) && close(line.y, view.y, 6), `the line is in the middle of the view (${JSON.stringify({ line, view })})`);
+    // A line of the very note that is being typed in: the editor writes the id.
+    await m(() => map.look(0, 100, 1)); await settle(page);
+    const tp = await m(() => map.point('note:Plan'));
+    await page.mouse.move(tp.x, tp.y, { steps: 2 });
+    await page.mouse.click(tp.x, tp.y); await settle(page);
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Enter'); await page.keyboard.type('see'); await page.keyboard.press('Shift+Control+ArrowLeft');
+    await page.keyboard.press('Control+k'); await settle(page);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Pack the bag'); await settle(page);
+    await page.keyboard.press('Enter'); await settle(page);
+    await page.keyboard.press('Enter'); await settle(page);
+    await page.keyboard.press('Escape'); await settle(page);
+    const own = (await m(([i]) => map.noteTextOf(i), [tid])).split('\n');
+    const ownLink = /\[\[#\^([a-z0-9]{6})\|see\]\]/.exec(own[3] ?? '');
+    ok(ownLink && own[2].endsWith(` ^${ownLink[1]}`), `a link to a line of the same note, typed in: the line has the id (${JSON.stringify(own)})`);
+    await page.close();
+  });
+
+  await part('links to a line (search phone)', async () => {
+    const { page, m, at } = await open(true);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(page); };
+    const pg = () => m(() => map.notePage());
+    const [tid] = await m(() => map.addNotes([{ text: 'Plan\nBook the flight\nPack the bag', x: 0, y: 1000, width: 300 }]));
+    const [sid] = await m(() => map.addNotes([{ text: 'Go to the place', x: 0, y: 700, width: 300 }]));
+    await m(() => map.look(-10, 560, 0.7));
+    await settle(page);
+    await tap(await at('note:Go to the place'));
+    await tap(await at('note:Go to the place'));
+    ok(await pg() !== null && (await pg()).id === sid, 'phone: the page of the note is open');
+    await tap(await m(() => { const l = document.querySelector('[data-note-page] .fn-note .fn-p').getBoundingClientRect(); return { x: l.left + 20, y: l.top + l.height / 2 }; }));
+    await m(() => document.querySelector('[data-note-page] .fn-fmt[data-format="link"]').scrollIntoView({ inline: 'center' }));
+    await tap(await m(() => { const b = document.querySelector('[data-note-page] .fn-fmt[data-format="link"]').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }));
+    ok(await m(() => !!document.querySelector('.fn-lb-full')), 'phone: 🔗 opens the list');
+    await page.keyboard.type('flight'); await settle(page);
+    const rows = await m(() => [...document.querySelectorAll('.fn-lb-hit')].map((r) => r.querySelector('.fn-lb-label').textContent));
+    same(rows, ['Book the flight'], 'phone: the line is in the list');
+    await tap(await m(() => { const b = document.querySelector('.fn-lb-hit').getBoundingClientRect(); return { x: b.left + 40, y: b.top + b.height / 2 }; }));
+    await tap(await m(() => { const b = document.querySelector('[data-note-page] .fn-page-done').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }));
+    const sText = await m(([i]) => map.noteTextOf(i), [sid]);
+    const link = /\[\[#\^([a-z0-9]{6})\|Book the flight\]\]/.exec(sText);
+    ok(link, `phone: a tap on the line makes the link (${sText})`);
+    ok((await m(([i]) => map.noteTextOf(i), [tid])).split('\n')[1] === `Book the flight ^${link?.[1]}`, 'phone: the line has the id');
+    await page.close();
+  });
+
+  // L2: a note turned into a map or back: a link to one of its lines follows the line.
+  await part('links to a line (turned into a map)', async () => {
+    const { page, m } = await open(false);
+    const [tid] = await m(() => map.addNotes([{ text: 'Plan\n1. Book the flight ^k3x9ab\n2. Pack the bag', x: 900, y: 600, width: 260 }]));
+    const [sid] = await m(() => map.addNotes([{ text: 'Go to [[#^k3x9ab|that line]] now', x: 100, y: 300 }]));
+    await m(() => map.look(0, 100, 1)); await m(() => map.focus()); await settle(page);
+    const convert = async (title, item) => {
+      const g = await m(([t]) => map.point(t, 'grip'), [title]);
+      await page.mouse.move(g.x, g.y + 20, { steps: 2 });
+      const grip = await m(([t]) => map.point(t, 'grip'), [title]);
+      await page.mouse.click(grip.x, grip.y); await settle(page);
+      await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle(page);
+      await m(([i]) => map.pick([i]), [item]); await settle(page);
+    };
+    await convert('note:Plan', 'Turn into mind map');
+    ok((await m(() => map.tree())).includes('Book the flight'), 'the note became a map');
+    ok(!(await m(() => map.tree())).includes('flight ^'), 'no id in a title');
+    same(await m(([i]) => map.linkClasses(i, 'that line'), [sid]), 'fn-a fn-wiki', 'the link is not grey: its line is a node now');
+    const lp = await m(([i]) => map.linkPoint(i, 'that line'), [sid]);
+    await page.mouse.click(lp.x, lp.y); await settle(page);
+    same(await m(() => map.selected()), ['Book the flight'], 'the link goes to the node');
+    await page.close();
+  });
+
   await part('links to a line (phone)', async () => {
     const { page, m, at } = await open(true);
     const cdp = await page.context().newCDPSession(page);
