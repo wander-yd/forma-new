@@ -25,7 +25,8 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
   const world = { appendChild() {}, querySelector: () => null, querySelectorAll: () => [] } as unknown as SVGGElement;
   const g = { classList: { add() {} }, style: {}, appendChild() {}, insertBefore() {}, setAttribute() {}, firstChild: null };
-  (globalThis as unknown as { document: unknown }).document = { createElementNS: () => ({ ...g }) };
+  const fake = { createElementNS: () => ({ ...g }) };
+  Object.assign(globalThis, { document: fake, activeDocument: fake });
   const surface: NodeDragSurface = {
     host, viewport,
     boxes: () => boxes,

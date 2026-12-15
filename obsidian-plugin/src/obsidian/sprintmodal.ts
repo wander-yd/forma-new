@@ -56,7 +56,7 @@ export class SprintModal extends Modal {
     el.addEventListener('keydown', (e) => {
       // Enter that ends an IME composition (Chinese, Japanese…) is not a submit.
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); submit(); }
+      if (e.key === 'Enter' && (e.target as Node | null)?.instanceOf(HTMLInputElement)) { e.preventDefault(); submit(); }
     });
     window.setTimeout(() => name.focus(), 0);
   }

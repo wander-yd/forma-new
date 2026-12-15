@@ -7,7 +7,7 @@ import { displayOf } from './display';
 import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } from './projection';
 import { insertAt, preserveSourceOrder, writeCard } from './cards';
 import { isNoteAt } from '../note/model';
-import { cardTree, turnIntoCard } from '../note/convert';
+import { turnIntoCard } from '../note/convert';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 

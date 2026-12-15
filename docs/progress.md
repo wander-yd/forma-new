@@ -16,7 +16,7 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 | Kanban | In-place board shipped; [Note Box round trip](design/kanban-notebox-roundtrip.md) 6a, 6b and 6c (Split by line, checkboxes as Done) done | Check the design for what is left |
 | Board jump and tick size (2026-12-15) | PR open, no release: a floating board keeps its top-left corner when a card is added, edited or ticked (before, only drags and display choices did); a subtask's tick has a 44 px touch area on touch screens | Merge, then the batch release |
 | Internal links | [Design](design/internal-links.md); 8a and 8b built; second step (link to a line, backlinks) decided 2026-12-15 in the same doc | Code L1-L3, each after plan and go; also not done: link to another file shown as typed |
-| Review follow-up (2026-12-15) | Findings N1-N9 from the review of mature apps; each needs plan and go | Lint in CI (N1), bug batch (N2: indent, lookbehind, view casts) in PR 7, merge only; N6 done (the calculation list in `boundaries.test.ts` is computed, kept in `obsidian-plugin/calc-files.json`) |
+| Review follow-up (2026-12-15) | Findings N1-N9 from the review of mature apps; each needs plan and go | N1 lint in CI done (`npm run lint`, rules in `obsidian-plugin/lint/`; `no-dupe-else-if` on too), bug batch N2 (indent, lookbehind, view casts) done in 0.4.34; N6 done (the calculation list in `boundaries.test.ts` is computed, kept in `obsidian-plugin/calc-files.json`) |
 | Note editor | [Design](design/note-editor.md); formatted editor, tables, links, paste HTML shipped | Remaining steps are in the design; phone typing is in Phone notes |
 | Attachments | [Design](design/attachments.md); A0-A2 shipped (pictures, video, audio, PDF and file cards); A3-A5 not all shipped | Check the design before using them |
 | Open check | A9: Forma-to-Forma copy on the owner's phone | Owner tries it |
@@ -95,6 +95,7 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 - **Dates and planner views (design, docs only):** 2026-12-14 · [design/planner-views.md](design/planner-views.md): no Node has dates yet, so nothing to migrate. One date range per Node (`formaDate`, owner's choice); the week planner will be the Sprint box's "by day" layout. The refactor only adds 3 hooks to R8 (K1-K3). Gantt placement and the year/month details are decided when they are built.
 
 - **Standalone S1 (platform interface, 2026-12-15):** `src/core/platform.ts` defines `FormaPlatform` (files, notice, icon, isPhone, menu, dialogs, links, settings); `src/obsidian/platform.ts` builds it from Obsidian's functions. Nothing reads it yet; S2 (notices/icons in the map modules), S3 (plain-DOM dialogs) and S7 (theme colours) use it. No user-visible change, no release.
+- **Standalone S2 (map modules off Obsidian, 2026-12-15):** the map modules in `src/mapview/` no longer import Obsidian: notices, icons and the phone check come from `MapHost.platform` (a slice of `FormaPlatform`), and the Move to… search box is plain DOM in a platform dialog. `OBSIDIAN_RUNTIME` lost 5 files. No user-visible change, no release.
 
 ## Next, roughly in order
 

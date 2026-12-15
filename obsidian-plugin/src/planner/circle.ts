@@ -6,7 +6,7 @@
 // Hours are solid colours only; grey = nothing set.
 // Pure geometry + an SVG string, so it is testable in node and previewable in a browser.
 
-import { Day, checkpointAt, hourAt, hourCategory, quarterCategory } from './model';
+import { Day, checkpointAt, hourAt, hourCategory } from './model';
 import { ClockMode, faceQuarterStart, quarterName, ringHours } from './clock';
 import { Face, FaceOptions, Hit } from './face';
 import { CATEGORY_NAME, NONE_COLOUR, colourOf, emptyStroke, quarterColours, quarterTint } from './colours';
