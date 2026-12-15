@@ -208,7 +208,7 @@ export class Toolbar {
     // a Sprint box selects its Node, which may be far away): Cut and Delete must not sit under a finger for what is not seen.
     const seen = !!box && h.tx + box.x * h.scale < el.clientWidth && h.tx + (box.x + box.w) * h.scale > 0
       && h.ty + box.y * h.scale < el.clientHeight && h.ty + (box.y + box.h) * h.scale > 0;
-    const show = this.host.platform.isPhone && !!box && seen && !onBox && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen && !(box && h.isCropping(box.id));
+    const show = this.host.platform.isPhone && !!box && seen && !onBox && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen && !h.isCropping(box.id);
     this.menu.style.display = show ? 'flex' : 'none';
     if (box && show) {
       for (const b of [this.menuDelete, this.menuCut]) b.style.display = box.id === root?.id ? 'none' : '';

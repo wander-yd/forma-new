@@ -1070,8 +1070,8 @@ export class XmindView extends FileView {
     if (!t) return;
     const m = new Menu();
     const root = this.host.doc!.sheets[0].rootTopic;
-    // A free picture has its own list (no status, priority or Move to); Crop is only here, as a phone has no edge bars to drag.
-    const entries = this.freeFiles.has(t.id)
+    // A free picture (not a picture child of a Node, which stays a Node) has its own list (no status, priority or Move to); Crop is only here, as a phone has no edge bars to drag.
+    const entries = this.freeFiles.floats(t.id)
       ? pictureMoreMenu(this.host.multiMode, t.id, {
         crop: this.freeFiles.canCrop(t.id),
         resizable: this.freeFiles.resizable(t.id),
@@ -1079,7 +1079,7 @@ export class XmindView extends FileView {
       })
       : null;
     if (entries) drawMenu(m, entries, this.host.send);
-    else drawMenu(m, moreMenu(this.host.doc!.sheets[0].rootTopic, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id)), this.host.send);
+    else drawMenu(m, moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id)), this.host.send);
     this.menuOpen = true;
     m.onHide(() => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
     m.showAtMouseEvent(e);

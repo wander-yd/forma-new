@@ -243,8 +243,8 @@ export class FreeFiles implements SpaceObject {
         const len0 = cropMode ? TOUCH_BAR_LEN : BAR_LEN, thick0 = cropMode ? TOUCH_BAR_THICK : BAR_THICK, hit0 = cropMode ? TOUCH_BAR_HIT : BAR_HIT;
         for (const edge of EDGES) {
           const across = edge === 'left' || edge === 'right';
-          // Short on a small picture, so that the bars do not run into the corners (a finger's still has its 44 px along the edge).
-          const len = Math.max(cropMode ? len0 : 8, Math.min(len0, ((across ? b.h : b.w) * scale) / 3)) / scale;
+          // Short on a small picture, so that the bars do not run into the corners (a finger's still 20 px at least along the edge).
+          const len = Math.max(cropMode ? 20 : 8, Math.min(len0, ((across ? b.h : b.w) * scale) / (cropMode ? 2 : 3))) / scale;
           const thick = thick0 / scale, hit = el('rect'), bar = el('rect');
           const w = across ? thick : len, h = across ? len : thick, hw = across ? hit0 / scale : len, hh = across ? len : hit0 / scale;
           // The press area is mostly outside the picture (as thick as the bar inside it): a press on the picture itself moves it.
@@ -420,7 +420,8 @@ export class FreeFiles implements SpaceObject {
 
   /** Is the phone's crop mode on for picture [id]? */
   isCropping(id: string): boolean {
-    return this.cropping === id;
+    // Only while it is the one thing selected (the mode ends at the next layout, but nothing may show it until then).
+    return this.cropping === id && this.s.host.selectedIds.length === 1 && this.s.host.selectedIds[0] === id;
   }
 
   /** The phone's crop mode: [id] shows its edge bars and Done (a finger drags a bar, Done ends it). Whether it started. */
@@ -435,11 +436,15 @@ export class FreeFiles implements SpaceObject {
   private pressDone(ev: PointerEvent, id: string): void {
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     ev.preventDefault();
-    const doc = (ev.target as Element).ownerDocument;
+    const button = ev.currentTarget as Element;
+    const doc = button.ownerDocument;
     const end = (up: PointerEvent): void => {
       doc.removeEventListener('pointerup', end, true);
       doc.removeEventListener('pointercancel', end, true);
       if (up.type !== 'pointerup' || this.cropping !== id) return;
+      // A finger that slid off the button is not a tap on it (a touch pointer's target is always where it began: look at the point).
+      const r = button.getBoundingClientRect();
+      if (up.clientX < r.left - 8 || up.clientX > r.right + 8 || up.clientY < r.top - 8 || up.clientY > r.bottom + 8) return;
       this.cropping = null;
       // After the mouse events a phone sends for the tap: they must land on Done, not on what is under it once it is gone.
       window.setTimeout(() => this.s.redraw(), 0);
