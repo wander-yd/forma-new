@@ -13,7 +13,7 @@ export const NOTE_CSS = `
 .fn-measure { position: absolute; left: 0; top: 0; width: 4000px; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 .fn-measure .fn-note.fn-natural { display: inline-block; vertical-align: top; }
 .fn-fo { overflow: hidden; pointer-events: none; }
-.fn-note { display: flow-root; box-sizing: border-box; margin: 0; padding: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; font-family: sans-serif; font-size: 13px; line-height: 1.4; color: var(--forma-text-normal, #1f1f23); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; user-select: none; -webkit-user-select: none; }
+.fn-note { display: flow-root; box-sizing: border-box; margin: 0; padding: 0; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; font-family: sans-serif; font-size: 13px; line-height: 1.4; color: var(--forma-text-normal, #222222); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; user-select: none; -webkit-user-select: none; }
 .fn-note.fn-natural > .fn-p, .fn-note.fn-natural > .fn-h, .fn-note.fn-natural > .fn-li, .fn-note.fn-natural > .fn-code { max-width: 300px; }
 .fn-note.fn-natural > .fn-tw:not(.fn-sized) { max-width: 600px; }
 .fn-note .fn-p, .fn-note .fn-h { margin: 0; padding-top: 0; padding-bottom: 0; }
@@ -36,11 +36,11 @@ export const NOTE_CSS = `
 .fn-note .fn-pic { display: inline-block; vertical-align: top; max-width: 100%; margin: 0 6px 0 0; }
 .fn-note .fn-img { display: block; height: auto; max-width: 100%; object-fit: fill; }
 .fn-note .fn-pic.fn-sized, .fn-note .fn-pic.fn-sized .fn-img, .fn-note .fn-pic.fn-sized .fn-missing { max-width: none; }
-.fn-note .fn-missing { box-sizing: border-box; display: flex; align-items: center; justify-content: center; max-width: 100%; min-height: 28px; padding: 2px 8px; border: 1px dashed var(--forma-text-faint, #9a9ba3); border-radius: 3px; background: var(--forma-background-secondary, #f2f2f5); color: var(--forma-text-muted, #5f6068); font-size: 0.92em; line-height: 1.3; text-align: center; overflow: hidden; }
+.fn-note .fn-missing { box-sizing: border-box; display: flex; align-items: center; justify-content: center; max-width: 100%; min-height: 28px; padding: 2px 8px; border: 1px dashed var(--forma-text-faint, #9a9ba3); border-radius: 3px; background: var(--forma-background-secondary, #eeeeee); color: var(--forma-text-muted, #5f6068); font-size: 0.92em; line-height: 1.3; text-align: center; overflow: hidden; }
 .fn-note .fn-embed { margin: 2px 0; }
 .fn-note.fn-natural > .fn-embed { max-width: 300px; }
-.fn-note .fn-card { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 180px; min-height: 44px; max-width: 100%; padding: 6px 8px; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 6px; background: var(--forma-background-secondary, #f2f2f5); color: var(--forma-text-normal, #1f1f23); text-decoration: none; white-space: normal; cursor: pointer; pointer-events: auto; }
-.fn-note a.fn-a.fn-card { color: var(--forma-text-normal, #1f1f23); text-decoration: none; }
+.fn-note .fn-card { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 180px; min-height: 44px; max-width: 100%; padding: 6px 8px; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 6px; background: var(--forma-background-secondary, #eeeeee); color: var(--forma-text-normal, #222222); text-decoration: none; white-space: normal; cursor: pointer; pointer-events: auto; }
+.fn-note a.fn-a.fn-card { color: var(--forma-text-normal, #222222); text-decoration: none; }
 .fn-note.fn-free { width: 100%; height: 100%; }
 .fn-note.fn-free .fn-card { height: 100%; min-height: 0; pointer-events: none; cursor: default; }
 .fn-note .fn-ic { flex: none; font-size: 22px; line-height: 1; }
@@ -51,24 +51,24 @@ export const NOTE_CSS = `
 .fn-player video, .fn-player audio { flex: 1 1 auto; min-width: 0; width: 100%; height: 100%; background: #000; }
 .fn-player audio { background: transparent; }
 .fn-player .fn-pclose { position: absolute; top: 4px; right: 4px; z-index: 1; width: 36px; height: 36px; padding: 0; line-height: 1; border: none; border-radius: 18px; background: rgba(0, 0, 0, 0.55); color: #fff; box-shadow: none; cursor: pointer; }
-.fn-player.fn-audio .fn-pclose { position: static; flex: none; width: 44px; height: 44px; border-radius: 0; background: transparent; color: var(--forma-text-normal, #1f1f23); }
+.fn-player.fn-audio .fn-pclose { position: static; flex: none; width: 44px; height: 44px; border-radius: 0; background: transparent; color: var(--forma-text-normal, #222222); }
 .fn-player .fn-perr { flex: 1 1 auto; padding: 0 36px 0 8px; color: var(--forma-text-muted, #5f6068); font-size: 13px; }
 .fn-central-table .fn-note { background: var(--forma-background-primary, #ffffff); }
 .fn-note .fn-table { border-collapse: collapse; tab-size: 4; }
 .fn-note .fn-table.fn-sized { table-layout: fixed; }
 .fn-note .fn-table th, .fn-note .fn-table td { border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); padding: 1px 6px; vertical-align: top; text-align: left; }
 .fn-note .fn-table :is(th,td):empty::before { content: "\\200b"; }
-.fn-note .fn-table th { font-weight: 600; background: var(--forma-background-secondary, #f2f2f5); }
+.fn-note .fn-table th { font-weight: 600; background: var(--forma-background-secondary, #eeeeee); }
 ${fillCss()}
-.fn-note .fn-code { margin: 0; padding: 2px 4px; border-radius: 3px; background: var(--forma-background-secondary, #f2f2f5); font-family: var(--forma-font-monospace, ui-monospace, Menlo, Consolas, monospace); font-size: 0.92em; white-space: pre-wrap; }
+.fn-note .fn-code { margin: 0; padding: 2px 4px; border-radius: 3px; background: var(--forma-background-secondary, #eeeeee); font-family: var(--forma-font-monospace, ui-monospace, Menlo, Consolas, monospace); font-size: 0.92em; white-space: pre-wrap; }
 .fn-note code { font-family: var(--forma-font-monospace, ui-monospace, Menlo, Consolas, monospace); font-size: 0.92em; }
-.fn-note :not(pre) > code { padding: 0 2px; border-radius: 3px; background: var(--forma-background-secondary, #f2f2f5); }
+.fn-note :not(pre) > code { padding: 0 2px; border-radius: 3px; background: var(--forma-background-secondary, #eeeeee); }
 .fn-note mark { background: var(--forma-text-highlight-bg, rgba(255, 208, 0, 0.4)); color: inherit; }
 .fn-note a.fn-a { color: var(--forma-link-external-color, #3a6fd8); text-decoration: underline; pointer-events: auto; cursor: pointer; }
 .fn-note a.fn-wiki { color: var(--forma-link-color, #5b46c7); text-decoration: underline; }
 .fn-note a.fn-broken { color: var(--forma-text-faint, #9a9ba3); text-decoration: line-through; cursor: default; }
 .fn-editor-wrap { position: absolute; z-index: 10; margin: 0; padding: 0; transform-origin: 0 0; }
-.fn-note.fn-editor { user-select: text; -webkit-user-select: text; outline: none; cursor: text; caret-color: var(--forma-text-normal, #1f1f23); }
+.fn-note.fn-editor { user-select: text; -webkit-user-select: text; outline: none; cursor: text; caret-color: var(--forma-text-normal, #222222); }
 .fn-editor-wrap .fn-editor { white-space: break-spaces; }
 .fn-sizing > .fn-editor > :is(.fn-p,.fn-h,.fn-li,.fn-code,.fn-pic:not(.fn-sized)) { max-width: 300px; }
 .fn-sizing > .fn-editor > .fn-tw:not(.fn-sized) { max-width: 600px; }
@@ -92,11 +92,11 @@ ${fillCss()}
 .fn-editor.ProseMirror-hideselection *::selection { background: transparent; }
 .fn-editor.ProseMirror-hideselection { caret-color: transparent; }
 .fn-editor .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
-.fn-editor .ProseMirror-gapcursor:after { content: ""; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid var(--forma-text-normal, #1f1f23); animation: fn-caret-blink 1.1s steps(2, start) infinite; }
+.fn-editor .ProseMirror-gapcursor:after { content: ""; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid var(--forma-text-normal, #222222); animation: fn-caret-blink 1.1s steps(2, start) infinite; }
 .fn-editor.ProseMirror-focused .ProseMirror-gapcursor { display: block; }
 @keyframes fn-caret-blink { to { visibility: hidden; } }
 .fn-table-bar { position: absolute; z-index: 19; font: 13px sans-serif; }
-.fn-table-bar button { cursor: pointer; color: var(--forma-text-normal, #1f1f23); font: inherit; padding: 4px 9px; border: none; box-shadow: none; border-radius: 4px; background: transparent; }
+.fn-table-bar button { cursor: pointer; color: var(--forma-text-normal, #222222); font: inherit; padding: 4px 9px; border: none; box-shadow: none; border-radius: 4px; background: transparent; }
 .fn-table-bar > button, .fn-shade > button, :is(.fn-table-menu, .fn-shade-menu) { background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
 .fn-table-bar button:disabled { opacity: .45; cursor: default; }
 .fn-table-bar button:enabled:hover, .fn-table-bar button[aria-expanded="true"] { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
@@ -116,7 +116,7 @@ ${fillCss()}
 .fn-table-bar .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; }
 :is(.fn-table-menu, .fn-shade-menu) hr { margin: 3px 0; border: none; border-top: 1px solid var(--forma-background-modifier-border, #d8d8de); }
 :is(.fn-table-menu, .fn-shade-menu).fn-ctx { bottom: auto; }
-.fn-linkbox { position: absolute; z-index: 20; box-sizing: border-box; width: 340px; padding: 8px; font: 13px sans-serif; color: var(--forma-text-normal, #1f1f23); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+.fn-linkbox { position: absolute; z-index: 20; box-sizing: border-box; width: 340px; padding: 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
 .fn-lb-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .fn-lb-name { flex: 0 0 96px; color: var(--forma-text-muted, #5f6068); }
 .fn-linkbox input { flex: 1; min-width: 0; font-size: 13px; }

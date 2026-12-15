@@ -18,6 +18,7 @@ const used = (text: string): string[] => [...text.matchAll(/var\(\s*--([a-z0-9-]
 const css = readFileSync('styles.css', 'utf8');
 const defining = css.split('\n').filter((l) => /^\s*--forma-[a-z0-9-]+:/.test(l));
 assert.ok(defining.length >= 20, 'the --forma-* defaults are at the top of styles.css');
+for (const l of defining) assert.ok(!/:\s*var\(--forma-/.test(l), `a default must not point at itself: ${l.trim()}`);
 const rules = css.split('\n').filter((l) => !defining.includes(l)).join('\n');
 
 const files: Array<[string, string]> = [['styles.css', rules], ...['main.ts', ...sources('src')].map((f): [string, string] => [f, readFileSync(f, 'utf8')])];

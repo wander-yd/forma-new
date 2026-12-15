@@ -3,51 +3,51 @@
    anywhere else the fallback after the comma is used (light, or dark when the system is dark).
    Set on body so Obsidian's theme variables (also set there) are visible when these are computed. */
 body {
-  --forma-text-normal: var(--forma-text-normal);
-  --forma-text-muted: var(--forma-text-muted);
-  --forma-text-faint: var(--forma-text-faint);
-  --forma-text-accent: var(--forma-text-accent);
-  --forma-text-error: var(--forma-text-error);
-  --forma-text-on-accent: var(--forma-text-on-accent);
-  --forma-text-highlight-bg: var(--forma-text-highlight-bg);
-  --forma-text-selection: var(--forma-text-selection);
-  --forma-link-color: var(--forma-link-color);
-  --forma-link-external-color: var(--forma-link-external-color);
-  --forma-code-background: var(--forma-code-background);
-  --forma-interactive-accent: var(--forma-interactive-accent);
-  --forma-background-primary: var(--forma-background-primary);
-  --forma-background-primary-alt: var(--forma-background-primary-alt);
-  --forma-background-secondary: var(--forma-background-secondary);
-  --forma-background-modifier-border: var(--forma-background-modifier-border);
-  --forma-background-modifier-border-hover: var(--forma-background-modifier-border-hover);
-  --forma-background-modifier-hover: var(--forma-background-modifier-hover);
-  --forma-color-red: var(--forma-color-red);
-  --forma-color-orange: var(--forma-color-orange);
-  --forma-color-green: var(--forma-color-green);
-  --forma-color-blue: var(--forma-color-blue);
-  --forma-font-interface: var(--forma-font-interface);
-  --forma-font-monospace: var(--forma-font-monospace);
-  --forma-font-ui-small: var(--forma-font-ui-small);
-  --forma-font-ui-smaller: var(--forma-font-ui-smaller);
-  --forma-shadow-s: var(--forma-shadow-s);
-  --forma-layer-tooltip: var(--forma-layer-tooltip);
+  --forma-text-normal: var(--text-normal, #222222);
+  --forma-text-muted: var(--text-muted, #5f6068);
+  --forma-text-faint: var(--text-faint, #9a9ba3);
+  --forma-text-accent: var(--text-accent, #5b46c7);
+  --forma-text-error: var(--text-error, #c9302c);
+  --forma-text-on-accent: var(--text-on-accent, #ffffff);
+  --forma-text-highlight-bg: var(--text-highlight-bg, rgba(255, 208, 0, 0.4));
+  --forma-text-selection: var(--text-selection, rgba(91, 70, 199, 0.25));
+  --forma-link-color: var(--link-color, #5b46c7);
+  --forma-link-external-color: var(--link-external-color, #3a6fd8);
+  --forma-code-background: var(--code-background, rgba(128, 128, 128, 0.2));
+  --forma-interactive-accent: var(--interactive-accent, #7b6cd9);
+  --forma-background-primary: var(--background-primary, #ffffff);
+  --forma-background-primary-alt: var(--background-primary-alt, #f6f6f8);
+  --forma-background-secondary: var(--background-secondary, #eeeeee);
+  --forma-background-modifier-border: var(--background-modifier-border, #d8d8de);
+  --forma-background-modifier-border-hover: var(--background-modifier-border-hover, #c2c2ca);
+  --forma-background-modifier-hover: var(--background-modifier-hover, rgba(128, 128, 128, 0.12));
+  --forma-color-red: var(--color-red, #e05a47);
+  --forma-color-orange: var(--color-orange, #dc9426);
+  --forma-color-green: var(--color-green, #2e9d5b);
+  --forma-color-blue: var(--color-blue, #4285ef);
+  --forma-font-interface: var(--font-interface, system-ui, -apple-system, 'Segoe UI', sans-serif);
+  --forma-font-monospace: var(--font-monospace, ui-monospace, Menlo, Consolas, monospace);
+  --forma-font-ui-small: var(--font-ui-small, 13px);
+  --forma-font-ui-smaller: var(--font-ui-smaller, 12px);
+  --forma-shadow-s: var(--shadow-s, 0 1px 3px rgba(0, 0, 0, 0.15));
+  --forma-layer-tooltip: var(--layer-tooltip, 1000);
 }
 @media (prefers-color-scheme: dark) {
   body {
-    --forma-text-normal: var(--forma-text-normal);
-    --forma-text-muted: var(--forma-text-muted);
-    --forma-text-faint: var(--forma-text-faint);
-    --forma-text-accent: var(--forma-text-accent);
-    --forma-text-error: var(--forma-text-error);
-    --forma-text-selection: var(--forma-text-selection);
-    --forma-link-color: var(--forma-link-color);
-    --forma-link-external-color: var(--forma-link-external-color);
-    --forma-background-primary: var(--forma-background-primary);
-    --forma-background-primary-alt: var(--forma-background-primary-alt);
-    --forma-background-secondary: var(--forma-background-secondary);
-    --forma-background-modifier-border: var(--forma-background-modifier-border);
-    --forma-background-modifier-border-hover: var(--forma-background-modifier-border-hover);
-    --forma-shadow-s: var(--forma-shadow-s);
+    --forma-text-normal: var(--text-normal, #dcdce0);
+    --forma-text-muted: var(--text-muted, #a4a5ad);
+    --forma-text-faint: var(--text-faint, #6d6e76);
+    --forma-text-accent: var(--text-accent, #a99cf0);
+    --forma-text-error: var(--text-error, #ff6b66);
+    --forma-text-selection: var(--text-selection, rgba(123, 108, 217, 0.35));
+    --forma-link-color: var(--link-color, #a99cf0);
+    --forma-link-external-color: var(--link-external-color, #7aa5f5);
+    --forma-background-primary: var(--background-primary, #1e1e22);
+    --forma-background-primary-alt: var(--background-primary-alt, #262629);
+    --forma-background-secondary: var(--background-secondary, #29292e);
+    --forma-background-modifier-border: var(--background-modifier-border, #3c3c44);
+    --forma-background-modifier-border-hover: var(--background-modifier-border-hover, #4c4c56);
+    --forma-shadow-s: var(--shadow-s, 0 1px 3px rgba(0, 0, 0, 0.5));
   }
 }
 :root { --pl-empty-line: #6b6b72; } /* empty slot outline: keep in step with EMPTY_LINE in circle.ts */
