@@ -40,7 +40,7 @@ export interface NodeDragSurface {
    * into a branch, a board or a Sprint box, and nothing is dropped into it. When free pictures are lifted alone (or
    * with other pictures) they may go into an object that takes pictures (a note box: pictureDropAt, pictureDropIn).
    */
-  readonly objects: Pick<SpaceObjects, 'alone' | 'landsFree' | 'dropAt' | 'endDrop' | 'dropIn' | 'pictureDropAt' | 'pictureDropIn'>;
+  readonly objects: Pick<SpaceObjects, 'alone' | 'landsFree' | 'canBeChild' | 'dropAt' | 'endDrop' | 'dropIn' | 'pictureDropAt' | 'pictureDropIn'>;
   /** [id] was put where it is seen: a screen shift that held its corner goes (space/pins.ts). */
   unpin(id: string): void;
 }
@@ -51,7 +51,7 @@ export class NodeDrag {
    * the finger; [ids]: every Node moving (the selection, top-level only). [into]: over a space object that takes them,
    * where they would land (drag-in); then [drop] is null.
    */
-  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null; pictures?: boolean } | null = null;
+  private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null; pictures?: boolean; /** Pictures let go on a Node: they go in as its children (F3). */ children?: boolean } | null = null;
 
   constructor(private readonly view: NodeDragSurface) {}
 
@@ -145,11 +145,24 @@ export class NodeDrag {
     // Only pictures: an object that takes pictures may take them (a note box); no other object does.
     const pictures = !alone && rest.length === 0;
     const into = alone ? undefined : pictures ? objects.pictureDropAt(d.ids, p.x + r.left, p.y + r.top) : objects.dropAt(rest, p.x + r.left, p.y + r.top);
-    d.into = into ?? null;
     d.pictures = pictures;
-    // Pictures that are over a note that takes none now (it is open for typing) only move, as on empty space.
-    d.drop = alone || (pictures && !into) ? { kind: 'float' } : into !== undefined ? null
-      : dropTarget(host.doc.sheets[0].rootTopic, this.view.boxes().filter((b) => !objects.alone(b.id) && !objects.landsFree(b.id)), rest, d.to.x, d.to.y);
+    const boxes = this.view.boxes().filter((b) => !objects.alone(b.id) && !objects.landsFree(b.id));
+    const root = host.doc.sheets[0].rootTopic;
+    if (pictures && into === undefined) {
+      // Pictures over no note: over a board or another object that refuses them they only move; let go on a Node they
+      // become its child (F3), else they float. (Asking the objects is only to see whether the point is over one: the
+      // marks they paint for a drop that takes the Nodes are taken away again.)
+      const over = objects.dropAt(d.ids, p.x + r.left, p.y + r.top);
+      objects.endDrop();
+      d.into = null;
+      d.children = true;
+      d.drop = over !== undefined || !d.ids.every((id) => objects.canBeChild(id)) ? { kind: 'float' } : dropTarget(root, boxes, d.ids, d.to.x, d.to.y);
+    } else {
+      d.into = into ?? null;
+      d.children = false;
+      // (Pictures over a note that takes none now answer null: they only move, as on empty space.)
+      d.drop = alone || (pictures && !into) ? { kind: 'float' } : into !== undefined ? null : dropTarget(root, boxes, rest, d.to.x, d.to.y);
+    }
     const overlay = this.view.world().querySelector('g.xmind-drag');
     if (!overlay) return;
     const ghost = overlay.querySelector('g.xmind-drag-ghosts') as SVGGElement;
@@ -203,9 +216,10 @@ export class NodeDrag {
     });
     if (target.kind === 'into') {
       // The Nodes that land free only move, in the same undo step.
-      const free = d.ids.filter((id) => objects.landsFree(id));
+      // (Pictures let go on a Node are all of the drag: they are the children.)
+      const free = d.children ? [] : d.ids.filter((id) => objects.landsFree(id));
       host.change(() => {
-        const next = moveTopics(root, rest, target.parentId, target.slot, target.side);
+        const next = moveTopics(root, d.children ? d.ids : rest, target.parentId, target.slot, target.side);
         if (free.length > 0) floatTopics(root, free, at(free));
         return next;
       });

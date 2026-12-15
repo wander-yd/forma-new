@@ -52,6 +52,14 @@ export function freePicture(t: RawTopic | null | undefined, floating: boolean): 
 }
 
 /**
+ * A picture child (F3): a Node under another Node that shows only a picture. The same rule as [freePicture] without the
+ * floating condition: no child Nodes, marked formaFile, whose whole title is one picture embed. Returns the embed, or null.
+ */
+export function childPicture(t: RawTopic | null | undefined): Embed | null {
+  return freePicture(t, true);
+}
+
+/**
  * The rule for "is it a free file": a free picture, or the same kind of Node holding the embed of a video, audio, PDF or
  * other file (F4). Returns the embed, or null.
  */
@@ -229,8 +237,11 @@ export function defaultFileRect(r: Rect): Rect {
 
 const tenth = (n: number): number => Math.round(n * 10) / 10;
 
-/** Writes rectangle [r] into free picture [t] (its embed [e]): the size in the line, the corner as its position. Nothing else changes. */
-export function setPictureRect(t: RawTopic, e: Embed, r: Rect): void {
+/**
+ * Writes rectangle [r] into picture [t] (its embed [e]): the size in the line, and (for a floating one) the corner as its
+ * position. A picture child has no position: the tree places it. Nothing else changes.
+ */
+export function setPictureRect(t: RawTopic, e: Embed, r: Rect, floating = true): void {
   t.title = writeEmbedLine({ ...e, width: r.w, height: r.h });
-  t.position = { x: tenth(r.x), y: tenth(r.y) };
+  if (floating) t.position = { x: tenth(r.x), y: tenth(r.y) };
 }

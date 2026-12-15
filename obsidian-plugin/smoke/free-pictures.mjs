@@ -530,6 +530,100 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     return { ...ctx, pdf, vid, xls, gone, rect, mid, settle: () => page.waitForTimeout(450) };
   };
 
+  // F3: a free picture let go on a Node becomes its child, which shows only the picture; dragged out to empty space it is a
+  // free picture again, its top-left corner where it was let go.
+  await part('free pictures onto a Node (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, one, two, rect, mid, settle } = c;
+    await m(() => map.addFloating([{ id: 'host', title: 'Host', position: { x: 700, y: 330 } }]));
+    await settle();
+    const kids = () => m(() => map.childPictures());
+    const pic = (id) => m(([i]) => map.pictureOf(i), [id]);
+    const drag = async (from, to, steps = 10) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps });
+      await page.mouse.up(); await settle();
+    };
+    const start = await pic(one);
+
+    // Carried over the Node, the usual blue block shows where it would go; Escape puts it back and writes nothing.
+    const host = await m(() => map.point('Host'));
+    const hostRect = await m(() => map.rect('Host'));
+    const slot = { x: hostRect.right + 40, y: (hostRect.top + hostRect.bottom) / 2 };
+    await page.mouse.move((await mid(one)).x, (await mid(one)).y);
+    await page.mouse.down();
+    await page.mouse.move(slot.x, slot.y, { steps: 10 });
+    ok(await m(() => { const r = document.querySelector('rect.xmind-drop-marker'); return !!r && r.style.display !== 'none'; }), 'the block shows where the picture would go');
+    await page.keyboard.press('Escape');
+    await page.mouse.up(); await settle();
+    same(await pic(one), start, 'Escape leaves the picture where it was');
+    same(await kids(), [], 'and nothing became a child');
+
+    // Let go beside the Node: the picture is its child, at its size, drawn, with no position; the Node is not a free picture any more.
+    await drag(await mid(one), slot);
+    const k = await kids();
+    same(k.map((x) => [x.id, x.parent, x.title, x.hasPosition, x.image]), [[one, 'host', '![[pic.png|200x100]]', false, true]], 'the picture is a child of Host that shows the picture');
+    near(ok, k[0].rect.w, 200, 'drawn at its stored width'); near(ok, k[0].rect.h, 100, '…and height');
+    ok(k[0].rect.x > hostRect.right, 'it sits to the right of Host, in the tree');
+    same((await m(() => map.freePictures())).map((f) => f.id), [two], 'only the other picture is still free');
+    same(await m(() => map.selectedIds()), [one], 'the child stays selected');
+    // A click on it selects it again, with its corner handles (it resizes like a free picture).
+    await page.mouse.click(k[0].rect.x + 100, k[0].rect.y + 50); await settle();
+    const se = await m(([i]) => map.handleOf(i, 'se'), [one]);
+    ok(se !== null, 'a child picture has its corner handles');
+    await drag(se, { x: se.x + 100, y: se.y }, 6);
+    same((await kids())[0].title, '![[pic.png|300x150]]', 'resized in place: 300 x 150');
+    same((await kids())[0].hasPosition, false, '…and still no position');
+    await m(() => map.undo()); await settle();
+    same((await kids())[0].title, '![[pic.png|200x100]]', 'one undo takes the size back');
+
+    // One undo takes it out of Host: the free picture is back where it was.
+    await m(() => map.undo()); await settle();
+    same(await kids(), [], 'one undo: no child');
+    same(await pic(one), start, '…the free picture is back at its place');
+    await m(() => map.redo()); await settle();
+    same((await kids()).length, 1, 'redo puts it back under Host');
+
+    // Dragged out to empty space, it is a free picture again with its top-left corner there.
+    const was = (await kids())[0].rect;
+    const from = { x: was.x + was.w / 2, y: was.y + was.h / 2 };
+    await drag(from, { x: from.x - 150, y: from.y + 220 });
+    same(await kids(), [], 'dragged out: not a child any more');
+    const back = await pic(one);
+    ok(back !== null && (await m(() => map.freePictures())).some((f) => f.id === one), 'it is a free picture again');
+    const r2 = await rect(one);
+    near(ok, r2.x, was.x - 150, 'its top-left corner moved with the drag (x)', 1.5); near(ok, r2.y, was.y + 220, '…and (y)', 1.5);
+    await page.close();
+  });
+
+  await part('free pictures onto a Node (phone)', async () => {
+    const c = await begin(true);
+    const { page, m, one, mid, settle } = c;
+    await m(() => map.addFloating([{ id: 'host', title: 'Host', position: { x: 520, y: 330 } }]));
+    await settle();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    const finger = async (from, holdMs, to, n = 8) => {
+      await touch('touchStart', from);
+      await page.waitForTimeout(holdMs);
+      for (let i = 1; i <= n; i++) { await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n }); await page.waitForTimeout(16); }
+      await touch('touchEnd'); await settle();
+    };
+    const hostRect = await m(() => map.rect('Host'));
+    // A hold lifts the picture, and let go beside Host it becomes Host's child.
+    await finger(await mid(one), 400, { x: hostRect.right + 30, y: (hostRect.top + hostRect.bottom) / 2 });
+    const k = await m(() => map.childPictures());
+    same(k.map((x) => [x.id, x.parent, x.image]), [[one, 'host', true]], 'phone: a held picture let go beside Host is its child');
+    // Held again and carried to empty space: a free picture again.
+    const was = k[0].rect;
+    // (the picture's right half is off the 411 px screen: hold on its left part)
+    await finger({ x: was.x + 40, y: was.y + was.h / 2 }, 400, { x: was.x + 20, y: was.y + was.h / 2 + 180 });
+    same(await m(() => map.childPictures()), [], 'phone: carried out to empty space it is not a child');
+    ok((await m(() => map.freePictures())).some((f) => f.id === one), 'phone: …it is a free picture again');
+    await page.close();
+  });
+
   await part('free file cards desktop', async () => {
     const c = await beginCards(false);
     const { page, m, pdf, vid, xls, gone, rect, mid, settle } = c;

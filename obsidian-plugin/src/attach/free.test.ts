@@ -10,7 +10,7 @@ import { canBeBoard } from '../board/model';
 import { takesPriority, canMarkReference, takesStatus, noteItems } from '../viewmenu';
 import { canPin } from '../sprint/model';
 import { moreMenu, pictureMenu } from '../mapview/menus';
-import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, NO_CROP, addPictures, cropEdge, cropOf, defaultRect, freePicture, isCropped, newPicture, pictureBox, pictureLine, resizeRect, restoreCrop, rowPositions, setPictureCrop, setPictureRect } from './free';
+import { MAX_PICTURE_WIDTH, MIN_PICTURE_WIDTH, NO_CROP, addPictures, cropEdge, cropOf, defaultRect, childPicture, freePicture, isCropped, newPicture, pictureBox, pictureLine, resizeRect, restoreCrop, rowPositions, setPictureCrop, setPictureRect } from './free';
 
 const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'p', title, position: { x: 10, y: 20 }, formaFile: {}, ...extra });
 
@@ -229,6 +229,22 @@ const pic = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: '
   const titles = (id: string): string[] => noteItems(root, id).map((e) => (e === '-' ? '-' : e.title));
   assert.ok(titles('only').includes('Take out of note box'));
   assert.ok(!titles('words').includes('Take out of note box'));
+}
+
+// F3: a picture child is a Node under a Node that is only a picture: the same rule as a free picture without "floating".
+// It has no position of its own (the tree places it), so resizing it writes the size alone.
+{
+  const kid = pic('![[a.png|100x50]]', { position: undefined });
+  assert.deepEqual(childPicture(kid), { target: 'a.png', width: 100, height: 50 });
+  assert.equal(childPicture({ ...kid, formaFile: undefined }), null, 'it needs the mark');
+  assert.equal(childPicture({ ...kid, title: 'words' }), null);
+  assert.equal(childPicture({ ...kid, children: { attached: [{ id: 'c', title: 'c' }] } }), null, 'a picture child takes no children');
+  setPictureRect(kid, { target: 'a.png', width: 100, height: 50 }, { x: 5, y: 6, w: 200, h: 100 }, false);
+  assert.equal(kid.title, '![[a.png|200x100]]');
+  assert.equal(kid.position, undefined, 'a child gets no position');
+  const floating = pic('![[a.png|100x50]]');
+  setPictureRect(floating, { target: 'a.png', width: 100, height: 50 }, { x: 5, y: 6, w: 200, h: 100 });
+  assert.deepEqual(floating.position, { x: 5, y: 6 });
 }
 
 console.log('free pictures ok');

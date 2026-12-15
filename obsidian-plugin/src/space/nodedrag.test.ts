@@ -34,7 +34,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
     viewRect: () => ({ left: 0, top: 0 }),
     render: () => { boxes = layoutTree(host.doc!.sheets[0].rootTopic, () => ({ w: 60, h: 20, lines: ['x'] }), plain); },
     updateChrome: () => {},
-    objects: { alone: () => false, landsFree: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} },
+    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} },
     unpin: () => {},
   };
   const drag = new NodeDrag(surface);
@@ -69,7 +69,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   const drag = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { boxes = layout(); }, updateChrome: () => {},
-    objects: { alone: () => false, landsFree: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
+    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
   });
   const n = boxes.find((b) => b.id === 'n')!;
   const at = viewport.toScreen({ x: n.x + 5, y: n.y + 5 });
@@ -102,7 +102,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   const drag = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { renders.push(1); boxes = layout(); }, updateChrome: () => {},
-    objects: { alone: () => false, landsFree: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
+    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
   });
   assert.equal(drag.can('root'), false, 'the central Node is never lifted');
   assert.equal(drag.can('n'), true);
@@ -122,7 +122,8 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
 }
 
 // A free picture (F1) lifted with other Nodes lands free: Node A goes into B by the usual rules, the picture is only
-// moved by the drag (it never becomes a child of B). Lifted alone and let go over a Node, it stays a free picture.
+// moved by the drag (it never becomes a child of B). Lifted alone (or with other pictures) and let go on a Node, it
+// becomes that Node's child (F3), which shows only the picture; let go on empty space it is a free picture again.
 {
   const pic: RawTopic = { id: 'p', title: '![[a.png|100x50]]', position: { x: 300, y: 300 }, formaFile: {} };
   const doc: XmindDoc = {
@@ -130,7 +131,9 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
     sheets: [{ id: 'sheet', rootTopic: { id: 'root', title: 'Root', children: { attached: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }], detached: [pic] } } }],
   };
   const plain = (text: string) => ({ w: 120, h: 30, lines: text.split('\n') });
-  const panels = { right: null, measure: (t: RawTopic) => (t.id === 'p' ? { w: 100, h: 50, anchor: { w: 0, h: 0 } } : undefined) };
+  // Only a floating picture lands free; once it is a child it moves like any Node.
+  const floating = (id: string): boolean => (doc.sheets[0].rootTopic.children!.detached as RawTopic[] | undefined ?? []).some((t) => t.id === id);
+  const panels = { right: null, measure: (t: RawTopic) => (t.id === 'p' ? { w: 100, h: 50, anchor: { w: 0, h: 0 }, ...(floating('p') ? {} : { leaf: true }) } : undefined) };
   const layout = () => layoutTree(doc.sheets[0].rootTopic, () => ({ w: 60, h: 20, lines: ['x'] }), plain, panels);
   let boxes = layout();
   const host = new ViewHost({ cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {} });
@@ -141,7 +144,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   const drag = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { boxes = layout(); }, updateChrome: () => {},
-    objects: { alone: () => false, landsFree: (id) => id === 'p', dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
+    objects: { alone: () => false, landsFree: (id) => id === 'p' && floating(id), canBeChild: (id) => id === 'p' && floating(id), dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
   });
   const root = (): RawTopic => doc.sheets[0].rootTopic;
   const kids = (id: string): string[] => (findTopic(root(), id)?.children?.attached ?? []).map((t) => t.id);
@@ -161,15 +164,30 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   assert.deepEqual(kids('p'), [], 'and nothing went into it');
   const moved = boxes.find((b) => b.id === 'p')!;
   assert.deepEqual([moved.x - p0.x, moved.y - p0.y], [onB.x - from.x, onB.y - from.y], 'it moved by what the drag moved');
-  // Lifted alone and let go on top of B: it never becomes a child.
+  // Lifted alone and let go beside B (where a child goes): the picture becomes B's second child (F3).
   host.selectedIds = ['p'];
   const at = centre('p');
   assert.equal(drag.start('p', at), true);
-  const over = viewport.toScreen({ x: bb.x + bb.w + 30, y: bb.y + bb.h / 2 });
+  const b2 = boxes.find((b) => b.id === 'b')!, a2 = boxes.find((b) => b.id === 'a')!;
+  const over = viewport.toScreen({ x: b2.x + b2.w + 30, y: a2.y + a2.h + 4 });
   drag.move({ x: over.x, y: over.y });
   drag.end(true);
-  assert.deepEqual(kids('b'), ['a'], 'B took nothing more');
-  assert.deepEqual((root().children!.detached as RawTopic[]).map((t) => t.id), ['p'], 'the picture is still a free picture');
+  assert.deepEqual(kids('b').sort(), ['a', 'p'], 'the picture is a child of B now');
+  assert.deepEqual((root().children!.detached as RawTopic[] | undefined ?? []).map((t) => t.id), [], 'and no longer floating');
+  assert.equal(findTopic(root(), 'p')!.position, undefined, 'a child has no position');
+  assert.ok(findTopic(root(), 'p')!.formaFile, 'it is still marked as a file');
+  // Dragged out to empty space it is a free picture again, its top-left corner where it was let go.
+  const child = boxes.find((b) => b.id === 'p')!;
+  assert.equal(child.leaf, true, 'a picture child takes no children');
+  host.selectedIds = ['p'];
+  const from2 = centre('p');
+  assert.equal(drag.start('p', from2), true);
+  drag.move({ x: from2.x + 200, y: from2.y + 250 });
+  drag.end(true);
+  assert.deepEqual((root().children!.detached as RawTopic[]).map((t) => t.id), ['p'], 'a free picture again');
+  const out = boxes.find((b) => b.id === 'p')!;
+  assert.deepEqual(findTopic(root(), 'p')!.position, { x: Math.round(child.x + 200), y: Math.round(child.y + 250) }, 'its top-left corner moved by the drag');
+  assert.equal(out.floating, true);
   // Nothing may be dropped into a picture either.
   host.selectedIds = ['b'];
   const atB = centre('b');
@@ -178,6 +196,52 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   drag.move({ x: atP.x, y: atP.y });
   drag.end(true);
   assert.deepEqual(kids('p'), [], 'a Node let go on a picture does not become its child');
+}
+
+// F3: pictures lifted alone and let go where an object refuses Nodes (a board cell that has no room for a picture) only
+// move, and the marks that asking the object painted are taken away; over a note that refuses them they only move too.
+{
+  const mk = (id: string, x: number): RawTopic => ({ id, title: `![[${id}.png|100x50]]`, position: { x, y: 300 }, formaFile: {} });
+  const doc: XmindDoc = {
+    entries: {},
+    sheets: [{ id: 'sheet', rootTopic: { id: 'root', title: 'Root', children: { attached: [{ id: 'a', title: 'A' }], detached: [mk('p', 300)] } } }],
+  };
+  const plain = (text: string) => ({ w: 120, h: 30, lines: text.split('\n') });
+  const panels = { right: null, measure: (t: RawTopic) => (t.id === 'p' ? { w: 100, h: 50, anchor: { w: 0, h: 0 } } : undefined) };
+  const layout = () => layoutTree(doc.sheets[0].rootTopic, () => ({ w: 60, h: 20, lines: ['x'] }), plain, panels);
+  let boxes = layout();
+  const host = new ViewHost({ cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {} });
+  host.open(doc);
+  const viewport = new Viewport({ size: () => ({ w: 800, h: 600 }), apply: () => {} });
+  viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  const world = { appendChild() {}, querySelector: () => null, querySelectorAll: () => [] } as unknown as SVGGElement;
+  let over: unknown = null, picture: unknown = undefined, ended = 0;
+  const drag = new NodeDrag({
+    host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
+    render: () => { boxes = layout(); }, updateChrome: () => {},
+    objects: { alone: () => false, landsFree: (id) => id === 'p', canBeChild: (id) => id === 'p', dropAt: () => over as never, endDrop: () => { ended++; }, dropIn: () => {}, pictureDropAt: () => picture as never, pictureDropIn: () => {} }, unpin: () => {},
+  });
+  const root = (): RawTopic => doc.sheets[0].rootTopic;
+  const centre = (id: string): { x: number; y: number } => { const b = boxes.find((x) => x.id === id)!; return viewport.toScreen({ x: b.x + b.w / 2, y: b.y + b.h / 2 }); };
+  const beside = (): { x: number; y: number } => { const a = boxes.find((b) => b.id === 'a')!; return viewport.toScreen({ x: a.x + a.w + 30, y: a.y + a.h / 2 }); };
+  const letGoBesideA = (): void => {
+    host.selectedIds = ['p'];
+    assert.equal(drag.start('p', centre('p')), true);
+    const to = beside();
+    drag.move({ x: to.x, y: to.y });
+    drag.end(true);
+  };
+  const kids = (): string[] => (findTopic(root(), 'a')?.children?.attached ?? []).map((t) => t.id);
+  over = null; // over a board cell that refuses the picture
+  letGoBesideA();
+  assert.deepEqual(kids(), [], 'over an object that refuses it, a picture only moves');
+  assert.ok(ended > 0, 'the marks the object painted are taken away');
+  over = undefined; picture = null; // over a note that refuses it
+  letGoBesideA();
+  assert.deepEqual(kids(), [], 'over a note that refuses it, a picture only moves');
+  picture = undefined; // over nothing: it is let go on a Node
+  letGoBesideA();
+  assert.deepEqual(kids(), ['p'], 'over no object, beside A: the picture is A\'s child');
 }
 
 // F2: free pictures lifted alone (or only with other pictures) can be let go on an object that takes pictures (a note
@@ -205,7 +269,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { boxes = layout(); }, updateChrome: () => {},
     objects: {
-      alone: () => false, landsFree: (id) => id === 'p' || id === 'q', dropAt: () => { asked.push('dropAt'); return undefined; }, endDrop: () => {}, dropIn: () => { taken.push('dropIn'); },
+      alone: () => false, landsFree: (id) => id === 'p' || id === 'q', canBeChild: () => false, dropAt: () => { asked.push('dropAt'); return undefined; }, endDrop: () => {}, dropIn: () => { taken.push('dropIn'); },
       pictureDropAt: (ids) => { asked.push(`pictureDropAt ${ids.join(',')}`); return answer === undefined ? undefined : answer === null ? null : target; },
       pictureDropIn: (ids, to) => { taken.push(`pictureDropIn ${ids.join(',')} ${(to.to as { note: string }).note}`); },
     }, unpin: () => {},

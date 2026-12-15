@@ -58,8 +58,8 @@ export function onlyPicture(text: string): Embed | null {
  * Can free picture or file [t] go into a note: it is one (attach/free.ts), and shows all of itself. A cropped picture
  * cannot: a note's line has a size and no crop, so it would show the whole picture squeezed into the cropped shape.
  */
-export function goesInNote(t: RawTopic | null | undefined): boolean {
-  return !!t && freeFile(t, true) !== null && !isCropped(cropOf(t));
+export function goesInNote(t: RawTopic | null | undefined, floating: boolean): boolean {
+  return !!t && floating && freeFile(t, true) !== null && !isCropped(cropOf(t));
 }
 
 /**
@@ -73,7 +73,7 @@ export function dropPictures(root: RawTopic, noteId: string, ids: string[], at: 
   const lines: string[] = [];
   for (const id of ids) {
     const t = findTopic(root, id);
-    if (!t || !detachedOf(root).includes(t) || !goesInNote(t)) return null;
+    if (!t || !detachedOf(root).includes(t) || !goesInNote(t, true)) return null;
     lines.push(t.title ?? '');
   }
   setNoteText(note, insertLines(noteText(note), lines, at));
@@ -108,8 +108,8 @@ export function noteToFree(t: RawTopic, corner: { x: number; y: number }): boole
  * Free picture or file [t] becomes a note box that holds only it, in the same Node; [centre] is its stored position.
  * False, and nothing changes, for a Node that cannot go into a note ([goesInNote]).
  */
-export function freeToNote(t: RawTopic, centre: { x: number; y: number }): boolean {
-  if (!goesInNote(t)) return false;
+export function freeToNote(t: RawTopic, centre: { x: number; y: number }, floating: boolean): boolean {
+  if (!goesInNote(t, floating)) return false;
   delete t[FILE_KEY];
   setNoteText(t, t.title ?? '');
   t.position = { x: centre.x, y: centre.y };

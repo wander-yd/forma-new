@@ -10,7 +10,7 @@ import { type Span, freeToNote, noteToFree } from '../attach/intonote';
 import { addPictures } from '../attach/free';
 import { setNoteText } from '../note/model';
 import { deleteTopics } from '../edit';
-import { findTopic } from '../xmind';
+import { detachedOf, findTopic } from '../xmind';
 import type { ViewHost } from '../viewhost';
 import type { Viewport } from '../space/viewport';
 import type { NotePictureSurface } from '../space/objects/notes';
@@ -131,11 +131,12 @@ export class NotePictures {
     let done = false;
     v.host.change(() => {
       const t = findTopic(v.host.doc!.sheets[0].rootTopic, id);
-      if (!t) return null;
+      // (A picture child of a Node is not a free picture: it has no corner to keep.)
+      if (!t || !detachedOf(v.host.doc!.sheets[0].rootTopic).includes(t)) return null;
       // The note's text starts a pad in from its box: the box's corner is up and left of the picture by that much.
       const size = v.plain(t.title ?? '', undefined, id);
       const c = centreFor(size, { x: b.x - NOTE.padX, y: b.y - NOTE.padY });
-      if (!freeToNote(t, { x: tenth(c.x), y: tenth(c.y) })) return null;
+      if (!freeToNote(t, { x: tenth(c.x), y: tenth(c.y) }, true)) return null;
       done = true;
       return id;
     }, false, true);

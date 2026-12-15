@@ -1,5 +1,5 @@
 // Map-specific menu lists. Shared items and rendering live in viewmenu.ts.
-import { RawTopic, findTopic } from '../xmind';
+import { RawTopic, detachedOf, findTopic } from '../xmind';
 import { canBeBoard } from '../board/model';
 import { canSplitBoard, canTurnIntoBoard } from '../note';
 import { displayOf } from '../board/display';
@@ -146,7 +146,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: t.id } });
   else if (box?.panel && !box.noteLines) m.push({ title: 'Turn into Mind Map', icon: 'network', cmd: { do: 'toggle-kanban', id: t.id } });
   m.push(...noteItems(root, t.id));
-  if (goesInNote(t)) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
+  if (goesInNote(t, detachedOf(root).includes(t))) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
   // Xmind offers "reset width" only when the topic has one.
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });
   return m;
