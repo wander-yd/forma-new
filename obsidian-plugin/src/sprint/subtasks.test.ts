@@ -6,7 +6,7 @@ import { type RawSheet, attached, detachedOf, findTopic } from '../xmind';
 import { manualOf, statusOf } from '../board/model';
 import { sprintOf } from './model';
 import { pinnedCards, sprintColumns } from './cards';
-import { BESIDE_FLOATING, canNestInSprint, canTakeOutSubtask, nestInSprint, takeOutSubtask } from './subtasks';
+import { BESIDE_FLOATING, canNestInSprint, canTakeOutSubtask, cardIdOf, nestInSprint, takeOutSubtask } from './subtasks';
 
 const sheet = (): RawSheet => ({
   id: 's',
@@ -43,6 +43,17 @@ const sheet = (): RawSheet => ({
 const at = (s: RawSheet, id: string) => findTopic(s.rootTopic, id)!;
 const kids = (s: RawSheet, id: string) => attached(at(s, id)).map((t) => t.id);
 const cardIds = (s: RawSheet) => pinnedCards(s, 'now').map((c) => c.topic.id).sort();
+
+// ---- the card that shows a Node (from the file, so a task that is not drawn has one too)
+{
+  const s = sheet();
+  assert.equal(cardIdOf(s, 'lit', 'now'), 'lit', 'a card is its own card');
+  assert.equal(cardIdOf(s, 'search', 'now'), 'lit', 'a task');
+  assert.equal(cardIdOf(s, 'db', 'now'), 'lit', 'a task of a task');
+  assert.equal(cardIdOf(s, 'hid', 'now'), null, 'a hidden task is not drawn');
+  assert.equal(cardIdOf(s, 'p1', 'now'), null, 'not in the Sprint');
+  assert.equal(cardIdOf(s, 'search', 'old'), null, 'an ended Sprint has no cards');
+}
 
 // ---- which subtasks can leave their card for a column
 {

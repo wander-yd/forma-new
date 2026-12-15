@@ -221,10 +221,46 @@ export function canDropIntoBoard(
  * and stops being one (owner's answer 2026-12-15), but not one that holds another board under it: a board inside a
  * board is not drawn as one.
  */
-function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic): boolean {
+function comesIn(root: RawTopic, scope: RawTopic, t: RawTopic, reference = false): boolean {
   const holdsBoard = (x: RawTopic): boolean => displayOf(x).open || attached(x).some(holdsBoard);
   return t !== root && !contains(t, scope.id) && !contains(scope, t.id) && !isNoteAt(root, t.id) && !isSprintBox(t)
-    && (!hasFileKey(t) || childPicture(t) !== null) && !isReference(t) && !taskOf(t).hidden && !attached(t).some(holdsBoard);
+    && (!hasFileKey(t) || childPicture(t) !== null) && (reference || !isReference(t)) && !taskOf(t).hidden
+    && !attached(t).some(holdsBoard);
+}
+
+/**
+ * Can the map Nodes [ids] be let go on card [cardId] of the board on [scopeId] (K1), each to be its last subtask? They
+ * come in as into a cell (comesIn), except that reference material may: a card shows its "Reference (n)" line, and the
+ * Node stays Reference there (owner's answer 2026-12-15). The card takes subtasks as for a card dropped on it
+ * (cardTakesSubtask: drawn by this board, not a lane, not a Direct card while lanes are shown, not reference material, a
+ * picture, a note box, a Sprint box or a board). A note box does not come in this way (yet).
+ */
+export function canDropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string): boolean {
+  const scope = findTopic(root, scopeId);
+  if (!scope || ids.length === 0) return false;
+  const board = { id: scopeId, grouping, subtasks: displayOf(scope).subtasks };
+  return ids.every(id => {
+    const t = findTopic(root, id);
+    return !!t && comesIn(root, scope, t, true) && cardTakesSubtask(root, board, t, cardId);
+  });
+}
+
+/**
+ * Map Nodes let go on card [cardId] after resting there (K1, owner's answers 2026-12-15): each, in order and with its
+ * whole branch, goes under the card as its last subtask, keeping its own status, note and tasks (a Reference Node stays
+ * Reference; it is moved, not linked). A floating Node loses its place on the map; a board stops being one. The card
+ * then shows what its tasks show, as with Add subtask (ViewHost.change settles it). Every check is made before the first
+ * move; the caller wraps it in one change. Returns the last id.
+ */
+export function dropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string): string | null {
+  if (!canDropOnCard(root, scopeId, grouping, ids, cardId)) return null;
+  const scope = { id: scopeId, grouping, subtasks: displayOf(findTopic(root, scopeId)!).subtasks };
+  let previous: string | null = null;
+  for (const id of ids) {
+    if (changeLevel(root, scope, id, { to: 'card', onto: cardId }) === null) return previous;
+    previous = id;
+  }
+  return previous;
 }
 
 /**

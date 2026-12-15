@@ -1407,6 +1407,85 @@ export async function localCardChecks({ part, open, same, ok }) {
 
   });
 
+  // Drag a map Node with its branch onto a card (K1, owner's answers 2026-12-15): resting about half a second lights the
+  // card up, and let go the whole branch is its last subtask; a Node marked Reference stays Reference on the card.
+  // Without the rest it lands in the cell, as before. One undo step; the board keeps its corner.
+  for (const zoom of [1, 1.5]) await scenario('drag a Node branch onto a card at ' + zoom, async ({ m, page, board, card, cell, cards, convert, topic, children, drag, view, stable }) => {
+    await seed(m, [1373, 735, zoom]);
+    await convert('Research Project');
+    const b0 = await board('project').boundingBox();
+    const world = async (x, y) => m(([x, y]) => {
+      const r = document.querySelector('svg').getBoundingClientRect(), v = map.viewport();
+      return { x: (x - r.left - v.tx) / v.scale, y: (y - r.top - v.ty) / v.scale };
+    }, [x, y]);
+    await m(([a, b]) => map.addFloating([
+      { id: 'ideas', title: 'Ideas', position: a, children: { attached: [
+        { id: 'i1', title: 'Idea one', formaTask: { status: 'done' } },
+        { id: 'i2', title: 'Idea two', children: { attached: [{ id: 'i21', title: 'Deep idea' }] } },
+      ] } },
+      { id: 'paper', title: 'Paper', formaTask: { kind: 'reference' }, position: b },
+    ]), [await world(b0.x + 80, b0.y + b0.height + 40), await world(b0.x + 260, b0.y + b0.height + 40)]);
+    const floating = async () => (JSON.parse(await m(() => map.current()))[0].rootTopic.children?.detached ?? []).map(t => t.id);
+    const nodeAt = async title => { const r = await m(t => map.rect(t), title); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; };
+    const box = async () => { const b = await board('project').boundingBox(); return { x: b.x, y: b.y }; };
+    const near = (a, b, name) => ok(Math.hypot(a.x - b.x, a.y - b.y) < 1.5, name + ' (' + JSON.stringify([a, b]) + ')');
+    const lit = target => target.evaluate(el => [el.classList.contains('fk-onto'), el.dataset.nest ?? null]);
+    const sub = id => page.locator('[data-sub="' + id + '"]');
+    const start = await m(() => map.current());
+    const corner = await box();
+    const before = await view();
+
+    // Rest on the middle of Read papers, then let go.
+    let early = null, rested = null, cells = null;
+    await drag(await nodeAt('Ideas'), card('read'), async () => {
+      early = await lit(card('read'));
+      await page.waitForTimeout(600);
+      rested = await lit(card('read'));
+      cells = await board('project').locator('.fk-target').count();
+      await page.mouse.up();
+    });
+    same(early, [false, null], 'passing over a card does not light it up');
+    same(rested, [true, 'Make subtask of Read papers'], 'resting on it lights it up with what will happen');
+    same(cells, 0, 'and no cell is marked then');
+    same(await children('read'), ['Ideas'], 'let go, the Node is the card\'s subtask');
+    ok(!(await floating()).includes('ideas'), 'it leaves the map');
+    same((await topic('ideas')).position, undefined, 'it has no place of its own');
+    same(await children('ideas'), ['Idea one', 'Idea two'], 'with its whole branch');
+    same(await children('i2'), ['Deep idea'], 'every level of it');
+    same((await topic('i1')).formaTask?.status, 'done', 'each Node keeps its status');
+    same(await sub('ideas').count(), 1, 'drawn inside the card');
+    same(await board('project').locator('[data-nest]').count(), 0, 'no mark is left');
+    near(await box(), corner, 'the board keeps its top-left corner');
+    await stable(before, 'branch onto a card');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo puts it back on the map');
+    await page.keyboard.press('Control+y');
+    same(await children('read'), ['Ideas'], 'redo puts it on the card again');
+    await page.keyboard.press('Control+z');
+
+    // No rest: it lands in the cell as a card, as before.
+    await drag(await nodeAt('Ideas'), card('read'));
+    same(await children('read'), [], 'no rest, no subtask');
+    ok((await children('review')).includes('Ideas'), 'it is a card of the row');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'undo');
+
+    // A Reference Node goes onto a card and stays Reference: the card's Reference line, the card keeps its column.
+    let ref = null;
+    await drag(await nodeAt('Paper'), card('criteria'), async () => {
+      await page.waitForTimeout(600);
+      ref = await lit(card('criteria'));
+      await page.mouse.up();
+    });
+    same(ref, [true, 'Make subtask of Define criteria'], 'a Reference Node lights the card up too');
+    same(await children('criteria'), ['Paper'], 'it is under the card');
+    same((await topic('paper')).formaTask?.kind, 'reference', 'still Reference');
+    ok((await card('criteria').textContent()).includes('Reference (1)'), 'shown on the card\'s Reference line');
+    ok((await cards('project', 'review', 'done')).includes('criteria'), 'the card keeps its column');
+    await page.keyboard.press('Control+z');
+    same(await m(() => map.current()), start, 'one undo');
+  });
+
   // Drop a Note Box into a board cell: its text is read as a tree into one card (owner's answer 2026-12-14).
   for (const zoom of [1, 1.5]) await scenario('drop a Note Box into a board at ' + zoom, async ({ m, page, board, card, cell, cards, convert, topic, drag, top, view, stable }) => {
     await seed(m, [1373, 735, zoom]);
