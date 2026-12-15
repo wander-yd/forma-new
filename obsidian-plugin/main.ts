@@ -6,6 +6,7 @@ import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
 import { VIEW_TYPE, XmindView } from './src/view';
 import { MapStores } from './src/store/registry';
+import { viewsOf } from './src/core/leaves';
 import { dumpClipboard } from './src/obsidian/clipboard-dump';
 import { removeNoteStyles } from './src/note/css';
 import { CaptureHost, quickCapture } from './src/obsidian/capture';
@@ -50,11 +51,11 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     if ('plannerSplit' in patch) this.settingsTab?.refresh();
     await this.store(patch);
     if ('plannerSplit' in patch || 'plannerRules' in patch) this.redrawPlanners();
-    if ('plannerDebug' in patch) for (const leaf of this.app.workspace.getLeavesOfType(PLANNER_VIEW)) (leaf.view as PlannerView).syncDebug();
+    if ('plannerDebug' in patch) for (const v of viewsOf(this.app.workspace.getLeavesOfType(PLANNER_VIEW), PlannerView)) v.syncDebug();
   }
 
   private redrawPlanners(): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(PLANNER_VIEW)) (leaf.view as PlannerView).redraw();
+    for (const v of viewsOf(this.app.workspace.getLeavesOfType(PLANNER_VIEW), PlannerView)) v.redraw();
   }
 
   /** Save templates and week plans (tidied: see normalizeWeeks); `folder` = the plan in use. */
