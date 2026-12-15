@@ -2,7 +2,7 @@
 
 **状态（2026-12-15）：已决定，已写完。N4（每个文件一份文档，FS1-FS4）、N5（外面改了就重读、保存前先比较，FS5-FS11）和 N5b（两边都改了就合并、收 Syncthing 的冲突副本、冲突副本只读，§7、FS12、FS13、FS16）都写好了，见 §10。** Andrew 的选择：手机和电脑都改了同一张图时，**自动合并成一张图**（见 §7）。
 
-> 以仓库里这份文件为准。来源：2026-12-15 和成熟插件（Excalidraw 插件、obsidian-kanban、tldraw）的对比评审里的发现 1、2（报告是项目文件，不在仓库里）；[架构](../architecture.md)；[代码架构](code-architecture.md)；独立 App 评估（同样是项目文件，见 §9）。
+> 以仓库里这份文件为准。来源：2026-12-15 和成熟插件（Excalidraw 插件、obsidian-kanban、tldraw）的对比评审里的发现 1、2（[报告](../research/mature-apps-review.md)）；[架构](../architecture.md)；[代码架构](code-architecture.md)；独立 App 评估（见 §9）。
 
 ## 1. 为什么要做
 
@@ -176,7 +176,7 @@ Obsidian 的弹出窗口和主窗口共用同一个插件实例和同一份 Java
 
 ## 9. 给以后的平台接口留的口子
 
-2026-12-15 的独立 App 评估（项目文件，不在仓库里）建议以后有一个 `FormaPlatform` 接口。这里只做一件事：`MapStore` 用到的文件能力全写在 `core/files.ts` 里，Obsidian 的实现在 `obsidian/files.ts`，以后独立 App 换一个实现就行。
+2026-12-15 的[独立 App 评估](../research/standalone-assessment.md)建议以后有一个 `FormaPlatform` 接口。这里只做一件事：`MapStore` 用到的文件能力全写在 `core/files.ts` 里，Obsidian 的实现在 `obsidian/files.ts`，以后独立 App 换一个实现就行。
 
 ```ts
 // core/files.ts，新加（名字 N5 可以改）
