@@ -402,8 +402,12 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     const pic = await m(() => { const r = document.querySelector('.fn-editor img').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
     await page.mouse.click(pic.x, pic.y); await settle();
     same(await m(() => document.querySelector('.fn-editor .ProseMirror-selectednode') !== null), true, 'the picture is selected in the open note');
-    await page.mouse.move(pic.x, pic.y);
+    // Pressed 30 px from where it was clicked: a press at the same spot soon after the click is a double click to the
+    // browser, which then picks up no picture (the clock of this page is not the real one).
+    const grab = { x: pic.x + 30, y: pic.y + 10 };
+    await page.mouse.move(grab.x, grab.y);
     await page.mouse.down();
+    await page.mouse.move(grab.x - 8, grab.y + 4, { steps: 2 });
     await page.mouse.move(pic.x - 300, pic.y + 200, { steps: 12 });
     await page.mouse.up(); await settle();
     const frees = await m(() => map.freePictures());
