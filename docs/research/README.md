@@ -17,6 +17,7 @@
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
 | 换语言或框架、Rust + GPUI、AI 改写库、个人代码库 | 2026-12-16 | GPUI（Zed）、GPUI Kit、gpui-mobile、Zed、Discord、tldraw、simple-mind-map、MiniJinja 的 Go 版、RepoMod-Bench | 不换语言：实测慢在“改一下就全部重画”，不在 TypeScript；GPUI 官方没有手机，也没有富文本编辑器和画布组件；AI 改写只适合有测试的纯计算库 | [language-and-gpui.md](language-and-gpui.md) |
+| Node 标题打字时能做什么（对照笔记框） | 2026-12-16 | XMind、OneNote | XMind 2023 起一个 topic 里的部分文字可以有不同样式，Ctrl+K 加链接；OneNote 所有文字同一个编辑器 | [../design/node-title-editing.md](../design/node-title-editing.md) |
 | 很高的分支：大纲、只看一个分支、分栏、小地图 | 2026-12-16 | XMind、MindNode、MindManager、Ayoa、MindMup、Miro、Workflowy、Logseq、OneNote、Obsidian Canvas | 大家靠“只看一部分 + 同步大纲 + 跳转”，不靠把图摊开；只有 XMind（一个分支换结构）和 Workflowy（Board）真的改排法 | [../design/outline-view.md](../design/outline-view.md) |
 | 架构路线、Markdown 存储、导航栏、启动速度、同步 | 2026-12-16 | Notebook Navigator、Excalidraw 插件、Kanban 插件、Obsidian、Logseq、Anytype、Remotely Save、LiveSync、Syncthing、Tauri、Capacitor、Electron、Everything | 插件为主，加一个网页版外壳试验；不 fork Notebook Navigator；先做搜索副本，不改文件格式；补一个缺口让合并不依赖 Syncthing | [architecture-routes.md](architecture-routes.md) |
 | Forma 能不能脱离 Obsidian | 2026-12-15 | Tauri 2、Capacitor、Electron、网页版 | 约 85% 的代码和 Obsidian 无关；先包一层平台接口（S1 到 S7，已做完），再做外壳 | [standalone-assessment.md](standalone-assessment.md) |
@@ -45,8 +46,8 @@
 
 | App | 看过的方面 | 文档 |
 |---|---|---|
-| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构 | tags、note-preview、file-name-follows-root、phone-experience、outline-view（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里 |
-| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view |
+| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接 | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里 |
+| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing |
 | Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签 | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
