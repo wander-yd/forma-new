@@ -90,6 +90,16 @@ export async function localCardChecks({ part, open, same, ok }) {
     await board('project').locator('.fk-name').click();
     same(await m(() => map.selected()), ['Research Project'], 'the board itself is still selectable');
 
+    // A board keeps its top-left corner when an edit or a new card makes it taller (no jump, now or a moment later).
+    const corner = async () => { const r = await board('project').boundingBox(); return [r.x, r.y]; };
+    const home = await corner();
+    const still = async name => {
+      for (const delay of [0, 450]) {
+        if (delay) await page.waitForTimeout(delay);
+        const now = await corner();
+        ok(Math.hypot(now[0] - home[0], now[1] - home[1]) < 1, name + ': board corner at ' + delay + ' (' + home + ' to ' + now + ')');
+      }
+    };
     await card('read').dblclick();
     ok(await m(() => map.noteEditorOpen()), 'a double click opens the note editor');
     same(await m(() => map.editing()), 'Read papers', 'the editor holds the card text');
@@ -100,6 +110,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.keyboard.press('Escape');
     ok(!await m(() => map.noteEditorOpen()), 'Escape closes the editor');
     same(await card('read').locator('.fk-text').first().innerText(), 'Read ten papers', 'the card shows the new title');
+    await still('edit that makes a card taller');
     ok((await card('read').innerText()).includes('Start with reviews'), 'the card shows the text under the title');
     const edited = await saved('read');
     same([edited.title, edited.notes.plain.content], ['Read ten papers', 'Start with reviews'], 'the edit is saved to the file');
@@ -125,6 +136,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.keyboard.insertText('Screen abstracts');
     await page.keyboard.press('Escape');
     same(await children('review'), ['Search papers', 'Read ten papers', 'Define criteria', 'Screen abstracts'], 'the new card is a child of its lane');
+    await still('a new card');
     const added = (await topic('review')).children.attached[3];
     same(await cards('project', 'review', 'wip'), ['search', added.id], 'the new card is last in its column');
     same(added.formaTask.status, 'wip', 'the new card takes the column status');
@@ -570,12 +582,17 @@ export async function localCardChecks({ part, open, same, ok }) {
     const thin = await cell('project', 'write', 'wip').boundingBox();
     ok(thin.height < 40, 'an empty cell is thin: ' + thin.height);
     let open = 0;
+    const homeDrag = await corner();
+    let midDrag = homeDrag;
     await drag(card('draft').locator('.fk-text').first(), cell('project', 'write', 'wip'), async () => {
       open = (await cell('project', 'write', 'wip').boundingBox()).height;
+      midDrag = await corner();
       await page.mouse.up();
     });
     ok(open >= 50, 'it opens while a card is over it: ' + open);
+    ok(Math.hypot(midDrag[0] - homeDrag[0], midDrag[1] - homeDrag[1]) < 1, 'the board corner stays while a cell opens under a card (' + homeDrag + ' to ' + midDrag + ')');
     same(await cards('project', 'write', 'wip'), ['draft'], 'and the drop lands in it');
+    await still(homeDrag, 'drop into a thin cell');
     await stable(before, 'drop into a thin cell');
 
     // Back to the left column keeps everything.
@@ -651,7 +668,11 @@ export async function localCardChecks({ part, open, same, ok }) {
 
     await drag(card(ids[0]), cell('trip', 'direct', 'done'));
     same((await topic(ids[0])).formaTask?.status, 'done', 'a card dragged to Done');
-    // A card move can change the board's height; Back to note keeps the corner the board has now.
+    // A card move can change the board's height; the board keeps its top-left corner, now and a moment later.
+    for (const delay of [0, 450]) {
+      if (delay) await page.waitForTimeout(delay);
+      near(await corner(), at0, 'a card dragged to Done, after ' + delay);
+    }
     const at1 = await corner();
     before = await view();
     await board('trip').locator('.fk-tonote').click();
@@ -846,8 +867,15 @@ export async function localCardChecks({ part, open, same, ok }) {
     await card('search').locator('.fk-donefold').click();
     same(await sub('scopus').count(), 0, 'a second click folds it again');
     same((await topic('project')).formaKanban.doneOpen, undefined, 'and the file is back to the default');
+    const corner = async () => { const r = await board('project').boundingBox(); return [r.x, r.y]; };
+    const home = await corner();
     await sub('psyc').locator('.fk-tick').click();
     same(await sub('psyc').count(), 0, 'a subtask just ticked moves into the done line');
+    for (const delay of [0, 450]) {
+      if (delay) await page.waitForTimeout(delay);
+      const now = await corner();
+      ok(Math.hypot(now[0] - home[0], now[1] - home[1]) < 1, 'a tick that shortens the board keeps its corner at ' + delay + ' (' + home + ' to ' + now + ')');
+    }
     same((await card('search').locator('.fk-donefold').innerText()).trim().replace(/^[▸▾]\s*/, ''), '2 done', 'which counts it');
     await page.keyboard.press('Control+z');
     same(await sub('psyc').count(), 1, 'undo brings it back');

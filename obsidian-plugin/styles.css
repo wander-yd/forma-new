@@ -682,6 +682,11 @@
 .fk-top .fk-lanehead { flex: 0 1 auto; }
 .fk-top .fk-lane button.fk-fold { margin-top: -1px; }
 .fk-head > button.fk-tick { margin-top: -1px; }
+/* A finger needs 44 px: the tick's touch area grows around the small dot, and its negative margins keep the line as high as before. */
+@media (pointer: coarse) {
+  .fk-line button.fk-tick { width: 44px; height: 44px; margin: -15px -13px -15px -17px; }
+  .fk-head > button.fk-tick { margin-top: -14px; }
+}
 
 /* The corner handle: drag it to resize the whole board. Extra height goes to the rows, whose cells fill it. */
 .fk-board { position: relative; }

@@ -349,15 +349,28 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     });
   }
 
+  /** Runs [change] (one undo step); the board [scope] keeps the top-left corner it had, whatever the change does to its height. */
+  private keeping(scope: string | undefined, change: () => void): void {
+    const was = scope ? this.fx.corner(scope) : null;
+    change();
+    if (scope && was) this.fx.pin(scope, was.x, was.y);
+  }
+
+  /** The open board that shows card [id], if any. */
+  private boardOf(id: string): string | undefined {
+    const el = this.fx.container.querySelector(`[data-task="${CSS.escape(id)}"], [data-sub="${CSS.escape(id)}"]`);
+    return el ? scopeOf(el) : undefined;
+  }
+
   // A click on a subtask's dot: Done, or back to Backlog. One undo step, and the selection stays as it is.
   private tick(id: string): void {
     this.host.finishEditing?.(true);
-    this.host.change(() => {
+    this.keeping(this.boardOf(id), () => this.host.change(() => {
       const root = this.host.doc?.sheets[0].rootTopic;
       const t = root ? findTopic(root, id) : null;
       if (!t || !isLeafTask(t)) return null;
       return setStatus(t, statusOf(t) === 'done' ? 'backlog' : 'done', today()) ? id : null;
-    }, false, true);
+    }, false, true));
   }
 
   // The map ignores a plain left press inside a board. Selection changes in place, so the pressed
@@ -662,11 +675,12 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       if (focused || doc.activeElement === doc.body) container.focus({ preventScroll: true });
       const now = this.host.doc?.sheets[0].rootTopic;
       if (!save || !now || text === initial || !text.trim()) return;
-      if ('id' in place) return this.host.change(() => writeCard(now, place.id, text));
+      // A card that gets longer, or a new one, makes the board taller: it keeps its top-left corner.
+      if ('id' in place) return this.keeping(this.boardOf(place.id), () => this.host.change(() => writeCard(now, place.id, text)));
       const owner = findTopic(now, place.scope);
       const display = owner ? displayOf(owner) : undefined;
       if (display && this.active.has(place.scope)) {
-        this.host.change(() => addObjectCard(now, place.scope, display.grouping, place.row, place.status, text, display.subtasks));
+        this.keeping(place.scope, () => this.host.change(() => addObjectCard(now, place.scope, display.grouping, place.row, place.status, text, display.subtasks)));
       }
     };
     ensureNoteStyles(doc);
