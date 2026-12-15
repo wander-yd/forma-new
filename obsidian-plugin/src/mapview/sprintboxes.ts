@@ -17,7 +17,7 @@ import { fieldShown } from '../board/display';
 import { addSubtask } from '../board/objectcards';
 import { parentOf } from '../edit';
 import { type CardEditorEffects, openCardEditor } from '../space/cardeditor';
-import { canNestInSprint, canTakeOutSubtask, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
+import { canNestInSprint, canTakeOutSubtask, cardIdOf, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
 import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
@@ -149,6 +149,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly doneOpen = new Set<string>();
   /** The tasks folded or opened by hand (this session only, like the filters). Whether a list's "N done" line is open is in the file (Display). */
   private readonly subOpen = new Map<string, boolean>();
+  /** The cards whose long list shows every line (the "+N" line was clicked), this session. */
+  private readonly subAll = new Set<string>();
   /** The boxes whose Display panel is open (this session only; the choices are in the file). */
   private readonly displayOpen = new Set<string>();
   /** How the cards of each box are drawn (its Display choices and what a click on a task does), made once for each layout. */
@@ -205,6 +207,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.listTop.clear();
     this.doneOpen.clear();
     this.subOpen.clear();
+    this.subAll.clear();
     this.displayOpen.clear();
     this.subCtx.clear();
   }
@@ -216,6 +219,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       display,
       expanded: this.subOpen,
       foldedCards: box.info.foldedCards,
+      allShown: this.subAll,
       hooks: {
         tick: (id, status) => { this.host.setStatusOf([id], tickedStatus(status)); },
         // The "N done" line of a list: open or closed, kept in the file like the board's.
@@ -225,6 +229,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
           this.host.setSprintBoxDisplay(box.topic.id, { doneOpen: now.includes(parent) ? now.filter((x) => x !== parent) : [...now, parent] });
         },
         open: (id, open) => { this.subOpen.set(id, open); this.fx.redraw(); },
+        more: (parent) => { this.subAll.add(parent); this.fx.redraw(); },
         // A card's whole list folded: its id in the file, like the "N done" line. Read at the click, like fold.
         foldCard: (id, fold) => {
           // Ids of cards this box no longer draws (deleted, moved to another Sprint) are dropped as it is written.
@@ -473,6 +478,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         if (!root) return;
         // The list it goes into shows, even if it was folded by hand.
         this.subOpen.set(id, true);
+        this.showWholeList(id);
         let made: string | null = null;
         this.host.change(() => (made = addSubtask(root, id, text)));
         if (made) this.picked = made;
@@ -534,6 +540,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return null;
   }
 
+  /** A task is added to, or let go on, [id]: its card shows the whole list, so the task is not hidden behind a "+N". */
+  private showWholeList(id: string): void {
+    // From the file, not the page: the task may not be drawn (its list closed or cut).
+    const boxId = this.cards.get(id) ?? this.subsShown.get(id), sprint = boxId ? this.boxes.get(boxId)?.sprint.id : undefined, sheet = this.host.doc?.sheets[0];
+    const card = sprint && sheet ? cardIdOf(sheet, id, sprint) : null;
+    if (card) this.subAll.add(card);
+  }
+
   /** Card or subtask [id] let go on [onto] after resting there: its last subtask now, as one undo step. */
   private nest(id: string, onto: string): void {
     const box = this.dragBox ? this.boxes.get(this.dragBox) : undefined, sheet = this.host.doc?.sheets[0];
@@ -541,6 +555,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     // The list it goes into shows; put back if nothing moved.
     const was = this.subOpen.get(onto);
     this.subOpen.set(onto, true);
+    this.showWholeList(onto);
     let moved = false;
     this.host.change(() => { const next = nestInSprint(sheet, id, onto, box.sprint.id); moved = next !== null; return next; });
     if (moved) { this.picked = id; return; }

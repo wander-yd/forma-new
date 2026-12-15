@@ -98,7 +98,14 @@ export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: strin
  * unless folded on the desktop (there is no arrow here); the done ones fold into one "N done" line per list.
  */
 function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: SubContext): void {
-  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded, ctx.foldedCards)) {
+  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded, ctx.foldedCards, ctx.allShown)) {
+    if (row.kind === 'more') {
+      const line = button(parent, `+${row.count}`, () => ctx.hooks.more(row.parent));
+      line.className = 'fsp-submore';
+      line.style.setProperty('--fs-pdepth', '1');
+      line.setAttribute('aria-label', `Show ${row.count} more lines`);
+      continue;
+    }
     if (row.kind === 'folded') {
       const line = button(parent, `▸ ${count(row.count)}`, () => ctx.hooks.foldCard(row.parent, false));
       line.className = 'fsp-subfolded';

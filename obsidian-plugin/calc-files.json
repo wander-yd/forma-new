@@ -16,6 +16,7 @@
     "src/board/phonelist.ts",
     "src/board/priority.ts",
     "src/board/projection.ts",
+    "src/board/rest.ts",
     "src/clipboard-format.ts",
     "src/commands.ts",
     "src/drag.ts",

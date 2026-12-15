@@ -1074,6 +1074,74 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(450);
     same((await shown()).length, 1, 'after Escape the picture is back');
+
+    // Copy picture: right-click on the picture alone copies it; the Node around it is not copied.
+    const rightClick = async (x, y) => {
+      await page.mouse.move(x, y, { steps: 2 });
+      await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+      await m(([a, b]) => map.contextMenu(a, b), [x, y]);
+      await page.waitForTimeout(450);
+    };
+    const titles = async () => (await m(() => map.menu())).map((i) => (i === '---' ? i : i.title));
+    const box = await page.evaluate(() => { const r = document.querySelector('image[data-forma="title-picture"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    await m(() => map.setClipboard(''));
+    await rightClick(box.x, box.y);
+    ok((await titles()).includes('Copy picture'), 'right-click on the picture in a Node offers Copy picture');
+    await m(() => map.pick(['Copy picture'])); await page.waitForTimeout(450);
+    same((await m(() => map.copiedImage()))?.type, 'image/png', 'Copy picture puts the picture on the clipboard');
+    ok(((await m(() => map.copiedImage()))?.bytes ?? 0) > 50, '…the PNG, not empty');
+    same(await m(() => map.clipboard()), '', '…and only the picture: no Node text');
+    // The words are the first row; the picture is stacked under them.
+    const words = await page.evaluate(() => { const r = document.querySelector('image[data-forma="title-picture"]').getBoundingClientRect(); return { x: r.x + 10, y: r.y - 10 }; });
+    await rightClick(words.x, words.y);
+    ok(!(await titles()).includes('Copy picture'), 'right-click on the words of the same Node: no Copy picture');
+
+    // A note box: the picture under the pointer.
+    await m((png) => { map.vaultPut('Attachments/other.png', png); }, [...makePng(120, 60, [70, 70, 200])]);
+    const [note] = await m(() => map.addNotes([{ text: 'Words\n![[pic.png|200x100]]\n![[other.png|120x60]]\n![[gone.png|50x50]]', x: 900, y: 100 }]));
+    await m(() => map.look(-100, -50, 1));
+    await page.waitForTimeout(450);
+    const imgAt = (name) => page.evaluate((n) => { const i = [...document.querySelectorAll('img.fn-img')].find((x) => x.dataset.embed === n); if (!i) return null; const r = i.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, name);
+    const second = await imgAt('other.png');
+    ok(second !== null, 'the note box draws its second picture');
+    await m(() => map.setClipboard(''));
+    await rightClick(second.x, second.y);
+    ok((await titles()).includes('Copy picture'), 'right-click on a picture of a note box offers Copy picture');
+    await m(() => map.pick(['Copy picture'])); await page.waitForTimeout(450);
+    const first = await m(() => map.copiedImageData());
+    await m(() => map.setClipboard(''));
+    const firstPic = await imgAt('pic.png');
+    await rightClick(firstPic.x, firstPic.y);
+    await m(() => map.pick(['Copy picture'])); await page.waitForTimeout(450);
+    ok(first !== null && (await m(() => map.copiedImageData())) !== first, 'with two pictures in one note, each right-click copies its own');
+    await m(() => map.setClipboard('keep'));
+    const gone = await imgAt('gone.png');
+    ok(gone === null, 'a picture the vault does not have draws as a card, not an image');
+
+    // Typed in: the editor's own right-click menu has it for a picture line.
+    await m(([id]) => map.selectIds([id]), [note]);
+    await m(() => map.focus());
+    await page.keyboard.press('F2'); await page.waitForTimeout(450);
+    const inEditor = await page.evaluate(() => { const i = document.querySelector('.fn-editor img.fn-img'); if (!i) return null; const r = i.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    ok(inEditor !== null, 'the note being typed in shows its picture');
+    await m(() => map.setClipboard('keep'));
+    await rightClick(inEditor.x, inEditor.y);
+    ok((await titles()).includes('Copy picture'), 'right-click on a picture in the note editor offers Copy picture');
+    await m(() => map.pick(['Copy picture'])); await page.waitForTimeout(450);
+    same((await m(() => map.copiedImage()))?.type, 'image/png', 'the editor\'s Copy picture puts the picture on the clipboard');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(450);
+    await m(() => map.setClipboard('keep'));
+
+    // A picture whose file is gone: a notice, and the clipboard stays as it was.
+    await m(() => map.addFloating([{ id: 'lost', title: 'lost![[nope.png|80x40]]', position: { x: 300, y: 400 } }]));
+    await m(() => map.look(-100, -300, 1));
+    await page.waitForTimeout(450);
+    const lost = await page.evaluate(() => { const r = [...document.querySelectorAll('rect')].find((x) => x.getAttribute('fill') === '#d9d9d9')?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
+    ok(lost !== null, 'a missing picture in a Node title draws as a gray card');
+    await rightClick(lost.x, lost.y);
+    await m(() => map.pick(['Copy picture'])); await page.waitForTimeout(450);
+    ok((await m(() => map.notices())).includes('Could not copy the picture'), 'a missing file says so');
+    same(await m(() => map.clipboard()), 'keep', '…and the clipboard is left alone');
     await page.close();
   });
 }

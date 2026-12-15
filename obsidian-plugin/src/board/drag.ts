@@ -1,5 +1,6 @@
 import type { Status } from './model';
 import { longPress } from '../ui/long-press';
+import { NEST_MS } from './rest';
 
 export interface Destination { lane: string; status: Status; before: string | null }
 
@@ -49,8 +50,7 @@ export interface DragMarks {
   nest?(id: string, onto: string): void;
 }
 
-/** How long the pointer rests on a card before a drop there makes the carried card its subtask (owner's choice: about half a second). */
-export const NEST_MS = 500;
+export { NEST_MS };
 
 interface Press {
   id: number;

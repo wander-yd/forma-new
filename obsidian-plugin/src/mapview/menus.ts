@@ -27,7 +27,7 @@ function foldItem(t: RawTopic): MenuEntry {
  * Desktop Xmind's right-click menu on topic [box] (the XMind research notes (not published), "Desktop Xmind"), with the items
  * this plugin supports, in Xmind's order. [selectedIds] already holds the right-clicked topic.
  */
-export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null, linked: MenuEntry | null = null): MenuEntry[] {
+export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null, linked: MenuEntry | null = null, picture: MenuEntry | null = null): MenuEntry[] {
   // [sprintBox]: [box] is drawn as a Sprint box (on the master map); elsewhere its Node gets the usual menu.
   const own = findTopic(root, box.id);
   if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
@@ -35,6 +35,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const m: MenuEntry[] = [];
   if (!isRoot) m.push(CUT);
   m.push(COPY);
+  // A picture inside the Node under the pointer (several selected: the menu is for the whole selection).
+  if (picture && selectedIds.length === 1) m.push(picture);
   m.push({ title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } });
   if (!isRoot) {
     m.push(DUPLICATE, MOVE_TO);
@@ -124,8 +126,9 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
  * The phone's ⋮ menu for the active topic [t]. [box]: where it is drawn. A phone draws a board as a list (Kanban on a phone), so
  * a note box offers Turn into Kanban, and a board Turn into Mind Map (the same commands as on a desktop).
  */
-export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null): MenuEntry[] {
+export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null): MenuEntry[] {
   const m: MenuEntry[] = [];
+  if (picture) m.push(picture);
   if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) ? [] : [MOVE_TO]));
   const st = statusMenu(root, [t.id]);
   if (st) m.push(st);

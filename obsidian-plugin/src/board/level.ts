@@ -149,6 +149,9 @@ export function changeLevel(root: RawTopic, scope: BoardScope, id: string, dest:
       if (!cardTakesSubtask(root, scope, t, dest.onto)) return null;
       if (!moveTopic(root, id, dest.onto, attached(findTopic(root, dest.onto)!).length)) return null;
       delete t.growSide;
+      // As in a cell: a board that comes in stops being one, and a subtask is no lane.
+      joinBoard(t);
+      if (laneFlagOf(t) === true) setLane(t, laneByRule(t, scope.grouping === 'all'), scope.grouping === 'all');
       return id;
     }
     case 'lane': {

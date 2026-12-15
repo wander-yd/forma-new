@@ -59,11 +59,15 @@ Object.defineProperty(navigator, 'clipboard', {
       return [{ types, getType: async (t: string) => (writtenImage && t === writtenImage.type ? new Blob([writtenImage.bytes.slice()], { type: t }) : new Blob([t === 'text/html' ? clipHtml : clip], { type: t })) }];
     },
     write: async (items: ClipboardItem[]) => {
+      // Like a real clipboard: nothing changes when a part of the item cannot be made.
       const item = items[0];
-      clip = item.types.includes('text/plain') ? await (await item.getType('text/plain')).text() : '';
-      clipHtml = item.types.includes('text/html') ? await (await item.getType('text/html')).text() : '';
+      const text = item.types.includes('text/plain') ? await (await item.getType('text/plain')).text() : '';
+      const html = item.types.includes('text/html') ? await (await item.getType('text/html')).text() : '';
       const image = item.types.find((t) => t.startsWith('image/'));
-      writtenImage = image ? { type: image, bytes: new Uint8Array(await (await item.getType(image)).arrayBuffer()) } : null;
+      const picture = image ? { type: image, bytes: new Uint8Array(await (await item.getType(image)).arrayBuffer()) } : null;
+      clip = text;
+      clipHtml = html;
+      writtenImage = picture;
       clipImage = null; clipFiles = [];
     },
   },

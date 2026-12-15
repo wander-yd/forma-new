@@ -11,16 +11,17 @@ import { canTurnIntoBoard, isNoteAt, noteText, restoreKept, splitBoard, turnInto
 import { isSprintBox } from '../sprintboxkey';
 import { openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
-import { type Status, canBeBoard, isLane, isLeafTask, setManual, setStatus, statusOf, today } from '../board/model';
+import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
 import { pinMap } from '../sprint/model';
 import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
 import { writeCard } from '../board/cards';
-import { DIRECT, addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
+import { DIRECT, addObjectCard, addSubtask, canDropAsLanes, canDropIntoBoard, canDropOnCard, canDropPicturesOnCard, canNestCard, dragOutCard, dragOutLane, dropAsLanes, dropIntoBoard, dropNodesIntoBoard, dropOnCard, dropPicturesOnCard, moveObjectCard, nestCard, reorderLane, subtaskToCard } from '../board/objectcards';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
 import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
+import { CardRest } from '../board/rest';
 import { dragCorner } from '../board/cornerresize';
 import { type BoardPreference, buildBoard, laneWidth } from '../board/inplace';
 import { type PhonePreference, buildPhoneBoard } from '../board/phoneboard';
@@ -73,6 +74,8 @@ export interface BoardDrop {
   scope: string; row: string; status: Status; before: string | null; onto?: string;
   /** Let go on the lane column: each Node is a new lane, before lane [before] (null: after the last). */
   lane?: true;
+  /** Map Nodes resting on a card that has not lit up yet, over no cell that takes them: let go now, nothing happens (K1). */
+  wait?: true;
 }
 
 /**
@@ -121,6 +124,14 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private dragSub = false;
   // For the card drag in progress: may the carried card go into that card (B2)? Keyed by both ids.
   private readonly nestFits = new Map<string, boolean>();
+  // A map drag resting on a card (K1): the rest and its light, the drop the drag holds (the last dropAt answer; the
+  // light turns it into a drop onto that card, since a still pointer asks nothing more), and the last pointer.
+  private readonly mapRest = new CardRest(
+    { set: (fn, ms) => window.setTimeout(fn, ms), clear: h => window.clearTimeout(h as number) },
+    card => this.lightCard(card),
+  );
+  private restDrop: BoardDrop | null = null;
+  private restPoint = { x: 0, y: 0 };
   // A finger held on a subtask, not yet long enough to lift it.
   private stopHold: (() => void) | null = null;
   private closeEditor: ((save: boolean) => void) | null = null;
@@ -780,9 +791,17 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private nest(id: string, onto: string): void {
     const scope = this.dragScope;
     const root = this.host.doc?.sheets[0].rootTopic;
-    if (!root || !this.active.has(scope)) return;
-    const t = findTopic(root, scope);
-    if (!t) return;
+    const t = root ? findTopic(root, scope) : null;
+    if (!root || !t) return;
+    this.intoCard(scope, onto, () => nestCard(root, scope, id, onto, displayOf(t).grouping));
+  }
+
+  /**
+   * Something let go on card [onto] of board [scope] goes into it ([write], one undo step; [keepSelection] as for
+   * ViewHost.change): the card is drawn open so the new subtask shows, and the board keeps its corner.
+   */
+  private intoCard(scope: string, onto: string, write: () => string | null, keepSelection = false): void {
+    if (!this.active.has(scope)) return;
     const was = this.fx.corner(scope);
     let moved = false;
     const expanded = this.preferences.get(scope)?.expanded;
@@ -790,7 +809,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // The card it goes into is drawn open, so the new subtask shows (a subtask's own list starts folded). Set before the
     // change, which draws the board; put back if nothing moved.
     expanded?.set(onto, true);
-    this.host.change(() => { const next = nestCard(root, scope, id, onto, displayOf(t).grouping); moved = next !== null; return next; });
+    this.host.change(() => { const next = write(); moved = next !== null; return next; }, false, keepSelection);
     if (!moved) {
       if (open === undefined) expanded?.delete(onto);
       else expanded?.set(onto, open);
@@ -865,15 +884,32 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    */
   dropAt(ids: string[], x: number, y: number): BoardDrop | null | undefined {
     this.clearDropMarks();
+    this.restPoint = { x, y };
     const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
     const scope = scopeOf(hit);
-    if (!hit || scope === undefined) return undefined;
     const root = this.host.doc?.sheets[0].rootTopic;
-    // Over the faded original of a board that is itself being dragged: the map's own rules.
-    if (root && ids.some(id => { const d = findTopic(root, id); return !!d && !!findTopic(d, scope); })) return undefined;
-    const t = root ? findTopic(root, scope) : null;
+    // Off every board, or over the faded original of a board that is itself being dragged: the map's own rules.
+    if (!hit || scope === undefined || (root && ids.some(id => { const d = findTopic(root, id); return !!d && !!findTopic(d, scope); }))) {
+      this.rest(null, hit, x, y);
+      return undefined;
+    }
     const lane = this.laneDropAt(ids, hit, scope, y);
+    // Resting on a card (K1): once it lights up, the Nodes let go there are its subtasks.
+    const resting = lane === undefined ? this.cardDropAt(ids, hit, scope, y) : null;
+    const lit = this.rest(resting, hit, x, y);
     if (lane !== undefined) return lane;
+    if (lit) return this.restDrop = { scope, row: '', status: 'backlog', before: null, onto: lit };
+    const cell = this.cellDropAt(ids, hit, scope, y);
+    // While a rest runs the drag holds this drop, which the light makes one onto the card; over no cell that takes the
+    // Nodes it is a drop that does nothing until then.
+    this.restDrop = resting ? cell ?? { scope, row: '', status: 'backlog', before: null, wait: true } : null;
+    return this.restDrop ?? cell;
+  }
+
+  /** The cell of board [scope] under [hit] that map Nodes [ids] would land in, marked; null where they cannot land. */
+  private cellDropAt(ids: string[], hit: Element, scope: string, y: number): BoardDrop | null {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, scope) : null;
     const cell = hit.closest<HTMLElement>('[data-column]');
     const row = cell?.closest<HTMLElement>('[data-row]')?.dataset.row;
     if (!root || !t || !cell || row === undefined || !this.active.has(scope) || scopeOf(cell) !== scope) return null;
@@ -886,6 +922,76 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!fits) return null;
     const before = markCell(cell, y, MARKS);
     return { scope, row, status: cell.dataset.column as Status, before };
+  }
+
+  /**
+   * The card under [hit] that the map Nodes [ids] could be let go on (K1): the innermost card or subtask of board
+   * [scope] that takes them, going outwards, with the pointer off its top and bottom edges (up to 10 px each, where a
+   * drop goes before or after it in its cell). None on a board that would not show them there (Subtasks hidden, or for a
+   * Reference Node Hide Reference or Compact cards, which draw no Reference line): what is let go would seem to vanish.
+   */
+  private cardDropAt(ids: string[], hit: Element, scope: string, y: number): HTMLElement | null {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, scope) : null;
+    if (!root || !t || !this.active.has(scope)) return null;
+    const display = displayOf(t);
+    const hidden = ids.some(id => {
+      const n = findTopic(root, id);
+      return !!n && (isReference(n) ? display.hideReference || display.compact : display.subtasks === 'inside' && !fieldShown(display, 'subtasks'));
+    });
+    if (hidden) return null;
+    for (let card = hit.closest<HTMLElement>(CARD); card; card = card.parentElement?.closest<HTMLElement>(CARD) ?? null) {
+      const id = idOf(card);
+      if (!id || scopeOf(card) !== scope) return null;
+      const r = card.getBoundingClientRect();
+      const edge = Math.min(r.height / 4, 10);
+      if (y < r.top + edge || y > r.bottom - edge) continue;
+      // Asked on every move: the answer is kept for the rest of this drag.
+      const key = ids.join(',') + '|' + scope + '|onto|' + id;
+      const fits = this.dropFits.get(key) ?? canDropOnCard(root, scope, display.grouping, ids, id);
+      this.dropFits.set(key, fits);
+      if (fits) return card;
+    }
+    return null;
+  }
+
+  /**
+   * The pointer is at ([x], [y]) over [hit], on card [card] that would take the dragged Nodes (null: none): the rest goes
+   * on, and the card lit, if any, is marked again (every dropAt clears the marks). Returns the lit card's id.
+   */
+  private rest(card: HTMLElement | null, hit: Element | null, x: number, y: number): string | null {
+    const was = this.mapRest.lit;
+    const wasEl = was ? this.cardEl(was) : null;
+    const onLit = !!wasEl && !!hit && wasEl.contains(hit) && (!card || wasEl.contains(card));
+    const lit = this.mapRest.at(card ? idOf(card) ?? null : null, onLit, x, y);
+    const el = lit ? this.cardEl(lit) : null;
+    if (el) this.markLit(el);
+    return el ? lit : null;
+  }
+
+  /** The rest on card [card] is over: it lights up "Make subtask of …", and the drop the drag holds goes onto it. */
+  private lightCard(card: string): boolean {
+    const drop = this.restDrop;
+    const el = this.cardEl(card);
+    const at = this.fx.container.ownerDocument.elementFromPoint(this.restPoint.x, this.restPoint.y);
+    // The board may have been drawn again under a still pointer: the card must still be there, under it.
+    if (!drop || !el || !at || !el.contains(at) || scopeOf(el) !== drop.scope) return false;
+    this.clearDropMarks();
+    this.markLit(el);
+    drop.onto = card;
+    return true;
+  }
+
+  /** The card or subtask [id] as a visible board draws it. */
+  private cardEl(id: string): HTMLElement | null {
+    const sel = CSS.escape(id);
+    return this.fx.container.querySelector<HTMLElement>(`[data-local-board] [data-task="${sel}"], [data-local-board] [data-sub="${sel}"]`);
+  }
+
+  /** Card [el] lit: a drop there makes the dragged Nodes its subtasks (the same light as B2's). */
+  private markLit(el: HTMLElement): void {
+    el.classList.add(MARKS.prefix + '-onto');
+    el.dataset.nest = 'Make subtask of ' + (el.querySelector('.fk-text')?.textContent?.trim() || 'Untitled');
   }
 
   /**
@@ -971,12 +1077,15 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   /** A map drag ended: its marks go, and what dropAt worked out for it. */
   endDrop(): void {
     this.dropFits.clear();
+    this.mapRest.stop();
+    this.restDrop = null;
     this.clearDropMarks();
   }
 
   /** The marks dropAt left, gone. */
   clearDropMarks(): void {
     clearCells(this.fx.container, MARKS.prefix, '[data-local-board]');
+    this.fx.container.querySelectorAll<HTMLElement>('[data-local-board] [data-nest]').forEach(x => delete x.dataset.nest);
     this.fx.container.querySelectorAll<HTMLElement>('[data-local-board] .fk-lane-target').forEach(x => { x.classList.remove('fk-lane-target'); delete x.dataset.after; });
   }
 
@@ -990,6 +1099,13 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const t = root ? findTopic(root, to.scope) : null;
     if (!root || !t || !this.active.has(to.scope)) return;
     const display = displayOf(t);
+    // Let go on a lit card: its subtasks (K1). Resting on a card that never lit, over no cell: nothing.
+    const onto = to.onto;
+    if (onto) {
+      this.intoCard(to.scope, onto, () => dropOnCard(root, to.scope, display.grouping, ids, onto), true);
+      return;
+    }
+    if (to.wait) return;
     const was = this.fx.corner(to.scope);
     let moved = false;
     // The dropped Nodes stay selected, as after a map drop (the map drag selected them).

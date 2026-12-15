@@ -17,6 +17,8 @@ export interface SubContext {
   expanded: ReadonlyMap<string, boolean>;
   /** The cards whose whole list of tasks is folded (their ids, from the file). */
   foldedCards: readonly string[];
+  /** The cards whose long list of tasks shows every line, not the first few and a "+N" (their ids, this session). */
+  allShown: ReadonlySet<string>;
   hooks: {
     /** The tick of a task with no tasks of its own: Done, or back to Backlog (the status it shows now is [status]). */
     tick(id: string, status: Status): void;
@@ -26,6 +28,8 @@ export interface SubContext {
     open(id: string, open: boolean): void;
     /** The ▸/▾ at the top right of card [id]: fold its whole list of tasks ([fold] true), or show it again. */
     foldCard(id: string, fold: boolean): void;
+    /** The "+N" line under card [parent] was clicked: show every line of its list. */
+    more(parent: string): void;
   };
 }
 
@@ -77,7 +81,14 @@ export const count = (n: number): string => `${n} subtask${n === 1 ? '' : 's'}`;
 /** The tasks of card [c] under its title: an arrow where a task has tasks, a tick where it has none, and one "N done" line for each list's done ones. */
 function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
   const list = part(card, 'fs-sublist');
-  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded, ctx.foldedCards)) {
+  for (const row of subRows(c.subs, c.topic.id, ctx.display, ctx.expanded, ctx.foldedCards, ctx.allShown)) {
+    if (row.kind === 'more') {
+      // A long list is cut: one line that shows the rest.
+      const line = button(list, `+${row.count}`, () => ctx.hooks.more(row.parent));
+      line.className = 'fs-submore';
+      line.title = `Show ${row.count} more lines`;
+      continue;
+    }
     if (row.kind === 'folded') {
       // The list folded by hand: one line that opens it again.
       const line = button(list, `▸ ${count(row.count)}`, () => ctx.hooks.foldCard(row.parent, false));

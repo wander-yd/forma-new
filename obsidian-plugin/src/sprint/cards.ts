@@ -160,22 +160,36 @@ export type SubRow =
   | { kind: 'sub'; sub: SprintSub; depth: number; /** It has tasks of its own: an arrow. */ arrow: boolean; /** Its tasks show. */ open: boolean }
   | { kind: 'done'; /** The id of the card or task whose list it ends. */ parent: string; count: number; unfolded: boolean; depth: number }
   /** The card's whole list folded by hand ([foldedCards] holds its id): one line, how many tasks it holds. */
-  | { kind: 'folded'; parent: string; count: number };
+  | { kind: 'folded'; parent: string; count: number }
+  /** A long list cut after [SUB_ROW_LIMIT] lines: one "+N" line for the [count] lines left out (it shows them all). */
+  | { kind: 'more'; parent: string; count: number };
+
+/** A card's list shows this many lines; a longer one is cut here and ends in a "+N" line, so one card does not take the whole column. */
+export const SUB_ROW_LIMIT = 12;
 
 /**
- * What a card draws under its title, as lines to draw in order. As on the board, everything is open unless folded by hand
- * (a task: [expanded], id to open or closed, this session; a card: its id in [foldedCards], kept in the file), and the done tasks of a list fold into one "N done" line, open as
- * [display].doneOpen says, unless [display].showDone.
+ * What a card draws under its title, as lines to draw in order. Only the card's own tasks show: a task with tasks of its
+ * own is closed until its arrow opens it ([expanded], id to open or closed, this session). A card folded by hand has
+ * its id in [foldedCards] (kept in the file). The done tasks of a list fold into one "N done" line, open as
+ * [display].doneOpen says, unless [display].showDone. A list of more than [SUB_ROW_LIMIT] lines is cut there with one
+ * "+N" line, unless the card's id is in [allShown] (this session).
  */
-export function subRows(subs: SprintSub[], parent: string, display: Display, expanded: ReadonlyMap<string, boolean>, foldedCards: readonly string[] = [], depth = 0): SubRow[] {
+export function subRows(subs: SprintSub[], parent: string, display: Display, expanded: ReadonlyMap<string, boolean>, foldedCards: readonly string[] = [], allShown: ReadonlySet<string> = new Set()): SubRow[] {
   // Only a card folds its whole list this way ([foldedCards] holds its id); a task folds with its arrow.
-  if (depth === 0 && subs.length > 0 && foldedCards.includes(parent)) return [{ kind: 'folded', parent, count: subs.length }];
+  if (subs.length > 0 && foldedCards.includes(parent)) return [{ kind: 'folded', parent, count: subs.length }];
+  const rows = listRows(subs, parent, display, expanded, 0);
+  // One line left out costs the same as the line, so a "+1" is never worth it.
+  if (allShown.has(parent) || rows.length - SUB_ROW_LIMIT < 2) return rows;
+  return [...rows.slice(0, SUB_ROW_LIMIT), { kind: 'more', parent, count: rows.length - SUB_ROW_LIMIT }];
+}
+
+function listRows(subs: SprintSub[], parent: string, display: Display, expanded: ReadonlyMap<string, boolean>, depth: number): SubRow[] {
   const { shown, done, unfolded } = splitDone(display, parent, subs, (s) => s.status === 'done');
   const rows: SubRow[] = [];
   const draw = (s: SprintSub): void => {
-    const open = s.subs.length > 0 && (expanded.get(s.id) ?? true);
+    const open = s.subs.length > 0 && (expanded.get(s.id) ?? false);
     rows.push({ kind: 'sub', sub: s, depth, arrow: s.subs.length > 0, open });
-    if (open) rows.push(...subRows(s.subs, s.id, display, expanded, foldedCards, depth + 1));
+    if (open) rows.push(...listRows(s.subs, s.id, display, expanded, depth + 1));
   };
   shown.forEach(draw);
   if (done.length) {
