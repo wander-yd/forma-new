@@ -654,9 +654,10 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const t = root ? findTopic(root, scope) : null;
     if (!root || !t || !this.active.has(scope)) return null;
     const display = displayOf(t);
-    const card = hit.closest<HTMLElement>(CARD);
-    const cardId = idOf(card);
-    if (card && cardId && scopeOf(card) === scope) {
+    // The innermost card under the pointer that takes pictures, going outwards (a picture inside a card is no target: its card is).
+    for (let card = hit.closest<HTMLElement>(CARD); card; card = card.parentElement?.closest<HTMLElement>(CARD) ?? null) {
+      const cardId = idOf(card);
+      if (!cardId || scopeOf(card) !== scope) break;
       const r = card.getBoundingClientRect();
       if (y > r.top + r.height / 4 && y < r.bottom - r.height / 4 && canDropPicturesOnCard(root, scope, ids, cardId)) {
         card.classList.add(MARKS.prefix + '-onto');

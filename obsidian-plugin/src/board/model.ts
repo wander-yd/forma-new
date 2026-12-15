@@ -63,8 +63,9 @@ export function isLeafTask(t: RawTopic): boolean {
 }
 
 /**
- * Does child [c] count as a task of its parent? Not reference material, and not a picture (F3b): a picture hung on a
- * card is a picture card, shown on the board, but it is no task, so it changes neither the card's status nor its Progress.
+ * Does child [c] count as a task of its parent? Not reference material, and not a Node marked formaFile (a picture or
+ * file, which is no task anywhere, see filekey.ts). F3b: a picture hung on a card is a picture card on the board, but it
+ * changes neither the card's status nor its Progress.
  */
 export function isTaskChild(c: RawTopic): boolean {
   return !isReference(c) && !hasFileKey(c);

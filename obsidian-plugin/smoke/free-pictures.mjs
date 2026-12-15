@@ -714,6 +714,13 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     same(await ids('backlog'), ['ka', 'pc'], '…Card A is still a card of Backlog');
     ok(await board.locator(`[data-task="ka"] [data-sub="${two}"] img.fk-pimg`).evaluate((e) => e.complete && e.naturalWidth > 0), '…and the picture is drawn inside it');
     same(await board.locator('[data-task="ka"] .fk-progress').count(), 0, '…with no Progress badge');
+    // Over the picture already inside the card, a second one still goes into the card (a picture takes no picture).
+    const three = 'three';
+    await m(() => map.addFloating([{ id: 'three', title: '![[pic.png|100x50]]', position: { x: 300, y: 450 }, formaFile: {}, formaKanban: null }]));
+    await settle();
+    await drag(await mid(three), await centre(board.locator(`[data-task="ka"] [data-sub="${two}"]`)));
+    same((await topic('ka')).children?.attached?.map((t) => t.id), [two, three], 'a picture let go on the picture inside Card A is another child of Card A');
+    await m(() => map.undo()); await settle();
     await m(() => map.undo()); await settle();
     same(await m(([i]) => map.pictureOf(i) !== null, [two]), true, 'one undo: a free picture again');
     await page.close();

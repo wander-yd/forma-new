@@ -14,14 +14,16 @@ export function drawPicture(parent: HTMLElement, t: RawTopic, e: Embed, pictures
   const size = pictureBox(e, pictures?.natural(e.target) ?? null, crop);
   const box = fk(parent, 'pic');
   box.style.width = size.w + 'px';
-  box.style.aspectRatio = `${size.w} / ${size.h}`;
   box.title = name;
   const url = pictures?.url(e.target) ?? null;
   if (!url) {
+    // The words need room: the shape is only a least height, so a long name is never cut off.
+    box.style.minHeight = size.h + 'px';
     box.classList.add('fk-pic-missing');
     box.textContent = 'Missing: ' + name;
     return box;
   }
+  box.style.aspectRatio = `${size.w} / ${size.h}`;
   const img = parent.ownerDocument.createElement('img');
   img.className = 'fk-pimg';
   img.src = url;

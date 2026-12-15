@@ -10,6 +10,7 @@ import { type Sprint } from '../sprint/model';
 import { sprintBoxMenu, sprintItems } from '../sprint/menu';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
+import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu } from '../viewmenu';
 
@@ -99,7 +100,7 @@ export function pictureMenu(selectedIds: string[], id: string, resizable = true,
 export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, edit = true): MenuEntry[] {
   const m: MenuEntry[] = [];
   // A picture card has no text to edit: it opens full screen, and is not moved to a branch (F3b).
-  const picture = selectedIds.length === 1 && hasFileKey(findTopic(root, selectedIds[0]));
+  const picture = selectedIds.length === 1 && childPicture(findTopic(root, selectedIds[0])) !== null;
   if (edit && selectedIds.length === 1) m.push({ title: picture ? 'Open' : 'Edit', icon: picture ? 'maximize-2' : 'pencil', cmd: { do: 'edit' } }, '-');
   m.push(CUT, COPY, ...(selectedIds.length === 1 ? [COPY_LINK] : []), DUPLICATE, ...(picture ? [] : [MOVE_TO]), '-', DELETE);
   const st = statusMenu(root, selectedIds);
