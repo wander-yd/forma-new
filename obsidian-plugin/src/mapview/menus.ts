@@ -10,7 +10,7 @@ import { type Sprint } from '../sprint/model';
 import { sprintBoxMenu, sprintItems } from '../sprint/menu';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
-import { freePicture } from '../attach/free';
+import { goesInNote } from '../attach/intonote';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu } from '../viewmenu';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
@@ -81,16 +81,16 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
 
 /**
  * Right-click on a free picture [id] (docs/design/free-attachments.md): Cut, Copy, Duplicate, Delete, and for a lone picture
- * Open in Obsidian and Reset size. A picture is no task, so no Status, Priority, Sprint or Kanban; it is no branch either,
+ * Open in Obsidian, Reset size and Put into note box ([intoNote]: not for a cropped picture). A picture is no task, so no Status, Priority, Sprint or Kanban; it is no branch either,
  * so no Move to or Paste into it.
  */
-export function pictureMenu(selectedIds: string[], id: string): MenuEntry[] {
+export function pictureMenu(selectedIds: string[], id: string, resizable = true, intoNote = true): MenuEntry[] {
   const m: MenuEntry[] = [CUT, COPY, DUPLICATE, '-', DELETE];
   if (selectedIds.length === 1) {
     m.push('-',
       { title: 'Open in Obsidian', icon: 'external-link', cmd: { do: 'file', key: 'open', id } },
-      { title: 'Reset size', icon: 'move-diagonal-2', cmd: { do: 'file', key: 'reset-size', id } },
-      { title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id } });
+      ...(resizable ? [{ title: 'Reset size', icon: 'move-diagonal-2', cmd: { do: 'file', key: 'reset-size', id } } as MenuEntry] : []),
+      ...(intoNote ? [{ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id } } as MenuEntry] : []));
   }
   return m;
 }
@@ -146,7 +146,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: t.id } });
   else if (box?.panel && !box.noteLines) m.push({ title: 'Turn into Mind Map', icon: 'network', cmd: { do: 'toggle-kanban', id: t.id } });
   m.push(...noteItems(root, t.id));
-  if (freePicture(t, true)) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
+  if (goesInNote(t)) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
   // Xmind offers "reset width" only when the topic has one.
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });
   return m;

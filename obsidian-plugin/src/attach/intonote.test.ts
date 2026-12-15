@@ -5,7 +5,7 @@ import { isNoteBox, noteText, textToNote } from '../note';
 import { type RawTopic, detachedOf, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
 import { freePicture, newPicture } from './free';
-import { canTakeOut, dropPictures, freeToNote, gapAt, insertLines, noteToFree, onlyPicture, takeLineOut } from './intonote';
+import { canTakeOut, dropPictures, goesInNote, freeToNote, gapAt, insertLines, noteToFree, onlyPicture, takeLineOut } from './intonote';
 
 const note = (text: string, id = 'n'): RawTopic => { const t = textToNote(text); t.id = id; t.position = { x: 0, y: 0 }; return t; };
 const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central', children: { attached: [], detached: kids } });
@@ -129,4 +129,23 @@ const rootOf = (...kids: RawTopic[]): RawTopic => ({ id: 'root', title: 'Central
   assert.equal(marked.formaFile !== undefined && marked.title === 'Hello world' && marked.formaNote === undefined, true, 'nothing changed');
   const kids: RawTopic = { id: 'k', title: '![[a.png|10x10]]', formaFile: {}, children: { attached: [{ id: 'c', title: 'c' }] } };
   assert.equal(freeToNote(kids, { x: 1, y: 1 }), false);
+}
+
+// A picture that is cropped cannot go into a note (a note's line has a size and no crop); a card of a file can.
+{
+  const whole = newPicture('![[a.png|100x50]]', { x: 0, y: 0 }); whole.id = 'w';
+  const cut = newPicture('![[a.png|75x50]]', { x: 0, y: 0 }); cut.id = 'c';
+  cut.formaFile = { crop: { l: 0.25, t: 0, r: 0, b: 0 } };
+  const card = newPicture('![[doc.pdf]]', { x: 0, y: 0 }); card.id = 'f';
+  assert.equal(goesInNote(whole), true);
+  assert.equal(goesInNote(cut), false);
+  assert.equal(goesInNote(card), true, 'a file card goes in as its line');
+  assert.equal(goesInNote(null), false);
+  const n = note('Hello'); const root = rootOf(n, whole, cut, card);
+  const before = JSON.stringify(root);
+  assert.equal(dropPictures(root, 'n', ['w', 'c'], 1), null, 'all or none: one cropped picture stops the drop');
+  assert.equal(JSON.stringify(root), before);
+  assert.equal(freeToNote(cut, { x: 0, y: 0 }), false);
+  assert.equal(dropPictures(root, 'n', ['f'], 1), 'n');
+  assert.equal(noteText(findTopic(root, 'n')!), 'Hello\n![[doc.pdf]]');
 }

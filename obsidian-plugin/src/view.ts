@@ -29,6 +29,7 @@ import { PasteTool } from './mapview/clipboard';
 import { AttachTool } from './mapview/attachtool';
 import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
+import { isCard } from './attach/card';
 import { ObsidianAttachHost } from './obsidian/attach';
 import { askLargeFiles } from './obsidian/largefiles';
 import { VaultPictures } from './obsidian/pictures';
@@ -50,6 +51,7 @@ import { SpaceObjects } from './space/objects/registry';
 import { NoteBoxes } from './space/objects/notes';
 import { FreeFiles } from './space/objects/files';
 import { NotePictures } from './mapview/notepictures';
+import { goesInNote } from './attach/intonote';
 import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './obsidian/links';
 import { MapCapture, capture, uncapture } from './capture';
@@ -252,6 +254,8 @@ export class XmindView extends FileView {
     mobile: () => Platform.isMobile,
     learned: (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); },
     show: (src, alt) => this.viewer.open(src, alt),
+    play: (card) => this.players.open(card),
+    openFile: (target) => this.openInVault(target, true),
     notice: (message) => { new Notice(message); },
     now: () => Date.now(),
   });
@@ -986,7 +990,7 @@ export class XmindView extends FileView {
       this.host.finishEditing?.(true);
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       this.render();
-      entries = pictureMenu(this.host.selectedIds, box.id);
+      entries = pictureMenu(this.host.selectedIds, box.id, this.freeFiles.resizable(box.id), goesInNote(findTopic(root, box.id)));
     } else if (box) {
       if (!this.host.selectedIds.includes(box.id)) this.host.selected = box.id;
       // A Sprint box is not cut, copied, duplicated or moved by a Node's menu: the menu acts on the Nodes.
@@ -1011,8 +1015,10 @@ export class XmindView extends FileView {
     if (key === 'take-out') { this.host.finishEditing?.(true); this.notePictures.takeOut(id); return; }
     const target = this.freeFiles.targetOf(id);
     const file = target ? this.pictures.file(target) : null;
-    if (!file) { new Notice('Forma: the picture is not in the vault.'); return; }
-    void this.app.workspace.getLeaf('tab').openFile(file);
+    if (!target || !file) { new Notice('Forma: the file is not in the vault.'); return; }
+    // A picture or PDF opens as a file; any other (a document, a video Obsidian cannot play) as Obsidian's own link does.
+    if (isCard(target)) this.openInVault(target, true);
+    else void this.app.workspace.getLeaf('tab').openFile(file);
   }
 
   /**

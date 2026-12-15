@@ -7,7 +7,8 @@ import { type Box, NOTE } from '../../layout';
 import type { Status } from '../../board/model';
 import { NOTE_FLAG } from '../../note';
 import type { ViewHost } from '../../viewhost';
-import { type Span, dropPictures, gapAt } from '../../attach/intonote';
+import { type Span, dropPictures, gapAt, goesInNote } from '../../attach/intonote';
+import { findTopic } from '../../xmind';
 import type { SpaceObject } from './object';
 
 /** How a note box is drawn (mapview/notebox.ts NoteDraw). */
@@ -92,9 +93,12 @@ export class NoteBoxes implements SpaceObject {
   // F2: free pictures let go on a note box become lines of its text, between two lines.
 
   /** Where free pictures [ids] would land at window point (x, y): a line shows between two lines of the note under it. */
-  pictureDropAt(_ids: string[], x: number, y: number): PictureDrop | null | undefined {
+  pictureDropAt(ids: string[], x: number, y: number): PictureDrop | null | undefined {
     const p = this.pictures;
     if (!p) return undefined;
+    // Pictures that show only part of themselves (cropped) cannot go in: they only move.
+    const root = p.host.doc?.sheets[0].rootTopic;
+    if (!root || !ids.every((id) => goesInNote(findTopic(root, id)))) { p.mark(null); return null; }
     const hit = p.noteAt(x, y);
     if (!hit) { p.mark(null); return undefined; }
     const b = hit.box;

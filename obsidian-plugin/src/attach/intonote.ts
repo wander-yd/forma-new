@@ -9,7 +9,7 @@ import { type RawTopic, detachedOf, findTopic } from '../xmind';
 import { deleteTopics } from '../edit';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note/model';
 import type { Embed } from '../note/syntax/embed';
-import { FILE_KEY, freePicture, pictureLine } from './free';
+import { FILE_KEY, cropOf, freeFile, isCropped, pictureLine } from './free';
 
 /** Where a block of a note starts: its first source line, its top and the height of its first line (px below the text's top). */
 export interface Span { line: number; y: number; h: number }
@@ -55,6 +55,14 @@ export function onlyPicture(text: string): Embed | null {
 }
 
 /**
+ * Can free picture or file [t] go into a note: it is one (attach/free.ts), and shows all of itself. A cropped picture
+ * cannot: a note's line has a size and no crop, so it would show the whole picture squeezed into the cropped shape.
+ */
+export function goesInNote(t: RawTopic | null | undefined): boolean {
+  return !!t && freeFile(t, true) !== null && !isCropped(cropOf(t));
+}
+
+/**
  * Lets go of the free pictures [ids] on note box [noteId], as the lines from source line [at] of its text, in the order
  * of [ids], each with its size. The picture Nodes are gone. Returns the note's id, or null (and nothing changes) when
  * [noteId] is no note box or one of [ids] is no free picture.
@@ -65,7 +73,7 @@ export function dropPictures(root: RawTopic, noteId: string, ids: string[], at: 
   const lines: string[] = [];
   for (const id of ids) {
     const t = findTopic(root, id);
-    if (!t || !detachedOf(root).includes(t) || !freePicture(t, true)) return null;
+    if (!t || !detachedOf(root).includes(t) || !goesInNote(t)) return null;
     lines.push(t.title ?? '');
   }
   setNoteText(note, insertLines(noteText(note), lines, at));
@@ -97,11 +105,11 @@ export function noteToFree(t: RawTopic, corner: { x: number; y: number }): boole
 }
 
 /**
- * Free picture [t] becomes a note box that holds only that picture, in the same Node; [centre] is its stored position.
- * False, and nothing changes, for a Node that is no free picture.
+ * Free picture or file [t] becomes a note box that holds only it, in the same Node; [centre] is its stored position.
+ * False, and nothing changes, for a Node that cannot go into a note ([goesInNote]).
  */
 export function freeToNote(t: RawTopic, centre: { x: number; y: number }): boolean {
-  if (!freePicture(t, true)) return false;
+  if (!goesInNote(t)) return false;
   delete t[FILE_KEY];
   setNoteText(t, t.title ?? '');
   t.position = { x: centre.x, y: centre.y };

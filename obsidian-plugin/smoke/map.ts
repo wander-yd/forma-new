@@ -438,15 +438,20 @@ const map = {
    * The free pictures (docs/design/free-attachments.md): id, line, stored corner, the screen rectangle of what is drawn, and
    * whether the picture is drawn (an <image>) or is the gray card of a file the vault lacks.
    */
-  freePictures(): { id: string; title: string; position: { x: number; y: number }; rect: { x: number; y: number; w: number; h: number } | null; image: boolean; missing: string | null }[] {
+  freePictures(): { id: string; title: string; position: { x: number; y: number }; rect: { x: number; y: number; w: number; h: number } | null; image: boolean; missing: string | null; card: { icon: string; name: string; detail: string; play: string | null } | null }[] {
     return ((root().children?.detached ?? []) as RawTopic[]).filter((t) => t.formaFile).map((t) => {
       const g = document.querySelector(`g[data-id="${t.id}"]`);
-      const face = g?.querySelector('image, rect[fill="#d9d9d9"]') as SVGGraphicsElement | null;
-      const r = face?.getBoundingClientRect();
+      const face = g?.querySelector('[data-forma="file-face"]') as SVGGraphicsElement | null;
+      // (a cropped picture's window is as big as what shows; its picture inside it is the whole one, clipped)
+      const r = (g?.querySelector(':scope > rect') as SVGGraphicsElement | null)?.getBoundingClientRect();
       return {
         id: t.id, title: t.title ?? '', position: { ...(t.position as { x: number; y: number }) },
         rect: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null,
-        image: !!g?.querySelector('image'), missing: g?.querySelector('text')?.textContent ?? null,
+        image: !!face?.querySelector('image'), missing: g?.querySelector('text')?.textContent ?? null,
+        card: (() => {
+          const c = g?.querySelector('.fn-card');
+          return c ? { icon: c.querySelector('.fn-ic')?.textContent ?? '', name: c.querySelector('.fn-cn')?.textContent ?? '', detail: c.querySelector('.fn-cd')?.textContent ?? '', play: c.getAttribute('data-play') } : null;
+        })(),
       };
     });
   },
@@ -657,11 +662,11 @@ const map = {
     return ids.map((t) => t.id);
   },
   /** Puts free pictures on the space: file name, size and top-left corner (map units). The files themselves are put with vaultPut. */
-  addPictures(pics: { file: string; w: number; h: number; x: number; y: number }[]): string[] {
+  addPictures(pics: { file: string; w?: number; h?: number; x: number; y: number }[]): string[] {
     const r = root();
     r.children ??= {};
     const list = (r.children.detached ?? []) as RawTopic[];
-    const made = pics.map((p, i) => ({ id: `pic${list.length + i}`, title: `![[${p.file}|${p.w}x${p.h}]]`, position: { x: p.x, y: p.y }, formaFile: {} }) as RawTopic);
+    const made = pics.map((p, i) => ({ id: `pic${list.length + i}`, title: p.w === undefined ? `![[${p.file}]]` : `![[${p.file}|${p.w}x${p.h}]]`, position: { x: p.x, y: p.y }, formaFile: {} }) as RawTopic);
     list.push(...made);
     r.children.detached = list;
     (v.render as () => void)();
@@ -671,6 +676,12 @@ const map = {
   pictureOf(id: string): { title: string; position: { x: number; y: number } } | null {
     const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);
     return t ? { title: t.title ?? '', position: { ...(t.position as { x: number; y: number }) } } : null;
+  },
+  /** The crop stored on free picture [id] (null: none), and the part of the picture drawn (the window's viewBox). */
+  cropOf(id: string): { stored: { l: number; t: number; r: number; b: number } | null; view: string | null } {
+    const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);
+    const stored = ((t?.formaFile ?? {}) as { crop?: { l: number; t: number; r: number; b: number } }).crop ?? null;
+    return { stored: stored ? { ...stored } : null, view: document.querySelector(`g[data-id="${id}"] [data-forma="file-face"]`)?.getAttribute('viewBox') ?? null };
   },
   /** Note [id] as drawn: its box (map units), its formatted HTML and how it sits in the box (screen px). */
   note(id: string) {
