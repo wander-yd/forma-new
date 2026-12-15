@@ -846,6 +846,13 @@ body {
 .forma-picker-list { display: flex; flex-direction: column; max-height: 50vh; overflow: auto; }
 .forma-picker-row { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .forma-picker-row.is-selected { background: var(--forma-background-modifier-hover); }
+.forma-picker-empty { padding: 8px; color: var(--forma-text-muted); }
+/* Search (docs/design/search.md): a row is the title, the line that matched and the nodes above it. */
+.forma-search-row { min-height: 44px; display: flex; flex-direction: column; gap: 2px; }
+.forma-search-title { font-weight: 600; overflow-wrap: anywhere; }
+.forma-search-line { overflow-wrap: anywhere; color: var(--forma-text-muted); font-size: 0.9em; }
+.forma-search-trail { color: var(--forma-text-faint); font-size: 0.8em; }
+.forma-search-row mark { background: rgba(255, 208, 0, 0.4); color: inherit; border-radius: 2px; }
 
 /* A conflict copy is never saved (file sync FS16): one line at the top says so. */
 .forma-copy-bar {

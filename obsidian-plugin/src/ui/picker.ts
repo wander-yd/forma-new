@@ -11,6 +11,8 @@ export interface PickerOptions<T> {
   /** Fills the row element for [item]. */
   render(item: T, el: HTMLElement): void;
   onPick(item: T): void;
+  /** What to say when something was typed and no row fits (nothing is said when this is left out). */
+  empty?: string;
   /** Runs once when the box has closed, whether a row was picked or not. */
   onClose?(): void;
 }
@@ -48,6 +50,11 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
       row.addEventListener('click', () => pick(i));
       row.addEventListener('mousemove', () => { if (at !== i) { at = i; paint(); } });
     });
+    if (rows.length === 0 && opts.empty && input.value.trim() !== '') {
+      const none = list.appendChild(doc.createElement('div'));
+      none.className = 'forma-picker-empty';
+      none.textContent = opts.empty;
+    }
     paint();
   };
   const pick = (i: number): void => {

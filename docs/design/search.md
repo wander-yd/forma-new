@@ -1,6 +1,6 @@
 # Search in the Forma space
 
-Status: decided 2026-12-15 (owner, three answers). S1 (search core) built; S2 desktop panel, S3 phone, S4 all Forma files next. Planned by the "Plan a search function" thread.
+Status: decided 2026-12-15 (owner, three answers). S1 (search core) merged (#54), S2 desktop box built; S3 phone, S4 all Forma files next. Planned by the "Plan a search function" thread.
 
 ## What and why
 
@@ -24,13 +24,15 @@ Title of every Node, the first line of a note box, the note of a Node, a note bo
 
 | PR | What | State |
 |---|---|---|
-| S1 | search core (entries, matching, snippet) | built |
-| S2 | desktop panel: Ctrl+F (Cmd+F) and a command, list updates while typing, ↑ ↓ Enter jumps, Esc closes | next |
+| S1 | search core (entries, matching, snippet) | merged (#54) |
+| S2 | desktop box: Ctrl+F (Cmd+F, also while typing a title or a note) and the command "Search this space"; the list updates while typing, ↑ ↓ Enter goes there, Esc closes; `mapview/searchbox.ts` on the shared picker (`ui/picker.ts`, new `empty` text); smoke `smoke/search.mjs` | built |
 | S3 | phone: toolbar button, full-page list, tap goes there | after S2 |
 | S4 | switch "This space / All Forma files" through `FormaIndex` | after S3 |
 
 ## Deviations (small details, the conservative choice)
 
+- S2 uses the shared picker box (a small window, like Move to…) instead of a panel that stays on the map: it works the same on a phone (S3 only adds the button) and opens the keyboard there. Typing in a title or note ends that edit first.
+- A search hit inside a Kanban board or Sprint card goes to that Node through the same code as a link; nothing special for Sprint boxes.
 - Shortcut is Ctrl+F (Cmd+F on Mac), which does nothing else in a Forma view.
 - Chinese: case-insensitive "contains" only; no pinyin, no traditional/simplified, no full-width/half-width folding.
 - The map moves only on Enter or a tap, not while arrowing through the list.
