@@ -2,8 +2,8 @@
 // is only a picture, or the card of a video, audio, PDF or other file, with no note box. The layout measures it (its size is in its embed line, attach/free.ts) and keeps its top-left
 // corner where its position says; this draws it, its outline and its handles. A corner handle resizes it (the shared
 // drag, ui/resize-drag.ts, one undo step at the drop); an edge bar crops it, like Canva (F5: the file is never changed,
-// a double click on a bar shows the whole picture again); on a phone a round handle at the right edge resizes it and
-// there is no crop. Moving,
+// a double click on a bar shows the whole picture again); on a phone a round handle at the right edge resizes it, and
+// Crop in the ⋮ menu (startCrop) shows the bars with a 44 px touch area and a Done button until it is pressed. Moving,
 // selecting and deleting are the map's own, for a Node; a drag with other Nodes lets it land free (landsFree).
 // A card (F4) is the card of a note (attach/card.ts) in a foreignObject at the Node's size; a double click (or on a phone
 // a tap on the one selected) opens a PDF or other file in Obsidian and plays a video or audio file over the card. A
@@ -14,7 +14,7 @@ import type { Pictures } from '../../note/html';
 import { ensureNoteStyles } from '../../note/css';
 import type { ViewHost } from '../../viewhost';
 import { type RawTopic, attached, detachedOf, findTopic } from '../../xmind';
-import { baseName } from '../../attach/embed';
+import { baseName, fileKind } from '../../attach/embed';
 import { cardDetail, cardIcon, isCard, playKind } from '../../attach/card';
 import {
   type Crop, type CropEdge, type Embed, FILE_KEY, type Grip, MIN_CARD_WIDTH, NO_CROP, type Rect, canResize, childPicture, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
@@ -33,13 +33,17 @@ const DOUBLE_MS = 400;
 const DOT_R = 5, HIT_R_MOUSE = 8, HIT_R_TOUCH = 22, PHONE_DOT_R = 7;
 /** Screen px of a crop bar on an edge: its length and thickness, and the thickness of the area that takes the press. */
 const BAR_LEN = 22, BAR_THICK = 6, BAR_HIT = 12;
+/** The same for a finger (the phone's crop mode): the press area is 44 px thick, half of it outside the picture. */
+const TOUCH_BAR_LEN = 44, TOUCH_BAR_THICK = 8, TOUCH_BAR_HIT = 44;
+/** The phone's Done button of the crop mode (screen px): its size, and how far below the picture it sits. */
+const DONE_W = 72, DONE_H = 36, DONE_GAP = 30;
 
-/** A handle: a corner or the phone's round one (resize), or an edge bar (crop). */
-type Handle = Grip | CropEdge;
+/** A handle: a corner or the phone's round one (resize), an edge bar (crop), or the Done button of the phone's crop mode. */
+type Handle = Grip | CropEdge | 'done';
 const EDGES: CropEdge[] = ['left', 'right', 'top', 'bottom'];
 const isEdge = (h: Handle): h is CropEdge => (EDGES as string[]).includes(h);
 
-const CURSORS: Record<Handle, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', e: 'ew-resize', left: 'ew-resize', right: 'ew-resize', top: 'ns-resize', bottom: 'ns-resize' };
+const CURSORS: Record<Handle, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', e: 'ew-resize', done: 'pointer', left: 'ew-resize', right: 'ew-resize', top: 'ns-resize', bottom: 'ns-resize' };
 
 /** What the free pictures ask of the view. */
 export interface FreeFileSurface {
@@ -49,8 +53,10 @@ export interface FreeFileSurface {
   readonly pictures: Pictures;
   /** The map's zoom. */
   scale(): number;
-  /** A phone or tablet: one round handle at the right edge instead of four corners, and no crop. */
+  /** A phone or tablet: one round handle at the right edge instead of four corners, and crop only from the ⋮ menu. */
   mobile(): boolean;
+  /** Draws the map again now (the phone's crop mode started or ended). */
+  redraw(): void;
   /** A picture with no stored size has loaded and its own size is known: draw again. */
   learned(target: string, size: { w: number; h: number }): void;
   /** Shows picture [src] full screen (ui/pictureview.ts). */
@@ -73,6 +79,7 @@ function handleAt(at: Handle, r: Rect): [number, number] {
   switch (at) {
     case 'e': case 'right': return [r.x + r.w, r.y + r.h / 2];
     case 'left': return [r.x, r.y + r.h / 2];
+    case 'done': return [r.x + r.w / 2, r.y + r.h];
     case 'top': return [r.x + r.w / 2, r.y];
     case 'bottom': return [r.x + r.w / 2, r.y + r.h];
     default: return [r.x + (at.endsWith('e') ? r.w : 0), r.y + (at.startsWith('s') ? r.h : 0)];
@@ -99,6 +106,8 @@ export class FreeFiles implements SpaceObject {
   private live: { id: string; rect: Rect; crop: Crop } | null = null;
   private stop: (() => void) | null = null;
   private lastPress: { id: string; at: Handle; t: number } | null = null;
+  /** The picture whose crop mode is on (a phone: Crop in the ⋮ menu); the bars and Done show on it until Done. */
+  private cropping: string | null = null;
 
   constructor(private readonly s: FreeFileSurface) {}
 
@@ -114,6 +123,8 @@ export class FreeFiles implements SpaceObject {
     this.crops.clear();
     this.drawn.clear();
     const root = this.s.host.doc?.sheets[0].rootTopic;
+    // The crop mode ends when something else is selected (or the picture is gone: checked below with the pictures).
+    if (this.cropping && !(this.s.host.selectedIds.length === 1 && this.s.host.selectedIds[0] === this.cropping)) this.cropping = null;
     if (!root) return;
     const add = (t: RawTopic, e: Embed, floating: boolean): void => {
       this.items.set(t.id, e);
@@ -134,6 +145,7 @@ export class FreeFiles implements SpaceObject {
       if (e) add(t, e, true);
       else below(t);
     }
+    if (this.cropping && !this.items.has(this.cropping)) this.cropping = null;
     if (this.items.size === 0) return;
     return {
       right: null,
@@ -210,10 +222,12 @@ export class FreeFiles implements SpaceObject {
     g.appendChild(frame);
     const handles: Drawn['handles'] = [];
     // The handles show on a picture or video that is the only thing selected (the other cards have a fixed size): edge bars
-    // first (a corner wins where they meet).
-    if (selected && s.host.selectedIds.length === 1 && canResize(e.target)) {
-      const phone = s.mobile();
-      const shape = (at: Handle, hit: SVGElement, dot: SVGElement): void => {
+    // first (a corner wins where they meet). A phone's crop mode (startCrop) shows the bars, big enough for a finger, and Done.
+    const lone = selected && s.host.selectedIds.length === 1 && canResize(e.target);
+    const phone = s.mobile();
+    const cropMode = phone && lone && this.cropping === b.id && !!url && !card;
+    if (lone) {
+      const shape = (at: Handle, hit: SVGElement, dot: SVGElement, onPress: (ev: PointerEvent) => void = (ev) => this.press(ev, b.id, at)): void => {
         const h = el('g');
         h.dataset.forma = 'file-handle';
         h.dataset.grip = at;
@@ -221,19 +235,21 @@ export class FreeFiles implements SpaceObject {
         hit.setAttribute('fill', 'transparent');
         dot.setAttribute('pointer-events', 'none');
         h.append(hit, dot);
-        h.addEventListener('pointerdown', (ev) => this.press(ev, b.id, at));
+        h.addEventListener('pointerdown', onPress);
         g.appendChild(h);
         handles.push({ at, el: h });
       };
-      if (!phone && url && !card) {
+      if ((!phone && url && !card) || cropMode) {
+        const len0 = cropMode ? TOUCH_BAR_LEN : BAR_LEN, thick0 = cropMode ? TOUCH_BAR_THICK : BAR_THICK, hit0 = cropMode ? TOUCH_BAR_HIT : BAR_HIT;
         for (const edge of EDGES) {
           const across = edge === 'left' || edge === 'right';
-          // Short on a small picture, so that the bars do not run into the corners.
-          const len = Math.max(8, Math.min(BAR_LEN, ((across ? b.h : b.w) * scale) / 3)) / scale;
-          const thick = BAR_THICK / scale, hit = el('rect'), bar = el('rect');
-          const w = across ? thick : len, h = across ? len : thick, hw = across ? BAR_HIT / scale : len, hh = across ? len : BAR_HIT / scale;
+          // Short on a small picture, so that the bars do not run into the corners (a finger's still has its 44 px along the edge).
+          const len = Math.max(cropMode ? len0 : 8, Math.min(len0, ((across ? b.h : b.w) * scale) / 3)) / scale;
+          const thick = thick0 / scale, hit = el('rect'), bar = el('rect');
+          const w = across ? thick : len, h = across ? len : thick, hw = across ? hit0 / scale : len, hh = across ? len : hit0 / scale;
           // The press area is mostly outside the picture (as thick as the bar inside it): a press on the picture itself moves it.
-          const out = (BAR_HIT - BAR_THICK) / 2 / scale, sx = edge === 'left' ? -out : edge === 'right' ? out : 0, sy = edge === 'top' ? -out : edge === 'bottom' ? out : 0;
+          // A finger's is centred on the edge: half of its 44 px is inside.
+          const out = cropMode ? 0 : (hit0 - thick0) / 2 / scale, sx = edge === 'left' ? -out : edge === 'right' ? out : 0, sy = edge === 'top' ? -out : edge === 'bottom' ? out : 0;
           for (const [r, rw, rh, ox, oy] of [[bar, w, h, 0, 0], [hit, hw, hh, sx, sy]] as const) {
             r.setAttribute('x', `${ox - rw / 2}`); r.setAttribute('y', `${oy - rh / 2}`);
             r.setAttribute('width', `${rw}`); r.setAttribute('height', `${rh}`);
@@ -245,14 +261,31 @@ export class FreeFiles implements SpaceObject {
           shape(edge, hit, bar);
         }
       }
-      for (const grip of (phone ? ['e'] : ['nw', 'ne', 'sw', 'se']) as Grip[]) {
-        const hit = el('circle'), dot = el('circle');
-        dot.setAttribute('r', `${(phone ? PHONE_DOT_R : DOT_R) / scale}`);
-        dot.setAttribute('fill', phone ? BLUE : '#fff');
-        dot.setAttribute('stroke', phone ? '#fff' : BLUE);
-        dot.setAttribute('stroke-width', `${(phone ? 1.5 : 2) / scale}`);
-        hit.setAttribute('r', `${(phone ? HIT_R_TOUCH : HIT_R_MOUSE) / scale}`);
-        shape(grip, hit, dot);
+      if (cropMode) {
+        // Done: a pill under the picture's middle, 44 px to touch (the pill itself is a little smaller). It acts when the finger lifts.
+        const hit = el('rect'), pill = el('g'), back = el('rect'), text = el('text');
+        const dx = DONE_W / scale, dy = DONE_H / scale, ty = (DONE_GAP + DONE_H / 2) / scale, hh = 44 / scale;
+        hit.setAttribute('x', `${-Math.max(DONE_W, 44) / 2 / scale}`); hit.setAttribute('y', `${ty - hh / 2}`);
+        hit.setAttribute('width', `${Math.max(DONE_W, 44) / scale}`); hit.setAttribute('height', `${hh}`);
+        back.setAttribute('x', `${-dx / 2}`); back.setAttribute('y', `${ty - dy / 2}`);
+        back.setAttribute('width', `${dx}`); back.setAttribute('height', `${dy}`); back.setAttribute('rx', `${dy / 2}`);
+        back.setAttribute('fill', BLUE);
+        text.setAttribute('x', '0'); text.setAttribute('y', `${ty}`);
+        text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'central');
+        text.setAttribute('font-size', `${15 / scale}`); text.setAttribute('font-family', 'sans-serif'); text.setAttribute('fill', '#fff');
+        text.textContent = 'Done';
+        pill.append(back, text);
+        shape('done', hit, pill, (ev) => this.pressDone(ev, b.id));
+      } else {
+        for (const grip of (phone ? ['e'] : ['nw', 'ne', 'sw', 'se']) as Grip[]) {
+          const hit = el('circle'), dot = el('circle');
+          dot.setAttribute('r', `${(phone ? PHONE_DOT_R : DOT_R) / scale}`);
+          dot.setAttribute('fill', phone ? BLUE : '#fff');
+          dot.setAttribute('stroke', phone ? '#fff' : BLUE);
+          dot.setAttribute('stroke-width', `${(phone ? 1.5 : 2) / scale}`);
+          hit.setAttribute('r', `${(phone ? HIT_R_TOUCH : HIT_R_MOUSE) / scale}`);
+          shape(grip, hit, dot);
+        }
       }
     }
     const parts: Drawn = { frame, base: rect, face, view, label, card, handles };
@@ -362,6 +395,7 @@ export class FreeFiles implements SpaceObject {
     this.drawn.clear();
     this.probing.clear();
     this.lastPress = null;
+    this.cropping = null;
   }
 
   // ------------------------------------------------------------- what a person does with it
@@ -376,6 +410,42 @@ export class FreeFiles implements SpaceObject {
     const card = this.drawn.get(id)?.card;
     if (playKind(e.target) && card) this.s.play(card);
     else this.s.openFile(e.target);
+  }
+
+  /** Can picture [id] be cropped (the ⋮ menu's Crop on a phone)? A picture only: not a video or another card, nor a missing file. */
+  canCrop(id: string): boolean {
+    const e = this.items.get(id);
+    return !!e && fileKind(e.target) === 'image' && !!this.s.pictures.url(e.target);
+  }
+
+  /** Is the phone's crop mode on for picture [id]? */
+  isCropping(id: string): boolean {
+    return this.cropping === id;
+  }
+
+  /** The phone's crop mode: [id] shows its edge bars and Done (a finger drags a bar, Done ends it). Whether it started. */
+  startCrop(id: string): boolean {
+    if (!this.canCrop(id)) return false;
+    this.cropping = id;
+    this.s.redraw();
+    return true;
+  }
+
+  /** The phone's Done: the finger lifting on it ends the crop mode (the picture stays selected). */
+  private pressDone(ev: PointerEvent, id: string): void {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    ev.preventDefault();
+    const doc = (ev.target as Element).ownerDocument;
+    const end = (up: PointerEvent): void => {
+      doc.removeEventListener('pointerup', end, true);
+      doc.removeEventListener('pointercancel', end, true);
+      if (up.type !== 'pointerup' || this.cropping !== id) return;
+      this.cropping = null;
+      // After the mouse events a phone sends for the tap: they must land on Done, not on what is under it once it is gone.
+      window.setTimeout(() => this.s.redraw(), 0);
+    };
+    doc.addEventListener('pointerup', end, true);
+    doc.addEventListener('pointercancel', end, true);
   }
 
   /** Does Reset size mean something for Node [id] (see hasResetSize)? */

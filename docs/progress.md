@@ -11,6 +11,7 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 | Area | State | Next |
 |---|---|---|
 | Free pictures and files | [Design](design/free-attachments.md) (PRs F1-F5); F1 free picture built (0.4.33); F2 drag into and out of note boxes built; F3 picture dropped on a Node becomes its child Node (PR open); F5 crop on desktop and F4 file cards built | F3b (a picture card inside a Kanban board), after go |
+| Phone picture crop and table widths (2026-12-15) | PR open, no release: on a phone a selected free picture's ⋮ has Crop (edge bars with 44 px touch areas and a Done button; same crop data as the desktop); the table menu (long press on a phone, right-click on a desktop) has Distribute columns evenly and Fit to content | Merge, then the batch release |
 | Phone notes | [Design](design/phone-notes.md); P1-P6 built (note page, typing, touch tools, add files, quick capture editor, boards as a list) | P7-P8, see the design |
 | Sprint box | [Design](design/sprint-module.md); S1-S3 and phone list done | S4 and the Daywheel link, after go |
 | Kanban | In-place board shipped; [Note Box round trip](design/kanban-notebox-roundtrip.md) 6a, 6b and 6c (Split by line, checkboxes as Done) done | Check the design for what is left |

@@ -20,7 +20,7 @@ import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
 import { drawMenu, laneMenu } from './viewmenu';
-import { blankMenu, cardMenu, moreMenu, pictureMenu, topicMenu } from './mapview/menus';
+import { blankMenu, cardMenu, moreMenu, pictureMenu, pictureMoreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { NotePage } from './mapview/notepage';
 import { clipToTop, readingOrder, toggleTask } from './note/page';
@@ -254,6 +254,7 @@ export class XmindView extends FileView {
     pictures: this.pictures,
     scale: () => this.scale,
     mobile: () => Platform.isMobile,
+    redraw: () => this.render(),
     learned: (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); },
     show: (src, alt) => this.viewer.open(src, alt),
     play: (card) => this.players.open(card),
@@ -547,6 +548,7 @@ export class XmindView extends FileView {
       get canLinkBack() { return view.links.canGoBack; },
       get pageOpen() { return view.notePage.isOpen; },
       isSprintBox: (id) => view.sprintBoxes.has(id),
+      isCropping: (id) => view.freeFiles.isCropping(id),
       get canShowSprint() { return view.canShowSprint; },
       liftBottom: this.liftBottom,
       layout: () => this.mapLayout(this.host.doc!.sheets[0].rootTopic),
@@ -1026,7 +1028,8 @@ export class XmindView extends FileView {
   }
 
   /** A free picture's own menu items: Open in Obsidian, Reset size. */
-  private runFileAction(key: 'open' | 'reset-size' | 'to-note' | 'take-out', id: string): void {
+  private runFileAction(key: 'open' | 'reset-size' | 'to-note' | 'take-out' | 'crop', id: string): void {
+    if (key === 'crop') { this.freeFiles.startCrop(id); return; }
     if (key === 'reset-size') { void this.freeFiles.resetSize(id); return; }
     if (key === 'to-note') { this.notePictures.putIntoNote(id); return; }
     if (key === 'take-out') { this.host.finishEditing?.(true); this.notePictures.takeOut(id); return; }
@@ -1066,7 +1069,17 @@ export class XmindView extends FileView {
     const t = id && this.host.doc ? findTopic(this.host.doc.sheets[0].rootTopic, id) : null;
     if (!t) return;
     const m = new Menu();
-    drawMenu(m, moreMenu(this.host.doc!.sheets[0].rootTopic, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id)), this.host.send);
+    const root = this.host.doc!.sheets[0].rootTopic;
+    // A free picture has its own list (no status, priority or Move to); Crop is only here, as a phone has no edge bars to drag.
+    const entries = this.freeFiles.has(t.id)
+      ? pictureMoreMenu(this.host.multiMode, t.id, {
+        crop: this.freeFiles.canCrop(t.id),
+        resizable: this.freeFiles.resizable(t.id),
+        intoNote: goesInNote(t, detachedOf(root).includes(t)),
+      })
+      : null;
+    if (entries) drawMenu(m, entries, this.host.send);
+    else drawMenu(m, moreMenu(this.host.doc!.sheets[0].rootTopic, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id)), this.host.send);
     this.menuOpen = true;
     m.onHide(() => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
     m.showAtMouseEvent(e);

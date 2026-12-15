@@ -9,7 +9,7 @@ import { type RawSheet, type RawTopic, detachedOf } from '../xmind';
 import { canBeBoard } from '../board/model';
 import { takesPriority, canMarkReference, takesStatus } from '../viewmenu';
 import { canPin } from '../sprint/model';
-import { pictureMenu } from '../mapview/menus';
+import { pictureMenu, pictureMoreMenu } from '../mapview/menus';
 import {
   CARD_SIZE, MAX_PICTURE_WIDTH, MIN_CARD_WIDTH, addPictures, canResize, defaultFileRect, fileBox, fileLine, freeFile, freePicture, hasResetSize, pictureLine, resizeRect, splitFree,
 } from './free';
@@ -114,6 +114,13 @@ const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 
   assert.deepEqual(titles(pictureMenu(['free'], 'free', false, false)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian'], 'a cropped picture cannot go into a note');
   assert.deepEqual(titles(pictureMenu(['free'], 'free', true)), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size', 'Put into note box']);
   assert.deepEqual(titles(pictureMenu(['free'], 'free')), ['Cut', 'Copy', 'Duplicate', '-', 'Delete', '-', 'Open in Obsidian', 'Reset size', 'Put into note box'], 'a picture as before');
+
+  // The phone's ⋮ menu on a picture: Crop first (only for a picture that can be), and no Status, Priority, Move to or board.
+  const more = (crop: boolean, resizable = true, intoNote = true, multi = false): string[] => pictureMoreMenu(multi, 'free', { crop, resizable, intoNote }).map((e) => (e === '-' ? '-' : e.title));
+  assert.deepEqual(more(true), ['Crop', 'Duplicate', 'Open in Obsidian', 'Reset size', 'Put into note box', 'Multi-select']);
+  assert.deepEqual(more(false, false, false, true), ['Duplicate', 'Open in Obsidian', 'Done selecting'], 'a card: no Crop, no Reset size');
+  const crop = pictureMoreMenu(false, 'free', { crop: true, resizable: true, intoNote: true })[0] as { cmd?: unknown };
+  assert.deepEqual(crop.cmd, { do: 'file', key: 'crop', id: 'free' }, 'Crop asks the view to start the crop mode');
 }
 
 console.log('free file cards ok');

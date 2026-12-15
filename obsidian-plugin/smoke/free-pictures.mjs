@@ -295,7 +295,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     const r = await rect(one);
     near(ok, h.x, r.x + r.w, 'phone: the handle is on the right edge', 3); near(ok, h.y, r.y + r.h / 2, 'phone: …in the middle', 3);
     same(await m(([i]) => map.handleOf(i, 'se'), [one]), null, 'phone: no corner handles');
-    same(await m(([i]) => map.handleOf(i, 'left'), [one]), null, 'phone: no crop bars (crop is for the desktop)');
+    same(await m(([i]) => map.handleOf(i, 'left'), [one]), null, 'phone: no crop bars until Crop is chosen');
 
     // Dragging the handle resizes it (the top-left corner stays, the map does not pan); one undo.
     const v0 = await m(() => map.viewport());
@@ -328,6 +328,77 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     const x = await m(() => { const r = document.querySelector('.fn-pview-x').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
     await tap(x);
     same(await m(() => map.pictureView()), null, 'phone: ✕ closes it');
+    await page.close();
+  });
+
+  // Crop on a phone: ⋮ in the dark menu has Crop; the bars (44 px to touch) and Done show until Done is pressed.
+  await part('free pictures crop (phone)', async () => {
+    const c = await begin(true);
+    const { page, m, one, rect, mid, settle } = c;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    const finger = async (from, to, n = 6) => {
+      await touch('touchStart', from);
+      for (let i = 1; i <= n; i++) { await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n }); await page.waitForTimeout(16); }
+      await touch('touchEnd'); await settle();
+    };
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const tapPill = async (label) => { await m((l) => map.clickButton(l), label); await page.waitForTimeout(50); await settle(); };
+    const pic = (id) => m(([i]) => map.pictureOf(i), [id]);
+    const handle = (g) => m(([i, k]) => map.handleOf(i, k), [one, g]);
+    const crop = () => m(([i]) => map.cropOf(i), [one]);
+    const start = await pic(one);
+
+    await tap(await mid(one));
+    await tapPill('⋮');
+    const items = (await m(() => map.menu())).map((i) => i.title ?? i);
+    same(items, ['Crop', 'Duplicate', 'Open in Obsidian', 'Reset size', 'Put into note box', 'Multi-select'], 'phone: ⋮ on a picture has Crop first, and no Status or Move to');
+    await m(() => map.pick(['Crop'])); await settle();
+
+    // Crop mode: the four bars have a 44 px touch area, Done shows, the round handle and the dark menu step aside.
+    for (const e of ['left', 'right', 'top', 'bottom']) {
+      const b = await handle(e);
+      ok(b !== null && b.w >= 43 && b.h >= 43, `phone: the ${e} bar can be touched (${b?.w} x ${b?.h})`);
+    }
+    same(await handle('e'), null, 'phone: no round handle while cropping');
+    const done = await handle('done');
+    ok(done !== null && done.h >= 43, `phone: Done shows with a 44 px touch area (${done?.h})`);
+    same((await m(() => map.pills())).topic, null, 'phone: the dark menu steps aside while cropping');
+    same(await m(() => map.selectedIds()), [one], 'phone: the picture stays selected');
+
+    // A finger on the left bar cuts that side: a fifth of the width; the top-left corner follows the cut; one undo.
+    const left = await handle('left');
+    await finger(left, { x: left.x + 40, y: left.y + 2 });
+    same((await pic(one)).title, '![[pic.png|160x100]]', 'phone: the left bar dragged 40 in shows 160 x 100');
+    same((await crop()).stored, { l: 0.2, t: 0, r: 0, b: 0 }, 'phone: …a fifth is cut off the left');
+    ok((await handle('left')) !== null && (await handle('done')) !== null, 'phone: the bars and Done are still there for the next cut');
+    const bottom = await handle('bottom');
+    await finger(bottom, { x: bottom.x, y: bottom.y - 30 });
+    same((await crop()).stored, { l: 0.2, t: 0, r: 0, b: 0.3 }, 'phone: the bottom bar cuts the bottom too');
+    await m(() => map.undo()); await settle();
+    same((await crop()).stored, { l: 0.2, t: 0, r: 0, b: 0 }, 'phone: one undo takes back the last cut only');
+    // A quick double tap on a bar shows the whole picture again.
+    const bar = await handle('left');
+    await page.touchscreen.tap(bar.x, bar.y); await page.waitForTimeout(100); await page.touchscreen.tap(bar.x, bar.y); await settle();
+    same((await crop()).stored, null, 'phone: a double tap on a bar shows the whole picture');
+    same((await pic(one)).title, '![[pic.png|200x100]]', 'phone: …at its full size');
+
+    // Done ends the crop mode and keeps the picture selected (with its round handle again).
+    await tap(await handle('done'));
+    same(await handle('left'), null, 'phone: Done takes the bars away');
+    same(await handle('done'), null, 'phone: …and itself');
+    same(await m(() => map.selectedIds()), [one], 'phone: …the picture stays selected');
+    ok((await handle('e')) !== null, 'phone: …with the round handle again');
+    ok((await m(() => map.pills())).topic !== null, 'phone: …and the dark menu');
+
+    // Choosing another place ends it too: nothing is left in the crop mode.
+    await tapPill('⋮'); await m(() => map.pick(['Crop'])); await settle();
+    ok((await handle('left')) !== null, 'phone: Crop again shows the bars');
+    await tap({ x: 380, y: 880 });
+    same(await handle('left'), null, 'phone: a tap on empty space ends the crop mode');
+    await tap(await mid(one));
+    same(await handle('left'), null, 'phone: …and selecting the picture again does not bring it back');
+    same((await pic(one)).position, start.position, 'phone: the picture never moved');
     await page.close();
   });
 
