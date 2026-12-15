@@ -747,10 +747,10 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // The innermost card under the pointer that takes it, going outwards: past a card that cannot (a picture, a file,
     // reference material) and past the before/after band at a card's top and bottom edge. Over the carried card itself
     // or the card it is in, nothing lights (that is its own place), and nothing outside either.
-    const parent = source.parentElement?.closest<HTMLElement>(CARD) ?? null;
+    const parent = parentOf(root, from)?.parent.id;
     for (let card = at.closest<HTMLElement>(CARD); card; card = card.parentElement?.closest<HTMLElement>(CARD) ?? null) {
       const id = idOf(card);
-      if (!id || scopeOf(card) !== this.dragScope || card === source || card === parent || source.contains(card)) return null;
+      if (!id || scopeOf(card) !== this.dragScope || id === from || id === parent || source.contains(card)) return null;
       const r = card.getBoundingClientRect();
       const edge = Math.min(r.height / 4, 10);
       if (y < r.top + edge || y > r.bottom - edge) continue;

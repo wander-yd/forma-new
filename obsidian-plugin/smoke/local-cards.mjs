@@ -1394,6 +1394,18 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.keyboard.press('Control+z');
     same(await m(() => map.current()), start, 'one undo');
 
+    // A subtask resting on its own card (its own place) lights nothing.
+    const sr2 = await card('search').boundingBox();
+    let home = null;
+    await drag(sub('psyc'), { x: sr2.x + sr2.width / 2, y: sr2.y + 18 }, async () => {
+      await page.waitForTimeout(600);
+      home = await board('project').locator('[data-nest]').count();
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    });
+    same(home, 0, 'resting on its own card lights nothing');
+    same(await m(() => map.current()), start, 'nothing changed');
+
     // Let go without resting: a normal move in the cell, no subtask.
     await drag(card('read'), card('criteria'));
     same(await children('criteria'), [], 'no rest, no subtask');
