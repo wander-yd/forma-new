@@ -1,7 +1,7 @@
 // The New Sprint window: a name, a start and an end day (this week, Monday to Sunday, to begin with) and a one-line goal.
 // A Sprint is made in the master map; the window only asks, and [onSubmit] says whether it worked (src/sprint/model.ts).
 
-import { openDialog } from '../ui/dialog';
+import type { Dialogs } from '../core/platform';
 import type { NewSprint } from './model';
 
 export interface SprintDialogOptions {
@@ -14,10 +14,14 @@ export interface SprintDialogOptions {
   onSubmit: (input: NewSprint) => string | null;
 }
 
-/** Opens the window in [doc] (the page of the map it belongs to). */
-export function openSprintDialog(doc: Document, opts: SprintDialogOptions): void {
-  const dialog = openDialog(doc, { className: 'forma-sprint' });
-  const el = dialog.el;
+/** Opens the window through [dialogs] (the page of the map it belongs to). */
+export function openSprintDialog(dialogs: Dialogs, opts: SprintDialogOptions): void {
+  void dialogs.open({ build: (el, close) => build(el, close, opts) });
+}
+
+function build(el: HTMLElement, close: () => void, opts: SprintDialogOptions): void {
+  const doc = el.ownerDocument;
+  el.classList.add('forma-sprint');
   const title = el.appendChild(doc.createElement('h3'));
   title.textContent = 'New Sprint';
   const field = (label: string, type: string, value: string, placeholder = ''): HTMLInputElement => {
@@ -46,7 +50,7 @@ export function openSprintDialog(doc: Document, opts: SprintDialogOptions): void
   const submit = (): void => {
     const error = opts.onSubmit({ name: name.value, start: start.value, end: end.value, goal: goal.value });
     if (error) message.textContent = error;
-    else dialog.close();
+    else close();
   };
   make.addEventListener('click', submit);
   el.addEventListener('keydown', (e) => {

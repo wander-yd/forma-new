@@ -2,7 +2,7 @@
 // stay in this Sprint as a record), an optional note, and "Start Sprint N" when none is made ahead. The window only asks;
 // [onSubmit] ends the Sprint (src/sprint/end.ts) and says whether it worked.
 
-import { openDialog } from '../ui/dialog';
+import type { Dialogs } from '../core/platform';
 import type { EndInput, EndPlan, Destination } from './end';
 import { rangeText } from './cards';
 import { STATUS_TITLES } from '../board/model';
@@ -13,11 +13,15 @@ export interface EndSprintDialogOptions {
   onSubmit: (input: EndInput) => string | null;
 }
 
-/** Opens the window in [doc] (the page of the map it belongs to). */
-export function openEndSprintDialog(doc: Document, opts: EndSprintDialogOptions): void {
+/** Opens the window through [dialogs] (the page of the map it belongs to). */
+export function openEndSprintDialog(dialogs: Dialogs, opts: EndSprintDialogOptions): void {
+  void dialogs.open({ build: (el, close) => build(el, close, opts) });
+}
+
+function build(el: HTMLElement, close: () => void, opts: EndSprintDialogOptions): void {
+  const doc = el.ownerDocument;
+  el.classList.add('forma-endsprint');
   const { plan } = opts;
-  const dialog = openDialog(doc, { className: 'forma-endsprint' });
-  const el = dialog.el;
   const add = (parent: HTMLElement, tag: string, cls: string, text = ''): HTMLElement => {
     const e = parent.appendChild(doc.createElement(tag));
     e.className = cls;
@@ -93,14 +97,14 @@ export function openEndSprintDialog(doc: Document, opts: EndSprintDialogOptions)
   }
   const buttons = add(footer, 'div', 'fe-buttons');
   const cancel = add(buttons, 'button', 'fe-cancel', 'Cancel') as HTMLButtonElement;
-  cancel.addEventListener('click', () => dialog.close());
+  cancel.addEventListener('click', () => close());
   const end = add(buttons, 'button', 'fe-end mod-cta', 'End Sprint') as HTMLButtonElement;
   end.addEventListener('click', () => {
     const final: Record<string, Destination> = {};
     for (const { id } of rows) final[id] = effective(id);
     const error = opts.onSubmit({ choices: final, note: note.value, startNext: !hasNext && startNext });
     if (error) message.textContent = error;
-    else dialog.close();
+    else close();
   });
   paint();
   // Focus on the note, not on End Sprint: a stray Enter must not end the Sprint.

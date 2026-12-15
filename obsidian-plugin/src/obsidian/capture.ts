@@ -11,6 +11,7 @@ import { Captured, captureToFile, readBranches, undoCapture } from '../capture';
 import { ObsidianFiles } from './files';
 import { ObsidianAttachHost } from './attach';
 import { VaultPictures } from './pictures';
+import { plainDialogs } from '../ui/dialogs';
 import { askLargeFiles } from '../ui/largefiles';
 import { saveAttachment } from '../attach/store';
 import { incomingFiles, linesFor } from '../attach/lines';
@@ -130,7 +131,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
       pictures.remember(saved.path);
       return saved;
     },
-    askLarge: (fs) => askLargeFiles(activeDocument, fs),
+    askLarge: (fs) => askLargeFiles(plainDialogs(activeDocument), fs),
   };
   new CapturePanel(app, {
     items, recent: recentBranches(path), onSave: save, initial: text, key: path,

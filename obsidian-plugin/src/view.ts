@@ -54,6 +54,7 @@ import { LinkFiles } from './obsidian/links';
 import { MapCapture, capture, uncapture } from './capture';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
+import { plainDialogs } from './ui/dialogs';
 import { openSprintDialog } from './sprint/sprintdialog';
 import { openEndSprintDialog } from './sprint/endsprintdialog';
 import { endPlan } from './sprint/end';
@@ -526,7 +527,7 @@ export class XmindView extends FileView {
         this.pictures.remember(saved.path);
         return saved;
       },
-      askLarge: (files) => askLargeFiles(this.contentEl.ownerDocument, files),
+      askLarge: (files) => askLargeFiles(plainDialogs(this.contentEl.ownerDocument), files),
     });
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
@@ -828,7 +829,7 @@ export class XmindView extends FileView {
     // Where the box goes is decided now too: the right-click spot, or beside the boxes as the map is now.
     // A phone draws no box (yet): the Sprint is made without one, and Show Sprint on a desktop puts it in.
     const at = Platform.isMobile ? undefined : here && this.gestures.floatingPoint ? { ...this.gestures.floatingPoint } : this.newBoxCorner();
-    openSprintDialog(this.contentEl.ownerDocument, {
+    openSprintDialog(plainDialogs(this.contentEl.ownerDocument), {
       start: week.start, end: week.end, namePlaceholder: nextSprintName(doc.sheets[0]),
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
@@ -916,7 +917,7 @@ export class XmindView extends FileView {
     const doc = this.host.doc;
     const plan = doc ? endPlan(doc.sheets[0], id, today()) : null;
     if (!plan) return;
-    openEndSprintDialog(this.contentEl.ownerDocument, {
+    openEndSprintDialog(plainDialogs(this.contentEl.ownerDocument), {
       plan,
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';

@@ -11,11 +11,14 @@ export interface PickerOptions<T> {
   /** Fills the row element for [item]. */
   render(item: T, el: HTMLElement): void;
   onPick(item: T): void;
+  /** Runs once when the box has closed, whether a row was picked or not. */
+  onClose?(): void;
 }
 
 /** Opens the search box in [doc]. The dialog closes before [onPick] runs. */
 export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
-  const dialog = openDialog(doc, { className: 'forma-picker' });
+  let picking = false;
+  const dialog = openDialog(doc, { className: 'forma-picker', onClose: () => { if (!picking) opts.onClose?.(); } });
   const input = dialog.el.appendChild(doc.createElement('input'));
   input.type = 'text';
   input.className = 'forma-picker-input';
@@ -50,8 +53,10 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
   const pick = (i: number): void => {
     const item = rows[i];
     if (item === undefined) return;
+    picking = true;
     dialog.close();
     opts.onPick(item);
+    opts.onClose?.();
   };
   input.addEventListener('input', fill);
   input.addEventListener('keydown', (e) => {
