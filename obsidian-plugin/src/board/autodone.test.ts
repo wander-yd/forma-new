@@ -64,6 +64,15 @@ function setStatusBack(s: RawSheet): void { setTaskStatus(at(s, 'q2'), 'backlog'
   assert.equal(rolledStatus(at(s, 'q')), 'wip');
 }
 
+// ---- Backlog or WIP chosen on a Node whose children say the same is a real choice and stays
+{
+  const s = sheet();
+  setStatusFollowingTasks(at(s, 'q'), 'backlog', '2026-12-15');
+  assert.equal(manualOf(at(s, 'q')), 'backlog');
+  setTaskStatus(at(s, 'q1'), 'wip', '2026-12-15');
+  assert.equal(rolledStatus(at(s, 'q')), 'backlog', 'pinned');
+}
+
 // ---- Done on a whole selection (a branch and what is under it), in any order, leaves the parents Auto
 {
   const calls: string[] = [];

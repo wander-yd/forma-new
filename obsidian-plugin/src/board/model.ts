@@ -184,12 +184,12 @@ export function setTaskStatus(t: RawTopic, status: Status, day: string): boolean
 
 /**
  * [setTaskStatus] for the status menu on the map: a Node with child tasks that is asked for what its children already
- * show stays Auto (or goes back to it) instead of getting a status by hand, so it keeps following them. Done on a
- * branch and everything under it at once does not freeze the parents.
+ * show stays Auto (or goes back to it) instead of getting a status by hand, so it keeps following them. Only for Done:
+ * Done on a branch and everything under it at once does not freeze the parents. Backlog or WIP chosen on purpose stays.
  */
 export function setStatusFollowingTasks(t: RawTopic, status: Status, day: string): boolean {
   if (isLeafTask(t)) return setStatus(t, status, day);
-  return setManual(t, status === autoStatus(t) ? null : status);
+  return setManual(t, status === 'done' && autoStatus(t) === 'done' ? null : status);
 }
 
 /** Is the Node [id] under reference material (a Reference Node above it)? Such a Node has no status and no Progress. */
