@@ -19,7 +19,7 @@ export function inlineNodes(runs: Run[]): Node[] {
   for (const r of runs) {
     const ms: PMMark[] = [];
     if (r.href !== undefined) ms.push(marks.link.create({ href: r.href }));
-    for (const m of r.marks ?? []) ms.push(marks[m].create());
+    for (const m of r.marks ?? []) ms.push(marks[m].create(m === 'highlight' && r.hl !== undefined ? { hl: r.hl } : null));
     r.text.split('\n').forEach((part, i) => {
       if (i > 0) out.push(nodes.hard_break.create(null, null, ms));
       if (part !== '') out.push(schema.text(part, ms));
@@ -71,6 +71,8 @@ export function runsOf(n: Node): Run[] {
     if (ms.length) r.marks = ms;
     const link = c.marks.find((x) => x.type === marks.link);
     if (link) r.href = link.attrs.href as string;
+    const hl = c.marks.find((x) => x.type === marks.highlight)?.attrs.hl as string | null | undefined;
+    if (hl) r.hl = hl;
     runs.push(r);
   });
   return tidyRuns(runs);

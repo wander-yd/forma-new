@@ -14,6 +14,7 @@
 import { HChild, HEl, parseHtml, textContent } from './htmltree';
 import { Align, Block, Mark, Run, keyOf, numberItems, readInline, readMarkdown, tidyRuns, writeInline, writeMarkdown } from './markdown';
 import { BASE, FILLS, Fill } from './fill';
+import { hlOf } from './syntax/highlight';
 import { ORDERED, Style, markFor, ordinalOf } from './source';
 import { ROMAN } from './markers';
 import { safeHref } from './html';
@@ -45,7 +46,7 @@ export function htmlToMarkdown(html: string): string {
 /** HTML as note blocks (no src: they are new). */
 export function htmlToBlocks(html: string): Block[] {
   const r = new Reader();
-  r.kids(parseHtml(html), ROOT);
+  r.kids(parseHtml(html), isOneNote(html) ? { ...ROOT, onenote: true } : ROOT);
   return r.finish();
 }
 
@@ -123,7 +124,13 @@ export function nearestFill(c: [number, number, number] | null): Fill | null {
   return best;
 }
 
-/** A background on words that reads as a highlighter: a clear colour, not white, grey or a faint wash. */
+/** OneNote's clipboard HTML names it in its head (ProgId OneNote.File, Generator Microsoft OneNote). */
+const isOneNote = (html: string): boolean => /<meta\b[^>]*\b(?:OneNote\.File|Microsoft OneNote)\b/i.test(html.slice(0, 20000));
+
+/** A colour as a highlight keeps it ("#rrggbb", syntax/highlight.ts). */
+const hexOf = (c: [number, number, number]): string => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+
+/** A background on words that reads as a highlighter on a web page: a clear colour, not white, grey or a faint wash. */
 function isHighlight(c: [number, number, number] | null): boolean {
   if (!c) return false;
   const { s, l } = hsl(c);
@@ -148,6 +155,10 @@ const NOT_INLINE = new Set([...BLOCK, 'table', 'tbody', 'thead', 'tfoot', 'tr', 
 interface Ctx {
   marks: Mark[];
   href?: string;
+  /** The highlight's colour, when the words are highlighted with one ("#rrggbb"); none is the plain highlight. */
+  hl?: string;
+  /** The HTML is OneNote's: a background on words is always its highlighter, white too. */
+  onenote?: boolean;
   /** Inside a link: its underline is the link's, not the words'. */
   link: boolean;
 }
@@ -174,7 +185,15 @@ function inside(ctx: Ctx, el: HEl, css: Css): Ctx {
   else if (tag === 'i' || tag === 'em' || tag === 'cite' || tag === 'dfn' || tag === 'var') marks.add('italic');
   else if ((tag === 'u' || tag === 'ins') && !ctx.link) marks.add('underline');
   else if (tag === 's' || tag === 'strike' || tag === 'del') marks.add('strike');
-  else if (tag === 'mark') marks.add('highlight');
+  let hl = ctx.hl;
+  if (tag === 'mark') {
+    // <mark> (Obsidian's ==, Forma's own copy, Highlightr's <mark style="background: ...">): its colour if it says one.
+    marks.add('highlight');
+    // A palette name first (Forma's own copy, back from another app), then the colour it shows.
+    const name = /(?:^|\s)hl-([a-z]+)(?:\s|$)/.exec(el.attrs.class ?? '')?.[1];
+    const bg = parseColour(css['background-color'] ?? css.background);
+    hl = name !== undefined ? hlOf(name) : bg ? hexOf(bg) : undefined;
+  }
   else if (tag === 'code' || tag === 'tt' || tag === 'kbd' || tag === 'samp') marks.add('code');
   const weight = css['font-weight'];
   if (weight !== undefined) {
@@ -188,14 +207,22 @@ function inside(ctx: Ctx, el: HEl, css: Css): Ctx {
   if (deco.includes('line-through')) marks.add('strike');
   const link = ctx.link || tag === 'a';
   if (deco.includes('underline') && !link) marks.add('underline');
-  if (!NOT_INLINE.has(tag)) {
+  if (!NOT_INLINE.has(tag) && tag !== 'mark') {
+    // A highlight keeps its own colour, white too (owner, 2026-12-15). OneNote and Word say it in mso-highlight
+    // (a name or #rrggbb); OneNote may give only a background. On web pages, white and grey are page backgrounds.
     const mso = css['mso-highlight'];
-    if ((mso && mso !== 'none' && mso !== 'white') || isHighlight(bgOf(el, css))) marks.add('highlight');
+    const bg = bgOf(el, css);
+    if (mso === 'none') { marks.delete('highlight'); hl = undefined; } else if (mso) {
+      // A colour name Forma does not know is still a highlight: the plain one (or the background's colour).
+      const c = parseColour(mso) ?? bg;
+      marks.add('highlight');
+      hl = c ? hexOf(c) : undefined;
+    } else if (bg && (ctx.onenote || isHighlight(bg))) { marks.add('highlight'); hl = hexOf(bg); }
   }
   if (tag === 'th') marks.delete('bold'); // a header cell is bold already
   let href = ctx.href;
   if (tag === 'a') href = linkOf(el.attrs.href);
-  return { marks: [...marks], href, link };
+  return { ...ctx, marks: [...marks], href, link, hl: marks.has('highlight') ? hl : undefined };
 }
 
 /** A line being gathered: a paragraph (at a depth), a heading, or a list item. */
@@ -344,6 +371,7 @@ class Reader {
     const r: Run = { text: s };
     if (ctx.marks.length) r.marks = ctx.marks;
     if (ctx.href !== undefined) r.href = ctx.href;
+    if (ctx.hl !== undefined && ctx.marks.includes('highlight')) r.hl = ctx.hl;
     this.open.runs.push(r);
   }
 
