@@ -1,7 +1,7 @@
 // The pictures of notes (src/note/html.ts Pictures) from the vault: which file a link means, where to load it from,
 // and the sizes learned when a picture without a stored size has loaded.
 
-import type { App } from 'obsidian';
+import type { App, TFile } from 'obsidian';
 import type { Pictures } from '../note/html';
 
 export class VaultPictures implements Pictures {
@@ -18,6 +18,11 @@ export class VaultPictures implements Pictures {
     const { vault, metadataCache } = this.app;
     return metadataCache.getFirstLinkpathDest(link, this.source())
       ?? vault.getFileByPath(this.recent.get(link) ?? link);
+  }
+
+  /** The vault file [target] means, or null. */
+  file(target: string): TFile | null {
+    return this.find(target);
   }
 
   url(target: string): string | null {

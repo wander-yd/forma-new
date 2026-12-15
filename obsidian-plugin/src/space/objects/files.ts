@@ -1,0 +1,330 @@
+// The free picture as a space object (docs/design/free-attachments.md, F1): a floating Node that is only a picture,
+// with no note box. The layout measures it (its size is in its embed line, attach/free.ts) and keeps its top-left
+// corner where its position says; this draws it, its outline and its handles. A corner handle resizes it (the shared
+// drag, ui/resize-drag.ts, one undo step at the drop); on a phone a round handle at the right edge does. Moving,
+// selecting and deleting are the map's own, for a Node; a drag with other Nodes lets it land free (landsFree).
+
+import type { Box, BranchPanels } from '../../layout';
+import type { Pictures } from '../../note/html';
+import type { ViewHost } from '../../viewhost';
+import { type RawTopic, detachedOf, findTopic } from '../../xmind';
+import { baseName } from '../../attach/embed';
+import { type Embed, FILE_KEY, type Grip, type Rect, defaultRect, freePicture, pictureBox, resizeRect, setPictureRect } from '../../attach/free';
+import { dragResize } from '../../ui/resize-drag';
+import type { SpaceObject } from './object';
+
+const SVG = 'http://www.w3.org/2000/svg';
+const BLUE = '#2f80ed';
+/** The top-left corner is the position (like a Sprint box). */
+const CORNER = { w: 0, h: 0 };
+/** Two presses on a handle this close in time make the size the default again. */
+const DOUBLE_MS = 400;
+/** Screen px: a visible handle, and the touch area around it (the hit area is 12 px with a mouse, 44 px across with a finger). */
+const DOT_R = 5, HIT_R_MOUSE = 8, HIT_R_TOUCH = 22, PHONE_DOT_R = 7;
+
+const CURSORS: Record<Grip, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', e: 'ew-resize' };
+
+/** What the free pictures ask of the view. */
+export interface FreeFileSurface {
+  /** The open document and its undo steps. */
+  readonly host: Pick<ViewHost, 'doc' | 'selectedIds' | 'change'>;
+  /** Where a picture is loaded from, and the sizes learned. */
+  readonly pictures: Pictures;
+  /** The map's zoom. */
+  scale(): number;
+  /** A phone or tablet: one round handle at the right edge instead of four corners. */
+  mobile(): boolean;
+  /** A picture with no stored size has loaded and its own size is known: draw again. */
+  learned(target: string, size: { w: number; h: number }): void;
+  /** Shows picture [src] full screen (ui/pictureview.ts). */
+  show(src: string, alt: string): void;
+  /** Says something to the person (a notice). */
+  notice(message: string): void;
+  /** The time now, for the double press on a handle. */
+  now(): number;
+}
+
+/** What one drawn picture keeps, so that a resize drag can move it without drawing the map again. */
+interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; label?: SVGTextElement; handles: { grip: Grip; el: SVGGElement }[] }
+
+export class FreeFiles implements SpaceObject {
+  readonly kind = 'file';
+  readonly field = FILE_KEY;
+  readonly placement = 'floating';
+
+  /** The pictures the last layout measured, by their Node's id. */
+  private readonly items = new Map<string, Embed>();
+  /** The box each was drawn at last (a resize starts from it). */
+  private readonly rects = new Map<string, Rect>();
+  private readonly drawn = new Map<string, Drawn>();
+  /** Files whose own size is being read (once each). */
+  private readonly probing = new Set<string>();
+  /** The resize that is running: the rectangle it shows now, so a draw in the middle of it shows the same. */
+  private live: { id: string; rect: Rect } | null = null;
+  private stop: (() => void) | null = null;
+  private lastPress: { id: string; t: number } | null = null;
+
+  constructor(private readonly s: FreeFileSurface) {}
+
+  /** Is Node [id] drawn as a free picture now? */
+  has(id: string | null | undefined): boolean {
+    return !!id && this.items.has(id);
+  }
+
+  /** The pictures to draw, measured, for layoutTree. Undefined when none. */
+  panels(): BranchPanels | undefined {
+    this.items.clear();
+    this.drawn.clear();
+    const root = this.s.host.doc?.sheets[0].rootTopic;
+    if (!root) return;
+    for (const t of detachedOf(root)) {
+      const e = freePicture(t, true);
+      if (e) this.items.set(t.id, e);
+    }
+    if (this.items.size === 0) return;
+    return {
+      right: null,
+      measure: (t) => {
+        const e = this.items.get(t.id);
+        return e ? { ...pictureBox(e, this.s.pictures.natural(e.target)), anchor: CORNER } : undefined;
+      },
+    };
+  }
+
+  draws(b: Box): boolean {
+    return !!b.panel && this.items.has(b.id);
+  }
+
+  draw(g: SVGGElement, rect: SVGRectElement, b: Box, selected: boolean): void {
+    const e = this.items.get(b.id);
+    if (!e) return;
+    const doc = g.ownerDocument, s = this.s, scale = s.scale();
+    const el = <K extends keyof SVGElementTagNameMap>(name: K): SVGElementTagNameMap[K] => doc.createElementNS(SVG, name);
+    this.rects.set(b.id, { x: b.x, y: b.y, w: b.w, h: b.h });
+    // The outline the map drew is the hit area only: a picture has no frame of its own but the selected one's.
+    rect.setAttribute('rx', '0');
+    rect.setAttribute('fill', 'transparent');
+    rect.setAttribute('stroke', 'none');
+    rect.removeAttribute('stroke-width');
+    const url = s.pictures.url(e.target);
+    let face: SVGElement, label: SVGTextElement | undefined;
+    if (url) {
+      face = el('image');
+      face.setAttribute('href', url);
+      face.setAttribute('preserveAspectRatio', 'none');
+      face.setAttribute('draggable', 'false');
+      this.learn(e);
+    } else {
+      // A file the vault does not have: a gray card as big as the picture (the line keeps its size).
+      const card = el('rect');
+      card.setAttribute('fill', '#d9d9d9');
+      card.setAttribute('stroke', '#bdbdbd');
+      face = card;
+      label = el('text');
+      label.setAttribute('font-size', '12');
+      label.setAttribute('font-family', 'sans-serif');
+      label.setAttribute('fill', '#555');
+      label.textContent = `Missing: ${baseName(e.target)}`;
+    }
+    g.appendChild(face);
+    if (label) g.appendChild(label);
+    const frame = el('rect');
+    frame.setAttribute('fill', 'none');
+    frame.setAttribute('pointer-events', 'none');
+    frame.setAttribute('stroke', selected ? BLUE : 'none');
+    frame.setAttribute('stroke-width', `${2 / scale}`);
+    g.appendChild(frame);
+    const handles: Drawn['handles'] = [];
+    // The handles show on a picture that is the only thing selected.
+    if (selected && s.host.selectedIds.length === 1) {
+      const phone = s.mobile();
+      for (const grip of (phone ? ['e'] : ['nw', 'ne', 'sw', 'se']) as Grip[]) {
+        const h = el('g');
+        h.dataset.forma = 'file-handle';
+        h.dataset.grip = grip;
+        h.style.cursor = CURSORS[grip];
+        const dot = el('circle');
+        dot.setAttribute('r', `${(phone ? PHONE_DOT_R : DOT_R) / scale}`);
+        dot.setAttribute('fill', phone ? BLUE : '#fff');
+        dot.setAttribute('stroke', phone ? '#fff' : BLUE);
+        dot.setAttribute('stroke-width', `${(phone ? 1.5 : 2) / scale}`);
+        dot.setAttribute('pointer-events', 'none');
+        const hit = el('circle');
+        hit.setAttribute('r', `${(phone ? HIT_R_TOUCH : HIT_R_MOUSE) / scale}`);
+        hit.setAttribute('fill', 'transparent');
+        h.append(hit, dot);
+        h.addEventListener('pointerdown', (ev) => this.press(ev, b.id, grip));
+        g.appendChild(h);
+        handles.push({ grip, el: h });
+      }
+    }
+    const parts: Drawn = { frame, base: rect, face, label, handles };
+    this.drawn.set(b.id, parts);
+    this.place(parts, this.live?.id === b.id ? this.live.rect : b);
+  }
+
+  /** Puts everything of one picture at rectangle [r]. */
+  private place(d: Drawn, r: Rect): void {
+    const at = (el: Element, x: number, y: number, w: number, h: number): void => {
+      el.setAttribute('x', `${x}`);
+      el.setAttribute('y', `${y}`);
+      el.setAttribute('width', `${w}`);
+      el.setAttribute('height', `${h}`);
+    };
+    at(d.base, r.x, r.y, r.w, r.h);
+    at(d.face, r.x, r.y, r.w, r.h);
+    at(d.frame, r.x, r.y, r.w, r.h);
+    d.label?.setAttribute('x', `${r.x + 8}`);
+    d.label?.setAttribute('y', `${r.y + 18}`);
+    for (const h of d.handles) {
+      const [cx, cy] = h.grip === 'e' ? [r.x + r.w, r.y + r.h / 2] : [r.x + (h.grip.endsWith('e') ? r.w : 0), r.y + (h.grip.startsWith('s') ? r.h : 0)];
+      h.el.setAttribute('transform', `translate(${cx},${cy})`);
+    }
+  }
+
+  /** A line with no stored size takes the file's own shape once it has loaded (kept for this session, not written to the file). */
+  private learn(e: Embed): void {
+    if ((e.width !== undefined && e.height !== undefined) || this.s.pictures.natural(e.target) || this.probing.has(e.target)) return;
+    const url = this.s.pictures.url(e.target);
+    if (!url || typeof Image === 'undefined') return;
+    this.probing.add(e.target);
+    const img = new Image();
+    img.onload = () => { this.probing.delete(e.target); if (img.naturalWidth > 0) this.s.learned(e.target, { w: img.naturalWidth, h: img.naturalHeight }); };
+    img.onerror = () => { this.probing.delete(e.target); };
+    img.src = url;
+  }
+
+  // ------------------------------------------------------------- the map's questions
+
+  /** A press on a handle is the picture's own: the map leaves it alone. */
+  ownsPress(target: EventTarget | null): boolean {
+    return target instanceof Element && !!target.closest('[data-forma="file-handle"]');
+  }
+
+  /** In a drag with other Nodes, a picture travels along but lands free. */
+  landsFree(id: string): boolean {
+    return this.items.has(id);
+  }
+
+  /** Escape during a resize puts the picture back (the drag itself listens for the key; this covers the map's own Escape). */
+  cancelDrag(): boolean {
+    const was = this.stop !== null;
+    this.stop?.();
+    return was;
+  }
+
+  /** Enter, F2 or the phone's Edit on a picture: it opens full screen. */
+  edit(id: string): boolean {
+    if (!this.items.has(id)) return false;
+    this.open(id);
+    return true;
+  }
+
+  /** A new file, or none. */
+  reset(): void {
+    this.stop?.();
+    this.items.clear();
+    this.rects.clear();
+    this.drawn.clear();
+    this.probing.clear();
+    this.lastPress = null;
+  }
+
+  // ------------------------------------------------------------- what a person does with it
+
+  /** Shows picture [id] full screen. */
+  open(id: string): void {
+    const e = this.items.get(id);
+    const url = e ? this.s.pictures.url(e.target) : null;
+    if (!e) return;
+    if (!url) this.s.notice(`Forma: ${baseName(e.target)} is not in the vault.`);
+    else this.s.show(url, baseName(e.target));
+  }
+
+  /** The file picture [id] shows (Open in Obsidian), or null. */
+  targetOf(id: string): string | null {
+    return this.items.get(id)?.target ?? null;
+  }
+
+  /**
+   * The picture's size is the default again (the file's own shape, at most 300 wide), as one undo step. The file is read
+   * for its size when that is not known yet. Resolves to whether anything changed.
+   */
+  async resetSize(id: string): Promise<boolean> {
+    const e = this.items.get(id);
+    if (!e) return false;
+    const natural = this.s.pictures.natural(e.target) ?? await this.probe(e.target);
+    // The picture may have moved or gone while the file was read: its rectangle is read now.
+    const r = this.rects.get(id);
+    return !!r && this.items.has(id) && this.write(id, defaultRect(r, natural));
+  }
+
+  /** The size of picture file [target], by loading it; null when it cannot be (the vault lacks it, or no image). */
+  private probe(target: string): Promise<{ w: number; h: number } | null> {
+    const url = this.s.pictures.url(target);
+    if (!url || typeof Image === 'undefined') return Promise.resolve(null);
+    return new Promise((done) => {
+      const img = new Image();
+      img.onload = () => done(img.naturalWidth > 0 ? { w: img.naturalWidth, h: img.naturalHeight } : null);
+      img.onerror = () => done(null);
+      img.src = url;
+    });
+  }
+
+  private write(id: string, rect: Rect): boolean {
+    let any = false;
+    this.s.host.change(() => {
+      const root = this.s.host.doc?.sheets[0].rootTopic;
+      const t: RawTopic | null = root ? findTopic(root, id) : null;
+      const e = freePicture(t, true);
+      if (!t || !e) return null;
+      const before = JSON.stringify([t.title, t.position]);
+      setPictureRect(t, e, rect);
+      any = JSON.stringify([t.title, t.position]) !== before;
+      return any ? id : null;
+    }, false, true);
+    return any;
+  }
+
+  // ------------------------------------------------------------- resizing
+
+  /** A press on a handle: the picture follows the pointer; the drop writes its size once. A double press is the default size. */
+  private press(ev: PointerEvent, id: string, grip: Grip): void {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    const from = this.rects.get(id), e = this.items.get(id);
+    if (!from || !e) return;
+    ev.preventDefault();
+    this.stop?.();
+    const doc = (ev.target as Element).ownerDocument;
+    let now = from;
+    const stop = dragResize(doc, ev, {
+      zoom: this.s.scale(),
+      threshold: 2,
+      move: ({ dx, dy }) => {
+        now = resizeRect(from, grip, dx, dy);
+        this.live = { id, rect: now };
+        const d = this.drawn.get(id);
+        if (d) this.place(d, now);
+      },
+      end: ({ commit, moved }) => {
+        this.stop = null;
+        this.live = null;
+        const d = this.drawn.get(id);
+        if (!commit || !moved) {
+          if (d) this.place(d, from);
+          // A click: two close together on a handle set the default size.
+          if (commit && !moved) {
+            const t = this.s.now();
+            const again = this.lastPress?.id === id && t - this.lastPress.t < DOUBLE_MS;
+            this.lastPress = again ? null : { id, t };
+            if (again) void this.resetSize(id);
+          }
+          return;
+        }
+        this.lastPress = null;
+        this.write(id, now);
+      },
+    });
+    this.stop = stop;
+  }
+}

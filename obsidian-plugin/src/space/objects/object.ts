@@ -52,6 +52,11 @@ export interface SpaceObject<Drop extends object = object> {
   tapAt?(target: EventTarget | null): (() => void) | null;
   /** Is Node [id] drawn as this kind, so that it moves only with others of its kind and never goes into a branch? */
   alone?(id: string): boolean;
+  /**
+   * Is Node [id] drawn as this kind, so that in a drag with other Nodes it only travels with them and lands free (never
+   * into a branch, a board or another object), while the others land by the usual rules? A free picture does.
+   */
+  landsFree?(id: string): boolean;
   /** Escape: a drag inside the object stops. True when one was running (the key is then used up). */
   cancelDrag?(): boolean;
   /** A new file, or none: whatever the object kept for this session goes. */

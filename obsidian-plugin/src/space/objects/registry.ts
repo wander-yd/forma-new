@@ -72,6 +72,11 @@ export class SpaceObjects {
     return this.kinds.some((k) => k.alone?.(id) ?? false);
   }
 
+  /** Does Node [id] travel with others but always land free (a free picture)? */
+  landsFree(id: string): boolean {
+    return this.kinds.some((k) => k.landsFree?.(id) ?? false);
+  }
+
   /** Escape: the first kind with a drag running stops it (true); the kinds after it are not asked. */
   cancelDrag(): boolean {
     return this.kinds.some((k) => k.cancelDrag?.() ?? false);

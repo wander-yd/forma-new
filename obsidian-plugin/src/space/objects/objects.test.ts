@@ -11,6 +11,7 @@ import type { RawTopic } from '../../xmind';
 import { KANBAN_KEY } from '../../board/display';
 import { SPRINT_BOX_KEY } from '../../sprintboxkey';
 import { NOTE_FLAG } from '../../note/model';
+import { FILE_KEY } from '../../filekey';
 import type { SpaceObject } from './object';
 import { SpaceObjects } from './registry';
 import { NoteBoxes, type NoteLook } from './notes';
@@ -70,6 +71,15 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   let asked = 0;
   new SpaceObjects([kind('a', log, { panels: () => { asked++; return undefined; } }), kind('b', log, { panels: () => { asked++; return undefined; } })]).panels();
   assert.equal(asked, 2);
+}
+
+// A Node that lands free (a free picture) is asked of every kind; no kind says so by default.
+{
+  const log: string[] = [];
+  const objects = new SpaceObjects([kind('a', log), kind('b', log, { landsFree: (id) => id === 'p' })]);
+  assert.equal(objects.landsFree('p'), true);
+  assert.equal(objects.landsFree('q'), false);
+  assert.equal(new SpaceObjects([kind('a', log)]).landsFree('p'), false);
 }
 
 // Presses, Nodes that move alone, Escape, a new file, navigation and editing.
@@ -187,6 +197,7 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
     LocalBoards: { file: 'src/mapview/localboards.ts', constant: 'KANBAN_KEY', value: KANBAN_KEY },
     SprintBoxes: { file: 'src/mapview/sprintboxes.ts', constant: 'SPRINT_BOX_KEY', value: SPRINT_BOX_KEY },
     NoteBoxes: { file: 'src/space/objects/notes.ts', constant: 'NOTE_FLAG', value: NOTE_FLAG },
+    FreeFiles: { file: 'src/space/objects/files.ts', constant: 'FILE_KEY', value: FILE_KEY },
   };
   const kinds = files.flatMap((p) => [...code(p).matchAll(/\bclass\s+(\w+)(?:<[^>]*>)?\s+implements\s+SpaceObject\b/g)].map((m) => ({ name: m[1], file: p })));
   assert.deepEqual(kinds.map((k) => k.name).sort(), Object.keys(fields).sort(), 'the kinds of space object (a new one gets a line here)');
@@ -196,7 +207,7 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
     assert.match(code(k.file), new RegExp(`readonly field = ${f.constant};`), `${k.name} is registered by ${f.constant}`);
     assert.match(code(k.file), /readonly placement = '(?:in-place|floating)';/, `${k.name} says where it sits (K2)`);
   }
-  assert.equal(new Set(Object.values(fields).map((f) => f.value)).size, 3, 'one field per kind');
+  assert.equal(new Set(Object.values(fields).map((f) => f.value)).size, 4, 'one field per kind');
 
   // The view registers every kind once, in one registry, and asks the registry, not a kind, what every kind is asked.
   const view = code('src/view.ts');
