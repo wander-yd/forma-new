@@ -379,6 +379,19 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await now.locator('.fsb-add').click();
     await settle(page);
     ok(near((await now.boundingBox()).width, shut.width + 100), 'shut: the saved width');
+    // The right edge with the column open: the same, the width saved without the column, no height set.
+    const wide = (await field()).width;
+    await now.locator('.fsb-add').click();
+    await settle(page);
+    const r = await now.boundingBox();
+    await page.mouse.move(r.x + r.width - 3, r.y + r.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(r.x + r.width - 3 + 60, r.y + r.height / 2 + 30, { steps: 6 });
+    await page.mouse.up();
+    await settle(page);
+    ok(near((await now.boundingBox()).width, r.width + 60), 'the right edge widens the open box by what was dragged');
+    ok(near((await field()).width, wide + 60 / 0.6), 'the file keeps the width without the column');
+    same((await field()).height, undefined, 'and no height');
   });
 
   for (const zoom of [1, 1.5]) await scenario(`End Sprint from the box at ${zoom}x`, async ({ page, m, box }) => {
