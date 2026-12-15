@@ -9,8 +9,8 @@ import { MAP_EXTENSIONS, readMap, writeMap } from './forma';
 import { SaveQueue } from './core/files';
 import { ObsidianFiles } from './obsidian/files';
 import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
-import { canTurnIntoBoard, keptProgress, noteText, turnIntoBoard } from './note';
-import { canBeBoard, today } from './board/model';
+import { canTurnIntoBoard, keptProgress, lineStatuses, noteText, splitBoard, turnIntoBoard } from './note';
+import { type Status, canBeBoard, today } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { placeClear } from './placement';
 import { zoomInLevel, zoomOutLevel } from './zoom';
@@ -254,6 +254,7 @@ export class XmindView extends FileView {
       scale: () => this.scale,
       pageTyping: () => this.notePage.isTyping,
       progress: (id) => this.noteProgress(id),
+      marks: (b) => this.noteMarks(b),
     }),
   ]);
 
@@ -553,6 +554,41 @@ export class XmindView extends FileView {
     this.contentEl.focus({ preventScroll: true });
   }
 
+  /**
+   * Split by line on a board that came from a note (Kanban 6c): one undo step, the text unchanged, and the board's
+   * top-left corner stays where it is seen (it gets taller or shorter with the number of cards).
+   */
+  private splitLines(id: string, on: boolean): void {
+    const doc = this.host.doc;
+    const before = this.boxes.find((b) => b.id === id && b.panel);
+    if (!doc || !before) return;
+    const corner = { x: before.x, y: before.y };
+    const sheet = doc.sheets[0];
+    this.host.finishEditing?.(true);
+    this.host.change(() => {
+      if (!splitBoard(sheet, id, on).length) return null;
+      this.keepCorner(sheet, id, corner);
+      return id;
+    }, false, false, false);
+    this.pins.drop(id);
+    this.host.selected = id;
+    this.render();
+    this.contentEl.focus({ preventScroll: true });
+  }
+
+  /**
+   * The status mark by each card line of a note that was a board (Kanban 6c), where the lines are drawn now. Only a note
+   * that kept its lines has any (note/linemarks.ts); a note that was never a board costs one field check.
+   */
+  private noteMarks(b: Box): { y: number; h: number; status: Status }[] {
+    const floating = (this.host.doc?.sheets[0].rootTopic.children?.detached ?? []) as RawTopic[];
+    const t = floating.find((x) => x.id === b.id);
+    const status = t ? lineStatuses(t) : null;
+    if (!status || b.noteText === undefined) return [];
+    const spans = this.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX));
+    return spans.flatMap((s) => (status.has(s.line) ? [{ y: s.y, h: s.h, status: status.get(s.line)! }] : []));
+  }
+
   /** The Progress a note that was a board keeps (Kanban 6b), shown on a phone too. */
   private noteProgress(id: string): { done: number; total: number } | null {
     // Note boxes float, so only the top of the file is searched: this runs for every note on every redraw.
@@ -589,6 +625,7 @@ export class XmindView extends FileView {
       case 'sprint-show': this.showSprint(c.id, c.here); break;
       case 'sprint-end': this.askEndSprint(c.id); break;
       case 'board-open': this.showTopic(c.id); break;
+      case 'split-lines': this.splitLines(c.id, c.on); break;
       case 'link-back': this.links.goBack(); break;
       case 'add-child': this.addChildTopic(); break;
       case 'add-sibling': this.addSiblingTopic(false); break;

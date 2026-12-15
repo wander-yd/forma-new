@@ -1,7 +1,8 @@
 // Map-specific menu lists. Shared items and rendering live in viewmenu.ts.
 import { RawTopic, findTopic } from '../xmind';
 import { canBeBoard } from '../board/model';
-import { canTurnIntoBoard } from '../note';
+import { canSplitBoard, canTurnIntoBoard } from '../note';
+import { displayOf } from '../board/display';
 import type { Box } from '../layout';
 import { selectFloating, selectSameLevel, selectSiblings, selectSubtopics } from '../selection';
 import type { MenuEntry } from '../viewhost';
@@ -69,6 +70,10 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   } else if (selectedIds.length === 1 && !box.noteLines && (box.panel || canBeBoard(root, findTopic(root, box.id)))) {
     m.push({ title: box.panel ? 'Turn into Mind Map' : 'Turn into Kanban', icon: box.panel ? 'network' : 'kanban',
       cmd: { do: 'toggle-kanban', id: box.id } });
+  }
+  // A board that came from a note can read the note's text by line (Kanban 6c): the headings stay lanes, every other line a card.
+  if (selectedIds.length === 1 && box.panel && box.floating && canSplitBoard(root, box.id)) {
+    m.push({ title: 'Split by line', icon: 'split', checked: displayOf(t!).split, cmd: { do: 'split-lines', id: box.id, on: !displayOf(t!).split } });
   }
   m.push(...noteItems(root, box.id));
   return m;

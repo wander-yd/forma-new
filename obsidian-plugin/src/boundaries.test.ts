@@ -120,6 +120,7 @@ const CALC = [
   'src/labels.ts',
   'src/menu.ts',
   'src/note.samples.ts',
+  'src/note/checkbox.ts',
   'src/note/fill.ts',
   'src/note/htmltree.ts',
   'src/note/keep.ts',
