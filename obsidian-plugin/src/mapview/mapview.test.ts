@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Menu } from 'obsidian';
-import { RawTopic, findTopic } from '../xmind';
+import { RawSheet, RawTopic, findTopic } from '../xmind';
+import type { Box } from '../layout';
+import { setDisplay } from '../board/display';
 import { layoutTree } from '../layout';
-import { textToNote } from '../note';
+import { textToNote, turnIntoBoard } from '../note';
 import { Bus } from '../core/bus';
 import type { Command, MenuEntry } from '../viewhost';
 import { drawMenu } from '../viewmenu';
@@ -175,6 +177,24 @@ const m2 = new FakeMenu(false);
 drawMenu(m2 as unknown as Menu, onA, () => {});
 assert.ok(flat(m2).includes('Select (off)'), 'no submenus: Select is a greyed title');
 assert.ok(['  All Descendants', '  All Siblings', '  All Same Level Nodes', '  Select All'].every((x) => flat(m2).includes(x)), 'no submenus: its items follow, indented');
+
+// Split by line (Kanban 6c): only on a floating board that came from a note, ticked while it is on.
+{
+  const r = map();
+  const sheet = { id: 's', title: 'S', rootTopic: r } as unknown as RawSheet;
+  const noteBox = () => findTopic(r, 'note')!;
+  turnIntoBoard(sheet, 'note');
+  const asBoard = { ...box('note'), noteLines: undefined, panel: true, floating: true } as Box;
+  const menu = topicMenu(r, boxes, ['note'], asBoard);
+  assert.deepEqual(item(menu, 'Split by line'), { do: 'split-lines', id: 'note', on: true });
+  assert.ok(menu.some((e) => e !== '-' && 'cmd' in e && e.title === 'Split by line' && e.checked === false), 'off: not ticked');
+  setDisplay(noteBox(), { split: true });
+  assert.ok(topicMenu(r, boxes, ['note'], asBoard).some((e) => e !== '-' && 'cmd' in e && e.title === 'Split by line' && e.checked === true), 'on: ticked');
+  assert.deepEqual(item(topicMenu(r, boxes, ['note'], asBoard), 'Split by line'), { do: 'split-lines', id: 'note', on: false }, 'and it turns it off');
+  assert.ok(!shape(topicMenu(r, boxes, ['a'], box('a'))).includes('Split by line'), 'not on a branch');
+  const plain = { ...box('a'), panel: true, floating: false } as Box;
+  assert.ok(!shape(topicMenu(r, boxes, ['a'], plain)).includes('Split by line'), 'nor on a board that came from no note');
+}
 
 // --------------------------------------------------- module boundaries
 

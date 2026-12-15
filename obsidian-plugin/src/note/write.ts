@@ -12,6 +12,8 @@
 import { RawTopic, attached } from '../xmind';
 import { noteOf } from './model';
 import { LineSrc, ORDERED, Style, isMadeRoot, markFor, srcOf } from './source';
+import { boxOf, takesBox, withBox } from './checkbox';
+import { rolledStatus } from '../board/model';
 
 /** 1. / a. / i. for the first three levels, then bullets. */
 function marker(depth: number, n: number): string {
@@ -94,6 +96,8 @@ interface Tpl {
   mark?: string;
   ord?: number;
   own?: LineSrc;
+  /** Its box (if the head has one) follows the card's status: it was read from the text so (checkbox.ts). */
+  sync?: boolean;
 }
 
 interface Ctx {
@@ -127,7 +131,7 @@ function templates(sibs: RawTopic[], ctx: Ctx): Tpl[] {
     const s = srcOf(t);
     const inPlace = s && (ctx.parent ? s.up === ctx.parent.n : s.up === -1);
     if (!s || !inPlace) return undefined;
-    return { indent: rebase(s.indent, ctx.fromIndent, ctx.toIndent), head: s.head, style: s.style, mark: s.mark, ord: s.ord, own: s };
+    return { indent: rebase(s.indent, ctx.fromIndent, ctx.toIndent), head: s.head, style: s.style, mark: s.mark, ord: s.ord, own: s, sync: s.bx };
   });
   return sibs.map((_, i) => {
     if (own[i]) return own[i]!;
@@ -200,6 +204,9 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     const tp = tpls[i];
     const s = tp.own;
     const { title, note } = lead(t);
+    // A line that has a box shows whether its card is Done (Kanban 6c): only that one character changes.
+    const box = boxOf(tp.head);
+    if (tp.sync && box !== null && takesBox(t) && box !== (rolledStatus(t) === 'done')) tp.head = withBox(tp.head, !box);
     let line: string;
     if (s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
       line = s.line; // untouched: as typed, byte for byte
