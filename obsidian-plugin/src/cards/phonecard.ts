@@ -8,7 +8,7 @@ import type { Status } from '../board/model';
 import { button, part } from './dom';
 import { type SubContext, count } from './sprintcard';
 import { fieldShown } from '../board/display';
-import { tagChips } from './badges';
+import { CARD_TAGS, SUB_TAGS, tagChips } from './badges';
 import { tagsOf } from '../tags';
 
 /** What a row of the list shows. */
@@ -31,6 +31,8 @@ export interface PhoneRow {
   sub?: string;
   /** The Node's tags, as chips under the title. */
   tags?: string[];
+  /** The most chips the row shows (a card: 3, a task under it: 2). */
+  tagLimit?: number;
   /** A picture card (F3b): a small picture in front of the title (its file's name). [url] is null when the file is missing. */
   picture?: { url: string | null; target: string };
 }
@@ -69,7 +71,7 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
     part(text, 'fsp-lane', row.sub);
   } else part(card, 'fsp-title', row.title);
   if (row.tag) part(card, 'fsp-tag', row.tag);
-  if (row.tags?.length) tagChips(card, row.tags, 'fsp-tags');
+  if (row.tags?.length) tagChips(card, row.tags, 'fsp-tags', row.tagLimit ?? CARD_TAGS);
   return card;
 }
 
@@ -127,6 +129,7 @@ function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: 
       continue;
     }
     const { sub } = row;
-    drawPhoneRow(parent, { id: sub.id, attr: 'data-sub', status: sub.status, title: sub.title, tag: null, tick: sub.leaf, colour, depth: row.depth + 1 });
+    drawPhoneRow(parent, { id: sub.id, attr: 'data-sub', status: sub.status, title: sub.title, tag: null, tick: sub.leaf, colour, depth: row.depth + 1,
+      tags: fieldShown(ctx.display, 'tags') ? sub.tags : [], tagLimit: SUB_TAGS });
   }
 }
