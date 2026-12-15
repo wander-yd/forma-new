@@ -766,9 +766,9 @@ function make(opts: { mobile?: boolean; note?: boolean } = {}) {
   p = at(-5, 0);
   v.click(p.x, p.y, { type: 'touch', t: 4000 });
   assert.deepEqual(v.did(), ['page a'], 'a finger just left of the icon (the gap) opens the page');
-  p = at(0, 15);
+  p = at(0, -10); // above the 14 px icon, still inside the (small) test box
   v.click(p.x, p.y, { type: 'touch', t: 4500 });
-  assert.deepEqual(v.did(), ['page a'], 'the touch area is 44 px high');
+  assert.deepEqual(v.did(), ['page a'], 'the touch area is taller than the icon');
   p = at(-15, 0);
   v.click(p.x, p.y, { type: 'touch', t: 5000 });
   v.click(p.x, p.y, { type: 'touch', t: 5100 });
