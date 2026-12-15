@@ -5,6 +5,7 @@
 // note/format-bar.ts.
 
 import { Command, EditorState } from 'prosemirror-state';
+import { MarkType } from 'prosemirror-model';
 import { toggleMark } from 'prosemirror-commands';
 import { closeHistory } from 'prosemirror-history';
 import { keys, selectedLines, toggleHeading, toggleList } from './commands';
@@ -25,10 +26,15 @@ export interface FormatAt {
   table: boolean;
 }
 
-export function formatAt(state: EditorState): FormatAt {
+/** Is the mark on at the caret (what is typed next gets it), or on any of the selected words? */
+export function markAt(state: EditorState, type: MarkType): boolean {
   const { from, to, empty, $from } = state.selection;
-  const has = (type: (typeof marks)[keyof typeof marks]): boolean =>
-    empty ? !!type.isInSet(state.storedMarks ?? $from.marks()) : state.doc.rangeHasMark(from, to, type);
+  return empty ? !!type.isInSet(state.storedMarks ?? $from.marks()) : state.doc.rangeHasMark(from, to, type);
+}
+
+export function formatAt(state: EditorState): FormatAt {
+  const { $from } = state.selection;
+  const has = (type: MarkType): boolean => markAt(state, type);
   const line = $from.depth >= 1 ? $from.node(1) : null;
   let list: FormatAt['list'] = null;
   if (line?.type === nodes.item) list = line.attrs.checked !== null ? 'todo' : line.attrs.style === 'bullet' ? 'bullet' : 'num';

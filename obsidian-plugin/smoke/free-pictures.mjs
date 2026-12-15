@@ -1148,6 +1148,21 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.waitForTimeout(450);
     same((await shown()).length, 1, 'after Escape the picture is back');
 
+    // Ctrl+C on the Node: the words go as text without the symbols, and as HTML with the picture inside (for Word, WeChat).
+    await m(() => map.setClipboard(''));
+    await m(() => map.focus());
+    await m(() => map.key('Mod', 'C')); await page.waitForTimeout(450);
+    same(await m(() => map.clipboard()), 'i cant edit the table in the node', 'the copy\'s text is the words, no ![[...]]');
+    const copiedHtml = (await m(() => map.clipboardHtml())).replace(/ data-forma-text="[^"]*"/, '');
+    ok(/<img src="data:image\/png;base64,[A-Za-z0-9+/=]{20,}"[^>]*width="200" height="100"/.test(copiedHtml), 'the copy\'s HTML holds the picture as a data address at its size');
+    ok(copiedHtml.indexOf('i cant edit the table in the node') < copiedHtml.indexOf('<img'), '…after the words');
+    ok(!copiedHtml.includes('![['), '…and no symbols');
+    same(await m(() => map.copiedImage()), null, 'words and a picture together: no PNG beside it');
+    // Forma\'s own paste still makes the Node, picture and all.
+    await page.mouse.click(1100, 60); await page.waitForTimeout(450);
+    await m(() => map.key('Mod', 'V')); await page.waitForTimeout(450);
+    same((await m(() => map.tree())).split('![[pic.png|200x100]]').length - 1, 2, 'pasting in Forma gives the whole Node again');
+
     // Copy picture: right-click on the picture alone copies it; the Node around it is not copied.
     const rightClick = async (x, y) => {
       await page.mouse.move(x, y, { steps: 2 });
