@@ -5,7 +5,6 @@ name: Check plugin
 
 on:
   push:
-    paths: ['obsidian-plugin/**', '.github/workflows/check.yml']
   workflow_dispatch:
 
 concurrency:
