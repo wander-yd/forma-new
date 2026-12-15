@@ -560,6 +560,14 @@ body {
 .fk-lane-target[data-after="true"] { box-shadow: inset 0 -3px 0 var(--forma-interactive-accent); }
 .fk-lane[data-lane-title] { cursor: grab; }
 
+/* The page icon of a card whose note is not shown on it (NP1b): resting the mouse on it opens the note window. */
+.fm-noteicon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 2px; color: var(--forma-text-muted); opacity: .75; cursor: default; }
+.fm-noteicon:hover { opacity: 1; color: var(--forma-text-normal); }
+.fm-noteicon svg { width: 14px; height: 14px; pointer-events: none; }
+.fk-head > .fm-noteicon { margin-top: -1px; }
+.fs-cardtop > .fm-noteicon { margin-top: 1px; }
+.fs-subnote { margin-left: 4px; }
+.fsp-noteicon { margin-right: 2px; }
 /* Sprints (src/sprint/): the pin on a card that is in a Sprint, and the New Sprint window. */
 .fb-pin { flex: none; width: 10px; height: 14px; margin-left: 4px; background: var(--forma-interactive-accent);
   clip-path: polygon(50% 100%, 8% 55%, 8% 25%, 25% 0, 75% 0, 92% 25%, 92% 55%); }

@@ -12,6 +12,7 @@ import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
+import { plainTitle } from './note/wikilink';
 import { wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
@@ -492,6 +493,9 @@ export class MapScreen {
     contentEl: this.contentEl,
     pictures: this.pictures,
     target: (e) => {
+      // The page icon of a card (Kanban or Sprint, NP1b): cards open it from the icon only.
+      const icon = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-note-icon]') : null;
+      if (icon?.dataset.noteIcon) return { id: icon.dataset.noteIcon, via: 'icon' };
       const p = this.gestures.local(e);
       const b = this.gestures.hit(p);
       if (!b?.noteMark) return null;
@@ -501,10 +505,16 @@ export class MapScreen {
     node: (id) => {
       const b = this.boxes.find((x) => x.id === id);
       const doc = this.host.doc;
-      const t = b?.noteMark && doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
-      if (!b || !t || !hasNote(t)) return null;
+      const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
+      if (!t || !hasNote(t)) return null;
       const note = noteOf(t);
-      return { title: b.lines.join(' ').trim(), note, rect: this.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
+      if (b?.noteMark) return { title: b.lines.join(' ').trim(), note, rect: this.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
+      // A card of a board or a Sprint box: beside the card (its page icon is what the mouse is on), to the right first.
+      const icon = [...this.contentEl.querySelectorAll<HTMLElement>('[data-note-icon]')].find((x) => x.dataset.noteIcon === id);
+      const at = (icon?.closest<HTMLElement>('[data-task],[data-scard],[data-cand],[data-sub]') ?? icon)?.getBoundingClientRect();
+      if (!at) return null;
+      const origin = this.contentEl.getBoundingClientRect();
+      return { title: plainTitle(t.title ?? '').trim(), note, rect: { x: at.left - origin.left, y: at.top - origin.top, w: at.width, h: at.height }, side: 1 };
     },
     // Not while a button is down, a Node is dragged or its border pulled, a title or note is typed in, a menu or the list
     // of who links here is open, or a note page covers the map.
@@ -803,6 +813,7 @@ export class MapScreen {
     if (this.objects.run(c)) return;
     switch (c.do) {
       case 'board-open': this.showTopic(c.id); break;
+      case 'show-note': this.openNotePage(c.id); break;
       case 'link-back': this.links.goBack(); break;
       case 'search': this.searchSpace(); break;
       case 'recentre': this.recentre(); break;
@@ -1483,13 +1494,20 @@ export class MapScreen {
   /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
   private makeNotePage(): NotePage {
     const note = (id: string): Box | undefined => this.boxes.find((b) => b.id === id && b.noteLines);
+    // A Node (or a card) that holds a note, for the page opened from its icon or menu (NP3): read only.
+    const holder = (id: string): RawTopic | null => {
+      const root = this.host.doc?.sheets[0].rootTopic;
+      const t = root && !note(id) ? findTopic(root, id) : null;
+      return t && hasNote(t) ? t : null;
+    };
     const editing = (): Editing => this.editing;
     return new NotePage({
       contentEl: this.contentEl,
       pictures: this.pictures,
       filePath: () => this.shell.file()?.path ?? null,
-      text: (id) => (this.host.doc ? note(id)?.noteText ?? null : null),
-      title: (id) => (note(id)?.title ?? '').split('\n')[0].trim(),
+      text: (id) => (this.host.doc ? note(id)?.noteText ?? (holder(id) ? noteOf(holder(id)!) : null) : null),
+      title: (id) => (note(id)?.title ?? plainTitle(holder(id)?.title ?? '')).split('\n')[0].trim(),
+      nodeTitle: (id) => { const t = holder(id); return t ? plainTitle(t.title ?? '').trim() : null; },
       order: () => readingOrder(this.boxes.filter((b) => b.noteLines)),
       show: (id) => {
         this.host.selected = id;

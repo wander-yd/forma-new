@@ -119,6 +119,14 @@ export function fieldShown(d: Display, field: CardField): boolean {
 }
 
 /**
+ * Does a card ([depth] 0) or a subtask (1 and up) show the page icon of its note (design note-preview.md, NP1b)? Only when
+ * its note text is not on it: a card shows the first lines of its note while the Note field is on, a subtask never does.
+ */
+export function noteMarkShown(d: Display, depth: number): boolean {
+  return depth > 0 || !fieldShown(d, 'note');
+}
+
+/**
  * The subtasks [children] of [parentId] split for drawing: the ones listed, and the done ones folded into one
  * "N done" line (kept in [done]; [unfolded] says whether that line is open, in the file per parent).
  * With showDone nothing is folded.

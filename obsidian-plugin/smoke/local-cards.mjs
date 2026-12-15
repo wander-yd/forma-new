@@ -1890,4 +1890,60 @@ export async function localCardChecks({ part, open, same, ok }) {
     const kept = JSON.parse(await m(() => map.current()))[0].rootTopic.children.detached.find(t => t.id === 'project');
     same(kept.formaKanban, { open: true, style: 'top' }, 'and the board settings stay in the file');
   });
+
+  // NP1b (docs/design/note-preview.md): a card whose note text is not on it wears the page icon; resting the mouse on the
+  // icon (only there) opens the note window; the window is the same one a Node has.
+  await scenario('note icon on a card, and the window from it', async ({ m, page, board, card, convert, topic, view, stable }) => {
+    await seed(m);
+    await m(t => { map.graft('project', t); }, { id: 'noted', title: 'Has a note', notes: { plain: { content: 'The **whole** note\n\n- [ ] first\n- second' } } });
+    await m(t => { map.graft('read', t); }, { id: 'subnoted', title: 'Subtask note', notes: { plain: { content: 'Under a subtask' } } });
+    await convert('Research Project');
+    const icon = id => page.locator('[data-note-icon="' + id + '"]');
+    const preview = () => m(() => map.preview());
+    const wait = ms => page.waitForTimeout(ms);
+    ok(await icon('noted').count() === 0, 'the note text is on the card: no icon');
+    ok(await board('project').locator('.fk-preview').count() > 0, '…as its first lines');
+    same(await page.locator('[data-sub="subnoted"] [data-note-icon="subnoted"]').count(), 1, 'a subtask never shows its note text: it wears the icon');
+    // Compact hides the note text (and the subtasks): the icon takes its place, on a card with a note only.
+    const panel = board('project').locator('.fk-display');
+    await board('project').getByRole('button', { name: 'Display', exact: true }).click();
+    await panel.getByRole('button', { name: 'Compact', exact: true }).click();
+    same(await icon('noted').count(), 1, 'compact cards show the icon');
+    same(await page.locator('[data-note-icon]').count(), 1, 'only the card with a note has one');
+    const before = await view();
+    // The mouse on the card does nothing; on the icon it opens the window after 0.2 s, beside the card.
+    const body = await card('noted').boundingBox();
+    await page.mouse.move(body.x + 40, body.y + body.height - 3, { steps: 3 }); await wait(900);
+    ok((await preview()) === null, 'resting on the card (not the icon) opens no window');
+    const ib = await icon('noted').boundingBox();
+    await page.mouse.move(ib.x + ib.width / 2, ib.y + ib.height / 2, { steps: 3 }); await wait(150);
+    ok((await preview()) === null, 'the icon: not yet at 0.15 s');
+    await wait(100);
+    const w = await preview();
+    ok(w !== null && w.id === 'noted' && w.title === 'Has a note', 'resting on the icon opens the window with the card\'s title');
+    ok(w.text.includes('whole') && w.text.includes('second') && w.strong === 1 && w.boxes === 1, 'the whole note is there, formatted');
+    ok(w.x >= body.x + body.width - 1 || w.x + w.w <= body.x + 1, 'it sits beside the card, not over it');
+    await stable(before, 'the window');
+    // It stays while the mouse crosses to it, closes after leaving, and changes nothing.
+    await page.mouse.move(w.x + 20, w.y + 20, { steps: 4 }); await wait(500);
+    ok((await preview()) !== null, 'the window stays while the mouse is in it');
+    await page.mouse.move(5, 700, { steps: 4 }); await wait(500);
+    ok((await preview()) === null, 'it closes when the mouse has left both');
+    same((await topic('noted')).notes.plain.content, 'The **whole** note\n\n- [ ] first\n- second', 'nothing was changed');
+    // Normal again: the note text is on the card, no icon. Note off: its text is hidden, the icon is back.
+    await panel.getByRole('button', { name: 'Normal', exact: true }).click();
+    same(await icon('noted').count(), 0, 'normal cards: the note text is on the card again, the icon goes');
+    await panel.getByRole('button', { name: 'Note', exact: true }).click();
+    same(await icon('noted').count(), 1, 'Note off: the icon is back');
+  });
+
+  await part('phone: the icon of a card is a mark, Show note opens the page', async () => {
+    const ctx = await open(true);
+    const { page, m } = ctx;
+    page.setDefaultTimeout(2500);
+    await m(t => { map.addFloating([t]); map.look(1200, 600, 1); }, { ...project, formaKanban: { open: true, style: 'top' },
+      children: { attached: [{ id: 'noted', title: 'Has a note', notes: { plain: { content: 'Read me on the page' } } }, { id: 'plain', title: 'No note' }] } });
+    same(await page.locator('[data-note-icon]').count(), 1, 'a card with a note wears the mark in the phone\'s list');
+    same(await page.locator('[data-task="plain"] [data-note-icon]').count(), 0, 'a card with none does not');
+  });
 }

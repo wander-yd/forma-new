@@ -578,6 +578,31 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
   });
 
   // ---- a card with many tasks stays short: its own tasks only, a task with tasks is closed, 12 lines and a "+N"
+  // NP1b (docs/design/note-preview.md): a Sprint card shows no note text, so a card whose Node has a note always wears the
+  // page icon (its tasks too); the mouse on the icon opens the note window, on the card nothing does.
+  await scenario('note icon on a card', async ({ page, m, box, card }) => {
+    await m(() => { map.setNoteOf('A', 'Why **A** matters'); map.makeSprint(['A']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    const icon = (id) => page.locator('.fsb [data-note-icon="' + id + '"]');
+    same(await icon('a').count(), 1, 'a card whose Node has a note wears the icon');
+    same(await page.locator('.fsb [data-note-icon]').count(), 1, 'the others do not');
+    const before = await spots(page, m);
+    const c = await card('a').boundingBox();
+    await page.mouse.move(c.x + 30, c.y + c.height - 4, { steps: 3 }); await page.waitForTimeout(900);
+    same(await m(() => map.preview()), null, 'resting on the card opens no window');
+    const ib = await icon('a').boundingBox();
+    await page.mouse.move(ib.x + ib.width / 2, ib.y + ib.height / 2, { steps: 3 }); await page.waitForTimeout(260);
+    const w = await m(() => map.preview());
+    ok(w !== null && w.id === 'a' && w.title === 'A' && w.text.includes('Why') && w.strong === 1, 'resting on the icon opens the Node\'s note, formatted');
+    still(before, await spots(page, m), 'the window');
+    await page.mouse.move(5, 5, { steps: 3 }); await page.waitForTimeout(500);
+    same(await m(() => map.preview()), null, 'it closes when the mouse leaves');
+    // A task with a note wears it on its row.
+    await m(() => { map.setNoteOf('A1', 'task note'); });
+    await settle(page);
+    same(await page.locator('.fsb [data-sub="a1"] [data-note-icon="a1"]').count(), 1, 'a task with a note wears the icon on its row');
+  });
+
   await scenario('long task lists fold', async ({ page, m, card }) => {
     await m(() => {
       for (let i = 0; i < 14; i++) map.graft('a', { id: 'x' + i, title: 'X' + i });

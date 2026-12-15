@@ -13,6 +13,7 @@ import { foldButton, hitFoldButton, FOLD_R, UNFOLD_R } from '../fold';
 import { DragGesture, MAP_LONG_PRESS_MS, edgeScroll, wheelAction, RESIZE_TOLERANCE_MOUSE, RESIZE_TOLERANCE_TOUCH } from '../drag';
 import { BlankTap, DOUBLE_TAP_MS, isDoubleBlankTap } from '../newnote';
 import { toggle, addRange, boxHits, boxMode, boxSelection, spanned, BoxMode } from '../selection';
+import { markSlop, onMark } from './notemark';
 import { gripHeight, gripShown, onGrip, onHandle } from './objects/notegeometry';
 import type { ViewHost } from '../viewhost';
 import type { Editing } from './editing';
@@ -515,6 +516,15 @@ export class Gestures {
       return;
     }
     if (host.doc && v.notePage.isOpen && !box?.noteLines) { this.lastTap = null; this.blankTapAt = null; return; } // the page stays until it is closed
+    if (host.doc && box?.noteMark && v.mobile() && host.selected === box.id && host.selectedIds.length === 1
+      && onMark(box, (at.x - tx) / scale, (at.y - ty) / scale, markSlop(scale))) {
+      // A phone: the page icon of the selected Node (a 44 px touch area, only while it is selected) opens its note page
+      // (NP3). The first tap on the Node only selects it, as anywhere else on it.
+      this.lastTap = null;
+      this.blankTapAt = null;
+      v.openNotePage(box.id);
+      return;
+    }
     if (host.doc && box?.noteLines) {
       // A note. Desktop: its grip selects it; its middle edits the text at once (OneNote). Phone or tablet: the
       // first tap selects it (and shows the menu), a tap on it once selected edits, so the keyboard opens only on

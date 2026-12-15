@@ -1,9 +1,9 @@
 // Map-specific menu lists. Shared items and rendering live in viewmenu.ts.
 import { RawTopic, detachedOf, findTopic } from '../xmind';
 import { canBeBoard } from '../board/model';
-import { canSplitBoard, canTurnIntoBoard } from '../note';
+import { canSplitBoard, canTurnIntoBoard, isNoteAt } from '../note';
 import { displayOf } from '../board/display';
-import type { Box } from '../layout';
+import { type Box, hasNote } from '../layout';
 import { selectFloating, selectSameLevel, selectSiblings, selectSubtopics } from '../selection';
 import type { MenuEntry } from '../viewhost';
 import { type Sprint } from '../sprint/model';
@@ -15,6 +15,11 @@ import { goesInNote } from '../attach/intonote';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu, tagsItem } from '../viewmenu';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
+
+/** A Node or card that holds a note shows it on the phone's note page; a note box already has its text in view (NP3). */
+function showNote(root: RawTopic, t: RawTopic | null): MenuEntry[] {
+  return t && hasNote(t) && !isNoteAt(root, t.id) ? [{ title: 'Show note', icon: 'file-text', cmd: { do: 'show-note', id: t.id } }] : [];
+}
 
 const hasChildren = (t: RawTopic | null): boolean => (t?.children?.attached?.length ?? 0) > 0;
 
@@ -88,7 +93,9 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
 
 /** Right-click on a card of a board inside the map: the shared items that act on the selection alone. [edit]: false on a phone's list, which has no card editor. */
 export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[] | null = null, edit = true, linked: MenuEntry | null = null): MenuEntry[] {
-  const m: MenuEntry[] = [];
+  // A phone's list has no hover: its card shows the note on the note page (NP3).
+  const note = !edit && selectedIds.length === 1 ? showNote(root, findTopic(root, selectedIds[0])) : [];
+  const m: MenuEntry[] = note.length ? [...note, '-'] : [];
   // A picture card has no text to edit: it opens full screen, and is not moved to a branch (F3b).
   const picture = selectedIds.length === 1 && childPicture(findTopic(root, selectedIds[0])) !== null;
   if (edit && selectedIds.length === 1) m.push({ title: picture ? 'Open' : 'Edit', icon: picture ? 'maximize-2' : 'pencil', cmd: { do: 'edit' } }, ...(picture ? [] : [{ title: 'Add subtask', icon: 'corner-down-right', cmd: { do: 'add-child' } } as MenuEntry]), '-');
@@ -129,7 +136,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
  * a note box offers Turn into Kanban, and a board Turn into Mind Map (the same commands as on a desktop).
  */
 export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null): MenuEntry[] {
-  const m: MenuEntry[] = [];
+  const m: MenuEntry[] = [...showNote(root, t)];
   if (picture) m.push(picture);
   if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) ? [] : [MOVE_TO]));
   const st = statusMenu(root, [t.id]);

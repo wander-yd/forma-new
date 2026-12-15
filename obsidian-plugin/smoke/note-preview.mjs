@@ -174,6 +174,42 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     const p = await at('A1', 'left');
     await page.touchscreen.tap(p.x, p.y); await wait(1000);
     ok((await m(() => map.preview())) === null, 'a finger opens no hover window');
+
+    // NP3: the first tap on the icon only selects the Node; a tap on the icon of the selected Node opens the note page.
+    const tapAt = async (p) => { await page.touchscreen.tap(p.x, p.y); await wait(450); };
+    const centre = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    await m(() => map.select([])); await wait(450);
+    const onIcon = centre(await m(() => map.noteMark('A1')));
+    await tapAt(onIcon);
+    ok((await m(() => map.notePage())) === null, 'a first tap on the icon only selects the Node');
+    same(await m(() => map.selected()), ['A1'], '…it is selected now');
+    // A finger a little beside the 14 px icon still counts (44 px touch area): the page shows the title, then the whole note.
+    await tapAt({ x: onIcon.x - 14, y: onIcon.y });
+    const pg = await m(() => map.notePage());
+    ok(pg !== null, 'a tap on the icon of the selected Node opens the note page');
+    ok(pg.text.startsWith('A1') && pg.text.includes('First') && pg.text.includes('item two'), `the page shows the title and the whole note (${pg?.text.slice(0, 40)})`);
+    same(pg.size, 'half', 'as a half sheet');
+    same([pg.prev.off, pg.next.off], [true, true], 'there is no previous or next note for a Node');
+    // Read only: a to-do does not tick and a tap on the text types nothing.
+    const before = await m(() => map.topicNote('A1'));
+    await tapAt(await m(() => map.pagePoint('.fn-box')));
+    same(await m(() => map.topicNote('A1')), before, 'a to-do in the page does not tick');
+    await tapAt(await m(() => map.pagePoint('.fn-li .fn-c', 1)));
+    same(await m(() => map.editing()), null, 'a tap on its text types nothing');
+    same(await m(() => document.querySelectorAll('[data-note-page] .ProseMirror').length), 0, 'no editor opens in the page');
+    same(await m(() => map.topicNote('A1')), before, 'the note is as it was');
+    await m(() => document.querySelector('[data-note-page] .fn-page-x').click()); await wait(450);
+    ok((await m(() => map.notePage())) === null, 'the page closes');
+    // The menu of the selected Node (the ⋮ button) starts with Show note, and it opens the same page.
+    await m((l) => map.clickButton(l), '⋮'); await wait(150);
+    const items = (await m(() => map.menu())).map((i) => i.title);
+    ok(items[0] === 'Show note', `the ⋮ menu starts with Show note (${items.slice(0, 3)})`);
+    await m(() => map.pick(['Show note'])); await wait(450);
+    ok((await m(() => map.notePage()))?.text.includes('First'), 'Show note opens the page');
+    await m(() => map.select(['A2'])); await wait(450);
+    await m((l) => map.clickButton(l), '⋮'); await wait(150);
+    ok(!(await m(() => map.menu())).some((i) => i.title === 'Show note'), 'a Node with no note has no Show note');
+    await m(() => map.closeMenu());
     await page.close();
   });
 }

@@ -14,6 +14,7 @@ import type { XmindDoc } from '../xmind';
 import { ViewHost } from '../viewhost';
 import { Gestures, GesturesSurface } from './gestures';
 import { Viewport } from './viewport';
+import { markRect } from './notemark';
 
 // ---------------------------------------------------------------- a stand-in view
 
@@ -25,17 +26,17 @@ interface Press {
   ctrl?: boolean; meta?: boolean; shift?: boolean; on?: Target;
 }
 
-const makeDoc = (): XmindDoc => {
+const makeDoc = (withNote = false): XmindDoc => {
   const note = textToNote('First line\nsecond');
   note.id = 'n';
   note.position = { x: 0, y: 200 };
   return {
     entries: {},
-    sheets: [{ id: 'sheet', rootTopic: { id: 'root', title: 'Root', children: { attached: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }, { id: 'c', title: 'C' }], detached: [note] } } }],
+    sheets: [{ id: 'sheet', rootTopic: { id: 'root', title: 'Root', children: { attached: [{ id: 'a', title: 'A', ...(withNote ? { notes: { plain: { content: 'The note of A' } } } : {}) }, { id: 'b', title: 'B' }, { id: 'c', title: 'C' }], detached: [note] } } }],
   };
 };
 
-function make(opts: { mobile?: boolean } = {}) {
+function make(opts: { mobile?: boolean; note?: boolean } = {}) {
   const log: string[] = [];
   // The page's timers, run by hand.
   let nextTimer = 1;
@@ -56,7 +57,7 @@ function make(opts: { mobile?: boolean } = {}) {
   const host = new ViewHost({
     cancelReveal: () => {}, render: () => draw(), save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {},
   });
-  host.open(makeDoc());
+  host.open(makeDoc(opts.note));
   draw();
   const state = { menuBusy: false, edge: null as 'left' | 'right' | null, lifting: false, widening: false, liftAll: true, page: null as string | null, cursor: '', editing: null as string | null };
   const surface: GesturesSurface = {
@@ -744,6 +745,48 @@ function make(opts: { mobile?: boolean } = {}) {
       assert.ok(!banned.test(code(p)), `${p} has ${banned}`);
     }
   }
+}
+
+// A phone: a tap on the page icon of the Node that is already selected opens its note in the note page (NP3, design
+// note-preview.md). The first tap only selects, a tap beside the icon edits as before, and the icon has a 44 px touch area.
+{
+  const v = make({ mobile: true, note: true });
+  const a = v.box('a');
+  assert.equal(a.noteMark, true, 'the Node with a note has the icon');
+  const icon = markRect(a)!;
+  const at = (dx = 0, dy = 0) => v.viewport.toScreen({ x: icon.x + icon.w / 2 + dx, y: icon.y + icon.h / 2 + dy });
+  let p = at();
+  v.click(p.x, p.y, { type: 'touch', t: 0 });
+  assert.deepEqual(v.selected(), ['a']);
+  assert.deepEqual(v.did(), [], 'the first tap on the icon only selects the Node');
+  p = at();
+  v.click(p.x, p.y, { type: 'touch', t: 2000 });
+  assert.deepEqual(v.did(), ['page a'], 'a tap on the icon of the selected Node opens the note page');
+  // The touch area is 44 px: a finger 15 px off the 14 px icon still counts, one 30 px off does not.
+  p = at(-15, 0);
+  v.click(p.x, p.y, { type: 'touch', t: 4000 });
+  assert.deepEqual(v.did(), ['page a'], 'the icon has a 44 px touch area');
+  const b = v.box('a');
+  const word = v.viewport.toScreen({ x: b.x + 6, y: b.y + b.h / 2 });
+  v.click(word.x, word.y, { type: 'touch', t: 6000 });
+  v.click(word.x, word.y, { type: 'touch', t: 6100 });
+  assert.deepEqual(v.did(), ['edit a'], 'a tap on the words of the selected Node edits it, as before');
+  // A page that is open stays: a tap on the icon of another Node does nothing there (it is closed by hand).
+  v.state.page = 'x';
+  p = at();
+  v.click(p.x, p.y, { type: 'touch', t: 8000 });
+  assert.deepEqual(v.did(), [], 'with a page open, the icon opens nothing');
+  v.state.page = null;
+}
+
+// The mouse: a click on the icon is a click on the Node (the hover window is the mouse's way to the note).
+{
+  const v = make({ note: true });
+  const icon = markRect(v.box('a'))!;
+  const p = v.viewport.toScreen({ x: icon.x + icon.w / 2, y: icon.y + icon.h / 2 });
+  v.click(p.x, p.y, { t: 0 });
+  v.click(p.x, p.y, { t: 2000 });
+  assert.deepEqual(v.did(), [], 'a mouse click on the icon opens no page');
 }
 
 console.log('space gestures ok');

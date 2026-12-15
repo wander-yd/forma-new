@@ -20,3 +20,8 @@ export function onMark(b: Pick<Box, 'x' | 'y' | 'w' | 'depth' | 'noteMark'>, x: 
   const r = markRect(b);
   return r !== null && x >= r.x - slop && x <= r.x + r.w + slop && y >= r.y - slop && y <= r.y + r.h + slop;
 }
+
+/** A finger's area on the icon: 44 px square (touch rule), so how far outside the 14 px square still counts, in map units at zoom [scale]. */
+export function markSlop(scale: number): number {
+  return Math.max(4, (44 / scale - NOTE_MARK.size) / 2);
+}
