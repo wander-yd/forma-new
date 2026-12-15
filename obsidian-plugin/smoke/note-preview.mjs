@@ -92,6 +92,15 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     await page.mouse.wheel(0, 60); await wait(100);
     ok((await preview()) === null, 'a pan closes the window');
 
+    // A change to the Node's note (an undo, another tab) while the window is open closes it: it never shows an old note.
+    const a1d = await at('A1', 'left');
+    await moveTo({ x: 600, y: 650 }); await wait(450);
+    await moveTo(a1d); await wait(700);
+    ok((await preview()) !== null, 'open before the note changes');
+    await m((t) => map.setNoteOf('A1', t), 'A different note now'); await wait(100);
+    ok((await preview()) === null, 'a change to the note closes the window');
+    await m(() => map.undo()); await wait(450);
+
     // Another Node with a note: the window switches at once. A Node with none closes it.
     await m((t) => map.setNoteOf('A2', t), 'A short note'); await wait(450);
     const a1c = await at('A1', 'left');

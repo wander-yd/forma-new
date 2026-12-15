@@ -10,7 +10,7 @@ import type { CardEditorEffects } from './space/cardeditor';
 import { RawTopic, RawSheet, detachedOf, findTopic } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
-import { Box, centreFor, layoutTree, MeasureNote, NOTE } from './layout';
+import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
 import { wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
@@ -486,8 +486,8 @@ export class MapScreen {
       const b = this.boxes.find((x) => x.id === id);
       const doc = this.host.doc;
       const t = b?.noteMark && doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
-      const note = t ? noteOf(t) : '';
-      if (!b || note.trim() === '') return null;
+      if (!b || !t || !hasNote(t)) return null;
+      const note = noteOf(t);
       return { title: b.lines.join(' ').trim(), note, rect: this.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
     },
     // Not while a button is down, a Node is dragged or its border pulled, a title or note is typed in, a menu or the list

@@ -192,6 +192,11 @@ function markPanel(box: Box): void {
   box.hiddenChildren = 0;
 }
 
+/** Does the Node hold a note with something in it (the icon, and the window of mapscreen.ts, both go by this)? */
+export function hasNote(t: RawTopic): boolean {
+  return noteOf(t).trim() !== '';
+}
+
 /**
  * A Node's size from its measured title. A Node with a note is [NOTE_MARK.reserve] wider for the page icon (the words of
  * one with a set width wrap that much earlier, so its width holds); a table title and a panel show no icon.
@@ -202,7 +207,8 @@ function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | unde
   const reserve = NOTE_MARK.reserve;
   const m = measure(title, depth, cw === undefined ? undefined : Math.max(1, cw - reserve), t.id, checkOf(t));
   if (m.tableTitle) return cw === undefined ? m : measure(title, depth, cw, t.id, checkOf(t));
-  return { ...m, w: m.w + reserve, noteMark: true };
+  // A set width holds whatever the measuring made of the shorter line (a long word, a least width).
+  return { ...m, w: cw ?? m.w + reserve, noteMark: true };
 }
 
 function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
@@ -214,7 +220,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     const title = t.title ?? '';
     const cw = customWidthOf(t);
     const panel = panels?.measure(t);
-    const withNote = !panel && noteOf(t) !== '';
+    const withNote = !panel && hasNote(t);
     const sized = sizedTopic(t, title, depth, cw, panel, withNote, measure);
     const { lines, spans, tableTitle, pictures, rowY } = sized;
     // A panel (a board, a Sprint box) and a table title show no chips.
@@ -340,7 +346,7 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
   const rootTitle = root.title ?? '';
   const rcw = customWidthOf(root);
   const panel = panels?.measure(root);
-  const rawSize: ReturnType<Measure> = sizedTopic(root, rootTitle, 0, rcw, panel, !panel && noteOf(root) !== '', measure);
+  const rawSize: ReturnType<Measure> = sizedTopic(root, rootTitle, 0, rcw, panel, !panel && hasNote(root), measure);
   const rootTags = panel || !tagBlock || rawSize.tableTitle ? null : tagBlock(tagsOf(root), 0, rawSize, rcw);
   const rm: ReturnType<Measure> = rootTags ? { ...rawSize, w: rootTags.w, h: rootTags.h } : rawSize;
   const rootBox: Box = {

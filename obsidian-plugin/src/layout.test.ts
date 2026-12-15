@@ -270,6 +270,14 @@ console.log('ok - tag chips make a Node taller');
   assert.equal(get('n').noteMark, undefined, 'a note box shows its text, it needs no icon');
   assert.equal(layoutTree(map, m).find((b) => b.id === 'r')!.noteMark, undefined);
 
+  // A set width holds even when the measuring is wider than the shorter line it was given (a long word, a least width).
+  const wide = (_t: string, _d: number, cw?: number): { w: number; h: number } => ({ w: Math.max(cw ?? 0, 60), h: 30 });
+  const narrow: RawTopic = { id: 'r', title: 'R', children: { attached: [withNote('c', 'Fixed', { customWidth: 40 })] } };
+  assert.equal(layoutTree(narrow, wide).find((b) => b.id === 'c')!.w, 40, 'a set width holds');
+  // A note of only blank space is no note: no icon.
+  const blank: RawTopic = { id: 'r', title: 'R', children: { attached: [{ id: 'q', title: 'Q', notes: { plain: { content: '  \n ' } } }] } };
+  assert.equal(layoutTree(blank, m).find((b) => b.id === 'q')!.noteMark, undefined, 'blank space is no note');
+
   // The root, and a branch below a Node with an icon starts that much further right (its box is wider).
   const kid = (b: typeof bs): number => b.find((x) => x.id === 'k')!.x;
   const deep = (note: boolean): RawTopic => ({ id: 'r', title: 'R', children: { attached: [{ id: 'p', title: 'P', ...(note ? { notes: { plain: { content: 'n' } } } : {}), children: { attached: [{ id: 'k', title: 'K' }] } }] } });
