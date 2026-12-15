@@ -184,6 +184,22 @@ export function setBoxLaneCards(t: RawTopic, ids: string[], on: boolean, gone: R
   return (folded.length !== info.foldedRows.length && writeList(t, 'foldedRows', folded)) || changed;
 }
 
+/**
+ * Puts lane [id] in box [t]'s list just before lane [before] (null, or an id not in the list: last), SL2: a card let go
+ * in the lane column, or a lane moved to another place. A lane already in the list moves. Ids of Nodes in [gone] are
+ * dropped as it writes. Returns whether the list changed.
+ */
+export function placeBoxLane(t: RawTopic, id: string, before: string | null, gone: ReadonlySet<string> = new Set()): boolean {
+  const info = boxInfo(t);
+  if (!info) return false;
+  const rest = info.laneCards.filter((x) => x !== id && !gone.has(x));
+  const at = before === null || before === id ? -1 : rest.indexOf(before);
+  // Before itself: where it is now, that is before the lane that follows it.
+  const was = info.laneCards.indexOf(id);
+  const next = before === id && was >= 0 ? info.laneCards.filter((x) => !gone.has(x) || x === id) : at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)];
+  return writeList(t, 'laneCards', next);
+}
+
 /** Sets the lane style of box [t]; Left column is no field. Returns whether anything changed. */
 export function setBoxStyle(t: RawTopic, style: LaneStyle): boolean {
   const info = boxInfo(t);

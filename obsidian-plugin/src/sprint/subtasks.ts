@@ -95,7 +95,8 @@ export function takeOutSubtask(sheet: RawSheet, id: string, sprint: string, stat
 /**
  * Can card or subtask [id] of Sprint [sprint]'s box become a subtask of [onto], a card or subtask of the same box? Not
  * of itself, of one under it, or of the Node it is under already; not a note box (it floats on its own), and not onto a
- * Node that would not list it (a note box, or one drawn as a board). A picture or file Node is no card or subtask here.
+ * Node that would not list it (a note box, or one drawn as a board). A picture or file Node is no card or subtask here,
+ * and a main branch stays where it is.
  */
 export function canNestInSprint(sheet: RawSheet, id: string, onto: string, sprint: string): boolean {
   if (id === onto) return false;
@@ -104,6 +105,8 @@ export function canNestInSprint(sheet: RawSheet, id: string, onto: string, sprin
   const root = sheet.rootTopic;
   const t = from.path[from.path.length - 1], o = to.path[to.path.length - 1];
   if (to.path.includes(t) || attached(o).includes(t)) return false;
+  // A main branch (an area) is never nested by a drag in the box: one drop would move a whole area (sprint-lanes.md).
+  if (attached(root).includes(t)) return false;
   if (isNoteAt(root, t.id) || isNoteAt(root, o.id) || displayOf(o).open) return false;
   return listed(root, t);
 }
