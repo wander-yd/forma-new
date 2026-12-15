@@ -1,15 +1,21 @@
-// The free picture as a space object (docs/design/free-attachments.md, F1): a floating Node that is only a picture,
-// with no note box. The layout measures it (its size is in its embed line, attach/free.ts) and keeps its top-left
+// The free picture and file card as a space object (docs/design/free-attachments.md, F1 and F4): a floating Node that
+// is only a picture, or the card of a video, audio, PDF or other file, with no note box. The layout measures it (its size is in its embed line, attach/free.ts) and keeps its top-left
 // corner where its position says; this draws it, its outline and its handles. A corner handle resizes it (the shared
 // drag, ui/resize-drag.ts, one undo step at the drop); on a phone a round handle at the right edge does. Moving,
 // selecting and deleting are the map's own, for a Node; a drag with other Nodes lets it land free (landsFree).
+// A card (F4) is the card of a note (attach/card.ts) in a foreignObject at the Node's size; a double click (or on a phone
+// a tap on the one selected) opens a PDF or other file in Obsidian and plays a video or audio file over the card.
 
 import type { Box, BranchPanels } from '../../layout';
 import type { Pictures } from '../../note/html';
+import { ensureNoteStyles } from '../../note/css';
 import type { ViewHost } from '../../viewhost';
 import { type RawTopic, detachedOf, findTopic } from '../../xmind';
 import { baseName } from '../../attach/embed';
-import { type Embed, FILE_KEY, type Grip, type Rect, defaultRect, freePicture, pictureBox, resizeRect, setPictureRect } from '../../attach/free';
+import { cardDetail, cardIcon, isCard, playKind } from '../../attach/card';
+import {
+  type Embed, FILE_KEY, type Grip, MIN_CARD_WIDTH, type Rect, canResize, defaultFileRect, defaultRect, fileBox, freeFile, resizeRect, setPictureRect,
+} from '../../attach/free';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
 
@@ -38,6 +44,10 @@ export interface FreeFileSurface {
   learned(target: string, size: { w: number; h: number }): void;
   /** Shows picture [src] full screen (ui/pictureview.ts). */
   show(src: string, alt: string): void;
+  /** Plays the video or audio file of [card] (an element with data-play) over it (mapview/playerlayer.ts). */
+  play(card: HTMLElement): void;
+  /** Opens vault file [target] in Obsidian (a PDF or other file of a card). */
+  openFile(target: string): void;
   /** Says something to the person (a notice). */
   notice(message: string): void;
   /** The time now, for the double press on a handle. */
@@ -45,7 +55,7 @@ export interface FreeFileSurface {
 }
 
 /** What one drawn picture keeps, so that a resize drag can move it without drawing the map again. */
-interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; label?: SVGTextElement; handles: { grip: Grip; el: SVGGElement }[] }
+interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; label?: SVGTextElement; card?: HTMLElement; handles: { grip: Grip; el: SVGGElement }[] }
 
 export class FreeFiles implements SpaceObject {
   readonly kind = 'file';
@@ -78,7 +88,7 @@ export class FreeFiles implements SpaceObject {
     const root = this.s.host.doc?.sheets[0].rootTopic;
     if (!root) return;
     for (const t of detachedOf(root)) {
-      const e = freePicture(t, true);
+      const e = freeFile(t, true);
       if (e) this.items.set(t.id, e);
     }
     if (this.items.size === 0) return;
@@ -86,7 +96,7 @@ export class FreeFiles implements SpaceObject {
       right: null,
       measure: (t) => {
         const e = this.items.get(t.id);
-        return e ? { ...pictureBox(e, this.s.pictures.natural(e.target)), anchor: CORNER } : undefined;
+        return e ? { ...fileBox(e, this.s.pictures.natural(e.target)), anchor: CORNER } : undefined;
       },
     };
   }
@@ -107,8 +117,19 @@ export class FreeFiles implements SpaceObject {
     rect.setAttribute('stroke', 'none');
     rect.removeAttribute('stroke-width');
     const url = s.pictures.url(e.target);
-    let face: SVGElement, label: SVGTextElement | undefined;
-    if (url) {
+    let face: SVGElement, label: SVGTextElement | undefined, card: HTMLElement | undefined;
+    if (url && isCard(e.target)) {
+      // The card of a note: icon, name, type and size. Its presses are the map's (this is the hit area's job), so it takes none.
+      ensureNoteStyles(doc);
+      const fo = el('foreignObject');
+      fo.setAttribute('class', 'fn-fo');
+      card = this.cardOf(doc, e, b.id);
+      const wrap = doc.createElement('div');
+      wrap.className = 'fn-note fn-free';
+      wrap.appendChild(card);
+      fo.appendChild(wrap);
+      face = fo;
+    } else if (url) {
       face = el('image');
       face.setAttribute('href', url);
       face.setAttribute('preserveAspectRatio', 'none');
@@ -135,8 +156,8 @@ export class FreeFiles implements SpaceObject {
     frame.setAttribute('stroke-width', `${2 / scale}`);
     g.appendChild(frame);
     const handles: Drawn['handles'] = [];
-    // The handles show on a picture that is the only thing selected.
-    if (selected && s.host.selectedIds.length === 1) {
+    // The handles show on a picture or video that is the only thing selected (the other cards have a fixed size).
+    if (selected && s.host.selectedIds.length === 1 && canResize(e.target)) {
       const phone = s.mobile();
       for (const grip of (phone ? ['e'] : ['nw', 'ne', 'sw', 'se']) as Grip[]) {
         const h = el('g');
@@ -158,7 +179,7 @@ export class FreeFiles implements SpaceObject {
         handles.push({ grip, el: h });
       }
     }
-    const parts: Drawn = { frame, base: rect, face, label, handles };
+    const parts: Drawn = { frame, base: rect, face, label, card, handles };
     this.drawn.set(b.id, parts);
     this.place(parts, this.live?.id === b.id ? this.live.rect : b);
   }
@@ -192,6 +213,29 @@ export class FreeFiles implements SpaceObject {
     img.onload = () => { this.probing.delete(e.target); if (img.naturalWidth > 0) this.s.learned(e.target, { w: img.naturalWidth, h: img.naturalHeight }); };
     img.onerror = () => { this.probing.delete(e.target); };
     img.src = url;
+  }
+
+  /** The card of file [e] for Node [id]: the markup of a note's card (note/html.ts), without a link: a press selects it. */
+  private cardOf(doc: Document, e: Embed, id: string): HTMLElement {
+    const card = doc.createElement('div');
+    card.className = 'fn-card';
+    card.dataset.fid = id;
+    // The player (PlayerLayer) finds the file by data-play; only a video or audio file has one.
+    if (playKind(e.target)) card.setAttribute('data-play', e.target);
+    const icon = doc.createElement('span');
+    icon.className = 'fn-ic';
+    icon.textContent = cardIcon(e.target);
+    const body = doc.createElement('span');
+    body.className = 'fn-cb';
+    const name = doc.createElement('span');
+    name.className = 'fn-cn';
+    name.textContent = e.alias ?? baseName(e.target);
+    const detail = doc.createElement('span');
+    detail.className = 'fn-cd';
+    detail.textContent = cardDetail(e.target, this.s.pictures.info?.(e.target)?.size ?? null);
+    body.append(name, detail);
+    card.append(icon, body);
+    return card;
   }
 
   // ------------------------------------------------------------- the map's questions
@@ -232,13 +276,22 @@ export class FreeFiles implements SpaceObject {
 
   // ------------------------------------------------------------- what a person does with it
 
-  /** Shows picture [id] full screen. */
+  /** Opens Node [id]: a picture full screen, a video or audio file played over its card, a PDF or other file in Obsidian. */
   open(id: string): void {
     const e = this.items.get(id);
     const url = e ? this.s.pictures.url(e.target) : null;
     if (!e) return;
-    if (!url) this.s.notice(`Forma: ${baseName(e.target)} is not in the vault.`);
-    else this.s.show(url, baseName(e.target));
+    if (!url) { this.s.notice(`Forma: ${baseName(e.target)} is not in the vault.`); return; }
+    if (!isCard(e.target)) { this.s.show(url, baseName(e.target)); return; }
+    const card = this.drawn.get(id)?.card;
+    if (playKind(e.target) && card) this.s.play(card);
+    else this.s.openFile(e.target);
+  }
+
+  /** Can Node [id] be resized (a picture or video), so that Reset size means something? */
+  resizable(id: string): boolean {
+    const e = this.items.get(id);
+    return !!e && canResize(e.target);
   }
 
   /** The file picture [id] shows (Open in Obsidian), or null. */
@@ -253,10 +306,11 @@ export class FreeFiles implements SpaceObject {
   async resetSize(id: string): Promise<boolean> {
     const e = this.items.get(id);
     if (!e) return false;
-    const natural = this.s.pictures.natural(e.target) ?? await this.probe(e.target);
+    if (!canResize(e.target)) return false;
+    const natural = isCard(e.target) ? null : this.s.pictures.natural(e.target) ?? await this.probe(e.target);
     // The picture may have moved or gone while the file was read: its rectangle is read now.
     const r = this.rects.get(id);
-    return !!r && this.items.has(id) && this.write(id, defaultRect(r, natural));
+    return !!r && this.items.has(id) && this.write(id, isCard(e.target) ? defaultFileRect(r) : defaultRect(r, natural));
   }
 
   /** The size of picture file [target], by loading it; null when it cannot be (the vault lacks it, or no image). */
@@ -276,7 +330,7 @@ export class FreeFiles implements SpaceObject {
     this.s.host.change(() => {
       const root = this.s.host.doc?.sheets[0].rootTopic;
       const t: RawTopic | null = root ? findTopic(root, id) : null;
-      const e = freePicture(t, true);
+      const e = freeFile(t, true);
       if (!t || !e) return null;
       const before = JSON.stringify([t.title, t.position]);
       setPictureRect(t, e, rect);
@@ -301,7 +355,7 @@ export class FreeFiles implements SpaceObject {
       zoom: this.s.scale(),
       threshold: 2,
       move: ({ dx, dy }) => {
-        now = resizeRect(from, grip, dx, dy);
+        now = resizeRect(from, grip, dx, dy, isCard(e.target) ? MIN_CARD_WIDTH : undefined);
         this.live = { id, rect: now };
         const d = this.drawn.get(id);
         if (d) this.place(d, now);

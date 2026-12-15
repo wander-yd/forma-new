@@ -72,9 +72,13 @@ export class PlayerLayer {
 
   /** Puts the player over its card again (the map moved or was zoomed or redrawn); closes it when the card is gone. */
   follow(): void {
-    const box = this.box, card = this.card;
+    const box = this.box;
+    let card = this.card;
     if (!box || !card) return;
     const kind = box.getAttribute('data-player') as 'video' | 'audio';
+    // A free file's card is drawn again with the map: the new one (same Node) is what the player follows.
+    const id = card.dataset.fid;
+    if (!card.isConnected && id) this.card = card = this.contentEl.querySelector<HTMLElement>(`[data-fid="${CSS.escape(id)}"]`) ?? card;
     const c = card.getBoundingClientRect();
     const hidden = !card.isConnected || (c.width === 0 && c.height === 0);
     const host = this.contentEl.getBoundingClientRect();

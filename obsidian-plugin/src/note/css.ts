@@ -41,6 +41,8 @@ export const NOTE_CSS = `
 .fn-note.fn-natural > .fn-embed { max-width: 300px; }
 .fn-note .fn-card { box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 180px; min-height: 44px; max-width: 100%; padding: 6px 8px; border: 1px solid var(--background-modifier-border-hover, #9a9a9a); border-radius: 6px; background: var(--background-secondary); color: var(--text-normal); text-decoration: none; white-space: normal; cursor: pointer; pointer-events: auto; }
 .fn-note a.fn-a.fn-card { color: var(--text-normal); text-decoration: none; }
+.fn-note.fn-free { width: 100%; height: 100%; }
+.fn-note.fn-free .fn-card { height: 100%; min-height: 0; pointer-events: none; cursor: default; }
 .fn-note .fn-ic { flex: none; font-size: 22px; line-height: 1; }
 .fn-note .fn-cb { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .fn-note .fn-cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }

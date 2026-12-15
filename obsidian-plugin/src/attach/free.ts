@@ -7,6 +7,7 @@ import { type RawSheet, type RawTopic, attached, detachedOf } from '../xmind';
 import { newId } from '../edit';
 import { type Embed, parseEmbedLine, writeEmbedLine } from '../note/syntax/embed';
 import { fileKind } from './embed';
+import { isCard } from './card';
 import { FILE_KEY, hasFileKey } from '../filekey';
 import { type Size, storedSize } from './imagesize';
 
@@ -23,11 +24,21 @@ export const MAX_PICTURE_WIDTH = 3000;
 export const ROW_GAP = 16;
 /** The shape drawn for a picture whose line has no size and whose file has not loaded yet. */
 export const PLACEHOLDER: Size = { w: 300, h: 200 };
+/** The size of the card of a video, audio, PDF or other file (F4). Its words are drawn at this size and scaled with the card. */
+export const CARD_SIZE: Size = { w: 260, h: 64 };
+/** A resized card is never narrower than this: its words and a usable player (attach/card.ts playerSize) need it. */
+export const MIN_CARD_WIDTH = 180;
 
 /** The picture [line] is (a whole line holding one picture embed), or null. */
 export function pictureLine(line: string): Embed | null {
   const e = parseEmbedLine(line);
   return e && fileKind(e.target) === 'image' ? e : null;
+}
+
+/** The file [line] is (a whole line holding one embed of a picture, video, audio, PDF or other file; not a note), or null. */
+export function fileLine(line: string): Embed | null {
+  const e = parseEmbedLine(line);
+  return e && (fileKind(e.target) === 'image' || isCard(e.target)) ? e : null;
 }
 
 /**
@@ -38,6 +49,34 @@ export function pictureLine(line: string): Embed | null {
 export function freePicture(t: RawTopic | null | undefined, floating: boolean): Embed | null {
   if (!t || !floating || attached(t).length > 0 || !hasFileKey(t)) return null;
   return pictureLine(t.title ?? '');
+}
+
+/**
+ * The rule for "is it a free file": a free picture, or the same kind of Node holding the embed of a video, audio, PDF or
+ * other file (F4). Returns the embed, or null.
+ */
+export function freeFile(t: RawTopic | null | undefined, floating: boolean): Embed | null {
+  if (!t || !floating || attached(t).length > 0 || !hasFileKey(t)) return null;
+  return fileLine(t.title ?? '');
+}
+
+/** Can the file [target] be resized? A picture and a video can (the player is as wide as its card); the other cards are fixed. */
+export function canResize(target: string): boolean {
+  const k = fileKind(target);
+  return k === 'image' || k === 'video';
+}
+
+/** The size to draw free file [e] at: a card has its own size (a stored one, or the default); a picture as [pictureBox]. */
+export function fileBox(e: Embed, natural: Size | null): Size {
+  if (fileKind(e.target) === 'image') return pictureBox(e, natural);
+  if (e.width !== undefined && e.height !== undefined) return { w: e.width, h: e.height };
+  const w = e.width ?? CARD_SIZE.w;
+  return { w, h: Math.max(1, Math.round((w * CARD_SIZE.h) / CARD_SIZE.w)) };
+}
+
+/** Splits dropped file lines into the ones that become free files, and the rest (a note), which still make a note. */
+export function splitFree(lines: string[]): { free: string[]; other: string[] } {
+  return { free: lines.filter((l) => fileLine(l) !== null), other: lines.filter((l) => fileLine(l) === null) };
 }
 
 /** The size to draw a picture at: what its line stores, else the file's own shape (a width alone keeps it), else a placeholder. */
@@ -63,9 +102,9 @@ export function rowPositions(sizes: Size[], at: Point): Point[] {
   });
 }
 
-/** Puts the pictures of [lines] (each a picture line) on the space as one row from [at]. Returns their ids. */
+/** Puts the files of [lines] (each a picture, video, audio, PDF or other file line) on the space as one row from [at]. Returns their ids. */
 export function addPictures(sheet: RawSheet, lines: string[], at: Point): string[] {
-  const sizes = lines.map((l) => pictureBox(pictureLine(l) ?? { target: l }, null));
+  const sizes = lines.map((l) => fileBox(fileLine(l) ?? { target: l }, null));
   const places = rowPositions(sizes, at);
   const made = lines.map((l, i) => newPicture(l, places[i]));
   const root = sheet.rootTopic;
@@ -81,13 +120,13 @@ export type Grip = 'nw' | 'ne' | 'sw' | 'se' | 'e';
  * the grip stays put ('e', the phone's handle, keeps the top-left corner). Whichever way the pointer went further sets
  * the size. The width stays within MIN_PICTURE_WIDTH and MAX_PICTURE_WIDTH; sizes are whole units.
  */
-export function resizeRect(r: Rect, grip: Grip, dx: number, dy: number): Rect {
+export function resizeRect(r: Rect, grip: Grip, dx: number, dy: number, least = MIN_PICTURE_WIDTH): Rect {
   const west = grip === 'nw' || grip === 'sw', north = grip === 'nw' || grip === 'ne';
   const along = (west ? -dx : dx);
   const sw = (r.w + along) / r.w;
   const sh = grip === 'e' ? 1 : (r.h + (north ? -dy : dy)) / r.h;
   const s = Math.abs(sw - 1) >= Math.abs(sh - 1) ? sw : sh;
-  const w = Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_PICTURE_WIDTH, Math.round(r.w * s)));
+  const w = Math.min(MAX_PICTURE_WIDTH, Math.max(least, Math.round(r.w * s)));
   const h = Math.max(1, Math.round((w * r.h) / r.w));
   return { x: west ? r.x + r.w - w : r.x, y: north ? r.y + r.h - h : r.y, w, h };
 }
@@ -98,9 +137,14 @@ export function defaultRect(r: Rect, natural: Size | null): Rect {
   return { x: r.x, y: r.y, w: size.w, h: size.h };
 }
 
+/** The rectangle of a card at its default size: its top-left corner stays. */
+export function defaultFileRect(r: Rect): Rect {
+  return { x: r.x, y: r.y, ...CARD_SIZE };
+}
+
 const tenth = (n: number): number => Math.round(n * 10) / 10;
 
-/** Writes rectangle [r] into free picture [t] (its embed [e]): the size in the line, the corner as its position. Nothing else changes. */
+/** Writes rectangle [r] into free file [t] (its embed [e]): the size in the line, the corner as its position. Nothing else changes. */
 export function setPictureRect(t: RawTopic, e: Embed, r: Rect): void {
   t.title = writeEmbedLine({ ...e, width: r.w, height: r.h });
   t.position = { x: tenth(r.x), y: tenth(r.y) };
