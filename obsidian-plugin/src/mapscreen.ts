@@ -765,7 +765,7 @@ export class MapScreen {
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
-    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuredBecause('css-change', () => this.render()); }));
+    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.measuredBecause('css-change', () => this.render()); }));
     // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.pictures, (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); });
