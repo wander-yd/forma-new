@@ -151,6 +151,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     pastePictures: opts.pastePictures ?? (async () => []),
     pictures: {} as EditingSurface['pictures'],
     otherTags: () => Promise.resolve([]),
+    unpin: () => {},
   };
   const made = (editing = new Editing(surface));
   // An undo puts other sheets in the document: the root is looked up each time.

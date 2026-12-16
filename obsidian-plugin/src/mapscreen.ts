@@ -289,6 +289,7 @@ export class MapScreen {
     mobile: () => this.shell.platform.isPhone,
     typeInPage: (id) => this.typeInNotePage(id),
     otherTags: () => this.otherTags(),
+    unpin: (id) => this.pins.drop(id),
     boxes: () => this.boxes,
     layout: (root) => this.mapLayout(root),
     plainNote: (text, width, id) => this.plainNote(text, width, id),

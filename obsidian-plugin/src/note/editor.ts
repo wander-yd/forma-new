@@ -24,7 +24,7 @@ import { isAddress, keys, linkTarget, setLink, titleKeys, typingRules, wikiPlain
 import { copySerializer } from './pm/copy';
 import { caretAfter } from './pm/pictures';
 import { lineIds } from './pm/lineid';
-import { newLineId, stripLineIdsIn } from './syntax/lineid';
+import { newLineId, stripLineIds, stripLineIdsIn } from './syntax/lineid';
 import { EmbedView } from './pm/picture-view';
 import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './pasted';
 import { nodes } from './pm/schema';
@@ -333,6 +333,7 @@ export class NoteEditor {
     if (md.trim() === '') return true;
     const others = this.host.otherLineIds?.();
     if (others) md = stripLineIdsIn(md, others);
+    if (this.titleMode) md = stripLineIds(md); // lines cut from a note carry their ids; a Node's title has none
     // (a paste: words in it that look like "@tag" open no list)
     // A Node's title: plain text comes in line by line as written; a heading, list or table from another app (HTML)
     // brings its words, line by line, as a drop does.

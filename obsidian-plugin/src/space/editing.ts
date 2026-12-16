@@ -78,6 +78,8 @@ export interface EditingSurface {
   topInset(): number;
   /** The tags of the other Forma files, for the list that "@" opens in a title. */
   otherTags(): Promise<string[]>;
+  /** The map whose top box is [id] has its place in the file now: the session's shift that held a board's corner goes (space/pins.ts). */
+  unpin(id: string): void;
   /** The boxes as drawn now. */
   boxes(): readonly Box[];
   /** The map laid out from [root] as it is saved (no text being typed). */
@@ -710,6 +712,7 @@ export class Editing {
         // not flip them, so the side it had is kept (the same field a drop sets).
         if (t.growSide === undefined && attached(t).length > 0 && (was.x < 0) !== (now.x < 0)) t.growSide = was.x < 0 ? 'left' : 'right';
         t.position = now;
+        this.view.unpin(t.id); // the corner was taken as drawn, with that shift in it: it must not be added again
       } : undefined;
       const picked = editor.tokens?.any ? { tags: [...editor.tokens.picks.tags], priority: editor.tokens.picks.priority } : undefined;
       if (host.finishEditing === finish) host.finishEditing = null; // a card editor may own it by now

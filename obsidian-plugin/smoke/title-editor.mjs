@@ -145,6 +145,13 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     await page.keyboard.press('Escape'); await settle();
     await m(() => map.setNoteOf('B', ''));
 
+    // Lines cut from a note carry their line ids; a title has none, so they are left out.
+    await edit('B');
+    await m(() => map.pasteText('Buy milk ^ab12cd'));
+    await settle();
+    same(await m(() => map.editing()), 'Buy milk', 'a line cut from a note comes into a title without its line id');
+    await page.keyboard.press('Escape'); await settle();
+
     // An input method (Chinese, Japanese) confirming a word with Enter does not end the title.
     await edit('B');
     await page.keyboard.type('ni');
@@ -159,8 +166,10 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     // The top bar's Picture button in a title takes pictures, not videos.
     await edit('B');
     await page.keyboard.press('End');
-    const pictureBtn = await page.locator('.fn-top [data-top="picture"]').first().boundingBox();
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.mouse.click(pictureBtn.x + pictureBtn.width / 2, pictureBtn.y + pictureBtn.height / 2)]);
+    const pictureBtn = page.locator('.fn-top [data-top="picture"]:visible').first();
+    await pictureBtn.waitFor();
+    same(await pictureBtn.getAttribute('aria-disabled'), 'false', 'the Picture button works in a title');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), pictureBtn.click()]);
     await chooser.setFiles([{ name: 'clip.mp4', mimeType: 'video/mp4', buffer: Buffer.from([0, 0, 0, 24, 102, 116, 121, 112]) }]);
     await page.waitForTimeout(500);
     same(await m(() => map.editing()), 'B', 'a video picked with the Picture button does not go into a title');
@@ -238,6 +247,39 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     ok(twigBox.left >= treeBox.right, `the branch stays clear of the Node while its title grows (Node right ${treeBox.right}, branch left ${twigBox.left})`);
     await page.keyboard.press('Escape'); await settle();
 
+    await page.close();
+  });
+
+  // A floating Node whose branch holds a board: the board kept its corner when it grew (the map was shifted on screen
+  // for this session); saving a longer title of the Node does not move the map by that shift again.
+  await part('Node title in the note editor: a branch with a board (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    const place = (t) => m((t) => { const r = map.rect(t), v = map.viewport(); return { x: (r.left - v.tx) / v.scale, y: (r.top - v.ty) / v.scale }; }, t);
+    await m(() => {
+      map.addFloating([{ id: 'island', title: 'Island', position: { x: 600, y: 300 }, children: { attached: [
+        { id: 'plan', title: 'Plan board', children: { attached: [{ id: 'work', title: 'Work', children: { attached: [{ id: 'one', title: 'Card one' }, { id: 'two', title: 'Card two' }] } }] } },
+      ] } }]);
+      map.look(300, 0, 1);
+    });
+    await settle();
+    const p = await at('Plan board');
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await m(() => map.pick(['Turn into Kanban'])); await settle();
+    // A card made taller: the board keeps its corner, so the map it is in is shifted on screen.
+    await page.locator('[data-task="one"]').dblclick(); await settle();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('more words under the card\nand more\nand more');
+    await page.keyboard.press('Escape'); await settle();
+    const before = await place('Island');
+    await m(() => { map.select(['Island']); map.focus(); });
+    await page.keyboard.press('F2'); await settle();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' longer');
+    await page.keyboard.press('Enter'); await settle();
+    const after = await place('Island longer');
+    ok(Math.abs(after.x - before.x) <= 1 && Math.abs(after.y - before.y) <= 1, `the Node keeps its corner (${JSON.stringify([before, after])})`);
     await page.close();
   });
 }
