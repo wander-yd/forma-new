@@ -318,6 +318,42 @@ const map = {
     const count = (x: RawTopic): number => 1 + [...attached(x), ...((x.children?.detached ?? []) as RawTopic[])].reduce((m, k) => m + count(k), 0);
     return count(root());
   },
+  /**
+   * Adds [n] open boards (floating Nodes), each with 4 lanes of 25 cards (a hundred cards), a third of them with two subtasks and the
+   * statuses spread over the columns (docs/design/speed-review.md, Q4). Returns how many cards there are.
+   */
+  seedBoards(n: number): number {
+    const status = ['backlog', 'wip', 'done'];
+    let cards = 0;
+    const items: RawTopic[] = Array.from({ length: n }, (_, b) => ({
+      id: `board${b}`, title: `Board ${b}`, position: { x: -3000 + b * 900, y: -2200 },
+      formaKanban: { open: true, grouping: 'all', style: b % 2 ? 'top' : 'left' },
+      children: { attached: Array.from({ length: 4 }, (_, l) => ({
+        id: `board${b}lane${l}`, title: `Lane ${l}`,
+        children: { attached: Array.from({ length: 25 }, (_, c) => {
+          cards++;
+          const id = `board${b}l${l}c${c}`;
+          return {
+            id, title: `Card ${c} of lane ${l}`, formaTask: { status: status[(c + l) % 3] },
+            ...(c % 3 === 0 ? { children: { attached: [{ id: id + 'a', title: 'First step' }, { id: id + 'b', title: 'Second step', formaTask: { status: 'done' } }] } } : {}),
+          } as RawTopic;
+        }) },
+      })) },
+    }));
+    map.addFloating(items);
+    return cards;
+  },
+  /**
+   * Makes the two Sprints that can be open, each with a box holding [each] cards pinned from the map (the master map; call
+   * seedMixed first). Returns the ids of the Sprints.
+   */
+  seedSprints(each: number): string[] {
+    map.setMaster(true);
+    const ids = (k: number): string[] => Array.from({ length: each }, (_, i) => `b${(i + k * each) % 20}s${(i * 3 + k) % 10}l${(i + k) % 9}`);
+    host.createSprint({}, ids(0), undefined, { x: 6000, y: -2400 });
+    host.createSprint({ start: '2099-01-04', end: '2099-01-10' }, ids(1), undefined, { x: 7000, y: -2400 });
+    return map.sprintIds();
+  },
   /** One edit (a new leaf under [parentId]) the way a person makes it: how long the whole change took, redraw and save included (ms). */
   timeEdit(parentId: string, title: string): number {
     const s = performance.now();

@@ -70,6 +70,8 @@ export interface SpaceObject<Drop extends object = object> {
   cancelDrag?(): boolean;
   /** A new file, or none: whatever the object kept for this session goes. */
   reset?(): void;
+  /** The theme's fonts or styles changed: whatever the object measured or built for the layout is out of date (Q4). */
+  restyle?(): void;
   /** The ids of [ids] that are still shown; one hidden inside an object becomes what shows it. */
   visibleSelection?(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[];
   /** Explicit navigation to Node [id]: opens what hides it. True when the layout changes. */
