@@ -65,6 +65,18 @@ function type(e: Ed, s: string): Ed {
   return { ...e, state };
 }
 
+// A table written in a Node's title (opened in the editor from the map) changes only what was typed: the words around
+// it, the line breaks in cells and the alignment come back as they were; the table that was edited is written in the
+// usual form (`| --- |` separator row).
+{
+  const plain = ed('| Item | Next |\n|---|---|\n| A<br>B | ‸X |');
+  assert.equal(text(plain), '| Item | Next |\n|---|---|\n| A<br>B | X |', 'opened and closed, the title is the same');
+  assert.equal(text(type(plain, 'y')), '| Item | Next |\n| --- | --- |\n| A<br>B | yX |', 'a letter typed in a cell, the rest stays');
+  const around = ed('Intro\n\n| a | b |\n|:---|---:|\n| 1 | ‸2 |\n\nAfter');
+  assert.equal(text(around), 'Intro\n\n| a | b |\n|:---|---:|\n| 1 | 2 |\n\nAfter', 'with words around it, the same');
+  assert.equal(text(type(around, 'y')), 'Intro\n\n| a | b |\n| :--- | ---: |\n| 1 | y2 |\n\nAfter', 'words and alignment stay');
+}
+
 // The table tool operates at a caret, never inside another table or across a selection.
 {
   const e = ed('Left‸Right');

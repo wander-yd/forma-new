@@ -334,18 +334,38 @@ export async function tableChecks({ part, open, ok, same }) {
       ok(n.text?.includes('A') && n.text.includes('B') && !/[|]|<br>/.test(n.text), 'no raw Markdown');
       await page.waitForTimeout(450);
       same(await m(() => [map.viewport(), map.rect('Plain | 0')]), before, 'table keeps reference and viewport');
+      if (mobile) {
+        // A phone keeps the plain text box over the title's Markdown.
+        await m(t => { map.select([t]); map.focus(); }, title);
+        await page.keyboard.press('F2');
+        ok(await page.locator('.fn-editor table').count() === 0, 'a phone does not open the table editor in a Node');
+        same(await page.locator('textarea').last().inputValue(), title, 'a phone edits the title as its Markdown');
+        await page.keyboard.press('Escape');
+      }
       if (!mobile) {
         await m(t => { map.select([t]); map.focus(); }, title);
         await page.keyboard.press('F2');
-        same(await m(() => map.editing()), title, 'table title still edits as its original Markdown');
-        await page.keyboard.insertText(title + '\n| Long replacement text | Another cell |');
-        await page.keyboard.press('Enter');
+        // The table in a Node opens in the table editor, as in a note box: click a cell, type, Tab from the last cell
+        // adds a row, Escape saves into the Node's title.
+        ok(await page.locator('.fn-editor table').count() === 1, 'a table Node opens in the table editor, not a plain text box');
+        ok(await page.locator('.fn-table-bar').count() >= 1, 'with the table tools');
+        const last = page.locator('.fn-editor td').last();
+        await last.click();
+        await page.keyboard.press('End');
+        await page.keyboard.type(' two');
+        await page.keyboard.press('Tab');
+        await page.keyboard.type('replacement');
         for (const wait of [0, 450]) {
           if (wait) await page.waitForTimeout(wait);
-          const grid = await m(() => map.note('grid'));
-          ok(grid.box.h > n.box.h && grid.text?.includes('replacement'), 'new row actually enlarged the table');
-          same(await m(() => [map.viewport(), map.rect('Plain | 0')]), before, 'resize keeps viewport and pin ' + wait);
+          same(await page.locator('.fn-editor tr').count(), 3, 'Tab in the last cell added a row ' + wait);
+          same(await m(() => [map.viewport(), map.rect('Plain | 0')]), before, 'typing in the Node keeps viewport and pin ' + wait);
         }
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(450);
+        const grid = await m(() => map.note('grid'));
+        ok(grid.box.h > n.box.h && grid.text?.includes('X two') && grid.text.includes('replacement'), 'the edit is in the Node: ' + grid.text);
+        ok(grid.tags.includes('table') && !/[|]|<br>/.test(grid.text), 'still drawn as a table');
+        same(await m(() => [map.viewport(), map.rect('Plain | 0')]), before, 'saving keeps viewport and pin');
         await page.keyboard.press('Control+z');
         await page.waitForTimeout(450);
         same(await m(() => map.note('grid').box), n.box, 'undo restores table bounds');
@@ -353,6 +373,29 @@ export async function tableChecks({ part, open, ok, same }) {
       }
       await page.close();
     }
+  });
+
+  // The central Node's table sits on its dark fill: its table editor has the same white page as the drawn table, so it can be read.
+  await part('central Node table editor is readable (desktop)', async () => {
+    const { page, m } = await open(false);
+    const rootTitle = await m(() => map.selected()[0] ?? null);
+    await m(() => { map.focus(); });
+    const centre = await m(() => { const r = document.querySelector('g[data-id] rect').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await page.mouse.click(centre.x, centre.y);
+    await page.keyboard.press('F2');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText('| A | B |\n| --- | --- |\n| C | D |');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    const drawn = await m(() => { const t = document.querySelector('.fn-central-table'); return t ? getComputedStyle(t.querySelector('.fn-note')).backgroundColor : null; });
+    ok(drawn !== null && drawn !== 'rgba(0, 0, 0, 0)', `the central Node's table is drawn on a page of its own (${drawn}, title was ${rootTitle})`);
+    await page.keyboard.press('F2');
+    await page.waitForTimeout(100);
+    ok(await m(() => map.noteEditorOpen()), 'the central Node\'s table opens in the table editor');
+    const typing = await m(() => { const e = document.querySelector('.fn-editor'); return e ? getComputedStyle(e).backgroundColor : null; });
+    same(typing, drawn, 'the table being typed in has the same page as the drawn one');
+    await page.keyboard.press('Escape');
+    await page.close();
   });
 
   // Cell colour (PR 9): Shading button, palette, right-click menu, several cells, undo, copy out, save and reopen.

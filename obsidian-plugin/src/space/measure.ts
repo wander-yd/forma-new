@@ -28,7 +28,7 @@ export interface MeasureSurface {
   ctx: CanvasRenderingContext2D;
   notes: MeasuredNotes;
   /** The Node or note being typed in, with its text so far (space/editing.ts). */
-  preview: () => Readonly<{ id: string; text: string }> | null;
+  preview: () => Readonly<{ id: string; text: string; table?: boolean }> | null;
   /** The open note editor, null when none is open on the map. */
   editor: () => Editing['editor'];
   /** The map's zoom: the typed note is measured as the zoomed editor shows it. */
@@ -69,6 +69,9 @@ export class Measuring {
 
   /** Box size and wrapped lines: 300 px of text by default, or the topic's customWidth (Xmind). */
   readonly title: Measure = (text, depth, customWidth, id, check) => {
+    // A table in a Node's title typed in the note editor (desktop) is measured from that editor, like a note being typed.
+    const own = this.s.preview();
+    if (own?.table && own.id === id) return { ...this.typed(text, customWidth, id), lines: [], tableTitle: true };
     // Keep ordinary titles on the SVG path. A title editor is still a plain
     // textarea, so give it the space for the actual Markdown while open.
     if (text.includes('\n') && text.includes('|') && text.includes('-') &&
