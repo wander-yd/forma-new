@@ -80,6 +80,8 @@ const keepBox = (b: HTMLElement): void => b.addEventListener('mousedown', (e) =>
  */
 export function openSearch(doc: Document, entries: SearchEntry[], others: () => Promise<{ path: string; entries: SearchEntry[] }[]>, vaultTags: () => string[], onGo: (to: SearchTarget) => void): void {
   let chips: Chip[] = [];
+  /** The vault's tags, read once when the box opens (the app's index is walked for them). */
+  const vault = vaultTags();
   /** A field's whole list is shown (the Tag / Priority / Status button was pressed); typing ends it. */
   let menu: ChipKind | null = null;
   /** The next chip picked from [menu] is a "not". */
@@ -89,7 +91,7 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
   let paintBar = (): void => undefined;
 
   const rowsFor = (q: string, files: { path: string; entries: SearchEntry[] }[] | null): Row[] => {
-    const tags: TagUse[] = withVaultTags(tagCounts(files ? [...entries, ...files.flatMap((f) => f.entries)] : entries), vaultTags());
+    const tags: TagUse[] = withVaultTags(tagCounts(files ? [...entries, ...files.flatMap((f) => f.entries)] : entries), vault);
     const token = menu === null ? tokenOf(q) : null;
     const offers = menu !== null ? valuesOf(menu, tags, chips, not) : token ? suggestFor(token, tags, chips) : [];
     const chipRows: Row[] = offers.map((chip) => ({ kind: 'chip', chip, count: chip.kind === 'tag' ? tags.find((t) => t.key === chip.name.toLowerCase())?.count || undefined : undefined }));

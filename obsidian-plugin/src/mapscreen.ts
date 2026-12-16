@@ -925,7 +925,7 @@ export class MapScreen {
       },
       toggle: (name, on) => { this.host.setTagOn(ids, name, on); },
       loaded: (refresh) => {
-        this.linkFiles.searchEntries().then((files) => { others = [...files.flatMap((f) => f.entries.flatMap((e) => e.tags)), ...vaultNames(this.linkFiles.vaultTags())]; refresh(); }, () => undefined);
+        void this.otherTags().then((names) => { others = names; refresh(); });
       },
       onClose: () => this.contentEl.focus({ preventScroll: true }),
     });
@@ -1545,7 +1545,8 @@ export class MapScreen {
 
   /** The tags of the other Forma files (the list after "@" offers them too). */
   private otherTags(): Promise<string[]> {
-    return this.linkFiles.searchEntries().then((files) => [...files.flatMap((f) => f.entries.flatMap((e) => e.tags)), ...vaultNames(this.linkFiles.vaultTags())]);
+    const vault = vaultNames(this.linkFiles.vaultTags()); // (not behind the file read: a file that cannot be read keeps them)
+    return this.linkFiles.searchEntries().then((files) => [...files.flatMap((f) => f.entries.flatMap((e) => e.tags)), ...vault], () => vault);
   }
 
   /** The host of the note page (mapview/notepage.ts): what it asks of the view. */
