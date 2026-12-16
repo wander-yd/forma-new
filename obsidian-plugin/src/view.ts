@@ -179,6 +179,7 @@ export class XmindView extends FileView {
   nameFileAfterRoot(): void { this.screen.nameFileAfterRoot(); }
   toggleTopBar(): void { this.screen.toggleTopBar(); }
   toggleBranchTabs(): void { this.screen.toggleBranchTabs(); }
+  toggleMinimap(): void { this.screen.toggleMinimap(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
   noteSizeReport(): string { return this.screen.noteSizeReport(); }
   branchItems(): BranchItem[] | null { return this.screen.branchItems(); }

@@ -177,6 +177,11 @@ ${fillCss()}
 .fn-ftabs-phone .fn-fpath { flex: 1 1 100%; }
 .fn-ftabs-phone .fn-ftab, .fn-ftabs-phone .fn-fstep { min-height: 44px; }
 @media (pointer: coarse) { .fn-ftab, .fn-fstep { min-height: 44px; } }
+/* The minimap at the bottom right of the space (mapview/minimap.ts): the whole map small, and a box for what the screen shows. */
+.fn-minimap { position: absolute; z-index: 6; box-sizing: border-box; overflow: hidden; border-radius: 6px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); background: var(--forma-background-primary, #ffffff); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); opacity: .92; cursor: pointer; touch-action: none; user-select: none; }
+.fn-minimap canvas { position: absolute; left: 0; top: 0; display: block; pointer-events: none; }
+.fn-minimap-view { position: absolute; box-sizing: border-box; border: 2px solid #f0a030; background: rgba(240, 160, 48, 0.14); border-radius: 2px; cursor: grab; pointer-events: none; }
+.fn-minimap.fn-minimap-drag, .fn-minimap.fn-minimap-drag .fn-minimap-view { cursor: grabbing; }
 /* The Forma outline in the side panel (outline/panel.ts): a filter over a list with only the rows in sight drawn. */
 .fn-outline { display: flex; flex-direction: column; height: 100%; min-height: 0; font: var(--forma-font-ui-small, 13px) var(--forma-font-interface, sans-serif); color: var(--forma-text-normal, #222222); }
 .fn-outline-bar { flex: none; padding: 6px 8px; }

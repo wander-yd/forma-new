@@ -27,6 +27,7 @@ export interface MapTarget {
   toggleTopBar(): void;
   /** Shows or hides the main-branch tabs at the top of the space (this device; while one branch is shown they stay). */
   toggleBranchTabs(): void;
+  toggleMinimap(): void;
 }
 
 /** What the commands need from the app. */
@@ -106,6 +107,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'name-tab', name: 'Name this tab…', available: onMap, run: () => map()?.nameTab() },
     { id: 'toggle-top-bar', name: 'Show / hide format toolbar', available: onMap, run: () => map()?.toggleTopBar() },
     { id: 'toggle-branch-tabs', name: 'Show / hide branch tabs', available: onMap, run: () => map()?.toggleBranchTabs() },
+    { id: 'toggle-minimap', name: 'Show / hide minimap', available: onMap, run: () => map()?.toggleMinimap() },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },
     { id: 'rebuild-search-copies', name: 'Rebuild all search copies', run: () => host.rebuildSearchCopies() },

@@ -144,6 +144,11 @@ export class MapRender {
 
   constructor(private readonly s: RenderSurface) {}
 
+  /** The colour box [b] is drawn in (its branch's); null before the first draw. */
+  colourOf(b: Box): string | null {
+    return this.kept ? this.kept.ctx.colourOf(b) : null;
+  }
+
   /** The tree laid out for the map, with the boards and Sprint boxes in it. */
   layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note): Box[] {
     return layoutTree(this.s.shown?.(root) ?? root, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
