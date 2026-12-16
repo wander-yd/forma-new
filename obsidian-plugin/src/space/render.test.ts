@@ -269,6 +269,20 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.ok(m.cached > 0);
 }
 
+// A Node or note box with no tags has no tag row, and asking for it touches nothing on the canvas (Q8): the layout asks for
+// every box on every redraw, and setting the canvas font alone cost about 8 ms per redraw for 2,000 Nodes on a phone.
+{
+  let fonts = 0, widths = 0;
+  const counting = { measureText: (s: string) => { widths++; return { width: s.length * 10 }; } } as unknown as CanvasRenderingContext2D;
+  Object.defineProperty(counting, 'font', { get: () => '', set: () => { fonts++; } });
+  const { m } = measuring({ ctx: counting });
+  for (const kind of [0, 1, 2, 'note'] as const) assert.equal(m.tags([], kind, { w: 120, h: 30 }), null, `no tags, no row (${kind})`);
+  assert.equal(m.tags([], 2, { w: 120, h: 30 }, 200), null, 'no tags, no row (a set width)');
+  assert.deepEqual([fonts, widths], [0, 0], 'no tags: the canvas font is not set and nothing is measured');
+  const row = m.tags(['home'], 2, { w: 120, h: 30 });
+  assert.ok(row && row.row.chips.length === 1 && fonts === 1 && widths > 0, 'a tag is still measured');
+}
+
 // A note that is not the one typed in is measured as drawn; without an open editor the drawn size is all there is.
 {
   const { m, recorded } = measuring({}, { id: 'n', text: 'typed' });
