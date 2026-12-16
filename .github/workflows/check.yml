@@ -1,6 +1,12 @@
-# On every push: type check, unit tests (npm test) and the smoke tests (smoke/). A second job (webkit) runs the phone smoke parts on
-# Playwright's WebKit, the engine under every browser on an iPhone; it runs beside the first one, so the run is not longer.
-# The release workflow runs the same smoke test and publishes nothing if it fails.
+# On every push, in parallel jobs (docs/design/ci-speed-2.md):
+#   plan     counts the map smoke parts and sizes the matrix (smoke/plan.mjs, sizes in maintenance/budgets.json "ci.smoke")
+#   static   type check, lint, unit tests, build, web build, cache check, and the check that the slices cover every part
+#   smoke    the map smoke test, one slice per machine (the matrix grows with the number of parts, so a new part does not slow the run)
+#   timed    the Daywheel test, the timed (speed) parts and the web version's test: alone on a machine, because they time the page
+#   webkit-daywheel, webkit-map  the phone parts on Playwright's WebKit (the engine under every browser on an iPhone)
+# Two gate jobs keep the names the repository's ruleset requires, `check` and `webkit`: they wait for the jobs above and fail when any of them failed or
+# was cancelled. A skipped job does not fail a gate (a later step skips jobs on purpose); with the skip rules not built yet, nothing is skipped.
+# The release workflow runs the full smoke test again and publishes nothing if it fails.
 name: Check plugin
 
 on:
@@ -11,71 +17,230 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+defaults:
+  run:
+    working-directory: obsidian-plugin
+
 jobs:
-  check:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # a run takes 2 minutes; a stuck one should not hold a runner for 6 hours
-    defaults:
-      run:
-        working-directory: obsidian-plugin
+    timeout-minutes: 5
+    outputs:
+      total: ${{ steps.plan.outputs.total }}
+      webkit_ran: ${{ steps.plan.outputs.webkit_ran }}
+      shards: ${{ steps.plan.outputs.shards }}
+      webkit: ${{ steps.plan.outputs.webkit }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: obsidian-plugin/package-lock.json
+      - run: npm ci
+      - id: plan
+        run: node smoke/plan.mjs
+
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8 # a run takes about a minute; a stuck one should not hold a runner for 6 hours
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: obsidian-plugin/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit
-      - run: npm run lint # Obsidian plugin rules (lint/eslint.config.mjs): pop-out windows, iOS regex, minAppVersion, floating promises
-      - run: npm test
+      - name: Lint and unit tests, side by side (each output is printed whole when it ends)
+        run: |
+          npm run lint > lint.log 2>&1 & lint=$!
+          npm test > test.log 2>&1 & unit=$!
+          rc=0
+          wait $lint || rc=1
+          echo "::group::npm run lint (Obsidian plugin rules, lint/eslint.config.mjs)"; cat lint.log; echo "::endgroup::"
+          wait $unit || rc=1
+          echo "::group::npm test"; cat test.log; echo "::endgroup::"
+          exit $rc
       - run: npm run build
       - run: npm run build:web # the web version (web/) must bundle too: a break there fails the check
       - run: node smoke/ci-cache-check.mjs
-      - name: Playwright version
-        id: pw
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browser
-        id: pwcache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - if: steps.pwcache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
-      - if: steps.pwcache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-      - run: npm run smoke
+      - run: node smoke/plan.mjs --check # the slices together run every part exactly once
 
-  # The phone parts of the smoke tests on WebKit (what Safari and every iPhone browser use). Parts that need Chrome's touch events skip themselves.
-  webkit:
+  smoke:
+    needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: obsidian-plugin
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false # every slice finishes, so one failure does not hide the others
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: obsidian-plugin/package-lock.json
       - run: npm ci
-      - name: Playwright version
-        id: pw
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browser
-        id: pwcache
-        uses: actions/cache@v4
+      - uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-webkit-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - if: steps.pwcache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps webkit
-      - if: steps.pwcache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps webkit
+          browser: chromium
+      - name: Map smoke test, slice ${{ matrix.shard }} of ${{ strategy.job-total }}
+        timeout-minutes: 6
+        run: node smoke/map.mjs
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          SMOKE_PERF: skip
+          SMOKE_EXPECT_TOTAL: ${{ needs.plan.outputs.total }}
+          SMOKE_RAN_FILE: ${{ runner.temp }}/ran/ran-chromium-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4 # how many parts this slice ran: the gate adds the slices up
+        with:
+          name: ran-chromium-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ran/ran-chromium-${{ matrix.shard }}.json
+          retention-days: 1
+
+  timed:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: obsidian-plugin/package-lock.json
+      - run: npm ci
+      - uses: ./.github/actions/playwright
+        with:
+          browser: chromium
+      # one after the other: the timed parts read the page's clock, and a busy CPU beside them made a redraw look slow
+      - name: Map smoke test, the timed parts
+        timeout-minutes: 3
+        run: node smoke/map.mjs
+        env:
+          SMOKE_RAN_FILE: ${{ runner.temp }}/ran/ran-chromium-timed.json
+          SMOKE_PERF: only
+          SMOKE_EXPECT_TOTAL: ${{ needs.plan.outputs.total }}
+      - name: Daywheel smoke test
+        timeout-minutes: 2
+        run: node smoke/smoke.mjs
+      - name: Web version smoke test
+        timeout-minutes: 2
+        run: node smoke/web.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ran-chromium-timed
+          path: ${{ runner.temp }}/ran/ran-chromium-timed.json
+          retention-days: 1
+
+  # The all-in-one gate with the name the ruleset requires.
+  check:
+    if: always()
+    needs: [plan, static, smoke, timed]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Fail when a job failed or was cancelled
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | grep -E '^  "|"result"' || true
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then exit 1; fi
+      # every part ran in exactly one job: the parts the slices say they ran add up to the plan's count (a lost matrix entry or a wrong slice count would not fail a job by itself)
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ran-chromium-*
+          path: ran
+          merge-multiple: true
+      - name: Check that every part ran once
+        run: |
+          got=$(cat ran/*.json | jq -s 'map(.ran) | add')
+          echo "parts run: $got, planned: ${{ needs.plan.outputs.total }}"
+          [ "$got" = "${{ needs.plan.outputs.total }}" ] || { echo "::error::the slices ran $got parts between them, the plan counted ${{ needs.plan.outputs.total }}"; exit 1; }
+
+  # The phone parts of the smoke tests on WebKit (what Safari and every iPhone browser use). Parts that need Chrome's touch events skip themselves.
+  webkit-daywheel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: obsidian-plugin/package-lock.json
+      - run: npm ci
+      - uses: ./.github/actions/playwright
+        with:
+          browser: webkit
       - name: Daywheel phone keyboard (WebKit)
+        timeout-minutes: 4
         run: node smoke/smoke.mjs
         env:
           SMOKE_BROWSER: webkit
-      - name: Map phone parts (WebKit)
+
+  webkit-map:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.webkit) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: obsidian-plugin/package-lock.json
+      - run: npm ci
+      - uses: ./.github/actions/playwright
+        with:
+          browser: webkit
+      - name: Map phone parts (WebKit), slice ${{ matrix.shard }} of ${{ strategy.job-total }}
+        timeout-minutes: 6
         run: node smoke/map.mjs
         env:
           SMOKE_BROWSER: webkit
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          SMOKE_EXPECT_TOTAL: ${{ needs.plan.outputs.total }}
+          SMOKE_RAN_FILE: ${{ runner.temp }}/ran/ran-webkit-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ran-webkit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ran/ran-webkit-${{ matrix.shard }}.json
+          retention-days: 1
+
+  webkit:
+    if: always()
+    needs: [plan, webkit-daywheel, webkit-map]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Fail when a job failed or was cancelled
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | grep -E '^  "|"result"' || true
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then exit 1; fi
+      # every part ran in exactly one job: the parts the slices say they ran add up to the plan's count (a lost matrix entry or a wrong slice count would not fail a job by itself)
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ran-webkit-*
+          path: ran
+          merge-multiple: true
+      - name: Check that every WebKit phone part ran once
+        run: |
+          got=$(cat ran/*.json | jq -s 'map(.ran) | add')
+          echo "parts run: $got, planned: ${{ needs.plan.outputs.webkit_ran }}"
+          [ "$got" = "${{ needs.plan.outputs.webkit_ran }}" ] || { echo "::error::the slices ran $got parts between them, the plan counted ${{ needs.plan.outputs.webkit_ran }}"; exit 1; }
