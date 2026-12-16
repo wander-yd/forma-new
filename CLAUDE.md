@@ -45,6 +45,7 @@ Run everything from `obsidian-plugin/`. Node 22.
 | Unit tests | `npm test` (esbuild bundle, then `node build/test.cjs`; tests are found automatically: any `src/**/*.test.ts`, no list to edit; `obsidian-plugin/test-floor.json` fails the build if the count drops) |
 | Smoke (browser, Playwright, parallel) | `npm run smoke`. Serial: `npm run smoke:serial`. First time: `npx playwright install chromium` |
 | Build | `npm run build` (produces `main.js`) |
+| Health report | from the repo root: `node maintenance/health.mjs` (file sizes, CI time, which periodic review is due; report only, see [maintenance/](maintenance/README.md)) |
 
 CI (`.github/workflows/check.yml`) runs type check, lint, `npm test`, the cache check and smoke on every push that touches `obsidian-plugin/`. Roughly 2 minutes.
 
@@ -61,6 +62,7 @@ The repo copies are the source of truth (Claude artifacts are reading copies for
 | Document | Status |
 |---|---|
 | [docs/progress.md](docs/progress.md) | Live, short: open work only. Start here. Finished work: [docs/progress-history.md](docs/progress-history.md). |
+| [maintenance/](maintenance/README.md) | Live: module boundaries, speed budgets, review log, health report. Periodic reviews follow the owner's generic flows. |
 | [docs/research/README.md](docs/research/README.md) | Live: index of reference apps studied (by topic and by app). Read before any REA, add a line after. |
 | [docs/research/architecture-routes.md](docs/research/architecture-routes.md) | Research 2026-12-16: routes (plugin, web shell, Tauri, Capacitor, Electron), Markdown storage, own navigator, tab names, start-up speed, sync. Decided: plugin first plus a web version trial; tab names automatic plus rename by hand; a search copy so Obsidian's search and tags reach Forma (each needs its own plan and go); Notebook Navigator as it is for now, no fork and no own navigator yet; sync stays with Syncthing and the merge gets a save-id check so it no longer depends on it. All five choices made; nothing built yet. |
 | [docs/research/language-and-gpui.md](docs/research/language-and-gpui.md) | Research 2026-12-16: switch language or framework (React, Rust + GPUI), GPUI components, AI porting of libraries, personal code library; measured timings for big maps. Decided: no switch of language or framework; fix the redraw instead (timing tests for big maps, then draw only the Nodes and lines on screen; each needs its own plan and go). No personal code library for now (a list of reusable parts is in section 7). |
