@@ -2031,6 +2031,42 @@ await part('notes: speed', async () => {
   await page.close();
 });
 
+// Big maps: how fast one with 2,000 Nodes and one with a 1,000-row branch open, redraw after one edit and pan (docs/research/language-and-gpui.md).
+// Red lines are about 4-5x today's numbers on a CI core (desktop; the phone runs the same page with the CPU 4x slower), so only a real slowdown trips them.
+const BIG = {
+  desktop: { open: 700, redraw: 700, move: 5 },
+  phone: { open: 3000, redraw: 3000, move: 25 },
+};
+const bigChecks = async (mobile, shape, what) => {
+  const { page, m } = await open(mobile);
+  const cdp = await page.context().newCDPSession(page);
+  const n = await m(([s]) => map.seedBig(s), [shape]);
+  const lim = BIG[mobile ? 'phone' : 'desktop'];
+  const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, ${what} (${n} Nodes)`;
+  if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const openMs = await m(() => map.timeOpen());
+  await m(() => map.startTiming());
+  await m(() => map.addLeaf('root', 'edited'));
+  await m(() => map.frames());
+  const t = await m(() => map.stopTiming());
+  await m(() => map.startTiming());
+  await m(() => map.look(0, 0, 1));
+  for (let i = 0; i < 20; i++) await m(([k]) => map.look(k * 30, k * 20, 1), [i]);
+  const pan = await m(() => map.stopTiming());
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  const redraw = Math.max(0, ...t.render);
+  const move = avg(pan.move);
+  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms, redraw after one edit ${redraw.toFixed(0)} ms, pan step ${move.toFixed(2)} ms`);
+  ok(openMs < lim.open, `${who}: opening takes ${Math.round(openMs)} ms (limit ${lim.open})`);
+  ok(t.render.length > 0 && redraw < lim.redraw, `${who}: a redraw after one edit takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
+  ok(pan.move.length > 0 && move < lim.move, `${who}: a pan step takes ${move.toFixed(2)} ms (limit ${lim.move})`);
+  await page.close();
+};
+await part('big map: speed (2,000 Nodes, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes'));
+await part('big map: speed (2,000 Nodes, phone)', () => bigChecks(true, 'wide', '2,000 Nodes'));
+await part('big map: speed (1,000-row branch, desktop)', () => bigChecks(false, 'tall', '1,000-row branch'));
+await part('big map: speed (1,000-row branch, phone)', () => bigChecks(true, 'tall', '1,000-row branch'));
+
 // ================================================================ Sprint pin (S1)
 await part('sprint pin (desktop)', async () => {
   const { page, m, at } = await open(false);
