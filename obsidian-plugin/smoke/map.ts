@@ -1108,6 +1108,14 @@ const map = {
   /** Pins the selection to the current Sprint, as Add to Sprint does. */
   pinSelected(): void { host.send({ do: 'sprint-pin', sprint: ((host.doc!.sheets[0].formaSprints as { id: string }[])[0]).id }); },
   /** The ids of the Sprints in the file, current first. */
+  /** Puts Nodes [ids] in the Sprint [sprint] (one undo step), in Backlog. */
+  pinTo(ids: string[], sprint: string): void { host.dropOnSprint(ids, sprint, 'backlog'); },
+  /** Shows only the branch of Node [id] (null: all), as the branch tabs do. */
+  showBranch(id: string | null): void { (sc.setFocus as (id: string | null) => void).call(sc, id); },
+  /** Does a Sprint box say it draws Node [id] as a card (what the keys, menus and editing go by)? */
+  sprintShows: (id: string): boolean => (sc.sprintBoxes as { shows(id: string): boolean }).shows(id),
+  /** The Nodes of the Sprint boxes drawn, in the order of their Sprints. */
+  sprintBoxIds: (): string[] => (sc.sprintBoxes as { ids: string[] }).ids,
   sprintIds: (): string[] => (host.doc!.sheets[0].formaSprints as { id: string }[]).map((x) => x.id),
   /** Shows the Sprint's cards named by title as lanes in its box (the menu's Show as lane); the box must be on the map. */
   sprintLanes(titles: string[]): void {
@@ -1382,6 +1390,29 @@ const map = {
     const f = deviceSizes.file('Map.forma');
     const get = f.get.bind(f);
     f.get = (fp: string, key: string) => { const s = get(fp, key); return s && { w: s.w + by, h: s.h }; };
+  },
+  /** What the kept sizes did for the boards and Sprint boxes of this screen (G2), and how many of them are on the page now. */
+  panelStats: () => ({
+    boards: (sc.localBoards as { keptStats: object }).keptStats as { kept: number; measured: number; compared: number; wrong: number },
+    sprints: (sc.sprintBoxes as { keptStats: object }).keptStats as { kept: number; measured: number; compared: number; wrong: number },
+    onPage: document.querySelectorAll('[data-local-board]').length,
+    sprintsOnPage: document.querySelectorAll('.fsb').length,
+    selectedCards: [...document.querySelectorAll('[data-local-board] [data-selected="true"]')].map((el) => (el as HTMLElement).dataset.task ?? (el as HTMLElement).dataset.sub),
+  }),
+  /**
+   * Opens the map again as the page would on another day, at the view it shows now (where the file was last seen): the
+   * note and title sizes the page measured are forgotten, the sizes kept on the device stay. How long it took (ms).
+   */
+  async reopenHere(): Promise<number> {
+    const pan = (sc.viewport as Viewport).pan;
+    (sc.seen as { set(path: string, pan: unknown): void }).set('Map.forma', pan);
+    vault.files.set('Map.forma', writeMap(host.doc!, 'forma'));
+    (sc.notes as { reset(): void }).reset();
+    (sc.measuring as { reset?(): void }).reset?.();
+    const s = performance.now();
+    await view.onLoadFile(v.file as never);
+    await frames();
+    return performance.now() - s;
   },
   /** What the device's storage holds for the open file (how many boxes), or null. */
   keptRecord: () => { const r = stored.get('Map.forma'); return r ? Object.keys(r.notes).length : null; },

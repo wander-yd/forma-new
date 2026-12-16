@@ -37,6 +37,11 @@ export interface SpaceObject<Drop extends object = object> {
   draws(b: Box): boolean;
   /** Draws box [b] into its group [g]; [rect] is the box's outline, already in [g]. */
   draw(g: SVGGElement, rect: SVGRectElement, b: Box, selected: boolean): void;
+  /**
+   * Boxes [ids] are about to be drawn (a draw, or the boxes added as the view moved), before the page changes: what was laid
+   * out with a size kept on the device and not built yet (space/keptpanels.ts, G2) is built and measured now, in one go.
+   */
+  willDraw?(ids: readonly string[]): void;
 
   /**
    * The Nodes this kind draws instead of their subtree, measured, for the layout; undefined when it draws none now.

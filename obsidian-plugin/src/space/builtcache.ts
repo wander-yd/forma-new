@@ -29,6 +29,12 @@ export class BuiltCache<E extends Built> {
     return undefined;
   }
 
+  /** Would [hit] use an entry (not counted as a use)? */
+  holds(id: string, keys: readonly string[], fits?: (e: E) => boolean): boolean {
+    const e = this.entries.get(id);
+    return !!e && e.keys.length === keys.length && e.keys.every((k, i) => k === keys[i]) && (!fits || fits(e));
+  }
+
   /** Keeps [e] as what [id] was drawn as. */
   put(id: string, e: E): void {
     this.builds++;

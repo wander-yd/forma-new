@@ -2375,6 +2375,95 @@ await part('notes: sizes kept on the device', async () => {
   await page.close();
 });
 
+// G2: board and Sprint box sizes kept on this device. Opening the same map again at 100 % lays every board out with its kept size
+// and builds only the boards drawn (near the screen); the layout is the same, box for box, as one where every board was built.
+// A card selected in a board that is not built (a search jump) builds that board; a board that comes into view is built then;
+// a kept size that is wrong is replaced and the map laid out again.
+// The boxes whose place or size differ between two layouts (layoutKey), the first few: [] when they are the same.
+const layoutDiff = (a, b) => {
+  const at = new Map(JSON.parse(b).map((x) => [x[0], JSON.stringify(x)]));
+  const out = JSON.parse(a).filter((x) => at.get(x[0]) !== JSON.stringify(x)).map((x) => `${JSON.stringify(x)} was ${at.get(x[0])}`);
+  return out.length > 3 ? [...out.slice(0, 3), `and ${out.length - 3} more`] : out;
+};
+const keptBoards = async (mobile) => {
+  const { page, m } = await open(mobile);
+  const who = mobile ? 'phone' : 'desktop';
+  const nb = mobile ? 6 : 13;
+  await m(() => map.seedMixed());
+  await m(([k]) => map.seedBoards(k), [nb]);
+  if (!mobile) {
+    const [first] = await m(() => map.seedSprints(20));
+    await m(([id]) => map.pinTo(['b19s9l0', 'b19s9l1', 'b19s9l2', 'b19s9l3', 'b19s9l4', 'b19s9l5'], id), [first]); // so the two boxes differ in size
+  }
+  await m(() => map.timeOpen()); // a first open: all built and measured (fitted, all on screen), and kept
+  const first = await m(() => map.panelStats());
+  ok(first.boards.measured >= nb, `${who}: the boards were measured (${JSON.stringify(first.boards)})`);
+  const layout1 = await m(() => map.layoutKey());
+  const boxes = new Map(JSON.parse(layout1).map(([id, x, y, w, h]) => [id, { x, y, w, h }]));
+  const b0 = boxes.get('board0');
+  // At 100 % on the first board: the others are well off screen.
+  await m(([x, y]) => map.look(x, y, 1), [b0.x - 40, b0.y - 40]);
+  await page.waitForTimeout(2300); // the sizes are written to the device once the page is idle
+  const ms = await m(() => map.reopenHere());
+  const second = await m(() => map.panelStats());
+  console.log(`kept boards, ${who}: open again at 100 % took ${ms.toFixed(0)} ms; ${JSON.stringify(second)}`);
+  same(second.boards.measured, first.boards.measured, `${who}: opening again measures no board for the layout (${JSON.stringify(first.boards)} then ${JSON.stringify(second.boards)})`);
+  ok(second.boards.kept >= nb - 1, `${who}: the boards are laid out with their kept sizes (${second.boards.kept})`);
+  ok(second.onPage >= 1 && second.onPage < nb / 2, `${who}: only the boards near the screen are built (${second.onPage} of ${nb})`);
+  ok(second.boards.compared >= 1 && second.boards.wrong === 0, `${who}: the boards drawn were compared with their kept sizes and none was wrong (${JSON.stringify(second.boards)})`);
+  same(layoutDiff(await m(() => map.layoutKey()), layout1), [], `${who}: the layout is the same as with every board built, box for box`);
+  if (!mobile) {
+    ok(second.sprints.kept >= 2 && second.sprintsOnPage === 0, `${who}: the Sprint boxes, off screen, are laid out with kept sizes and not built (${JSON.stringify(second.sprints)}, ${second.sprintsOnPage} on the page)`);
+    same(second.sprints.measured, first.sprints.measured, `${who}: no Sprint box measured for the layout`);
+    // The two Sprint boxes are drawn from the same file and the same choices, and differ in size: each keeps its own.
+    const [s0, s1] = (await m(() => map.sprintBoxIds())).map((id) => boxes.get(id));
+    ok(s0.h !== s1.h, `${who}: the two Sprint boxes differ in size (${s0.h}, ${s1.h})`);
+    await m(([x, y]) => map.look(x, y, 1), [s0.x - 40, s0.y - 40]);
+    await m(() => map.frames());
+    const shown = await m(() => map.panelStats());
+    ok(shown.sprintsOnPage === 2 && shown.sprints.compared >= 2 && shown.sprints.wrong === 0, `${who}: both Sprint boxes, drawn, have their own kept size (${JSON.stringify(shown.sprints)})`);
+    same(layoutDiff(await m(() => map.layoutKey()), layout1), [], `${who}: and the layout did not move`);
+    await m(([x, y]) => map.look(x, y, 1), [b0.x - 40, b0.y - 40]);
+    // With one branch shown the Sprint boxes are not laid out: a Node pinned to a Sprint is a Node there, not a card of a box.
+    await m(() => map.showBranch('b0'));
+    await m(() => map.selectIds(['b0s0l0']));
+    ok(!(await m(() => map.sprintShows('b0s0l0'))), `${who}: one branch shown, a pinned Node is no card of a Sprint box`);
+    same((await m(() => map.panelStats())).sprintsOnPage, 0, `${who}: and no Sprint box is drawn`);
+    await m(() => map.showBranch(null));
+    ok(await m(() => map.sprintShows('b0s0l0')), `${who}: all branches shown again, the selected Node is a card of its Sprint box again (the box is built)`);
+    await m(() => map.select([]));
+  }
+  // A card selected in a board that is not built (undo, a link, arrow keys select it without opening it as a map branch): the
+  // board is built (what it draws must be known) and drawn wherever it is, with the card selected.
+  const far = `board${nb - 1}`;
+  ok(!(await page.locator(`[data-local-board="${far}"]`).count()), `${who}: the last board is not built yet`);
+  await m(([id]) => map.selectIds([id]), [`${far}l1c3`]);
+  await m(() => map.frames());
+  same(await page.locator(`[data-local-board="${far}"]`).count(), 1, `${who}: selecting the card builds the board that holds it`);
+  same((await m(() => map.panelStats())).selectedCards, [`${far}l1c3`], `${who}: the card is shown selected`);
+  same(layoutDiff(await m(() => map.layoutKey()), layout1), [], `${who}: and the layout did not move`);
+  // A board that comes into view is built then, and checked.
+  await m(() => map.select([]));
+  const mid = boxes.get(`board${Math.floor(nb / 2)}`);
+  await m(([x, y]) => map.look(x, y, 1), [mid.x - 40, mid.y - 40]);
+  await m(() => map.frames());
+  same(await page.locator(`[data-local-board="board${Math.floor(nb / 2)}"]`).count(), 1, `${who}: a board scrolled into view is built`);
+  const third = await m(() => map.panelStats());
+  ok(third.boards.wrong === 0 && third.boards.compared > second.boards.compared, `${who}: and compared (${JSON.stringify(third.boards)})`);
+  // A stale record: every kept size is 40 px too wide. The boards drawn find it, and the map is laid out with the measured sizes.
+  await m(() => map.keptLie(40));
+  await m(() => map.reopenHere());
+  await page.waitForTimeout(700);
+  const lied = await m(() => map.panelStats());
+  ok(lied.boards.wrong >= 1, `${who}: the wrong board sizes were noticed (${JSON.stringify(lied.boards)})`);
+  const now = new Map(JSON.parse(await m(() => map.layoutKey())).map(([id, x, y, w, h]) => [id, { x, y, w, h }]));
+  const built = await page.evaluate(() => [...document.querySelectorAll('[data-local-board]')].map((el) => el.dataset.localBoard));
+  for (const id of built) same(now.get(id)?.w, boxes.get(id)?.w, `${who}: board ${id}, drawn, has its measured width again`);
+  await page.close();
+};
+await part('boards: sizes kept on the device (desktop)', () => keptBoards(false));
+await part('boards: sizes kept on the device (phone)', () => keptBoards(true));
+
 // V4b: the map breaks a title into lines by adding up the widths of its words; the lines must be the ones the exact way (the line
 // so far measured at every word) gives, on the page's real fonts. Not timed. `drift` is how far the words' widths added up are from
 // the line measured whole, the most seen (src/wrap.ts counts a line close to the edge as unknown and measures it whole).

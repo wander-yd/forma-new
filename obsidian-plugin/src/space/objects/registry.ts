@@ -59,6 +59,11 @@ export class SpaceObjects {
     return true;
   }
 
+  /** Boxes [ids] are about to be drawn: every kind builds and measures what it has not built yet (G2). */
+  willDraw(ids: readonly string[]): void {
+    for (const k of this.kinds) k.willDraw?.(ids);
+  }
+
   /** Does a main-button press at [target] belong to an object's own controls? */
   ownsPress(target: EventTarget | null, ctrl: boolean): boolean {
     return this.kinds.some((k) => k.ownsPress?.(target, ctrl) ?? false);
