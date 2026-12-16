@@ -91,8 +91,9 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
   let paintBar = (): void => undefined;
 
   const rowsFor = (q: string, files: { path: string; entries: SearchEntry[] }[] | null): Row[] => {
-    const tags: TagUse[] = withVaultTags(tagCounts(files ? [...entries, ...files.flatMap((f) => f.entries)] : entries), vault);
     const token = menu === null ? tokenOf(q) : null;
+    // The tags of every Node are counted only when a chip is offered (not on every letter typed).
+    const tags: TagUse[] = menu === null && !token ? [] : withVaultTags(tagCounts(files ? [...entries, ...files.flatMap((f) => f.entries)] : entries), vault);
     const offers = menu !== null ? valuesOf(menu, tags, chips, not) : token ? suggestFor(token, tags, chips) : [];
     const chipRows: Row[] = offers.map((chip) => ({ kind: 'chip', chip, count: chip.kind === 'tag' ? tags.find((t) => t.key === chip.name.toLowerCase())?.count || undefined : undefined }));
     if (menu !== null) return chipRows;

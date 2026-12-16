@@ -73,6 +73,9 @@ export class MapStore {
     this.history = new History({ idle: packIdle });
   }
 
+  /** Moves with every change of the document (an edit, undo, redo, an outside edit, a reload): what is made from the document may be kept while it stays (Q7). */
+  revision = 0;
+
   /** The size of the file as last read or written (bytes); null when not known. */
   get fileBytes(): number | null { return (this.saver as { known?: Uint8Array | null }).known?.length ?? null; }
 
@@ -99,6 +102,7 @@ export class MapStore {
   reload(next: XmindDoc): boolean {
     this.doc.sheets = next.sheets;
     this.doc.entries = next.entries;
+    this.revision++;
     const had = this.history.canUndo || this.history.canRedo;
     this.history.clear();
     for (const v of [...this.views]) v.changed();
@@ -121,11 +125,13 @@ export class MapStore {
 
   /** One undo step: [sheets] as they were before the edit, and what was selected then. */
   record(sheets: RawSheet[], selected: string | null): void {
+    this.revision++;
     this.history.record(sheets, selected);
   }
 
   /** [from] changed the document (null: no view did): the other views draw it again, and the file is saved (FS4). */
   changed(from: StoreView | null): void {
+    this.revision++;
     for (const v of [...this.views]) if (v !== from) v.changed();
     this.saver.save(this.doc);
   }
@@ -135,6 +141,7 @@ export class MapStore {
     const r = redo ? this.history.redo(this.doc.sheets, selected) : this.history.undo(this.doc.sheets, selected);
     if (!r) return undefined;
     this.doc.sheets = r.sheets;
+    this.revision++;
     return { selected: r.selected };
   }
 

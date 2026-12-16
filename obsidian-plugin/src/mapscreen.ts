@@ -79,12 +79,12 @@ import { LinkFiles } from './vault/linkfiles';
 import type { FormaIndex } from './note/linkindex';
 import { MapCapture, capture, uncapture } from './capture';
 import { openSearch } from './mapview/searchbox';
+import { EntriesCache } from './search/cache';
 import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
 import { tagsOf, vaultNames } from './tags';
 import { takesTags } from './viewmenu';
 import { hoverChange, hoverKeyOf, targetIds } from './hoverkeys';
-import { entriesIn } from './search/entries';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
 import { isMasterMap } from './sprint/master';
@@ -1051,11 +1051,14 @@ export class MapScreen {
     }
   }
 
+  /** What the search box made of this space, kept until the document changes (Q7). */
+  private readonly searchEntries = new EntriesCache();
+
   /** Search (Ctrl+F, the Search command): a box to find a note or Node by its words; choosing one goes there like a link (docs/design/search.md). */
   searchSpace(): void {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
-    const entries = entriesIn(this.host.doc.sheets[0].rootTopic);
+    const entries = this.searchEntries.get(this.host.revision, this.host.doc.sheets[0].rootTopic);
     openSearch(this.contentEl.ownerDocument, entries, () => this.linkFiles.searchEntries(), () => this.linkFiles.vaultTags(), (to) => {
       // A note of another Forma file opens that file at the note, as a link to it does.
       if (to.file !== undefined) this.links.open(wikiHref(`${to.file}#^${to.id}`));
