@@ -60,21 +60,31 @@ export function pastedMarkdown(html: string | null | undefined, plain: string): 
 export function oneNoteContainers(html: string): string | null {
   if (!isOneNote(html)) return null;
   const found: HEl[] = [];
+  let stray = false; // words outside every container: something this reading would drop
   const find = (el: HEl): void => {
     for (const k of el.kids) {
-      if (typeof k === 'string') continue;
+      if (typeof k === 'string') { if (k.trim() !== '') stray = true; continue; }
+      if (SKIP.has(k.tag)) continue;
       const css = cssOf(k);
-      if (k.tag === 'div' && css['margin-left'] !== undefined && css.width !== undefined) found.push(k); // (a container holds no other: its content is lists, tables, lines)
+      if (k.tag === 'div' && css['margin-left'] !== undefined && css.width !== undefined) found.push(k); // (the first such div down each branch is a container: what is inside it is its content)
       else find(k);
     }
   };
   find(parseHtml(html));
-  if (found.length < 2) return null;
+  if (found.length < 2 || stray) return null;
   const texts: string[] = [];
   for (const el of found) {
     const r = new Reader();
     r.kids(el, { ...ROOT, onenote: true });
-    const text = writeMarkdown({ blocks: r.finish() }, { fresh: true }).trim().replace(/\n{3,}/g, '\n\n');
+    // (a gap of 3 newlines or more inside would split it: closed up to one blank line, except inside a code block)
+    let fenced = false, blanks = 0;
+    const lines: string[] = [];
+    for (const line of writeMarkdown({ blocks: r.finish() }, { fresh: true }).trim().split('\n')) {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      blanks = !fenced && line.trim() === '' ? blanks + 1 : 0;
+      if (blanks <= 1) lines.push(line);
+    }
+    const text = lines.join('\n');
     if (text !== '') texts.push(text);
   }
   return texts.length < 2 ? null : texts.join('\n\n\n');

@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { ONENOTE, ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE } from './pasted.samples';
-import { htmlToBlocks, htmlToMarkdown, pastedMarkdown } from './pasted';
+import { htmlToBlocks, htmlToMarkdown, oneNoteContainers, pastedMarkdown } from './pasted';
 import { blocksToHtml } from './tohtml';
 import { parseHtml } from './htmltree';
 import { Block, keyOf, readMarkdown, writeMarkdown } from './markdown';
@@ -263,6 +263,11 @@ console.log('ok - pasted HTML');
   // Plain paragraphs only (no formatting to read): the containers still decide the notes.
   const plainOnly = ONENOTE_CONTAINERS.replace(/<ul[\s\S]*?<\/ul>/, '').replace(/<h1[\s\S]*?<\/h1>/, '<p>Ideas</p>');
   assert.equal(textToClipAs(pastedMarkdown(plainOnly, 'x')!, 'separate').topics.length, 3);
+  // Words outside the containers would be lost by reading only the containers: then the paste is read as one flow.
+  const stray = ONENOTE_CONTAINERS.replace('</div>\n\n</div>\n<!--EndFragment-->', '</div>\n\n<p>Loose line</p></div>\n<!--EndFragment-->');
+  assert.notEqual(stray, ONENOTE_CONTAINERS);
+  assert.equal(oneNoteContainers(stray), null);
+  assert.match(htmlToMarkdown(stray), /Loose line/);
   // One container: nothing to tell apart.
   assert.notEqual(pastedMarkdown(ONENOTE, ''), null);
   assert.doesNotMatch(pastedMarkdown(ONENOTE, '')!, /\n\n\n[^\n]/);
