@@ -2328,6 +2328,43 @@ await part('notes: speed', async () => {
   await page.close();
 });
 
+// G1: note sizes kept on this device. Opening the same map again uses them (no measuring, same layout, no extra redraw);
+// a kept size that is wrong is replaced by the measured one and the map laid out again.
+await part('notes: sizes kept on the device', async () => {
+  const { page, m } = await open(false);
+  const notes = Array.from({ length: 30 }, (_, i) => ({
+    x: (i % 6) * 420, y: 600 + Math.floor(i / 6) * 320,
+    text: i % 3 === 0 ? `# Note ${i}\n**bold ${i}** and ==mark ${i}==\n1. one ${i}\n2. two ${i}`
+      : i % 3 === 1 ? `Table ${i}\n| a${i} | b${i} |\n|---|---|\n| ${i} | ${i * 2} |` : `Long note ${i} ${'word '.repeat(30 + (i % 9))}`,
+  }));
+  await m(([ns]) => map.addNotes(ns), [notes]);
+  await m(() => map.timeOpen()); // a first open: measured, and kept
+  const first = await m(() => map.keptStats());
+  ok(first.measured >= 30, `a first open measures the notes and keeps their sizes (${JSON.stringify(first)})`);
+  const layout1 = await m(() => map.layoutKey());
+  await m(() => map.timeOpen());
+  await page.waitForTimeout(300);
+  const second = await m(() => map.keptStats());
+  same(second.measured, first.measured, `opening the map again measures no note (${JSON.stringify(first)} then ${JSON.stringify(second)})`);
+  ok(second.used >= 30, `the second open used the kept sizes (${second.used})`);
+  ok(second.verified >= 1 && second.wrong === 0, `the notes drawn were compared with them and none was wrong (${JSON.stringify(second)})`);
+  same(await m(() => map.layoutKey()), layout1, 'the layout is the same as the first open, box for box');
+  console.log(`kept sizes: the device look took ${second.fingerprintMs.toFixed(1)} ms to measure`);
+  const c = await m(() => map.noteCounts());
+  ok(c.built >= 1, `the notes in view are drawn (${c.built} built)`);
+  // The device's storage has the sizes about 2 s after the page is idle.
+  await page.waitForTimeout(2300);
+  ok((await m(() => map.keptRecord())) !== null, 'the sizes were written to the device after the page was idle');
+  // A stale record: every kept size is 40 px too wide. Opening finds it, uses the measured sizes and lays the map out again.
+  await m(() => map.keptLie(40));
+  await m(() => map.timeOpen());
+  await page.waitForTimeout(700);
+  same(await m(() => map.layoutKey()), layout1, 'a stale kept size is replaced: the layout is the right one again');
+  const lied = await m(() => map.keptStats());
+  ok(lied.wrong >= 1, `the wrong sizes were noticed (${JSON.stringify(lied)})`);
+  await page.close();
+});
+
 // V4b: the map breaks a title into lines by adding up the widths of its words; the lines must be the ones the exact way (the line
 // so far measured at every word) gives, on the page's real fonts. Not timed. `drift` is how far the words' widths added up are from
 // the line measured whole, the most seen (src/wrap.ts counts a line close to the edge as unknown and measures it whole).

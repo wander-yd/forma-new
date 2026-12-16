@@ -5,6 +5,7 @@
 import { EventRef, FileView, ItemView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, setIcon } from 'obsidian';
 import { MAP_EXTENSIONS } from './forma';
 import type { MapStores } from './store/registry';
+import type { DeviceSizes } from './store/devicesizes';
 import { restAWhile, sharedVaultIndex } from './vault/linkfiles';
 import { ObsidianFiles } from './obsidian/files';
 import { obsidianLinks, obsidianVault } from './obsidian/vault';
@@ -29,7 +30,7 @@ export class XmindView extends FileView {
   private focus: string | null = null;
 
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
-  constructor(leaf: WorkspaceLeaf, stores: MapStores) {
+  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes) {
     super(leaf);
     const files = new ObsidianFiles(this.app.vault);
     const vault = obsidianVault(this.app);
@@ -45,6 +46,7 @@ export class XmindView extends FileView {
         isPhone: Platform.isMobile,
         out: obsidianFileOut(this.app, files, Platform.isMobile),
       },
+      sizes,
       file: () => this.file,
       menu: (items, at, hidden) => {
         const m = new Menu();
