@@ -22,6 +22,8 @@ import { MapStores } from '../src/store/registry';
 import type { MapStore } from '../src/store/mapstore';
 import { ObsidianFiles } from '../src/obsidian/files';
 import { rootTitle } from '../src/store/rootname';
+import { wrapLines } from '../src/wrap';
+import { font } from '../src/space/font';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
@@ -322,6 +324,47 @@ const map = {
     const s = performance.now();
     map.addLeaf(parentId, title);
     return performance.now() - s;
+  },
+  /**
+   * Breaks many texts into lines two ways on the page's real canvas fonts (V4b): the exact way (the line so far measured at every word)
+   * and the way the map measures (each word once, src/wrap.ts). English, Chinese, mixed, emoji, long words, tabs, line breaks, at the
+   * three depths and several widths. Says how many wraps there were, how many broke differently, the first few that did, and the
+   * most the words of a final line added up differ from the line measured whole (px).
+   */
+  wrapCompare(): { checked: number; differing: number; examples: string[]; drift: number } {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const words = ['plan', 'review', 'a', 'I', 'budget', 'extraordinarily', 'internationalization', 'draft', 'meeting', 'to', 'WWW', 'i', 'mm', 'fi', 'AV', 'T.', 'Yo', '(a)', 'e-mail', '12:30', 'https://example.com/a/b?c=d', '计划', '复习', '预算', '会议', '，', '。', '「引用」', '（注）', '🙂', '👨‍👩‍👧', 'ｆｕｌｌ', 'x'.repeat(70), '一二三四五六七八九十一二三四五六七八九十', 'ありがとう', '한국어'];
+    const seps = [' ', ' ', ' ', '  ', '\t', '', '', '\n', ' \n'];
+    let seed = 11;
+    const rnd = (n: number): number => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed % n; };
+    const samples: string[] = ['', '中文'.repeat(70), 'word '.repeat(60), 'ab'.repeat(90), '   spaces   ', 'a\n\n\nb'];
+    for (let i = 0; i < 700; i++) {
+      let t = '';
+      for (let k = 1 + rnd(26); k > 0; k--) t += words[rnd(words.length)] + seps[rnd(seps.length)];
+      samples.push(t);
+    }
+    let checked = 0;
+    let differing = 0;
+    let drift = 0;
+    const examples: string[] = [];
+    for (const depth of [0, 1, 2]) {
+      const f = font(depth);
+      const widthOf = (t: string): number => { ctx.font = `${f.weight} ${f.size}px sans-serif`; return ctx.measureText(t).width; };
+      const memo = new Map<string, number>();
+      for (const maxW of [40, 100, 160, 220, 300, 301, 420]) {
+        for (const text of samples) {
+          const exact = wrapLines(text, maxW, widthOf);
+          const fast = wrapLines(text, maxW, widthOf, memo);
+          checked++;
+          if (JSON.stringify(exact) !== JSON.stringify(fast)) { differing++; if (examples.length < 3) examples.push(`${depth}/${maxW}: ${JSON.stringify(text).slice(0, 100)}`); }
+          for (const line of exact.filter((x) => !x.includes('\t'))) {
+            const parts = line.match(/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|\s+|[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]+/g) ?? [];
+            if (parts.length > 1 && parts.every((x) => widthOf(x) < maxW)) drift = Math.max(drift, Math.abs(parts.reduce((w, x) => w + widthOf(x), 0) - widthOf(line)));
+          }
+        }
+      }
+    }
+    return { checked, differing, examples, drift };
   },
   /** The speed report as the command copies it. */
   speedReport: (): string => (view as unknown as { speedReport(): string }).speedReport(),
