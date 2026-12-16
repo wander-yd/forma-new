@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CULL_MARGIN, STROKE_PAD, KEEP_MARGIN, additions, drawRange, lineBounds, meets, needsRefill, plan, stale, type CullBox } from './cull';
+import { CULL_MARGIN, STROKE_PAD, KEEP_MARGIN, additions, drawRange, lineBounds, meets, needsRefill, needsTrim, plan, stale, type CullBox } from './cull';
 
 const box = (id: string, parentId: string | null, x: number, y: number, over: Partial<CullBox> = {}): CullBox => ({ id, parentId, x, y, w: 100, h: 20, depth: 1, side: 1, ...over });
 const view = { x: 0, y: 0, w: 1000, h: 800 };
@@ -105,3 +105,13 @@ assert.deepEqual(stale(tall, { boxes: new Set(), lines: new Set(['c']) }, view, 
 // A flat line (child at the parent's height) sitting on the edge of the range still counts: the stroke has a width.
 const flat = [box('p', null, 1300, 1200, { depth: 0, h: 0 }), box('c', 'p', 1450, 1200, { h: 0, w: 10 })];
 assert.deepEqual(plan(flat, drawRange(view), new Set(), 0).lines, ['c']);
+
+// Q5: a view that zoomed in is nowhere near an edge of what was drawn, but the drawn range is far larger than needed.
+{
+  const view = { x: 0, y: 0, w: 100, h: 100 };
+  assert.ok(!needsTrim(view, null), 'everything drawn: nothing to trim');
+  assert.ok(!needsTrim(view, drawRange(view)), 'the range for this view is just right');
+  assert.ok(!needsTrim(view, drawRange({ x: 0, y: 0, w: 150, h: 150 })), 'a bit larger is kept');
+  assert.ok(needsTrim(view, drawRange({ x: -400, y: -400, w: 1000, h: 1000 })), 'ten times larger goes');
+  assert.ok(needsTrim(view, { x: 0, y: 0, w: 200, h: 700 }), 'too tall alone is enough');
+}

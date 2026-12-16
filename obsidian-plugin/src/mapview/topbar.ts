@@ -215,7 +215,7 @@ export class TopBar {
     doc.addEventListener('pointerdown', this.away, true);
     doc.addEventListener('keydown', this.escape, true);
     if (typeof ResizeObserver !== 'undefined') {
-      this.resizer = new ResizeObserver(() => { if (this.wasShown) this.fit(); });
+      this.resizer = new ResizeObserver(() => { this.measured = null; if (this.wasShown) this.fit(); });
       this.resizer.observe(this.dom);
     }
     this.update();
@@ -231,8 +231,15 @@ export class TopBar {
     if (!this.shown) return 0;
     // Asked before the first update drew it (the first fit of a file): it is drawn now, its height is set by the styles.
     if (this.dom.style.display === 'none') this.dom.style.display = 'flex';
-    return this.dom.offsetHeight;
+    // offsetHeight forces a reflow (19 ms a zoom step on a big map): kept until the bar changes size (the observer) or is shown / hidden.
+    if (this.measured !== null) return this.measured;
+    const h = this.dom.offsetHeight;
+    if (this.resizer) this.measured = h;
+    return h;
   }
+
+  /** The height last read from the page; null: read it again. Only kept when the observer will say that the bar changed size. */
+  private measured: number | null = null;
 
   private get available(): boolean { return !this.host.platform.isPhone && !!this.host.view.doc; }
 
@@ -415,7 +422,9 @@ export class TopBar {
   /** Shows or hides the bar, follows the editor that has the keys, and lights the buttons for the caret. */
   update(): void {
     const shown = this.shown;
-    this.dom.style.display = shown ? 'flex' : 'none';
+    const display = shown ? 'flex' : 'none';
+    if (this.dom.style.display !== display) this.measured = null;
+    this.dom.style.display = display;
     this.expand.style.display = this.available && !shown ? 'flex' : 'none';
     if (!shown) {
       this.watch(null);

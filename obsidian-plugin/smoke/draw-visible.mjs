@@ -160,4 +160,22 @@ export async function drawVisibleChecks({ part, open, ok, same }) {
     same(await m(([i]) => map.linkClasses(i, 'the target'), [sid]), 'fn-a fn-wiki', 'after undo it is a link again');
     await page.close();
   });
+  for (const mobile of [false, true]) await part(`big map: zooming in takes off what is far away (${mobile ? 'phone' : 'desktop'})`, async () => {
+    const { page, m } = await big(mobile);
+    const who = mobile ? 'phone' : 'desktop';
+    // Zoomed far out, everything is in range and gets an element.
+    await m(() => map.lookAt('Central', 0.4)); await settle(page);
+    const wide = await m(() => map.drawnCount());
+    ok(wide.drawn > 200, `${who}: zoomed out ${wide.drawn} of ${wide.boxes} boxes have an element`);
+    // In to 100 % with no finger down and no redraw: the screen is nowhere near an edge, the far elements still go.
+    await m(() => map.lookAt('Central')); await settle(page);
+    const c = await m(() => map.drawnCount());
+    ok(c.drawn < wide.drawn * 0.6, `${who}: zoomed in, ${c.drawn} of ${c.boxes} boxes have an element (zoomed out ${wide.drawn})`);
+    await noBlank(m, `${who}, zoomed in`);
+    // The step in the speed report: timed as it is run, printed only.
+    await m(() => map.lookAt('Central', 0.4)); await settle(page);
+    const t = await m(() => map.zoomStepTimes(12, 1));
+    console.log(`  ${who}: 12 wheel steps in from 40 %: median ${t.median.toFixed(1)} ms, worst ${t.worst.toFixed(1)} ms; ${(await m(() => map.drawnCount())).drawn} elements after`);
+    await page.close();
+  });
 }

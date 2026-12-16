@@ -636,6 +636,23 @@ const map = {
     const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === idOf(title))!;
     map.look(b.x + b.w / 2 - v.contentEl.clientWidth / 2 / scale, b.y + b.h / 2 - v.contentEl.clientHeight / 2 / scale, scale);
   },
+  /**
+   * [n] Ctrl+wheel steps in and out over the middle of the view, each dispatched as the browser does and timed to the end
+   * of the handler plus the frame's style and layout (the sizes read back), in ms.
+   */
+  zoomStepTimes(n: number, dir = 0): { median: number; worst: number } {
+    const el = v.contentEl as HTMLElement;
+    const r = el.getBoundingClientRect();
+    const times: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const t0 = performance.now();
+      el.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: dir ? -100 * dir : i % 2 === 0 ? -100 : 100, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+      void el.offsetHeight; // the page's style and layout of this step, as the next frame would do
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    return { median: times[times.length >> 1], worst: times[times.length - 1] };
+  },
   /** How many Nodes, notes and panels have an element now, and how many the layout has. */
   drawnCount(): { drawn: number; boxes: number } {
     return { drawn: [...(sc.world as SVGGElement).children].filter((c) => c.tagName === 'g' && (c as SVGElement).dataset.id).length, boxes: (sc.boxes as unknown[]).length };
