@@ -80,6 +80,22 @@ function titleLine(line: string): Node {
   return nodes.paragraph.create({ src: { raw: line, key: '' } }, inlineNodes(readInline(line)));
 }
 
+/**
+ * What was dropped into a Node's title (A2) as lines of words: each line of it (a paragraph, a list line, a heading, a
+ * table cell) is one line with its marks and links; a picture stays a picture. No list, heading or table comes in.
+ */
+export function titleSliceOf(slice: Slice): Slice {
+  const lines: Node[] = [];
+  slice.content.descendants((n) => {
+    if (n.type === nodes.embed) { lines.push(n); return false; }
+    if (n.isTextblock) { lines.push(nodes.paragraph.create(null, n.type === nodes.code_block ? (n.textContent ? schema.text(n.textContent) : null) : n.content)); return false; }
+    return true;
+  });
+  const content = Fragment.from(lines);
+  const open = (n: Node | null) => (n?.isTextblock ? 1 : 0);
+  return new Slice(content, open(content.firstChild), open(content.lastChild));
+}
+
 /** Text pasted into a Node's title (A2): lines of words, as typed into the title (a list or a heading stays its words). */
 export function titleSliceFromText(text: string): Slice {
   const content = titleDocFromText(text.replace(/\r\n?/g, '\n').replace(/\n+$/, '')).doc.content;
@@ -97,12 +113,8 @@ export function titleTextOf(doc: Node): string {
     // A line as it was read (its escapes `\\#` and HTML too): it is written back as it was.
     const raw = (n.attrs.src as BlockSrc | null)?.raw;
     if (raw !== undefined && titleLine(raw).eq(n)) { lines.push(raw); return; }
-    if (n.type === nodes.paragraph) {
-      const fresh = writeInline(runsOf(n));
-      // A changed line keeps the escape it started with (`\\#urgent` must not become a tag).
-      lines.push(raw && /^\\[#@!]/.test(raw) && fresh.startsWith(raw[1]) ? `\\${fresh}` : fresh);
-      return;
-    }
+    // A changed line is written as it reads in the editor (an escape it had, like `\\#`, is not kept).
+    if (n.type === nodes.paragraph) { lines.push(writeInline(runsOf(n))); return; }
     const b = blockOf(n);
     lines.push(b.type === 'blank' ? '' : writeMarkdown({ blocks: [b] }));
   });

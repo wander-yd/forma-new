@@ -11,7 +11,7 @@ import { NOTE_SAMPLES, RICH_SAMPLES } from '../../note.samples';
 import { keyOf, numberItems, readMarkdown, writeMarkdown } from '../markdown';
 import { todoMarked } from '../html';
 import { toggleTodo } from './format';
-import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleTextOf } from './convert';
+import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './convert';
 import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, titleKeys, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
 import { MIN_PICTURE, caretAfter, resizedPicture } from './pictures';
 import { insertTable, tableActions } from './table-tools';
@@ -613,6 +613,11 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   const lines: string[] = [];
   pasted.content.forEach((n) => lines.push(n.textContent));
   assert.deepEqual(lines, ['- one', '1. two'], 'a pasted list stays words in a title');
+  // Dropped into a title: each line of a list, heading or table becomes a line of words; bold stays bold.
+  const dropped = docFromText('# Head\n- **one**\n\n| A | B |\n| --- | --- |').doc;
+  const droppedLines: string[] = [];
+  titleSliceOf(new Slice(dropped.content, 0, 0)).content.forEach((n) => { assert.equal(n.type, schema.nodes.paragraph, 'only lines of words'); droppedLines.push(n.textContent); });
+  assert.deepEqual(droppedLines.filter((t) => t !== ''), ['Head', 'one', 'A', 'B'], 'a dropped heading, list and table come in as their words');
   // Typing "1. " or "- " starts no list in a title; ** still makes bold.
   const typedDoc = (text: string, lines: boolean) => {
     const doc = titleDocFromText('').doc;
@@ -649,16 +654,16 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   // Two lines that mean the same: each keeps its own bytes, in order, when the one before goes.
   const twins = titleDocFromText('<b>x</b>\n**x**').doc;
   assert.equal(titleTextOf(twins.cut(twins.child(0).nodeSize)), '**x**', 'the line left is written with its own bytes');
-  // A changed line keeps an escape at its start (so `\\#urgent` does not become a tag).
+  // A changed line is written as it reads (an escape it had is not kept: what is seen is what is saved).
   const esc = titleDocFromText('\\#urgent is literal').doc;
   const escEdited = esc.replace(esc.content.size - 1, esc.content.size - 1, new Slice(Fragment.from(schema.text('!')), 0, 0));
-  assert.equal(titleTextOf(escEdited), '\\#urgent is literal!', 'a changed line keeps the escape at its start');
-  // A line split in two: the new second line does not take the first line's escape (its #b stays a tag).
+  assert.equal(titleTextOf(escEdited), '#urgent is literal!', 'a changed line is written as it reads');
+  // A line split in two: neither half claims the old line's bytes.
   const both = EditorState.create({ doc: titleDocFromText('\\#a #b').doc });
   const before = both.apply(both.tr.setSelection(TextSelection.create(both.doc, 4)));
   let parted = before;
   k['Shift-Enter'](before, (tr) => { parted = before.apply(tr); });
-  assert.equal(titleTextOf(parted.doc), '\\#a \n#b', 'the second half of a split line keeps its # as typed');
+  assert.equal(titleTextOf(parted.doc), '#a \n#b', 'both halves of a split line are written as they read');
   // Split at the start of a line: the words move down and keep how they were written; the new line above is empty.
   const atStart = both.apply(both.tr.setSelection(TextSelection.create(both.doc, 1)));
   let pushed = atStart;

@@ -140,6 +140,22 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     same(await m(() => { const e = document.querySelector('.fn-title-editor .fn-note'); const c = getComputedStyle(e); return [c.color, c.caretColor]; }), ['rgb(255, 255, 255)', 'rgb(255, 255, 255)'], 'the central Node\'s words and caret are white');
     await page.keyboard.press('Escape'); await settle();
 
+    // A table or list dragged in from a web page: lines of words in a title, never a table or list.
+    await edit('B');
+    await page.keyboard.press('End');
+    await m(() => {
+      const ed = document.querySelector('.fn-title-editor .fn-editor');
+      const r = ed.getBoundingClientRect();
+      const dt = new DataTransfer();
+      dt.setData('text/html', '<ul><li>one</li></ul><table><tr><td>A</td><td>B</td></tr></table>');
+      dt.setData('text/plain', 'one\nA B');
+      ed.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, clientX: r.right - 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    same(await m(() => document.querySelectorAll('.fn-title-editor table, .fn-title-editor ul, .fn-title-editor ol').length), 0, 'a dropped table or list is no table or list in a title');
+    ok(!(await m(() => map.editing())).includes('| A |'), `…and is not written as a table (${JSON.stringify(await m(() => map.editing()))})`);
+    await page.keyboard.press('Escape'); await settle();
+
     // A file pasted into a title: a picture goes in (as with the text box), any other file does not (a title has no file cards).
     await edit('B');
     await page.keyboard.press('End');

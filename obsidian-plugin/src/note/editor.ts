@@ -19,7 +19,7 @@ import { touchTools } from './pm/touch';
 import { isResize } from './pm/sizes';
 import { MdDoc, numberItems } from './markdown';
 import { DEPTH_PX, Pictures, shownMarker, todoMarked } from './html';
-import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleTextOf } from './pm/convert';
+import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './pm/convert';
 import { isAddress, keys, linkTarget, setLink, titleKeys, typingRules, wikiPlain } from './pm/commands';
 import { copySerializer } from './pm/copy';
 import { caretAfter } from './pm/pictures';
@@ -280,6 +280,8 @@ export class NoteEditor {
         e.clipboardData?.getData('text/html') ?? '',
         Array.from(e.clipboardData?.files ?? []).filter((f) => f.size > 0), // a folder copied in a file manager is no file
       ),
+      // Words dragged in from elsewhere (a web page, a note): in a Node's title they become lines of words, as a paste does.
+      transformPasted: (slice) => (this.titleMode ? titleSliceOf(slice) : slice),
       clipboardTextSerializer: (slice) => textFromSlice(slice, this.cutting),
       clipboardSerializer: copySerializer,
     });
