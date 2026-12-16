@@ -219,6 +219,55 @@ export async function topBarChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // The buttons change with the selection (owner choice 5, 2026-12-16, docs/design/ui-ux-review.md): nothing selected: New note
+  // and Paste; a Node: add, Status, Priority, Tags, Branch, More; typing: the format buttons again. The bar keeps its height.
+  await part('top bar follows the selection (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(350);
+    const shown = () => page.evaluate(() => [...document.querySelectorAll('.fn-top .fn-top-ctx [data-top]')].filter((b) => b.offsetParent !== null).map((b) => b.dataset.top.slice(4)));
+    const press = async (id) => { const b = await page.locator(`.fn-top [data-top="ctx-${id}"]`).boundingBox(); if (!b) throw new Error(`no button ${id}`); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await settle(); };
+    const items = () => page.locator('.fn-top-menu:visible .fn-top-item').allTextContents();
+    await m(() => map.select([])); await settle();
+    same(JSON.stringify(await shown()), JSON.stringify(['new-note', 'paste']), 'nothing selected: New note and Paste');
+    same(await page.locator('.fn-top [data-top="bold"]').isVisible(), false, 'the format buttons are not shown then');
+    const height = (await bar(page).boundingBox()).height;
+
+    await m(() => map.select(['A1'])); await settle();
+    same(JSON.stringify(await shown()), JSON.stringify(['sibling', 'child', 'edit', 'status', 'priority', 'tags', 'more']), 'a leaf Node: add, mark, More');
+    same((await bar(page).boundingBox()).height, height, 'the bar keeps its height');
+    await m(() => map.select(['A'])); await settle();
+    ok((await shown()).includes('branch'), 'a Node with children also has Branch');
+
+    // Status: the bar's own list, the same entries as the right-click menu; a pick sets it and the bar stays.
+    await m(() => map.select(['A1'])); await settle();
+    await press('status');
+    same(JSON.stringify(await items()), JSON.stringify(['Backlog', 'WIP', 'Done']), 'Status opens its list under the button');
+    await page.locator('.fn-top-menu:visible .fn-top-item', { hasText: 'WIP' }).click(); await settle();
+    same(await m(() => map.statusOf('A1')), 'wip', 'a pick sets the status');
+    same(await page.locator('.fn-top-menu:visible').count(), 0, 'and the list closes');
+
+    // More: the whole right-click menu, under the button.
+    await press('more');
+    const menu = JSON.stringify(await m(() => map.menu()));
+    ok(menu.includes('"Copy"') && menu.includes('"Status"'), `More opens the Node's right-click menu (${menu.slice(0, 120)})`);
+    await m(() => map.pick(['Copy']));
+
+    // Edit: the Node is typed in, and the bar turns back into the format bar; leaving it brings the Node buttons back.
+    await press('edit');
+    ok((await m(() => map.editing())) !== null, 'Edit starts typing in the Node');
+    same((await shown()).length, 0, 'while typing the Node buttons are gone');
+    same(await page.locator('.fn-top [data-top="bold"]').isVisible(), true, 'and the format buttons are back');
+    await page.keyboard.press('Enter'); await settle();
+    ok((await shown()).length > 0, 'after typing the buttons of the selection are back');
+    same((await bar(page).boundingBox()).height, height, 'the bar still has its height');
+
+    // New note: an empty note box in the middle of the view, typed in at once.
+    await m(() => map.select([])); await settle();
+    await press('new-note');
+    ok((await m(() => map.editing())) !== null, 'New note opens an empty note to type in');
+    await page.close();
+  });
+
   await part('format bar at the top (phone)', async () => {
     const { page } = await open(true);
     await page.waitForTimeout(100);

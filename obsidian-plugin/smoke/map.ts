@@ -1209,6 +1209,11 @@ const map = {
     const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);
     return t ? { title: t.title ?? '', position: { ...(t.position as { x: number; y: number }) } } : null;
   },
+  /** The status stored on the Node titled [title] ('backlog', 'wip', 'done'), or null when it has none. */
+  statusOf(title: string): string | null {
+    const find = (t: RawTopic): RawTopic | null => (t.title === title ? t : attached(t).map(find).find((x) => x) ?? null);
+    return (find(root())?.formaTask as { status?: string } | undefined)?.status ?? null;
+  },
   /** A Node's stored title and custom width (the pictures written in a title are resized there). */
   topicOf(id: string): { title: string; customWidth: number | null } | null {
     const t = findTopic(root(), id);
