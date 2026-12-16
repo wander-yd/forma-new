@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 界面和操作全面检查：看全图的键、快捷键在哪里查、Esc 结束打字、选中直接打字 | 2026-12-16 | Obsidian Canvas（官方说明）、XMind（官方说明）、Miro（官方快捷键表）；其余用已有的调研 | Canvas 用 Shift+1 看全图、Shift+2 看选中的，Miro 用 Alt+1、Alt+2；两者都有一张能查的快捷键表；Canvas 按 Esc 是结束编辑；XMind 点一下 topic 再打字就替换标题。XMind 按 Esc 是保留还是丢掉，官方说明没写 | [../design/ui-ux-review.md](../design/ui-ux-review.md) 第 4 节 |
 | 换语言或框架、Rust + GPUI、AI 改写库、个人代码库 | 2026-12-16 | GPUI（Zed）、GPUI Kit、gpui-mobile、Zed、Discord、tldraw、simple-mind-map、MiniJinja 的 Go 版、RepoMod-Bench | 不换语言：实测慢在“改一下就全部重画”，不在 TypeScript；GPUI 官方没有手机，也没有富文本编辑器和画布组件；AI 改写只适合有测试的纯计算库 | [language-and-gpui.md](language-and-gpui.md) |
 | 缩得很小时的画法（细节层次）、量标题的速度 | 2026-12-16 | Obsidian Canvas（论坛）、tldraw（文档）；XMind 没查到可靠资料 | Obsidian Canvas 缩小到一定程度就不显示卡片内容，有阈值设置；tldraw 按缩放减少细节（去阴影、虚线变实线）；Forma 的大图慢在每次重量全部标题 | [../design/big-map-open.md](../design/big-map-open.md) |
 | 大图只画屏幕上的部分（剔除） | 2026-12-16 | tldraw（文档）、Obsidian Canvas（已有记录） | tldraw 只画和屏幕重叠的形状，选中的和正在编辑的永远画，屏幕移动时一点一点更新；在屏幕边上反复建拆元素会卡，所以要留余量 | [../design/draw-visible.md](../design/draw-visible.md) |
@@ -49,9 +50,9 @@
 
 | App | 看过的方面 | 文档 |
 |---|---|---|
-| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接 | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里 |
+| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字 | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review |
 | OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing |
-| Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签 | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view |
+| Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签、Canvas 的缩放键和快捷键帮助 | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view、ui-ux-review |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
 | Notebook Navigator | 许可证、大小、缓存、启动代价 | [architecture-routes.md](architecture-routes.md) |
@@ -68,6 +69,7 @@
 | Trello | 看板、标签、悬停按键 | kanban、tags、typing-tags-priority、kanban-branch-to-card |
 | Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board | phone-experience、tags、outline-view |
 | MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠 | outline-view |
+| Miro | 快捷键：看全图、看选中的、快捷键表 | ui-ux-review |
 | Syncthing | 怎么换文件、冲突副本、Android App 的现状 | file-sync、[architecture-routes.md](architecture-routes.md) |
 | Tauri、Capacitor、Electron、网页版 | 外壳对比 | [standalone-assessment.md](standalone-assessment.md)、[architecture-routes.md](architecture-routes.md) |
 
