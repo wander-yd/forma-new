@@ -2,7 +2,7 @@
 // the screen what Obsidian has (the vault, links, notices, icons, menus, the keymap scope, the active tab and theme
 // events) and passes its life on (open, load a file, unload it, close). Everything else is the screen's.
 
-import { EventRef, FileView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, setIcon } from 'obsidian';
+import { EventRef, FileView, ItemView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, setIcon } from 'obsidian';
 import { MAP_EXTENSIONS } from './forma';
 import type { MapStores } from './store/registry';
 import { ObsidianFiles } from './obsidian/files';
@@ -11,8 +11,11 @@ import { fillMenu } from './obsidian/platform';
 import { obsidianFileOut } from './obsidian/fileout';
 import { MapScreen, type ScreenShell } from './mapscreen';
 import { TAB_NAME_KEY, cleanTabName, readTabName, tabTitle } from './space/tabname';
+import { FOCUS_KEY, readFocus } from './space/focus';
 import type { BranchItem } from './branchpick';
 import type { MapCapture } from './capture';
+import { OutlinePanel, type OutlineSource } from './outline/panel';
+import { viewsOf } from './core/leaves';
 
 export const VIEW_TYPE = 'xmind-trial-view';
 
@@ -21,6 +24,8 @@ export class XmindView extends FileView {
   readonly screen: MapScreen;
   /** The name the user gave this tab ('' = automatic). Kept in the tab's state, never in the file. */
   private tabName = '';
+  /** The Node whose branch this tab shows alone (null: all). Kept in the tab's state, never in the file. */
+  private focus: string | null = null;
 
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
   constructor(leaf: WorkspaceLeaf, stores: MapStores) {
@@ -75,6 +80,11 @@ export class XmindView extends FileView {
           this.app.workspace.requestSaveLayout();
         },
         changed: () => this.titleChanged(),
+        focusChanged: (id) => {
+          this.focus = id;
+          this.titleChanged();
+          this.app.workspace.requestSaveLayout();
+        },
       },
       // Back to this tab: the file may have synced in meanwhile (an Android phone may send no change event for it).
       onFront: (f) => {
@@ -103,7 +113,7 @@ export class XmindView extends FileView {
   /** The name given to the tab is part of the tab's own state: it is saved with the layout and comes back after a restart. */
   getState(): Record<string, unknown> {
     const state = super.getState();
-    return this.tabName ? { ...state, [TAB_NAME_KEY]: this.tabName } : state;
+    return { ...state, ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}) };
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
@@ -112,6 +122,12 @@ export class XmindView extends FileView {
     const named = readTabName(state);
     const file = (state as { file?: unknown } | null)?.file;
     if (named || (typeof file === 'string' && file !== this.file?.path)) this.tabName = named;
+    // The same for the one branch a tab shows alone: a state that has it sets it, another file shows all branches.
+    const alone = readFocus(state);
+    if (alone || (typeof file === 'string' && file !== this.file?.path)) {
+      this.focus = alone;
+      this.screen.restoreFocus(alone, typeof file !== 'string' || file === this.file?.path);
+    }
     await super.setState(state, result);
     this.titleChanged();
   }
@@ -162,10 +178,75 @@ export class XmindView extends FileView {
   nameTab(): void { this.screen.nameTab(); }
   nameFileAfterRoot(): void { this.screen.nameFileAfterRoot(); }
   toggleTopBar(): void { this.screen.toggleTopBar(); }
+  toggleBranchTabs(): void { this.screen.toggleBranchTabs(); }
+  toggleMinimap(): void { this.screen.toggleMinimap(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
   noteSizeReport(): string { return this.screen.noteSizeReport(); }
   branchItems(): BranchItem[] | null { return this.screen.branchItems(); }
   captureHere(text: string, branchId: string | null): { capture: MapCapture; path: string } | null { return this.screen.captureHere(text, branchId); }
   uncaptureHere(c: MapCapture): boolean { return this.screen.uncaptureHere(c); }
   showTopic(id: string): boolean { return this.screen.showTopic(id); }
+}
+
+export const OUTLINE_VIEW = 'forma-outline-view';
+
+/**
+ * The Forma outline in a side panel (docs/design/outline-view.md, O2): it follows the active Forma tab and lists its Nodes;
+ * a click goes there on the map. The panel itself is src/outline/panel.ts; this gives it the tab and Obsidian's storage.
+ * (It lives here because this file is where Obsidian's view classes are allowed to be.)
+ */
+export class OutlineView extends ItemView {
+  private panel: OutlinePanel | null = null;
+  private bound: XmindView | null = null;
+
+  getViewType(): string { return OUTLINE_VIEW; }
+  getDisplayText(): string { return 'Forma outline'; }
+  getIcon(): string { return 'list-tree'; }
+
+  async onOpen(): Promise<void> {
+    const app = this.app as { loadLocalStorage?: (key: string) => unknown; saveLocalStorage?: (key: string, data: unknown) => void };
+    // Where each file's outline folds are kept: this device only (not in the file, not synced).
+    this.panel = new OutlinePanel(this.contentEl, {
+      get: (k) => { const v = app.loadLocalStorage ? app.loadLocalStorage(k) : window.localStorage.getItem(k); return typeof v === 'string' ? v : null; },
+      set: (k, v) => { if (app.saveLocalStorage) app.saveLocalStorage(k, v); else window.localStorage.setItem(k, v); },
+    });
+    const ws = this.app.workspace;
+    this.registerEvent(ws.on('active-leaf-change', (leaf) => { if (leaf?.view instanceof XmindView) this.bind(leaf.view); }));
+    this.registerEvent(ws.on('layout-change', () => this.check()));
+    ws.onLayoutReady(() => this.check());
+    this.check();
+  }
+
+  async onClose(): Promise<void> {
+    this.panel?.destroy();
+    this.panel = null;
+    this.bound = null;
+  }
+
+  /** The Forma tab to follow: the one last used, else any; kept while it is still open. */
+  private check(): void {
+    const ws = this.app.workspace;
+    const maps = viewsOf(ws.getLeavesOfType(VIEW_TYPE), XmindView);
+    if (this.bound && maps.includes(this.bound)) return;
+    const recent = ws.getMostRecentLeaf(ws.rootSplit)?.view;
+    this.bind(recent instanceof XmindView ? recent : maps[0] ?? null);
+  }
+
+  private bind(view: XmindView | null): void {
+    if (view === this.bound || !this.panel) return;
+    this.bound = view;
+    this.panel.setSource(view ? this.sourceOf(view) : null);
+  }
+
+  /** The space of [view] for the panel; going to a Node also makes the map's tab the active one, so Alt+← and the map's keys work at once. */
+  private sourceOf(view: XmindView): OutlineSource {
+    const own = view.screen.outline;
+    return {
+      ...own,
+      go: (id) => {
+        this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
+        own.go(id);
+      },
+    };
+  }
 }

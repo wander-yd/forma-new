@@ -23,7 +23,10 @@ import type { MapHost } from './host';
 import { iconButton, pill, stopMapEvents } from './ui';
 
 /** The part of the note editor the bar needs (the map's own, or the one a board's card lent). */
-export type TopEditor = Pick<NoteEditor, 'view' | 'openLinkBox' | 'tableBar' | 'insertLines' | 'focus' | 'watch'>;
+export type TopEditor = Pick<NoteEditor, 'view' | 'openLinkBox' | 'tableBar' | 'insertLines' | 'focus' | 'watch'> & { readonly titleMode?: boolean };
+
+/** What a Node's title has no use for (it has no lists, headings, indents, tables or file cards): grey while one is typed in. */
+const NOT_IN_TITLE = new Set(['bullet', 'num', 'todo', 'outdent', 'indent', 'table', 'file']);
 
 export interface TopBarDeps {
   /** The note editor that has the keys, or none. */
@@ -141,7 +144,7 @@ export class TopBar {
     caret.className = 'fn-top-caret';
     caret.textContent = '▾';
     this.style.append(caret);
-    this.style.addEventListener('click', () => { if (this.deps.editor()) this.toggleMenu(this.style, () => this.openStyles()); });
+    this.style.addEventListener('click', () => { const ed = this.deps.editor(); if (ed && !ed.titleMode) this.toggleMenu(this.style, () => this.openStyles()); });
     const styleGroup = this.group('style');
     styleGroup.el.appendChild(this.style);
 
@@ -288,7 +291,7 @@ export class TopBar {
 
   private fire(b: TopButton, btn: HTMLElement): void {
     const ed = this.deps.editor();
-    if (!ed) return;
+    if (!ed || (ed.titleMode && NOT_IN_TITLE.has(b.id))) return; // grey in a title: a press does nothing
     this.closeMenu();
     const v = ed.view;
     if (b.run) {
@@ -315,7 +318,8 @@ export class TopBar {
   /** What is chosen is saved as attachments and their lines go in at the caret, as a pasted screenshot does. */
   private attach(ed: TopEditor, kind: 'photos' | 'files'): void {
     void pickFiles(this.doc, kind)
-      .then((files) => (files.length > 0 ? this.deps.pastePictures(files) : []))
+      // A Node's title takes pictures only (a video or another file has no place in it).
+      .then((picked) => { const files = ed.titleMode ? picked.filter((f) => f.type.startsWith('image/')) : picked; return files.length > 0 ? this.deps.pastePictures(files) : []; })
       .then((lines) => {
         if (lines.length === 0) return;
         if (this.deps.editor() !== ed) { this.host.platform.notice('The note closed before the files were added. They are saved in the attachment folder.'); return; }
@@ -424,14 +428,15 @@ export class TopBar {
     this.watch(ed);
     const v: EditorView | null = ed?.view ?? null;
     const f = v ? topFormatAt(v.state) : null;
+    const inTitle = !!ed?.titleMode;
     for (const c of this.controls) {
-      off(c.el, !v);
+      off(c.el, !v || (inTitle && NOT_IN_TITLE.has(c.id)));
       const on = !!(f && c.button?.on?.(f));
       c.el.classList.toggle('fn-on', on);
       if (c.button?.on) c.el.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
     // The Style box shows the line's style; the highlight shows the colour its next click gives (or the words' own).
-    off(this.style, !v);
+    off(this.style, !v || inTitle);
     const label = f ? styleLabel(f.heading) : 'Normal';
     const text = this.style.firstChild;
     if (text && text.nodeType === 3) text.textContent = label; else this.style.prepend(label);

@@ -6,6 +6,12 @@
 // when to draw and gets the redraw back through `drawn()`; the parts that are DOM of the app (notes with their
 // formatting, badges) come in through the surface, because src/space does not import mapview/. What is drawn as a note
 // box, an in-place board or a Sprint box is the space objects' (space/objects/): drawing never asks which kind a Node is.
+//
+// Only what is near the screen gets an element (speed plan V3b, docs/design/draw-visible.md): the boxes and lines that
+// space/cull.ts says meet the screen plus half a screen on each side, and the ones in use wherever they are (selected,
+// typed in, pinned, dragged with their branches, holding the keyboard focus, the board of a selected card). The layout
+// still holds the whole map (`boxes`), so a tap, box selection, the arrow keys and search, which read the boxes, see
+// everything. When the view moves, [refill] adds what comes near from the last layout, without a new one.
 
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
@@ -27,7 +33,8 @@ import type { CornerPins } from './pins';
 import type { Pan, Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 import { hlFill } from '../note/syntax/highlight';
-import type { Pictures } from '../note/html';
+import { additions, drawRange, needsRefill, plan, stale, type CullPlan, type CullRect } from './cull';
+import { safeHref, type Pictures } from '../note/html';
 import { baseName } from '../attach/embed';
 import { tagTint } from '../tags';
 import { TAG } from '../tagrow';
@@ -90,20 +97,61 @@ export interface RenderSurface {
   showView: () => void;
   /** The map was drawn: what follows it (links, the transform, the note page, the bars). */
   drawn: () => void;
+  /**
+   * Show one branch only (space/focus.ts): the tree to lay out, with everything else of [root] left out; [root] itself
+   * when all is shown. Absent where nothing can be looked at alone.
+   */
+  shown?: (root: RawTopic) => RawTopic;
+  /** With one branch shown, the main branches of the whole map: a branch keeps the colour it has among all of them. */
+  mainBranches?: (root: RawTopic) => RawTopic[] | null;
+  /** The view's size on screen (px), or null while it has none (a background tab): then everything is drawn. */
+  viewSize: () => { w: number; h: number } | null;
+  /** The Nodes being dragged (space/nodedrag.ts): they and their branches are drawn faded, wherever they are. */
+  dragged: () => readonly string[];
+  /** A finger or a mouse button is down: nothing is taken off the page (the browser ties a drag to its element). */
+  held: () => boolean;
+  /** The Node whose drawing holds the keyboard focus (an editor in a board, a Sprint box or a note), or null. */
+  focused: () => string | null;
+  /** A group was drawn because the view moved (not by a redraw): what a redraw does after drawing is done for it. */
+  added: (g: SVGGElement) => void;
 }
 
 /** Zoomed out further than this the counts of who links are left off (the text is not readable, they would only crowd). */
 const LINK_BADGE_MIN_SCALE = 0.4;
+/** The opacity of the Nodes being dragged and their branches (Xmind: the originals fade to 30 %). */
+const FADED = '0.3';
+
+/** What the last draw keeps, so that a move of the view can draw more of the map without a new layout. */
+interface Kept {
+  ctx: DrawContext;
+  /** Drawn wherever they are. */
+  always: Set<string>;
+  /** Drawn faded (being dragged). */
+  faded: ReadonlySet<string>;
+  /** Everything in this range is on the page (map units); null: everything is. */
+  range: CullRect | null;
+  /** What is on the page now, by id: the lines (by their child's id) and the groups. */
+  lines: Map<string, SVGPathElement>;
+  groups: Map<string, SVGGElement>;
+  /** A move while a pointer was down left far things on the page: they go when it is let go (refill(true)). */
+  untrimmed?: boolean;
+}
 
 export class MapRender {
   /** The Nodes, notes and panels as laid out by the last draw. */
   boxes: Box[] = [];
+  private kept: Kept | null = null;
 
   constructor(private readonly s: RenderSurface) {}
 
+  /** The colour box [b] is drawn in (its branch's); null before the first draw. */
+  colourOf(b: Box): string | null {
+    return this.kept ? this.kept.ctx.colourOf(b) : null;
+  }
+
   /** The tree laid out for the map, with the boards and Sprint boxes in it. */
   layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note): Box[] {
-    return layoutTree(root, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
+    return layoutTree(this.s.shown?.(root) ?? root, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
   }
 
   /** The first draw of a file with a usable size shows where it was last seen, else the whole map (never above 150%). */
@@ -127,12 +175,17 @@ export class MapRender {
     const root = host.doc.sheets[0].rootTopic;
     const ed = s.editing().preview;
     this.layoutTyped(root, ed);
-    // A note being typed in grows right and down from its top-left corner, so the text does not drift.
+    // A note (or a floating Node's title) being typed in grows right and down from its top-left corner, so the text does not drift.
     // The same while its width is dragged (right edge only).
-    const pinned = ed?.note && ed.anchor ? { id: ed.id, ...ed.anchor } : s.pinned();
+    const pinned = ed?.anchor ? { id: ed.id, ...ed.anchor } : s.pinned();
     if (pinned) {
       const nb = this.boxes.find((b) => b.id === pinned.id);
-      if (nb) { nb.x = pinned.x; nb.y = pinned.y; }
+      if (nb) {
+        const dx = pinned.x - nb.x, dy = pinned.y - nb.y;
+        nb.x = pinned.x; nb.y = pinned.y;
+        // A floating Node's own branches move with it while its title is typed in (a note box has none).
+        if (ed?.anchor && (dx || dy)) for (const b of descendantsOf(this.boxes, nb.id)) { b.x += dx; b.y += dy; }
+      }
     }
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
     host.selectedIds = s.objects.visibleSelection(root, host.selectedIds, byId);
@@ -157,9 +210,11 @@ export class MapRender {
       const key = underFloating ? p.parentId! : p.floating ? '/floating' : '/main';
       let group = groups.get(key);
       if (!group) {
-        const siblings = underFloating ? this.boxes.filter((x) => x.parentId === p.parentId)
+        // With one branch shown, the main branches are all of them (not just the one in sight), so each keeps its colour.
+        const all = key === '/main' ? s.mainBranches?.(root) ?? null : null;
+        const siblings = all ? all.map((x) => ({ id: x.id })) : underFloating ? this.boxes.filter((x) => x.parentId === p.parentId)
           : this.boxes.filter((x) => x.depth === 1 && !!x.floating === !!p.floating);
-        groups.set(key, group = { ids: siblings.map((x) => x.id), colours: colourIndexes(siblings.map((x) => topics.get(x.id) ?? {})) });
+        groups.set(key, group = { ids: siblings.map((x) => x.id), colours: colourIndexes(all ?? siblings.map((x) => topics.get(x.id) ?? {})) });
       }
       return branchColour(group.colours[group.ids.indexOf(p.id)]);
     };
@@ -168,19 +223,119 @@ export class MapRender {
     if (!s.viewport.fitted) this.fit();
     s.showView();
     const world = s.world();
+    // What is in use is drawn wherever it is (read before the page is emptied: the focus is in it).
+    const faded = this.fadedIds();
+    const focused = s.focused();
+    const always = new Set([...host.selectedIds, ...s.objects.owners(host.selectedIds), ...faded]);
+    for (const id of [ed?.id, pinned?.id, focused]) if (id) always.add(id);
+    const range = this.range();
+    const todo = plan(this.boxes, range, always, FOLD_DISTANCE);
     world.replaceChildren();
-    // Lines first, so boxes sit on top.
+    const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
+    // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
+    const lineIds = new Set(todo.lines);
     for (const b of this.boxes) {
-      const parent = b.parentId ? byId.get(b.parentId) : undefined;
-      if (!parent) continue; // the central Node, or a parent that is not in the layout: no line
-      world.appendChild(this.line(b, parent, colourOf(b)));
+      if (!lineIds.has(b.id)) continue;
+      const path = this.line(b, byId.get(b.parentId!)!, colourOf(b));
+      if (faded.has(b.id)) fade(path, b.id);
+      world.appendChild(path);
+      lines.set(b.id, path);
     }
     const priorities = priorityMap(root);
     if (ed?.priority !== undefined && !ed.note) priorities.set(ed.id, ed.priority as Exclude<Priority, 0>); // picked from "!1" while typing
-    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0]), links: s.linkCounts() };
-    for (const b of this.boxes) world.appendChild(this.box(b, ctx));
+    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0]), links: s.linkCounts(), scale: s.viewport.scale };
+    const boxIds = new Set(todo.boxes);
+    for (const b of this.boxes) {
+      if (!boxIds.has(b.id)) continue;
+      const g = this.box(b, ctx);
+      if (faded.has(b.id)) fade(g, b.id);
+      world.appendChild(g);
+      drawnGroups.set(b.id, g);
+    }
+    // A picture of a title with no size is looked at wherever its Node is, so the Nodes under it do not jump when it
+    // comes into view.
+    for (const b of this.boxes) {
+      if (!b.spans || b.tableTitle || b.id === ed?.id) continue;
+      for (const p of b.pictures ?? []) if (p.guess && s.pictures.url(p.target)) s.probe(p.target);
+    }
+    // Every note of the map is kept, drawn or not: one off screen keeps its size and its formatted text for when it comes back.
     s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle) && b.id !== ed?.id).map((b) => b.id)));
+    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups };
     s.drawn();
+  }
+
+  /**
+   * The view moved (a pan, a zoom, a jump): when the screen comes near the edge of what is drawn, the boxes and lines that
+   * come into range are drawn from the last layout (no new layout), each in its place among the others, and those more
+   * than a screen away are taken off, unless a finger or button is down. Nothing to do while the screen is well inside,
+   * unless [trim]: the last finger or button was let go, and what a held move had to leave on the page goes now.
+   */
+  refill(trim = false): void {
+    const k = this.kept, s = this.s;
+    const size = s.viewSize();
+    if (!k || !size) return;
+    const view = s.viewport.visible(size);
+    if (k.range && !needsRefill(view, k.range) && !(trim && k.untrimmed)) return;
+    const range = drawRange(view);
+    const focused = s.focused();
+    const always = focused ? new Set([...k.always, focused]) : k.always;
+    const drawn = { boxes: new Set(k.groups.keys()), lines: new Set(k.lines.keys()) };
+    const held = s.held();
+    const off = stale(this.boxes, drawn, view, always, held, FOLD_DISTANCE);
+    k.untrimmed = held;
+    for (const id of off.lines) { k.lines.get(id)?.remove(); k.lines.delete(id); }
+    for (const id of off.boxes) { k.groups.get(id)?.remove(); k.groups.delete(id); }
+    const add = additions(plan(this.boxes, range, always, FOLD_DISTANCE), drawn);
+    if (add.boxes.length || add.lines.length) this.insert(add, k);
+    k.range = range;
+  }
+
+  /**
+   * Draws [add] into the page, each where a full draw would put it: the lines in the order of the boxes, before the
+   * groups, the groups in that order (later ones on top), and both under what was put on top of the map since (a drag
+   * preview, the flash of a link).
+   */
+  private insert(add: CullPlan, k: Kept): void {
+    const s = this.s, world = s.world(), kids = world.children;
+    const ours = (c: Element): boolean => {
+      const id = (c as SVGElement).dataset?.id;
+      return !!id && (k.groups.get(id) === c || k.lines.get(id) === c);
+    };
+    let next: Element | null = null;
+    for (let i = kids.length - 1; i >= 0 && !ours(kids[i]); i--) next = kids[i];
+    const newGroups = new Set(add.boxes), newLines = new Set(add.lines);
+    for (let i = this.boxes.length - 1; i >= 0; i--) {
+      const b = this.boxes[i];
+      if (!newGroups.has(b.id)) { next = k.groups.get(b.id) ?? next; continue; }
+      const g = this.box(b, k.ctx);
+      if (k.faded.has(b.id)) fade(g, b.id);
+      world.insertBefore(g, next);
+      k.groups.set(b.id, g);
+      next = g;
+      s.added(g);
+    }
+    for (let i = this.boxes.length - 1; i >= 0; i--) {
+      const b = this.boxes[i];
+      if (!newLines.has(b.id)) { next = k.lines.get(b.id) ?? next; continue; }
+      const path = this.line(b, k.ctx.byId.get(b.parentId!)!, k.ctx.colourOf(b));
+      if (k.faded.has(b.id)) fade(path, b.id);
+      world.insertBefore(path, next);
+      k.lines.set(b.id, path);
+      next = path;
+    }
+  }
+
+  /** The range to draw now (map units), or null when the view has no size yet: everything is drawn then. */
+  private range(): CullRect | null {
+    const size = this.s.viewSize();
+    return size ? drawRange(this.s.viewport.visible(size)) : null;
+  }
+
+  /** The Nodes being dragged and every Node under them (boxes come parent first, so one pass finds them all). */
+  private fadedIds(): Set<string> {
+    const out = new Set(this.s.dragged());
+    if (out.size) for (const b of this.boxes) if (b.parentId && out.has(b.parentId)) out.add(b.id);
+    return out;
   }
 
   /**
@@ -276,6 +431,13 @@ export class MapRender {
         t.setAttribute('fill', sp.href !== undefined && b.depth > 0 ? 'var(--forma-link-color)' : plain);
         const lines = [sp.marks?.includes('strike') ? 'line-through' : '', sp.marks?.includes('underline') || sp.href !== undefined ? 'underline' : ''].filter(Boolean);
         if (lines.length) t.setAttribute('text-decoration', lines.join(' '));
+        // A link opens on a click, as one in a note box does (A3, space/links.ts linkUnder); a script link is only words.
+        const href = sp.href === undefined ? null : safeHref(sp.href);
+        if (href !== null) {
+          t.setAttribute('data-href', href);
+          t.setAttribute('class', 'fn-title-a');
+          t.style.cursor = 'pointer';
+        }
         t.textContent = sp.text;
         g.appendChild(t);
       }
@@ -303,7 +465,6 @@ export class MapRender {
         img.dataset.forma = 'title-picture';
         s.titlePictures?.attach(img, b, index);
         g.appendChild(img);
-        if (p.guess) s.probe(p.target);
         return;
       }
       const card = page.createElementNS(SVG_NS, 'rect');
@@ -383,7 +544,7 @@ export class MapRender {
   /** Who links to it: a count in the corner that is free (notes, panels and floating Nodes: top right; the others: bottom, away from the parent). */
   private linkCount(g: SVGGElement, b: Box, c: DrawContext): void {
     const s = this.s, linked = c.links.get(b.id);
-    if (!linked || s.viewport.scale < LINK_BADGE_MIN_SCALE) return;
+    if (!linked || c.scale < LINK_BADGE_MIN_SCALE) return;
     const floating = !!b.floating || !!b.noteLines || !!b.panel;
     const at = floating ? { x: b.x + b.w - 12, y: b.y } : { x: b.side > 0 ? b.x + 12 : b.x + b.w - 12, y: b.y + b.h };
     g.appendChild(s.parts.linkBadge(linked, b.id, at.x, at.y, !s.mobile()));
@@ -463,7 +624,7 @@ export class MapRender {
     if (c.pins.has(b.id)) g.appendChild(s.parts.pinBadge(b.side > 0 ? b.x + b.w : b.x, b.y + b.h));
     this.linkCount(g, b, c);
     // Xmind's fold / unfold button (fold.ts).
-    const fb = foldButton(b, sel, s.viewport.scale);
+    const fb = foldButton(b, sel, c.scale);
     if (fb) {
       if (fb.folded) {
         const line = page.createElementNS(SVG_NS, 'path');
@@ -499,6 +660,15 @@ export class MapRender {
   }
 }
 
+/**
+ * Element [el] of Node [id] drawn faded, with what in it is marked as that Node's too (its link count), as the drag
+ * used to fade every element marked with the Node's id.
+ */
+function fade(el: SVGElement, id: string): void {
+  el.style.opacity = FADED;
+  el.querySelectorAll?.<SVGElement>(`[data-id="${id}"]`).forEach((n) => { n.style.opacity = FADED; });
+}
+
 /** What drawing one box needs from the whole map. */
 interface DrawContext {
   byId: ReadonlyMap<string, Box>;
@@ -508,4 +678,16 @@ interface DrawContext {
   links: ReadonlyMap<string, number>;
   priorities: ReturnType<typeof priorityMap>;
   pins: ReturnType<typeof pinMap>;
+  /** The zoom of the draw: what is drawn when the view moves looks like what the draw drew (fold buttons, link counts). */
+  scale: number;
+}
+
+/** The boxes under box [id] in the layout (its branches, at any depth). */
+function descendantsOf(boxes: Box[], id: string): Box[] {
+  const kids = new Map<string, Box[]>();
+  for (const b of boxes) if (b.parentId) kids.set(b.parentId, [...(kids.get(b.parentId) ?? []), b]);
+  const out: Box[] = [];
+  const walk = (at: string): void => { for (const k of kids.get(at) ?? []) { out.push(k); walk(k.id); } };
+  walk(id);
+  return out;
 }

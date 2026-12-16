@@ -41,11 +41,53 @@ export function ownText(html: string | null | undefined): string | null {
  */
 export function pastedMarkdown(html: string | null | undefined, plain: string): string | null {
   if (!html || html.length > MAX_HTML || OWN.test(html.slice(0, 4000))) return null;
+  // OneNote with several note containers selected: one note each, told apart by a gap of two blank lines.
+  const boxes = oneNoteContainers(html);
+  if (boxes) return boxes;
   const blocks = htmlToBlocks(html);
   if (blocks.every(isPlainBlock)) return null;
   // Already Markdown that says the same (ChatGPT's copy): keep the text as typed.
   if (plain.trim() !== '' && plain.length < MAX_HTML && keyOf(readMarkdown(plain.replace(/\r\n?/g, '\n').trim()).blocks) === keyOf(blocks)) return null;
   return writeMarkdown({ blocks }, { fresh: true });
+}
+
+/**
+ * OneNote writes each note container it copies as a div with its place on the page (margin-left, width) inside one outer
+ * div. Copy several and paste them as separate notes: their text, a gap of two blank lines between (the gap "Paste as
+ * separate notes" splits at, so a container's own empty line must not make one: three blank lines in a row close up).
+ * Null for anything else: not OneNote's HTML, or fewer than two containers (nothing to tell apart).
+ */
+export function oneNoteContainers(html: string): string | null {
+  if (!isOneNote(html)) return null;
+  const found: HEl[] = [];
+  let stray = false; // words outside every container: something this reading would drop
+  const find = (el: HEl): void => {
+    for (const k of el.kids) {
+      if (typeof k === 'string') { if (k.trim() !== '') stray = true; continue; }
+      if (SKIP.has(k.tag)) continue;
+      const css = cssOf(k);
+      if (k.tag === 'div' && css['margin-left'] !== undefined && css.width !== undefined) found.push(k); // (the first such div down each branch is a container: what is inside it is its content)
+      else find(k);
+    }
+  };
+  find(parseHtml(html));
+  if (found.length < 2 || stray) return null;
+  const texts: string[] = [];
+  for (const el of found) {
+    const r = new Reader();
+    r.kids(el, { ...ROOT, onenote: true });
+    // (a gap of 3 newlines or more inside would split it: closed up to one blank line, except inside a code block)
+    let fenced = false, blanks = 0;
+    const lines: string[] = [];
+    for (const line of writeMarkdown({ blocks: r.finish() }, { fresh: true }).trim().split('\n')) {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      blanks = !fenced && line.trim() === '' ? blanks + 1 : 0;
+      if (blanks <= 1) lines.push(line);
+    }
+    const text = lines.join('\n');
+    if (text !== '') texts.push(text);
+  }
+  return texts.length < 2 ? null : texts.join('\n\n\n');
 }
 
 /** HTML as note text (Markdown). */

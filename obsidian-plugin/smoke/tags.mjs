@@ -75,7 +75,7 @@ export async function tagChecks({ part, open, ok, same }) {
     await m(() => map.select(['A1'])); await m(() => map.focus());
     await page.keyboard.press('F2'); await settle();
     const covered = await m(() => {
-      const ed = document.querySelector('textarea, input.forma-title-input, [data-forma="title-input"]');
+      const ed = document.querySelector('.fn-title-editor .fn-editor, textarea');
       const chip = document.querySelector('g[data-id] rect[data-forma="tag"]');
       if (!ed || !chip) return null;
       return ed.getBoundingClientRect().bottom - chip.getBoundingClientRect().top;
@@ -165,7 +165,7 @@ export async function tagChecks({ part, open, ok, same }) {
   });
   // "@word" and "!1" typed in a Node's title (docs/design/typing-tags-priority.md, I2), with the real keyboard in the real view.
   const listRows = (m) => m(() => [...document.querySelectorAll('.forma-inline-list .forma-inline-row')].map((r) => ({ row: r.dataset.row, h: Math.round(r.getBoundingClientRect().height) })));
-  const box = (m) => m(() => { const t = document.querySelector('textarea').getBoundingClientRect(), l = document.querySelector('.forma-inline-list')?.getBoundingClientRect(); return { t: { top: t.top, bottom: t.bottom, left: t.left }, l: l ? { top: l.top, bottom: l.bottom, left: l.left, right: l.right } : null, vw: innerWidth, vh: innerHeight }; });
+  const box = (m) => m(() => { const t = document.querySelector('.fn-title-editor .fn-editor, textarea').getBoundingClientRect(), l = document.querySelector('.forma-inline-list')?.getBoundingClientRect(); return { t: { top: t.top, bottom: t.bottom, left: t.left }, l: l ? { top: l.top, bottom: l.bottom, left: l.left, right: l.right } : null, vw: innerWidth, vh: innerHeight }; });
 
   await part('typed tags and priority (desktop)', async () => {
     const { page, m, at } = await open(false);
@@ -176,15 +176,15 @@ export async function tagChecks({ part, open, ok, same }) {
     await page.keyboard.type('Plan trip @Wait');
     same((await listRows(m)).map((r) => r.row), ['new:Wait'], 'typing @Wait lists the new tag');
     const b = await box(m);
-    ok(b.l && b.l.top >= b.t.bottom - 2 && b.l.right <= b.vw && b.l.bottom <= b.vh, `the list hangs under the text box, on screen (${JSON.stringify(b)})`);
+    ok(b.l && b.l.top >= b.t.bottom - 2 && b.l.right <= b.vw && b.l.bottom <= b.vh, `the list hangs under the title being typed, on screen (${JSON.stringify(b)})`);
     await page.keyboard.press('Enter'); await settle();
-    same(await m(() => document.querySelector('textarea').value), 'Plan trip', 'Enter picks: the word leaves the title');
+    same(await m(() => map.editing()), 'Plan trip', 'Enter picks: the word leaves the title');
     ok((await m(() => map.editing())) !== null, 'the title is still open');
     same((await m(() => map.tagChips('A1'))).map((c) => c.name), ['Wait'], 'the chip shows at once, before the title closes');
     await page.keyboard.type(' !2');
     same((await listRows(m)).map((r) => r.row), ['p2'], 'typing !2 offers Priority 2');
     await page.keyboard.press('Tab'); await settle();
-    same(await m(() => document.querySelector('textarea').value), 'Plan trip', 'Tab picks it');
+    same(await m(() => map.editing()), 'Plan trip', 'Tab picks it');
     same(await m(() => map.priorities()), { A1: '2' }, 'its mark shows at once');
     await page.keyboard.press('Enter'); await settle();
     ok(!(await m(() => map.editing())), 'Enter with no list closes the title');
@@ -209,7 +209,7 @@ export async function tagChecks({ part, open, ok, same }) {
     await page.mouse.dblclick(a1.x, a1.y); await settle();
     await page.keyboard.type('Buy @Milk'); await page.keyboard.press('Enter');
     await page.keyboard.press('Backspace'); await settle();
-    same(await m(() => document.querySelector('textarea').value), 'Buy @Milk', 'Backspace right after a pick restores the typed word');
+    same(await m(() => map.editing()), 'Buy @Milk', 'Backspace right after a pick restores the typed word');
     same(await m(() => map.tagChips('A1')), [], '…and the chip is gone');
     await page.keyboard.press('Escape'); await settle();
     await page.close();
@@ -352,7 +352,7 @@ export async function tagChecks({ part, open, ok, same }) {
     ok(b.l && b.l.bottom <= b.t.top + 4 && b.l.top >= 0 && b.l.left >= 0 && b.l.right <= b.vw, `phone: the list hangs above the text, on screen (${JSON.stringify(b)})`);
     const r = await m(() => { const x = document.querySelector('.forma-inline-row').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
     await page.touchscreen.tap(r.x, r.y); await settle();
-    same(await m(() => document.querySelector('textarea').value), 'Call mum', 'phone: a tap picks and the word leaves the title');
+    same(await m(() => map.editing()), 'Call mum', 'phone: a tap picks and the word leaves the title');
     ok((await m(() => map.editing())) !== null, 'phone: the title stays open (a tap on the list is no blur)');
     await page.keyboard.press('Enter'); await settle();
     same(await m(() => map.labels('Call mum')), ['Fam'], 'phone: the tag is on the Node');

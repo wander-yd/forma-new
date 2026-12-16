@@ -32,10 +32,15 @@ const lost = (id: string): string => (isLineId(id) ? NO_LINE : 'Forma: cannot fi
 /** How long after a file was loaded a jump still counts as the arrival from a link (ms). */
 const ARRIVAL_MS = 3000;
 
-/** The link (its target) that [target], an element a press began on, is in: a link in a drawn note. */
+/** The link (its target) that [target], an element a press began on, is in: a link in a drawn note, or in a Node's title (A3). */
 export function linkUnder(target: EventTarget | null): string | null {
-  const a = target instanceof Element ? target.closest('a.fn-a') : null;
+  const a = target instanceof Element ? target.closest('a.fn-a, text.fn-title-a') : null;
   return a?.getAttribute('data-href') ?? null;
+}
+
+/** The id of the drawn Node or note that [target] (an element a press began on) is in, if any. */
+export function ownerUnder(target: EventTarget | null): string | null {
+  return target instanceof Element ? target.closest('g[data-id]')?.getAttribute('data-id') ?? null : null;
 }
 
 /** What the links ask of the view. */

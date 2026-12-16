@@ -12,7 +12,8 @@ import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
-import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu, tagsItem } from '../viewmenu';
+import { canFocus } from '../space/focus';
+import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
 
@@ -29,10 +30,25 @@ function foldItem(t: RawTopic): MenuEntry {
 }
 
 /**
+ * Looking at one branch (space/focus.ts) and folding a whole branch to a level: for the one Node [t]. [focused]: the Node whose
+ * branch alone is shown now, or null. A Node with no children only offers going back.
+ */
+function branchItems(root: RawTopic, t: RawTopic, focused: string | null): MenuEntry[] {
+  const m: MenuEntry[] = [];
+  if (focused !== null && (t.id === focused || t.id === root.id)) m.push({ title: 'Show all branches', icon: 'map', cmd: { do: 'focus-branch', id: null } });
+  else if (hasChildren(t) && canFocus(root, t.id)) m.push({ title: 'Show this branch only', icon: 'locate-fixed', cmd: { do: 'focus-branch', id: t.id } });
+  if (hasChildren(t)) {
+    m.push({ title: 'Fold to level', icon: 'list-tree', sub: ([1, 2, 3] as const).map((level): MenuEntry => ({ title: `Level ${level}`, cmd: { do: 'fold-level', id: t.id, level } })) });
+    m.push({ title: 'Unfold all', icon: 'chevrons-up-down', cmd: { do: 'unfold-all', id: t.id } });
+  }
+  return m;
+}
+
+/**
  * Desktop Xmind's right-click menu on topic [box] (the XMind research notes (not published), "Desktop Xmind"), with the items
  * this plugin supports, in Xmind's order. [selectedIds] already holds the right-clicked topic.
  */
-export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null, linked: MenuEntry | null = null, picture: MenuEntry | null = null): MenuEntry[] {
+export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null): MenuEntry[] {
   // [sprintBox]: [box] is drawn as a Sprint box (on the master map); elsewhere its Node gets the usual menu.
   const own = findTopic(root, box.id);
   if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
@@ -70,6 +86,9 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   m.push('-', { title: 'Select', icon: 'mouse-pointer-2', sub });
   const t = findTopic(root, box.id);
   if (!isRoot && !box.panel && t && hasChildren(t)) m.push('-', foldItem(t));
+  // One branch alone, and folding to a level: for one Node at a time (a board is drawn as a whole, it has no levels).
+  const levels = selectedIds.length === 1 && t && !box.panel ? branchItems(root, t, focused) : [];
+  if (levels.length) m.push(...(!isRoot && hasChildren(t) ? [] : ['-' as const]), ...levels);
   m.push('-');
   // Reference material is no task, so it is no board either; a board that is open can always be closed.
   // A Note Box becomes one board too (Kanban 6b): its text read as a tree.
@@ -83,7 +102,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (selectedIds.length === 1 && box.panel && box.floating && canSplitBoard(root, box.id)) {
     m.push({ title: 'Split by line', icon: 'split', checked: displayOf(t!).split, cmd: { do: 'split-lines', id: box.id, on: !displayOf(t!).split } });
   }
-  m.push(...noteItems(root, box.id));
+  m.push(...noteItems(root, box.id, selectedIds.length === 1 && takesLink(root, findTopic(root, box.id), box)));
   // Right-click on a line of a note box: a link to that line (the plain Copy link is to the whole box).
   if (lineLink && selectedIds.length === 1) m.push(lineLink);
   // Who links here (only when somebody does): the same list as the count on the box.
@@ -135,7 +154,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
  * The phone's ⋮ menu for the active topic [t]. [box]: where it is drawn. A phone draws a board as a list (Kanban on a phone), so
  * a note box offers Turn into Kanban, and a board Turn into Mind Map (the same commands as on a desktop).
  */
-export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null): MenuEntry[] {
+export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null): MenuEntry[] {
   const m: MenuEntry[] = [...showNote(root, t)];
   if (picture) m.push(picture);
   if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) ? [] : [MOVE_TO]));
@@ -148,10 +167,11 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   const tags = tagsItem(root, [t.id]);
   if (tags) m.push(tags);
   if (hasChildren(t) && !box?.panel) m.push(foldItem(t));
+  if (!multiMode && !box?.panel) m.push(...branchItems(root, t, focused));
   m.push({ title: multiMode ? 'Done selecting' : 'Multi-select', icon: multiMode ? 'check' : 'list-checks', cmd: { do: 'multi-select' } });
   if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: t.id } });
   else if (box?.panel && !box.noteLines) m.push({ title: 'Turn into Mind Map', icon: 'network', cmd: { do: 'toggle-kanban', id: t.id } });
-  m.push(...noteItems(root, t.id));
+  m.push(...noteItems(root, t.id, !multiMode && takesLink(root, t, box)));
   if (goesInNote(t, detachedOf(root).includes(t))) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
   // Xmind offers "reset width" only when the topic has one.
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });

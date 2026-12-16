@@ -6,6 +6,7 @@ import { savesOf, setSaves } from '../src/store/saves';
 import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, notices, openModals } from './fake-obsidian';
 import type { ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
+import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
 import { newForma, readMap, writeMap } from '../src/forma';
 import { RawTopic, attached, findTopic } from '../src/xmind';
@@ -15,6 +16,8 @@ import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
 import { setMasterMap } from '../src/sprint/master';
 import type { Viewport } from '../src/space/viewport';
+import { lineBounds, meets } from '../src/space/cull';
+import { FOLD_DISTANCE } from '../src/fold';
 import { MapStores } from '../src/store/registry';
 import type { MapStore } from '../src/store/mapstore';
 import { ObsidianFiles } from '../src/obsidian/files';
@@ -222,6 +225,8 @@ const openMenu = (): Menu | null => {
 
 const shown = (el: HTMLElement | undefined): boolean => !!el && el.style.display !== 'none' && el.isConnected;
 
+let outlinePanel: OutlinePanel | null = null;
+const outlineMemory = new Map<string, string>();
 const map = {
   async ready(): Promise<void> {
     vault.files.set('Map.forma', startMap());
@@ -238,6 +243,13 @@ const map = {
     // formaKanban: null is a fresh one, which gets the default for a new board.
     const seeded = items.map((t) => t.formaKanban === undefined ? { ...t, formaKanban: {} } : t.formaKanban === null ? (({ formaKanban, ...rest }) => rest)(t) : t);
     r.children.detached = [...((r.children.detached ?? []) as RawTopic[]), ...seeded];
+    (sc.render as () => void)();
+  },
+  /** Moves floating Node [id] as a change from outside would (a reload from disk): its stored centre, then a redraw. */
+  movedOutside(id: string, dx: number, dy: number): void {
+    const t = findTopic(root(), id)!;
+    const p = t.position as { x: number; y: number };
+    t.position = { x: p.x + dx, y: p.y + dy };
     (sc.render as () => void)();
   },
   /** Marks the Node [id] as one whose board was saved before Lanes All, so turning it into a board keeps it Auto. */
@@ -425,6 +437,50 @@ const map = {
   rect(title: string): { left: number; top: number; right: number; bottom: number } {
     const r = (document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  },
+  /**
+   * Where Node [title] is on screen by the layout and the view (as [rect] reads it from its element), whether or not it is
+   * drawn: only what is near the screen has an element (docs/design/draw-visible.md).
+   */
+  laidOut(title: string): { left: number; top: number; right: number; bottom: number } {
+    const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === idOf(title))!;
+    const svg = v.contentEl.querySelector('svg')!.getBoundingClientRect();
+    const { tx, ty, scale } = (sc.viewport as Viewport).pan;
+    return { left: svg.left + tx + b.x * scale, top: svg.top + ty + b.y * scale, right: svg.left + tx + (b.x + b.w) * scale, bottom: svg.top + ty + (b.y + b.h) * scale };
+  },
+  /**
+   * What should be seen on screen but has no element (docs/design/draw-visible.md): the boxes that meet the screen, and
+   * the lines ('line ' and the child's id) whose outline meets it. Empty when nothing is missing.
+   */
+  blank(): string[] {
+    const boxes = sc.boxes as { id: string; parentId: string | null; x: number; y: number; w: number; h: number; depth: number; side: number }[];
+    const view = (sc.viewport as Viewport).visible({ w: v.contentEl.clientWidth, h: v.contentEl.clientHeight });
+    const byId = new Map(boxes.map((b) => [b.id, b]));
+    const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
+    const groups = new Set(kids.filter((c) => c.tagName === 'g').map((c) => c.dataset.id));
+    const lines = new Set(kids.filter((c) => c.tagName === 'path').map((c) => c.dataset.id));
+    const out: string[] = [];
+    for (const b of boxes) {
+      if (meets(view, b) && !groups.has(b.id)) out.push(b.id);
+      const p = b.parentId ? byId.get(b.parentId) : undefined;
+      if (p && meets(view, lineBounds(b, p, FOLD_DISTANCE)) && !lines.has(b.id)) out.push(`line ${b.id}`);
+    }
+    return out;
+  },
+  /** The view at [scale] with Node [title] in its middle (by the layout: it need not be drawn). */
+  lookAt(title: string, scale = 1): void {
+    const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === idOf(title))!;
+    map.look(b.x + b.w / 2 - v.contentEl.clientWidth / 2 / scale, b.y + b.h / 2 - v.contentEl.clientHeight / 2 / scale, scale);
+  },
+  /** How many Nodes, notes and panels have an element now, and how many the layout has. */
+  drawnCount(): { drawn: number; boxes: number } {
+    return { drawn: [...(sc.world as SVGGElement).children].filter((c) => c.tagName === 'g' && (c as SVGElement).dataset.id).length, boxes: (sc.boxes as unknown[]).length };
+  },
+  /** The opacity of Node [id]'s group and line ('' when not set; null when it has no element). */
+  opacityOf(id: string): { group: string | null; line: string | null } {
+    const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
+    const g = kids.find((c) => c.tagName === 'g' && c.dataset.id === id), l = kids.find((c) => c.tagName === 'path' && c.dataset.id === id);
+    return { group: g ? g.style.opacity : null, line: l ? l.style.opacity : null };
   },
   /** The selection box drawn on the map while one is being dragged, or null. */
   boxOverlay(): { left: number; top: number; width: number; height: number } | null {
@@ -1002,19 +1058,22 @@ const map = {
   /** Note [id] as drawn: its box (map units), its formatted HTML and how it sits in the box (screen px). */
   note(id: string) {
     const box = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((b) => b.id === id)!;
-    const g = document.querySelector(`g[data-id="${id}"]`)!;
-    const fo = g.querySelector('foreignObject');
+    // (A note far off screen has no element at all: only what is near the screen is drawn, docs/design/draw-visible.md.)
+    const g = document.querySelector(`g[data-id="${id}"]`);
+    const fo = g?.querySelector('foreignObject');
     const html = fo?.querySelector('.fn-note') as HTMLElement | null;
-    const rect = (g.querySelector('rect') as SVGRectElement).getBoundingClientRect();
+    const rect = (g?.querySelector('rect') as SVGRectElement | undefined)?.getBoundingClientRect();
     const inner = html?.getBoundingClientRect();
     return {
       box: { x: box.x, y: box.y, w: box.w, h: box.h },
+      /** Has an element on the page. */
+      drawn: !!g,
       html: html?.innerHTML ?? null,
       text: html?.textContent ?? null,
-      svgText: g.querySelectorAll('text').length,
+      svgText: g?.querySelectorAll('text').length ?? 0,
       shown: !!fo && fo.style.display !== 'none',
       // The HTML fits inside the note's box (it is measured as drawn): its bottom is not below the box's.
-      fits: !!inner && inner.bottom <= rect.bottom + 0.5 && inner.right <= rect.right + 0.5,
+      fits: !!inner && !!rect && inner.bottom <= rect.bottom + 0.5 && inner.right <= rect.right + 0.5,
       scrollFits: !!html && html.scrollHeight <= html.clientHeight + 1,
       tags: html ? [...new Set([...html.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()))].sort() : [],
     };
@@ -1157,6 +1216,81 @@ const map = {
     r.children = { attached: nodes, ...(notes.length ? { detached: notes } : {}) };
     vault.files.set(path, writeMap(doc, 'forma'));
   },
+  /** A Forma file with a whole tree under the central Node: [kids] are nested { id, title?, kids? }. */
+  putTree(path: string, kids: { id: string; title?: string; kids?: unknown[] }[]): void {
+    const doc = readMap(newForma());
+    const r = doc.sheets[0].rootTopic;
+    r.id = `root-${path}`;
+    r.title = 'Top';
+    const make = (k: { id: string; title?: string; kids?: unknown[] }): RawTopic => ({ id: k.id, title: k.title ?? k.id, ...(k.kids?.length ? { children: { attached: (k.kids as typeof kids).map(make) } } : {}) });
+    r.children = { attached: kids.map(make) };
+    vault.files.set(path, writeMap(doc, 'forma'));
+  },
+  /** The titles of the Nodes the map draws now. */
+  drawnNames: (): string[] => [...v.contentEl.querySelectorAll('g[data-id]')].map((g) => titleOf((g as SVGGElement).dataset.id!)),
+  /** The branch tabs and the path above the space: the words of each, which tab is chosen, and the bar's box (null: no bar). */
+  branchBar(): { tabs: string[]; on: string | null; path: string[]; box: { left: number; top: number; width: number; height: number }; tabHeight: number } | null {
+    const bar = v.contentEl.querySelector('.fn-ftabs') as HTMLElement | null;
+    if (!bar || bar.style.display === 'none') return null;
+    const r = bar.getBoundingClientRect();
+    const tabs = [...bar.querySelectorAll('.fn-ftab')] as HTMLElement[];
+    return {
+      tabs: tabs.map((b) => b.textContent ?? ''), on: tabs.find((b) => b.classList.contains('fn-on'))?.textContent ?? null,
+      path: [...bar.querySelectorAll('.fn-fstep')].map((b) => b.textContent ?? ''),
+      box: { left: r.left, top: r.top, width: r.width, height: r.height }, tabHeight: Math.round(tabs[0]?.getBoundingClientRect().height ?? 0),
+    };
+  },
+  /** The outline panel (O2) at the right edge, following this map; folds are kept in the page's own memory, as Obsidian's local storage keeps them. */
+  outlineOpen(): void {
+    map.outlineClose();
+    const box = document.createElement('div');
+    box.id = 'smoke-outline';
+    box.style.cssText = 'position:fixed;right:0;top:0;width:280px;height:100%;z-index:99999;background:#fff';
+    document.body.append(box);
+    outlinePanel = new OutlinePanel(box, { get: (k) => outlineMemory.get(k) ?? null, set: (k, x) => { outlineMemory.set(k, x); } });
+    outlinePanel.setSource(view.screen.outline);
+  },
+  /** The panel follows no space (the Forma tab it followed is gone). */
+  outlineDetach(): void { outlinePanel?.setSource(null); },
+  outlineClose(): void { outlinePanel?.destroy(); outlinePanel = null; document.getElementById('smoke-outline')?.remove(); },
+  /** The rows drawn now: id, words (the row's text), level, whether it is the selected one, the twisty, the dot colour. */
+  outlineRows: (): { id: string; text: string; level: number; selected: boolean; twisty: string; dot: string; marks: string[] }[] => [...document.querySelectorAll<HTMLElement>('#smoke-outline .fn-orow')].map((r) => ({
+    id: r.dataset.id!, text: r.querySelector('.fn-olabel')!.textContent ?? '', level: Number(r.getAttribute('aria-level')), selected: r.classList.contains('fn-osel'),
+    twisty: r.querySelector('.fn-otw')!.textContent ?? '', dot: (r.querySelector('.fn-odot') as HTMLElement | null)?.style.background ?? '', marks: [...r.querySelectorAll('mark')].map((x) => x.textContent ?? ''),
+  })),
+  /** The centre of the outline's row [text] (or its twisty), the filter box, in screen pixels. */
+  outlinePoint(text: string, part: 'row' | 'twisty' | 'filter' = 'row'): { x: number; y: number } {
+    const row = [...document.querySelectorAll<HTMLElement>('#smoke-outline .fn-orow')].find((r) => r.querySelector('.fn-olabel')?.textContent === text);
+    const el = part === 'filter' ? document.querySelector<HTMLElement>('#smoke-outline .fn-outline-filter')! : part === 'twisty' ? row!.querySelector<HTMLElement>('.fn-otw')! : row!.querySelector<HTMLElement>('.fn-olabel')!;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  outlineFocusList(): void { document.querySelector<HTMLElement>('#smoke-outline .fn-outline-list')!.focus(); },
+  outlineNotice: (): string => document.querySelector('#smoke-outline .fn-outline-empty')?.textContent ?? '',
+  /** How many rows are in the page (only those in sight are drawn) and how tall the whole list is. */
+  outlineDrawn: (): { rows: number; height: number } => ({ rows: document.querySelectorAll('#smoke-outline .fn-orow').length, height: document.querySelector<HTMLElement>('#smoke-outline .fn-outline-spacer')!.offsetHeight }),
+  outlineScroll(top: number): void { document.querySelector<HTMLElement>('#smoke-outline .fn-outline-list')!.scrollTop = top; },
+  /** The minimap (mapview/minimap.ts): whether it is shown, where its picture and its box are on screen, and how many boxes it was drawn from (canvas pixels with colour). */
+  minimap(): { shown: boolean; picture: { x: number; y: number; w: number; h: number }; box: { x: number; y: number; w: number; h: number }; inked: boolean } | null {
+    const el = v.contentEl.querySelector<HTMLElement>('.fn-minimap');
+    if (!el) return null;
+    const r = el.getBoundingClientRect(), b = el.querySelector<HTMLElement>('.fn-minimap-view')!.getBoundingClientRect();
+    const c = el.querySelector('canvas')!;
+    const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let inked = false;
+    for (let i = 3; i < px.length; i += 4) if (px[i] > 0) { inked = true; break; }
+    return { shown: el.style.display !== 'none', picture: { x: r.left, y: r.top, w: r.width, h: r.height }, box: { x: b.left, y: b.top, w: b.width, h: b.height }, inked };
+  },
+  /** The command "Show / hide minimap". */
+  toggleMinimap(): void { (sc.toggleMinimap as () => void)(); },
+  /** The centre of a tab or a path step of the bar, in screen pixels. */
+  barPoint(words: string, kind: 'tab' | 'step' = 'tab'): { x: number; y: number } {
+    const b = [...v.contentEl.querySelectorAll(kind === 'tab' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  /** Brings Node [title] into view as a link or the capture notice's Open does. */
+  showTopic: (title: string): boolean => view.showTopic(idOf(title)),
   /** Writes the open file to the vault now (the notes a test put in with addNotes are not saved by themselves). */
   async saveNow(): Promise<void> {
     // Through the map's one save path (src/store/mapstore.ts): a file written behind its back reads as a newer version
@@ -1180,6 +1314,18 @@ const map = {
   },
   /** The words of every link in note [id]. */
   linkWords: (id: string): string[] => [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].map((x) => x.textContent ?? ''),
+  /** A link drawn in the title of Node [id] with words [text] (A3): its middle on screen, its address and the pointer over it; null when none is drawn. */
+  titleLink(id: string, text: string): { x: number; y: number; href: string; cursor: string } | null {
+    const t = [...document.querySelectorAll(`g[data-id="${id}"] text[data-href]`)].find((x) => x.textContent === text);
+    if (!t) return null;
+    const r = t.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, href: t.getAttribute('data-href') ?? '', cursor: getComputedStyle(t).cursor };
+  },
+  /** The typing bar's B, I and link buttons for a title in the text box (A3): which of them show. */
+  typingMarks: (): boolean[] => ['Bold', 'Italic', 'Add link'].map((l) => {
+    const b = v.contentEl.querySelector(`button[aria-label="${l}"][data-typing]`) as HTMLElement | null;
+    return !!b && shown(b) && shown(b.parentElement as HTMLElement) && shown(b.parentElement!.parentElement as HTMLElement);
+  }),
   /** Closes the file as Obsidian does when the tab shows another one. */
   async unload(): Promise<void> { await view.onUnloadFile(); },
   /**

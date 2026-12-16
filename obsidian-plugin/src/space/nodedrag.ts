@@ -7,7 +7,7 @@
 
 import { Box, centreFor } from '../layout';
 import { moveTopics, floatTopics } from '../edit';
-import { Drop, DRAG_COLOUR, dropTarget, subtreeIds } from '../drop';
+import { Drop, DRAG_COLOUR, dropTarget } from '../drop';
 import { topLevel } from '../selection';
 import { findTopic } from '../xmind';
 import type { ViewHost } from '../viewhost';
@@ -53,10 +53,16 @@ export class NodeDrag {
    */
   private drag: { id: string; ids: string[]; from: Point; to: Point; drop: Drop | null; into?: ObjectDrop | null; pictures?: boolean; /** Pictures let go on a Node: they go in as its children (F3). */ children?: boolean } | null = null;
 
+  /** The Nodes lifted, drawn faded with their branches while they are carried (space/render.ts draws them so). */
+  private lifted: string[] = [];
+
   constructor(private readonly view: NodeDragSurface) {}
 
   /** Are Nodes being dragged? */
   get active(): boolean { return this.drag !== null; }
+
+  /** The Nodes being carried: the drawing fades them and every Node under them, wherever they are. */
+  get fading(): readonly string[] { return this.lifted; }
 
   /** Can [id] be lifted at all? Not with no file open, and never the central Node: it stays put. */
   can(id: string): boolean {
@@ -81,16 +87,13 @@ export class NodeDrag {
     const alone = (x: string): boolean => this.view.objects.alone(x);
     const ids = alone(id) ? lifted.filter(alone) : lifted.filter((x) => !alone(x));
     if (ids.length === 0) return false; // only the root was selected
+    // Xmind: the originals fade to 30 % (the drawing does it, also for Nodes drawn later as the map scrolls), a 70 %
+    // preview follows the finger.
+    this.lifted = ids;
     this.view.render();
     const world = this.view.world();
     const from = this.view.viewport.toWorld(at);
     this.drag = { id, ids, from, to: from, drop: null };
-    // Xmind: the originals fade to 30 %, a 70 % preview follows the finger.
-    for (const top of ids) {
-      for (const x of subtreeIds(this.view.boxes(), top)) {
-        world.querySelectorAll(`[data-id="${x}"]`).forEach((n) => ((n as SVGElement).style.opacity = '0.3'));
-      }
-    }
     const overlay = activeDocument.createElementNS(SVG, 'g');
     overlay.classList.add('xmind-drag');
     overlay.style.pointerEvents = 'none';
@@ -192,6 +195,7 @@ export class NodeDrag {
     const host = this.view.host;
     const d = this.drag;
     this.drag = null;
+    this.lifted = [];
     this.view.objects.endDrop();
     this.view.render(); // clears the preview whatever happens
     // Undone (or deleted) while carried: nothing to drop.

@@ -12,24 +12,26 @@ const log: string[] = [];
 const target = (over: Partial<MapTarget> = {}): MapTarget => ({
   file: { path: 'a.forma', extension: 'forma' }, hasFile: true, canShowSprint: false,
   askSprint: (b) => log.push(`ask:${b}`), showSprint: () => log.push('show'), pasteSeparateNotes: () => { log.push('paste'); },
-  noteSizeReport: () => 'report', moveTo: () => log.push('move'), openTags: () => log.push('tags'), searchSpace: () => log.push('search'), recentre: () => log.push('recentre'), nameFileAfterRoot: () => log.push('name'), nameTab: () => log.push('nametab'), toggleTopBar: () => log.push('topbar'), ...over,
+  noteSizeReport: () => 'report', moveTo: () => log.push('move'), openTags: () => log.push('tags'), searchSpace: () => log.push('search'), recentre: () => log.push('recentre'), nameFileAfterRoot: () => log.push('name'), nameTab: () => log.push('nametab'), toggleTopBar: () => log.push('topbar'), toggleBranchTabs: () => log.push('tabs'), toggleMinimap: () => log.push('minimap'), ...over,
 });
 let active: MapTarget | null = null;
+let sidebar = true;
 const host: CommandHost = {
   activeMap: () => active,
   newMap: async () => { log.push('new'); }, convertMap: async (p) => { log.push(`convert:${p}`); },
   dumpClipboard: async () => { log.push('dump'); }, copyText: async (t) => { log.push(`copy:${t}`); },
   notify: (m) => log.push(`note:${m}`), quickCapture: () => log.push('capture'), openDaywheel: async () => { log.push('wheel'); }, rebuildSearchCopies: () => log.push('rebuild'),
+  canOpenOutline: () => sidebar, openOutline: async () => { log.push('outline'); },
 };
 const cmds = formaCommands(host);
 const by = (id: string) => cmds.find((c) => c.id === id)!;
 
 // ids are unique and kept (users bind hotkeys to them)
-assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'quick-capture', 'open-day-planner', 'rebuild-search-copies']);
+assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-minimap', 'quick-capture', 'open-day-planner', 'rebuild-search-copies', 'open-outline']);
 assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'save-clipboard-formats', 'quick-capture', 'open-day-planner', 'rebuild-search-copies']);
 
 // no map in focus: every map command is off
-for (const id of ['convert-to-forma', 'new-sprint', 'show-sprint', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'name-file-after-root', 'name-tab', 'toggle-top-bar']) assert.equal(by(id).available!(), false, id);
+for (const id of ['convert-to-forma', 'new-sprint', 'show-sprint', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-minimap']) assert.equal(by(id).available!(), false, id);
 
 // convert applies to .xmind only
 active = target();
@@ -73,9 +75,18 @@ assert.equal(by('show-sprint').available!(), false);
 active = target({ canShowSprint: true });
 assert.equal(by('show-sprint').available!(), true);
 
+// The outline: from anywhere, but only where there is a sidebar (not on a phone)
+assert.equal(by('open-outline').name, 'Open Forma outline');
+assert.equal(by('open-outline').available!(), true);
+by('open-outline').run();
+assert.deepEqual(log.splice(0), ['outline']);
+sidebar = false;
+assert.equal(by('open-outline').available!(), false);
+sidebar = true;
+
 // the rest
-by('move-to').run(); by('tags').run(); by('search-space').run(); by('recentre').run(); by('toggle-top-bar').run(); by('paste-separate-notes').run(); by('new-mind-map').run(); by('quick-capture').run(); by('open-day-planner').run(); by('rebuild-search-copies').run();
-assert.deepEqual(log.splice(0), ['move', 'tags', 'search', 'recentre', 'topbar', 'paste', 'new', 'capture', 'wheel', 'rebuild']);
+by('move-to').run(); by('tags').run(); by('search-space').run(); by('recentre').run(); by('toggle-top-bar').run(); by('toggle-branch-tabs').run(); by('toggle-minimap').run(); by('paste-separate-notes').run(); by('new-mind-map').run(); by('quick-capture').run(); by('open-day-planner').run(); by('rebuild-search-copies').run();
+assert.deepEqual(log.splice(0), ['move', 'tags', 'search', 'recentre', 'topbar', 'tabs', 'minimap', 'paste', 'new', 'capture', 'wheel', 'rebuild']);
 by('debug-note-sizes').run();
 await Promise.resolve(); await Promise.resolve();
 assert.deepEqual(log.splice(0), ['copy:report', 'note:Forma: note size report copied. Paste it into the chat.']);

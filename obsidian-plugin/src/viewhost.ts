@@ -36,8 +36,18 @@ export type Command =
   | { do: 'undo' | 'redo' | 'add-child' | 'add-sibling' | 'copy-outline' | 'paste-separate' }
   /** Copy a link to the selected note or node (src/note/linkcopy.ts), and go back to where the map was before a link was followed. */
   | { do: 'copy-link' | 'link-back' }
+  /** Add link… on the selected Node: its title opens for typing with the link box (A3, design node-title-editing.md). */
+  | { do: 'add-link' }
+  /** The phone's typing bar, for a title in the text box: B or I around the picked words, or 🔗 the link box (A3). */
+  | { do: 'title-mark'; mark: 'bold' | 'italic' }
+  | { do: 'title-link' }
   /** Open the search box (the button at the top right; Ctrl+F does the same). */
   | { do: 'search' }
+  /** Show only the branch of Node [id] (null: all branches again), as the tabs at the top do (space/focus.ts). */
+  | { do: 'focus-branch'; id: string | null }
+  /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */
+  | { do: 'fold-level'; id: string; level: 1 | 2 | 3 }
+  | { do: 'unfold-all'; id: string }
   /** Go to the central Node and its first branches and fit them to the view (the button beside Search, the right-click menu, the command). */
   | { do: 'recentre' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
@@ -546,13 +556,16 @@ export class ViewHost implements StoreView {
    * Gives Node [id] its new [title], with the tags and priority picked while it was typed ("@waiting", "!1") when it takes
    * them: one undo step.
    */
-  setTitle(id: string, title: string, picked?: Picked): void {
+  setTitle(id: string, title: string, picked?: Picked, place?: (t: RawTopic) => void): void {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const t = findTopic(root, id);
       if (!t) return null;
       t.title = title;
       applyPicked(root, t, picked);
+      // [place]: a floating Node typed in keeps its top-left corner (space/editing.ts), worked out from the Node as it is
+      // now (new title and tags), in the same undo step.
+      place?.(t);
       return id;
     });
   }

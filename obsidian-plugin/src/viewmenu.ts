@@ -24,6 +24,8 @@ export const DELETE: MenuEntry = { title: 'Delete', icon: 'trash-2', cmd: { do: 
 /** Copy picture: the picture [target] (the file, as its embed line names it) alone on the clipboard, for a picture inside a Node or a note box. */
 export const copyPictureItem = (target: string): MenuEntry => ({ title: 'Copy picture', icon: 'image', cmd: { do: 'copy-picture', target } });
 export const COPY_LINK: MenuEntry = { title: 'Copy link', icon: 'link', cmd: { do: 'copy-link' } };
+/** Opens the selected Node's title for typing with the link box (A3, design node-title-editing.md). */
+export const ADD_LINK: MenuEntry = { title: 'Add link…', icon: 'link', cmd: { do: 'add-link' } };
 /** Copy link to line, for block [index] of note [id]; null when the note has no such line or it cannot be linked (a blank line, a table). */
 export function copyLineLinkItem(root: RawTopic, id: string, index: number): MenuEntry | null {
   const t = findTopic(root, id);
@@ -114,6 +116,14 @@ const tableTitle = (t: RawTopic): boolean => {
 };
 
 /**
+ * Add link… for Node [t] (drawn as [box] when known): a Node or the central Node whose title is words. Not a note box (it
+ * has Ctrl+K and 🔗 while typed in), a board that is open, a Sprint box, a picture Node, or a title that is a table.
+ */
+export function takesLink(root: RawTopic, t: RawTopic | null, box?: { panel?: boolean }): t is RawTopic {
+  return !!t && !box?.panel && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+}
+
+/**
  * Can [t] take tags? Any Node, card or note box (the central Node too). Not a Sprint box, a free picture or file, or what has
  * no place to draw the chips: a board that is open, a picture Node and a Node whose title is a table. A tag a person
  * cannot see could not be found again to take away.
@@ -155,8 +165,8 @@ export function priorityMenu(root: RawTopic, ids: string[]): MenuEntry | null {
   };
 }
 
-/** The smart paste actions for topic [id] (src/note/), then Copy as outline: in both topic menus. */
-export function noteItems(root: RawTopic, id: string): MenuEntry[] {
+/** The smart paste actions for topic [id] (src/note/), then Copy as outline, [link]: Add link…, then Copy link: in both topic menus. */
+export function noteItems(root: RawTopic, id: string, link = false): MenuEntry[] {
   const t = findTopic(root, id);
   // A note box that is only one picture can give the picture back as a free picture (F2).
   const free: MenuEntry[] = t && isNoteAt(root, id) && canTakeOut(t)
@@ -165,6 +175,7 @@ export function noteItems(root: RawTopic, id: string): MenuEntry[] {
     ...free,
     ...noteActions(root, id).map((a): MenuEntry => ({ title: a.title, icon: a.icon, cmd: { do: 'note', key: a.key, id } })),
     COPY_OUTLINE,
+    ...(link ? [ADD_LINK] : []),
     COPY_LINK,
   ];
 }

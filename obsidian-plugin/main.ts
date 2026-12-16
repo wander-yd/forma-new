@@ -1,10 +1,10 @@
 // Trial plugin: opens .xmind files in Obsidian (see src/view.ts), plus the Day Planner (src/planner/).
 
-import { normalizePath, Notice, Plugin, TFile, TFolder } from 'obsidian';
+import { normalizePath, Notice, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from 'obsidian';
 import { MAP_EXTENSIONS, convertToForma, newForma } from './src/forma';
 import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
-import { VIEW_TYPE, XmindView } from './src/view';
+import { OUTLINE_VIEW, OutlineView, VIEW_TYPE, XmindView } from './src/view';
 import { MapStores } from './src/store/registry';
 import { DeviceVersions } from './src/obsidian/versions';
 import { viewsOf } from './src/core/leaves';
@@ -150,6 +150,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
 
   async onload(): Promise<void> {
     this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores));
+    this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.stores.rename(old, file.path);
@@ -174,6 +175,17 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       if (!existing) await leaf.setViewState({ type: PLANNER_VIEW, active: true });
       await this.app.workspace.revealLeaf(leaf);
     };
+    // The Forma outline lives in the right sidebar (a phone has no sidebar to put it in).
+    const openOutline = async (): Promise<void> => {
+      const ws = this.app.workspace;
+      let leaf: WorkspaceLeaf | null = ws.getLeavesOfType(OUTLINE_VIEW)[0] ?? null;
+      if (!leaf) {
+        leaf = ws.getRightLeaf(false);
+        if (!leaf) { new Notice('Forma: there is no right sidebar to put the outline in.'); return; }
+        await leaf.setViewState({ type: OUTLINE_VIEW, active: true });
+      }
+      await ws.revealLeaf(leaf);
+    };
     // The commands are one list (src/commands.ts); this only registers them.
     registerCommands((c) => this.addCommand(c), formaCommands({
       activeMap: () => this.app.workspace.getActiveViewOfType(XmindView),
@@ -185,6 +197,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       quickCapture: () => capture(),
       openDaywheel,
       rebuildSearchCopies: () => this.rebuildSearchCopies(),
+      canOpenOutline: () => !Platform.isPhone,
+      openOutline,
     }));
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (file instanceof TFolder) menu.addItem((item) => item.setTitle(NEW_SPACE_LABEL).setIcon('git-fork').onClick(() => void this.newMindMap(file)));

@@ -128,17 +128,6 @@ const PAGE_CSS = `
 .fn-page-fmt .fn-fmt { font-weight: 600; border-radius: 6px; }
 .fn-page-fmt .fn-fmt[data-format="italic"] { font-style: italic; }
 .fn-page-fmt .fn-fmt.fn-on { background: var(--forma-interactive-accent); color: var(--forma-text-on-accent); }
-.fn-page .fn-linkbox.fn-lb-full { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; width: auto; max-width: none; padding: 4px 14px 12px; border: none; border-radius: 0; font-size: 16px; }
-.fn-lb-full .fn-lb-title { flex: none; display: flex; align-items: center; min-height: 44px; font-size: 18px; font-weight: 600; }
-.fn-lb-full .fn-lb-row { flex: none; margin-bottom: 8px; }
-.fn-lb-full .fn-lb-name { flex-basis: 110px; font-size: 14px; }
-.fn-lb-full input { min-height: 44px; font-size: 16px; }
-.fn-lb-full .fn-lb-list { flex: 1; min-height: 0; max-height: none; margin: 4px 0 8px; }
-.fn-lb-full .fn-lb-hit { min-height: 52px; padding: 6px 12px; }
-.fn-lb-full .fn-lb-label { font-size: 16px; }
-.fn-lb-full .fn-lb-detail { font-size: 12px; }
-.fn-lb-full .fn-lb-buttons { flex: none; gap: 10px; }
-.fn-lb-full .fn-lb-buttons button { min-width: 96px; min-height: 44px; font-size: 16px; }
 .fn-page .fn-editor .fn-resize-right { display: none; }
 .fn-page .fn-editor .fn-resize-corner { width: 16px; height: 16px; margin: -3px 0 0 -3px; border-radius: 8px; touch-action: none; }
 .fn-page .fn-editor .fn-resize-corner::before { inset: -14px; }

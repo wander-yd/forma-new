@@ -17,6 +17,8 @@
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
 | 换语言或框架、Rust + GPUI、AI 改写库、个人代码库 | 2026-12-16 | GPUI（Zed）、GPUI Kit、gpui-mobile、Zed、Discord、tldraw、simple-mind-map、MiniJinja 的 Go 版、RepoMod-Bench | 不换语言：实测慢在“改一下就全部重画”，不在 TypeScript；GPUI 官方没有手机，也没有富文本编辑器和画布组件；AI 改写只适合有测试的纯计算库 | [language-and-gpui.md](language-and-gpui.md) |
+| 缩得很小时的画法（细节层次）、量标题的速度 | 2026-12-16 | Obsidian Canvas（论坛）、tldraw（文档）；XMind 没查到可靠资料 | Obsidian Canvas 缩小到一定程度就不显示卡片内容，有阈值设置；tldraw 按缩放减少细节（去阴影、虚线变实线）；Forma 的大图慢在每次重量全部标题 | [../design/big-map-open.md](../design/big-map-open.md) |
+| 大图只画屏幕上的部分（剔除） | 2026-12-16 | tldraw（文档）、Obsidian Canvas（已有记录） | tldraw 只画和屏幕重叠的形状，选中的和正在编辑的永远画，屏幕移动时一点一点更新；在屏幕边上反复建拆元素会卡，所以要留余量 | [../design/draw-visible.md](../design/draw-visible.md) |
 | Node 标题打字时能做什么（对照笔记框） | 2026-12-16 | XMind、OneNote | XMind 2023 起一个 topic 里的部分文字可以有不同样式，Ctrl+K 加链接；OneNote 所有文字同一个编辑器 | [../design/node-title-editing.md](../design/node-title-editing.md) |
 | 很高的分支：大纲、只看一个分支、分栏、小地图 | 2026-12-16 | XMind、MindNode、MindManager、Ayoa、MindMup、Miro、Workflowy、Logseq、OneNote、Obsidian Canvas | 大家靠“只看一部分 + 同步大纲 + 跳转”，不靠把图摊开；只有 XMind（一个分支换结构）和 Workflowy（Board）真的改排法 | [../design/outline-view.md](../design/outline-view.md) |
 | 网页版能做什么：打开本机文件夹、允许能不能一直有效、文件变了的通知、Android 上写入是否完整 | 2026-12-16 | Chrome（电脑和 Android）、Safari、Android 文件夹选择器 | Android 的 Chrome 能开文件夹但写入不保证完整，没有变化通知；装成 App 后允许一直有效（电脑上确认，Android 待测）；iPhone 不行 | [../design/web-shell.md](../design/web-shell.md) |
@@ -54,7 +56,7 @@
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
 | Notebook Navigator | 许可证、大小、缓存、启动代价 | [architecture-routes.md](architecture-routes.md) |
 | Chrome（电脑和 Android）、Android 文件夹选择器 | 网页打开本机文件夹、允许、变化通知、写入是否完整、哪些文件夹选不到 | [../design/web-shell.md](../design/web-shell.md) |
-| tldraw | 代码分层、裁剪、工具栏、只画看得见的形状 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar、[language-and-gpui.md](language-and-gpui.md) |
+| tldraw | 代码分层、裁剪、工具栏、只画看得见的形状 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar、[language-and-gpui.md](language-and-gpui.md)、[../design/draw-visible.md](../design/draw-visible.md) |
 | GPUI、GPUI Kit（Rust 界面框架和组件库） | 平台（电脑、网页、手机）、组件清单、稳定性、公布的速度数字 | [language-and-gpui.md](language-and-gpui.md) |
 | Zed、Discord | 谁在用 GPUI、手机怎么办、启动和内存的数字 | [language-and-gpui.md](language-and-gpui.md) |
 | Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用、长页面的折叠和路径 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links、outline-view |
