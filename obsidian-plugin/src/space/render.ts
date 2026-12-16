@@ -126,6 +126,8 @@ interface Kept {
   /** What is on the page now, by id: the lines (by their child's id) and the groups. */
   lines: Map<string, SVGPathElement>;
   groups: Map<string, SVGGElement>;
+  /** A move while a pointer was down left far things on the page: they go when it is let go (refill(true)). */
+  untrimmed?: boolean;
 }
 
 export class MapRender {
@@ -246,19 +248,22 @@ export class MapRender {
   /**
    * The view moved (a pan, a zoom, a jump): when the screen comes near the edge of what is drawn, the boxes and lines that
    * come into range are drawn from the last layout (no new layout), each in its place among the others, and those more
-   * than a screen away are taken off, unless a finger or button is down. Nothing to do while the screen is well inside.
+   * than a screen away are taken off, unless a finger or button is down. Nothing to do while the screen is well inside,
+   * unless [trim]: the last finger or button was let go, and what a held move had to leave on the page goes now.
    */
-  refill(): void {
+  refill(trim = false): void {
     const k = this.kept, s = this.s;
     const size = s.viewSize();
     if (!k || !size) return;
     const view = s.viewport.visible(size);
-    if (k.range && !needsRefill(view, k.range)) return;
+    if (k.range && !needsRefill(view, k.range) && !(trim && k.untrimmed)) return;
     const range = drawRange(view);
     const focused = s.focused();
     const always = focused ? new Set([...k.always, focused]) : k.always;
     const drawn = { boxes: new Set(k.groups.keys()), lines: new Set(k.lines.keys()) };
-    const off = stale(this.boxes, drawn, view, always, s.held(), FOLD_DISTANCE);
+    const held = s.held();
+    const off = stale(this.boxes, drawn, view, always, held, FOLD_DISTANCE);
+    k.untrimmed = held;
     for (const id of off.lines) { k.lines.get(id)?.remove(); k.lines.delete(id); }
     for (const id of off.boxes) { k.groups.get(id)?.remove(); k.groups.delete(id); }
     const add = additions(plan(this.boxes, range, always, FOLD_DISTANCE), drawn);

@@ -608,8 +608,23 @@ export class MapScreen {
     this.listen(el, 'pointerdown', (e) => this.titlePictures.pressAnywhere(e), { capture: true });
     // Which pointers are down anywhere on the map, its objects' handles too: while one is, a move of the view takes
     // nothing off the page (space/render.ts refill). Let go anywhere in the window.
+    // When the last one is let go, what a held move left far away is taken off. A pointer whose release never comes here
+    // (the window lost the focus, the app went to the background) is forgotten then, or nothing would ever be taken off.
     this.listen(el, 'pointerdown', (e) => { this.down.add(e.pointerId); }, { capture: true });
-    for (const type of ['pointerup', 'pointercancel'] as const) this.listen(this.contentEl.ownerDocument, type, (e) => { this.down.delete(e.pointerId); }, { capture: true });
+    const release = (id: number | null): void => {
+      if (id === null) this.down.clear();
+      else this.down.delete(id);
+      if (this.down.size === 0) this.drawing.refill(true);
+    };
+    const page = this.contentEl.ownerDocument;
+    for (const type of ['pointerup', 'pointercancel'] as const) this.listen(page, type, (e) => release(e.pointerId), { capture: true });
+    this.listen(page, 'visibilitychange', () => { if (page.visibilityState === 'hidden') release(null); });
+    const win = page.defaultView;
+    if (win) {
+      const blur = (): void => release(null);
+      win.addEventListener('blur', blur);
+      this.register(() => win.removeEventListener('blur', blur));
+    }
     this.listen(el, 'pointerdown', (e) => this.gestures.down(e));
     this.listen(el, 'pointermove', (e) => this.gestures.move(e));
     this.listen(el, 'pointerup', (e) => this.gestures.up(e));

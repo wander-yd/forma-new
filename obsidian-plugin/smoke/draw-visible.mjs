@@ -46,6 +46,9 @@ export async function drawVisibleChecks({ part, open, ok, same }) {
     }
     const v1 = await m(() => map.viewport());
     ok(Math.abs(v1.ty - v0.ty) > 1000, `${who}: the map moved (${v0.ty} to ${v1.ty})`);
+    // Each pan was held down, so nothing went during it: letting go takes off what is now far away.
+    const c1 = await m(() => map.drawnCount());
+    ok(c1.drawn < 300, `${who}: after the pans, ${c1.drawn} boxes have an element (fewer than 300)`);
     // Zoomed out far, then in again.
     await m(() => { const v = map.viewport(); map.look(-v.tx / v.scale, -v.ty / v.scale, 0.25); });
     await noBlank(m, `${who}, zoomed out to 25 %`);

@@ -636,6 +636,26 @@ const drawn = (s: Stand): { boxes: string[]; lines: string[] } => ({
   s.render.refill();
   assert.ok(!s.world.children.includes(r0), 'then taken off');
 }
+// What a held move left far away goes as soon as the pointer is let go (refill(true)), not only at the next edge.
+{
+  let held = true;
+  const s = big(undefined, { held: () => held });
+  s.render.draw();
+  const root = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'root')!;
+  s.viewport.jumpTo({ tx: -4600, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(s.world.children.includes(root), 'held: kept');
+  s.render.refill(true);
+  assert.ok(s.world.children.includes(root), 'still held: a trim does nothing');
+  held = false;
+  s.render.refill();
+  assert.ok(s.world.children.includes(root), 'let go, but no move: a plain refill waits for the edge');
+  s.render.refill(true);
+  assert.ok(!s.world.children.includes(root), 'the trim on letting go takes it off');
+  const kids = [...s.world.children];
+  s.render.refill(true);
+  assert.deepEqual(s.world.children, kids, 'a second trim has nothing to do');
+}
 
 // The Nodes being dragged stay faded when they come into view as the map scrolls (the edge of the view while dragging).
 {
