@@ -60,7 +60,7 @@ import { TAB_NAME_MAX, branchInView, branchLabel, cleanTabName } from './space/t
 import { askTabName } from './ui/nametab';
 import { centreRect } from './space/centre';
 import { randomId } from './core/ids';
-import { Links, linkUnder } from './space/links';
+import { Links, linkUnder, ownerUnder } from './space/links';
 import { Measuring } from './space/measure';
 import { BRANCH_COLOURS, MapRender, SVG_NS } from './space/render';
 import { CornerPins } from './space/pins';
@@ -512,6 +512,7 @@ export class MapScreen {
       inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || this.titlePictures.ownsPress(t) || backlinkBadgeUnder(t) !== null,
       object: (t) => this.objects.tapAt(t),
       link: linkUnder,
+      owner: ownerUnder,
       play: playUnder,
     },
     menuBusy: () => this.menuOpen || Date.now() - this.menuHiddenAt < 400,
@@ -810,6 +811,7 @@ export class MapScreen {
       get pressing() { return view.gestures.pressing; },
       get canLinkBack() { return view.links.canGoBack; },
       get pageOpen() { return view.notePage.isOpen; },
+      get titleTextBox() { return view.editing.titleBox !== null; },
       isSprintBox: (id) => view.sprintBoxes.has(id),
       isCropping: (id) => view.freeFiles.isCropping(id),
       get canShowSprint() { return view.canShowSprint; },
@@ -998,6 +1000,13 @@ export class MapScreen {
       case 'board-open': this.showTopic(c.id); break;
       case 'show-note': this.openNotePage(c.id); break;
       case 'link-back': this.links.goBack(); break;
+      case 'add-link': {
+        const box = this.host.selectedIds.length === 1 ? this.boxes.find((b) => b.id === this.host.selected) : undefined;
+        if (box) this.editing.addLink(box);
+        break;
+      }
+      case 'title-mark': this.editing.markTitle(c.mark); break;
+      case 'title-link': this.editing.linkTitle(); break;
       case 'search': this.searchSpace(); break;
       case 'recentre': this.recentre(); break;
       case 'backlinks': this.showBacklinks(c.id); break;

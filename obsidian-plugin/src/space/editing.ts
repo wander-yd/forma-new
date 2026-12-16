@@ -29,6 +29,11 @@ import { tagRows } from '../tagpick';
 import { type Picked, takesPriority, takesTags } from '../viewmenu';
 import type { Priority } from '../board/priority';
 import { TitleTokens } from './titletokens';
+import { openLinkDialog } from '../note/linkdialog';
+import { ensureNoteStyles } from '../note/css';
+import { wikiOf } from '../note/wikilink';
+import { holdsPicture, linkOfPicked, linkablePicked, linkedText, pickWholeForLink, toggleMark } from '../note/titlemarks';
+import { titleLinkSelection } from '../note/pm/commands';
 import type { RevealReason, Viewport } from './viewport';
 
 /** The Node or note being typed in and its text so far: the map is laid out with it, live (Xmind's editing preview). */
@@ -133,6 +138,8 @@ export class Editing {
   private pageNote: string | null = null;
   /** A picture of the open note picked up with the mouse (F2): where it is in the note, and its line. */
   private pictureDragged: { pos: number; line: string } | null = null;
+  /** The link box of the title in the text box (A3), while it is open. */
+  private titleLinkBox: HTMLElement | null = null;
 
   constructor(private readonly view: EditingSurface) {}
 
@@ -142,6 +149,11 @@ export class Editing {
   get preview(): Readonly<EditPreview> | null { return this.editingPreview; }
   /** The open editor's element (a text box, or the note editor's), null when none is open on the map. */
   get input(): HTMLElement | null { return this.editingInput; }
+  /** The title being typed in the text box (a phone, a picture Node), null when none is (or the note editor is open). */
+  get titleBox(): HTMLTextAreaElement | null {
+    const input = this.editingInput;
+    return input && isTextBox(input) && !this.richEditor ? input : null;
+  }
   /** The open note editor: the map's own, or the one of a board's card. */
   get editor(): OpenEditor | null { return this.richEditor; }
 
@@ -259,6 +271,121 @@ export class Editing {
   }
 
   // ------------------------------------------------------------ starting and ending an edit
+
+  // ------------------------------------------------------------ links and marks in a title (A3)
+
+  /**
+   * Add link… on Node [box]: its title opens for typing with the link box. A title of one line is picked whole, so its
+   * words become the link; in any other the link goes in at the end. Desktop: the note editor's own box (Ctrl+K); a
+   * phone (and a picture Node): the same box over the text box.
+   */
+  addLink(box: Box): void {
+    this.start(box);
+    if (this.editingPreview?.id !== box.id) return;
+    const ed = this.richEditor;
+    if (ed?.titleMode) {
+      titleLinkSelection(ed.view.state, (tr) => ed.view.dispatch(tr));
+      ed.openLinkBox();
+      return;
+    }
+    const input = this.titleBox;
+    if (!input) return;
+    const v = input.value;
+    // As titleLinkSelection: only a line of words is picked whole (a picture written in it would become the link's words).
+    if (pickWholeForLink(v)) input.setSelectionRange(0, v.length);
+    else input.setSelectionRange(v.length, v.length);
+    this.linkTitle();
+  }
+
+  /** The typing bar's B or I for the title in the text box: ** or * around the picked words, or off them when they have it. */
+  markTitle(mark: 'bold' | 'italic'): void {
+    const input = this.titleBox;
+    if (!input) return;
+    const e = toggleMark(input.value, input.selectionStart, input.selectionEnd, mark);
+    this.replaceInTitle(input, e.from, e.to, e.insert);
+    input.setSelectionRange(e.selFrom, e.selTo);
+  }
+
+  /**
+   * The typing bar's 🔗 for the title in the text box: the link box (the note editor's, linkdialog.ts; it fills the screen
+   * on a phone) with the picked words; OK writes them as a link at their place. The title stays open.
+   */
+  linkTitle(): void {
+    const input = this.titleBox;
+    if (!input || this.titleLinkBox) return;
+    // Spaces at the edges of the picked words stay outside the link.
+    const raw = input.value.slice(input.selectionStart, input.selectionEnd);
+    let from = input.selectionStart + (raw.length - raw.trimStart().length);
+    const to = Math.max(from, input.selectionEnd - (raw.length - raw.trimEnd().length));
+    // A picture among the picked words is never made a link's words, nor are words that cut through signs (half of
+    // **milk**): the link goes in after them instead.
+    if (holdsPicture(input.value.slice(from, to)) || !linkablePicked(input.value, from, to)) from = to;
+    const picked = input.value.slice(from, to);
+    const now = linkOfPicked(picked);
+    const links = this.view.links, parent = this.view.container;
+    const wiki = wikiOf(now.href);
+    const r = input.getBoundingClientRect(), pr = parent.getBoundingClientRect();
+    ensureNoteStyles(input.ownerDocument); // the box's look (also on a map with no note drawn yet)
+    const dialog = openLinkDialog({
+      doc: input.ownerDocument, parent,
+      at: { left: r.left - pr.left, top: r.bottom - pr.top + 4 },
+      full: this.view.mobile(),
+      text: now.text,
+      href: now.href,
+      label: wiki === null ? null : links.label(wiki),
+      search: (q) => links.search(q),
+      done: (made) => {
+        if (made?.claim) links.claim?.(made.claim);
+        this.closeTitleLink();
+        if (this.editingInput !== input) return;
+        input.focus({ preventScroll: true });
+        if (!made) { input.setSelectionRange(from, to); return; }
+        const text = linkedText(picked, made.text, made.href);
+        this.replaceInTitle(input, from, to, text);
+        input.setSelectionRange(from + text.length, from + text.length);
+      },
+      left: (to) => {
+        if (this.titleLinkBox !== dialog.box) return; // closed already
+        this.closeTitleLink();
+        // The focus went somewhere else than the title: the title ends, as a blur of the text box ends it.
+        if (to !== input && this.editingInput === input) this.view.host.finishEditing?.(true);
+      },
+    });
+    this.titleLinkBox = dialog.box;
+    dialog.focus();
+    // A link to a place of another file shows its name once that file has been read.
+    if (wiki !== null && links.ready) {
+      void links.ready(wiki).then(() => {
+        const name = links.label(wiki);
+        if (name && this.titleLinkBox === dialog.box) dialog.setLabel(name);
+      });
+    }
+  }
+
+  /** Is the link box of the title in the text box open? */
+  get titleLinkOpen(): boolean { return this.titleLinkBox !== null; }
+
+  private closeTitleLink(): void {
+    const box = this.titleLinkBox;
+    this.titleLinkBox = null;
+    box?.remove();
+  }
+
+  /**
+   * Puts [text] in place of [from, to) of the title's text box as typing does, so the text box's own undo (Ctrl+Z) can
+   * take it back; where the page cannot, the text is set and the change is told as typing would tell it.
+   */
+  private replaceInTitle(input: HTMLTextAreaElement, from: number, to: number, text: string): void {
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(from, to);
+    const doc = input.ownerDocument;
+    // (insertText is the only way to change a text box that its own undo keeps.)
+    const before = input.value;
+    const typed = typeof doc.execCommand === 'function' && text !== '' && doc.execCommand('insertText', false, text);
+    if (typed && input.value !== before) return; // (whatever listened to the typing may have changed it further)
+    input.setRangeText(text, from, to, 'end');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 
   /** Typing bar: keep the title being typed, then [add] the next topic (it opens in the same text box). */
   handOver(add: () => void): void {
@@ -516,6 +643,7 @@ export class Editing {
       done = true;
       this.view.cancelReveal();
       listeners.abort();
+      this.closeTitleLink();
       if (host.finishEditing === finish) host.finishEditing = null; // a card editor may own it by now
       this.editingInput = null;
       this.editorNewline = null;
@@ -559,7 +687,12 @@ export class Editing {
         this.hardwareKeyboard = true; // see the Enter rule above
       }
     }, { signal: listeners.signal });
-    input.addEventListener('blur', () => finish(true), { signal: listeners.signal });
+    input.addEventListener('blur', (e) => {
+      // Into the title's own link box (A3): the title stays open.
+      const to = e.relatedTarget as globalThis.Node | null;
+      if (this.titleLinkBox && to && this.titleLinkBox.contains(to)) return;
+      finish(true);
+    }, { signal: listeners.signal });
     host.finishEditing = finish;
     this.editingInput = input;
     this.editorNewline = insertNewline;

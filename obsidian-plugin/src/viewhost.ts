@@ -36,6 +36,11 @@ export type Command =
   | { do: 'undo' | 'redo' | 'add-child' | 'add-sibling' | 'copy-outline' | 'paste-separate' }
   /** Copy a link to the selected note or node (src/note/linkcopy.ts), and go back to where the map was before a link was followed. */
   | { do: 'copy-link' | 'link-back' }
+  /** Add link… on the selected Node: its title opens for typing with the link box (A3, design node-title-editing.md). */
+  | { do: 'add-link' }
+  /** The phone's typing bar, for a title in the text box: B or I around the picked words, or 🔗 the link box (A3). */
+  | { do: 'title-mark'; mark: 'bold' | 'italic' }
+  | { do: 'title-link' }
   /** Open the search box (the button at the top right; Ctrl+F does the same). */
   | { do: 'search' }
   /** Show only the branch of Node [id] (null: all branches again), as the tabs at the top do (space/focus.ts). */
