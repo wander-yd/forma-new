@@ -15,6 +15,8 @@ export interface MapTarget {
   showSprint(): void;
   pasteSeparateNotes(): Promise<void> | void;
   noteSizeReport(): string;
+  /** The speed report (src/core/speedlog.ts): counts, timings of the last open, edits and saves, as text. */
+  speedReport(): string;
   moveTo(): void;
   openTags(): void;
   searchSpace(): void;
@@ -96,6 +98,17 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
         if (!v) return;
         void host.copyText(v.noteSizeReport()).then(
           () => host.notify('Forma: note size report copied. Paste it into the chat.'),
+          (e: Error) => host.notify(`Forma: could not copy the report: ${e.message}`));
+      },
+    },
+    {
+      id: 'debug-speed', name: 'Debug: copy speed report',
+      available: onMap,
+      run: () => {
+        const v = map();
+        if (!v) return;
+        void host.copyText(v.speedReport()).then(
+          () => host.notify('Forma: speed report copied. Paste it into the chat.'),
           (e: Error) => host.notify(`Forma: could not copy the report: ${e.message}`));
       },
     },

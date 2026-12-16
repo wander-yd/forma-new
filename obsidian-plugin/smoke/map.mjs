@@ -2336,11 +2336,17 @@ const BIG = {
   desktop: { open: 700, redraw: 700, near: 100, move: 8 },
   phone: { open: 3000, redraw: 3000, near: 400, move: 40 },
 };
+// The mixed map (docs/design/speed-review.md, Q0) is like a real one: Chinese and English titles, a note on every tenth Node, 50 note boxes. `edit` is one whole change,
+// as a person makes it (redraw and the compression of the save included), not only the redraw. The red lines are about 5x what a core here measured (desktop open 330, redraw 216, near 41, edit 53 ms; phone 1,600 / 1,040 / 200 / 245).
+const MIXED = {
+  desktop: { open: 1600, redraw: 1100, near: 250, edit: 300, move: 8 },
+  phone: { open: 8000, redraw: 5000, near: 1000, edit: 1200, move: 40 },
+};
 const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const { page, m } = await open(mobile);
   const cdp = await page.context().newCDPSession(page);
-  const n = await m(([s, t]) => map.seedBig(s, t), [shape, titles]);
-  const lim = BIG[mobile ? 'phone' : 'desktop'];
+  const n = shape === 'mixed' ? await m(() => map.seedMixed()) : await m(([s, t]) => map.seedBig(s, t), [shape, titles]);
+  const lim = (shape === 'mixed' ? MIXED : BIG)[mobile ? 'phone' : 'desktop'];
   const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, ${what} (${n} Nodes)`;
   if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const openMs = await m(() => map.timeOpen());
@@ -2362,6 +2368,13 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const near = nears[1];
   const widthReads = reads;
   const count = await m(() => map.drawnCount());
+  // One whole change at 100 %: the middle of three (mixed map only; the others time the redraw).
+  let editMs = 0;
+  if (shape === 'mixed') {
+    const edits = [];
+    for (const k of [4, 5, 6]) { edits.push(await m(([x]) => map.timeEdit('root', `whole${x}`), [k])); await m(() => map.frames()); }
+    editMs = edits.sort((a, b) => a - b)[1];
+  }
   await m(() => map.startTiming());
   await m(() => map.look(0, 0, 1));
   for (let i = 0; i < 20; i++) await m(([k]) => map.look(k * 30, k * 20, 1), [i]);
@@ -2376,10 +2389,24 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
   ok(count.drawn < 300, `${who}: at 100 % ${count.drawn} of ${count.boxes} boxes have an element (fewer than 300)`);
   ok(widthReads < 20, `${who}: a redraw after one edit reads ${widthReads} text widths (limit 20: only the Node that changed is measured again, V4a)`);
   ok(pan.move.length > 0 && move < lim.move, `${who}: a pan step takes ${move.toFixed(2)} ms (limit ${lim.move})`);
+  if (shape === 'mixed') {
+    console.log(`  whole change at 100 %: ${editMs.toFixed(0)} ms`);
+    ok(editMs > 0 && editMs < lim.edit, `${who}: one whole change takes ${editMs.toFixed(0)} ms (limit ${lim.edit})`);
+    // The speed report command: sizes, and the steps just timed (docs/design/speed-review.md, Q0).
+    await m(() => map.saveNow()); // the save of the last change has run (and been timed)
+    const report = await m(() => map.speedReport());
+    const [, nodes, boxes] = (report.match(/^(\d+) Nodes, (\d+) note boxes/m) ?? []).map(Number);
+    ok(nodes >= n && nodes <= n + 20, `${who}: the speed report counts ${nodes} Nodes (the map had ${n}, a few leaves were added since)`);
+    ok(boxes >= 50, `${who}: the speed report counts ${boxes} note boxes (at least the 50 seeded)`);
+    for (const kind of ['open read', 'open parse', 'open total', 'draw', 'edit', 'compress', 'write']) ok(new RegExp(`^${kind} \\| \\d+ \\|`, 'm').test(report), `${who}: the speed report has timings for "${kind}"`);
+    console.log(report.split('\n').slice(0, 20).join('\n'));
+  }
   await page.close();
 };
 await part('big map: speed (2,000 Nodes, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes'));
 await part('big map: speed (2,000 Nodes, phone)', () => bigChecks(true, 'wide', '2,000 Nodes'));
+await part('big map: speed (mixed map, desktop)', () => bigChecks(false, 'mixed', 'mixed map'));
+await part('big map: speed (mixed map, phone)', () => bigChecks(true, 'mixed', 'mixed map'));
 await part('big map: speed (2,000 Chinese titles, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
 await part('big map: speed (2,000 Chinese titles, phone)', () => bigChecks(true, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
 await part('big map: speed (1,000-row branch, desktop)', () => bigChecks(false, 'tall', '1,000-row branch'));

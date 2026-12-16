@@ -292,6 +292,39 @@ const map = {
     const count = (x: RawTopic): number => 1 + attached(x).reduce((k, c) => k + count(c), 0);
     return count(root());
   },
+  /**
+   * Seeds a map like a real one (docs/design/speed-review.md): 20 branches x 10 x 9 (2,021 Nodes) with 2 to 4 word titles in
+   * English and Chinese, a note of about 300 characters on every tenth Node, and 50 floating note boxes of about 1,000 characters.
+   * Returns Nodes plus note boxes (2,071).
+   */
+  seedMixed(): number {
+    const words = ['plan', 'review', 'budget', 'draft', 'meeting', 'travel', 'read', 'design', '计划', '复习', '预算', '会议', '旅行', '笔记', '项目', '整理', '周报', '目标'];
+    const title = (i: number): string => Array.from({ length: 2 + (i % 3) }, (_, k) => words[(i * 7 + k * 5) % words.length]).join(i % 2 ? ' ' : '');
+    const note = (i: number, len: number): string => {
+      let s = `Notes ${i}: `;
+      for (let k = 0; s.length < len; k++) s += `${words[(i + k * 3) % words.length]}${k % 9 === 8 ? '。' : ' '}`;
+      return s;
+    };
+    let n = 0;
+    const t = (id: string, children?: RawTopic[]): RawTopic => {
+      const topic: RawTopic = { id, title: title(n), ...(children ? { children: { attached: children } } : {}) };
+      if (n++ % 10 === 0) topic.notes = { plain: { content: note(n, 300) } };
+      return topic;
+    };
+    const top = Array.from({ length: 20 }, (_, b) => t(`b${b}`, Array.from({ length: 10 }, (_, s) => t(`b${b}s${s}`, Array.from({ length: 9 }, (_, l) => t(`b${b}s${s}l${l}`))))));
+    host.change(() => { const r = root(); r.children = { ...r.children, attached: [...attached(r), ...top] }; return 'seed'; });
+    map.addNotes(Array.from({ length: 50 }, (_, i) => ({ x: 6000 + (i % 5) * 420, y: (Math.floor(i / 5) - 5) * 400, text: `# ${title(i)}\n${note(i, 1000)}` })));
+    const count = (x: RawTopic): number => 1 + [...attached(x), ...((x.children?.detached ?? []) as RawTopic[])].reduce((m, k) => m + count(k), 0);
+    return count(root());
+  },
+  /** One edit (a new leaf under [parentId]) the way a person makes it: how long the whole change took, redraw and save included (ms). */
+  timeEdit(parentId: string, title: string): number {
+    const s = performance.now();
+    map.addLeaf(parentId, title);
+    return performance.now() - s;
+  },
+  /** The speed report as the command copies it. */
+  speedReport: (): string => (view as unknown as { speedReport(): string }).speedReport(),
   /** Counts the text widths the page reads (the canvas asked how wide a text is) from now on; stopCounting says how many. */
   startCounting(): void {
     const proto = CanvasRenderingContext2D.prototype as unknown as { measureText: (s: string) => TextMetrics; __real?: (s: string) => TextMetrics };

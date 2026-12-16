@@ -3,6 +3,7 @@
 // it and its saves have finished. No page, no Obsidian, no timers (FS14).
 
 import { readMap } from '../forma';
+import { speed } from '../core/speedlog';
 import type { Files } from '../core/files';
 import { FileSaver, MapStore, ReadOnlySaver, type SaverOptions, type StoreView } from './mapstore';
 import { isConflictCopy, syncOriginal } from './saves';
@@ -38,11 +39,13 @@ export class MapStores {
     if (!entry) {
       // A conflict copy opens read-only (FS16): nothing typed there would survive its merge into the map.
       const saver = isConflictCopy(path) ? new ReadOnlySaver(path, this.tell) : new FileSaver(this.files, path, { ...this.options, tell: this.tell, moved: (from, to) => this.rename(from, to) });
+      const readStart = performance.now();
       const made: Entry = {
         saver,
         holds: 0,
         ready: this.files.readBytes(path).then(async (bytes) => {
-          const doc = readMap(bytes);
+          speed.add('open read', performance.now() - readStart, `${(bytes.length / 1024).toFixed(0)} KB`);
+          const doc = speed.time('open parse', () => readMap(bytes));
           const store = new MapStore(doc, saver);
           if (saver instanceof FileSaver) {
             saver.read(bytes, doc);

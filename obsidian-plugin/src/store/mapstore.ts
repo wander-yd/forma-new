@@ -7,6 +7,7 @@
 import type { MapSnapshot, RawSheet, XmindDoc } from '../xmind';
 import { History } from '../edit';
 import { packMap, readMap, snapshotMap, writeMap } from '../forma';
+import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, canon, mergeMaps } from './merge';
 import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
@@ -69,6 +70,9 @@ export class MapStore {
   private settling = false;
 
   constructor(public doc: XmindDoc, readonly saver: Saver) {}
+
+  /** The size of the file as last read or written (bytes); null when not known. */
+  get fileBytes(): number | null { return (this.saver as { known?: Uint8Array | null }).known?.length ?? null; }
 
   /** The views showing the file now. */
   get viewCount(): number { return this.views.size; }
@@ -165,6 +169,7 @@ export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 const same = sameBytes;
+const kb = (n: number): string => `${(n / 1024).toFixed(0)} KB`;
 const two = (n: number): string => String(n).padStart(2, '0');
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
@@ -338,7 +343,7 @@ export class FileSaver implements Saver {
           if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
           this.toldClosed = true;
         } else if (generation === this.generation) {
-          const bytes = packMap(snap.snap); // compressed here, after the frame
+          const bytes = this.pack(snap.snap); // compressed here, after the frame
           await this.write(bytes, snap.id);
           if (this.known === bytes && title !== null) this.writtenTitle = title; // the file has these words now
         } // else a save from before the map was merged with a newer file: its edit is in the merged map, already written
@@ -518,16 +523,24 @@ export class FileSaver implements Saver {
     return { snap: snapshotMap(doc, extOf(this.path)), id: savesOf(doc)[0] };
   }
 
+  /** The bytes of a snapshot (the costly part of a save: compressing). */
+  private pack(snap: MapSnapshot): Uint8Array {
+    const start = performance.now();
+    const bytes = packMap(snap);
+    speed.add('compress', performance.now() - start, kb(bytes.length));
+    return bytes;
+  }
+
   /** Stamps and compresses [doc] and writes it with the usual check of the disk first: for a save made right away (a rename). */
   private async writeNow(doc: XmindDoc): Promise<void> {
     const s = this.stamp(doc);
-    await this.write(packMap(s.snap), s.id);
+    await this.write(this.pack(s.snap), s.id);
   }
 
   /** The same without the check: for the map just merged with the file (a merge, a conflict copy). */
   private async putNow(doc: XmindDoc): Promise<void> {
     const s = this.stamp(doc);
-    await this.put(packMap(s.snap), s.id);
+    await this.put(this.pack(s.snap), s.id);
   }
 
   /**
@@ -538,7 +551,10 @@ export class FileSaver implements Saver {
 
   /** Keeps [bytes] as the version with save id [id] (the id the save was stamped with, not the one the map has by now). */
   private keepAs(id: string | undefined, bytes: Uint8Array, outside = false): void {
-    if (id) void this.versions.put(id, this.path, bytes, outside).catch(() => {}); // a version not kept only makes a later merge cruder
+    if (!id) return;
+    const start = performance.now();
+    // a version not kept only makes a later merge cruder
+    void this.versions.put(id, this.path, bytes, outside).then(() => speed.add('versions put', performance.now() - start), () => {});
   }
 
   /** One save: written only when the disk still has what Forma last knew there (FS5). */
@@ -562,7 +578,9 @@ export class FileSaver implements Saver {
 
   /** Writes [bytes] (the version with save id [id]) to the file: now the file has it. */
   private async put(bytes: Uint8Array, id: string | undefined): Promise<void> {
+    const start = performance.now();
     await this.files.writeBytes(this.path, bytes);
+    speed.add('write', performance.now() - start, kb(bytes.length));
     this.known = bytes;
     this.broken = false;
     this.unsaved = false;
@@ -748,10 +766,13 @@ export class FileSaver implements Saver {
 
   /** The file's bytes now, or null when it is not there (deleted or moved: the vault's events handle that). */
   private async disk(): Promise<Uint8Array | null> {
+    const start = performance.now();
     try {
       return await this.files.readBytes(this.path);
     } catch {
       return null;
+    } finally {
+      speed.add('disk read', performance.now() - start);
     }
   }
 }

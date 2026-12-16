@@ -26,6 +26,15 @@ assert.equal(h.canRedo, false);
 assert.equal(h.undo(), 3);
 assert.equal(h.undo(), 1);
 
+// how many steps there are to take back or do again
+const counted = new History<number>();
+counted.record(1); counted.record(2);
+assert.equal(counted.undoCount, 2);
+assert.equal(counted.redoCount, 0);
+counted.undo();
+assert.equal(counted.undoCount, 1);
+assert.equal(counted.redoCount, 1);
+
 // empty steps are skipped
 const e = new History<string>({ isEmpty: (s) => s === '' });
 assert.equal(e.record(''), false);
