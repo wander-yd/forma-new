@@ -299,6 +299,11 @@ export class History {
     return this.steps.canRedo;
   }
 
+  /** How many steps can be taken back now (the speed report). */
+  get undoCount(): number {
+    return this.steps.undoCount;
+  }
+
   /** Returns the sheets and selection to go back to, or null. */
   undo(current: RawSheet[], selected: string | null): { sheets: RawSheet[]; selected: string | null } | null {
     return this.swap(this.steps.undo(), current, selected);

@@ -24,6 +24,9 @@ export class History<S> {
 
   get canUndo(): boolean { return this.undoSteps.length > 0; }
   get canRedo(): boolean { return this.redoSteps.length > 0; }
+  /** How many steps can be taken back / done again now. */
+  get undoCount(): number { return this.undoSteps.length; }
+  get redoCount(): number { return this.redoSteps.length; }
 
   /** A new edit: kept for undo; anything that was undone can no longer be redone. False if it was empty. */
   record(step: S): boolean {
