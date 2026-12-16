@@ -192,6 +192,12 @@ export class MapStores {
     for (const entry of [...this.entries.values(), ...this.gone.values()]) if (entry.saver instanceof FileSaver) entry.saver.flush();
   }
 
+  /** Resolves once every save asked for so far, in every open file, has been written (or failed); nothing waits for a frame. */
+  async settled(): Promise<void> {
+    this.flush();
+    await Promise.all([...this.entries.values(), ...this.gone.values()].map((e) => e.saver.idle()));
+  }
+
   /** How many files are held now (for tests). */
   get size(): number { return this.entries.size; }
 }

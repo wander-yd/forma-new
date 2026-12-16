@@ -166,7 +166,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     flushOn(window);
     this.registerEvent(this.app.workspace.on('window-open', (_w, win) => flushOn(win)));
     this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
-    this.registerEvent(this.app.workspace.on('quit', this.flushSaves));
+    // Quitting waits for what is written (Obsidian waits for the tasks it is given).
+    this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
     this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores));
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).

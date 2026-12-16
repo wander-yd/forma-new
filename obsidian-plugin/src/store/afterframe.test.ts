@@ -167,6 +167,17 @@ async function run(): Promise<void> {
     assert.equal(written(files.log[2].bytes, 'a'), 'later');
   }
 
+  // Quitting: settled() writes everything waiting, in every open file, and resolves when it is written.
+  {
+    const frame = new ManualFrame();
+    const { files, stores, A } = await opened(frame);
+    A.setTitle('a', 'last words');
+    assert.equal(files.log.length, 0);
+    await stores.settled();
+    assert.equal(files.log.length, 1, 'what Obsidian waits for on quit is written when it ends');
+    assert.equal(written(files.log[0].bytes, 'a'), 'last words');
+  }
+
   // Whoever waits for the saves (quick capture) does not wait for a frame.
   {
     const frame = new ManualFrame();

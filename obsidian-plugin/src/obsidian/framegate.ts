@@ -9,13 +9,17 @@ const LONGEST = 200;
 export class DrawnFrame implements FrameGate {
   /** The frame being waited for, shared by every save asked for before it comes. */
   private current: { done: Promise<void>; go: () => void } | null = null;
+  /** Set by release() until the end of the task: a save made by a handler that runs right after the flush does not wait either. */
+  private passing = false;
 
   /** [win]: the window the map is shown in (a pop-out window has its own frames). */
   constructor(private readonly win: () => Window = () => activeWindow) {}
 
   next(): Promise<void> {
-    if (this.current) return this.current.done;
     const w = this.win();
+    // A hidden page draws no frames (and may be frozen at any moment): nothing waits there.
+    if (this.passing || w.document.visibilityState === 'hidden') return Promise.resolve();
+    if (this.current) return this.current.done;
     let go!: () => void;
     const done = new Promise<void>((resolve) => { go = resolve; });
     const mine = { done, go };
@@ -35,5 +39,8 @@ export class DrawnFrame implements FrameGate {
     const c = this.current;
     this.current = null;
     c?.go();
+    this.passing = true;
+    const w = this.win();
+    w.setTimeout(() => { this.passing = false; }, 0);
   }
 }
