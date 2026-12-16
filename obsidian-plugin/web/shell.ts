@@ -25,6 +25,7 @@ import { watchFolder, type ObserverClass } from './observer';
 import { Timings, type RunKind, type TimingStore } from './timing';
 import { lastReadable } from './versions';
 import { WebVault, webLinks } from './vault';
+import { idleCall } from '../src/ui/idle';
 
 declare const FORMA_WEB_VERSION: string | undefined;
 export const WEB_VERSION: string = typeof FORMA_WEB_VERSION === 'undefined' ? 'dev' : FORMA_WEB_VERSION;
@@ -254,6 +255,7 @@ export class WebApp {
     this.stores = new MapStores(files, (_path, message) => this.notice(`Forma: ${message}`, 10000), {
       versions: new DeviceVersions(`web-${id}`),
       rootTitle,
+      packIdle: idleCall,
       follow: () => false, // the file name does not follow the central Node here (the plugin does that)
       frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2)
     });

@@ -4,6 +4,7 @@
 // app (lib/editor/commands.dart, editor_state.dart). Each edit returns the
 // id the view should select (and, for adds, start editing).
 
+import { Deflate, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
@@ -280,15 +281,53 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
  * never miss a field. The lists of steps (limit, redo cleared on a new edit)
  * are Forma Core's (src/core/history.ts); undo and redo swap a step with
  * what is on screen.
+ *
+ * Every step is a whole map, so a hundred steps of a big map take tens of MB (docs/design/speed-review.md, Q3). The newest
+ * few steps of each list stay plain text; when the app is idle the older ones are packed (deflate) a step at a time, and a
+ * step is unpacked when it is undone or redone. Nothing else changes: the same steps, in the same order, the same text.
  */
-interface Snapshot { json: string; selected: string | null }
+interface Snapshot { json: string | null; packed: Uint8Array | null; selected: string | null }
+
+export interface HistoryPacking {
+  /** Runs [f] when the app has a moment to spare. Left out: nothing is packed (this file has no timers: FS14). */
+  idle?: PackIdle;
+  /** Steps nearest to now (in each of the undo and redo lists) that stay plain text. Default 5. */
+  keep?: number;
+  /** One idle call packs for about this many ms (at least one chunk of a step), then asks for the next; the browser's own time limit counts too. Default 8. */
+  budgetMs?: number;
+}
+
+/** What the browser tells an idle call: how much time it may take. */
+export interface IdleDeadline { didTimeout: boolean; timeRemaining(): number }
+
+/** Runs a function when the app has a moment to spare (the shell gives one: src/ui/idle.ts). */
+export type PackIdle = (f: (deadline?: IdleDeadline) => void) => void;
+
+/** A step is packed this many bytes of its text at a time (about a millisecond each), so one big step never holds the page for long. */
+const CHUNK = 64 * 1024;
+
+/** A step being packed, a chunk at a time. */
+interface Job { step: Snapshot; json: string; bytes: Uint8Array; pos: number; parts: Uint8Array[]; z: Deflate }
 
 export class History {
   static readonly LIMIT = MAX_STEPS;
+  static readonly KEEP = 5;
   private steps = new CoreHistory<Snapshot>({ limit: History.LIMIT });
+  private readonly idle: PackIdle | undefined;
+  private readonly keep: number;
+  private readonly budgetMs: number;
+  private asked = false;
+  private job: Job | null = null;
+
+  constructor(options: HistoryPacking = {}) {
+    this.idle = options.idle;
+    this.keep = options.keep ?? History.KEEP;
+    this.budgetMs = options.budgetMs ?? 8;
+  }
 
   record(sheets: RawSheet[], selected: string | null): void {
-    this.steps.record({ json: JSON.stringify(sheets), selected });
+    this.steps.record({ json: JSON.stringify(sheets), packed: null, selected });
+    this.ask();
   }
 
   get canUndo(): boolean {
@@ -304,6 +343,18 @@ export class History {
     return this.steps.undoCount;
   }
 
+  /** How the steps are kept now: packed ones, plain ones, and the room they take (bytes; plain text counted at two bytes a character, as the page keeps it). */
+  size(): { packed: number; plain: number; bytes: number } {
+    const out = { packed: 0, plain: 0, bytes: 0 };
+    const { undo, redo } = this.steps.stacks;
+    for (const list of [undo, redo]) {
+      for (const s of list) {
+        if (s.packed) { out.packed++; out.bytes += s.packed.length; } else { out.plain++; out.bytes += s.json!.length * 2; }
+      }
+    }
+    return out;
+  }
+
   /** Returns the sheets and selection to go back to, or null. */
   undo(current: RawSheet[], selected: string | null): { sheets: RawSheet[]; selected: string | null } | null {
     return this.swap(this.steps.undo(), current, selected);
@@ -315,14 +366,74 @@ export class History {
 
   clear(): void {
     this.steps.clear();
+    this.job = null;
   }
 
   /** The step now holds what was on screen; what it held is returned. */
   private swap(step: Snapshot | null, current: RawSheet[], selected: string | null): { sheets: RawSheet[]; selected: string | null } | null {
     if (!step) return null;
-    const out = { sheets: JSON.parse(step.json) as RawSheet[], selected: step.selected };
+    const text = step.packed ? strFromU8(inflateSync(step.packed)) : step.json!;
+    const out = { sheets: JSON.parse(text) as RawSheet[], selected: step.selected };
     step.json = JSON.stringify(current);
+    step.packed = null;
     step.selected = selected;
+    this.ask();
     return out;
+  }
+
+  /** The next plain step older than the newest [keep] of a list, or null. */
+  private nextToPack(): Snapshot | null {
+    const { undo, redo } = this.steps.stacks;
+    for (const list of [undo, redo]) {
+      for (let i = 0; i < list.length - this.keep; i++) if (!list[i].packed) return list[i];
+    }
+    return null;
+  }
+
+  private ask(): void {
+    if (!this.idle || this.asked || !(this.job || this.nextToPack())) return;
+    this.asked = true;
+    this.idle((deadline) => {
+      this.asked = false;
+      const start = performance.now();
+      // The browser says how long the page may be kept (when it is still idle); when it only calls because it waited too long, the budget alone.
+      const room = deadline && !deadline.didTimeout ? Math.min(this.budgetMs, deadline.timeRemaining()) : this.budgetMs;
+      do {
+        if (!this.work()) return;
+      } while (performance.now() - start < room);
+      this.ask();
+    });
+  }
+
+  private holds(step: Snapshot): boolean {
+    const { undo, redo } = this.steps.stacks;
+    return undo.includes(step) || redo.includes(step);
+  }
+
+  /** Packs one chunk of the next step to pack; false when there is nothing left to pack. */
+  private work(): boolean {
+    let j = this.job;
+    // A step undone or redone while it was being packed holds other text now: start again with the next.
+    if (j && (j.step.json !== j.json || !this.holds(j.step))) j = this.job = null; // (or it fell off the end of the list)
+    if (!j) {
+      const step = this.nextToPack();
+      if (!step) return false;
+      const parts: Uint8Array[] = [];
+      const z = new Deflate({ level: 1 }, (chunk) => { parts.push(chunk); });
+      j = this.job = { step, json: step.json!, bytes: strToU8(step.json!), pos: 0, parts, z };
+    }
+    const end = Math.min(j.bytes.length, j.pos + CHUNK);
+    j.z.push(j.bytes.subarray(j.pos, end), end >= j.bytes.length);
+    j.pos = end;
+    if (end >= j.bytes.length) {
+      const total = j.parts.reduce((n, p) => n + p.length, 0);
+      const packed = new Uint8Array(total);
+      let at = 0;
+      for (const p of j.parts) { packed.set(p, at); at += p.length; }
+      j.step.packed = packed;
+      j.step.json = null;
+      this.job = null;
+    }
+    return true;
   }
 }

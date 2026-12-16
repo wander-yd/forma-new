@@ -46,7 +46,7 @@ export class MapStores {
         ready: this.files.readBytes(path).then(async (bytes) => {
           speed.add('open read', performance.now() - readStart, `${(bytes.length / 1024).toFixed(0)} KB`);
           const doc = speed.time('open parse', () => readMap(bytes));
-          const store = new MapStore(doc, saver);
+          const store = new MapStore(doc, saver, this.options.packIdle);
           if (saver instanceof FileSaver) {
             saver.read(bytes, doc);
             await saver.lineage(doc); // a copy of another map file starts its own names (FN11)
