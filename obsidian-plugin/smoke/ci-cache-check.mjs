@@ -1,29 +1,71 @@
-// Guards the CI speed-up: both workflows must cache Playwright's browser and only
-// download it on a cache miss. Run: node smoke/ci-cache-check.mjs
+// Guards the CI setup: the Playwright browser is cached and only downloaded on a cache miss, and check.yml keeps its shape:
+// parallel jobs behind two gate jobs named `check` and `webkit` (the names the repository's ruleset requires), which fail when any job
+// they wait for failed or was cancelled. Run: node smoke/ci-cache-check.mjs
 import { readFileSync } from 'node:fs';
 
+const read = (f) => readFileSync(new URL(`../../.github/${f}`, import.meta.url), 'utf8');
 let bad = 0;
-for (const f of ['check.yml', 'release.yml']) {
-  const t = readFileSync(new URL(`../../.github/workflows/${f}`, import.meta.url), 'utf8');
-  const rules = [
-    [/actions\/cache@v4/, 'uses actions/cache@v4'],
-    [/path:\s*~\/\.cache\/ms-playwright/, 'caches ~/.cache/ms-playwright'],
-    [/key:.*playwright.*\$\{\{\s*steps\.pw\.outputs\.version\s*\}\}/, 'keys on the Playwright version'],
-    [/cache-hit != 'true'\n\s*run: npx playwright install --with-deps chromium/, 'full install only on a cache miss'],
-    [/cache-hit == 'true'\n\s*run: npx playwright install-deps chromium/, 'only system libs on a cache hit'],
-  ];
-  for (const [re, what] of rules) if (!re.test(t)) { console.error(`${f}: missing - ${what}`); bad++; }
+const rules = (file, text, list) => {
+  for (const [re, what] of list) if (!re.test(text)) { console.error(`${file}: missing - ${what}`); bad++; }
+};
+const lacks = (file, text, re, what) => { if (re.test(text)) { console.error(`${file}: must not - ${what}`); bad++; } };
+
+// release.yml still sets the browser up itself
+rules('release.yml', read('workflows/release.yml'), [
+  [/actions\/cache@v4/, 'uses actions/cache@v4'],
+  [/path:\s*~\/\.cache\/ms-playwright/, 'caches ~/.cache/ms-playwright'],
+  [/key:.*playwright.*\$\{\{\s*steps\.pw\.outputs\.version\s*\}\}/, 'keys on the Playwright version'],
+  [/cache-hit != 'true'\n\s*run: npx playwright install --with-deps chromium/, 'full install only on a cache miss'],
+  [/cache-hit == 'true'\n\s*run: npx playwright install-deps chromium/, 'only system libs on a cache hit'],
+]);
+
+// check.yml's jobs set the browser up with one shared action
+const action = read('actions/playwright/action.yml');
+rules('actions/playwright/action.yml', action, [
+  [/actions\/cache@v4/, 'uses actions/cache@v4'],
+  [/path:\s*~\/\.cache\/ms-playwright/, 'caches ~/.cache/ms-playwright'],
+  [/key:.*playwright.*\$\{\{\s*steps\.pw\.outputs\.version\s*\}\}/, 'keys on the Playwright version'],
+  [/key:.*webkit.*\$\{\{ runner\.os \}\}/, 'keeps WebKit\'s cache apart from Chromium\'s'],
+  [/cache-hit != 'true'\n[^\n]*\n\s*working-directory: obsidian-plugin\n\s*run: timeout \d+ npx playwright install --with-deps \$\{\{ inputs\.browser \}\}/, 'full install only on a cache miss, with a time limit'],
+  [/cache-hit == 'true'\n[^\n]*\n\s*working-directory: obsidian-plugin\n\s*run: timeout \d+ npx playwright install-deps \$\{\{ inputs\.browser \}\}/, 'only system libs on a cache hit, with a time limit'],
+]);
+
+const check = read('workflows/check.yml');
+// split into the jobs: `  name:` at two spaces under `jobs:`
+const jobsText = check.split(/^jobs:\n/m)[1] ?? '';
+const jobs = {};
+for (const m of jobsText.matchAll(/^  ([a-z][\w-]*):\n((?:(?:    .*)?\n)+)/gm)) jobs[m[1]] = m[2];
+const need = (name) => { if (!jobs[name]) { console.error(`check.yml: missing job ${name}`); bad++; return ''; } return jobs[name]; };
+
+// the two gates: the names the ruleset requires; they wait for every other job and fail on a failure or a cancel (a skipped job must stay allowed)
+for (const [gate, waits] of [['check', ['plan', 'static', 'smoke', 'timed']], ['webkit', ['plan', 'webkit-daywheel', 'webkit-map']]]) {
+  const t = need(gate);
+  for (const w of waits) if (!new RegExp(`needs:.*\\b${w}\\b`).test(t)) { console.error(`check.yml: gate ${gate} does not wait for ${w}`); bad++; }
+  rules(`check.yml (${gate})`, t, [
+    [/if: always\(\)/, 'runs even when a job before it failed (a gate that is skipped counts as passed)'],
+    [/contains\(needs\.\*\.result, 'failure'\)/, 'fails when a job failed'],
+    [/contains\(needs\.\*\.result, 'cancelled'\)/, 'fails when a job was cancelled'],
+  ]);
+  lacks(`check.yml (${gate})`, t, /result != 'success'|result == 'skipped'/, 'treat a skipped job as a failure (later steps skip jobs on purpose)');
 }
-// the WebKit job in check.yml caches its own browser the same way
-{
-  const t = readFileSync(new URL('../../.github/workflows/check.yml', import.meta.url), 'utf8');
-  const rules = [
-    [/key:\s*playwright-webkit-.*\$\{\{\s*steps\.pw\.outputs\.version\s*\}\}/, 'keys the WebKit cache on the Playwright version'],
-    [/cache-hit != 'true'\n\s*run: npx playwright install --with-deps webkit/, 'full WebKit install only on a cache miss'],
-    [/cache-hit == 'true'\n\s*run: npx playwright install-deps webkit/, 'only WebKit system libs on a cache hit'],
-    [/SMOKE_BROWSER: webkit/, 'runs the smoke tests with SMOKE_BROWSER=webkit'],
-  ];
-  for (const [re, what] of rules) if (!re.test(t)) { console.error(`check.yml: missing - ${what}`); bad++; }
+// the work jobs: the browser through the shared action, a time limit short enough to notice a hang
+for (const name of ['static', 'smoke', 'timed', 'webkit-daywheel', 'webkit-map']) {
+  const t = need(name);
+  const limit = t.match(/timeout-minutes:\s*(\d+)/);
+  if (!limit || +limit[1] > 10) { console.error(`check.yml: job ${name} needs timeout-minutes of 10 or less`); bad++; }
+  if (name !== 'static') rules(`check.yml (${name})`, t, [[/uses: \.\/\.github\/actions\/playwright/, 'sets the browser up with the shared action']]);
 }
+rules('check.yml', check, [
+  [/browser: webkit/, 'installs WebKit for the WebKit jobs'],
+  [/SMOKE_BROWSER: webkit/, 'runs the smoke tests with SMOKE_BROWSER=webkit'],
+  [/fromJSON\(needs\.plan\.outputs\.shards\)/, 'sizes the smoke matrix from the plan job'],
+  [/fromJSON\(needs\.plan\.outputs\.webkit\)/, 'sizes the WebKit matrix from the plan job'],
+  [/SMOKE_EXPECT_TOTAL: \$\{\{ needs\.plan\.outputs\.total \}\}/, 'tells every slice how many parts the plan counted'],
+  [/SMOKE_PERF: skip/, 'leaves the timed parts out of the slices'],
+  [/SMOKE_PERF: only/, 'runs the timed parts in a job of their own'],
+  [/node smoke\/plan\.mjs --check/, 'proves the slices cover every part (smoke/plan.mjs --check)'],
+  [/fail-fast: false/, 'lets every slice finish (one failure does not hide the others)'],
+]);
+lacks('check.yml', jobs.smoke ?? '', /SMOKE_PERF: only/, 'run the timed parts beside the slices (a busy CPU made a redraw look slow)');
 if (bad) process.exit(1);
-console.log('ci cache config ok');
+console.log('ci config ok');

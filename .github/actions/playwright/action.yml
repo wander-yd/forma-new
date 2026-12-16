@@ -1,0 +1,30 @@
+# Playwright's browser for a smoke job: restored from the cache (keyed on the Playwright version), downloaded only on a miss; the system
+# libraries are installed every time. Both apt steps have a short limit and one retry: a slow mirror once held a job for 5 to 10 minutes (ci-speed-2.md 2.6).
+name: Playwright browser
+description: Cache and install Playwright's chromium or webkit and its system libraries.
+inputs:
+  browser:
+    description: chromium or webkit
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Playwright version
+      id: pw
+      shell: bash
+      working-directory: obsidian-plugin
+      run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+    - name: Cache Playwright browser
+      id: pwcache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ inputs.browser == 'webkit' && 'webkit-' || '' }}${{ runner.os }}-${{ steps.pw.outputs.version }}
+    - if: steps.pwcache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: obsidian-plugin
+      run: timeout 240 npx playwright install --with-deps ${{ inputs.browser }} || timeout 240 npx playwright install --with-deps ${{ inputs.browser }}
+    - if: steps.pwcache.outputs.cache-hit == 'true'
+      shell: bash
+      working-directory: obsidian-plugin
+      run: timeout 120 npx playwright install-deps ${{ inputs.browser }} || timeout 120 npx playwright install-deps ${{ inputs.browser }}
