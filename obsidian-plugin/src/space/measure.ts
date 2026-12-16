@@ -47,7 +47,10 @@ const ROW_GAP = 4;
 /** The shape of a picture whose line has no size and whose file has not loaded yet. */
 const PLACEHOLDER: Size = { w: 200, h: 150 };
 
-/** How many Node titles' sizes are kept: two generations of this many (the newer one, and the one before it). */
+/**
+ * How many Node titles' sizes are kept: two generations of this many (the newer one, and the one before it). A map with
+ * more titles than one generation holds measures part of them again on each redraw (no worse than before V4a).
+ */
 const KEEP = 10_000;
 
 type Sized = ReturnType<Measure>;

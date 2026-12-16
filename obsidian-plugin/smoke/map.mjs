@@ -2348,9 +2348,10 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const edit = async (k) => {
     await m(() => map.startTiming());
     await m(() => map.startCounting());
-    await m(([x]) => map.addLeaf('root', `edited${x}`), [k]);
-    await m(() => map.frames());
-    reads = await m(() => map.stopCounting());
+    try {
+      await m(([x]) => map.addLeaf('root', `edited${x}`), [k]);
+      await m(() => map.frames());
+    } finally { reads = await m(() => map.stopCounting()); }
     return Math.max(0, ...(await m(() => map.stopTiming())).render);
   };
   let reads = 0; // the text widths the page read for the last edit's redraws

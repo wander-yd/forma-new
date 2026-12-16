@@ -213,7 +213,9 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.ok(spent > 0);
   assert.deepEqual(ask(text, 2, 200), first, 'the same title and width give the same size');
   assert.equal(calls, spent, 'the second time nothing is measured');
-  assert.deepEqual(ask(text, 2, 200, undefined), ask(text, 2, 200), 'no check box and an omitted one are the same key (value-wise)');
+  const spentBefore = calls;
+  ask(text, 2, 200, undefined);
+  assert.equal(calls, spentBefore, 'no check box and an omitted one are the same key');
   // Everything the size depends on is part of the key.
   assert.ok(ask(text, 2, 300).lines!.length < first.lines!.length, 'another width wraps again');
   assert.ok(ask(text, 0, 200).h !== first.h, 'another depth measures again');
