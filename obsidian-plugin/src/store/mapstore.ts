@@ -5,7 +5,7 @@
 // No page, no Obsidian, no timers (FS14): it stays a calculation file.
 
 import type { MapSnapshot, RawSheet, XmindDoc } from '../xmind';
-import { History } from '../edit';
+import { History, type PackIdle } from '../edit';
 import { packMap, readMap, snapshotMap, writeMap } from '../forma';
 import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
@@ -64,12 +64,14 @@ export const OUTSIDE = '';
 
 export class MapStore {
   /** Undo and redo for the file, not for one view (FS3): undo in one tab takes back an edit made in another. */
-  readonly history = new History();
+  readonly history: History;
   private readonly views = new Set<StoreView>();
   /** True while views hand in their typing, so a view that edits from there does not ask the others again. */
   private settling = false;
 
-  constructor(public doc: XmindDoc, readonly saver: Saver) {}
+  constructor(public doc: XmindDoc, readonly saver: Saver, packIdle?: PackIdle) {
+    this.history = new History({ idle: packIdle });
+  }
 
   /** The size of the file as last read or written (bytes); null when not known. */
   get fileBytes(): number | null { return (this.saver as { known?: Uint8Array | null }).known?.length ?? null; }
@@ -200,6 +202,8 @@ export interface SaverOptions {
   follow?: () => boolean;
   /** The file was renamed here from [from] to [to] (FN14): whoever keeps files by path moves it too. */
   moved?: (from: string, to: string) => void;
+  /** Runs a function when the app has a moment to spare: older undo steps are packed then (Q3). Left out: they stay as they are. */
+  packIdle?: PackIdle;
 }
 
 /**

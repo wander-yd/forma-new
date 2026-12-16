@@ -43,6 +43,9 @@ export class History<S> {
   /** The step to do again (it moves back to undo), or null if there is none. */
   redo(): S | null { return this.move(this.redoSteps, this.undoSteps); }
 
+  /** The steps now, oldest first: [undo] ends with the next step to take back, [redo] with the next to do again. For a module that keeps its steps small. */
+  get stacks(): { undo: readonly S[]; redo: readonly S[] } { return { undo: this.undoSteps, redo: this.redoSteps }; }
+
   clear(): void {
     this.undoSteps = [];
     this.redoSteps = [];

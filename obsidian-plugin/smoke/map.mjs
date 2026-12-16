@@ -2407,6 +2407,101 @@ await part('big map: speed (2,000 Nodes, desktop)', () => bigChecks(false, 'wide
 await part('big map: speed (2,000 Nodes, phone)', () => bigChecks(true, 'wide', '2,000 Nodes'));
 await part('big map: speed (mixed map, desktop)', () => bigChecks(false, 'mixed', 'mixed map'));
 await part('big map: speed (mixed map, phone)', () => bigChecks(true, 'mixed', 'mixed map'));
+// Open boards and Sprint boxes (docs/design/speed-review.md, Q4): 5 boards of a hundred cards and the 2 Sprint boxes on the mixed map. A redraw that changes
+// nothing inside them (an edit elsewhere, a click on a Node outside them) used to build and measure them all again.
+const BOARDS = {
+  desktop: { redraw: 150, pick: 120 },
+  phone: { redraw: 600, pick: 450 },
+};
+const boardsChecks = async (mobile) => {
+  const { page, m } = await open(mobile);
+  const cdp = await page.context().newCDPSession(page);
+  const n = await m(() => map.seedMixed());
+  const nb = +(process.env.NB ?? 5), withSprints = !mobile && !process.env.NOSPRINT;
+  const cards = await m(([k]) => map.seedBoards(k), [nb]);
+  if (withSprints) await m(() => map.seedSprints(60));
+  const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, mixed map with 5 boards (${cards} cards)${mobile ? '' : ' and 2 Sprint boxes'}`;
+  if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await m(() => map.timeOpen());
+  await m(() => map.lookAt('Central', 1));
+  if (process.env.DBG) console.log(await page.evaluate(() => `boards ${document.querySelectorAll('[data-local-board]').length}, sprint boxes ${document.querySelectorAll('.fsb').length}, fsb cards ${document.querySelectorAll('.fsb [data-scard]').length}`));
+  const times = [];
+  for (let i = 0; i < 6; i++) {
+    await m(() => map.startTiming());
+    await m(([x]) => map.addLeaf('root', `edited${x}`), [i]);
+    await m(() => map.frames());
+    times.push(Math.max(0, ...(await m(() => map.stopTiming())).render));
+  }
+  const redraw = times.slice(1).sort((a, b) => a - b)[2];
+  // A click on a Node outside the boards: nothing in them changes.
+  const picks = [];
+  for (let i = 0; i < 6; i++) {
+    await m(() => map.startTiming());
+    await m(([x]) => map.selectIds([x]), [`b${i}s0l0`]);
+    picks.push(Math.max(0, ...(await m(() => map.stopTiming())).render));
+  }
+  const pick = picks.slice(1).sort((a, b) => a - b)[2];
+  const lim = BOARDS[mobile ? 'phone' : 'desktop'];
+  console.log(`boards speed, ${who} (${n} Nodes): redraw after one edit ${redraw.toFixed(0)} ms (${times.map((t) => t.toFixed(0)).join(', ')}), after a click on a Node ${pick.toFixed(0)} ms (${picks.map((t) => t.toFixed(0)).join(', ')})`);
+  ok(redraw > 0 && redraw < lim.redraw, `${who}: a redraw after one edit takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
+  ok(pick > 0 && pick < lim.pick, `${who}: a redraw after a click on a Node takes ${pick.toFixed(0)} ms (limit ${lim.pick})`);
+  await page.close();
+};
+// What a layout builds for a board or a Sprint box is used again while nothing it is drawn from has changed (Q4): the same page element
+// stays through a redraw that does not touch it, and is built again (not reused) the moment its cards, its Display choices or the file change.
+const reuseChecks = async (mobile) => {
+  const { page, m } = await open(mobile);
+  const who = mobile ? 'phone' : 'desktop';
+  await m(() => map.seedMixed());
+  await m(() => map.seedBoards(2));
+  if (!mobile) await m(() => map.seedSprints(20));
+  await m(() => map.timeOpen());
+  // Marks the elements as drawn now; a mark that is still there after a redraw says the element was used again.
+  const mark = () => page.evaluate(() => document.querySelectorAll('[data-local-board], .fsb').forEach((el) => { el.__kept = true; }));
+  const kept = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-local-board], .fsb')].map((el) => [el.dataset.localBoard ?? 'sprint' + el.dataset.sprint, !!el.__kept])));
+  const sprints = mobile ? [] : await m(() => map.sprintIds());
+  const sprintKey = (i) => 'sprint' + sprints[i];
+  await mark();
+  const before = await kept();
+  ok(Object.keys(before).length === (mobile ? 2 : 4), `${who}: the boards${mobile ? '' : ' and the two Sprint boxes'} are on the page (${Object.keys(before).length})`);
+  // A click on a Node outside them redraws: nothing inside the boards or the Sprint boxes changed, so all are used again.
+  await m(() => map.selectIds(['b0s0l0']));
+  let now = await kept();
+  ok(Object.values(now).every(Boolean), `${who}: a click on a Node outside them draws the boards${mobile ? '' : ' and Sprint boxes'} again from what they had (${JSON.stringify(now)})`);
+  // A card selected inside a board shows it, and only that card; an unselect shows that too.
+  await m(() => map.selectIds(['board0l0c1']));
+  now = await kept();
+  ok(Object.values(now).every(Boolean), `${who}: selecting a card inside a board reuses the boards`);
+  const selected = () => page.evaluate(() => [...document.querySelectorAll('[data-local-board] [data-selected="true"]')].map((el) => el.dataset.task ?? el.dataset.sub));
+  same(await selected(), ['board0l0c1'], `${who}: the card that is selected shows it`);
+  await m(() => map.selectIds(['board1l1c2']));
+  same(await selected(), ['board1l1c2'], `${who}: another card takes the selection`);
+  await m(() => map.select([]));
+  same(await selected(), [], `${who}: nothing is selected any more`);
+  // A card added to board 0: that board is built again, and the other is not. (A Sprint box is drawn from the whole file, so it is built again too.)
+  await m(() => map.graft('board0lane0', { id: 'fresh', title: 'Fresh card' }));
+  now = await kept();
+  ok(now.board0 === false && now.board1 === true, `${who}: a card added to board 0 builds it again and leaves board 1 (${JSON.stringify({ board0: now.board0, board1: now.board1 })})`);
+  same(await page.locator('[data-local-board="board0"] [data-task="fresh"]').count(), 1, `${who}: the new card is in board 0`);
+  same(await page.locator('[data-local-board="board1"] [data-task="fresh"]').count(), 0, `${who}: and not in board 1`);
+  if (!mobile) {
+    // Marks again: a change to a Node on the map that no card is made from builds a Sprint box again (it lists cards from the whole file) and leaves the boards.
+    await mark();
+    await m(() => map.addLeaf('root', 'elsewhere'));
+    now = await kept();
+    ok(now.board0 && now.board1, `${who}: an edit elsewhere on the map leaves both boards`);
+    ok(sprints.every((_, i) => now[sprintKey(i)] === false), `${who}: and builds the Sprint boxes again, which list cards from the whole map`);
+    await mark();
+    await m(() => map.selectIds(['b0s0l1']));
+    now = await kept();
+    ok(Object.values(now).every(Boolean), `${who}: a click on a Node reuses the Sprint boxes again`);
+  }
+  await page.close();
+};
+await part('boards and Sprint boxes are used again (desktop)', () => reuseChecks(false));
+await part('boards and Sprint boxes are used again (phone)', () => reuseChecks(true));
+await part('big map: speed (mixed map with boards, desktop)', () => boardsChecks(false));
+await part('big map: speed (mixed map with boards, phone)', () => boardsChecks(true));
 await part('big map: speed (2,000 Chinese titles, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
 await part('big map: speed (2,000 Chinese titles, phone)', () => bigChecks(true, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
 await part('big map: speed (1,000-row branch, desktop)', () => bigChecks(false, 'tall', '1,000-row branch'));

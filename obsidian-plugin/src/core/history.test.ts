@@ -51,6 +51,13 @@ assert.equal(n, MAX_STEPS);
 assert.equal(last, 5);
 assert.equal(new History<number>({ limit: 2 }).record(1), true);
 
+// the lists as they are now, for a module that keeps its steps small
+{
+  const d = new History<number>();
+  d.record(1); d.record(2); d.record(3); d.undo();
+  assert.deepEqual(d.stacks, { undo: [1, 2], redo: [3] });
+}
+
 // clear
 c.clear();
 assert.equal(c.canUndo || c.canRedo, false);
