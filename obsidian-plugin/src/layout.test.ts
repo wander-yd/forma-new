@@ -287,3 +287,12 @@ console.log('ok - tag chips make a Node taller');
   assert.equal(rootNote.x, -rootNote.w / 2, 'the root stays centred');
 }
 console.log('ok - a Node with a note is wider by its icon');
+
+// A branch of 300,000 Nodes: its height is found by a loop (Math.min(...list) fails from about 125,000).
+{
+  const kids: RawTopic[] = Array.from({ length: 300_000 }, (_, i) => ({ id: `k${i}`, title: 'x' }));
+  const big: RawTopic = { id: 'root', title: 'Root', children: { attached: [{ id: 'one', title: 'One', children: { attached: kids } }] } };
+  const boxes = layoutTree(big, () => ({ w: 20, h: 10 }));
+  assert.equal(boxes.length, 300_002);
+}
+console.log('ok - a branch of 300,000 Nodes is laid out');

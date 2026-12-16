@@ -1,6 +1,6 @@
 // Menu items and rendering shared by presentation modes. Pass ViewHost.send to drawMenu.
 import type { Menu } from 'obsidian';
-import { RawTopic, findTopic } from './xmind';
+import { RawTopic, TopicIndex, MANY_IDS, findTopic, indexTopics } from './xmind';
 import { isNoteAt, noteActions } from './note';
 import { canTakeOut } from './attach/intonote';
 import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
@@ -40,8 +40,8 @@ export const COPY_OUTLINE: MenuEntry = { title: 'Copy as outline', icon: 'list-o
  * Can topic [t] take a status? Not the central topic, a note box, a Reference Node (it has none), or anything under
  * reference material. A topic with children takes a status by hand (its manual status); Auto sets it back.
  */
-export function takesStatus(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return canMarkReference(root, t) && !isReference(t) && !underReference(root, t.id);
+export function takesStatus(root: RawTopic, t: RawTopic | null, index?: TopicIndex): t is RawTopic {
+  return canMarkReference(root, t, index) && !isReference(t) && !underReference(root, t.id, index);
 }
 
 /**
@@ -49,16 +49,27 @@ export function takesStatus(root: RawTopic, t: RawTopic | null): t is RawTopic {
  * A Node under reference material can: its own mark is kept (and shown) when the Node above is marked later, and a
  * multi-select that mixes both must not lose the item. Only the status stays out of reach there (takesStatus).
  */
-export function canMarkReference(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t);
+export function canMarkReference(root: RawTopic, t: RawTopic | null, index?: TopicIndex): t is RawTopic {
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id, index) && !isSprintBox(t) && !hasFileKey(t);
 }
 
 /**
  * Status ▸ Backlog, WIP, Done for the selected topics [ids] that can have one (see takesStatus), and Auto for
  * those with child tasks; null when none can. A status is ticked when every one of them shows it.
  */
+/** The Nodes of [ids] that [can] accept; with many ids the map is walked once, not once per id. */
+function takers(root: RawTopic, ids: readonly string[], can: (root: RawTopic, t: RawTopic | null, index?: TopicIndex) => boolean): RawTopic[] {
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+  const out: RawTopic[] = [];
+  for (const id of ids) {
+    const t = index ? index.topics.get(id) ?? null : findTopic(root, id);
+    if (t && can(root, t, index)) out.push(t);
+  }
+  return out;
+}
+
 export function statusMenu(root: RawTopic, ids: string[]): MenuEntry | null {
-  const ts = ids.map((id) => findTopic(root, id)).filter((t): t is RawTopic => takesStatus(root, t));
+  const ts = takers(root, ids, takesStatus);
   if (ts.length === 0) return null;
   const sub: MenuEntry[] = STATUSES.map((status) => ({ title: STATUS_TITLES[status], checked: ts.every((t) => rolledStatus(t) === status), cmd: { do: 'status', status } }));
   if (ts.some((t) => !isLeafTask(t))) {
@@ -69,7 +80,7 @@ export function statusMenu(root: RawTopic, ids: string[]): MenuEntry | null {
 
 /** Reference: one tick item for the selected topics [ids]; ticked when all of them are reference material. */
 export function referenceItem(root: RawTopic, ids: string[]): MenuEntry | null {
-  const ts = ids.map((id) => findTopic(root, id)).filter((t): t is RawTopic => canMarkReference(root, t));
+  const ts = takers(root, ids, canMarkReference);
   if (ts.length === 0) return null;
   const on = ts.every((t) => isReference(t));
   return { title: 'Reference', icon: 'bookmark', checked: on, cmd: { do: 'reference', on: !on } };
@@ -105,8 +116,8 @@ export function laneMenu(root: RawTopic, ids: string[]): MenuEntry[] {
 }
 
 /** Can topic [t] take a priority? Any but the central topic, a note box and a Sprint box. */
-export function takesPriority(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && t.id !== root.id && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t);
+export function takesPriority(root: RawTopic, t: RawTopic | null, index?: TopicIndex): t is RawTopic {
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id, index) && !isSprintBox(t) && !hasFileKey(t);
 }
 
 /** A title that is a Markdown table (drawn as a table, not as words). */
@@ -144,7 +155,7 @@ export function applyPicked(root: RawTopic, t: RawTopic, picked: Picked | undefi
 
 /** Tags… for the selected topics [ids] that can have tags (design 2026-12-15, tags T2): opens the tag box. */
 export function tagsItem(root: RawTopic, ids: string[]): MenuEntry | null {
-  const ts = ids.map((id) => findTopic(root, id)).filter((t): t is RawTopic => takesTags(root, t));
+  const ts = takers(root, ids, takesTags);
   if (ts.length === 0) return null;
   return { title: 'Tags…', icon: 'tag', cmd: { do: 'tags' } };
 }
@@ -154,7 +165,7 @@ export function tagsItem(root: RawTopic, ids: string[]): MenuEntry | null {
  * boxes); null when none can. An item is ticked when every one of them has it.
  */
 export function priorityMenu(root: RawTopic, ids: string[]): MenuEntry | null {
-  const ts = ids.map((id) => findTopic(root, id)).filter((t): t is RawTopic => takesPriority(root, t));
+  const ts = takers(root, ids, takesPriority);
   if (ts.length === 0) return null;
   return {
     title: 'Priority', icon: 'flag',
