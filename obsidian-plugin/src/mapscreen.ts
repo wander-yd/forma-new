@@ -31,6 +31,7 @@ import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
 import { BranchTabs, tabsOff } from './mapview/branchtabs';
+import type { OutlineSource } from './outline/panel';
 import { barShown, canFocus, focusBar, focusView, foldToLevel, inFocus, unfoldAll } from './space/focus';
 import { NotePage } from './mapview/notepage';
 import { NotePreview } from './mapview/notepreview';
@@ -1432,6 +1433,7 @@ export class MapScreen {
     this.topBar?.update(); // first: the round buttons step aside when it shows
     this.branchTabs?.update(); // under it
     this.toolbar?.update();
+    this.outlineChanged(); // the selected Node may have moved
   }
 
   /** Paste on empty space as one note per block (gaps of 2+ blank lines): the plugin's "Paste as separate notes" command (main.ts). */
@@ -1582,6 +1584,29 @@ export class MapScreen {
     this.objects.reset();
     this.pins.clear();
     this.links.closed();
+    this.outlineChanged();
+  }
+
+  // ------------------------------------------------------------ the outline panel (src/outline/panel.ts)
+
+  private readonly outlineWatchers = new Set<() => void>();
+
+  private outlineChanged(): void {
+    for (const f of [...this.outlineWatchers]) f();
+  }
+
+  /** What the outline panel reads of this space: the Nodes, the selected one, a way to go to one, and a call after the map changed. */
+  get outline(): OutlineSource {
+    return {
+      path: () => this.shell.file()?.path ?? null,
+      root: () => this.host.doc?.sheets[0].rootTopic ?? null,
+      selected: () => this.host.selected,
+      go: (id) => {
+        if (!this.links.goTo(id)) this.shell.platform.notice('Forma: cannot find that');
+        this.contentEl.focus({ preventScroll: true }); // Alt+← goes back from here
+      },
+      watch: (f) => { this.outlineWatchers.add(f); return () => { this.outlineWatchers.delete(f); }; },
+    };
   }
 
   // ------------------------------------------------------------ drawing
@@ -1687,6 +1712,7 @@ export class MapScreen {
     this.drawing.draw();
     // Back at all branches the view went where they were seen: that was used by this draw.
     if (this.focusId === null) this.allPan = null;
+    this.outlineChanged();
   }
 
   /** The picture file [target] means, for copying a picture out (viewclipboard.ts); null when it is not there or not a picture. */
@@ -1946,6 +1972,8 @@ export class MapScreen {
   /** The screen goes for good: every page listener, observer and watch it made stops. */
   close(): void {
     for (const f of this.cleanups.splice(0)) f();
+    this.outlineChanged();
+    this.outlineWatchers.clear();
   }
 
   // ------------------------------------------------------------ editing
