@@ -2327,20 +2327,33 @@ await part('notes: speed', async () => {
   await page.close();
 });
 
+// V4b: the map breaks a title into lines by adding up the widths of its words; the lines must be the ones the exact way (the line
+// so far measured at every word) gives, on the page's real fonts. Not timed. `drift` is how far the words' widths added up are from
+// the line measured whole, the most seen (src/wrap.ts counts a line close to the edge as unknown and measures it whole).
+await part('wrap: each word measured once breaks like measuring the line', async () => {
+  const { page, m } = await open(false);
+  const r = await m(() => map.wrapCompare());
+  console.log(`wrap compare: ${r.checked} wraps, ${r.differing} differ, words added up differ from the line by at most ${r.drift.toFixed(2)} px`);
+  ok(r.checked > 10000, `${r.checked} wraps compared`);
+  same([r.differing, r.examples], [0, []], 'every wrap breaks where the exact way breaks it');
+  ok(r.drift < 2, `the words added up are within ${r.drift.toFixed(2)} px of the line measured whole (src/wrap.ts takes 2 px and 2 % as close to the edge)`);
+  await page.close();
+});
+
 // Big maps: how fast one with 2,000 Nodes and one with a 1,000-row branch open, redraw after one edit and pan (research: docs/research/language-and-gpui.md on main).
 // Red lines are about 4-5x the numbers on a CI core (desktop; the phone runs the same page with the CPU 4x slower), so only a real slowdown trips them.
 // Opened, a big map fits the view: it is all on screen, so all of it is drawn (`redraw`, as before V3b). At 100 % only what is near the screen
 // is drawn (docs/design/draw-visible.md): `near` is that redraw (V3b: desktop about 20 ms, phone about 70 for 2,000 Nodes; the target was
 // faster than a 500-Node map before, 36 / 131 ms), and fewer than 300 groups are on the page whatever the size of the map.
 const BIG = {
-  desktop: { open: 700, redraw: 700, near: 100, move: 8 },
-  phone: { open: 3000, redraw: 3000, near: 400, move: 40 },
+  desktop: { open: 700, redraw: 700, near: 100, move: 8, reads: 12000 },
+  phone: { open: 3000, redraw: 3000, near: 400, move: 40, reads: 12000 },
 };
 // The mixed map (docs/design/speed-review.md, Q0) is like a real one: Chinese and English titles, a note on every tenth Node, 50 note boxes. `edit` is one whole change,
 // as a person makes it (redraw and the compression of the save included), not only the redraw. The red lines are about 5x what a core here measured (desktop open 330, redraw 216, near 41, edit 53 ms; phone 1,600 / 1,040 / 200 / 245).
 const MIXED = {
-  desktop: { open: 1600, redraw: 1100, near: 250, edit: 300, move: 8 },
-  phone: { open: 8000, redraw: 5000, near: 1000, edit: 1200, move: 40 },
+  desktop: { open: 1600, redraw: 1100, near: 250, edit: 300, move: 8, reads: 6000 },
+  phone: { open: 8000, redraw: 5000, near: 1000, edit: 1200, move: 40, reads: 6000 },
 };
 const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const { page, m } = await open(mobile);
@@ -2349,7 +2362,10 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const lim = (shape === 'mixed' ? MIXED : BIG)[mobile ? 'phone' : 'desktop'];
   const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, ${what} (${n} Nodes)`;
   if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  const openMs = await m(() => map.timeOpen());
+  await m(() => map.startCounting());
+  let openMs;
+  let openReads;
+  try { openMs = await m(() => map.timeOpen()); } finally { openReads = await m(() => map.stopCounting()); }
   // One edit, its redraws timed (the longest).
   const edit = async (k) => {
     await m(() => map.startTiming());
@@ -2381,8 +2397,10 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const pan = await m(() => map.stopTiming());
   const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
   const move = avg(pan.move);
-  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms, redraw after one edit ${redraw.toFixed(0)} ms (whole map on screen), ${near.toFixed(0)} ms at 100 % (${count.drawn} of ${count.boxes} drawn, ${widthReads} text widths read), pan step ${move.toFixed(2)} ms`);
+  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms, ${openReads} text widths read to open, redraw after one edit ${redraw.toFixed(0)} ms (whole map on screen), ${near.toFixed(0)} ms at 100 % (${count.drawn} of ${count.boxes} drawn, ${widthReads} text widths read), pan step ${move.toFixed(2)} ms`);
   ok(openMs < lim.open, `${who}: opening takes ${Math.round(openMs)} ms (limit ${lim.open})`);
+  // Not timed (V4b): opening measures each word once; before, the 2,000 Chinese titles read 58,606 widths and the mixed map 21,719.
+  ok(openReads < lim.reads, `${who}: opening reads ${openReads} text widths (limit ${lim.reads}: each word of a title or note is measured once, V4b)`);
   ok(redraw > 0 && redraw < lim.redraw, `${who}: a redraw after one edit, the whole map on screen, takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
   ok(near > 0 && near < lim.near, `${who}: a redraw after one edit at 100 % takes ${near.toFixed(0)} ms (limit ${lim.near})`);
   // Not timed, so no machine is too slow for it: only what is near the screen has an element.
