@@ -34,6 +34,7 @@ const links: Links = {
   resolve: (text) => found(text),
   textFor: (path) => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, ''),
   placeLinks: () => [],
+  tags: () => ['#Idea', '#idea', '#2024'],
 };
 let reads = 0;
 const files = {
@@ -51,6 +52,7 @@ const platform = { files, vault, links };
     assert.equal(lf.resolve({ file: 'Japan', id: 'x' } as never)?.path, 'Plans/Japan.forma', 'a name means the file the platform says');
     assert.equal(lf.resolve({ file: '', id: 'x' } as never), null, 'no file name: this file');
     assert.equal(lf.resolve({ file: 'nothing', id: 'x' } as never), null);
+    assert.deepEqual(lf.vaultTags(), ['#Idea', '#idea', '#2024'], 'the vault\'s tags come from the platform');
     assert.equal(lf.isForma({ extension: 'FORMA' }), true);
     assert.equal(lf.isForma({ extension: 'md' }), false);
     assert.deepEqual(lf.here().map((p) => p.id), ['root', 'a']);

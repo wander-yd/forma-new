@@ -7,7 +7,7 @@ import { openPicker } from '../ui/picker';
 import { SearchEntry } from '../search/entries';
 import { SearchHit, Span, search, searchAll, termsOf } from '../search/match';
 import { Chip, ChipKind, addChip, chipId, chipText, dropToken, filterOf, removeChip, suggestFor, tagCounts, tokenOf, valuesOf } from '../search/chips';
-import type { TagUse } from '../tags';
+import { type TagUse, withVaultTags } from '../tags';
 
 /** Puts [text] in [parent], the stretches [spans] in <mark>. */
 export function appendMarked(doc: Document, parent: HTMLElement, text: string, spans: Span[]): void {
@@ -78,7 +78,7 @@ const keepBox = (b: HTMLElement): void => b.addEventListener('mousedown', (e) =>
  * has closed) with where the chosen note or Node is. Chips (kept while the box is open) narrow what is found: the box finds
  * with no words at all when a chip is chosen.
  */
-export function openSearch(doc: Document, entries: SearchEntry[], others: () => Promise<{ path: string; entries: SearchEntry[] }[]>, onGo: (to: SearchTarget) => void): void {
+export function openSearch(doc: Document, entries: SearchEntry[], others: () => Promise<{ path: string; entries: SearchEntry[] }[]>, vaultTags: () => string[], onGo: (to: SearchTarget) => void): void {
   let chips: Chip[] = [];
   /** A field's whole list is shown (the Tag / Priority / Status button was pressed); typing ends it. */
   let menu: ChipKind | null = null;
@@ -89,10 +89,10 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
   let paintBar = (): void => undefined;
 
   const rowsFor = (q: string, files: { path: string; entries: SearchEntry[] }[] | null): Row[] => {
-    const tags: TagUse[] = tagCounts(files ? [...entries, ...files.flatMap((f) => f.entries)] : entries);
+    const tags: TagUse[] = withVaultTags(tagCounts(files ? [...entries, ...files.flatMap((f) => f.entries)] : entries), vaultTags());
     const token = menu === null ? tokenOf(q) : null;
     const offers = menu !== null ? valuesOf(menu, tags, chips, not) : token ? suggestFor(token, tags, chips) : [];
-    const chipRows: Row[] = offers.map((chip) => ({ kind: 'chip', chip, count: chip.kind === 'tag' ? tags.find((t) => t.key === chip.name.toLowerCase())?.count : undefined }));
+    const chipRows: Row[] = offers.map((chip) => ({ kind: 'chip', chip, count: chip.kind === 'tag' ? tags.find((t) => t.key === chip.name.toLowerCase())?.count || undefined : undefined }));
     if (menu !== null) return chipRows;
     const filter = filterOf(chips);
     const hits = files ? searchAll(entries, files, q, 50, 30, filter) : search(entries, q, 50, filter);
