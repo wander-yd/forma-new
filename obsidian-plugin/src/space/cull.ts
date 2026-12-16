@@ -20,6 +20,8 @@ export interface CullBox {
 
 /** Half a screen on each side, the same number the notes use (mapview/noterender.ts CULL_MARGIN). */
 export const CULL_MARGIN = 0.5;
+/** The outline of a line is made this much wider on every side: the stroke has a width, and a flat line has none. */
+export const STROKE_PAD = 2;
 /** Things further than this from the screen (in screens) are taken away again, when nothing is held down. */
 export const KEEP_MARGIN = 1;
 /** The screen may come this close (in screens) to the edge of what was drawn before more is drawn. */
@@ -38,16 +40,17 @@ export function meets(a: CullRect, b: CullRect): boolean {
 
 /**
  * The outline of the line from [parent] to [b], like render.ts draws it: from the parent's edge facing the child, along
- * to the folding point, then a curve to the child's inner edge. The curve stays inside this rectangle.
- * [foldDistance]: how far the folding point is from the parent's edge (below the central Node only).
+ * to the folding point, then a curve to the child's inner edge. The curve stays inside this rectangle (plus
+ * [STROKE_PAD]). [foldDistance]: how far the folding point is from the parent's edge, below the central Node; pass
+ * FOLD_DISTANCE of render.ts (required, so a caller cannot forget it).
  */
-export function lineBounds(b: CullBox, parent: CullBox, foldDistance = 0): CullRect {
+export function lineBounds(b: CullBox, parent: CullBox, foldDistance: number): CullRect {
   const x1 = b.side > 0 ? parent.x + parent.w : parent.x, y1 = parent.y + parent.h / 2;
   const x2 = b.side > 0 ? b.x : b.x + b.w, y2 = b.y + b.h / 2;
   const fx = parent.depth > 0 ? x1 + b.side * foldDistance : x1;
   const left = Math.min(x1, x2, fx), right = Math.max(x1, x2, fx);
   const top = Math.min(y1, y2), bottom = Math.max(y1, y2);
-  return { x: left, y: top, w: right - left, h: bottom - top };
+  return { x: left - STROKE_PAD, y: top - STROKE_PAD, w: right - left + 2 * STROKE_PAD, h: bottom - top + 2 * STROKE_PAD };
 }
 
 export interface CullPlan {
@@ -58,11 +61,11 @@ export interface CullPlan {
 }
 
 /**
- * What to draw for [range]. [range] null (the view has no size yet, a background tab): everything. [always]: ids that
+ * What to draw for [range]. [range] null (the view has no size yet, a background tab: the caller passes null, not a range of size 0): everything. [always]: ids that
  * are drawn wherever they are (selected, being typed in, pinned, dragged, a board or Sprint box in use). Their lines
  * follow the line rule, not this list. A box whose parent is not in [boxes] has no line.
  */
-export function plan(boxes: readonly CullBox[], range: CullRect | null, always: ReadonlySet<string> = new Set(), foldDistance = 0): CullPlan {
+export function plan(boxes: readonly CullBox[], range: CullRect | null, always: ReadonlySet<string>, foldDistance: number): CullPlan {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const out: CullPlan = { boxes: [], lines: [] };
   for (const b of boxes) {
@@ -97,7 +100,7 @@ export function additions(wanted: CullPlan, drawn: Drawn): CullPlan {
  * [always]. Nothing at all while [held] (a finger or mouse button is down: the browser ties a drag to the element it
  * started on, and taking that away would end the drag). [boxes] is the whole layout; ids no longer in it are taken off.
  */
-export function stale(boxes: readonly CullBox[], drawn: Drawn, view: CullRect, always: ReadonlySet<string> = new Set(), held = false, foldDistance = 0): CullPlan {
+export function stale(boxes: readonly CullBox[], drawn: Drawn, view: CullRect, always: ReadonlySet<string>, held: boolean, foldDistance: number): CullPlan {
   const out: CullPlan = { boxes: [], lines: [] };
   if (held) return out;
   const keep = drawRange(view, KEEP_MARGIN);
