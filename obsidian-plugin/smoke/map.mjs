@@ -28,6 +28,7 @@ import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
 import { topBarChecks } from './top-bar.mjs';
 import { notePreviewChecks } from './note-preview.mjs';
+import { drawVisibleChecks } from './draw-visible.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1472,16 +1473,17 @@ await part('notes: formatting (desktop)', async () => {
   ok(/\| css-change \| First para \| \d+x\d+$/m.test(report), 'debug report: says a note was measured again after a style change');
   ok(report.includes('# Trip plan'), 'debug report: names the notes');
 
-  // Off screen notes are hidden, and come back when scrolled to.
+  // Off screen notes are hidden (or not drawn at all, docs/design/draw-visible.md), and come back when scrolled to.
   await m(() => map.look(5000, 5000, 1));
-  same((await m(([i]) => map.note(i), [id])).shown, false, 'a note far off screen is hidden');
+  same((await m(([i]) => map.note(i), [id])).shown, false, 'a note far off screen is hidden (selected, so drawn but not shown)');
   await m(() => map.look(400, -300, 1));
   same((await m(([i]) => map.note(i), [id])).shown, true, 'it shows again when scrolled to');
   // A note added off screen is not built until it is seen.
   const before = await m(() => map.noteCounts());
-  await m(() => map.addNotes([{ text: '**far**', x: 9000, y: 9000 }]));
+  const [farId] = await m(() => map.addNotes([{ text: '**far**', x: 9000, y: 9000 }]));
   const later = await m(() => map.noteCounts());
-  same([later.drawn - before.drawn, later.built - before.built], [1, 0], 'a note off screen is measured but its HTML is not built');
+  const far = await m(([i]) => map.note(i), [farId]);
+  same([far.box.w > 0, far.drawn, later.built - before.built], [true, false, 0], 'a note off screen is measured (laid out) but not drawn, and its HTML is not built');
   // After a pan, a wider window shows the notes it brings into view.
   const [wide] = await m(() => map.addNotes([{ text: 'Wide **one**', x: 2400, y: -300 }]));
   await m(() => map.look(400, -300, 1));
@@ -2295,10 +2297,13 @@ await part('notes: speed', async () => {
 });
 
 // Big maps: how fast one with 2,000 Nodes and one with a 1,000-row branch open, redraw after one edit and pan (research: docs/research/language-and-gpui.md on main).
-// Red lines are about 4-5x today's numbers on a CI core (desktop; the phone runs the same page with the CPU 4x slower), so only a real slowdown trips them.
+// Red lines are about 4-5x the numbers on a CI core (desktop; the phone runs the same page with the CPU 4x slower), so only a real slowdown trips them.
+// Opened, a big map fits the view: it is all on screen, so all of it is drawn (`redraw`, as before V3b). At 100 % only what is near the screen
+// is drawn (docs/design/draw-visible.md): `near` is that redraw (V3b: desktop about 20 ms, phone about 70 for 2,000 Nodes; the target was
+// faster than a 500-Node map before, 36 / 131 ms), and fewer than 300 groups are on the page whatever the size of the map.
 const BIG = {
-  desktop: { open: 700, redraw: 700, move: 8 },
-  phone: { open: 3000, redraw: 3000, move: 40 },
+  desktop: { open: 700, redraw: 700, near: 100, move: 8 },
+  phone: { open: 3000, redraw: 3000, near: 400, move: 40 },
 };
 const bigChecks = async (mobile, shape, what) => {
   const { page, m } = await open(mobile);
@@ -2308,20 +2313,31 @@ const bigChecks = async (mobile, shape, what) => {
   const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, ${what} (${n} Nodes)`;
   if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const openMs = await m(() => map.timeOpen());
-  await m(() => map.startTiming());
-  await m(() => map.addLeaf('root', 'edited'));
-  await m(() => map.frames());
-  const t = await m(() => map.stopTiming());
+  // One edit, its redraws timed (the longest).
+  const edit = async (k) => {
+    await m(() => map.startTiming());
+    await m(([x]) => map.addLeaf('root', `edited${x}`), [k]);
+    await m(() => map.frames());
+    return Math.max(0, ...(await m(() => map.stopTiming())).render);
+  };
+  const redraw = await edit(0);
+  // At 100 % around the central Node: the middle of three edits.
+  await m(() => map.lookAt('Central', 1));
+  const nears = [await edit(1), await edit(2), await edit(3)].sort((a, b) => a - b);
+  const near = nears[1];
+  const count = await m(() => map.drawnCount());
   await m(() => map.startTiming());
   await m(() => map.look(0, 0, 1));
   for (let i = 0; i < 20; i++) await m(([k]) => map.look(k * 30, k * 20, 1), [i]);
   const pan = await m(() => map.stopTiming());
   const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
-  const redraw = Math.max(0, ...t.render);
   const move = avg(pan.move);
-  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms, redraw after one edit ${redraw.toFixed(0)} ms, pan step ${move.toFixed(2)} ms`);
+  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms, redraw after one edit ${redraw.toFixed(0)} ms (whole map on screen), ${near.toFixed(0)} ms at 100 % (${count.drawn} of ${count.boxes} drawn), pan step ${move.toFixed(2)} ms`);
   ok(openMs < lim.open, `${who}: opening takes ${Math.round(openMs)} ms (limit ${lim.open})`);
-  ok(t.render.length > 0 && redraw < lim.redraw, `${who}: a redraw after one edit takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
+  ok(redraw > 0 && redraw < lim.redraw, `${who}: a redraw after one edit, the whole map on screen, takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
+  ok(near > 0 && near < lim.near, `${who}: a redraw after one edit at 100 % takes ${near.toFixed(0)} ms (limit ${lim.near})`);
+  // Not timed, so no machine is too slow for it: only what is near the screen has an element.
+  ok(count.drawn < 300, `${who}: at 100 % ${count.drawn} of ${count.boxes} boxes have an element (fewer than 300)`);
   ok(pan.move.length > 0 && move < lim.move, `${who}: a pan step takes ${move.toFixed(2)} ms (limit ${lim.move})`);
   await page.close();
 };
@@ -2421,6 +2437,7 @@ await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
 await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });
+await drawVisibleChecks({ part, open, ok, same });
 await browser.close();
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
 if (isWebkit) {
