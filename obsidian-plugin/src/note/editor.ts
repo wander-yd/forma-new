@@ -420,7 +420,7 @@ export class NoteEditor {
   /** The note's text now: the text it opened with, unless something was edited. */
   get text(): string {
     if (this.view.state.doc.eq(this.initial)) return this.md.source ?? '';
-    return this.titleMode ? titleTextOf(this.view.state.doc, this.md.source) : textOf(this.view.state.doc, this.md);
+    return this.titleMode ? titleTextOf(this.view.state.doc) : textOf(this.view.state.doc, this.md);
   }
 
   /** Selects all the text (a Node's title opens so, as the text box did: typing replaces it). */

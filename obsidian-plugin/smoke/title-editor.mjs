@@ -101,6 +101,17 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     const oldSaved = await at('Old and longer');
     ok(near(oldSaved, oldTyping), `a Node with no stored place does not jump on save (${JSON.stringify([oldTyping, oldSaved])})`);
 
+    // A floating Node just left of the central Node grows its branches left; a longer title does not flip them right.
+    await m(() => map.addFloating([{ id: 'west', title: 'W', position: { x: -20, y: 1200 }, children: { attached: [{ id: 'westkid', title: 'Kid' }] } }])); await settle();
+    const westBefore = await m(() => [map.rect('W'), map.rect('Kid')]);
+    ok(westBefore[1].right <= westBefore[0].left, 'its branch is on its left');
+    await edit('W');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' with a much much longer title');
+    await page.keyboard.press('Enter'); await settle();
+    const [west, kid] = await m(() => [map.rect('W with a much much longer title'), map.rect('Kid')]);
+    ok(kid.right <= west.left, `its branch stays on its left after a longer title (${JSON.stringify([west, kid])})`);
+
     // Shift+Enter right after opening (the whole title picked): the title becomes a line break, as in the text box.
     await edit('Drift longer');
     await page.keyboard.press('Shift+Enter');

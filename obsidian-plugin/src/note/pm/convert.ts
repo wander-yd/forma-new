@@ -68,13 +68,16 @@ export function titleDocFromText(text: string): { doc: Node; md: MdDoc } {
   return { doc: nodes.doc.create(null, text.split('\n').map(titleLine)), md: { blocks: [], source: text } };
 }
 
-/** One line of a title in the editor: a picture alone on its line is a picture, anything else a line of words. */
+/**
+ * One line of a title in the editor: a picture alone on its line is a picture, anything else a line of words. It keeps the
+ * line as written (src), so a line nobody changed is written back byte for byte (titleTextOf).
+ */
 function titleLine(line: string): Node {
   if (parseEmbedLine(line) !== null) {
     const [picture] = blockNodes(readMarkdown(line).blocks);
     if (picture) return picture;
   }
-  return nodes.paragraph.create(null, inlineNodes(readInline(line)));
+  return nodes.paragraph.create({ src: { raw: line, key: '' } }, inlineNodes(readInline(line)));
 }
 
 /** Text pasted into a Node's title (A2): lines of words, as typed into the title (a list or a heading stays its words). */
@@ -88,14 +91,18 @@ export function titleSliceFromText(text: string): Slice {
  * The title for the editor's document: each line's words as plain as they can be written (no escape at a line's start,
  * which only a note needs). Anything else a paste brought in (a list, a table) is written as a note would write it.
  */
-export function titleTextOf(doc: Node, source?: string): string {
-  // The lines not changed are written back as they were in [source], byte for byte: their escapes (`\\#`) and HTML stay.
-  const kept = source === undefined ? [] : source.split('\n').map((line) => ({ line, node: titleLine(line) }));
+export function titleTextOf(doc: Node): string {
   const lines: string[] = [];
   doc.forEach((n) => {
-    const same = kept.findIndex((k) => k.node.eq(n));
-    if (same >= 0) { lines.push(kept[same].line); kept.splice(same, 1); return; }
-    if (n.type === nodes.paragraph) { lines.push(writeInline(runsOf(n))); return; }
+    // A line as it was read (its escapes `\\#` and HTML too): it is written back as it was.
+    const raw = (n.attrs.src as BlockSrc | null)?.raw;
+    if (raw !== undefined && titleLine(raw).eq(n)) { lines.push(raw); return; }
+    if (n.type === nodes.paragraph) {
+      const fresh = writeInline(runsOf(n));
+      // A changed line keeps the escape it started with (`\\#urgent` must not become a tag).
+      lines.push(raw && /^\\[#@!]/.test(raw) && fresh.startsWith(raw[1]) ? `\\${fresh}` : fresh);
+      return;
+    }
     const b = blockOf(n);
     lines.push(b.type === 'blank' ? '' : writeMarkdown({ blocks: [b] }));
   });

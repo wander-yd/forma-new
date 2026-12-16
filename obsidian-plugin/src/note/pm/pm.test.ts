@@ -645,5 +645,12 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   const opened = titleDocFromText(source).doc;
   const last = opened.child(2);
   const edited = opened.replace(opened.content.size - last.nodeSize, opened.content.size, new Slice(Fragment.from(schema.nodes.paragraph.create(null, schema.text('notes2'))), 0, 0));
-  assert.equal(titleTextOf(edited, source), '\\#urgent is literal\n<b>x</b>\nnotes2', 'the lines not changed keep their text byte for byte');
+  assert.equal(titleTextOf(edited), '\\#urgent is literal\n<b>x</b>\nnotes2', 'the lines not changed keep their text byte for byte');
+  // Two lines that mean the same: each keeps its own bytes, in order, when the one before goes.
+  const twins = titleDocFromText('<b>x</b>\n**x**').doc;
+  assert.equal(titleTextOf(twins.cut(twins.child(0).nodeSize)), '**x**', 'the line left is written with its own bytes');
+  // A changed line keeps an escape at its start (so `\\#urgent` does not become a tag).
+  const esc = titleDocFromText('\\#urgent is literal').doc;
+  const escEdited = esc.replace(esc.content.size - 1, esc.content.size - 1, new Slice(Fragment.from(schema.text('!')), 0, 0));
+  assert.equal(titleTextOf(escEdited), '\\#urgent is literal!', 'a changed line keeps the escape at its start');
 }

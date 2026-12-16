@@ -546,17 +546,16 @@ export class ViewHost implements StoreView {
    * Gives Node [id] its new [title], with the tags and priority picked while it was typed ("@waiting", "!1") when it takes
    * them: one undo step.
    */
-  setTitle(id: string, title: string, picked?: Picked, centre?: (t: RawTopic) => { x: number; y: number } | undefined): void {
+  setTitle(id: string, title: string, picked?: Picked, place?: (t: RawTopic) => void): void {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const t = findTopic(root, id);
       if (!t) return null;
       t.title = title;
       applyPicked(root, t, picked);
-      // [centre]: a floating Node typed in keeps its top-left corner (space/editing.ts); its stored position is its centre,
-      // worked out from the Node as it is now (new title and tags) and drawn.
-      const c = centre && t.position ? centre(t) : undefined;
-      if (c) t.position = c;
+      // [place]: a floating Node typed in keeps its top-left corner (space/editing.ts), worked out from the Node as it is
+      // now (new title and tags), in the same undo step.
+      place?.(t);
       return id;
     });
   }

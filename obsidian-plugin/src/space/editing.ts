@@ -18,7 +18,7 @@ import { textareaCaretRect } from './caret';
 import { NoteEditor } from '../note/editor';
 import type { Pictures } from '../note/html';
 import type { LinkSource } from '../note/linkindex';
-import { RawTopic, findTopic } from '../xmind';
+import { RawTopic, attached, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 import type { ViewHost } from '../viewhost';
@@ -700,9 +700,16 @@ export class Editing {
       // A floating Node's new centre keeps the top-left corner it had: the Node is laid out as it will be drawn after
       // saving (new title and tags, measured from the drawing, not the editor), so the corner does not move a hair.
       const at = startAt ? corner() : null;
-      const centre = at
-        ? (t: RawTopic) => { const b = this.view.layout(host.doc!.sheets[0].rootTopic).find((x) => x.id === t.id); return b ? centreFor(b, at) : undefined; }
-        : undefined;
+      const keepCorner = at ? (t: RawTopic): void => {
+        const b = this.view.layout(host.doc!.sheets[0].rootTopic).find((x) => x.id === t.id);
+        const was = positionOf(t);
+        if (!b || !was) return;
+        const now = centreFor(b, at);
+        // Left of the central Node a floating Node's branches grow left: its centre crossing over to the other side must
+        // not flip them, so the side it had is kept (the same field a drop sets).
+        if (t.growSide === undefined && attached(t).length > 0 && (was.x < 0) !== (now.x < 0)) t.growSide = was.x < 0 ? 'left' : 'right';
+        t.position = now;
+      } : undefined;
       const picked = editor.tokens?.any ? { tags: [...editor.tokens.picks.tags], priority: editor.tokens.picks.priority } : undefined;
       if (host.finishEditing === finish) host.finishEditing = null; // a card editor may own it by now
       this.editingInput = null;
@@ -717,7 +724,7 @@ export class Editing {
       if (hadFocus || doc.activeElement === doc.body) container.focus({ preventScroll: true });
       this.view.updateChrome();
       if (!asTitle) this.typed(box.id, text, initial, save, { x: box.x, y: box.y }, picked);
-      else if (title && save && (text !== initial || picked)) host.setTitle(box.id, text, picked, centre);
+      else if (title && save && (text !== initial || picked)) host.setTitle(box.id, text, picked, keepCorner);
       else if (!title && save && touched && text !== initial && text.trim() !== '') host.setTitle(box.id, text); // clearing the table keeps the old title (conservative)
       else this.view.render(); // show the Node's own title again
     };
