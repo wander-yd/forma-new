@@ -1,0 +1,31 @@
+{
+  "_comment": "Forma budgets for maintenance/health.mjs (report only; nothing in CI fails on them yet). File-size ceilings are a ratchet: lower a ceiling when a file shrinks, never raise one without a line in maintenance/README.md saying why. App speed budgets are in speed-budgets.md (measured by hand, not in CI).",
+  "sizes": {
+    "roots": ["obsidian-plugin/src"],
+    "extensions": [".ts"],
+    "exclude": [".test."],
+    "defaultMaxLines": 800,
+    "ratchetSlack": 100,
+    "ceilings": {
+      "obsidian-plugin/src/mapscreen.ts": 2300,
+      "obsidian-plugin/src/mapview/sprintboxes.ts": 1400,
+      "obsidian-plugin/src/mapview/localboards.ts": 1350,
+      "obsidian-plugin/src/space/editing.ts": 950,
+      "obsidian-plugin/src/store/mapstore.ts": 900,
+      "obsidian-plugin/src/space/gestures.ts": 900,
+      "obsidian-plugin/src/space/objects/files.ts": 850
+    }
+  },
+  "ci": { "workflow": "Check plugin", "branch": "main", "runs": 10, "medianSecondsMax": 240, "targetSeconds": 120 },
+  "review": {
+    "log": "maintenance/review-log.md",
+    "everyMergedPRs": 20,
+    "everyDays": 7,
+    "kinds": {
+      "code": {},
+      "performance": { "everyDays": 14, "everyMergedPRs": 40 },
+      "ui-ux": { "everyDays": 14, "everyMergedPRs": 30 },
+      "ci": { "everyDays": 7, "everyMergedPRs": 40 }
+    }
+  }
+}
