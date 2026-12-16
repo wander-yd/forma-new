@@ -22,6 +22,7 @@ import { formaCommands } from './src/commands';
 import { registerCommands } from './src/obsidian/commands';
 import { followCapture, parsePrefs } from './src/prefs';
 import { rootTitle } from './src/store/rootname';
+import { idleCall } from './src/ui/idle';
 import { SearchCopies } from './src/search/copies';
 import { obsidianCopyHost } from './src/obsidian/searchcopy';
 
@@ -62,6 +63,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     {
       versions: new DeviceVersions((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()),
       rootTitle,
+      packIdle: idleCall,
       follow: () => this.fileFollowsRoot,
     },
   );

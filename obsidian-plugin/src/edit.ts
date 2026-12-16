@@ -289,8 +289,8 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
 interface Snapshot { json: string | null; packed: Uint8Array | null; selected: string | null }
 
 export interface HistoryPacking {
-  /** Runs [f] when the app has a moment to spare. Default: requestIdleCallback, else a timer. */
-  idle?: (f: (deadline?: IdleDeadline) => void) => void;
+  /** Runs [f] when the app has a moment to spare. Left out: nothing is packed (this file has no timers: FS14). */
+  idle?: PackIdle;
   /** Steps nearest to now (in each of the undo and redo lists) that stay plain text. Default 5. */
   keep?: number;
   /** One idle call packs for about this many ms (at least one chunk of a step), then asks for the next; the browser's own time limit counts too. Default 8. */
@@ -298,13 +298,10 @@ export interface HistoryPacking {
 }
 
 /** What the browser tells an idle call: how much time it may take. */
-interface IdleDeadline { didTimeout: boolean; timeRemaining(): number }
+export interface IdleDeadline { didTimeout: boolean; timeRemaining(): number }
 
-const defaultIdle = (f: (deadline?: IdleDeadline) => void): void => {
-  const ric = (globalThis as { requestIdleCallback?: (f: (d: IdleDeadline) => void, o?: { timeout: number }) => void }).requestIdleCallback;
-  if (ric) ric(f, { timeout: 2000 });
-  else setTimeout(() => f(), 150);
-};
+/** Runs a function when the app has a moment to spare (the shell gives one: src/ui/idle.ts). */
+export type PackIdle = (f: (deadline?: IdleDeadline) => void) => void;
 
 /** A step is packed this many bytes of its text at a time (about a millisecond each), so one big step never holds the page for long. */
 const CHUNK = 64 * 1024;
@@ -316,14 +313,14 @@ export class History {
   static readonly LIMIT = MAX_STEPS;
   static readonly KEEP = 5;
   private steps = new CoreHistory<Snapshot>({ limit: History.LIMIT });
-  private readonly idle: (f: (deadline?: IdleDeadline) => void) => void;
+  private readonly idle: PackIdle | undefined;
   private readonly keep: number;
   private readonly budgetMs: number;
   private asked = false;
   private job: Job | null = null;
 
   constructor(options: HistoryPacking = {}) {
-    this.idle = options.idle ?? defaultIdle;
+    this.idle = options.idle;
     this.keep = options.keep ?? History.KEEP;
     this.budgetMs = options.budgetMs ?? 8;
   }
@@ -394,7 +391,7 @@ export class History {
   }
 
   private ask(): void {
-    if (this.asked || !(this.job || this.nextToPack())) return;
+    if (!this.idle || this.asked || !(this.job || this.nextToPack())) return;
     this.asked = true;
     this.idle((deadline) => {
       this.asked = false;
