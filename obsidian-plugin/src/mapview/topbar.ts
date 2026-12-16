@@ -79,6 +79,8 @@ export class TopBar {
   private ctxItems: ContextItem[] = [];
   private ctxKey = '';
   private ctxOn = false;
+  /** The selection the open context menu was made for: a menu never stays open over another selection. */
+  private ctxSel = '';
   private readonly menu: HTMLElement;
   private readonly more: HTMLButtonElement;
   private readonly undoBtn: HTMLButtonElement;
@@ -230,7 +232,7 @@ export class TopBar {
     doc.addEventListener('pointerdown', this.away, true);
     doc.addEventListener('keydown', this.escape, true);
     if (typeof ResizeObserver !== 'undefined') {
-      this.resizer = new ResizeObserver(() => { this.measured = null; if (this.wasShown) this.fit(); });
+      this.resizer = new ResizeObserver(() => { this.measured = null; if (this.wasShown) { this.fit(); if (this.ctxOn) this.fitContext(); } });
       this.resizer.observe(this.dom);
     }
     this.update();
@@ -453,13 +455,17 @@ export class TopBar {
     // No text typed: the buttons of what is selected take the place of the format buttons (they stay, grey, behind them).
     const items = ed ? [] : this.deps.context();
     const context = items.length > 0;
-    if (context) this.drawContext(items);
+    if (context) {
+      const sel = this.host.view.selectedIds.join('\u0001');
+      if (sel !== this.ctxSel) { this.ctxSel = sel; this.closeMenu(); }
+      this.drawContext(items);
+    }
     if (context !== this.ctxOn) {
       this.ctxOn = context;
       this.mid.style.display = context ? 'none' : '';
       this.ctxEl.style.display = context ? '' : 'none';
       this.closeMenu();
-      if (!context) this.fit(); // the format buttons could not be measured while they were hidden
+      if (context) this.fitContext(); else this.fit(); // (the other row could not be measured while it was hidden)
     }
     const v: EditorView | null = ed?.view ?? null;
     const f = v ? topFormatAt(v.state) : null;
@@ -501,6 +507,13 @@ export class TopBar {
       }
       group.appendChild(this.contextButton(item));
     }
+    if (this.ctxOn) this.fitContext();
+  }
+
+  /** A bar too narrow for the words shows the buttons as icons alone (their names are the tooltips). */
+  private fitContext(): void {
+    this.ctxEl.classList.remove('fn-compact');
+    if (this.ctxEl.clientWidth > 0 && this.ctxEl.scrollWidth > this.ctxEl.clientWidth + 1) this.ctxEl.classList.add('fn-compact');
   }
 
   private contextButton(item: ContextItem): HTMLButtonElement {

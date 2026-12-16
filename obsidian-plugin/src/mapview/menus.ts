@@ -48,9 +48,10 @@ function branchItems(root: RawTopic, t: RawTopic, focused: string | null): MenuE
 /**
  * The top bar's buttons while no text is typed (owner choice 5, 2026-12-16): nothing selected, New note and Paste; else what
  * the selection can do, from the same lists as the right-click menu. [focused]: the Node whose branch alone is shown;
- * [sprintBox]: is that id drawn as a Sprint box (no topic: the bar offers nothing and stays the format bar, grey).
+ * [sprintBox]: is that id drawn as a Sprint box (no topic: the bar offers nothing and stays the format bar, grey); [freeFile]:
+ * is it a free picture or file (it takes no sibling and no child, as Enter and Tab do not).
  */
-export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, sprintBox: (id: string) => boolean): ContextItem[] {
+export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, sprintBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false): ContextItem[] {
   if (selectedIds.length === 0) {
     return [
       { id: 'new-note', group: 'new', label: 'New note', icon: 'sticky-note' },
@@ -64,11 +65,13 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
   const isRoot = selectedIds.includes(root.id);
   const out: ContextItem[] = [];
   if (one) {
-    out.push(
-      { id: 'sibling', group: 'add', label: 'Sibling', icon: 'plus', cmd: { do: 'add-sibling' } },
-      { id: 'child', group: 'add', label: 'Child', icon: 'corner-down-right', cmd: { do: 'add-child' } },
-      { id: 'edit', group: 'add', label: 'Edit', icon: 'pencil', cmd: { do: 'edit' } },
-    );
+    if (!freeFile(one)) {
+      out.push(
+        { id: 'sibling', group: 'add', label: 'Sibling', icon: 'plus', cmd: { do: 'add-sibling' } },
+        { id: 'child', group: 'add', label: 'Child', icon: 'corner-down-right', cmd: { do: 'add-child' } },
+      );
+    }
+    out.push({ id: 'edit', group: 'add', label: 'Edit', icon: 'pencil', cmd: { do: 'edit' } });
   }
   const st = statusMenu(root, selectedIds);
   if (st && st !== '-' && 'sub' in st) out.push({ id: 'status', group: 'mark', label: 'Status', icon: 'circle-dot', entries: st.sub });

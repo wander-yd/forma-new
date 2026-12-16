@@ -859,7 +859,7 @@ export class MapScreen {
         changed: () => this.updateChrome(),
         context: () => {
           const doc = this.host.doc;
-          return doc ? contextItems(doc.sheets[0].rootTopic, this.boxes, this.host.selectedIds, this.focusId, (id) => this.sprintBoxes.has(id)) : [];
+          return doc ? contextItems(doc.sheets[0].rootTopic, this.boxes, this.host.selectedIds, this.focusId, (id) => this.sprintBoxes.has(id), (id) => this.freeFiles.has(id)) : [];
         },
         newNote: () => {
           const size = this.viewSize();
@@ -1427,9 +1427,13 @@ export class MapScreen {
   /** The top bar's More: the right-click menu of the selection, its corner at [x], [y]. */
   private showSelectionMenu(x: number, y: number): void {
     const doc = this.host.doc;
-    const id = this.host.selected;
+    if (!doc) return;
+    // As the right-click does: an object that stays out (a Sprint box) is not cut, copied or moved by a Node's menu.
+    this.host.selectedIds = this.objects.leaveOut(this.host.selectedIds);
+    // The Node the menu is for: the main selection, else the first selected one that is drawn on the map.
+    const id = this.host.selected && this.boxes.some((b) => b.id === this.host.selected) ? this.host.selected : this.host.selectedIds.find((i) => this.boxes.some((b) => b.id === i));
     const box = id ? this.boxes.find((b) => b.id === id) : undefined;
-    if (!doc || !id || !box) return;
+    if (!id || !box) return;
     const root = doc.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's Node menu.
     const entries = this.objects.moreMenu(id, false)

@@ -268,6 +268,8 @@ assert.ok(['  All Descendants', '  All Siblings', '  All Same Level Nodes', '  S
   assert.ok(!ids(['note']).includes('priority') && !ids(['note']).includes('branch'), 'a note box: no priority, no branch');
   assert.deepEqual(ids(['a1', 'a2']), ['status', 'priority', 'tags', 'more'], 'several selected: only what acts on all of them');
   assert.deepEqual(ids(['a1'], null, (id) => id === 'a1'), [], 'a Sprint box offers nothing (the bar stays the format bar)');
+  assert.ok(!contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'sibling' || i.id === 'child'), 'a free picture or file takes no sibling and no child (Enter and Tab do not)');
+  assert.ok(contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'edit'), 'but it can be opened');
   // The buttons are commands or the same lists as the right-click menu.
   const items = contextItems(root, boxes, ['a'], null, () => false);
   const by = (id: string) => items.find((i) => i.id === id)!;

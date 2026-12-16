@@ -153,6 +153,8 @@ ${fillCss()}
 .fn-top-style { justify-content: space-between; gap: 6px; min-width: 104px; }
 .fn-top-lbl { gap: 5px; padding: 0 9px; white-space: nowrap; }
 .fn-top-lbl > span { line-height: 1; }
+.fn-top-ctx.fn-compact .fn-top-lbl { gap: 3px; padding: 0 6px; }
+.fn-top-ctx.fn-compact .fn-top-lbl > span:not(.fn-top-caret) { display: none; }
 .fn-top-head { padding: 5px 10px 2px; font-size: 11px; opacity: .6; }
 .fn-top-sep { height: 1px; margin: 3px 4px; background: var(--forma-background-modifier-border, #d8d8de); }
 .fn-top-item.fn-sub { padding-left: 20px; }
