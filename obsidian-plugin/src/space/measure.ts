@@ -1,10 +1,12 @@
 // How big things on the map are, before they are drawn (R7e): a Node's title wrapped and sized, a table written in a
 // title, and the note being typed in, measured from its editor. space/render.ts lays the map out with these.
 
-import { NOTE, type Measure, type MeasureNote, type TitleSpan } from '../layout';
-import { DEFAULT_WRAP, trailingSpaceWidth, wrapLines } from '../wrap';
+import { NOTE, type Measure, type MeasureNote, type MeasureTags, type TitlePicture, type TitleSpan } from '../layout';
+import { TAG, layoutTagRow } from '../tagrow';
+import { DEFAULT_WRAP, wrapLines, wrapWithTails } from '../wrap';
 import { inlineText, readMarkdown, tidyRuns, type Run } from '../note/markdown';
-import { CHECK_GLYPH, lineRuns, titleRuns, type Check } from '../note/titletext';
+import { CHECK_GLYPH, lineRuns, titlePieces, titleRuns, type Check, type TitlePiece } from '../note/titletext';
+import type { Pictures } from '../note/html';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
 import { font, spanFont } from './font';
 import type { Editing } from './editing';
@@ -31,13 +33,39 @@ export interface MeasureSurface {
   editor: () => Editing['editor'];
   /** The map's zoom: the typed note is measured as the zoomed editor shows it. */
   scale: () => number;
+  /** The vault's pictures, for the ones written among the words of a title; without it every title is words only. */
+  pictures?: Pictures;
 }
+
+/** The space between the rows of a title that holds pictures (px). */
+const ROW_GAP = 4;
+/** The shape of a picture whose line has no size and whose file has not loaded yet. */
+const PLACEHOLDER: Size = { w: 200, h: 150 };
 
 export class Measuring {
   constructor(private readonly s: MeasureSurface) {}
 
   /** A note measured as drawn (the finished note). */
   get note(): MeasureNote { return this.s.notes.measure; }
+
+  /**
+   * The row of tag chips (design 2026-12-15, tags T2): under a Node's title, at the foot of a note box. The box grows by the
+   * row, and a Node with no set width to the row's width (never past the wrap width).
+   */
+  readonly tags: MeasureTags = (names, kind, size, customWidth) => {
+    const f = kind === 'note' ? { padX: NOTE.padX, padY: NOTE.padY } : font(kind);
+    const ctx = this.s.ctx;
+    ctx.font = `500 ${TAG.size}px sans-serif`;
+    const fixed = kind === 'note' || customWidth !== undefined;
+    const room = kind === 'note' ? size.w : customWidth ?? DEFAULT_WRAP + 2 * f.padX;
+    const row = layoutTagRow(names, (s) => ctx.measureText(s).width, Math.max(0, room - 2 * f.padX));
+    if (!row) return null;
+    return {
+      w: fixed ? size.w : Math.max(size.w, Math.ceil(row.w) + 2 * f.padX),
+      h: size.h + TAG.above + TAG.h,
+      row: { chips: row.chips.map((c) => ({ ...c, x: c.x + f.padX })), y: size.h - f.padY + TAG.above, h: TAG.h },
+    };
+  };
 
   /** Box size and wrapped lines: 300 px of text by default, or the topic's customWidth (Xmind). */
   readonly title: Measure = (text, depth, customWidth, id, check) => {
@@ -56,10 +84,10 @@ export class Measuring {
     ctx.font = `${f.weight} ${f.size}px sans-serif`;
     const widthOf = (s: string): number => ctx.measureText(s).width;
     const maxText = customWidth !== undefined ? Math.max(1, customWidth - 2 * f.padX) : DEFAULT_WRAP;
-    const lines = wrapLines(text, maxText, widthOf);
-    const widths = lines.map(widthOf);
-    // A space just typed shows at once (only in the title being typed, not in saved ones).
-    if (this.s.preview()?.text === text) widths[widths.length - 1] += trailingSpaceWidth(text, widthOf);
+    // A space just typed shows at once, at the end of any of its lines (only in the title being typed, not in saved ones).
+    const wrapped = this.s.preview()?.text === text ? wrapWithTails(text, maxText, widthOf) : null;
+    const lines = wrapped?.lines ?? wrapLines(text, maxText, widthOf);
+    const widths = wrapped?.widths ?? lines.map(widthOf);
     const natural = Math.ceil(Math.max(...widths, widthOf(' '))) + 2 * f.padX;
     return { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines };
   };
@@ -72,10 +100,11 @@ export class Measuring {
    */
   private formatted(text: string, depth: number, customWidth: number | undefined, check: Check | undefined): ReturnType<Measure> | null {
     const paras = text.split('\n');
-    const read = paras.map(titleRuns);
-    if (check === undefined && read.every((r) => r === null)) return null;
-    const paragraphs: Run[][] = paras.map((p, i) => read[i] ?? [{ text: p }]);
-    if (check !== undefined) paragraphs[0] = tidyRuns([{ text: `${CHECK_GLYPH[check]} ` }, ...paragraphs[0]]);
+    const pics = this.s.pictures;
+    // A picture written among the words (a title that is only a picture, unmarked, counts too): its line is cut at it.
+    const pieces = paras.map((p) => (pics ? titlePieces(p) : null));
+    const read = paras.map((p, i) => (pieces[i] ? null : titleRuns(p)));
+    if (check === undefined && read.every((r) => r === null) && pieces.every((p) => p === null)) return null;
     const f = font(depth);
     const ctx = this.s.ctx;
     const widthIn = (s: string, marks?: readonly string[]): number => {
@@ -87,7 +116,20 @@ export class Measuring {
     const lines: string[] = [];
     const spans: TitleSpan[][] = [];
     const widths: number[] = [];
-    for (const runs of paragraphs) {
+    const rowY: number[] = [];
+    const pictures: TitlePicture[] = [];
+    const rowH = f.size * 1.3;
+    let y = 0;
+    let lastPicture = false;
+    /** Starts a row [h] high under the rows so far; a gap is left where a picture meets another row. */
+    const row = (h: number, picture: boolean): number => {
+      const at = y === 0 ? 0 : y + (picture || lastPicture ? ROW_GAP : 0);
+      y = at + h;
+      lastPicture = picture;
+      return at;
+    };
+    /** The words of one run of text, wrapped and placed. */
+    const words = (runs: Run[]): void => {
       // A line is broken by the widest look the paragraph has (its bold, its fixed-width), so no piece runs past the wrap.
       const looks = [...new Set(runs.map((r) => `${r.marks?.includes('bold') ? 'b' : ''}${r.marks?.includes('italic') ? 'i' : ''}${r.marks?.includes('code') ? 'c' : ''}`))]
         .map((k) => [...(k.includes('b') ? ['bold'] : []), ...(k.includes('i') ? ['italic'] : []), ...(k.includes('c') ? ['code'] : [])]);
@@ -101,6 +143,7 @@ export class Measuring {
           if (core !== '') {
             line.push({
               text: core, ...(r.marks?.length ? { marks: r.marks } : {}), ...(r.href !== undefined ? { href: r.href } : {}),
+              ...(r.hl !== undefined ? { hl: r.hl } : {}),
               x: x + (lead ? widthIn(lead, r.marks) : 0), w: widthIn(core, r.marks),
             });
           }
@@ -109,10 +152,55 @@ export class Measuring {
         lines.push(wrapped[i]);
         spans.push(line);
         widths.push(x);
+        rowY.push(row(rowH, false));
       });
-    }
+    };
+    paras.forEach((p, n) => {
+      const parts: TitlePiece[] = pieces[n] ?? [{ text: p }];
+      // The to-do's box goes before the first words (before a first picture, in a row of its own).
+      if (n === 0 && check !== undefined) {
+        if (!('text' in parts[0])) parts.unshift({ text: '' });
+      }
+      parts.forEach((part, k) => {
+        if ('picture' in part) {
+          const size = this.pictureSize(part.picture, maxText);
+          pictures.push({ target: part.picture.target, x: 0, y: row(size.h, true), ...size, ...(this.guessed(part.picture) ? { guess: true as const } : {}) });
+          widths.push(size.w);
+          return;
+        }
+        // Words next to a picture lose the spaces there; a piece with none left has no row (the box of a to-do keeps one).
+        let mine = part.text;
+        if (pieces[n]) {
+          if (k > 0) mine = mine.trimStart();
+          if (k < parts.length - 1) mine = mine.trimEnd();
+        }
+        const glyph = n === 0 && k === 0 && check !== undefined;
+        if (mine === '' && !glyph) { if (!pieces[n]) words([{ text: '' }]); return; }
+        const runs: Run[] = pieces[n] ? (titleRuns(mine) ?? [{ text: mine }]) : (read[n] ?? [{ text: mine }]);
+        words(glyph ? tidyRuns([{ text: `${CHECK_GLYPH[check!]} ` }, ...runs]) : runs);
+      });
+    });
     const natural = Math.ceil(Math.max(...widths, widthIn(' '))) + 2 * f.padX;
-    return { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines, spans };
+    return {
+      w: customWidth ?? natural, h: y + 2 * f.padY, lines, spans,
+      ...(pictures.length ? { pictures, rowY } : {}),
+    };
+  }
+
+  /** Is the size of picture [e] a guess (no size in its line, and the file has not loaded)? */
+  private guessed(e: { target: string; width?: number; height?: number }): boolean {
+    return (e.width === undefined || e.height === undefined) && !this.s.pictures?.natural(e.target);
+  }
+
+  /** The size to draw picture [e] at: its line's (a width alone keeps the shape), else the file's, else a placeholder; never wider than [max]. */
+  private pictureSize(e: { target: string; width?: number; height?: number }, max: number): Size {
+    const n = this.s.pictures?.natural(e.target) ?? null;
+    let w: number, h: number;
+    if (e.width !== undefined && e.height !== undefined) ({ w, h } = { w: e.width, h: e.height });
+    else if (e.width !== undefined) { const r = n ? n.h / n.w : PLACEHOLDER.h / PLACEHOLDER.w; w = e.width; h = Math.max(1, Math.round(w * r)); }
+    else ({ w, h } = n ?? PLACEHOLDER);
+    if (w > max) { h = Math.max(1, Math.round((h * max) / w)); w = max; }
+    return { w, h };
   }
 
   /**

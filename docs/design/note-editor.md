@@ -1,5 +1,7 @@
 # Forma 笔记编辑器：像 OneNote 一样（设计）
 
+> Links to `wander-yd/forma` and PR numbers up to #166 point to an earlier private repository and do not open for others. They are history.
+
 Dec 11, 2026 · @Andrew Low
 
 **状态（12-14）：已决定，进行中。** 7 个问题已答；PR 1、2、3、4 已完成（PR 3 = 桌面编辑器，0.4.0；PR 4 = 粘贴 HTML 和复制出去）。最新进度见 [docs/progress.md](../progress.md)。

@@ -155,6 +155,7 @@ export class CapturePanel extends Modal {
   }
 
   private unmount(): void {
+    this.bar?.destroy();
     this.bar = null;
     this.editor?.destroy();
     this.editor = null;

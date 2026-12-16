@@ -55,6 +55,7 @@ const pinAll = (s: RawSheet): void => { for (const id of ['gym', 'shoes', 'rent'
   topic(s, 'shoes').formaTask = { status: 'wip', sprint: 'now', carried: 2 };
   const cards = Object.fromEntries(Object.values(sprintColumns(s, 'now')).flat().map((c) => [c.topic.id, c]));
   assert.equal(phoneTag(cards.gym), 'P2', 'a priority wins');
+  assert.equal(phoneTag(cards.gym, false), cards.gym.path.split(' › ')[0], 'Priority off in Display: no P2, the branch instead');
   assert.equal(phoneTag(cards.shoes), 'carried 2×', 'without one, how often it was carried');
   assert.equal(phoneTag(cards.rent), 'Admin', 'without either, its branch');
   assert.equal(phoneTag({ ...cards.rent, path: '' }), '', 'a floating Node has none');

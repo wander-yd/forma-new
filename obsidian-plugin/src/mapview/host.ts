@@ -3,10 +3,17 @@
 import { type Box, detached, floatingFallback } from '../layout';
 import type { ViewHost } from '../viewhost';
 
+import type { FormaPlatform } from '../core/platform';
+
 export interface Point { x: number; y: number }
+
+/** The part of FormaPlatform the map modules use. */
+export type MapPlatform = Pick<FormaPlatform, 'notice' | 'icon' | 'isPhone' | 'dialogs'>;
 
 export interface MapHost {
   readonly view: ViewHost;
+  /** What the map modules need from the app: notices, icons, phone or not, dialogs (core/platform.ts). */
+  readonly platform: MapPlatform;
   readonly contentEl: HTMLElement;
   readonly svg: SVGSVGElement;
   /** The topics as last drawn. */
@@ -28,8 +35,12 @@ export interface MapHost {
   readonly pageOpen: boolean;
   /** Is Node [id] drawn as a Sprint box? A box is no topic to edit, cut or add to (the phone's bars skip it). */
   isSprintBox(id: string): boolean;
+  /** A free picture is in the phone's crop mode: the dark bar steps aside (its bars and Done are there to touch). */
+  isCropping(id: string): boolean;
   /** Is there a Sprint box to show (a Sprint that runs, in the master map)? The phone's empty-space menu offers it. */
   readonly canShowSprint: boolean;
+  /** The format bar fixed at the top of the space is showing: undo, redo and search live in it, not in the round buttons. */
+  readonly topBarShown: boolean;
   /** Bottom offset clearing Obsidian mobile's nav bar. */
   readonly liftBottom: string;
   /** The current sheet laid out afresh (with any edit just made), without drawing it. */

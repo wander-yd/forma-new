@@ -54,3 +54,23 @@ Back to note act on every selected topic.
 
 It also checks the new note made by double-clicking (desktop) or double-tapping (phone) empty space: it opens empty with the caret in it
 at the spot, typing keeps it, one undo removes it, an empty one leaves nothing behind, and a double-click on a topic or a note still edits that one.
+
+## 4. Phone parts on WebKit (automatic, CI only)
+
+`.github/workflows/check.yml` has a second job, `webkit`, that runs `smoke.mjs` and the phone parts of `map.mjs` on Playwright's WebKit
+(`SMOKE_BROWSER=webkit`, see `smoke/engine.mjs`). WebKit is the engine under Safari and every browser on an iPhone, and it draws and handles
+touch differently from Chromium. It is not an iPhone: it does not replace a check on the real device.
+WebKit has no Chrome DevTools protocol, so a part that sends touch with `Input.dispatchTouchEvent` skips itself there (it still runs on Chromium);
+the run fails if fewer than 6 phone parts passed. `WEBKIT_KNOWN` in `smoke/engine.mjs` lists the parts that fail on WebKit today and why (they still run, a failure is printed as known, and a pass fails the job until the part is taken off the list). Run it locally with `npx playwright install webkit`, then `SMOKE_BROWSER=webkit node smoke/map.mjs`
+(`PART=<words>` picks parts). A separate unit test, `src/note/css.test.ts`, guards that no style inside a note's foreignObject uses position,
+transform or opacity (WebKit draws such HTML in the wrong place, bug 23113).
+
+## 5. Web version smoke test (automatic)
+
+`smoke/web.mjs` opens the web version (`web/shell.ts`, docs/design/web-shell.md) in Chromium over the browser's own private folder (OPFS: the
+same folder handle API as a folder a person picks; Playwright cannot use the system's folder picker). It serves the page from `http://localhost`
+(OPFS needs a secure context). Real mouse and touch input: open a folder, open a space, type a Node and have it saved, the right-click menu with a sub menu,
+a reload that brings the same space back, a Syncthing conflict copy merged and removed, a file changed elsewhere read in, a half-written file refused and
+the last good version restored, a link into a folder not looked at yet, an edit and its undo leaving the same saved content, and a phone-sized page
+(list over the map, 44 px touch areas, the menu by tap). `smoke/web.ts` is the page side (in CI the shell's memory of the folder is a stand-in, because Playwright's headless Chromium there ends its whole process when a page reads a stored folder handle back from IndexedDB; run locally, the real IndexedDB path is used); `SMOKE_SHOT=<file.png>` saves a screenshot of the phone page.
+`npm run smoke` runs it beside the other smoke tests.

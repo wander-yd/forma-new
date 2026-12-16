@@ -7,6 +7,8 @@
 // Every block carries [src], the lines it was read from (markdown.ts BlockSrc): a block nobody edited is written
 // back byte for byte, and an edited one keeps its list's marker and indent.
 //
+// [lid]: the id a link to the line uses (syntax/lineid.ts); never in the DOM.
+//
 // The DOM is the canvas's (html.ts, css.ts classes), so the note looks the same while it is edited.
 
 import { DOMOutputSpec, Mark, Node, Schema } from 'prosemirror-model';
@@ -14,6 +16,7 @@ import { tableNodes } from 'prosemirror-tables';
 import { fillFromDom } from '../fill';
 import { DEPTH_PX } from '../html';
 import { wikiOf } from '../wikilink';
+import { hlAttrs, hlOf } from '../syntax/highlight';
 import { tableLayout } from '../tablesize';
 
 const depthStyle = (depth: number): Record<string, string> => (depth > 0 ? { style: `padding-left:${depth * DEPTH_PX}px` } : {});
@@ -55,7 +58,7 @@ export const schema = new Schema({
     paragraph: {
       group: 'block',
       content: 'inline*',
-      attrs: { depth: { default: 0 }, src: { default: null } },
+      attrs: { depth: { default: 0 }, src: { default: null }, lid: { default: null } },
       parseDOM: [{ tag: 'p' }],
       toDOM: (n): DOMOutputSpec => ['p', { class: 'fn-p', ...depthStyle(n.attrs.depth as number) }, 0],
     },
@@ -63,7 +66,7 @@ export const schema = new Schema({
       group: 'block',
       content: 'inline*',
       defining: true,
-      attrs: { level: { default: 1 }, src: { default: null } },
+      attrs: { level: { default: 1 }, src: { default: null }, lid: { default: null } },
       parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
       toDOM: (n): DOMOutputSpec => [`h${n.attrs.level as number}`, { class: 'fn-h' }, 0],
     },
@@ -72,7 +75,7 @@ export const schema = new Schema({
       group: 'block',
       content: 'inline*',
       defining: true,
-      attrs: { style: { default: 'bullet' }, depth: { default: 0 }, checked: { default: null }, src: { default: null } },
+      attrs: { style: { default: 'bullet' }, depth: { default: 0 }, checked: { default: null }, src: { default: null }, lid: { default: null } },
       parseDOM: [{ tag: 'li' }],
       toDOM: (n): DOMOutputSpec => ['div', { class: 'fn-li', ...depthStyle(n.attrs.depth as number) },
         ['span', { class: 'fn-mark', contenteditable: 'false' }], ['div', { class: 'fn-c' }, 0]],
@@ -94,7 +97,7 @@ export const schema = new Schema({
       selectable: true,
       // A picture can be picked up with the mouse and dropped between lines (a move: one undo step).
       draggable: true,
-      attrs: { target: {}, alias: { default: null }, width: { default: null }, height: { default: null }, depth: { default: 0 }, src: { default: null } },
+      attrs: { target: {}, alias: { default: null }, width: { default: null }, height: { default: null }, depth: { default: 0 }, src: { default: null }, lid: { default: null } },
       toDOM: (n): DOMOutputSpec => ['p', { class: 'fn-p fn-embed', ...depthStyle(n.attrs.depth as number) },
         `📎 ${(n.attrs.alias as string | null) ?? (n.attrs.target as string).split('/').pop()}`],
     },
@@ -141,7 +144,12 @@ export const schema = new Schema({
     bold: { parseDOM: [{ tag: 'strong' }, { tag: 'b' }], toDOM: (): DOMOutputSpec => ['strong', 0] },
     italic: { parseDOM: [{ tag: 'em' }, { tag: 'i' }], toDOM: (): DOMOutputSpec => ['em', 0] },
     strike: { parseDOM: [{ tag: 's' }, { tag: 'del' }], toDOM: (): DOMOutputSpec => ['s', 0] },
-    highlight: { parseDOM: [{ tag: 'mark' }], toDOM: (): DOMOutputSpec => ['mark', 0] },
+    // hl: the colour (syntax/highlight.ts), null for the plain highlight. Two colours are two marks; one replaces the other.
+    highlight: {
+      attrs: { hl: { default: null } },
+      parseDOM: [{ tag: 'mark', getAttrs: (d) => ({ hl: hlOf((d as HTMLElement).getAttribute('data-hl')) ?? null }) }],
+      toDOM: (m: Mark): DOMOutputSpec => (m.attrs.hl ? ['mark', hlAttrs(m.attrs.hl as string), 0] : ['mark', 0]),
+    },
     underline: { parseDOM: [{ tag: 'u' }], toDOM: (): DOMOutputSpec => ['u', 0] },
     code: { parseDOM: [{ tag: 'code' }], toDOM: (): DOMOutputSpec => ['code', 0] },
   },

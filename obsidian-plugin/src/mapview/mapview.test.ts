@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Menu } from 'obsidian';
-import { RawTopic, findTopic } from '../xmind';
+import { RawSheet, RawTopic, findTopic } from '../xmind';
+import type { Box } from '../layout';
+import { setDisplay } from '../board/display';
 import { layoutTree } from '../layout';
-import { textToNote } from '../note';
+import { textToNote, turnIntoBoard } from '../note';
 import { Bus } from '../core/bus';
 import type { Command, MenuEntry } from '../viewhost';
-import { drawMenu } from '../viewmenu';
+import { copyPictureItem, drawMenu } from '../viewmenu';
 import { blankMenu, cardMenu, moreMenu, topicMenu } from './menus';
 
 // ---------------------------------------------------------------- bus
@@ -73,11 +75,19 @@ const item = (m: MenuEntry[], title: string): Command => {
 
 // Desktop right-click, by kind of topic (same lists as smoke/map.mjs checks in the real view).
 assert.deepEqual(shape(topicMenu(root, boxes, ['root'], box('root'))),
-  ['Copy', 'Paste', '-', ['Select', ['All Descendants', '-', 'Select All']], '-', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'central topic');
+  ['Copy', 'Paste', '-', 'Tags…', '-', ['Select', ['All Descendants', '-', 'Select All']], '-', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'central topic');
 const onA = topicMenu(root, boxes, ['a'], box('a'));
+// A picture inside a Node or a note box: Copy picture, right after Copy, for the picture under the pointer only.
+{
+  const withPic = topicMenu(root, boxes, ['a'], box('a'), null, false, null, null, copyPictureItem('x.png'));
+  assert.deepEqual(shape(withPic).slice(0, 4), ['Cut', 'Copy', 'Copy picture', 'Paste']);
+  assert.deepEqual(item(withPic, 'Copy picture'), { do: 'copy-picture', target: 'x.png' });
+  assert.ok(!shape(topicMenu(root, boxes, ['a'], box('a'))).includes('Copy picture'), 'no picture under the pointer: no item');
+  assert.ok(shape(moreMenu(root, findTopic(root, 'a')!, false, box('a'), null, copyPictureItem('x.png'))).includes('Copy picture'), 'the phone\'s menu has it too');
+}
 // A topic with children takes a status by hand (Auto sets it back) and can be Reference (Kanban PR 4).
 assert.deepEqual(shape(onA), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '-', 'Delete', '-', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']],
-  ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '-',
+  ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '-',
   ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', '-', 'Select All']], '-', 'Fold', '-', 'Turn into Kanban', 'Back to note', 'Copy as outline', 'Copy link'], 'main topic');
 assert.deepEqual(item(onA, 'All Descendants'), { do: 'select', ids: ['a1', 'a2'] });
 assert.deepEqual(item(onA, 'All Siblings'), { do: 'select', ids: ['a', 'b'] });
@@ -86,15 +96,17 @@ assert.deepEqual(item(onA, 'Back to note'), { do: 'note', key: 'note', id: 'a' }
 assert.deepEqual(item(onA, 'Cut'), { do: 'cut' });
 // A card of a board inside the map: only what acts on the selection, whatever the map draws around it.
 const names = (m: MenuEntry[]): Shape[] => shape(m).map((x) => (Array.isArray(x) ? x[0] : x));
-assert.deepEqual(names(cardMenu(root, ['a1'])), ['Edit', '-', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Status', 'Priority', 'Reference']);
+assert.deepEqual(names(cardMenu(root, ['a1'])), ['Edit', 'Add subtask', '-', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Status', 'Priority', 'Reference', 'Tags…']);
 assert.deepEqual(item(cardMenu(root, ['a1']), 'Edit'), { do: 'edit' });
-assert.deepEqual(names(cardMenu(root, ['a'])), ['Edit', '-', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Status', 'Priority', 'Reference'], 'a parent card takes a status by hand');
+assert.deepEqual(item(cardMenu(root, ['a1']), 'Add subtask'), { do: 'add-child' }, 'Add subtask adds a child Node, as Tab does');
+assert.ok(!names(cardMenu(root, ['a1', 'a2'])).includes('Add subtask'), 'Add subtask needs one card');
+assert.deepEqual(names(cardMenu(root, ['a'])), ['Edit', 'Add subtask', '-', 'Cut', 'Copy', 'Copy link', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Status', 'Priority', 'Reference', 'Tags…'], 'a parent card takes a status by hand');
 assert.deepEqual(names(cardMenu(root, ['a1', 'a2'])).slice(0, 2), ['Cut', 'Copy'], 'Edit needs one card');
 const onB = topicMenu(root, boxes, ['b'], box('b'));
 assert.ok(shape(onB).includes('Unfold') && !shape(onB).includes('Fold'), 'a folded topic offers Unfold');
 assert.deepEqual(item(onB, 'Unfold'), { do: 'fold' });
 const onA1 = topicMenu(root, boxes, ['a1'], box('a1'));
-assert.deepEqual(shape(onA1), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '-', 'Delete', '-', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '-',
+assert.deepEqual(shape(onA1), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '-', 'Delete', '-', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '-',
   ['Select', ['All Siblings', 'All Same Level Nodes', '-', 'Select All']], '-', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'subtopic (a leaf: it can have a status)');
 // The current status is ticked, and each item sends its status.
 const statusSub = (m: MenuEntry[]) => (m.find((e) => e !== '-' && 'sub' in e && e.title === 'Status') as { sub: MenuEntry[] }).sub;
@@ -120,26 +132,50 @@ assert.ok(prioSub(moreMenu(root, findTopic(root, 'a1')!, false)), 'the phone ⋮
 assert.ok(!shape(topicMenu(root, boxes, ['root'], box('root'))).some((x) => Array.isArray(x) && x[0] === 'Status'), 'not on the central topic');
 assert.ok(!shape(topicMenu(root, boxes, ['note'], box('note'))).some((x) => Array.isArray(x) && x[0] === 'Status'), 'not on a note box');
 const onNote = topicMenu(root, boxes, ['note'], box('note'));
-assert.deepEqual(shape(onNote), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '-', 'Delete', '-',
+assert.deepEqual(shape(onNote), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '-', 'Delete', '-', 'Tags…', '-',
   ['Select', ['All Floating Nodes', '-', 'Select All']], '-',
   'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'note');
 assert.deepEqual(item(onNote, 'Turn into mind map'), { do: 'note', key: 'map', id: 'note' });
 assert.deepEqual(item(onNote, 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' }, 'a Note Box becomes one board (Kanban 6b)');
-assert.ok(!shape(topicMenu(root, boxes, ['note'], box('note'), null, false, false)).includes('Turn into Kanban'), 'a phone draws no boards: no Turn into Kanban on a note');
 assert.deepEqual(item(onNote, 'All Floating Nodes'), { do: 'select', ids: ['note'] });
 // With the root among several selected, the menu is the root's (no Cut, Duplicate, Delete or Fold).
 assert.deepEqual(shape(topicMenu(root, boxes, ['a', 'root'], box('a'))).filter((x) => typeof x === 'string'),
-  ['Copy', 'Paste', '-', '-', '-', 'Back to note', 'Copy as outline', 'Copy link'], 'root in the selection (Status, for the parent a)');
-assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'paste' }, { do: 'paste-separate' }], 'empty space');
+  ['Copy', 'Paste', '-', 'Tags…', '-', '-', 'Back to note', 'Copy as outline', 'Copy link'], 'root in the selection (Status, for the parent a)');
+assert.deepEqual(blankMenu().map((e) => e !== '-' && 'cmd' in e && e.cmd), [{ do: 'paste' }, { do: 'paste-separate' }, false, { do: 'recentre' }], 'empty space');
 
 // The phone's ⋮ menu.
 const t = (id: string) => findTopic(root, id)!;
-assert.deepEqual(shape(moreMenu(root, t('root'), false)), ['Fold', 'Multi-select', 'Copy as outline', 'Copy link'], '⋮ on the central topic');
-assert.deepEqual(shape(moreMenu(root, t('a'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Fold', 'Multi-select', 'Back to note', 'Copy as outline', 'Copy link'], '⋮ on a main topic');
-assert.deepEqual(shape(moreMenu(root, t('b'), true)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Unfold', 'Done selecting', 'Back to note', 'Copy as outline', 'Copy link'], '⋮ while multi-selecting');
-assert.deepEqual(shape(moreMenu(root, t('a2'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Multi-select', 'Copy as outline', 'Copy link', 'Reset width'], '⋮ on a topic with its own width');
+assert.deepEqual(shape(moreMenu(root, t('root'), false)), ['Tags…', 'Fold', 'Multi-select', 'Copy as outline', 'Copy link'], '⋮ on the central topic');
+assert.deepEqual(shape(moreMenu(root, t('a'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Fold', 'Multi-select', 'Back to note', 'Copy as outline', 'Copy link'], '⋮ on a main topic');
+assert.deepEqual(shape(moreMenu(root, t('b'), true)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Unfold', 'Done selecting', 'Back to note', 'Copy as outline', 'Copy link'], '⋮ while multi-selecting');
+assert.deepEqual(shape(moreMenu(root, t('a2'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Multi-select', 'Copy as outline', 'Copy link', 'Reset width'], '⋮ on a topic with its own width');
 assert.deepEqual(shape(moreMenu(root, t('note'), false)),
-  ['Duplicate', 'Move to…', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], '⋮ on a note');
+  ['Duplicate', 'Move to…', 'Tags…', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], '⋮ on a note');
+// A phone draws a board as a list (Kanban on a phone, P6): a note box can be turned into one, and a board back into branches.
+assert.deepEqual(shape(moreMenu(root, t('note'), false, box('note'))),
+  ['Duplicate', 'Move to…', 'Tags…', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], '⋮ on a note box offers Turn into Kanban');
+assert.deepEqual(item(moreMenu(root, t('note'), false, box('note')), 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' });
+assert.ok(!shape(moreMenu(root, t('a'), false, box('a'))).includes('Turn into Kanban'), 'an ordinary Node is turned into a board on a desktop');
+const asBoard = { ...box('a'), panel: true };
+const onBoard = moreMenu(root, t('a'), false, asBoard);
+assert.ok(shape(onBoard).includes('Turn into Mind Map'), '⋮ on a board offers Turn into Mind Map');
+assert.deepEqual(item(onBoard, 'Turn into Mind Map'), { do: 'toggle-kanban', id: 'a' });
+assert.ok(!shape(onBoard).includes('Fold'), 'a board has no branches to fold');
+
+// Show note (NP3): a phone's ⋮ menu and a card's menu offer the note of a Node that holds one, first; not for a Node with no
+// note, not for a note box (its text is in view), and not on a desktop's right-click.
+{
+  const withNote = map();
+  findTopic(withNote, 'a1')!.notes = { plain: { content: 'The note of A1' } };
+  const more = moreMenu(withNote, findTopic(withNote, 'a1')!, false);
+  assert.equal(names(more)[0], 'Show note', 'the ⋮ menu of a Node with a note starts with Show note');
+  assert.deepEqual(item(more, 'Show note'), { do: 'show-note', id: 'a1' });
+  assert.ok(!names(moreMenu(withNote, findTopic(withNote, 'a2')!, false)).includes('Show note'), 'a Node with no note has none');
+  assert.ok(!names(moreMenu(withNote, findTopic(withNote, 'note')!, false)).includes('Show note'), 'a note box has none');
+  assert.deepEqual(item(cardMenu(withNote, ['a1'], null, false), 'Show note'), { do: 'show-note', id: 'a1' }, 'a card on a phone\'s list offers it');
+  assert.ok(!names(cardMenu(withNote, ['a1'])).includes('Show note'), 'a desktop card has the hover window instead');
+  assert.ok(!names(cardMenu(withNote, ['a1', 'a2'], null, false)).includes('Show note'), 'one card at a time');
+}
 
 // drawMenu fills an Obsidian menu: items, separators, ticks, a submenu, and the older Obsidian with no submenus.
 class FakeItem {
@@ -175,6 +211,24 @@ const m2 = new FakeMenu(false);
 drawMenu(m2 as unknown as Menu, onA, () => {});
 assert.ok(flat(m2).includes('Select (off)'), 'no submenus: Select is a greyed title');
 assert.ok(['  All Descendants', '  All Siblings', '  All Same Level Nodes', '  Select All'].every((x) => flat(m2).includes(x)), 'no submenus: its items follow, indented');
+
+// Split by line (Kanban 6c): only on a floating board that came from a note, ticked while it is on.
+{
+  const r = map();
+  const sheet = { id: 's', title: 'S', rootTopic: r } as unknown as RawSheet;
+  const noteBox = () => findTopic(r, 'note')!;
+  turnIntoBoard(sheet, 'note');
+  const asBoard = { ...box('note'), noteLines: undefined, panel: true, floating: true } as Box;
+  const menu = topicMenu(r, boxes, ['note'], asBoard);
+  assert.deepEqual(item(menu, 'Split by line'), { do: 'split-lines', id: 'note', on: true });
+  assert.ok(menu.some((e) => e !== '-' && 'cmd' in e && e.title === 'Split by line' && e.checked === false), 'off: not ticked');
+  setDisplay(noteBox(), { split: true });
+  assert.ok(topicMenu(r, boxes, ['note'], asBoard).some((e) => e !== '-' && 'cmd' in e && e.title === 'Split by line' && e.checked === true), 'on: ticked');
+  assert.deepEqual(item(topicMenu(r, boxes, ['note'], asBoard), 'Split by line'), { do: 'split-lines', id: 'note', on: false }, 'and it turns it off');
+  assert.ok(!shape(topicMenu(r, boxes, ['a'], box('a'))).includes('Split by line'), 'not on a branch');
+  const plain = { ...box('a'), panel: true, floating: false } as Box;
+  assert.ok(!shape(topicMenu(r, boxes, ['a'], plain)).includes('Split by line'), 'nor on a board that came from no note');
+}
 
 // --------------------------------------------------- module boundaries
 

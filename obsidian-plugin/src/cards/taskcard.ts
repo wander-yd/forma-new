@@ -5,11 +5,15 @@ import { type RawTopic, attached } from '../xmind';
 import { noteOf } from '../note';
 import { plainTitle } from '../note/wikilink';
 import type { Card } from '../board/projection';
-import { type Display, fieldShown, splitDone } from '../board/display';
+import { type Display, fieldShown, noteMarkShown, splitDone } from '../board/display';
 import { STATUS_TITLES, isLeafTask, isReference, manualOf, progressOf, rolledStatus, taskOf } from '../board/model';
 import { priorityOf } from '../board/priority';
 import { fk, fkButton } from './dom';
-import { priorityBadge, progressText } from './badges';
+import { noteIcon, priorityBadge, progressText, tagChips } from './badges';
+import { tagsOf } from '../tags';
+import { childPicture } from '../attach/free';
+import type { Pictures } from '../note/html';
+import { drawPicture } from './picturecard';
 
 /** What a card asks of its board. */
 export interface CardHooks {
@@ -25,6 +29,8 @@ export interface CardHooks {
   card(el: HTMLElement, t: RawTopic): void;
   /** Is the Node [id] pinned to an open Sprint? It wears a pin. */
   pinned(id: string): boolean;
+  /** Where a picture card's file is loaded from (F3b). Without it a picture card shows its name. */
+  pictures?: Pictures;
 }
 
 /** One board's cards as they are drawn now: its Display choices and what is open this session. */
@@ -105,6 +111,14 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
     if (card?.parent !== undefined) row.dataset.nested = 'true';
   }
   hooks.card(row, t);
+  // A Node that is only a picture is drawn as the picture (F3b): no status, Progress or text.
+  const picture = childPicture(t);
+  if (picture) {
+    row.classList.add('fk-picture');
+    drawPicture(row, t, picture, hooks.pictures);
+    if (card?.parent !== undefined) fk(row, 'path', '↳ ' + card.parent).title = card.path || card.parent;
+    return;
+  }
   const line = fk(row, 'line');
   // The arrow, the dot and the title stay together at the top left; only the badges wrap below them.
   const head = fk(line, 'head');
@@ -137,12 +151,15 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
   }
   const text = fk(head, 'text', name);
   text.title = name; // a title shows at most two lines (one when compact); the hover has all of it
+  // A note whose text is not on the card: its page icon, which opens the note window on hover (NP1b).
+  if (noteOf(t).trim() !== '' && noteMarkShown(display, depth)) noteIcon(head, t.id, 'fk-noteicon');
   if (!isLeafTask(t) && fieldShown(display, 'progress')) progressBadge(line, t);
   // A manual status only means something on a Node with child tasks.
   if (!depth && !isLeafTask(t) && manualOf(t)) manualButton(line, t, name, hooks);
   if (hooks.pinned(t.id)) fk(line, 'pin fb-pin').title = 'In a Sprint';
   const priority = fieldShown(display, 'priority') ? priorityOf(t) : 0;
   if (priority) priorityBadge(line, priority, 'fk-priority');
+  if (fieldShown(display, 'tags')) tagChips(row, tagsOf(t), 'fk-tags');
   if (!depth && noteOf(t) && fieldShown(display, 'note')) fk(row, 'preview', noteOf(t));
   if (open && children.length) {
     // Done subtasks fold into one "N done" line, open or closed as the file says, unless Done subtasks is Show.

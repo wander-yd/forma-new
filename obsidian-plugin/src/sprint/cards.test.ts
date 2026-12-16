@@ -6,7 +6,8 @@ import { RawSheet, RawTopic, findTopic } from '../xmind';
 import { textToNote } from '../note';
 import { setPriority } from '../board/priority';
 import { setSprint } from './model';
-import { type CandidateFilter, NO_FILTER, areaChoices, candidates, rangeText, sprintColumns, sprintRows, sprintTally, toggledPriority, usableFilter } from './cards';
+import { type CandidateFilter, NO_FILTER, areaChoices, candidates, rangeText, sprintColumns, sprintRows, sprintTally, subRows, SUB_ROW_LIMIT, toggledPriority, usableFilter } from './cards';
+import { DEFAULT_DISPLAY } from '../board/display';
 
 const T = (id: string, title: string, extra: Partial<RawTopic> = {}, kids: RawTopic[] = []): RawTopic =>
   ({ id, title, ...extra, ...(kids.length ? { children: { attached: kids } } : {}) });
@@ -186,5 +187,73 @@ assert.equal(rangeText({ start: '2026-12-30', end: '2027-01-05' }), 'Wed 30 Dec 
   assert.equal(usableFilter(s, { ...NO_FILTER, area: 'refs' }).area, null, 'Reference is no area to pick');
   assert.equal(usableFilter(s, { ...NO_FILTER, area: 'gone' }).area, null, 'a deleted branch: all areas');
   assert.equal(usableFilter(s, { ...NO_FILTER, area: 'gone', notDone: false }).notDone, false, 'the rest is kept');
+}
+
+// ---- subtasks on a card (the Node's child tasks, as a tree, Reference and hidden ones left out)
+{
+  const s = make();
+  setSprint(topic(s, 'lit'), 'now');
+  setSprint(topic(s, 'email'), 'now');
+  topic(s, 'crit').formaTask = { hidden: true };
+  topic(s, 'lit').children!.attached!.push({ id: 'refkid', title: 'Background', formaTask: { kind: 'reference' } });
+  const first = sprintColumns(s, 'now');
+  const lit = [...first.backlog, ...first.wip, ...first.done].find((c) => c.topic.id === 'lit')!;
+  assert.deepEqual(lit.subs.map((x) => [x.id, x.title, x.status, x.leaf]), [['search', 'Search papers', 'backlog', true], ['read', 'Read papers', 'done', true]],
+    'the tasks under the card in map order: no Reference, no hidden one');
+  assert.deepEqual(sprintColumns(s, 'now').backlog.find((c) => c.topic.id === 'email')!.subs, [], 'a card with no tasks has no subtasks');
+  // A subtask carries its tags (tags T2 follow-up): the first spelling of each, none when it has none.
+  topic(s, 'read').labels = ['Waiting', 'urgent'];
+  const tagged = sprintColumns(s, 'now');
+  const litTagged = [...tagged.backlog, ...tagged.wip, ...tagged.done].find((c) => c.topic.id === 'lit')!;
+  assert.deepEqual(litTagged.subs.map((x) => [x.id, x.tags]), [['search', []], ['read', ['Waiting', 'urgent']]], 'a subtask lists its tags');
+  // A subtask with tasks of its own keeps them, and its status is rolled up from them.
+  topic(s, 'search').children = { attached: [T('s1', 'Scholar', { formaTask: { status: 'done' } }), T('s2', 'Arxiv', { formaTask: { status: 'done' } })] };
+  const again = sprintColumns(s, 'now');
+  const card = [...again.backlog, ...again.wip, ...again.done].find((c) => c.topic.id === 'lit')!;
+  const search = card.subs[0];
+  assert.equal(search.leaf, false);
+  assert.equal(search.status, 'done', 'rolled up from its two done tasks');
+  assert.deepEqual(search.subs.map((x) => x.id), ['s1', 's2']);
+  // What is drawn under the card: only its own tasks (a task with tasks of its own is closed), the done ones folded into one "N done" line per list.
+  topic(s, 's2').formaTask = { status: 'wip' };
+  const cols = sprintColumns(s, 'now');
+  const lit2 = [...cols.backlog, ...cols.wip, ...cols.done].find((c) => c.topic.id === 'lit')!;
+  const rows2 = (over: Partial<typeof DEFAULT_DISPLAY> = {}, expanded = new Map<string, boolean>()) =>
+    subRows(lit2.subs, 'lit', { ...DEFAULT_DISPLAY, ...over }, expanded)
+      .map((r) => r.kind === 'sub' ? `${'  '.repeat(r.depth)}${r.sub.id}${r.arrow ? (r.open ? ' v' : ' >') : ''}` : r.kind === 'folded' ? `folded ${r.count}` : r.kind === 'more' ? `+${r.count}` : `${'  '.repeat(r.depth)}${r.unfolded ? 'v' : '>'} ${r.count} done`);
+  assert.deepEqual(rows2(), ['search >', '> 1 done'], 'default: the first level only; a task with tasks is closed; done ones fold, per list');
+  assert.equal(lit2.subs[0].status, 'wip', 'search has a task in progress now');
+  assert.deepEqual(rows2({}, new Map([['search', true]])), ['search v', '  s2', '  > 1 done', '> 1 done'], 'a task opened by hand shows its list');
+  assert.deepEqual(rows2({ doneOpen: ['lit'] }), ['search >', 'v 1 done', 'read'], 'the card\'s done line open');
+  assert.deepEqual(rows2({ showDone: true }), ['search >', 'read'], 'Show done: nothing folds');
+  assert.deepEqual(rows2({ showDone: true }, new Map([['search', true]])), ['search v', '  s1', '  s2', 'read'], 'Show done and opened: nothing folds');
+  assert.deepEqual(rows2({}, new Map([['search', false]])), ['search >', '> 1 done'], 'closed by hand is the default');
+  // A card folded by hand (its id in foldedCards): one "N subtasks" line, whatever is done; only the card itself folds that way.
+  assert.deepEqual(subRows(lit2.subs, 'lit', DEFAULT_DISPLAY, new Map(), ['lit']), [{ kind: 'folded', parent: 'lit', count: 2 }], 'the list is one line: 2 subtasks');
+  assert.deepEqual(subRows(lit2.subs, 'lit', DEFAULT_DISPLAY, new Map(), ['search']).length, 2, 'a subtask id in the list folds nothing');
+  assert.deepEqual(subRows([], 'lit', DEFAULT_DISPLAY, new Map(), ['lit']), [], 'no subtasks, no line');
+  // A long list is cut after SUB_ROW_LIMIT lines with one "+N" line; a "+1" would save nothing, so one line over is shown whole.
+  const many = (n: number): typeof lit2.subs => Array.from({ length: n }, (_, i) => ({ id: 'm' + i, title: 'M' + i, status: 'backlog' as const, leaf: true, tags: [], note: false, subs: [] }));
+  const shape = (n: number, all: string[] = [], expanded = new Map<string, boolean>(), subs = many(n)) =>
+    subRows(subs, 'big', DEFAULT_DISPLAY, expanded, [], new Set(all)).map((r) => r.kind === 'more' ? `+${r.count}` : r.kind === 'sub' ? r.sub.id : r.kind);
+  assert.equal(shape(SUB_ROW_LIMIT).length, SUB_ROW_LIMIT, 'a list of exactly the limit is whole');
+  assert.equal(shape(SUB_ROW_LIMIT + 1).length, SUB_ROW_LIMIT + 1, 'one line over is whole, not a "+1"');
+  assert.deepEqual(shape(SUB_ROW_LIMIT + 5).slice(-2), ['m11', '+5'], 'five over: the first twelve and "+5"');
+  assert.equal(shape(SUB_ROW_LIMIT + 5).length, SUB_ROW_LIMIT + 1, 'twelve lines and the "+5" line');
+  assert.equal(shape(SUB_ROW_LIMIT + 5, ['big']).length, SUB_ROW_LIMIT + 5, 'shown whole once the card is in allShown');
+  assert.equal(shape(SUB_ROW_LIMIT + 5, ['other']).length, SUB_ROW_LIMIT + 1, 'another card in allShown changes nothing');
+  // The lines of an opened task count too (the done line as one).
+  const deep = many(10); deep[0] = { ...deep[0], leaf: false, subs: many(6).map((x) => ({ ...x, id: 'd' + x.id })) };
+  assert.equal(shape(0, [], new Map(), deep).length, 10, 'closed: ten lines, no "+N"');
+  assert.deepEqual(shape(0, [], new Map([['m0', true]]), deep).slice(-2), ['m5', '+4'], 'opened: 16 lines, cut at twelve');
+  assert.deepEqual(subRows(many(20), 'big', DEFAULT_DISPLAY, new Map(), ['big'], new Set()), [{ kind: 'folded', parent: 'big', count: 20 }], 'folded by hand wins over the "+N"');
+  // A task whose only tasks are hidden still has its tick (nothing to open); a note box under it is no task.
+  topic(s, 'read').children = { attached: [T('hid', 'Hidden one', { formaTask: { hidden: true } })] };
+  const cols2 = sprintColumns(s, 'now');
+  const lit3 = [...cols2.backlog, ...cols2.wip, ...cols2.done].find((c) => c.topic.id === 'lit')!;
+  const read = lit3.subs.find((x) => x.id === 'read')!;
+  assert.deepEqual([read.leaf, read.subs.length], [true, 0], 'listed none: it takes the tick');
+  // A card that can be added shows no list: candidates carry no subtasks.
+  assert.ok(candidates(s, 'next', ANY).every((c) => c.subs.length === 0), 'candidates draw no subtasks');
 }
 console.log('sprint cards ok');

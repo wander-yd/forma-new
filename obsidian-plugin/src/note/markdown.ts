@@ -10,7 +10,8 @@
 // - GFM pipe tables (header, delimiter row with :--- alignment, rows; \| and <br> in cells); ``` code blocks;
 // - inline: **bold** __bold__ *italic* _italic_ ~~strike~~ ==highlight== <u>underline</u> `code` [link](url), [[note]] and
 //   [[#^id|text]] (links to a note, wikilink.ts),
-//   backslash escapes, and <b> <i> <s> <mark> <strong> <em> <del> tags.
+//   backslash escapes, and <b> <i> <s> <mark> <strong> <em> <del> tags; a highlight's colour is a <mark> tag's class or
+//   style (syntax/highlight.ts).
 //
 // The promise (markdown.test.ts): a note nobody edited is written back byte for byte, and an edit rewrites only the
 // lines it touched (plus numbered items whose number changed), keeping each list's own markers and indents. Every
@@ -24,7 +25,9 @@ import { wikiHref, wikiOf } from './wikilink';
 import { Embed, parseEmbedLine, writeEmbedLine } from './syntax/embed';
 import { linkAt as wikiAt, writeLink } from './syntax/link';
 import { readMarks, writeMarks, escapeMarkWords } from './syntax/marks';
+import { MARK_OPEN, hlFromAttrs, hlOf, hlOpen } from './syntax/highlight';
 import { codeClose, codeEnd, escapeBars, unescapeBars } from './syntax/scan';
+import { splitLineId, withLineId } from './syntax/lineid';
 import { barOutsideCode, escapeRowBars, hasBar, rowCells } from './syntax/table';
 
 export type Mark = 'bold' | 'italic' | 'strike' | 'highlight' | 'underline' | 'code';
@@ -37,6 +40,8 @@ export interface Run {
   text: string;
   marks?: Mark[];
   href?: string;
+  /** A highlight's colour (only with the highlight mark): a palette name or "#rrggbb"; none is the plain highlight. */
+  hl?: string;
 }
 
 export type Align = 'left' | 'center' | 'right' | null;
@@ -71,7 +76,11 @@ export type Block = (
   /** A line that is only an embed: ![[file|300x200]] (an image, video, PDF or any file in the vault). */
   | ({ type: 'embed'; depth: number } & Embed)
   | { type: 'blank' }
-) & { src?: BlockSrc };
+) & {
+  /** The id a link to this line uses (" ^id" at the end of the line; not on a table, a code block or a blank line). Last in key order. */
+  lid?: string;
+  src?: BlockSrc;
+};
 
 export interface MdDoc {
   blocks: Block[];
@@ -187,12 +196,14 @@ export function readMarkdown(text: string): MdDoc {
 
     const indentStr = indentStrOf(clean);
     const cols = indentOf(clean);
-    const s = clean.slice(indentStr.length).replace(/\s+$/, '');
+    // A line's id (" ^k3x9ab", links.ts) is not part of its words; it is put back when the line is rebuilt.
+    const { text: s, lid } = splitLineId(clean.slice(indentStr.length).replace(/\s+$/, ''));
+    const withId = <B extends Block>(b: B): B => { if (lid !== null) b.lid = lid; return b; };
 
     const h = HEADING.exec(s);
     if (h && cols < 4) {
       const head = /^#{1,6}\s+/.exec(s)?.[0] ?? `${h[1]} `;
-      add({ type: 'heading', level: h[1].length, content: readInline(h[2] ?? '') }, [line], { indent: indentStr, head, level: h[1].length });
+      add(withId({ type: 'heading', level: h[1].length, content: readInline(h[2] ?? '') }), [line], { indent: indentStr, head, level: h[1].length });
       reset([]);
       continue;
     }
@@ -203,7 +214,7 @@ export function readMarkdown(text: string): MdDoc {
       let depth = 0;
       if (cols > 0) depth = depthFor(cols);
       else reset([0]);
-      add({ type: 'embed', depth, ...embed }, [line], { depth, indent: indentStr });
+      add(withId({ type: 'embed', depth, ...embed }), [line], { depth, indent: indentStr });
       continue;
     }
 
@@ -227,6 +238,7 @@ export function readMarkdown(text: string): MdDoc {
       const box = BOX.exec(rest)?.[0];
       const b: Block = { type: 'item', style, depth, content: readInline(box ? rest.slice(box.length) : rest) };
       if (box) b.checked = /x/i.test(box);
+      withId(b);
       add(b, [line], { depth, indent: indentStr, head: bare ? `${s} ` : s.slice(0, m.len), box, style, ord });
       continue;
     }
@@ -234,7 +246,7 @@ export function readMarkdown(text: string): MdDoc {
     let depth = 0;
     if (cols > 0) depth = depthFor(cols);
     else reset([0]);
-    add({ type: 'paragraph', depth, content: readInline(s) }, [line], { depth, indent: indentStr });
+    add(withId({ type: 'paragraph', depth, content: readInline(s) }), [line], { depth, indent: indentStr });
   }
   // The number each item showed when read: an item is rewritten only when that changes.
   numberItems(blocks).forEach((n, i) => { if (n !== null) blocks[i].src!.shown = n; });
@@ -318,23 +330,23 @@ function writeBlock(blocks: Block[], i: number, nums: (number | null)[]): string
     case 'blank':
       return b.src?.raw ?? '';
     case 'paragraph':
-      return b.content.length ? indentFor(blocks, i, b.depth) + escapeStart(writeInline(b.content)) : '';
+      return b.content.length ? indentFor(blocks, i, b.depth) + withLineId(escapeStart(writeInline(b.content)), b.lid) : '';
     case 'heading': {
       const head = b.src?.level === b.level && b.src.head ? (b.src.indent ?? '') + b.src.head : `${'#'.repeat(b.level)} `;
       // A heading's own text ending in " #" would read as closing #s.
-      return head + writeInline(b.content).replace(/(\s)(#+)$/, '$1\\$2');
+      return withLineId(head + writeInline(b.content).replace(/(\s)(#+)$/, '$1\\$2'), b.lid);
     }
     case 'item': {
       const box = b.checked === undefined ? ''
         : b.src?.box && /x/i.test(b.src.box) === b.checked ? b.src.box : b.checked ? '[x] ' : '[ ] ';
       let text = writeInline(b.content);
       if (!box && BOX.test(text)) text = `\\${text}`;
-      return indentFor(blocks, i, b.depth) + headFor(blocks, i, nums[i]) + box + text;
+      return withLineId(indentFor(blocks, i, b.depth) + headFor(blocks, i, nums[i]) + box + text, b.lid);
     }
     case 'table':
       return writeTable(b);
     case 'embed':
-      return indentFor(blocks, i, b.depth) + writeEmbedLine(b);
+      return withLineId(indentFor(blocks, i, b.depth) + writeEmbedLine(b), b.lid);
     case 'code': {
       let fence = '```';
       while (b.text.includes(fence)) fence += '`';
@@ -386,9 +398,9 @@ export function plainText(doc: MdDoc): string {
 type Tok =
   | { k: 'text'; s: string }
   /** A run of * _ ~ = or an HTML tag (<u>, </b>, ...), not matched yet. */
-  | { k: 'delim'; ch: string; n: number; open: boolean; close: boolean; lit: string }
+  | { k: 'delim'; ch: string; n: number; open: boolean; close: boolean; lit: string; hl?: string }
   /** A matched pair, a code span or a link. */
-  | { k: 'span'; mark?: Mark; href?: string; kids: Tok[] };
+  | { k: 'span'; mark?: Mark; href?: string; hl?: string; kids: Tok[] };
 
 const ESCAPABLE = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
 const TAGS: Record<string, Mark> = { u: 'underline', b: 'bold', strong: 'bold', i: 'italic', em: 'italic', s: 'strike', del: 'strike', mark: 'highlight' };
@@ -454,6 +466,16 @@ function tokenize(s: string): Tok[] {
     if (c === '<') {
       const br = BR.exec(s.slice(i));
       if (br) { buf += '\n'; i += br[0].length; continue; }
+      const open = MARK_OPEN.exec(s.slice(i));
+      const colour = open?.[1] !== undefined ? hlFromAttrs(open[1]) : null;
+      if (open && colour !== null) {
+        // <mark class="hl-blue"> or <mark style="background: #fff">: a highlight with its colour; </mark> closes it.
+        // Any other <mark ...> stays text (its attributes would be lost when the line is written again).
+        flush();
+        toks.push({ k: 'delim', ch: '<highlight', n: 1, open: true, close: false, lit: open[0], ...colour });
+        i += open[0].length;
+        continue;
+      }
       const tag = TAG.exec(s.slice(i));
       if (tag) {
         flush();
@@ -517,7 +539,7 @@ function emphasis(toks: Tok[]): Tok[] {
       if (star && (o.close || c.open) && (o.n + c.n) % 3 === 0 && !(o.n % 3 === 0 && c.n % 3 === 0)) continue;
       const use = star ? (o.n >= 2 && c.n >= 2 ? 2 : 1) : c.ch.startsWith('<') ? 1 : 2;
       const mark: Mark = c.ch.startsWith('<') ? (c.ch.slice(1) as Mark) : c.ch === '~' ? 'strike' : c.ch === '=' ? 'highlight' : use === 2 ? 'bold' : 'italic';
-      const span: Tok = { k: 'span', mark, kids: toks.slice(i + 1, j).map(literal) };
+      const span: Tok = { k: 'span', mark, ...(o.hl !== undefined ? { hl: o.hl } : {}), kids: toks.slice(i + 1, j).map(literal) };
       o.n -= use;
       c.n -= use;
       if (c.ch.startsWith('<')) { o.n = 0; c.n = 0; }
@@ -531,14 +553,16 @@ function emphasis(toks: Tok[]): Tok[] {
 }
 
 function sameFormat(a: Run, b: Run): boolean {
-  return a.href === b.href && (a.marks ?? []).join() === (b.marks ?? []).join();
+  return a.href === b.href && (a.marks ?? []).join() === (b.marks ?? []).join() && a.hl === b.hl;
 }
 
-function run(text: string, marks: Mark[], href: string | undefined): Run {
+function run(text: string, marks: Mark[], href: string | undefined, hl?: string): Run {
   const r: Run = { text };
   const m = MARK_ORDER.filter((x) => marks.includes(x));
   if (m.length) r.marks = m;
   if (href !== undefined) r.href = href;
+  const colour = m.includes('highlight') ? hlOf(hl) : undefined;
+  if (colour !== undefined) r.hl = colour;
   return r;
 }
 
@@ -549,23 +573,23 @@ export function tidyRuns(runs: Run[]): Run[] {
     if (r.text === '') continue;
     const last = out[out.length - 1];
     if (last && sameFormat(last, r)) last.text += r.text;
-    else out.push(run(r.text, r.marks ?? [], r.href));
+    else out.push(run(r.text, r.marks ?? [], r.href, r.hl));
   }
   return out;
 }
 
-function flatten(toks: Tok[], marks: Mark[], href: string | undefined, out: Run[]): void {
+function flatten(toks: Tok[], marks: Mark[], href: string | undefined, hl: string | undefined, out: Run[]): void {
   for (const t of toks) {
-    if (t.k === 'text') out.push(run(t.s, marks, href));
-    else if (t.k === 'delim') out.push(run((literal(t) as { s: string }).s, marks, href));
-    else flatten(t.kids, t.mark ? [...marks, t.mark] : marks, t.href ?? href, out);
+    if (t.k === 'text') out.push(run(t.s, marks, href, hl));
+    else if (t.k === 'delim') out.push(run((literal(t) as { s: string }).s, marks, href, hl));
+    else flatten(t.kids, t.mark ? [...marks, t.mark] : marks, t.href ?? href, t.mark === 'highlight' ? t.hl : hl, out);
   }
 }
 
 /** One line of Markdown as runs of formatted text. */
 export function readInline(s: string): Run[] {
   const out: Run[] = [];
-  flatten(emphasis(tokenize(s)), [], undefined, out);
+  flatten(emphasis(tokenize(s)), [], undefined, undefined, out);
   return tidyRuns(out);
 }
 
@@ -591,8 +615,9 @@ function spacesOut(runs: Run[]): Run[] {
   src.forEach((r, i) => {
     if (!r.marks?.length || r.marks.includes('code')) { out.push(r); return; }
     const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.text)!;
-    const shared = (o: Run | undefined): Mark[] => r.marks!.filter((x) => o?.marks?.includes(x));
-    out.push(run(m[1], shared(src[i - 1]), r.href), { ...r, text: m[2] }, run(m[3], shared(src[i + 1]), r.href));
+    // A highlight is shared only with a neighbour of the same colour.
+    const shared = (o: Run | undefined): Mark[] => r.marks!.filter((x) => o?.marks?.includes(x) && (x !== 'highlight' || o.hl === r.hl));
+    out.push(run(m[1], shared(src[i - 1]), r.href, r.hl), { ...r, text: m[2] }, run(m[3], shared(src[i + 1]), r.href, r.hl));
   });
   return tidyRuns(out);
 }
@@ -612,10 +637,10 @@ function build(runs: Run[], escape: boolean, tags: boolean): string {
     return s.replace(/\n/g, '<br>');
   };
   let out = '';
-  const stack: string[] = []; // 'L' + href for a link, else a mark
+  const stack: string[] = []; // 'L' + href for a link, 'H' + colour for a coloured highlight, else a mark
   const href = (h: string): string => (/[\s()<>\\]/.test(h) ? `<${h.replace(/[\\<>]/g, '\\$&')}>` : h);
-  const close = (id: string): string => (id.startsWith('L') ? `](${href(id.slice(1))})` : wrap[id as Exclude<Mark, 'code'>][1]);
-  const open = (id: string): string => (id.startsWith('L') ? '[' : wrap[id as Exclude<Mark, 'code'>][0]);
+  const close = (id: string): string => (id.startsWith('L') ? `](${href(id.slice(1))})` : id.startsWith('H') ? '</mark>' : wrap[id as Exclude<Mark, 'code'>][1]);
+  const open = (id: string): string => (id.startsWith('L') ? '[' : id.startsWith('H') ? hlOpen(id.slice(1)) : wrap[id as Exclude<Mark, 'code'>][0]);
   for (let i = 0; i < runs.length; i++) {
     const r = runs[i];
     const wiki = wikiOf(r.href);
@@ -627,7 +652,8 @@ function build(runs: Run[], escape: boolean, tags: boolean): string {
       out += writeLink(wiki, text);
       continue;
     }
-    const want = [...(r.href !== undefined ? [`L${r.href}`] : []), ...(r.marks ?? []).filter((m) => m !== 'code')];
+    const want = [...(r.href !== undefined ? [`L${r.href}`] : []),
+      ...(r.marks ?? []).filter((m) => m !== 'code').map((m) => (m === 'highlight' && r.hl !== undefined ? `H${r.hl}` : m))];
     // Keep what is open and still wanted (up to the first that is not), close the rest, open what is missing.
     let k = 0;
     while (k < stack.length && want.includes(stack[k])) k++;

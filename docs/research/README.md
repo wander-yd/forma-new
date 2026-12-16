@@ -1,0 +1,78 @@
+# 调研索引：研究过哪些 App，结论在哪里
+
+**状态：一直在用。** 每次研究别的 App 怎么做（REA），先看这一页，做完加一行。目的：同一个 App 不要查第二遍。
+
+## 怎么用
+
+1. **动手查之前**：在下面两张表里找题目和 App。已经有了就先读那份文档，只查还缺的部分。
+2. **查完之后**：
+   - 一个功能的小调研：继续写在那个功能的设计文档里（`docs/design/`），然后在“按题目”表里加一行。
+   - 跨功能的大调研（架构、同步、整体对比）：在这个文件夹里新建一个文件，再加一行。
+   - “按 App”表里，给每个看过的 App 补上新文档的名字。
+3. **写法**：用自己的话写结论，带来源链接和日期，说明哪些是读到的、哪些是推断。不放反编译的代码、安装包、别的 App 的截图（[CLAUDE.md](../../CLAUDE.md) 第 11 条）。
+4. 查不到的也写下来（例如“Reddit 从这里打不开”），下一个人就不用再试。
+
+## 按题目
+
+| 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
+|---|---|---|---|---|
+| 换语言或框架、Rust + GPUI、AI 改写库、个人代码库 | 2026-12-16 | GPUI（Zed）、GPUI Kit、gpui-mobile、Zed、Discord、tldraw、simple-mind-map、MiniJinja 的 Go 版、RepoMod-Bench | 不换语言：实测慢在“改一下就全部重画”，不在 TypeScript；GPUI 官方没有手机，也没有富文本编辑器和画布组件；AI 改写只适合有测试的纯计算库 | [language-and-gpui.md](language-and-gpui.md) |
+| Node 标题打字时能做什么（对照笔记框） | 2026-12-16 | XMind、OneNote | XMind 2023 起一个 topic 里的部分文字可以有不同样式，Ctrl+K 加链接；OneNote 所有文字同一个编辑器 | [../design/node-title-editing.md](../design/node-title-editing.md) |
+| 很高的分支：大纲、只看一个分支、分栏、小地图 | 2026-12-16 | XMind、MindNode、MindManager、Ayoa、MindMup、Miro、Workflowy、Logseq、OneNote、Obsidian Canvas | 大家靠“只看一部分 + 同步大纲 + 跳转”，不靠把图摊开；只有 XMind（一个分支换结构）和 Workflowy（Board）真的改排法 | [../design/outline-view.md](../design/outline-view.md) |
+| 网页版能做什么：打开本机文件夹、允许能不能一直有效、文件变了的通知、Android 上写入是否完整 | 2026-12-16 | Chrome（电脑和 Android）、Safari、Android 文件夹选择器 | Android 的 Chrome 能开文件夹但写入不保证完整，没有变化通知；装成 App 后允许一直有效（电脑上确认，Android 待测）；iPhone 不行 | [../design/web-shell.md](../design/web-shell.md) |
+| 架构路线、Markdown 存储、导航栏、启动速度、同步 | 2026-12-16 | Notebook Navigator、Excalidraw 插件、Kanban 插件、Obsidian、Logseq、Anytype、Remotely Save、LiveSync、Syncthing、Tauri、Capacitor、Electron、Everything | 插件为主，加一个网页版外壳试验；不 fork Notebook Navigator；先做搜索副本，不改文件格式；补一个缺口让合并不依赖 Syncthing | [architecture-routes.md](architecture-routes.md) |
+| Forma 能不能脱离 Obsidian | 2026-12-15 | Tauri 2、Capacitor、Electron、网页版 | 约 85% 的代码和 Obsidian 无关；先包一层平台接口（S1 到 S7，已做完），再做外壳 | [standalone-assessment.md](standalone-assessment.md) |
+| 代码结构对照成熟项目 | 2026-12-15 | Excalidraw 插件、obsidian-kanban、tldraw（读了源码）；Excalidraw、AFFiNE、JSON Canvas、Logseq、AppFlowy、simple-mind-map、Figma、Confluence 白板（读了文章） | 模块拆得够好，最大的差距在“文件、内存、多个窗口”（已由 N4、N5、N5b 修好） | [mature-apps-review.md](mature-apps-review.md) |
+| 安全保存和同步 | 2026-12-15 | obsidian-kanban、Excalidraw 插件、Syncthing | 每个文件一份文档；认自己的写入靠比内容，不靠定时器 | [../design/file-sync.md](../design/file-sync.md) 第 2 节 |
+| 看板的卡片界面 | 2026-12-14 | Jira、Linear、Trello、ClickUp、GitHub Projects、Notion、Obsidian Kanban 插件 | 卡片显示哪些信息可选、紧凑模式、标题最多两行 | [kanban-ui-research.md](kanban-ui-research.md)，决定在 [../design/kanban-card-display.md](../design/kanban-card-display.md) |
+| 看板的列和拖动 | 2026-12-10 | Obsidian Bases、Obsidian Kanban 插件、Trello、Tana、Workflowy | 列来自一个字段，拖动就是改这个字段；看板是大纲的另一种看法 | [../design/kanban.md](../design/kanban.md) |
+| 分支拖到卡片上、子任务换上级 | 2026-12-15 | Jira、Trello、Notion、ClickUp | 拖到卡上变子任务要有明显亮起的目标和撤销 | [../design/kanban-branch-to-card.md](../design/kanban-branch-to-card.md) |
+| Sprint | 2026-12-14 | Linear、Jira、Notion、Plane、ClickUp、GitHub Projects、Todoist、Sunsama、Obsidian Sprint 插件 | 一次一个 Sprint；没做完的怎么办由用户选 | [../sprint-findings.md](../sprint-findings.md)，决定在 [../design/sprint-view.md](../design/sprint-view.md) |
+| Sprint 里的泳道 | 2026-12-15 | Jira、Linear | 见文档 | [../design/sprint-lanes.md](../design/sprint-lanes.md) |
+| 标签 | 2026-12-15 | XMind、Obsidian、Todoist、Workflowy、Trello、Notion | 打字时提示用过的标签；点标签就筛选；自动配色 | [../design/tags.md](../design/tags.md) |
+| 打字设标签和优先级、悬停按键 | 2026-12-15 | Todoist、TickTick、Things 3、Obsidian Tasks、Linear、Trello | `@` 是标签，`!1` 是优先级，`#` 留给分支 | [../design/typing-tags-priority.md](../design/typing-tags-priority.md) |
+| 搜索里的筛选 | 2026-12-15 | Todoist、TickTick、Things 3、Linear、GitHub Projects、Obsidian 搜索、Obsidian Tasks、Notion | 符号变成筛选条，不做完整的查询语言 | [../design/search-filters-research.md](../design/search-filters-research.md) |
+| 笔记框和 Node 之间的链接 | 2026-12-15 | OneNote、Obsidian、Logseq、Roam、Tana、Scrapbox、Heptabase、Miro | 像 OneNote：Ctrl+K 和 Copy link；地址用 Obsidian 的 `[[#^编号]]` 写法 | [../design/internal-links.md](../design/internal-links.md) |
+| 手机上的整体体验 | 2026-12-10 | XMind Android、MindNode、Workflowy、Todoist、Notion | 手机不硬看整张画布：大纲、聚焦分支、快速记录 | [../design/phone-experience.md](../design/phone-experience.md) |
+| 手机上看和改笔记 | 2026-12-14 | OneNote Android、Obsidian Canvas 手机版、AFFiNE、Milanote、Heptabase、Apple Notes、Notion | 半屏的笔记页，先看后改；不在小画布上原地改 | [../design/phone-notes.md](../design/phone-notes.md) |
+| Node 上的笔记标记和悬停预览 | 2026-12-15 | XMind、MindManager、Obsidian、Notion | 标题后一个小图标，悬停有延迟的预览窗 | [../design/note-preview.md](../design/note-preview.md) |
+| 文件名跟着中心 Node | 2026-12-15 | Obsidian、XMind、Notion、OneNote、Apple Notes、Syncthing | 标题确认后才改名，用 Obsidian 自己的改名 | [../design/file-name-follows-root.md](../design/file-name-follows-root.md) |
+| 图片裁剪 | 2026-12-15 | Canva、Obsidian Canvas、tldraw | 边是裁剪，角是改大小（Canva 的做法） | [../design/free-attachments.md](../design/free-attachments.md) |
+| 附件 | 2026-12-11 | OneNote、Obsidian | 见文档 | [../design/attachments.md](../design/attachments.md) |
+| 顶部格式栏、高亮颜色 | 2026-12-15 | OneNote、Notion、Excalidraw、tldraw、Miro | 像 OneNote 的 Home 功能区，一直显示 | [../design/top-toolbar.md](../design/top-toolbar.md)、[../design/highlight-colours.md](../design/highlight-colours.md) |
+
+## 按 App
+
+想知道“这个 App 我们看过什么”，从这里找。
+
+| App | 看过的方面 | 文档 |
+|---|---|---|
+| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接 | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里 |
+| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing |
+| Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签 | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view |
+| Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
+| Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
+| Notebook Navigator | 许可证、大小、缓存、启动代价 | [architecture-routes.md](architecture-routes.md) |
+| Chrome（电脑和 Android）、Android 文件夹选择器 | 网页打开本机文件夹、允许、变化通知、写入是否完整、哪些文件夹选不到 | [../design/web-shell.md](../design/web-shell.md) |
+| tldraw | 代码分层、裁剪、工具栏、只画看得见的形状 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar、[language-and-gpui.md](language-and-gpui.md) |
+| GPUI、GPUI Kit（Rust 界面框架和组件库） | 平台（电脑、网页、手机）、组件清单、稳定性、公布的速度数字 | [language-and-gpui.md](language-and-gpui.md) |
+| Zed、Discord | 谁在用 GPUI、手机怎么办、启动和内存的数字 | [language-and-gpui.md](language-and-gpui.md) |
+| Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用、长页面的折叠和路径 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links、outline-view |
+| AFFiNE、Figma、AppFlowy、JSON Canvas | 文档模型和文件格式 | [mature-apps-review.md](mature-apps-review.md) |
+| Heptabase | 手机白板、反向链接 | phone-notes、internal-links |
+| Todoist | 快速添加的符号、筛选、标签 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings |
+| Linear、Jira | Sprint、泳道、快捷键、卡片 | sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display |
+| Notion | Sprint、看板、筛选、标签、手机 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes |
+| Trello | 看板、标签、悬停按键 | kanban、tags、typing-tags-priority、kanban-branch-to-card |
+| Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board | phone-experience、tags、outline-view |
+| MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠 | outline-view |
+| Syncthing | 怎么换文件、冲突副本、Android App 的现状 | file-sync、[architecture-routes.md](architecture-routes.md) |
+| Tauri、Capacitor、Electron、网页版 | 外壳对比 | [standalone-assessment.md](standalone-assessment.md)、[architecture-routes.md](architecture-routes.md) |
+
+## 还不在仓库里的
+
+| 资料 | 在哪 | 为什么不在 |
+|---|---|---|
+| XMind 安装包的拆解笔记 | 没有公开 | 含反编译内容，不能放进公开仓库 |
+| 主看板和 Sprint 方案评审、搜索计划、卡片上级的方案 | 项目文件（`kanban-sprint/`、`search/`、`card-parent/`） | 是计划，不是对别的 App 的调研；结论已经写进各自的设计文档 |
+| 2026-12-14 的三份代码审查 | 项目文件（`code-review/`） | 审的是 Forma 自己的代码；结论已经落到重构步骤里 |

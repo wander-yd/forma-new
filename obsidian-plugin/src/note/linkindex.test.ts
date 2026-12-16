@@ -130,6 +130,22 @@ const tree = (): RawTopic => ({
     store.set('A.forma', { bytes: make('idA2', 'New in A'), mtime: 2 });
     assert.equal((await index.find('idA'))?.path, undefined, 'a changed file is read again: the old id is gone');
     assert.equal((await index.find('idA2'))?.place.title, 'New in A');
+    // A line's id is short, so another file is only the one the link meant when it is the only one that has it.
+    const withLine = (): Uint8Array => {
+      const doc = readMap(newForma());
+      doc.sheets[0].rootTopic.id = 'r';
+      doc.sheets[0].rootTopic.title = 'Root';
+      doc.sheets[0].rootTopic.children = { detached: [note('nl', 'Trip\nBook the flight ^k3x9ab')] };
+      return writeMap(doc, 'forma');
+    };
+    store.set('Sub/B.forma', { bytes: withLine(), mtime: 5 });
+    const one = await index.find('k3x9ab');
+    assert.deepEqual(one && [one.path, one.place.title, one.place.line], ['Sub/B.forma', 'Book the flight', true], 'the only file with the line');
+    store.set('Copy of B.forma', { bytes: withLine(), mtime: 5 });
+    assert.equal(await index.find('k3x9ab'), null, 'two files have it: no guessing');
+    assert.equal((await index.find('k3x9ab', undefined, 'Copy of B.forma'))?.path, 'Copy of B.forma', 'unless the link named one of them');
+    store.delete('Copy of B.forma');
+    store.set('Sub/B.forma', { bytes: make('idB', 'In B'), mtime: 6 });
     assert.deepEqual((await index.places('Sub/B.forma'))?.map((p) => p.title), ['Root', 'In B']);
     assert.equal(await index.places('Broken.forma'), null, 'a file that cannot be read has no places');
     assert.equal(await index.places('Gone.forma'), null);

@@ -1,29 +1,48 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
-import { clipHtml, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
-import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './note/pasted';
+import { type Clip, clipHtml, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import { MAX_HTML, htmlToMarkdown, ownText, pastedMarkdown } from './note/pasted';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
 import { findTopic } from './xmind';
 import { linkTextFor } from './note/linkcopy';
+import { allLineIds, ensureLineId, lineLinkText, locateLine } from './note/lines';
+import type { LineClaim } from './note/linkindex';
+import { noteText } from './note/model';
+import { copyLinkText } from './note/wikilink';
+import { randomId } from './core/ids';
+import { pictureToCopy } from './attach/copyout';
+import { pictureBlob, pictureDataUrl } from './pictureclip';
+import { type OutPicture, clipRichHtml, pictureUses, useKey } from './attach/richcopy';
+import { NO_CROP } from './attach/free';
+import type { RawTopic } from './xmind';
 
 /** Shared by every open map, like a real clipboard. */
 const clipboard = new TopicClipboard();
 
 const DEFAULT_KEY = 'forma-paste-default';
 
-/** Puts [text] on the system clipboard, and [html] beside it when there is any (a note, formatted for other apps). */
-async function writeClipboard(text: string, html: string | null = null): Promise<void> {
-  try {
-    if (html !== null && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-      await navigator.clipboard.write([new ClipboardItem({
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-        'text/html': new Blob([html], { type: 'text/html' }),
-      })]);
-      return;
+/**
+ * Puts [text] on the system clipboard, and [html] beside it when there is any (a note, formatted for other apps), and
+ * [image] (a PNG: a copied picture) as well. The picture is still being made when this is called: the write is asked
+ * for at once (a browser only allows it while the key or click that began the copy is fresh) and waits for the
+ * picture inside the item (the HTML of a copy with pictures is made the same way, once the files are read). Forma's own
+ * paste reads the text, so the picture never gets in its way.
+ */
+async function writeClipboard(text: string, html: string | Promise<string> | null = null, image: Promise<Blob> | null = null): Promise<void> {
+  if ((html !== null || image) && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+    // The picture first; a clipboard that refuses it still gets the rest.
+    for (const withImage of image ? [true, false] : [false]) {
+      try {
+        const parts: Record<string, Blob> = { 'text/plain': new Blob([text], { type: 'text/plain' }) };
+        if (html !== null) parts['text/html'] = typeof html === 'string' ? new Blob([html], { type: 'text/html' }) : (html.then((h) => new Blob([h], { type: 'text/html' })) as unknown as Blob);
+        if (withImage && image) parts['image/png'] = image as unknown as Blob; // (a ClipboardItem takes a promise of a Blob too)
+        await navigator.clipboard.write([new ClipboardItem(parts)]);
+        return;
+      } catch {
+        // No rich clipboard here (some phones): the next try, then the text alone below.
+      }
     }
-  } catch {
-    // No rich clipboard here (some phones): the text alone below.
   }
   try {
     await navigator.clipboard.writeText(text);
@@ -65,6 +84,8 @@ async function readClipboard(): Promise<Pasted> {
   try {
     const rich = await readRich();
     if (rich) {
+      const own = ownText(rich.html);
+      if (own !== null) return { text: own, plain: own };
       const text = pastedMarkdown(rich.html, rich.text) ?? (rich.text || (rich.html.length > MAX_HTML ? '' : htmlToMarkdown(rich.html)));
       return { text, plain: rich.text || text };
     }
@@ -80,7 +101,13 @@ async function readClipboard(): Promise<Pasted> {
 }
 
 export class ViewClipboard {
-  constructor(private readonly host: ViewHost, private readonly notice: (message: string) => void, private readonly filePath: () => string | null = () => null) {
+  constructor(
+    private readonly host: ViewHost,
+    private readonly notice: (message: string) => void,
+    private readonly filePath: () => string | null = () => null,
+    /** The file a picture's link text means: its bytes and type (null when it is not there). */
+    private readonly pictureFile: (target: string) => Promise<{ bytes: Uint8Array; type: string } | null> = () => Promise.resolve(null),
+  ) {
     host.bus.on('command', (c) => {
       switch (c.do) {
         case 'copy': void this.copy(); break;
@@ -89,6 +116,8 @@ export class ViewClipboard {
           if (host.doc) void writeClipboard(outlineText(host.doc.sheets[0], host.selectedIds));
           break;
         case 'copy-link': void this.copyLink(); break;
+        case 'copy-line-link': void this.copyLineLink(c.id, c.index); break;
+        case 'copy-picture': void this.copyPicture(c.target); break;
       }
     });
   }
@@ -98,8 +127,63 @@ export class ViewClipboard {
     if (!selected || !doc) return;
     const clip = copyTopics(doc.sheets[0], selectedIds);
     if (clip.topics.length === 0) return;
-    await writeClipboard(clipboard.put(clip), clipHtml(clip));
+    const image = this.pictureOf(clip.topics);
+    const text = clipboard.put(clip, image !== null);
+    await writeClipboard(text, image ? null : this.htmlOf(clip), image);
     this.notice('Copied');
+  }
+
+  /**
+   * The PNG to copy with the text when the copy is one picture (a Node that shows only its picture): null for anything
+   * else; otherwise a promise that fails when the file cannot be read, then the line goes alone, as before.
+   */
+  private pictureOf(topics: RawTopic[]): Promise<Blob> | null {
+    const pic = pictureToCopy(topics);
+    if (!pic) return null;
+    return this.pictureFile(pic.target).then(async (file) => {
+      const png = file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
+      if (!png) throw new Error('no picture');
+      return png;
+    });
+  }
+
+  /**
+   * The HTML of a copy for other apps: the formatted notes (text only for branches) as always, and when the copy holds
+   * pictures, the words and the pictures together with the pictures inside (data addresses). Made once the picture files
+   * are read, so it can be a promise; it never fails: a picture that cannot be read shows as its name.
+   */
+  private htmlOf(clip: Clip): string | Promise<string> | null {
+    const uses = pictureUses(clip);
+    if (uses.length === 0) return clipHtml(clip);
+    const loaded = new Map<string, OutPicture | null>();
+    const all = uses.map((u) => this.pictureFile(u.target)
+      .then((file) => (file ? pictureDataUrl(file.bytes, file.type, u.crop) : null))
+      .catch(() => null)
+      .then((pic) => { loaded.set(useKey(u.target, u.crop), pic); }));
+    return Promise.all(all).then(() => clipRichHtml(clip, (target, crop) => loaded.get(useKey(target, crop)) ?? null));
+  }
+
+  /**
+   * Copy picture: the one picture [target] names (a picture inside a Node's title or a note box) as a PNG on the system
+   * clipboard, alone: the Node or note around it stays where it is. A picture the vault does not have or the page cannot
+   * read says so and leaves the clipboard as it was.
+   */
+  private async copyPicture(target: string): Promise<void> {
+    const failed = (): void => this.notice('Could not copy the picture');
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) { failed(); return; }
+    // The write is asked for at once (a browser only allows it while the click that began the copy is fresh) and waits
+    // for the picture inside the item.
+    const png = this.pictureFile(target).then(async (file) => {
+      const blob = file ? await pictureBlob(file.bytes, file.type, NO_CROP) : null;
+      if (!blob) throw new Error('no picture');
+      return blob;
+    });
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png as unknown as Blob })]);
+      this.notice('Copied');
+    } catch {
+      failed();
+    }
   }
 
   /** A link to the selected note box or node, as text: pasted into a note it becomes a link (Obsidian reads it too). */
@@ -111,6 +195,56 @@ export class ViewClipboard {
     this.notice('Link copied');
   }
 
+  /**
+   * A link was made to a line that had no id: the line gets [c].lid (in the open editor if the note is typed in, else in
+   * its text: one undo step). The line is found by its words if the note changed since the search; when it is gone, or has
+   * an id by now, the link cannot work and a notice says so.
+   */
+  claimLine(c: LineClaim): void {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, c.note) : null;
+    if (!root || !t) { this.notice('Forma: that line is gone, the link will not work'); return; }
+    const taken = allLineIds(root);
+    taken.delete(c.lid);
+    const typing = this.host.lineInEditor(c.note, -1, new Set(), randomId); // (no line -1: only the text typed so far)
+    const index = locateLine(typing ? typing.text : noteText(t), c.index, c.words);
+    let lid: string | null = null;
+    if (index >= 0) {
+      const now = this.host.lineInEditor(c.note, index, taken, () => c.lid);
+      if (now) lid = now.lid;
+      else {
+        const made = ensureLineId(t, index, taken, () => c.lid);
+        lid = made?.lid ?? null;
+        if (made?.text != null) this.host.setNoteBody(c.note, made.text);
+      }
+    }
+    if (lid !== c.lid) this.notice('Forma: that line changed, the link will not work');
+  }
+
+  /**
+   * A link to one line of note [id] (block [index]): the line gets an id the first time (written into the note: one
+   * undo step, or an edit of the open editor), then the link is on the clipboard like Copy link's.
+   */
+  private async copyLineLink(id: string, index: number): Promise<void> {
+    const { doc } = this.host;
+    const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
+    if (!doc || !t) return;
+    const taken = allLineIds(doc.sheets[0].rootTopic);
+    let lid: string | null;
+    let text: string;
+    const typing = this.host.lineInEditor(id, index, taken);
+    if (typing) ({ lid, text } = typing);
+    else {
+      const made = ensureLineId(t, index, taken, randomId);
+      lid = made?.lid ?? null;
+      text = made?.text ?? noteText(t);
+      if (made?.text != null) this.host.setNoteBody(id, made.text);
+    }
+    if (lid === null) { this.notice('That line cannot be linked'); return; }
+    await writeClipboard(copyLinkText(this.filePath(), lid, lineLinkText(text, index)));
+    this.notice('Link copied');
+  }
+
   private async cut(): Promise<void> {
     const h = this.host;
     const doc = h.doc;
@@ -118,17 +252,19 @@ export class ViewClipboard {
     const ids = topLevel(doc.sheets[0].rootTopic, h.selectedIds); // never the root
     if (ids.length === 0) return;
     let text = '';
-    let html: string | null = null;
+    let html: string | Promise<string> | null = null;
+    let image: Promise<Blob> | null = null;
     h.change(() => {
       const root = doc.sheets[0].rootTopic;
       const next = deleteTopics(structuredClone(root), ids); // where the selection goes
       const clip = cut(doc.sheets[0], ids);
       if (clip.topics.length === 0) return null;
-      text = clipboard.put(clip);
-      html = clipHtml(clip);
+      image = this.pictureOf(clip.topics);
+      text = clipboard.put(clip, image !== null);
+      html = image ? null : this.htmlOf(clip);
       return next;
     });
-    if (text) await writeClipboard(text, html);
+    if (text) await writeClipboard(text, html, image);
   }
 
   read(): Promise<Pasted> { return readClipboard(); }

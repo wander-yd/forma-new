@@ -197,7 +197,7 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     same(await m(() => map.editing()), alpha, 'typing: …with the whole note in it, and the focus');
     same(t.textareas, 0, 'typing: no plain text box');
     ok(!t.text.includes('[[') && !t.text.includes('|') && t.text.includes('Beta'), `typing: no symbols or hidden markers show (${JSON.stringify(t.text.slice(0, 50))})`);
-    same(t.bar, ['B', 'I', '🖍', 'H', '•', '1.', '☐', '⇤', '⇥', '🔗', '📷', '🖼', '📎', '▦'], 'typing: the format bar shows');
+    same(t.bar, ['B', 'I', '🖍', '▾', 'H', '•', '1.', '☐', '⇤', '⇥', '🔗', '📷', '🖼', '📎', '▦'], 'typing: the format bar shows');
     ok(t.done && t.undo && !t.x && !t.nav, 'typing: ✓ and ↶ at the top; no ✕, no ‹ ›');
     same((await m(() => map.pills())).topic, null, 'typing: no dark menu');
     same(await m(() => map.addBar()), null, 'typing: no add buttons');
@@ -247,6 +247,17 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     if (process.env.SMOKE_PAGE_SHOT) await page.screenshot({ path: process.env.SMOKE_PAGE_SHOT.replace('.png', '-typing.png') });
     await tap(await pt('.fn-page-undo', 0));
     ok((await m(() => map.editing())).startsWith('Alpha one**two**\n'), 'typing: ↶ undoes the last change');
+    // H3: ▾ opens the colours above the bar; a colour is used for what is typed next, and 🖍 then uses it too.
+    await tap(await pt('.fn-fmt', 0, '▾'));
+    ok(await m(() => { const r = document.querySelector('[data-note-page] .fn-hl-row'); return !!r && r.offsetParent !== null && r.querySelectorAll('.fn-hl-sw').length === 8 && r.textContent.includes('No colour'); }), 'typing: ▾ opens eight colours and No colour');
+    ok(await m(() => [...document.querySelectorAll('[data-note-page] .fn-hl-row button')].every((b) => b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44)), 'typing: …each at least 44 px');
+    await tap(await pt('.fn-hl-sw', 5)); // blue is sixth in FILLS
+    ok(await m(() => document.querySelector('[data-note-page] .fn-hl-row').hidden), 'typing: picking a colour closes the row');
+    ok(await m(() => map.editing()) !== null, 'typing: …and the focus stays in the note');
+    await page.keyboard.type('hl');
+    ok((await m(() => map.editing())).includes('<mark class="hl-blue">hl</mark>'), 'typing: the picked colour is on what is typed next');
+    await tap(await pt('.fn-page-undo', 0));
+    await m(() => localStorage.removeItem('forma-highlight')); // later steps start with no colour remembered
     // ✓: one undo step for the whole edit; the page reads again at the size it had.
     await tap(await pt('.fn-page-done', 0));
     t = await typing();
@@ -308,6 +319,44 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     void C;
   });
 
+  // "@word" typed in the phone's note page (docs/design/typing-tags-priority.md, I3): the list above the keyboard, 44 px rows,
+  // a tap picks, the note box gets the tag when the page closes; no priority for a note.
+  await part('typed tags in the note page (phone)', async () => {
+    const { page, m, at } = await open(true);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(page); };
+    const pt = (sel, n = 0, text) => m(([s, i, t]) => map.pagePoint(s, i, t), [sel, n, text]);
+    const rows = () => m(() => [...document.querySelectorAll('.forma-inline-list .forma-inline-row')].map((r) => ({ row: r.dataset.row, h: Math.round(r.getBoundingClientRect().height) })));
+    const [A] = await m(() => map.addNotes([{ text: 'Alpha\nthe first note', x: 0, y: 1000, width: 230 }]));
+    await m(() => map.look(-10, 950, 0.7));
+    await settle(page);
+    await tap(await at('note:Alpha'));
+    await tap(await at('note:Alpha'));
+    ok((await m(() => map.notePage())) !== null, 'the page is open');
+    const before = await m(([i]) => map.noteTextOf(i), [A]);
+    await tap(await pt('.fn-p', 0, 'Alpha'));
+    ok(await m(() => map.noteEditorOpen()), 'a tap on the text opens the editor in the page');
+    await page.keyboard.type(' @Fam');
+    const r = await rows();
+    same(r.map((x) => x.row), ['new:Fam'], 'typing @Fam lists the new tag');
+    ok(r.every((x) => x.h >= 44), `the rows are at least 44 px tall (${r.map((x) => x.h)})`);
+    const box = await m(() => { const l = document.querySelector('.forma-inline-list').getBoundingClientRect(); return { top: l.top, bottom: l.bottom, left: l.left, right: l.right, vw: innerWidth, vh: innerHeight }; });
+    ok(box.top >= 0 && box.left >= 0 && box.right <= box.vw && box.bottom <= box.vh, `the list is on screen (${JSON.stringify(box)})`);
+    const row = await m(() => { const x = document.querySelector('.forma-inline-list .forma-inline-row').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
+    await tap(row);
+    same(await m(() => map.editing()), before, 'a tap picks: the word leaves the text');
+    ok(await m(() => map.noteEditorOpen()), '…and the editor keeps the focus');
+    same(await m(() => [...document.querySelectorAll('[data-note-page] .forma-picks .fm-tag')].map((c) => c.textContent)), ['Fam'], 'a chip under the text shows it is kept');
+    await page.keyboard.type(' !1');
+    same(await rows(), [], 'a note takes no priority: !1 opens no list');
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
+    await tap(await pt('.fn-page-done', 0));
+    same(await m(() => map.labels('note:Alpha')), ['Fam'], '✓: the note box has the tag');
+    same(await m(([i]) => map.noteTextOf(i), [A]), before, '…and the text is as it was');
+    await m(() => map.clickButton('Undo (Ctrl+Z)')); await settle(page);
+    same(await m(() => map.labels('note:Alpha')), [], 'one undo takes the tag back');
+    await page.close();
+  });
+
   // P3 (docs/design/phone-notes.md sections 3 to 5): the touch tools in the page. A picture's 44 px dot resizes it, a
   // long press lifts it to another line, a long press on a table cell opens its menu with the colours, no column
   // drag on a phone, and 🔗 opens a full-screen list of places.
@@ -332,7 +381,7 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     await m((png) => { map.vaultPut('Attachments/pic.png', png); map.vaultPut('Attachments/pic2.png', png); }, [...makePng(200, 100, [70, 120, 200])]);
     const [B] = await m(() => map.addNotes([{ text: 'Beta\nthe second note', x: 300, y: 1004, width: 200 }]));
     const [D] = await m(() => map.addNotes([{
-      text: 'Delta\n![[pic.png|200x100]]\n![[pic2.png|100x50]]\nlast line\n| A | B |\n| --- | --- |\n| c | d |',
+      text: 'Delta\n![[pic.png|200x100]]\n![[pic2.png|100x50]]\nlast line\n| A | Bananas and plums |\n| --- | --- |\n| c | d |',
       x: 0, y: 1000, width: 260,
     }]));
     await m(() => map.look(-10, 950, 0.7));
@@ -410,6 +459,24 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     ok((await text()).split('\n').length === before.split('\n').length + 1, 'touch: Insert row below adds a row');
     await tap(await pt('.fn-page-undo', 0));
     await tap(await pt('.fn-page-undo', 0));
+
+    // The same menu sets the widths, as a finger cannot drag a border: Distribute columns evenly, then Fit to content.
+    const head = async () => (await text()).split('\n').find((l) => l.includes('A'));
+    const widthsOf = (l) => [...l.matchAll(/<!--w:(\d+)-->/g)].map((x) => Number(x[1]));
+    await finger({ x: td.x, y: td.y }, [], { hold: 400 });
+    ok(await m(() => [...document.querySelectorAll('[data-note-page] .fn-ctx button')].filter((b) => /^(Distribute columns evenly|Fit to content)$/.test(b.textContent)).every((b) => b.getBoundingClientRect().height >= 44 && !b.disabled)), 'touch: the menu has Distribute columns evenly and Fit to content, 44 px tall');
+    await tap(await pt('.fn-ctx button', 0, 'Distribute columns evenly'));
+    const even = widthsOf(await head());
+    ok(even.length === 2 && Math.abs(even[0] - even[1]) <= 1 && even[0] > 30, `touch: Distribute columns evenly gives both columns the same width (${even})`);
+    await finger({ x: td.x, y: td.y }, [], { hold: 400 });
+    ok(await m(() => [...document.querySelectorAll('[data-note-page] .fn-ctx button')].find((b) => b.textContent === 'Distribute columns evenly').disabled), 'touch: …and the item is greyed out when they already are');
+    await tap(await pt('.fn-ctx button', 0, 'Fit to content'));
+    const fit = widthsOf(await head());
+    ok(fit.length === 2 && fit[0] < even[0], `touch: Fit to content makes the columns as narrow as their text (${fit} from ${even})`);
+    await tap(await pt('.fn-page-undo', 0));
+    same(widthsOf(await head()), even, 'touch: one undo takes Fit to content back');
+    await tap(await pt('.fn-page-undo', 0));
+    ok(!/<!--w:/.test(await text()), 'touch: and one more takes the even widths back');
 
     // No column drag on a phone: a finger across a column border changes no width.
     const border = await m(() => { const c = document.querySelector('[data-note-page] .fn-editor td'); const r = c.getBoundingClientRect(); return { x: r.right, y: r.top + r.height / 2 }; });

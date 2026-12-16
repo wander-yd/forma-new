@@ -200,6 +200,12 @@ for (const bad of [NaN, Infinity, -Infinity]) {
   assert.deepEqual(shift(5, 300, 100, 40, true, 64), { x: 0, y: 0 });
   assert.deepEqual(shift(5, 520, 100, 40, true, 64), { x: 0, y: 506 - 560 });
   assert.deepEqual(shift(5, 520, 100, 40, false, 0), { x: 45, y: 0 }, 'not typing: the margin applies on both axes');
+  // The bar fixed at the top (40 px, T1) covers the top of the view the way the buttons cover the bottom: a caret under it
+  // is brought down below it; a caret clear of it does not move the view (opening or closing the bar moves nothing).
+  assert.deepEqual(revealShift({ x: 5, y: 10, w: 100, h: 20 }, view, true, 64, 40), { x: 0, y: 30 }, 'a caret under the bar is brought under its edge');
+  assert.deepEqual(revealShift({ x: 5, y: 41, w: 100, h: 20 }, view, true, 64, 40), { x: 0, y: 0 }, 'a caret just below the bar stays');
+  assert.deepEqual(revealShift({ x: 5, y: 100, w: 100, h: 20 }, view, true, 64, 40), { x: 0, y: 0 }, 'a caret in the open space stays');
+  assert.deepEqual(revealShift({ x: 5, y: 10, w: 100, h: 20 }, view, true, 64, 0), { x: 0, y: 0 }, 'without a bar the same caret is in view');
   // No view, or the buttons cover all of it: nothing to do.
   assert.deepEqual(revealShift({ x: 5000, y: 0, w: 10, h: 10 }, { w: 0, h: 600 }, false), { x: 0, y: 0 });
   assert.deepEqual(revealShift({ x: 5000, y: 0, w: 10, h: 10 }, { w: 300, h: 60 }, true, 64), { x: 0, y: 0 });
@@ -312,7 +318,7 @@ for (const bad of [NaN, Infinity, -Infinity]) {
 // With no clock given, the page's own timers are used (Node's here), and a reveal that waits can be dropped.
 {
   let applied = 0;
-  const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => { applied++; } });
+  const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => { applied++; }, timers: { later: () => 1, cancel: () => {} } });
   vp.cancelReveal();
   vp.revealSoon('navigate', { current: () => true, target: () => ({ rect: { x: 1500, y: 300, w: 100, h: 40 }, typing: false }) });
   assert.equal(vp.revealPending, true);

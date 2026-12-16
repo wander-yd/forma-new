@@ -1,0 +1,164 @@
+// What the open Forma file needs of the vault to follow and make links to notes: which file a link names, the places
+// of the other Forma files (read once per version of a file, linkindex.ts), the search list of the Ctrl+K box and
+// finding a note again by its id. Design 2026-12-14, docs/design/internal-links.md. The vault is reached through the
+// platform (core/platform.ts), so any app can serve it (S4 of the standalone plan).
+
+import { MAP_EXTENSIONS } from '../forma';
+import type { VaultFile, VaultPlatform } from '../core/platform';
+import { randomId } from '../core/ids';
+import type { Others, NoteRef } from '../note/backlinks';
+import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, hitsFor, placesIn } from '../note/linkindex';
+import { newLineId } from '../note/syntax/lineid';
+import type { SearchEntry } from '../search/entries';
+import { SearchIndex } from '../search/index';
+import { WikiParts, parseWiki } from '../note/wikilink';
+import type { RawTopic } from '../xmind';
+
+/** A file as a link sees it. */
+type FileLike = VaultFile;
+
+const isForma = (f: { extension: string }): boolean => MAP_EXTENSIONS.includes(f.extension.toLowerCase());
+const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+export class LinkFiles implements LinkSource {
+  private readonly index: FormaIndex;
+  private readonly searchIndex: SearchIndex;
+
+  /** [own]: the open file's path; [sheet]: its root topic as it is now (null when nothing is open). */
+  constructor(
+    private readonly platform: VaultPlatform,
+    private readonly own: () => string,
+    private readonly sheet: () => RawTopic | null,
+    /** Writes the id into the line of a link that was just made to it (the view does: the note may be open in an editor). */
+    private readonly claimLine: (c: LineClaim) => void = () => undefined,
+  ) {
+    const source = {
+      files: () => this.platform.vault.list(MAP_EXTENSIONS).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
+      read: (path: string) => this.platform.files.readBytes(path),
+    };
+    this.index = new FormaIndex(source);
+    this.searchIndex = new SearchIndex(source);
+  }
+
+  /** What the search finds in the other Forma files (read once per version of a file, search/index.ts). */
+  searchEntries(): Promise<{ path: string; entries: SearchEntry[] }[]> {
+    return this.searchIndex.all(this.own());
+  }
+
+  /**
+   * The file a link names (Obsidian's own rule: the nearest of that name, or the path; else a Forma file that had that
+   * name, FN16), null when there is none.
+   */
+  resolve(parts: WikiParts): FileLike | null {
+    if (parts.file === '') return null;
+    const path = this.resolvePath(parts.file, this.own());
+    return path === null ? null : this.platform.vault.get(path);
+  }
+
+  /**
+   * The path of the file the name [name] ("Trip.forma" or a path) means in a link of the file [from]; null when there is
+   * none. A Forma file name that no file has now means the Forma file that was called so before it was renamed (FN16),
+   * among the files read so far (ready, titleOf and backlinkSources read them all).
+   */
+  resolvePath(name: string, from: string): string | null {
+    return this.platform.links.resolve(name, from) ?? this.formerly(name, from);
+  }
+
+  /**
+   * The Forma file that was called [name] (FN16). A folder in the link must match; else one in [from]'s folder is taken
+   * first. Two or more left (two maps were both once "Untitled"): none, so a link never leads to the wrong map; a click
+   * still finds the place by its id (locate).
+   */
+  private formerly(name: string, from: string): string | null {
+    if (!isForma({ extension: name.slice(name.lastIndexOf('.') + 1) })) return null;
+    const dirOf = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+    let hits = this.index.formerly(name);
+    if (name.includes('/')) hits = hits.filter((p) => dirOf(p) === dirOf(name));
+    else if (hits.length > 1) hits = hits.filter((p) => dirOf(p) === dirOf(from));
+    return hits.length === 1 ? hits[0] : null;
+  }
+
+  /** Reads every Forma file once (per version) when a link names a file that is not there, so its old names are known (FN16). */
+  private async learnNames(name: string): Promise<void> {
+    if (name !== '' && this.platform.links.resolve(name, this.own()) === null) await this.index.all();
+  }
+
+  /**
+   * What is known of the other files, to find who links to the open one (note/backlinks.ts): the links of the other Forma
+   * files (read once per version of a file) and those of Obsidian notes that point at a place ([[File.forma#^id]]),
+   * from Obsidian's own link index.
+   */
+  async backlinkSources(): Promise<Others> {
+    const forma = await this.index.allRefs(this.own());
+    await this.index.places(this.own()); // the open file's old names too (FN16): links to them come here
+    const notes: NoteRef[] = [];
+    for (const l of this.platform.links.placeLinks()) notes.push({ path: l.path, link: l.link });
+    return { forma, notes, resolve: (name, from) => this.resolvePath(name, from) };
+  }
+
+  /** Is [file] a Forma file? */
+  isForma(file: { extension: string }): boolean { return isForma(file); }
+
+  /** The places of the open file as they are now ([allLines]: every line of its notes, for the search). */
+  here(allLines = false): LinkPlace[] {
+    const root = this.sheet();
+    return root ? placesIn(root, allLines) : [];
+  }
+
+  /** The id a link to a line was made with is written into the line (it had none). */
+  claim(c: LineClaim): void { this.claimLine(c); }
+
+  /** Does the Forma file [path] have the note or node [id]? Null when the file cannot be read. */
+  async has(path: string, id: string): Promise<boolean | null> {
+    const places = await this.index.places(path);
+    return places ? places.some((p) => p.id === id) : null;
+  }
+
+  /** The place [id] in any Forma file but [except]: where a note went when its file was renamed or moved ([prefer]: the file name the link had, for copies of a file). */
+  locate(id: string, except?: string, prefer?: string): Promise<{ path: string; place: LinkPlace } | null> {
+    return this.index.find(id, except, prefer);
+  }
+
+  /** The title a link to [parts] leads to now ("Day 1", "Japan.forma › Hotels"), null when there is no such place. */
+  async titleOf(parts: WikiParts): Promise<string | null> {
+    if (parts.id === null) return null;
+    await this.learnNames(parts.file);
+    const own = this.own();
+    const file = parts.file === '' ? null : this.resolve(parts);
+    if (parts.file === '' || file?.path === own) return this.here().find((p) => p.id === parts.id)?.title ?? null;
+    if (!file || !isForma(file)) return null;
+    const place = (await this.index.places(file.path))?.find((p) => p.id === parts.id);
+    return place ? `${place.title} (${baseName(file.path)})` : null;
+  }
+
+  async search(query: string): Promise<LinkHit[]> {
+    const own = this.own();
+    const q = query.trim();
+    const files = q === '' ? [] : await this.index.all();
+    const notes = q === '' ? [] : this.platform.vault.list(['md']).map((f) => ({
+      path: f.path,
+      link: this.platform.links.textFor(f.path, own),
+    }));
+    const here = this.here(true);
+    const taken = new Set(here.filter((p) => p.line && p.id !== '' || p.alias).map((p) => p.id));
+    return hitsFor(query, { here, files, notes }, own, () => newLineId(taken, randomId));
+  }
+
+  async ready(target: string): Promise<void> {
+    const parts = parseWiki(target);
+    if (parts.id !== null) await this.learnNames(parts.file);
+    const file = parts.id === null || parts.file === '' ? null : this.resolve(parts);
+    if (file && isForma(file)) await this.index.places(file.path);
+  }
+
+  label(target: string): string | null {
+    const parts = parseWiki(target);
+    if (parts.id === null) return null;
+    const own = this.own();
+    const file = parts.file === '' ? null : this.resolve(parts);
+    if (parts.file === '' || file?.path === own) return this.here().find((p) => p.id === parts.id)?.title ?? null;
+    if (!file || !isForma(file)) return null;
+    const place = this.index.peek(file.path)?.find((p) => p.id === parts.id);
+    return place ? `${baseName(file.path)} › ${place.title}` : null;
+  }
+}
