@@ -10,7 +10,7 @@
 //   `code`, formats it at once; Backspace right after undoes that, as Word's autocorrect does.
 
 import { Fragment, MarkType, Node, NodeType, ResolvedPos } from 'prosemirror-model';
-import { AllSelection, Command, EditorState, Plugin, Selection, TextSelection, Transaction } from 'prosemirror-state';
+import { AllSelection, Command, EditorState, NodeSelection, Plugin, Selection, TextSelection, Transaction } from 'prosemirror-state';
 import { chainCommands, deleteSelection, joinBackward, newlineInCode, selectNodeBackward, splitBlock, toggleMark } from 'prosemirror-commands';
 import { InputRule, inputRules, undoInputRule } from 'prosemirror-inputrules';
 import { closeHistory, redo, undo } from 'prosemirror-history';
@@ -575,6 +575,16 @@ export function titleKeys(enter: Command): Record<string, Command> {
   // The whole title picked (it opens so): the line break takes its place, as in the text box (splitBlock leaves an
   // AllSelection alone).
   const newLine: Command = (state, dispatch) => {
+    // After a picture (the caret in the gap beside it, or the picture picked): a new line of words below it.
+    const sel = state.selection;
+    if (!(sel instanceof AllSelection) && !(sel instanceof TextSelection)) {
+      if (dispatch) {
+        const at = sel instanceof NodeSelection ? sel.to : sel.from;
+        const tr = state.tr.insert(at, nodes.paragraph.create());
+        dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1)).scrollIntoView());
+      }
+      return true;
+    }
     // The new line is new: it does not take the line it came from as written (convert.ts titleTextOf).
     if (!(state.selection instanceof AllSelection)) {
       return splitBlock(state, dispatch && ((tr: Transaction) => {

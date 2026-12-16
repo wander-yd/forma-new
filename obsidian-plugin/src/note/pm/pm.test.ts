@@ -2,7 +2,7 @@
 // Run with `npm test` (imported by xmind.test.ts).
 
 import assert from 'node:assert/strict';
-import { AllSelection, EditorState, TextSelection, Plugin } from 'prosemirror-state';
+import { AllSelection, EditorState, NodeSelection, TextSelection, Plugin } from 'prosemirror-state';
 import { Fragment, Slice } from 'prosemirror-model';
 import { history } from 'prosemirror-history';
 import { tableEditing } from 'prosemirror-tables';
@@ -645,6 +645,15 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   let broken = all;
   assert.equal(k['Shift-Enter'](all, (tr) => { broken = all.apply(tr); }), true, 'Shift+Enter is taken with the whole title picked');
   assert.equal(titleTextOf(broken.doc), '\n', '…and the title becomes a line break');
+  // After a picture (the caret in the gap after it, or the picture picked): Shift+Enter starts a line of words below it.
+  const pic = titleDocFromText('![[p.png|10x10]]').doc;
+  for (const [name, sel] of [['gap', new GapCursor(pic.resolve(pic.content.size))], ['picked', NodeSelection.create(pic, 0)]] as const) {
+    const st = EditorState.create({ doc: pic, selection: sel });
+    let next = st;
+    assert.equal(k['Shift-Enter'](st, (tr) => { next = st.apply(tr); }), true, `Shift+Enter is taken after a picture (${name})`);
+    assert.equal(titleTextOf(next.doc), '![[p.png|10x10]]\n', `…and starts a new line below it (${name})`);
+    assert.equal(next.selection.$from.parent.type, schema.nodes.paragraph, `…with the caret in it (${name})`);
+  }
   // Lines not changed are written back as they were, escapes and HTML too; a changed line is written fresh.
   const source = '\\#urgent is literal\n<b>x</b>\nnotes';
   const opened = titleDocFromText(source).doc;

@@ -140,6 +140,14 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     same(await m(() => { const e = document.querySelector('.fn-title-editor .fn-note'); const c = getComputedStyle(e); return [c.color, c.caretColor]; }), ['rgb(255, 255, 255)', 'rgb(255, 255, 255)'], 'the central Node\'s words and caret are white');
     await page.keyboard.press('Escape'); await settle();
 
+    // A heading, list or table pasted from a web page: its words, as lines (the same as a drop), no signs.
+    await edit('B');
+    await m(() => map.pasteHtml('<h2>Plan</h2><ul><li>one</li></ul><table><tr><td>A</td><td>B</td></tr></table>', 'Plan\none\nA B'));
+    await settle();
+    const pastedTitle = await m(() => map.editing());
+    ok(!/[#|]|^- /m.test(pastedTitle) && pastedTitle.includes('Plan') && pastedTitle.includes('one'), `a pasted heading, list and table come in as words (${JSON.stringify(pastedTitle)})`);
+    await page.keyboard.press('Escape'); await settle();
+
     // A table or list dragged in from a web page: lines of words in a title, never a table or list.
     await edit('B');
     await page.keyboard.press('End');

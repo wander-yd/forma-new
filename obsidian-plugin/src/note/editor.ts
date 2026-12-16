@@ -328,12 +328,15 @@ export class NoteEditor {
     const inCell = $from.depth > 1;
     // OneNote, Word and web pages: their HTML has the tables, lists and bold that the plain text loses (pasted.ts).
     // Some apps put only HTML on the clipboard: it is read the same way, never by the browser's own paste.
-    let md = pastedMarkdown(html, text) ?? (text !== '' || html.length > MAX_HTML ? text : htmlToMarkdown(html));
+    const fromHtml = pastedMarkdown(html, text) ?? (text !== '' || html.length > MAX_HTML ? null : htmlToMarkdown(html));
+    let md = fromHtml ?? text;
     if (md.trim() === '') return true;
     const others = this.host.otherLineIds?.();
     if (others) md = stripLineIdsIn(md, others);
     // (a paste: words in it that look like "@tag" open no list)
-    const slice = this.titleMode && !inCell ? titleSliceFromText(md) : sliceFromText(md, inCell);
+    // A Node's title: plain text comes in line by line as written; a heading, list or table from another app (HTML)
+    // brings its words, line by line, as a drop does.
+    const slice = !this.titleMode || inCell ? sliceFromText(md, inCell) : fromHtml !== null ? titleSliceOf(sliceFromText(md, false)) : titleSliceFromText(md);
     view.dispatch(state.tr.replaceSelection(slice).setMeta('uiEvent', 'paste').scrollIntoView());
     return true;
   }
