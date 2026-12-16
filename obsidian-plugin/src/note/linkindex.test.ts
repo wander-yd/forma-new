@@ -173,19 +173,19 @@ const tree = (): RawTopic => ({
   };
   const store = new Map<string, { bytes: Uint8Array; mtime: number }>();
   for (let i = 0; i < 6; i++) store.set(`F${i}.forma`, { bytes: make(`id${i}`, `File ${i}`), mtime: 1 });
-  let reads = 0;
+  let reads = 0, rests = 0;
   const shared = new FormaIndex({
     files: () => [...store].map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })),
     read: async (path) => { reads++; return store.get(path)!.bytes; },
-    rest: () => new Promise((done) => { setTimeout(done, 0); }),
+    rest: () => { rests++; return new Promise((done) => { setTimeout(done, 0); }); },
   });
   void (async () => {
     // Links first (no search yet): the files are read, and not made into search entries.
-    let timers = 0;
-    const tick = setInterval(() => { timers++; }, 0);
     await shared.allRefs();
     assert.equal(reads, 6);
-    assert.ok(timers >= 2, `a first read of many files lets the page breathe between them (${timers} timer ticks)`);
+    assert.equal(rests, 6, 'a first read of many files lets the page breathe after each file it parsed');
+    await shared.allRefs();
+    assert.equal(rests, 6, 'a read of nothing new rests no more');
     // The first search reads each file once more, only for its entries; after that nothing is read for an unchanged file.
     await shared.searchEntries();
     assert.equal(reads, 12, 'the first search makes the entries');
@@ -203,12 +203,19 @@ const tree = (): RawTopic => ({
     assert.ok(s1.find((f) => f.path === 'F2.forma')!.entries.some((e) => e.title === 'File 2 again'));
     assert.equal(s2.length, 6);
     assert.ok(shared.peek('F2.forma')!.some((p) => p.id === 'id2b'), 'the places are kept');
+    // A read for links and a search at the same time, whichever ends last: the file keeps its entries.
+    store.set('F1.forma', { bytes: make('id1c', 'File 1 third'), mtime: 3 });
+    const before = reads;
+    await Promise.all([shared.searchEntries(), shared.all()]);
+    const settled = reads;
+    assert.ok(settled - before <= 2);
+    await shared.searchEntries();
+    assert.equal(reads, settled, 'the entries are not lost when the links read ends last');
     // A file the search reads first gives its places too.
     store.set('F5.forma', { bytes: make('id5b', 'File 5 again'), mtime: 2 });
     await shared.searchEntries();
     const afterFirst = reads;
     assert.ok((await shared.all()).find((f) => f.path === 'F5.forma')!.places.some((p) => p.id === 'id5b'));
     assert.equal(reads, afterFirst, 'one read served both');
-    clearInterval(tick);
   })().then(() => console.log('shared index ok'), (e) => { console.error(e); process.exit(1); });
 }

@@ -178,9 +178,9 @@ interface Cached { version: string; places: LinkPlace[] | null; refs: LinkRef[];
  * What the Forma files of the vault hold, for links, who-links-here and search: one index for the whole app (every tab
  * uses the same), not one per tab and per use. A file is read once per version (its modified time and size) and gives
  * its places and its links from that one read; the search entries are added when a search asks (the file is read
- * once more, only for them), so a hover, a search or who links here costs nothing for the files that did not change. After a file was read and parsed the loops over all
- * files rest a moment, so a first read of many files never holds the page for long. A file that cannot be read has no
- * places and no entries.
+ * once more, only for them), so a hover, a search or who links here costs nothing for the files that did not change.
+ * After a file was read and parsed the loops over all files rest a moment, so a first read of many files never holds
+ * the page for long. A file that cannot be read has no places and no entries.
  */
 export class FormaIndex {
   private cache = new Map<string, Cached>();
@@ -201,7 +201,7 @@ export class FormaIndex {
     return (await this.load(f, entries)).places;
   }
 
-    /** [entries]: the search entries are made too (only a search asks: who links here and the link box never need them). */
+  /** [entries]: the search entries are made too (only a search asks: who links here and the link box never need them). */
   private load(f: { path: string; mtime: number; size: number }, entries: boolean): Promise<Cached> {
     const version = `${f.mtime}:${f.size}`;
     const hit = this.cache.get(f.path);
@@ -223,8 +223,12 @@ export class FormaIndex {
     try {
       const doc = readMap(await this.src.read(path));
       const root = doc.sheets[0].rootTopic;
-      if (known) c = { ...known, entries: entriesIn(root) };
-      else {
+      if (known) {
+        // A failure of the entries alone leaves the places as they are.
+        let made: SearchEntry[] | null;
+        try { made = entriesIn(root); } catch { made = null; }
+        c = { ...known, entries: made };
+      } else {
         const names = namesOf(doc);
         c = {
           version, places: placesIn(root), refs: refsIn(root),
@@ -234,6 +238,9 @@ export class FormaIndex {
         if (entries) c.entries = entriesIn(root);
       }
     } catch { c = { version, places: null, refs: [], old: [], ...(entries ? { entries: null } : {}) }; }
+    // A read for links and a read for the entries of the same version can finish in either order: neither takes away what the other made.
+    const now = this.cache.get(path);
+    if (now?.version === version && c.entries === undefined && now.entries !== undefined) c = { ...c, entries: now.entries };
     this.cache.set(path, c);
     this.parsed++;
     return c;
