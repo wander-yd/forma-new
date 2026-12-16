@@ -9,7 +9,7 @@ import { MAP_EXTENSIONS, newForma, readMap } from '../src/forma';
 import { NEW_SPACE_LABEL } from '../src/labels';
 import { MapScreen, type ScreenShell, type ShownFile } from '../src/mapscreen';
 import { MapStores } from '../src/store/registry';
-import { sharedVaultIndex } from '../src/vault/linkfiles';
+import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
 import { rootTitle } from '../src/store/rootname';
 import { syncOriginal } from '../src/store/saves';
 import { DeviceVersions } from '../src/obsidian/versions';
@@ -423,7 +423,7 @@ export class WebApp {
     const phone = this.phone;
     const links = webLinks(vault, (path, anchor) => void this.openFile(path, anchor), (m) => this.notice(m));
     const shell: ScreenShell = {
-      index: sharedVaultIndex(vault, files, vault),
+      index: sharedVaultIndex(vault, files, vault, restAWhile),
       platform: { files, vault, links, notice: (m, ms) => this.notice(m, ms), icon: setIcon, isPhone: phone },
       file: () => this.shown,
       menu: (items, at, hidden) => { showMenu(this.doc, items, at, hidden); },

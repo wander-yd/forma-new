@@ -177,6 +177,7 @@ const tree = (): RawTopic => ({
   const shared = new FormaIndex({
     files: () => [...store].map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })),
     read: async (path) => { reads++; return store.get(path)!.bytes; },
+    rest: () => new Promise((done) => { setTimeout(done, 0); }),
   });
   void (async () => {
     // Links first (no search yet): the files are read, and not made into search entries.

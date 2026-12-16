@@ -20,12 +20,16 @@ type FileLike = VaultFile;
 const isForma = (f: { extension: string }): boolean => MAP_EXTENSIONS.includes(f.extension.toLowerCase());
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
+/** Lets the page draw and answer before the index reads the next file (a timer, so a frame can come between). */
+export const restAWhile = (): Promise<void> => new Promise((done) => { window.setTimeout(done, 0); });
+
 /**
  * The index of the Forma files of a vault (links, who links here, search): the app makes one and every tab uses it
  * (ScreenShell.index), so a file is read once per version for all of them.
  */
-export function newVaultIndex(files: Pick<Files, 'readBytes'>, vault: Pick<Vault, 'list'>): FormaIndex {
+export function newVaultIndex(files: Pick<Files, 'readBytes'>, vault: Pick<Vault, 'list'>, rest?: () => Promise<void>): FormaIndex {
   return new FormaIndex({
+    rest,
     files: () => vault.list(MAP_EXTENSIONS).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
     read: (path) => files.readBytes(path),
   });
@@ -34,9 +38,9 @@ export function newVaultIndex(files: Pick<Files, 'readBytes'>, vault: Pick<Vault
 const shared = new WeakMap<object, FormaIndex>();
 
 /** The one index of the vault [key] (the app's vault object): made by the first screen that asks, the same for the others. */
-export function sharedVaultIndex(key: object, files: Pick<Files, 'readBytes'>, vault: Pick<Vault, 'list'>): FormaIndex {
+export function sharedVaultIndex(key: object, files: Pick<Files, 'readBytes'>, vault: Pick<Vault, 'list'>, rest?: () => Promise<void>): FormaIndex {
   let index = shared.get(key);
-  if (!index) { index = newVaultIndex(files, vault); shared.set(key, index); }
+  if (!index) { index = newVaultIndex(files, vault, rest); shared.set(key, index); }
   return index;
 }
 

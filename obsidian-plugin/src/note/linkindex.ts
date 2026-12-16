@@ -164,6 +164,8 @@ export function relinkId(text: string, id: string, file: string, only?: string):
 export interface IndexSource {
   files(): { path: string; mtime: number; size: number }[];
   read(path: string): Promise<Uint8Array>;
+  /** Lets the page draw and answer (a timer, so a frame can come between); used between two files of a first read. Left out: no rest. */
+  rest?(): Promise<void>;
 }
 
 /**
@@ -171,9 +173,6 @@ export interface IndexSource {
  * [entries]: what the search finds in it; undefined until a search asked (a read for links does not make them).
  */
 interface Cached { version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null }
-
-/** Lets the page draw and answer between two files of a first read (a timer, so a frame can come between). */
-const rest = (): Promise<void> => new Promise((done) => { setTimeout(done, 0); });
 
 /**
  * What the Forma files of the vault hold, for links, who-links-here and search: one index for the whole app (every tab
@@ -258,7 +257,7 @@ export class FormaIndex {
       const before = this.parsed;
       const c = await this.load(f, false);
       if (c.places) out.push({ path: f.path, refs: c.refs });
-      if (this.parsed !== before) await rest();
+      if (this.parsed !== before) await this.src.rest?.();
     }
     return out;
   }
@@ -275,7 +274,7 @@ export class FormaIndex {
       const before = this.parsed;
       const places = await this.read(f);
       if (places) out.push({ path: f.path, places });
-      if (this.parsed !== before) await rest();
+      if (this.parsed !== before) await this.src.rest?.();
     }
     return out;
   }
@@ -291,7 +290,7 @@ export class FormaIndex {
       const before = this.parsed;
       const entries = (await this.load(f, true)).entries;
       if (entries) out.push({ path: f.path, entries });
-      if (this.parsed !== before) await rest();
+      if (this.parsed !== before) await this.src.rest?.();
     }
     return out;
   }
@@ -321,7 +320,7 @@ export class FormaIndex {
       if (f.path === except) continue;
       const before = this.parsed;
       const place = (await this.read(f))?.find((p) => p.id === id);
-      if (this.parsed !== before) await rest();
+      if (this.parsed !== before) await this.src.rest?.();
       if (!place) continue;
       if (!line && (want === null || named(f.path))) return { path: f.path, place };
       found.push({ path: f.path, place });
