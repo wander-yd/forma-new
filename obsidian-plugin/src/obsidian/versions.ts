@@ -60,8 +60,9 @@ export class DeviceVersions implements Versions {
     const all = (await done(meta.getAll())) as VersionInfo[];
     const dropped = versionsToDrop(all, path, Date.now());
     for (const x of dropped) { meta.delete(x); store.delete(x); }
-    this.counted = versionStats(all.filter((v) => !dropped.has(v.id)));
+    const kept = versionStats(all.filter((v) => !dropped.has(v.id)));
     await finished(t);
+    this.counted = kept; // only once the transaction is committed
   }
 
   async move(from: string, to: string): Promise<void> {

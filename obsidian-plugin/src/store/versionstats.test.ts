@@ -12,7 +12,7 @@ assert.equal(versionsLine({ count: 3, maps: 2, bytes: 35 }), 'versions kept on t
 assert.equal(versionsLine({ count: 2500, maps: 40, bytes: 5 * 1048576 }), 'versions kept on this device: 2500 in 40 maps, 5.0 MB');
 
 // the memory store counts what it keeps after thinning
-void (async () => {
+const statsDone = (async () => {
   const v = new MemoryVersions(() => 1000);
   assert.deepEqual(v.stats(), { count: 0, maps: 0, bytes: 0 });
   await v.put('x1', 'A.forma', new Uint8Array(4));
@@ -21,3 +21,4 @@ void (async () => {
   assert.deepEqual(v.stats(), { count: 2, maps: 2, bytes: 10 });
   console.log('ok - version statistics for the speed report');
 })();
+statsDone.catch((e) => { console.error(e); process.exit(1); });

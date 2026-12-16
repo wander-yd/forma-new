@@ -76,10 +76,10 @@ export class MapStore {
   /** Moves with every change of the document (an edit, undo, redo, an outside edit, a reload): what is made from the document may be kept while it stays (Q7). */
   revision = 0;
 
-  /** The size of the file as last read or written (bytes); null when not known. */
   /** What this device keeps of versions, for the speed report (null: not counted yet). */
   versionStats(): VersionStats | null { return (this.saver as { versionStats?(): VersionStats | null }).versionStats?.() ?? null; }
 
+  /** The size of the file as last read or written (bytes); null when not known. */
   get fileBytes(): number | null { return (this.saver as { known?: Uint8Array | null }).known?.length ?? null; }
 
   /** The views showing the file now. */
