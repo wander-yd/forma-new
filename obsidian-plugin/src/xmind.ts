@@ -87,6 +87,51 @@ export function findTopic(root: RawTopic, id: string): RawTopic | null {
   return null;
 }
 
+/** Where a Node hangs: under [parent], in its attached or floating (detached) list. */
+export interface TopicPlace { parent: RawTopic; list: 'attached' | 'detached' }
+
+/**
+ * Every Node of the map by id, and where it hangs, found in one walk. For an operation on many Nodes at once (select
+ * all, then set a priority, delete, drag, fold): findTopic and parentOf walk the whole map for each id, so a selection
+ * of n Nodes costs n times the map. The map shows the tree as it was when it was made: an operation that moves or
+ * removes Nodes keeps it true for what it moved (edit.ts does), or looks at ancestors through [parents] before each step.
+ * An id that appears twice (a damaged file) gives the first one in map order, as findTopic does.
+ */
+export interface TopicIndex {
+  topics: Map<string, RawTopic>;
+  parents: Map<string, TopicPlace>;
+}
+
+/** From this many ids on, an operation on a selection builds the map first (a walk of the whole map is dearer than a search or two). */
+export const MANY_IDS = 8;
+
+/** The Nodes of [ids] that exist, in the order of [ids]: by [index] when there is one (or many ids), else by searching. */
+export function topicsOf(root: RawTopic, ids: readonly string[], index?: TopicIndex): RawTopic[] {
+  const at = index ?? (ids.length > MANY_IDS ? indexTopics(root) : undefined);
+  const out: RawTopic[] = [];
+  for (const id of ids) {
+    const t = at ? at.topics.get(id) : findTopic(root, id);
+    if (t) out.push(t);
+  }
+  return out;
+}
+
+export function indexTopics(root: RawTopic): TopicIndex {
+  const topics = new Map<string, RawTopic>([[root.id, root]]);
+  const parents = new Map<string, TopicPlace>();
+  // Depth first, attached before floating, in the order findTopic and parentOf search.
+  const walk = (t: RawTopic): void => {
+    for (const list of ['attached', 'detached'] as const) {
+      for (const c of list === 'attached' ? attached(t) : detachedOf(t)) {
+        if (!topics.has(c.id)) { topics.set(c.id, c); parents.set(c.id, { parent: t, list }); }
+        walk(c);
+      }
+    }
+  };
+  walk(root);
+  return { topics, parents };
+}
+
 /** Random id like the ones Xmind writes (26 lowercase letters and digits). */
 const newId = (): string => randomId(26);
 

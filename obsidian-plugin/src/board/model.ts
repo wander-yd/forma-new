@@ -4,7 +4,7 @@
 // one field, formaTask, in content.json next to formaNote and formaSrc. forma.json stays at version 1: the field
 // is only ever added, and a Forma that does not know it keeps it when it saves (xmind.ts keeps unknown fields).
 
-import { RawTopic, attached, detachedOf } from '../xmind';
+import { RawTopic, TopicIndex, attached, detachedOf } from '../xmind';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 
@@ -193,7 +193,12 @@ export function setStatusFollowingTasks(t: RawTopic, status: Status, day: string
 }
 
 /** Is the Node [id] under reference material (a Reference Node above it)? Such a Node has no status and no Progress. */
-export function underReference(root: RawTopic, id: string): boolean {
+export function underReference(root: RawTopic, id: string, index?: TopicIndex): boolean {
+  if (index) {
+    // Up from the Node: is any Node above it Reference material?
+    for (let p = index.parents.get(id)?.parent; p; p = index.parents.get(p.id)?.parent) if (isReference(p)) return true;
+    return false;
+  }
   const walk = (t: RawTopic, under: boolean): boolean | null => {
     if (t.id === id) return under;
     const u = under || isReference(t);

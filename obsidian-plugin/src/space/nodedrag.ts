@@ -9,10 +9,17 @@ import { Box, centreFor } from '../layout';
 import { moveTopics, floatTopics } from '../edit';
 import { Drop, DRAG_COLOUR, dropTarget } from '../drop';
 import { topLevel } from '../selection';
-import { findTopic } from '../xmind';
+import { type RawTopic, MANY_IDS, findTopic, indexTopics } from '../xmind';
 import type { ViewHost } from '../viewhost';
 import type { Viewport } from './viewport';
 import type { ObjectDrop, SpaceObjects } from './objects/registry';
+
+/** Is every one of [ids] still in the map? With many, the map is walked once. */
+function allExist(root: RawTopic, ids: readonly string[]): boolean {
+  if (ids.length <= MANY_IDS) return ids.every((x) => findTopic(root, x));
+  const index = indexTopics(root);
+  return ids.every((x) => index.topics.has(x));
+}
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -199,7 +206,7 @@ export class NodeDrag {
     this.view.objects.endDrop();
     this.view.render(); // clears the preview whatever happens
     // Undone (or deleted) while carried: nothing to drop.
-    if (d && host.doc && !d.ids.every((x) => findTopic(host.doc!.sheets[0].rootTopic, x))) return;
+    if (d && host.doc && !allExist(host.doc.sheets[0].rootTopic, d.ids)) return;
     const objects = this.view.objects;
     const rest = d?.ids.filter((id) => !objects.landsFree(id)) ?? [];
     if (drop && d?.into && host.doc) {
@@ -212,8 +219,9 @@ export class NodeDrag {
     const root = host.doc.sheets[0].rootTopic;
     const target = d.drop;
     // Each lands where its preview was: its centre moved by the drag, so the group keeps its shape.
+    const drawn = new Map(this.view.boxes().map((bx) => [bx.id, bx])); // by id: a find per dragged Node is slow with thousands
     const at = (ids: string[]): { x: number; y: number }[] => ids.map((x) => {
-      const b = this.view.boxes().find((bx) => bx.id === x)!;
+      const b = drawn.get(x)!;
       const dx = d.to.x - d.from.x, dy = d.to.y - d.from.y;
       // A note's position is the centre of its anchor size, not of its drawn box (layout.ts cornerOf).
       return b.anchor ? centreFor(b, { x: b.x + dx, y: b.y + dy }) : { x: b.x + b.w / 2 + dx, y: b.y + b.h / 2 + dy };
@@ -235,7 +243,7 @@ export class NodeDrag {
       for (const x of d.ids) this.view.unpin(x);
     }
     // Xmind: the dropped topics stay selected.
-    if (d.ids.every((x) => findTopic(root, x))) {
+    if (allExist(root, d.ids)) {
       host.selectedIds = d.ids.filter((x) => x !== d.id).concat(d.id);
       this.view.render();
     }
