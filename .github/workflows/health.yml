@@ -1,0 +1,27 @@
+# Weekly maintenance health report (maintenance/README.md): file sizes against budgets, CI time, which reviews are due.
+# Report only: it never fails and does not run on pushes, so it cannot block or slow any PR.
+name: Maintenance health
+
+on:
+  schedule:
+    - cron: '0 1 * * 1' # Mondays 01:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # to read CI run times
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the review check counts merges since the last review
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node maintenance/health.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
