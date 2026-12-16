@@ -117,8 +117,9 @@ function reviews() {
   const logPath = join(root, r.log ?? 'maintenance/review-log.md');
   const last = {};
   if (existsSync(logPath)) {
-    for (const m of readFileSync(logPath, 'utf8').matchAll(/^\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*([a-z-]+)\s*\|/gm)) {
-      if (!last[m[2]] || last[m[2]] < m[1]) last[m[2]] = m[1];
+    // | date | kind | commit | ... : the newest row per kind wins; on the same date, the later row.
+    for (const m of readFileSync(logPath, 'utf8').matchAll(/^\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*([a-z-]+)\s*\|\s*([^|]*?)\s*\|/gm)) {
+      if (!last[m[2]] || last[m[2]].date <= m[1]) last[m[2]] = { date: m[1], commit: m[3] };
     }
   }
   const kinds = r.kinds ?? { code: {} };
@@ -126,15 +127,21 @@ function reviews() {
   for (const [kind, k] of Object.entries(kinds)) {
     const everyPRs = k.everyMergedPRs ?? r.everyMergedPRs ?? 20;
     const everyDays = k.everyDays ?? r.everyDays ?? 7;
-    const since = last[kind];
-    if (!since) { fail(`${kind}: no review in the log yet`); continue; }
+    const entry = last[kind];
+    if (!entry) { fail(`${kind}: no review in the log yet`); continue; }
+    const since = entry.date;
+    // Count merges after the review's commit when the log names one this history has; otherwise from the start of
+    // its day (a few merges too many rather than too few, so a review is never late).
+    const sha = /^[0-9a-f]{7,40}$/.test(entry.commit) ? entry.commit : null;
+    let known = false;
+    if (sha) { try { run('git', ['cat-file', '-e', `${sha}^{commit}`]); known = true; } catch { /* not in this history */ } }
     let merged = 0;
     try {
-      merged = run('git', ['log', '--first-parent', `--since=${since}T23:59:59Z`, '--format=%s', 'HEAD'])
-        .split('\n').filter((s) => /\(#\d+\)$|^Merge pull request #\d+/.test(s)).length;
+      const range = known ? ['log', '--first-parent', '--format=%s', `${sha}..HEAD`] : ['log', '--first-parent', `--since=${since}T00:00:00Z`, '--format=%s', 'HEAD'];
+      merged = run('git', range).split('\n').filter((s) => /\(#\d+\)$|^Merge pull request #\d+/.test(s)).length;
     } catch { note(`${kind}: git history not available (use fetch-depth: 0 in CI)`); }
     const days = Math.floor((today - Date.parse(`${since}T00:00:00Z`)) / 86400000);
-    const line = `${kind}: last ${since}, ${days} days and ${merged} merged PRs since (every ${everyDays} days or ${everyPRs} PRs)`;
+    const line = `${kind}: last ${since}${known ? ` (${sha})` : ''}, ${days} days and ${merged} merged PRs since (every ${everyDays} days or ${everyPRs} PRs)`;
     if (days >= everyDays || merged >= everyPRs) fail(`${line}: DUE`); else ok(line);
   }
   say();
