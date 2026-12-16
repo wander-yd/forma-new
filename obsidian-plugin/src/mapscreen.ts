@@ -367,6 +367,8 @@ export class MapScreen {
     sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),
     openCard: id => this.openBoardCard(id),
     cardMenu: ids => cardMenu(this.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu()),
+    kept: () => this.notes.keptLook(),
+    keptWrong: () => this.drawSoon(),
   });
 
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
@@ -403,6 +405,8 @@ export class MapScreen {
     },
     copy: text => { void navigator.clipboard.writeText(text).then(() => this.shell.platform.notice('Forma: copied.'), () => this.shell.platform.notice('Forma: could not copy.')); },
     boxMenu: b => topicMenu(this.host.doc!.sheets[0].rootTopic, this.boxes, this.host.selectedIds, b, this.sprintBoxes.forMenu(), true),
+    kept: () => this.notes.keptLook(),
+    keptWrong: () => this.drawSoon(),
   });
 
   /** A picture shown full screen (a free picture opened, ui/pictureview.ts). */
@@ -777,6 +781,8 @@ export class MapScreen {
     this.register(() => this.keepView());
     this.register(() => this.win.clearTimeout(this.branchTimer));
     this.notes.onWrong = () => this.drawSoon(); // a kept size was wrong: laid out again with the measured one
+    // The device's look for kept sizes includes how a sample board comes out (boards and Sprint boxes keep theirs too, G2).
+    this.notes.lookMore = () => this.localBoards.sample();
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
@@ -1665,9 +1671,11 @@ export class MapScreen {
   /** Speed report: what the sizes kept on this device did (store/devicesizes.ts): used without measuring, measured, found wrong. */
   private keptLine(): string {
     const all = this.shell.sizes?.stats();
-    if (!all) return 'Kept note sizes: not used here';
+    if (!all) return 'Kept box sizes: not used here';
     const k = this.notes.keptStats;
-    return `Kept note sizes (this device): ${all.used} used, ${all.measured} measured, ${all.wrong} wrong${all.dropped ? ' (a record was dropped)' : ''}; this screen compared ${k.verified}; the device look took ${k.fingerprintMs.toFixed(1)} ms`;
+    const b = this.localBoards.keptStats, sp = this.sprintBoxes.keptStats;
+    const panels = (name: string, x: typeof b): string => `${name} ${x.kept} not built until drawn, ${x.measured} measured, ${x.compared} compared, ${x.wrong} wrong`;
+    return `Kept box sizes (this device): ${all.used} used, ${all.measured} measured, ${all.wrong} wrong${all.dropped ? ' (a record was dropped)' : ''}; this screen: notes compared ${k.verified}; ${panels('boards', b)}; ${panels('Sprint boxes', sp)}; the device look took ${k.fingerprintMs.toFixed(1)} ms`;
   }
 
   /** Debug report: the open note editor's real size against its box (text outside the box shows as "TEXT OUTSIDE THE BOX"). */

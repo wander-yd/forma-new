@@ -255,7 +255,6 @@ export class MapRender {
 
     // Where the map will be on screen, before the notes are drawn, so those off screen are not built.
     if (!s.viewport.fitted) this.fit();
-    s.showView();
     const world = s.world();
     // What is in use is drawn wherever it is (read before the page is emptied: the focus is in it).
     const faded = this.fadedIds();
@@ -273,6 +272,10 @@ export class MapRender {
     const look = !range || !s.far ? null : this.kept && s.held() ? before : lookFor(s.viewport.scale, before);
     const canvas = this.canvasIds(look, always);
     const todo = without(plan(this.boxes, range, always, FOLD_DISTANCE), canvas);
+    // Boards and Sprint boxes laid out with a size kept on the device are built now, before the page is emptied and filled
+    // again, so measuring them lays out only them (G2).
+    s.objects.willDraw(todo.boxes);
+    s.showView();
     world.replaceChildren();
     const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
     // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
@@ -377,6 +380,7 @@ export class MapRender {
    */
   private insert(add: CullPlan, k: Kept): void {
     const s = this.s, world = s.world(), kids = world.children;
+    s.objects.willDraw(add.boxes);
     const ours = (c: Element): boolean => {
       const id = (c as SVGElement).dataset?.id;
       return !!id && (k.groups.get(id) === c || k.lines.get(id) === c);

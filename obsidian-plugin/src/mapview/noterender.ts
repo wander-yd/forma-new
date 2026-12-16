@@ -19,6 +19,7 @@ import { ensureNoteStyles } from '../note/css';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
 import { blockStarts } from '../note/linemarks';
 import { sameSize, type KeptSizes } from '../store/devicesizes';
+import type { KeptLook } from '../space/keptpanels';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -162,6 +163,8 @@ export class NoteRenderer {
   private pending: { s: Shown; note: HTMLElement }[] = [];
   /** Called when a kept size turned out wrong: the map is laid out again with the right one. */
   onWrong?: () => void;
+  /** More of the device's look, from the other boxes whose sizes are kept (how a sample board comes out, G2). */
+  lookMore?: () => string;
   readonly keptStats: KeptStats = { fingerprintMs: 0, verified: 0, wrong: 0 };
   /** What a note's key says besides its text and width: its pictures (kept by text; only notes with pictures). */
   private keyOf(text: string, customWidth: number | undefined): string {
@@ -175,6 +178,14 @@ export class NoteRenderer {
     this.phone = phone;
     this.keptOff = false;
     kept?.opened();
+  }
+
+  /**
+   * This file's sizes kept on the device and the device's look, for the other boxes whose sizes are kept (boards and Sprint
+   * boxes, G2: one look for the whole file); null when none are in use (none kept, or a style changed since the file opened).
+   */
+  keptLook(): KeptLook | null {
+    return this.kept && !this.keptOff ? { sizes: this.kept, look: this.fingerprint() } : null;
   }
 
   /** The device's look: how a sample note comes out here, measured once (one layout of a small page). */
@@ -194,7 +205,7 @@ export class NoteRenderer {
     const sizes = els.map(({ w, note }) => sizeOf(note, w));
     for (const { row } of els) row.remove();
     const ratio = (doc.defaultView ?? window).devicePixelRatio;
-    this.fp = `${ratio}|${this.phone ? 'p' : 'd'}|${sizes.map((z) => `${z.w}x${z.h}`).join('|')}`;
+    this.fp = `${ratio}|${this.phone ? 'p' : 'd'}|${sizes.map((z) => `${z.w}x${z.h}`).join('|')}|${this.lookMore?.() ?? ''}`;
     this.keptStats.fingerprintMs = performance.now() - t;
     return this.fp;
   }

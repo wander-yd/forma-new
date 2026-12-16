@@ -8,7 +8,7 @@
 import type { Box, BranchPanels } from '../layout';
 import type { Dialogs } from '../core/platform';
 import type { Pan } from '../space/viewport';
-import { type RawSheet, type RawTopic, findTopic } from '../xmind';
+import { type RawSheet, type RawTopic, type TopicIndex, findTopic, indexTopics } from '../xmind';
 import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
 import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
@@ -36,6 +36,9 @@ import { takesStatus } from '../viewmenu';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
 import { type Built, BuiltCache } from '../space/builtcache';
+import { type KeptLook, KeptPanels } from '../space/keptpanels';
+import { sprintMayShow } from '../space/panelfind';
+import { hashKey } from '../store/devicesizes';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
 import { masterMapPath } from '../sprint/master';
@@ -57,6 +60,10 @@ export interface SprintBoxEffects extends CardEditorEffects {
   dialogs(): Dialogs;
   /** Says something to the person (a notice). */
   notice(message: string): void;
+  /** This file's box sizes kept on the device and the device's look (G2); null when none are in use. */
+  kept(): KeptLook | null;
+  /** A kept size was wrong: lay the map out again soon (not during this draw). */
+  keptWrong(): void;
   /** The Nodes, notes and panels as drawn now. */
   drawn(): Box[];
   /** Where the right-click on blank space was, in map units (New Sprint here…, Show Sprint ▸); null when none. */
@@ -127,10 +134,12 @@ interface Drawn {
   marks: [HTMLElement, string, string][];
 }
 
+/** An empty record of what a box draws, filled while it is built. */
+const traced = (): Drawn => ({ cards: [], subs: [], lanes: [], laneTasks: [], marks: [] });
+
 /** A box as a layout built it: its element and size, what it was drawn from (the sheet and the Node: its buttons read them), and what it drew. */
 interface BuiltBox extends Built {
   el: HTMLElement;
-  anchor: { w: number; h: number };
   sheet: RawSheet;
   topic: RawTopic;
   drawn: Drawn;
@@ -148,6 +157,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly built = new BuiltCache<BuiltBox>();
   /** What the box being built draws. */
   private trace: Drawn | null = null;
+  /** Sizes kept on the device (G2): a box with one is built only when it is drawn. What it is built from waits with it. */
+  private readonly kept: KeptPanels<{ sheet: RawSheet; box: SprintBox; open: Sprint[] }>;
   /** Every card a drawn box shows, with the box that shows it. A Node can be a card in one box only (one Sprint). */
   private readonly cards = new Map<string, string>();
   /** Every subtask the cards of a desktop box list, with the box (S-3). */
@@ -203,6 +214,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly subCtx = new Map<string, SubContext>();
 
   constructor(private readonly host: ViewHost, private readonly fx: SprintBoxEffects) {
+    this.kept = new KeptPanels('sprint', () => fx.kept(), () => fx.container, () => fx.keptWrong());
     this.drag = new BoardDrag(fx.container, (id, to) => {
       if (this.dragSub) return this.takeOut(id, to);
       const ids = this.carried(id);
@@ -245,6 +257,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.boxes.clear();
     this.elements.clear();
     this.built.clear();
+    this.kept.clear();
     this.cards.clear();
     this.subsShown.clear();
     this.lanes.clear();
@@ -263,7 +276,22 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /** The theme's fonts or styles changed: what was measured is out of date. */
-  restyle(): void { this.built.clear(); }
+  restyle(): void {
+    this.built.clear();
+    this.kept.clear();
+  }
+
+  /** What the kept sizes did on this screen (the speed report, smoke tests). */
+  get keptStats(): KeptPanels<unknown>['stats'] { return this.kept.stats; }
+
+  /** Boxes [ids] are about to be drawn: the Sprint boxes among them laid out with a kept size are built, measured together and checked (G2). */
+  willDraw(ids: readonly string[]): void {
+    this.kept.buildDrawn(ids, (w, d) => this.buildTraced(w.from.sheet, w.from.box, w.from.open, d), traced, (id, w, el, size, d) => {
+      this.elements.set(id, el);
+      this.remember(d, id);
+      if (!this.busy()) this.built.put(id, { keys: [...w.keys], size, el, sheet: w.from.sheet, topic: w.from.box.topic, drawn: d });
+    });
+  }
 
   /**
    * Something is going on in a box that changes its page elements apart from the build (a card being carried, a corner being
@@ -873,54 +901,117 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); }
     if (this.boxes.size === 0) {
       this.built.clear();
+      this.kept.clear();
       return;
     }
     this.subCtx.clear();
     for (const b of this.boxes.values()) this.subCtx.set(b.topic.id, this.subs(b));
-    this.built.keepOnly(new Set(this.boxes.keys()));
+    const ids = new Set(this.boxes.keys());
+    this.built.keepOnly(ids);
+    this.kept.keepOnly(ids);
     const open = openSprints(sheet);
-    const selected = new Set(this.host.selectedIds);
-    const container = this.fx.container;
-    // A box lists cards from the whole map, so what it is drawn from is the whole file (found once, when a box needs it).
-    let all: string | null = null;
+    // Something going on in a box: every box is built again, as it is measured.
+    if (this.busy()) {
+      this.built.clear();
+      this.kept.clear();
+    }
+    const ready = this.busy() ? null : this.prepare(sheet, open);
     return {
       right: null,
       measure: (t) => {
         const box = this.boxes.get(t.id);
         if (!box) return;
-        if (this.busy()) this.built.clear();
-        const keys = [all ??= JSON.stringify(sheet), this.stateKey(box, open)];
-        // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
-        const hit = this.built.hit(t.id, keys, (e) => e.sheet === sheet && e.topic === box.topic);
-        if (hit) {
-          const on = new Set(this.host.selectedIds);
-          for (const [el, id, attr] of hit.drawn.marks) {
-            const value = String(on.has(id));
-            const name = attr === 'selected' ? 'data-selected' : attr;
-            if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-          }
-          this.elements.set(t.id, hit.el);
-          this.remember(hit.drawn, t.id);
-          return { ...hit.size, anchor: hit.anchor };
-        }
-        const drawn: Drawn = { cards: [], subs: [], lanes: [], laneTasks: [], marks: [] };
-        this.trace = drawn;
-        let el: HTMLElement;
-        try {
-          el = this.fx.desktop ? this.build(sheet, box, open, selected) : this.buildPhone(sheet, box, selected);
-        } finally { this.trace = null; }
-        el.style.visibility = 'hidden';
-        container.appendChild(el);
-        const size = { w: el.offsetWidth, h: el.offsetHeight };
-        el.remove();
-        el.style.visibility = '';
-        this.elements.set(t.id, el);
-        this.remember(drawn, t.id);
-        const anchor = this.fx.desktop && this.adds(box) ? WITH_COLUMN : CORNER;
-        if (!this.busy()) this.built.put(t.id, { keys, size, el, anchor, sheet, topic: box.topic, drawn });
-        return { ...size, anchor };
+        // Laid out with the size this device kept (built when drawn), or used again or built now (what it draws is known).
+        const size = ready?.kept.get(t.id) ?? this.measureOne(sheet, box, open, ready?.keys.get(t.id));
+        return { ...size, anchor: this.fx.desktop && this.adds(box) ? WITH_COLUMN : CORNER };
       },
     };
+  }
+
+  /** What a box is drawn from: the whole file (a box lists cards from the whole map, [all]) and this session's choices for it. */
+  private keysOf(box: SprintBox, open: Sprint[], all: () => string): string[] {
+    return [all(), this.stateKey(box, open)];
+  }
+
+  /**
+   * Before the layout asks: the sizes of the boxes whose size this device kept, which are not built until they are drawn
+   * (G2), unless they may draw what is selected (what they draw must be known now); the boxes that are neither drawn from
+   * the same things as last time (Q4) nor kept are built and measured together, in one layout of the page, ready for the
+   * layout to use. Only a box the layout asks for tells what it draws (measureOne): with one branch shown, none does.
+   */
+  private prepare(sheet: RawSheet, open: Sprint[]): { kept: Map<string, { w: number; h: number }>; keys: Map<string, string[]> } {
+    const kept = new Map<string, { w: number; h: number }>(), keysOf = new Map<string, string[]>();
+    let json: string | null = null, hash: string | null = null;
+    const all = (): string => (json ??= JSON.stringify(sheet));
+    const selected = this.host.selectedIds;
+    // Found once, and only when something is selected: each Node by its id and where it hangs.
+    let index: TopicIndex | null = null;
+    const todo: { box: SprintBox; keys: string[]; drawn: Drawn; plain: boolean }[] = [];
+    for (const box of this.boxes.values()) {
+      const id = box.topic.id;
+      const keys = this.keysOf(box, open, all);
+      keysOf.set(id, keys);
+      // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
+      if (this.built.holds(id, keys, (e) => e.sheet === sheet && e.topic === box.topic)) continue;
+      // The box itself or a card it may show is selected: built now, so what it draws is known (the keys, the menus).
+      const holds = selected.length > 0 && (selected.includes(id) || sprintMayShow(index ??= indexTopics(sheet.rootTopic), box.sprint.id, selected));
+      // Two boxes may be drawn from the same file and choices: the device keeps each by its own Node too.
+      const key = (): string => `${id}|${hash ??= hashKey(all())}|${keys[1]}`;
+      const size = holds ? undefined : this.kept.size(id, keys, { sheet, box, open }, (was) => was.sheet === sheet && was.box.topic === box.topic, key);
+      if (size) kept.set(id, size);
+      else todo.push({ box, keys, drawn: traced(), plain: this.untouched(box) });
+    }
+    for (const { item, el, size } of this.kept.measureAll(todo, (x) => this.buildTraced(sheet, x.box, open, x.drawn))) {
+      const id = item.box.topic.id;
+      this.built.put(id, { keys: item.keys, size, el, sheet, topic: item.box.topic, drawn: item.drawn });
+      // Only a box as a file opens it (nothing opened, folded or filtered in it this session) is kept on the device.
+      if (item.plain) this.kept.put(() => `${id}|${hash ??= hashKey(all())}|${item.keys[1]}`, size);
+    }
+    return { kept, keys: keysOf };
+  }
+
+  /** Has nothing been opened, folded, filtered or shown in box [box] this session (a box as a file opens it)? */
+  private untouched(box: SprintBox): boolean {
+    const id = box.topic.id;
+    return !this.adds(box) && !this.filters.has(id) && !this.displayOpen.has(id) && !this.doneOpen.has(id) && this.subOpen.size === 0 && this.subAll.size === 0;
+  }
+
+  /** A box built by an earlier layout, used again: only what is selected is told again. */
+  private reuse(id: string, hit: BuiltBox): { w: number; h: number } {
+    const on = new Set(this.host.selectedIds);
+    for (const [el, node, attr] of hit.drawn.marks) {
+      const value = String(on.has(node));
+      const name = attr === 'selected' ? 'data-selected' : attr;
+      if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+    }
+    this.elements.set(id, hit.el);
+    this.remember(hit.drawn, id);
+    return hit.size;
+  }
+
+  /** Builds box [box] and notes what it draws in [drawn]. */
+  private buildTraced(sheet: RawSheet, box: SprintBox, open: Sprint[], drawn: Drawn): HTMLElement {
+    this.trace = drawn;
+    try {
+      return this.fx.desktop ? this.build(sheet, box, open, new Set(this.host.selectedIds)) : this.buildPhone(sheet, box, new Set(this.host.selectedIds));
+    } finally { this.trace = null; }
+  }
+
+  /** Box [box] as the layout asks for it: used again, or built and measured alone. [known]: its keys, found already (prepare). */
+  private measureOne(sheet: RawSheet, box: SprintBox, open: Sprint[], known?: string[]): { w: number; h: number } {
+    const id = box.topic.id;
+    if (this.busy()) this.built.clear();
+    let json: string | null = null;
+    const keys = known ?? this.keysOf(box, open, () => (json ??= JSON.stringify(sheet)));
+    // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
+    const hit = this.built.hit(id, keys, (e) => e.sheet === sheet && e.topic === box.topic);
+    if (hit) return this.reuse(id, hit);
+    const drawn = traced();
+    const [{ el, size }] = this.kept.measureAll([box], (b) => this.buildTraced(sheet, b, open, drawn));
+    this.elements.set(id, el);
+    this.remember(drawn, id);
+    if (!this.busy()) this.built.put(id, { keys, size, el, sheet, topic: box.topic, drawn });
+    return size;
   }
 
   /** What a box is drawn from besides the file: this session's choices for it (its Add cards column, Display panel, folds), the day, and desktop or phone. */
@@ -941,6 +1032,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   draw(group: SVGGElement, _rect: SVGRectElement, box: Box): void {
+    // Laid out with the size this device kept and not built yet (willDraw was not told): built and checked now.
+    if (!this.elements.has(box.id)) this.willDraw([box.id]);
     const body = this.elements.get(box.id);
     if (!body) return;
     const frame = group.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
