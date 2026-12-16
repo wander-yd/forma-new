@@ -8,7 +8,7 @@
 import type { Box, BranchPanels } from '../layout';
 import type { Dialogs } from '../core/platform';
 import type { Pan } from '../space/viewport';
-import { type RawSheet, findTopic } from '../xmind';
+import { type RawSheet, type RawTopic, findTopic } from '../xmind';
 import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
 import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
@@ -35,6 +35,7 @@ import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '..
 import { takesStatus } from '../viewmenu';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
+import { type Built, BuiltCache } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
 import { masterMapPath } from '../sprint/master';
@@ -119,6 +120,22 @@ export interface SprintDrop { sprint: string; status: Status; onto?: string; wai
 const axisOf = (handle: HTMLElement): 'both' | 'x' | 'y' =>
   handle.dataset.edge === 'right' ? 'x' : handle.dataset.edge === 'bottom' ? 'y' : 'both';
 
+/** What a box drew that the box's own tables and its selection marks need: filled while it is built, kept with it (Q4). */
+interface Drawn {
+  cards: string[]; subs: string[]; lanes: string[]; laneTasks: string[];
+  /** The elements that show what is selected, with the Node each is for, and the attribute that shows it. */
+  marks: [HTMLElement, string, string][];
+}
+
+/** A box as a layout built it: its element and size, what it was drawn from (the sheet and the Node: its buttons read them), and what it drew. */
+interface BuiltBox extends Built {
+  el: HTMLElement;
+  anchor: { w: number; h: number };
+  sheet: RawSheet;
+  topic: RawTopic;
+  drawn: Drawn;
+}
+
 export class SprintBoxes implements SpaceObject<SprintDrop> {
   readonly kind = 'sprint';
   readonly field = SPRINT_BOX_KEY;
@@ -127,6 +144,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** The boxes the last layout drew, by their Node's id. */
   private boxes = new Map<string, SprintBox>();
   private readonly elements = new Map<string, HTMLElement>();
+  /** What the last layout built and measured for each box, used again while what it is drawn from is the same (Q4). */
+  private readonly built = new BuiltCache<BuiltBox>();
+  /** What the box being built draws. */
+  private trace: Drawn | null = null;
   /** Every card a drawn box shows, with the box that shows it. A Node can be a card in one box only (one Sprint). */
   private readonly cards = new Map<string, string>();
   /** Every subtask the cards of a desktop box list, with the box (S-3). */
@@ -223,6 +244,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.stopHold?.();
     this.boxes.clear();
     this.elements.clear();
+    this.built.clear();
     this.cards.clear();
     this.subsShown.clear();
     this.lanes.clear();
@@ -238,6 +260,17 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.subAll.clear();
     this.displayOpen.clear();
     this.subCtx.clear();
+  }
+
+  /** The theme's fonts or styles changed: what was measured is out of date. */
+  restyle(): void { this.built.clear(); }
+
+  /**
+   * Something is going on in a box that changes its page elements apart from the build (a card being carried, a corner being
+   * dragged, an editor over a card, a finger held on a subtask, Nodes resting on a card): while it is, every box is built again.
+   */
+  private busy(): boolean {
+    return !!(this.closeEditor || this.drag.dragging || this.stopResize || this.stopHold || this.restDrop);
   }
 
   /** How the cards of [box] are drawn now: its Display choices, from the file. A tick is the same status edit as a drag to another column. */
@@ -841,24 +874,67 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (this.boxes.size === 0) return;
     this.subCtx.clear();
     for (const b of this.boxes.values()) this.subCtx.set(b.topic.id, this.subs(b));
+    this.built.keepOnly(new Set(this.boxes.keys()));
     const open = openSprints(sheet);
     const selected = new Set(this.host.selectedIds);
     const container = this.fx.container;
+    // A box lists cards from the whole map, so what it is drawn from is the whole file (found once, when a box needs it).
+    let all: string | null = null;
     return {
       right: null,
       measure: (t) => {
         const box = this.boxes.get(t.id);
         if (!box) return;
-        const el = this.fx.desktop ? this.build(sheet, box, open, selected) : this.buildPhone(sheet, box, selected);
+        if (this.busy()) this.built.clear();
+        const keys = [all ??= JSON.stringify(sheet), this.stateKey(box, open)];
+        // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
+        const hit = this.built.hit(t.id, keys, (e) => e.sheet === sheet && e.topic === box.topic);
+        if (hit) {
+          const on = new Set(this.host.selectedIds);
+          for (const [el, id, attr] of hit.drawn.marks) {
+            const value = String(on.has(id));
+            const name = attr === 'selected' ? 'data-selected' : attr;
+            if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+          }
+          this.elements.set(t.id, hit.el);
+          this.remember(hit.drawn, t.id);
+          return { ...hit.size, anchor: hit.anchor };
+        }
+        const drawn: Drawn = { cards: [], subs: [], lanes: [], laneTasks: [], marks: [] };
+        this.trace = drawn;
+        let el: HTMLElement;
+        try {
+          el = this.fx.desktop ? this.build(sheet, box, open, selected) : this.buildPhone(sheet, box, selected);
+        } finally { this.trace = null; }
         el.style.visibility = 'hidden';
         container.appendChild(el);
         const size = { w: el.offsetWidth, h: el.offsetHeight };
         el.remove();
         el.style.visibility = '';
         this.elements.set(t.id, el);
-        return { ...size, anchor: this.fx.desktop && this.adds(box) ? WITH_COLUMN : CORNER };
+        this.remember(drawn, t.id);
+        const anchor = this.fx.desktop && this.adds(box) ? WITH_COLUMN : CORNER;
+        if (!this.busy()) this.built.put(t.id, { keys, size, el, anchor, sheet, topic: box.topic, drawn });
+        return { ...size, anchor };
       },
     };
+  }
+
+  /** What a box is drawn from besides the file: this session's choices for it (its Add cards column, Display panel, folds), the day, and desktop or phone. */
+  private stateKey(box: SprintBox, open: Sprint[]): string {
+    const id = box.topic.id;
+    return JSON.stringify([
+      this.fx.desktop, this.adds(box), this.filters.get(id) ?? null, this.displayOpen.has(id), this.doneOpen.has(id),
+      [...this.subOpen], [...this.subAll], open[0]?.id ?? null, today(),
+    ]);
+  }
+
+  /** The tables of what is drawn where (cards, subtasks, lanes) take what a box drew. */
+  private remember(d: Drawn, box: string): void {
+    for (const id of d.cards) this.cards.set(id, box);
+    for (const id of d.subs) this.subsShown.set(id, box);
+    for (const id of d.lanes) this.lanes.add(id);
+    for (const id of d.laneTasks) this.laneTasks.add(id);
   }
 
   draw(group: SVGGElement, _rect: SVGRectElement, box: Box): void {
@@ -1015,7 +1091,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         for (const c of g.cards) {
           const card = drawPhoneCard(list, c, this.fx.colours, !c.folded && takesStatus(root, c.topic), subs);
           card.setAttribute('aria-current', String(selected.has(c.topic.id)));
-          this.cards.set(c.topic.id, id);
+          this.trace?.marks.push([card, c.topic.id, 'aria-current']);
+          this.trace?.cards.push(c.topic.id);
         }
       }
     }
@@ -1132,18 +1209,19 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         const lane = r.lane;
         name.dataset.slane = lane.topic.id;
         name.dataset.selected = String(selected.has(lane.topic.id));
+        this.trace?.marks.push([name, lane.topic.id, 'selected']);
         name.dataset.status = lane.status;
         name.style.setProperty('--fs-color', lane.area >= 0 ? this.fx.colours[lane.area % this.fx.colours.length] : '#929ba9');
         if (lane.progress) part(name, 'fsb-laneprogress', progressText(lane.progress));
-        this.cards.set(lane.topic.id, id);
-        this.lanes.add(lane.topic.id);
+        this.trace?.cards.push(lane.topic.id);
+        this.trace?.lanes.push(lane.topic.id);
       }
       if (folded) continue;
       for (const status of STATUSES) {
         const col = part(grid, 'fs-col');
         col.dataset.column = status;
         for (const card of r.columns[status]) {
-          if (r.lane) this.laneTasks.add(card.topic.id);
+          if (r.lane) this.trace?.laneTasks.push(card.topic.id);
           this.drawCard(col, card, id, selected);
         }
         part(col, 'fs-add');
@@ -1154,10 +1232,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private drawCard(parent: HTMLElement, c: SprintCard, box: string, selected: Set<string>): void {
     const card = drawSprintCard(parent, c, this.fx.colours, undefined, this.subCtx.get(box));
     card.setAttribute('aria-pressed', String(selected.has(c.topic.id)));
-    this.cards.set(c.topic.id, box);
+    this.trace?.marks.push([card, c.topic.id, 'aria-pressed']);
+    this.trace?.cards.push(c.topic.id);
     card.querySelectorAll<HTMLElement>('[data-sub]').forEach((row) => {
-      this.subsShown.set(row.dataset.sub!, box);
+      this.trace?.subs.push(row.dataset.sub!);
       row.dataset.selected = String(selected.has(row.dataset.sub!));
+      this.trace?.marks.push([row, row.dataset.sub!, 'selected']);
     });
   }
 
@@ -1172,6 +1252,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   // column, a subtask out of its card into a column, either onto another card (S-3); on the corner it resizes. Anywhere
   // else in the box the map takes the press: it selects the box, or moves it when dragged.
   private press(e: PointerEvent, box: string, el: HTMLElement): void {
+    // A press may start a drag, a resize or an editor on this box: its next layout builds it again.
+    this.built.drop(box);
     this.dragged = false;
     this.pressed = null;
     this.nestFits.clear();

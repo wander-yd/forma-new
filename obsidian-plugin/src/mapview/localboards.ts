@@ -13,7 +13,8 @@ import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/car
 import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
 import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
-import { pinMap } from '../sprint/model';
+import { pinMap, sprintsOf } from '../sprint/model';
+import { type Built, BuiltCache, pictureTail } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
@@ -99,6 +100,12 @@ const axisOf = (handle: HTMLElement): 'both' | 'x' | 'y' =>
 const scopeOf = (el: Element | null | undefined): string | undefined =>
   el?.closest<HTMLElement>('[data-local-board]')?.dataset.localBoard;
 
+/** A board as a layout built it: its element, its size, the keys it was drawn from, and the cards in it with their ids (to tell them what is selected). */
+interface BuiltBoard extends Built {
+  el: HTMLElement;
+  cards: [HTMLElement, string][];
+}
+
 export class LocalBoards implements SpaceObject<BoardDrop> {
   readonly kind = 'board';
   readonly field = KANBAN_KEY;
@@ -113,6 +120,10 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private readonly phones = new Map<string, PhonePreference>();
   private right: number | null = null;
   private readonly elements = new Map<string, HTMLElement>();
+  // What the last layout built and measured for each board, used again while what it is drawn from is the same (Q4).
+  private readonly built = new BuiltCache<BuiltBoard>();
+  // The Sprint pins of the file, found once for a layout (the boards that are built need them; one that is reused does not).
+  private pins: Map<string, string> | null = null;
   // Every card and subtask a visible board draws, with the board that draws it.
   private readonly shown = new Map<string, string>();
   private readonly drag: BoardDrag;
@@ -179,12 +190,24 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.stopHold?.();
     this.stopLaneDrag?.();
     this.active.clear();
+    this.built.clear();
     this.hidden.clear();
     this.preferences.clear();
     this.phones.clear();
     this.elements.clear();
     this.shown.clear();
     this.right = null;
+  }
+
+  /** The theme's fonts or styles changed: what was measured is out of date. */
+  restyle(): void { this.built.clear(); }
+
+  /**
+   * Something is going on in a board that changes its page elements apart from the build (a card or lane being carried, an
+   * editor over a card, a finger held on a subtask, Nodes resting on a card): while it is, every board is built again.
+   */
+  private busy(): boolean {
+    return !!(this.closeEditor || this.drag.dragging || this.stopHold || this.stopLaneDrag || this.restDrop);
   }
 
   /** Is [id] drawn as a card or a subtask of a visible board? */
@@ -395,6 +418,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   private forget(scope: string): void {
     this.elements.delete(scope);
+    this.built.drop(scope);
     for (const [id, owner] of this.shown) if (owner === scope) this.shown.delete(id);
   }
 
@@ -414,6 +438,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       walk(root);
     }
     this.active = open;
+    this.pins = null;
+    this.built.keepOnly(open);
     if (!this.active.size) {
       this.right = null;
       return;
@@ -424,14 +450,30 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       right: this.right,
       measure: t => {
         if (!this.active.has(t.id)) return;
-        const el = this.build(t);
+        // Drawn from the same things as last time: the element and its size are used again; only what is selected is told again.
+        if (this.busy()) this.built.clear();
+        const keys = this.keysOf(t);
+        const hit = this.built.hit(t.id, keys);
+        if (hit) {
+          const selected = new Set(this.host.selectedIds);
+          for (const [el, id] of hit.cards) {
+            const on = String(selected.has(id));
+            if (el.dataset.selected !== on) el.dataset.selected = on;
+            this.shown.set(id, t.id);
+          }
+          this.elements.set(t.id, hit.el);
+          return { ...hit.size };
+        }
+        const cards: [HTMLElement, string][] = [];
+        const el = this.build(t, cards);
         el.style.visibility = 'hidden';
         container.appendChild(el);
         const size = { w: el.offsetWidth, h: el.offsetHeight };
         el.remove();
         el.style.visibility = '';
         this.elements.set(t.id, el);
-        return size;
+        if (!this.busy()) this.built.put(t.id, { keys, size, el, cards });
+        return { ...size };
       },
     };
   }
@@ -479,11 +521,35 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   // ------------------------------------------------------------- input
 
-  private build(scope: RawTopic): HTMLElement {
+  /**
+   * Everything a board is drawn from, as text: whether this is a desktop or a phone, the Node and all it holds (its cards,
+   * their words, statuses and Display choices, a Sprint pin), what was opened or folded in it this session, which Sprints
+   * are open (a pin is drawn for them), and whether the files of its picture cards are in the vault. What is selected is
+   * not in it: a reused board is told that again (a selection is drawn as an outline, which does not change its size).
+   */
+  private keysOf(scope: RawTopic): string[] {
+    const desktop = this.fx.desktop;
+    // A board that has not been built yet has no choices of its own, which is the same as none made.
+    const state = desktop
+      ? ((p) => [[...(p?.expanded ?? [])], [...(p?.references ?? [])], p?.displayOpen ?? false])(this.preferences.get(scope.id))
+      : ((p) => [[...(p?.folded ?? [])], [...(p?.doneOpen ?? [])]])(this.phones.get(scope.id));
+    const sheet = this.host.doc?.sheets[0];
+    const json = JSON.stringify([desktop, scope, state, sheet ? sprintsOf(sheet) : null]);
+    const targets: string[] = [];
+    const walk = (t: RawTopic): void => {
+      const picture = childPicture(t);
+      if (picture) targets.push(picture.target);
+      for (const c of attached(t)) walk(c);
+    };
+    walk(scope);
+    return [json, pictureTail(targets, this.fx.pictures)];
+  }
+
+  private build(scope: RawTopic, cards: [HTMLElement, string][]): HTMLElement {
     const id = scope.id;
     const selected = new Set(this.host.selectedIds);
-    if (!this.fx.desktop) return this.buildPhone(scope, selected);
-    const pins = pinMap(this.host.doc!.sheets[0]);
+    if (!this.fx.desktop) return this.buildPhone(scope, selected, cards);
+    const pins = this.pins ??= pinMap(this.host.doc!.sheets[0]);
     if (!this.preferences.has(id)) this.preferences.set(id, { expanded: new Map(), references: new Map(), displayOpen: false });
     const root = buildBoard(this.fx.container.ownerDocument, scope, this.preferences.get(id)!, displayOf(scope), {
       show: change => this.show(id, change),
@@ -498,6 +564,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       card: (el, t) => {
         this.shown.set(t.id, id);
         el.dataset.selected = String(selected.has(t.id));
+        cards.push([el, t.id]);
       },
     });
     root.addEventListener('pointerdown', e => this.press(e, id));
@@ -506,13 +573,14 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   }
 
   // A phone's board (Kanban on a phone): one list. Only a tick is handled here; the text of a card is tapAt.
-  private buildPhone(scope: RawTopic, selected: Set<string>): HTMLElement {
+  private buildPhone(scope: RawTopic, selected: Set<string>, cards: [HTMLElement, string][]): HTMLElement {
     const id = scope.id;
     if (!this.phones.has(id)) this.phones.set(id, { folded: new Set(), doneOpen: new Set() });
     const root = buildPhoneBoard(this.fx.container.ownerDocument, scope, this.phones.get(id)!, displayOf(scope), {
       card: (el, t) => {
         this.shown.set(t.id, id);
         el.dataset.selected = String(selected.has(t.id));
+        cards.push([el, t.id]);
       },
       redraw: () => this.fx.redraw(),
       pictures: this.fx.pictures,
@@ -570,6 +638,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   // The map ignores a plain left press inside a board. Selection changes in place, so the pressed
   // card survives for a drag or a second click.
   private press(e: PointerEvent, scope: string): void {
+    // A press may start a drag, a resize or an editor on this board: its next layout builds it again.
+    this.built.drop(scope);
     this.dragged = false;
     this.pressed = null;
     this.nestFits.clear();
