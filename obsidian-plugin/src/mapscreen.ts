@@ -31,6 +31,8 @@ import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
 import { BranchTabs, tabsOff } from './mapview/branchtabs';
+import { Minimap } from './mapview/minimap';
+import type { OutlineSource } from './outline/panel';
 import { barShown, canFocus, focusBar, focusView, foldToLevel, inFocus, unfoldAll } from './space/focus';
 import { NotePage } from './mapview/notepage';
 import { NotePreview } from './mapview/notepreview';
@@ -200,6 +202,8 @@ export class MapScreen {
   private topBar: TopBar | null = null;
   /** The main-branch tabs and the path at the top of the space (mapview/branchtabs.ts). */
   private branchTabs: BranchTabs | null = null;
+  /** The small picture of the whole map at the bottom right (desktop, mapview/minimap.ts). */
+  private minimap: Minimap | null = null;
   /**
    * Show one branch only (space/focus.ts): the Node whose branch alone is drawn, or null for all. Kept for this tab (the app
    * saves it with the tab), never in the file, so two tabs and two devices each look as they like.
@@ -847,6 +851,17 @@ export class MapScreen {
       place: () => (this.topBar?.shown ? { top: this.topBar.height, left: 0 } : { top: 52, left: 60 }),
     });
     this.register(() => this.branchTabs?.destroy());
+    this.minimap = new Minimap(host, {
+      boxes: () => this.boxes,
+      colour: (b) => this.drawing.colourOf(b),
+      view: () => {
+        const size = this.viewSize();
+        return size ? { visible: this.viewport.visible(size), scale: this.scale } : null;
+      },
+      moveBy: (dx, dy) => this.gestures.moveMap(dx, dy),
+      changed: () => this.updateChrome(),
+    });
+    this.register(() => this.minimap?.destroy());
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
     });
@@ -1432,7 +1447,9 @@ export class MapScreen {
   private updateChrome(): void {
     this.topBar?.update(); // first: the round buttons step aside when it shows
     this.branchTabs?.update(); // under it
+    this.minimap?.update();
     this.toolbar?.update();
+    this.outlineChanged(); // the selected Node may have moved
   }
 
   /** Paste on empty space as one note per block (gaps of 2+ blank lines): the plugin's "Paste as separate notes" command (main.ts). */
@@ -1583,6 +1600,29 @@ export class MapScreen {
     this.objects.reset();
     this.pins.clear();
     this.links.closed();
+    this.outlineChanged();
+  }
+
+  // ------------------------------------------------------------ the outline panel (src/outline/panel.ts)
+
+  private readonly outlineWatchers = new Set<() => void>();
+
+  private outlineChanged(): void {
+    for (const f of [...this.outlineWatchers]) f();
+  }
+
+  /** What the outline panel reads of this space: the Nodes, the selected one, a way to go to one, and a call after the map changed. */
+  get outline(): OutlineSource {
+    return {
+      path: () => this.shell.file()?.path ?? null,
+      root: () => this.host.doc?.sheets[0].rootTopic ?? null,
+      selected: () => this.host.selected,
+      go: (id) => {
+        if (!this.links.goTo(id)) this.shell.platform.notice('Forma: cannot find that');
+        this.contentEl.focus({ preventScroll: true }); // Alt+← goes back from here
+      },
+      watch: (f) => { this.outlineWatchers.add(f); return () => { this.outlineWatchers.delete(f); }; },
+    };
   }
 
   // ------------------------------------------------------------ drawing
@@ -1650,6 +1690,7 @@ export class MapScreen {
     added: (g) => this.links.mark(g),
     drawn: () => {
       this.links.redrawn(this.world);
+      this.minimap?.redrawn(); // the layout changed: its picture is made again
       this.applyTransform();
       this.syncNotePage();
       this.updateChrome();
@@ -1688,6 +1729,7 @@ export class MapScreen {
     this.drawing.draw();
     // Back at all branches the view went where they were seen: that was used by this draw.
     if (this.focusId === null) this.allPan = null;
+    this.outlineChanged();
   }
 
   /** The picture file [target] means, for copying a picture out (viewclipboard.ts); null when it is not there or not a picture. */
@@ -1909,6 +1951,9 @@ export class MapScreen {
   /** The command "Show / hide branch tabs". */
   toggleBranchTabs(): void { this.branchTabs?.toggle(); }
 
+  /** The command "Show / hide minimap". */
+  toggleMinimap(): void { this.minimap?.toggle(); }
+
   /** Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts). */
   recentre(): void {
     if (!this.host.doc) return;
@@ -1947,6 +1992,8 @@ export class MapScreen {
   /** The screen goes for good: every page listener, observer and watch it made stops. */
   close(): void {
     for (const f of this.cleanups.splice(0)) f();
+    this.outlineChanged();
+    this.outlineWatchers.clear();
   }
 
   // ------------------------------------------------------------ editing

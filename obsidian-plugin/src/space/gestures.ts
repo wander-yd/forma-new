@@ -677,6 +677,12 @@ export class Gestures {
     this.scrollFrame = this.view.timers.requestAnimationFrame(() => this.edgeScrollFrame());
   }
 
+  /** The minimap's box was dragged (mapview/minimap.ts): the map moves [dx, dy] px, a pan like any other (it is the user's own move). */
+  moveMap(dx: number, dy: number): void {
+    this.view.viewport.cancelReveal();
+    this.view.viewport.panBy(dx, dy);
+  }
+
   /** While dragging, near an edge, pans the map a little each frame (Xmind's startReveal). */
   private edgeScrollFrame(): void {
     const v = this.view;

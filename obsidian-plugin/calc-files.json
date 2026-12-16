@@ -72,6 +72,7 @@
     "src/space/focus.ts",
     "src/space/font.ts",
     "src/space/linkjump.ts",
+    "src/space/minimap.ts",
     "src/space/objects/notegeometry.ts",
     "src/space/objects/object.ts",
     "src/space/objects/registry.ts",

@@ -18,6 +18,8 @@ import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
 import { tabNameChecks } from './tabname.mjs';
 import { focusChecks } from './focus.mjs';
+import { outlineChecks } from './outline.mjs';
+import { minimapChecks } from './minimap.mjs';
 import { linkChecks } from './links.mjs';
 import { searchChecks } from './search.mjs';
 import { tagChecks } from './tags.mjs';
@@ -73,6 +75,8 @@ async function open(mobile, init) {
   }
   // The branch tabs (O1) float over the top of the space: the parts that are not about them leave them off, as a user may (smoke/focus.mjs turns them on).
   await page.addInitScript(() => { try { localStorage.setItem('forma-branch-tabs', 'off'); } catch { /* none */ } });
+  // The minimap (O6) sits at the bottom right over the add buttons: the parts that are not about it leave it off, as a user may (smoke/minimap.mjs turns it on).
+  await page.addInitScript(() => { try { localStorage.setItem('forma-minimap', 'off'); } catch { /* none */ } });
   if (init) await page.addInitScript(init); // (runs before the plugin starts: for what the page has when Obsidian starts, like Electron's require)
   await page.goto(pathToFileURL(join(out, 'map.html')).href + (mobile ? '?mobile' : ''));
   await page.waitForFunction(() => 'map' in window);
@@ -2453,6 +2457,8 @@ await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
 await tabNameChecks({ part, open, ok, same });
 await focusChecks({ part, open, ok, same });
+await outlineChecks({ part, open, ok, same });
+await minimapChecks({ part, open, ok, same });
 await linkChecks({ part, open, ok, same });
 await searchChecks({ part, open, ok, same });
 await tagChecks({ part, open, ok, same });
