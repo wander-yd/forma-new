@@ -2,7 +2,8 @@
 // Run with `npm test` (imported by xmind.test.ts).
 
 import assert from 'node:assert/strict';
-import { EditorState, TextSelection, Plugin } from 'prosemirror-state';
+import { AllSelection, EditorState, TextSelection, Plugin } from 'prosemirror-state';
+import { Fragment, Slice } from 'prosemirror-model';
 import { history } from 'prosemirror-history';
 import { tableEditing } from 'prosemirror-tables';
 import { GapCursor } from 'prosemirror-gapcursor';
@@ -634,4 +635,15 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   assert.equal(k['Shift-Enter'](at1, (tr) => { split = at1.apply(tr); }), true);
   assert.equal(titleTextOf(split.doc), 'a\nb', 'Shift+Enter starts a new line');
   assert.equal(k.Tab(at1, () => assert.fail('Tab must not change a title')), true, 'Tab does nothing in a title (it does not leave the editor either)');
+  // The whole title picked (as it opens): Shift+Enter puts a line break in its place.
+  const all = start.apply(start.tr.setSelection(new AllSelection(start.doc)));
+  let broken = all;
+  assert.equal(k['Shift-Enter'](all, (tr) => { broken = all.apply(tr); }), true, 'Shift+Enter is taken with the whole title picked');
+  assert.equal(titleTextOf(broken.doc), '\n', '…and the title becomes a line break');
+  // Lines not changed are written back as they were, escapes and HTML too; a changed line is written fresh.
+  const source = '\\#urgent is literal\n<b>x</b>\nnotes';
+  const opened = titleDocFromText(source).doc;
+  const last = opened.child(2);
+  const edited = opened.replace(opened.content.size - last.nodeSize, opened.content.size, new Slice(Fragment.from(schema.nodes.paragraph.create(null, schema.text('notes2'))), 0, 0));
+  assert.equal(titleTextOf(edited, source), '\\#urgent is literal\n<b>x</b>\nnotes2', 'the lines not changed keep their text byte for byte');
 }

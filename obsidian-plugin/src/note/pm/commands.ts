@@ -10,7 +10,7 @@
 //   `code`, formats it at once; Backspace right after undoes that, as Word's autocorrect does.
 
 import { Fragment, MarkType, Node, NodeType, ResolvedPos } from 'prosemirror-model';
-import { Command, EditorState, Plugin, Selection, TextSelection, Transaction } from 'prosemirror-state';
+import { AllSelection, Command, EditorState, Plugin, Selection, TextSelection, Transaction } from 'prosemirror-state';
 import { chainCommands, deleteSelection, joinBackward, newlineInCode, selectNodeBackward, splitBlock, toggleMark } from 'prosemirror-commands';
 import { InputRule, inputRules, undoInputRule } from 'prosemirror-inputrules';
 import { closeHistory, redo, undo } from 'prosemirror-history';
@@ -572,7 +572,16 @@ export const keys: Record<string, Command> = {
  * Ctrl+Enter start a new line, and the keys that make lists, to-dos, headings or indents do nothing (a title has none).
  */
 export function titleKeys(enter: Command): Record<string, Command> {
-  const newLine: Command = (state, dispatch) => splitBlock(state, dispatch);
+  // The whole title picked (it opens so): the line break takes its place, as in the text box (splitBlock leaves an
+  // AllSelection alone).
+  const newLine: Command = (state, dispatch) => {
+    if (!(state.selection instanceof AllSelection)) return splitBlock(state, dispatch);
+    if (dispatch) {
+      const tr = state.tr.replaceWith(0, state.doc.content.size, [nodes.paragraph.create(), nodes.paragraph.create()]);
+      dispatch(tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView());
+    }
+    return true;
+  };
   const nothing: Command = () => true;
   return {
     ...keys, Enter: enter, 'Shift-Enter': newLine, 'Mod-Enter': newLine, 'Ctrl-Enter': newLine,

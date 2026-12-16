@@ -9,7 +9,7 @@
 // The cards of a board have their own editors (mapview/localboards.ts); they lend this the open one
 // ([lend]) so its keys reach it.
 
-import { Box, MeasureNote, NOTE, centreFor } from '../layout';
+import { Box, MeasureNote, NOTE, centreFor, positionOf } from '../layout';
 import { EDITOR_WRAP_SLACK } from '../notelook';
 import { noteText, setNoteText } from '../note';
 import { deleteTopics } from '../edit';
@@ -645,9 +645,26 @@ export class Editing {
       wrap.style.setProperty('--fn-title-color', box.depth === 0 ? '#fff' : 'var(--forma-text-normal)');
     }
     this.richEditor = editor;
-    // A floating Node keeps its top-left corner while its title grows (as a note box does); a Node on a branch is placed by the branch.
+    // A floating Node keeps its top-left corner while its title grows (as a note box does); a Node on a branch is placed
+    // by the branch, and one with no stored place (an older file) by its index, as before. The corner follows a move made
+    // meanwhile from outside (a reload from disk): it is where it was, moved as far as the stored centre was moved since.
+    const storedAt = (): { x: number; y: number } | undefined => {
+      const r = host.doc?.sheets[0].rootTopic;
+      const t = r ? findTopic(r, box.id) : null;
+      return (t && positionOf(t)) ?? undefined;
+    };
+    const startAt = title && box.floating ? storedAt() : undefined;
+    const corner = (): { x: number; y: number } => {
+      const now = storedAt();
+      return startAt && now ? { x: box.x + now.x - startAt.x, y: box.y + now.y - startAt.y } : { x: box.x, y: box.y };
+    };
+    const titlePreview = (): EditPreview => {
+      const p: EditPreview = { id: box.id, text: initial, title: true };
+      if (startAt) Object.defineProperty(p, 'anchor', { get: corner, enumerable: true }); // read at each draw
+      return p;
+    };
     this.editingPreview = mode === 'table' ? { id: box.id, text: initial, table: true }
-      : title ? { id: box.id, text: initial, title: true, ...(box.floating ? { anchor: { x: box.x, y: box.y } } : {}) }
+      : title ? titlePreview()
       : { id: box.id, text: initial, note: true, anchor: { x: box.x, y: box.y } };
     const place = (): void => {
       const b = this.view.boxes().find((x) => x.id === box.id);
@@ -682,8 +699,9 @@ export class Editing {
       const text = editor.text;
       // A floating Node's new centre keeps the top-left corner it had: the Node is laid out as it will be drawn after
       // saving (new title and tags, measured from the drawing, not the editor), so the corner does not move a hair.
-      const centre = title && box.floating
-        ? (t: RawTopic) => { const b = this.view.layout(host.doc!.sheets[0].rootTopic).find((x) => x.id === t.id); return b ? centreFor(b, { x: box.x, y: box.y }) : undefined; }
+      const at = startAt ? corner() : null;
+      const centre = at
+        ? (t: RawTopic) => { const b = this.view.layout(host.doc!.sheets[0].rootTopic).find((x) => x.id === t.id); return b ? centreFor(b, at) : undefined; }
         : undefined;
       const picked = editor.tokens?.any ? { tags: [...editor.tokens.picks.tags], priority: editor.tokens.picks.priority } : undefined;
       if (host.finishEditing === finish) host.finishEditing = null; // a card editor may own it by now

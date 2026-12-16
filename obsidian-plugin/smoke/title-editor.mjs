@@ -9,6 +9,9 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     const settle = () => page.waitForTimeout(150);
     const edit = async (title) => { await m((t) => { map.select([t]); map.focus(); }, title); await page.keyboard.press('F2'); await settle(); };
     const tree = () => m(() => map.tree());
+    // Places in map units: the view may pan to the caret while typing or saving.
+    const at = (t) => m((t) => { const r = map.rect(t), v = map.viewport(); return { x: (r.left - v.tx) / v.scale, y: (r.top - v.ty) / v.scale, right: (r.right - v.tx) / v.scale }; }, t);
+    const near = (a, b) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
 
     // F2 opens the formatted editor with the whole title picked, like the text box did.
     await edit('A1');
@@ -47,19 +50,19 @@ export async function titleEditorChecks({ part, open, ok, same }) {
 
     // A free-floating Node keeps its top-left corner while its title grows and after it is saved.
     await m(() => map.addFloating([{ id: 'loose', title: 'Loose', position: { x: 900, y: 400 } }])); await settle();
-    const before = await m(() => map.rect('Loose'));
+    const before = await at('Loose');
     await edit('Loose');
-    const wrapBox = () => m(() => document.querySelector('.fn-title-editor').getBoundingClientRect().toJSON());
-    const opened = await wrapBox();
+    const wrapAt = () => m(() => { const r = document.querySelector('.fn-title-editor').getBoundingClientRect(), v = map.viewport(); return { x: (r.left - v.tx) / v.scale, y: (r.top - v.ty) / v.scale }; });
+    const opened = await wrapAt();
     await page.keyboard.press('End');
     await page.keyboard.type(' and a much longer title');
     await settle();
-    const typing = await wrapBox();
-    ok(Math.abs(typing.left - opened.left) <= 1 && Math.abs(typing.top - opened.top) <= 1, `the editor does not move while the title grows (${opened.left},${opened.top} → ${typing.left},${typing.top})`);
+    const typing = await wrapAt();
+    ok(near(typing, opened), `the editor does not move while the title grows (${JSON.stringify([opened, typing])})`);
     await page.keyboard.press('Enter'); await settle();
-    const after = await m(() => map.rect('Loose and a much longer title'));
-    ok(Math.abs(after.left - before.left) <= 1 && Math.abs(after.top - before.top) <= 1, `the Node keeps its top-left corner (${before.left},${before.top} → ${after.left},${after.top})`);
-    ok(after.right > before.right + 50, 'and grows to the right');
+    const after = await at('Loose and a much longer title');
+    ok(near(after, before), `the Node keeps its top-left corner (${JSON.stringify([before, after])})`);
+    ok(after.right > before.right + 30, 'and grows to the right');
 
     // A press on the blank space ends the title and keeps what was typed (as the text box did).
     await edit('B');
@@ -72,6 +75,39 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     // Undo takes the whole edit back in one step.
     await m(() => map.undo()); await settle();
     ok((await tree()).includes('[Loose]'), `one undo takes the edit back (${await tree()})`);
+    // Moved from outside while its title is typed in (a reload from disk): it stays where it was moved, also after saving.
+    await m(() => map.addFloating([{ id: 'drift', title: 'Drift', position: { x: 600, y: 300 } }])); await settle();
+    await edit('Drift');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' longer');
+    await settle();
+    const unmoved = await at('Drift');
+    const moved = { x: unmoved.x, y: unmoved.y + 100 };
+    await m(() => map.movedOutside('drift', 0, 100)); await settle();
+    const movedWhileTyping = await at('Drift');
+    ok(near(movedWhileTyping, moved), `a Node moved from outside while typed in is drawn where it was moved (${JSON.stringify([unmoved, movedWhileTyping])})`);
+    await page.keyboard.press('Enter'); await settle();
+    const movedSaved = await at('Drift longer');
+    ok(near(movedSaved, moved), `…and keeps the move when saved (${JSON.stringify([moved, movedSaved])})`);
+
+    // A floating Node with no stored place (an older file): it does not jump when its title is saved.
+    await m(() => map.addFloating([{ id: 'old', title: 'Old' }])); await settle();
+    await edit('Old');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' and longer');
+    await settle();
+    const oldTyping = await at('Old');
+    await page.keyboard.press('Enter'); await settle();
+    const oldSaved = await at('Old and longer');
+    ok(near(oldSaved, oldTyping), `a Node with no stored place does not jump on save (${JSON.stringify([oldTyping, oldSaved])})`);
+
+    // Shift+Enter right after opening (the whole title picked): the title becomes a line break, as in the text box.
+    await edit('Drift longer');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('fresh');
+    same(await m(() => map.editing()), '\nfresh', 'Shift+Enter on the picked title starts a new line in its place');
+    await page.keyboard.press('Escape'); await settle();
+
     // A file pasted into a title: a picture goes in (as with the text box), any other file does not (a title has no file cards).
     await edit('B');
     await page.keyboard.press('End');
@@ -82,12 +118,12 @@ export async function titleEditorChecks({ part, open, ok, same }) {
 
     // Formatted words: the corner stays too (the size drawn after saving is measured from the drawing, not the editor).
     await m(() => map.addFloating([{ id: 'fmt', title: 'Fmt', position: { x: 900, y: 700 } }])); await settle();
-    const fmtBefore = await m(() => map.rect('Fmt'));
+    const fmtBefore = await at('Fmt');
     await edit('Fmt');
     await page.keyboard.type('**Heavy words here** and ==marked words== too');
     await page.keyboard.press('Enter'); await settle();
-    const fmtAfter = await m(() => map.rect('**Heavy words here** and ==marked words== too'));
-    ok(Math.abs(fmtAfter.left - fmtBefore.left) <= 1 && Math.abs(fmtAfter.top - fmtBefore.top) <= 1, `a formatted title keeps the corner too (${fmtBefore.left},${fmtBefore.top} → ${fmtAfter.left},${fmtAfter.top})`);
+    const fmtAfter = await at('**Heavy words here** and ==marked words== too');
+    ok(near(fmtAfter, fmtBefore), `a formatted title keeps the corner too (${JSON.stringify([fmtBefore, fmtAfter])})`);
 
     // A floating Node with its own branch: the branch moves with it while its title grows, never under it.
     await m(() => map.addFloating([{ id: 'tree', title: 'Tree', position: { x: 300, y: 900 }, children: { attached: [{ id: 'twig', title: 'Twig' }] } }])); await settle();

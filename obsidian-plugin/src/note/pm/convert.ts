@@ -65,14 +65,16 @@ export function docFromText(text: string): { doc: Node; md: MdDoc } {
  * The text it was read from is kept, so an unedited title is written back as it was.
  */
 export function titleDocFromText(text: string): { doc: Node; md: MdDoc } {
-  const content = text.split('\n').map((line) => {
-    if (parseEmbedLine(line) !== null) {
-      const [picture] = blockNodes(readMarkdown(line).blocks);
-      if (picture) return picture;
-    }
-    return nodes.paragraph.create(null, inlineNodes(readInline(line)));
-  });
-  return { doc: nodes.doc.create(null, content), md: { blocks: [], source: text } };
+  return { doc: nodes.doc.create(null, text.split('\n').map(titleLine)), md: { blocks: [], source: text } };
+}
+
+/** One line of a title in the editor: a picture alone on its line is a picture, anything else a line of words. */
+function titleLine(line: string): Node {
+  if (parseEmbedLine(line) !== null) {
+    const [picture] = blockNodes(readMarkdown(line).blocks);
+    if (picture) return picture;
+  }
+  return nodes.paragraph.create(null, inlineNodes(readInline(line)));
 }
 
 /** Text pasted into a Node's title (A2): lines of words, as typed into the title (a list or a heading stays its words). */
@@ -86,9 +88,13 @@ export function titleSliceFromText(text: string): Slice {
  * The title for the editor's document: each line's words as plain as they can be written (no escape at a line's start,
  * which only a note needs). Anything else a paste brought in (a list, a table) is written as a note would write it.
  */
-export function titleTextOf(doc: Node): string {
+export function titleTextOf(doc: Node, source?: string): string {
+  // The lines not changed are written back as they were in [source], byte for byte: their escapes (`\\#`) and HTML stay.
+  const kept = source === undefined ? [] : source.split('\n').map((line) => ({ line, node: titleLine(line) }));
   const lines: string[] = [];
   doc.forEach((n) => {
+    const same = kept.findIndex((k) => k.node.eq(n));
+    if (same >= 0) { lines.push(kept[same].line); kept.splice(same, 1); return; }
     if (n.type === nodes.paragraph) { lines.push(writeInline(runsOf(n))); return; }
     const b = blockOf(n);
     lines.push(b.type === 'blank' ? '' : writeMarkdown({ blocks: [b] }));

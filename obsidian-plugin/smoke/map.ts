@@ -240,6 +240,13 @@ const map = {
     r.children.detached = [...((r.children.detached ?? []) as RawTopic[]), ...seeded];
     (sc.render as () => void)();
   },
+  /** Moves floating Node [id] as a change from outside would (a reload from disk): its stored centre, then a redraw. */
+  movedOutside(id: string, dx: number, dy: number): void {
+    const t = findTopic(root(), id)!;
+    const p = t.position as { x: number; y: number };
+    t.position = { x: p.x + dx, y: p.y + dy };
+    (sc.render as () => void)();
+  },
   /** Marks the Node [id] as one whose board was saved before Lanes All, so turning it into a board keeps it Auto. */
   legacyBoard(id: string): void {
     const t = findTopic(root(), id);
