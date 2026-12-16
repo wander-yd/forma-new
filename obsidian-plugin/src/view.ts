@@ -5,6 +5,7 @@
 import { EventRef, FileView, ItemView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, setIcon } from 'obsidian';
 import { MAP_EXTENSIONS } from './forma';
 import type { MapStores } from './store/registry';
+import { sharedVaultIndex } from './vault/linkfiles';
 import { ObsidianFiles } from './obsidian/files';
 import { obsidianLinks, obsidianVault } from './obsidian/vault';
 import { fillMenu } from './obsidian/platform';
@@ -31,10 +32,13 @@ export class XmindView extends FileView {
   constructor(leaf: WorkspaceLeaf, stores: MapStores) {
     super(leaf);
     const files = new ObsidianFiles(this.app.vault);
+    const vault = obsidianVault(this.app);
     const shell: ScreenShell = {
+      // Every tab and window of this vault uses the one index of the Forma files (links, who links here, search).
+      index: sharedVaultIndex(this.app.vault, files, vault),
       platform: {
         files,
-        vault: obsidianVault(this.app),
+        vault,
         links: obsidianLinks(this.app, () => this.leaf),
         notice: (message, ms) => { new Notice(message, ms); },
         icon: setIcon,

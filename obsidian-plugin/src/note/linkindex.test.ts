@@ -163,3 +163,51 @@ const tree = (): RawTopic => ({
   ] } };
   assert.deepEqual(placesIn(root).slice(1).map((p) => p.title), ['Book hotel', 'Day | Plan']);
 }
+
+// One read of a file serves the links, who links here and the search, and a first read of many files rests between them.
+{
+  const make = (id: string, title: string): Uint8Array => {
+    const doc = readMap(newForma());
+    doc.sheets[0].rootTopic = { id: `r-${id}`, title, children: { attached: [{ id, title: `${title} child` }] } };
+    return writeMap(doc, 'forma');
+  };
+  const store = new Map<string, { bytes: Uint8Array; mtime: number }>();
+  for (let i = 0; i < 6; i++) store.set(`F${i}.forma`, { bytes: make(`id${i}`, `File ${i}`), mtime: 1 });
+  let reads = 0;
+  const shared = new FormaIndex({
+    files: () => [...store].map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })),
+    read: async (path) => { reads++; return store.get(path)!.bytes; },
+  });
+  void (async () => {
+    // Links first (no search yet): the files are read, and not made into search entries.
+    let timers = 0;
+    const tick = setInterval(() => { timers++; }, 0);
+    await shared.allRefs();
+    assert.equal(reads, 6);
+    assert.ok(timers >= 2, `a first read of many files lets the page breathe between them (${timers} timer ticks)`);
+    // The first search reads each file once more, only for its entries; after that nothing is read for an unchanged file.
+    await shared.searchEntries();
+    assert.equal(reads, 12, 'the first search makes the entries');
+    await shared.all(); await shared.allRefs(); await shared.searchEntries();
+    assert.equal(reads, 12, 'links, who-links and search share the reads of an unchanged file');
+    // A changed file: callers of one kind at the same time read it once; the links do not make entries nobody asked for.
+    store.set('F2.forma', { bytes: make('id2b', 'File 2 again'), mtime: 2 });
+    const [a1, a2, c] = await Promise.all([shared.all(), shared.all(), shared.allRefs()]);
+    assert.equal(reads, 13, 'a changed file is read once for the callers at the same time');
+    assert.ok(a1.find((f) => f.path === 'F2.forma')!.places.some((p) => p.id === 'id2b'));
+    assert.equal(a2.length, 6);
+    assert.equal(c.length, 6);
+    const [s1, s2] = await Promise.all([shared.searchEntries(), shared.searchEntries()]);
+    assert.equal(reads, 14, 'the search reads the changed file once more, only for its entries');
+    assert.ok(s1.find((f) => f.path === 'F2.forma')!.entries.some((e) => e.title === 'File 2 again'));
+    assert.equal(s2.length, 6);
+    assert.ok(shared.peek('F2.forma')!.some((p) => p.id === 'id2b'), 'the places are kept');
+    // A file the search reads first gives its places too.
+    store.set('F5.forma', { bytes: make('id5b', 'File 5 again'), mtime: 2 });
+    await shared.searchEntries();
+    const afterFirst = reads;
+    assert.ok((await shared.all()).find((f) => f.path === 'F5.forma')!.places.some((p) => p.id === 'id5b'));
+    assert.equal(reads, afterFirst, 'one read served both');
+    clearInterval(tick);
+  })().then(() => console.log('shared index ok'), (e) => { console.error(e); process.exit(1); });
+}
