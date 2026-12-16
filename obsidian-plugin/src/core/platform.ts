@@ -52,6 +52,8 @@ export interface Links {
   textFor(path: string, from: string): string;
   /** The links of the notes that name a place in a file ("Trip.forma#^id", with their own path): from the app's own link index. */
   placeLinks(): { path: string; link: string }[];
+  /** The tags used in the vault's notes, as the app lists them ("#idea"); empty when the app has none. */
+  tags(): string[];
 }
 
 /** A file of the vault (the folder of notes and pictures Forma works in). */

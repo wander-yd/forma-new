@@ -75,7 +75,7 @@ import { MapCapture, capture, uncapture } from './capture';
 import { openSearch } from './mapview/searchbox';
 import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
-import { tagsOf } from './tags';
+import { tagsOf, vaultNames } from './tags';
 import { takesTags } from './viewmenu';
 import { hoverChange, hoverKeyOf, targetIds } from './hoverkeys';
 import { entriesIn } from './search/entries';
@@ -896,7 +896,7 @@ export class MapScreen {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
     const entries = entriesIn(this.host.doc.sheets[0].rootTopic);
-    openSearch(this.contentEl.ownerDocument, entries, () => this.linkFiles.searchEntries(), (to) => {
+    openSearch(this.contentEl.ownerDocument, entries, () => this.linkFiles.searchEntries(), () => this.linkFiles.vaultTags(), (to) => {
       // A note of another Forma file opens that file at the note, as a link to it does.
       if (to.file !== undefined) this.links.open(wikiHref(`${to.file}#^${to.id}`));
       else {
@@ -925,7 +925,7 @@ export class MapScreen {
       },
       toggle: (name, on) => { this.host.setTagOn(ids, name, on); },
       loaded: (refresh) => {
-        this.linkFiles.searchEntries().then((files) => { others = files.flatMap((f) => f.entries.flatMap((e) => e.tags)); refresh(); }, () => undefined);
+        void this.otherTags().then((names) => { others = names; refresh(); });
       },
       onClose: () => this.contentEl.focus({ preventScroll: true }),
     });
@@ -1545,7 +1545,8 @@ export class MapScreen {
 
   /** The tags of the other Forma files (the list after "@" offers them too). */
   private otherTags(): Promise<string[]> {
-    return this.linkFiles.searchEntries().then((files) => files.flatMap((f) => f.entries.flatMap((e) => e.tags)));
+    const vault = vaultNames(this.linkFiles.vaultTags()); // (not behind the file read: a file that cannot be read keeps them)
+    return this.linkFiles.searchEntries().then((files) => [...files.flatMap((f) => f.entries.flatMap((e) => e.tags)), ...vault], () => vault);
   }
 
   /** The host of the note page (mapview/notepage.ts): what it asks of the view. */

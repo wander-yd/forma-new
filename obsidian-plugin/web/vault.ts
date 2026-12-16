@@ -259,5 +259,6 @@ export function webLinks(vault: WebVault, open: (path: string, anchor?: string) 
       return vault.list().filter((f) => f.name === name).length > 1 ? (extOf(name) === 'md' ? path.slice(0, -3) : path) : short;
     },
     placeLinks: () => [],
+    tags: () => [],
   };
 }
