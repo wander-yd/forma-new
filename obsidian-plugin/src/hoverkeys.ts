@@ -64,10 +64,9 @@ export function targetIds(hovered: string | null, selected: readonly string[]): 
  * same priority key on Nodes that all have it takes it off; Done on Nodes that are all Done sets Backlog.
  */
 export function hoverChange(root: RawTopic, key: HoverKey, ids: readonly string[]): HoverChange | null {
-  const topics = (can: (r: RawTopic, t: RawTopic | null, index?: TopicIndex) => boolean): RawTopic[] => {
-    const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
-    return topicsOf(root, ids, index).filter((t) => can(root, t, index));
-  };
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined; // one walk for all the checks below
+  const topics = (can: (r: RawTopic, t: RawTopic | null, index?: TopicIndex) => boolean): RawTopic[] =>
+    topicsOf(root, ids, index).filter((t) => can(root, t, index));
   if (key.do === 'priority') {
     const ts = topics(takesPriority);
     if (ts.length === 0) return null;

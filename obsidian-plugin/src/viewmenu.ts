@@ -53,10 +53,6 @@ export function canMarkReference(root: RawTopic, t: RawTopic | null, index?: Top
   return !!t && t.id !== root.id && !isNoteAt(root, t.id, index) && !isSprintBox(t) && !hasFileKey(t);
 }
 
-/**
- * Status ▸ Backlog, WIP, Done for the selected topics [ids] that can have one (see takesStatus), and Auto for
- * those with child tasks; null when none can. A status is ticked when every one of them shows it.
- */
 /** The Nodes of [ids] that [can] accept; with many ids the map is walked once, not once per id. */
 function takers(root: RawTopic, ids: readonly string[], can: (root: RawTopic, t: RawTopic | null, index?: TopicIndex) => boolean): RawTopic[] {
   const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
@@ -68,6 +64,10 @@ function takers(root: RawTopic, ids: readonly string[], can: (root: RawTopic, t:
   return out;
 }
 
+/**
+ * Status ▸ Backlog, WIP, Done for the selected topics [ids] that can have one (see takesStatus), and Auto for
+ * those with child tasks; null when none can. A status is ticked when every one of them shows it.
+ */
 export function statusMenu(root: RawTopic, ids: string[]): MenuEntry | null {
   const ts = takers(root, ids, takesStatus);
   if (ts.length === 0) return null;
