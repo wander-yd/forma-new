@@ -27,8 +27,8 @@ runs:
       working-directory: obsidian-plugin
       run: |
         for try in 1 2 3; do
-          if timeout 90 npx playwright install-deps ${{ inputs.browser }}; then exit 0; fi
-          echo "::warning::install-deps ${{ inputs.browser }} did not finish in 90 s (try $try of 3)"
+          if timeout 120 npx playwright install-deps ${{ inputs.browser }}; then exit 0; fi
+          echo "::warning::install-deps ${{ inputs.browser }} did not finish in 120 s (try $try of 3)"
           sudo pkill -x apt-get || true; sudo pkill -x dpkg || true; sudo pkill -f /usr/lib/apt/methods || true
           sleep 3
           sudo dpkg --configure -a || true

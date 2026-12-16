@@ -50,6 +50,10 @@ function check() {
     expect(noticed, 'a run told a different part count than it has does not fail');
     for (const k of new Set([1, n, n + 1])) checkCover(k, { SMOKE_PERF: 'skip' });
     checkCover(budget.webkitShards, { SMOKE_BROWSER: 'webkit' });
+    // the WebKit slices hold equal numbers of phone parts (a slice with few would fail the floor of phone parts that must pass)
+    const sizes = Array.from({ length: budget.webkitShards }, (_, i) => count({ SMOKE_BROWSER: 'webkit', SHARD: `${i + 1}/${budget.webkitShards}` }).ran);
+    expect(Math.max(...sizes) - Math.min(...sizes) <= 1, `the WebKit slices hold ${sizes.join(', ')} parts: they should differ by at most 1`);
+    expect(count({ SMOKE_BROWSER: 'webkit' }).ran >= 6 * budget.webkitShards, 'the WebKit run has fewer phone parts than its floor needs');
     const only = count({ SMOKE_PERF: 'only' });
     expect(only.ran === timed, `the timed run would run ${only.ran} parts, the plan counted ${timed}`);
   } catch (e) { bad.push(e.message); }
@@ -62,10 +66,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   else {
     const { total, timed } = count();
     const n = shardCount(total - timed);
-    const plan = { total, timed, shards: Array.from({ length: n }, (_, i) => i + 1), shardCount: n, webkit: Array.from({ length: budget.webkitShards }, (_, i) => i + 1), webkitShards: budget.webkitShards };
+    const webkitRan = count({ SMOKE_BROWSER: 'webkit' }).ran;
+    const plan = { total, timed, webkitRan, shards: Array.from({ length: n }, (_, i) => i + 1), shardCount: n, webkit: Array.from({ length: budget.webkitShards }, (_, i) => i + 1), webkitShards: budget.webkitShards };
     console.log(JSON.stringify(plan));
     if (process.env.GITHUB_OUTPUT) {
-      appendFileSync(process.env.GITHUB_OUTPUT, `total=${total}\nshards=${JSON.stringify(plan.shards)}\nshard_count=${n}\nwebkit=${JSON.stringify(plan.webkit)}\nwebkit_count=${budget.webkitShards}\n`);
+      appendFileSync(process.env.GITHUB_OUTPUT, `total=${total}\nwebkit_ran=${webkitRan}\nshards=${JSON.stringify(plan.shards)}\nshard_count=${n}\nwebkit=${JSON.stringify(plan.webkit)}\nwebkit_count=${budget.webkitShards}\n`);
     }
   }
 }

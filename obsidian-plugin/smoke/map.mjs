@@ -118,17 +118,19 @@ const SELECT_ALL = ['---', 'Select All'];
 // Each part runs to the end or reports where it stopped; the other part still runs.
 // PART=<words>: run only the parts whose name has them (while fixing one).
 // SHARD=<i>/<n>: run only the parts whose place in the list is i, i+n, i+2n... (every shard counts all the parts, so each part runs in exactly one).
-let seen = 0, ran = 0, skipped = 0, knownFailed = 0;
+let seen = 0, phoneSeen = 0, ran = 0, skipped = 0, knownFailed = 0;
 const part = async (name, run) => {
   const place = seen++;
   // Parts that time the page ("speed", "performance") must not share the machine with the other slices, so they have their own run:
   // SMOKE_PERF=skip leaves them out (the slices), SMOKE_PERF=only runs just them (run-all.mjs does that once the slices are done).
   const timed = /speed|performance/.test(name);
   if (countOnly && timed) timedSeen++;
-  if (process.env.SMOKE_PERF === 'skip' && timed) return;
-  if (process.env.SMOKE_PERF === 'only' ? !timed : shard && place % +shard[2] !== +shard[1] - 1) return;
-  if (process.env.PART && !name.includes(process.env.PART)) return;
   if (isWebkit && !/phone|\(P\d\)/i.test(name)) return; // WebKit runs the phone parts only (SMOKE_BROWSER=webkit, see engine.mjs)
+  // the slices of a WebKit run are cut among the phone parts only (so they hold equal numbers of them); the others' by place in the whole list
+  const slot = isWebkit ? phoneSeen++ : place;
+  if (process.env.SMOKE_PERF === 'skip' && timed) return;
+  if (process.env.SMOKE_PERF === 'only' ? !timed : shard && slot % +shard[2] !== +shard[1] - 1) return;
+  if (process.env.PART && !name.includes(process.env.PART)) return;
   if (countOnly) { ran++; return; } // (only counting: this is a part this run would run)
   ran++;
   const t0 = Date.now();
@@ -2695,6 +2697,7 @@ await browser.close();
 // SMOKE_EXPECT_TOTAL: the part count the planning job saw; a different count here means the planned slices and this run disagree (a part added or removed between them)
 if (process.env.SMOKE_EXPECT_TOTAL && +process.env.SMOKE_EXPECT_TOTAL !== seen) fails.push(`this run counted ${seen} parts, the plan counted ${process.env.SMOKE_EXPECT_TOTAL}: the slices would not cover every part`);
 if (countOnly) { console.log(`SMOKE_COUNT total=${seen} timed=${timedSeen} ran=${ran}`); if (fails.length) console.error(fails.join('\n')); process.exit(fails.length ? 1 : 0); }
+if (process.env.SMOKE_RAN_FILE) mkdirSync(dirname(process.env.SMOKE_RAN_FILE), { recursive: true }), writeFileSync(process.env.SMOKE_RAN_FILE, JSON.stringify({ ran, total: seen })); // CI: the gate adds the slices up (a part no slice ran fails it)
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
 if (isWebkit) {
   // WebKit: the parts that need Chrome's touch events skip themselves, so make sure enough of the phone parts really ran

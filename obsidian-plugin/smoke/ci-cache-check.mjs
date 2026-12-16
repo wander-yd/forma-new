@@ -59,6 +59,9 @@ for (const name of ['static', 'smoke', 'timed', 'webkit-daywheel', 'webkit-map']
   const t = need(name);
   const limit = t.match(/timeout-minutes:\s*(\d+)/);
   if (!limit || +limit[1] > 10) { console.error(`check.yml: job ${name} needs timeout-minutes of 10 or less`); bad++; }
+  // the steps' own limits must fit in the job's (else the job's runs out first and the failure names no step)
+  const limits = [...t.matchAll(/timeout-minutes:\s*(\d+)/g)].map((m) => +m[1]);
+  if (limits.slice(1).reduce((a, b) => a + b, 0) > limits[0]) { console.error(`check.yml: the steps of job ${name} may take ${limits.slice(1).join(' + ')} minutes, more than the job's ${limits[0]}`); bad++; }
   if (name !== 'static') rules(`check.yml (${name})`, t, [[/uses: \.\/\.github\/actions\/playwright/, 'sets the browser up with the shared action']]);
 }
 rules('check.yml', check, [
@@ -70,6 +73,13 @@ rules('check.yml', check, [
   [/SMOKE_PERF: skip/, 'leaves the timed parts out of the slices'],
   [/SMOKE_PERF: only/, 'runs the timed parts in a job of their own'],
   [/node smoke\/plan\.mjs --check/, 'proves the slices cover every part (smoke/plan.mjs --check)'],
+  [/SMOKE_RAN_FILE: .*ran-chromium-\$\{\{ matrix\.shard \}\}\.json/, 'each slice writes how many parts it ran'],
+  [/SMOKE_RAN_FILE: .*ran-chromium-timed\.json/, 'the timed job writes how many parts it ran'],
+  [/SMOKE_RAN_FILE: .*ran-webkit-\$\{\{ matrix\.shard \}\}\.json/, 'each WebKit slice writes how many parts it ran'],
+  [/pattern: ran-chromium-\*/, 'the gate check adds up the Chromium slices and the timed parts'],
+  [/pattern: ran-webkit-\*/, 'the gate webkit adds up the WebKit slices'],
+  [/\[ "\$got" = "\$\{\{ needs\.plan\.outputs\.total \}\}" \]/, 'check fails when the parts run differ from the plan\'s count'],
+  [/\[ "\$got" = "\$\{\{ needs\.plan\.outputs\.webkit_ran \}\}" \]/, 'webkit fails when the WebKit parts run differ from the plan\'s count'],
   [/fail-fast: false/, 'lets every slice finish (one failure does not hide the others)'],
 ]);
 lacks('check.yml', jobs.smoke ?? '', /SMOKE_PERF: only/, 'run the timed parts beside the slices (a busy CPU made a redraw look slow)');

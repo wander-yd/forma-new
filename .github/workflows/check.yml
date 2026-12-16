@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       total: ${{ steps.plan.outputs.total }}
+      webkit_ran: ${{ steps.plan.outputs.webkit_ran }}
       shards: ${{ steps.plan.outputs.shards }}
       webkit: ${{ steps.plan.outputs.webkit }}
     steps:
@@ -70,7 +71,7 @@ jobs:
   smoke:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     strategy:
       fail-fast: false # every slice finishes, so one failure does not hide the others
       matrix:
@@ -93,11 +94,17 @@ jobs:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           SMOKE_PERF: skip
           SMOKE_EXPECT_TOTAL: ${{ needs.plan.outputs.total }}
+          SMOKE_RAN_FILE: ${{ runner.temp }}/ran/ran-chromium-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4 # how many parts this slice ran: the gate adds the slices up
+        with:
+          name: ran-chromium-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ran/ran-chromium-${{ matrix.shard }}.json
+          retention-days: 1
 
   timed:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -111,17 +118,23 @@ jobs:
           browser: chromium
       # one after the other: the timed parts read the page's clock, and a busy CPU beside them made a redraw look slow
       - name: Map smoke test, the timed parts
-        timeout-minutes: 4
+        timeout-minutes: 3
         run: node smoke/map.mjs
         env:
+          SMOKE_RAN_FILE: ${{ runner.temp }}/ran/ran-chromium-timed.json
           SMOKE_PERF: only
           SMOKE_EXPECT_TOTAL: ${{ needs.plan.outputs.total }}
       - name: Daywheel smoke test
-        timeout-minutes: 3
+        timeout-minutes: 2
         run: node smoke/smoke.mjs
       - name: Web version smoke test
-        timeout-minutes: 3
+        timeout-minutes: 2
         run: node smoke/web.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ran-chromium-timed
+          path: ${{ runner.temp }}/ran/ran-chromium-timed.json
+          retention-days: 1
 
   # The all-in-one gate with the name the ruleset requires.
   check:
@@ -139,11 +152,22 @@ jobs:
         run: |
           echo "$NEEDS" | grep -E '^  "|"result"' || true
           if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then exit 1; fi
+      # every part ran in exactly one job: the parts the slices say they ran add up to the plan's count (a lost matrix entry or a wrong slice count would not fail a job by itself)
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ran-chromium-*
+          path: ran
+          merge-multiple: true
+      - name: Check that every part ran once
+        run: |
+          got=$(cat ran/*.json | jq -s 'map(.ran) | add')
+          echo "parts run: $got, planned: ${{ needs.plan.outputs.total }}"
+          [ "$got" = "${{ needs.plan.outputs.total }}" ] || { echo "::error::the slices ran $got parts between them, the plan counted ${{ needs.plan.outputs.total }}"; exit 1; }
 
   # The phone parts of the smoke tests on WebKit (what Safari and every iPhone browser use). Parts that need Chrome's touch events skip themselves.
   webkit-daywheel:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -164,7 +188,7 @@ jobs:
   webkit-map:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -187,6 +211,12 @@ jobs:
           SMOKE_BROWSER: webkit
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           SMOKE_EXPECT_TOTAL: ${{ needs.plan.outputs.total }}
+          SMOKE_RAN_FILE: ${{ runner.temp }}/ran/ran-webkit-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ran-webkit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ran/ran-webkit-${{ matrix.shard }}.json
+          retention-days: 1
 
   webkit:
     if: always()
@@ -203,3 +233,14 @@ jobs:
         run: |
           echo "$NEEDS" | grep -E '^  "|"result"' || true
           if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then exit 1; fi
+      # every part ran in exactly one job: the parts the slices say they ran add up to the plan's count (a lost matrix entry or a wrong slice count would not fail a job by itself)
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ran-webkit-*
+          path: ran
+          merge-multiple: true
+      - name: Check that every WebKit phone part ran once
+        run: |
+          got=$(cat ran/*.json | jq -s 'map(.ran) | add')
+          echo "parts run: $got, planned: ${{ needs.plan.outputs.webkit_ran }}"
+          [ "$got" = "${{ needs.plan.outputs.webkit_ran }}" ] || { echo "::error::the slices ran $got parts between them, the plan counted ${{ needs.plan.outputs.webkit_ran }}"; exit 1; }
