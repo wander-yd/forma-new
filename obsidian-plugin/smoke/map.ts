@@ -22,6 +22,10 @@ import { MapStores } from '../src/store/registry';
 import type { MapStore } from '../src/store/mapstore';
 import { ObsidianFiles } from '../src/obsidian/files';
 import { rootTitle } from '../src/store/rootname';
+import { wrapLines } from '../src/wrap';
+import { font } from '../src/space/font';
+import { idleCall } from '../src/ui/idle';
+import { DrawnFrame } from '../src/obsidian/framegate';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
@@ -130,7 +134,7 @@ const vault = leaf.app.vault as Vault;
 /** A file as it was at some moment (syncOldName). */
 let snapshotBytes: Uint8Array | null = null;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
-const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true });
+const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true, frame: new DrawnFrame(), packIdle: idleCall });
 // main.ts: a file renamed in the vault, by hand or by Forma, moves its open map.
 vault.on('rename', ((f: TFile, old: string) => stores.rename(old, f.path)) as never);
 const view = new XmindView(leaf as never, stores);
@@ -292,6 +296,116 @@ const map = {
     const count = (x: RawTopic): number => 1 + attached(x).reduce((k, c) => k + count(c), 0);
     return count(root());
   },
+  /**
+   * Seeds a map like a real one (docs/design/speed-review.md): 20 branches x 10 x 9 (2,021 Nodes) with 2 to 4 word titles in
+   * English and Chinese, a note of about 300 characters on every tenth Node, and 50 floating note boxes of about 1,000 characters.
+   * Returns Nodes plus note boxes (2,071).
+   */
+  seedMixed(): number {
+    const words = ['plan', 'review', 'budget', 'draft', 'meeting', 'travel', 'read', 'design', '计划', '复习', '预算', '会议', '旅行', '笔记', '项目', '整理', '周报', '目标'];
+    const title = (i: number): string => Array.from({ length: 2 + (i % 3) }, (_, k) => words[(i * 7 + k * 5) % words.length]).join(i % 2 ? ' ' : '');
+    const note = (i: number, len: number): string => {
+      let s = `Notes ${i}: `;
+      for (let k = 0; s.length < len; k++) s += `${words[(i + k * 3) % words.length]}${k % 9 === 8 ? '。' : ' '}`;
+      return s;
+    };
+    let n = 0;
+    const t = (id: string, children?: RawTopic[]): RawTopic => {
+      const topic: RawTopic = { id, title: title(n), ...(children ? { children: { attached: children } } : {}) };
+      if (n++ % 10 === 0) topic.notes = { plain: { content: note(n, 300) } };
+      return topic;
+    };
+    const top = Array.from({ length: 20 }, (_, b) => t(`b${b}`, Array.from({ length: 10 }, (_, s) => t(`b${b}s${s}`, Array.from({ length: 9 }, (_, l) => t(`b${b}s${s}l${l}`))))));
+    host.change(() => { const r = root(); r.children = { ...r.children, attached: [...attached(r), ...top] }; return 'seed'; });
+    map.addNotes(Array.from({ length: 50 }, (_, i) => ({ x: 6000 + (i % 5) * 420, y: (Math.floor(i / 5) - 5) * 400, text: `# ${title(i)}\n${note(i, 1000)}` })));
+    const count = (x: RawTopic): number => 1 + [...attached(x), ...((x.children?.detached ?? []) as RawTopic[])].reduce((m, k) => m + count(k), 0);
+    return count(root());
+  },
+  /**
+   * Adds [n] open boards (floating Nodes), each with 4 lanes of 25 cards (a hundred cards), a third of them with two subtasks and the
+   * statuses spread over the columns (docs/design/speed-review.md, Q4). Returns how many cards there are.
+   */
+  seedBoards(n: number): number {
+    const status = ['backlog', 'wip', 'done'];
+    let cards = 0;
+    const items: RawTopic[] = Array.from({ length: n }, (_, b) => ({
+      id: `board${b}`, title: `Board ${b}`, position: { x: -3000 + b * 900, y: -2200 },
+      formaKanban: { open: true, grouping: 'all', style: b % 2 ? 'top' : 'left' },
+      children: { attached: Array.from({ length: 4 }, (_, l) => ({
+        id: `board${b}lane${l}`, title: `Lane ${l}`,
+        children: { attached: Array.from({ length: 25 }, (_, c) => {
+          cards++;
+          const id = `board${b}l${l}c${c}`;
+          return {
+            id, title: `Card ${c} of lane ${l}`, formaTask: { status: status[(c + l) % 3] },
+            ...(c % 3 === 0 ? { children: { attached: [{ id: id + 'a', title: 'First step' }, { id: id + 'b', title: 'Second step', formaTask: { status: 'done' } }] } } : {}),
+          } as RawTopic;
+        }) },
+      })) },
+    }));
+    map.addFloating(items);
+    return cards;
+  },
+  /**
+   * Makes the two Sprints that can be open, each with a box holding [each] cards pinned from the map (the master map; call
+   * seedMixed first). Returns the ids of the Sprints.
+   */
+  seedSprints(each: number): string[] {
+    map.setMaster(true);
+    const ids = (k: number): string[] => Array.from({ length: each }, (_, i) => `b${(i + k * each) % 20}s${(i * 3 + k) % 10}l${(i + k) % 9}`);
+    host.createSprint({}, ids(0), undefined, { x: 6000, y: -2400 });
+    host.createSprint({ start: '2099-01-04', end: '2099-01-10' }, ids(1), undefined, { x: 7000, y: -2400 });
+    return map.sprintIds();
+  },
+  /** One edit (a new leaf under [parentId]) the way a person makes it: how long the whole change took, redraw and save included (ms). */
+  timeEdit(parentId: string, title: string): number {
+    const s = performance.now();
+    map.addLeaf(parentId, title);
+    return performance.now() - s;
+  },
+  /**
+   * Breaks many texts into lines two ways on the page's real canvas fonts (V4b): the exact way (the line so far measured at every word)
+   * and the way the map measures (each word once, src/wrap.ts). English, Chinese, mixed, emoji, long words, tabs, line breaks, at the
+   * three depths and several widths. Says how many wraps there were, how many broke differently, the first few that did, and the
+   * most the words of a final line added up differ from the line measured whole (px).
+   */
+  wrapCompare(): { checked: number; differing: number; examples: string[]; drift: number } {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const words = ['plan', 'review', 'a', 'I', 'budget', 'extraordinarily', 'internationalization', 'draft', 'meeting', 'to', 'WWW', 'i', 'mm', 'fi', 'AV', 'T.', 'Yo', '(a)', 'e-mail', '12:30', 'https://example.com/a/b?c=d', '计划', '复习', '预算', '会议', '，', '。', '「引用」', '（注）', '🙂', '👨‍👩‍👧', 'ｆｕｌｌ', 'x'.repeat(70), '一二三四五六七八九十一二三四五六七八九十', 'ありがとう', '한국어'];
+    const seps = [' ', ' ', ' ', '  ', '\t', '', '', '\n', ' \n'];
+    let seed = 11;
+    const rnd = (n: number): number => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed % n; };
+    const samples: string[] = ['', '中文'.repeat(70), 'word '.repeat(60), 'ab'.repeat(90), '   spaces   ', 'a\n\n\nb'];
+    for (let i = 0; i < 700; i++) {
+      let t = '';
+      for (let k = 1 + rnd(26); k > 0; k--) t += words[rnd(words.length)] + seps[rnd(seps.length)];
+      samples.push(t);
+    }
+    let checked = 0;
+    let differing = 0;
+    let drift = 0;
+    const examples: string[] = [];
+    for (const depth of [0, 1, 2]) {
+      const f = font(depth);
+      const widthOf = (t: string): number => { ctx.font = `${f.weight} ${f.size}px sans-serif`; return ctx.measureText(t).width; };
+      const memo = new Map<string, number>();
+      for (const maxW of [40, 100, 160, 220, 300, 301, 420]) {
+        for (const text of samples) {
+          const exact = wrapLines(text, maxW, widthOf);
+          const fast = wrapLines(text, maxW, widthOf, memo);
+          checked++;
+          if (JSON.stringify(exact) !== JSON.stringify(fast)) { differing++; if (examples.length < 3) examples.push(`${depth}/${maxW}: ${JSON.stringify(text).slice(0, 100)}`); }
+          for (const line of exact.filter((x) => !x.includes('\t'))) {
+            const parts = line.match(/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|\s+|[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]+/g) ?? [];
+            if (parts.length > 1 && parts.every((x) => widthOf(x) < maxW)) drift = Math.max(drift, Math.abs(parts.reduce((w, x) => w + widthOf(x), 0) - widthOf(line)));
+          }
+        }
+      }
+    }
+    return { checked, differing, examples, drift };
+  },
+  /** The speed report as the command copies it. */
+  speedReport: (): string => (view as unknown as { speedReport(): string }).speedReport(),
   /** Counts the text widths the page reads (the canvas asked how wide a text is) from now on; stopCounting says how many. */
   startCounting(): void {
     const proto = CanvasRenderingContext2D.prototype as unknown as { measureText: (s: string) => TextMetrics; __real?: (s: string) => TextMetrics };

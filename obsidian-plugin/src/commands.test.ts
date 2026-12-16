@@ -12,7 +12,7 @@ const log: string[] = [];
 const target = (over: Partial<MapTarget> = {}): MapTarget => ({
   file: { path: 'a.forma', extension: 'forma' }, hasFile: true, canShowSprint: false,
   askSprint: (b) => log.push(`ask:${b}`), showSprint: () => log.push('show'), pasteSeparateNotes: () => { log.push('paste'); },
-  noteSizeReport: () => 'report', moveTo: () => log.push('move'), openTags: () => log.push('tags'), searchSpace: () => log.push('search'), recentre: () => log.push('recentre'), nameFileAfterRoot: () => log.push('name'), nameTab: () => log.push('nametab'), toggleTopBar: () => log.push('topbar'), toggleBranchTabs: () => log.push('tabs'), toggleMinimap: () => log.push('minimap'), ...over,
+  noteSizeReport: () => 'report', speedReport: () => 'speed', moveTo: () => log.push('move'), openTags: () => log.push('tags'), searchSpace: () => log.push('search'), recentre: () => log.push('recentre'), nameFileAfterRoot: () => log.push('name'), nameTab: () => log.push('nametab'), toggleTopBar: () => log.push('topbar'), toggleBranchTabs: () => log.push('tabs'), toggleMinimap: () => log.push('minimap'), ...over,
 });
 let active: MapTarget | null = null;
 let sidebar = true;
@@ -27,7 +27,7 @@ const cmds = formaCommands(host);
 const by = (id: string) => cmds.find((c) => c.id === id)!;
 
 // ids are unique and kept (users bind hotkeys to them)
-assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-minimap', 'quick-capture', 'open-day-planner', 'rebuild-search-copies', 'open-outline']);
+assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'debug-speed', 'move-to', 'tags', 'search-space', 'recentre', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-minimap', 'quick-capture', 'open-day-planner', 'rebuild-search-copies', 'open-outline']);
 assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'save-clipboard-formats', 'quick-capture', 'open-day-planner', 'rebuild-search-copies']);
 
 // no map in focus: every map command is off
@@ -90,6 +90,13 @@ assert.deepEqual(log.splice(0), ['move', 'tags', 'search', 'recentre', 'topbar',
 by('debug-note-sizes').run();
 await Promise.resolve(); await Promise.resolve();
 assert.deepEqual(log.splice(0), ['copy:report', 'note:Forma: note size report copied. Paste it into the chat.']);
+by('debug-speed').run();
+await Promise.resolve(); await Promise.resolve();
+assert.deepEqual(log.splice(0), ['copy:speed', 'note:Forma: speed report copied. Paste it into the chat.']);
+assert.equal(by('debug-speed').name, 'Debug: copy speed report');
+active = null;
+assert.equal(by('debug-speed').available!(), false);
+active = target();
 const failing: CommandHost = { ...host, dumpClipboard: async () => { throw new Error('denied'); } };
 formaCommands(failing).find((c) => c.id === 'save-clipboard-formats')!.run();
 await Promise.resolve(); await Promise.resolve();

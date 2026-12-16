@@ -26,6 +26,15 @@ assert.equal(h.canRedo, false);
 assert.equal(h.undo(), 3);
 assert.equal(h.undo(), 1);
 
+// how many steps there are to take back or do again
+const counted = new History<number>();
+counted.record(1); counted.record(2);
+assert.equal(counted.undoCount, 2);
+assert.equal(counted.redoCount, 0);
+counted.undo();
+assert.equal(counted.undoCount, 1);
+assert.equal(counted.redoCount, 1);
+
 // empty steps are skipped
 const e = new History<string>({ isEmpty: (s) => s === '' });
 assert.equal(e.record(''), false);
@@ -41,6 +50,13 @@ while ((s = c.undo()) !== null) { n++; last = s; }
 assert.equal(n, MAX_STEPS);
 assert.equal(last, 5);
 assert.equal(new History<number>({ limit: 2 }).record(1), true);
+
+// the lists as they are now, for a module that keeps its steps small
+{
+  const d = new History<number>();
+  d.record(1); d.record(2); d.record(3); d.undo();
+  assert.deepEqual(d.stacks, { undo: [1, 2], redo: [3] });
+}
 
 // clear
 c.clear();

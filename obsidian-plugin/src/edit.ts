@@ -4,9 +4,10 @@
 // app (lib/editor/commands.dart, editor_state.dart). Each edit returns the
 // id the view should select (and, for adds, start editing).
 
+import { Deflate, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
-import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
+import { RawSheet, RawTopic, TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 
 /** Random 32-hex id, the same shape Xmind uses. */
 export function newId(): string {
@@ -90,7 +91,10 @@ export function addSibling(root: RawTopic, id: string, before = false): string |
  * previous one, else the parent (same as Flutter).
  */
 export function deleteTopic(root: RawTopic, id: string): string | null {
-  const at = parentOf(root, id);
+  return deleteAt(root, parentOf(root, id));
+}
+
+function deleteAt(root: RawTopic, at: ParentInfo | null): string | null {
   if (!at) return null;
   pinBranchColours(root, at.parent, at.list);
   const list = siblingsOf(at);
@@ -102,8 +106,8 @@ export function deleteTopic(root: RawTopic, id: string): string | null {
 }
 
 /** Fold / unfold (/ and Ctrl+/). Topics without children cannot fold. */
-export function toggleFold(root: RawTopic, id: string): string | null {
-  const t = findTopic(root, id);
+export function toggleFold(root: RawTopic, id: string, found?: RawTopic): string | null {
+  const t = found ?? findTopic(root, id);
   if (!t || attached(t).length === 0) return null;
   if (t.branch === 'folded') delete t.branch;
   else t.branch = 'folded';
@@ -113,6 +117,20 @@ export function toggleFold(root: RawTopic, id: string): string | null {
 /** True if [id] is [t] or anywhere below it. */
 export function contains(t: RawTopic, id: string): boolean {
   return findTopic(t, id) !== null;
+}
+
+/**
+ * Where [id] hangs now, from [index] (made before the first change of a many-Node operation) instead of a search of the
+ * map. [gone] holds the ids taken out of the map by this operation: a Node under one of them is no longer in the map
+ * (as parentOf would say), though the index still has it. The position in the list is looked up in the list itself, as
+ * earlier changes have moved it.
+ */
+function placeIn(index: TopicIndex, id: string, gone?: ReadonlySet<string>): ParentInfo | null {
+  const where = index.parents.get(id), t = index.topics.get(id);
+  if (!where || !t) return null;
+  if (gone && gone.size > 0) for (let p: RawTopic | undefined = where.parent; p; p = index.parents.get(p.id)?.parent) if (gone.has(p.id)) return null;
+  const at = (where.parent.children?.[where.list] as RawTopic[] | undefined)?.indexOf(t) ?? -1;
+  return at < 0 ? null : { parent: where.parent, index: at, list: where.list };
 }
 
 /**
@@ -143,16 +161,20 @@ export function moveTopic(root: RawTopic, id: string, parentId: string, slot: nu
  */
 export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot: number, side?: 1 | -1): string | null {
   if (ids.length === 0) return null;
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+  // A Node holds the target when it is the target or above it: the target's chain of parents, found once.
+  const above = new Set<string>();
+  if (index) for (let p: string | undefined = parentId; p !== undefined; p = index.parents.get(p)?.parent.id) above.add(p);
   for (const id of ids) {
-    const t = findTopic(root, id);
-    if (!t || id === root.id || contains(t, parentId)) return null;
+    const t = index ? index.topics.get(id) : findTopic(root, id);
+    if (!t || id === root.id || (index ? above.has(id) : contains(t, parentId))) return null;
   }
   // Take them all out first, so [slot] counts only the other children; then
   // put them in one after another.
   const dest = findTopic(root, parentId);
   if (dest) pinBranchColours(root, dest);
   const moving = ids.map((id) => {
-    const at = parentOf(root, id)!;
+    const at = (index ? placeIn(index, id) : parentOf(root, id))!;
     pinBranchColours(root, at.parent, at.list);
     const t = siblingsOf(at).splice(at.index, 1)[0];
     delete t.position; // only floating topics have one
@@ -173,14 +195,22 @@ export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot
  */
 export function floatTopics(root: RawTopic, ids: string[], positions: { x: number; y: number }[]): string | null {
   if (ids.length === 0 || ids.includes(root.id)) return null;
-  ids.forEach((id, i) => floatTopic(root, id, positions[i]));
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+  ids.forEach((id, i) => floatTopic(root, id, positions[i], index));
   return ids[ids.length - 1];
 }
 
 /** Delete with several selected: each top-level one goes; then select as deleteTopic does for the last. */
 export function deleteTopics(root: RawTopic, ids: string[]): string | null {
   let next: string | null = null;
-  for (const id of ids) next = deleteTopic(root, id) ?? next;
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+  const gone = new Set<string>();
+  for (const id of ids) {
+    const at = index ? placeIn(index, id, gone) : parentOf(root, id);
+    const r = deleteAt(root, at);
+    if (at) gone.add(id);
+    next = r ?? next;
+  }
   return next && findTopic(root, next) ? next : next === null ? null : root.id;
 }
 
@@ -188,9 +218,9 @@ export function deleteTopics(root: RawTopic, ids: string[]): string | null {
  * Drag onto empty space: [id] becomes (or stays) a floating topic centred at
  * [pos] (sheet coordinates: the root's centre is 0,0). Returns [id].
  */
-export function floatTopic(root: RawTopic, id: string, pos: { x: number; y: number }): string | null {
-  const at = parentOf(root, id);
-  const t = findTopic(root, id);
+export function floatTopic(root: RawTopic, id: string, pos: { x: number; y: number }, index?: TopicIndex): string | null {
+  const at = index ? placeIn(index, id) : parentOf(root, id);
+  const t = index ? index.topics.get(id) : findTopic(root, id);
   if (!at || !t) return null;
   pinBranchColours(root, at.parent, at.list);
   pinBranchColours(root, root, 'detached');
@@ -201,6 +231,7 @@ export function floatTopic(root: RawTopic, id: string, pos: { x: number; y: numb
   // A floating topic keeps its place in the list; others go last.
   list.splice(at.list === 'detached' && at.parent === root ? at.index : list.length, 0, t);
   root.children.detached = list;
+  index?.parents.set(id, { parent: root, list: 'detached' }); // it hangs from the central Node now
   return id;
 }
 
@@ -280,15 +311,53 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
  * never miss a field. The lists of steps (limit, redo cleared on a new edit)
  * are Forma Core's (src/core/history.ts); undo and redo swap a step with
  * what is on screen.
+ *
+ * Every step is a whole map, so a hundred steps of a big map take tens of MB (docs/design/speed-review.md, Q3). The newest
+ * few steps of each list stay plain text; when the app is idle the older ones are packed (deflate) a step at a time, and a
+ * step is unpacked when it is undone or redone. Nothing else changes: the same steps, in the same order, the same text.
  */
-interface Snapshot { json: string; selected: string | null }
+interface Snapshot { json: string | null; packed: Uint8Array | null; selected: string | null }
+
+export interface HistoryPacking {
+  /** Runs [f] when the app has a moment to spare. Left out: nothing is packed (this file has no timers: FS14). */
+  idle?: PackIdle;
+  /** Steps nearest to now (in each of the undo and redo lists) that stay plain text. Default 5. */
+  keep?: number;
+  /** One idle call packs for about this many ms (at least one chunk of a step), then asks for the next; the browser's own time limit counts too. Default 8. */
+  budgetMs?: number;
+}
+
+/** What the browser tells an idle call: how much time it may take. */
+export interface IdleDeadline { didTimeout: boolean; timeRemaining(): number }
+
+/** Runs a function when the app has a moment to spare (the shell gives one: src/ui/idle.ts). */
+export type PackIdle = (f: (deadline?: IdleDeadline) => void) => void;
+
+/** A step is packed this many bytes of its text at a time (about a millisecond each), so one big step never holds the page for long. */
+const CHUNK = 64 * 1024;
+
+/** A step being packed, a chunk at a time. */
+interface Job { step: Snapshot; json: string; bytes: Uint8Array; pos: number; parts: Uint8Array[]; z: Deflate }
 
 export class History {
   static readonly LIMIT = MAX_STEPS;
+  static readonly KEEP = 5;
   private steps = new CoreHistory<Snapshot>({ limit: History.LIMIT });
+  private readonly idle: PackIdle | undefined;
+  private readonly keep: number;
+  private readonly budgetMs: number;
+  private asked = false;
+  private job: Job | null = null;
+
+  constructor(options: HistoryPacking = {}) {
+    this.idle = options.idle;
+    this.keep = options.keep ?? History.KEEP;
+    this.budgetMs = options.budgetMs ?? 8;
+  }
 
   record(sheets: RawSheet[], selected: string | null): void {
-    this.steps.record({ json: JSON.stringify(sheets), selected });
+    this.steps.record({ json: JSON.stringify(sheets), packed: null, selected });
+    this.ask();
   }
 
   get canUndo(): boolean {
@@ -297,6 +366,23 @@ export class History {
 
   get canRedo(): boolean {
     return this.steps.canRedo;
+  }
+
+  /** How many steps can be taken back now (the speed report). */
+  get undoCount(): number {
+    return this.steps.undoCount;
+  }
+
+  /** How the steps are kept now: packed ones, plain ones, and the room they take (bytes; plain text counted at two bytes a character, as the page keeps it). */
+  size(): { packed: number; plain: number; bytes: number } {
+    const out = { packed: 0, plain: 0, bytes: 0 };
+    const { undo, redo } = this.steps.stacks;
+    for (const list of [undo, redo]) {
+      for (const s of list) {
+        if (s.packed) { out.packed++; out.bytes += s.packed.length; } else { out.plain++; out.bytes += s.json!.length * 2; }
+      }
+    }
+    return out;
   }
 
   /** Returns the sheets and selection to go back to, or null. */
@@ -310,14 +396,74 @@ export class History {
 
   clear(): void {
     this.steps.clear();
+    this.job = null;
   }
 
   /** The step now holds what was on screen; what it held is returned. */
   private swap(step: Snapshot | null, current: RawSheet[], selected: string | null): { sheets: RawSheet[]; selected: string | null } | null {
     if (!step) return null;
-    const out = { sheets: JSON.parse(step.json) as RawSheet[], selected: step.selected };
+    const text = step.packed ? strFromU8(inflateSync(step.packed)) : step.json!;
+    const out = { sheets: JSON.parse(text) as RawSheet[], selected: step.selected };
     step.json = JSON.stringify(current);
+    step.packed = null;
     step.selected = selected;
+    this.ask();
     return out;
+  }
+
+  /** The next plain step older than the newest [keep] of a list, or null. */
+  private nextToPack(): Snapshot | null {
+    const { undo, redo } = this.steps.stacks;
+    for (const list of [undo, redo]) {
+      for (let i = 0; i < list.length - this.keep; i++) if (!list[i].packed) return list[i];
+    }
+    return null;
+  }
+
+  private ask(): void {
+    if (!this.idle || this.asked || !(this.job || this.nextToPack())) return;
+    this.asked = true;
+    this.idle((deadline) => {
+      this.asked = false;
+      const start = performance.now();
+      // The browser says how long the page may be kept (when it is still idle); when it only calls because it waited too long, the budget alone.
+      const room = deadline && !deadline.didTimeout ? Math.min(this.budgetMs, deadline.timeRemaining()) : this.budgetMs;
+      do {
+        if (!this.work()) return;
+      } while (performance.now() - start < room);
+      this.ask();
+    });
+  }
+
+  private holds(step: Snapshot): boolean {
+    const { undo, redo } = this.steps.stacks;
+    return undo.includes(step) || redo.includes(step);
+  }
+
+  /** Packs one chunk of the next step to pack; false when there is nothing left to pack. */
+  private work(): boolean {
+    let j = this.job;
+    // A step undone or redone while it was being packed holds other text now: start again with the next.
+    if (j && (j.step.json !== j.json || !this.holds(j.step))) j = this.job = null; // (or it fell off the end of the list)
+    if (!j) {
+      const step = this.nextToPack();
+      if (!step) return false;
+      const parts: Uint8Array[] = [];
+      const z = new Deflate({ level: 1 }, (chunk) => { parts.push(chunk); });
+      j = this.job = { step, json: step.json!, bytes: strToU8(step.json!), pos: 0, parts, z };
+    }
+    const end = Math.min(j.bytes.length, j.pos + CHUNK);
+    j.z.push(j.bytes.subarray(j.pos, end), end >= j.bytes.length);
+    j.pos = end;
+    if (end >= j.bytes.length) {
+      const total = j.parts.reduce((n, p) => n + p.length, 0);
+      const packed = new Uint8Array(total);
+      let at = 0;
+      for (const p of j.parts) { packed.set(p, at); at += p.length; }
+      j.step.packed = packed;
+      j.step.json = null;
+      this.job = null;
+    }
+    return true;
   }
 }

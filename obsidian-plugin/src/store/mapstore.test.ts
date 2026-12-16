@@ -245,6 +245,29 @@ async function run(): Promise<void> {
     assert.equal(title(files.data.get('Life.forma'), 'a'), 'kept');
     stores.release(s, A.host);
   }
+  // Q7: the store counts every change of the document, so what is made from it (the search entries) is kept until the count moves.
+  {
+    const files = new MemFiles();
+    files.data.set('Life.forma', mapBytes());
+    const stores = new MapStores(files, (_p, m) => { throw new Error(m); });
+    const s = await stores.open('Life.forma');
+    const A = view();
+    A.host.attach(s);
+    const seen = [s.revision];
+    A.host.setTitle('a', 'one');
+    seen.push(s.revision);
+    A.host.undo();
+    seen.push(s.revision);
+    A.host.redo();
+    seen.push(s.revision);
+    s.edit((doc) => { findTopic(doc.sheets[0].rootTopic, 'b')!.title = 'outside'; return true; });
+    seen.push(s.revision);
+    assert.equal(new Set(seen).size, seen.length, `Q7: an edit, undo, redo and an outside edit each move the count (${seen})`);
+    const still = s.revision;
+    A.host.selected = 'b';
+    assert.equal(s.revision, still, 'Q7: selecting changes nothing');
+    stores.release(s, A.host);
+  }
   console.log('ok - one document per map file (FS1-FS4)');
 }
 

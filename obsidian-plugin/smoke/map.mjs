@@ -2327,23 +2327,45 @@ await part('notes: speed', async () => {
   await page.close();
 });
 
+// V4b: the map breaks a title into lines by adding up the widths of its words; the lines must be the ones the exact way (the line
+// so far measured at every word) gives, on the page's real fonts. Not timed. `drift` is how far the words' widths added up are from
+// the line measured whole, the most seen (src/wrap.ts counts a line close to the edge as unknown and measures it whole).
+await part('wrap: each word measured once breaks like measuring the line', async () => {
+  const { page, m } = await open(false);
+  const r = await m(() => map.wrapCompare());
+  console.log(`wrap compare: ${r.checked} wraps, ${r.differing} differ, words added up differ from the line by at most ${r.drift.toFixed(2)} px`);
+  ok(r.checked > 10000, `${r.checked} wraps compared`);
+  same([r.differing, r.examples], [0, []], 'every wrap breaks where the exact way breaks it');
+  ok(r.drift < 2, `the words added up are within ${r.drift.toFixed(2)} px of the line measured whole (src/wrap.ts takes 2 px and 2 % as close to the edge)`);
+  await page.close();
+});
+
 // Big maps: how fast one with 2,000 Nodes and one with a 1,000-row branch open, redraw after one edit and pan (research: docs/research/language-and-gpui.md on main).
 // Red lines are about 4-5x the numbers on a CI core (desktop; the phone runs the same page with the CPU 4x slower), so only a real slowdown trips them.
 // Opened, a big map fits the view: it is all on screen, so all of it is drawn (`redraw`, as before V3b). At 100 % only what is near the screen
 // is drawn (docs/design/draw-visible.md): `near` is that redraw (V3b: desktop about 20 ms, phone about 70 for 2,000 Nodes; the target was
 // faster than a 500-Node map before, 36 / 131 ms), and fewer than 300 groups are on the page whatever the size of the map.
 const BIG = {
-  desktop: { open: 700, redraw: 700, near: 100, move: 8 },
-  phone: { open: 3000, redraw: 3000, near: 400, move: 40 },
+  desktop: { open: 700, redraw: 700, near: 100, move: 8, reads: 12000 },
+  phone: { open: 3000, redraw: 3000, near: 400, move: 40, reads: 12000 },
+};
+// The mixed map (docs/design/speed-review.md, Q0) is like a real one: Chinese and English titles, a note on every tenth Node, 50 note boxes. `edit` is one whole change,
+// as a person makes it (redraw and the compression of the save included), not only the redraw. The red lines are about 5x what a core here measured (desktop open 330, redraw 216, near 41, edit 53 ms; phone 1,600 / 1,040 / 200 / 245).
+const MIXED = {
+  desktop: { open: 1600, redraw: 1100, near: 250, edit: 300, move: 8, reads: 6000 },
+  phone: { open: 8000, redraw: 5000, near: 1000, edit: 1200, move: 40, reads: 6000 },
 };
 const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const { page, m } = await open(mobile);
   const cdp = await page.context().newCDPSession(page);
-  const n = await m(([s, t]) => map.seedBig(s, t), [shape, titles]);
-  const lim = BIG[mobile ? 'phone' : 'desktop'];
+  const n = shape === 'mixed' ? await m(() => map.seedMixed()) : await m(([s, t]) => map.seedBig(s, t), [shape, titles]);
+  const lim = (shape === 'mixed' ? MIXED : BIG)[mobile ? 'phone' : 'desktop'];
   const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, ${what} (${n} Nodes)`;
   if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  const openMs = await m(() => map.timeOpen());
+  await m(() => map.startCounting());
+  let openMs;
+  let openReads;
+  try { openMs = await m(() => map.timeOpen()); } finally { openReads = await m(() => map.stopCounting()); }
   // One edit, its redraws timed (the longest).
   const edit = async (k) => {
     await m(() => map.startTiming());
@@ -2362,24 +2384,193 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const near = nears[1];
   const widthReads = reads;
   const count = await m(() => map.drawnCount());
+  // One whole change at 100 %: the middle of three (mixed map only; the others time the redraw).
+  let editMs = 0;
+  if (shape === 'mixed') {
+    const edits = [];
+    for (const k of [4, 5, 6]) { edits.push(await m(([x]) => map.timeEdit('root', `whole${x}`), [k])); await m(() => map.frames()); }
+    editMs = edits.sort((a, b) => a - b)[1];
+  }
   await m(() => map.startTiming());
   await m(() => map.look(0, 0, 1));
   for (let i = 0; i < 20; i++) await m(([k]) => map.look(k * 30, k * 20, 1), [i]);
   const pan = await m(() => map.stopTiming());
   const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
   const move = avg(pan.move);
-  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms, redraw after one edit ${redraw.toFixed(0)} ms (whole map on screen), ${near.toFixed(0)} ms at 100 % (${count.drawn} of ${count.boxes} drawn, ${widthReads} text widths read), pan step ${move.toFixed(2)} ms`);
+  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms, ${openReads} text widths read to open, redraw after one edit ${redraw.toFixed(0)} ms (whole map on screen), ${near.toFixed(0)} ms at 100 % (${count.drawn} of ${count.boxes} drawn, ${widthReads} text widths read), pan step ${move.toFixed(2)} ms`);
   ok(openMs < lim.open, `${who}: opening takes ${Math.round(openMs)} ms (limit ${lim.open})`);
+  // Not timed (V4b): opening measures each word once; before, the 2,000 Chinese titles read 58,606 widths and the mixed map 21,719.
+  ok(openReads < lim.reads, `${who}: opening reads ${openReads} text widths (limit ${lim.reads}: each word of a title or note is measured once, V4b)`);
   ok(redraw > 0 && redraw < lim.redraw, `${who}: a redraw after one edit, the whole map on screen, takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
   ok(near > 0 && near < lim.near, `${who}: a redraw after one edit at 100 % takes ${near.toFixed(0)} ms (limit ${lim.near})`);
   // Not timed, so no machine is too slow for it: only what is near the screen has an element.
   ok(count.drawn < 300, `${who}: at 100 % ${count.drawn} of ${count.boxes} boxes have an element (fewer than 300)`);
   ok(widthReads < 20, `${who}: a redraw after one edit reads ${widthReads} text widths (limit 20: only the Node that changed is measured again, V4a)`);
   ok(pan.move.length > 0 && move < lim.move, `${who}: a pan step takes ${move.toFixed(2)} ms (limit ${lim.move})`);
+  if (shape === 'mixed') {
+    console.log(`  whole change at 100 %: ${editMs.toFixed(0)} ms`);
+    ok(editMs > 0 && editMs < lim.edit, `${who}: one whole change takes ${editMs.toFixed(0)} ms (limit ${lim.edit})`);
+    // The speed report command: sizes, and the steps just timed (docs/design/speed-review.md, Q0).
+    await m(() => map.saveNow()); // the save of the last change has run (and been timed)
+    const report = await m(() => map.speedReport());
+    const [, nodes, boxes] = (report.match(/^(\d+) Nodes, (\d+) note boxes/m) ?? []).map(Number);
+    ok(nodes >= n && nodes <= n + 20, `${who}: the speed report counts ${nodes} Nodes (the map had ${n}, a few leaves were added since)`);
+    ok(boxes >= 50, `${who}: the speed report counts ${boxes} note boxes (at least the 50 seeded)`);
+    for (const kind of ['open read', 'open parse', 'open total', 'draw', 'edit', 'compress', 'write']) ok(new RegExp(`^${kind} \\| \\d+ \\|`, 'm').test(report), `${who}: the speed report has timings for "${kind}"`);
+    console.log(report.split('\n').slice(0, 20).join('\n'));
+  }
   await page.close();
 };
 await part('big map: speed (2,000 Nodes, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes'));
 await part('big map: speed (2,000 Nodes, phone)', () => bigChecks(true, 'wide', '2,000 Nodes'));
+await part('big map: speed (mixed map, desktop)', () => bigChecks(false, 'mixed', 'mixed map'));
+await part('big map: speed (mixed map, phone)', () => bigChecks(true, 'mixed', 'mixed map'));
+// The search box on the mixed map (docs/design/speed-review.md, Q7): opening it (first, and again with the map unchanged), then each letter of a word typed.
+// The second opening reuses what the first made; an edit in between makes it again (src/search/cache.test.ts checks that). The times are only printed.
+const searchSpeed = async (mobile) => {
+  const { page, m } = await open(mobile);
+  const cdp = await page.context().newCDPSession(page);
+  const n = await m(() => map.seedMixed());
+  const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, mixed map (${n} Nodes)`;
+  await m(() => map.lookAt('Central', 1));
+  await m(() => map.focus());
+  if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await m(() => { window.__q7 = { t0: 0, t1: 0 }; document.addEventListener('keydown', () => { window.__q7.t0 = performance.now(); }, true); });
+  const open1 = async () => {
+    await m(() => { document.querySelector('.forma-picker-input')?.remove(); window.__q7.t1 = 0; });
+    await page.keyboard.press('Control+f');
+    await page.waitForSelector('.forma-picker-input');
+    return m(() => window.__q7.t1 - window.__q7.t0);
+  };
+  // The box has focus at the end of opening: that is when the time is taken.
+  await m(() => { document.addEventListener('focusin', (e) => { if (e.target.classList?.contains('forma-picker-input')) window.__q7.t1 = performance.now(); }, true); });
+  const first = await open1();
+  const typing = async () => m(() => {
+    const input = document.querySelector('.forma-picker-input');
+    const list = document.querySelector('.forma-picker-list');
+    const times = [];
+    for (const word of ['plan review', '计划会议']) {
+      for (let i = 1; i <= word.length; i++) {
+        const s = performance.now();
+        input.value = word.slice(0, i);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        void list.offsetHeight; // what the next frame would lay out
+        times.push(performance.now() - s);
+      }
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return times;
+  });
+  const keys = await typing();
+  await page.keyboard.press('Escape');
+  const again = await open1();
+  const keys2 = await typing();
+  await page.keyboard.press('Escape');
+  await m(() => map.addLeaf('root', 'edited'));
+  const afterEdit = await open1();
+  await page.keyboard.press('Escape');
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  console.log(`search box speed, ${who}: first open ${first.toFixed(0)} ms, open again ${again.toFixed(0)} ms, open after an edit ${afterEdit.toFixed(0)} ms, a letter typed avg ${avg(keys).toFixed(1)} ms / max ${Math.max(...keys).toFixed(1)} ms (${keys.length} letters), second round avg ${avg(keys2).toFixed(1)} ms`);
+  ok(first > 0 && again >= 0, `${who}: the box opened and focused (${first.toFixed(1)} ms)`); // times are printed, not judged: reuse is checked by cache.test.ts
+};
+await part('big map: speed (search box, desktop)', () => searchSpeed(false));
+await part('big map: speed (search box, phone)', () => searchSpeed(true));
+// Open boards and Sprint boxes (docs/design/speed-review.md, Q4): 5 boards of a hundred cards and the 2 Sprint boxes on the mixed map. A redraw that changes
+// nothing inside them (an edit elsewhere, a click on a Node outside them) used to build and measure them all again.
+const BOARDS = {
+  desktop: { redraw: 150, pick: 120 },
+  phone: { redraw: 600, pick: 450 },
+};
+const boardsChecks = async (mobile) => {
+  const { page, m } = await open(mobile);
+  const cdp = await page.context().newCDPSession(page);
+  const n = await m(() => map.seedMixed());
+  const nb = +(process.env.NB ?? 5), withSprints = !mobile && !process.env.NOSPRINT;
+  const cards = await m(([k]) => map.seedBoards(k), [nb]);
+  if (withSprints) await m(() => map.seedSprints(60));
+  const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, mixed map with 5 boards (${cards} cards)${mobile ? '' : ' and 2 Sprint boxes'}`;
+  if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await m(() => map.timeOpen());
+  await m(() => map.lookAt('Central', 1));
+  if (process.env.DBG) console.log(await page.evaluate(() => `boards ${document.querySelectorAll('[data-local-board]').length}, sprint boxes ${document.querySelectorAll('.fsb').length}, fsb cards ${document.querySelectorAll('.fsb [data-scard]').length}`));
+  const times = [];
+  for (let i = 0; i < 6; i++) {
+    await m(() => map.startTiming());
+    await m(([x]) => map.addLeaf('root', `edited${x}`), [i]);
+    await m(() => map.frames());
+    times.push(Math.max(0, ...(await m(() => map.stopTiming())).render));
+  }
+  const redraw = times.slice(1).sort((a, b) => a - b)[2];
+  // A click on a Node outside the boards: nothing in them changes.
+  const picks = [];
+  for (let i = 0; i < 6; i++) {
+    await m(() => map.startTiming());
+    await m(([x]) => map.selectIds([x]), [`b${i}s0l0`]);
+    picks.push(Math.max(0, ...(await m(() => map.stopTiming())).render));
+  }
+  const pick = picks.slice(1).sort((a, b) => a - b)[2];
+  const lim = BOARDS[mobile ? 'phone' : 'desktop'];
+  console.log(`boards speed, ${who} (${n} Nodes): redraw after one edit ${redraw.toFixed(0)} ms (${times.map((t) => t.toFixed(0)).join(', ')}), after a click on a Node ${pick.toFixed(0)} ms (${picks.map((t) => t.toFixed(0)).join(', ')})`);
+  ok(redraw > 0 && redraw < lim.redraw, `${who}: a redraw after one edit takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
+  ok(pick > 0 && pick < lim.pick, `${who}: a redraw after a click on a Node takes ${pick.toFixed(0)} ms (limit ${lim.pick})`);
+  await page.close();
+};
+// What a layout builds for a board or a Sprint box is used again while nothing it is drawn from has changed (Q4): the same page element
+// stays through a redraw that does not touch it, and is built again (not reused) the moment its cards, its Display choices or the file change.
+const reuseChecks = async (mobile) => {
+  const { page, m } = await open(mobile);
+  const who = mobile ? 'phone' : 'desktop';
+  await m(() => map.seedMixed());
+  await m(() => map.seedBoards(2));
+  if (!mobile) await m(() => map.seedSprints(20));
+  await m(() => map.timeOpen());
+  // Marks the elements as drawn now; a mark that is still there after a redraw says the element was used again.
+  const mark = () => page.evaluate(() => document.querySelectorAll('[data-local-board], .fsb').forEach((el) => { el.__kept = true; }));
+  const kept = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-local-board], .fsb')].map((el) => [el.dataset.localBoard ?? 'sprint' + el.dataset.sprint, !!el.__kept])));
+  const sprints = mobile ? [] : await m(() => map.sprintIds());
+  const sprintKey = (i) => 'sprint' + sprints[i];
+  await mark();
+  const before = await kept();
+  ok(Object.keys(before).length === (mobile ? 2 : 4), `${who}: the boards${mobile ? '' : ' and the two Sprint boxes'} are on the page (${Object.keys(before).length})`);
+  // A click on a Node outside them redraws: nothing inside the boards or the Sprint boxes changed, so all are used again.
+  await m(() => map.selectIds(['b0s0l0']));
+  let now = await kept();
+  ok(Object.values(now).every(Boolean), `${who}: a click on a Node outside them draws the boards${mobile ? '' : ' and Sprint boxes'} again from what they had (${JSON.stringify(now)})`);
+  // A card selected inside a board shows it, and only that card; an unselect shows that too.
+  await m(() => map.selectIds(['board0l0c1']));
+  now = await kept();
+  ok(Object.values(now).every(Boolean), `${who}: selecting a card inside a board reuses the boards`);
+  const selected = () => page.evaluate(() => [...document.querySelectorAll('[data-local-board] [data-selected="true"]')].map((el) => el.dataset.task ?? el.dataset.sub));
+  same(await selected(), ['board0l0c1'], `${who}: the card that is selected shows it`);
+  await m(() => map.selectIds(['board1l1c2']));
+  same(await selected(), ['board1l1c2'], `${who}: another card takes the selection`);
+  await m(() => map.select([]));
+  same(await selected(), [], `${who}: nothing is selected any more`);
+  // A card added to board 0: that board is built again, and the other is not. (A Sprint box is drawn from the whole file, so it is built again too.)
+  await m(() => map.graft('board0lane0', { id: 'fresh', title: 'Fresh card' }));
+  now = await kept();
+  ok(now.board0 === false && now.board1 === true, `${who}: a card added to board 0 builds it again and leaves board 1 (${JSON.stringify({ board0: now.board0, board1: now.board1 })})`);
+  same(await page.locator('[data-local-board="board0"] [data-task="fresh"]').count(), 1, `${who}: the new card is in board 0`);
+  same(await page.locator('[data-local-board="board1"] [data-task="fresh"]').count(), 0, `${who}: and not in board 1`);
+  if (!mobile) {
+    // Marks again: a change to a Node on the map that no card is made from builds a Sprint box again (it lists cards from the whole file) and leaves the boards.
+    await mark();
+    await m(() => map.addLeaf('root', 'elsewhere'));
+    now = await kept();
+    ok(now.board0 && now.board1, `${who}: an edit elsewhere on the map leaves both boards`);
+    ok(sprints.every((_, i) => now[sprintKey(i)] === false), `${who}: and builds the Sprint boxes again, which list cards from the whole map`);
+    await mark();
+    await m(() => map.selectIds(['b0s0l1']));
+    now = await kept();
+    ok(Object.values(now).every(Boolean), `${who}: a click on a Node reuses the Sprint boxes again`);
+  }
+  await page.close();
+};
+await part('boards and Sprint boxes are used again (desktop)', () => reuseChecks(false));
+await part('boards and Sprint boxes are used again (phone)', () => reuseChecks(true));
+await part('big map: speed (mixed map with boards, desktop)', () => boardsChecks(false));
+await part('big map: speed (mixed map with boards, phone)', () => boardsChecks(true));
 await part('big map: speed (2,000 Chinese titles, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
 await part('big map: speed (2,000 Chinese titles, phone)', () => bigChecks(true, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
 await part('big map: speed (1,000-row branch, desktop)', () => bigChecks(false, 'tall', '1,000-row branch'));

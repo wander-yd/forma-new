@@ -12,6 +12,8 @@ const SVG = 'http://www.w3.org/2000/svg';
 
 /** A note's text: 13 px, wrapped at 300 px or its own width, each line's indent kept. [ctx] measures text. */
 export function noteMeasurer(ctx: CanvasRenderingContext2D): MeasureNote {
+  // Each word measured once, however many notes and lines use it (V4b, src/wrap.ts); the font here is the same for every note.
+  const words = new Map<string, number>();
   return (text, customWidth) => {
     ctx.font = `400 ${NOTE.size}px sans-serif`;
     const widthOf = (x: string): number => ctx.measureText(x).width;
@@ -25,7 +27,7 @@ export function noteMeasurer(ctx: CanvasRenderingContext2D): MeasureNote {
     for (const raw of expandTabs(text).split('\n')) {
       let pad = /^ */.exec(raw)![0];
       while (pad !== '' && widthOf(pad) > maxText * 0.4) pad = pad.slice(1);
-      const body = wrapLines(raw.trimStart(), Math.max(NOTE.size, maxText - widthOf(pad)), widthOf);
+      const body = wrapLines(raw.trimStart(), Math.max(NOTE.size, maxText - widthOf(pad)), widthOf, words);
       lines.push(...body.map((l) => (l === '' ? '' : pad + l)));
     }
     const widths = lines.map(widthOf);

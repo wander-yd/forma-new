@@ -5,9 +5,10 @@
 // icons, menus, and when the app's look changes or the screen comes to the front. src/view.ts is Obsidian's thin shell
 // around it (a FileView); a browser or desktop app gives it another.
 import { LocalBoards } from './mapview/localboards';
+import { speed } from './core/speedlog';
 import { SprintBoxes } from './mapview/sprintboxes';
 import type { CardEditorEffects } from './space/cardeditor';
-import { RawTopic, RawSheet, attached, detachedOf, findTopic } from './xmind';
+import { RawTopic, RawSheet, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
@@ -75,14 +76,15 @@ import { FreeFiles } from './space/objects/files';
 import { NotePictures } from './mapview/notepictures';
 import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './vault/linkfiles';
+import type { FormaIndex } from './note/linkindex';
 import { MapCapture, capture, uncapture } from './capture';
 import { openSearch } from './mapview/searchbox';
+import { EntriesCache } from './search/cache';
 import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
 import { tagsOf, vaultNames } from './tags';
 import { takesTags } from './viewmenu';
 import { hoverChange, hoverKeyOf, targetIds } from './hoverkeys';
-import { entriesIn } from './search/entries';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
 import { isMasterMap } from './sprint/master';
@@ -108,6 +110,8 @@ export interface ScreenKey {
 export interface ScreenShell {
   /** The files, the vault, links, notices, icons, phone or not (core/platform.ts). The dialogs are the screen's own (plain page, ui/dialogs.ts). */
   readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone'> & { out?: FileOut };
+  /** The app's one index of the vault's Forma files (links, who links here, search), the same for every screen, so a file is read once for all of them. Left out: this screen makes its own. */
+  readonly index?: FormaIndex;
   /** The file shown now, or null. The same object while one file is shown (a load compares it). */
   file(): ShownFile | null;
   /** Shows menu [items] at a point of the page, or where mouse event [at] happened; [hidden] runs when it closes. */
@@ -250,7 +254,7 @@ export class MapScreen {
   });
 
   /** What this file needs of the vault for links: the other Forma files, the search of the Ctrl+K box (vault/linkfiles.ts). */
-  private readonly linkFiles = new LinkFiles(this.vaultPlatform, () => this.shell.file()?.path ?? '', () => this.host.doc?.sheets[0].rootTopic ?? null, (c) => this.host.clipboard.claimLine(c));
+  private readonly linkFiles = new LinkFiles(this.vaultPlatform, () => this.shell.file()?.path ?? '', () => this.host.doc?.sheets[0].rootTopic ?? null, (c) => this.host.clipboard.claimLine(c), this.shell.index);
   /** Following and drawing links (space/links.ts); it asks this view for the map's size, the moving and the Obsidian glue. */
   private readonly links = new Links({
     files: this.linkFiles,
@@ -764,7 +768,7 @@ export class MapScreen {
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
-    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.measuredBecause('css-change', () => this.render()); }));
+    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.objects.restyle(); this.measuredBecause('css-change', () => this.render()); }));
     // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.pictures, (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); });
@@ -1049,11 +1053,14 @@ export class MapScreen {
     }
   }
 
+  /** What the search box made of this space, kept until the document changes (Q7). */
+  private readonly searchEntries = new EntriesCache();
+
   /** Search (Ctrl+F, the Search command): a box to find a note or Node by its words; choosing one goes there like a link (docs/design/search.md). */
   searchSpace(): void {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
-    const entries = entriesIn(this.host.doc.sheets[0].rootTopic);
+    const entries = this.searchEntries.get(this.host.revision, this.host.doc.sheets[0].rootTopic);
     openSearch(this.contentEl.ownerDocument, entries, () => this.linkFiles.searchEntries(), () => this.linkFiles.vaultTags(), (to) => {
       // A note of another Forma file opens that file at the note, as a link to it does.
       if (to.file !== undefined) this.links.open(wikiHref(`${to.file}#^${to.id}`));
@@ -1489,15 +1496,17 @@ export class MapScreen {
   private toggleFoldSelected(): void {
     const ids = this.host.selectedIds;
     // A box drawn as an object, or a Node drawn inside one (a board's card: shown by its board), does not fold.
-    if (ids.length === 0 || this.boxes.some(b => b.panel && ids.includes(b.id)) || ids.some(id => this.objects.owners([id])[0] !== id)) return;
+    const chosen = new Set(ids);
+    if (ids.length === 0 || this.boxes.some(b => b.panel && chosen.has(b.id)) || ids.some(id => this.objects.owners([id])[0] !== id)) return;
     const id = this.host.selected!;
     // Several selected: all fold if the active one would fold, else all unfold.
     this.host.change(() => {
       const root = this.host.doc!.sheets[0].rootTopic;
       const folding = findTopic(root, id)?.branch !== 'folded';
+      const index = ids.length > MANY_IDS ? indexTopics(root) : undefined; // one walk, not one per selected Node
       for (const x of ids) {
-        const t = findTopic(root, x);
-        if (t && (t.branch === 'folded') !== folding) toggleFold(root, x);
+        const t = index ? index.topics.get(x) : findTopic(root, x);
+        if (t && (t.branch === 'folded') !== folding) toggleFold(root, x, t);
       }
       return id;
     });
@@ -1505,6 +1514,15 @@ export class MapScreen {
 
   /** Shows [file] (the shell's file() from now on): its store is opened, or shared with another screen of it. */
   async load(file: ShownFile): Promise<void> {
+    const started = performance.now();
+    try {
+      await this.loadFile(file);
+    } finally {
+      speed.add('open total', performance.now() - started);
+    }
+  }
+
+  private async loadFile(file: ShownFile): Promise<void> {
     this.keepView();
     this.seenPath = null;
     this.allPan = null;
@@ -1577,6 +1595,30 @@ export class MapScreen {
       'last measurements: time | why | note | size',
       ...this.notes.log.slice(-80).map((l) => `${time(l.t)} | ${l.reason} | ${l.note} | ${l.w}x${l.h}${l.other ? ` (${l.otherIs} ${l.other.w}x${l.other.h})` : ''}`),
     ].join('\n');
+  }
+
+  /**
+   * Debug (command "Debug: copy speed report"): how big the map is, and how long the last open, edits and saves took on
+   * this device (src/core/speedlog.ts). Plain text, to paste into a chat.
+   */
+  speedReport(): string {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const win = this.contentEl.ownerDocument.defaultView ?? window;
+    const count = (t: RawTopic): number => 1 + [...attached(t), ...detachedOf(t)].reduce((n, k) => n + count(k), 0);
+    const notes = this.boxes.filter((b) => b.noteLines).length;
+    const bytes = this.store?.fileBytes ?? null;
+    const heap = (performance as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
+    const u = this.store?.history.size();
+    const undoSize = u ? ` (${u.packed} packed, ${u.plain} plain, ${(u.bytes / 1048576).toFixed(1)} MB)` : '';
+    const nav = win.navigator as Navigator & { deviceMemory?: number };
+    return speed.report([
+      `Forma speed report, ${new Date().toISOString()}`,
+      root
+        ? `${count(root)} Nodes, ${notes} note boxes, ${this.boxes.filter((b) => b.panel).length} boards and Sprint boxes, ${this.boxes.length} boxes drawn, file ${bytes === null ? '?' : `${(bytes / 1024).toFixed(0)} KB`}, undo ${this.store?.history.undoCount ?? 0} steps${undoSize}`
+        : 'No map open.',
+      `zoom ${this.scale.toFixed(3)}, view ${this.viewW}x${this.viewH}, devicePixelRatio ${win.devicePixelRatio}, ${nav.hardwareConcurrency ?? '?'} cores, ${nav.deviceMemory ?? '?'} GB, JS heap ${heap === undefined ? '?' : `${(heap / 1048576).toFixed(0)} MB`}`,
+      nav.userAgent,
+    ]);
   }
 
   /** Debug report: the open note editor's real size against its box (text outside the box shows as "TEXT OUTSIDE THE BOX"). */
@@ -1749,7 +1791,7 @@ export class MapScreen {
   private render(): void {
     if (!this.host.doc) return;
     this.checkFocus();
-    this.drawing.draw();
+    speed.time('draw', () => this.drawing.draw(), this.notes.reason);
     // Back at all branches the view went where they were seen: that was used by this draw.
     if (this.focusId === null) this.allPan = null;
     this.outlineChanged();
