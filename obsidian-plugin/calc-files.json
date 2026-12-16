@@ -89,6 +89,7 @@
     "src/sprint/model.ts",
     "src/sprint/phonelist.ts",
     "src/sprintboxkey.ts",
+    "src/store/devicesizes.ts",
     "src/store/filename.ts",
     "src/store/mapstore.ts",
     "src/store/merge.ts",

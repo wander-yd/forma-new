@@ -13,6 +13,8 @@ import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
 import { rootTitle } from '../src/store/rootname';
 import { syncOriginal } from '../src/store/saves';
 import { DeviceVersions } from '../src/obsidian/versions';
+import { DeviceSizeStore, pageClock } from '../src/obsidian/devicesizes';
+import { DeviceSizes } from '../src/store/devicesizes';
 import { DrawnFrame } from '../src/obsidian/framegate';
 import { installDomHelpers } from '../src/planner/dom';
 import { BrowserFiles, type DirLike } from './files';
@@ -84,6 +86,7 @@ export class WebApp {
   private openSeq = 0;
   private pollTimer = 0;
   private polling = false;
+  private sizes: DeviceSizes | undefined;
   private stopChanges: (() => void) | null = null;
   private readonly front = new Set<() => void>();
   private readonly restyle = new Set<() => void>();
@@ -253,6 +256,7 @@ export class WebApp {
     vault = new WebVault(files);
     this.files = files;
     this.vault = vault;
+    this.sizes = new DeviceSizes(new DeviceSizeStore(`web-${id}`), pageClock);
     this.stores = new MapStores(files, (_path, message) => this.notice(`Forma: ${message}`, 10000), {
       versions: new DeviceVersions(`web-${id}`),
       rootTitle,
@@ -427,6 +431,7 @@ export class WebApp {
     const shell: ScreenShell = {
       index: sharedVaultIndex(vault, files, vault, restAWhile),
       platform: { files, vault, links, notice: (m, ms) => this.notice(m, ms), icon: setIcon, isPhone: phone },
+      sizes: this.sizes,
       file: () => this.shown,
       menu: (items, at, hidden) => { showMenu(this.doc, items, at, hidden); },
       liftBottom: '16px',

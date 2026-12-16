@@ -11,6 +11,7 @@ import type { CardEditorEffects } from './space/cardeditor';
 import { RawTopic, RawSheet, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
+import type { DeviceSizes } from './store/devicesizes';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
 import { plainTitle, wikiHref } from './note/wikilink';
@@ -28,7 +29,7 @@ import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
 import { font } from './space/font';
 import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
-import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
+import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
 import { BranchTabs, tabsOff } from './mapview/branchtabs';
@@ -123,6 +124,8 @@ export interface ScreenShell {
   onRestyle(f: () => void): () => void;
   /** Tells [f] when the screen comes to the front again (its tab is picked). Returns the way to stop. */
   onFront(f: () => void): () => void;
+  /** Box sizes kept on this device, per file (store/devicesizes.ts); notes use them so a first open measures fewer. Left out: every open measures. */
+  readonly sizes?: DeviceSizes;
   /** Where each file was last seen is kept here (this device, not the file). Left out: kept only while the screen lives. */
   readonly memory?: KeyValue;
   /** A phone's note page opened or closed (the web version gives the Back gesture one step per page). Left out: nobody is told. */
@@ -773,6 +776,7 @@ export class MapScreen {
     this.register(() => this.cancelReveal());
     this.register(() => this.keepView());
     this.register(() => this.win.clearTimeout(this.branchTimer));
+    this.notes.onWrong = () => this.drawSoon(); // a kept size was wrong: laid out again with the measured one
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
@@ -857,6 +861,15 @@ export class MapScreen {
         editor: () => this.editing.editor,
         pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
         changed: () => this.updateChrome(),
+        context: () => {
+          const doc = this.host.doc;
+          return doc ? contextItems(doc.sheets[0].rootTopic, this.boxes, this.host.selectedIds, this.focusId, (id) => this.sprintBoxes.has(id), (id) => this.freeFiles.has(id)) : [];
+        },
+        newNote: () => {
+          const size = this.viewSize();
+          if (size) this.editing.newNoteAt({ x: size.w / 2, y: Math.max(120, size.h / 3) });
+        },
+        more: (x, y) => this.showSelectionMenu(x, y),
       });
       this.register(() => this.topBar?.destroy());
     }
@@ -1415,6 +1428,23 @@ export class MapScreen {
     this.showMenu(entries, { x: e.clientX + 2, y: e.clientY + 2 });
   }
 
+  /** The top bar's More: the right-click menu of the selection, its corner at [x], [y]. */
+  private showSelectionMenu(x: number, y: number): void {
+    const doc = this.host.doc;
+    if (!doc) return;
+    // As the right-click does: an object that stays out (a Sprint box) is not cut, copied or moved by a Node's menu.
+    this.host.selectedIds = this.objects.leaveOut(this.host.selectedIds);
+    // The Node the menu is for: the main selection, else the first selected one that is drawn on the map.
+    const id = this.host.selected && this.boxes.some((b) => b.id === this.host.selected) ? this.host.selected : this.host.selectedIds.find((i) => this.boxes.some((b) => b.id === i));
+    const box = id ? this.boxes.find((b) => b.id === id) : undefined;
+    if (!id || !box) return;
+    const root = doc.sheets[0].rootTopic;
+    // A space object's own list (a free picture's), else the map's Node menu.
+    const entries = this.objects.moreMenu(id, false)
+      ?? topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintBoxes.forMenu(), false, null, this.linkedItem(id), null, this.focusId);
+    this.showMenu(entries, { x, y });
+  }
+
   /**
    * The picture inside [box] under the pointer, for Copy picture: one written among the words of a Node's title (where
    * the layout put it), or one drawn in a note box (the page says which). Null on
@@ -1543,6 +1573,8 @@ export class MapScreen {
     try {
       this.objects.reset();
       this.pins.clear();
+      // Notes of this file come with the sizes this device kept of them (read in the background, never waited for).
+      this.notes.useKept(this.shell.sizes?.file(file.path) ?? null, this.shell.platform.isPhone);
       const store = await this.stores.open(file.path);
       // Another file was shown while this one was read: this one is not wanted any more.
       if (this.shell.file() !== file) { this.stores.release(store, this.host); return; }
@@ -1625,8 +1657,17 @@ export class MapScreen {
         ? `${count(root)} Nodes, ${notes} note boxes, ${this.boxes.filter((b) => b.panel).length} boards and Sprint boxes, ${this.boxes.length} boxes drawn, file ${bytes === null ? '?' : `${(bytes / 1024).toFixed(0)} KB`}, undo ${this.store?.history.undoCount ?? 0} steps${undoSize}`
         : 'No map open.',
       `zoom ${this.scale.toFixed(3)}, view ${this.viewW}x${this.viewH}, devicePixelRatio ${win.devicePixelRatio}, ${nav.hardwareConcurrency ?? '?'} cores, ${nav.deviceMemory ?? '?'} GB, JS heap ${heap === undefined ? '?' : `${(heap / 1048576).toFixed(0)} MB`}`,
+      this.keptLine(),
       nav.userAgent,
     ]);
+  }
+
+  /** Speed report: what the sizes kept on this device did (store/devicesizes.ts): used without measuring, measured, found wrong. */
+  private keptLine(): string {
+    const all = this.shell.sizes?.stats();
+    if (!all) return 'Kept note sizes: not used here';
+    const k = this.notes.keptStats;
+    return `Kept note sizes (this device): ${all.used} used, ${all.measured} measured, ${all.wrong} wrong${all.dropped ? ' (a record was dropped)' : ''}; this screen compared ${k.verified}; the device look took ${k.fingerprintMs.toFixed(1)} ms`;
   }
 
   /** Debug report: the open note editor's real size against its box (text outside the box shows as "TEXT OUTSIDE THE BOX"). */

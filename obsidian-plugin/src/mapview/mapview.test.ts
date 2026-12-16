@@ -13,7 +13,7 @@ import { textToNote, turnIntoBoard } from '../note';
 import { Bus } from '../core/bus';
 import type { Command, MenuEntry } from '../viewhost';
 import { copyPictureItem, drawMenu } from '../viewmenu';
-import { blankMenu, cardMenu, moreMenu, topicMenu } from './menus';
+import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './menus';
 
 // ---------------------------------------------------------------- bus
 
@@ -253,6 +253,38 @@ assert.ok(['  All Descendants', '  All Siblings', '  All Same Level Nodes', '  S
   assert.ok(!shape(topicMenu(r, boxes, ['a'], box('a'))).includes('Split by line'), 'not on a branch');
   const plain = { ...box('a'), panel: true, floating: false } as Box;
   assert.ok(!shape(topicMenu(r, boxes, ['a'], plain)).includes('Split by line'), 'nor on a board that came from no note');
+}
+
+// ------------------------------------------ the top bar's buttons while no text is typed (owner choice 5, 2026-12-16)
+
+{
+  const ids = (selected: string[], focused: string | null = null, sprint: (id: string) => boolean = () => false) =>
+    contextItems(root, boxes, selected, focused, sprint).map((i) => i.id);
+  assert.deepEqual(ids([]), ['new-note', 'paste'], 'nothing selected: New note and Paste');
+  assert.deepEqual(ids(['a1']), ['sibling', 'child', 'edit', 'status', 'priority', 'tags', 'more'], 'a leaf Node: add, mark, More (nothing to fold)');
+  assert.deepEqual(ids(['a']), ['sibling', 'child', 'edit', 'status', 'priority', 'tags', 'branch', 'more'], 'a Node with children also has Branch');
+  assert.ok(!ids(['root']).includes('priority'), 'the central Node takes no priority');
+  assert.ok(ids(['root']).includes('branch'), 'but it has Branch (show one branch, fold to a level)');
+  assert.ok(!ids(['note']).includes('priority') && !ids(['note']).includes('branch'), 'a note box: no priority, no branch');
+  assert.deepEqual(ids(['a1', 'a2']), ['status', 'priority', 'tags', 'more'], 'several selected: only what acts on all of them');
+  assert.deepEqual(ids(['a1'], null, (id) => id === 'a1'), [], 'a Sprint box offers nothing (the bar stays the format bar)');
+  assert.ok(!contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'sibling' || i.id === 'child'), 'a free picture or file takes no sibling and no child (Enter and Tab do not)');
+  assert.ok(contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'edit'), 'but it can be opened');
+  // The buttons are commands or the same lists as the right-click menu.
+  const items = contextItems(root, boxes, ['a'], null, () => false);
+  const by = (id: string) => items.find((i) => i.id === id)!;
+  assert.deepEqual(by('edit').cmd, { do: 'edit' });
+  assert.deepEqual(by('sibling').cmd, { do: 'add-sibling' });
+  assert.deepEqual(by('child').cmd, { do: 'add-child' });
+  assert.deepEqual(by('tags').cmd, { do: 'tags' });
+  const listOf = (title: string): MenuEntry[] => (topicMenu(root, boxes, ['a'], box('a')).find((e) => e !== '-' && e.title === title) as { sub: MenuEntry[] }).sub;
+  assert.deepEqual(by('status').entries, listOf('Status'), 'Status is the right-click list');
+  assert.deepEqual(by('priority').entries, listOf('Priority'), 'and so is Priority');
+  assert.deepEqual(shape(by('branch').entries!), ['Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all']);
+  // Looking at one branch: the way back is offered on that Node.
+  assert.ok(shape(contextItems(root, boxes, ['a'], 'a', () => false).find((i) => i.id === 'branch')!.entries!).includes('Show all branches'));
+  assert.ok(ids(['b']).includes('more'), 'a Node drawn on the map has More');
+  assert.ok(!contextItems(root, boxes, ['zz'], null, () => false).some((i) => i.id === 'more'), 'what the map does not draw has no More (its own menu opens on it)');
 }
 
 // --------------------------------------------------- module boundaries

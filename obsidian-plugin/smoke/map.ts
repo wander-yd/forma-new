@@ -26,6 +26,7 @@ import { wrapLines } from '../src/wrap';
 import { font } from '../src/space/font';
 import { idleCall } from '../src/ui/idle';
 import { DrawnFrame } from '../src/obsidian/framegate';
+import { DeviceSizes, type SizeBacking, type SizeRecord } from '../src/store/devicesizes';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
@@ -137,7 +138,11 @@ let snapshotBytes: Uint8Array | null = null;
 const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true, frame: new DrawnFrame(), packIdle: idleCall });
 // main.ts: a file renamed in the vault, by hand or by Forma, moves its open map.
 vault.on('rename', ((f: TFile, old: string) => stores.rename(old, f.path)) as never);
-const view = new XmindView(leaf as never, stores);
+/** The sizes this device keeps (main.ts): in memory here; `stored` is what the device's storage would hold. */
+const stored = new Map<string, SizeRecord>();
+const deviceStore: SizeBacking = { read: async (p) => stored.get(p) ?? null, write: async (r) => { stored.set(r.path, r); }, remove: async (p) => { stored.delete(p); } };
+const deviceSizes = new DeviceSizes(deviceStore, { now: () => Date.now(), later: (f, ms) => { const t = window.setTimeout(f, ms); return () => window.clearTimeout(t); } });
+const view = new XmindView(leaf as never, stores, deviceSizes);
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
 /** The map screen inside the view (src/mapscreen.ts): its insides, for the checks. */
@@ -1209,6 +1214,11 @@ const map = {
     const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);
     return t ? { title: t.title ?? '', position: { ...(t.position as { x: number; y: number }) } } : null;
   },
+  /** The status stored on the Node titled [title] ('backlog', 'wip', 'done'), or null when it has none. */
+  statusOf(title: string): string | null {
+    const find = (t: RawTopic): RawTopic | null => (t.title === title ? t : attached(t).map(find).find((x) => x) ?? null);
+    return (find(root())?.formaTask as { status?: string } | undefined)?.status ?? null;
+  },
   /** A Node's stored title and custom width (the pictures written in a title are resized there). */
   topicOf(id: string): { title: string; customWidth: number | null } | null {
     const t = findTopic(root(), id);
@@ -1363,6 +1373,18 @@ const map = {
     const r = (document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
     return { view: { x: c.left + c.width / 2, y: c.top + c.height / 2 }, box: { x: r.left + r.width / 2, y: r.top + r.height / 2 } };
   },
+  /** Sizes kept on this device (store/devicesizes.ts): the counts so far, and what the screen compared. */
+  keptStats: () => ({ ...deviceSizes.stats(), ...(sc.notes as { keptStats: { verified: number; wrong: number; fingerprintMs: number } }).keptStats }),
+  /** Every box's place and size, as one string (two layouts are the same when it is). */
+  layoutKey: () => JSON.stringify((sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).map((b) => [b.id, b.x, b.y, b.w, b.h])),
+  /** The next reads of the kept sizes of the open file say each size is [by] px wider than it was measured (a stale record). */
+  keptLie(by: number): void {
+    const f = deviceSizes.file('Map.forma');
+    const get = f.get.bind(f);
+    f.get = (fp: string, key: string) => { const s = get(fp, key); return s && { w: s.w + by, h: s.h }; };
+  },
+  /** What the device's storage holds for the open file (how many boxes), or null. */
+  keptRecord: () => { const r = stored.get('Map.forma'); return r ? Object.keys(r.notes).length : null; },
   /** How many notes are drawn, hidden off screen, and built (mapview/noterender.ts). */
   noteCounts: () => (sc.notes as { counts(): { drawn: number; hidden: number; built: number } }).counts(),
   /** Zooms to [scale] with map point [x, y] (map units) at the view's top-left corner. */

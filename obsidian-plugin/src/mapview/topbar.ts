@@ -19,7 +19,8 @@ import { ensureNoteStyles } from '../note/css';
 import { Fill } from '../note/fill';
 import { overflow } from '../ui/overflow';
 import { pickFiles } from '../ui/pick-files';
-import type { MapHost } from './host';
+import type { MenuEntry } from '../viewhost';
+import type { ContextItem, MapHost } from './host';
 import { iconButton, pill, stopMapEvents } from './ui';
 
 /** The part of the note editor the bar needs (the map's own, or the one a board's card lent). */
@@ -35,6 +36,12 @@ export interface TopBarDeps {
   pastePictures(files: File[]): Promise<string[]>;
   /** The bar was shown or folded: the other bars at the top step aside or come back, and a reveal counts the bar. */
   changed(): void;
+  /** The buttons for what is selected while no text is typed (empty: the bar stays the format bar, grey). */
+  context(): ContextItem[];
+  /** New note: an empty note box in the middle of the view, typed in at once. */
+  newNote(): void;
+  /** More: the whole right-click menu of the selection, with its top-left corner at [x], [y]. */
+  more(x: number, y: number): void;
 }
 
 /** Remembered on this device: "off" while the bar is folded. */
@@ -67,6 +74,13 @@ export class TopBar {
   readonly dom: HTMLElement;
   private readonly doc: Document;
   private readonly mid: HTMLElement;
+  /** The buttons of what is selected, shown in place of [mid] while no text is typed (owner choice 5, 2026-12-16). */
+  private readonly ctxEl: HTMLElement;
+  private ctxItems: ContextItem[] = [];
+  private ctxKey = '';
+  private ctxOn = false;
+  /** The selection the open context menu was made for: a menu never stays open over another selection. */
+  private ctxSel = '';
   private readonly menu: HTMLElement;
   private readonly more: HTMLButtonElement;
   private readonly undoBtn: HTMLButtonElement;
@@ -134,6 +148,9 @@ export class TopBar {
 
     this.mid = doc.createElement('div');
     this.mid.className = 'fn-top-mid';
+    this.ctxEl = doc.createElement('div');
+    this.ctxEl.className = 'fn-top-mid fn-top-ctx';
+    this.ctxEl.style.display = 'none';
 
     // The Style box.
     this.style = make('fn-top-style', 'Style', null, 'Normal');
@@ -201,7 +218,7 @@ export class TopBar {
     this.menu.className = 'fn-top-menu';
     this.menu.hidden = true;
     this.menu.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
-    this.dom.append(left, this.mid, right, this.menu);
+    this.dom.append(left, this.mid, this.ctxEl, right, this.menu);
     el.appendChild(this.dom);
 
     // Folded: one small button at the top right shows the bar again.
@@ -215,7 +232,7 @@ export class TopBar {
     doc.addEventListener('pointerdown', this.away, true);
     doc.addEventListener('keydown', this.escape, true);
     if (typeof ResizeObserver !== 'undefined') {
-      this.resizer = new ResizeObserver(() => { this.measured = null; if (this.wasShown) this.fit(); });
+      this.resizer = new ResizeObserver(() => { this.measured = null; if (this.wasShown) { this.fit(); if (this.ctxOn) this.fitContext(); } });
       this.resizer.observe(this.dom);
     }
     this.update();
@@ -435,6 +452,21 @@ export class TopBar {
     if (!this.wasShown) { this.wasShown = true; this.fit(); }
     const ed = this.deps.editor();
     this.watch(ed);
+    // No text typed: the buttons of what is selected take the place of the format buttons (they stay, grey, behind them).
+    const items = ed ? [] : this.deps.context();
+    const context = items.length > 0;
+    if (context) {
+      const sel = this.host.view.selectedIds.join('\u0001');
+      if (sel !== this.ctxSel) { this.ctxSel = sel; this.closeMenu(); }
+      this.drawContext(items);
+    }
+    if (context !== this.ctxOn) {
+      this.ctxOn = context;
+      this.mid.style.display = context ? 'none' : '';
+      this.ctxEl.style.display = context ? '' : 'none';
+      this.closeMenu();
+      if (context) this.fitContext(); else this.fit(); // (the other row could not be measured while it was hidden)
+    }
     const v: EditorView | null = ed?.view ?? null;
     const f = v ? topFormatAt(v.state) : null;
     const inTitle = !!ed?.titleMode;
@@ -454,6 +486,91 @@ export class TopBar {
     off(this.undoBtn, v ? undoDepth(v.state) === 0 : !this.host.view.canUndo);
     off(this.redoBtn, v ? redoDepth(v.state) === 0 : !this.host.view.canRedo);
     if (!v) this.closeMenu();
+  }
+
+  /** The context buttons, made again only when the set of buttons changes (a press reads the newest [items], so lists are never stale). */
+  private drawContext(items: ContextItem[]): void {
+    this.ctxItems = items;
+    const key = items.map((i) => i.id).join(',');
+    if (key === this.ctxKey) return;
+    this.ctxKey = key;
+    this.closeMenu();
+    this.ctxEl.replaceChildren();
+    let group: HTMLElement | null = null;
+    let name = '';
+    for (const item of items) {
+      if (!group || item.group !== name) {
+        name = item.group;
+        group = this.doc.createElement('div');
+        group.className = 'fn-top-grp';
+        this.ctxEl.appendChild(group);
+      }
+      group.appendChild(this.contextButton(item));
+    }
+    if (this.ctxOn) this.fitContext();
+  }
+
+  /** A bar too narrow for the words shows the buttons as icons alone (their names are the tooltips). */
+  private fitContext(): void {
+    this.ctxEl.classList.remove('fn-compact');
+    if (this.ctxEl.clientWidth > 0 && this.ctxEl.scrollWidth > this.ctxEl.clientWidth + 1) this.ctxEl.classList.add('fn-compact');
+  }
+
+  private contextButton(item: ContextItem): HTMLButtonElement {
+    const b = this.doc.createElement('button');
+    b.type = 'button';
+    b.tabIndex = -1;
+    b.className = 'fn-top-btn fn-top-lbl';
+    b.title = item.label;
+    b.setAttribute('aria-label', item.label);
+    b.dataset.top = `ctx-${item.id}`;
+    this.host.platform.icon(b, item.icon);
+    const text = this.doc.createElement('span');
+    text.textContent = item.label;
+    b.appendChild(text);
+    if (item.entries) {
+      const caret = this.doc.createElement('span');
+      caret.className = 'fn-top-caret';
+      caret.textContent = '▾';
+      b.appendChild(caret);
+      b.setAttribute('aria-haspopup', 'true');
+      b.setAttribute('aria-expanded', 'false');
+    }
+    b.addEventListener('click', () => this.press(item.id, b));
+    return b;
+  }
+
+  private press(id: ContextItem['id'], btn: HTMLElement): void {
+    const item = this.ctxItems.find((i) => i.id === id);
+    if (!item) return;
+    if (item.entries) { this.toggleMenu(btn, () => this.openEntries(this.ctxItems.find((i) => i.id === id)?.entries ?? [])); return; }
+    this.closeMenu();
+    if (id === 'new-note') this.deps.newNote();
+    else if (id === 'more') { const r = btn.getBoundingClientRect(); this.deps.more(r.left, r.bottom + 2); }
+    else if (item.cmd) this.host.view.send(item.cmd);
+    this.update();
+  }
+
+  /** A list of menu entries (Status, Priority, Branch) in the bar's own menu; a submenu is a small heading over its items. */
+  private openEntries(entries: MenuEntry[], nested = false): void {
+    for (const e of entries) {
+      if (e === '-') { const line = this.doc.createElement('div'); line.className = 'fn-top-sep'; this.menu.appendChild(line); continue; }
+      if ('sub' in e) {
+        const head = this.doc.createElement('div');
+        head.className = 'fn-top-head';
+        head.textContent = e.title;
+        this.menu.appendChild(head);
+        this.openEntries(e.sub, true);
+        continue;
+      }
+      const b = this.doc.createElement('button');
+      b.type = 'button';
+      b.tabIndex = -1;
+      b.className = 'fn-top-item' + (e.checked ? ' fn-on' : '') + (nested ? ' fn-sub' : '');
+      b.textContent = e.title;
+      b.addEventListener('click', () => { this.closeMenu(); this.host.view.send(e.cmd); this.update(); });
+      this.menu.appendChild(b);
+    }
   }
 
   private watch(ed: TopEditor | null): void {
