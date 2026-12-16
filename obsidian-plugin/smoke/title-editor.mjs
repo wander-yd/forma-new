@@ -119,6 +119,19 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     same(await m(() => map.editing()), '\nfresh', 'Shift+Enter on the picked title starts a new line in its place');
     await page.keyboard.press('Escape'); await settle();
 
+    // Esc closes the bar's colours first; the title stays open with what was typed.
+    await edit('B');
+    await page.keyboard.type('Buy milk');
+    await page.keyboard.press('Shift+Home'); await settle();
+    const more = await m(() => { const r = document.querySelector('.fn-sel-bar [data-sel="colours"]')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
+    ok(more !== null, 'the bar beside the picked words shows in a title');
+    await page.mouse.click(more.x, more.y); await settle();
+    same(await m(() => !!document.querySelector('.fn-sel-palette:not([hidden])')), true, 'its colours open');
+    await page.keyboard.press('Escape'); await settle();
+    same(await m(() => !!document.querySelector('.fn-sel-palette:not([hidden])')), false, 'Esc closes the colours');
+    same(await m(() => map.editing()), 'Buy milk', '…and keeps the title open with what was typed');
+    await page.keyboard.press('Escape'); await settle();
+
     // A file pasted into a title: a picture goes in (as with the text box), any other file does not (a title has no file cards).
     await edit('B');
     await page.keyboard.press('End');

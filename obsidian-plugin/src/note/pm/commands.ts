@@ -575,7 +575,15 @@ export function titleKeys(enter: Command): Record<string, Command> {
   // The whole title picked (it opens so): the line break takes its place, as in the text box (splitBlock leaves an
   // AllSelection alone).
   const newLine: Command = (state, dispatch) => {
-    if (!(state.selection instanceof AllSelection)) return splitBlock(state, dispatch);
+    // The new line is new: it does not take the line it came from as written (convert.ts titleTextOf).
+    if (!(state.selection instanceof AllSelection)) {
+      return splitBlock(state, dispatch && ((tr: Transaction) => {
+        const $at = tr.selection.$from;
+        const line = $at.depth > 0 ? $at.node(1) : null;
+        if (line?.attrs.src) tr.setNodeMarkup($at.before(1), undefined, { ...line.attrs, src: null });
+        dispatch(tr);
+      }));
+    }
     if (dispatch) {
       const tr = state.tr.replaceWith(0, state.doc.content.size, [nodes.paragraph.create(), nodes.paragraph.create()]);
       dispatch(tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView());

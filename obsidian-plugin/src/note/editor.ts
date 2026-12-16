@@ -469,7 +469,8 @@ export class NoteEditor {
     if (e.key === 'Escape' && !e.isComposing) {
       this.lastKey = e;
       e.preventDefault();
-      if (!this.tableBar.close()) this.host.escape();
+      // Esc closes what is open over the text first (the table's menu, the colours of the bar beside the words).
+      if (!this.tableBar.close() && !this.selectionBar.closePalette()) this.host.escape();
       return true;
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {

@@ -653,4 +653,10 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   const esc = titleDocFromText('\\#urgent is literal').doc;
   const escEdited = esc.replace(esc.content.size - 1, esc.content.size - 1, new Slice(Fragment.from(schema.text('!')), 0, 0));
   assert.equal(titleTextOf(escEdited), '\\#urgent is literal!', 'a changed line keeps the escape at its start');
+  // A line split in two: the new second line does not take the first line's escape (its #b stays a tag).
+  const both = EditorState.create({ doc: titleDocFromText('\\#a #b').doc });
+  const before = both.apply(both.tr.setSelection(TextSelection.create(both.doc, 4)));
+  let parted = before;
+  k['Shift-Enter'](before, (tr) => { parted = before.apply(tr); });
+  assert.equal(titleTextOf(parted.doc), '\\#a \n#b', 'the second half of a split line keeps its # as typed');
 }
