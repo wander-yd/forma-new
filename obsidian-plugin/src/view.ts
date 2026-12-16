@@ -11,6 +11,7 @@ import { fillMenu } from './obsidian/platform';
 import { obsidianFileOut } from './obsidian/fileout';
 import { MapScreen, type ScreenShell } from './mapscreen';
 import { TAB_NAME_KEY, cleanTabName, readTabName, tabTitle } from './space/tabname';
+import { FOCUS_KEY, readFocus } from './space/focus';
 import type { BranchItem } from './branchpick';
 import type { MapCapture } from './capture';
 
@@ -21,6 +22,8 @@ export class XmindView extends FileView {
   readonly screen: MapScreen;
   /** The name the user gave this tab ('' = automatic). Kept in the tab's state, never in the file. */
   private tabName = '';
+  /** The Node whose branch this tab shows alone (null: all). Kept in the tab's state, never in the file. */
+  private focus: string | null = null;
 
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
   constructor(leaf: WorkspaceLeaf, stores: MapStores) {
@@ -75,6 +78,11 @@ export class XmindView extends FileView {
           this.app.workspace.requestSaveLayout();
         },
         changed: () => this.titleChanged(),
+        focusChanged: (id) => {
+          this.focus = id;
+          this.titleChanged();
+          this.app.workspace.requestSaveLayout();
+        },
       },
       // Back to this tab: the file may have synced in meanwhile (an Android phone may send no change event for it).
       onFront: (f) => {
@@ -103,7 +111,7 @@ export class XmindView extends FileView {
   /** The name given to the tab is part of the tab's own state: it is saved with the layout and comes back after a restart. */
   getState(): Record<string, unknown> {
     const state = super.getState();
-    return this.tabName ? { ...state, [TAB_NAME_KEY]: this.tabName } : state;
+    return { ...state, ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}) };
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
@@ -112,6 +120,12 @@ export class XmindView extends FileView {
     const named = readTabName(state);
     const file = (state as { file?: unknown } | null)?.file;
     if (named || (typeof file === 'string' && file !== this.file?.path)) this.tabName = named;
+    // The same for the one branch a tab shows alone: a state that has it sets it, another file shows all branches.
+    const alone = readFocus(state);
+    if (alone || (typeof file === 'string' && file !== this.file?.path)) {
+      this.focus = alone;
+      this.screen.restoreFocus(alone, typeof file !== 'string' || file === this.file?.path);
+    }
     await super.setState(state, result);
     this.titleChanged();
   }
@@ -162,6 +176,7 @@ export class XmindView extends FileView {
   nameTab(): void { this.screen.nameTab(); }
   nameFileAfterRoot(): void { this.screen.nameFileAfterRoot(); }
   toggleTopBar(): void { this.screen.toggleTopBar(); }
+  toggleBranchTabs(): void { this.screen.toggleBranchTabs(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
   noteSizeReport(): string { return this.screen.noteSizeReport(); }
   branchItems(): BranchItem[] | null { return this.screen.branchItems(); }

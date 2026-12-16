@@ -1206,6 +1206,38 @@ const map = {
     r.children = { attached: nodes, ...(notes.length ? { detached: notes } : {}) };
     vault.files.set(path, writeMap(doc, 'forma'));
   },
+  /** A Forma file with a whole tree under the central Node: [kids] are nested { id, title?, kids? }. */
+  putTree(path: string, kids: { id: string; title?: string; kids?: unknown[] }[]): void {
+    const doc = readMap(newForma());
+    const r = doc.sheets[0].rootTopic;
+    r.id = `root-${path}`;
+    r.title = 'Top';
+    const make = (k: { id: string; title?: string; kids?: unknown[] }): RawTopic => ({ id: k.id, title: k.title ?? k.id, ...(k.kids?.length ? { children: { attached: (k.kids as typeof kids).map(make) } } : {}) });
+    r.children = { attached: kids.map(make) };
+    vault.files.set(path, writeMap(doc, 'forma'));
+  },
+  /** The titles of the Nodes the map draws now. */
+  drawnNames: (): string[] => [...v.contentEl.querySelectorAll('g[data-id]')].map((g) => titleOf((g as SVGGElement).dataset.id!)),
+  /** The branch tabs and the path above the space: the words of each, which tab is chosen, and the bar's box (null: no bar). */
+  branchBar(): { tabs: string[]; on: string | null; path: string[]; box: { left: number; top: number; width: number; height: number }; tabHeight: number } | null {
+    const bar = v.contentEl.querySelector('.fn-ftabs') as HTMLElement | null;
+    if (!bar || bar.style.display === 'none') return null;
+    const r = bar.getBoundingClientRect();
+    const tabs = [...bar.querySelectorAll('.fn-ftab')] as HTMLElement[];
+    return {
+      tabs: tabs.map((b) => b.textContent ?? ''), on: tabs.find((b) => b.classList.contains('fn-on'))?.textContent ?? null,
+      path: [...bar.querySelectorAll('.fn-fstep')].map((b) => b.textContent ?? ''),
+      box: { left: r.left, top: r.top, width: r.width, height: r.height }, tabHeight: Math.round(tabs[0]?.getBoundingClientRect().height ?? 0),
+    };
+  },
+  /** The centre of a tab or a path step of the bar, in screen pixels. */
+  barPoint(words: string, kind: 'tab' | 'step' = 'tab'): { x: number; y: number } {
+    const b = [...v.contentEl.querySelectorAll(kind === 'tab' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  /** Brings Node [title] into view as a link or the capture notice's Open does. */
+  showTopic: (title: string): boolean => view.showTopic(idOf(title)),
   /** Writes the open file to the vault now (the notes a test put in with addNotes are not saved by themselves). */
   async saveNow(): Promise<void> {
     // Through the map's one save path (src/store/mapstore.ts): a file written behind its back reads as a newer version

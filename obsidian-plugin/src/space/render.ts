@@ -97,6 +97,13 @@ export interface RenderSurface {
   showView: () => void;
   /** The map was drawn: what follows it (links, the transform, the note page, the bars). */
   drawn: () => void;
+  /**
+   * Show one branch only (space/focus.ts): the tree to lay out, with everything else of [root] left out; [root] itself
+   * when all is shown. Absent where nothing can be looked at alone.
+   */
+  shown?: (root: RawTopic) => RawTopic;
+  /** With one branch shown, the main branches of the whole map: a branch keeps the colour it has among all of them. */
+  mainBranches?: (root: RawTopic) => RawTopic[] | null;
   /** The view's size on screen (px), or null while it has none (a background tab): then everything is drawn. */
   viewSize: () => { w: number; h: number } | null;
   /** The Nodes being dragged (space/nodedrag.ts): they and their branches are drawn faded, wherever they are. */
@@ -139,7 +146,7 @@ export class MapRender {
 
   /** The tree laid out for the map, with the boards and Sprint boxes in it. */
   layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note): Box[] {
-    return layoutTree(root, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
+    return layoutTree(this.s.shown?.(root) ?? root, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
   }
 
   /** The first draw of a file with a usable size shows where it was last seen, else the whole map (never above 150%). */
@@ -193,9 +200,11 @@ export class MapRender {
       const key = underFloating ? p.parentId! : p.floating ? '/floating' : '/main';
       let group = groups.get(key);
       if (!group) {
-        const siblings = underFloating ? this.boxes.filter((x) => x.parentId === p.parentId)
+        // With one branch shown, the main branches are all of them (not just the one in sight), so each keeps its colour.
+        const all = key === '/main' ? s.mainBranches?.(root) ?? null : null;
+        const siblings = all ? all.map((x) => ({ id: x.id })) : underFloating ? this.boxes.filter((x) => x.parentId === p.parentId)
           : this.boxes.filter((x) => x.depth === 1 && !!x.floating === !!p.floating);
-        groups.set(key, group = { ids: siblings.map((x) => x.id), colours: colourIndexes(siblings.map((x) => topics.get(x.id) ?? {})) });
+        groups.set(key, group = { ids: siblings.map((x) => x.id), colours: colourIndexes(all ?? siblings.map((x) => topics.get(x.id) ?? {})) });
       }
       return branchColour(group.colours[group.ids.indexOf(p.id)]);
     };
