@@ -16,7 +16,10 @@
       "obsidian-plugin/src/space/objects/files.ts": 850
     }
   },
-  "ci": { "workflow": "Check plugin", "branch": "main", "runs": 10, "medianSecondsMax": 240, "targetSeconds": 120 },
+  "ci": {
+    "workflow": "Check plugin", "branch": "main", "runs": 10, "medianSecondsMax": 240, "targetSeconds": 120,
+    "smoke": { "partsPerShard": 46, "maxShards": 10, "webkitShards": 3 }
+  },
   "review": {
     "log": "maintenance/review-log.md",
     "everyMergedPRs": 20,

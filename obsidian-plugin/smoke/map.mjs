@@ -42,14 +42,20 @@ const here = dirname(fileURLToPath(import.meta.url));
 const shard = process.env.SHARD ? process.env.SHARD.match(/^(\d+)\/(\d+)$/) : null;
 if (process.env.SHARD && (!shard || +shard[1] < 1 || +shard[1] > +shard[2])) throw new Error(`SHARD must be <i>/<n> with 1 <= i <= n, got ${process.env.SHARD}`);
 const out = join(here, '..', 'build', shard ? `smoke-${shard[1]}of${shard[2]}` : 'smoke'); // one folder per shard: they run side by side
-mkdirSync(out, { recursive: true });
-await build({
-  entryPoints: [join(here, 'map.ts')], bundle: true, format: 'iife', target: 'es2020', outfile: join(out, 'map.js'),
-  alias: { obsidian: join(here, 'fake-obsidian.ts') }, logLevel: 'warning',
-});
-copyFileSync(join(here, 'map.html'), join(out, 'map.html'));
+// SMOKE_COUNT=1: only count the parts (no build, no browser) and print `SMOKE_COUNT total=<all parts> timed=<the timed ones> ran=<parts this run, with its SHARD and SMOKE_PERF, would run>`;
+// smoke/plan.mjs (the CI planning job) uses it to size the matrix of slices.
+const countOnly = !!process.env.SMOKE_COUNT;
+let timedSeen = 0;
+if (!countOnly) {
+  mkdirSync(out, { recursive: true });
+  await build({
+    entryPoints: [join(here, 'map.ts')], bundle: true, format: 'iife', target: 'es2020', outfile: join(out, 'map.js'),
+    alias: { obsidian: join(here, 'fake-obsidian.ts') }, logLevel: 'warning',
+  });
+  copyFileSync(join(here, 'map.html'), join(out, 'map.html'));
+}
 
-const browser = await launch();
+const browser = countOnly ? { close: async () => {} } : await launch();
 const fails = [];
 let checks = 0;
 const same = (got, want, what) => {
@@ -112,16 +118,20 @@ const SELECT_ALL = ['---', 'Select All'];
 // Each part runs to the end or reports where it stopped; the other part still runs.
 // PART=<words>: run only the parts whose name has them (while fixing one).
 // SHARD=<i>/<n>: run only the parts whose place in the list is i, i+n, i+2n... (every shard counts all the parts, so each part runs in exactly one).
-let seen = 0, ran = 0, skipped = 0, knownFailed = 0;
+let seen = 0, phoneSeen = 0, ran = 0, skipped = 0, knownFailed = 0;
 const part = async (name, run) => {
   const place = seen++;
   // Parts that time the page ("speed", "performance") must not share the machine with the other slices, so they have their own run:
   // SMOKE_PERF=skip leaves them out (the slices), SMOKE_PERF=only runs just them (run-all.mjs does that once the slices are done).
   const timed = /speed|performance/.test(name);
-  if (process.env.SMOKE_PERF === 'skip' && timed) return;
-  if (process.env.SMOKE_PERF === 'only' ? !timed : shard && place % +shard[2] !== +shard[1] - 1) return;
-  if (process.env.PART && !name.includes(process.env.PART)) return;
+  if (countOnly && timed) timedSeen++;
   if (isWebkit && !/phone|\(P\d\)/i.test(name)) return; // WebKit runs the phone parts only (SMOKE_BROWSER=webkit, see engine.mjs)
+  // the slices of a WebKit run are cut among the phone parts only (so they hold equal numbers of them); the others' by place in the whole list
+  const slot = isWebkit ? phoneSeen++ : place;
+  if (process.env.SMOKE_PERF === 'skip' && timed) return;
+  if (process.env.SMOKE_PERF === 'only' ? !timed : shard && slot % +shard[2] !== +shard[1] - 1) return;
+  if (process.env.PART && !name.includes(process.env.PART)) return;
+  if (countOnly) { ran++; return; } // (only counting: this is a part this run would run)
   ran++;
   const t0 = Date.now();
   const known = isWebkit ? WEBKIT_KNOWN[name] : undefined, failsBefore = fails.length, pagesBefore = openPages.length;
@@ -2810,12 +2820,17 @@ await titleLinkChecks({ part, open, ok, same });
 await drawVisibleChecks({ part, open, ok, same });
 await farLookChecks({ part, open, ok, same });
 await browser.close();
+// SMOKE_EXPECT_TOTAL: the part count the planning job saw; a different count here means the planned slices and this run disagree (a part added or removed between them)
+if (process.env.SMOKE_EXPECT_TOTAL && +process.env.SMOKE_EXPECT_TOTAL !== seen) fails.push(`this run counted ${seen} parts, the plan counted ${process.env.SMOKE_EXPECT_TOTAL}: the slices would not cover every part`);
+if (countOnly) { console.log(`SMOKE_COUNT total=${seen} timed=${timedSeen} ran=${ran}`); if (fails.length) console.error(fails.join('\n')); process.exit(fails.length ? 1 : 0); }
+if (process.env.SMOKE_RAN_FILE) mkdirSync(dirname(process.env.SMOKE_RAN_FILE), { recursive: true }), writeFileSync(process.env.SMOKE_RAN_FILE, JSON.stringify({ ran, total: seen })); // CI: the gate adds the slices up (a part no slice ran fails it)
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
 if (isWebkit) {
   // WebKit: the parts that need Chrome's touch events skip themselves, so make sure enough of the phone parts really ran
   const passed = ran - skipped - knownFailed;
   console.log(`WebKit: ${passed} phone parts passed, ${knownFailed} fail as known (WEBKIT_KNOWN), ${skipped} skipped (they need Chromium's touch events)`);
-  if (!process.env.PART && passed < 6) fails.push(`WebKit passed only ${passed} phone parts: too few to mean anything`);
+  const need = Math.ceil(6 / (shard ? +shard[2] : 1)); // (6 phone parts over all the slices)
+  if (!process.env.PART && passed < need) fails.push(`WebKit passed only ${passed} phone parts: too few to mean anything`);
 }
 if (fails.length) {
   console.error(`Map smoke test: ${fails.length} of ${checks} checks failed:\n- ${fails.join('\n- ')}`);
