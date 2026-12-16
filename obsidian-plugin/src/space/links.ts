@@ -38,6 +38,11 @@ export function linkUnder(target: EventTarget | null): string | null {
   return a?.getAttribute('data-href') ?? null;
 }
 
+/** The id of the drawn Node or note that [target] (an element a press began on) is in, if any. */
+export function ownerUnder(target: EventTarget | null): string | null {
+  return target instanceof Element ? target.closest('g[data-id]')?.getAttribute('data-id') ?? null : null;
+}
+
 /** What the links ask of the view. */
 export interface LinksSurface {
   /** The links of the vault: which file a link names, the places of the other Forma files. */

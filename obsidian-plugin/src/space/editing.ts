@@ -32,7 +32,7 @@ import { TitleTokens } from './titletokens';
 import { openLinkDialog } from '../note/linkdialog';
 import { ensureNoteStyles } from '../note/css';
 import { wikiOf } from '../note/wikilink';
-import { holdsPicture, linkOfPicked, linkedText, pickWholeForLink, toggleMark } from '../note/titlemarks';
+import { holdsPicture, linkOfPicked, linkablePicked, linkedText, pickWholeForLink, toggleMark } from '../note/titlemarks';
 import { titleLinkSelection } from '../note/pm/commands';
 import type { RevealReason, Viewport } from './viewport';
 
@@ -317,8 +317,9 @@ export class Editing {
     const raw = input.value.slice(input.selectionStart, input.selectionEnd);
     let from = input.selectionStart + (raw.length - raw.trimStart().length);
     const to = Math.max(from, input.selectionEnd - (raw.length - raw.trimEnd().length));
-    // A picture among the picked words is never made a link's words: the link goes in after them instead.
-    if (holdsPicture(input.value.slice(from, to))) from = to;
+    // A picture among the picked words is never made a link's words, nor are words that cut through signs (half of
+    // **milk**): the link goes in after them instead.
+    if (holdsPicture(input.value.slice(from, to)) || !linkablePicked(input.value, from, to)) from = to;
     const picked = input.value.slice(from, to);
     const now = linkOfPicked(picked);
     const links = this.view.links, parent = this.view.container;
@@ -379,8 +380,9 @@ export class Editing {
     input.setSelectionRange(from, to);
     const doc = input.ownerDocument;
     // (insertText is the only way to change a text box that its own undo keeps.)
+    const before = input.value;
     const typed = typeof doc.execCommand === 'function' && text !== '' && doc.execCommand('insertText', false, text);
-    if (typed && input.value.slice(from, from + text.length) === text) return;
+    if (typed && input.value !== before) return; // (whatever listened to the typing may have changed it further)
     input.setRangeText(text, from, to, 'end');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }

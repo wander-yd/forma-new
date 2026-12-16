@@ -60,7 +60,7 @@ import { TAB_NAME_MAX, branchInView, branchLabel, cleanTabName } from './space/t
 import { askTabName } from './ui/nametab';
 import { centreRect } from './space/centre';
 import { randomId } from './core/ids';
-import { Links, linkUnder } from './space/links';
+import { Links, linkUnder, ownerUnder } from './space/links';
 import { Measuring } from './space/measure';
 import { BRANCH_COLOURS, MapRender, SVG_NS } from './space/render';
 import { CornerPins } from './space/pins';
@@ -512,6 +512,7 @@ export class MapScreen {
       inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || this.titlePictures.ownsPress(t) || backlinkBadgeUnder(t) !== null,
       object: (t) => this.objects.tapAt(t),
       link: linkUnder,
+      owner: ownerUnder,
       play: playUnder,
     },
     menuBusy: () => this.menuOpen || Date.now() - this.menuHiddenAt < 400,

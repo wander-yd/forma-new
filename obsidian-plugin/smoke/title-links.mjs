@@ -23,6 +23,12 @@ export async function titleLinkChecks({ part, open, ok, same }) {
     same((await m(() => map.opened())).length, 1, 'Ctrl+click on the link does not open it');
     same(await m(() => map.selected()), ['A1', title], '…it adds the Node to the selection');
 
+    // A double click on the link opens it once (no second tab).
+    await m(() => map.select([]));
+    const web3 = await m(() => map.titleLink('lk', 'docs'));
+    await page.mouse.dblclick(web3.x, web3.y); await settle();
+    same((await m(() => map.opened())).length, 2, 'a double click on the link opens it once');
+
     // A link to a Node goes there.
     const wiki = await m(() => map.titleLink('lk', 'B node'));
     ok(!!wiki, 'a link to a Node is drawn as a link too');
@@ -70,6 +76,13 @@ export async function titleLinkChecks({ part, open, ok, same }) {
     await tap(await m(() => map.titleLink('lk', 'docs')));
     same(await m(() => map.opened()), ['https://example.com/p'], 'phone: a tap on the link of the selected Node opens it');
     same(await m(() => map.editing()), null, 'phone: …and does not open the title for typing');
+    // A double tap on the link of a Node that is not selected types in its title, as a double tap on any Node.
+    await m(() => map.select([]));
+    const dt = await m(() => map.titleLink('lk', 'docs'));
+    await page.touchscreen.tap(dt.x, dt.y); await page.waitForTimeout(60); await page.touchscreen.tap(dt.x, dt.y); await settle();
+    same(await m(() => map.editing()), title, 'phone: a double tap on the link types in the title');
+    same((await m(() => map.opened())).length, 1, 'phone: …and does not open the link');
+    await m((l) => map.clickButton(l), 'Done'); await settle();
 
     // The typing bar has B, I and a link button for the title's text box.
     await m(() => map.select([])); // (the dark menu of a selected Node could sit over the next one)

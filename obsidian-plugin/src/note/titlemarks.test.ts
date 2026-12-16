@@ -2,7 +2,7 @@
 // the picked words (again: take them off), 🔗 turns the picked words into a link. Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { holdsPicture, linkOfPicked, linkedText, pickWholeForLink, toggleMark } from './titlemarks';
+import { holdsPicture, linkOfPicked, linkablePicked, linkedText, pickWholeForLink, toggleMark } from './titlemarks';
 import { readInline } from './markdown';
 
 /** [value] with the picked words marked as [ and ]: the edit's result written the same way. */
@@ -72,6 +72,15 @@ assert.equal(pickWholeForLink('![[p.png|20x20]] Plan'), false);
 assert.equal(pickWholeForLink('See ![](https://a/p.png)'), false, 'a Markdown picture too');
 assert.equal(holdsPicture('a ![x](p.png) b'), true);
 assert.equal(holdsPicture('Wow! [docs](u)'), false, 'an ! before a space is no picture');
+// 🔗 on picked words that cut through signs (half of **milk**): they cannot be made a link as they are; whole words can.
+const pick = (marked: string) => { const v = marked.replace('[', '').replace(']', ''); return linkablePicked(v, marked.indexOf('['), marked.indexOf(']') - 1); };
+assert.equal(pick('Buy [**mil]k** now'), false, 'half of a bold word: no');
+assert.equal(pick('Buy [**milk**] now'), true);
+assert.equal(pick('Buy **[milk]** now'), true, 'the words inside the signs: yes');
+assert.equal(pick('[See [docs](u)] x'), true);
+assert.equal(pick('See [[do]cs](u)'), false, 'part of a link: no');
+assert.equal(pick('[a\nb]'), false, 'over a line break: no');
+assert.equal(pick('a [] b'), true, 'nothing picked: the link goes in at the caret');
 const wiki = linkOfPicked('[[#^b|B node]]').href;
 assert.equal(linkedText('Go **there**', 'Go there', wiki), '[[#^b|Go there]]', 'a link to a note is written as [[…|words]], without marks');
 

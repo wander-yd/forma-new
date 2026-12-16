@@ -127,6 +127,27 @@ export const holdsPicture = (s: string): boolean => /!\[/.test(s);
 /** Add link… on a title in the text box: is the whole title picked (one line of words), or does the link go in at its end? */
 export const pickWholeForLink = (title: string): boolean => !title.includes('\n') && title.trim() !== '' && !holdsPicture(title);
 
+/**
+ * Can the picked words [from, to) of title [value] be made a link as they are? Not when they cross a line break or cut
+ * through signs (half of `**milk**`, part of a link): written as a link, the rest of the line would draw otherwise. Then
+ * the link goes in after them instead.
+ */
+export function linkablePicked(value: string, from: number, to: number): boolean {
+  if (from === to) return true;
+  const picked = value.slice(from, to);
+  if (picked.includes('\n')) return false;
+  const lineFrom = value.lastIndexOf('\n', from - 1) + 1;
+  const end = value.indexOf('\n', to);
+  const line = value.slice(lineFrom, end < 0 ? value.length : end);
+  const s = from - lineFrom, e = to - lineFrom;
+  const was = pieces(line.slice(0, s) + OPEN + picked + CLOSE + line.slice(e));
+  if (!was) return false;
+  const address = 'https://forma.invalid/';
+  const linked = line.slice(0, s) + linkedText(picked, inlineText(readInline(picked)), address) + line.slice(e);
+  const want = [...was.before, ...was.inside.map((r) => ({ ...r, href: address })), ...was.after];
+  return same(readInline(linked), want);
+}
+
 /** What the link box shows for the picked words [picked] of a title: their words without signs, and their address when they are one link. */
 export function linkOfPicked(picked: string): { text: string; href: string } {
   const runs = readInline(picked);
