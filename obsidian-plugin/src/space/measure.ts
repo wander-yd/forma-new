@@ -3,7 +3,7 @@
 
 import { NOTE, type Measure, type MeasureNote, type MeasureTags, type TitlePicture, type TitleSpan } from '../layout';
 import { TAG, layoutTagRow } from '../tagrow';
-import { DEFAULT_WRAP, wrapLines, wrapWithTails } from '../wrap';
+import { DEFAULT_WRAP, wrapLines, wrapLooks, wrapWithTails } from '../wrap';
 import { inlineText, readMarkdown, tidyRuns, type Run } from '../note/markdown';
 import { CHECK_GLYPH, lineRuns, titlePieces, titleRuns, type Check, type TitlePiece } from '../note/titletext';
 import type { Pictures } from '../note/html';
@@ -66,6 +66,19 @@ export class Measuring {
   private kept = new Map<string, Sized>();
   private older = new Map<string, Sized>();
 
+  /**
+   * The width of each word of the titles measured, one set for each look a title is drawn in (V4b): a title breaks into
+   * lines by adding up the words' widths instead of measuring the line so far at every word. Cleared with the sizes.
+   */
+  private words = new Map<string, Map<string, number>>();
+
+  /** The words of one look ([key] says which: the depth and the marks), made when first asked for. */
+  private wordsOf(key: string): Map<string, number> {
+    let memo = this.words.get(key);
+    if (!memo) this.words.set(key, (memo = new Map()));
+    return memo;
+  }
+
   /** How many titles are kept (for the tests). */
   get cached(): number { return this.kept.size + this.older.size; }
 
@@ -73,6 +86,7 @@ export class Measuring {
   reset(): void {
     this.kept = new Map();
     this.older = new Map();
+    this.words = new Map();
   }
 
   /** A note measured as drawn (the finished note). */
@@ -143,7 +157,7 @@ export class Measuring {
     const maxText = customWidth !== undefined ? Math.max(1, customWidth - 2 * f.padX) : DEFAULT_WRAP;
     // A space just typed shows at once, at the end of any of its lines (only in the title being typed, not in saved ones).
     const wrapped = this.s.preview()?.text === text ? wrapWithTails(text, maxText, widthOf) : null;
-    const lines = wrapped?.lines ?? wrapLines(text, maxText, widthOf);
+    const lines = wrapped?.lines ?? wrapLines(text, maxText, widthOf, this.wordsOf(`${depth}`));
     const widths = wrapped?.widths ?? lines.map(widthOf);
     const natural = Math.ceil(Math.max(...widths, widthOf(' '))) + 2 * f.padX;
     const sized = { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines };
@@ -215,7 +229,7 @@ export class Measuring {
       // A line is broken by the widest look the paragraph has (its bold, its fixed-width), so no piece runs past the wrap.
       const looks = [...new Set(runs.map((r) => `${r.marks?.includes('bold') ? 'b' : ''}${r.marks?.includes('italic') ? 'i' : ''}${r.marks?.includes('code') ? 'c' : ''}`))]
         .map((k) => [...(k.includes('b') ? ['bold'] : []), ...(k.includes('i') ? ['italic'] : []), ...(k.includes('c') ? ['code'] : [])]);
-      const wrapped = wrapLines(inlineText(runs), maxText, (s) => Math.max(...looks.map((marks) => widthIn(s, marks))));
+      const wrapped = wrapLooks(inlineText(runs), maxText, looks.map((marks) => (s: string) => widthIn(s, marks)), looks.map((marks) => this.wordsOf(`${depth}:${marks.join('+')}`)));
       lineRuns(runs, wrapped).forEach((pieces, i) => {
         // A piece is placed by where its words start: the spaces at its edges only move it (SVG text drops them).
         let x = 0;

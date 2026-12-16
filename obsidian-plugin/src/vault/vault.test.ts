@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { Links, Vault, VaultEvent, VaultFile } from '../core/platform';
 import { newForma, readMap, writeMap } from '../forma';
 import { setNames } from '../store/filename';
-import { LinkFiles } from './linkfiles';
+import { LinkFiles, newVaultIndex } from './linkfiles';
 import { VaultPictures } from './pictures';
 import { attachHost } from './attachhost';
 
@@ -97,6 +97,26 @@ const platform = { files, vault, links };
     const sources = await new LinkFiles(platform, () => 'Trips/Trip.forma', () => null).backlinkSources();
     assert.equal(sources.resolve('Life.forma', own), 'Trips/Trip.forma', 'FN16: backlinks see the old name as the open file');
     for (const p of ['Trips/Trip.forma', 'Work/Plan.forma', 'Home/House.forma', own]) bytes.delete(p);
+  }
+
+  // Two tabs with one index (the app's): what one read, the other has.
+  {
+    const own = 'Notes/Other.forma';
+    bytes.set(own, newForma());
+    bytes.set('Trips/Trip.forma', newForma());
+    const index = newVaultIndex(platform.files, platform.vault);
+    const tabA = new LinkFiles(platform, () => own, () => null, undefined, index);
+    const tabB = new LinkFiles(platform, () => own, () => null, undefined, index);
+    await tabA.backlinkSources();
+    const before = reads;
+    await tabB.backlinkSources();
+    await tabB.search('trip');
+    await tabB.searchEntries();
+    assert.equal(reads - before, 3, 'only the search entries are new (each Forma file but the open one is read once more); the links are known');
+    const again = reads;
+    await tabA.searchEntries(); await tabA.backlinkSources(); await tabB.searchEntries();
+    assert.equal(reads, again, 'nothing is read twice for an unchanged file');
+    for (const p of [own, 'Trips/Trip.forma']) bytes.delete(p);
   }
 
   // Pictures.

@@ -27,7 +27,7 @@ Title of every Node, the first line of a note box, the note of a Node, a note bo
 | S1 | search core (entries, matching, snippet) | merged (#54) |
 | S2 | desktop box: Ctrl+F (Cmd+F, also while typing a title or a note) and the command "Search this space"; the list updates while typing, ↑ ↓ Enter goes there, Esc closes; `mapview/searchbox.ts` on the shared picker (`ui/picker.ts`, new `empty` text); smoke `smoke/search.mjs` | built |
 | S3 | a search button always shown at the top right (`mapview/toolbar.ts`, command `search`), 44 px; the box is full width on a phone with rows of 44 px or more (`forma-search` in styles.css); smoke `search (phone)` | built |
-| S4 | switch "This space / All Forma files" in the box (`src/search/index.ts` reads each other Forma file once per version; `searchAll` in `match.ts`; `LinkFiles.searchEntries`); a hit of another file names the file and opens it at the note like a link; smoke `search all Forma files` | built |
+| S4 | switch "This space / All Forma files" in the box (`FormaIndex.searchEntries` in `note/linkindex.ts` (the one index of the other Forma files, Q6) reads each other Forma file once per version; `searchAll` in `match.ts`; `LinkFiles.searchEntries`); a hit of another file names the file and opens it at the note like a link; smoke `search all Forma files` | built |
 
 ## Deviations (small details, the conservative choice)
 
