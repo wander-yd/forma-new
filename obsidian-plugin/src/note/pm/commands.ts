@@ -613,6 +613,17 @@ export function titleKeys(enter: Command): Record<string, Command> {
   };
 }
 
+/**
+ * Add link… on a Node (A3): a title of one line of words is picked whole, so the link box shows its words and the link
+ * goes on all of them; any other title (two lines, a picture, nothing yet) gets the caret at its end, where the link goes in.
+ */
+export const titleLinkSelection: Command = (state, dispatch) => {
+  const only = state.doc.childCount === 1 ? state.doc.firstChild! : null;
+  const words = only?.isTextblock && only.content.size > 0 && only.textContent.length === only.content.size;
+  if (dispatch) dispatch(state.tr.setSelection(words ? TextSelection.create(state.doc, 1, 1 + only.content.size) : Selection.atEnd(state.doc)));
+  return true;
+};
+
 /** Runs [cmd] on [state] and returns the state after it (tests). */
 export function run(state: EditorState, cmd: Command): EditorState {
   let next = state;

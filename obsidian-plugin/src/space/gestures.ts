@@ -468,8 +468,9 @@ export class Gestures {
     const box = this.hit(this.local(e));
     const now = e.timeStamp;
     if (box) this.lastBlankTap = null; // a tap on a topic or note breaks a blank double tap, whichever way it goes on
-    if (host.doc && box?.noteLines && this.downLink !== null && (e.ctrlKey || e.metaKey) && !e.shiftKey && !host.multiMode) {
-      // Ctrl+click (Cmd on a Mac) on a link in a note opens it in a new tab, as in Obsidian; it does not select the note.
+    if (host.doc && box && this.downLink !== null && (e.ctrlKey || e.metaKey) && !e.shiftKey && !host.multiMode) {
+      // Ctrl+click (Cmd on a Mac) on a link in a note or a Node's title opens it in a new tab, as in Obsidian; it does not
+      // select the note or Node.
       const href = this.downLink;
       this.downLink = null;
       this.lastTap = null;
@@ -499,8 +500,9 @@ export class Gestures {
       v.play(play);
       return;
     }
-    if (host.doc && box?.noteLines && link !== null) {
-      // A link in a note opens (OneNote); the note is not edited.
+    if (host.doc && box && link !== null && (box.noteLines || !v.notePage.isOpen)) {
+      // A link in a note (OneNote) or in a Node's title (A3) opens; the note or Node is not edited or selected. (With the
+      // phone's note page open a tap on a Node does nothing, as below.)
       this.lastTap = null;
       this.blankTapAt = null;
       v.openLink(link, false, box.id);

@@ -1314,6 +1314,18 @@ const map = {
   },
   /** The words of every link in note [id]. */
   linkWords: (id: string): string[] => [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].map((x) => x.textContent ?? ''),
+  /** A link drawn in the title of Node [id] with words [text] (A3): its middle on screen, its address and the pointer over it; null when none is drawn. */
+  titleLink(id: string, text: string): { x: number; y: number; href: string; cursor: string } | null {
+    const t = [...document.querySelectorAll(`g[data-id="${id}"] text[data-href]`)].find((x) => x.textContent === text);
+    if (!t) return null;
+    const r = t.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, href: t.getAttribute('data-href') ?? '', cursor: getComputedStyle(t).cursor };
+  },
+  /** The typing bar's B, I and link buttons for a title in the text box (A3): which of them show. */
+  typingMarks: (): boolean[] => ['Bold', 'Italic', 'Add link'].map((l) => {
+    const b = v.contentEl.querySelector(`button[aria-label="${l}"][data-typing]`) as HTMLElement | null;
+    return !!b && shown(b) && shown(b.parentElement as HTMLElement) && shown(b.parentElement!.parentElement as HTMLElement);
+  }),
   /** Closes the file as Obsidian does when the tab shows another one. */
   async unload(): Promise<void> { await view.onUnloadFile(); },
   /**

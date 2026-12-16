@@ -34,7 +34,7 @@ import type { Pan, Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 import { hlFill } from '../note/syntax/highlight';
 import { additions, drawRange, needsRefill, plan, stale, type CullPlan, type CullRect } from './cull';
-import type { Pictures } from '../note/html';
+import { safeHref, type Pictures } from '../note/html';
 import { baseName } from '../attach/embed';
 import { tagTint } from '../tags';
 import { TAG } from '../tagrow';
@@ -431,6 +431,13 @@ export class MapRender {
         t.setAttribute('fill', sp.href !== undefined && b.depth > 0 ? 'var(--forma-link-color)' : plain);
         const lines = [sp.marks?.includes('strike') ? 'line-through' : '', sp.marks?.includes('underline') || sp.href !== undefined ? 'underline' : ''].filter(Boolean);
         if (lines.length) t.setAttribute('text-decoration', lines.join(' '));
+        // A link opens on a click, as one in a note box does (A3, space/links.ts linkUnder); a script link is only words.
+        const href = sp.href === undefined ? null : safeHref(sp.href);
+        if (href !== null) {
+          t.setAttribute('data-href', href);
+          t.setAttribute('class', 'fn-title-a');
+          t.style.cursor = 'pointer';
+        }
         t.textContent = sp.text;
         g.appendChild(t);
       }

@@ -13,7 +13,7 @@ import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
 import { canFocus } from '../space/focus';
-import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu, tagsItem } from '../viewmenu';
+import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
 
@@ -102,7 +102,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (selectedIds.length === 1 && box.panel && box.floating && canSplitBoard(root, box.id)) {
     m.push({ title: 'Split by line', icon: 'split', checked: displayOf(t!).split, cmd: { do: 'split-lines', id: box.id, on: !displayOf(t!).split } });
   }
-  m.push(...noteItems(root, box.id));
+  m.push(...noteItems(root, box.id, selectedIds.length === 1 && takesLink(root, findTopic(root, box.id), box)));
   // Right-click on a line of a note box: a link to that line (the plain Copy link is to the whole box).
   if (lineLink && selectedIds.length === 1) m.push(lineLink);
   // Who links here (only when somebody does): the same list as the count on the box.
@@ -171,7 +171,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   m.push({ title: multiMode ? 'Done selecting' : 'Multi-select', icon: multiMode ? 'check' : 'list-checks', cmd: { do: 'multi-select' } });
   if (box?.noteLines && canTurnIntoBoard(root, t.id)) m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: t.id } });
   else if (box?.panel && !box.noteLines) m.push({ title: 'Turn into Mind Map', icon: 'network', cmd: { do: 'toggle-kanban', id: t.id } });
-  m.push(...noteItems(root, t.id));
+  m.push(...noteItems(root, t.id, !multiMode && takesLink(root, t, box)));
   if (goesInNote(t, detachedOf(root).includes(t))) m.push({ title: 'Put into note box', icon: 'sticky-note', cmd: { do: 'file', key: 'to-note', id: t.id } });
   // Xmind offers "reset width" only when the topic has one.
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });

@@ -12,7 +12,7 @@ import { keyOf, numberItems, readMarkdown, writeMarkdown } from '../markdown';
 import { todoMarked } from '../html';
 import { toggleTodo } from './format';
 import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './convert';
-import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, titleKeys, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
+import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, titleKeys, titleLinkSelection, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
 import { MIN_PICTURE, caretAfter, resizedPicture } from './pictures';
 import { insertTable, tableActions } from './table-tools';
 import { nodes, schema } from './schema';
@@ -687,4 +687,15 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   let pushed = atStart;
   k['Shift-Enter'](atStart, (tr) => { pushed = atStart.apply(tr); });
   assert.equal(titleTextOf(pushed.doc), '\n\\#a #b', 'a line pushed down keeps its escape');
+  // Add link… (A3): a one-line title is picked whole, so the link box shows its words; else the caret goes to the end.
+  const pickedFor = (t: string): string => {
+    const st0 = EditorState.create({ doc: titleDocFromText(t).doc });
+    let st = st0;
+    titleLinkSelection(st0, (tr) => { st = st0.apply(tr); });
+    return linkTarget(st).text;
+  };
+  assert.equal(pickedFor('Plan **this**'), 'Plan this', 'a one-line title is picked whole for its link');
+  assert.equal(pickedFor('one\ntwo'), '', 'a title of two lines: nothing picked (the link goes in at the end)');
+  assert.equal(pickedFor(''), '', 'an empty title: nothing picked');
+  assert.equal(pickedFor('![[p.png|10x10]]\nunder'), '', 'a title with a picture: nothing picked');
 }

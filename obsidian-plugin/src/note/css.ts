@@ -213,6 +213,17 @@ ${fillCss()}
 .fn-lb-hit { display: flex; flex-direction: column; justify-content: center; min-height: 36px; padding: 3px 8px; cursor: pointer; }
 .fn-lb-hit.fn-on, .fn-lb-hit:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
 .fn-lb-detail { font-size: 11px; color: var(--forma-text-muted, #5f6068); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The link box filling the screen on a phone: in the note page, and over the map for a Node's title (A3). */
+.fn-linkbox.fn-lb-full { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; width: auto; max-width: none; padding: 4px 14px 12px; border: none; border-radius: 0; font-size: 16px; }
+.fn-lb-full .fn-lb-title { flex: none; display: flex; align-items: center; min-height: 44px; font-size: 18px; font-weight: 600; }
+.fn-lb-full .fn-lb-row { flex: none; margin-bottom: 8px; }
+.fn-lb-full .fn-lb-name { flex-basis: 110px; font-size: 14px; }
+.fn-lb-full input { min-height: 44px; font-size: 16px; }
+.fn-lb-full .fn-lb-list { flex: 1; min-height: 0; max-height: none; margin: 4px 0 8px; }
+.fn-lb-full .fn-lb-hit { min-height: 52px; padding: 6px 12px; }
+.fn-lb-full .fn-lb-label { font-size: 16px; }
+.fn-lb-full .fn-lb-detail { font-size: 12px; }
+.fn-lb-full .fn-lb-buttons { flex: none; gap: 10px; }
 .fn-lb-hit[data-kind="note"] .fn-lb-label::before { content: "📄 "; }
 .fn-lb-buttons { display: flex; justify-content: flex-end; gap: 6px; }
 .fn-lb-buttons button { cursor: pointer; font: inherit; padding: 4px 12px; }

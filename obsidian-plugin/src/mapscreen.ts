@@ -810,6 +810,7 @@ export class MapScreen {
       get pressing() { return view.gestures.pressing; },
       get canLinkBack() { return view.links.canGoBack; },
       get pageOpen() { return view.notePage.isOpen; },
+      get titleTextBox() { return view.editing.titleBox !== null; },
       isSprintBox: (id) => view.sprintBoxes.has(id),
       isCropping: (id) => view.freeFiles.isCropping(id),
       get canShowSprint() { return view.canShowSprint; },
@@ -998,6 +999,13 @@ export class MapScreen {
       case 'board-open': this.showTopic(c.id); break;
       case 'show-note': this.openNotePage(c.id); break;
       case 'link-back': this.links.goBack(); break;
+      case 'add-link': {
+        const box = this.host.selectedIds.length === 1 ? this.boxes.find((b) => b.id === this.host.selected) : undefined;
+        if (box) this.editing.addLink(box);
+        break;
+      }
+      case 'title-mark': this.editing.markTitle(c.mark); break;
+      case 'title-link': this.editing.linkTitle(); break;
       case 'search': this.searchSpace(); break;
       case 'recentre': this.recentre(); break;
       case 'backlinks': this.showBacklinks(c.id); break;
