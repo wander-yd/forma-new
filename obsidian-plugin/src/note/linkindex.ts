@@ -15,6 +15,7 @@ import { retarget } from './syntax/link';
 import { srcOf } from './source';
 import { isLineId } from './syntax/lineid';
 import { namesOf } from '../store/filename';
+import { SearchEntry, entriesIn } from '../search/entries';
 
 /**
  * A note box or node a link can point to. [trail]: the titles above it, "Trip › Day 1". [line]: it is a line of a note
@@ -163,18 +164,30 @@ export function relinkId(text: string, id: string, file: string, only?: string):
 export interface IndexSource {
   files(): { path: string; mtime: number; size: number }[];
   read(path: string): Promise<Uint8Array>;
+  /** Lets the page draw and answer (a timer, so a frame can come between); used between two files of a first read. Left out: no rest. */
+  rest?(): Promise<void>;
 }
 
-/** [old]: the names the file had before (FN11), only when it is settled under its own name (its list starts with it). */
-interface Cached { version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[] }
+/**
+ * [old]: the names the file had before (FN11), only when it is settled under its own name (its list starts with it).
+ * [entries]: what the search finds in it; undefined until a search asked (a read for links does not make them).
+ */
+interface Cached { version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null }
 
 /**
- * The places of the Forma files of the vault. A file is read once per version (its modified time and size), so a
- * search, a hover or finding a note again costs nothing for the files that did not change. A file that cannot be read
- * has no places.
+ * What the Forma files of the vault hold, for links, who-links-here and search: one index for the whole app (every tab
+ * uses the same), not one per tab and per use. A file is read once per version (its modified time and size) and gives
+ * its places and its links from that one read; the search entries are added when a search asks (the file is read
+ * once more, only for them), so a hover, a search or who links here costs nothing for the files that did not change.
+ * After a file was read and parsed the loops over all files rest a moment, so a first read of many files never holds
+ * the page for long. A file that cannot be read has no places and no entries.
  */
 export class FormaIndex {
   private cache = new Map<string, Cached>();
+  /** Files being read now (by path and version), so callers at the same time (typing fast, two tabs) read a file once. */
+  private reading = new Map<string, Promise<Cached>>();
+  /** How many files were parsed so far (a loop sees whether its last file was a real read and rests then). */
+  private parsed = 0;
   constructor(private readonly src: IndexSource) {}
 
   /** The places of file [path], null when it is not there or cannot be read. */
@@ -184,32 +197,74 @@ export class FormaIndex {
     return this.read(f);
   }
 
-  private async read(f: { path: string; mtime: number; size: number }): Promise<LinkPlace[] | null> {
+  private async read(f: { path: string; mtime: number; size: number }, entries = false): Promise<LinkPlace[] | null> {
+    return (await this.load(f, entries)).places;
+  }
+
+  /** [entries]: the search entries are made too (only a search asks: who links here and the link box never need them). */
+  private load(f: { path: string; mtime: number; size: number }, entries: boolean): Promise<Cached> {
     const version = `${f.mtime}:${f.size}`;
     const hit = this.cache.get(f.path);
-    if (hit && hit.version === version) return hit.places;
-    let places: LinkPlace[] | null;
-    let refs: LinkRef[] = [];
-    let old: string[] = [];
+    if (hit && hit.version === version && (!entries || hit.entries !== undefined)) return Promise.resolve(hit);
+    const key = `${f.path}\n${version}\n${entries}`;
+    let going = this.reading.get(key);
+    if (!going) {
+      going = this.parse(f.path, version, entries).finally(() => this.reading.delete(key));
+      this.reading.set(key, going);
+    }
+    return going;
+  }
+
+  private async parse(path: string, version: string, entries: boolean): Promise<Cached> {
+    const prior = this.cache.get(path);
+    // The places are known (a read for links came first): only the entries are new, the rest is kept.
+    const known = entries && prior?.version === version && prior.places !== null ? prior : null;
+    let c: Cached;
     try {
-      const doc = readMap(await this.src.read(f.path));
+      const doc = readMap(await this.src.read(path));
       const root = doc.sheets[0].rootTopic;
-      places = placesIn(root);
-      refs = refsIn(root);
-      const names = namesOf(doc);
-      // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
-      if (names[0] === baseName(f.path)) old = names.slice(1);
-    } catch { places = null; }
-    this.cache.set(f.path, { version, places, refs, old });
-    return places;
+      if (known) {
+        // A failure of the entries alone leaves the places as they are.
+        let made: SearchEntry[] | null;
+        try { made = entriesIn(root); } catch { made = null; }
+        c = { ...known, entries: made };
+      } else {
+        const names = namesOf(doc);
+        c = {
+          version, places: placesIn(root), refs: refsIn(root),
+          // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
+          old: names[0] === baseName(path) ? names.slice(1) : [],
+        };
+        if (entries) c.entries = entriesIn(root);
+      }
+    } catch { c = { version, places: null, refs: [], old: [], ...(entries ? { entries: null } : {}) }; }
+    // A read for links and a read for the entries of the same version can finish in either order: neither takes away what the other made.
+    const now = this.cache.get(path);
+    if (now?.version === version && c.entries === undefined && now.entries !== undefined) c = { ...c, entries: now.entries };
+    this.cache.set(path, c);
+    this.parsed++;
+    return c;
+  }
+
+  /** The Forma files now, with a file that is gone forgotten. */
+  private listed(): { path: string; mtime: number; size: number }[] {
+    const files = this.src.files();
+    if (this.cache.size > 0) {
+      const there = new Set(files.map((f) => f.path));
+      for (const path of [...this.cache.keys()]) if (!there.has(path)) this.cache.delete(path);
+    }
+    return files;
   }
 
   /** The links with an id in the text of every readable Forma file but [except] (who links to what, backlinks.ts). */
   async allRefs(except?: string): Promise<{ path: string; refs: LinkRef[] }[]> {
     const out: { path: string; refs: LinkRef[] }[] = [];
-    for (const f of this.src.files()) {
+    for (const f of this.listed()) {
       if (f.path === except) continue;
-      if (await this.read(f)) out.push({ path: f.path, refs: this.cache.get(f.path)?.refs ?? [] });
+      const before = this.parsed;
+      const c = await this.load(f, false);
+      if (c.places) out.push({ path: f.path, refs: c.refs });
+      if (this.parsed !== before) await this.src.rest?.();
     }
     return out;
   }
@@ -222,9 +277,27 @@ export class FormaIndex {
   /** Every readable file with its places. */
   async all(): Promise<{ path: string; places: LinkPlace[] }[]> {
     const out: { path: string; places: LinkPlace[] }[] = [];
-    for (const f of this.src.files()) {
+    for (const f of this.listed()) {
+      const before = this.parsed;
       const places = await this.read(f);
       if (places) out.push({ path: f.path, places });
+      if (this.parsed !== before) await this.src.rest?.();
+    }
+    return out;
+  }
+
+  /**
+   * The search entries of every readable Forma file but [except] (the open one: the map has it as it is now). A file the
+   * links already read is read once more for them (its places are kept); a file read here first gives its places too.
+   */
+  async searchEntries(except?: string): Promise<{ path: string; entries: SearchEntry[] }[]> {
+    const out: { path: string; entries: SearchEntry[] }[] = [];
+    for (const f of this.listed()) {
+      if (f.path === except) continue;
+      const before = this.parsed;
+      const entries = (await this.load(f, true)).entries;
+      if (entries) out.push({ path: f.path, entries });
+      if (this.parsed !== before) await this.src.rest?.();
     }
     return out;
   }
@@ -250,9 +323,11 @@ export class FormaIndex {
     const named = (path: string): boolean => want !== null && (baseName(path).toLowerCase() === want || (this.cache.get(path)?.old ?? []).some((n) => n.toLowerCase() === want));
     const line = isLineId(id);
     const found: { path: string; place: LinkPlace }[] = [];
-    for (const f of this.src.files()) {
+    for (const f of this.listed()) {
       if (f.path === except) continue;
+      const before = this.parsed;
       const place = (await this.read(f))?.find((p) => p.id === id);
+      if (this.parsed !== before) await this.src.rest?.();
       if (!place) continue;
       if (!line && (want === null || named(f.path))) return { path: f.path, place };
       found.push({ path: f.path, place });

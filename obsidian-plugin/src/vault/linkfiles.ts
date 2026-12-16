@@ -4,13 +4,13 @@
 // platform (core/platform.ts), so any app can serve it (S4 of the standalone plan).
 
 import { MAP_EXTENSIONS } from '../forma';
-import type { VaultFile, VaultPlatform } from '../core/platform';
+import type { Files } from '../core/files';
+import type { Vault, VaultFile, VaultPlatform } from '../core/platform';
 import { randomId } from '../core/ids';
 import type { Others, NoteRef } from '../note/backlinks';
 import { FormaIndex, LineClaim, LinkHit, LinkPlace, LinkSource, hitsFor, placesIn } from '../note/linkindex';
 import { newLineId } from '../note/syntax/lineid';
 import type { SearchEntry } from '../search/entries';
-import { SearchIndex } from '../search/index';
 import { WikiParts, parseWiki } from '../note/wikilink';
 import type { RawTopic } from '../xmind';
 
@@ -20,29 +20,48 @@ type FileLike = VaultFile;
 const isForma = (f: { extension: string }): boolean => MAP_EXTENSIONS.includes(f.extension.toLowerCase());
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
+/** Lets the page draw and answer before the index reads the next file (a timer, so a frame can come between). */
+export const restAWhile = (): Promise<void> => new Promise((done) => { window.setTimeout(done, 0); });
+
+/**
+ * The index of the Forma files of a vault (links, who links here, search): the app makes one and every tab uses it
+ * (ScreenShell.index), so a file is read once per version for all of them.
+ */
+export function newVaultIndex(files: Pick<Files, 'readBytes'>, vault: Pick<Vault, 'list'>, rest?: () => Promise<void>): FormaIndex {
+  return new FormaIndex({
+    rest,
+    files: () => vault.list(MAP_EXTENSIONS).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
+    read: (path) => files.readBytes(path),
+  });
+}
+
+const shared = new WeakMap<object, FormaIndex>();
+
+/** The one index of the vault [key] (the app's vault object): made by the first screen that asks, the same for the others. */
+export function sharedVaultIndex(key: object, files: Pick<Files, 'readBytes'>, vault: Pick<Vault, 'list'>, rest?: () => Promise<void>): FormaIndex {
+  let index = shared.get(key);
+  if (!index) { index = newVaultIndex(files, vault, rest); shared.set(key, index); }
+  return index;
+}
+
 export class LinkFiles implements LinkSource {
   private readonly index: FormaIndex;
-  private readonly searchIndex: SearchIndex;
 
-  /** [own]: the open file's path; [sheet]: its root topic as it is now (null when nothing is open). */
+  /** [own]: the open file's path; [sheet]: its root topic as it is now (null when nothing is open). [index]: the app's one index of the vault's Forma files (left out: this one makes its own). */
   constructor(
     private readonly platform: VaultPlatform,
     private readonly own: () => string,
     private readonly sheet: () => RawTopic | null,
     /** Writes the id into the line of a link that was just made to it (the view does: the note may be open in an editor). */
     private readonly claimLine: (c: LineClaim) => void = () => undefined,
+    index?: FormaIndex,
   ) {
-    const source = {
-      files: () => this.platform.vault.list(MAP_EXTENSIONS).map((f) => ({ path: f.path, mtime: f.mtime, size: f.size })),
-      read: (path: string) => this.platform.files.readBytes(path),
-    };
-    this.index = new FormaIndex(source);
-    this.searchIndex = new SearchIndex(source);
+    this.index = index ?? newVaultIndex(platform.files, platform.vault);
   }
 
-  /** What the search finds in the other Forma files (read once per version of a file, search/index.ts). */
+  /** What the search finds in the other Forma files (read once per version of a file, with the links: note/linkindex.ts). */
   searchEntries(): Promise<{ path: string; entries: SearchEntry[] }[]> {
-    return this.searchIndex.all(this.own());
+    return this.index.searchEntries(this.own());
   }
 
   /** The tags of the vault's notes as the app lists them ("#idea"): offered in Forma's tag list too (C2). */
