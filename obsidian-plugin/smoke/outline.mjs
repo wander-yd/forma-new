@@ -94,6 +94,18 @@ export async function outlineChecks({ part, open, ok, same }) {
     await page.keyboard.press('Escape'); await settle(page);
     same(await m(() => document.querySelector('#smoke-outline .fn-outline-filter').value), '', 'Escape clears the filter');
     ok((await texts(m)).includes('B'), 'and the whole list is back');
+    // A Node chosen on the map while a filter is on is not lost: when the filter ends its row is there and lit.
+    await tapRow(page, m, 'A2', 'twisty');
+    ok(!(await texts(m)).includes('Y'), 'A2 closed: Y has no row');
+    await page.mouse.click(f.x, f.y);
+    await page.keyboard.type('B'); await settle(page);
+    await m(() => map.select(['A1'])); await m(() => map.select(['Y'])); await settle(page);
+    await page.keyboard.press('Escape'); await settle(page);
+    same((await rows(m)).filter((r) => r.selected).map((r) => r.text), ['Y'], 'the filter ended: the Node chosen meanwhile has its row, lit');
+    // The list's own keys leave Alt+← alone (Obsidian's way back).
+    await m(() => map.outlineFocusList());
+    await page.keyboard.press('Alt+ArrowLeft'); await settle(page);
+    same((await texts(m)).includes('Y'), true, 'Alt+← in the list does not fold or move');
     await page.close();
   });
 

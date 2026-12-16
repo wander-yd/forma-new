@@ -45,6 +45,11 @@ export class OutlinePanel {
   /** The row the arrow keys are on. */
   private cursor: string | null = null;
   private timer = 0;
+  /** Was a filter on at the last refresh (when it ends, the selected Node's row is made sure of again). */
+  private filtering = false;
+  /** The map changed while the panel could not be seen: it is read again when it can. */
+  private stale = false;
+  private readonly resize: ResizeObserver | null;
 
   constructor(parent: HTMLElement, private readonly memory: OutlineMemory) {
     const doc = parent.ownerDocument;
@@ -76,6 +81,10 @@ export class OutlinePanel {
     this.list.addEventListener('scroll', () => this.draw());
     this.list.addEventListener('keydown', (e) => this.listKey(e));
     this.list.addEventListener('click', (e) => this.click(e));
+    // A panel made taller or shown again draws the rows it shows now; a change that came while it was hidden is read then.
+    const View = doc.defaultView?.ResizeObserver;
+    this.resize = View ? new View(() => { if (this.seen() && this.stale) this.refresh(); else this.draw(); }) : null;
+    this.resize?.observe(this.list);
     this.refresh();
   }
 
@@ -96,6 +105,7 @@ export class OutlinePanel {
     this.timer = 0;
     this.unwatch?.();
     this.unwatch = null;
+    this.resize?.disconnect();
     this.source = null;
     this.dom.remove();
   }
@@ -103,8 +113,14 @@ export class OutlinePanel {
   private soon(): void {
     const win = this.dom.ownerDocument.defaultView;
     if (!win || this.timer) return;
-    this.timer = win.setTimeout(() => { this.timer = 0; this.refresh(); }, SETTLE_MS);
+    this.timer = win.setTimeout(() => {
+      this.timer = 0;
+      // A panel nobody can see (the sidebar is closed) does not walk the whole map on every change.
+      if (this.seen()) this.refresh(); else this.stale = true;
+    }, SETTLE_MS);
   }
+
+  private seen(): boolean { return this.dom.isConnected && this.dom.getClientRects().length > 0; }
 
   private key(path: string): string { return `forma-outline:${path}`; }
 
@@ -129,7 +145,11 @@ export class OutlinePanel {
       this.folds = path === null ? {} : parseFolds(this.memory.get(this.key(path)));
       this.selected = null;
     }
+    this.stale = false;
     const query = this.filter.value;
+    // The filter ended: the Node chosen on the map gets its row again (it was left alone while the filter picked the rows).
+    if (this.filtering && query.trim() === '') this.selected = null;
+    this.filtering = query.trim() !== '';
     const now = src.selected();
     let reveal = false;
     if (now !== this.selected) {
@@ -229,6 +249,7 @@ export class OutlinePanel {
   }
 
   private listKey(e: KeyboardEvent): void {
+    if (e.altKey || e.ctrlKey || e.metaKey) return; // Obsidian's own keys (Alt+← back) stay Obsidian's
     const rows = this.rows.filter((r) => r.kind !== 'group');
     let i = rows.findIndex((r) => r.id === this.cursor);
     const row = rows[i];

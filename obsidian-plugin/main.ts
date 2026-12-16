@@ -181,7 +181,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       let leaf: WorkspaceLeaf | null = ws.getLeavesOfType(OUTLINE_VIEW)[0] ?? null;
       if (!leaf) {
         leaf = ws.getRightLeaf(false);
-        if (!leaf) return;
+        if (!leaf) { new Notice('Forma: there is no right sidebar to put the outline in.'); return; }
         await leaf.setViewState({ type: OUTLINE_VIEW, active: true });
       }
       await ws.revealLeaf(leaf);
@@ -197,7 +197,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       quickCapture: () => capture(),
       openDaywheel,
       rebuildSearchCopies: () => this.rebuildSearchCopies(),
-      canOpenOutline: () => !Platform.isMobile,
+      canOpenOutline: () => !Platform.isPhone,
       openOutline,
     }));
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {

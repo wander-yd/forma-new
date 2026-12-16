@@ -42,7 +42,7 @@ export interface CommandHost {
   openDaywheel(): Promise<void>;
   /** Writes every search copy again (src/search/copies.ts), and says what it did. */
   rebuildSearchCopies(): void;
-  /** Opens the Forma outline in the right sidebar (src/outline/panel.ts); false where there is no sidebar (a phone). */
+  /** Opens the Forma outline in the right sidebar (src/outline/panel.ts); false where there is no sidebar to use (a phone). */
   canOpenOutline(): boolean;
   openOutline(): Promise<void>;
 }

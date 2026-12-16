@@ -1258,6 +1258,7 @@ const map = {
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
+  outlineFocusList(): void { document.querySelector<HTMLElement>('#smoke-outline .fn-outline-list')!.focus(); },
   outlineNotice: (): string => document.querySelector('#smoke-outline .fn-outline-empty')?.textContent ?? '',
   /** How many rows are in the page (only those in sight are drawn) and how tall the whole list is. */
   outlineDrawn: (): { rows: number; height: number } => ({ rows: document.querySelectorAll('#smoke-outline .fn-orow').length, height: document.querySelector<HTMLElement>('#smoke-outline .fn-outline-spacer')!.offsetHeight }),

@@ -48,7 +48,9 @@ const isOpen = (folds: Folds, id: string, depth: number): boolean => folds[id] ?
  * ignored) the rows are the Nodes whose label has it and the Nodes above them, all open; folds are not read then.
  */
 export function outlineRows(root: RawTopic, folds: Folds, filter: string): OutlineRow[] {
-  const q = filter.trim().toLowerCase();
+  const q = filter.trim();
+  // Found in the label as written (a letter that changes length in lower case cannot shift the marks).
+  const find = q === '' ? null : new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
   const rows: OutlineRow[] = [];
   const colours = colourIndexes(attached(root));
   const indexOf = new Map(attached(root).map((b, i) => [b.id, colours[i]]));
@@ -57,9 +59,10 @@ export function outlineRows(root: RawTopic, folds: Folds, filter: string): Outli
   const visit = (t: RawTopic, depth: number, floating: boolean, branch: number): boolean => {
     const label = labelOf(t, floating);
     const kids = attached(t);
-    const at = q === '' ? -1 : label.toLowerCase().indexOf(q);
+    const hit = find ? find.exec(label) : null;
+    const at = hit ? hit.index : -1;
     const mine = rows.length;
-    rows.push({ id: t.id, label, depth, kind: isNoteBox(t, floating) ? 'note' : 'node', hasChildren: kids.length > 0, open: false, branch, marks: at >= 0 ? [[at, at + q.length]] : [] });
+    rows.push({ id: t.id, label, depth, kind: isNoteBox(t, floating) ? 'note' : 'node', hasChildren: kids.length > 0, open: false, branch, marks: hit ? [[hit.index, hit.index + hit[0].length]] : [] });
     const below = depth === 0 && !floating ? (k: RawTopic) => indexOf.get(k.id) ?? -1 : () => branch;
     let any = false;
     if (q === '' ? isOpen(folds, t.id, depth) : true) for (const k of kids) any = visit(k, depth + 1, false, below(k)) || any;

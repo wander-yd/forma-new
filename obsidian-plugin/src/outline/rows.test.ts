@@ -80,6 +80,13 @@ assert.equal(DEFAULT_OPEN_DEPTH, 2);
   assert.equal(outlineRows(build(), {}, 'packing').find((r) => r.id === 'note')!.marks[0][0], 0, 'a note box is found by its line');
 }
 
+// A letter that changes length in lower case does not shift the mark.
+{
+  const root = t('root', [t('i', [], { title: 'İstanbul trip' }), t('d', [], { title: 'a.b (c)' })]);
+  assert.deepEqual(outlineRows(root, {}, 'trip').find((r) => r.id === 'i')!.marks, [[9, 13]]);
+  assert.deepEqual(outlineRows(root, {}, '.b (').find((r) => r.id === 'd')!.marks, [[1, 5]], 'the text is not a pattern');
+}
+
 // Where a Node is in the rows, and the Nodes that have to be open to see it.
 assert.deepEqual(ancestorsOf(build(), 'a1x'), ['root', 'work', 'a', 'a1']);
 assert.deepEqual(ancestorsOf(build(), 'fl1'), ['fl']);
