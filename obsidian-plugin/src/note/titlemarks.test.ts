@@ -2,7 +2,7 @@
 // the picked words (again: take them off), 🔗 turns the picked words into a link. Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { linkOfPicked, linkedText, toggleMark } from './titlemarks';
+import { holdsPicture, linkOfPicked, linkedText, pickWholeForLink, toggleMark } from './titlemarks';
 import { readInline } from './markdown';
 
 /** [value] with the picked words marked as [ and ]: the edit's result written the same way. */
@@ -63,6 +63,15 @@ assert.equal(linkedText('Buy **milk**', 'Get eggs', 'https://x.org'), '[Get eggs
 assert.equal(linkedText('', '', 'https://x.org'), '[https://x.org](https://x.org)', 'nothing picked and no words: the address is the words');
 assert.equal(linkedText('[docs](https://a.org)', 'docs', ''), 'docs', 'no address takes the link off and keeps the words');
 assert.equal(linkedText('a ] b', 'a ] b', 'https://x.org'), '[a \\] b](https://x.org)', 'a bracket in the words is escaped');
+assert.equal(linkedText('Buy **milk**', '', 'https://x.org'), '[Buy **milk**](https://x.org)', 'the words emptied in the box: the picked words stay (as the note editor does)');
+// Add link…: a title of one line of words is picked whole; two lines, nothing, or a picture in it: the link goes at the end.
+assert.equal(pickWholeForLink('Plan **this**'), true);
+assert.equal(pickWholeForLink('one\ntwo'), false);
+assert.equal(pickWholeForLink('  '), false);
+assert.equal(pickWholeForLink('![[p.png|20x20]] Plan'), false);
+assert.equal(pickWholeForLink('See ![](https://a/p.png)'), false, 'a Markdown picture too');
+assert.equal(holdsPicture('a ![x](p.png) b'), true);
+assert.equal(holdsPicture('Wow! [docs](u)'), false, 'an ! before a space is no picture');
 const wiki = linkOfPicked('[[#^b|B node]]').href;
 assert.equal(linkedText('Go **there**', 'Go there', wiki), '[[#^b|Go there]]', 'a link to a note is written as [[…|words]], without marks');
 

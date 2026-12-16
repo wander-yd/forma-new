@@ -121,6 +121,12 @@ export function toggleMark(value: string, from: number, to: number, mark: 'bold'
   return { from: lineFrom, to: lineTo, insert: text, selFrom, selTo };
 }
 
+/** Does title text [s] hold a picture: ![[file]] or ![words](address)? It is never made the words of a link. */
+export const holdsPicture = (s: string): boolean => /!\[/.test(s);
+
+/** Add link… on a title in the text box: is the whole title picked (one line of words), or does the link go in at its end? */
+export const pickWholeForLink = (title: string): boolean => !title.includes('\n') && title.trim() !== '' && !holdsPicture(title);
+
 /** What the link box shows for the picked words [picked] of a title: their words without signs, and their address when they are one link. */
 export function linkOfPicked(picked: string): { text: string; href: string } {
   const runs = readInline(picked);
@@ -135,7 +141,8 @@ export function linkOfPicked(picked: string): { text: string; href: string } {
 export function linkedText(picked: string, words: string, href: string): string {
   const h = href.trim();
   const own = readInline(picked);
-  const same = words === inlineText(own) && words !== '';
+  // Words emptied in the box keep the picked ones (linkdialog.ts: '' keeps the words as they are).
+  const same = picked !== '' && (words === '' || words === inlineText(own));
   let runs: Run[] = same ? own.map((r) => ({ ...r, href: h })) : [{ text: words || (wikiOf(h) ?? h), href: h }];
   if (h === '') runs = runs.map(({ href: _, ...r }) => r);
   // A link to a note is one piece with no marks ([[target|words]]).

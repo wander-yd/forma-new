@@ -468,9 +468,9 @@ export class Gestures {
     const box = this.hit(this.local(e));
     const now = e.timeStamp;
     if (box) this.lastBlankTap = null; // a tap on a topic or note breaks a blank double tap, whichever way it goes on
-    if (host.doc && box && this.downLink !== null && (e.ctrlKey || e.metaKey) && !e.shiftKey && !host.multiMode) {
-      // Ctrl+click (Cmd on a Mac) on a link in a note or a Node's title opens it in a new tab, as in Obsidian; it does not
-      // select the note or Node.
+    if (host.doc && box?.noteLines && this.downLink !== null && (e.ctrlKey || e.metaKey) && !e.shiftKey && !host.multiMode) {
+      // Ctrl+click (Cmd on a Mac) on a link in a note opens it in a new tab, as in Obsidian; it does not select the note.
+      // On a Node's title Ctrl+click still adds the Node to the selection (below), so a Node that is all link can be picked.
       const href = this.downLink;
       this.downLink = null;
       this.lastTap = null;

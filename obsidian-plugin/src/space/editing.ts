@@ -32,7 +32,7 @@ import { TitleTokens } from './titletokens';
 import { openLinkDialog } from '../note/linkdialog';
 import { ensureNoteStyles } from '../note/css';
 import { wikiOf } from '../note/wikilink';
-import { linkOfPicked, linkedText, toggleMark } from '../note/titlemarks';
+import { holdsPicture, linkOfPicked, linkedText, pickWholeForLink, toggleMark } from '../note/titlemarks';
 import { titleLinkSelection } from '../note/pm/commands';
 import type { RevealReason, Viewport } from './viewport';
 
@@ -292,8 +292,8 @@ export class Editing {
     if (!input) return;
     const v = input.value;
     // As titleLinkSelection: only a line of words is picked whole (a picture written in it would become the link's words).
-    if (v.includes('\n') || v.trim() === '' || v.includes('![[')) input.setSelectionRange(v.length, v.length);
-    else input.setSelectionRange(0, v.length);
+    if (pickWholeForLink(v)) input.setSelectionRange(0, v.length);
+    else input.setSelectionRange(v.length, v.length);
     this.linkTitle();
   }
 
@@ -315,8 +315,10 @@ export class Editing {
     if (!input || this.titleLinkBox) return;
     // Spaces at the edges of the picked words stay outside the link.
     const raw = input.value.slice(input.selectionStart, input.selectionEnd);
-    const from = input.selectionStart + (raw.length - raw.trimStart().length);
+    let from = input.selectionStart + (raw.length - raw.trimStart().length);
     const to = Math.max(from, input.selectionEnd - (raw.length - raw.trimEnd().length));
+    // A picture among the picked words is never made a link's words: the link goes in after them instead.
+    if (holdsPicture(input.value.slice(from, to))) from = to;
     const picked = input.value.slice(from, to);
     const now = linkOfPicked(picked);
     const links = this.view.links, parent = this.view.container;

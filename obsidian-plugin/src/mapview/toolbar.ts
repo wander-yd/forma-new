@@ -221,7 +221,7 @@ export class Toolbar {
     // Typing in the note page: the page has its own bar (format buttons above the keyboard, ✓ at the top).
     const titleTyping = typing && !h.pageOpen;
     this.typingBar.style.display = titleTyping ? 'flex' : 'none';
-    this.marksGroup.style.display = titleTyping && h.titleTextBox ? 'flex' : 'none';
+    this.marksGroup.style.display = titleTyping && h.titleTextBox && this.host.platform.isPhone ? 'flex' : 'none'; // a desktop has the top bar
     if (titleTyping) this.placeTypingBar();
 
     const box = h.boxes.find((x) => x.id === h.view.selected);

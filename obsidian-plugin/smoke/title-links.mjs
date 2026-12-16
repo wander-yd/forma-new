@@ -16,12 +16,12 @@ export async function titleLinkChecks({ part, open, ok, same }) {
     same(await m(() => map.opened()), ['https://example.com/a'], 'a click on a link in a Node title opens it');
     same(await m(() => map.editing()), null, '…and does not open the title for typing');
 
-    // Ctrl+click opens it too, and leaves the selection as it was.
-    const picked = await m(() => map.selected());
+    // Ctrl+click on the link adds the Node to the selection, as Ctrl+click on any Node (a Node that is all link can be picked).
+    await m(() => map.select(['A1']));
     const web2 = await m(() => map.titleLink('lk', 'docs'));
     await page.keyboard.down('Control'); await page.mouse.click(web2.x, web2.y); await page.keyboard.up('Control'); await settle();
-    same((await m(() => map.opened())).length, 2, 'Ctrl+click on the link opens it as well');
-    same(await m(() => map.selected()), picked, '…and does not add the Node to the selection');
+    same((await m(() => map.opened())).length, 1, 'Ctrl+click on the link does not open it');
+    same(await m(() => map.selected()), ['A1', title], '…it adds the Node to the selection');
 
     // A link to a Node goes there.
     const wiki = await m(() => map.titleLink('lk', 'B node'));
