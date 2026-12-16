@@ -4,7 +4,7 @@
 
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { Files } from './core/files';
-import { XmindDoc, XmindError, newXmind, readXmind, writeXmind } from './xmind';
+import { MapSnapshot, XmindDoc, XmindError, newXmind, readXmind, writePacked } from './xmind';
 
 /** The format version this build writes and reads. Raise it when a change would break older Forma builds. */
 export const FORMA_VERSION = 1;
@@ -50,8 +50,21 @@ export function readMap(bytes: Uint8Array): XmindDoc {
 
 /** Bytes to save for `doc`; a .forma file always carries its forma.json. */
 export function writeMap(doc: XmindDoc, ext: string): Uint8Array {
+  return packMap(snapshotMap(doc, ext));
+}
+
+/**
+ * The map as it is now, cheap to take (the sheets as text, the other files by reference: they are replaced, never changed
+ * in place) and later made into bytes with packMap(); the compressing is the costly part (Q2).
+ */
+export function snapshotMap(doc: XmindDoc, ext: string): MapSnapshot {
   if (ext === 'forma' && !doc.entries['forma.json']) doc.entries['forma.json'] = infoBytes();
-  return writeXmind(doc);
+  return { entries: { ...doc.entries }, content: JSON.stringify(doc.sheets) };
+}
+
+/** The bytes of a snapshot: the same bytes writeMap() makes. */
+export function packMap(snap: MapSnapshot): Uint8Array {
+  return writePacked(snap.entries, snap.content);
 }
 
 /** A new, empty .forma map. */

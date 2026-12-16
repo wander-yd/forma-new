@@ -181,6 +181,14 @@ export class MapStores {
     }
   }
 
+  /**
+   * Writes every save that waits for the next frame now (Q2): the app is going to the background, losing focus or
+   * quitting, or a window is closing. A save that was asked for is never kept back past that.
+   */
+  flush(): void {
+    for (const entry of [...this.entries.values(), ...this.gone.values()]) if (entry.saver instanceof FileSaver) entry.saver.flush();
+  }
+
   /** How many files are held now (for tests). */
   get size(): number { return this.entries.size; }
 }
