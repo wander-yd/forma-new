@@ -20,11 +20,22 @@ runs:
       with:
         path: ~/.cache/ms-playwright
         key: playwright-${{ inputs.browser == 'webkit' && 'webkit-' || '' }}${{ runner.os }}-${{ steps.pw.outputs.version }}
+    # The system libraries come first and alone, so a slow apt mirror can be given up on and tried again (a timed-out `playwright install --with-deps`
+    # leaves its apt-get running as root, and the retry then fails on the dpkg lock: the leftovers are stopped before the next try).
+    - name: System libraries
+      shell: bash
+      working-directory: obsidian-plugin
+      run: |
+        for try in 1 2 3; do
+          if timeout 90 npx playwright install-deps ${{ inputs.browser }}; then exit 0; fi
+          echo "::warning::install-deps ${{ inputs.browser }} did not finish in 90 s (try $try of 3)"
+          sudo pkill -x apt-get || true; sudo pkill -x dpkg || true; sudo pkill -f /usr/lib/apt/methods || true
+          sleep 3
+          sudo dpkg --configure -a || true
+        done
+        exit 1
     - if: steps.pwcache.outputs.cache-hit != 'true'
+      name: Browser (cache miss)
       shell: bash
       working-directory: obsidian-plugin
-      run: timeout 240 npx playwright install --with-deps ${{ inputs.browser }} || timeout 240 npx playwright install --with-deps ${{ inputs.browser }}
-    - if: steps.pwcache.outputs.cache-hit == 'true'
-      shell: bash
-      working-directory: obsidian-plugin
-      run: timeout 120 npx playwright install-deps ${{ inputs.browser }} || timeout 120 npx playwright install-deps ${{ inputs.browser }}
+      run: timeout 180 npx playwright install ${{ inputs.browser }} || timeout 180 npx playwright install ${{ inputs.browser }}

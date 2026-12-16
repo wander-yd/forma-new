@@ -26,8 +26,9 @@ rules('actions/playwright/action.yml', action, [
   [/path:\s*~\/\.cache\/ms-playwright/, 'caches ~/.cache/ms-playwright'],
   [/key:.*playwright.*\$\{\{\s*steps\.pw\.outputs\.version\s*\}\}/, 'keys on the Playwright version'],
   [/key:.*webkit.*\$\{\{ runner\.os \}\}/, 'keeps WebKit\'s cache apart from Chromium\'s'],
-  [/cache-hit != 'true'\n[^\n]*\n\s*working-directory: obsidian-plugin\n\s*run: timeout \d+ npx playwright install --with-deps \$\{\{ inputs\.browser \}\}/, 'full install only on a cache miss, with a time limit'],
-  [/cache-hit == 'true'\n[^\n]*\n\s*working-directory: obsidian-plugin\n\s*run: timeout \d+ npx playwright install-deps \$\{\{ inputs\.browser \}\}/, 'only system libs on a cache hit, with a time limit'],
+  [/for try in 1 2 3[\s\S]*timeout \d+ npx playwright install-deps \$\{\{ inputs\.browser \}\}/, 'system libraries with a time limit and retries'],
+  [/pkill -x apt-get/, 'stops the apt-get a timed-out try leaves behind (it holds the dpkg lock)'],
+  [/cache-hit != 'true'\n[^\n]*\n[^\n]*\n\s*working-directory: obsidian-plugin\n\s*run: timeout \d+ npx playwright install \$\{\{ inputs\.browser \}\}/, 'browser downloaded only on a cache miss, with a time limit'],
 ]);
 
 const check = read('workflows/check.yml');
