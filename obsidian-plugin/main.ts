@@ -7,6 +7,7 @@ import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
 import { OUTLINE_VIEW, OutlineView, VIEW_TYPE, XmindView } from './src/view';
 import { MapStores } from './src/store/registry';
 import { DeviceVersions } from './src/obsidian/versions';
+import { DrawnFrame } from './src/obsidian/framegate';
 import { viewsOf } from './src/core/leaves';
 import { dumpClipboard } from './src/obsidian/clipboard-dump';
 import { removeNoteStyles } from './src/note/css';
@@ -22,6 +23,7 @@ import { formaCommands } from './src/commands';
 import { registerCommands } from './src/obsidian/commands';
 import { followCapture, parsePrefs } from './src/prefs';
 import { rootTitle } from './src/store/rootname';
+import { idleCall } from './src/ui/idle';
 import { SearchCopies } from './src/search/copies';
 import { obsidianCopyHost } from './src/obsidian/searchcopy';
 
@@ -62,7 +64,9 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     {
       versions: new DeviceVersions((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()),
       rootTitle,
+      packIdle: idleCall,
       follow: () => this.fileFollowsRoot,
+      frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2); flushed below
     },
   );
 
@@ -148,7 +152,24 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     }
   }
 
+  /** Writes the saves that wait for the next frame now: the app goes to the background, a window loses focus or closes, Forma quits. */
+  private readonly flushSaves = (): void => this.stores.flush();
+
+  onunload(): void { this.flushSaves(); }
+
   async onload(): Promise<void> {
+    // A save waits for the screen to be drawn (Q2); whenever the page may be taken away, what waits is written at once.
+    const flushOn = (win: Window): void => {
+      this.registerDomEvent(win, 'pagehide', this.flushSaves);
+      this.registerDomEvent(win, 'beforeunload', this.flushSaves);
+      this.registerDomEvent(win, 'blur', this.flushSaves);
+      this.registerDomEvent(win.document, 'visibilitychange', () => { if (win.document.visibilityState === 'hidden') this.flushSaves(); });
+    };
+    flushOn(window);
+    this.registerEvent(this.app.workspace.on('window-open', (_w, win) => flushOn(win)));
+    this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
+    // Quitting waits for what is written (Obsidian waits for the tasks it is given).
+    this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
     this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores));
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).

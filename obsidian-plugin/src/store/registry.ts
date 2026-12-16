@@ -46,7 +46,7 @@ export class MapStores {
         ready: this.files.readBytes(path).then(async (bytes) => {
           speed.add('open read', performance.now() - readStart, `${(bytes.length / 1024).toFixed(0)} KB`);
           const doc = speed.time('open parse', () => readMap(bytes));
-          const store = new MapStore(doc, saver);
+          const store = new MapStore(doc, saver, this.options.packIdle);
           if (saver instanceof FileSaver) {
             saver.read(bytes, doc);
             await saver.lineage(doc); // a copy of another map file starts its own names (FN11)
@@ -182,6 +182,20 @@ export class MapStores {
       this.entries.delete(p);
       if (entry.holds > 0) this.gone.set(p, entry);
     }
+  }
+
+  /**
+   * Writes every save that waits for the next frame now (Q2): the app is going to the background, losing focus or
+   * quitting, or a window is closing. A save that was asked for is never kept back past that.
+   */
+  flush(): void {
+    for (const entry of [...this.entries.values(), ...this.gone.values()]) if (entry.saver instanceof FileSaver) entry.saver.flush();
+  }
+
+  /** Resolves once every save asked for so far, in every open file, has been written (or failed); nothing waits for a frame. */
+  async settled(): Promise<void> {
+    this.flush();
+    await Promise.all([...this.entries.values(), ...this.gone.values()].map((e) => e.saver.idle()));
   }
 
   /** How many files are held now (for tests). */
