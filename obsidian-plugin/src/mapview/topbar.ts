@@ -318,7 +318,8 @@ export class TopBar {
   /** What is chosen is saved as attachments and their lines go in at the caret, as a pasted screenshot does. */
   private attach(ed: TopEditor, kind: 'photos' | 'files'): void {
     void pickFiles(this.doc, kind)
-      .then((files) => (files.length > 0 ? this.deps.pastePictures(files) : []))
+      // A Node's title takes pictures only (a video or another file has no place in it).
+      .then((picked) => { const files = ed.titleMode ? picked.filter((f) => f.type.startsWith('image/')) : picked; return files.length > 0 ? this.deps.pastePictures(files) : []; })
       .then((lines) => {
         if (lines.length === 0) return;
         if (this.deps.editor() !== ed) { this.host.platform.notice('The note closed before the files were added. They are saved in the attachment folder.'); return; }

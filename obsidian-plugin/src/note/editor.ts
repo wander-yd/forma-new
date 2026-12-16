@@ -484,6 +484,8 @@ export class NoteEditor {
       this.openLinkBox();
       return true;
     }
+    // An input method is still composing (Chinese, Japanese): its Enter picks the word, it does not end a title.
+    if (e.isComposing || e.keyCode === 229) return false;
     const done = this.onKey(this.view, e);
     if (done) { this.lastKey = e; e.preventDefault(); }
     return done;

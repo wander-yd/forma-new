@@ -145,6 +145,27 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     await page.keyboard.press('Escape'); await settle();
     await m(() => map.setNoteOf('B', ''));
 
+    // An input method (Chinese, Japanese) confirming a word with Enter does not end the title.
+    await edit('B');
+    await page.keyboard.type('ni');
+    const composingEnter = await m(() => {
+      const ed = document.querySelector('.fn-title-editor .fn-editor');
+      ed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 229, isComposing: true, bubbles: true, cancelable: true }));
+      return map.editing();
+    });
+    same(composingEnter, 'ni', 'Enter while an input method is composing leaves the title open');
+    await page.keyboard.press('Escape'); await settle();
+
+    // The top bar's Picture button in a title takes pictures, not videos.
+    await edit('B');
+    await page.keyboard.press('End');
+    const pictureBtn = await page.locator('.fn-top [data-top="picture"]').first().boundingBox();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.mouse.click(pictureBtn.x + pictureBtn.width / 2, pictureBtn.y + pictureBtn.height / 2)]);
+    await chooser.setFiles([{ name: 'clip.mp4', mimeType: 'video/mp4', buffer: Buffer.from([0, 0, 0, 24, 102, 116, 121, 112]) }]);
+    await page.waitForTimeout(500);
+    same(await m(() => map.editing()), 'B', 'a video picked with the Picture button does not go into a title');
+    await page.keyboard.press('Escape'); await settle();
+
     // Esc closes the bar's colours first; the title stays open with what was typed.
     await show(300, 200);
     await edit('B');
