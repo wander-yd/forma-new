@@ -110,7 +110,9 @@ export class Measuring {
    * row, and a Node with no set width to the row's width (never past the wrap width).
    */
   readonly tags: MeasureTags = (names, kind, size, customWidth) => {
-    const f = kind === 'note' ? { padX: NOTE.padX, padY: NOTE.padY } : font(kind);
+    // Most boxes have no tags: no row, and the canvas font is not set (setting it costs, for every box on every redraw; Q8).
+    if (names.length === 0) return null;
+    const f =kind === 'note' ? { padX: NOTE.padX, padY: NOTE.padY } : font(kind);
     const ctx = this.s.ctx;
     ctx.font = `500 ${TAG.size}px sans-serif`;
     const fixed = kind === 'note' || customWidth !== undefined;
