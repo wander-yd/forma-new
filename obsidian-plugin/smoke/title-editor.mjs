@@ -128,6 +128,23 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     same(await m(() => map.editing()), '\nfresh', 'Shift+Enter on the picked title starts a new line in its place');
     await page.keyboard.press('Escape'); await settle();
 
+    // A Node with a note: the words being typed stop before its page icon and wrap where the drawn title will.
+    await show(300, 200);
+    await m(() => map.setNoteOf('B', 'a note'));
+    await settle();
+    await edit('B');
+    await page.keyboard.type('a title long enough to wrap onto a second line in the editor of this Node with a note');
+    await settle();
+    const fit = await m(() => {
+      const w = document.querySelector('.fn-title-editor').getBoundingClientRect(), r = map.rect('B'), v = map.viewport();
+      const t = document.querySelector('.fn-title-editor .fn-editor').getBoundingClientRect();
+      return { wrapRight: w.right, iconLeft: r.right - 20 * v.scale, textH: t.height / v.scale, boxH: (r.bottom - r.top) / v.scale };
+    });
+    ok(fit.wrapRight <= fit.iconLeft + 1, `the words stop before the page icon (${JSON.stringify(fit)})`);
+    ok(fit.boxH - fit.textH < 30, `the box is as tall as the lines shown (${JSON.stringify(fit)})`);
+    await page.keyboard.press('Escape'); await settle();
+    await m(() => map.setNoteOf('B', ''));
+
     // Esc closes the bar's colours first; the title stays open with what was typed.
     await show(300, 200);
     await edit('B');
