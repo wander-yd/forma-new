@@ -33,6 +33,7 @@ import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
 import { BranchTabs, tabsOff } from './mapview/branchtabs';
 import { Minimap } from './mapview/minimap';
+import { FarCanvas } from './space/farcanvas';
 import type { OutlineSource } from './outline/panel';
 import { barShown, canFocus, focusBar, focusView, foldToLevel, inFocus, unfoldAll } from './space/focus';
 import { NotePage } from './mapview/notepage';
@@ -210,6 +211,8 @@ export class MapScreen {
   private branchTabs: BranchTabs | null = null;
   /** The small picture of the whole map at the bottom right (desktop, mapview/minimap.ts). */
   private minimap: Minimap | null = null;
+  /** The canvas the plain Nodes are painted on when zoomed far out (V4c, space/farcanvas.ts). */
+  private farCanvas: FarCanvas | null = null;
   /**
    * Show one branch only (space/focus.ts): the Node whose branch alone is drawn, or null for all. Kept for this tab (the app
    * saves it with the tab), never in the file, so two tabs and two devices each look as they like.
@@ -625,6 +628,8 @@ export class MapScreen {
     this.svg.style.width = '100%';
     this.svg.style.height = '100%';
     this.svg.style.display = 'block';
+    // Positioned, so it sits over the canvas of the far look (V4c) that comes before it.
+    this.svg.style.position = 'relative';
     // Dragging over the map never selects its text: a selection there turns a later Ctrl+drag into the browser's
     // own drag and drop, which cancels the press (seen with the box selection).
     this.svg.style.userSelect = 'none';
@@ -632,6 +637,9 @@ export class MapScreen {
     this.world = this.contentEl.ownerDocument.createElementNS(SVG_NS, 'g');
     this.svg.appendChild(this.world);
     el.appendChild(this.svg);
+    const far = new FarCanvas({ parent: el, under: this.svg, viewport: this.viewport, viewSize: () => this.viewSize() });
+    this.farCanvas = far;
+    this.register(() => { far.destroy(); if (this.farCanvas === far) this.farCanvas = null; });
 
     // The pointers on the map (space/gestures.ts).
     this.listen(el, 'pointerdown', (e) => this.titlePictures.pressAnywhere(e), { capture: true });
@@ -768,7 +776,7 @@ export class MapScreen {
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
-    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.objects.restyle(); this.measuredBecause('css-change', () => this.render()); }));
+    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.objects.restyle(); this.farCanvas?.restyle(); this.measuredBecause('css-change', () => this.render()); }));
     // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.pictures, (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); });
@@ -1665,6 +1673,7 @@ export class MapScreen {
     this.objects.reset();
     this.pins.clear();
     this.links.closed();
+    this.farCanvas?.show(null);
     this.outlineChanged();
   }
 
@@ -1753,6 +1762,7 @@ export class MapScreen {
     held: () => this.down.size > 0,
     focused: () => this.focusedNode(),
     added: (g) => this.links.mark(g),
+    far: { show: (src) => this.farCanvas?.show(src) },
     drawn: () => {
       this.links.redrawn(this.world);
       this.minimap?.redrawn(); // the layout changed: its picture is made again

@@ -1,6 +1,6 @@
 # 大图第一次打开和缩小看全图时更快（V4 设计）
 
-**状态：设计，2026-12-16。V4a、V4b 已做（见 progress.md）。** 速度计划的第 4 步（V1 速度测试 PR 166，V2 设计 [draw-visible.md](draw-visible.md)，V3a PR 171，V3b PR 173，都已合并）。有一件事要你选：缩得很小时 Node 的样子（第 6 节，有对比图）。其余三步不改变你看到的东西，按第 8 节的顺序做。
+**状态：已决定（你选了第 6 节的 A），2026-12-16。V4a、V4b、V4c 都已做（见 progress.md；V4c 前后对比图：[电脑](big-map-open/v4c-desktop.png)、[手机](big-map-open/v4c-phone.png)）。** 速度计划的第 4 步（V1 速度测试 PR 166，V2 设计 [draw-visible.md](draw-visible.md)，V3a PR 171，V3b PR 173，都已合并）。有一件事要你选：缩得很小时 Node 的样子（第 6 节，有对比图）。其余三步不改变你看到的东西，按第 8 节的顺序做。
 
 ## 0. 结论
 

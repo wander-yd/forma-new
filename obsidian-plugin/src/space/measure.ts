@@ -3,7 +3,7 @@
 
 import { NOTE, type Measure, type MeasureNote, type MeasureTags, type TitlePicture, type TitleSpan } from '../layout';
 import { TAG, layoutTagRow } from '../tagrow';
-import { DEFAULT_WRAP, wrapLines, wrapLooks, wrapWithTails } from '../wrap';
+import { DEFAULT_WRAP, wordsWidth, wrapLines, wrapLooks, wrapWithTails } from '../wrap';
 import { inlineText, readMarkdown, tidyRuns, type Run } from '../note/markdown';
 import { CHECK_GLYPH, lineRuns, titlePieces, titleRuns, type Check, type TitlePiece } from '../note/titletext';
 import type { Pictures } from '../note/html';
@@ -87,6 +87,19 @@ export class Measuring {
     this.kept = new Map();
     this.older = new Map();
     this.words = new Map();
+  }
+
+  /**
+   * About how wide [line] of a plain title at [depth] is: its words added up from the same memo the wrapping fills, so a
+   * line laid out a moment ago reads no text width (V4c: the grey bar drawn for words too small to read).
+   */
+  lineWidth(depth: number, line: string): number {
+    const f = font(depth), ctx = this.s.ctx;
+    let set = false;
+    return wordsWidth(line, (s) => {
+      if (!set) { ctx.font = `${f.weight} ${f.size}px sans-serif`; set = true; }
+      return ctx.measureText(s).width;
+    }, this.wordsOf(`${depth}`));
   }
 
   /** A note measured as drawn (the finished note). */

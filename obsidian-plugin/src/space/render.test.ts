@@ -763,6 +763,93 @@ const drawn = (s: Stand): { boxes: string[]; lines: string[] } => ({
   assert.deepEqual(probed, ['far.png'], 'but looked at');
 }
 
+// V4c (docs/design/big-map-open.md section 6, owner choice A): zoomed far out, the plain Nodes whose words would be
+// smaller than about 4.5 px are painted together on the canvas (as grey bars) instead of one group each, with their
+// lines; what is in use, note boxes and readable words stay SVG. Zooming back in brings the groups back.
+{
+  const shown: (string[] | null)[] = [];
+  const far = { show: (src: { ids: ReadonlySet<string> } | null) => { shown.push(src ? [...src.ids].sort() : null); } };
+  const s = big(undefined, { remembered: () => ({ tx: 400, ty: 300, scale: 0.15 }), far });
+  s.render.draw();
+  const all = s.render.boxes.map((b) => b.id);
+  const painted = shown[shown.length - 1]!;
+  assert.ok(painted && ['root', 'r0', 'r119', 'far', 'far1'].every((id) => painted.includes(id)), 'the plain Nodes are painted on the canvas, near or far');
+  assert.ok(!painted.includes('farnote'), 'a note box keeps its own drawing');
+  assert.deepEqual(drawn(s), { boxes: ['farnote'].filter((id) => drawn(s).boxes.includes(id)), lines: [] }, 'no group and no line for what the canvas paints');
+  assert.ok(drawn(s).boxes.length < 5, `${drawn(s).boxes.length} groups for ${all.length} boxes`);
+
+  // A selected Node is drawn in full, in SVG, wherever it is; its line too.
+  s.host.selectedIds = ['r7'];
+  s.render.draw();
+  assert.ok(drawn(s).boxes.includes('r7') && drawn(s).lines.includes('r7'), 'the selection is SVG');
+  assert.ok(!shown[shown.length - 1]!.includes('r7'), 'and not painted under it');
+  s.host.selectedIds = [];
+  s.render.draw();
+
+  // Zooming in a little: the central Node's words would be 5.3 px, readable coming from nearer, but still under 5.5 px
+  // coming from farther, so nothing changes (no flipping at the edge).
+  const kids = [...s.world.children];
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.24 });
+  s.render.refill();
+  assert.deepEqual(s.world.children, kids, 'still the simple look');
+  assert.ok(shown[shown.length - 1] !== null, 'still painted');
+
+  // While a finger is down (a pinch) the look does not change under it; on letting go it does.
+  let held = true;
+  s.set({ held: () => held });
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(!drawn(s).boxes.includes('r0'), 'held: no new groups yet');
+  held = false;
+  s.render.refill(true);
+  const want = plan(s.render.boxes, drawRange({ x: -400, y: -300, w: 800, h: 600 }), new Set(), FOLD_DISTANCE);
+  assert.deepEqual(drawn(s), want, 'let go at 100 %: the groups and lines are back, exactly as a full draw there');
+  assert.equal(shown[shown.length - 1], null, 'and the canvas is empty');
+
+  // Zoomed out with the wheel (nothing held): at once.
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.2 });
+  s.render.refill();
+  assert.ok(!drawn(s).boxes.includes('r0') && shown[shown.length - 1]!.includes('r0'), 'zoomed out: painted again');
+}
+
+// A redraw while a finger or button is down (a picture loads during a pinch) keeps the look the gesture began with.
+{
+  let held = false;
+  const shown: (string[] | null)[] = [];
+  const s = big(undefined, { held: () => held, far: { show: (src: { ids: ReadonlySet<string> } | null) => { shown.push(src ? [...src.ids] : null); } } });
+  s.render.draw();
+  assert.equal(shown[shown.length - 1], null, 'at 100 %: nothing painted');
+  held = true;
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.15 });
+  s.render.draw();
+  assert.equal(shown[shown.length - 1], null, 'held: a redraw does not change the look');
+  assert.ok(drawn(s).boxes.includes('r0'), 'held: the Nodes keep their elements');
+  held = false;
+  s.render.refill(true);
+  assert.ok(shown[shown.length - 1]!.includes('r0') && !drawn(s).boxes.includes('r0'), 'let go: the far look');
+}
+
+// The central Node and the main branches keep their words while those can be read (at 30 % only the rest are bars).
+{
+  const shown: (string[] | null)[] = [];
+  const s = big(undefined, { remembered: () => ({ tx: 400, ty: 300, scale: 0.3 }), far: { show: (src: { ids: ReadonlySet<string> } | null) => { shown.push(src ? [...src.ids] : null); } } });
+  findTopic(s.doc.sheets[0].rootTopic, 'r3')!.children = { attached: [{ id: 'r3a', title: 'Deep' }] };
+  s.host.open(s.doc);
+  s.render.draw();
+  const painted = shown[shown.length - 1]!;
+  assert.ok(drawn(s).boxes.includes('root') && drawn(s).boxes.includes('r3'), 'the central Node and main branches are SVG text');
+  assert.ok(painted.includes('r3a') && !painted.includes('r3'), 'the Node below them is painted');
+}
+
+// With no size (a background tab) nothing is painted: everything is SVG as before.
+{
+  const shown: unknown[] = [];
+  const s = big(undefined, { viewSize: () => null, remembered: () => ({ tx: 0, ty: 0, scale: 0.1 }), far: { show: (src: unknown) => { shown.push(src); } } });
+  s.render.draw();
+  assert.equal(drawn(s).boxes.length, s.render.boxes.length);
+  assert.ok(shown.every((x) => x === null));
+}
+
 // No document: nothing is drawn.
 {
   const s = stand();

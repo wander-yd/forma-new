@@ -34,6 +34,7 @@ import { notePreviewChecks } from './note-preview.mjs';
 import { titleEditorChecks } from './title-editor.mjs';
 import { titleLinkChecks } from './title-links.mjs';
 import { drawVisibleChecks } from './draw-visible.mjs';
+import { farLookChecks } from './far-look.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -2346,14 +2347,14 @@ await part('wrap: each word measured once breaks like measuring the line', async
 // is drawn (docs/design/draw-visible.md): `near` is that redraw (V3b: desktop about 20 ms, phone about 70 for 2,000 Nodes; the target was
 // faster than a 500-Node map before, 36 / 131 ms), and fewer than 300 groups are on the page whatever the size of the map.
 const BIG = {
-  desktop: { open: 700, redraw: 700, near: 100, move: 8, reads: 12000 },
-  phone: { open: 3000, redraw: 3000, near: 400, move: 40, reads: 12000 },
+  desktop: { open: 700, redraw: 700, near: 100, move: 8, reads: 12000, farFrame: 100 },
+  phone: { open: 3000, redraw: 3000, near: 400, move: 40, reads: 12000, farFrame: 250 },
 };
 // The mixed map (docs/design/speed-review.md, Q0) is like a real one: Chinese and English titles, a note on every tenth Node, 50 note boxes. `edit` is one whole change,
 // as a person makes it (redraw and the compression of the save included), not only the redraw. The red lines are about 5x what a core here measured (desktop open 330, redraw 216, near 41, edit 53 ms; phone 1,600 / 1,040 / 200 / 245).
 const MIXED = {
-  desktop: { open: 1600, redraw: 1100, near: 250, edit: 300, move: 8, reads: 6000 },
-  phone: { open: 8000, redraw: 5000, near: 1000, edit: 1200, move: 40, reads: 6000 },
+  desktop: { open: 1600, redraw: 1100, near: 250, edit: 300, move: 8, reads: 6000, farFrame: 100 },
+  phone: { open: 8000, redraw: 5000, near: 1000, edit: 1200, move: 40, reads: 6000, farFrame: 250 },
 };
 const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const { page, m } = await open(mobile);
@@ -2366,6 +2367,11 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
   let openMs;
   let openReads;
   try { openMs = await m(() => map.timeOpen()); } finally { openReads = await m(() => map.stopCounting()); }
+  // Opened, the map is fitted whole and too small to read: its plain Nodes are painted on one canvas (V4c), not one element each.
+  const opened = await m(() => map.drawnCount());
+  // A held pan of the whole map: the usual (middle) frame, from one to the next, the browser's drawing included.
+  const farFrames = (await m(() => map.panFrames(21))).sort((a, b) => a - b);
+  const farFrame = farFrames[Math.floor(farFrames.length / 2)];
   // One edit, its redraws timed (the longest).
   const edit = async (k) => {
     await m(() => map.startTiming());
@@ -2397,8 +2403,11 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const pan = await m(() => map.stopTiming());
   const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
   const move = avg(pan.move);
-  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms, ${openReads} text widths read to open, redraw after one edit ${redraw.toFixed(0)} ms (whole map on screen), ${near.toFixed(0)} ms at 100 % (${count.drawn} of ${count.boxes} drawn, ${widthReads} text widths read), pan step ${move.toFixed(2)} ms`);
+  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms (${opened.drawn} of ${opened.boxes} boxes have an element), ${openReads} text widths read to open, pan frame zoomed out ${farFrame.toFixed(1)} ms, redraw after one edit ${redraw.toFixed(0)} ms (whole map on screen), ${near.toFixed(0)} ms at 100 % (${count.drawn} of ${count.boxes} drawn, ${widthReads} text widths read), pan step ${move.toFixed(2)} ms`);
   ok(openMs < lim.open, `${who}: opening takes ${Math.round(openMs)} ms (limit ${lim.open})`);
+  // Not timed (V4c): fitted whole, the Nodes too small to read have no element (before, every one of them had a group).
+  ok(opened.drawn < 300, `${who}: opened and fitted whole, ${opened.drawn} of ${opened.boxes} boxes have an element (fewer than 300: the rest are painted, V4c)`);
+  ok(farFrame < lim.farFrame, `${who}: a frame of a pan of the whole map takes ${farFrame.toFixed(1)} ms (limit ${lim.farFrame})`);
   // Not timed (V4b): opening measures each word once; before, the 2,000 Chinese titles read 58,606 widths and the mixed map 21,719.
   ok(openReads < lim.reads, `${who}: opening reads ${openReads} text widths (limit ${lim.reads}: each word of a title or note is measured once, V4b)`);
   ok(redraw > 0 && redraw < lim.redraw, `${who}: a redraw after one edit, the whole map on screen, takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
@@ -2673,6 +2682,7 @@ await notePreviewChecks({ part, open, ok, same });
 await titleEditorChecks({ part, open, ok, same });
 await titleLinkChecks({ part, open, ok, same });
 await drawVisibleChecks({ part, open, ok, same });
+await farLookChecks({ part, open, ok, same });
 await browser.close();
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
 if (isWebkit) {
