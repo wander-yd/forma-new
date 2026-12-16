@@ -16,8 +16,11 @@ const KEY = 'forma-minimap';
 
 /** Has the user hidden the minimap on this device? */
 export function minimapOff(): boolean {
+  if (choice !== null) return choice;
   try { return localStorage.getItem(KEY) === 'off'; } catch { return false; }
 }
+/** The user's choice in this session: used when the device keeps no storage, so the command still works until Obsidian restarts. */
+let choice: boolean | null = null;
 
 export interface MinimapDeps {
   /** The boxes as laid out (the whole map, not only what is drawn). */
@@ -41,6 +44,8 @@ export class Minimap {
   private readonly box: HTMLElement;
   /** Counts the layouts: the picture is made again for a new one. */
   private layouts = 0;
+  /** The bounds of the layout, found once for each layout (a pan must not scan every box). */
+  private bounds: { layouts: number; content: Rect | null; count: number } | null = null;
   private drawnKey = '';
   /**
    * Where the map is in the picture. Kept while the layout and the zoom stay and the middle of the view is still in the
@@ -61,10 +66,9 @@ export class Minimap {
     this.dom.style.height = `${MINIMAP.h}px`;
     this.dom.style.right = `${MINIMAP.gap}px`;
     this.dom.style.bottom = `calc(${host.liftBottom} + 64px)`; // over the add buttons (the bottom bar)
-    const dpr = (doc.defaultView?.devicePixelRatio ?? 1) || 1;
     this.canvas = doc.createElement('canvas');
-    this.canvas.width = Math.round(MINIMAP.w * dpr);
-    this.canvas.height = Math.round(MINIMAP.h * dpr);
+    this.canvas.width = MINIMAP.w;
+    this.canvas.height = MINIMAP.h;
     this.canvas.style.width = `${MINIMAP.w}px`;
     this.canvas.style.height = `${MINIMAP.h}px`;
     this.box = doc.createElement('div');
@@ -90,8 +94,9 @@ export class Minimap {
   update(): void {
     const view = this.host.platform.isPhone || minimapOff() || !this.host.view.doc ? null : this.deps.view();
     const boxes = view ? this.deps.boxes() : [];
-    const content = contentBounds(boxes);
-    if (!view || !content || !(this.drag || showMinimap(content, view.visible, boxes.length))) {
+    if (view && this.bounds?.layouts !== this.layouts) this.bounds = { layouts: this.layouts, content: contentBounds(boxes), count: boxes.length };
+    const content = view ? this.bounds!.content : null;
+    if (!view || !content || !(this.drag || showMinimap(content, view.visible, this.bounds!.count))) {
       this.dom.style.display = 'none';
       this.fitted = null;
       return;
@@ -104,16 +109,20 @@ export class Minimap {
       if (c.x + c.w / 2 < 0 || c.x + c.w / 2 > MINIMAP.w || c.y + c.h / 2 < 0 || c.y + c.h / 2 > MINIMAP.h) m = null;
     }
     if (!m) { m = fitMini(frameOf(content, view.visible), MINIMAP); this.fitted = { key, m }; }
-    const paintKey = `${this.layouts}|${m.scale}|${m.ox}|${m.oy}`;
+    const paintKey = `${this.layouts}|${m.scale}|${m.ox}|${m.oy}|${this.pixelRatio()}`;
     if (paintKey !== this.drawnKey) { this.paint(boxes, m); this.drawnKey = paintKey; }
     const r = miniRect(m, view.visible);
     Object.assign(this.box.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${Math.max(r.w, 4)}px`, height: `${Math.max(r.h, 4)}px` });
   }
 
+  private pixelRatio(): number { return (this.dom.ownerDocument.defaultView?.devicePixelRatio ?? 1) || 1; }
+
   private paint(boxes: readonly Box[], m: MiniMap): void {
+    // The window may have moved to a screen with another pixel ratio: the canvas gets the pixels it needs.
+    const dpr = this.pixelRatio();
+    if (this.canvas.width !== Math.round(MINIMAP.w * dpr)) { this.canvas.width = Math.round(MINIMAP.w * dpr); this.canvas.height = Math.round(MINIMAP.h * dpr); }
     const g = this.canvas.getContext('2d');
     if (!g) return;
-    const dpr = this.canvas.width / MINIMAP.w;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, MINIMAP.w, MINIMAP.h);
     const dots = dotRects(boxes, m);
@@ -136,8 +145,8 @@ export class Minimap {
   }
 
   private down(e: PointerEvent): void {
+    e.stopPropagation(); // whatever button: the map under the picture does not start a gesture
     if (e.button !== 0 || !this.fitted) return;
-    e.stopPropagation();
     e.preventDefault(); // the title editor keeps its focus, and the picture is not selected as text
     const view = this.deps.view();
     if (!view) return;
@@ -177,7 +186,8 @@ export class Minimap {
 
   /** The command "Show / hide minimap". */
   toggle(): void {
-    try { localStorage.setItem(KEY, minimapOff() ? 'on' : 'off'); } catch { /* no storage: it lasts until the view closes */ }
+    choice = !minimapOff();
+    try { localStorage.setItem(KEY, choice ? 'off' : 'on'); } catch { /* no storage: the choice lasts until Obsidian restarts */ }
     this.deps.changed();
   }
 
