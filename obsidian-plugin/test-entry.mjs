@@ -4,6 +4,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const root = 'src';
+// The web version (web/) has its own tests beside its files; they run with the rest.
+const roots = [root, 'web'];
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -12,7 +14,7 @@ function walk(dir) {
 
 export function testEntry() {
   const FLOOR = JSON.parse(readFileSync(new URL('./test-floor.json', import.meta.url), 'utf8')).files;
-  const all = walk(root);
+  const all = roots.flatMap(walk);
   const odd = all.filter((f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f) && !f.endsWith('.test.ts'));
   if (odd.length) throw new Error(`Test files must be named *.test.ts, these would be skipped: ${odd.join(', ')}`);
   const files = all.filter((f) => f.endsWith('.test.ts')).sort();
@@ -20,5 +22,6 @@ export function testEntry() {
     throw new Error(`Found ${files.length} test files, expected at least ${FLOOR}. A test file was removed or not picked up (lower test-floor.json only on purpose).`);
   }
   console.log(`Unit tests: ${files.length} files`);
+  // (the bundle's folder is src/, so a file of web/ is reached as ../web/...)
   return files.map((f) => `import './${relative(root, f).split('\\').join('/')}';`).join('\n');
 }

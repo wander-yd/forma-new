@@ -1413,6 +1413,11 @@ export class MapScreen {
     return [`editor open: shows ${w}x${h}, its box holds ${box.w - 2 * NOTE.padX}x${box.h - 2 * NOTE.padY}${outside ? ' TEXT OUTSIDE THE BOX' : ''}`, ''];
   }
 
+  /** The page is going to the background or away (a phone switching apps): text still being typed is saved with the file now. */
+  settle(): void {
+    this.host.finishEditing?.(true);
+  }
+
   /** The shell stops showing the file. */
   unload(): void {
     // Text still being typed is saved with the file, whichever editor holds it.

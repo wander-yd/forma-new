@@ -28,6 +28,7 @@ jobs:
       - run: npm run lint # Obsidian plugin rules (lint/eslint.config.mjs): pop-out windows, iOS regex, minAppVersion, floating promises
       - run: npm test
       - run: npm run build
+      - run: npm run build:web # the web version (web/) must bundle too: a break there fails the check
       - run: node smoke/ci-cache-check.mjs
       - name: Playwright version
         id: pw

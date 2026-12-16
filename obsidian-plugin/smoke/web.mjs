@@ -1,0 +1,214 @@
+// Web version smoke test (docs/design/web-shell.md, W1): the real web app (web/shell.ts) in Chromium, over the browser's own private
+// folder (OPFS: the same handle API as a folder the person picks; Playwright cannot use the system's folder picker). Real mouse and
+// touch input. It checks: open a folder, open a space, edit it and have it saved, reload and be back where it was, the right-click
+// menu, a Syncthing conflict copy merged and removed, a half-written file refused with the last good version offered, a link into a
+// folder not looked at yet, an unedited space saved with the same content, and a phone-sized page with touch.
+// Run with `node smoke/web.mjs` (npm run smoke runs it). PLAYWRIGHT_CHROMIUM=<path> uses a Chromium already on the machine.
+import { build } from 'esbuild';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { launch, phoneOptions } from './engine.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const out = join(here, '..', 'build', 'smoke-web');
+mkdirSync(out, { recursive: true });
+await build({ entryPoints: [join(here, 'web.ts')], bundle: true, format: 'iife', target: 'es2020', outfile: join(out, 'web.js'), logLevel: 'warning' });
+copyFileSync(join(here, 'web.html'), join(out, 'index.html'));
+copyFileSync(join(here, '..', 'web', 'web.css'), join(out, 'web.css'));
+copyFileSync(join(here, '..', 'styles.css'), join(out, 'styles.css'));
+// OPFS needs a secure context: http://localhost is one, file:// is not.
+const server = createServer((req, res) => {
+  const name = (req.url ?? '/').split('?')[0];
+  const file = name === '/' ? 'index.html' : name.slice(1);
+  try {
+    const body = readFileSync(join(out, file));
+    res.writeHead(200, { 'content-type': file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' });
+    res.end(body);
+  } catch { res.writeHead(404); res.end(); }
+});
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+const url = `http://localhost:${server.address().port}/`;
+
+const browser = await launch();
+const fails = [];
+let checks = 0;
+const same = (got, want, what) => { checks++; const g = JSON.stringify(got), w = JSON.stringify(want); if (g !== w) fails.push(`${what}\n    got:  ${g}\n    want: ${w}`); };
+const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
+// Playwright's headless Chromium in CI ends its process when a page reads a stored folder handle back (see smoke/web.ts): there the shell's
+// memory is a stand-in. Everywhere else it is the real IndexedDB.
+const standIn = !!process.env.CI;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Waits until [f] (run in the page) is truthy; the test fails (not hangs) after [ms]. */
+const until = async (page, f, arg, what, ms = 8000) => { try { await page.waitForFunction(f, arg, { timeout: ms }); return true; } catch { fails.push(`${what} (waited ${ms} ms)`); checks++; return false; } };
+
+async function open(mobile) {
+  const page = await browser.newPage(mobile ? phoneOptions() : { viewport: { width: 1200, height: 800 } });
+  page.on('pageerror', (e) => fails.push(`${mobile ? 'phone' : 'desktop'} page error: ${e}`));
+  page.on('crash', () => fails.push(`${mobile ? 'phone' : 'desktop'} page crashed`));
+  await page.goto(url);
+  await page.waitForFunction(() => 'web' in window);
+  await page.evaluate(() => web.clear());
+  return page;
+}
+/** Waits until a title is being typed (a text box or editor with the focus inside the map), so typing is not lost to a slow machine. */
+const editorOpen = async (page) => { await until(page, () => { const a = document.activeElement; return !!a && !!a.closest('.fw-screen') && /^(INPUT|TEXTAREA)$/.test(a.tagName) || a?.isContentEditable; }, null, 'a title is being typed'); await wait(100); };
+const treeOf = (page, path) => page.evaluate(async (p) => { const b = await web.get(p); return b ? web.tree(b) : null; }, path);
+let stepNo = 0;
+/** Prints where the run is (so a crash in CI shows after which step). */
+const step = (what) => console.log(`  step ${++stepNo}: ${what}`);
+const part = async (name, run) => {
+  const t0 = Date.now();
+  try { await run(); } catch (e) { fails.push(`${name} stopped: ${e.message.split('\n')[0]}`); }
+  console.log(`  part ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+};
+
+// ================================================================ desktop
+await part('web desktop', async () => {
+  const page = await open(false);
+  await page.evaluate(() => web.put('Home.forma', web.sample(['A', 'B'])).then(() => web.put('notes/Trip.forma', web.sample(['T1']))));
+  await page.evaluate((s) => web.start(false, s), standIn);
+  ok(await page.locator('.fw-empty').isVisible(), 'desktop: no folder yet, the page says to open one');
+  ok(/Trial/.test(await page.locator('.fw-version').textContent()), 'desktop: the page says it is a trial, with the version');
+  await page.click('.fw-open-btn'); // (the picker is the browser's private folder here)
+  await until(page, () => document.querySelectorAll('.fw-row').length >= 3, null, 'desktop: the list shows the folder');
+  same(await page.locator('.fw-row-text').allTextContents(), ['New Forma space', 'notes', 'Home.forma'], 'desktop: the list: new space, folders, then files');
+  await page.click('.fw-row.fw-file');
+  await until(page, () => web.drawn().includes('A') && web.drawn().includes('B'), null, 'desktop: the space is drawn');
+  same(await page.evaluate(() => web.drawn().sort()), ['A', 'B', 'Central'], 'desktop: the space shows its Nodes');
+  ok(await page.evaluate(() => !document.querySelector('.fw-app').classList.contains('fw-list-open')), 'desktop: the list gives way... (stays visible on a wide page)', true);
+
+  // ---- type a new Node with the real keyboard: it is saved to the file ----
+  let p = await page.evaluate(() => web.point('A'));
+  await page.mouse.click(p.x, p.y);
+  await wait(450);
+  await page.keyboard.press('Tab');
+  await editorOpen(page);
+  await page.keyboard.type('Child');
+  await page.keyboard.press('Enter');
+  await until(page, async () => { const b = await web.get('Home.forma'); return b && web.tree(b).includes('Child'); }, null, 'desktop: a Node typed on the map reaches the file');
+  same(await treeOf(page, 'Home.forma'), 'Central(A(Child),B)', 'desktop: the saved file has the new Node under A');
+
+  // ---- the right-click menu (our own) ----
+  p = await page.evaluate(() => web.point('B'));
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  await until(page, () => document.querySelector('.fw-menu'), null, 'desktop: right-click opens the menu');
+  const titles = await page.locator('.fw-menu .fw-menu-title').allTextContents();
+  ok(titles.includes('Copy') && titles.includes('Delete'), `desktop: the menu offers Copy and Delete (${titles.join(', ')})`);
+  ok(await page.locator('.fw-menu .fw-menu-icon svg').count() > 3, 'desktop: the menu lines have icons');
+  const withSub = page.locator('.fw-menu-item', { has: page.locator('.fw-menu-more') }).first();
+  await withSub.hover();
+  await until(page, () => document.querySelectorAll('.fw-menu').length === 2, null, 'desktop: resting on a line with a sub menu opens it');
+  await page.keyboard.press('Escape');
+  await until(page, () => !document.querySelector('.fw-menu'), null, 'desktop: Esc closes the menu and its sub menus');
+
+  // ---- a reload: the folder and the file are remembered ----
+  step('reload');
+  await page.reload();
+  await page.waitForFunction(() => 'web' in window);
+  step('start after reload');
+  await page.evaluate((s) => web.start(false, s), standIn);
+  step('started');
+  await until(page, () => web.drawn().includes('Child'), null, 'desktop: after a reload the same space is open again, with the edit');
+
+  // ---- Syncthing's conflict copy of the open file: merged, and removed ----
+  await page.evaluate(async () => { const b = await web.get('Home.forma'); await web.put('Home.sync-conflict-20261216-101010-ABCDEFG.forma', web.withChild(b, 'FromPhone')); });
+  await page.evaluate(() => web.poll());
+  await until(page, () => web.drawn().includes('FromPhone'), null, 'desktop: a conflict copy next to the open file is merged into the map');
+  await until(page, async () => !(await web.exists('Home.sync-conflict-20261216-101010-ABCDEFG.forma')), null, 'desktop: the merged copy is removed from the folder');
+
+  // ---- a change made elsewhere to the file itself ----
+  await page.evaluate(async () => { const b = await web.get('Home.forma'); await web.put('Home.forma', web.withChild(b, 'Elsewhere')); });
+  await page.evaluate(() => web.poll());
+  await until(page, () => web.drawn().includes('Elsewhere'), null, 'desktop: a file changed elsewhere is read in');
+
+  // ---- a half-written file is not opened, and the last good version comes back ----
+  await page.evaluate(async () => { const b = await web.get('Home.forma'); await web.put('Home.forma', b.slice(0, 40)); });
+  await page.evaluate(() => web.open('notes/Trip.forma'));
+  await until(page, () => web.drawn().includes('T1'), null, 'desktop: another space opens');
+  await page.evaluate(() => web.open('Home.forma'));
+  await until(page, () => document.querySelector('.fw-damaged'), null, 'desktop: a file that does not read is not opened');
+  ok(/cannot be read/.test(await page.locator('.fw-damaged').textContent()), 'desktop: the page says it cannot be read');
+  await until(page, () => document.querySelector('.fw-restore-btn'), null, 'desktop: the last version this device kept is offered');
+  await page.click('.fw-restore-btn');
+  await until(page, () => web.drawn().includes('Child'), null, 'desktop: restoring brings the space back');
+  ok((await page.evaluate(() => web.names())).some((n) => n.startsWith('Home.forma.damaged-')), 'desktop: the damaged file was kept beside it');
+
+  // ---- words still being typed in a note box are saved when the page goes to the background (a phone switching apps) ----
+  await page.mouse.dblclick(1050, 650); // a new note box on blank space
+  await editorOpen(page);
+  await page.keyboard.type('Unsent words');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await until(page, async () => { const b = await web.get('Home.forma'); return b && web.notes(b).some((n) => n.includes('Unsent words')); }, null, 'desktop: words being typed in a note box reach the file when the page is hidden');
+  await page.keyboard.press('Escape');
+
+  // ---- two spaces asked for at once: the last one asked is the one shown ----
+  await page.evaluate(() => { void web.open('Home.forma'); return web.open('notes/Trip.forma'); });
+  await until(page, () => web.drawn().includes('T1'), null, 'desktop: the later of two quick opens is shown');
+  await wait(300);
+  ok(await page.evaluate(() => !web.drawn().includes('Child') && document.querySelector('.fw-title').textContent.includes('notes/Trip.forma')), 'desktop: and the earlier one does not take the screen back');
+
+  // ---- a link to a file in a folder that was never listed ----
+  await page.evaluate(() => web.put('deep/er/Target.forma', web.sample(['Goal'])).then(() => web.put('Links.forma', web.sampleWithNote('Go to [[Target]] now'))));
+  await page.evaluate(() => web.open('Links.forma'));
+  await until(page, () => document.querySelector('a.fn-a'), null, 'desktop: a note with a link is drawn');
+  await page.locator('a.fn-a').first().click();
+  await until(page, () => web.drawn().includes('Goal'), null, 'desktop: a link to a file in a folder never listed opens that space');
+
+  // ---- an unedited space is saved with the same content (the sizes are measured here, not saved) ----
+  await page.evaluate(() => web.put('Plugin.forma', web.sample(['One', 'Two'])));
+  const before = await page.evaluate(async () => web.sheets(await web.get('Plugin.forma')));
+  await page.evaluate(() => web.open('Plugin.forma'));
+  await until(page, () => web.drawn().includes('Two'), null, 'desktop: the sample opens');
+  p = await page.evaluate(() => web.point('One'));
+  await page.mouse.click(p.x, p.y);
+  await wait(450);
+  await page.keyboard.press('Tab');
+  await editorOpen(page);
+  await page.keyboard.type('x');
+  await page.keyboard.press('Enter');
+  await wait(450);
+  const chain = await page.evaluate(async () => web.saves(await web.get('Plugin.forma')));
+  await page.keyboard.press('Control+z'); // the typed title, then the new Node
+  await wait(450);
+  await page.keyboard.press('Control+z');
+  await until(page, async () => { const b = await web.get('Plugin.forma'); return b && web.tree(b) === 'Central(One,Two)'; }, null, `desktop: an edit and its undo are both saved (the file has ${await treeOf(page, 'Plugin.forma')}, the page shows ${(await page.evaluate(() => web.drawn())).join(',')})`);
+  ok(await page.evaluate(async (n) => web.saves(await web.get('Plugin.forma')) > n, chain), 'desktop: the file was written again (so the next check means something)');
+  same(await page.evaluate(async () => web.sheets(await web.get('Plugin.forma'))), before, 'desktop: after an edit and its undo the saved content is what it was');
+  await page.close();
+});
+
+// ================================================================ phone (portrait, touch)
+await part('web phone', async () => {
+  const page = await open(true);
+  await page.evaluate(() => web.put('Home.forma', web.sample(['A', 'B'])).then(() => web.put('notes/Trip.forma', web.sample(['T1']))));
+  await page.evaluate((s) => web.start(true, s), standIn);
+  await page.tap('.fw-open-btn');
+  await until(page, () => document.querySelectorAll('.fw-row').length >= 3, null, 'phone: the list shows the folder');
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.fw-aside')).display !== 'none' && document.querySelector('.fw-aside').getBoundingClientRect().width >= window.innerWidth - 2), 'phone: the list covers the page');
+  ok(await page.evaluate(() => [...document.querySelectorAll('.fw-row, .fw-bar .fw-btn')].every((b) => b.getBoundingClientRect().height >= 43.5)), 'phone: every row and button is at least 44 px high');
+  await page.tap('.fw-row.fw-file');
+  await until(page, () => web.drawn().includes('A'), null, 'phone: a tap on a space opens it');
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.fw-aside')).display === 'none'), 'phone: the list gives way to the map');
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'phone: the page does not scroll sideways');
+  await page.tap('.fw-files-btn');
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.fw-aside')).display !== 'none'), 'phone: the Files button brings the list back');
+  await page.tap('.fw-file');
+  const p = await page.evaluate(() => web.point('A'));
+  await page.touchscreen.tap(p.x, p.y);
+  await wait(450);
+  await page.getByText('⋮').first().tap();
+  await until(page, () => document.querySelector('.fw-menu'), null, 'phone: the ⋮ button opens the menu');
+  ok(await page.evaluate(() => [...document.querySelectorAll('.fw-menu .fw-menu-item')].length > 3 && [...document.querySelectorAll('.fw-menu .fw-menu-item')].every((r) => r.getBoundingClientRect().height >= 43.5)), 'phone: every menu line is at least 44 px high');
+  await page.touchscreen.tap(30, 200); // a tap outside
+  await until(page, () => !document.querySelector('.fw-menu'), null, 'phone: a tap outside closes the menu');
+  if (process.env.SMOKE_SHOT) await page.screenshot({ path: process.env.SMOKE_SHOT });
+  await page.close();
+});
+
+console.log(`Web smoke: ${checks} checks`);
+await browser.close();
+server.close();
+if (fails.length) { console.error(`\nFAILED (${fails.length}):\n${fails.map((f) => `  - ${f}`).join('\n')}`); process.exit(1); }
+console.log('web smoke ok');

@@ -24,7 +24,7 @@ const allRules = new Set(recommended.flatMap((c) => Object.keys(c.rules ?? {})))
 const off = Object.fromEntries([...allRules].filter((r) => !ON.includes(r)).map((r) => [r, 'off']));
 
 export default defineConfig([
-	globalIgnores(['node_modules', 'lint', 'build', 'main.js', 'smoke', 'esbuild.config.mjs', 'test-entry.mjs']),
+	globalIgnores(['node_modules', 'lint', 'build', 'main.js', 'smoke', 'esbuild.config.mjs', 'test-entry.mjs', 'web/build.mjs']),
 	...recommended,
 	{
 		languageOptions: {
@@ -34,4 +34,7 @@ export default defineConfig([
 	{ files: ['**/*.ts'], rules: { ...off, ...Object.fromEntries(ON.map((r) => [r, 'error'])) } },
 	// Tests and their fake page stand in for a browser; they are not shipped.
 	{ files: ['**/*.test.ts', 'src/planner/fakedom.ts', 'src/**/*.samples.ts'], rules: { 'obsidianmd/no-global-this': 'off', 'obsidianmd/prefer-active-doc': 'off', 'obsidianmd/prefer-instanceof': 'off', 'obsidianmd/prefer-window-timers': 'off', 'obsidianmd/regex-lookbehind': 'off' } },
+	// The web version (web/) is one page in one window: no pop-out windows, so the rules about them (activeDocument, window timers) mean nothing there.
+	// The rules about real problems (promises, unused names, regex lookbehind on old iOS) stay on.
+	{ files: ['web/**/*.ts'], rules: { 'obsidianmd/prefer-active-doc': 'off', 'obsidianmd/prefer-window-timers': 'off', 'obsidianmd/no-global-this': 'off', 'obsidianmd/prefer-instanceof': 'off' } },
 ]);
