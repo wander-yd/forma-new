@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { linkOfPicked, linkedText, toggleMark } from './titlemarks';
+import { readInline } from './markdown';
 
 /** [value] with the picked words marked as [ and ]: the edit's result written the same way. */
 function run(marked: string, mark: 'bold' | 'italic'): string {
@@ -32,9 +33,22 @@ assert.equal(run('a[ milk ]b', 'bold'), 'a **[milk]** b');
 assert.equal(run('ab[]cd', 'bold'), 'ab**[]**cd');
 assert.equal(run('ab[ ]cd', 'italic'), 'ab *[]*cd');
 // Several lines: each line gets its own marks (a mark does not reach over a line break); again takes them all off.
-assert.equal(run('[one\ntwo]', 'bold'), '[**one**\n**two**]');
+assert.equal(run('[one\ntwo]', 'bold'), '**[one**\n**two]**');
 assert.equal(run('[**one**\n**two**]', 'bold'), '[one\ntwo]');
-assert.equal(run('[one\n\n**two**]', 'bold'), '[**one**\n\n**two**]', 'a line already bold stays as it is while the others are made bold');
+assert.equal(run('[one\n\n**two**]', 'bold'), '**[one**\n\n**two**]', 'a line already bold stays as it is while the others are made bold');
+
+// Stars that belong to the words around the picked ones are theirs: only the picked words change (review of PR 177).
+/** The title after the edit, as drawn: each piece's words and marks. */
+const looks = (marked: string, mark: 'bold' | 'italic'): string => readInline(run(marked, mark).replace('[', '').replace(']', ''))
+  .map((r) => `${r.text}${r.marks?.length ? `<${r.marks.join('+')}>` : ''}`).join('|');
+assert.equal(looks('**a**[b]**c**', 'bold'), 'abc<bold>', 'B on plain words between bold ones makes them bold too (and nothing else changes)');
+assert.equal(looks('**a**[**b**]**c**', 'bold'), 'a<bold>|b|c<bold>', 'B on bold words between bold ones takes only theirs off');
+assert.equal(looks('*a*[b]*c*', 'italic'), 'abc<italic>', 'the same for I');
+assert.equal(looks('x **a**[b]**c** y', 'italic'), 'x |a<bold>|b<italic>|c<bold>| y', 'I between bold words makes only the picked ones slanted');
+// Picked words that are partly marked: B makes them all bold; again takes it off all of them.
+assert.equal(looks('[**a** and **b**]', 'bold'), 'a and b<bold>', 'B on partly bold words makes them all bold (not the other way round)');
+assert.equal(looks('[*a* x *b*]', 'italic'), 'a x b<italic>');
+assert.equal(looks('[**a and b**]', 'bold'), 'a and b', 'B again takes it off');
 
 // 🔗: the link box shows the picked words without their signs, and an address when they are one link already.
 assert.deepEqual(linkOfPicked('Buy **milk**'), { text: 'Buy milk', href: '' });

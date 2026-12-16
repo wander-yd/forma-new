@@ -500,7 +500,10 @@ export class Gestures {
       v.play(play);
       return;
     }
-    if (host.doc && box && link !== null && (box.noteLines || !v.notePage.isOpen)) {
+    // A Node's title on a phone or tablet: the first tap selects the Node, a tap on the link of the selected Node opens it,
+    // so a Node whose title is all link can still be picked by a finger.
+    const titleLinkOpens = !v.mobile() || (host.selected === box?.id && host.selectedIds.length === 1);
+    if (host.doc && box && link !== null && (box.noteLines || (!v.notePage.isOpen && titleLinkOpens))) {
       // A link in a note (OneNote) or in a Node's title (A3) opens; the note or Node is not edited or selected. (With the
       // phone's note page open a tap on a Node does nothing, as below.)
       this.lastTap = null;

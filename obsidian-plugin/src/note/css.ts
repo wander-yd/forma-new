@@ -224,6 +224,7 @@ ${fillCss()}
 .fn-lb-full .fn-lb-label { font-size: 16px; }
 .fn-lb-full .fn-lb-detail { font-size: 12px; }
 .fn-lb-full .fn-lb-buttons { flex: none; gap: 10px; }
+.fn-lb-full .fn-lb-buttons button { min-width: 96px; min-height: 44px; font-size: 16px; }
 .fn-lb-hit[data-kind="note"] .fn-lb-label::before { content: "📄 "; }
 .fn-lb-buttons { display: flex; justify-content: flex-end; gap: 6px; }
 .fn-lb-buttons button { cursor: pointer; font: inherit; padding: 4px 12px; }

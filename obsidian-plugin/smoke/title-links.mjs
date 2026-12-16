@@ -59,11 +59,16 @@ export async function titleLinkChecks({ part, open, ok, same }) {
     const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
     const title = 'Read [docs](https://example.com/p)';
     await m((t) => map.graft('a', { id: 'lk', title: t }), title);
+    await m(() => map.select([])); // (a graft selects the new Node)
     await m((t) => map.lookAt(t, 1), title); await settle();
 
-    // A tap on the link opens it.
+    // The first tap selects the Node (a Node that is all link can still be picked by a finger); a tap on its link then opens it.
     await tap(await m(() => map.titleLink('lk', 'docs')));
-    same(await m(() => map.opened()), ['https://example.com/p'], 'phone: a tap on a link in a Node title opens it');
+    same(await m(() => map.opened()), [], 'phone: the first tap on a link in a Node title selects the Node');
+    same(await m(() => map.selected()), [title], 'phone: …the Node is selected');
+    await m(() => map.lookAt('Read [docs](https://example.com/p)', 1)); await settle();
+    await tap(await m(() => map.titleLink('lk', 'docs')));
+    same(await m(() => map.opened()), ['https://example.com/p'], 'phone: a tap on the link of the selected Node opens it');
     same(await m(() => map.editing()), null, 'phone: …and does not open the title for typing');
 
     // The typing bar has B, I and a link button for the title's text box.
@@ -95,6 +100,8 @@ export async function titleLinkChecks({ part, open, ok, same }) {
     await press('Add link');
     ok(await m(() => { const b = document.querySelector('.fn-linkbox.fn-lb-full'); return !!b && b.getBoundingClientRect().width >= window.innerWidth - 2; }), 'phone: the link box fills the screen');
     same(await m(() => document.querySelector('.fn-linkbox .fn-lb-text').value), 'A1', 'phone: it shows the picked words');
+    const btns = await m(() => [...document.querySelectorAll('.fn-linkbox .fn-lb-buttons button')].map((b) => b.getBoundingClientRect().height));
+    ok(btns.length === 2 && btns.every((h) => h >= 44), `phone: OK and Cancel are 44 px tall, with no note page opened before (${btns})`);
     await m(() => { const a = document.querySelector('.fn-lb-addr'); a.focus(); a.value = 'https://x.org'; a.dispatchEvent(new Event('input', { bubbles: true })); });
     await tap(await m(() => { const r = document.querySelector('.fn-lb-ok').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }));
     same(await m(() => !!document.querySelector('.fn-linkbox')), false, 'phone: OK closes the box');
@@ -112,6 +119,17 @@ export async function titleLinkChecks({ part, open, ok, same }) {
     same(await m(() => !!document.querySelector('.fn-linkbox')), false, 'phone: Cancel closes the box');
     same(await m(() => map.editing()), 'A2', 'phone: …and the title is still open, as it was');
     await m((l) => map.clickButton(l), 'Done'); await settle();
+
+    // A title with a picture among its words: Add link… puts the link at the end, so the picture stays a picture.
+    const pic = '![[p.png|20x20]] Plan';
+    await m((t) => map.graft('b', { id: 'pic', title: t }), pic);
+    await m((t) => { map.select([t]); map.lookAt(t, 1); }, pic); await settle();
+    await m((l) => map.clickButton(l), '⋮'); await settle();
+    await m(() => map.pick(['Add link…'])); await settle();
+    same(await m(() => document.querySelector('.fn-linkbox .fn-lb-text')?.value ?? null), '', 'phone: a title with a picture is not picked whole for its link');
+    await tap(await m(() => { const r = document.querySelector('.fn-lb-cancel').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }));
+    await m((l) => map.clickButton(l), 'Done'); await settle();
+    ok((await m(() => map.tree())).includes(pic), 'phone: the title is as it was');
     await page.close();
   });
 }

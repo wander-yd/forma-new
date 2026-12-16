@@ -30,6 +30,7 @@ import { type Picked, takesPriority, takesTags } from '../viewmenu';
 import type { Priority } from '../board/priority';
 import { TitleTokens } from './titletokens';
 import { openLinkDialog } from '../note/linkdialog';
+import { ensureNoteStyles } from '../note/css';
 import { wikiOf } from '../note/wikilink';
 import { linkOfPicked, linkedText, toggleMark } from '../note/titlemarks';
 import { titleLinkSelection } from '../note/pm/commands';
@@ -290,7 +291,8 @@ export class Editing {
     const input = this.titleBox;
     if (!input) return;
     const v = input.value;
-    if (v.includes('\n') || v.trim() === '') input.setSelectionRange(v.length, v.length);
+    // As titleLinkSelection: only a line of words is picked whole (a picture written in it would become the link's words).
+    if (v.includes('\n') || v.trim() === '' || v.includes('![[')) input.setSelectionRange(v.length, v.length);
     else input.setSelectionRange(0, v.length);
     this.linkTitle();
   }
@@ -320,6 +322,7 @@ export class Editing {
     const links = this.view.links, parent = this.view.container;
     const wiki = wikiOf(now.href);
     const r = input.getBoundingClientRect(), pr = parent.getBoundingClientRect();
+    ensureNoteStyles(input.ownerDocument); // the box's look (also on a map with no note drawn yet)
     const dialog = openLinkDialog({
       doc: input.ownerDocument, parent,
       at: { left: r.left - pr.left, top: r.bottom - pr.top + 4 },

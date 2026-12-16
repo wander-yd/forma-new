@@ -128,7 +128,6 @@ const PAGE_CSS = `
 .fn-page-fmt .fn-fmt { font-weight: 600; border-radius: 6px; }
 .fn-page-fmt .fn-fmt[data-format="italic"] { font-style: italic; }
 .fn-page-fmt .fn-fmt.fn-on { background: var(--forma-interactive-accent); color: var(--forma-text-on-accent); }
-.fn-lb-full .fn-lb-buttons button { min-width: 96px; min-height: 44px; font-size: 16px; }
 .fn-page .fn-editor .fn-resize-right { display: none; }
 .fn-page .fn-editor .fn-resize-corner { width: 16px; height: 16px; margin: -3px 0 0 -3px; border-radius: 8px; touch-action: none; }
 .fn-page .fn-editor .fn-resize-corner::before { inset: -14px; }
