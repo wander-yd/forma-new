@@ -7,6 +7,8 @@ import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
 import { OUTLINE_VIEW, OutlineView, VIEW_TYPE, XmindView } from './src/view';
 import { MapStores } from './src/store/registry';
 import { DeviceVersions } from './src/obsidian/versions';
+import { DeviceSizeStore, pageClock } from './src/obsidian/devicesizes';
+import { DeviceSizes } from './src/store/devicesizes';
 import { DrawnFrame } from './src/obsidian/framegate';
 import { viewsOf } from './src/core/leaves';
 import { dumpClipboard } from './src/obsidian/clipboard-dump';
@@ -55,6 +57,9 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
     () => this.searchCopy, (message) => { new Notice(`Forma: ${message}`, 10000); },
   ));
+
+  /** Box sizes kept on this device (never in a file): a first open measures fewer of them (docs/design/grey-boards.md, G1). */
+  readonly deviceSizes = new DeviceSizes(new DeviceSizeStore((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()), pageClock);
 
   /** One document per map file, shared by every tab and window that shows it and by quick capture (docs/design/file-sync.md). */
   readonly stores = new MapStores(
@@ -170,7 +175,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
     // Quitting waits for what is written (Obsidian waits for the tasks it is given).
     this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
-    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores));
+    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes));
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
