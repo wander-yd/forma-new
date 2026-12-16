@@ -38,6 +38,8 @@ export interface CommandHost {
   notify(message: string): void;
   quickCapture(): void;
   openDaywheel(): Promise<void>;
+  /** Writes every search copy again (src/search/copies.ts), and says what it did. */
+  rebuildSearchCopies(): void;
 }
 
 export interface FormaCommand {
@@ -100,5 +102,6 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'toggle-top-bar', name: 'Show / hide format toolbar', available: onMap, run: () => map()?.toggleTopBar() },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },
+    { id: 'rebuild-search-copies', name: 'Rebuild all search copies', run: () => host.rebuildSearchCopies() },
   ];
 }

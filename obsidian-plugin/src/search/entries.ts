@@ -28,6 +28,14 @@ export interface SearchEntry {
   status: Status | null;
 }
 
+/** A search entry with where it sits in the tree, for the search copy (src/search/copy.ts). */
+export interface EntryAt extends SearchEntry {
+  /** How many named Nodes are above it (a Node with no words adds no step, like the trail). */
+  depth: number;
+  /** True when the title is only the Node's tags ("#a #b"): it has no words of its own. */
+  bare: boolean;
+}
+
 const SEP = ' › ';
 
 /** A text's words, one line per block, without Markdown symbols (list numbers and bullets stay, table cells split by tabs). */
@@ -40,24 +48,31 @@ export function wordsOfText(markdown: string): string {
  * out (nothing to find). Folded branches are read too: a jump opens them.
  */
 export function entriesIn(root: RawTopic): SearchEntry[] {
-  const out: SearchEntry[] = [];
-  const visit = (t: RawTopic, trail: string, floating: boolean, underRef: boolean): void => {
+  return entriesAt(root).map(({ depth: _depth, bare: _bare, ...entry }) => entry);
+}
+
+/** The same entries with their depth in the tree and whether the title is only tags. */
+export function entriesAt(root: RawTopic): EntryAt[] {
+  const out: EntryAt[] = [];
+  const visit = (t: RawTopic, trail: string, floating: boolean, underRef: boolean, depth: number): void => {
     const note = isNoteBox(t, floating);
     const words = plainTitle(t.title ?? '');
     const text = note ? wordsOfText(noteText(t)) : wordsOfText(noteOf(t));
     const tags = tagsOf(t);
     const name = note ? linkTitle(t) : words;
     // A Node with tags but no title and no note is named by its tags ("#a #b"): that is what a row shows for it. It adds nothing to the trail below.
-    const title = !note && name === '' && text === '' ? tags.map((x) => `#${x}`).join(' ') : name;
+    const bare = !note && name === '' && text === '' && tags.length > 0;
+    const title = bare ? tags.map((x) => `#${x}`).join(' ') : name;
     const ref = underRef || isReference(t);
     if (note || title !== '' || text !== '') {
-      out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text, tags, priority: priorityOf(t), status: note || t === root || ref ? null : rolledStatus(t) });
+      out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text, tags, priority: priorityOf(t), status: note || t === root || ref ? null : rolledStatus(t), depth, bare });
     }
     const next = name === '' ? trail : trail === '' ? name : `${trail}${SEP}${name}`; // a Node with no words adds nothing to the trail
-    const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl, ref); };
+    const down = note || name === '' ? depth : depth + 1;
+    const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl, ref, down); };
     below(attached(t), false);
     below(detachedOf(t), t === root);
   };
-  visit(root, '', false, false);
+  visit(root, '', false, false, 0);
   return out;
 }
