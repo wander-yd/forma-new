@@ -61,6 +61,8 @@ export function obsidianLinks(app: App, leaf: () => WorkspaceLeaf | null): Links
       if (!file) return (path.slice(path.lastIndexOf('/') + 1)).replace(/\.md$/, '');
       return app.metadataCache.fileToLinktext?.(file, from, true) ?? file.basename;
     },
+    // getTags is in Obsidian's index but not in its typings
+    tags: () => Object.keys((app.metadataCache as { getTags?(): Record<string, number> }).getTags?.() ?? {}),
     placeLinks() {
       const out: { path: string; link: string }[] = [];
       for (const f of app.vault.getFiles()) {

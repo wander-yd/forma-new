@@ -254,6 +254,18 @@ const map = {
       return child.id;
     });
   },
+  /** Adds a leaf titled [title] under [parentId] (one edit, one redraw). */
+  addLeaf(parentId: string, title: string): void { map.graft(parentId, { id: `leaf-${title}`, title }); },
+  /** Seeds a big tree under the central Node, as one step: 'wide' = 20 branches x 101 Nodes (2,020), 'tall' = one branch with 1,000 rows. Returns how many Nodes the map has. */
+  seedBig(shape: 'wide' | 'tall'): number {
+    const t = (id: string, children?: RawTopic[]): RawTopic => ({ id, title: id, ...(children ? { children: { attached: children } } : {}) });
+    const top: RawTopic[] = shape === 'tall'
+      ? [t('tall', Array.from({ length: 1000 }, (_, i) => t(`row${i}`)))]
+      : Array.from({ length: 20 }, (_, b) => t(`b${b}`, Array.from({ length: 10 }, (_, s) => t(`b${b}s${s}`, Array.from({ length: 9 }, (_, l) => t(`b${b}s${s}l${l}`))))));
+    host.change(() => { const r = root(); r.children = { ...r.children, attached: [...attached(r), ...top] }; return 'seed'; });
+    const count = (x: RawTopic): number => 1 + attached(x).reduce((n, k) => n + count(k), 0);
+    return count(root());
+  },
   /** Screen point inside topic [title] (its middle), or on a note's grip with [where] = 'grip'. */
   point(title: string, where: 'middle' | 'grip' | 'left' = 'middle'): { x: number; y: number } {
     const g = document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement;
