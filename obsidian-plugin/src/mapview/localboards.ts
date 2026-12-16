@@ -103,6 +103,8 @@ const scopeOf = (el: Element | null | undefined): string | undefined =>
 /** A board as a layout built it: its element, its size, the keys it was drawn from, and the cards in it with their ids (to tell them what is selected). */
 interface BuiltBoard extends Built {
   el: HTMLElement;
+  /** The Node it was built from: a file read again makes new objects, and the board is built again from them. */
+  scope: RawTopic;
   cards: [HTMLElement, string][];
 }
 
@@ -453,7 +455,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
         // Drawn from the same things as last time: the element and its size are used again; only what is selected is told again.
         if (this.busy()) this.built.clear();
         const keys = this.keysOf(t);
-        const hit = this.built.hit(t.id, keys);
+        const hit = this.built.hit(t.id, keys, e => e.scope === t);
         if (hit) {
           const selected = new Set(this.host.selectedIds);
           for (const [el, id] of hit.cards) {
@@ -472,7 +474,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
         el.remove();
         el.style.visibility = '';
         this.elements.set(t.id, el);
-        if (!this.busy()) this.built.put(t.id, { keys, size, el, cards });
+        if (!this.busy()) this.built.put(t.id, { keys, size, el, scope: t, cards });
         return { ...size };
       },
     };

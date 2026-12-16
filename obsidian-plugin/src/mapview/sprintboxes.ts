@@ -871,7 +871,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     for (const b of sprintBoxes(sheet)) this.boxes.set(b.topic.id, b);
     // A box that is gone (deleted, or its file changed) keeps no session state.
     for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); }
-    if (this.boxes.size === 0) return;
+    if (this.boxes.size === 0) {
+      this.built.clear();
+      return;
+    }
     this.subCtx.clear();
     for (const b of this.boxes.values()) this.subCtx.set(b.topic.id, this.subs(b));
     this.built.keepOnly(new Set(this.boxes.keys()));
