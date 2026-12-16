@@ -720,6 +720,43 @@ const drawn = (s: Stand): { boxes: string[]; lines: string[] } => ({
   s.render.refill();
   assert.ok(!s.world.children.includes(r0), 'then taken off');
 }
+// Zooming in leaves the screen well inside what was drawn, so no edge is near: the elements of the wide look still go
+// (Q5), at once when nothing is held, and never the ones in use; held, they stay until the pointer is let go.
+{
+  const zoomed = (over: Partial<RenderSurface> = {}, ids: string[] = []): Stand => {
+    const s = big(undefined, { remembered: () => ({ tx: 400, ty: 300, scale: 0.1 }), ...over });
+    s.host.selectedIds = ids;
+    s.render.draw();
+    return s;
+  };
+  const s = zoomed();
+  const wide = drawn(s).boxes.length;
+  assert.ok(drawn(s).boxes.includes('far') && wide > 100, 'zoomed out, the far Node and the rows are on the page');
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(!drawn(s).boxes.includes('far') && drawn(s).boxes.length < wide * 0.8, `zoomed in: far things taken off (${drawn(s).boxes.length} of ${wide})`);
+  assert.ok(drawn(s).boxes.includes('root'), 'what is on screen stays');
+
+  const sel = zoomed({}, ['far']);
+  sel.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  sel.render.refill();
+  assert.ok(drawn(sel).boxes.includes('far'), 'a selected Node far away stays');
+
+  let held = true;
+  const h = zoomed({ held: () => held });
+  h.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  h.render.refill();
+  assert.ok(drawn(h).boxes.includes('far'), 'held: nothing taken off');
+  held = false;
+  h.render.refill(true);
+  assert.ok(!drawn(h).boxes.includes('far'), 'let go: taken off');
+
+  const near = zoomed();
+  near.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.08 });
+  const n0 = drawn(near).boxes.length;
+  near.render.refill();
+  assert.equal(drawn(near).boxes.length, n0, 'a small zoom keeps what is drawn');
+}
 // What a held move left far away goes as soon as the pointer is let go (refill(true)), not only at the next edge.
 {
   let held = true;

@@ -39,7 +39,7 @@ import type { CornerPins } from './pins';
 import type { Pan, Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 import { hlFill } from '../note/syntax/highlight';
-import { additions, drawRange, needsRefill, plan, stale, type CullPlan, type CullRect } from './cull';
+import { additions, drawRange, needsRefill, needsTrim, plan, stale, type CullPlan, type CullRect } from './cull';
 import { anyBars, curveOf, lookFor, onCanvas, sameLook, type FarLook } from './far';
 import { safeHref, type Pictures } from '../note/html';
 import { baseName } from '../attach/embed';
@@ -309,7 +309,8 @@ export class MapRender {
    * The view moved (a pan, a zoom, a jump): when the screen comes near the edge of what is drawn, the boxes and lines that
    * come into range are drawn from the last layout (no new layout), each in its place among the others, and those more
    * than a screen away are taken off, unless a finger or button is down. Nothing to do while the screen is well inside,
-   * unless [trim]: the last finger or button was let go, and what a held move had to leave on the page goes now.
+   * unless [trim]: the last finger or button was let go, and what a held move had to leave on the page goes now. A zoom in
+   * leaves the screen far from every edge but most of the page out of range: that goes too (needsTrim), unless held.
    */
   refill(trim = false): void {
     const k = this.kept, s = this.s;
@@ -336,7 +337,7 @@ export class MapRender {
         relook = true;
       }
     }
-    if (!relook && k.range && !needsRefill(view, k.range) && !(trim && k.untrimmed)) { this.paintFar(); return; }
+    if (!relook && k.range && !needsRefill(view, k.range) && !(trim && k.untrimmed) && (held || !needsTrim(view, k.range))) { this.paintFar(); return; }
     const range = drawRange(view);
     const drawn = { boxes: new Set(k.groups.keys()), lines: new Set(k.lines.keys()) };
     const off = stale(this.boxes, drawn, view, always, held, FOLD_DISTANCE);

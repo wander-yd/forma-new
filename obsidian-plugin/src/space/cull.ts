@@ -87,6 +87,20 @@ export function needsRefill(view: CullRect, drawn: CullRect | null): boolean {
   return view.x - mx < drawn.x || view.y - my < drawn.y || view.x + view.w + mx > drawn.x + drawn.w || view.y + view.h + my > drawn.y + drawn.h;
 }
 
+/** The range drawn may be this many times wider (or taller) than the range for the view now before the extra is taken off. */
+export const TRIM_RATIO = 2;
+
+/**
+ * True when [drawn] is far larger than a draw for the screen [view] would cover: the view zoomed in since, so the
+ * screen is nowhere near an edge and [needsRefill] never says so, yet most of what is on the page is out of range.
+ * [drawn] null (everything was drawn): never.
+ */
+export function needsTrim(view: CullRect, drawn: CullRect | null): boolean {
+  if (!drawn) return false;
+  const want = drawRange(view);
+  return drawn.w > want.w * TRIM_RATIO || drawn.h > want.h * TRIM_RATIO;
+}
+
 /** What is on the page now, by id. */
 export interface Drawn { boxes: ReadonlySet<string>; lines: ReadonlySet<string> }
 
