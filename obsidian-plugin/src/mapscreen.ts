@@ -621,6 +621,25 @@ export class MapScreen {
 
     // The pointers on the map (space/gestures.ts).
     this.listen(el, 'pointerdown', (e) => this.titlePictures.pressAnywhere(e), { capture: true });
+    // Which pointers are down anywhere on the map, its objects' handles too: while one is, a move of the view takes
+    // nothing off the page (space/render.ts refill). Let go anywhere in the window.
+    // When the last one is let go, what a held move left far away is taken off. A pointer whose release never comes here
+    // (the window lost the focus, the app went to the background) is forgotten then, or nothing would ever be taken off.
+    this.listen(el, 'pointerdown', (e) => { this.down.add(e.pointerId); }, { capture: true });
+    const release = (id: number | null): void => {
+      if (id === null) this.down.clear();
+      else this.down.delete(id);
+      if (this.down.size === 0) this.drawing.refill(true);
+    };
+    const page = this.contentEl.ownerDocument;
+    for (const type of ['pointerup', 'pointercancel'] as const) this.listen(page, type, (e) => release(e.pointerId), { capture: true });
+    this.listen(page, 'visibilitychange', () => { if (page.visibilityState === 'hidden') release(null); });
+    const win = page.defaultView;
+    if (win) {
+      const blur = (): void => release(null);
+      win.addEventListener('blur', blur);
+      this.register(() => win.removeEventListener('blur', blur));
+    }
     this.listen(el, 'pointerdown', (e) => this.gestures.down(e));
     this.listen(el, 'pointermove', (e) => this.gestures.move(e));
     this.listen(el, 'pointerup', (e) => this.gestures.up(e));
@@ -719,6 +738,7 @@ export class MapScreen {
       this.viewW = this.contentEl.clientWidth;
       this.viewH = this.contentEl.clientHeight;
       this.setNoteView(); // notes the new size brings into view show, whatever happens next
+      this.drawing.refill(); // and so do the Nodes and lines
       this.readBranchSoon(); // a tab that had no size when it opened (in the background) learns its branch now
       if (this.host.finishEditing) {
         if (!this.notePage.isTyping) this.revealSoon('keyboard'); // typing in the page: the map is under it, nothing to show
@@ -1622,6 +1642,11 @@ export class MapScreen {
     probe: (target) => this.probe(target),
     lookAgain: () => this.pictures.missing.clear(),
     showView: () => this.setNoteView(),
+    viewSize: () => this.viewSize(),
+    dragged: () => this.nodeDrag.fading,
+    held: () => this.down.size > 0,
+    focused: () => this.focusedNode(),
+    added: (g) => this.links.mark(g),
     drawn: () => {
       this.links.redrawn(this.world);
       this.applyTransform();
@@ -1787,12 +1812,29 @@ export class MapScreen {
 
   /** Tells the note renderer which part of the map is on screen: notes far outside it are hidden. */
   private setNoteView(): void {
+    const size = this.viewSize();
+    if (!size) return; // not laid out yet: nothing is hidden
+    this.notes.setView(this.viewport.visible(size));
+  }
+
+  /** The view's size on screen (px), or null while it has none (not laid out yet: nothing is hidden or left out). */
+  private viewSize(): { w: number; h: number } | null {
     if (this.viewW === 0 || this.viewH === 0) {
       this.viewW = this.contentEl.clientWidth;
       this.viewH = this.contentEl.clientHeight;
     }
-    if (this.viewW === 0 || this.viewH === 0) return; // not laid out yet: nothing is hidden
-    this.notes.setView(this.viewport.visible({ w: this.viewW, h: this.viewH }));
+    return this.viewW === 0 || this.viewH === 0 ? null : { w: this.viewW, h: this.viewH };
+  }
+
+  /** The pointers down on the map now (see [viewSize]'s neighbour, the drawing's refill). */
+  private readonly down = new Set<number>();
+
+  /** The Node whose drawing holds the keyboard focus (an editor in a board, a Sprint box or a note), or null. */
+  private focusedNode(): string | null {
+    let el: Element | null = this.contentEl.ownerDocument.activeElement;
+    if (!el || !this.world.contains(el)) return null;
+    while (el && el.parentElement !== (this.world as unknown as Element)) el = el.parentElement;
+    return (el as SVGElement | null)?.dataset?.id ?? null;
   }
 
   /** The main branch this screen is looking at, as a few words for the tab's title (space/tabname.ts); null when none. */
@@ -1835,6 +1877,7 @@ export class MapScreen {
     this.preview.follow(); // the note window stays only while its Node is where it was (a pan or zoom closes it)
     this.world.setAttribute('transform', `translate(${this.tx},${this.ty}) scale(${this.scale})`);
     this.setNoteView();
+    this.drawing.refill(); // what comes near the screen is drawn from the last layout
     this.editing.place(); // the title editor stays over its topic
     this.players.follow(); // a playing video stays over its card
     this.host.bus.emit('moved'); // the paste chip follows its note
