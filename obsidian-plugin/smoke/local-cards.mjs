@@ -59,7 +59,8 @@ export async function localCardChecks({ part, open, same, ok }) {
       await page.mouse.move(b.x, b.y, { steps: 5 });
       await finish();
     };
-    const view = () => m(() => [map.viewport(), map.rect('Pin')]);
+    // (Where Pin is by the layout: at 1.5 it is just off screen, so it has no element.)
+    const view = () => m(() => [map.viewport(), map.laidOut('Pin')]);
     // The viewport and an independent object must not move, now or after any delayed reveal.
     const stable = async (before, name) => {
       for (const delay of [0, 450]) {

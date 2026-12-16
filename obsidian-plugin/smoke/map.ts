@@ -15,6 +15,8 @@ import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
 import { setMasterMap } from '../src/sprint/master';
 import type { Viewport } from '../src/space/viewport';
+import { lineBounds, meets } from '../src/space/cull';
+import { FOLD_DISTANCE } from '../src/fold';
 import { MapStores } from '../src/store/registry';
 import type { MapStore } from '../src/store/mapstore';
 import { ObsidianFiles } from '../src/obsidian/files';
@@ -425,6 +427,50 @@ const map = {
   rect(title: string): { left: number; top: number; right: number; bottom: number } {
     const r = (document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  },
+  /**
+   * Where Node [title] is on screen by the layout and the view (as [rect] reads it from its element), whether or not it is
+   * drawn: only what is near the screen has an element (docs/design/draw-visible.md).
+   */
+  laidOut(title: string): { left: number; top: number; right: number; bottom: number } {
+    const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === idOf(title))!;
+    const svg = v.contentEl.querySelector('svg')!.getBoundingClientRect();
+    const { tx, ty, scale } = (sc.viewport as Viewport).pan;
+    return { left: svg.left + tx + b.x * scale, top: svg.top + ty + b.y * scale, right: svg.left + tx + (b.x + b.w) * scale, bottom: svg.top + ty + (b.y + b.h) * scale };
+  },
+  /**
+   * What should be seen on screen but has no element (docs/design/draw-visible.md): the boxes that meet the screen, and
+   * the lines ('line ' and the child's id) whose outline meets it. Empty when nothing is missing.
+   */
+  blank(): string[] {
+    const boxes = sc.boxes as { id: string; parentId: string | null; x: number; y: number; w: number; h: number; depth: number; side: number }[];
+    const view = (sc.viewport as Viewport).visible({ w: v.contentEl.clientWidth, h: v.contentEl.clientHeight });
+    const byId = new Map(boxes.map((b) => [b.id, b]));
+    const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
+    const groups = new Set(kids.filter((c) => c.tagName === 'g').map((c) => c.dataset.id));
+    const lines = new Set(kids.filter((c) => c.tagName === 'path').map((c) => c.dataset.id));
+    const out: string[] = [];
+    for (const b of boxes) {
+      if (meets(view, b) && !groups.has(b.id)) out.push(b.id);
+      const p = b.parentId ? byId.get(b.parentId) : undefined;
+      if (p && meets(view, lineBounds(b, p, FOLD_DISTANCE)) && !lines.has(b.id)) out.push(`line ${b.id}`);
+    }
+    return out;
+  },
+  /** The view at [scale] with Node [title] in its middle (by the layout: it need not be drawn). */
+  lookAt(title: string, scale = 1): void {
+    const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === idOf(title))!;
+    map.look(b.x + b.w / 2 - v.contentEl.clientWidth / 2 / scale, b.y + b.h / 2 - v.contentEl.clientHeight / 2 / scale, scale);
+  },
+  /** How many Nodes, notes and panels have an element now, and how many the layout has. */
+  drawnCount(): { drawn: number; boxes: number } {
+    return { drawn: [...(sc.world as SVGGElement).children].filter((c) => c.tagName === 'g' && (c as SVGElement).dataset.id).length, boxes: (sc.boxes as unknown[]).length };
+  },
+  /** The opacity of Node [id]'s group and line ('' when not set; null when it has no element). */
+  opacityOf(id: string): { group: string | null; line: string | null } {
+    const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
+    const g = kids.find((c) => c.tagName === 'g' && c.dataset.id === id), l = kids.find((c) => c.tagName === 'path' && c.dataset.id === id);
+    return { group: g ? g.style.opacity : null, line: l ? l.style.opacity : null };
   },
   /** The selection box drawn on the map while one is being dragged, or null. */
   boxOverlay(): { left: number; top: number; width: number; height: number } | null {
@@ -1002,19 +1048,22 @@ const map = {
   /** Note [id] as drawn: its box (map units), its formatted HTML and how it sits in the box (screen px). */
   note(id: string) {
     const box = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((b) => b.id === id)!;
-    const g = document.querySelector(`g[data-id="${id}"]`)!;
-    const fo = g.querySelector('foreignObject');
+    // (A note far off screen has no element at all: only what is near the screen is drawn, docs/design/draw-visible.md.)
+    const g = document.querySelector(`g[data-id="${id}"]`);
+    const fo = g?.querySelector('foreignObject');
     const html = fo?.querySelector('.fn-note') as HTMLElement | null;
-    const rect = (g.querySelector('rect') as SVGRectElement).getBoundingClientRect();
+    const rect = (g?.querySelector('rect') as SVGRectElement | undefined)?.getBoundingClientRect();
     const inner = html?.getBoundingClientRect();
     return {
       box: { x: box.x, y: box.y, w: box.w, h: box.h },
+      /** Has an element on the page. */
+      drawn: !!g,
       html: html?.innerHTML ?? null,
       text: html?.textContent ?? null,
-      svgText: g.querySelectorAll('text').length,
+      svgText: g?.querySelectorAll('text').length ?? 0,
       shown: !!fo && fo.style.display !== 'none',
       // The HTML fits inside the note's box (it is measured as drawn): its bottom is not below the box's.
-      fits: !!inner && inner.bottom <= rect.bottom + 0.5 && inner.right <= rect.right + 0.5,
+      fits: !!inner && !!rect && inner.bottom <= rect.bottom + 0.5 && inner.right <= rect.right + 0.5,
       scrollFits: !!html && html.scrollHeight <= html.clientHeight + 1,
       tags: html ? [...new Set([...html.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()))].sort() : [],
     };
