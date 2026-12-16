@@ -798,6 +798,23 @@ const drawn = (s: Stand): { boxes: string[]; lines: string[] } => ({
   assert.ok(!drawn(s).boxes.includes('r0') && shown[shown.length - 1]!.includes('r0'), 'zoomed out: painted again');
 }
 
+// A redraw while a finger or button is down (a picture loads during a pinch) keeps the look the gesture began with.
+{
+  let held = false;
+  const shown: (string[] | null)[] = [];
+  const s = big(undefined, { held: () => held, far: { show: (src: { ids: ReadonlySet<string> } | null) => { shown.push(src ? [...src.ids] : null); } } });
+  s.render.draw();
+  assert.equal(shown[shown.length - 1], null, 'at 100 %: nothing painted');
+  held = true;
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.15 });
+  s.render.draw();
+  assert.equal(shown[shown.length - 1], null, 'held: a redraw does not change the look');
+  assert.ok(drawn(s).boxes.includes('r0'), 'held: the Nodes keep their elements');
+  held = false;
+  s.render.refill(true);
+  assert.ok(shown[shown.length - 1]!.includes('r0') && !drawn(s).boxes.includes('r0'), 'let go: the far look');
+}
+
 // The central Node and the main branches keep their words while those can be read (at 30 % only the rest are bars).
 {
   const shown: (string[] | null)[] = [];

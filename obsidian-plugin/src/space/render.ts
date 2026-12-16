@@ -265,8 +265,11 @@ export class MapRender {
     const priorities = priorityMap(root);
     if (ed?.priority !== undefined && !ed.note) priorities.set(ed.id, ed.priority as Exclude<Priority, 0>); // picked from "!1" while typing
     const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0]), links: s.linkCounts(), scale: s.viewport.scale };
-    // Zoomed far out, the plain Nodes whose words cannot be read are painted on the canvas (no element).
-    const look = range && s.far ? lookFor(s.viewport.scale, this.kept?.look ?? null) : null;
+    // Zoomed far out, the plain Nodes whose words cannot be read are painted on the canvas (no element). A redraw while a
+    // finger or button is down (a picture loaded during a pinch) keeps the look the gesture began with; refill(true) on
+    // letting go changes it.
+    const before = this.kept?.look ?? null;
+    const look = !range || !s.far ? null : this.kept && s.held() ? before : lookFor(s.viewport.scale, before);
     const canvas = this.canvasIds(look, always);
     const todo = without(plan(this.boxes, range, always, FOLD_DISTANCE), canvas);
     world.replaceChildren();
