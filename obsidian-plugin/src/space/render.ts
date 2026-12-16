@@ -132,7 +132,12 @@ export class MapRender {
     const pinned = ed?.anchor ? { id: ed.id, ...ed.anchor } : s.pinned();
     if (pinned) {
       const nb = this.boxes.find((b) => b.id === pinned.id);
-      if (nb) { nb.x = pinned.x; nb.y = pinned.y; }
+      if (nb) {
+        const dx = pinned.x - nb.x, dy = pinned.y - nb.y;
+        nb.x = pinned.x; nb.y = pinned.y;
+        // A floating Node's own branches move with it while its title is typed in (a note box has none).
+        if (ed?.anchor && (dx || dy)) for (const b of descendantsOf(this.boxes, nb.id)) { b.x += dx; b.y += dy; }
+      }
     }
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
     host.selectedIds = s.objects.visibleSelection(root, host.selectedIds, byId);
@@ -508,4 +513,14 @@ interface DrawContext {
   links: ReadonlyMap<string, number>;
   priorities: ReturnType<typeof priorityMap>;
   pins: ReturnType<typeof pinMap>;
+}
+
+/** The boxes under box [id] in the layout (its branches, at any depth). */
+function descendantsOf(boxes: Box[], id: string): Box[] {
+  const kids = new Map<string, Box[]>();
+  for (const b of boxes) if (b.parentId) kids.set(b.parentId, [...(kids.get(b.parentId) ?? []), b]);
+  const out: Box[] = [];
+  const walk = (at: string): void => { for (const k of kids.get(at) ?? []) { out.push(k); walk(k.id); } };
+  walk(id);
+  return out;
 }

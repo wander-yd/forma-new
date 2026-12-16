@@ -2104,6 +2104,19 @@ await part('attachments (desktop)', async () => {
   ok('Attachments/big.bin' in (await m(() => map.vaultFiles())), 'Copy into vault: the file is saved');
   same((await frees()).length, countAsk + 1, '…and it becomes a free file card');
 
+  // ---- a picture dropped on a Node whose title is being typed (desktop: the note editor, A2): not into the title ----
+  await m(() => { map.select(['A1']); map.focus(); });
+  await page.keyboard.press('F2'); await settle();
+  ok(await m(() => map.noteEditorOpen()), 'the title of A1 is being typed');
+  const a1 = await m(() => map.point('A1'));
+  const freesTyping = (await frees()).length;
+  await drop([cat], a1.x, a1.y);
+  const typedNow = await m(() => map.editing());
+  ok(typedNow === null || typedNow === 'A1', `the dropped picture did not go into the title (${JSON.stringify(typedNow)})`);
+  await page.keyboard.press('Escape'); await settle();
+  ok((await m(() => map.tree())).includes('A(A1,A2)'), `…and the title is as it was (${await m(() => map.tree())})`);
+  same((await frees()).length, freesTyping + 1, '…it is placed as a drop on a Node always is (a free picture)');
+
   // ---- an .xmind map takes no attachments yet (it asks to be converted first) ----
   await m(() => map.setExtension('xmind'));
   const noticesBefore = (await m(() => map.notices())).length;

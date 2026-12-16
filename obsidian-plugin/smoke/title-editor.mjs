@@ -72,6 +72,25 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     // Undo takes the whole edit back in one step.
     await m(() => map.undo()); await settle();
     ok((await tree()).includes('[Loose]'), `one undo takes the edit back (${await tree()})`);
+    // Formatted words: the corner stays too (the size drawn after saving is measured from the drawing, not the editor).
+    await m(() => map.addFloating([{ id: 'fmt', title: 'Fmt', position: { x: 900, y: 700 } }])); await settle();
+    const fmtBefore = await m(() => map.rect('Fmt'));
+    await edit('Fmt');
+    await page.keyboard.type('**Heavy words here** and ==marked words== too');
+    await page.keyboard.press('Enter'); await settle();
+    const fmtAfter = await m(() => map.rect('**Heavy words here** and ==marked words== too'));
+    ok(Math.abs(fmtAfter.left - fmtBefore.left) <= 1 && Math.abs(fmtAfter.top - fmtBefore.top) <= 1, `a formatted title keeps the corner too (${fmtBefore.left},${fmtBefore.top} → ${fmtAfter.left},${fmtAfter.top})`);
+
+    // A floating Node with its own branch: the branch moves with it while its title grows, never under it.
+    await m(() => map.addFloating([{ id: 'tree', title: 'Tree', position: { x: 300, y: 900 }, children: { attached: [{ id: 'twig', title: 'Twig' }] } }])); await settle();
+    await edit('Tree');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' with a much longer title');
+    await settle();
+    const [treeBox, twigBox] = await m(() => [map.rect('Tree'), map.rect('Twig')]);
+    ok(twigBox.left >= treeBox.right, `the branch stays clear of the Node while its title grows (Node right ${treeBox.right}, branch left ${twigBox.left})`);
+    await page.keyboard.press('Escape'); await settle();
+
     await page.close();
   });
 }

@@ -216,10 +216,13 @@ export class Editing {
     return this.richEditor && typing === id ? this.richEditor : null;
   }
 
-  /** Text pasted for the note [id] goes in at the caret when that note is open in the note editor. */
+  /**
+   * Text pasted for the note [id] goes in at the caret when that note is open in the note editor. Not into a Node's title
+   * being typed (A2): files dropped on a Node are placed as they always were (beside it), as with the text box.
+   */
   insert(id: string, text: string): boolean {
     const typing = this.editingPreview?.id ?? this.pageNote; // on the map, or in the phone's note page
-    if (!this.richEditor || typing !== id) return false;
+    if (!this.richEditor || typing !== id || this.richEditor.titleMode) return false;
     this.richEditor.insertLines(text);
     return true;
   }
@@ -677,9 +680,11 @@ export class Editing {
       done = true;
       this.view.cancelReveal();
       const text = editor.text;
-      // A floating Node's new centre keeps the top-left corner it had (measured while it was typed in, before the preview goes).
-      const typedBox = title && box.floating ? this.view.boxes().find((x) => x.id === box.id) : undefined;
-      const centre = typedBox ? centreFor(typedBox, { x: box.x, y: box.y }) : undefined;
+      // A floating Node's new centre keeps the top-left corner it had: the Node is laid out as it will be drawn after
+      // saving (new title and tags, measured from the drawing, not the editor), so the corner does not move a hair.
+      const centre = title && box.floating
+        ? (t: RawTopic) => { const b = this.view.layout(host.doc!.sheets[0].rootTopic).find((x) => x.id === t.id); return b ? centreFor(b, { x: box.x, y: box.y }) : undefined; }
+        : undefined;
       const picked = editor.tokens?.any ? { tags: [...editor.tokens.picks.tags], priority: editor.tokens.picks.priority } : undefined;
       if (host.finishEditing === finish) host.finishEditing = null; // a card editor may own it by now
       this.editingInput = null;
