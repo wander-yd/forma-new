@@ -38,6 +38,11 @@ export type Command =
   | { do: 'copy-link' | 'link-back' }
   /** Open the search box (the button at the top right; Ctrl+F does the same). */
   | { do: 'search' }
+  /** Show only the branch of Node [id] (null: all branches again), as the tabs at the top do (space/focus.ts). */
+  | { do: 'focus-branch'; id: string | null }
+  /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */
+  | { do: 'fold-level'; id: string; level: 1 | 2 | 3 }
+  | { do: 'unfold-all'; id: string }
   /** Go to the central Node and its first branches and fit them to the view (the button beside Search, the right-click menu, the command). */
   | { do: 'recentre' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */

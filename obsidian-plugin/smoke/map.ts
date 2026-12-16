@@ -15,6 +15,8 @@ import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
 import { setMasterMap } from '../src/sprint/master';
 import type { Viewport } from '../src/space/viewport';
+import { lineBounds, meets } from '../src/space/cull';
+import { FOLD_DISTANCE } from '../src/fold';
 import { MapStores } from '../src/store/registry';
 import type { MapStore } from '../src/store/mapstore';
 import { ObsidianFiles } from '../src/obsidian/files';
@@ -432,6 +434,50 @@ const map = {
   rect(title: string): { left: number; top: number; right: number; bottom: number } {
     const r = (document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  },
+  /**
+   * Where Node [title] is on screen by the layout and the view (as [rect] reads it from its element), whether or not it is
+   * drawn: only what is near the screen has an element (docs/design/draw-visible.md).
+   */
+  laidOut(title: string): { left: number; top: number; right: number; bottom: number } {
+    const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === idOf(title))!;
+    const svg = v.contentEl.querySelector('svg')!.getBoundingClientRect();
+    const { tx, ty, scale } = (sc.viewport as Viewport).pan;
+    return { left: svg.left + tx + b.x * scale, top: svg.top + ty + b.y * scale, right: svg.left + tx + (b.x + b.w) * scale, bottom: svg.top + ty + (b.y + b.h) * scale };
+  },
+  /**
+   * What should be seen on screen but has no element (docs/design/draw-visible.md): the boxes that meet the screen, and
+   * the lines ('line ' and the child's id) whose outline meets it. Empty when nothing is missing.
+   */
+  blank(): string[] {
+    const boxes = sc.boxes as { id: string; parentId: string | null; x: number; y: number; w: number; h: number; depth: number; side: number }[];
+    const view = (sc.viewport as Viewport).visible({ w: v.contentEl.clientWidth, h: v.contentEl.clientHeight });
+    const byId = new Map(boxes.map((b) => [b.id, b]));
+    const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
+    const groups = new Set(kids.filter((c) => c.tagName === 'g').map((c) => c.dataset.id));
+    const lines = new Set(kids.filter((c) => c.tagName === 'path').map((c) => c.dataset.id));
+    const out: string[] = [];
+    for (const b of boxes) {
+      if (meets(view, b) && !groups.has(b.id)) out.push(b.id);
+      const p = b.parentId ? byId.get(b.parentId) : undefined;
+      if (p && meets(view, lineBounds(b, p, FOLD_DISTANCE)) && !lines.has(b.id)) out.push(`line ${b.id}`);
+    }
+    return out;
+  },
+  /** The view at [scale] with Node [title] in its middle (by the layout: it need not be drawn). */
+  lookAt(title: string, scale = 1): void {
+    const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === idOf(title))!;
+    map.look(b.x + b.w / 2 - v.contentEl.clientWidth / 2 / scale, b.y + b.h / 2 - v.contentEl.clientHeight / 2 / scale, scale);
+  },
+  /** How many Nodes, notes and panels have an element now, and how many the layout has. */
+  drawnCount(): { drawn: number; boxes: number } {
+    return { drawn: [...(sc.world as SVGGElement).children].filter((c) => c.tagName === 'g' && (c as SVGElement).dataset.id).length, boxes: (sc.boxes as unknown[]).length };
+  },
+  /** The opacity of Node [id]'s group and line ('' when not set; null when it has no element). */
+  opacityOf(id: string): { group: string | null; line: string | null } {
+    const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
+    const g = kids.find((c) => c.tagName === 'g' && c.dataset.id === id), l = kids.find((c) => c.tagName === 'path' && c.dataset.id === id);
+    return { group: g ? g.style.opacity : null, line: l ? l.style.opacity : null };
   },
   /** The selection box drawn on the map while one is being dragged, or null. */
   boxOverlay(): { left: number; top: number; width: number; height: number } | null {
@@ -1009,19 +1055,22 @@ const map = {
   /** Note [id] as drawn: its box (map units), its formatted HTML and how it sits in the box (screen px). */
   note(id: string) {
     const box = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((b) => b.id === id)!;
-    const g = document.querySelector(`g[data-id="${id}"]`)!;
-    const fo = g.querySelector('foreignObject');
+    // (A note far off screen has no element at all: only what is near the screen is drawn, docs/design/draw-visible.md.)
+    const g = document.querySelector(`g[data-id="${id}"]`);
+    const fo = g?.querySelector('foreignObject');
     const html = fo?.querySelector('.fn-note') as HTMLElement | null;
-    const rect = (g.querySelector('rect') as SVGRectElement).getBoundingClientRect();
+    const rect = (g?.querySelector('rect') as SVGRectElement | undefined)?.getBoundingClientRect();
     const inner = html?.getBoundingClientRect();
     return {
       box: { x: box.x, y: box.y, w: box.w, h: box.h },
+      /** Has an element on the page. */
+      drawn: !!g,
       html: html?.innerHTML ?? null,
       text: html?.textContent ?? null,
-      svgText: g.querySelectorAll('text').length,
+      svgText: g?.querySelectorAll('text').length ?? 0,
       shown: !!fo && fo.style.display !== 'none',
       // The HTML fits inside the note's box (it is measured as drawn): its bottom is not below the box's.
-      fits: !!inner && inner.bottom <= rect.bottom + 0.5 && inner.right <= rect.right + 0.5,
+      fits: !!inner && !!rect && inner.bottom <= rect.bottom + 0.5 && inner.right <= rect.right + 0.5,
       scrollFits: !!html && html.scrollHeight <= html.clientHeight + 1,
       tags: html ? [...new Set([...html.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()))].sort() : [],
     };
@@ -1164,6 +1213,38 @@ const map = {
     r.children = { attached: nodes, ...(notes.length ? { detached: notes } : {}) };
     vault.files.set(path, writeMap(doc, 'forma'));
   },
+  /** A Forma file with a whole tree under the central Node: [kids] are nested { id, title?, kids? }. */
+  putTree(path: string, kids: { id: string; title?: string; kids?: unknown[] }[]): void {
+    const doc = readMap(newForma());
+    const r = doc.sheets[0].rootTopic;
+    r.id = `root-${path}`;
+    r.title = 'Top';
+    const make = (k: { id: string; title?: string; kids?: unknown[] }): RawTopic => ({ id: k.id, title: k.title ?? k.id, ...(k.kids?.length ? { children: { attached: (k.kids as typeof kids).map(make) } } : {}) });
+    r.children = { attached: kids.map(make) };
+    vault.files.set(path, writeMap(doc, 'forma'));
+  },
+  /** The titles of the Nodes the map draws now. */
+  drawnNames: (): string[] => [...v.contentEl.querySelectorAll('g[data-id]')].map((g) => titleOf((g as SVGGElement).dataset.id!)),
+  /** The branch tabs and the path above the space: the words of each, which tab is chosen, and the bar's box (null: no bar). */
+  branchBar(): { tabs: string[]; on: string | null; path: string[]; box: { left: number; top: number; width: number; height: number }; tabHeight: number } | null {
+    const bar = v.contentEl.querySelector('.fn-ftabs') as HTMLElement | null;
+    if (!bar || bar.style.display === 'none') return null;
+    const r = bar.getBoundingClientRect();
+    const tabs = [...bar.querySelectorAll('.fn-ftab')] as HTMLElement[];
+    return {
+      tabs: tabs.map((b) => b.textContent ?? ''), on: tabs.find((b) => b.classList.contains('fn-on'))?.textContent ?? null,
+      path: [...bar.querySelectorAll('.fn-fstep')].map((b) => b.textContent ?? ''),
+      box: { left: r.left, top: r.top, width: r.width, height: r.height }, tabHeight: Math.round(tabs[0]?.getBoundingClientRect().height ?? 0),
+    };
+  },
+  /** The centre of a tab or a path step of the bar, in screen pixels. */
+  barPoint(words: string, kind: 'tab' | 'step' = 'tab'): { x: number; y: number } {
+    const b = [...v.contentEl.querySelectorAll(kind === 'tab' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  /** Brings Node [title] into view as a link or the capture notice's Open does. */
+  showTopic: (title: string): boolean => view.showTopic(idOf(title)),
   /** Writes the open file to the vault now (the notes a test put in with addNotes are not saved by themselves). */
   async saveNow(): Promise<void> {
     // Through the map's one save path (src/store/mapstore.ts): a file written behind its back reads as a newer version

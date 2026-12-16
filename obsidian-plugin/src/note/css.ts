@@ -163,6 +163,21 @@ ${fillCss()}
 .fn-top-menu .fn-palette button.fn-sw { width: 26px; height: 26px; margin: 0; padding: 0; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 5px; cursor: pointer; }
 .fn-top-menu .fn-palette button.fn-sw.fn-on { outline: 2px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: 1px; }
 .fn-top-menu .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; padding: 4px 9px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+/* The main-branch tabs and the path (mapview/branchtabs.ts): over the space, under the format bar (21). */
+.fn-ftabs { position: absolute; z-index: 20; right: 0; box-sizing: border-box; display: flex; align-items: center; gap: 4px 10px; padding: 4px 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border-bottom: 1px solid var(--forma-background-modifier-border, #d8d8de); }
+.fn-ftabs-row { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; }
+.fn-fpath { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; color: var(--forma-text-muted, #5f6068); }
+.fn-ftab, .fn-fstep { flex: none; box-sizing: border-box; min-height: 28px; padding: 0 12px; border: none; border-radius: 14px; box-shadow: none; background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.fn-ftab.fn-on { background: var(--forma-interactive-accent, #7b6cd9); color: var(--forma-text-on-accent, #ffffff); }
+.fn-fstep { padding: 0 6px; background: transparent; border-radius: 4px; color: inherit; }
+.fn-fstep:disabled { color: var(--forma-text-normal, #222222); cursor: default; }
+.fn-fstep:not(:disabled):hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-fsep { flex: none; opacity: .6; }
+.fn-ftabs-phone { flex-wrap: wrap; padding: 0 8px; }
+.fn-ftabs-phone .fn-ftabs-row { flex: 1 1 100%; }
+.fn-ftabs-phone .fn-fpath { flex: 1 1 100%; }
+.fn-ftabs-phone .fn-ftab, .fn-ftabs-phone .fn-fstep { min-height: 44px; }
+@media (pointer: coarse) { .fn-ftab, .fn-fstep { min-height: 44px; } }
 /* A touch screen on a desktop (a touch laptop): a finger is 44 px. */
 @media (pointer: coarse) { .fn-top { height: 44px; } .fn-top-btn, .fn-top-item { min-height: 44px; min-width: 44px; } .fn-top-style { min-width: 112px; } .fn-top-arrow { min-width: 28px; } }
 .fn-linkbox { position: absolute; z-index: 20; box-sizing: border-box; width: 340px; padding: 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
