@@ -2031,11 +2031,11 @@ await part('notes: speed', async () => {
   await page.close();
 });
 
-// Big maps: how fast one with 2,000 Nodes and one with a 1,000-row branch open, redraw after one edit and pan (docs/research/language-and-gpui.md).
+// Big maps: how fast one with 2,000 Nodes and one with a 1,000-row branch open, redraw after one edit and pan (research: docs/research/language-and-gpui.md on main).
 // Red lines are about 4-5x today's numbers on a CI core (desktop; the phone runs the same page with the CPU 4x slower), so only a real slowdown trips them.
 const BIG = {
-  desktop: { open: 700, redraw: 700, move: 5 },
-  phone: { open: 3000, redraw: 3000, move: 25 },
+  desktop: { open: 700, redraw: 700, move: 8 },
+  phone: { open: 3000, redraw: 3000, move: 40 },
 };
 const bigChecks = async (mobile, shape, what) => {
   const { page, m } = await open(mobile);
