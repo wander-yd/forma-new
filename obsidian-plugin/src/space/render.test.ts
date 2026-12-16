@@ -199,6 +199,74 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.equal(measuring().m.title('node![[a.png|50x20]]', 2, undefined, 'x').pictures, undefined, 'a surface with no pictures draws as before');
 }
 
+// A title measured once keeps its size (V4a): a redraw after one edit measures only the Node that changed. The key is
+// everything the size depends on; a title being typed in, one with pictures (the file's shape arrives later) and a table
+// are never kept; the page's font changing (reset) drops everything; the memory has a limit.
+{
+  let calls = 0;
+  const counting = { font: '', measureText: (s: string) => { calls++; return { width: s.length * 10 }; } } as unknown as CanvasRenderingContext2D;
+  const { m } = measuring({ ctx: counting });
+  const ask = (text: string, depth = 2, width?: number, check?: 'open' | 'done') => m.title(text, depth, width, 'x', check);
+  const text = 'word '.repeat(20).trim();
+  const first = ask(text, 2, 200);
+  const spent = calls;
+  assert.ok(spent > 0);
+  assert.deepEqual(ask(text, 2, 200), first, 'the same title and width give the same size');
+  assert.equal(calls, spent, 'the second time nothing is measured');
+  assert.deepEqual(ask(text, 2, 200, undefined), ask(text, 2, 200), 'no check box and an omitted one are the same key (value-wise)');
+  // Everything the size depends on is part of the key.
+  assert.ok(ask(text, 2, 300).lines!.length < first.lines!.length, 'another width wraps again');
+  assert.ok(ask(text, 0, 200).h !== first.h, 'another depth measures again');
+  assert.equal(ask('milk', 2, undefined, 'done').lines![0], '☑ milk', 'a check box measures again');
+  assert.equal(ask('milk', 2, undefined, 'open').lines![0], '☐ milk');
+  assert.equal(ask('milk', 2, undefined, undefined).lines![0], 'milk');
+  assert.notEqual(ask(text + ' more', 2, 200).lines!.length, 0);
+  assert.ok(ask('**Buy** milk').spans !== undefined && ask('Buy milk').spans === undefined, 'formatting is in the text, so in the key');
+  // The same title in another Node is the same size.
+  const other = m.title(text, 2, 200, 'another');
+  assert.deepEqual(other, first);
+  // What was returned can be changed without changing what is kept.
+  other.lines!.push('junk'); other.w = 1;
+  assert.deepEqual(m.title(text, 2, 200, 'x'), first, 'a caller changing a result does not change the next one');
+  // A font change drops the memory.
+  m.reset();
+  const before = calls;
+  assert.deepEqual(m.title(text, 2, 200, 'x'), first);
+  assert.ok(calls > before, 'after reset the title is measured again');
+}
+
+// The title being typed in is measured as typed every time, and is not kept for the Node that comes after.
+{
+  let preview: { id: string; text: string } | null = { id: 'a', text: 'Hi ' };
+  const typing = measuring({ preview: () => preview }).m;
+  const typed = typing.title('Hi ', 2, undefined, 'a').w;
+  preview = { id: 'a', text: 'Hi' };
+  assert.ok(typing.title('Hi ', 2, undefined, 'b').w < typed, 'a saved title does not get the width of the same text typed in');
+  preview = { id: 'a', text: 'Hi ' };
+  assert.equal(typing.title('Hi ', 2, undefined, 'a').w, typed, 'the title typed in still shows its space');
+  preview = null;
+  assert.ok(typing.title('Hi ', 2, undefined, 'a').w < typed, 'once typing ends the saved size is read again');
+}
+
+// A title with a picture is never kept: the picture's own shape arrives when the file has loaded.
+{
+  let natural: { w: number; h: number } | null = null;
+  const pics = { url: (t: string) => `vault://${t}`, natural: () => natural };
+  const { m } = measuring({ pictures: pics });
+  const line = 'x ![[wide.png]]';
+  assert.deepEqual([m.title(line, 2, undefined, 'x').pictures![0].w, m.title(line, 2, undefined, 'x').pictures![0].h], [200, 150], 'not loaded: a placeholder');
+  natural = { w: 100, h: 50 };
+  assert.deepEqual([m.title(line, 2, undefined, 'x').pictures![0].w, m.title(line, 2, undefined, 'x').pictures![0].h], [100, 50], 'loaded: the file shape');
+}
+
+// The memory has a limit: a long session or many files cannot grow it without end.
+{
+  const { m } = measuring();
+  for (let i = 0; i < 50_000; i++) m.title(`title ${i}`, 2, undefined, 'x');
+  assert.ok(m.cached <= 20_000, `kept titles stay within the limit (${m.cached})`);
+  assert.ok(m.cached > 0);
+}
+
 // A note that is not the one typed in is measured as drawn; without an open editor the drawn size is all there is.
 {
   const { m, recorded } = measuring({}, { id: 'n', text: 'typed' });

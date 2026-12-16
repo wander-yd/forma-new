@@ -37,13 +37,40 @@ export interface MeasureSurface {
   pictures?: Pictures;
 }
 
+/** A kept size handed out: the list of lines is the caller's own (the spans, pictures and rows are only read). */
+function copyOf(size: Sized): Sized {
+  return size.lines ? { ...size, lines: [...size.lines] } : { ...size };
+}
+
 /** The space between the rows of a title that holds pictures (px). */
 const ROW_GAP = 4;
 /** The shape of a picture whose line has no size and whose file has not loaded yet. */
 const PLACEHOLDER: Size = { w: 200, h: 150 };
 
+/** How many Node titles' sizes are kept: two generations of this many (the newer one, and the one before it). */
+const KEEP = 10_000;
+
+type Sized = ReturnType<Measure>;
+
 export class Measuring {
   constructor(private readonly s: MeasureSurface) {}
+
+  /**
+   * The size each saved title measured to (V4a), so a redraw after one edit measures only the Node that changed. Two
+   * generations: a title is looked for in the newer, then the older (and moves to the newer); when the newer is full
+   * the older is let go, so the memory stays within 2 x KEEP titles however long the page is open.
+   */
+  private kept = new Map<string, Sized>();
+  private older = new Map<string, Sized>();
+
+  /** How many titles are kept (for the tests). */
+  get cached(): number { return this.kept.size + this.older.size; }
+
+  /** The page's fonts or theme changed: every kept size is out of date (the notes do the same, mapview/noterender.ts). */
+  reset(): void {
+    this.kept = new Map();
+    this.older = new Map();
+  }
 
   /** A note measured as drawn (the finished note). */
   get note(): MeasureNote { return this.s.notes.measure; }
@@ -67,8 +94,32 @@ export class Measuring {
     };
   };
 
-  /** Box size and wrapped lines: 300 px of text by default, or the topic's customWidth (Xmind). */
+  /**
+   * Box size and wrapped lines: 300 px of text by default, or the topic's customWidth (Xmind). A saved title is
+   * measured once for the same text, depth, width and check box. Not kept: the title being typed in (its size is the
+   * editor's or the text as typed), a table (the notes keep theirs) and a title with a picture (the picture's own shape
+   * arrives when its file has loaded).
+   */
   readonly title: Measure = (text, depth, customWidth, id, check) => {
+    const typing = this.s.preview();
+    if (typing && (typing.id === id || typing.text === text)) return this.measureTitle(text, depth, customWidth, id, check);
+    const key = `${depth}\u0001${customWidth ?? ''}\u0001${check ?? ''}\u0001${text}`;
+    const known = this.kept.get(key) ?? this.older.get(key);
+    if (known) {
+      if (!this.kept.has(key)) this.keep(key, known);
+      return copyOf(known);
+    }
+    const size = this.measureTitle(text, depth, customWidth, id, check);
+    if (!size.tableTitle && !size.pictures) this.keep(key, size);
+    return copyOf(size);
+  };
+
+  private keep(key: string, size: Sized): void {
+    if (this.kept.size >= KEEP) { this.older = this.kept; this.kept = new Map(); }
+    this.kept.set(key, size);
+  }
+
+  private measureTitle(text: string, depth: number, customWidth: number | undefined, id: string | undefined, check: Check | undefined): Sized {
     // A table in a Node's title typed in the note editor (desktop) is measured from that editor, like a note being typed.
     const own = this.s.preview();
     if (own?.table && own.id === id) return { ...this.typed(text, customWidth, id), lines: [], tableTitle: true };
@@ -95,7 +146,7 @@ export class Measuring {
     const sized = { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines };
     // A title typed in the note editor (desktop, A2) shows its words formatted: the box is what the editor shows.
     return own?.title && own.id === id ? this.typedTitle(sized, depth, customWidth, widthOf(' ')) : sized;
-  };
+  }
 
   /**
    * The Node title being typed in the note editor, measured from the editor (its words are formatted there, so the

@@ -80,6 +80,7 @@ Object.defineProperty(navigator, 'clipboard', {
 // ---- links a note opens (window.open is recorded, not followed) ----
 const opened: string[] = [];
 const vaultLinks: string[] = [];
+let counted = 0;
 let timed: { render: number[]; move: number[] } = { render: [], move: [] };
 window.open = ((url?: string | URL) => { opened.push(String(url)); return null; }) as typeof window.open;
 
@@ -268,15 +269,40 @@ const map = {
   },
   /** Adds a leaf titled [title] under [parentId] (one edit, one redraw). */
   addLeaf(parentId: string, title: string): void { map.graft(parentId, { id: `leaf-${title}`, title }); },
-  /** Seeds a big tree under the central Node, as one step: 'wide' = 20 branches x 101 Nodes (2,020), 'tall' = one branch with 1,000 rows. Returns how many Nodes the map has. */
-  seedBig(shape: 'wide' | 'tall'): number {
-    const t = (id: string, children?: RawTopic[]): RawTopic => ({ id, title: id, ...(children ? { children: { attached: children } } : {}) });
+  /**
+   * Seeds a big tree under the central Node, as one step: 'wide' = 20 branches x 101 Nodes (2,020), 'tall' = one branch with 1,000 rows.
+   * [titles]: 'short' = the id (as before), 'chinese' = a different line of about 25 Chinese characters each (which wraps like a real one).
+   * Returns how many Nodes the map has.
+   */
+  seedBig(shape: 'wide' | 'tall', titles: 'short' | 'chinese' = 'short'): number {
+    const pool = '的一是不了人我在有他这中大来上国个到说们为子和你地出道也时年得就那要下以生会自着去之过家学对可她里后小么心多天而能好都然没日于起还发成事只作当想看文无开手十用主行方又如前所本见经头面公同三已老从动两长知民样现分将外但身些与高意进把法此实回二理美点月明其种声全工已';
+    const title = (id: string, n: number): string => {
+      if (titles === 'short') return id;
+      let x = n * 2654435761 % 4294967296;
+      let out = '';
+      for (let i = 0; i < 25; i++) { x = (x * 1664525 + 1013904223) % 4294967296; out += pool[x % pool.length]; }
+      return out;
+    };
+    let n = 0;
+    const t = (id: string, children?: RawTopic[]): RawTopic => ({ id, title: title(id, n++), ...(children ? { children: { attached: children } } : {}) });
     const top: RawTopic[] = shape === 'tall'
       ? [t('tall', Array.from({ length: 1000 }, (_, i) => t(`row${i}`)))]
       : Array.from({ length: 20 }, (_, b) => t(`b${b}`, Array.from({ length: 10 }, (_, s) => t(`b${b}s${s}`, Array.from({ length: 9 }, (_, l) => t(`b${b}s${s}l${l}`))))));
     host.change(() => { const r = root(); r.children = { ...r.children, attached: [...attached(r), ...top] }; return 'seed'; });
-    const count = (x: RawTopic): number => 1 + attached(x).reduce((n, k) => n + count(k), 0);
+    const count = (x: RawTopic): number => 1 + attached(x).reduce((k, c) => k + count(c), 0);
     return count(root());
+  },
+  /** Counts the text widths the page reads (the canvas asked how wide a text is) from now on; stopCounting says how many. */
+  startCounting(): void {
+    const proto = CanvasRenderingContext2D.prototype as unknown as { measureText: (s: string) => TextMetrics; __real?: (s: string) => TextMetrics };
+    proto.__real ??= proto.measureText;
+    counted = 0;
+    proto.measureText = function (this: unknown, s: string) { counted++; return proto.__real!.call(this, s); };
+  },
+  stopCounting(): number {
+    const proto = CanvasRenderingContext2D.prototype as unknown as { measureText: (s: string) => TextMetrics; __real?: (s: string) => TextMetrics };
+    if (proto.__real) proto.measureText = proto.__real;
+    return counted;
   },
   /** Screen point inside topic [title] (its middle), or on a note's grip with [where] = 'grip'. */
   point(title: string, where: 'middle' | 'grip' | 'left' = 'middle'): { x: number; y: number } {
@@ -1338,6 +1364,7 @@ const map = {
     (sc.seenPath as unknown) = null;
     vault.files.set('Map.forma', writeMap(host.doc!, 'forma'));
     (sc.notes as { reset(): void }).reset();
+    (sc.measuring as { reset?(): void }).reset?.(); // (the Node titles' sizes too: as if the page had just been opened)
     (sc.viewport as Viewport).unfit();
     const s = performance.now();
     await view.onLoadFile(v.file as never);
