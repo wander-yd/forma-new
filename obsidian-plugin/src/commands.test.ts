@@ -91,7 +91,7 @@ by('debug-note-sizes').run();
 await Promise.resolve(); await Promise.resolve();
 assert.deepEqual(log.splice(0), ['copy:report', 'note:Forma: note size report copied. Paste it into the chat.']);
 by('debug-speed').run();
-await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+await new Promise((r) => setTimeout(r, 0));
 assert.deepEqual(log.splice(0), ['copy:speed', 'note:Forma: speed report copied. Paste it into the chat.']);
 assert.equal(by('debug-speed').name, 'Debug: copy speed report');
 active = null;

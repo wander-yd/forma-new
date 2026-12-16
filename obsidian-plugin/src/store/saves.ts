@@ -7,6 +7,7 @@
 
 import { strFromU8, strToU8 } from 'fflate';
 import type { XmindDoc } from '../xmind';
+import type { VersionStats } from '../core/speedlog';
 
 /** How many ids a file carries (16 characters each). */
 export const CHAIN = 100;
@@ -21,8 +22,6 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
 /** What the device knows of a version it keeps. */
-import type { VersionStats } from '../core/speedlog';
-
 export interface VersionInfo {
   id: string;
   path: string;

@@ -1610,6 +1610,7 @@ export class MapScreen {
    * this device (src/core/speedlog.ts). Plain text, to paste into a chat.
    */
   async speedReport(): Promise<string> {
+    const kept = versionsLine((await this.store?.versionStats()) ?? null);
     const root = this.host.doc?.sheets[0].rootTopic;
     const win = this.contentEl.ownerDocument.defaultView ?? window;
     const count = (t: RawTopic): number => 1 + [...attached(t), ...detachedOf(t)].reduce((n, k) => n + count(k), 0);
@@ -1619,7 +1620,6 @@ export class MapScreen {
     const u = this.store?.history.size();
     const undoSize = u ? ` (${u.packed} packed, ${u.plain} plain, ${(u.bytes / 1048576).toFixed(1)} MB)` : '';
     const nav = win.navigator as Navigator & { deviceMemory?: number };
-    const kept = versionsLine((await this.store?.versionStats()) ?? null);
     return speed.report([
       `Forma speed report, ${new Date().toISOString()}`,
       root
