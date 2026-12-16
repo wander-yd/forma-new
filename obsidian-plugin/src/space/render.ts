@@ -12,6 +12,12 @@
 // typed in, pinned, dragged with their branches, holding the keyboard focus, the board of a selected card). The layout
 // still holds the whole map (`boxes`), so a tap, box selection, the arrow keys and search, which read the boxes, see
 // everything. When the view moves, [refill] adds what comes near from the last layout, without a new one.
+//
+// Zoomed far out (speed plan V4c, docs/design/big-map-open.md section 6, owner choice A), the plain Nodes whose words
+// would be smaller than about 4.5 px on screen get no element at all: space/far.ts says which, and the surface's `far`
+// painter (space/farcanvas.ts) paints them and their lines on one canvas under the SVG, their words as grey bars. Readable
+// words, what is in use and every space object stay SVG. The look changes with the zoom ([refill]), never under a held
+// finger or button.
 
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
@@ -34,6 +40,7 @@ import type { Pan, Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 import { hlFill } from '../note/syntax/highlight';
 import { additions, drawRange, needsRefill, plan, stale, type CullPlan, type CullRect } from './cull';
+import { anyBars, curveOf, lookFor, onCanvas, sameLook, type FarLook } from './far';
 import { safeHref, type Pictures } from '../note/html';
 import { baseName } from '../attach/embed';
 import { tagTint } from '../tags';
@@ -59,6 +66,22 @@ export interface RenderParts {
   priorityBadge(priority: 1 | 2 | 3, cx: number, cy: number): SVGGElement;
   pinBadge(cx: number, cy: number): SVGGElement;
   linkBadge(count: number, id: string, cx: number, cy: number, tap: boolean): SVGGElement;
+}
+
+/** What the canvas of the far look paints (space/farcanvas.ts): the boxes [ids] of the layout [boxes], at the view's transform. */
+export interface FarSource {
+  boxes: readonly Box[];
+  ids: ReadonlySet<string>;
+  /** The colour a box is drawn in (its branch's). */
+  colourOf(b: Box): string;
+  /** About how wide a plain line of a title is (for its grey bar). */
+  widthOf(depth: number, line: string): number;
+}
+
+/** Paints the far look (space/farcanvas.ts). */
+export interface FarPainter {
+  /** Paints [src] at the view as it is now (nothing when neither changed since the last paint); null clears the canvas. */
+  show(src: FarSource | null): void;
 }
 
 export interface RenderSurface {
@@ -114,6 +137,8 @@ export interface RenderSurface {
   focused: () => string | null;
   /** A group was drawn because the view moved (not by a redraw): what a redraw does after drawing is done for it. */
   added: (g: SVGGElement) => void;
+  /** The canvas the far look is painted on (V4c); absent: every Node is SVG at any zoom. */
+  far?: FarPainter;
 }
 
 /** Zoomed out further than this the counts of who links are left off (the text is not readable, they would only crowd). */
@@ -135,6 +160,11 @@ interface Kept {
   groups: Map<string, SVGGElement>;
   /** A move while a pointer was down left far things on the page: they go when it is let go (refill(true)). */
   untrimmed?: boolean;
+  /** The far look drawn now (V4c; null: none, every Node is SVG) and the boxes it paints on the canvas (they have no element). */
+  look: FarLook | null;
+  canvas: ReadonlySet<string>;
+  /** What the canvas paints (one object while it stays the same, so a paint at the same view is skipped); null: nothing. */
+  farSrc: FarSource | null;
 }
 
 export class MapRender {
@@ -143,6 +173,9 @@ export class MapRender {
   private kept: Kept | null = null;
 
   constructor(private readonly s: RenderSurface) {}
+
+  /** The boxes painted on the canvas of the far look now (V4c): they have no element. */
+  get painted(): ReadonlySet<string> { return this.kept?.canvas ?? new Set(); }
 
   /** The colour box [b] is drawn in (its branch's); null before the first draw. */
   colourOf(b: Box): string | null {
@@ -229,7 +262,13 @@ export class MapRender {
     const always = new Set([...host.selectedIds, ...s.objects.owners(host.selectedIds), ...faded]);
     for (const id of [ed?.id, pinned?.id, focused]) if (id) always.add(id);
     const range = this.range();
-    const todo = plan(this.boxes, range, always, FOLD_DISTANCE);
+    const priorities = priorityMap(root);
+    if (ed?.priority !== undefined && !ed.note) priorities.set(ed.id, ed.priority as Exclude<Priority, 0>); // picked from "!1" while typing
+    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0]), links: s.linkCounts(), scale: s.viewport.scale };
+    // Zoomed far out, the plain Nodes whose words cannot be read are painted on the canvas (no element).
+    const look = range && s.far ? lookFor(s.viewport.scale, this.kept?.look ?? null) : null;
+    const canvas = this.canvasIds(look, always);
+    const todo = without(plan(this.boxes, range, always, FOLD_DISTANCE), canvas);
     world.replaceChildren();
     const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
     // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
@@ -241,9 +280,6 @@ export class MapRender {
       world.appendChild(path);
       lines.set(b.id, path);
     }
-    const priorities = priorityMap(root);
-    if (ed?.priority !== undefined && !ed.note) priorities.set(ed.id, ed.priority as Exclude<Priority, 0>); // picked from "!1" while typing
-    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0]), links: s.linkCounts(), scale: s.viewport.scale };
     const boxIds = new Set(todo.boxes);
     for (const b of this.boxes) {
       if (!boxIds.has(b.id)) continue;
@@ -260,7 +296,8 @@ export class MapRender {
     }
     // Every note of the map is kept, drawn or not: one off screen keeps its size and its formatted text for when it comes back.
     s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle) && b.id !== ed?.id).map((b) => b.id)));
-    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups };
+    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc: this.farSource(canvas, ctx) };
+    this.paintFar();
     s.drawn();
   }
 
@@ -275,19 +312,57 @@ export class MapRender {
     const size = s.viewSize();
     if (!k || !size) return;
     const view = s.viewport.visible(size);
-    if (k.range && !needsRefill(view, k.range) && !(trim && k.untrimmed)) return;
-    const range = drawRange(view);
     const focused = s.focused();
     const always = focused ? new Set([...k.always, focused]) : k.always;
-    const drawn = { boxes: new Set(k.groups.keys()), lines: new Set(k.lines.keys()) };
     const held = s.held();
+    // The zoom crossed the edge of a look (V4c): what the canvas paints now loses its elements, what it no longer paints
+    // is added below like anything coming into view. Never under a held finger or button (a pinch keeps the look it began with).
+    let relook = false;
+    if (s.far && !held) {
+      const look = lookFor(s.viewport.scale, k.look);
+      if (!sameLook(look, k.look)) {
+        const canvas = this.canvasIds(look, always);
+        for (const id of canvas) {
+          k.lines.get(id)?.remove(); k.lines.delete(id);
+          k.groups.get(id)?.remove(); k.groups.delete(id);
+        }
+        k.look = look;
+        k.canvas = canvas;
+        k.farSrc = this.farSource(canvas, k.ctx);
+        relook = true;
+      }
+    }
+    if (!relook && k.range && !needsRefill(view, k.range) && !(trim && k.untrimmed)) { this.paintFar(); return; }
+    const range = drawRange(view);
+    const drawn = { boxes: new Set(k.groups.keys()), lines: new Set(k.lines.keys()) };
     const off = stale(this.boxes, drawn, view, always, held, FOLD_DISTANCE);
     k.untrimmed = held;
     for (const id of off.lines) { k.lines.get(id)?.remove(); k.lines.delete(id); }
     for (const id of off.boxes) { k.groups.get(id)?.remove(); k.groups.delete(id); }
-    const add = additions(plan(this.boxes, range, always, FOLD_DISTANCE), drawn);
+    const add = additions(without(plan(this.boxes, range, always, FOLD_DISTANCE), k.canvas), drawn);
     if (add.boxes.length || add.lines.length) this.insert(add, k);
     k.range = range;
+    this.paintFar();
+  }
+
+  /** The boxes the canvas paints with [look]: the plain Nodes whose words are bars and that are not in use. */
+  private canvasIds(look: FarLook | null, always: ReadonlySet<string>): Set<string> {
+    const out = new Set<string>();
+    if (!anyBars(look)) return out;
+    const draws = (b: Box): boolean => this.s.objects.draws(b);
+    for (const b of this.boxes) if (onCanvas(b, look, always, draws)) out.add(b.id);
+    return out;
+  }
+
+  /** What the canvas paints for the boxes [ids]; null when there are none. */
+  private farSource(ids: ReadonlySet<string>, ctx: DrawContext): FarSource | null {
+    const m = this.s.measuring;
+    return ids.size === 0 ? null : { boxes: this.boxes, ids, colourOf: ctx.colourOf, widthOf: (depth, line) => m.lineWidth(depth, line) };
+  }
+
+  /** The canvas paints what it paints now, at the view as it is now (at once, so it never lags the SVG by a frame). */
+  private paintFar(): void {
+    this.s.far?.show(this.kept?.farSrc ?? null);
   }
 
   /**
@@ -381,13 +456,9 @@ export class MapRender {
 
   /** The line from parent [p] to its child [b]. */
   private line(b: Box, p: Box, colour: string): SVGPathElement {
-    // From the parent's edge facing the child to the child's inner edge.
-    const x1 = b.side > 0 ? p.x + p.w : p.x, y1 = p.y + p.h / 2;
-    const x2 = b.side > 0 ? b.x : b.x + b.w, y2 = b.y + b.h / 2;
-    // Xmind: below the root, lines run straight from the edge to the
-    // folding point (where the fold button sits) and split there.
-    const fx = p.depth > 0 ? x1 + b.side * FOLD_DISTANCE : x1;
-    const mid = (fx + x2) / 2;
+    // From the parent's edge facing the child to the child's inner edge. Xmind: below the root, lines run straight from
+    // the edge to the folding point (where the fold button sits) and split there (the canvas paints the same, far.ts).
+    const { x1, y1, fx, mid, x2, y2 } = curveOf(b, p, FOLD_DISTANCE);
     const path = this.s.page.createElementNS(SVG_NS, 'path');
     path.dataset.id = b.id;
     path.setAttribute('d', `M${x1},${y1} H${fx} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
@@ -680,6 +751,11 @@ interface DrawContext {
   pins: ReturnType<typeof pinMap>;
   /** The zoom of the draw: what is drawn when the view moves looks like what the draw drew (fold buttons, link counts). */
   scale: number;
+}
+
+/** [p] without the boxes in [out], and without their lines (a line has its child's id). */
+function without(p: CullPlan, out: ReadonlySet<string>): CullPlan {
+  return out.size === 0 ? p : { boxes: p.boxes.filter((id) => !out.has(id)), lines: p.lines.filter((id) => !out.has(id)) };
 }
 
 /** The boxes under box [id] in the layout (its branches, at any depth). */
