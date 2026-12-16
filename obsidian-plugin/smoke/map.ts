@@ -420,8 +420,10 @@ const map = {
   },
   /** Screen point inside topic [title] (its middle), or on a note's grip with [where] = 'grip'. */
   point(title: string, where: 'middle' | 'grip' | 'left' = 'middle'): { x: number; y: number } {
-    const g = document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement;
-    const r = g.getBoundingClientRect();
+    const g = document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement | null;
+    // A Node painted on the canvas of the far look (V4c) has no element: where the layout puts it on screen.
+    const l = g ? null : map.laidOut(title);
+    const r = g ? g.getBoundingClientRect() : { left: l!.left, top: l!.top, width: l!.right - l!.left, height: l!.bottom - l!.top };
     if (where === 'grip') return { x: r.left + r.width / 2, y: r.top - 4 };
     if (where === 'left') return { x: r.left + 8, y: r.top + r.height / 2 };
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -599,6 +601,8 @@ const map = {
     const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
     const groups = new Set(kids.filter((c) => c.tagName === 'g').map((c) => c.dataset.id));
     const lines = new Set(kids.filter((c) => c.tagName === 'path').map((c) => c.dataset.id));
+    // What the canvas of the far look paints (V4c) is drawn there, box and line, while the canvas shows.
+    if (map.far().shown) for (const id of (sc.drawing as { painted: ReadonlySet<string> }).painted) { groups.add(id); lines.add(id); }
     const out: string[] = [];
     for (const b of boxes) {
       if (meets(view, b) && !groups.has(b.id)) out.push(b.id);
@@ -606,6 +610,26 @@ const map = {
       if (p && meets(view, lineBounds(b, p, FOLD_DISTANCE)) && !lines.has(b.id)) out.push(`line ${b.id}`);
     }
     return out;
+  },
+  /**
+   * The far look (V4c, space/farcanvas.ts): how many boxes the canvas paints now, whether the canvas shows, and for Node
+   * [title] whether it is one of them and whether the canvas has paint where its first line of words is (null: no title).
+   */
+  far(title?: string): { painted: number; shown: boolean; mine: boolean | null; ink: boolean | null } {
+    const painted = (sc.drawing as { painted: ReadonlySet<string> }).painted;
+    const el = v.contentEl.querySelector('canvas.fn-far') as HTMLCanvasElement | null;
+    const shown = !!el && el.style.display !== 'none' && el.width > 0;
+    if (title === undefined) return { painted: painted.size, shown, mine: null, ink: null };
+    const b = (sc.boxes as { id: string; x: number; y: number; depth: number }[]).find((x) => x.id === idOf(title))!;
+    let ink = false;
+    if (shown) {
+      const f = font(b.depth), { tx, ty, scale } = (sc.viewport as Viewport).pan;
+      const ratio = el!.width / el!.clientWidth;
+      const px = Math.round((tx + (b.x + f.padX + 2) * scale) * ratio), py = Math.round((ty + (b.y + f.padY + f.size * 0.6) * scale) * ratio);
+      const d = el!.getContext('2d')!.getImageData(Math.max(0, px - 1), Math.max(0, py - 1), 3, 3).data;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) ink = true;
+    }
+    return { painted: painted.size, shown, mine: painted.has(b.id), ink };
   },
   /** The view at [scale] with Node [title] in its middle (by the layout: it need not be drawn). */
   lookAt(title: string, scale = 1): void {
@@ -1328,6 +1352,25 @@ const map = {
   look(x: number, y: number, scale: number): void {
     (sc.viewport as Viewport).jumpTo({ tx: -x * scale, ty: -y * scale, scale });
     (sc.applyTransform as () => void)();
+  },
+  /**
+   * Pans the map [dx] px in each of [n] frames, as a held drag does, from the view as it is; how long each frame took from
+   * one to the next (ms), the browser's own drawing included (the middle one is the usual frame).
+   */
+  async panFrames(n: number, dx = 6): Promise<number[]> {
+    const out: number[] = [];
+    let last = 0;
+    for (let i = 0; i <= n; i++) {
+      await new Promise<void>((done) => requestAnimationFrame((t) => {
+        if (i > 0) out.push(t - last);
+        last = t;
+        const vp = sc.viewport as Viewport, p = vp.pan;
+        vp.jumpTo({ ...p, tx: p.tx + dx });
+        (sc.applyTransform as () => void)();
+        done();
+      }));
+    }
+    return out;
   },
   /** Times every redraw and every move of the map from now on, until stopTiming (ms each). */
   startTiming(): void {

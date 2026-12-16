@@ -171,3 +171,21 @@ export function wrapWithTails(text: string, maxW: number, widthOf: (s: string) =
   }
   return { lines, widths };
 }
+
+/**
+ * About how wide one line is: its words' widths added up from [memo] (each word measured once with [widthOf], as the
+ * wrapping does). Used where a hair does not matter (the grey bars of words too small to read, space/far.ts).
+ */
+export function wordsWidth(line: string, widthOf: (s: string) => number, memo: Map<string, number>): number {
+  let w = 0;
+  for (const tok of line.match(TOKENS) ?? []) {
+    let k = memo.get(tok);
+    if (k === undefined) {
+      if (memo.size >= MEMO_MAX) memo.clear();
+      k = widthOf(tok);
+      memo.set(tok, k);
+    }
+    w += k;
+  }
+  return w;
+}

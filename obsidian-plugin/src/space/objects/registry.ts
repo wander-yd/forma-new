@@ -46,6 +46,11 @@ export class SpaceObjects {
     };
   }
 
+  /** Does a kind draw box [b] (a note box, a picture...)? */
+  draws(b: Box): boolean {
+    return this.kinds.some((x) => x.draws(b));
+  }
+
   /** Draws box [b] if a kind draws it: true, and nothing else is drawn in [g]. */
   draw(g: SVGGElement, rect: SVGRectElement, b: Box, selected: boolean): boolean {
     const k = this.kinds.find((x) => x.draws(b));

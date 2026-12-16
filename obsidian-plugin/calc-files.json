@@ -70,6 +70,7 @@
     "src/space/builtcache.ts",
     "src/space/centre.ts",
     "src/space/cull.ts",
+    "src/space/far.ts",
     "src/space/focus.ts",
     "src/space/font.ts",
     "src/space/linkjump.ts",
