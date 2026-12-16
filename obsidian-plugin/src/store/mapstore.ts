@@ -10,7 +10,7 @@ import { packMap, readMap, snapshotMap, writeMap } from '../forma';
 import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, canon, mergeMaps } from './merge';
-import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
+import { MemoryVersions, type VersionStats, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
 import { fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
 
 /** A view showing the file (a ViewHost). */
@@ -77,6 +77,9 @@ export class MapStore {
   revision = 0;
 
   /** The size of the file as last read or written (bytes); null when not known. */
+  /** What this device keeps of versions, for the speed report (null: not counted yet). */
+  versionStats(): VersionStats | null { return (this.saver as { versionStats?(): VersionStats | null }).versionStats?.() ?? null; }
+
   get fileBytes(): number | null { return (this.saver as { known?: Uint8Array | null }).known?.length ?? null; }
 
   /** The views showing the file now. */
@@ -560,12 +563,15 @@ export class FileSaver implements Saver {
    */
   private keep(doc: XmindDoc, bytes: Uint8Array, outside = false): void { this.keepAs(savesOf(doc)[0], bytes, outside); }
 
+  /** What this device keeps of versions (null: not counted yet). */
+  versionStats(): VersionStats | null { return this.versions.stats?.() ?? null; }
+
   /** Keeps [bytes] as the version with save id [id] (the id the save was stamped with, not the one the map has by now). */
   private keepAs(id: string | undefined, bytes: Uint8Array, outside = false): void {
     if (!id) return;
     const start = performance.now();
     // a version not kept only makes a later merge cruder
-    void this.versions.put(id, this.path, bytes, outside).then(() => speed.add('versions put', performance.now() - start), () => {});
+    void this.versions.put(id, this.path, bytes, outside).then(() => speed.add('versions wait', performance.now() - start, 'asked until done; waits behind other work, the put itself takes a few ms'), () => {});
   }
 
   /** One save: written only when the disk still has what Forma last knew there (FS5). */
@@ -783,7 +789,7 @@ export class FileSaver implements Saver {
     } catch {
       return null;
     } finally {
-      speed.add('disk read', performance.now() - start);
+      speed.add('disk read', performance.now() - start, 'wall clock');
     }
   }
 }

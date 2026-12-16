@@ -66,6 +66,18 @@ export function versionsToDrop(all: VersionInfo[], path: string, now: number): S
   return drop;
 }
 
+/** What a device keeps: how many versions, of how many maps, how many bytes (shown in the speed report). */
+export interface VersionStats { count: number; maps: number; bytes: number }
+
+export function versionStats(all: VersionInfo[]): VersionStats {
+  return { count: all.length, maps: new Set(all.map((v) => v.path)).size, bytes: all.reduce((n, v) => n + v.size, 0) };
+}
+
+/** The speed report line for [s] (null: not counted yet, a device store only counts when it keeps a version). */
+export function versionsLine(s: VersionStats | null): string {
+  return s ? `versions kept on this device: ${s.count} in ${s.maps} maps, ${(s.bytes / 1048576).toFixed(1)} MB` : 'versions kept on this device: ? (not counted yet this session)';
+}
+
 /** The ids of the saves [doc] comes from, newest first ([] for an .xmind or a file from before N5b). */
 export function savesOf(doc: XmindDoc): string[] {
   const raw = doc.entries['forma.json'];
@@ -114,6 +126,8 @@ export interface Versions {
   put(id: string, path: string, bytes: Uint8Array, outside?: boolean): Promise<void>;
   /** The map at [from] (or a folder holding it) is at [to] now: its versions are counted (and thinned out) with it there. */
   move?(from: string, to: string): Promise<void>;
+  /** What is kept now, when known without asking the device (null: not counted yet). */
+  stats?(): VersionStats | null;
 }
 
 /** Where a version kept for the map at [path] is after a move from [from] to [to] (a file, or a folder holding it); null when it did not move. */
@@ -129,6 +143,8 @@ export class MemoryVersions implements Versions {
   constructor(private readonly now: () => number = () => Date.now()) {}
 
   async get(id: string): Promise<Uint8Array | null> { return this.kept.get(id)?.bytes ?? null; }
+
+  stats(): VersionStats { return versionStats([...this.kept.values()]); }
 
   private last = 0;
 

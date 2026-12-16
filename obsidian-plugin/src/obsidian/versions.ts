@@ -4,7 +4,7 @@
 // older than 30 days, at most 50 MB in all).
 // When IndexedDB cannot be opened, the versions are kept in memory for this session only.
 
-import { MemoryVersions, type VersionInfo, type Versions, movedPath, versionsToDrop } from '../store/saves';
+import { MemoryVersions, type VersionInfo, type VersionStats, type Versions, movedPath, versionStats, versionsToDrop } from '../store/saves';
 
 const done = <T>(r: IDBRequest<T>): Promise<T> => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
 const finished = (t: IDBTransaction): Promise<void> => new Promise((ok, fail) => { t.oncomplete = () => ok(); t.onerror = () => fail(t.error); t.onabort = () => fail(t.error); });
@@ -14,6 +14,13 @@ export class DeviceVersions implements Versions {
   private readonly memory = new MemoryVersions();
   /** The time given to the last version kept (two in the same millisecond still have an order). */
   private last = 0;
+  /** What was kept after the last put (the put reads every record anyway, so counting costs nothing more); null before the first. */
+  private counted: VersionStats | null = null;
+
+  stats(): VersionStats | null {
+    const mem = this.memory.stats();
+    return this.counted ?? (mem.count > 0 ? mem : null); // memory: the device store could not be opened
+  }
 
   /** [vault]: the vault's own id, so two vaults on one device keep apart. */
   constructor(vault: string) {
@@ -51,7 +58,9 @@ export class DeviceVersions implements Versions {
     meta.put({ id, path, at: this.last, size: bytes.length, outside } satisfies VersionInfo);
     store.put(bytes.slice(), id);
     const all = (await done(meta.getAll())) as VersionInfo[];
-    for (const x of versionsToDrop(all, path, Date.now())) { meta.delete(x); store.delete(x); }
+    const dropped = versionsToDrop(all, path, Date.now());
+    for (const x of dropped) { meta.delete(x); store.delete(x); }
+    this.counted = versionStats(all.filter((v) => !dropped.has(v.id)));
     await finished(t);
   }
 
