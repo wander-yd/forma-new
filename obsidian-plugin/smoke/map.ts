@@ -6,6 +6,7 @@ import { savesOf, setSaves } from '../src/store/saves';
 import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, notices, openModals } from './fake-obsidian';
 import type { ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
+import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
 import { newForma, readMap, writeMap } from '../src/forma';
 import { RawTopic, attached, findTopic } from '../src/xmind';
@@ -224,6 +225,8 @@ const openMenu = (): Menu | null => {
 
 const shown = (el: HTMLElement | undefined): boolean => !!el && el.style.display !== 'none' && el.isConnected;
 
+let outlinePanel: OutlinePanel | null = null;
+const outlineMemory = new Map<string, string>();
 const map = {
   async ready(): Promise<void> {
     vault.files.set('Map.forma', startMap());
@@ -1230,6 +1233,35 @@ const map = {
       box: { left: r.left, top: r.top, width: r.width, height: r.height }, tabHeight: Math.round(tabs[0]?.getBoundingClientRect().height ?? 0),
     };
   },
+  /** The outline panel (O2) at the right edge, following this map; folds are kept in the page's own memory, as Obsidian's local storage keeps them. */
+  outlineOpen(): void {
+    map.outlineClose();
+    const box = document.createElement('div');
+    box.id = 'smoke-outline';
+    box.style.cssText = 'position:fixed;right:0;top:0;width:280px;height:100%;z-index:99999;background:#fff';
+    document.body.append(box);
+    outlinePanel = new OutlinePanel(box, { get: (k) => outlineMemory.get(k) ?? null, set: (k, x) => { outlineMemory.set(k, x); } });
+    outlinePanel.setSource(view.screen.outline);
+  },
+  /** The panel follows no space (the Forma tab it followed is gone). */
+  outlineDetach(): void { outlinePanel?.setSource(null); },
+  outlineClose(): void { outlinePanel?.destroy(); outlinePanel = null; document.getElementById('smoke-outline')?.remove(); },
+  /** The rows drawn now: id, words (the row's text), level, whether it is the selected one, the twisty, the dot colour. */
+  outlineRows: (): { id: string; text: string; level: number; selected: boolean; twisty: string; dot: string; marks: string[] }[] => [...document.querySelectorAll<HTMLElement>('#smoke-outline .fn-orow')].map((r) => ({
+    id: r.dataset.id!, text: r.querySelector('.fn-olabel')!.textContent ?? '', level: Number(r.getAttribute('aria-level')), selected: r.classList.contains('fn-osel'),
+    twisty: r.querySelector('.fn-otw')!.textContent ?? '', dot: (r.querySelector('.fn-odot') as HTMLElement | null)?.style.background ?? '', marks: [...r.querySelectorAll('mark')].map((x) => x.textContent ?? ''),
+  })),
+  /** The centre of the outline's row [text] (or its twisty), the filter box, in screen pixels. */
+  outlinePoint(text: string, part: 'row' | 'twisty' | 'filter' = 'row'): { x: number; y: number } {
+    const row = [...document.querySelectorAll<HTMLElement>('#smoke-outline .fn-orow')].find((r) => r.querySelector('.fn-olabel')?.textContent === text);
+    const el = part === 'filter' ? document.querySelector<HTMLElement>('#smoke-outline .fn-outline-filter')! : part === 'twisty' ? row!.querySelector<HTMLElement>('.fn-otw')! : row!.querySelector<HTMLElement>('.fn-olabel')!;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  outlineNotice: (): string => document.querySelector('#smoke-outline .fn-outline-empty')?.textContent ?? '',
+  /** How many rows are in the page (only those in sight are drawn) and how tall the whole list is. */
+  outlineDrawn: (): { rows: number; height: number } => ({ rows: document.querySelectorAll('#smoke-outline .fn-orow').length, height: document.querySelector<HTMLElement>('#smoke-outline .fn-outline-spacer')!.offsetHeight }),
+  outlineScroll(top: number): void { document.querySelector<HTMLElement>('#smoke-outline .fn-outline-list')!.scrollTop = top; },
   /** The centre of a tab or a path step of the bar, in screen pixels. */
   barPoint(words: string, kind: 'tab' | 'step' = 'tab'): { x: number; y: number } {
     const b = [...v.contentEl.querySelectorAll(kind === 'tab' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;

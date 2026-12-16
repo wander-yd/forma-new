@@ -177,6 +177,25 @@ ${fillCss()}
 .fn-ftabs-phone .fn-fpath { flex: 1 1 100%; }
 .fn-ftabs-phone .fn-ftab, .fn-ftabs-phone .fn-fstep { min-height: 44px; }
 @media (pointer: coarse) { .fn-ftab, .fn-fstep { min-height: 44px; } }
+/* The Forma outline in the side panel (outline/panel.ts): a filter over a list with only the rows in sight drawn. */
+.fn-outline { display: flex; flex-direction: column; height: 100%; min-height: 0; font: var(--forma-font-ui-small, 13px) var(--forma-font-interface, sans-serif); color: var(--forma-text-normal, #222222); }
+.fn-outline-bar { flex: none; padding: 6px 8px; }
+.fn-outline-filter { width: 100%; box-sizing: border-box; }
+.fn-outline-list { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; outline: none; }
+.fn-outline-spacer { position: relative; width: 100%; }
+.fn-outline-empty { padding: 12px; color: var(--forma-text-muted, #5f6068); }
+.fn-orow { position: absolute; left: 0; right: 0; box-sizing: border-box; height: 26px; display: flex; align-items: center; gap: 4px; padding-right: 8px; cursor: pointer; white-space: nowrap; }
+.fn-orow:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-orow.fn-osel { background: var(--forma-text-selection, rgba(91, 70, 199, 0.25)); }
+.fn-outline-list:focus-visible .fn-orow.fn-ocur { outline: 1px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: -1px; }
+.fn-orow.fn-ogroup { cursor: default; color: var(--forma-text-muted, #5f6068); font-weight: 600; }
+.fn-otw { flex: none; width: 14px; text-align: center; color: var(--forma-text-muted, #5f6068); }
+.fn-otw.fn-oon { cursor: pointer; }
+.fn-odot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--forma-text-faint, #9a9ba3); }
+.fn-odot.fn-onote { border-radius: 2px; }
+.fn-olabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fn-olabel.fn-oblank { color: var(--forma-text-faint, #9a9ba3); }
+.fn-olabel mark { background: var(--forma-text-highlight-bg, rgba(255, 208, 0, 0.4)); color: inherit; border-radius: 2px; }
 /* A touch screen on a desktop (a touch laptop): a finger is 44 px. */
 @media (pointer: coarse) { .fn-top { height: 44px; } .fn-top-btn, .fn-top-item { min-height: 44px; min-width: 44px; } .fn-top-style { min-width: 112px; } .fn-top-arrow { min-width: 28px; } }
 .fn-linkbox { position: absolute; z-index: 20; box-sizing: border-box; width: 340px; padding: 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }

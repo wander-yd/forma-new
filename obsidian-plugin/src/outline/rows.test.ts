@@ -1,0 +1,132 @@
+// The rows of the Forma outline (src/outline/rows.ts). Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import type { RawTopic } from '../xmind';
+import { BRANCH_COLOURS } from '../core/colours';
+import { setNoteText } from '../note/model';
+import { DEFAULT_OPEN_DEPTH, FLOATING_ID, ancestorsOf, outlineRows, parseFolds, pruneFolds, rowIndex, scrollFor, setOpen, showRow, serializeFolds, windowOf } from './rows';
+
+const t = (id: string, kids: RawTopic[] = [], over: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}), ...over });
+const build = (): RawTopic => {
+  const root = t('root', [
+    t('work', [t('a', [t('a1', [t('a1x')]), t('a2')]), t('b'), t('c', [t('c1')])]),
+    t('home', [t('h1'), t('h2')]),
+    t('lone'),
+  ]);
+  const note = t('note', [], { position: { x: 0, y: 300 } });
+  setNoteText(note, '# Packing list\nsocks');
+  root.children!.detached = [note, t('fl', [t('fl1')], { position: { x: 0, y: 600 } })];
+  return root;
+};
+const ids = (rows: { id: string }[]): string[] => rows.map((r) => r.id);
+
+// Default: the central Node and the main branches are open, so rows show down to level 2; deeper ones are folded.
+assert.equal(DEFAULT_OPEN_DEPTH, 2);
+{
+  const rows = outlineRows(build(), {}, '');
+  assert.deepEqual(ids(rows), ['root', 'work', 'a', 'b', 'c', 'home', 'h1', 'h2', 'lone', FLOATING_ID, 'note', 'fl', 'fl1'], 'down to level 2; the floating ones as a last group');
+  const by = (id: string) => rows.find((r) => r.id === id)!;
+  assert.deepEqual([by('root').depth, by('work').depth, by('a').depth, by(FLOATING_ID).depth, by('note').depth], [0, 1, 2, 0, 1]);
+  assert.deepEqual([by('a').hasChildren, by('a').open, by('b').hasChildren, by('work').open], [true, false, false, true]);
+  assert.deepEqual([by('note').kind, by(FLOATING_ID).kind, by('work').kind], ['note', 'group', 'node']);
+  assert.equal(by('note').label, 'Packing list', 'a note box is named by its first line with words');
+  assert.equal(by('fl').hasChildren, true);
+  assert.equal(by('fl').open, true, 'a floating Node is at level 1, like a main branch: open');
+}
+
+// A map with no floating things has no group row.
+{ const r = build(); r.children!.detached = []; assert.ok(!ids(outlineRows(r, {}, '')).includes(FLOATING_ID)); }
+
+// Folds are the outline's own: an override opens or closes one Node; the file's own folds (branch: "folded") are not read.
+{
+  const root = build();
+  root.children!.attached![0].branch = 'folded';
+  assert.ok(ids(outlineRows(root, {}, '')).includes('a'), 'the file\'s own fold does not hide anything in the outline');
+  assert.deepEqual(ids(outlineRows(build(), { a: true }, '')).slice(1, 6), ['work', 'a', 'a1', 'a2', 'b'], 'opened: its children show');
+  assert.ok(!ids(outlineRows(build(), { work: false }, '')).includes('a'), 'closed: its children go');
+  assert.ok(ids(outlineRows(build(), { work: false }, '')).includes('home'));
+}
+
+// The colour of a row is its main branch (the index among the branches, as the map colours them); the central Node and floating ones have none.
+{
+  const rows = outlineRows(build(), { a: true }, '');
+  const by = (id: string) => rows.find((r) => r.id === id)!;
+  assert.deepEqual(['root', 'work', 'a1', 'home', 'h2', 'lone', 'note', FLOATING_ID].map((id) => by(id).branch), [-1, 0, 0, 1, 1, 2, -1, -1]);
+  const pinned = build();
+  pinned.children!.attached![1].formaColour = 4;
+  assert.equal(outlineRows(pinned, {}, '').find((r) => r.id === 'home')!.branch, 4, 'a branch that keeps a colour shows it');
+  assert.equal(BRANCH_COLOURS.length >= 5, true);
+}
+
+// A Node with no words is named by its tags, else left empty (the panel shows "…").
+{
+  const root = t('root', [t('x', [], { title: '' }), t('y', [], { title: '', labels: ['urgent'] }), t('z', [], { title: 'first\nsecond' })]);
+  const by = (id: string) => outlineRows(root, {}, '').find((r) => r.id === id)!;
+  assert.equal(by('x').label, '');
+  assert.equal(by('z').label, 'first', 'only the first line of a title');
+  assert.equal(by('y').label, '#urgent');
+}
+
+// Filter: the Nodes whose words have the text (any case) and the Nodes above them; folds do not matter; the match is marked.
+{
+  const rows = outlineRows(build(), {}, 'A1');
+  assert.deepEqual(ids(rows), ['root', 'work', 'a', 'a1', 'a1x'], 'the matches (a1 and a1x) and what is above them');
+  assert.deepEqual(rows.find((r) => r.id === 'a1')!.marks, [[0, 2]]);
+  assert.deepEqual(rows.find((r) => r.id === 'a')!.marks, [], 'a Node above a match is not marked');
+  assert.deepEqual(ids(outlineRows(build(), { work: false }, 'a2')), ['root', 'work', 'a', 'a2'], 'a closed Node still shows its match');
+  assert.deepEqual(ids(outlineRows(build(), {}, 'zzz')), []);
+  assert.deepEqual(ids(outlineRows(build(), {}, '  ')), ids(outlineRows(build(), {}, '')), 'spaces only is no filter');
+  assert.deepEqual(ids(outlineRows(build(), {}, 'fl1')), [FLOATING_ID, 'fl', 'fl1'], 'a floating match shows with its group');
+  assert.equal(outlineRows(build(), {}, 'packing').find((r) => r.id === 'note')!.marks[0][0], 0, 'a note box is found by its line');
+}
+
+// Where a Node is in the rows, and the Nodes that have to be open to see it.
+assert.deepEqual(ancestorsOf(build(), 'a1x'), ['root', 'work', 'a', 'a1']);
+assert.deepEqual(ancestorsOf(build(), 'fl1'), ['fl']);
+assert.deepEqual(ancestorsOf(build(), 'note'), []);
+assert.deepEqual(ancestorsOf(build(), 'nope'), []);
+{
+  const root = build();
+  assert.equal(rowIndex(outlineRows(root, {}, ''), 'a1x'), -1, 'folded away');
+  const folds = showRow(root, {}, 'a1x');
+  assert.equal(rowIndex(outlineRows(root, folds, ''), 'a1x') > 0, true, 'opening what is above shows it');
+  assert.deepEqual(showRow(root, {}, 'b'), {}, 'already in sight: nothing changes');
+  assert.deepEqual(showRow(root, { work: false }, 'b'), {}, 'a closed parent is opened again (its own override goes: open is the default)');
+}
+
+// The overrides are kept small: one that equals the default is dropped; those of Nodes that are gone are pruned.
+{
+  const root = build();
+  assert.deepEqual(setOpen({}, 'a', 2, true), { a: true });
+  assert.deepEqual(setOpen({ a: true }, 'a', 2, false), {}, 'closed is the default at level 2');
+  assert.deepEqual(setOpen({}, 'work', 1, true), {}, 'open is the default at level 1');
+  assert.deepEqual(setOpen({}, 'work', 1, false), { work: false });
+  assert.deepEqual(pruneFolds(root, { a: true, gone: true, work: false }), { a: true, work: false });
+  const text = serializeFolds({ a: true, work: false });
+  assert.deepEqual(parseFolds(text), { a: true, work: false });
+  assert.deepEqual(parseFolds(null), {});
+  assert.deepEqual(parseFolds('not json'), {});
+  assert.deepEqual(parseFolds('[1,2]'), {});
+  assert.deepEqual(parseFolds('{"a":true,"b":3,"c":"x"}'), { a: true }, 'anything that is not true or false is dropped');
+}
+
+// Many Nodes: rows are cheap (a few thousand in a blink).
+{
+  const big = t('root', Array.from({ length: 50 }, (_, i) => t(`m${i}`, Array.from({ length: 60 }, (_, j) => t(`m${i}-${j}`, [t(`m${i}-${j}-x`)])))));
+  const start = Date.now();
+  const rows = outlineRows(big, {}, '');
+  assert.equal(rows.length, 1 + 50 + 50 * 60);
+  assert.equal(outlineRows(big, {}, '-17-').length > 0, true);
+  assert.ok(Date.now() - start < 1500, `6000 Nodes took ${Date.now() - start} ms`);
+}
+
+// The rows a long list needs drawn, and keeping a row in sight.
+assert.deepEqual(windowOf(0, 100, 20, 1000, 3), { first: 0, last: 8 });
+assert.deepEqual(windowOf(2000, 100, 20, 1000, 3), { first: 97, last: 108 });
+assert.deepEqual(windowOf(0, 100, 20, 4, 3), { first: 0, last: 4 }, 'never past the last row');
+assert.deepEqual(windowOf(99999, 100, 20, 4, 3), { first: 4, last: 4 }, 'scrolled past the end: nothing');
+assert.deepEqual(windowOf(0, 100, 20, 0, 3), { first: 0, last: 0 });
+assert.equal(scrollFor(200, 100, 20, 11), 200, 'in sight: no move');
+assert.equal(scrollFor(200, 100, 20, 4), 80, 'above: its top at the top');
+assert.equal(scrollFor(200, 100, 20, 30), 520, 'below: its bottom at the bottom');
+assert.equal(scrollFor(0, 100, 20, 2), 0);

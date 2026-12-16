@@ -224,4 +224,6 @@ export class FileView {
   /** Not in Obsidian's API: the harness closes the view with it. */
   closeForTest(): void { for (const f of this.cleanups.splice(0)) f(); }
 }
+/** A view that is not a file's (the outline); the harness does not open one. */
+export class ItemView extends FileView {}
 export const requireApiVersion = (_v: string): boolean => true;
