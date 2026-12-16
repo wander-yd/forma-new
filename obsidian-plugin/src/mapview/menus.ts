@@ -6,6 +6,7 @@ import { displayOf } from '../board/display';
 import { type Box, hasNote } from '../layout';
 import { selectFloating, selectSameLevel, selectSiblings, selectSubtopics } from '../selection';
 import type { MenuEntry } from '../viewhost';
+import type { ContextItem } from './host';
 import { type Sprint } from '../sprint/model';
 import { sprintBoxMenu, sprintItems } from '../sprint/menu';
 import { isSprintBox } from '../sprintboxkey';
@@ -42,6 +43,46 @@ function branchItems(root: RawTopic, t: RawTopic, focused: string | null): MenuE
     m.push({ title: 'Unfold all', icon: 'chevrons-up-down', cmd: { do: 'unfold-all', id: t.id } });
   }
   return m;
+}
+
+/**
+ * The top bar's buttons while no text is typed (owner choice 5, 2026-12-16): nothing selected, New note and Paste; else what
+ * the selection can do, from the same lists as the right-click menu. [focused]: the Node whose branch alone is shown;
+ * [sprintBox]: is that id drawn as a Sprint box (no topic: the bar offers nothing and stays the format bar, grey).
+ */
+export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, sprintBox: (id: string) => boolean): ContextItem[] {
+  if (selectedIds.length === 0) {
+    return [
+      { id: 'new-note', group: 'new', label: 'New note', icon: 'sticky-note' },
+      { id: 'paste', group: 'new', label: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } },
+    ];
+  }
+  if (selectedIds.some(sprintBox)) return [];
+  const one = selectedIds.length === 1 ? selectedIds[0] : null;
+  const t = one ? findTopic(root, one) : null;
+  const box = one ? boxes.find((b) => b.id === one) : undefined;
+  const isRoot = selectedIds.includes(root.id);
+  const out: ContextItem[] = [];
+  if (one) {
+    out.push(
+      { id: 'sibling', group: 'add', label: 'Sibling', icon: 'plus', cmd: { do: 'add-sibling' } },
+      { id: 'child', group: 'add', label: 'Child', icon: 'corner-down-right', cmd: { do: 'add-child' } },
+      { id: 'edit', group: 'add', label: 'Edit', icon: 'pencil', cmd: { do: 'edit' } },
+    );
+  }
+  const st = statusMenu(root, selectedIds);
+  if (st && st !== '-' && 'sub' in st) out.push({ id: 'status', group: 'mark', label: 'Status', icon: 'circle-dot', entries: st.sub });
+  const pr = isRoot ? null : priorityMenu(root, selectedIds);
+  if (pr && pr !== '-' && 'sub' in pr) out.push({ id: 'priority', group: 'mark', label: 'Priority', icon: 'flag', entries: pr.sub });
+  if (tagsItem(root, selectedIds)) out.push({ id: 'tags', group: 'mark', label: 'Tags', icon: 'tag', cmd: { do: 'tags' } });
+  // Fold, one branch alone, fold to a level: for one Node at a time (a board is drawn as a whole, it has no levels).
+  if (one && t && !box?.panel) {
+    const entries = [...(!isRoot && hasChildren(t) ? [foldItem(t)] : []), ...branchItems(root, t, focused)];
+    if (entries.length) out.push({ id: 'branch', group: 'branch', label: 'Branch', icon: 'list-tree', entries });
+  }
+  // The whole right-click menu, for what is drawn on the map (a card of a board is not: its own menu opens on the card).
+  if (selectedIds.some((id) => boxes.some((b) => b.id === id))) out.push({ id: 'more', group: 'more', label: 'More', icon: 'more-horizontal' });
+  return out;
 }
 
 /**

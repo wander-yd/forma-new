@@ -28,7 +28,7 @@ import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
 import { font } from './space/font';
 import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
-import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
+import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
 import { BranchTabs, tabsOff } from './mapview/branchtabs';
@@ -857,6 +857,15 @@ export class MapScreen {
         editor: () => this.editing.editor,
         pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
         changed: () => this.updateChrome(),
+        context: () => {
+          const doc = this.host.doc;
+          return doc ? contextItems(doc.sheets[0].rootTopic, this.boxes, this.host.selectedIds, this.focusId, (id) => this.sprintBoxes.has(id)) : [];
+        },
+        newNote: () => {
+          const size = this.viewSize();
+          if (size) this.editing.newNoteAt({ x: size.w / 2, y: Math.max(120, size.h / 3) });
+        },
+        more: (x, y) => this.showSelectionMenu(x, y),
       });
       this.register(() => this.topBar?.destroy());
     }
@@ -1413,6 +1422,19 @@ export class MapScreen {
         ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet) } : null);
     }
     this.showMenu(entries, { x: e.clientX + 2, y: e.clientY + 2 });
+  }
+
+  /** The top bar's More: the right-click menu of the selection, its corner at [x], [y]. */
+  private showSelectionMenu(x: number, y: number): void {
+    const doc = this.host.doc;
+    const id = this.host.selected;
+    const box = id ? this.boxes.find((b) => b.id === id) : undefined;
+    if (!doc || !id || !box) return;
+    const root = doc.sheets[0].rootTopic;
+    // A space object's own list (a free picture's), else the map's Node menu.
+    const entries = this.objects.moreMenu(id, false)
+      ?? topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintBoxes.forMenu(), false, null, this.linkedItem(id), null, this.focusId);
+    this.showMenu(entries, { x, y });
   }
 
   /**

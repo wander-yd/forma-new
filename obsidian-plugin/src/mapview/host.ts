@@ -1,11 +1,25 @@
 // Only the Map presentation needs these coordinates, DOM elements and layout operations.
 // Every module sees the same per-file ViewHost through view.
 import { type Box, detached, floatingFallback } from '../layout';
-import type { ViewHost } from '../viewhost';
+import type { Command, MenuEntry, ViewHost } from '../viewhost';
 
 import type { FormaPlatform } from '../core/platform';
 
 export interface Point { x: number; y: number }
+
+/**
+ * One button of the top bar while no text is typed (design ui-ux-review.md, owner choice 5): what the selection can do.
+ * [cmd] runs when it is pressed; [entries] open as a list under it; neither: the bar does it ('new-note', 'more').
+ */
+export interface ContextItem {
+  id: 'new-note' | 'paste' | 'sibling' | 'child' | 'edit' | 'status' | 'priority' | 'tags' | 'branch' | 'more';
+  /** Buttons of one group sit together, a line between the groups. */
+  group: 'new' | 'add' | 'mark' | 'branch' | 'more';
+  label: string;
+  icon: string;
+  cmd?: Command;
+  entries?: MenuEntry[];
+}
 
 /** The part of FormaPlatform the map modules use. */
 export type MapPlatform = Pick<FormaPlatform, 'notice' | 'icon' | 'isPhone' | 'dialogs'>;
