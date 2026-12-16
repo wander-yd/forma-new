@@ -38,6 +38,7 @@ import { safeHref, type Pictures } from '../note/html';
 import { baseName } from '../attach/embed';
 import { tagTint } from '../tags';
 import { TAG } from '../tagrow';
+import { minOf, maxOf } from '../core/extent';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export { BRANCH_COLOURS };
@@ -158,10 +159,10 @@ export class MapRender {
   private fit(): void {
     if (this.boxes.length === 0) return;
     const r = this.s.viewRect();
-    const minX = Math.min(...this.boxes.map((b) => b.x));
-    const minY = Math.min(...this.boxes.map((b) => b.y));
-    const maxX = Math.max(...this.boxes.map((b) => b.x + b.w));
-    const maxY = Math.max(...this.boxes.map((b) => b.y + b.h));
+    const minX = minOf(this.boxes.map((b) => b.x));
+    const minY = minOf(this.boxes.map((b) => b.y));
+    const maxX = maxOf(this.boxes.map((b) => b.x + b.w));
+    const maxY = maxOf(this.boxes.map((b) => b.y + b.h));
     this.s.viewport.open({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, { w: r.width, h: r.height }, this.s.remembered());
   }
 

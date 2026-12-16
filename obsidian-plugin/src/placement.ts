@@ -5,6 +5,7 @@
 
 import type { Box } from './layout';
 import { RawSheet, RawTopic, detachedOf } from './xmind';
+import { minOf, maxOf } from './core/extent';
 
 /** Space kept between a placed group and its neighbours, in map units. */
 export const PLACE_GAP = 24;
@@ -50,14 +51,14 @@ export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Bo
       const byId = new Map(boxes.map((b) => [b.id, b]));
       const own = boxes.filter((b) => mine.has(topOf(b, byId)));
       if (own.length === 0) break;
-      const left = Math.min(...own.map((b) => b.x)) - gap, right = Math.max(...own.map((b) => b.x + b.w)) + gap;
-      const top = Math.min(...own.map((b) => b.y)) - gap, bottom = Math.max(...own.map((b) => b.y + b.h)) + gap;
+      const left = minOf(own.map((b) => b.x)) - gap, right = maxOf(own.map((b) => b.x + b.w)) + gap;
+      const top = minOf(own.map((b) => b.y)) - gap, bottom = maxOf(own.map((b) => b.y + b.h)) + gap;
       const hit = boxes.filter((b) => !mine.has(topOf(b, byId)) && !waiting.has(topOf(b, byId)) && b.x < right && left < b.x + b.w && b.y < bottom && top < b.y + b.h);
       if (hit.length === 0) break;
       // Down, past the lowest thing in the way.
-      const dy = Math.ceil(Math.max(...hit.map((b) => b.y + b.h)) + gap - Math.min(...own.map((b) => b.y)));
+      const dy = Math.ceil(maxOf(hit.map((b) => b.y + b.h)) + gap - minOf(own.map((b) => b.y)));
       if (opts.maxBottom !== undefined) {
-        const bottomNow = Math.max(...own.map((b) => b.y + b.h));
+        const bottomNow = maxOf(own.map((b) => b.y + b.h));
         limit ??= Math.max(opts.maxBottom, bottomNow); // first pass: still where it was put
         if (bottomNow + dy > limit) {
           // No room in view: back to the spot it was put, on top of what is there.

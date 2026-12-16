@@ -288,7 +288,12 @@ function shift(branch: Box[], dx: number, dy: number): void {
 }
 
 function vertical(branch: Box[]): { top: number; bottom: number } {
-  return { top: Math.min(...branch.map((b) => b.y)), bottom: Math.max(...branch.map((b) => b.y + b.h)) };
+  let top = Infinity, bottom = -Infinity;
+  for (const b of branch) {
+    if (b.y < top) top = b.y;
+    if (b.y + b.h > bottom) bottom = b.y + b.h;
+  }
+  return { top, bottom };
 }
 
 const RIGHT_ONLY = /logic\.right|tree\.right/;
@@ -387,7 +392,7 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
   const all = kids.map((_, i) => i);
   stack(all.slice(0, nRight), 1);
   stack(all.slice(nRight).reverse(), -1);
-  for (const br of branches) boxes.push(...br);
+  for (const br of branches) for (const b of br) boxes.push(b);
 
   detached(root).forEach((f, i) => {
     if (measureNote && isNoteBox(f, true)) {
@@ -415,7 +420,7 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
     if (!top.anchor && (f.growSide === 'left' || (f.growSide !== 'right' && p.x < 0))) mirror(branch);
     const a = top.anchor ?? top;
     shift(branch, p.x - (top.x + a.w / 2), p.y - (top.y + a.h / 2));
-    boxes.push(...branch);
+    for (const b of branch) boxes.push(b);
   });
   if (panels) clearPanelOverlaps(boxes);
   return boxes;

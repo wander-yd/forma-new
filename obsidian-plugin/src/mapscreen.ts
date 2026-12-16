@@ -8,7 +8,7 @@ import { LocalBoards } from './mapview/localboards';
 import { speed } from './core/speedlog';
 import { SprintBoxes } from './mapview/sprintboxes';
 import type { CardEditorEffects } from './space/cardeditor';
-import { RawTopic, RawSheet, attached, detachedOf, findTopic } from './xmind';
+import { RawTopic, RawSheet, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
@@ -1492,15 +1492,17 @@ export class MapScreen {
   private toggleFoldSelected(): void {
     const ids = this.host.selectedIds;
     // A box drawn as an object, or a Node drawn inside one (a board's card: shown by its board), does not fold.
-    if (ids.length === 0 || this.boxes.some(b => b.panel && ids.includes(b.id)) || ids.some(id => this.objects.owners([id])[0] !== id)) return;
+    const chosen = new Set(ids);
+    if (ids.length === 0 || this.boxes.some(b => b.panel && chosen.has(b.id)) || ids.some(id => this.objects.owners([id])[0] !== id)) return;
     const id = this.host.selected!;
     // Several selected: all fold if the active one would fold, else all unfold.
     this.host.change(() => {
       const root = this.host.doc!.sheets[0].rootTopic;
       const folding = findTopic(root, id)?.branch !== 'folded';
+      const index = ids.length > MANY_IDS ? indexTopics(root) : undefined; // one walk, not one per selected Node
       for (const x of ids) {
-        const t = findTopic(root, x);
-        if (t && (t.branch === 'folded') !== folding) toggleFold(root, x);
+        const t = index ? index.topics.get(x) : findTopic(root, x);
+        if (t && (t.branch === 'folded') !== folding) toggleFold(root, x, t);
       }
       return id;
     });
