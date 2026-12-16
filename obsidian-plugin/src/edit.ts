@@ -4,6 +4,7 @@
 // app (lib/editor/commands.dart, editor_state.dart). Each edit returns the
 // id the view should select (and, for adds, start editing).
 
+import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
@@ -280,15 +281,46 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
  * never miss a field. The lists of steps (limit, redo cleared on a new edit)
  * are Forma Core's (src/core/history.ts); undo and redo swap a step with
  * what is on screen.
+ *
+ * Every step is a whole map, so a hundred steps of a big map take tens of MB (docs/design/speed-review.md, Q3). The newest
+ * few steps of each list stay plain text; when the app is idle the older ones are packed (deflate) a step at a time, and a
+ * step is unpacked when it is undone or redone. Nothing else changes: the same steps, in the same order, the same text.
  */
-interface Snapshot { json: string; selected: string | null }
+interface Snapshot { json: string | null; packed: Uint8Array | null; selected: string | null }
+
+export interface HistoryPacking {
+  /** Runs [f] when the app has a moment to spare. Default: requestIdleCallback, else a timer. */
+  idle?: (f: () => void) => void;
+  /** Steps nearest to now (in each of the undo and redo lists) that stay plain text. Default 5. */
+  keep?: number;
+  /** One idle call packs steps for about this many ms (at least one step), then asks for the next. Default 8. */
+  budgetMs?: number;
+}
+
+const defaultIdle = (f: () => void): void => {
+  const ric = (globalThis as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+  if (ric) ric(f, { timeout: 2000 });
+  else setTimeout(f, 150);
+};
 
 export class History {
   static readonly LIMIT = MAX_STEPS;
+  static readonly KEEP = 5;
   private steps = new CoreHistory<Snapshot>({ limit: History.LIMIT });
+  private readonly idle: (f: () => void) => void;
+  private readonly keep: number;
+  private readonly budgetMs: number;
+  private asked = false;
+
+  constructor(options: HistoryPacking = {}) {
+    this.idle = options.idle ?? defaultIdle;
+    this.keep = options.keep ?? History.KEEP;
+    this.budgetMs = options.budgetMs ?? 8;
+  }
 
   record(sheets: RawSheet[], selected: string | null): void {
-    this.steps.record({ json: JSON.stringify(sheets), selected });
+    this.steps.record({ json: JSON.stringify(sheets), packed: null, selected });
+    this.ask();
   }
 
   get canUndo(): boolean {
@@ -302,6 +334,18 @@ export class History {
   /** How many steps can be taken back now (the speed report). */
   get undoCount(): number {
     return this.steps.undoCount;
+  }
+
+  /** How the steps are kept now: packed ones, plain ones, and the room they take (bytes; plain text counted by its length). */
+  size(): { packed: number; plain: number; bytes: number } {
+    const out = { packed: 0, plain: 0, bytes: 0 };
+    const { undo, redo } = this.steps.stacks;
+    for (const list of [undo, redo]) {
+      for (const s of list) {
+        if (s.packed) { out.packed++; out.bytes += s.packed.length; } else { out.plain++; out.bytes += s.json!.length; }
+      }
+    }
+    return out;
   }
 
   /** Returns the sheets and selection to go back to, or null. */
@@ -320,9 +364,37 @@ export class History {
   /** The step now holds what was on screen; what it held is returned. */
   private swap(step: Snapshot | null, current: RawSheet[], selected: string | null): { sheets: RawSheet[]; selected: string | null } | null {
     if (!step) return null;
-    const out = { sheets: JSON.parse(step.json) as RawSheet[], selected: step.selected };
+    const text = step.packed ? strFromU8(inflateSync(step.packed)) : step.json!;
+    const out = { sheets: JSON.parse(text) as RawSheet[], selected: step.selected };
     step.json = JSON.stringify(current);
+    step.packed = null;
     step.selected = selected;
+    this.ask();
     return out;
+  }
+
+  /** The next plain step older than the newest [keep] of a list, or null. */
+  private nextToPack(): Snapshot | null {
+    const { undo, redo } = this.steps.stacks;
+    for (const list of [undo, redo]) {
+      for (let i = 0; i < list.length - this.keep; i++) if (!list[i].packed) return list[i];
+    }
+    return null;
+  }
+
+  private ask(): void {
+    if (this.asked || !this.nextToPack()) return;
+    this.asked = true;
+    this.idle(() => {
+      this.asked = false;
+      const start = performance.now();
+      do {
+        const s = this.nextToPack();
+        if (!s) return;
+        s.packed = deflateSync(strToU8(s.json!), { level: 1 });
+        s.json = null;
+      } while (performance.now() - start < this.budgetMs);
+      this.ask();
+    });
   }
 }
