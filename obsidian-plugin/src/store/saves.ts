@@ -21,6 +21,8 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
 /** What the device knows of a version it keeps. */
+import type { VersionStats } from '../core/speedlog';
+
 export interface VersionInfo {
   id: string;
   path: string;
@@ -111,7 +113,9 @@ export interface Versions {
    * Keeps [bytes] as version [id] of the map at [path]; [outside]: read from the file, not written here. A version
    * already kept stays as it is (reading back our own write does not make it the other device's).
    */
-  put(id: string, path: string, bytes: Uint8Array, outside?: boolean): Promise<void>;
+  put(id: string, path: string, bytes: Uint8Array, outside?: boolean, ran?: (waitedMs: number) => void): Promise<void>;
+  /** How many versions are kept, of how many maps, and their bytes (the speed report). */
+  stats?(): Promise<VersionStats>;
   /** The map at [from] (or a folder holding it) is at [to] now: its versions are counted (and thinned out) with it there. */
   move?(from: string, to: string): Promise<void>;
 }
@@ -132,7 +136,13 @@ export class MemoryVersions implements Versions {
 
   private last = 0;
 
-  async put(id: string, path: string, bytes: Uint8Array, outside = false): Promise<void> {
+  async stats(): Promise<VersionStats> {
+    const all = [...this.kept.values()];
+    return { versions: all.length, maps: new Set(all.map((v) => v.path)).size, bytes: all.reduce((n, v) => n + v.size, 0) };
+  }
+
+  async put(id: string, path: string, bytes: Uint8Array, outside = false, ran?: (waitedMs: number) => void): Promise<void> {
+    ran?.(0); // no queue in memory
     if (this.kept.has(id)) return; // a version never changes: kept once, with where it first came from
     this.last = Math.max(this.now(), this.last + 1); // two in the same millisecond still have an order
     this.kept.set(id, { id, path, at: this.last, size: bytes.length, outside, bytes });

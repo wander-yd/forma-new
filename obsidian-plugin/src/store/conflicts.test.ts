@@ -6,6 +6,7 @@ import type { Files } from '../core/files';
 import { ViewHost, type ViewEffects } from '../viewhost';
 import { findTopic, type RawTopic, type XmindDoc } from '../xmind';
 import { newForma, readMap, writeMap } from '../forma';
+import { speed } from '../core/speedlog';
 import { MapStores } from './registry';
 import type { MapStore } from './mapstore';
 import { CHAIN, KEEP_BYTES, MemoryVersions, versionsToDrop, isConflictCopy, joinChains, savesOf, setSaves, syncOriginal } from './saves';
@@ -87,6 +88,24 @@ async function run(): Promise<void> {
     setSaves(doc, Array.from({ length: CHAIN + 30 }, (_, i) => `x${i}`));
     assert.equal(savesOf(doc).length, CHAIN);
     assert.deepEqual(joinChains(['m1', 'v0'], ['t1', 't2', 'v0']), ['m1', 't1', 'v0', 't2'], 'both chains, newest first');
+  }
+
+  // The speed report (P5): a put tells how long it waited before it ran, and the store can say how many versions it keeps
+  {
+    const v = new MemoryVersions(() => 5);
+    const waits: number[] = [];
+    await v.put('a', 'One.forma', new Uint8Array(10), false, (ms) => waits.push(ms));
+    await v.put('b', 'One.forma', new Uint8Array(20), false, (ms) => waits.push(ms));
+    await v.put('c', 'Two.forma', new Uint8Array(30), false);
+    assert.deepEqual(waits, [0, 0], 'memory has no queue: it ran at once');
+    assert.deepEqual(await v.stats(), { versions: 3, maps: 2, bytes: 60 });
+    const { store, A } = await opened();
+    A.setTitle('a', 'x');
+    await store.idle();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(speed.summary().some((s) => s.kind === 'versions wait'), 'a kept version notes its wait');
+    assert.ok(speed.summary().some((s) => s.kind === 'versions put (wall)'), 'the whole put is named by what it is: wall time');
+    assert.ok((await store.versionStats())!.versions >= 1);
   }
 
   // The base is the newest version both sides have (by save id), not the last one read from the file: a Node added

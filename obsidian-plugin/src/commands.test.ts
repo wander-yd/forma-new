@@ -12,7 +12,7 @@ const log: string[] = [];
 const target = (over: Partial<MapTarget> = {}): MapTarget => ({
   file: { path: 'a.forma', extension: 'forma' }, hasFile: true, canShowSprint: false,
   askSprint: (b) => log.push(`ask:${b}`), showSprint: () => log.push('show'), pasteSeparateNotes: () => { log.push('paste'); },
-  noteSizeReport: () => 'report', speedReport: () => 'speed', moveTo: () => log.push('move'), openTags: () => log.push('tags'), searchSpace: () => log.push('search'), recentre: () => log.push('recentre'), nameFileAfterRoot: () => log.push('name'), nameTab: () => log.push('nametab'), toggleTopBar: () => log.push('topbar'), toggleBranchTabs: () => log.push('tabs'), toggleMinimap: () => log.push('minimap'), ...over,
+  noteSizeReport: () => 'report', speedReport: async () => 'speed', moveTo: () => log.push('move'), openTags: () => log.push('tags'), searchSpace: () => log.push('search'), recentre: () => log.push('recentre'), nameFileAfterRoot: () => log.push('name'), nameTab: () => log.push('nametab'), toggleTopBar: () => log.push('topbar'), toggleBranchTabs: () => log.push('tabs'), toggleMinimap: () => log.push('minimap'), ...over,
 });
 let active: MapTarget | null = null;
 let sidebar = true;
@@ -91,7 +91,7 @@ by('debug-note-sizes').run();
 await Promise.resolve(); await Promise.resolve();
 assert.deepEqual(log.splice(0), ['copy:report', 'note:Forma: note size report copied. Paste it into the chat.']);
 by('debug-speed').run();
-await Promise.resolve(); await Promise.resolve();
+await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
 assert.deepEqual(log.splice(0), ['copy:speed', 'note:Forma: speed report copied. Paste it into the chat.']);
 assert.equal(by('debug-speed').name, 'Debug: copy speed report');
 active = null;

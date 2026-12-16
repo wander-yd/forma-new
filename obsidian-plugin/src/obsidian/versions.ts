@@ -4,6 +4,7 @@
 // older than 30 days, at most 50 MB in all).
 // When IndexedDB cannot be opened, the versions are kept in memory for this session only.
 
+import type { VersionStats } from '../core/speedlog';
 import { MemoryVersions, type VersionInfo, type Versions, movedPath, versionsToDrop } from '../store/saves';
 
 const done = <T>(r: IDBRequest<T>): Promise<T> => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
@@ -40,13 +41,24 @@ export class DeviceVersions implements Versions {
     return bytes ?? null;
   }
 
-  async put(id: string, path: string, bytes: Uint8Array, outside = false): Promise<void> {
+  async stats(): Promise<VersionStats> {
     const db = await this.db;
-    if (!db) return this.memory.put(id, path, bytes, outside);
+    if (!db) return this.memory.stats();
+    const all = (await done(db.transaction('meta').objectStore('meta').getAll())) as VersionInfo[];
+    return { versions: all.length, maps: new Set(all.map((v) => v.path)).size, bytes: all.reduce((n, v) => n + v.size, 0) };
+  }
+
+  async put(id: string, path: string, bytes: Uint8Array, outside = false, ran?: (waitedMs: number) => void): Promise<void> {
+    const called = performance.now();
+    const db = await this.db;
+    if (!db) return this.memory.put(id, path, bytes, outside, ran);
     const t = db.transaction(['meta', 'bytes'], 'readwrite');
     const meta = t.objectStore('meta'), store = t.objectStore('bytes');
     // A version never changes: kept once, with where it first came from.
-    if ((await done(meta.getKey(id))) !== undefined) return finished(t);
+    const found = await done(meta.getKey(id));
+    // The first answer is when the work really started: before it the call waited for the database and for the page.
+    ran?.(performance.now() - called);
+    if (found !== undefined) return finished(t);
     this.last = Math.max(Date.now(), this.last + 1);
     meta.put({ id, path, at: this.last, size: bytes.length, outside } satisfies VersionInfo);
     store.put(bytes.slice(), id);

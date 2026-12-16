@@ -88,5 +88,14 @@ export class SpeedLog {
   }
 }
 
+/** What a device keeps of the versions (src/store/saves.ts), all maps together. */
+export interface VersionStats { versions: number; maps: number; bytes: number }
+
+/** The line of the report about the versions kept; null: the store could not say. */
+export function versionsLine(s: VersionStats | null): string {
+  if (!s) return 'versions kept on this device: ?';
+  return `versions kept on this device: ${s.versions} of ${s.maps} ${s.maps === 1 ? 'map' : 'maps'}, ${(s.bytes / 1048576).toFixed(1)} MB`;
+}
+
 /** The one log of this plugin: the steps that are timed add to it, the report command reads it. */
 export const speed = new SpeedLog();

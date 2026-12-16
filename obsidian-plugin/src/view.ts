@@ -186,7 +186,7 @@ export class XmindView extends FileView {
   toggleMinimap(): void { this.screen.toggleMinimap(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
   noteSizeReport(): string { return this.screen.noteSizeReport(); }
-  speedReport(): string { return this.screen.speedReport(); }
+  speedReport(): Promise<string> { return this.screen.speedReport(); }
   branchItems(): BranchItem[] | null { return this.screen.branchItems(); }
   captureHere(text: string, branchId: string | null): { capture: MapCapture; path: string } | null { return this.screen.captureHere(text, branchId); }
   uncaptureHere(c: MapCapture): boolean { return this.screen.uncaptureHere(c); }

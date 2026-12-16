@@ -174,3 +174,4 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 6. Todoist-style syntax.
 7. Later: Xmind import and export.
 Later: map layout with the root in the centre, Todoist-style syntax, XMind import and export.
+| Speed report: versions wait and count (P5, 2026-12-16) | **Built (PR open, merge card; no release).** "versions put" is split into **versions wait** and **versions put (wall)**; the report also says how many versions this device keeps and of how many maps. No change to what is saved. Deviations in [decisions.md](decisions.md) (P5). | Owner: run **Debug: copy speed report** again after the release; the count says whether P4 is worth building. |

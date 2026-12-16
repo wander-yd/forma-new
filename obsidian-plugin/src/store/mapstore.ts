@@ -7,7 +7,7 @@
 import type { MapSnapshot, RawSheet, XmindDoc } from '../xmind';
 import { History, type PackIdle } from '../edit';
 import { packMap, readMap, snapshotMap, writeMap } from '../forma';
-import { speed } from '../core/speedlog';
+import { speed, type VersionStats } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, canon, mergeMaps } from './merge';
 import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
@@ -28,6 +28,8 @@ export interface Saver {
   save(doc: XmindDoc): void;
   /** Resolves once every save asked for so far has finished (or failed). */
   idle(): Promise<void>;
+  /** How many versions this device keeps (the speed report). */
+  versionStats?(): Promise<VersionStats | null>;
   /** Saves asked for and not finished yet. */
   readonly pending: number;
   /** Saves that failed so far (so a caller that waited with idle() can tell whether its edit reached the file). */
@@ -163,6 +165,9 @@ export class MapStore {
 
   /** Resolves once every save asked for so far has finished. */
   idle(): Promise<void> { return this.saver.idle(); }
+
+  /** How many versions this device keeps (the speed report); null when the store cannot say. */
+  versionStats(): Promise<VersionStats | null> { return this.saver.versionStats?.() ?? Promise.resolve(null); }
 
   /** Writes what waits for the next frame now. */
   flush(): void { this.saver.flush?.(); }
@@ -565,8 +570,12 @@ export class FileSaver implements Saver {
     if (!id) return;
     const start = performance.now();
     // a version not kept only makes a later merge cruder
-    void this.versions.put(id, this.path, bytes, outside).then(() => speed.add('versions put', performance.now() - start), () => {});
+    // "wait": from the call until the work began (the page was busy drawing); "put (wall)": until it was done, which is no
+    // time of the page's own (docs/design/speed-review.md 10.2).
+    void this.versions.put(id, this.path, bytes, outside, (waited) => speed.add('versions wait', waited, outside ? 'open' : 'save'))
+      .then(() => speed.add('versions put (wall)', performance.now() - start, outside ? 'open' : 'save'), () => {});
   }
+
 
   /** One save: written only when the disk still has what Forma last knew there (FS5). */
   private async write(bytes: Uint8Array, id: string | undefined): Promise<void> {
@@ -773,6 +782,11 @@ export class FileSaver implements Saver {
       await this.files.writeBytes(p, bytes);
       return p;
     }
+  }
+
+  /** How many versions this device keeps (the speed report); null when the store cannot say. */
+  async versionStats(): Promise<VersionStats | null> {
+    try { return (await this.versions.stats?.()) ?? null; } catch { return null; }
   }
 
   /** The file's bytes now, or null when it is not there (deleted or moved: the vault's events handle that). */

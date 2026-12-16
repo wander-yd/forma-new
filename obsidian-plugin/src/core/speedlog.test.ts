@@ -1,6 +1,6 @@
 // The speed log (src/core/speedlog.ts): what it keeps, and the text of the report. Run with `npm test`.
 import assert from 'node:assert/strict';
-import { SpeedLog } from './speedlog';
+import { SpeedLog, versionsLine } from './speedlog';
 
 let clock = 1000;
 const log = new SpeedLog({ now: () => clock, wall: () => Date.UTC(2026, 11, 16, 12, 0, 0, 500), keep: 5 });
@@ -40,4 +40,9 @@ assert.equal(new SpeedLog().report(['head']).includes('nothing measured yet'), t
 // a note shows after the time
 log.add('compress', 20.25, '47 KB');
 assert.ok(log.report([]).includes('12:00:00.500 | compress | 20.3 | 47 KB'));
+
+// the versions line: how many versions of how many maps this device keeps (P5), "?" when the store cannot say
+assert.equal(versionsLine({ versions: 120, maps: 4, bytes: 3.5 * 1048576 }), 'versions kept on this device: 120 of 4 maps, 3.5 MB');
+assert.equal(versionsLine({ versions: 1, maps: 1, bytes: 2048 }), 'versions kept on this device: 1 of 1 map, 0.0 MB');
+assert.equal(versionsLine(null), 'versions kept on this device: ?');
 console.log('speedlog tests passed');
