@@ -88,7 +88,8 @@ export function titleSliceOf(slice: Slice): Slice {
   if (slice.content.firstChild?.isInline) return slice; // a few words, no block around them: they go in as they are
   const lines: Node[] = [];
   slice.content.descendants((n) => {
-    if (n.type === nodes.embed) { lines.push(n); return false; }
+    // A picture keeps what it shows; a note's line id, indent and written form stay behind (a title has none).
+    if (n.type === nodes.embed) { lines.push(nodes.embed.create({ ...n.attrs, lid: null, depth: 0, src: null })); return false; }
     if (n.isTextblock) { lines.push(nodes.paragraph.create(null, n.type === nodes.code_block ? (n.textContent ? schema.text(n.textContent) : null) : n.content)); return false; }
     return true;
   });

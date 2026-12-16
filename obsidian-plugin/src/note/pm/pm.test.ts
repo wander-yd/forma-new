@@ -618,6 +618,11 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   const droppedLines: string[] = [];
   titleSliceOf(new Slice(dropped.content, 0, 0)).content.forEach((n) => { assert.equal(n.type, schema.nodes.paragraph, 'only lines of words'); droppedLines.push(n.textContent); });
   assert.deepEqual(droppedLines.filter((t) => t !== ''), ['Head', 'one', 'A', 'B'], 'a dropped heading, list and table come in as their words');
+  // A picture dropped from a note leaves its line id and indent behind.
+  const notePic = docFromText('- x\n  ![[p.png|10x10]] ^abc123').doc;
+  const picIn = titleSliceOf(new Slice(notePic.content, 0, 0));
+  const picDoc = schema.nodes.doc.create(null, picIn.content);
+  assert.ok(titleTextOf(picDoc).endsWith('\n![[p.png|10x10]]'), `a picture comes into a title without its line id or indent (${JSON.stringify(titleTextOf(picDoc))})`);
   // A few words dropped (inline, no block around them) come in as they are.
   const words = new Slice(Fragment.from(schema.text('two words', [schema.marks.bold.create()])), 0, 0);
   const wordsIn = titleSliceOf(words);
