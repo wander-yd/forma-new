@@ -4,7 +4,7 @@
 // app (lib/editor/commands.dart, editor_state.dart). Each edit returns the
 // id the view should select (and, for adds, start editing).
 
-import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
+import { Deflate, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
 import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
@@ -290,27 +290,37 @@ interface Snapshot { json: string | null; packed: Uint8Array | null; selected: s
 
 export interface HistoryPacking {
   /** Runs [f] when the app has a moment to spare. Default: requestIdleCallback, else a timer. */
-  idle?: (f: () => void) => void;
+  idle?: (f: (deadline?: IdleDeadline) => void) => void;
   /** Steps nearest to now (in each of the undo and redo lists) that stay plain text. Default 5. */
   keep?: number;
-  /** One idle call packs steps for about this many ms (at least one step), then asks for the next. Default 8. */
+  /** One idle call packs for about this many ms (at least one chunk of a step), then asks for the next; the browser's own time limit counts too. Default 8. */
   budgetMs?: number;
 }
 
-const defaultIdle = (f: () => void): void => {
-  const ric = (globalThis as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+/** What the browser tells an idle call: how much time it may take. */
+interface IdleDeadline { didTimeout: boolean; timeRemaining(): number }
+
+const defaultIdle = (f: (deadline?: IdleDeadline) => void): void => {
+  const ric = (globalThis as { requestIdleCallback?: (f: (d: IdleDeadline) => void, o?: { timeout: number }) => void }).requestIdleCallback;
   if (ric) ric(f, { timeout: 2000 });
-  else setTimeout(f, 150);
+  else setTimeout(() => f(), 150);
 };
+
+/** A step is packed this many bytes of its text at a time (about a millisecond each), so one big step never holds the page for long. */
+const CHUNK = 64 * 1024;
+
+/** A step being packed, a chunk at a time. */
+interface Job { step: Snapshot; json: string; bytes: Uint8Array; pos: number; parts: Uint8Array[]; z: Deflate }
 
 export class History {
   static readonly LIMIT = MAX_STEPS;
   static readonly KEEP = 5;
   private steps = new CoreHistory<Snapshot>({ limit: History.LIMIT });
-  private readonly idle: (f: () => void) => void;
+  private readonly idle: (f: (deadline?: IdleDeadline) => void) => void;
   private readonly keep: number;
   private readonly budgetMs: number;
   private asked = false;
+  private job: Job | null = null;
 
   constructor(options: HistoryPacking = {}) {
     this.idle = options.idle ?? defaultIdle;
@@ -336,13 +346,13 @@ export class History {
     return this.steps.undoCount;
   }
 
-  /** How the steps are kept now: packed ones, plain ones, and the room they take (bytes; plain text counted by its length). */
+  /** How the steps are kept now: packed ones, plain ones, and the room they take (bytes; plain text counted at two bytes a character, as the page keeps it). */
   size(): { packed: number; plain: number; bytes: number } {
     const out = { packed: 0, plain: 0, bytes: 0 };
     const { undo, redo } = this.steps.stacks;
     for (const list of [undo, redo]) {
       for (const s of list) {
-        if (s.packed) { out.packed++; out.bytes += s.packed.length; } else { out.plain++; out.bytes += s.json!.length; }
+        if (s.packed) { out.packed++; out.bytes += s.packed.length; } else { out.plain++; out.bytes += s.json!.length * 2; }
       }
     }
     return out;
@@ -359,6 +369,7 @@ export class History {
 
   clear(): void {
     this.steps.clear();
+    this.job = null;
   }
 
   /** The step now holds what was on screen; what it held is returned. */
@@ -383,18 +394,44 @@ export class History {
   }
 
   private ask(): void {
-    if (this.asked || !this.nextToPack()) return;
+    if (this.asked || !(this.job || this.nextToPack())) return;
     this.asked = true;
-    this.idle(() => {
+    this.idle((deadline) => {
       this.asked = false;
       const start = performance.now();
+      // The browser says how long the page may be kept (when it is still idle); when it only calls because it waited too long, the budget alone.
+      const room = deadline && !deadline.didTimeout ? Math.min(this.budgetMs, deadline.timeRemaining()) : this.budgetMs;
       do {
-        const s = this.nextToPack();
-        if (!s) return;
-        s.packed = deflateSync(strToU8(s.json!), { level: 1 });
-        s.json = null;
-      } while (performance.now() - start < this.budgetMs);
+        if (!this.work()) return;
+      } while (performance.now() - start < room);
       this.ask();
     });
+  }
+
+  /** Packs one chunk of the next step to pack; false when there is nothing left to pack. */
+  private work(): boolean {
+    let j = this.job;
+    // A step undone or redone while it was being packed holds other text now: start again with the next.
+    if (j && j.step.json !== j.json) j = this.job = null;
+    if (!j) {
+      const step = this.nextToPack();
+      if (!step) return false;
+      const parts: Uint8Array[] = [];
+      const z = new Deflate({ level: 1 }, (chunk) => { parts.push(chunk); });
+      j = this.job = { step, json: step.json!, bytes: strToU8(step.json!), pos: 0, parts, z };
+    }
+    const end = Math.min(j.bytes.length, j.pos + CHUNK);
+    j.z.push(j.bytes.subarray(j.pos, end), end >= j.bytes.length);
+    j.pos = end;
+    if (end >= j.bytes.length) {
+      const total = j.parts.reduce((n, p) => n + p.length, 0);
+      const packed = new Uint8Array(total);
+      let at = 0;
+      for (const p of j.parts) { packed.set(p, at); at += p.length; }
+      j.step.packed = packed;
+      j.step.json = null;
+      this.job = null;
+    }
+    return true;
   }
 }

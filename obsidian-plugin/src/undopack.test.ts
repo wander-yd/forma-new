@@ -107,3 +107,54 @@ function manualIdle() {
   assert.deepEqual(h.size(), { packed: 0, plain: 0, bytes: 0 });
 }
 console.log('ok - packed undo steps');
+
+// A big step is packed a chunk at a time: the result is the same, also when the step is undone half way through.
+{
+  const big = (v: number): RawSheet[] => sheets(v, 12000); // about 600 KB of text: several chunks
+  const slot = manualIdle();
+  const h = new History({ idle: slot.idle, keep: 0, budgetMs: 0 });
+  let cur = big(0);
+  h.record(cur, null); cur = big(1);
+  h.record(cur, null); cur = big(2);
+  slot.run();
+  assert.equal(h.size().packed, 0, 'a big step is not packed in one slot');
+  assert.equal(slot.waiting, 1);
+  // Undo the newest step while the packing of it (the newest is the one being packed) is half done: nothing is lost or mixed up.
+  const r = h.undo(cur, null)!;
+  assert.deepEqual(r.sheets, big(1));
+  cur = r.sheets;
+  for (let i = 0; i < 400 && slot.waiting; i++) slot.run();
+  assert.equal(slot.waiting, 0, 'then it stops');
+  assert.equal(h.size().plain + h.size().packed, h.undoCount + 1);
+  assert.equal(h.size().plain, 0);
+  const a = h.undo(cur, null)!;
+  assert.deepEqual(a.sheets, big(0));
+  cur = a.sheets;
+  const back = h.redo(cur, null)!;
+  assert.deepEqual(back.sheets, big(1));
+  const again = h.redo(back.sheets, null)!;
+  assert.deepEqual(again.sheets, big(2));
+}
+console.log('ok - big undo steps packed in chunks');
+
+// A step undone while it is half packed is packed again from its new text, never from the old.
+{
+  const big = (v: number): RawSheet[] => sheets(v, 12000);
+  const slot = manualIdle();
+  const h = new History({ idle: slot.idle, keep: 0, budgetMs: 0 });
+  let cur = big(0);
+  h.record(cur, null); cur = big(1);
+  h.record(cur, null); cur = big(2);
+  slot.run(); // the oldest step is half packed
+  assert.equal(h.size().packed, 0);
+  cur = h.undo(cur, null)!.sheets;
+  cur = h.undo(cur, null)!.sheets; // the half packed step is undone: it holds big(1) now
+  assert.deepEqual(cur, big(0));
+  for (let i = 0; i < 400 && slot.waiting; i++) slot.run();
+  assert.equal(h.size().plain, 0);
+  cur = h.redo(cur, null)!.sheets;
+  assert.deepEqual(cur, big(1));
+  cur = h.redo(cur, null)!.sheets;
+  assert.deepEqual(cur, big(2));
+}
+console.log('ok - undo during packing');
