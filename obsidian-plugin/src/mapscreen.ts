@@ -31,6 +31,7 @@ import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
 import { BranchTabs, tabsOff } from './mapview/branchtabs';
+import { Minimap } from './mapview/minimap';
 import type { OutlineSource } from './outline/panel';
 import { barShown, canFocus, focusBar, focusView, foldToLevel, inFocus, unfoldAll } from './space/focus';
 import { NotePage } from './mapview/notepage';
@@ -201,6 +202,8 @@ export class MapScreen {
   private topBar: TopBar | null = null;
   /** The main-branch tabs and the path at the top of the space (mapview/branchtabs.ts). */
   private branchTabs: BranchTabs | null = null;
+  /** The small picture of the whole map at the bottom right (desktop, mapview/minimap.ts). */
+  private minimap: Minimap | null = null;
   /**
    * Show one branch only (space/focus.ts): the Node whose branch alone is drawn, or null for all. Kept for this tab (the app
    * saves it with the tab), never in the file, so two tabs and two devices each look as they like.
@@ -847,6 +850,17 @@ export class MapScreen {
       place: () => (this.topBar?.shown ? { top: this.topBar.height, left: 0 } : { top: 52, left: 60 }),
     });
     this.register(() => this.branchTabs?.destroy());
+    this.minimap = new Minimap(host, {
+      boxes: () => this.boxes,
+      colour: (b) => this.drawing.colourOf(b),
+      view: () => {
+        const size = this.viewSize();
+        return size ? { visible: this.viewport.visible(size), scale: this.scale } : null;
+      },
+      moveBy: (dx, dy) => this.gestures.moveMap(dx, dy),
+      changed: () => this.updateChrome(),
+    });
+    this.register(() => this.minimap?.destroy());
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
     });
@@ -1432,6 +1446,7 @@ export class MapScreen {
   private updateChrome(): void {
     this.topBar?.update(); // first: the round buttons step aside when it shows
     this.branchTabs?.update(); // under it
+    this.minimap?.update();
     this.toolbar?.update();
     this.outlineChanged(); // the selected Node may have moved
   }
@@ -1674,6 +1689,7 @@ export class MapScreen {
     added: (g) => this.links.mark(g),
     drawn: () => {
       this.links.redrawn(this.world);
+      this.minimap?.redrawn(); // the layout changed: its picture is made again
       this.applyTransform();
       this.syncNotePage();
       this.updateChrome();
@@ -1933,6 +1949,9 @@ export class MapScreen {
 
   /** The command "Show / hide branch tabs". */
   toggleBranchTabs(): void { this.branchTabs?.toggle(); }
+
+  /** The command "Show / hide minimap". */
+  toggleMinimap(): void { this.minimap?.toggle(); }
 
   /** Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts). */
   recentre(): void {

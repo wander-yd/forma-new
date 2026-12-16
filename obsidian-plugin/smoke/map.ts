@@ -1263,6 +1263,19 @@ const map = {
   /** How many rows are in the page (only those in sight are drawn) and how tall the whole list is. */
   outlineDrawn: (): { rows: number; height: number } => ({ rows: document.querySelectorAll('#smoke-outline .fn-orow').length, height: document.querySelector<HTMLElement>('#smoke-outline .fn-outline-spacer')!.offsetHeight }),
   outlineScroll(top: number): void { document.querySelector<HTMLElement>('#smoke-outline .fn-outline-list')!.scrollTop = top; },
+  /** The minimap (mapview/minimap.ts): whether it is shown, where its picture and its box are on screen, and how many boxes it was drawn from (canvas pixels with colour). */
+  minimap(): { shown: boolean; picture: { x: number; y: number; w: number; h: number }; box: { x: number; y: number; w: number; h: number }; inked: boolean } | null {
+    const el = v.contentEl.querySelector<HTMLElement>('.fn-minimap');
+    if (!el) return null;
+    const r = el.getBoundingClientRect(), b = el.querySelector<HTMLElement>('.fn-minimap-view')!.getBoundingClientRect();
+    const c = el.querySelector('canvas')!;
+    const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let inked = false;
+    for (let i = 3; i < px.length; i += 4) if (px[i] > 0) { inked = true; break; }
+    return { shown: el.style.display !== 'none', picture: { x: r.left, y: r.top, w: r.width, h: r.height }, box: { x: b.left, y: b.top, w: b.width, h: b.height }, inked };
+  },
+  /** The command "Show / hide minimap". */
+  toggleMinimap(): void { (sc.toggleMinimap as () => void)(); },
   /** The centre of a tab or a path step of the bar, in screen pixels. */
   barPoint(words: string, kind: 'tab' | 'step' = 'tab'): { x: number; y: number } {
     const b = [...v.contentEl.querySelectorAll(kind === 'tab' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;
