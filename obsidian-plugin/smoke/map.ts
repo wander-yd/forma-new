@@ -22,6 +22,7 @@ import { MapStores } from '../src/store/registry';
 import type { MapStore } from '../src/store/mapstore';
 import { ObsidianFiles } from '../src/obsidian/files';
 import { rootTitle } from '../src/store/rootname';
+import { DrawnFrame } from '../src/obsidian/framegate';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
@@ -130,7 +131,7 @@ const vault = leaf.app.vault as Vault;
 /** A file as it was at some moment (syncOldName). */
 let snapshotBytes: Uint8Array | null = null;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
-const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true });
+const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true, frame: new DrawnFrame() });
 // main.ts: a file renamed in the vault, by hand or by Forma, moves its open map.
 vault.on('rename', ((f: TFile, old: string) => stores.rename(old, f.path)) as never);
 const view = new XmindView(leaf as never, stores);
