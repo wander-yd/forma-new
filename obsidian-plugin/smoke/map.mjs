@@ -17,6 +17,7 @@ import { phoneBoardChecks } from './phone-board.mjs';
 import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
 import { tabNameChecks } from './tabname.mjs';
+import { focusChecks } from './focus.mjs';
 import { linkChecks } from './links.mjs';
 import { searchChecks } from './search.mjs';
 import { tagChecks } from './tags.mjs';
@@ -68,6 +69,8 @@ async function open(mobile, init) {
     // the real pause lets the browser deliver what the jump set off (resize and layout work); it is real time, so a slow machine needs more
     page.waitForTimeout = async (ms) => { await page.clock.runFor(ms); await new Promise((r) => setTimeout(r, 40)); };
   }
+  // The branch tabs (O1) float over the top of the space: the parts that are not about them leave them off, as a user may (smoke/focus.mjs turns them on).
+  await page.addInitScript(() => { try { localStorage.setItem('forma-branch-tabs', 'off'); } catch { /* none */ } });
   if (init) await page.addInitScript(init); // (runs before the plugin starts: for what the page has when Obsidian starts, like Electron's require)
   await page.goto(pathToFileURL(join(out, 'map.html')).href + (mobile ? '?mobile' : ''));
   await page.waitForFunction(() => 'map' in window);
@@ -158,15 +161,15 @@ await part('desktop', async () => {
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'desktop: the map loads');
 
   // ---- what the right-click menu offers, by kind of topic ----
-  same(titles(await menuOn('Central')), ['Copy', 'Paste', '---', 'Tags…', '---', ['Select', ['All Descendants', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'],
+  same(titles(await menuOn('Central')), ['Copy', 'Paste', '---', 'Tags…', '---', ['Select', ['All Descendants', ...SELECT_ALL]], '---', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('A')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---',
-    ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Fold', '---', 'Turn into Kanban', 'Back to note', 'Copy as outline', 'Copy link'],
+    ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Turn into Kanban', 'Back to note', 'Copy as outline', 'Copy link'],
   'right-click a main topic with subtopics');
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['scissors', 'copy', 'clipboard-paste', 'copy-plus', 'folder-input', 'trash-2', 'circle-dot', 'flag', 'bookmark', 'tag', 'mouse-pointer-2', 'chevrons-down-up', 'kanban', 'sticky-note', 'list-ordered', 'link'], 'right-click menu icons');
+  same(icons, ['scissors', 'copy', 'clipboard-paste', 'copy-plus', 'folder-input', 'trash-2', 'circle-dot', 'flag', 'bookmark', 'tag', 'mouse-pointer-2', 'chevrons-down-up', 'locate-fixed', 'list-tree', 'chevrons-up-down', 'kanban', 'sticky-note', 'list-ordered', 'link'], 'right-click menu icons');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('A1')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---',
     ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---', ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'right-click a subtopic');
@@ -514,7 +517,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Fold', 'Multi-select', 'Back to note', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Back to note', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -524,7 +527,7 @@ await part('phone', async () => {
   await tap(await at('Central', 'left'));
   same(await m(() => map.selected()), ['Central'], 'phone: after Done selecting a tap selects one topic');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Tags…', 'Fold', 'Multi-select', 'Copy as outline', 'Copy link'], 'phone: ⋮ on the central topic');
+  same(titles(await m(() => map.menu())), ['Tags…', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Copy as outline', 'Copy link'], 'phone: ⋮ on the central topic');
   await m(() => map.closeMenu()); await settle();
   await tap(await at('note:Shopping'));
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');
@@ -2410,6 +2413,7 @@ await hostChecks({ part, open, same, ok });
 await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
 await tabNameChecks({ part, open, ok, same });
+await focusChecks({ part, open, ok, same });
 await linkChecks({ part, open, ok, same });
 await searchChecks({ part, open, ok, same });
 await tagChecks({ part, open, ok, same });

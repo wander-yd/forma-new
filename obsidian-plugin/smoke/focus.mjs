@@ -1,0 +1,155 @@
+// Show one branch only (docs/design/outline-view.md, O1; src/space/focus.ts, src/mapview/branchtabs.ts): the main-branch tabs
+// and the path bar at the top of the space, "Show this branch only" and Ctrl+;, folding a branch to a level, and what is kept
+// (the tab's own state, never the file). Real mouse, keys and touch in the real view.
+export async function focusChecks({ part, open, ok, same }) {
+  // (the other parts leave the tabs off, see open() in map.mjs)
+  const ON = () => { try { localStorage.setItem('forma-branch-tabs', 'on'); } catch { /* none */ } };
+  const titles = (items) => items.filter((i) => i !== '---').map((i) => (i.sub ? [i.title, titles(i.sub)] : i.title));
+  const DEEP = [
+    { id: 'w', title: 'W', kids: [{ id: 'wa', title: 'a', kids: [{ id: 'wa1', title: 'a1', kids: [{ id: 'wa1x', title: 'a1x' }] }, { id: 'wa2', title: 'a2' }] }, { id: 'wb', title: 'b' }, { id: 'wc', title: 'c', kids: [{ id: 'wc1', title: 'c1' }] }] },
+    { id: 'h', title: 'H', kids: [{ id: 'h1', title: 'h1' }] },
+  ];
+
+  await part('show one branch only: tabs, path, menu, Ctrl+; (desktop)', async () => {
+    const { page, m, at } = await open(false, ON);
+    const settle = () => page.waitForTimeout(450);
+    const drawn = () => m(() => map.drawnNames());
+    const bar = () => m(() => map.branchBar());
+    const click = async (words, kind = 'tab') => { const p = await m(([w, k]) => map.barPoint(w, k), [words, kind]); await page.mouse.click(p.x, p.y); await settle(); };
+    const rightClick = async (p) => {
+      await page.mouse.move(p.x, p.y, { steps: 2 });
+      await page.mouse.down({ button: 'right' });
+      await page.mouse.up({ button: 'right' });
+      await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]);
+    };
+    const menuOn = async (title) => { await rightClick(await at(title)); return titles(await m(() => map.menu())); };
+    const state = () => m(() => map.tabState(1));
+    const file = () => m(() => map.current());
+
+    // The bar: All and each main branch; All is chosen; no path yet. It sits at the top, under nothing, full width.
+    const b0 = await bar();
+    same(b0.tabs, ['All', 'A', 'B'], 'tabs: All, then the main branches');
+    same([b0.on, b0.path], ['All', []], 'all branches shown: All is chosen, no path');
+    ok(b0.box.width > 800, 'the bar runs across the space');
+    ok((await drawn()).includes('B') && (await drawn()).includes('A1'), 'everything is drawn');
+    const whole = await file();
+
+    // A tab with a real click: that branch alone. The central Node and the branch stay; the other branch and the floating note go.
+    await click('A');
+    same((await drawn()).sort(), ['A', 'A1', 'A2', 'Central'], 'tab A: the central Node and A with what is under it');
+    const b1 = await bar();
+    same([b1.on, b1.path], ['A', ['Central', 'A']], 'A is chosen; the path is Central › A');
+    same(await file(), whole, 'the file is not changed');
+    same((await state()).formaFocus, 'a', 'the tab keeps it in its own state');
+    same(await m(() => map.tabTitle(1)), 'Map · A', 'and the tab title says the branch');
+    ok(await m(() => map.layoutSaves()) > 0, 'the layout is asked to save it');
+    // The view went to what is shown: all of it is on screen.
+    const rA1 = await m(() => map.rect('A2'));
+    ok(rA1.left >= 0 && rA1.right <= 1200 && rA1.top >= 0 && rA1.bottom <= 800, 'the branch is in view');
+    // The colour of a branch is the one it has among all: B is the second branch, A the first; here A shows alone.
+    // The path: a step goes there, the first back to all.
+    await click('B');
+    same((await drawn()).sort(), ['B', 'Central'], 'tab B');
+    same((await state()).formaFocus, 'b', 'the state follows');
+    await click('Central', 'step');
+    same([(await bar()).on, (await drawn()).length], ['All', 6], 'the first step of the path: all branches again (the floating note counts as one drawn Node)');
+    ok(!('formaFocus' in (await state())), 'nothing is kept for all branches');
+    // Back at all: where all was seen.
+    // The menu: Show this branch only on a Node with children; the Node alone, and the same item goes back.
+    const menuA = await menuOn('A');
+    ok(menuA.includes('Show this branch only') && menuA.some((x) => x[0] === 'Fold to level') && menuA.includes('Unfold all'), `menu on A: ${JSON.stringify(menuA)}`);
+    const icons = (await m(() => map.menu())).filter((i) => i !== '---' && !i.sub && /branch/.test(i.title)).map((i) => i.title);
+    same(icons, ['Show this branch only']);
+    await m(() => map.pick(['Show this branch only'])); await settle();
+    same((await drawn()).sort(), ['A', 'A1', 'A2', 'Central'], 'the menu shows A alone');
+    same(await m(() => map.selected()), ['A'], 'and selects it');
+    ok((await menuOn('A')).includes('Show all branches'), 'on that Node the menu goes back');
+    await m(() => map.pick(['Show all branches'])); await settle();
+    same((await drawn()).length, 6, 'all again');
+    ok(!(await menuOn('A2')).includes('Show this branch only'), 'a Node with no children has no such item');
+    await m(() => map.closeMenu()); await settle();
+    ok(!(await menuOn('Central')).includes('Show this branch only'), 'nor the central Node while all is shown');
+    await m(() => map.closeMenu()); await settle();
+
+    // Ctrl+; as in XMind.
+    await m(() => map.select(['A'])); await m(() => map.focus());
+    await page.keyboard.press('Control+;'); await settle();
+    same((await drawn()).sort(), ['A', 'A1', 'A2', 'Central'], 'Ctrl+; shows the selected branch alone');
+    await page.keyboard.press('Control+;'); await settle();
+    same((await drawn()).length, 6, 'and again, all');
+
+    // A jump to a Node the look hides ends the look (it cannot be shown otherwise).
+    await click('A');
+    ok(await m(() => map.showTopic('B')), 'a jump to B');
+    await settle();
+    ok((await drawn()).includes('B'), 'B is drawn: the look ended');
+    ok(!('formaFocus' in (await state())), 'and the tab no longer keeps it');
+    // Arrow keys do not land on a Node out of sight.
+    await click('A');
+    await m(() => map.select(['A'])); await m(() => map.focus());
+    await page.keyboard.press('ArrowDown'); await settle();
+    same(await m(() => map.selected()), ['A'], 'Down from A: B is hidden, the selection stays');
+    // A restored tab shows what it was saved with; a file the Node is not in shows all.
+    await m(() => map.restoreTab(1, { file: 'Map.forma', formaFocus: 'a' }));
+    same((await drawn()).sort(), ['A', 'A1', 'A2', 'Central'], 'a saved tab shows its branch again');
+    await m(() => map.restoreTab(1, { file: 'Map.forma', formaFocus: 'gone' }));
+    same((await drawn()).length, 6, 'a Node the file no longer has: all branches');
+    ok(!('formaFocus' in (await state())), 'and it is dropped from the state');
+    await m(() => map.restoreTab(1, { file: 'Map.forma', formaFocus: 'a' }));
+    await m(() => map.restoreTab(1, { file: 'Other.forma' }));
+    ok(!('formaFocus' in (await state())), 'another file in the tab starts with all branches');
+    await page.close();
+  });
+
+  await part('fold a branch to a level and unfold all (desktop)', async () => {
+    const { page, m, at } = await open(false, ON);
+    const settle = () => page.waitForTimeout(450);
+    await m((d) => map.putTree('Deep.forma', d), DEEP);
+    await m(() => map.openPath('Deep.forma'));
+    await settle();
+    const rightClick = async (p) => {
+      await page.mouse.move(p.x, p.y, { steps: 2 });
+      await page.mouse.down({ button: 'right' });
+      await page.mouse.up({ button: 'right' });
+      await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]);
+    };
+    const run = async (title, path) => { await rightClick(await at(title)); await m((p) => map.pick(p), path); await settle(); };
+    const tree = () => m(() => map.tree());
+    same(await tree(), 'Top(W(a(a1(a1x),a2),b,c(c1)),H(h1))', 'the start');
+    const items = titles(await (async () => { await rightClick(await at('W')); return m(() => map.menu()); })());
+    ok(JSON.stringify(items).includes('["Fold to level",["Level 1","Level 2","Level 3"]]') && items.includes('Unfold all'), `menu: ${JSON.stringify(items)}`);
+    await m(() => map.closeMenu()); await settle();
+    await run('W', ['Fold to level', 'Level 1']);
+    same(await tree(), 'Top(W(a+(a1(a1x),a2),b,c+(c1)),H(h1))', 'Level 1: the children of W show, the ones with children fold');
+    await run('W', ['Fold to level', 'Level 2']);
+    same(await tree(), 'Top(W(a(a1+(a1x),a2),b,c(c1)),H(h1))', 'Level 2: a and c open, a1 folds');
+    await m(() => map.undo());
+    same(await tree(), 'Top(W(a+(a1(a1x),a2),b,c+(c1)),H(h1))', 'one undo step goes back to Level 1');
+    await run('W', ['Unfold all']);
+    same(await tree(), 'Top(W(a(a1(a1x),a2),b,c(c1)),H(h1))', 'Unfold all');
+    // From the central Node: every branch to level 1.
+    await run('Top', ['Fold to level', 'Level 1']);
+    same(await tree(), 'Top(W+(a(a1(a1x),a2),b,c(c1)),H+(h1))', 'from the central Node, Level 1 folds the main branches');
+    await page.close();
+  });
+
+  await part('show one branch only: tabs and path (phone)', async () => {
+    const { page, m } = await open(true, ON);
+    const settle = () => page.waitForTimeout(450);
+    const tap = async (words, kind = 'tab') => { const p = await m(([w, k]) => map.barPoint(w, k), [words, kind]); await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const drawn = () => m(() => map.drawnNames());
+    const b0 = await m(() => map.branchBar());
+    same(b0?.tabs, ['All', 'A', 'B'], 'the phone has the tabs too');
+    ok(b0.tabHeight >= 44, `a tab is 44 px high: ${b0.tabHeight}`);
+    ok(b0.box.top >= 44 && b0.box.left + b0.box.width <= 1000, 'under the round buttons, not over them');
+    await tap('A');
+    same((await drawn()).sort(), ['A', 'A1', 'A2', 'Central'], 'a tap on a tab shows that branch');
+    const b1 = await m(() => map.branchBar());
+    same(b1.path, ['Central', 'A']);
+    ok(b1.box.height > b0.box.height, 'the path is a second row under the tabs');
+    ok((await m(() => map.tabState(1))).formaFocus === 'a', 'kept in the tab state');
+    await tap('Central', 'step');
+    same((await drawn()).length, 6, 'the first step of the path: all again');
+    await page.close();
+  });
+}

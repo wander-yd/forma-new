@@ -7,7 +7,7 @@
 import { LocalBoards } from './mapview/localboards';
 import { SprintBoxes } from './mapview/sprintboxes';
 import type { CardEditorEffects } from './space/cardeditor';
-import { RawTopic, RawSheet, detachedOf, findTopic } from './xmind';
+import { RawTopic, RawSheet, attached, detachedOf, findTopic } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
@@ -30,6 +30,8 @@ import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
 import { blankMenu, cardMenu, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
+import { BranchTabs, tabsOff } from './mapview/branchtabs';
+import { barShown, canFocus, focusBar, focusView, foldToLevel, inFocus, unfoldAll } from './space/focus';
 import { NotePage } from './mapview/notepage';
 import { NotePreview } from './mapview/notepreview';
 import { onMark } from './space/notemark';
@@ -127,6 +129,8 @@ export interface ScreenShell {
     rename(name: string): void;
     /** The branch in view changed: the title is read again. */
     changed(): void;
+    /** The Node whose branch alone this tab shows changed (null: all). The app keeps it with the tab, never in the file. */
+    focusChanged?(id: string | null): void;
   };
 }
 
@@ -194,6 +198,17 @@ export class MapScreen {
   private toolbar: Toolbar | null = null;
   /** The format bar fixed at the top of the space (desktop, tablet). */
   private topBar: TopBar | null = null;
+  /** The main-branch tabs and the path at the top of the space (mapview/branchtabs.ts). */
+  private branchTabs: BranchTabs | null = null;
+  /**
+   * Show one branch only (space/focus.ts): the Node whose branch alone is drawn, or null for all. Kept for this tab (the app
+   * saves it with the tab), never in the file, so two tabs and two devices each look as they like.
+   */
+  private focusId: string | null = null;
+  /** The floating objects there were when one branch was chosen: a new one (a note made by a double click) ends the choice, or it would be made out of sight. */
+  private focusFloating: Set<string> | null = null;
+  /** Where the view was looking at all branches, to go back to when the choice ends. */
+  private allPan: Pan | null = null;
   private pasteTool: PasteTool | null = null;
   private attachTool: AttachTool | null = null;
   /** The pictures notes show: the vault's files (vault/pictures.ts). */
@@ -253,7 +268,7 @@ export class MapScreen {
     setNoteBody: (id, text) => this.host.setNoteBody(id, text),
     lineRect: (b, index) => this.lineRect(b, index),
     showLine: (id, index) => this.showLine(id, index),
-    revealLocal: (root, id) => this.objects.reveal(root, id),
+    revealLocal: (root, id) => { const left = this.leaveFocusFor(id); return this.objects.reveal(root, id) || left; },
     openInVault: (link, newTab) => this.openInVault(link, newTab),
     openExternal: (href) => { window.open(href, '_blank'); },
     openFile: (path, id, newTab) => this.openForma(path, id, newTab),
@@ -282,7 +297,7 @@ export class MapScreen {
     revealSoon: (reason) => this.revealSoon(reason),
     cancelReveal: () => this.cancelReveal(),
     keyboardOpen: () => !!this.toolbar?.keyboardOpen,
-    topInset: () => this.topBar?.height ?? 0,
+    topInset: () => this.topCover,
     openLink: (href, newTab, from) => this.links.open(href, newTab, from),
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
@@ -554,7 +569,7 @@ export class MapScreen {
     ownFile: () => this.shell.file()?.path ?? null,
     otherLineIds: (id) => this.otherLineIds(id),
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
-    topInset: () => this.topBar?.height ?? 0,
+    topInset: () => this.topCover,
     lend: (id, editor, end) => {
       this.editing.pageTyping(editor && end ? { id, editor, end } : null);
       this.updateChrome();
@@ -800,6 +815,17 @@ export class MapScreen {
       });
       this.register(() => this.topBar?.destroy());
     }
+    // The main-branch tabs: on a phone too (the format bar is not there, the round buttons are: the tabs sit between them).
+    this.branchTabs = new BranchTabs(host, {
+      bar: () => {
+        const root = this.host.doc?.sheets[0].rootTopic;
+        return root && barShown(root, this.focusId) && (this.focusId !== null || !tabsOff()) ? focusBar(root, this.focusId, (title) => branchLabel(plainTitle(title))) : null;
+      },
+      go: (id) => this.setFocus(id),
+      changed: () => this.updateChrome(),
+      place: () => (this.topBar?.shown ? { top: this.topBar.height, left: 0 } : { top: 52, left: 60 }),
+    });
+    this.register(() => this.branchTabs?.destroy());
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
     });
@@ -847,6 +873,83 @@ export class MapScreen {
     if (this.pins.hold(this.boxes, id, x, y)) this.render();
   }
 
+  /** How many px at the top of the space the bars cover (the format bar, and the branch tabs under it). */
+  private get topCover(): number { return Math.max(this.topBar?.height ?? 0, this.branchTabs?.bottom ?? 0); }
+
+  // ------------------------------------------------------------ show one branch only (docs/design/outline-view.md, O1)
+
+  /** The Node whose branch alone is shown now (null: all). */
+  get focus(): string | null { return this.focusId; }
+
+  /** Only sets what is looked at, with no drawing: the state the tab was saved with, or a choice the file no longer allows. */
+  private applyFocus(id: string | null): void {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (id !== null && this.focusId === null && this.viewport.fitted) this.allPan = this.viewport.pan;
+    this.focusId = id;
+    this.focusFloating = id !== null && root ? new Set(detachedOf(root).map((t) => t.id)) : null;
+    // The next draw puts the view where it belongs: on the branch, or back where all of them were seen.
+    this.viewport.unfit();
+  }
+
+  /**
+   * The tab was saved looking at one branch (null: all): it is shown again. [now]: the file is already shown (else its load
+   * draws). A Node the file no longer has is dropped by the first draw.
+   */
+  restoreFocus(id: string | null, now: boolean): void {
+    if (id === this.focusId) return;
+    this.focusId = id;
+    this.focusFloating = null;
+    this.allPan = null;
+    if (!now || !this.host.doc) return;
+    this.viewport.unfit();
+    this.render();
+  }
+
+  /** Shows only the branch of Node [id] (the tabs, the menu, Ctrl+;), or all branches with null. The view goes to what is shown. */
+  setFocus(id: string | null): void {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!root || id === this.focusId || (id !== null && !canFocus(root, id))) return;
+    this.host.finishEditing?.(true);
+    this.cancelReveal();
+    this.applyFocus(id);
+    if (id !== null) this.host.selected = id;
+    this.render();
+    this.shell.tab?.focusChanged?.(id);
+    this.revealSoon('navigate');
+  }
+
+  /** Before a draw: a choice the file no longer allows (the Node is gone, or moved off the branches), or a new floating note that would be out of sight, ends. */
+  private checkFocus(): void {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!root || this.focusId === null) return;
+    const floating = detachedOf(root).map((t) => t.id);
+    this.focusFloating ??= new Set(floating);
+    if (canFocus(root, this.focusId) && floating.every((x) => this.focusFloating!.has(x))) return;
+    this.applyFocus(null);
+    this.shell.tab?.focusChanged?.(null);
+  }
+
+  /** A jump (a link, search) to Node [id] that this look hides ends it, so the Node can be shown. True when it did. */
+  private leaveFocusFor(id: string): boolean {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!root || this.focusId === null || inFocus(root, this.focusId, id)) return false;
+    this.applyFocus(null);
+    this.shell.tab?.focusChanged?.(null);
+    return true;
+  }
+
+  /** Fold the branch under [id] to [level], or unfold all of it (null). One undo step; the file keeps the folds, as for any fold. */
+  private foldBranch(id: string, level: 1 | 2 | 3 | null): void {
+    // What the screen draws as a board is one piece, with no levels in it.
+    const skip = (t: RawTopic): boolean => this.boxes.some((b) => b.id === t.id && b.panel);
+    this.host.finishEditing?.(true);
+    this.host.change(() => {
+      const root = this.host.doc!.sheets[0].rootTopic;
+      const changed = level === null ? unfoldAll(root, id, skip) : foldToLevel(root, id, level, skip);
+      return changed ? id : null;
+    }, false, true);
+  }
+
   private mapLayout(root: RawTopic, measureNote?: MeasureNote): Box[] {
     return this.drawing.layout(root, measureNote);
   }
@@ -865,6 +968,9 @@ export class MapScreen {
       case 'add-sibling': this.addSiblingTopic(false); break;
       case 'add-from-editor': this.editing.handOver(() => (c.child ? this.addChildTopic() : this.addSiblingTopic(false))); break;
       case 'fold': this.toggleFoldSelected(); break;
+      case 'focus-branch': this.setFocus(c.id); break;
+      case 'fold-level': this.foldBranch(c.id, c.level); break;
+      case 'unfold-all': this.foldBranch(c.id, null); break;
       case 'reset-width': this.resetWidthSelected(); break;
       case 'move-to': this.moveTo(); break;
       case 'tags': this.openTags(); break;
@@ -993,7 +1099,8 @@ export class MapScreen {
   /** Selects topic [id] and brings it on screen (the capture notice's Open). */
   showTopic(id: string): boolean {
     if (!this.host.doc || !findTopic(this.host.doc.sheets[0].rootTopic, id)) return false;
-    if (this.objects.reveal(this.host.doc.sheets[0].rootTopic, id)) this.render();
+    const left = this.leaveFocusFor(id);
+    if (this.objects.reveal(this.host.doc.sheets[0].rootTopic, id) || left) this.render();
     this.host.selected = id;
     this.render();
     this.revealSoon('navigate');
@@ -1170,7 +1277,7 @@ export class MapScreen {
       r = clipToTop(r, H - cover - 2 * Math.max(20, 0.05 * H));
     }
     // The format bar fixed at the top covers the top of the view the way the typing buttons cover the bottom.
-    return { rect: r, typing: !!input, below: input ? 64 : cover, above: input ? (this.topBar?.height ?? 0) : 0 };
+    return { rect: r, typing: !!input, below: input ? 64 : cover, above: input ? this.topCover : 0 };
   }
 
   private cancelReveal(): void {
@@ -1227,7 +1334,7 @@ export class MapScreen {
       this.render();
       const line = box.noteLines ? this.lineAtPoint(box, this.viewport.toWorld(p).y) : null;
       const target = this.pictureAt(box, e, p);
-      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.linkedItem(box.id), target === null ? null : copyPictureItem(target));
+      entries = topicMenu(root, this.boxes, this.host.selectedIds, box, this.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.linkedItem(box.id), target === null ? null : copyPictureItem(target), this.focusId);
     } else {
       this.host.selected = null;
       this.gestures.floatingPoint = this.viewport.toWorld(p);
@@ -1294,7 +1401,7 @@ export class MapScreen {
     if (!t) return;
     const root = this.host.doc!.sheets[0].rootTopic;
     // A space object's own list (a free picture's), else the map's.
-    const entries = this.objects.moreMenu(t.id, this.host.multiMode) ?? moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id), this.host.multiMode ? null : this.firstPictureItem(t));
+    const entries = this.objects.moreMenu(t.id, this.host.multiMode) ?? moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id), this.host.multiMode ? null : this.firstPictureItem(t), this.focusId);
     this.menuOpen = true;
     this.shell.menu(menuItems(entries, this.host.send), e, () => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
   }
@@ -1302,12 +1409,25 @@ export class MapScreen {
   /** Shows, hides, places and enables the bars for the current state. */
   private updateChrome(): void {
     this.topBar?.update(); // first: the round buttons step aside when it shows
+    this.branchTabs?.update(); // under it
     this.toolbar?.update();
   }
 
   /** Paste on empty space as one note per block (gaps of 2+ blank lines): the plugin's "Paste as separate notes" command (main.ts). */
   async pasteSeparateNotes(): Promise<void> {
     await this.pasteTool?.pasteSeparateNotes();
+  }
+
+  /** Is Node [id] drawn (with one branch shown, an arrow key must not land on one that is out of sight)? */
+  private drawn(id: string): boolean { return this.focusId === null || this.boxes.some((b) => b.id === id); }
+
+  /** Ctrl+;: back to all branches while one is shown, else the selected Node's branch alone (a Node with no children has none). */
+  private toggleFocusSelected(): void {
+    if (this.focusId !== null) { this.setFocus(null); return; }
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const id = this.host.selected;
+    const t = root && id ? findTopic(root, id) : null;
+    if (root && id && t && attached(t).length > 0 && canFocus(root, id) && !this.boxes.some((b) => b.id === id && b.panel)) this.setFocus(id);
   }
 
   private toggleFoldSelected(): void {
@@ -1331,6 +1451,8 @@ export class MapScreen {
   async load(file: ShownFile): Promise<void> {
     this.keepView();
     this.seenPath = null;
+    this.allPan = null;
+    this.focusFloating = null;
     this.cancelReveal();
     this.sprintReturn = null;
     this.gestures.reset();
@@ -1488,7 +1610,9 @@ export class MapScreen {
     page: this.contentEl.ownerDocument,
     world: () => this.world,
     viewRect: () => this.svg.getBoundingClientRect(),
-    remembered: () => (this.seenPath === null ? null : this.seen.get(this.seenPath)),
+    remembered: () => (this.focusId !== null || this.seenPath === null ? null : this.allPan ?? this.seen.get(this.seenPath)),
+    shown: (root) => (this.focusId === null ? root : focusView(root, this.focusId) ?? root),
+    mainBranches: (root) => (this.focusId === null ? null : attached(root)),
     mobile: () => this.shell.platform.isPhone,
     objects: this.objects,
     pinned: () => this.widthDrag.pinned,
@@ -1533,7 +1657,10 @@ export class MapScreen {
 
   private render(): void {
     if (!this.host.doc) return;
+    this.checkFocus();
     this.drawing.draw();
+    // Back at all branches the view went where they were seen: that was used by this draw.
+    if (this.focusId === null) this.allPan = null;
   }
 
   /** The picture file [target] means, for copying a picture out (viewclipboard.ts); null when it is not there or not a picture. */
@@ -1722,7 +1849,7 @@ export class MapScreen {
   private keepView(): void {
     if (this.seenTimer) window.clearTimeout(this.seenTimer);
     this.seenTimer = 0;
-    if (this.seenPath !== null && this.host.doc && this.viewport.fitted && this.viewport.touched) this.seen.set(this.seenPath, this.viewport.pan);
+    if (this.seenPath !== null && this.focusId === null && this.host.doc && this.viewport.fitted && this.viewport.touched) this.seen.set(this.seenPath, this.viewport.pan);
   }
 
   /** A moving view is kept at most twice a second, and for good when the file or the screen closes. */
@@ -1733,6 +1860,9 @@ export class MapScreen {
 
   /** The command "Show / hide format toolbar". */
   toggleTopBar(): void { this.topBar?.toggle(); }
+
+  /** The command "Show / hide branch tabs". */
+  toggleBranchTabs(): void { this.branchTabs?.toggle(); }
 
   /** Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts). */
   recentre(): void {
@@ -1816,6 +1946,8 @@ export class MapScreen {
     if (ctrl && k.toLowerCase() === 'z') run = e.shiftKey ? () => this.host.redo() : () => this.host.undo();
     else if (ctrl && k.toLowerCase() === 'y') run = () => this.host.redo();
     else if (ctrl && k === '/') run = () => this.toggleFoldSelected();
+    // XMind's Show Branch Only: the selected Node's branch alone, and the same key again for all.
+    else if (ctrl && k === ';' && !e.shiftKey && !e.altKey) run = () => this.toggleFocusSelected();
     // Xmind: Ctrl+A selects every topic; Ctrl+= / - / 0 zoom about the view's centre.
     else if (ctrl && k.toLowerCase() === 'a') run = () => { this.host.selectedIds = this.boxes.map((b) => b.id); this.render(); };
     else if (ctrl && (k === '=' || k === '+')) run = () => this.zoomCentre(zoomInLevel(this.scale));
@@ -1849,8 +1981,8 @@ export class MapScreen {
     } else if (k.startsWith('Arrow')) {
       const dir = k.slice(5).toLowerCase() as Direction;
       run = e.shiftKey
-        ? () => { this.host.selectedIds = this.objects.owners(extend(root, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)); this.render(); this.revealSoon('navigate'); }
-        : () => { this.host.selectedIds = this.objects.owners([navigate(root, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)]); this.render(); this.revealSoon('navigate'); };
+        ? () => { this.host.selectedIds = this.objects.owners(extend(root, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)).filter((x) => this.drawn(x)); this.render(); this.revealSoon('navigate'); }
+        : () => { const to = navigate(root, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1); this.host.selectedIds = this.objects.owners([this.drawn(to) ? to : this.host.selected!]); this.render(); this.revealSoon('navigate'); };
     }
     if (!run) return;
     e.preventDefault();
