@@ -50,7 +50,7 @@ export class SpeedLog {
     if (s.ms.length > SAMPLES) s.ms.shift();
   }
 
-  /** Runs [f] and notes how long it took (also when it throws).. */
+  /** Runs [f] and notes how long it took (also when it throws). */
   time<T>(kind: string, f: () => T, note?: string): T {
     const start = this.now();
     try {

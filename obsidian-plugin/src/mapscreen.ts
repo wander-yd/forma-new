@@ -1506,7 +1506,7 @@ export class MapScreen {
     try {
       await this.loadFile(file);
     } finally {
-      speed.add('open total', performance.now() - started, file.name);
+      speed.add('open total', performance.now() - started);
     }
   }
 
