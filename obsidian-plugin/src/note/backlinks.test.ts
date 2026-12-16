@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import type { RawTopic } from '../xmind';
 import { NOTE_FLAG, setNoteText } from './model';
-import { backlinksFor, linksIn, refsIn } from './backlinks';
+import { RefScan, backlinksFor, linksIn, refsIn } from './backlinks';
 
 const note = (id: string, text: string): RawTopic => { const t: RawTopic = { id, title: '' }; setNoteText(t, text); t[NOTE_FLAG] = true; return t; };
 const NODE = 'A'.repeat(26);
@@ -36,6 +36,35 @@ const refs = refsIn(root);
 assert.deepEqual(refs.map((r) => [r.from, r.file, r.id]), [
   ['b', '', NODE], ['n1', '', NODE], ['n1', 'Other.forma', 'zzzzzz'], ['n2', '', 'k3x9ab'], ['n2', '', 'n1'], ['n2', '', 'n2'],
 ]);
+
+// Reading again: the same links, and only what changed is worked on. Notes with no link are never parsed or titled.
+{
+  const det: RawTopic[] = [];
+  const many: RawTopic = { id: 'r', title: 'Map', children: { attached: [{ id: 'a', title: 'Leaf' }], detached: det } };
+  for (let i = 0; i < 50; i++) det.push(note(`p${i}`, `Plain ${i}\n- a long note\n- with no link`));
+  det.push(note('l1', `Link note\nsee [[#^${NODE}|there]]`));
+  const scan = new RefScan();
+  const first = refsIn(many, scan);
+  assert.deepEqual(first, refsIn(many), 'a scan gives what a read with no memory gives');
+  assert.equal(scan.parsed, 1, 'only the note with a link is parsed');
+  assert.equal(scan.titled, 2, 'only the note with a link and the Node above it are titled (a Node with no link needs no words)');
+  const again = refsIn(many, scan);
+  assert.deepEqual(again, first);
+  assert.equal(scan.parsed, 1, 'a second read of the same text parses nothing');
+  assert.equal(scan.titled, 2, 'and works out no title');
+  setNoteText(det[50], `Link note\nsee [[#^${NODE}|there again]]`);
+  const changed = refsIn(many, scan);
+  assert.equal(scan.parsed, 2, 'a note whose text changed is parsed again');
+  assert.equal(changed[0].snippet.text, 'see there again', 'the new words, not the remembered ones');
+  setNoteText(det[50], 'Link note\nno link now');
+  assert.deepEqual(refsIn(many, scan), [], 'a link that is gone is not remembered');
+  // A title that changes above a link changes the trail.
+  const deep: RawTopic = { id: 'd', title: 'Top', children: { attached: [{ id: 'm', title: 'Mid', children: { attached: [{ id: 'x', title: `See [[#^${NODE}|it]]` }] } }] } };
+  const ds = new RefScan();
+  assert.equal(refsIn(deep, ds)[0].trail, 'Top › Mid');
+  deep.children!.attached![0].title = 'Middle';
+  assert.equal(refsIn(deep, ds)[0].trail, 'Top › Middle', 'a renamed Node above is not remembered by its old name');
+}
 
 // This space: who links to the Node, the note and the line (counted for its note, naming the line); not itself.
 {

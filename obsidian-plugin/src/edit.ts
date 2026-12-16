@@ -7,7 +7,7 @@
 import { Deflate, inflateSync, strFromU8, strToU8 } from 'fflate';
 import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
-import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
+import { RawSheet, RawTopic, TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 
 /** Random 32-hex id, the same shape Xmind uses. */
 export function newId(): string {
@@ -91,7 +91,10 @@ export function addSibling(root: RawTopic, id: string, before = false): string |
  * previous one, else the parent (same as Flutter).
  */
 export function deleteTopic(root: RawTopic, id: string): string | null {
-  const at = parentOf(root, id);
+  return deleteAt(root, parentOf(root, id));
+}
+
+function deleteAt(root: RawTopic, at: ParentInfo | null): string | null {
   if (!at) return null;
   pinBranchColours(root, at.parent, at.list);
   const list = siblingsOf(at);
@@ -103,8 +106,8 @@ export function deleteTopic(root: RawTopic, id: string): string | null {
 }
 
 /** Fold / unfold (/ and Ctrl+/). Topics without children cannot fold. */
-export function toggleFold(root: RawTopic, id: string): string | null {
-  const t = findTopic(root, id);
+export function toggleFold(root: RawTopic, id: string, found?: RawTopic): string | null {
+  const t = found ?? findTopic(root, id);
   if (!t || attached(t).length === 0) return null;
   if (t.branch === 'folded') delete t.branch;
   else t.branch = 'folded';
@@ -114,6 +117,20 @@ export function toggleFold(root: RawTopic, id: string): string | null {
 /** True if [id] is [t] or anywhere below it. */
 export function contains(t: RawTopic, id: string): boolean {
   return findTopic(t, id) !== null;
+}
+
+/**
+ * Where [id] hangs now, from [index] (made before the first change of a many-Node operation) instead of a search of the
+ * map. [gone] holds the ids taken out of the map by this operation: a Node under one of them is no longer in the map
+ * (as parentOf would say), though the index still has it. The position in the list is looked up in the list itself, as
+ * earlier changes have moved it.
+ */
+function placeIn(index: TopicIndex, id: string, gone?: ReadonlySet<string>): ParentInfo | null {
+  const where = index.parents.get(id), t = index.topics.get(id);
+  if (!where || !t) return null;
+  if (gone && gone.size > 0) for (let p: RawTopic | undefined = where.parent; p; p = index.parents.get(p.id)?.parent) if (gone.has(p.id)) return null;
+  const at = (where.parent.children?.[where.list] as RawTopic[] | undefined)?.indexOf(t) ?? -1;
+  return at < 0 ? null : { parent: where.parent, index: at, list: where.list };
 }
 
 /**
@@ -144,16 +161,20 @@ export function moveTopic(root: RawTopic, id: string, parentId: string, slot: nu
  */
 export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot: number, side?: 1 | -1): string | null {
   if (ids.length === 0) return null;
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+  // A Node holds the target when it is the target or above it: the target's chain of parents, found once.
+  const above = new Set<string>();
+  if (index) for (let p: string | undefined = parentId; p !== undefined; p = index.parents.get(p)?.parent.id) above.add(p);
   for (const id of ids) {
-    const t = findTopic(root, id);
-    if (!t || id === root.id || contains(t, parentId)) return null;
+    const t = index ? index.topics.get(id) : findTopic(root, id);
+    if (!t || id === root.id || (index ? above.has(id) : contains(t, parentId))) return null;
   }
   // Take them all out first, so [slot] counts only the other children; then
   // put them in one after another.
   const dest = findTopic(root, parentId);
   if (dest) pinBranchColours(root, dest);
   const moving = ids.map((id) => {
-    const at = parentOf(root, id)!;
+    const at = (index ? placeIn(index, id) : parentOf(root, id))!;
     pinBranchColours(root, at.parent, at.list);
     const t = siblingsOf(at).splice(at.index, 1)[0];
     delete t.position; // only floating topics have one
@@ -174,14 +195,22 @@ export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot
  */
 export function floatTopics(root: RawTopic, ids: string[], positions: { x: number; y: number }[]): string | null {
   if (ids.length === 0 || ids.includes(root.id)) return null;
-  ids.forEach((id, i) => floatTopic(root, id, positions[i]));
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+  ids.forEach((id, i) => floatTopic(root, id, positions[i], index));
   return ids[ids.length - 1];
 }
 
 /** Delete with several selected: each top-level one goes; then select as deleteTopic does for the last. */
 export function deleteTopics(root: RawTopic, ids: string[]): string | null {
   let next: string | null = null;
-  for (const id of ids) next = deleteTopic(root, id) ?? next;
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+  const gone = new Set<string>();
+  for (const id of ids) {
+    const at = index ? placeIn(index, id, gone) : parentOf(root, id);
+    const r = deleteAt(root, at);
+    if (at) gone.add(id);
+    next = r ?? next;
+  }
   return next && findTopic(root, next) ? next : next === null ? null : root.id;
 }
 
@@ -189,9 +218,9 @@ export function deleteTopics(root: RawTopic, ids: string[]): string | null {
  * Drag onto empty space: [id] becomes (or stays) a floating topic centred at
  * [pos] (sheet coordinates: the root's centre is 0,0). Returns [id].
  */
-export function floatTopic(root: RawTopic, id: string, pos: { x: number; y: number }): string | null {
-  const at = parentOf(root, id);
-  const t = findTopic(root, id);
+export function floatTopic(root: RawTopic, id: string, pos: { x: number; y: number }, index?: TopicIndex): string | null {
+  const at = index ? placeIn(index, id) : parentOf(root, id);
+  const t = index ? index.topics.get(id) : findTopic(root, id);
   if (!at || !t) return null;
   pinBranchColours(root, at.parent, at.list);
   pinBranchColours(root, root, 'detached');
@@ -202,6 +231,7 @@ export function floatTopic(root: RawTopic, id: string, pos: { x: number; y: numb
   // A floating topic keeps its place in the list; others go last.
   list.splice(at.list === 'detached' && at.parent === root ? at.index : list.length, 0, t);
   root.children.detached = list;
+  index?.parents.set(id, { parent: root, list: 'detached' }); // it hangs from the central Node now
   return id;
 }
 

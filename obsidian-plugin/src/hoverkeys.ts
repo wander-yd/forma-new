@@ -2,7 +2,7 @@
 // typed, a plain key sets the priority, status or tags of the Node, card or note box under the mouse. This file only
 // decides: which key means what, which Nodes it acts on and what they become. The screen reads the mouse and runs the result.
 
-import { type RawTopic, findTopic } from './xmind';
+import { type RawTopic, type TopicIndex, MANY_IDS, indexTopics, topicsOf } from './xmind';
 import { type Status, rolledStatus } from './board/model';
 import { type Priority, priorityOf } from './board/priority';
 import { takesPriority, takesStatus, takesTags } from './viewmenu';
@@ -64,8 +64,9 @@ export function targetIds(hovered: string | null, selected: readonly string[]): 
  * same priority key on Nodes that all have it takes it off; Done on Nodes that are all Done sets Backlog.
  */
 export function hoverChange(root: RawTopic, key: HoverKey, ids: readonly string[]): HoverChange | null {
-  const topics = (can: (r: RawTopic, t: RawTopic | null) => boolean): RawTopic[] =>
-    ids.map((id) => findTopic(root, id)).filter((t): t is RawTopic => !!t && can(root, t));
+  const index = ids.length > MANY_IDS ? indexTopics(root) : undefined; // one walk for all the checks below
+  const topics = (can: (r: RawTopic, t: RawTopic | null, index?: TopicIndex) => boolean): RawTopic[] =>
+    topicsOf(root, ids, index).filter((t) => can(root, t, index));
   if (key.do === 'priority') {
     const ts = topics(takesPriority);
     if (ts.length === 0) return null;

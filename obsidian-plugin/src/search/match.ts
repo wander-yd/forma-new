@@ -68,12 +68,13 @@ export function spansOf(text: string, terms: string[]): Span[] {
 }
 
 /** An entry's lower-case words, made once (typing a word again must not lower every note of the space again). */
-interface Lowered { title: string; text: string; trail: string; tags: string; keys: Set<string> }
+interface Lowered { title: string; /** The title cut into words (where a word starts). */ words: string[]; text: string; trail: string; tags: string; keys: Set<string> }
+const BREAKS = /[\s_\-/.,;:()[\]|›]+/;
 const lowered = new WeakMap<SearchEntry[], Lowered[]>();
 function loweredOf(entries: SearchEntry[]): Lowered[] {
   let l = lowered.get(entries);
   if (!l) {
-    l = entries.map((e) => ({ title: lower(e.title), text: lower(e.text), trail: lower(e.trail), tags: lower(e.tags.join('\n')), keys: new Set(e.tags.map((x) => x.toLowerCase())) }));
+    l = entries.map((e) => { const title = lower(e.title); return { title, words: title.split(BREAKS), text: lower(e.text), trail: lower(e.trail), tags: lower(e.tags.join('\n')), keys: new Set(e.tags.map((x) => x.toLowerCase())) }; });
     lowered.set(entries, l);
   }
   return l;
@@ -82,7 +83,7 @@ function loweredOf(entries: SearchEntry[]): Lowered[] {
 /** 0 when the title starts with [w], 1 at a word start, 2 inside the title, 3 in the text or a tag, 4 in the trail, null nowhere. */
 function rankOf(w: string, e: Lowered): number | null {
   if (e.title.startsWith(w)) return 0;
-  if (e.title.split(/[\s_\-/.,;:()[\]|›]+/).some((x) => x.startsWith(w))) return 1;
+  for (const x of e.words) if (x.startsWith(w)) return 1;
   if (e.title.includes(w)) return 2;
   if (e.text.includes(w) || e.tags.includes(w)) return 3;
   return e.trail.includes(w) ? 4 : null;

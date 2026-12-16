@@ -8,7 +8,7 @@ import { LocalBoards } from './mapview/localboards';
 import { speed } from './core/speedlog';
 import { SprintBoxes } from './mapview/sprintboxes';
 import type { CardEditorEffects } from './space/cardeditor';
-import { RawTopic, RawSheet, attached, detachedOf, findTopic } from './xmind';
+import { RawTopic, RawSheet, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
@@ -17,7 +17,7 @@ import { plainTitle, wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
-import { Backlink, backlinksFor, refsIn, type Others } from './note/backlinks';
+import { Backlink, RefScan, backlinksFor, refsIn, type Others } from './note/backlinks';
 import { backlinkList, backlinkPopover, isolate } from './ui/backlinklist';
 import { MAP_EXTENSIONS } from './forma';
 import { placeClear } from './placement';
@@ -80,12 +80,12 @@ import { LinkFiles } from './vault/linkfiles';
 import type { FormaIndex } from './note/linkindex';
 import { MapCapture, capture, uncapture } from './capture';
 import { openSearch } from './mapview/searchbox';
+import { EntriesCache } from './search/cache';
 import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
 import { tagsOf, vaultNames } from './tags';
 import { takesTags } from './viewmenu';
 import { hoverChange, hoverKeyOf, targetIds } from './hoverkeys';
-import { entriesIn } from './search/entries';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
 import { isMasterMap } from './sprint/master';
@@ -787,7 +787,9 @@ export class MapScreen {
     this.register(this.vaultPlatform.vault.watch((event, f) => {
       if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) === 'image') this.drawSoon(); }
       else if (event !== 'modify' && this.pictures.missing.size > 0) this.drawSoon();
-      if (event === 'index' || (f && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.refreshBacklinks();
+      // This file's own save changes nothing about the other files, so it does not read them again.
+      const own = f?.path !== undefined && f.path === this.shell.file()?.path;
+      if (event === 'index' || (f && !(own && event === 'modify') && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.refreshBacklinks();
     }));
     this.register(() => window.clearTimeout(this.othersTimer));
   }
@@ -1059,11 +1061,14 @@ export class MapScreen {
     }
   }
 
+  /** What the search box made of this space, kept until the document changes (Q7). */
+  private readonly searchEntries = new EntriesCache();
+
   /** Search (Ctrl+F, the Search command): a box to find a note or Node by its words; choosing one goes there like a link (docs/design/search.md). */
   searchSpace(): void {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
-    const entries = entriesIn(this.host.doc.sheets[0].rootTopic);
+    const entries = this.searchEntries.get(this.host.revision, this.host.doc.sheets[0].rootTopic);
     openSearch(this.contentEl.ownerDocument, entries, () => this.linkFiles.searchEntries(), () => this.linkFiles.vaultTags(), (to) => {
       // A note of another Forma file opens that file at the note, as a link to it does.
       if (to.file !== undefined) this.links.open(wikiHref(`${to.file}#^${to.id}`));
@@ -1212,6 +1217,8 @@ export class MapScreen {
   /** What is known of the other files and Obsidian notes that link to places of this file, as last read (obsidian/links.ts). */
   private others: Others | null = null;
   private othersTimer = 0;
+  /** What the last read of this space's links worked out, reused while a Node's text stays (a redraw reads again). */
+  private readonly refScan = new RefScan();
   /** Closes the open "Linked from" list (it takes its own listeners off), null when none is open. */
   private listShut: (() => void) | null = null;
 
@@ -1220,7 +1227,7 @@ export class MapScreen {
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!root) return new Map();
     const o = this.others;
-    return backlinksFor(root, this.shell.file()?.path ?? '', refsIn(root), {
+    return backlinksFor(root, this.shell.file()?.path ?? '', refsIn(root, this.refScan), {
       forma: o?.forma ?? [], notes: o?.notes ?? [], resolve: (name, from) => this.linkFiles.resolvePath(name, from),
     });
   }
@@ -1497,15 +1504,17 @@ export class MapScreen {
   private toggleFoldSelected(): void {
     const ids = this.host.selectedIds;
     // A box drawn as an object, or a Node drawn inside one (a board's card: shown by its board), does not fold.
-    if (ids.length === 0 || this.boxes.some(b => b.panel && ids.includes(b.id)) || ids.some(id => this.objects.owners([id])[0] !== id)) return;
+    const chosen = new Set(ids);
+    if (ids.length === 0 || this.boxes.some(b => b.panel && chosen.has(b.id)) || ids.some(id => this.objects.owners([id])[0] !== id)) return;
     const id = this.host.selected!;
     // Several selected: all fold if the active one would fold, else all unfold.
     this.host.change(() => {
       const root = this.host.doc!.sheets[0].rootTopic;
       const folding = findTopic(root, id)?.branch !== 'folded';
+      const index = ids.length > MANY_IDS ? indexTopics(root) : undefined; // one walk, not one per selected Node
       for (const x of ids) {
-        const t = findTopic(root, x);
-        if (t && (t.branch === 'folded') !== folding) toggleFold(root, x);
+        const t = index ? index.topics.get(x) : findTopic(root, x);
+        if (t && (t.branch === 'folded') !== folding) toggleFold(root, x, t);
       }
       return id;
     });

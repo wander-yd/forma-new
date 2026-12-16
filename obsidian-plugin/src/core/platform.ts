@@ -84,7 +84,7 @@ export interface Vault {
   /** A free path for a new attachment called `name` made from the file `from`: where the app keeps new attachments. */
   attachmentPath(name: string, from: string): Promise<string>;
   /** Tells `on` when the vault changes (`file` as it was named then, for create, delete and rename). Returns the way to stop. */
-  watch(on: (event: VaultEvent, file?: { name: string }) => void): () => void;
+  watch(on: (event: VaultEvent, file?: { name: string; path?: string }) => void): () => void;
 }
 
 /** Saved settings (one JSON object, small). */

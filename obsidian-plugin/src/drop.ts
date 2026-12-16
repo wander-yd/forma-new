@@ -15,6 +15,7 @@
 
 import { Box, H_GAP } from './layout';
 import { RawTopic } from './xmind';
+import { minOf, maxOf } from './core/extent';
 
 /** Xmind's indicator block: 50×18, radius 4, rgb(46,189,255). */
 export const MARKER_W = 50;
@@ -80,7 +81,7 @@ export function dropTarget(root: RawTopic, boxes: Box[], dragged: string | strin
   const branchEdge = (k: Box, edge: 'top' | 'bottom'): number => {
     const sub = subtreeIds(boxes, k.id);
     const ys = boxes.filter((b) => sub.has(b.id)).map((b) => (edge === 'top' ? b.y : b.y + b.h));
-    return edge === 'top' ? Math.min(...ys) : Math.max(...ys);
+    return edge === 'top' ? minOf(ys) : maxOf(ys);
   };
 
   // [kidsTopDown]: the children on this side, top to bottom; [slotAt]: the
@@ -114,7 +115,7 @@ export function dropTarget(root: RawTopic, boxes: Box[], dragged: string | strin
 
     // With children: slots between the children's centre lines, from the
     // parent's outer edge to the children's outer edges.
-    const kidsRight = Math.max(...kids.map((k) => k.x + k.w));
+    const kidsRight = maxOf(kids.map((k) => k.x + k.w));
     if (px < right || px > kidsRight) return;
     const top = branchEdge(kids[0], 'top') - REACH;
     const bottom = branchEdge(kids[kids.length - 1], 'bottom') + REACH;
