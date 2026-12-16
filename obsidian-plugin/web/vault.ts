@@ -6,6 +6,7 @@
 // Pictures, video and sound are loaded into the page as blob addresses: a file counts as there once its address is ready.
 
 import { fileKind } from '../src/attach/embed';
+import { MAP_EXTENSIONS } from '../src/forma';
 import { uniqueName } from '../src/attach/names';
 import type { Links, Vault, VaultEvent, VaultFile } from '../src/core/platform';
 import type { BrowserFiles } from './files';
@@ -100,14 +101,19 @@ export class WebVault implements Vault {
 
   // ------------------------------------------------------------ what the shell tells it
 
-  /** Looks at everything directly in [folder] again: new files are added, changed ones noticed, missing ones dropped. */
+  /**
+   * Looks at what is directly in [folder] again: new maps and notes are added, changed ones noticed, missing ones dropped. A
+   * picture or another file is looked at only when it is known already or the screen asks for it (get): a folder of hundreds
+   * of pictures would otherwise be hundreds of steps through a phone's file system, and as many pictures read, at every open.
+   */
   async refresh(folder: string): Promise<void> {
-    const entries = await this.files.entries(folder);
+    const wanted = (name: string): boolean => MAP_EXTENSIONS.includes(extOf(name)) || extOf(name) === 'md' || this.index.has(join(folder, name));
+    const entries = await this.files.entries(folder, wanted);
     const seen = new Set<string>();
     for (const e of entries) {
       if (e.kind !== 'file') continue;
       seen.add(e.path);
-      if (!e.unreadable) await this.see(e.path, e.mtime, e.size);
+      if (e.looked && !e.unreadable) await this.see(e.path, e.mtime, e.size);
     }
     for (const path of [...this.index.keys()]) {
       // A file that could not be read for a moment (replaced by a sync as we looked) is not a file that went: ask again.
@@ -158,10 +164,10 @@ export class WebVault implements Vault {
     let seen = 0;
     while (queue.length > 0 && seen < limit) {
       const folder = queue.shift()!;
-      for (const e of await this.files.entries(folder)) {
+      for (const e of await this.files.names(folder)) {
         seen++;
         if (e.kind === 'directory') queue.push(e.path);
-        else if (match(e.name)) { await this.see(e.path, e.mtime, e.size); return e.path; }
+        else if (match(e.name)) { await this.see(e.path); return e.path; }
       }
     }
     return null;

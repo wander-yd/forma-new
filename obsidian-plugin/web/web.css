@@ -6,7 +6,7 @@ body {
   font: 14px/1.4 var(--forma-font-interface);
 }
 .svg-icon { width: 16px; height: 16px; display: block; }
-.fw-app { display: flex; flex-direction: column; height: 100%; }
+.fw-app { display: flex; flex-direction: column; height: var(--fw-vh, 100%); }
 .fw-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--forma-background-modifier-border); background: var(--forma-background-secondary); flex: none; }
 .fw-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fw-version { color: var(--forma-text-faint); font-size: 12px; white-space: nowrap; }
@@ -48,3 +48,9 @@ body {
 /* Obsidian styles every button; outside it they would be the browser's grey boxes. Low weight (:where), so any class rule of the map wins. */
 :where(.fw-screen, .forma-dialog, .fw-menu) button { font: inherit; color: inherit; border: 1px solid var(--forma-background-modifier-border); border-radius: 6px; background: var(--forma-background-primary); }
 :where(.fw-screen, .forma-dialog) input[type='text'], :where(.fw-screen, .forma-dialog) input:not([type]) { font: inherit; color: inherit; background: var(--forma-background-primary); border: 1px solid var(--forma-background-modifier-border); border-radius: 6px; padding: 4px 8px; }
+
+/* the timing panel (web/shell.ts showTimings) */
+.fw-timing { position: fixed; z-index: 1150; left: 8px; right: 8px; top: 8px; max-height: calc(100% - 16px); overflow: auto; padding: 12px; border: 1px solid var(--forma-background-modifier-border); border-radius: 8px; background: var(--forma-background-primary); box-shadow: var(--forma-shadow-s), 0 6px 24px rgba(0, 0, 0, 0.25); }
+.fw-timing pre { margin: 0 0 12px; font: 12px/1.45 monospace; white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; }
+.fw-timing-row { display: flex; gap: 8px; }
+@media (min-width: 700px) { .fw-timing { left: auto; width: 520px; } }
