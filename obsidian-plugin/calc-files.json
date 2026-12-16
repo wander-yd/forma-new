@@ -68,6 +68,7 @@
     "src/search/chips.ts",
     "src/search/match.ts",
     "src/space/centre.ts",
+    "src/space/cull.ts",
     "src/space/font.ts",
     "src/space/linkjump.ts",
     "src/space/objects/notegeometry.ts",
