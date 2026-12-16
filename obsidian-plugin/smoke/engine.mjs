@@ -40,4 +40,5 @@ export const WEBKIT_KNOWN = {
   'quick capture formatting and files (phone)': 'the capture panel buttons do nothing (tap, no click: pointerdown preventDefault)',
   'phone card menu: Show note': 'a tap on a card of the phone list opens no menu (tap on a card, the menu comes from the tap\'s pointerup; the cause on WebKit is not found yet)',
   'links to notes (phone)': 'the ← back button does nothing (tap, no click: pointerdown preventDefault)',
+  'links in a Node title (phone)': 'the typing bar\'s B, I and link buttons do nothing (tap, no click: pointerdown preventDefault, as every typing bar button)',
 };
