@@ -78,6 +78,18 @@ export async function focusChecks({ part, open, ok, same }) {
     await page.keyboard.press('Control+;'); await settle();
     same((await drawn()).length, 6, 'and again, all');
 
+    // A branch folded in the file is shown open when it is chosen (the file keeps its fold).
+    await m(() => map.select(['A'])); await m(() => map.focus());
+    await page.keyboard.press('/'); await settle();
+    same(await m(() => map.tree()), 'Central(A+(A1,A2),B) [note:Shopping/- eggs/- milk]', 'A is folded in the file');
+    await click('A');
+    same((await drawn()).sort(), ['A', 'A1', 'A2', 'Central'], 'tab A on a folded branch: its Nodes show');
+    same(await m(() => map.tree()), 'Central(A+(A1,A2),B) [note:Shopping/- eggs/- milk]', 'and the fold in the file is as it was');
+    await click('All');
+    await m(() => map.select(['A'])); await m(() => map.focus());
+    await page.keyboard.press('/'); await settle();
+    same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'A is open again');
+
     // A jump to a Node the look hides ends the look (it cannot be shown otherwise).
     await click('A');
     ok(await m(() => map.showTopic('B')), 'a jump to B');

@@ -22,14 +22,19 @@ export function canFocus(root: RawTopic, id: string): boolean {
 /**
  * The tree to lay out when only Node [id] is looked at: the central Node, the Nodes above [id] (each with only the one
  * way down), and everything under [id]. Floating notes, boards and pictures are left out. A copy: the Nodes under [id]
- * are the file's own objects, and nothing in the file changes. Null when [id] cannot be looked at.
+ * are the file's own objects, and nothing in the file changes. Folds on the chosen Node and above it are ignored (drawn open). Null when [id] cannot be looked at.
  */
 export function focusView(root: RawTopic, id: string): RawTopic | null {
   const chain = chainTo(root, id);
   if (!chain || chain.length < 2) return null;
-  let cur = chain[chain.length - 1];
+  // The Node chosen and the ones above it are drawn open whatever the file says, or the branch would show as one bare Node.
+  const open = (t: RawTopic): RawTopic => {
+    const { branch: _folded, ...rest } = t;
+    return rest as RawTopic;
+  };
+  let cur = open(chain[chain.length - 1]);
   for (let i = chain.length - 2; i >= 0; i--) {
-    const up = chain[i];
+    const up = open(chain[i]);
     cur = { ...up, children: { ...up.children, attached: [cur], ...(i === 0 ? { detached: [] } : {}) } };
   }
   return cur;

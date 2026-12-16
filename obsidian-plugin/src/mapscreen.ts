@@ -941,7 +941,8 @@ export class MapScreen {
   /** Fold the branch under [id] to [level], or unfold all of it (null). One undo step; the file keeps the folds, as for any fold. */
   private foldBranch(id: string, level: 1 | 2 | 3 | null): void {
     // What the screen draws as a board is one piece, with no levels in it.
-    const skip = (t: RawTopic): boolean => this.boxes.some((b) => b.id === t.id && b.panel);
+    const panels = this.objects.panels();
+    const skip = (t: RawTopic): boolean => panels?.measure(t) !== undefined;
     this.host.finishEditing?.(true);
     this.host.change(() => {
       const root = this.host.doc!.sheets[0].rootTopic;
@@ -1981,7 +1982,7 @@ export class MapScreen {
     } else if (k.startsWith('Arrow')) {
       const dir = k.slice(5).toLowerCase() as Direction;
       run = e.shiftKey
-        ? () => { this.host.selectedIds = this.objects.owners(extend(root, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)).filter((x) => this.drawn(x)); this.render(); this.revealSoon('navigate'); }
+        ? () => { const to = this.objects.owners(extend(root, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)).filter((x) => this.drawn(x)); if (to.length > 0) this.host.selectedIds = to; this.render(); this.revealSoon('navigate'); }
         : () => { const to = navigate(root, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1); this.host.selectedIds = this.objects.owners([this.drawn(to) ? to : this.host.selected!]); this.render(); this.revealSoon('navigate'); };
     }
     if (!run) return;

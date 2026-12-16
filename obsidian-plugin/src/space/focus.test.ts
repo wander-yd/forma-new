@@ -50,6 +50,16 @@ const folded = build();
 folded.children!.attached![0].children!.attached![0].branch = 'folded';
 assert.deepEqual(ids(focusView(folded, 'work')!).sort(), ['a', 'b', 'c', 'c1', 'root', 'work']);
 
+// A Node chosen to be looked at is shown open, and so are the Nodes above it, even when the file has them folded (else the
+// branch would show as one bare Node). The file is not touched.
+const closed = build();
+closed.children!.attached![0].branch = 'folded';
+closed.children!.attached![0].children!.attached![0].branch = 'folded';
+const closedBefore = JSON.stringify(closed);
+assert.deepEqual(ids(focusView(closed, 'work')!).sort(), ['a', 'b', 'c', 'c1', 'root', 'work'], 'work is folded in the file: shown open; a (folded, under it) stays folded');
+assert.deepEqual(ids(focusView(closed, 'a')!).sort(), ['a', 'a1', 'a1x', 'a2', 'root', 'work'], 'a is chosen: it and the work above it are open');
+assert.equal(JSON.stringify(closed), closedBefore, 'the folds in the file are as they were');
+
 // Fold to a level, counted from the Node: its children are level 1. Those at the level fold, the ones above open, deeper ones are left as they are.
 const f = build();
 assert.equal(foldToLevel(f, 'work', 1), true);
