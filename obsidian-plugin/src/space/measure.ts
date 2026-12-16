@@ -28,7 +28,7 @@ export interface MeasureSurface {
   ctx: CanvasRenderingContext2D;
   notes: MeasuredNotes;
   /** The Node or note being typed in, with its text so far (space/editing.ts). */
-  preview: () => Readonly<{ id: string; text: string; table?: boolean }> | null;
+  preview: () => Readonly<{ id: string; text: string; table?: boolean; title?: boolean }> | null;
   /** The open note editor, null when none is open on the map. */
   editor: () => Editing['editor'];
   /** The map's zoom: the typed note is measured as the zoomed editor shows it. */
@@ -92,8 +92,33 @@ export class Measuring {
     const lines = wrapped?.lines ?? wrapLines(text, maxText, widthOf);
     const widths = wrapped?.widths ?? lines.map(widthOf);
     const natural = Math.ceil(Math.max(...widths, widthOf(' '))) + 2 * f.padX;
-    return { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines };
+    const sized = { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines };
+    // A title typed in the note editor (desktop, A2) shows its words formatted: the box is what the editor shows.
+    return own?.title && own.id === id ? this.typedTitle(sized, depth, customWidth, widthOf(' ')) : sized;
   };
+
+  /**
+   * The Node title being typed in the note editor, measured from the editor (its words are formatted there, so the
+   * text with its symbols would be too wide): the same wrap width as a drawn title, the Node's own padding.
+   */
+  private typedTitle(sized: { w: number; h: number; lines: string[] }, depth: number, customWidth: number | undefined, space: number): { w: number; h: number; lines: string[] } {
+    const editor = this.s.editor();
+    if (!editor) return sized;
+    const f = font(depth);
+    const wrap = editor.dom;
+    const previous = { width: wrap.style.width, maxWidth: wrap.style.maxWidth };
+    try {
+      if (customWidth !== undefined) wrap.style.width = `${Math.max(1, customWidth - 2 * f.padX)}px`;
+      else Object.assign(wrap.style, { width: 'max-content', maxWidth: `${DEFAULT_WRAP}px` });
+      const r = editor.view.dom.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return sized; // the pane is hidden: nothing to measure
+      const zoom = wrap.style.transform ? this.s.scale() : 1;
+      const w = customWidth ?? Math.ceil(Math.max(r.width / zoom, space)) + 2 * f.padX;
+      return { ...sized, w, h: Math.ceil(r.height / zoom) + 2 * f.padY };
+    } finally {
+      Object.assign(wrap.style, previous);
+    }
+  }
 
   /**
    * A title with formatting to draw (bold, italic, a link, a to-do's box; note/titletext.ts): the lines are the words

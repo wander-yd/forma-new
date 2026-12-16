@@ -11,7 +11,7 @@
 
 import { Fragment, MarkType, Node, NodeType, ResolvedPos } from 'prosemirror-model';
 import { Command, EditorState, Plugin, Selection, TextSelection, Transaction } from 'prosemirror-state';
-import { chainCommands, deleteSelection, joinBackward, newlineInCode, selectNodeBackward, toggleMark } from 'prosemirror-commands';
+import { chainCommands, deleteSelection, joinBackward, newlineInCode, selectNodeBackward, splitBlock, toggleMark } from 'prosemirror-commands';
 import { InputRule, inputRules, undoInputRule } from 'prosemirror-inputrules';
 import { closeHistory, redo, undo } from 'prosemirror-history';
 import { addRowAfter, goToNextCell, isInTable } from 'prosemirror-tables';
@@ -510,7 +510,8 @@ export const markRules: InputRule[] = [
   markRule(/(^|[^`\\])`([^`]+)(`)$/, marks.code),
 ];
 
-export const typingRules = (): ReturnType<typeof inputRules> => inputRules({ rules: [...lineRules, ...markRules] });
+/** What typing turns into formatting. [lines] false (a Node's title): only the words' marks, no lists or headings. */
+export const typingRules = (lines = true): ReturnType<typeof inputRules> => inputRules({ rules: [...(lines ? lineRules : []), ...markRules] });
 
 // ------------------------------------------------------------------ keys
 
@@ -565,6 +566,20 @@ export const keys: Record<string, Command> = {
   'Mod-y': redo,
   'Mod-Shift-z': redo,
 };
+
+/**
+ * A Node's title (design node-title-editing.md, A2): Enter is [enter] (it ends the title, as in XMind), Shift+Enter and
+ * Ctrl+Enter start a new line, and the keys that make lists, to-dos, headings or indents do nothing (a title has none).
+ */
+export function titleKeys(enter: Command): Record<string, Command> {
+  const newLine: Command = (state, dispatch) => splitBlock(state, dispatch);
+  const nothing: Command = () => true;
+  return {
+    ...keys, Enter: enter, 'Shift-Enter': newLine, 'Mod-Enter': newLine, 'Ctrl-Enter': newLine,
+    Tab: nothing, 'Shift-Tab': nothing, 'Mod-1': nothing, 'Mod-/': nothing, 'Mod-.': nothing,
+    'Mod-Alt-1': nothing, 'Mod-Alt-2': nothing, 'Mod-Alt-3': nothing,
+  };
+}
 
 /** Runs [cmd] on [state] and returns the state after it (tests). */
 export function run(state: EditorState, cmd: Command): EditorState {

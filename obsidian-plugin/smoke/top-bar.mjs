@@ -151,12 +151,19 @@ export async function topBarChecks({ part, open, ok, same }) {
     await settle();
     const p = await m(() => map.point('Pin'));
     await page.mouse.dblclick(p.x, p.y); await settle();
-    same(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA', 'a Node title is a plain text box');
-    same(await isOff(page, 'bold'), true, 'the format buttons are grey while a title is typed');
-    // A press on a grey button does not take the focus from the title.
-    const b = await box(page, 'bold');
+    const inTitle = () => page.evaluate(() => !!document.activeElement?.closest('.fn-title-editor'));
+    same(await inTitle(), true, 'a Node title is typed in the note editor (A2)');
+    same(await isOff(page, 'bold'), false, 'bold works while a title is typed');
+    same(await isOff(page, 'bullet'), true, 'bullets are grey while a title is typed (a title has no lists)');
+    // A press on a grey button does not take the focus from the title, and changes nothing.
+    const b = await box(page, 'bullet');
     await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await settle();
-    same(await page.evaluate(() => document.activeElement?.tagName), 'TEXTAREA', 'a press on the bar keeps the title being typed');
+    same(await inTitle(), true, 'a press on a grey button keeps the title being typed');
+    same(await m(() => map.editing()), 'Pin', '…and does not change it');
+    // Bold from the bar: the words picked in the title become bold.
+    await click(page, 'bold'); await settle();
+    same(await m(() => map.editing()), '**Pin**', 'bold from the bar makes the title bold');
+    same(await inTitle(), true, '…and the title stays open');
     await page.keyboard.press('Escape'); await settle();
     await page.close();
   });

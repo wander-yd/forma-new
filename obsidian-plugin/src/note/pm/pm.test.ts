@@ -10,8 +10,8 @@ import { NOTE_SAMPLES, RICH_SAMPLES } from '../../note.samples';
 import { keyOf, numberItems, readMarkdown, writeMarkdown } from '../markdown';
 import { todoMarked } from '../html';
 import { toggleTodo } from './format';
-import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf } from './convert';
-import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
+import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleTextOf } from './convert';
+import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, titleKeys, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
 import { MIN_PICTURE, caretAfter, resizedPicture } from './pictures';
 import { insertTable, tableActions } from './table-tools';
 import { nodes, schema } from './schema';
@@ -595,4 +595,43 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   const words = sliceFromText('see ![[a.png|10x10]] here', false);
   assert.equal(words.content.firstChild!.type, schema.nodes.paragraph, 'an embed inside a sentence stays words');
   assert.equal(sliceFromText('![[a.png|10x10]]', true).content.firstChild!.type, schema.nodes.paragraph, 'in a table cell it is words (a cell holds one line)');
+}
+
+// ------------------------------------------------------------------ a Node's title in the editor (convert.ts title*, commands.ts titleKeys)
+{
+  // Every line is words: list, heading and quote signs stay as typed; marks, links and line breaks come back the same.
+  const titles = ['Plan', '1. step', '- item', '# not a heading', '> quote', '**bold** and *it*', '[site](https://example.com)', '[[Other note|alias]]',
+    'a\nb', 'a\n\nb', '==mark== ~~gone~~', '![[p.png|10x10]]\nunder it', '| A | B |', '@later !1', '2026. year'];
+  for (const t of titles) {
+    const { doc } = titleDocFromText(t);
+    doc.forEach((n) => assert.ok(n.type === schema.nodes.paragraph || n.type === schema.nodes.embed, `only lines and pictures in a title: ${JSON.stringify(t)}`));
+    assert.equal(titleTextOf(doc), t, `a title comes back as typed: ${JSON.stringify(t)}`);
+  }
+  // Pasted lines become lines of words too.
+  const pasted = titleSliceFromText('- one\n1. two\n');
+  const lines: string[] = [];
+  pasted.content.forEach((n) => lines.push(n.textContent));
+  assert.deepEqual(lines, ['- one', '1. two'], 'a pasted list stays words in a title');
+  // Typing "1. " or "- " starts no list in a title; ** still makes bold.
+  const typedDoc = (text: string, lines: boolean) => {
+    const doc = titleDocFromText('').doc;
+    const state = EditorState.create({ doc, selection: TextSelection.atEnd(doc), plugins: [typingRules(lines)] });
+    return type({ state, md: { blocks: [], source: '' } }, text).state.doc;
+  };
+  const typed = (text: string, lines: boolean): string => titleTextOf(typedDoc(text, lines));
+  assert.equal(typed('1. step', false), '1. step', '"1. " stays words in a title');
+  assert.equal(typed('- item', false), '- item', '"- " stays words in a title');
+  assert.equal(typed('**b**', false), '**b**', 'marks are still typed in a title');
+  assert.equal(typedDoc('- item', false).firstChild!.type, schema.nodes.paragraph, 'no list line in a title');
+  assert.notEqual(typedDoc('- item', true).firstChild!.type, schema.nodes.paragraph, '(in a note "- " does start a list)');
+  // Enter ends the title; Shift+Enter and Ctrl+Enter start a new line; no indent keys.
+  let ended = 0;
+  const k = titleKeys(() => { ended++; return true; });
+  const start = EditorState.create({ doc: titleDocFromText('ab').doc });
+  const at1 = start.apply(start.tr.setSelection(TextSelection.create(start.doc, 2)));
+  assert.equal(k.Enter(at1), true); assert.equal(ended, 1, 'Enter ends the title');
+  let split = at1;
+  assert.equal(k['Shift-Enter'](at1, (tr) => { split = at1.apply(tr); }), true);
+  assert.equal(titleTextOf(split.doc), 'a\nb', 'Shift+Enter starts a new line');
+  assert.equal(k.Tab(at1, () => assert.fail('Tab must not change a title')), true, 'Tab does nothing in a title (it does not leave the editor either)');
 }

@@ -6,7 +6,7 @@
 // paste and copy as Markdown.
 
 import { Node, Slice } from 'prosemirror-model';
-import { EditorState, NodeSelection, Plugin, TextSelection } from 'prosemirror-state';
+import { AllSelection, Command, EditorState, NodeSelection, Plugin, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, NodeView } from 'prosemirror-view';
 import { keydownHandler } from 'prosemirror-keymap';
 import { history } from 'prosemirror-history';
@@ -19,8 +19,8 @@ import { touchTools } from './pm/touch';
 import { isResize } from './pm/sizes';
 import { MdDoc, numberItems } from './markdown';
 import { DEPTH_PX, Pictures, shownMarker, todoMarked } from './html';
-import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf } from './pm/convert';
-import { isAddress, keys, linkTarget, setLink, typingRules, wikiPlain } from './pm/commands';
+import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleTextOf } from './pm/convert';
+import { isAddress, keys, linkTarget, setLink, titleKeys, typingRules, wikiPlain } from './pm/commands';
 import { copySerializer } from './pm/copy';
 import { caretAfter } from './pm/pictures';
 import { lineIds } from './pm/lineid';
@@ -80,6 +80,11 @@ export interface NoteEditorHost {
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
    */
   tokens?: NoteTokenSurface;
+  /**
+   * A Node's title, not a note (design node-title-editing.md, A2): lines of words (typing makes no list or heading), and
+   * Enter calls this (the title ends, as in XMind); Shift+Enter and Ctrl+Enter start a new line.
+   */
+  titleEnter?(): void;
 }
 
 /** Each list item's marker as shown ("1.", "b)", "•"), a node decoration the item view reads. */
@@ -201,23 +206,29 @@ export class NoteEditor {
   /** A cut is in progress: the text it puts on the clipboard keeps the lines' ids. */
   private cutting = false;
   private readonly onKey: (view: EditorView, e: KeyboardEvent) => boolean;
+  /** A Node's title (the host gave titleEnter): lines of words, no lists or headings. */
+  readonly titleMode: boolean;
+  /** The editor's own keys (a title's differ: see titleKeys). */
+  private readonly keymap: Record<string, Command>;
   /** The words "@tag" and "!1" typed in the note, when the host takes them. */
   readonly tokens: NoteTokens | null;
 
   /** [pics]: the pictures the canvas shows, so a picture in the note looks the same while it is edited. */
   constructor(private doc: Document, text: string, private host: NoteEditorHost, pics?: Pictures) {
-    const { doc: pmDoc, md } = docFromText(text);
+    this.titleMode = !!host.titleEnter;
+    const { doc: pmDoc, md } = this.titleMode ? titleDocFromText(text) : docFromText(text);
     this.md = md;
     this.initial = pmDoc;
     // The editor's keys first, then ProseMirror's usual ones (Delete, Ctrl+A ...), so the browser never edits the
     // document on its own (it would break a list item's marker).
-    this.onKey = keydownHandler({ ...baseKeymap, ...keys });
+    this.keymap = host.titleEnter ? titleKeys(() => { host.titleEnter?.(); return true; }) : keys;
+    this.onKey = keydownHandler({ ...baseKeymap, ...this.keymap });
     this.dom = doc.createElement('div');
     this.dom.className = 'fn-editor-wrap';
     const state = EditorState.create({
       doc: pmDoc,
       // gapCursor: a place for the caret after a table, code block or attachment at the end (to type below it).
-      plugins: [history(), typingRules(), lineIds(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : [])],
+      plugins: [history(), typingRules(!this.titleMode), lineIds(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : [])],
     });
     this.view = new EditorView(this.dom, {
       state,
@@ -274,7 +285,7 @@ export class NoteEditor {
     });
     this.tokens = host.tokens ? new NoteTokens(this.view, host.tokens) : null;
     this.tableBar = new TableBar(this.view);
-    this.selectionBar = new SelectionBar(this.view, !host.touch, () => this.tableBar.dom);
+    this.selectionBar = new SelectionBar(this.view, !host.touch, () => this.tableBar.dom, !this.titleMode);
     this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
     // A cut keeps the ids of its lines (the text pasted back has them, so links to the lines follow); a copy does not.
     this.view.dom.addEventListener('cut', () => { this.cutting = true; queueMicrotask(() => { this.cutting = false; }); }, true);
@@ -318,7 +329,8 @@ export class NoteEditor {
     const others = this.host.otherLineIds?.();
     if (others) md = stripLineIdsIn(md, others);
     // (a paste: words in it that look like "@tag" open no list)
-    view.dispatch(state.tr.replaceSelection(sliceFromText(md, inCell)).setMeta('uiEvent', 'paste').scrollIntoView());
+    const slice = this.titleMode && !inCell ? titleSliceFromText(md) : sliceFromText(md, inCell);
+    view.dispatch(state.tr.replaceSelection(slice).setMeta('uiEvent', 'paste').scrollIntoView());
     return true;
   }
 
@@ -405,7 +417,14 @@ export class NoteEditor {
 
   /** The note's text now: the text it opened with, unless something was edited. */
   get text(): string {
-    return this.view.state.doc.eq(this.initial) ? this.md.source ?? '' : textOf(this.view.state.doc, this.md);
+    if (this.view.state.doc.eq(this.initial)) return this.md.source ?? '';
+    return this.titleMode ? titleTextOf(this.view.state.doc) : textOf(this.view.state.doc, this.md);
+  }
+
+  /** Selects all the text (a Node's title opens so, as the text box did: typing replaces it). */
+  selectAll(): void {
+    const { state } = this.view;
+    this.view.dispatch(state.tr.setSelection(new AllSelection(state.doc)));
   }
 
   /** Focus, with the caret at a point on screen (where the note was clicked), else at the end. */
@@ -504,7 +523,7 @@ export class NoteEditor {
 
   /** Runs a named key ("Tab", "Shift-Tab", "Enter") as if pressed (the view's scope and buttons). */
   command(name: string): void {
-    const cmd = keys[name];
+    const cmd = this.keymap[name];
     if (cmd) cmd(this.view.state, this.view.dispatch, this.view);
   }
 

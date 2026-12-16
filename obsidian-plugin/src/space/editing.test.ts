@@ -132,7 +132,10 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     container: container as unknown as HTMLElement,
     page: page as unknown as Document,
     svg: () => { throw new Error('no drawing in this test'); },
-    mobile: () => !!opts.mobile,
+    // The text box is what a phone types a title in (and a desktop a picture Node's): a desktop types other titles in the
+    // note editor (A2), which needs a real page (smoke/title-editor.mjs). So these tests run as a phone by default; with
+    // no on-screen keyboard (keyboard: false) its text box keeps the desktop's keys.
+    mobile: () => opts.mobile ?? true,
     typeInPage: (id) => { log.push(`page ${id}`); },
     boxes: () => boxes,
     layout,

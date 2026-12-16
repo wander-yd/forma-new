@@ -87,7 +87,7 @@ await part('web desktop', async () => {
   await editorOpen(page);
   await page.keyboard.type('Child');
   await page.keyboard.press('Enter');
-  await until(page, async () => { const b = await web.get('Home.forma'); return b && web.tree(b).includes('Child'); }, null, 'desktop: a Node typed on the map reaches the file');
+  await until(page, async () => { const b = await web.get('Home.forma'); return b && web.tree(b).includes('(Child)'); }, null, 'desktop: a Node typed on the map reaches the file'); // not the new Node's first title (Child Node), saved before it is typed
   same(await treeOf(page, 'Home.forma'), 'Central(A(Child),B)', 'desktop: the saved file has the new Node under A');
 
   // ---- the right-click menu (our own) ----

@@ -59,6 +59,43 @@ export function docFromText(text: string): { doc: Node; md: MdDoc } {
   return { doc: nodes.doc.create(null, blockNodes(md.blocks)), md };
 }
 
+/**
+ * A Node's title in the editor (design node-title-editing.md, A2): one line of words per line. A line that starts
+ * like a list, a heading or a quote stays words, as the map draws it; a line that is only a picture is the picture.
+ * The text it was read from is kept, so an unedited title is written back as it was.
+ */
+export function titleDocFromText(text: string): { doc: Node; md: MdDoc } {
+  const content = text.split('\n').map((line) => {
+    if (parseEmbedLine(line) !== null) {
+      const [picture] = blockNodes(readMarkdown(line).blocks);
+      if (picture) return picture;
+    }
+    return nodes.paragraph.create(null, inlineNodes(readInline(line)));
+  });
+  return { doc: nodes.doc.create(null, content), md: { blocks: [], source: text } };
+}
+
+/** Text pasted into a Node's title (A2): lines of words, as typed into the title (a list or a heading stays its words). */
+export function titleSliceFromText(text: string): Slice {
+  const content = titleDocFromText(text.replace(/\r\n?/g, '\n').replace(/\n+$/, '')).doc.content;
+  const open = (n: Node | null): number => (n?.isTextblock ? 1 : 0);
+  return new Slice(content, open(content.firstChild), open(content.lastChild));
+}
+
+/**
+ * The title for the editor's document: each line's words as plain as they can be written (no escape at a line's start,
+ * which only a note needs). Anything else a paste brought in (a list, a table) is written as a note would write it.
+ */
+export function titleTextOf(doc: Node): string {
+  const lines: string[] = [];
+  doc.forEach((n) => {
+    if (n.type === nodes.paragraph) { lines.push(writeInline(runsOf(n))); return; }
+    const b = blockOf(n);
+    lines.push(b.type === 'blank' ? '' : writeMarkdown({ blocks: [b] }));
+  });
+  return lines.join('\n');
+}
+
 // ------------------------------------------------------------------ editor -> text
 
 /** Inline content as runs (marks in markdown.ts's order; a hard break is "\n" with the marks around it). */

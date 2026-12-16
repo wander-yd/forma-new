@@ -28,6 +28,7 @@ import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
 import { topBarChecks } from './top-bar.mjs';
 import { notePreviewChecks } from './note-preview.mjs';
+import { titleEditorChecks } from './title-editor.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1267,7 +1268,8 @@ await part('note box: Tab indents', async () => {
   const a = await m(() => map.point('A'));
   await page.mouse.dblclick(a.x, a.y); await page.waitForTimeout(60);
   await page.keyboard.press('Tab');
-  same(await m(() => document.activeElement instanceof HTMLTextAreaElement), true, 'a topic title keeps the caret on Tab');
+  same(await m(() => !!document.activeElement?.closest('.fn-title-editor')), true, 'a topic title keeps the caret on Tab');
+  same(await m(() => map.editing()), 'A', '…and Tab does not change it');
   await page.keyboard.press('Escape'); await settle();
   await page.close();
 });
@@ -1282,7 +1284,7 @@ await part('Node title: a space in the first of two lines widens it', async () =
   await page.keyboard.type('short');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('End');
-  const width = () => m(() => document.querySelector('textarea').getBoundingClientRect().width);
+  const width = () => m(() => document.querySelector('.fn-title-editor').getBoundingClientRect().width);
   const before = await width();
   for (let i = 0; i < 6; i++) await page.keyboard.press('Space');
   await page.waitForTimeout(60);
@@ -2421,6 +2423,7 @@ await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
 await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });
+await titleEditorChecks({ part, open, ok, same });
 await browser.close();
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
 if (isWebkit) {
