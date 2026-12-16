@@ -24,8 +24,6 @@ const tree = (): RawTopic => topic('root', 'Trip', [topic('a', 'Day 1 – Airpor
 
 // What is found is what the first version of search() found (no kept words): the same hits in the same order for a set of queries and filters.
 {
-  const prio = (id: string): number => id.length;
-  void prio;
   const entries = entriesIn(tree());
   const queries = ['', 'day', 'DAY 1', 'air', 'port', 'car', 'rental car', 'istanbul', 'İSTANBUL', '酒店', '预订', 'museum', 'tickets', 'day-2', 'trip', 'trip day', 'zzz', 'a', '  day   air '];
   const filters: SearchFilter[] = [{}, { statuses: ['done'] }, { priorities: [0] }, { notTags: ['x'] }];

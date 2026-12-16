@@ -2426,7 +2426,7 @@ await part('big map: speed (2,000 Nodes, phone)', () => bigChecks(true, 'wide', 
 await part('big map: speed (mixed map, desktop)', () => bigChecks(false, 'mixed', 'mixed map'));
 await part('big map: speed (mixed map, phone)', () => bigChecks(true, 'mixed', 'mixed map'));
 // The search box on the mixed map (docs/design/speed-review.md, Q7): opening it (first, and again with the map unchanged), then each letter of a word typed.
-// The second opening reuses what the first made; an edit in between makes it again. Only the reuse is a check; the times are printed.
+// The second opening reuses what the first made; an edit in between makes it again (src/search/cache.test.ts checks that). The times are only printed.
 const searchSpeed = async (mobile) => {
   const { page, m } = await open(mobile);
   const cdp = await page.context().newCDPSession(page);
@@ -2472,8 +2472,7 @@ const searchSpeed = async (mobile) => {
   await page.keyboard.press('Escape');
   const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
   console.log(`search box speed, ${who}: first open ${first.toFixed(0)} ms, open again ${again.toFixed(0)} ms, open after an edit ${afterEdit.toFixed(0)} ms, a letter typed avg ${avg(keys).toFixed(1)} ms / max ${Math.max(...keys).toFixed(1)} ms (${keys.length} letters), second round avg ${avg(keys2).toFixed(1)} ms`);
-  ok(first > 0 && again < first, `${who}: opening again with the map unchanged (${again.toFixed(0)} ms) is quicker than the first time (${first.toFixed(0)} ms)`);
-  ok(afterEdit > again, `${who}: after an edit the entries are made again (${afterEdit.toFixed(0)} ms, not ${again.toFixed(0)})`);
+  ok(first > 0 && again >= 0, `${who}: the box opened and focused (${first.toFixed(1)} ms)`); // times are printed, not judged: reuse is checked by cache.test.ts
 };
 await part('big map: speed (search box, desktop)', () => searchSpeed(false));
 await part('big map: speed (search box, phone)', () => searchSpeed(true));
