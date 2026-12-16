@@ -671,7 +671,7 @@ export class Editing {
       if (!b) return;
       const sc = viewport.scale;
       const inset = this.view.topInset();
-      editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc, inset);
+      if (!title) editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc, inset); // a title has no tables of its own
       editor.selectionBar.place(container, inset);
       editor.tokens?.place();
       // The note's (or the Node's) own size and font, scaled to the zoom: the same layout as the one drawn on the map.

@@ -579,8 +579,13 @@ export function titleKeys(enter: Command): Record<string, Command> {
     if (!(state.selection instanceof AllSelection)) {
       return splitBlock(state, dispatch && ((tr: Transaction) => {
         const $at = tr.selection.$from;
-        const line = $at.depth > 0 ? $at.node(1) : null;
-        if (line?.attrs.src) tr.setNodeMarkup($at.before(1), undefined, { ...line.attrs, src: null });
+        if ($at.depth > 0) {
+          // The words that moved down keep it when the line was split at its start (the empty line above is the new one).
+          const second = $at.node(1), at = $at.before(1);
+          const first = tr.doc.resolve(at).nodeBefore;
+          const fresh = first && first.content.size === 0 ? { node: first, pos: at - first.nodeSize } : { node: second, pos: at };
+          if (fresh.node.attrs.src) tr.setNodeMarkup(fresh.pos, undefined, { ...fresh.node.attrs, src: null });
+        }
         dispatch(tr);
       }));
     }

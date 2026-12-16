@@ -21,6 +21,9 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     same(await topOff(page, 'bold'), false, 'bold in the top bar works while a title is typed in');
     same(await topOff(page, 'bullet'), true, 'bullets are grey in a title');
 
+    // No Table button over a title (a title has no tables of its own).
+    same(await m(() => { const b = document.querySelector('.fn-table-bar'); return !!b && b.offsetParent !== null; }), false, 'no Table button over a title');
+
     // Ctrl+B makes the picked words bold; Enter ends the title and saves it.
     await page.keyboard.type('plan');
     await page.keyboard.press('Shift+Home');
@@ -130,6 +133,11 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     await page.keyboard.press('Escape'); await settle();
     same(await m(() => !!document.querySelector('.fn-sel-palette:not([hidden])')), false, 'Esc closes the colours');
     same(await m(() => map.editing()), 'Buy milk', '…and keeps the title open with what was typed');
+    await page.keyboard.press('Escape'); await settle();
+
+    // The central Node's title: white words and a white caret on its dark fill.
+    await edit('Central');
+    same(await m(() => { const e = document.querySelector('.fn-title-editor .fn-note'); const c = getComputedStyle(e); return [c.color, c.caretColor]; }), ['rgb(255, 255, 255)', 'rgb(255, 255, 255)'], 'the central Node\'s words and caret are white');
     await page.keyboard.press('Escape'); await settle();
 
     // A file pasted into a title: a picture goes in (as with the text box), any other file does not (a title has no file cards).

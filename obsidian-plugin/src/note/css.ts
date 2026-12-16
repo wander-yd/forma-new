@@ -70,7 +70,7 @@ ${fillCss()}
 .fn-editor-wrap { position: absolute; z-index: 10; margin: 0; padding: 0; transform-origin: 0 0; }
 .fn-note.fn-editor { user-select: text; -webkit-user-select: text; outline: none; cursor: text; caret-color: var(--forma-text-normal, #222222); }
 .fn-editor-wrap .fn-editor { white-space: break-spaces; }
-.fn-editor-wrap.fn-title-editor .fn-note { font-size: var(--fn-title-size, 13px); font-weight: var(--fn-title-weight, 400); line-height: 1.3; color: var(--fn-title-color, var(--forma-text-normal, #222222)); }
+.fn-editor-wrap.fn-title-editor .fn-note { font-size: var(--fn-title-size, 13px); font-weight: var(--fn-title-weight, 400); line-height: 1.3; color: var(--fn-title-color, var(--forma-text-normal, #222222)); caret-color: var(--fn-title-color, var(--forma-text-normal, #222222)); }
 .fn-sizing > .fn-editor > :is(.fn-p,.fn-h,.fn-li,.fn-code,.fn-pic:not(.fn-sized)) { max-width: 300px; }
 .fn-sizing > .fn-editor > .fn-tw:not(.fn-sized) { max-width: 600px; }
 .fn-editor .fn-tholder { position: relative; display: block; width: fit-content; }

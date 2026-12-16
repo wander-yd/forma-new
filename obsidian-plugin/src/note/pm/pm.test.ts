@@ -659,4 +659,9 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   let parted = before;
   k['Shift-Enter'](before, (tr) => { parted = before.apply(tr); });
   assert.equal(titleTextOf(parted.doc), '\\#a \n#b', 'the second half of a split line keeps its # as typed');
+  // Split at the start of a line: the words move down and keep how they were written; the new line above is empty.
+  const atStart = both.apply(both.tr.setSelection(TextSelection.create(both.doc, 1)));
+  let pushed = atStart;
+  k['Shift-Enter'](atStart, (tr) => { pushed = atStart.apply(tr); });
+  assert.equal(titleTextOf(pushed.doc), '\n\\#a #b', 'a line pushed down keeps its escape');
 }
