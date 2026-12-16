@@ -40,7 +40,8 @@ export class SelectionBar {
   };
 
   /** [enabled]: false on a phone (its format bar is above the keyboard) and wherever no host is given to place it. */
-  constructor(private view: EditorView, private enabled: boolean, private avoid?: () => HTMLElement | null) {
+  /** [lines] false (a Node's title, which has no lists): no bullets or numbering. */
+  constructor(private view: EditorView, private enabled: boolean, private avoid?: () => HTMLElement | null, lines = true) {
     const doc = view.dom.ownerDocument;
     this.dom = doc.createElement('div');
     this.dom.className = 'fn-sel-bar';
@@ -87,8 +88,10 @@ export class SelectionBar {
     this.more.setAttribute('aria-haspopup', 'true');
     this.more.setAttribute('aria-expanded', 'false');
     this.more.addEventListener('click', () => { if (this.palette.hidden) this.openPalette(); else this.closePalette(); });
-    formatButton('bullet');
-    formatButton('num');
+    if (lines) {
+      formatButton('bullet');
+      formatButton('num');
+    }
     add('A✕', 'Clear formatting', command(clearFormat), undefined, 'clear');
 
     this.palette = doc.createElement('div');

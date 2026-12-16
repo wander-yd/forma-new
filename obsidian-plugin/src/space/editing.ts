@@ -9,7 +9,7 @@
 // The cards of a board have their own editors (mapview/localboards.ts); they lend this the open one
 // ([lend]) so its keys reach it.
 
-import { Box, MeasureNote, NOTE, centreFor } from '../layout';
+import { Box, MeasureNote, NOTE, NOTE_MARK, centreFor, positionOf } from '../layout';
 import { EDITOR_WRAP_SLACK } from '../notelook';
 import { noteText, setNoteText } from '../note';
 import { deleteTopics } from '../edit';
@@ -18,7 +18,9 @@ import { textareaCaretRect } from './caret';
 import { NoteEditor } from '../note/editor';
 import type { Pictures } from '../note/html';
 import type { LinkSource } from '../note/linkindex';
-import { RawTopic, findTopic } from '../xmind';
+import { RawTopic, attached, findTopic } from '../xmind';
+import { hasFileKey } from '../filekey';
+import { childPicture } from '../attach/free';
 import type { ViewHost } from '../viewhost';
 import { font } from './font';
 import { TAG } from '../tagrow';
@@ -37,7 +39,9 @@ export interface EditPreview {
   note?: boolean;
   /** A Node's title that holds a table, typed in the note editor (desktop): the Node stays a table Node while it is open. */
   table?: boolean;
-  /** A note's top-left corner when the edit began: it stays there while the note grows right and down. */
+  /** A Node's title typed in the note editor (desktop, A2): measured from the editor (space/measure.ts). */
+  title?: boolean;
+  /** A note's (or a floating Node's) top-left corner when the edit began: it stays there while it grows right and down. */
   anchor?: { x: number; y: number };
   /** The Node's tags with the ones picked while typing "@word" (only set once one was picked): the map shows them at once. */
   tags?: string[];
@@ -49,7 +53,7 @@ export interface EditPreview {
 interface PendingNote { id: string; before: string; selected: string | null; selectedIds: string[] }
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
-type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus'>;
+type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode'>;
 
 /** What typing on the map asks of the view. */
 export interface EditingSurface {
@@ -74,6 +78,8 @@ export interface EditingSurface {
   topInset(): number;
   /** The tags of the other Forma files, for the list that "@" opens in a title. */
   otherTags(): Promise<string[]>;
+  /** The map whose top box is [id] has its place in the file now: the session's shift that held a board's corner goes (space/pins.ts). */
+  unpin(id: string): void;
   /** The boxes as drawn now. */
   boxes(): readonly Box[];
   /** The map laid out from [root] as it is saved (no text being typed). */
@@ -212,10 +218,13 @@ export class Editing {
     return this.richEditor && typing === id ? this.richEditor : null;
   }
 
-  /** Text pasted for the note [id] goes in at the caret when that note is open in the note editor. */
+  /**
+   * Text pasted for the note [id] goes in at the caret when that note is open in the note editor. Not into a Node's title
+   * being typed (A2): files dropped on a Node are placed as they always were (beside it), as with the text box.
+   */
   insert(id: string, text: string): boolean {
     const typing = this.editingPreview?.id ?? this.pageNote; // on the map, or in the phone's note page
-    if (!this.richEditor || typing !== id) return false;
+    if (!this.richEditor || typing !== id || this.richEditor.titleMode) return false;
     this.richEditor.insertLines(text);
     return true;
   }
@@ -363,13 +372,20 @@ export class Editing {
     // A Node whose title holds a table is typed in the note editor too (desktop), so its cells are edited as in a note
     // (Tab, rows and columns, colours); the text goes back into the title. A phone keeps the plain text box.
     if (box.tableTitle && !this.view.mobile()) {
-      this.startNoteEditor(box, box.title, at, true);
+      this.startNoteEditor(box, box.title, at, 'table');
+      return;
+    }
+    const topicRoot = host.doc?.sheets[0].rootTopic;
+    const topic = topicRoot ? findTopic(topicRoot, box.id) : null;
+    // Every other Node title is typed in the note editor too on a desktop (design node-title-editing.md, A2): bold,
+    // highlight, links, both format bars, formatted paste. A picture Node keeps the text box (its title is its picture
+    // line), and so does a phone (the typing bar hands one text box from Node to Node).
+    if (!this.view.mobile() && !this.handoffInput && !(topic && (hasFileKey(topic) || childPicture(topic) !== null))) {
+      this.startNoteEditor(box, box.title, at, 'title');
       return;
     }
     const initial = box.title;
     const f = font(box.depth);
-    const topicRoot = host.doc?.sheets[0].rootTopic;
-    const topic = topicRoot ? findTopic(topicRoot, box.id) : null;
     const doc = this.view.page;
     // Reuse the editor handed over by the typing bar, else make a new one.
     const reused = this.handoffInput;
@@ -556,7 +572,9 @@ export class Editing {
    * A note in the note editor (note/editor.ts): over the note, at the zoom, looking just like it. The map lays the
    * note out with the text being typed, so it grows live; closing saves it as one undo step, as the text box does.
    */
-  private startNoteEditor(box: Box, initial: string, at?: { x: number; y: number }, asTitle = false): void {
+  private startNoteEditor(box: Box, initial: string, at?: { x: number; y: number }, mode: 'note' | 'table' | 'title' = 'note'): void {
+    // [mode]: a note box's text, a Node's title that is a table (A1), or any other Node's title (A2).
+    const asTitle = mode !== 'note', title = mode === 'title';
     const host = this.view.host, container = this.view.container, viewport = this.view.viewport;
     const doc = container.ownerDocument;
     let done = false;
@@ -565,9 +583,13 @@ export class Editing {
     const first = host.doc?.sheets[0].rootTopic, firstTopic = first ? findTopic(first, box.id) : null;
     // Looked up again at each use: the file may be replaced while the note is typed in (an undo, a sync).
     const now = () => { const root = host.doc?.sheets[0].rootTopic; return root ? { root, topic: findTopic(root, box.id) } : null; };
-    const tokens = !asTitle && first && firstTopic && takesTags(first, firstTopic) ? {
+    // A Node's title takes what the text box offered: tags and a priority, where the Node takes them.
+    const can = !first || !firstTopic || mode === 'table' ? null
+      : title ? { tag: takesTags(first, firstTopic), priority: takesPriority(first, firstTopic) }
+      : takesTags(first, firstTopic) ? { tag: true, priority: false } : null;
+    const tokens = can && (can.tag || can.priority) ? {
       parent: container,
-      can: { tag: true, priority: false },
+      can,
       rows: (query: string, others: string[]) => { const c = now(); return c?.topic ? tagRows(c.root, [c.topic], others, query) : []; },
       others: () => this.view.otherTags(),
       has: (name: string) => { const t = now()?.topic; return !!t && tagsOf(t).some((x) => x.toLowerCase() === name.toLowerCase()); },
@@ -581,6 +603,8 @@ export class Editing {
       const t = now()?.topic;
       if (p && p.tags.length > 0 && t) this.editingPreview.tags = [...tagsOf(t), ...p.tags];
       else delete this.editingPreview.tags;
+      if (p?.priority !== undefined) this.editingPreview.priority = p.priority;
+      else delete this.editingPreview.priority;
     };
     // [asTitle]: a Node's table title; closing writes the title (not a note), and only when something was changed, so
     // a table written another way is not rewritten by looking at it.
@@ -600,7 +624,10 @@ export class Editing {
       ownFile: () => this.view.ownFile(),
       links: this.view.links,
       left: () => finish(true),
-      escape: () => finish(true), // a note keeps what was typed
+      // A note keeps what was typed; a Node's plain title drops it, as the text box did (a table keeps it, A1).
+      escape: () => finish(!title),
+      // A title ends with Enter, as in XMind; Shift+Enter and Ctrl+Enter start a new line.
+      ...(title ? { titleEnter: () => finish(true) } : {}),
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
       pastePictures: (files) => this.view.pastePictures(files),
       // A picture dragged out of a Node's table title is not taken out: the drop writes a note box's text (notepictures.ts).
@@ -610,22 +637,52 @@ export class Editing {
     }, this.view.pictures);
     const wrap = editor.dom;
     // The central Node's table sits on its dark fill: the editor gets the same white page as the drawn table (render.ts).
-    if (asTitle) wrap.classList.toggle('fn-central-table', box.depth === 0);
+    if (mode === 'table') wrap.classList.toggle('fn-central-table', box.depth === 0);
+    // A title looks like the Node's own words: its size, weight and colour (white on the central Node's fill).
+    const f = font(box.depth);
+    if (title) {
+      wrap.classList.add('fn-title-editor');
+      wrap.style.setProperty('--fn-title-size', `${f.size}px`);
+      wrap.style.setProperty('--fn-title-weight', `${f.weight}`);
+      wrap.style.setProperty('--fn-title-color', box.depth === 0 ? '#fff' : 'var(--forma-text-normal)');
+    }
     this.richEditor = editor;
-    this.editingPreview = asTitle ? { id: box.id, text: initial, table: true } : { id: box.id, text: initial, note: true, anchor: { x: box.x, y: box.y } };
+    // A floating Node keeps its top-left corner while its title grows (as a note box does); a Node on a branch is placed
+    // by the branch, and one with no stored place (an older file) by its index, as before. The corner follows a move made
+    // meanwhile from outside (a reload from disk): it is where it was, moved as far as the stored centre was moved since.
+    const storedAt = (): { x: number; y: number } | undefined => {
+      const r = host.doc?.sheets[0].rootTopic;
+      const t = r ? findTopic(r, box.id) : null;
+      return (t && positionOf(t)) ?? undefined;
+    };
+    const startAt = title && box.floating ? storedAt() : undefined;
+    const corner = (): { x: number; y: number } => {
+      const now = storedAt();
+      return startAt && now ? { x: box.x + now.x - startAt.x, y: box.y + now.y - startAt.y } : { x: box.x, y: box.y };
+    };
+    const titlePreview = (): EditPreview => {
+      const p: EditPreview = { id: box.id, text: initial, title: true };
+      if (startAt) Object.defineProperty(p, 'anchor', { get: corner, enumerable: true }); // read at each draw
+      return p;
+    };
+    this.editingPreview = mode === 'table' ? { id: box.id, text: initial, table: true }
+      : title ? titlePreview()
+      : { id: box.id, text: initial, note: true, anchor: { x: box.x, y: box.y } };
     const place = (): void => {
       const b = this.view.boxes().find((x) => x.id === box.id);
       if (!b) return;
       const sc = viewport.scale;
       const inset = this.view.topInset();
-      editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc, inset);
+      if (!title) editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc, inset); // a title has no tables of its own
       editor.selectionBar.place(container, inset);
       editor.tokens?.place();
-      // The note's own size and font, scaled to the zoom: the same layout as the note drawn on the map.
+      // The note's (or the Node's) own size and font, scaled to the zoom: the same layout as the one drawn on the map.
+      const padX = title ? f.padX : NOTE.padX, padY = title ? f.padY : NOTE.padY;
       Object.assign(wrap.style, {
-        left: `${viewport.tx + (b.x + NOTE.padX) * sc}px`,
-        top: `${viewport.ty + (b.y + NOTE.padY) * sc}px`,
-        width: `${Math.max(0, b.w - 2 * NOTE.padX)}px`,
+        left: `${viewport.tx + (b.x + padX) * sc}px`,
+        top: `${viewport.ty + (b.y + padY) * sc}px`,
+        // A Node with a note keeps the page icon's room free (layout.ts sizedTopic), as its drawn title does.
+        width: `${Math.max(0, b.w - 2 * padX - (title && b.noteMark ? NOTE_MARK.reserve : 0))}px`,
         transform: `scale(${sc})`,
       } as Partial<CSSStyleDeclaration>);
     };
@@ -635,12 +692,28 @@ export class Editing {
     // The caret goes where the note was clicked (OneNote), else at the end.
     const svgRect = this.view.svg().getBoundingClientRect();
     editor.focus(at ? { clientX: svgRect.left + at.x, clientY: svgRect.top + at.y } : undefined);
+    // A title opens with its words selected, as the text box did (typing replaces "Main Node").
+    if (title) editor.selectAll();
 
     const finish = (save: boolean): void => {
       if (done) return;
       done = true;
       this.view.cancelReveal();
       const text = editor.text;
+      // A floating Node's new centre keeps the top-left corner it had: the Node is laid out as it will be drawn after
+      // saving (new title and tags, measured from the drawing, not the editor), so the corner does not move a hair.
+      const at = startAt ? corner() : null;
+      const keepCorner = at ? (t: RawTopic): void => {
+        const b = this.view.layout(host.doc!.sheets[0].rootTopic).find((x) => x.id === t.id);
+        const was = positionOf(t);
+        if (!b || !was) return;
+        const now = centreFor(b, at);
+        // Left of the central Node a floating Node's branches grow left: its centre crossing over to the other side must
+        // not flip them, so the side it had is kept (the same field a drop sets).
+        if (t.growSide === undefined && attached(t).length > 0 && (was.x < 0) !== (now.x < 0)) t.growSide = was.x < 0 ? 'left' : 'right';
+        t.position = now;
+        this.view.unpin(t.id); // the corner was taken as drawn, with that shift in it: it must not be added again
+      } : undefined;
       const picked = editor.tokens?.any ? { tags: [...editor.tokens.picks.tags], priority: editor.tokens.picks.priority } : undefined;
       if (host.finishEditing === finish) host.finishEditing = null; // a card editor may own it by now
       this.editingInput = null;
@@ -655,12 +728,13 @@ export class Editing {
       if (hadFocus || doc.activeElement === doc.body) container.focus({ preventScroll: true });
       this.view.updateChrome();
       if (!asTitle) this.typed(box.id, text, initial, save, { x: box.x, y: box.y }, picked);
-      else if (save && touched && text !== initial && text.trim() !== '') host.setTitle(box.id, text); // clearing the table keeps the old title (conservative)
-      else this.view.render(); // show the Node's own table again
+      else if (title && save && (text !== initial || picked)) host.setTitle(box.id, text, picked, keepCorner);
+      else if (!title && save && touched && text !== initial && text.trim() !== '') host.setTitle(box.id, text); // clearing the table keeps the old title (conservative)
+      else this.view.render(); // show the Node's own title again
     };
     host.finishEditing = finish;
     this.editingInput = wrap;
-    this.editorNewline = () => editor.command('Enter');
+    this.editorNewline = () => editor.command(title ? 'Mod-Enter' : 'Enter');
     this.editorIndent = (back) => editor.command(back ? 'Shift-Tab' : 'Tab');
     this.view.updateChrome();
     this.view.revealSoon('editor');

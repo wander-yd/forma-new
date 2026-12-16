@@ -10,8 +10,8 @@
 //   `code`, formats it at once; Backspace right after undoes that, as Word's autocorrect does.
 
 import { Fragment, MarkType, Node, NodeType, ResolvedPos } from 'prosemirror-model';
-import { Command, EditorState, Plugin, Selection, TextSelection, Transaction } from 'prosemirror-state';
-import { chainCommands, deleteSelection, joinBackward, newlineInCode, selectNodeBackward, toggleMark } from 'prosemirror-commands';
+import { AllSelection, Command, EditorState, NodeSelection, Plugin, Selection, TextSelection, Transaction } from 'prosemirror-state';
+import { chainCommands, deleteSelection, joinBackward, newlineInCode, selectNodeBackward, splitBlock, toggleMark } from 'prosemirror-commands';
 import { InputRule, inputRules, undoInputRule } from 'prosemirror-inputrules';
 import { closeHistory, redo, undo } from 'prosemirror-history';
 import { addRowAfter, goToNextCell, isInTable } from 'prosemirror-tables';
@@ -510,7 +510,8 @@ export const markRules: InputRule[] = [
   markRule(/(^|[^`\\])`([^`]+)(`)$/, marks.code),
 ];
 
-export const typingRules = (): ReturnType<typeof inputRules> => inputRules({ rules: [...lineRules, ...markRules] });
+/** What typing turns into formatting. [lines] false (a Node's title): only the words' marks, no lists or headings. */
+export const typingRules = (lines = true): ReturnType<typeof inputRules> => inputRules({ rules: [...(lines ? lineRules : []), ...markRules] });
 
 // ------------------------------------------------------------------ keys
 
@@ -565,6 +566,52 @@ export const keys: Record<string, Command> = {
   'Mod-y': redo,
   'Mod-Shift-z': redo,
 };
+
+/**
+ * A Node's title (design node-title-editing.md, A2): Enter is [enter] (it ends the title, as in XMind), Shift+Enter and
+ * Ctrl+Enter start a new line, and the keys that make lists, to-dos, headings or indents do nothing (a title has none).
+ */
+export function titleKeys(enter: Command): Record<string, Command> {
+  // The whole title picked (it opens so): the line break takes its place, as in the text box (splitBlock leaves an
+  // AllSelection alone).
+  const newLine: Command = (state, dispatch) => {
+    // After a picture (the caret in the gap beside it, or the picture picked): a new line of words below it.
+    const sel = state.selection;
+    if (!(sel instanceof AllSelection) && !(sel instanceof TextSelection)) {
+      if (dispatch) {
+        const at = sel instanceof NodeSelection ? sel.to : sel.from;
+        const tr = state.tr.insert(at, nodes.paragraph.create());
+        dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1)).scrollIntoView());
+      }
+      return true;
+    }
+    // The new line is new: it does not take the line it came from as written (convert.ts titleTextOf).
+    if (!(state.selection instanceof AllSelection)) {
+      return splitBlock(state, dispatch && ((tr: Transaction) => {
+        const $at = tr.selection.$from;
+        if ($at.depth > 0) {
+          // The words that moved down keep it when the line was split at its start (the empty line above is the new one).
+          const second = $at.node(1), at = $at.before(1);
+          const first = tr.doc.resolve(at).nodeBefore;
+          const fresh = first && first.content.size === 0 ? { node: first, pos: at - first.nodeSize } : { node: second, pos: at };
+          if (fresh.node.attrs.src) tr.setNodeMarkup(fresh.pos, undefined, { ...fresh.node.attrs, src: null });
+        }
+        dispatch(tr);
+      }));
+    }
+    if (dispatch) {
+      const tr = state.tr.replaceWith(0, state.doc.content.size, [nodes.paragraph.create(), nodes.paragraph.create()]);
+      dispatch(tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView());
+    }
+    return true;
+  };
+  const nothing: Command = () => true;
+  return {
+    ...keys, Enter: enter, 'Shift-Enter': newLine, 'Mod-Enter': newLine, 'Ctrl-Enter': newLine,
+    Tab: nothing, 'Shift-Tab': nothing, 'Mod-1': nothing, 'Mod-/': nothing, 'Mod-.': nothing,
+    'Mod-Alt-1': nothing, 'Mod-Alt-2': nothing, 'Mod-Alt-3': nothing,
+  };
+}
 
 /** Runs [cmd] on [state] and returns the state after it (tests). */
 export function run(state: EditorState, cmd: Command): EditorState {

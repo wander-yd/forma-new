@@ -175,12 +175,17 @@ export class MapRender {
     const root = host.doc.sheets[0].rootTopic;
     const ed = s.editing().preview;
     this.layoutTyped(root, ed);
-    // A note being typed in grows right and down from its top-left corner, so the text does not drift.
+    // A note (or a floating Node's title) being typed in grows right and down from its top-left corner, so the text does not drift.
     // The same while its width is dragged (right edge only).
-    const pinned = ed?.note && ed.anchor ? { id: ed.id, ...ed.anchor } : s.pinned();
+    const pinned = ed?.anchor ? { id: ed.id, ...ed.anchor } : s.pinned();
     if (pinned) {
       const nb = this.boxes.find((b) => b.id === pinned.id);
-      if (nb) { nb.x = pinned.x; nb.y = pinned.y; }
+      if (nb) {
+        const dx = pinned.x - nb.x, dy = pinned.y - nb.y;
+        nb.x = pinned.x; nb.y = pinned.y;
+        // A floating Node's own branches move with it while its title is typed in (a note box has none).
+        if (ed?.anchor && (dx || dy)) for (const b of descendantsOf(this.boxes, nb.id)) { b.x += dx; b.y += dy; }
+      }
     }
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
     host.selectedIds = s.objects.visibleSelection(root, host.selectedIds, byId);
@@ -668,4 +673,14 @@ interface DrawContext {
   pins: ReturnType<typeof pinMap>;
   /** The zoom of the draw: what is drawn when the view moves looks like what the draw drew (fold buttons, link counts). */
   scale: number;
+}
+
+/** The boxes under box [id] in the layout (its branches, at any depth). */
+function descendantsOf(boxes: Box[], id: string): Box[] {
+  const kids = new Map<string, Box[]>();
+  for (const b of boxes) if (b.parentId) kids.set(b.parentId, [...(kids.get(b.parentId) ?? []), b]);
+  const out: Box[] = [];
+  const walk = (at: string): void => { for (const k of kids.get(at) ?? []) { out.push(k); walk(k.id); } };
+  walk(id);
+  return out;
 }

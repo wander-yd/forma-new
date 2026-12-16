@@ -6,7 +6,7 @@
 // paste and copy as Markdown.
 
 import { Node, Slice } from 'prosemirror-model';
-import { EditorState, NodeSelection, Plugin, TextSelection } from 'prosemirror-state';
+import { AllSelection, Command, EditorState, NodeSelection, Plugin, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, NodeView } from 'prosemirror-view';
 import { keydownHandler } from 'prosemirror-keymap';
 import { history } from 'prosemirror-history';
@@ -19,12 +19,12 @@ import { touchTools } from './pm/touch';
 import { isResize } from './pm/sizes';
 import { MdDoc, numberItems } from './markdown';
 import { DEPTH_PX, Pictures, shownMarker, todoMarked } from './html';
-import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf } from './pm/convert';
-import { isAddress, keys, linkTarget, setLink, typingRules, wikiPlain } from './pm/commands';
+import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './pm/convert';
+import { isAddress, keys, linkTarget, setLink, titleKeys, typingRules, wikiPlain } from './pm/commands';
 import { copySerializer } from './pm/copy';
 import { caretAfter } from './pm/pictures';
 import { lineIds } from './pm/lineid';
-import { newLineId, stripLineIdsIn } from './syntax/lineid';
+import { newLineId, stripLineIds, stripLineIdsIn } from './syntax/lineid';
 import { EmbedView } from './pm/picture-view';
 import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './pasted';
 import { nodes } from './pm/schema';
@@ -80,6 +80,11 @@ export interface NoteEditorHost {
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
    */
   tokens?: NoteTokenSurface;
+  /**
+   * A Node's title, not a note (design node-title-editing.md, A2): lines of words (typing makes no list or heading), and
+   * Enter calls this (the title ends, as in XMind); Shift+Enter and Ctrl+Enter start a new line.
+   */
+  titleEnter?(): void;
 }
 
 /** Each list item's marker as shown ("1.", "b)", "•"), a node decoration the item view reads. */
@@ -201,23 +206,29 @@ export class NoteEditor {
   /** A cut is in progress: the text it puts on the clipboard keeps the lines' ids. */
   private cutting = false;
   private readonly onKey: (view: EditorView, e: KeyboardEvent) => boolean;
+  /** A Node's title (the host gave titleEnter): lines of words, no lists or headings. */
+  readonly titleMode: boolean;
+  /** The editor's own keys (a title's differ: see titleKeys). */
+  private readonly keymap: Record<string, Command>;
   /** The words "@tag" and "!1" typed in the note, when the host takes them. */
   readonly tokens: NoteTokens | null;
 
   /** [pics]: the pictures the canvas shows, so a picture in the note looks the same while it is edited. */
   constructor(private doc: Document, text: string, private host: NoteEditorHost, pics?: Pictures) {
-    const { doc: pmDoc, md } = docFromText(text);
+    this.titleMode = !!host.titleEnter;
+    const { doc: pmDoc, md } = this.titleMode ? titleDocFromText(text) : docFromText(text);
     this.md = md;
     this.initial = pmDoc;
     // The editor's keys first, then ProseMirror's usual ones (Delete, Ctrl+A ...), so the browser never edits the
     // document on its own (it would break a list item's marker).
-    this.onKey = keydownHandler({ ...baseKeymap, ...keys });
+    this.keymap = host.titleEnter ? titleKeys(() => { host.titleEnter?.(); return true; }) : keys;
+    this.onKey = keydownHandler({ ...baseKeymap, ...this.keymap });
     this.dom = doc.createElement('div');
     this.dom.className = 'fn-editor-wrap';
     const state = EditorState.create({
       doc: pmDoc,
       // gapCursor: a place for the caret after a table, code block or attachment at the end (to type below it).
-      plugins: [history(), typingRules(), lineIds(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : [])],
+      plugins: [history(), typingRules(!this.titleMode), lineIds(), markerPlugin(), wikiPlain(), gapCursor(), dropCursor({ color: 'var(--forma-interactive-accent)', width: 2 }), tableSizing(), tableEditing(), ...(host.touch ? [touchTools({ tableMenu: (x, y) => { this.tableMenuAt(x, y); } })] : [])],
     });
     this.view = new EditorView(this.dom, {
       state,
@@ -269,12 +280,14 @@ export class NoteEditor {
         e.clipboardData?.getData('text/html') ?? '',
         Array.from(e.clipboardData?.files ?? []).filter((f) => f.size > 0), // a folder copied in a file manager is no file
       ),
+      // Words dragged in from elsewhere (a web page, a note): in a Node's title they become lines of words, as a paste does.
+      transformPasted: (slice) => (this.titleMode ? titleSliceOf(slice) : slice),
       clipboardTextSerializer: (slice) => textFromSlice(slice, this.cutting),
       clipboardSerializer: copySerializer,
     });
     this.tokens = host.tokens ? new NoteTokens(this.view, host.tokens) : null;
     this.tableBar = new TableBar(this.view);
-    this.selectionBar = new SelectionBar(this.view, !host.touch, () => this.tableBar.dom);
+    this.selectionBar = new SelectionBar(this.view, !host.touch, () => this.tableBar.dom, !this.titleMode);
     this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
     // A cut keeps the ids of its lines (the text pasted back has them, so links to the lines follow); a copy does not.
     this.view.dom.addEventListener('cut', () => { this.cutting = true; queueMicrotask(() => { this.cutting = false; }); }, true);
@@ -289,9 +302,11 @@ export class NoteEditor {
   pasteContent(raw: string, html: string, files: File[]): boolean {
     const own = this.host.ownFile?.();
     const text = own ? stripOwnFile(raw, own) : raw;
-    // Files with no text (a screenshot, files copied in a file manager): saved as attachments.
+    // Files with no text (a screenshot, files copied in a file manager): saved as attachments. A Node's title takes
+    // pictures only, as its text box did (a title has no file cards); other files are left out.
     if (text === '' && files.length > 0 && this.host.pastePictures) {
-      void this.host.pastePictures(files).then((lines) => { if (lines.length) this.insertLines(lines.join('\n')); });
+      const taken = this.titleMode ? files.filter((f) => f.type.startsWith('image/')) : files;
+      if (taken.length) void this.host.pastePictures(taken).then((lines) => { if (lines.length) this.insertLines(lines.join('\n')); });
       return true;
     }
     if (text === '' && html === '') return false;
@@ -313,12 +328,17 @@ export class NoteEditor {
     const inCell = $from.depth > 1;
     // OneNote, Word and web pages: their HTML has the tables, lists and bold that the plain text loses (pasted.ts).
     // Some apps put only HTML on the clipboard: it is read the same way, never by the browser's own paste.
-    let md = pastedMarkdown(html, text) ?? (text !== '' || html.length > MAX_HTML ? text : htmlToMarkdown(html));
+    const fromHtml = pastedMarkdown(html, text) ?? (text !== '' || html.length > MAX_HTML ? null : htmlToMarkdown(html));
+    let md = fromHtml ?? text;
     if (md.trim() === '') return true;
     const others = this.host.otherLineIds?.();
     if (others) md = stripLineIdsIn(md, others);
+    if (this.titleMode) md = stripLineIds(md); // lines cut from a note carry their ids; a Node's title has none
     // (a paste: words in it that look like "@tag" open no list)
-    view.dispatch(state.tr.replaceSelection(sliceFromText(md, inCell)).setMeta('uiEvent', 'paste').scrollIntoView());
+    // A Node's title: plain text comes in line by line as written; a heading, list or table from another app (HTML)
+    // brings its words, line by line, as a drop does.
+    const slice = !this.titleMode || inCell ? sliceFromText(md, inCell) : fromHtml !== null ? titleSliceOf(sliceFromText(md, false)) : titleSliceFromText(md);
+    view.dispatch(state.tr.replaceSelection(slice).setMeta('uiEvent', 'paste').scrollIntoView());
     return true;
   }
 
@@ -405,7 +425,14 @@ export class NoteEditor {
 
   /** The note's text now: the text it opened with, unless something was edited. */
   get text(): string {
-    return this.view.state.doc.eq(this.initial) ? this.md.source ?? '' : textOf(this.view.state.doc, this.md);
+    if (this.view.state.doc.eq(this.initial)) return this.md.source ?? '';
+    return this.titleMode ? titleTextOf(this.view.state.doc) : textOf(this.view.state.doc, this.md);
+  }
+
+  /** Selects all the text (a Node's title opens so, as the text box did: typing replaces it). */
+  selectAll(): void {
+    const { state } = this.view;
+    this.view.dispatch(state.tr.setSelection(new AllSelection(state.doc)));
   }
 
   /** Focus, with the caret at a point on screen (where the note was clicked), else at the end. */
@@ -448,7 +475,8 @@ export class NoteEditor {
     if (e.key === 'Escape' && !e.isComposing) {
       this.lastKey = e;
       e.preventDefault();
-      if (!this.tableBar.close()) this.host.escape();
+      // Esc closes what is open over the text first (the table's menu, the colours of the bar beside the words).
+      if (!this.tableBar.close() && !this.selectionBar.closePalette()) this.host.escape();
       return true;
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
@@ -457,6 +485,8 @@ export class NoteEditor {
       this.openLinkBox();
       return true;
     }
+    // An input method is still composing (Chinese, Japanese): its Enter picks the word, it does not end a title.
+    if (e.isComposing || e.keyCode === 229) return false;
     const done = this.onKey(this.view, e);
     if (done) { this.lastKey = e; e.preventDefault(); }
     return done;
@@ -504,7 +534,7 @@ export class NoteEditor {
 
   /** Runs a named key ("Tab", "Shift-Tab", "Enter") as if pressed (the view's scope and buttons). */
   command(name: string): void {
-    const cmd = keys[name];
+    const cmd = this.keymap[name];
     if (cmd) cmd(this.view.state, this.view.dispatch, this.view);
   }
 

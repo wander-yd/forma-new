@@ -59,6 +59,70 @@ export function docFromText(text: string): { doc: Node; md: MdDoc } {
   return { doc: nodes.doc.create(null, blockNodes(md.blocks)), md };
 }
 
+/**
+ * A Node's title in the editor (design node-title-editing.md, A2): one line of words per line. A line that starts
+ * like a list, a heading or a quote stays words, as the map draws it; a line that is only a picture is the picture.
+ * The text it was read from is kept, so an unedited title is written back as it was.
+ */
+export function titleDocFromText(text: string): { doc: Node; md: MdDoc } {
+  return { doc: nodes.doc.create(null, text.split('\n').map(titleLine)), md: { blocks: [], source: text } };
+}
+
+/**
+ * One line of a title in the editor: a picture alone on its line is a picture, anything else a line of words. It keeps the
+ * line as written (src), so a line nobody changed is written back byte for byte (titleTextOf).
+ */
+function titleLine(line: string): Node {
+  if (parseEmbedLine(line) !== null) {
+    const [picture] = blockNodes(readMarkdown(line).blocks);
+    if (picture) return picture;
+  }
+  return nodes.paragraph.create({ src: { raw: line, key: '' } }, inlineNodes(readInline(line)));
+}
+
+/**
+ * What was dropped into a Node's title (A2) as lines of words: each line of it (a paragraph, a list line, a heading, a
+ * table cell) is one line with its marks and links; a picture stays a picture. No list, heading or table comes in.
+ */
+export function titleSliceOf(slice: Slice): Slice {
+  if (slice.content.firstChild?.isInline) return slice; // a few words, no block around them: they go in as they are
+  const lines: Node[] = [];
+  slice.content.descendants((n) => {
+    // A picture keeps what it shows; a note's line id, indent and written form stay behind (a title has none).
+    if (n.type === nodes.embed) { lines.push(nodes.embed.create({ ...n.attrs, lid: null, depth: 0, src: null })); return false; }
+    if (n.isTextblock) { lines.push(nodes.paragraph.create(null, n.type === nodes.code_block ? (n.textContent ? schema.text(n.textContent) : null) : n.content)); return false; }
+    return true;
+  });
+  const content = Fragment.from(lines);
+  const open = (n: Node | null) => (n?.isTextblock ? 1 : 0);
+  return new Slice(content, open(content.firstChild), open(content.lastChild));
+}
+
+/** Text pasted into a Node's title (A2): lines of words, as typed into the title (a list or a heading stays its words). */
+export function titleSliceFromText(text: string): Slice {
+  const content = titleDocFromText(text.replace(/\r\n?/g, '\n').replace(/\n+$/, '')).doc.content;
+  const open = (n: Node | null): number => (n?.isTextblock ? 1 : 0);
+  return new Slice(content, open(content.firstChild), open(content.lastChild));
+}
+
+/**
+ * The title for the editor's document: each line's words as plain as they can be written (no escape at a line's start,
+ * which only a note needs). Anything else a paste brought in (a list, a table) is written as a note would write it.
+ */
+export function titleTextOf(doc: Node): string {
+  const lines: string[] = [];
+  doc.forEach((n) => {
+    // A line as it was read (its escapes `\\#` and HTML too): it is written back as it was.
+    const raw = (n.attrs.src as BlockSrc | null)?.raw;
+    if (raw !== undefined && titleLine(raw).eq(n)) { lines.push(raw); return; }
+    // A changed line is written as it reads in the editor (an escape it had, like `\\#`, is not kept).
+    if (n.type === nodes.paragraph) { lines.push(writeInline(runsOf(n))); return; }
+    const b = blockOf(n);
+    lines.push(b.type === 'blank' ? '' : writeMarkdown({ blocks: [b] }));
+  });
+  return lines.join('\n');
+}
+
 // ------------------------------------------------------------------ editor -> text
 
 /** Inline content as runs (marks in markdown.ts's order; a hard break is "\n" with the marks around it). */
