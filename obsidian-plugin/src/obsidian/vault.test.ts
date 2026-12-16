@@ -27,6 +27,7 @@ const app = {
     offref: (r: unknown) => { calls.push(`off:${(r as { name: string }).name}`); },
   },
   metadataCache: {
+    getTags: () => ({ '#idea': 2, '#work/plan': 1 }),
     getFirstLinkpathDest: (link: string) => files.find((f) => f.path === link || f.basename === link) ?? null,
     getFileCache: (f: F) => (f.path === 'Notes/Day 1.md' ? { links: [{ link: 'Trips/Japan.forma#^abc123' }, { link: 'Other' }] } : null),
     fileToLinktext: (f: F, _from: string, omit?: boolean) => (omit && f.extension === 'md' ? f.basename : f.name),
@@ -82,6 +83,7 @@ const app = {
   assert.equal(links.textFor('Pics/cat.png', 'x.forma'), 'cat.png');
   assert.equal(links.textFor('gone.md', 'x.forma'), 'gone', 'a file that is not there: its name');
   assert.deepEqual(links.placeLinks(), [{ path: 'Notes/Day 1.md', link: 'Trips/Japan.forma#^abc123' }], 'the notes\' links to a place, from the app\'s index');
+  assert.deepEqual(links.tags(), ['#idea', '#work/plan'], 'the vault\'s tags, from the app\'s index');
   links.open({ path: 'Trips/Japan.forma', anchor: 'abc' });
   links.open({ path: 'Pics/cat.png' }, true);
   links.open({ path: 'gone.png' }, true);

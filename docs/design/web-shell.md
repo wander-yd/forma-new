@@ -1,6 +1,6 @@
 # 网页版试验（W0 计划）
 
-**状态：计划，2026-12-16。只有文档，没有代码。** Andrew 已经对整个试验说了 go（2026-12-16，“go all”），W1 到 W3 按顺序由协调者开线程，每一步开始时报一行（名字、模型、effort）。方向来自 [decisions.md](../decisions.md) 2026-12-16 那一行：插件为主，网页版当第二个外壳来试。调研在 [research/architecture-routes.md](../research/architecture-routes.md) 第 3、7 节。基于 `main` @ 772c205（0.4.72）。模型 Opus 5.5。
+**状态：计划，2026-12-16。W1 已做（PR 开着，等合并卡），W2、W3 没做。** Andrew 已经对整个试验说了 go（2026-12-16，“go all”），W1 到 W3 按顺序由协调者开线程，每一步开始时报一行（名字、模型、effort）。方向来自 [decisions.md](../decisions.md) 2026-12-16 那一行：插件为主，网页版当第二个外壳来试。调研在 [research/architecture-routes.md](../research/architecture-routes.md) 第 3、7 节。基于 `main` @ 772c205（0.4.72）。模型 Opus 5.5。
 
 每条依据的写法和调研文档一样：**读码** = 看 Forma 自己的代码；**来源** = 官方文档或讨论，带链接；**推断** = 我的判断，没有跑过；**实测** = 这次在云端机器上跑出来的。
 
@@ -184,6 +184,21 @@ W1 到 W3 都不动插件，可以和别的线程同时进行。W2 的第 1 项�
 1. **发布到网址提前到 W1。** 原来的安排是 W3 才“发布成网址”。但 Andrew 要在自己的电脑和手机上试 W1、W2，就需要一个网址（他不在本机编译）。所以 W1 加一个只做发布的小工作流；W3 留下“装到主屏幕”和离线缓存。
 2. **W1、W2 要合并卡。** 项目规则：动文件保存、同步、文件格式的 PR 要合并卡。W1、W2 是网页版自己的新代码，不改插件的保存，但它们会写 Andrew 真的 `.forma` 文件，Android 上又不保证写入完整（盲点 #2）。按会写文件来算，要合并卡。W3 不碰读写，自动合并。
 3. **试验期间只开一个测试文件夹。** 不清楚的地方：在真的 vault 上试，还是在一个副本上。选了保守的：Andrew 在 vault 里建一个测试文件夹（例如 `Forma web test/`），把常用的空间复制进去，网页版只打开这个文件夹。它照样经过 Syncthing，所以同步也测得到；真的空间不会被试验版写坏。W3 结论以后，要不要打开整个 vault 再决定。
+
+## 8b. W1 报告：网页版和插件不一样的地方（W1 做完时写）
+
+**代码：** `obsidian-plugin/web/`（`shell.ts` 外壳、`files.ts` 文件、`vault.ts` 文件名单和链接、`menu.ts` 菜单、`icons.ts` 图标、`kv.ts` 记住文件夹、`versions.ts` 恢复、`build.mjs` 打包）。插件的行为没有改，只给 `MapScreen` 加了一个只有网页版用的 `settle()`（页面进后台或关闭时先把正在打的字存下来），再加一个 `src/boundaries.test.ts` 新规则：`src/` 不能引用 `web/`，`web/` 不能用 Obsidian。检查：类型检查、lint、单元测试（`web/*.test.ts`）、`npm run build:web`、冒烟 `smoke/web.mjs`（用浏览器私有文件夹 OPFS 代替选择器）都进了 CI。
+
+**和插件不一样：**
+
+- 按键：Ctrl+C、V、X、D、A、Z、Y、F、=、-、0、Enter、Tab、B、I、U、K 等由页面窗口上的一个监听处理（`web/keys.ts`），和插件用 Scope 一样地先于页面其它部分。浏览器自己的 Ctrl+W、Ctrl+T、Ctrl+N 页面拿不到（盲点 8）。安装成 App 后再看。
+- 菜单：自己画的（`menu.ts`），鼠标放在有子菜单的行上就展开，触摸点一下展开；触摸屏每行至少 44 px。图标是打包进来的 Lucide 子集（`icons-data.ts`），和 Obsidian 的图标是同一套名字。
+- 没有：Daywheel、快速记录（quick capture）、设置页、改名跟随中心 Node（FN1，网页里关掉）、导航栏（只有文件夹和 `.forma`、`.xmind` 的列表和“New Forma space”）、别的 `.md` 笔记（点链接只提示“请在 Obsidian 里打开”）、反向链接（那份索引是 Obsidian 的）、复制文件到别的程序（Copy file、Share）、标签页名字。
+- 文件：写完读回来比大小，不一样就报错、不记为已保存（盲点 2）。读的时候文件在读的中途被改了（浏览器给的是旧快照）会重试。文件读不了就不打开，可以用这台设备留的最后一个能读的版本恢复，坏的那份先留成 `<名>.forma.damaged-<时间>`。
+- 变化：没有文件夹变化通知，页面看得见时每 3 秒看一次打开的文件所在的文件夹，回到前台也看一次；Syncthing 冲突副本交给和插件同一套 `MapStores` 合并，合并完删掉副本（网页没有回收站，直接删）。
+- 图片：打开文件时把同文件夹的图片读成本机地址；一个文件还没见过就在后台找，找到后画面自己重画。超过 80 MB 的图片和视频不读（试验版）。
+- 看起来：同一个文件的字体用 `--forma-*` 的后备值，不是 Obsidian 主题的字体，所以换行和高度可能和 Obsidian 里有一点不同（盲点 7，W2 清单第 6 项）。
+- 网址：`.github/workflows/pages.yml` 把 `build/web/` 发到 `https://wander-yd.github.io/forma-new/`。GitHub Pages 要 Andrew 在仓库 Settings > Pages > Source 选 GitHub Actions（从这里用 API 打不开，被代理拒绝）。
 
 ## 9. 结果（W2、W3 填）
 

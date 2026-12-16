@@ -1,0 +1,50 @@
+/* The page around the map in the web version: the bar, the file list, the menu. The map itself is styled by ../styles.css. */
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  background: var(--forma-background-primary);
+  color: var(--forma-text-normal);
+  font: 14px/1.4 var(--forma-font-interface);
+}
+.svg-icon { width: 16px; height: 16px; display: block; }
+.fw-app { display: flex; flex-direction: column; height: 100%; }
+.fw-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--forma-background-modifier-border); background: var(--forma-background-secondary); flex: none; }
+.fw-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-version { color: var(--forma-text-faint); font-size: 12px; white-space: nowrap; }
+.fw-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--forma-background-modifier-border); border-radius: 6px; background: var(--forma-background-primary); color: inherit; font: inherit; cursor: pointer; }
+.fw-btn:hover { background: var(--forma-background-modifier-hover); }
+.fw-btn-icon, .fw-row-icon, .fw-menu-icon, .fw-menu-more { display: inline-flex; width: 16px; height: 16px; flex: none; }
+.fw-stage { flex: 1; min-height: 0; display: flex; position: relative; }
+.fw-aside { width: 260px; flex: none; overflow-y: auto; border-right: 1px solid var(--forma-background-modifier-border); background: var(--forma-background-secondary); }
+.fw-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 12px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fw-row:hover { background: var(--forma-background-modifier-hover); }
+.fw-row.is-open { background: var(--forma-background-modifier-hover); font-weight: 600; }
+.fw-row-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fw-new { color: var(--forma-text-accent); }
+.fw-screen { flex: 1; min-width: 0; position: relative; }
+.fw-screen.fw-has-map { overflow: hidden; }
+.fw-empty { padding: 32px 24px; color: var(--forma-text-muted); display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.fw-damaged { color: var(--forma-text-error); }
+.fw-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: 90vw; padding: 8px 14px; border-radius: 8px; background: #2b2b30; color: #f2f2f4; box-shadow: var(--forma-shadow-s); opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 1100; }
+.fw-toast.is-shown { opacity: 1; }
+
+/* the menu (web/menu.ts) */
+.fw-menu { position: fixed; z-index: 1200; min-width: 180px; max-width: 320px; overflow-y: auto; padding: 4px; border: 1px solid var(--forma-background-modifier-border); border-radius: 8px; background: var(--forma-background-primary); color: var(--forma-text-normal); box-shadow: var(--forma-shadow-s), 0 6px 24px rgba(0, 0, 0, 0.25); font-size: 13px; }
+.fw-menu-item { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 3px 8px; border-radius: 5px; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.fw-menu-item:hover { background: var(--forma-background-modifier-hover); }
+.fw-menu-item.is-disabled { color: var(--forma-text-faint); cursor: default; }
+.fw-menu-item.is-disabled:hover { background: transparent; }
+.fw-menu-title { flex: 1; }
+.fw-menu-sep { height: 1px; margin: 4px 0; background: var(--forma-background-modifier-border); }
+@media (pointer: coarse) { .fw-menu-item, .fw-btn { min-height: 44px; } .fw-row { min-height: 44px; } }
+
+/* a phone in portrait: the list covers the map until a space is picked */
+.fw-files-btn { display: none; }
+.fw-phone .fw-files-btn, .fw-app.fw-narrow .fw-files-btn { display: inline-flex; }
+.fw-phone .fw-btn-text { display: none; }
+.fw-phone .fw-aside { position: absolute; inset: 0; width: auto; z-index: 5; border-right: 0; display: none; }
+.fw-phone.fw-list-open .fw-aside { display: block; }
+.fw-phone .fw-version { display: none; }
+
+/* Obsidian styles every button; outside it they would be the browser's grey boxes. Low weight (:where), so any class rule of the map wins. */
+:where(.fw-screen, .forma-dialog, .fw-menu) button { font: inherit; color: inherit; border: 1px solid var(--forma-background-modifier-border); border-radius: 6px; background: var(--forma-background-primary); }
+:where(.fw-screen, .forma-dialog) input[type='text'], :where(.fw-screen, .forma-dialog) input:not([type]) { font: inherit; color: inherit; background: var(--forma-background-primary); border: 1px solid var(--forma-background-modifier-border); border-radius: 6px; padding: 4px 8px; }

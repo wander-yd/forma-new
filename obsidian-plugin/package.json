@@ -5,6 +5,7 @@
   "description": "Mind map, canvas and Daywheel day planner.",
   "scripts": {
     "build": "node esbuild.config.mjs",
+    "build:web": "node web/build.mjs",
     "test": "node esbuild.config.mjs test && node build/test.cjs",
     "typecheck": "tsc --noEmit",
     "smoke": "node smoke/run-all.mjs",

@@ -45,6 +45,11 @@ export class LinkFiles implements LinkSource {
     return this.searchIndex.all(this.own());
   }
 
+  /** The tags of the vault's notes as the app lists them ("#idea"): offered in Forma's tag list too (C2). */
+  vaultTags(): string[] {
+    return this.platform.links.tags();
+  }
+
   /**
    * The file a link names (Obsidian's own rule: the nearest of that name, or the path; else a Forma file that had that
    * name, FN16), null when there is none.

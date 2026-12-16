@@ -1,0 +1,110 @@
+// The web version's vault and links (web/vault.ts) over a folder kept in memory. Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import { BrowserFiles } from './files';
+import { FakeDir } from './fakefolder';
+import { WebVault, attachmentFolder, cleanPath, webLinks } from './vault';
+import type { VaultEvent } from '../src/core/platform';
+
+// URL.createObjectURL is a browser's: a stand-in that numbers the addresses
+let blobCount = 0;
+(URL as unknown as { createObjectURL: (b: Blob) => string }).createObjectURL = () => `blob:test/${++blobCount}`;
+(URL as unknown as { revokeObjectURL: (u: string) => void }).revokeObjectURL = () => {};
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  // paths
+  assert.equal(cleanPath('a//b/./c'), 'a/b/c');
+  assert.equal(cleanPath('a/../b'), 'b');
+  assert.equal(cleanPath('../x'), null, 'a path cannot climb out of the folder');
+  assert.equal(attachmentFolder('/', 'a/Plan.forma'), '', 'the top of the vault');
+  assert.equal(attachmentFolder('./', 'a/Plan.forma'), 'a', 'next to the map');
+  assert.equal(attachmentFolder('./pics', 'a/Plan.forma'), 'a/pics', 'a folder under the map\'s');
+  assert.equal(attachmentFolder('Attachments', 'a/Plan.forma'), 'Attachments');
+  assert.equal(attachmentFolder(undefined, 'a/Plan.forma'), '');
+
+  const dir = new FakeDir();
+  dir.put('Home.forma', 'home');
+  dir.put('notes/Trip.forma', 'trip');
+  dir.put('notes/Other.md', '# other');
+  dir.put('notes/pic.png', new Uint8Array([1, 2, 3, 4]));
+  dir.put('deep/er/Target.forma', 'target');
+  dir.put('.obsidian/app.json', '{"attachmentFolderPath":"./media"}');
+  let vault!: WebVault;
+  const files = new BrowserFiles(dir, (p, b, m) => vault.written(p, b, m));
+  vault = new WebVault(files);
+  const events: string[] = [];
+  vault.watch((e: VaultEvent, f) => events.push(`${e}:${f?.name}`));
+  const paths: string[] = [];
+  vault.onChange((e, p) => paths.push(`${e}:${p}`));
+
+  // nothing is known until looked at; a file that is asked for is looked for in the background and announced
+  assert.equal(vault.get('Home.forma'), null);
+  await tick();
+  assert.equal(vault.get('Home.forma')?.basename, 'Home');
+  assert.deepEqual(events, ['create:Home.forma']);
+  assert.deepEqual(paths, ['create:Home.forma']);
+
+  // a picture "is there" once its address is ready (so the screen draws it again when it comes)
+  await vault.refresh('notes');
+  assert.equal(vault.get('notes/pic.png')?.extension, 'png');
+  assert.match(vault.url('notes/pic.png') ?? '', /^blob:/);
+  assert.equal(vault.url('Home.forma'), null, 'a map has no address');
+  assert.deepEqual(vault.list(['forma']).map((f) => f.path).sort(), ['Home.forma', 'notes/Trip.forma']);
+  assert.ok(vault.list().some((f) => f.path === 'notes/Other.md'));
+
+  // a change in the folder is noticed once; a file that went is forgotten
+  events.length = 0;
+  await vault.refresh('notes');
+  assert.deepEqual(events, [], 'nothing changed, nothing told');
+  dir.put('notes/Trip.forma', 'trip changed', 9999);
+  dir.put('notes/Late.forma', 'late');
+  await vault.refresh('notes');
+  assert.deepEqual(events.sort(), ['create:Late.forma', 'modify:Trip.forma']);
+  (dir.children.get('notes') as FakeDir).children.delete('Late.forma');
+  events.length = 0;
+  await vault.refresh('notes');
+  assert.deepEqual(events, ['delete:Late.forma']);
+  assert.equal(vault.list().some((f) => f.path === 'notes/Late.forma'), false);
+
+  // a write by the map (or a new attachment) is in the list at once, with its address
+  await files.writeBytes('notes/new.png', new Uint8Array([5, 6]));
+  assert.equal(vault.get('notes/new.png')?.size, 2);
+  assert.match(vault.url('notes/new.png') ?? '', /^blob:/);
+
+  // new attachments: Obsidian's setting (read only), a free name
+  assert.equal(await vault.attachmentPath('shot.png', 'notes/Trip.forma'), 'notes/media/shot.png');
+  await files.writeBytes('notes/media/shot.png', new Uint8Array([1]));
+  assert.equal(await vault.attachmentPath('shot.png', 'notes/Trip.forma'), 'notes/media/shot 1.png');
+  assert.equal(dir.at('.obsidian/app.json') !== null, true);
+  const bare = new FakeDir();
+  const bareVault = new WebVault(new BrowserFiles(bare));
+  assert.equal(await bareVault.attachmentPath('a.png', 'x/Plan.forma'), 'x/a.png', 'no setting file: next to the map');
+
+  // finding a link: the path as written, next to the map, then by name anywhere in the folder (not in hidden folders)
+  assert.equal(await vault.find('Trip', 'Home.forma'), 'notes/Trip.forma', 'a name not at the top and not beside the map: a file already seen with that name');
+  assert.equal(await vault.find('Trip', 'notes/Other.md'), 'notes/Trip.forma', 'next to the map, with the extension added');
+  assert.equal(await vault.find('deep/er/Target', 'Home.forma'), 'deep/er/Target.forma', 'a path');
+  assert.equal(await vault.find('Target#^abc', 'Home.forma'), 'deep/er/Target.forma', 'by name, a place in the file left out');
+  assert.equal(await vault.find('Nothing', 'Home.forma'), null);
+  assert.equal(await vault.find('app.json', 'Home.forma'), null, 'hidden folders are not searched');
+
+  // links: following opens a map, tells about a note, tells when nothing is found
+  const opened: string[] = [], said: string[] = [];
+  const links = webLinks(vault, (p, a) => opened.push(`${p}${a ? '#' + a : ''}`), (m) => said.push(m));
+  links.follow('Target#^n1', 'Home.forma');
+  links.follow('Other', 'notes/Trip.forma');
+  links.follow('Nothing', 'Home.forma');
+  links.open({ path: 'Home.forma', anchor: 'z' });
+  await tick(80);
+  assert.deepEqual(opened.sort(), ['Home.forma#z', 'deep/er/Target.forma#n1']);
+  assert.ok(said.some((m) => m.includes('Other.md') && m.includes('Obsidian')), said.join('|'));
+  assert.ok(said.some((m) => m.startsWith('Not found: Nothing')));
+  assert.equal(links.resolve('Home', 'x'), 'Home.forma');
+  assert.equal(links.resolve('Nope', 'x'), null);
+  assert.equal(links.textFor('notes/Other.md', 'x'), 'Other');
+  assert.equal(links.textFor('Home.forma', 'x'), 'Home.forma');
+  assert.deepEqual(links.placeLinks(), []);
+
+  console.log('web vault ok');
+})().catch((e) => { console.error(e); process.exit(1); });
