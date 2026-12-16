@@ -618,6 +618,10 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   const droppedLines: string[] = [];
   titleSliceOf(new Slice(dropped.content, 0, 0)).content.forEach((n) => { assert.equal(n.type, schema.nodes.paragraph, 'only lines of words'); droppedLines.push(n.textContent); });
   assert.deepEqual(droppedLines.filter((t) => t !== ''), ['Head', 'one', 'A', 'B'], 'a dropped heading, list and table come in as their words');
+  // A few words dropped (inline, no block around them) come in as they are.
+  const words = new Slice(Fragment.from(schema.text('two words', [schema.marks.bold.create()])), 0, 0);
+  const wordsIn = titleSliceOf(words);
+  assert.equal(wordsIn.content.textBetween(0, wordsIn.content.size), 'two words', 'a few words dropped come in');
   // Typing "1. " or "- " starts no list in a title; ** still makes bold.
   const typedDoc = (text: string, lines: boolean) => {
     const doc = titleDocFromText('').doc;

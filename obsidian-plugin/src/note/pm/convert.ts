@@ -85,6 +85,7 @@ function titleLine(line: string): Node {
  * table cell) is one line with its marks and links; a picture stays a picture. No list, heading or table comes in.
  */
 export function titleSliceOf(slice: Slice): Slice {
+  if (slice.content.firstChild?.isInline) return slice; // a few words, no block around them: they go in as they are
   const lines: Node[] = [];
   slice.content.descendants((n) => {
     if (n.type === nodes.embed) { lines.push(n); return false; }
