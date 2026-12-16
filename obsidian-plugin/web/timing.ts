@@ -13,7 +13,7 @@ export interface TimingStore { get(): string | null; set(value: string): void }
 const LABELS: Record<RunKind, string> = {
   load: 'load (page started to first space drawn)',
   resume: 'resume (back to the front to space usable)',
-  folder: 'folder (start to folder listed)',
+  folder: 'folder (the page asked for the folder to its names listed)',
   open: 'open (space asked for to space drawn)',
 };
 
@@ -26,6 +26,7 @@ export function median(values: readonly number[]): number | null {
 
 export class Timings {
   private all: Run[] = [];
+  private readonly listeners = new Set<() => void>();
 
   /** [keep]: how many runs of each kind are remembered. */
   constructor(private readonly store: TimingStore, private readonly keep = 20) {
@@ -53,6 +54,12 @@ export class Timings {
     this.save();
   }
 
+  /** [f] runs when a run is added or the numbers are cleared (the open panel shows the new numbers). Returns the way to stop. */
+  onChange(f: () => void): () => void {
+    this.listeners.add(f);
+    return () => { this.listeners.delete(f); };
+  }
+
   /** The panel's text: what to copy and send back. [device]: one line about the phone and the browser. */
   text(version: string, device: string, now = new Date()): string {
     const lines = [`Forma web ${version} · ${now.toISOString().slice(0, 16).replace('T', ' ')} UTC`, device, ''];
@@ -69,5 +76,6 @@ export class Timings {
 
   private save(): void {
     this.store.set(JSON.stringify(this.all));
+    for (const f of [...this.listeners]) f();
   }
 }

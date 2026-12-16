@@ -43,6 +43,13 @@ assert.match(text, /open .*300.*median 300 ms/);
 assert.match(text, /resume: none yet/);
 assert.match(text, /script ready at 400 ms|1500/);
 
+let heard = 0;
+const stopHearing = t.onChange(() => { heard++; });
+t.add('resume', 400);
+assert.equal(heard, 1, 'a run added is told');
+stopHearing();
+t.add('resume', 500);
+assert.equal(heard, 1);
 t.clear();
 assert.deepEqual(t.runs('load'), []);
 assert.equal(store.raw, '[]');

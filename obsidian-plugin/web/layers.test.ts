@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import { Layers, type HistoryLike } from './layers';
 
+(async () => {
+
 /** A history that records what the page did. pop() is the back gesture (or the page's own back()): one entry less, then popstate. */
 function setup(): { layers: Layers; log: string[]; depth(): number; pop(): void } {
   let depth = 0;
@@ -80,4 +82,42 @@ function setup(): { layers: Layers; log: string[]; depth(): number; pop(): void 
   assert.equal(s.layers.depth, 0);
   assert.deepEqual(s.log, []);
 }
+// a layer opened right after another was closed (choosing a space closes the list, and the space shows a note page at once): the
+// browser runs history.back() a moment later, so the new entry is pushed after it, or the back would take the new one away
+{
+  const s = setup();
+  const closed: string[] = [];
+  s.layers.open('list', () => closed.push('list'));
+  s.layers.closed('list');
+  s.layers.open('page', () => closed.push('page'));
+  assert.deepEqual(s.log, ['push', 'back'], 'not pushed while a back is on its way');
+  assert.equal(s.layers.depth, 1, 'but it counts as open');
+  s.pop(); // the back arrives
+  assert.deepEqual(s.log, ['push', 'back', 'push'], 'now it is pushed');
+  s.pop(); // the person's Back
+  assert.deepEqual(closed, ['page']);
+}
+
+// the page closes a layer that is still waiting to be pushed: nothing was pushed, so nothing is given back
+{
+  const s = setup();
+  s.layers.open('list', () => {});
+  s.layers.closed('list');
+  s.layers.open('page', () => {});
+  s.layers.closed('page');
+  assert.equal(s.layers.depth, 0);
+  s.pop();
+  assert.deepEqual(s.log, ['push', 'back'], 'no entry for the page ever');
+}
+
+// a back that never comes (the browser had nothing to go back to) does not stop layers for good: they are pushed after a short wait
+{
+  const s = setup();
+  s.layers.open('list', () => {});
+  s.layers.closed('list');
+  s.layers.open('page', () => {});
+  await new Promise((r) => setTimeout(r, 700));
+  assert.deepEqual(s.log, ['push', 'back', 'push']);
+}
 console.log('web layers ok');
+})().catch((e) => { console.error(e); process.exit(1); });

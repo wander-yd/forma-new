@@ -342,6 +342,7 @@ export class WebApp {
     await vault.refresh(dirOf(path)); // the small list: what is next to the file (blind spot 5)
     if (seq !== this.openSeq) return;
     this.screen?.unload();
+    if (this.screen && !this.screen.pageOpen) this.layers.closed('page'); // a note page of the file left behind is gone with it
     this.shown = shown;
     this.title.textContent = `${this.dir?.name ?? ''} / ${path}`;
     this.listing = dirOf(path);
@@ -393,7 +394,9 @@ export class WebApp {
     panel.className = 'fw-timing fw-chrome';
     const pre = this.doc.createElement('pre');
     const device = `${navigator.userAgent}; ${win.innerWidth}x${win.innerHeight}; ${this.phone ? 'phone' : 'computer'}; ${win.matchMedia('(display-mode: standalone)').matches ? 'installed' : 'in the browser'}`;
-    pre.textContent = this.timings.text(WEB_VERSION, device);
+    const show = (): void => { pre.textContent = this.timings.text(WEB_VERSION, device); };
+    show();
+    const stop = this.timings.onChange(show); // a run that comes while the panel is open shows at once
     const row = this.doc.createElement('div');
     row.className = 'fw-timing-row';
     const btn = (label: string, run: () => void): void => {
@@ -405,8 +408,8 @@ export class WebApp {
       row.appendChild(b);
     };
     btn('Copy', () => { void navigator.clipboard?.writeText(pre.textContent ?? '').then(() => this.notice('Copied.'), () => this.notice('Could not copy: select the text and copy it.')); });
-    btn('Clear', () => { this.timings.clear(); pre.textContent = this.timings.text(WEB_VERSION, device); });
-    btn('Close', () => { panel.remove(); this.timingPanel = null; });
+    btn('Clear', () => { this.timings.clear(); });
+    btn('Close', () => { stop(); panel.remove(); this.timingPanel = null; });
     panel.append(pre, row);
     this.root.appendChild(panel);
     this.timingPanel = panel;
@@ -437,6 +440,8 @@ export class WebApp {
   private closeScreen(): void {
     if (this.screen) { this.screen.unload(); this.screen.close(); this.screen = null; }
     this.shown = null;
+    this.layers.closed('page');
+    this.layers.closed('list');
   }
 
   /** The file cannot be read: it is not opened; the person can bring back the version this device kept last. */
