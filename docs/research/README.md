@@ -17,6 +17,7 @@
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
 | 换语言或框架、Rust + GPUI、AI 改写库、个人代码库 | 2026-12-16 | GPUI（Zed）、GPUI Kit、gpui-mobile、Zed、Discord、tldraw、simple-mind-map、MiniJinja 的 Go 版、RepoMod-Bench | 不换语言：实测慢在“改一下就全部重画”，不在 TypeScript；GPUI 官方没有手机，也没有富文本编辑器和画布组件；AI 改写只适合有测试的纯计算库 | [language-and-gpui.md](language-and-gpui.md) |
+| 缩得很小时的画法（细节层次）、量标题的速度 | 2026-12-16 | Obsidian Canvas（论坛）、tldraw（文档）；XMind 没查到可靠资料 | Obsidian Canvas 缩小到一定程度就不显示卡片内容，有阈值设置；tldraw 按缩放减少细节（去阴影、虚线变实线）；Forma 的大图慢在每次重量全部标题 | [../design/big-map-open.md](../design/big-map-open.md) |
 | 大图只画屏幕上的部分（剔除） | 2026-12-16 | tldraw（文档）、Obsidian Canvas（已有记录） | tldraw 只画和屏幕重叠的形状，选中的和正在编辑的永远画，屏幕移动时一点一点更新；在屏幕边上反复建拆元素会卡，所以要留余量 | [../design/draw-visible.md](../design/draw-visible.md) |
 | Node 标题打字时能做什么（对照笔记框） | 2026-12-16 | XMind、OneNote | XMind 2023 起一个 topic 里的部分文字可以有不同样式，Ctrl+K 加链接；OneNote 所有文字同一个编辑器 | [../design/node-title-editing.md](../design/node-title-editing.md) |
 | 很高的分支：大纲、只看一个分支、分栏、小地图 | 2026-12-16 | XMind、MindNode、MindManager、Ayoa、MindMup、Miro、Workflowy、Logseq、OneNote、Obsidian Canvas | 大家靠“只看一部分 + 同步大纲 + 跳转”，不靠把图摊开；只有 XMind（一个分支换结构）和 Workflowy（Board）真的改排法 | [../design/outline-view.md](../design/outline-view.md) |
