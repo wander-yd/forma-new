@@ -12,6 +12,7 @@ import { MapStores } from '../src/store/registry';
 import { rootTitle } from '../src/store/rootname';
 import { syncOriginal } from '../src/store/saves';
 import { DeviceVersions } from '../src/obsidian/versions';
+import { DrawnFrame } from '../src/obsidian/framegate';
 import { installDomHelpers } from '../src/planner/dom';
 import { BrowserFiles, type DirLike } from './files';
 import { setIcon } from './icons';
@@ -124,10 +125,10 @@ export class WebApp {
     this.showEmpty('Open a folder with Forma files in it.');
     win.addEventListener('keydown', (e) => this.onKey(e), true);
     this.doc.addEventListener('visibilitychange', () => {
-      if (this.doc.visibilityState === 'visible') { this.startPolling(); this.fireFront(); void this.poll(); void this.timed('resume'); } else { this.screen?.settle(); this.stopPolling(); }
+      if (this.doc.visibilityState === 'visible') { this.startPolling(); this.fireFront(); void this.poll(); void this.timed('resume'); } else { this.screen?.settle(); this.stores?.flush(); this.stopPolling(); }
     });
     // Chrome may freeze or end a page in the background (a phone switching apps): the words being typed are saved first (blind spot 16).
-    win.addEventListener('pagehide', () => this.screen?.settle());
+    win.addEventListener('pagehide', () => { this.screen?.settle(); this.stores?.flush(); }); // and what waits for the next frame is written (Q2)
     win.addEventListener('focus', () => this.fireFront());
     win.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { for (const f of [...this.restyle]) f(); });
     void navigator.storage?.persist?.().catch(() => false); // keep the remembered folder when the phone is short of room (blind spot 10)
@@ -254,6 +255,7 @@ export class WebApp {
       versions: new DeviceVersions(`web-${id}`),
       rootTitle,
       follow: () => false, // the file name does not follow the central Node here (the plugin does that)
+      frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2)
     });
     // What the vault sees change is told to the stores, as the plugin does with Obsidian's events (src/main.ts).
     this.stopChanges = vault.onChange((event, path) => {
