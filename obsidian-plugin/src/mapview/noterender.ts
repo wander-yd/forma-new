@@ -174,6 +174,7 @@ export class NoteRenderer {
     this.kept = kept;
     this.phone = phone;
     this.keptOff = false;
+    kept?.opened();
   }
 
   /** The device's look: how a sample note comes out here, measured once (one layout of a small page). */
@@ -241,19 +242,25 @@ export class NoteRenderer {
 
   /** Measures notes [items] that have no size yet, all in one layout of the page. */
   prewarm(items: { text: string; customWidth?: number }[]): void {
-    const todo = new Map<string, { text: string; customWidth?: number }>();
+    const missing = new Map<string, { text: string; customWidth?: number }>();
     for (const it of items) {
       const k = this.keyOf(it.text, it.customWidth);
-      if (this.sizes.has(k) || todo.has(k)) continue;
+      if (!this.sizes.has(k)) missing.set(k, it);
+    }
+    if (missing.size === 0) return;
+    if (this.sizes.size + missing.size > MAX_SIZES) { this.sizes.clear(); this.unverified.clear(); }
+    // The device's look is taken before anything is built for measuring (it is a layout of its own).
+    const fp = this.kept ? this.fingerprint() : '';
+    const todo = new Map<string, { text: string; customWidth?: number }>();
+    for (const [k, it] of missing) {
       // A size kept on this device is used as it is; a built note is compared with it when the note is drawn (flushVerify).
-      const kept = this.keptOff ? undefined : this.kept?.get(this.fingerprint(), k);
+      const kept = this.keptOff ? undefined : this.kept?.get(fp, k);
       if (kept) {
         this.sizes.set(k, kept);
         this.unverified.add(k);
       } else todo.set(k, it);
     }
     if (todo.size === 0) return;
-    if (this.sizes.size + todo.size > MAX_SIZES) this.sizes.clear();
     const host = this.measureHost();
     const els = [...todo].map(([k, it]) => {
       const note = buildNote(host.ownerDocument, it.text, it.customWidth, this.pics, this.learn);
@@ -268,7 +275,7 @@ export class NoteRenderer {
       const s = sizeOf(note, it.customWidth);
       this.sizes.set(k, s);
       this.unverified.delete(k);
-      this.kept?.put(this.fingerprint(), k, s);
+      this.kept?.put(fp, k, s);
       this.record(this.reason, it.text, s);
     }
     for (const { k, note, row } of els) {

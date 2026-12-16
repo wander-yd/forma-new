@@ -179,6 +179,36 @@ async function run(): Promise<void> {
   await settle();
   assert.deepEqual(log, ['read a.forma'], 'read once, only for the file opened');
 }
+  // ---- wrong sizes are counted for each open: two wrong ones in two separate opens do not drop the record
+  {
+    const { sizes, log, settle } = setup([rec('a.forma', 'fp', { [hashKey('a')]: [1, 1], [hashKey('b')]: [2, 2] })]);
+    const f = sizes.file('a.forma');
+    await settle();
+    f.wrong('fp', 'a', { w: 5, h: 5 });
+    f.opened();
+    f.wrong('fp', 'b', { w: 6, h: 6 });
+    assert.ok(f.get('fp', 'a'), 'one wrong size in each open keeps the record');
+    assert.ok(!log.includes('remove a.forma'));
+    assert.equal(f.stats().wrong, 2, 'both are counted for the report');
+  }
+
+  // ---- closing the window writes what is waiting at once
+  {
+    const { sizes, disk } = setup();
+    sizes.file('a.forma').put('fp', 'n', { w: 3, h: 4 });
+    assert.ok(!disk.has('a.forma'), 'not yet');
+    sizes.flush();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(disk.get('a.forma')!.notes, { [hashKey('n')]: [3, 4] }, 'written when the window closes');
+  }
+
+  // ---- a file still in use is not let go of when many others are opened
+  {
+    const { sizes } = setup();
+    const first = sizes.file('first.forma');
+    for (let i = 0; i < 300; i++) { sizes.file(`f${i}.forma`); sizes.file('first.forma'); }
+    assert.equal(sizes.file('first.forma'), first, 'asking for a file again keeps it');
+  }
   console.log('devicesizes: ok');
 }
 export const deviceSizesDone = run();

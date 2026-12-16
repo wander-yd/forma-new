@@ -30,6 +30,8 @@ export interface SizeRecord {
 /** How many files keep a record, and how many boxes one file keeps. */
 export const MAX_FILES = 50;
 export const MAX_BOXES = 2000;
+/** How many files a window holds in memory (the newest asked for). */
+const KEPT_FILES = 200;
 /** How long the page is idle before new sizes are written (ms). */
 export const WRITE_AFTER = 2000;
 /** Wrong kept sizes in one file before the device's record of it is dropped. */
@@ -91,6 +93,8 @@ export interface KeptSizes {
   put(fp: string, key: string, size: Size): void;
   /** The kept size of [key] was wrong: [right] is what the page measured. */
   wrong(fp: string, key: string, right: Size): void;
+  /** A screen opened the file: wrong sizes are counted again from none. */
+  opened(): void;
 }
 
 export interface SizeStats {
@@ -121,6 +125,8 @@ export class FileSizes implements KeptSizes {
   private dirty = false;
   private dropped = false;
   private n = { used: 0, measured: 0, wrong: 0 };
+  /** Wrong sizes found since the file was last opened. */
+  private streak = 0;
   private cancel: (() => void) | null = null;
 
   constructor(readonly path: string, private readonly backing: SizeBacking, private readonly clock: Clock) {
@@ -168,10 +174,11 @@ export class FileSizes implements KeptSizes {
 
   wrong(fp: string, key: string, right: Size): void {
     this.n.wrong++;
+    this.streak++;
     if (this.dropped) return;
     this.put(fp, key, right);
     this.n.measured--; // counted as wrong, not as one more measured
-    if (this.n.wrong >= WRONG_LIMIT) {
+    if (this.streak >= WRONG_LIMIT) {
       // This device's sizes of the file cannot be trusted: nothing kept is used or written again this session.
       this.dropped = true;
       this.entries.clear();
@@ -182,6 +189,8 @@ export class FileSizes implements KeptSizes {
       void this.backing.remove(this.path).catch(() => {});
     }
   }
+
+  opened(): void { this.streak = 0; }
 
   stats(): SizeStats { return { ...this.n, dropped: this.dropped }; }
 
@@ -216,11 +225,14 @@ export class DeviceSizes {
   /** [path]'s sizes: the same object for every screen that shows the file. */
   file(path: string): FileSizes {
     let f = this.files.get(path);
-    if (!f) {
-      // Past the limit the file opened longest ago goes (its record on the device stays, up to MAX_FILES there).
-      if (this.files.size >= MAX_FILES) this.files.delete(this.files.keys().next().value as string);
-      f = new FileSizes(path, this.backing, this.clock);
-      this.files.set(path, f);
+    if (f) this.files.delete(path); // asked for again: it becomes the newest
+    else f = new FileSizes(path, this.backing, this.clock);
+    this.files.set(path, f);
+    // Past the limit the file asked for longest ago goes, after its new sizes are written (its record on the device stays, up to MAX_FILES there).
+    if (this.files.size > KEPT_FILES) {
+      const old = this.files.keys().next().value as string;
+      this.files.get(old)!.write();
+      this.files.delete(old);
     }
     return f;
   }
@@ -235,9 +247,8 @@ export class DeviceSizes {
     return t;
   }
 
-  /** The file was renamed or deleted: its record is not wanted under the old name. */
-  forget(path: string): void {
-    this.files.delete(path);
-    void this.backing.remove(path).catch(() => {});
+  /** Writes the new sizes of every file now (the window is closing). */
+  flush(): void {
+    for (const f of this.files.values()) f.write();
   }
 }

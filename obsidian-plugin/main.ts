@@ -158,7 +158,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   }
 
   /** Writes the saves that wait for the next frame now: the app goes to the background, a window loses focus or closes, Forma quits. */
-  private readonly flushSaves = (): void => this.stores.flush();
+  private readonly flushSaves = (): void => { this.stores.flush(); this.deviceSizes.flush(); };
 
   onunload(): void { this.flushSaves(); }
 
