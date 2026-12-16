@@ -49,6 +49,11 @@ for (const [gate, waits] of [['check', ['plan', 'static', 'smoke', 'timed']], ['
   ]);
   lacks(`check.yml (${gate})`, t, /result != 'success'|result == 'skipped'/, 'treat a skipped job as a failure (later steps skip jobs on purpose)');
 }
+// every job other than the gates is waited for by a gate (a job nobody waits for could fail and still let a merge through)
+{
+  const waited = new Set([...(jobs.check ?? '').matchAll(/needs:\s*\[([^\]]*)\]/g), ...(jobs.webkit ?? '').matchAll(/needs:\s*\[([^\]]*)\]/g)].flatMap((m) => m[1].split(',').map((x) => x.trim())));
+  for (const name of Object.keys(jobs)) if (name !== 'check' && name !== 'webkit' && !waited.has(name)) { console.error(`check.yml: no gate waits for job ${name}`); bad++; }
+}
 // the work jobs: the browser through the shared action, a time limit short enough to notice a hang
 for (const name of ['static', 'smoke', 'timed', 'webkit-daywheel', 'webkit-map']) {
   const t = need(name);
