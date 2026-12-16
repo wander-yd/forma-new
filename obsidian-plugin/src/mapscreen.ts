@@ -120,6 +120,8 @@ export interface ScreenShell {
   onFront(f: () => void): () => void;
   /** Where each file was last seen is kept here (this device, not the file). Left out: kept only while the screen lives. */
   readonly memory?: KeyValue;
+  /** A phone's note page opened or closed (the web version gives the Back gesture one step per page). Left out: nobody is told. */
+  pageChanged?(open: boolean): void;
   /**
    * This screen's tab, for an app that has tabs (Obsidian). The name the user gave it is kept by the app with the tab
    * (never in the file), and the app is told when the automatic part of the title (the branch in view) changes.
@@ -221,6 +223,8 @@ export class MapScreen {
   private players = new PlayerLayer(this.contentEl, (t) => this.pictures.url(t));
   /** A note box opened as a sheet from the bottom of the view (phones, mapview/notepage.ts). */
   private notePage = this.makeNotePage();
+  /** The note page was open when the shell was last told (pageChanged). */
+  private pageWasOpen = false;
   /** Where the view was when a card of a Sprint box opened its note's page: the view goes back there when the page closes (M5). */
   private sprintReturn: Pan | null = null;
   private readonly host = new ViewHost({
@@ -1583,6 +1587,12 @@ export class MapScreen {
     return [`editor open: shows ${w}x${h}, its box holds ${box.w - 2 * NOTE.padX}x${box.h - 2 * NOTE.padY}${outside ? ' TEXT OUTSIDE THE BOX' : ''}`, ''];
   }
 
+  /** A phone's note page is open over the map. */
+  get pageOpen(): boolean { return this.notePage.isOpen; }
+
+  /** Closes the note page (the Back gesture of a phone). */
+  closePage(): void { this.notePage.close(); }
+
   /** The page is going to the background or away (a phone switching apps): text still being typed is saved with the file now. */
   settle(): void {
     this.host.finishEditing?.(true);
@@ -1825,6 +1835,7 @@ export class MapScreen {
         };
       },
       layoutChanged: () => {
+        if (this.notePage.isOpen !== this.pageWasOpen) { this.pageWasOpen = this.notePage.isOpen; this.shell.pageChanged?.(this.pageWasOpen); }
         if (!this.notePage.isOpen && this.sprintReturn) {
           const back = this.sprintReturn;
           this.sprintReturn = null;

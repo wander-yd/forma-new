@@ -127,5 +127,19 @@ const api = {
   /** Opens the file in the page, as a click on its list row does. */
   open(path: string): Promise<void> { return this.app!.openFile(path); },
   poll(): Promise<void> { return this.app!.poll(); },
+  /** Opens the note page of the note box [id] (a phone's second tap does this; the page is what is tested). */
+  openPage(id: string): void { (this.app as unknown as { screen: { openNotePage(id: string): void } }).screen.openNotePage(id); },
+  pageOpen(): boolean { return !!document.querySelector('[data-note-page]'); },
+  /** Counts the files the page asks the browser to look at from now on (each is a step through the phone's file system). */
+  countLooks(): void {
+    const w = window as unknown as { looks: number };
+    w.looks = 0;
+    const proto = FileSystemFileHandle.prototype;
+    const get = proto.getFile;
+    proto.getFile = function (this: FileSystemFileHandle) { w.looks++; return get.call(this); };
+  },
+  looks(): number { return (window as unknown as { looks: number }).looks; },
+  /** How many picture addresses (blob) the page holds. */
+  blobs(): number { return [...document.querySelectorAll('img')].filter((i) => i.src.startsWith('blob:')).length; },
 };
 (window as unknown as { web: typeof api }).web = api;

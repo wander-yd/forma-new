@@ -43,6 +43,21 @@ import { FakeDir } from './fakefolder';
   assert.deepEqual(await files.list('missing'), []);
   assert.deepEqual((await files.entries('')).map((e) => `${e.kind}:${e.path}`), ['directory:notes', 'file:Plan.forma']);
 
+  // a folder of many files: only the names asked for are looked at (each look is a slow step on a phone, blind spot 5)
+  const big = new FakeDir();
+  big.put('A.forma', 'a', 11);
+  for (let i = 0; i < 50; i++) big.put(`pic${i}.png`, 'x', 12);
+  const bigFiles = new BrowserFiles(big);
+  const some = await bigFiles.entries('', (n) => n.endsWith('.forma'));
+  assert.equal(some.length, 51, 'every name is listed');
+  assert.deepEqual(some.filter((e) => e.looked).map((e) => e.name), ['A.forma']);
+  assert.equal(some.find((e) => e.name === 'A.forma')!.mtime, 11);
+  assert.equal(big.at('pic3.png')!.looks, 0, 'a file nobody asked about is not looked at');
+  assert.equal((await bigFiles.entries('')).every((e) => e.looked), true, 'by default every file is looked at');
+  const names = await bigFiles.names('');
+  assert.equal(names.length, 51);
+  assert.equal(big.at('pic4.png')!.looks, 1, 'only by the default listing just above');
+
   // writing makes the folders, replaces a file, tells the vault with the file's own time
   await files.writeBytes('a/b/new.forma', new Uint8Array([1, 2, 3]));
   assert.deepEqual([...await files.readBytes('a/b/new.forma')], [1, 2, 3]);

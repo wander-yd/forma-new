@@ -16,8 +16,12 @@ import { installDomHelpers } from '../src/planner/dom';
 import { BrowserFiles, type DirLike } from './files';
 import { setIcon } from './icons';
 import { pressed } from './keys';
+import { isPhoneScreen, visibleHeight } from './device';
 import { deviceMemory, type Memory } from './kv';
+import { Layers } from './layers';
 import { showMenu } from './menu';
+import { watchFolder, type ObserverClass } from './observer';
+import { Timings, type RunKind, type TimingStore } from './timing';
 import { lastReadable } from './versions';
 import { WebVault, webLinks } from './vault';
 
@@ -26,6 +30,15 @@ export const WEB_VERSION: string = typeof FORMA_WEB_VERSION === 'undefined' ? 'd
 
 /** How often the open file's folder is looked at while the page is shown (ms). */
 export const POLL_MS = 3000;
+
+/** The timings are kept in this device's localStorage (a few lines of text); a browser without it keeps them for this visit only. */
+function localStorageStore(win: Window): TimingStore {
+  let kept: string | null = null;
+  return {
+    get: () => { try { return win.localStorage.getItem('forma-web-timings'); } catch { return kept; } },
+    set: (v) => { kept = v; try { win.localStorage.setItem('forma-web-timings', v); } catch { /* kept for this visit */ } },
+  };
+}
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
@@ -39,6 +52,8 @@ export interface WebAppOptions {
   phone?: boolean;
   /** Where the folder and the open file are remembered. This device's IndexedDB when left out; a test gives its own. */
   memory?: Memory;
+  /** Where the timings are kept. This device's localStorage when left out. */
+  timings?: TimingStore;
 }
 
 export class WebApp {
@@ -70,13 +85,28 @@ export class WebApp {
   private readonly front = new Set<() => void>();
   private readonly restyle = new Set<() => void>();
   private readonly memory: Memory;
+  /** The back gesture of a phone: what is open on top of the map closes first (web/layers.ts). */
+  private readonly layers: Layers;
+  readonly timings: Timings;
+  private readonly scriptReady = performance.now();
+  /** The open file is the one this device remembered, opened as the page started: its time is the "load" run. */
+  private cold = false;
+  private stopWatching: (() => void) | null = null;
+  private timingPanel: HTMLElement | null = null;
 
   constructor(private readonly root: HTMLElement, private readonly options: WebAppOptions = {}) {
     installDomHelpers();
     this.memory = options.memory ?? deviceMemory;
     this.doc = root.ownerDocument;
     const win = this.doc.defaultView ?? window;
-    this.phone = options.phone ?? (win.matchMedia('(pointer: coarse)').matches && Math.min(win.innerWidth, win.innerHeight) < 800);
+    this.phone = options.phone ?? isPhoneScreen(win.matchMedia('(pointer: coarse)').matches, win.innerWidth, win.innerHeight);
+    this.layers = new Layers(win.history);
+    win.addEventListener('popstate', () => this.layers.popped());
+    this.timings = new Timings(options.timings ?? localStorageStore(win), 20);
+    // The keyboard being up leaves less page (blind spot 9): the app is as high as what shows.
+    const fit = (): void => { root.style.setProperty('--fw-vh', `${visibleHeight(win.visualViewport, win.innerHeight)}px`); };
+    fit();
+    win.visualViewport?.addEventListener('resize', fit);
     root.classList.add('fw-app');
     root.classList.toggle('fw-phone', this.phone);
     const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement = root): HTMLElementTagNameMap[K] => {
@@ -94,7 +124,7 @@ export class WebApp {
     this.showEmpty('Open a folder with Forma files in it.');
     win.addEventListener('keydown', (e) => this.onKey(e), true);
     this.doc.addEventListener('visibilitychange', () => {
-      if (this.doc.visibilityState === 'visible') { this.startPolling(); this.fireFront(); void this.poll(); } else { this.screen?.settle(); this.stopPolling(); }
+      if (this.doc.visibilityState === 'visible') { this.startPolling(); this.fireFront(); void this.poll(); void this.timed('resume'); } else { this.screen?.settle(); this.stopPolling(); }
     });
     // Chrome may freeze or end a page in the background (a phone switching apps): the words being typed are saved first (blind spot 16).
     win.addEventListener('pagehide', () => this.screen?.settle());
@@ -122,11 +152,12 @@ export class WebApp {
       this.bar.appendChild(b);
       return b;
     };
-    button('Files', 'folder-open', () => this.root.classList.toggle('fw-list-open'), 'fw-files-btn');
+    button('Files', 'folder-open', () => this.setList(!this.root.classList.contains('fw-list-open')), 'fw-files-btn');
     const title = this.doc.createElement('div');
     title.className = 'fw-title';
     this.bar.appendChild(title);
     button('Open folder', 'folder-input', () => void this.chooseFolder(), 'fw-open-btn');
+    button('Timing', 'timer', () => this.showTimings(), 'fw-timing-btn');
     const version = this.doc.createElement('div');
     version.className = 'fw-version';
     version.textContent = `Trial ${WEB_VERSION}`;
@@ -158,14 +189,16 @@ export class WebApp {
 
   /** Opens the folder and file this device remembers, if the browser still lets the page use it. */
   async start(): Promise<void> {
+    const t0 = performance.now();
     const saved = await this.memory.get<Remembered>('folder');
     if (!saved) return;
     const h = saved.handle as DirLike & { queryPermission?(o: { mode: string }): Promise<string> };
     const state = h.queryPermission ? await h.queryPermission({ mode: 'readwrite' }).catch(() => 'prompt') : 'granted';
     if (state === 'granted') {
       await this.useFolder(saved.handle, saved.id);
+      this.timings.add('folder', performance.now() - t0, `${this.listed} names listed`);
       const last = await this.memory.get<string>('last:' + saved.id);
-      if (last && (await this.files?.stat(last))) await this.openFile(last);
+      if (last && (await this.files?.stat(last))) { this.cold = true; await this.openFile(last); this.cold = false; }
       return;
     }
     // The browser asks again once per visit unless the page is installed: one button, which is a tap the browser accepts.
@@ -207,6 +240,8 @@ export class WebApp {
   private async useFolder(dir: DirLike, id: string): Promise<void> {
     this.closeScreen();
     this.stopChanges?.();
+    this.stopWatching?.();
+    this.stopWatching = null;
     this.dir = dir;
     this.folderId = id;
     // The vault and the files know each other: a write tells the vault (its list and picture addresses follow).
@@ -229,17 +264,30 @@ export class WebApp {
     this.title.textContent = dir.name;
     this.listing = '';
     await this.renderList();
-    this.root.classList.add('fw-list-open');
+    this.setList(true);
     this.showEmpty('Pick a space in the list, or make a new one.');
     this.startPolling();
   }
 
   // ------------------------------------------------------------ the file list
 
+  /** How many names the file list read last (for the timing panel). */
+  private listed = 0;
+
+  /** Shows or hides the file list. On a phone the list covers the map, and with a map open Back closes it (a layer). */
+  private setList(open: boolean): void {
+    this.root.classList.toggle('fw-list-open', open);
+    if (!this.phone) return;
+    if (open && this.shown) this.layers.open('list', () => this.root.classList.remove('fw-list-open'));
+    else if (!open) this.layers.closed('list');
+  }
+
   private async renderList(): Promise<void> {
     const files = this.files;
     if (!files) return;
-    const entries = (await files.entries(this.listing)).filter((e) => e.kind === 'directory' || MAP_EXTENSIONS.includes(e.name.slice(e.name.lastIndexOf('.') + 1).toLowerCase()));
+    const all = await files.names(this.listing);
+    this.listed = all.length;
+    const entries = all.filter((e) => e.kind === 'directory' || MAP_EXTENSIONS.includes(e.name.slice(e.name.lastIndexOf('.') + 1).toLowerCase()));
     this.list.replaceChildren();
     const row = (label: string, icon: string, run: () => void, cls = ''): void => {
       const r = this.doc.createElement('button');
@@ -279,8 +327,10 @@ export class WebApp {
   async openFile(path: string, anchor?: string): Promise<void> {
     const files = this.files, vault = this.vault, stores = this.stores;
     if (!files || !vault || !stores) return;
-    if (this.shown?.path === path && !anchor) { this.root.classList.remove('fw-list-open'); return; }
+    if (this.shown?.path === path && !anchor) { this.setList(false); return; }
     const seq = ++this.openSeq;
+    const t0 = performance.now();
+    const cold = this.cold;
     // The file must read before the screen takes it (blind spot 2: Android may leave half a file).
     try {
       readMap(await files.readBytes(path));
@@ -292,6 +342,7 @@ export class WebApp {
     await vault.refresh(dirOf(path)); // the small list: what is next to the file (blind spot 5)
     if (seq !== this.openSeq) return;
     this.screen?.unload();
+    if (this.screen && !this.screen.pageOpen) this.layers.closed('page'); // a note page of the file left behind is gone with it
     this.shown = shown;
     this.title.textContent = `${this.dir?.name ?? ''} / ${path}`;
     this.listing = dirOf(path);
@@ -300,10 +351,68 @@ export class WebApp {
     await this.screen!.load(shown);
     if (seq !== this.openSeq) return; // another file was asked for while this one loaded: it is the one shown now
     if (anchor) this.screen!.lookAt(`#^${anchor}`);
-    this.root.classList.remove('fw-list-open');
+    this.setList(false);
     void this.memory.set('last:' + this.folderId, path);
     await this.renderList();
     this.startPolling();
+    this.watchOpenFolder(dirOf(path));
+    if (await this.painted()) this.timings.add(cold ? 'load' : 'open', cold ? performance.now() : performance.now() - t0, cold ? `script ready at ${Math.round(this.scriptReady)} ms, ${path}` : path);
+  }
+
+  /** Resolves true when the page has drawn two frames (what is on the screen is what was asked for); false when it is in the background (no frames come). */
+  private painted(): Promise<boolean> {
+    const win = this.doc.defaultView ?? window;
+    return new Promise((ok) => {
+      const give = win.setTimeout(() => ok(false), 1500);
+      win.requestAnimationFrame(() => win.requestAnimationFrame(() => { win.clearTimeout(give); ok(this.doc.visibilityState === 'visible'); }));
+    });
+  }
+
+  /** Times the way back to the front: from now until the map has drawn again. */
+  private async timed(kind: RunKind): Promise<void> {
+    const t0 = performance.now();
+    if (this.shown && (await this.painted())) this.timings.add(kind, performance.now() - t0);
+  }
+
+  /** Where Chrome tells of changes in a folder (a computer), the open file's folder is looked at when it does, besides the look every few seconds. */
+  private watchOpenFolder(folder: string): void {
+    this.stopWatching?.();
+    this.stopWatching = null;
+    const files = this.files;
+    if (!files) return;
+    const Observer = (window as unknown as { FileSystemObserver?: ObserverClass }).FileSystemObserver;
+    void files.handle(folder).then((h) => { if (this.files === files) this.stopWatching = watchFolder(h, () => void this.poll(), Observer); }, () => {});
+  }
+
+  // ------------------------------------------------------------ the timing panel
+
+  /** The panel with the numbers of this trial as text to copy (docs/design/web-shell.md section 4). */
+  showTimings(): void {
+    this.timingPanel?.remove();
+    const win = this.doc.defaultView ?? window;
+    const panel = this.doc.createElement('div');
+    panel.className = 'fw-timing fw-chrome';
+    const pre = this.doc.createElement('pre');
+    const device = `${navigator.userAgent}; ${win.innerWidth}x${win.innerHeight}; ${this.phone ? 'phone' : 'computer'}; ${win.matchMedia('(display-mode: standalone)').matches ? 'installed' : 'in the browser'}`;
+    const show = (): void => { pre.textContent = this.timings.text(WEB_VERSION, device); };
+    show();
+    const stop = this.timings.onChange(show); // a run that comes while the panel is open shows at once
+    const row = this.doc.createElement('div');
+    row.className = 'fw-timing-row';
+    const btn = (label: string, run: () => void): void => {
+      const b = this.doc.createElement('button');
+      b.type = 'button';
+      b.className = 'fw-btn';
+      b.textContent = label;
+      b.addEventListener('click', run);
+      row.appendChild(b);
+    };
+    btn('Copy', () => { void navigator.clipboard?.writeText(pre.textContent ?? '').then(() => this.notice('Copied.'), () => this.notice('Could not copy: select the text and copy it.')); });
+    btn('Clear', () => { this.timings.clear(); });
+    btn('Close', () => { stop(); panel.remove(); this.timingPanel = null; });
+    panel.append(pre, row);
+    this.root.appendChild(panel);
+    this.timingPanel = panel;
   }
 
   private makeScreen(): void {
@@ -317,6 +426,7 @@ export class WebApp {
       liftBottom: '16px',
       onRestyle: (f) => { this.restyle.add(f); return () => { this.restyle.delete(f); }; },
       onFront: (f) => { this.front.add(f); return () => { this.front.delete(f); }; },
+      pageChanged: (open) => { if (this.phone) { if (open) this.layers.open('page', () => this.screen?.closePage()); else this.layers.closed('page'); } },
       memory: {
         get: (k) => window.localStorage.getItem(`forma-web:${this.folderId}:${k}`),
         set: (k, v) => { window.localStorage.setItem(`forma-web:${this.folderId}:${k}`, v); },
@@ -330,6 +440,8 @@ export class WebApp {
   private closeScreen(): void {
     if (this.screen) { this.screen.unload(); this.screen.close(); this.screen = null; }
     this.shown = null;
+    this.layers.closed('page');
+    this.layers.closed('list');
   }
 
   /** The file cannot be read: it is not opened; the person can bring back the version this device kept last. */

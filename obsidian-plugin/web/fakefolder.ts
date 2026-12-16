@@ -8,7 +8,10 @@ export class FakeFile implements FileLike {
   constructor(public name: string, public data: Uint8Array = new Uint8Array(), public mtime = 1000, private readonly parent?: FakeDir) {}
   /** The next reads of a File got from this handle fail as the browser's do when the file was written after the File was handed out. */
   failReads = 0;
+  /** How many times a File was asked of this handle (a folder of thousands is slow on a phone because of this). */
+  looks = 0;
   async getFile() {
+    this.looks++;
     const data = this.data, mtime = this.mtime;
     const gate = (): void => { if (this.failReads > 0) { this.failReads--; throw new DOMException('changed', 'NotReadableError'); } };
     return { lastModified: mtime, size: data.byteLength, arrayBuffer: async () => { gate(); return data.slice().buffer as ArrayBuffer; }, text: async () => { gate(); return new TextDecoder().decode(data); } };

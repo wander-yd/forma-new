@@ -176,6 +176,32 @@ await part('web desktop', async () => {
   await until(page, async () => { const b = await web.get('Plugin.forma'); return b && web.tree(b) === 'Central(One,Two)'; }, null, `desktop: an edit and its undo are both saved (the file has ${await treeOf(page, 'Plugin.forma')}, the page shows ${(await page.evaluate(() => web.drawn())).join(',')})`);
   ok(await page.evaluate(async (n) => web.saves(await web.get('Plugin.forma')) > n, chain), 'desktop: the file was written again (so the next check means something)');
   same(await page.evaluate(async () => web.sheets(await web.get('Plugin.forma'))), before, 'desktop: after an edit and its undo the saved content is what it was');
+
+  // ---- a folder of many pictures: opening a space beside them does not look at each one (blind spot 5) ----
+  await page.evaluate(async () => {
+    const png = [137, 80, 78, 71, 13, 10, 26, 10];
+    for (let i = 0; i < 150; i++) await web.put(`Many/pic${i}.png`, png);
+    await web.put('Many/Many.forma', web.sample(['Beside']));
+    web.countLooks();
+  });
+  await page.evaluate(() => web.open('Many/Many.forma'));
+  await until(page, () => web.drawn().includes('Beside'), null, 'desktop: a space in a folder of many pictures opens');
+  await wait(300);
+  const looks = await page.evaluate(() => web.looks());
+  ok(looks < 40, `desktop: opening it looked at ${looks} files, not one for each of its 150 pictures`);
+
+  // ---- the timing panel (the numbers of the trial, as text to copy) ----
+  await page.click('.fw-timing-btn');
+  await until(page, () => document.querySelector('.fw-timing pre'), null, 'desktop: the Timing button opens the panel');
+  const text = await page.locator('.fw-timing pre').textContent();
+  ok(/^Forma web /.test(text), `desktop: the panel starts with the version (${text.split('\n')[0]})`);
+  ok(/\nopen \d+(, \d+)* ms, median \d+(\.5)? ms/.test(text), `desktop: opening a space was timed (${text})`);
+  ok(/\nload \d+/.test(text), `desktop: the start of the page to the first space was timed (${text})`);
+  ok(/\nfolder \d+/.test(text), `desktop: the folder being listed was timed (${text})`);
+  await page.click('.fw-timing .fw-btn:has-text("Clear")');
+  ok(/open: none yet/.test(await page.locator('.fw-timing pre').textContent()), 'desktop: Clear empties the numbers');
+  await page.click('.fw-timing .fw-btn:has-text("Close")');
+  ok(await page.locator('.fw-timing').count() === 0, 'desktop: Close closes the panel');
   await page.close();
 });
 
@@ -203,6 +229,33 @@ await part('web phone', async () => {
   ok(await page.evaluate(() => [...document.querySelectorAll('.fw-menu .fw-menu-item')].length > 3 && [...document.querySelectorAll('.fw-menu .fw-menu-item')].every((r) => r.getBoundingClientRect().height >= 43.5)), 'phone: every menu line is at least 44 px high');
   await page.touchscreen.tap(30, 200); // a tap outside
   await until(page, () => !document.querySelector('.fw-menu'), null, 'phone: a tap outside closes the menu');
+
+  // ---- the Back gesture closes what is open on top of the map before it leaves the page (blind spot 9) ----
+  const here = page.url();
+  await page.tap('.fw-files-btn');
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.fw-aside')).display !== 'none'), 'phone: the list is open over the map');
+  await page.goBack();
+  await until(page, () => getComputedStyle(document.querySelector('.fw-aside')).display === 'none', null, 'phone: Back closes the list');
+  ok(page.url() === here && await page.evaluate(() => web.drawn().includes('A')), 'phone: …and the page and the map are still there');
+  await page.tap('.fw-files-btn');
+  await page.tap('.fw-file'); // choosing a space closes the list itself: its history step is given back
+  await until(page, () => getComputedStyle(document.querySelector('.fw-aside')).display === 'none', null, 'phone: choosing a space closes the list');
+  await wait(100);
+  ok(await page.evaluate(() => history.length) >= 1, 'phone: (history is sane)');
+  await page.evaluate(() => web.put('Note.forma', web.sampleWithNote('A note for the phone')));
+  await page.evaluate(() => web.open('Note.forma'));
+  await until(page, () => document.querySelector('.fw-screen .fn-note, .fw-screen [data-note]') || document.body.textContent.includes('A note for the phone'), null, 'phone: a space with a note box opens');
+  await page.evaluate(() => web.openPage('note1'));
+  await until(page, () => web.pageOpen(), null, 'phone: the note opens as a page');
+  await page.goBack();
+  await until(page, () => !web.pageOpen(), null, 'phone: Back closes the note page');
+  ok(page.url() === here && await page.evaluate(() => !!document.querySelector('.fw-app') && !!web.drawn().length), 'phone: …and the map is still there');
+  await page.evaluate(() => web.openPage('note1'));
+  await until(page, () => web.pageOpen(), null, 'phone: the note page opens again');
+  await page.locator('.fn-page-x').tap(); // the page's own close button gives its history step back
+  await until(page, () => !web.pageOpen(), null, 'phone: the page\'s own close button closes it');
+  await wait(150);
+
   if (process.env.SMOKE_SHOT) await page.screenshot({ path: process.env.SMOKE_SHOT });
   await page.close();
 });

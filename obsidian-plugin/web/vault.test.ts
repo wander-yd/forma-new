@@ -45,9 +45,14 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   assert.deepEqual(events, ['create:Home.forma']);
   assert.deepEqual(paths, ['create:Home.forma']);
 
-  // a picture "is there" once its address is ready (so the screen draws it again when it comes)
+  // a picture "is there" once its address is ready (so the screen draws it again when it comes). A folder is looked at for its
+  // maps only: a picture is not read until the screen asks for it (a folder of hundreds of pictures would be hundreds of reads)
+  const pic = dir.at('notes/pic.png')!;
   await vault.refresh('notes');
-  assert.equal(vault.get('notes/pic.png')?.extension, 'png');
+  assert.equal(pic.looks, 0, 'listing a folder does not look at its pictures');
+  assert.equal(vault.get('notes/pic.png'), null, 'not there until it is asked for');
+  await tick();
+  assert.equal(vault.get('notes/pic.png')?.extension, 'png', 'asked for: it is there a moment later');
   assert.match(vault.url('notes/pic.png') ?? '', /^blob:/);
   assert.equal(vault.url('Home.forma'), null, 'a map has no address');
   assert.deepEqual(vault.list(['forma']).map((f) => f.path).sort(), ['Home.forma', 'notes/Trip.forma']);

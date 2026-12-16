@@ -26,6 +26,8 @@ export interface Entry {
   size: number;
   /** The file is there but could not be looked at (a sync is replacing it as we look): it did not go, but nothing is known of it now. */
   unreadable?: boolean;
+  /** The file was looked at (its time and size are in this entry). A folder has nothing to look at: true. */
+  looked: boolean;
 }
 
 /**
@@ -50,6 +52,11 @@ export class WriteCheckError extends Error {}
 export class BrowserFiles implements Files {
   /** [onWritten]: a file was written (path, its bytes), so the vault's own list and picture addresses can follow. */
   constructor(readonly root: DirLike, private readonly onWritten?: (path: string, bytes: Uint8Array, mtime: number) => void) {}
+
+  /** The browser's own handle of [folder] (for watching it). */
+  handle(folder: string): Promise<DirLike> {
+    return this.dir(folder);
+  }
 
   private async dir(folder: string, create = false): Promise<DirLike> {
     let d = this.root;
@@ -111,11 +118,15 @@ export class BrowserFiles implements Files {
 
   /** The files directly in [folder] ('' for the top), by path. */
   async list(folder: string): Promise<string[]> {
-    return (await this.entries(folder)).filter((e) => e.kind === 'file').map((e) => e.path);
+    return (await this.names(folder)).filter((e) => e.kind === 'file').map((e) => e.path);
   }
 
-  /** Everything directly in [folder] (hidden names, those with a dot first, are left out); [] when the folder is not there. */
-  async entries(folder: string): Promise<Entry[]> {
+  /**
+   * Everything directly in [folder] (hidden names, those with a dot first, are left out); [] when the folder is not there.
+   * Only the files [look] likes (all, when it is left out) are looked at for their time and size: each look is a step through the
+   * phone's file system, and a folder of hundreds of files makes hundreds of them (docs/design/web-shell.md, blind spot 5).
+   */
+  async entries(folder: string, look: (name: string) => boolean = () => true): Promise<Entry[]> {
     let d: DirLike;
     try { d = await this.dir(folder); } catch { return []; }
     const base = split(folder).join('/');
@@ -123,15 +134,21 @@ export class BrowserFiles implements Files {
     for await (const h of d.values()) {
       if (h.name.startsWith('.')) continue; // .obsidian, .stfolder, .stversions, .trash, .git
       const path = base === '' ? h.name : `${base}/${h.name}`;
-      if (h.kind === 'directory') { out.push({ path, name: h.name, kind: 'directory', mtime: 0, size: 0 }); continue; }
+      if (h.kind === 'directory') { out.push({ path, name: h.name, kind: 'directory', mtime: 0, size: 0, looked: true }); continue; }
+      if (!look(h.name)) { out.push({ path, name: h.name, kind: 'file', mtime: 0, size: 0, looked: false }); continue; }
       try {
         const f = await readOnce(h, async (x) => x);
-        out.push({ path, name: h.name, kind: 'file', mtime: f.lastModified, size: f.size });
+        out.push({ path, name: h.name, kind: 'file', mtime: f.lastModified, size: f.size, looked: true });
       } catch {
-        out.push({ path, name: h.name, kind: 'file', mtime: 0, size: 0, unreadable: true });
+        out.push({ path, name: h.name, kind: 'file', mtime: 0, size: 0, unreadable: true, looked: true });
       }
     }
     return out.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1));
+  }
+
+  /** The names directly in [folder], none of them looked at (the file list needs no more). */
+  names(folder: string): Promise<Entry[]> {
+    return this.entries(folder, () => false);
   }
 
   /** The web has no trash: the file is deleted. Only used on conflict copies that were merged. */
