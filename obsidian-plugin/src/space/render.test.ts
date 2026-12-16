@@ -716,7 +716,7 @@ const drawn = (s: Stand): { boxes: string[]; lines: string[] } => ({
     return s;
   };
   const s = zoomed();
-  const wide = drawn(s).boxes.length; 
+  const wide = drawn(s).boxes.length;
   assert.ok(drawn(s).boxes.includes('far') && wide > 100, 'zoomed out, the far Node and the rows are on the page');
   s.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
   s.render.refill();

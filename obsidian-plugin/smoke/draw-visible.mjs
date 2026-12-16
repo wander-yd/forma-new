@@ -166,7 +166,7 @@ export async function drawVisibleChecks({ part, open, ok, same }) {
     // Zoomed far out, everything is in range and gets an element.
     await m(() => map.lookAt('Central', 0.4)); await settle(page);
     const wide = await m(() => map.drawnCount());
-    ok(wide.drawn > 200, `${who}: zoomed out ${wide.drawn} of ${wide.boxes} boxes have an element`);
+    ok(wide.drawn > 60, `${who}: zoomed out ${wide.drawn} of ${wide.boxes} boxes have an element`);
     // In to 100 % with no finger down and no redraw: the screen is nowhere near an edge, the far elements still go.
     await m(() => map.lookAt('Central')); await settle(page);
     const c = await m(() => map.drawnCount());

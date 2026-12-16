@@ -230,11 +230,11 @@ export class TopBar {
   get height(): number {
     if (!this.shown) return 0;
     // Asked before the first update drew it (the first fit of a file): it is drawn now, its height is set by the styles.
-    if (this.dom.style.display === 'none') this.dom.style.display = 'flex';
+    if (this.dom.style.display === 'none') { this.dom.style.display = 'flex'; this.measured = null; }
     // offsetHeight forces a reflow (19 ms a zoom step on a big map): kept until the bar changes size (the observer) or is shown / hidden.
     if (this.measured !== null) return this.measured;
     const h = this.dom.offsetHeight;
-    if (this.resizer) this.measured = h;
+    if (this.resizer && h > 0) this.measured = h;
     return h;
   }
 
