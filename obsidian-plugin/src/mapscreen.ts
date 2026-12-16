@@ -5,6 +5,7 @@
 // icons, menus, and when the app's look changes or the screen comes to the front. src/view.ts is Obsidian's thin shell
 // around it (a FileView); a browser or desktop app gives it another.
 import { LocalBoards } from './mapview/localboards';
+import { speed } from './core/speedlog';
 import { SprintBoxes } from './mapview/sprintboxes';
 import type { CardEditorEffects } from './space/cardeditor';
 import { RawTopic, RawSheet, attached, detachedOf, findTopic } from './xmind';
@@ -1501,6 +1502,15 @@ export class MapScreen {
 
   /** Shows [file] (the shell's file() from now on): its store is opened, or shared with another screen of it. */
   async load(file: ShownFile): Promise<void> {
+    const started = performance.now();
+    try {
+      await this.loadFile(file);
+    } finally {
+      speed.add('open total', performance.now() - started);
+    }
+  }
+
+  private async loadFile(file: ShownFile): Promise<void> {
     this.keepView();
     this.seenPath = null;
     this.allPan = null;
@@ -1573,6 +1583,28 @@ export class MapScreen {
       'last measurements: time | why | note | size',
       ...this.notes.log.slice(-80).map((l) => `${time(l.t)} | ${l.reason} | ${l.note} | ${l.w}x${l.h}${l.other ? ` (${l.otherIs} ${l.other.w}x${l.other.h})` : ''}`),
     ].join('\n');
+  }
+
+  /**
+   * Debug (command "Debug: copy speed report"): how big the map is, and how long the last open, edits and saves took on
+   * this device (src/core/speedlog.ts). Plain text, to paste into a chat.
+   */
+  speedReport(): string {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const win = this.contentEl.ownerDocument.defaultView ?? window;
+    const count = (t: RawTopic): number => 1 + [...attached(t), ...detachedOf(t)].reduce((n, k) => n + count(k), 0);
+    const notes = this.boxes.filter((b) => b.noteLines).length;
+    const bytes = this.store?.fileBytes ?? null;
+    const heap = (performance as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
+    const nav = win.navigator as Navigator & { deviceMemory?: number };
+    return speed.report([
+      `Forma speed report, ${new Date().toISOString()}`,
+      root
+        ? `${count(root)} Nodes, ${notes} note boxes, ${this.boxes.filter((b) => b.panel).length} boards and Sprint boxes, ${this.boxes.length} boxes drawn, file ${bytes === null ? '?' : `${(bytes / 1024).toFixed(0)} KB`}, undo ${this.store?.history.undoCount ?? 0} steps`
+        : 'No map open.',
+      `zoom ${this.scale.toFixed(3)}, view ${this.viewW}x${this.viewH}, devicePixelRatio ${win.devicePixelRatio}, ${nav.hardwareConcurrency ?? '?'} cores, ${nav.deviceMemory ?? '?'} GB, JS heap ${heap === undefined ? '?' : `${(heap / 1048576).toFixed(0)} MB`}`,
+      nav.userAgent,
+    ]);
   }
 
   /** Debug report: the open note editor's real size against its box (text outside the box shows as "TEXT OUTSIDE THE BOX"). */
@@ -1745,7 +1777,7 @@ export class MapScreen {
   private render(): void {
     if (!this.host.doc) return;
     this.checkFocus();
-    this.drawing.draw();
+    speed.time('draw', () => this.drawing.draw(), this.notes.reason);
     // Back at all branches the view went where they were seen: that was used by this draw.
     if (this.focusId === null) this.allPan = null;
     this.outlineChanged();

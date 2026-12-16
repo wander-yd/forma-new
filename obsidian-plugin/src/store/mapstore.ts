@@ -7,6 +7,7 @@
 import type { RawSheet, XmindDoc } from '../xmind';
 import { History } from '../edit';
 import { readMap, writeMap } from '../forma';
+import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, canon, mergeMaps } from './merge';
 import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
@@ -52,6 +53,9 @@ export class MapStore {
   private settling = false;
 
   constructor(public doc: XmindDoc, readonly saver: Saver) {}
+
+  /** The size of the file as last read or written (bytes); null when not known. */
+  get fileBytes(): number | null { return (this.saver as { known?: Uint8Array | null }).known?.length ?? null; }
 
   /** The views showing the file now. */
   get viewCount(): number { return this.views.size; }
@@ -137,6 +141,7 @@ export class MapStore {
 
 const extOf = (path: string): string => path.slice(path.lastIndexOf('.') + 1).toLowerCase();
 const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+const kb = (n: number): string => `${(n / 1024).toFixed(0)} KB`;
 const two = (n: number): string => String(n).padStart(2, '0');
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
@@ -470,7 +475,10 @@ export class FileSaver implements Saver {
     // The names the file has had (FN11); a copy starts its own list.
     setNames(doc, withName(this.copied ? [] : namesOf(doc), nameOf(this.path)));
     this.copied = false;
-    return writeMap(doc, extOf(this.path));
+    const start = performance.now();
+    const bytes = writeMap(doc, extOf(this.path));
+    speed.add('compress', performance.now() - start, kb(bytes.length));
+    return bytes;
   }
 
   /**
@@ -479,7 +487,10 @@ export class FileSaver implements Saver {
    */
   private keep(doc: XmindDoc, bytes: Uint8Array, outside = false): void {
     const id = savesOf(doc)[0];
-    if (id) void this.versions.put(id, this.path, bytes, outside).catch(() => {}); // a version not kept only makes a later merge cruder
+    if (!id) return;
+    const start = performance.now();
+    // a version not kept only makes a later merge cruder
+    void this.versions.put(id, this.path, bytes, outside).then(() => speed.add('versions put', performance.now() - start), () => {});
   }
 
   /** One save: written only when the disk still has what Forma last knew there (FS5). */
@@ -503,7 +514,9 @@ export class FileSaver implements Saver {
 
   /** Writes [bytes] (the version [doc]) to the file: now the file has it. */
   private async put(bytes: Uint8Array, doc: XmindDoc): Promise<void> {
+    const start = performance.now();
     await this.files.writeBytes(this.path, bytes);
+    speed.add('write', performance.now() - start, kb(bytes.length));
     this.known = bytes;
     this.broken = false;
     this.unsaved = false;
@@ -689,10 +702,13 @@ export class FileSaver implements Saver {
 
   /** The file's bytes now, or null when it is not there (deleted or moved: the vault's events handle that). */
   private async disk(): Promise<Uint8Array | null> {
+    const start = performance.now();
     try {
       return await this.files.readBytes(this.path);
     } catch {
       return null;
+    } finally {
+      speed.add('disk read', performance.now() - start);
     }
   }
 }

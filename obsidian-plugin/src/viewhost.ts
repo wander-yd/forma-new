@@ -4,6 +4,7 @@
 import { type XmindDoc, type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
+import { speed } from './core/speedlog';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { foldedIds, isNoteAt, setNote, setNoteText, type NoteAction } from './note';
 import { topLevel } from './selection';
@@ -577,6 +578,13 @@ export class ViewHost implements StoreView {
    */
   change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true): void {
     if (!this.doc || !this.store) return;
+    const started = performance.now();
+    if (this.apply(edit, editAfter, keepSelection, settle)) speed.add('edit', performance.now() - started);
+  }
+
+  /** The work of change(): the edit, the undo step, the redraw and the save. False when nothing changed. */
+  private apply(edit: () => string | null, editAfter: boolean, keepSelection: boolean, settle: boolean): boolean {
+    if (!this.doc || !this.store) return false;
     this.effects.cancelReveal();
     this.bus.emit('change');
     // Text typed in another view of this file is its own step, before this one.
@@ -585,7 +593,7 @@ export class ViewHost implements StoreView {
     const selectedBefore = this.selected;
     const idsBefore = this.selectedIds;
     const next = edit();
-    if (next === null || JSON.stringify(this.doc.sheets) === before) return;
+    if (next === null || JSON.stringify(this.doc.sheets) === before) return false;
     const previous: RawSheet[] = JSON.parse(before);
     preserveFloatingPositions(previous[0].rootTopic, this.doc.sheets[0].rootTopic, this.effects.plainNote);
     // A Node that lost its child tasks keeps the status it showed, inside this same undo step.
@@ -603,6 +611,7 @@ export class ViewHost implements StoreView {
     this.effects.render();
     this.store.changed(this);
     if (editAfter) this.effects.edit(next);
+    return true;
   }
 
   /** A provisional note is already in the tree. Its first edit uses the snapshot from before creation. */
@@ -621,6 +630,7 @@ export class ViewHost implements StoreView {
   private step(redo: boolean): void {
     this.finishEditing?.(true); // a note made by a double tap is only in history once it is typed in
     if (!this.store) return;
+    const started = performance.now();
     this.store.settle(this);
     const r = this.store.step(redo, this.selected);
     if (!r) return;
@@ -630,5 +640,6 @@ export class ViewHost implements StoreView {
     else this.selected = r.selected;
     this.effects.render();
     this.store.changed(this);
+    speed.add(redo ? 'redo' : 'undo', performance.now() - started);
   }
 }
