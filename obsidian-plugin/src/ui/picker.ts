@@ -46,12 +46,13 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
   list.setAttribute('role', 'listbox');
   let rows: T[] = [];
   let at = 0;
-  const paint = (): void => {
+  const paint = (scroll = true): void => {
     list.querySelectorAll('.forma-picker-row').forEach((r, i) => {
       r.classList.toggle('is-selected', i === at);
       r.setAttribute('aria-selected', String(i === at));
     });
-    (list.children[at] as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
+    // A list just filled starts at the top with the first row selected: nothing to scroll to, and asking makes the page lay out again (Q7).
+    if (scroll) (list.children[at] as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
   };
   const show = (found: T[]): void => {
     rows = found;
@@ -70,7 +71,7 @@ export function openPicker<T>(doc: Document, opts: PickerOptions<T>): void {
       none.className = 'forma-picker-empty';
       none.textContent = opts.empty;
     }
-    paint();
+    paint(false);
   };
   let asked = 0;
   const fill = (): void => {

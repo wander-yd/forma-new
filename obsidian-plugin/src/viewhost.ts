@@ -167,6 +167,8 @@ export class ViewHost implements StoreView {
   get ownPath(): string | null { return this.effects.filePath?.() ?? null; }
 
   get doc(): XmindDoc | null { return this.store?.doc ?? null; }
+  /** Moves with every change of the document (see MapStore.revision). */
+  get revision(): number { return this.store?.revision ?? 0; }
   get canUndo(): boolean { return !!this.store?.history.canUndo; }
   get canRedo(): boolean { return !!this.store?.history.canRedo; }
   get typing(): boolean { return this.finishEditing !== null; }
