@@ -300,9 +300,11 @@ export class NoteEditor {
   pasteContent(raw: string, html: string, files: File[]): boolean {
     const own = this.host.ownFile?.();
     const text = own ? stripOwnFile(raw, own) : raw;
-    // Files with no text (a screenshot, files copied in a file manager): saved as attachments.
+    // Files with no text (a screenshot, files copied in a file manager): saved as attachments. A Node's title takes
+    // pictures only, as its text box did (a title has no file cards); other files are left out.
     if (text === '' && files.length > 0 && this.host.pastePictures) {
-      void this.host.pastePictures(files).then((lines) => { if (lines.length) this.insertLines(lines.join('\n')); });
+      const taken = this.titleMode ? files.filter((f) => f.type.startsWith('image/')) : files;
+      if (taken.length) void this.host.pastePictures(taken).then((lines) => { if (lines.length) this.insertLines(lines.join('\n')); });
       return true;
     }
     if (text === '' && html === '') return false;

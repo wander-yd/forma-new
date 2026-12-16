@@ -2116,6 +2116,14 @@ await part('attachments (desktop)', async () => {
   await page.keyboard.press('Escape'); await settle();
   ok((await m(() => map.tree())).includes('A(A1,A2)'), `…and the title is as it was (${await m(() => map.tree())})`);
   same((await frees()).length, freesTyping + 1, '…it is placed as a drop on a Node always is (a free picture)');
+  // A screenshot pasted into a title being typed goes in, as it did in the text box.
+  await m(() => { map.select(['A2']); map.focus(); });
+  await page.keyboard.press('F2'); await settle();
+  await page.keyboard.press('End');
+  await m(([b]) => map.pastePicture(b), [[...makePng(30, 20, [9, 9, 9])]]);
+  for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
+  ok(/^A2\n!\[\[Pasted image [^\]]+\.png\|30x20\]\]$/.test(await m(() => map.editing()) ?? ''), `a screenshot pasted into a title goes in (${JSON.stringify(await m(() => map.editing()))})`);
+  await page.keyboard.press('Escape'); await settle();
 
   // ---- an .xmind map takes no attachments yet (it asks to be converted first) ----
   await m(() => map.setExtension('xmind'));

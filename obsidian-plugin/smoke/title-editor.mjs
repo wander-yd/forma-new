@@ -72,6 +72,14 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     // Undo takes the whole edit back in one step.
     await m(() => map.undo()); await settle();
     ok((await tree()).includes('[Loose]'), `one undo takes the edit back (${await tree()})`);
+    // A file pasted into a title: a picture goes in (as with the text box), any other file does not (a title has no file cards).
+    await edit('B');
+    await page.keyboard.press('End');
+    await m(() => map.pasteFile('report.pdf', 'application/pdf', [37, 80, 68, 70, 45, 49, 46, 52]));
+    await page.waitForTimeout(400);
+    same(await m(() => map.editing()), 'B', 'a PDF pasted into a title is not put in it');
+    await page.keyboard.press('Escape'); await settle();
+
     // Formatted words: the corner stays too (the size drawn after saving is measured from the drawing, not the editor).
     await m(() => map.addFloating([{ id: 'fmt', title: 'Fmt', position: { x: 900, y: 700 } }])); await settle();
     const fmtBefore = await m(() => map.rect('Fmt'));
