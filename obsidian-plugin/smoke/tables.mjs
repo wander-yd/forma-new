@@ -375,6 +375,29 @@ export async function tableChecks({ part, open, ok, same }) {
     }
   });
 
+  // The central Node's table sits on its dark fill: its table editor has the same white page as the drawn table, so it can be read.
+  await part('central Node table editor is readable (desktop)', async () => {
+    const { page, m } = await open(false);
+    const rootTitle = await m(() => map.selected()[0] ?? null);
+    await m(() => { map.focus(); });
+    const centre = await m(() => { const r = document.querySelector('g[data-id] rect').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await page.mouse.click(centre.x, centre.y);
+    await page.keyboard.press('F2');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText('| A | B |\n| --- | --- |\n| C | D |');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    const drawn = await m(() => { const t = document.querySelector('.fn-central-table'); return t ? getComputedStyle(t.querySelector('.fn-note')).backgroundColor : null; });
+    ok(drawn !== null && drawn !== 'rgba(0, 0, 0, 0)', `the central Node's table is drawn on a page of its own (${drawn}, title was ${rootTitle})`);
+    await page.keyboard.press('F2');
+    await page.waitForTimeout(100);
+    ok(await m(() => map.noteEditorOpen()), 'the central Node\'s table opens in the table editor');
+    const typing = await m(() => { const e = document.querySelector('.fn-editor'); return e ? getComputedStyle(e).backgroundColor : null; });
+    same(typing, drawn, 'the table being typed in has the same page as the drawn one');
+    await page.keyboard.press('Escape');
+    await page.close();
+  });
+
   // Cell colour (PR 9): Shading button, palette, right-click menu, several cells, undo, copy out, save and reopen.
   await part('desktop colour table cells', async () => {
     const md = '| A | B |\n| --- | --- |\n| C | D |';

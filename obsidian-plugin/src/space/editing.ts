@@ -603,11 +603,14 @@ export class Editing {
       escape: () => finish(true), // a note keeps what was typed
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
       pastePictures: (files) => this.view.pastePictures(files),
-      pictureDrag: (d) => { this.pictureDragged = d; },
+      // A picture dragged out of a Node's table title is not taken out: the drop writes a note box's text (notepictures.ts).
+      ...(asTitle ? {} : { pictureDrag: (d: { pos: number; line: string } | null) => { this.pictureDragged = d; } }),
       // Line links belong to notes: a Node's title has none.
       ...(asTitle ? {} : { lineMenu: (index: number, at: { x: number; y: number }) => this.view.lineMenu(box.id, index, at), otherLineIds: () => this.view.otherLineIds(box.id) }),
     }, this.view.pictures);
     const wrap = editor.dom;
+    // The central Node's table sits on its dark fill: the editor gets the same white page as the drawn table (render.ts).
+    if (asTitle) wrap.classList.toggle('fn-central-table', box.depth === 0);
     this.richEditor = editor;
     this.editingPreview = asTitle ? { id: box.id, text: initial, table: true } : { id: box.id, text: initial, note: true, anchor: { x: box.x, y: box.y } };
     const place = (): void => {
