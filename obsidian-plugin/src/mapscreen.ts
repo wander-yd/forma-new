@@ -16,7 +16,7 @@ import { plainTitle, wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
 import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
-import { Backlink, backlinksFor, refsIn, type Others } from './note/backlinks';
+import { Backlink, RefScan, backlinksFor, refsIn, type Others } from './note/backlinks';
 import { backlinkList, backlinkPopover, isolate } from './ui/backlinklist';
 import { MAP_EXTENSIONS } from './forma';
 import { placeClear } from './placement';
@@ -775,7 +775,9 @@ export class MapScreen {
     this.register(this.vaultPlatform.vault.watch((event, f) => {
       if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) === 'image') this.drawSoon(); }
       else if (event !== 'modify' && this.pictures.missing.size > 0) this.drawSoon();
-      if (event === 'index' || (f && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.refreshBacklinks();
+      // This file's own save changes nothing about the other files, so it does not read them again.
+      const own = f?.path !== undefined && f.path === this.shell.file()?.path;
+      if (event === 'index' || (f && !(own && event === 'modify') && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.refreshBacklinks();
     }));
     this.register(() => window.clearTimeout(this.othersTimer));
   }
@@ -1200,6 +1202,8 @@ export class MapScreen {
   /** What is known of the other files and Obsidian notes that link to places of this file, as last read (obsidian/links.ts). */
   private others: Others | null = null;
   private othersTimer = 0;
+  /** What the last read of this space's links worked out, reused while a Node's text stays (a redraw reads again). */
+  private readonly refScan = new RefScan();
   /** Closes the open "Linked from" list (it takes its own listeners off), null when none is open. */
   private listShut: (() => void) | null = null;
 
@@ -1208,7 +1212,7 @@ export class MapScreen {
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!root) return new Map();
     const o = this.others;
-    return backlinksFor(root, this.shell.file()?.path ?? '', refsIn(root), {
+    return backlinksFor(root, this.shell.file()?.path ?? '', refsIn(root, this.refScan), {
       forma: o?.forma ?? [], notes: o?.notes ?? [], resolve: (name, from) => this.linkFiles.resolvePath(name, from),
     });
   }
