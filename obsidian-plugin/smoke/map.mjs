@@ -2336,10 +2336,10 @@ const BIG = {
   desktop: { open: 700, redraw: 700, near: 100, move: 8 },
   phone: { open: 3000, redraw: 3000, near: 400, move: 40 },
 };
-const bigChecks = async (mobile, shape, what) => {
+const bigChecks = async (mobile, shape, what, titles = 'short') => {
   const { page, m } = await open(mobile);
   const cdp = await page.context().newCDPSession(page);
-  const n = await m(([s]) => map.seedBig(s), [shape]);
+  const n = await m(([s, t]) => map.seedBig(s, t), [shape, titles]);
   const lim = BIG[mobile ? 'phone' : 'desktop'];
   const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, ${what} (${n} Nodes)`;
   if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
@@ -2347,15 +2347,20 @@ const bigChecks = async (mobile, shape, what) => {
   // One edit, its redraws timed (the longest).
   const edit = async (k) => {
     await m(() => map.startTiming());
-    await m(([x]) => map.addLeaf('root', `edited${x}`), [k]);
-    await m(() => map.frames());
+    await m(() => map.startCounting());
+    try {
+      await m(([x]) => map.addLeaf('root', `edited${x}`), [k]);
+      await m(() => map.frames());
+    } finally { reads = await m(() => map.stopCounting()); }
     return Math.max(0, ...(await m(() => map.stopTiming())).render);
   };
+  let reads = 0; // the text widths the page read for the last edit's redraws
   const redraw = await edit(0);
   // At 100 % around the central Node: the middle of three edits.
   await m(() => map.lookAt('Central', 1));
   const nears = [await edit(1), await edit(2), await edit(3)].sort((a, b) => a - b);
   const near = nears[1];
+  const widthReads = reads;
   const count = await m(() => map.drawnCount());
   await m(() => map.startTiming());
   await m(() => map.look(0, 0, 1));
@@ -2363,17 +2368,20 @@ const bigChecks = async (mobile, shape, what) => {
   const pan = await m(() => map.stopTiming());
   const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
   const move = avg(pan.move);
-  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms, redraw after one edit ${redraw.toFixed(0)} ms (whole map on screen), ${near.toFixed(0)} ms at 100 % (${count.drawn} of ${count.boxes} drawn), pan step ${move.toFixed(2)} ms`);
+  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms, redraw after one edit ${redraw.toFixed(0)} ms (whole map on screen), ${near.toFixed(0)} ms at 100 % (${count.drawn} of ${count.boxes} drawn, ${widthReads} text widths read), pan step ${move.toFixed(2)} ms`);
   ok(openMs < lim.open, `${who}: opening takes ${Math.round(openMs)} ms (limit ${lim.open})`);
   ok(redraw > 0 && redraw < lim.redraw, `${who}: a redraw after one edit, the whole map on screen, takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
   ok(near > 0 && near < lim.near, `${who}: a redraw after one edit at 100 % takes ${near.toFixed(0)} ms (limit ${lim.near})`);
   // Not timed, so no machine is too slow for it: only what is near the screen has an element.
   ok(count.drawn < 300, `${who}: at 100 % ${count.drawn} of ${count.boxes} boxes have an element (fewer than 300)`);
+  ok(widthReads < 20, `${who}: a redraw after one edit reads ${widthReads} text widths (limit 20: only the Node that changed is measured again, V4a)`);
   ok(pan.move.length > 0 && move < lim.move, `${who}: a pan step takes ${move.toFixed(2)} ms (limit ${lim.move})`);
   await page.close();
 };
 await part('big map: speed (2,000 Nodes, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes'));
 await part('big map: speed (2,000 Nodes, phone)', () => bigChecks(true, 'wide', '2,000 Nodes'));
+await part('big map: speed (2,000 Chinese titles, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
+await part('big map: speed (2,000 Chinese titles, phone)', () => bigChecks(true, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
 await part('big map: speed (1,000-row branch, desktop)', () => bigChecks(false, 'tall', '1,000-row branch'));
 await part('big map: speed (1,000-row branch, phone)', () => bigChecks(true, 'tall', '1,000-row branch'));
 
