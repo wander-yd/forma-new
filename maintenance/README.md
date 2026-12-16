@@ -20,4 +20,4 @@ Status: 2026-12-16. The Forma-specific half of the owner's maintenance kit. The 
 
 - Docs, budgets and the script only; no product code. PRs here merge themselves when CI is green, with no release and no version bump.
 - Lower a file's ceiling when it shrinks. Raising one needs a line here saying why.
-- When a UI/UX review or a CI measurement merges, add its row to `review-log.md` and move its numbers into `speed-budgets.md`.
+- When a review or a CI measurement merges, add its row to `review-log.md` and move its numbers into `speed-budgets.md`.

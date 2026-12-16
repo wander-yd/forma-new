@@ -10,3 +10,4 @@ One row per periodic review or measurement of the whole of `main`. Put the `main
 | 2026-12-14 | code | 74cb536 | T4 medium | owner's project files (not in the repo) | Post-refactor review: no regression; gesture endings, calc-layer boundary, test gaps (fixes F0-F7) |
 | 2026-12-15 | code | f02566d | T4 | [docs/research/mature-apps-review.md](../docs/research/mature-apps-review.md) | Against mature plugins: outside file changes, same file in two tabs, lint; PRs N1-N9 |
 | 2026-12-16 | performance | d269637 | T4 | [docs/design/speed-review.md](../docs/design/speed-review.md) | Whole-source speed review (Q0-Q9) and the Q8 re-measure (section 9) |
+| 2026-12-16 | ui-ux | aa0d567 | T4 high | [docs/design/ui-ux-review.md](../docs/design/ui-ux-review.md) | 30 findings (smoke build only, no real phone), 7 owner choices, PR plan U1-U6, W1-W5, K1-K4 |

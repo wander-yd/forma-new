@@ -25,4 +25,4 @@ From the first input event to the painted frame, median of 12 runs minus 2 warm-
 |---|---|---|---|
 | "Check plugin" on `main`, median of the last 10 green runs | about 200-230 s (2026-12-16) | 240 s | 120 s (what PR 100 reached on 2026-12-14) |
 
-The CI speed rules are in the owner's generic kit (flow "ci-speed"). The measurement of why CI slowed down since PR 100 (`docs/design/ci-speed-2.md`, separate thread) replaces these CI numbers when it merges.
+The CI speed rules are in the owner's generic kit (flow "ci-speed"). Why CI slowed down (median to green 102 s on 2026-12-15 to 211 s, p90 274 s, over 679 runs) and the fix plan (expected about 105 s) are in `docs/design/ci-speed-2.md` (PR 198). Its budget step should use the `ci` key of `budgets.json` rather than a second budget file, and its daily watch can reuse `health.mjs ci`.
