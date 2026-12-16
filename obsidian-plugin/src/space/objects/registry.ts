@@ -93,6 +93,11 @@ export class SpaceObjects {
     for (const k of this.kinds) k.reset?.();
   }
 
+  /** The theme's fonts or styles changed: whatever an object measured is out of date. */
+  restyle(): void {
+    for (const k of this.kinds) k.restyle?.();
+  }
+
   /** The selection, with what is hidden inside an object replaced by what shows it. */
   visibleSelection(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[] {
     return this.kinds.reduce((at, k) => k.visibleSelection?.(root, at, boxes) ?? at, ids);

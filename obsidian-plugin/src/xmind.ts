@@ -49,8 +49,19 @@ export function readXmind(bytes: Uint8Array): XmindDoc {
 }
 
 export function writeXmind(doc: XmindDoc): Uint8Array {
-  const entries = { ...doc.entries, 'content.json': strToU8(JSON.stringify(doc.sheets)) };
-  return zipSync(entries, { level: 6 });
+  return writePacked(doc.entries, JSON.stringify(doc.sheets));
+}
+
+/** A map at one moment, ready to be compressed later: its other files and its sheets as text. */
+export interface MapSnapshot {
+  entries: Record<string, Uint8Array>;
+  /** The sheets (content.json) as text. */
+  content: string;
+}
+
+/** The zip of [entries] with [content] as content.json. */
+export function writePacked(entries: Record<string, Uint8Array>, content: string): Uint8Array {
+  return zipSync({ ...entries, 'content.json': strToU8(content) }, { level: 6 });
 }
 
 export function attached(t: RawTopic): RawTopic[] {
