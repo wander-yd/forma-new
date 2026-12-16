@@ -405,11 +405,16 @@ export class History {
     });
   }
 
+  private holds(step: Snapshot): boolean {
+    const { undo, redo } = this.steps.stacks;
+    return undo.includes(step) || redo.includes(step);
+  }
+
   /** Packs one chunk of the next step to pack; false when there is nothing left to pack. */
   private work(): boolean {
     let j = this.job;
     // A step undone or redone while it was being packed holds other text now: start again with the next.
-    if (j && j.step.json !== j.json) j = this.job = null;
+    if (j && (j.step.json !== j.json || !this.holds(j.step))) j = this.job = null; // (or it fell off the end of the list)
     if (!j) {
       const step = this.nextToPack();
       if (!step) return false;

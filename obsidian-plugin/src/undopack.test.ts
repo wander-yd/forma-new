@@ -158,3 +158,17 @@ console.log('ok - big undo steps packed in chunks');
   assert.deepEqual(cur, big(2));
 }
 console.log('ok - undo during packing');
+
+// A step half packed that falls off the end of the list is let go.
+{
+  const slot = manualIdle();
+  const h = new History({ idle: slot.idle, keep: 0, budgetMs: 0 });
+  h.record(sheets(0, 12000), null);
+  slot.run(); // the oldest step is half packed
+  for (let v = 1; v <= History.LIMIT; v++) h.record(sheets(v), null); // it falls off the end
+  for (let i = 0; i < 500 && slot.waiting; i++) slot.run();
+  assert.equal(slot.waiting, 0);
+  assert.equal(h.size().plain, 0);
+  assert.equal(h.undoCount, History.LIMIT);
+}
+console.log('ok - dropped steps are not packed');
