@@ -31,7 +31,7 @@ export function obsidianVault(app: App): Vault {
     },
 
     watch(on) {
-      const fire = (event: VaultEvent) => (f?: { name: string }): void => on(event, f);
+      const fire = (event: VaultEvent) => (f?: { name: string; path?: string }): void => on(event, f);
       const refs: Array<[{ offref?(ref: EventRef): void }, EventRef]> = [
         [app.vault, app.vault.on('create', fire('create'))],
         [app.vault, app.vault.on('delete', fire('delete'))],
