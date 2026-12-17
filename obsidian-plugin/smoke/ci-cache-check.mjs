@@ -1,7 +1,9 @@
 // Guards the CI setup: the Playwright browser is cached and only downloaded on a cache miss, and check.yml keeps its shape:
 // parallel jobs behind two gate jobs named `check` and `webkit` (the names the repository's ruleset requires), which fail when any job
 // they wait for failed or was cancelled. Run: node smoke/ci-cache-check.mjs
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const read = (f) => readFileSync(new URL(`../../.github/${f}`, import.meta.url), 'utf8');
 let bad = 0;
@@ -18,6 +20,16 @@ rules('release.yml', read('workflows/release.yml'), [
   [/cache-hit != 'true'\n\s*run: npx playwright install --with-deps chromium/, 'full install only on a cache miss'],
   [/cache-hit == 'true'\n\s*run: npx playwright install-deps chromium/, 'only system libs on a cache hit'],
 ]);
+
+// release.yml tests again only when the check on the parent commit cannot stand in (ci-speed-2.md C2): the rule is smoke/release-reuse.mjs
+rules('release.yml', read('workflows/release.yml'), [
+  [/fetch-depth: 2/, 'fetches the parent commit'],
+  [/id: reuse[\s\S]*node smoke\/release-reuse\.mjs/, 'asks smoke/release-reuse.mjs whether the parent\'s green check can stand in'],
+  [/- if: steps\.reuse\.outputs\.full == 'true'\n\s*run: npx tsc --noEmit && npm test/, 'type check and unit tests run unless the check is reused'],
+  [/- if: steps\.reuse\.outputs\.full == 'true'\n\s*run: npm run smoke\n/, 'smoke runs unless the check is reused'],
+  [/- if: steps\.seen\.outputs\.done == 'false'\n\s*run: npm run build\n/, 'the build always runs for a release that is not out yet'],
+]);
+execFileSync(process.execPath, [fileURLToPath(new URL('./release-reuse.mjs', import.meta.url)), '--self-test'], { stdio: 'inherit' });
 
 // check.yml's jobs set the browser up with one shared action
 const action = read('actions/playwright/action.yml');

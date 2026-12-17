@@ -119,6 +119,7 @@ const SELECT_ALL = ['---', 'Select All'];
 // Each part runs to the end or reports where it stopped; the other part still runs.
 // PART=<words>: run only the parts whose name has them (while fixing one).
 // SHARD=<i>/<n>: run only the parts whose place in the list is i, i+n, i+2n... (every shard counts all the parts, so each part runs in exactly one).
+const partsTook = []; // [name, seconds] of the parts this run ran
 let seen = 0, phoneSeen = 0, ran = 0, work = 0, unlisted = 0, skipped = 0, knownFailed = 0;
 const partTimes = JSON.parse(readFileSync(join(here, 'part-times.json'), 'utf8')); // seconds per part (smoke/weigh.mjs writes it from CI logs)
 const typical = Object.values(partTimes).sort((a, b) => a - b)[Math.floor(Object.keys(partTimes).length / 2)] ?? 1; // a part not listed (a new one) counts as the median
@@ -159,12 +160,14 @@ const part = async (name, run) => {
     }
     fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`);
   }
+  const took = (Date.now() - t0) / 1000;
+  partsTook.push([name, took]); // (a part that failed or is a known WebKit failure took its time too)
   if (known) { // a part that is known to fail on WebKit: its failures are printed, not counted; passing is news
     const got = fails.splice(failsBefore);
     if (got.length) { knownFailed++; console.log(`  part ${name}: known WebKit failure (${got.length} checks), ${known}`); return; }
     fails.push(`${name}: now passes on WebKit, take it off WEBKIT_KNOWN in smoke/engine.mjs`);
   }
-  console.log(`  part ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`); // so the slow parts show in CI logs
+  console.log(`  part ${name}: ${took.toFixed(1)} s`); // so the slow parts show in CI logs
 };
 
 // ================================================================ desktop
@@ -2917,6 +2920,18 @@ await browser.close();
 if (process.env.SMOKE_EXPECT_TOTAL && +process.env.SMOKE_EXPECT_TOTAL !== seen) fails.push(`this run counted ${seen} parts, the plan counted ${process.env.SMOKE_EXPECT_TOTAL}: the slices would not cover every part`);
 if (countOnly) { console.log(`SMOKE_COUNT total=${seen} timed=${timedSeen} ran=${ran} work=${work.toFixed(1)} unlisted=${unlisted}`); if (fails.length) console.error(fails.join('\n')); process.exit(fails.length ? 1 : 0); }
 if (process.env.SMOKE_RAN_FILE) mkdirSync(dirname(process.env.SMOKE_RAN_FILE), { recursive: true }), writeFileSync(process.env.SMOKE_RAN_FILE, JSON.stringify({ ran, total: seen })); // CI: the gate adds the slices up (a part no slice ran fails it)
+// CI budget (maintenance/budgets.json ci.smoke.partSecondsMax): a part that takes more than twice the limit is named in the log and in the job summary, a warning
+// for now (nothing fails); `partSecondsMax` is what a new part should stay under (ci-speed-2.md D1, and the rule in CLAUDE.md on where a check goes).
+if (partsTook.length && !countOnly) {
+  const limit = JSON.parse(readFileSync(join(here, '..', '..', 'maintenance', 'budgets.json'), 'utf8')).ci?.smoke?.partSecondsMax;
+  const slow = limit ? partsTook.filter(([, t]) => t > 2 * limit).sort((a, b) => b[1] - a[1]) : [];
+  for (const [name, t] of slow) console.log(`::warning title=Slow smoke part::${name} took ${t.toFixed(1)} s (limit ${limit} s, warned over ${2 * limit} s)`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const top = [...partsTook].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const total = partsTook.reduce((n, [, t]) => n + t, 0);
+    writeFileSync(process.env.GITHUB_STEP_SUMMARY, `### Smoke slice ${shard ? `${shard[1]}/${shard[2]}` : 'all'}: ${partsTook.length} parts, ${total.toFixed(0)} s\n\n| slowest parts | s |\n|---|---|\n${top.map(([n, t]) => `| ${n.replace(/\|/g, '/')} | ${t.toFixed(1)} |`).join('\n')}\n${slow.length ? `\n${slow.length} part(s) over ${2 * limit} s (limit ${limit} s).\n` : ''}`, { flag: 'a' });
+  }
+}
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
 if (isWebkit) {
   // WebKit: the parts that need Chrome's touch events skip themselves, so make sure enough of the phone parts really ran
