@@ -207,3 +207,45 @@ console.log('ok - the fuse goes and the old way takes over');
   assert.ok(store.walked() >= 0);
 }
 console.log('ok - undo steps in the store are snapshots');
+
+// After the fuse went snapshots share nothing (each is a parsed copy of the whole map), so an undo step is kept as the
+// map's text, as before I7: a hundred whole copies of a big map as objects would take several times the room. Steps from
+// before stay the snapshots they are, and undo and redo put back the same maps either way.
+{
+  const doc = { sheets: map(30), entries: {} };
+  let shares = 0;
+  const tools: SnapshotTools = {
+    thaw,
+    share: ((old, live, hints) => (++shares < 4 ? share(old, live, hints) : (old ?? share(old, live, hints)))) as typeof share, // from the 4th walk on no change is seen
+  };
+  const told: string[] = [];
+  const texts: string[] = [];
+  const trips = withFuse('usual', () => {
+    const store = new MapStore(doc, { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0 }, (why) => told.push(why), tools);
+    const edit = (title: string): void => { texts.push(text(doc.sheets)); assert.equal(store.edit((d) => { d.sheets[0].rootTopic.title = title; return true; }), true); };
+    edit('one'); // walks 1 and 2: the fuse holds
+    assert.equal(store.fuseWent, null);
+    edit('two'); // walk 4 misses the change: the fuse goes, the edit is still seen
+    assert.equal(told.length, 1);
+    edit('three');
+    edit('four');
+    const steps = store.history.snapshots;
+    assert.equal(steps.length, 4);
+    assert.equal(typeof steps[0], 'object', 'a step from before the fuse went is the snapshot it was');
+    assert.deepEqual(steps.slice(1), texts.slice(1), 'steps made on the old way are kept as text (the step of the edit the fuse went in, too)');
+    assert.equal(text(steps[0]), texts[0]);
+    assert.ok(store.undoRoom() >= 2 * (texts[2].length + texts[3].length), 'the report counts the text');
+    // All the way back and forth: the maps are the ones from before each edit.
+    const end = text(doc.sheets);
+    for (let i = 3; i >= 0; i--) { assert.ok(store.step(false, null)); assert.equal(text(doc.sheets), texts[i], `undo ${4 - i}`); }
+    assert.equal(store.step(false, null), undefined);
+    assert.ok(!Object.isFrozen(doc.sheets) && !Object.isFrozen(doc.sheets[0].rootTopic), 'a step from before the fuse went is put back as a copy that can be changed');
+    assert.ok(store.history.snapshots.every((x) => typeof x === 'string'), 'what redo holds was put there on the old way: text');
+    for (let i = 1; i <= 4; i++) { assert.ok(store.step(true, null)); assert.equal(text(doc.sheets), i < 4 ? texts[i] : end, `redo ${i}`); }
+    assert.equal(store.edit(() => true), false, 'and an edit that changes nothing is still none');
+    assert.equal(told.length, 1);
+  });
+  assert.equal(trips, 1);
+}
+console.log('ok - after the fuse went undo steps are text');
+

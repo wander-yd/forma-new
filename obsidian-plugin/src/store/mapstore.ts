@@ -154,7 +154,7 @@ export class MapStore {
   /** One undo step: the map as it was before the edit ([before], from snapshot()), and what was selected then. */
   record(before: Sheets, selected: string | null): void {
     this.revision++;
-    this.history.record(before, selected);
+    this.history.record(this.live.keep(before), selected);
   }
 
   /** [from] changed the document (null: no view did): the other views draw it again, and the file is saved (FS4). */
@@ -167,7 +167,7 @@ export class MapStore {
   /** Takes the last step back (or does it again, [redo]); what was selected then, or undefined when there was none. */
   step(redo: boolean, selected: string | null): { selected: string | null } | undefined {
     if (!(redo ? this.history.canRedo : this.history.canUndo)) return undefined;
-    const now = this.snapshot();
+    const now = this.live.keep(this.snapshot());
     const r = redo ? this.history.redo(now, selected) : this.history.undo(now, selected);
     if (!r) return undefined;
     // The step's snapshot stays as it is (it may be put back again); the map is a copy of it that can be changed.

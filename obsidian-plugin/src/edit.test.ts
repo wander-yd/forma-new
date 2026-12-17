@@ -123,18 +123,18 @@ console.log('ok - navigate');
   assert.equal(h.snapshots.length, 2);
 
   let r = h.undo(snap(), sel)!;
-  sheets = thaw(r.snap) as RawSheet[]; sel = r.selected; last = r.snap;
+  sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
   assert.equal(sel, 'c', 'selection from before the add (set by the delete)');
   assert.deepEqual(ids(findTopic(sheets[0].rootTopic, 'a')!), ['a1', 'a2']);
   r = h.undo(snap(), sel)!;
-  sheets = thaw(r.snap) as RawSheet[]; sel = r.selected; last = r.snap;
+  sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
   assert.equal(sel, 'b');
   assert.equal(JSON.stringify(sheets), JSON.stringify(map()));
   assert.equal(h.undo(snap(), sel), null);
   assert.equal(h.snapshots.length, 2, 'the steps wait in redo');
 
-  r = h.redo(snap(), sel)!; sheets = thaw(r.snap) as RawSheet[]; sel = r.selected; last = r.snap;
-  r = h.redo(snap(), sel)!; sheets = thaw(r.snap) as RawSheet[]; sel = r.selected; last = r.snap;
+  r = h.redo(snap(), sel)!; sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
+  r = h.redo(snap(), sel)!; sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
   assert.equal(JSON.stringify(sheets), afterBoth);
   assert.equal(h.redo(snap(), sel), null);
 
@@ -152,7 +152,7 @@ console.log('ok - navigate');
   }
   const top = share<RawSheet[]>(null, map());
   let n = 0, title = '';
-  for (let r2; (r2 = capped.undo(top, null)); n++) title = r2.snap[0].rootTopic.title!;
+  for (let r2; (r2 = capped.undo(top, null)); n++) title = (r2.snap as Sheets)[0].rootTopic.title!;
   assert.equal(n, History.LIMIT);
   assert.equal(title, 'v5');
   capped.clear();

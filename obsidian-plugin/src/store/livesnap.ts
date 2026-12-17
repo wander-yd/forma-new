@@ -5,7 +5,8 @@
 // The fuse: share() is new, and a snapshot that is not what the map is would put a wrong map back on undo, which the next
 // save then writes. So a snapshot is compared with the map the old way (both as JSON text): every time for a small map,
 // one time in twenty for a big one. The first difference found moves this file to the old way for good (the whole map
-// as text for every comparison, parsed for every snapshot: slower, and what Forma did before), says so once, and counts.
+// as text for every comparison, parsed for every snapshot, an undo step kept as text: slower, and what Forma did
+// before), says so once, and counts.
 // No page, no Obsidian: a calculation file.
 
 import type { RawSheet } from '../xmind';
@@ -13,6 +14,12 @@ import { type Frozen, Hints, share, thaw } from './snapshot';
 
 /** A snapshot of a map's sheets: frozen all the way down. */
 export type Sheets = Frozen<RawSheet[]>;
+
+/**
+ * The map of an undo step: a snapshot, or the map's text for a step made after the fuse went (snapshots share nothing
+ * then, and a hundred whole copies of a big map as objects would take several times the room the text does).
+ */
+export type Kept = Sheets | string;
 
 /** A snapshot for code that only reads it and is typed for the live map (frozen: a write throws). */
 export const reading = (s: Sheets): RawSheet[] => s as unknown as RawSheet[];
@@ -63,10 +70,17 @@ export class LiveSnapshot {
     }
   }
 
-  /** A map that can be changed again, made from [snap] (what undo puts back). The caller makes it the live map and calls put(snap). */
-  thaw(snap: Sheets): RawSheet[] {
+  /** [snap] as an undo step keeps it: the snapshot itself, or its text once the fuse went. */
+  keep(snap: Sheets): Kept {
+    if (this.tripped === null) return snap;
+    return snap === this.last && this.text !== null ? this.text : JSON.stringify(snap);
+  }
+
+  /** A map that can be changed again, made from the step [snap] (what undo puts back). The caller makes it the live map and calls put(snap). */
+  thaw(snap: Kept): RawSheet[] {
     const started = performance.now();
     try {
+      if (typeof snap === 'string') return JSON.parse(snap) as RawSheet[];
       if (this.tripped !== null) return JSON.parse(JSON.stringify(snap)) as RawSheet[];
       const live = this.tools.thaw(snap) as RawSheet[];
       if (!this.due()) return live;
@@ -80,9 +94,12 @@ export class LiveSnapshot {
     }
   }
 
-  /** The live map is now a copy of [snap] (undo, redo): the next take() gives [snap] back while nothing changes. */
-  put(snap: Sheets): void {
-    this.last = snap;
+  /**
+   * The live map is now a copy of the step [snap] (undo, redo): the next take() gives that snapshot back while nothing
+   * changes (a step kept as text: a snapshot made from the map then).
+   */
+  put(snap: Kept): void {
+    this.last = typeof snap === 'string' ? null : snap;
     this.text = null;
   }
 
@@ -137,10 +154,10 @@ export class LiveSnapshot {
 /**
  * About how many bytes the undo steps [steps] take beyond the map as it is now ([now]): every object and list that is
  * not part of [now] (8 bytes a field or item and a small head), and the words that are in no object of [now] (2 bytes a
- * character). Steps share what did not change, so a hundred steps of a big map are a small part of one map. For the
- * speed report: an estimate, not a measurement.
+ * character). Steps share what did not change, so a hundred steps of a big map are a small part of one map. A step
+ * kept as text (after the fuse went) counts its whole text. For the speed report: an estimate, not a measurement.
  */
-export function roomOfSteps(steps: readonly Sheets[], now: Sheets | null): number {
+export function roomOfSteps(steps: readonly Kept[], now: Sheets | null): number {
   const seen = new Set<object>();
   const words = new Set<string>();
   let bytes = 0;

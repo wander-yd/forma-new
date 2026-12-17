@@ -7,7 +7,7 @@
 import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
 import { RawTopic, TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
-import type { Sheets } from './store/livesnap';
+import type { Kept } from './store/livesnap';
 
 /** Random 32-hex id, the same shape Xmind uses. */
 export function newId(): string {
@@ -309,16 +309,17 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
  * Undo / redo for a map. A step is the whole map as it was before an edit, as a frozen snapshot (src/store/snapshot.ts),
  * and what was selected then. A snapshot shares every part that did not change with the one before it, so a step is a
  * handful of objects whatever the size of the map, and it can never miss a field (docs/design/undo-save-shared.md, I7b).
+ * (A file whose fuse went keeps its steps as the map's text instead: store/livesnap.ts.)
  * Call [record] with the snapshot from before each change. The lists of steps (limit, redo cleared on a new edit) are
  * Forma Core's (src/core/history.ts); undo and redo swap a step with what is on screen.
  */
-interface Step { snap: Sheets; selected: string | null }
+interface Step { snap: Kept; selected: string | null }
 
 export class History {
   static readonly LIMIT = MAX_STEPS;
   private steps = new CoreHistory<Step>({ limit: History.LIMIT });
 
-  record(snap: Sheets, selected: string | null): void {
+  record(snap: Kept, selected: string | null): void {
     this.steps.record({ snap, selected });
   }
 
@@ -336,17 +337,17 @@ export class History {
   }
 
   /** The snapshot of every step kept, undo and redo (the speed report works out the room they take). */
-  get snapshots(): Sheets[] {
+  get snapshots(): Kept[] {
     const { undo, redo } = this.steps.stacks;
     return [...undo, ...redo].map((s) => s.snap);
   }
 
   /** The snapshot and selection to go back to, or null. [current]: the map as it is now, which the step holds from here on. */
-  undo(current: Sheets, selected: string | null): { snap: Sheets; selected: string | null } | null {
+  undo(current: Kept, selected: string | null): { snap: Kept; selected: string | null } | null {
     return this.swap(this.steps.undo(), current, selected);
   }
 
-  redo(current: Sheets, selected: string | null): { snap: Sheets; selected: string | null } | null {
+  redo(current: Kept, selected: string | null): { snap: Kept; selected: string | null } | null {
     return this.swap(this.steps.redo(), current, selected);
   }
 
@@ -355,7 +356,7 @@ export class History {
   }
 
   /** The step now holds what was on screen; what it held is returned. */
-  private swap(step: Step | null, current: Sheets, selected: string | null): { snap: Sheets; selected: string | null } | null {
+  private swap(step: Step | null, current: Kept, selected: string | null): { snap: Kept; selected: string | null } | null {
     if (!step) return null;
     const out = { snap: step.snap, selected: step.selected };
     step.snap = current;
