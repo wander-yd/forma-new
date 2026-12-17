@@ -359,11 +359,13 @@ export class MapScreen {
     forgetTap: () => this.gestures.forgetTap(),
     keepCorner: (sheet, id, corner) => this.keepCorner(sheet, id, corner),
     unpin: (id) => this.pins.drop(id),
-    note: id => {
+    boardMenu: (id, x, y) => {
+      const doc = this.host.doc, box = this.boxes.find((b) => b.id === id);
+      if (!doc || !box) return;
       this.host.finishEditing?.(true);
-      this.cancelReveal();
       this.host.selected = id;
-      this.run({ do: 'note', key: 'note', id });
+      this.render();
+      this.showMenu(topicMenu(doc.sheets[0].rootTopic, this.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.linkedItem(id), null, this.focusId), { x, y });
     },
     redraw: () => { this.render(); this.contentEl.focus({ preventScroll: true }); },
     // A board card let go on a Sprint box is pinned there (Sprint module M4).
