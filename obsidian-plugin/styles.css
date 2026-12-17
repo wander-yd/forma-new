@@ -731,6 +731,17 @@ body {
 .fsb-top .fsb-lane[data-slane] { padding-left: 4px; background: color-mix(in srgb, var(--fs-color, #929ba9) 13%, transparent); }
 .fsb-top .fsb-lanename { min-width: 0; }
 .fsb .fsb-rowfold { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; font-size: 13px; line-height: 20px; }
+/* SL2: a card or lane carried over the lane column shows where it would go: a line before or after a row's name, or the
+   New lane strip above the columns of a box with no rows (shown only while one of its cards is carried). */
+.fsb-main { position: relative; }
+.fsb-lane { position: relative; }
+.fsb-lane-corner { align-self: stretch; }
+.fsb-newlane { display: none; position: absolute; left: 0; right: 0; top: -32px; height: 26px; align-items: center; justify-content: center; z-index: 2; border: 1px dashed var(--fb-accent); border-radius: 8px; background: var(--fb-base); color: var(--forma-text-accent); font-size: 12px; }
+.fsb-carrying .fsb-newlane { display: flex; }
+.fsb-newlane.fsb-lanedrop, .fsb-lane-corner.fsb-lanedrop { background: color-mix(in srgb, var(--fb-accent) 12%, var(--fb-soft)); box-shadow: inset 0 0 0 1px var(--fb-accent); }
+.fsb-lanedrop-before::before, .fsb-lanedrop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; background: var(--fb-accent); border-radius: 2px; }
+.fsb-lanedrop-before::before { top: -7px; }
+.fsb-lanedrop-after::after { bottom: -7px; }
 .fsb-record { gap: 8px; }
 .fsb-folded { padding-bottom: 10px; }
 .fsb-folded .fsb-head { padding-bottom: 0; }

@@ -184,6 +184,25 @@ export function setBoxLaneCards(t: RawTopic, ids: string[], on: boolean, gone: R
   return (folded.length !== info.foldedRows.length && writeList(t, 'foldedRows', folded)) || changed;
 }
 
+/**
+ * Puts lane [id] in box [t]'s list just before lane [before] (null, or an id not in the list: last), SL2: a card let go
+ * in the lane column, or a lane moved to another place. A lane already in the list moves. Ids of Nodes in [gone] are
+ * dropped as it writes. Returns whether the list changed.
+ */
+export function placeBoxLane(t: RawTopic, id: string, before: string | null, gone: ReadonlySet<string> = new Set()): boolean {
+  const info = boxInfo(t);
+  return !!info && writeList(t, 'laneCards', laneOrder(info.laneCards, id, before, gone));
+}
+
+/** List [lanes] with [id] put just before [before] (null, or not in the list: last); before itself it stays where it is. */
+export function laneOrder(lanes: readonly string[], id: string, before: string | null, gone: ReadonlySet<string> = new Set()): string[] {
+  const kept = lanes.filter((x) => !gone.has(x));
+  if (before === id && kept.includes(id)) return kept;
+  const rest = kept.filter((x) => x !== id);
+  const at = before === null ? -1 : rest.indexOf(before);
+  return at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)];
+}
+
 /** Sets the lane style of box [t]; Left column is no field. Returns whether anything changed. */
 export function setBoxStyle(t: RawTopic, style: LaneStyle): boolean {
   const info = boxInfo(t);

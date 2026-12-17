@@ -12,19 +12,20 @@ import { type RawSheet, type RawTopic, type TopicIndex, findTopic, indexTopics }
 import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
 import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
-import { BoardDrag, type Destination, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
+import { BoardDrag, type DragMarks, clearCells, holdToLift, markCell } from '../board/drag';
 import { fieldShown } from '../board/display';
 import { addSubtask } from '../board/objectcards';
 import { parentOf } from '../edit';
 import { type CardEditorEffects, cardTokens, openCardEditor } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
-import { canDropOnSprintCard, canNestInSprint, canTakeOutSubtask, cardIdOf, dropOnSprintCard, nestInSprint, takeOutSubtask } from '../sprint/subtasks';
+import { canDropOnSprintCard, canTakeOutSubtask, cardIdOf, dropOnSprintCard, takeOutSubtask } from '../sprint/subtasks';
+import { canMakeLane, canMoveIntoLane, canNestInBox, laneToCard, makeLane, moveIntoLane, nestInBox } from '../sprint/lanemoves';
 import { CardRest } from '../board/rest';
 import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
 import { progressText } from '../cards/badges';
-import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, sprintBoxes } from '../sprint/box';
-import { type BoxRow, type CandidateFilter, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, sprintTally } from '../sprint/cards';
+import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, laneOrder, sprintBoxes } from '../sprint/box';
+import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, sprintTally } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint } from '../sprint/drop';
@@ -113,7 +114,7 @@ const CARD = '[data-scard]';
 const ITEM = '[data-sub],[data-scard],[data-slane]';
 /**
  * The Node id of the card, subtask or lane name at [el] (the innermost: a subtask on a card is itself). A lane (SL1) is a card
- * drawn as the name of a row: it is picked, and has its menu, but is not carried (that is SL2).
+ * drawn as the name of a row: it is picked, has its menu and is carried by its name (SL2).
  */
 const idOf = (el: Element | null | undefined): string | undefined => {
   const item = el?.closest<HTMLElement>(ITEM);
@@ -125,6 +126,15 @@ const idOf = (el: Element | null | undefined): string | undefined => {
  */
 const MARKS: Pick<DragMarks, 'card' | 'prefix' | 'add' | 'ordered'> = { card: 'scard', prefix: 'fs', add: '.fs-add', ordered: false };
 const boxOf = (el: Element | null | undefined): string | undefined => el?.closest<HTMLElement>('[data-sprint-box]')?.dataset.sprintBox;
+/** The key of the row [el] is in (a lane's is "lane:" and its id); null for the column titles above the rows, or a box with no rows. */
+const rowOf = (el: Element | null | undefined): string | null => el?.closest<HTMLElement>('[data-area]')?.dataset.area ?? null;
+const LANE = 'lane:';
+/** The lane a row key names, or null for a row that is no lane. */
+const laneOfRow = (key: string | null): string | null => key?.startsWith(LANE) ? key.slice(LANE.length) : null;
+/** Where a card let go in the lane column goes: the marks it leaves (SL2). */
+const LANE_MARKS = ['fsb-lanedrop', 'fsb-lanedrop-before', 'fsb-lanedrop-after'];
+/** A spot in the lane column: the box, and the lane the new one goes before (null: after the last). */
+interface LaneSpot { box: string; before: string | null }
 
 /**
  * Where Nodes dragged onto a Sprint box would go: its Sprint, and the column under the pointer (their new status). Or,
@@ -140,12 +150,14 @@ const axisOf = (handle: HTMLElement): 'both' | 'x' | 'y' =>
 /** What a box drew that the box's own tables and its selection marks need: filled while it is built, kept with it (Q4). */
 interface Drawn {
   cards: string[]; subs: string[]; lanes: string[]; laneTasks: string[];
+  /** Each lane drawn, with the key of the row it goes back to as a card (SL2). */
+  laneHome: [string, string][];
   /** The elements that show what is selected, with the Node each is for, and the attribute that shows it. */
   marks: [HTMLElement, string, string][];
 }
 
 /** An empty record of what a box draws, filled while it is built. */
-const traced = (): Drawn => ({ cards: [], subs: [], lanes: [], laneTasks: [], marks: [] });
+const traced = (): Drawn => ({ cards: [], subs: [], lanes: [], laneTasks: [], laneHome: [], marks: [] });
 
 /** A box as a layout built it: its element and size, what it was drawn from (the sheet and the Node: its buttons read them), and what it drew. */
 interface BuiltBox extends Built {
@@ -198,6 +210,22 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private dragBox: string | null = null;
   /** The drag carries a subtask (out of its card into a column, or onto another card), not cards. */
   private dragSub = false;
+  /** The drag carries a lane by its name (SL2). */
+  private dragLane = false;
+  /**
+   * What a drop in the cell last approved does with the carried [id] and the cell's status (a status change, a pin in
+   * another box, out of a lane, into a lane, a lane back to a card). Set each time the drag asks about a cell, so the
+   * drop runs the answer for the cell it is let go in.
+   */
+  private action: ((id: string, status: Status) => void) | null = null;
+  /** A card or subtask of [dragBox] is carried (the box shows its New lane strip); off before the drag's last redraw. */
+  private carrying = false;
+  /** The spot of the lane column the drag was last over (SL2), or null. */
+  private spot: LaneSpot | null = null;
+  /** For the drag in progress: may the carried one be let go in the lane column? (Keyed by id.) */
+  private readonly laneFits = new Map<string, boolean>();
+  /** Each lane drawn now, with the key of the row its card goes back to among the plain cards ("Cards", or its own area's row). */
+  private readonly laneHome = new Map<string, string>();
   /** For the drag in progress: may the carried card or subtask go into that one? Keyed by both ids. */
   private readonly nestFits = new Map<string, boolean>();
   /** For the Nodes dragged over the box (K2): may they go into that card or subtask? Keyed by both. */
@@ -244,32 +272,37 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   constructor(private readonly host: ViewHost, private readonly fx: SprintBoxEffects) {
     this.kept = new KeptPanels('sprint', () => fx.kept(), () => fx.container, () => fx.keptWrong(), (el, size) => readGhost(el, size, SPRINT_GHOST));
     this.drag = new BoardDrag(fx.container, (id, to) => {
-      if (this.dragSub) return this.takeOut(id, to);
-      const ids = this.carried(id);
-      // A row of a box is named by the box: a drop on another box moves the cards to its Sprint (M4).
-      if (to.lane === this.dragBox) host.setStatusOf(ids, to.status);
-      else {
-        const box = this.boxes.get(to.lane);
-        if (box) host.dropOnSprint(ids, box.sprint.id, to.status);
-      }
+      const act = this.action;
+      this.action = null;
+      act?.(id, to.status);
     }, {
-      // A subtask on a card is carried as a card is (S-3): let go in a column of its box, it is a card there.
-      ...MARKS, sub: 'sub', row: 'srow', title: '.fs-title,.fs-subtitle', edgeScroll: false,
-      // In the box the card is in, with rows, only its own row: a card stays in its branch. Another box takes the cards
-      // in any of its cells when they can go to its Sprint.
+      // A subtask on a card is carried as a card is (S-3): let go in a column of its box, it is a card there. A lane is
+      // carried by its name (SL2).
+      ...MARKS, sub: 'sub', lane: 'slane', row: 'srow', title: '.fs-title,.fs-subtitle,.fsb-lanename', edgeScroll: false,
       cell: (source, hit, at) => {
-        const to = boxOf(hit);
-        if (source.dataset.sub) return this.subCell(source, hit, at);
-        if (to === this.dragBox) return hit.closest('[data-area]')?.getAttribute('data-area') === source.closest('[data-area]')?.getAttribute('data-area') ? hit : null;
-        const box = to ? this.boxes.get(to) : undefined, sheet = this.host.doc?.sheets[0];
-        const id = source.dataset.scard;
-        return box && sheet && id && canDropOnSprint(sheet, this.carried(id), box.sprint.id) ? hit : null;
+        this.action = null;
+        return this.cellFor(source, hit, at);
       },
+      // The lane column (a row's name, or the New lane strip of a box with no rows): the carried one is a lane there (SL2).
+      // The spot is kept as the drag asks: the drop comes after the drag has ended and the box is drawn again.
+      takes: (id, x, y) => (this.spot = this.laneSpot(id, x, y)) !== null,
+      take: (id) => this.toLane(id),
       // Resting on another card or subtask of this box, then let go: a subtask of that one (as on a board, B2).
       nestTarget: (source, at) => this.nestTarget(source, at),
       nest: (id, onto) => this.nest(id, onto),
+      started: () => {
+        // A card or subtask may become a lane: a box with no rows shows its New lane strip.
+        this.carrying = !this.dragLane;
+        if (this.carrying) this.boxEl(this.dragBox)?.classList.add('fsb-carrying');
+      },
       ended: () => {
+        // The drop, if any, runs right after this (its [action] or [spot] was worked out before).
         this.dragged = true;
+        this.carrying = false;
+        // A box built once is used again while nothing changes: the strip's mark comes off the element itself.
+        this.fx.container.querySelectorAll('.fsb-carrying').forEach((el) => el.classList.remove('fsb-carrying'));
+        for (const el of this.elements.values()) el.classList.remove('fsb-carrying');
+        this.laneFits.clear();
         this.fx.redraw();
       },
     });
@@ -290,7 +323,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.subsShown.clear();
     this.lanes.clear();
     this.laneTasks.clear();
+    this.laneHome.clear();
     this.nestFits.clear();
+    this.laneFits.clear();
+    this.action = null;
+    this.spot = null;
+    this.carrying = false;
     this.endDrop();
     this.picked = null;
     this.adding.clear();
@@ -644,24 +682,132 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return Array.from(this.fx.container.querySelectorAll<HTMLElement>(ITEM)).find((el) => idOf(el) === id && boxOf(el) !== undefined) ?? null;
   }
 
-  /**
-   * Where a subtask carried out of its card may be let go: a column of its own box (in its own row, with rows by area),
-   * not over its own card, which holds it already.
-   */
-  private subCell(source: HTMLElement, hit: HTMLElement, at: Element): HTMLElement | null {
-    const to = boxOf(hit), id = source.dataset.sub;
-    if (!id || to !== this.dragBox || at.closest(CARD)?.contains(source)) return null;
-    if (hit.closest('[data-area]')?.getAttribute('data-area') !== source.closest('[data-area]')?.getAttribute('data-area')) return null;
-    const box = to ? this.boxes.get(to) : undefined, sheet = this.host.doc?.sheets[0];
-    return box && sheet && canTakeOutSubtask(sheet, id, box.sprint.id) ? hit : null;
+  /** The drawn element of box [id], if it is drawn now. */
+  private boxEl(id: string | null): HTMLElement | null {
+    return id ? this.fx.container.querySelector<HTMLElement>(`[data-sprint-box="${CSS.escape(id)}"]`) : null;
   }
 
-  /** Subtask [id] let go in a column of its box: it leaves its card for a place beside it, a card in that column (one undo step). */
-  private takeOut(id: string, to: Destination): void {
-    const box = this.boxes.get(to.lane), sheet = this.host.doc?.sheets[0];
-    if (!box || !sheet || to.lane !== this.dragBox) return;
-    this.host.change(() => takeOutSubtask(sheet, id, box.sprint.id, to.status));
-    this.picked = this.host.selected;
+  /**
+   * Where the carried [source] may be let go: the cell [hit] (under [at]) when it takes it, null when not. Each answer
+   * sets what the drop does there ([action]).
+   * - In another box, a card or lane is pinned to that box's Sprint (M4); a subtask stays in its box.
+   * - In its own row, a card changes column (a subtask leaves its card: S-3).
+   * - In a lane's row, a card, task or lane goes under that lane's Node, a task of it (SL2).
+   * - A task of a lane among the plain cards ("Cards", or the lane's own area) leaves the lane, beside it in the map.
+   * - A lane in a cell of the plain cards, or on a column's title, is a card again with that status; the map stays.
+   * With rows by area a card stays in its branch's row otherwise. What would change the tree takes one carried card only.
+   */
+  private cellFor(source: HTMLElement, hit: HTMLElement, at: Element): HTMLElement | null {
+    const to = boxOf(hit), id = idOf(source), sheet = this.host.doc?.sheets[0];
+    if (!id || !to || !sheet) return null;
+    if (to !== this.dragBox) {
+      const box = this.boxes.get(to), ids = this.carried(id);
+      if (this.dragSub || !box || !canDropOnSprint(sheet, ids, box.sprint.id)) return null;
+      this.action = (_x, status) => this.host.dropOnSprint(ids, box.sprint.id, status);
+      return hit;
+    }
+    const box = this.boxes.get(to);
+    if (!box) return null;
+    const boxId = box.topic.id, sprint = box.sprint.id;
+    const from = rowOf(source), dest = rowOf(hit);
+    const intoLane = laneOfRow(dest);
+    const one = this.dragSub || this.carried(id).length === 1;
+    // Into a lane's row: a task of that lane (its own row too for a subtask, which is under one of the lane's tasks).
+    if (intoLane && one && (dest !== from || this.dragSub)) {
+      if (at.closest(CARD)?.contains(source) || !canMoveIntoLane(sheet, boxId, id, intoLane)) return null;
+      this.action = (x, status) => this.treeEdit(x, () => moveIntoLane(sheet, boxId, x, intoLane, status));
+      return hit;
+    }
+    if (this.dragLane) {
+      const lane = laneOfRow(from);
+      if (!one || !lane || dest === from || (dest !== null && !this.goesHome(lane, dest))) return null;
+      this.action = (x, status) => this.treeEdit(x, () => laneToCard(sheet, boxId, x, status));
+      return hit;
+    }
+    // Leaving a lane for the plain cards: beside the lane in the map (a task of a lane, or a subtask on one of its cards).
+    const fromLane = laneOfRow(from);
+    if (fromLane && dest !== null && dest !== from && one && this.goesHome(fromLane, dest)) {
+      if (!canTakeOutSubtask(sheet, id, sprint)) return null;
+      this.action = (x, status) => this.treeEdit(x, () => takeOutSubtask(sheet, x, sprint, status));
+      return hit;
+    }
+    if (dest !== from) return null;
+    if (this.dragSub) {
+      // Out of its card into a column of its own row, not over its own card, which holds it already.
+      if (at.closest(CARD)?.contains(source) || !canTakeOutSubtask(sheet, id, sprint)) return null;
+      this.action = (x, status) => this.treeEdit(x, () => takeOutSubtask(sheet, x, sprint, status));
+      return hit;
+    }
+    const ids = this.carried(id);
+    this.action = (_x, status) => this.host.setStatusOf(ids, status);
+    return hit;
+  }
+
+  /** May lane [lane]'s card go back to the plain cards of row [key] ("Cards", or its own area's row)? */
+  private goesHome(lane: string, key: string): boolean {
+    return key === CARDS_ROW || this.laneHome.get(lane) === key;
+  }
+
+  /** One edit of the tree from a drag in a box, as one undo step: the moved Node is selected and picked in the box. */
+  private treeEdit(id: string, run: () => string | null): void {
+    this.host.change(run);
+    if (this.host.selected === id) this.picked = id;
+  }
+
+  // ------------------------------------------------------------- the lane column (SL2)
+
+  /**
+   * The spot of the lane column under client point ([x], [y]) where carried [id] would be a lane, marked; null (and no
+   * mark) when there is none or it would change nothing. The column is the rows' names (the corner above them too, in a
+   * Left column box) and, in a box with no rows, the New lane strip shown during a drag. Over a lane's name the upper
+   * half is before it, the lower half after it; over another row's name, before the next lane down.
+   */
+  private laneSpot(id: string, x: number, y: number): LaneSpot | null {
+    this.fx.container.querySelectorAll('.' + LANE_MARKS[0]).forEach((el) => el.classList.remove(...LANE_MARKS));
+    const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
+    const zone = hit?.closest<HTMLElement>('.fsb-lane,.fsb-lane-corner,.fsb-newlane');
+    const boxId = boxOf(zone), sheet = this.host.doc?.sheets[0], box = boxId ? this.boxes.get(boxId) : undefined;
+    if (!zone || !box || !sheet || boxId !== this.dragBox || (!this.dragSub && this.carried(id).length > 1)) return null;
+    let fits = this.laneFits.get(id);
+    if (fits === undefined) {
+      fits = canMakeLane(sheet, box.topic.id, id);
+      this.laneFits.set(id, fits);
+    }
+    if (!fits) return null;
+    let before: string | null = null, mark = 'fsb-lanedrop-before';
+    const rows = Array.from(this.boxEl(boxId)?.querySelectorAll<HTMLElement>('.fsb-row') ?? []);
+    const nextLane = (from: number): string | null => {
+      for (const r of rows.slice(from)) {
+        const lane = laneOfRow(r.dataset.area ?? null);
+        if (lane && lane !== id) return lane;
+      }
+      return null;
+    };
+    if (zone.classList.contains('fsb-lane-corner')) before = nextLane(0);
+    else if (zone.classList.contains('fsb-lane')) {
+      const row = zone.closest<HTMLElement>('.fsb-row');
+      const i = row ? rows.indexOf(row) : -1;
+      const lane = laneOfRow(row?.dataset.area ?? null);
+      const r = zone.getBoundingClientRect();
+      if (lane && y < r.top + r.height / 2) before = lane;
+      else {
+        before = nextLane(i + 1);
+        mark = 'fsb-lanedrop-after';
+      }
+    }
+    // A lane let go where it is: nothing to do, nothing marked.
+    const now = box.info.laneCards;
+    if (now.includes(id) && JSON.stringify(laneOrder(now, id, before)) === JSON.stringify(now)) return null;
+    zone.classList.add(LANE_MARKS[0], ...(zone.classList.contains('fsb-lane') ? [mark] : []));
+    return { box: box.topic.id, before };
+  }
+
+  /** Carried [id] let go in the lane column, at the spot the drag was last over: a lane there, as one undo step. */
+  private toLane(id: string): void {
+    const spot = this.spot, sheet = this.host.doc?.sheets[0];
+    this.spot = null;
+    if (!spot || !sheet) return;
+    this.treeEdit(id, () => makeLane(sheet, spot.box, id, spot.before));
   }
 
   /**
@@ -680,11 +826,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     for (let el = at.closest<HTMLElement>(ITEM); el; el = el.parentElement?.closest<HTMLElement>(ITEM) ?? null) {
       const id = idOf(el);
       if (!id || boxOf(el) !== this.dragBox || id === from || id === parent || source.contains(el)) return null;
+      // A lane's name is the lane column: what is carried there becomes a lane or changes place, it does not go into
+      // the lane (that is a drop in one of the lane's cells). A pause while aiming moves nothing in the map.
+      if (el.dataset.slane) return null;
       // Asked on every move: the answer is kept for the rest of this drag.
       const key = from + '|' + id;
       let fits = this.nestFits.get(key);
       if (fits === undefined) {
-        fits = canNestInSprint(sheet, from, id, box.sprint.id);
+        fits = canNestInBox(sheet, box.topic.id, from, id);
         this.nestFits.set(key, fits);
       }
       if (fits) return el;
@@ -709,7 +858,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.subOpen.set(onto, true);
     this.showWholeList(onto);
     let moved = false;
-    this.host.change(() => { const next = nestInSprint(sheet, id, onto, box.sprint.id); moved = next !== null; return next; });
+    this.host.change(() => { const next = nestInBox(sheet, box.topic.id, id, onto); moved = next !== null; return next; });
     if (moved) { this.picked = id; return; }
     if (was === undefined) this.subOpen.delete(onto);
     else this.subOpen.set(onto, was);
@@ -856,7 +1005,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** Card [el] lit: a drop there makes the dragged Nodes its subtasks (the same light as a card drag's rest). */
   private markLit(el: HTMLElement): void {
     el.classList.add(MARKS.prefix + '-onto');
-    el.dataset.nest = 'Make subtask of ' + (el.querySelector('.fs-title,.fs-subtitle')?.textContent?.trim() || 'Untitled');
+    el.dataset.nest = 'Make subtask of ' + (el.querySelector('.fs-title,.fs-subtitle,.fsb-lanename')?.textContent?.trim() || 'Untitled');
   }
 
   /**
@@ -939,6 +1088,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.subsShown.clear();
     this.lanes.clear();
     this.laneTasks.clear();
+    this.laneHome.clear();
     this.boxes.clear();
     const sheet = this.host.doc?.sheets[0];
     if (!sheet || !this.fx.master()) return;
@@ -1111,6 +1261,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     for (const id of d.subs) this.subsShown.set(id, box);
     for (const id of d.lanes) this.lanes.add(id);
     for (const id of d.laneTasks) this.laneTasks.add(id);
+    for (const [id, key] of d.laneHome) this.laneHome.set(id, key);
   }
 
   draw(group: SVGGElement, _rect: SVGRectElement, box: Box): void {
@@ -1149,6 +1300,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (box.info.height !== null && !record) el.style.minHeight = box.info.height + 'px';
     if (folded) el.classList.add('fsb-folded');
     if (box.info.compact && !record) el.classList.add('fsb-compact');
+    if (this.carrying && this.dragBox === id) el.classList.add('fsb-carrying');
     const head = part(el, 'fsb-head');
     const title = part(head, 'fs-titleline');
     if (record) {
@@ -1331,6 +1483,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const rows = sprintBoxRows(sheet, sprint.id, box.info.laneCards, box.info.lanes);
     if (rows.length > 0) return this.drawRows(el, rows, box, selected);
     const columns = sprintColumns(sheet, sprint.id);
+    // Shown only while a card of this box is carried: let go there, it is the box's first lane (SL2).
+    part(el, 'fsb-newlane', 'New lane').title = 'Let go here: this card becomes a row of the box, its tasks the cards of the row';
     const grid = part(el, 'fs-cols fsb-cols');
     grid.dataset.srow = id;
     for (const status of STATUSES) {
@@ -1395,6 +1549,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         if (lane.progress) part(name, 'fsb-laneprogress', progressText(lane.progress));
         this.trace?.cards.push(lane.topic.id);
         this.trace?.lanes.push(lane.topic.id);
+        // As a card again it goes to the row of cards, or to its own area's row (rows by area).
+        this.trace?.laneHome.push([lane.topic.id, box.info.lanes ? lane.areaId ?? '~floating' : CARDS_ROW]);
       }
       if (folded) continue;
       for (const status of STATUSES) {
@@ -1456,10 +1612,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.fx.container.querySelectorAll<HTMLElement>('[data-sprint-box] [data-sub]').forEach((c) => { c.dataset.selected = String(ids.has(c.dataset.sub!)); });
     this.fx.container.querySelectorAll<HTMLElement>('[data-sprint-box] [data-slane]').forEach((c) => { c.dataset.selected = String(ids.has(c.dataset.slane!)); });
     this.fx.container.focus({ preventScroll: true });
-    // A lane's name is picked, not carried (dragging lanes is SL2).
-    if (e.shiftKey || e.ctrlKey || e.metaKey || item.dataset.slane) return;
+    if (e.shiftKey || e.ctrlKey || e.metaKey) return;
     this.dragBox = box;
     this.dragSub = !!item.dataset.sub;
+    this.dragLane = !!item.dataset.slane;
+    this.action = null;
+    this.spot = null;
+    this.laneFits.clear();
     // A finger lifts a subtask only after a hold, as on a board: a swipe over a card's list pulls nothing out.
     if (this.dragSub && e.pointerType === 'touch') {
       this.stopHold?.();
