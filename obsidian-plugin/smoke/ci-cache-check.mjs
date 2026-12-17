@@ -27,6 +27,7 @@ rules('actions/playwright/action.yml', action, [
   [/key:.*playwright.*\$\{\{\s*steps\.pw\.outputs\.version\s*\}\}/, 'keys on the Playwright version'],
   [/key:.*webkit.*\$\{\{ runner\.os \}\}/, 'keeps WebKit\'s cache apart from Chromium\'s'],
   [/for try in 1 2 3[\s\S]*timeout \d+ npx playwright install-deps \$\{\{ inputs\.browser \}\}/, 'system libraries with a time limit and retries'],
+  [/grep -l 'packages\\\.microsoft\\\.com'[^\n]*xargs -r sudo rm -f/, 'takes the packages.microsoft.com apt source off first (its 403 failed `apt-get update` and a whole job)'],
   [/pkill -x apt-get/, 'stops the apt-get a timed-out try leaves behind (it holds the dpkg lock)'],
   [/cache-hit != 'true'\n[^\n]*\n[^\n]*\n\s*working-directory: obsidian-plugin\n\s*run: timeout \d+ npx playwright install \$\{\{ inputs\.browser \}\}/, 'browser downloaded only on a cache miss, with a time limit'],
 ]);
