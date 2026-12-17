@@ -13,7 +13,7 @@ import { Box, MeasureNote, NOTE, NOTE_MARK, centreFor, positionOf } from '../lay
 import { EDITOR_WRAP_SLACK } from '../notelook';
 import { noteText, setNoteText } from '../note';
 import { deleteTopics } from '../edit';
-import { addNoteAt, removeNote } from '../newnote';
+import { addNoteAt } from '../newnote';
 import { textareaCaretRect } from './caret';
 import { NoteEditor } from '../note/editor';
 import type { Pictures } from '../note/html';
@@ -21,7 +21,7 @@ import type { LinkSource } from '../note/linkindex';
 import { RawTopic, attached, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
-import type { ViewHost } from '../viewhost';
+import type { PendingNote, ViewHost } from '../viewhost';
 import { font } from './font';
 import { TAG } from '../tagrow';
 import { addTag, tagsOf } from '../tags';
@@ -55,7 +55,6 @@ export interface EditPreview {
 }
 
 /** A note just made by a double tap and not typed in yet: how the sheet was before, for one undo step. */
-interface PendingNote { id: string; before: string; selected: string | null; selectedIds: string[] }
 
 /** The part of the note editor a key from Obsidian's keymap needs (the cards of a board lend theirs). */
 type OpenEditor = Pick<NoteEditor, 'linkBoxOpen' | 'key' | 'insertLines' | 'view' | 'dom' | 'text' | 'removeEmbed' | 'lineId' | 'linkable' | 'pictureAt' | 'pasteContent' | 'openLinkBox' | 'tableBar' | 'watch' | 'focus' | 'titleMode'>;
@@ -415,15 +414,15 @@ export class Editing {
     host.finishEditing?.(true);
     this.view.cancelReveal();
     host.bus.emit('change');
-    const before = JSON.stringify(host.doc.sheets);
-    const sheet = host.doc.sheets[0];
     // The text starts just under the finger (the caret where it tapped, as in OneNote), so the finger is inside the
     // new editor: a phone's mouse events after the tap then land on it and do not take the focus away.
     const k = this.view.viewport.scale, slack = 4;
     const corner = this.view.viewport.toWorld({ x: p.x - (NOTE.padX * k + slack), y: p.y - (NOTE.padY * k + slack) });
-    const id = addNoteAt(sheet, corner, this.view.plainNote('', undefined));
-    this.pendingNote = { id, before, selected: host.selected, selectedIds: [...host.selectedIds] };
-    host.selected = id;
+    // (the host keeps the map from before the note: the undo step, if the note is typed in)
+    const pending = host.beginNewNote((sheet) => addNoteAt(sheet, corner, this.view.plainNote('', undefined)));
+    if (!pending) return;
+    const id = pending.id;
+    this.pendingNote = pending;
     this.view.render();
     const box = this.view.boxes().find((b) => b.id === id);
     if (box) this.start(box);
@@ -436,8 +435,7 @@ export class Editing {
     const pending = this.pendingNote;
     this.pendingNote = null;
     if (!pending || !host.doc) return;
-    removeNote(host.doc.sheets[0], pending.id);
-    host.selectedIds = pending.selectedIds;
+    host.dropNewNote(pending);
     this.view.render();
     this.view.updateChrome(); // the dark menu was drawn for the note that is gone
   }
@@ -473,7 +471,7 @@ export class Editing {
   }
 
   /** The first text of a note made by a double tap: one undo step back to before the note existed. */
-  private commitPendingNote(pending: { id: string; before: string; selected: string | null }, text: string, corner: { x: number; y: number }, picked?: Picked): void {
+  private commitPendingNote(pending: PendingNote, text: string, corner: { x: number; y: number }, picked?: Picked): void {
     this.pendingNote = null;
     const root = this.view.host.doc!.sheets[0].rootTopic;
     const t = findTopic(root, pending.id);

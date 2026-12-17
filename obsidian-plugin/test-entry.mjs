@@ -23,5 +23,6 @@ export function testEntry() {
   }
   console.log(`Unit tests: ${files.length} files`);
   // (the bundle's folder is src/, so a file of web/ is reached as ../web/...)
-  return files.map((f) => `import './${relative(root, f).split('\\').join('/')}';`).join('\n');
+  // First of all: every snapshot of a map is compared with the map's text in every test, and a difference fails the run (test-setup.ts).
+  return ["import '../test-setup';", ...files.map((f) => `import './${relative(root, f).split('\\').join('/')}';`)].join('\n');
 }

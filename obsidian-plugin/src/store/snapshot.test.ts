@@ -280,6 +280,124 @@ console.log('ok - snapshot: what did not change is the same object');
   assert.equal(h3.get('a'), undefined);
   assert.equal(h3.size, 3);
 }
+// The table is made only when a walk needs it: after a jump to another snapshot (an undo), a walk that finds nothing
+// changed makes nothing and looks nothing up; the first change after it makes the table, and sharing is as good as ever.
+{
+  interface T { id: string; title: string; children: { attached: T[] } }
+  const leaf = (id: string): T => ({ id, title: id, children: { attached: [] } });
+  const root: T = { id: 'root', title: 'r', children: { attached: [leaf('a'), leaf('b'), leaf('c')] } };
+  const h = new Hints();
+  const fills = (): number => h.fills;
+  const s1 = share(null, root, h);
+  assert.equal(fills(), 1, 'the first walk looks for every Node (none is there yet)');
+  assert.equal(share(s1, root, h), s1);
+  root.children.attached.push(leaf('d')); // a new Node is looked for: the table is kept up from walk to walk, not made again
+  const s1d = share(s1, root, h);
+  assert.equal(fills(), 1, 'a walk that changed nothing, then a new Node: the table was not made again');
+  assert.equal(h.size, 5);
+  root.children.attached.pop();
+  assert.equal(text(share(s1d, root, h)), text(s1));
+  root.children.attached[0].title = 'A';
+  const s2 = share(share(s1d, root, h), root, h);
+  root.children.attached[0].title = 'a';
+  assert.notEqual(share(s2, root, h), s1, '(the same text as s1, another snapshot: s1 is put back below)');
+  const made = fills();
+  // Undo: the map is a copy of s1 again.
+  const back = thaw(s1) as T;
+  assert.equal(share(s1, back, h), s1);
+  assert.equal(share(s1, back, h), s1);
+  assert.equal(fills(), made, 'nothing changed after the jump: the table was not made');
+  // Redo, undo, redo: still not.
+  assert.equal(share(s2, thaw(s2) as T, h), s2);
+  assert.equal(share(s1, back, h), s1);
+  assert.equal(fills(), made);
+  // A title changes in the map put back: every Node is where it was, nothing is looked up, the table is still not made.
+  back.children.attached[2].title = 'C';
+  const s1c = share(s1, back, h);
+  assert.equal(fills(), made, 'a changed title after the jump: the table was not made');
+  assert.equal(s1c.children.attached[0], s1.children.attached[0]);
+  back.children.attached[2].title = 'c';
+  assert.equal(text(share(s1c, back, h)), text(s1));
+  assert.equal(fills(), made);
+  // Back to s1 itself, and a branch moves under another parent there: found through the table (made now, from s1), and shared.
+  assert.equal(share(s1, back, h), s1);
+  const b = back.children.attached.splice(1, 1)[0];
+  back.children.attached[1].children.attached.push(b);
+  const s3 = share(s1, back, h);
+  assert.equal(fills(), made + 1, 'the first change makes the table, once');
+  assert.equal(text(s3), text(back));
+  assert.equal(s3.children.attached[1].children.attached[0], s1.children.attached[1], 'the moved Node is the object it was in the snapshot put back');
+  assert.equal(h.get('a'), s1.children.attached[0]);
+  assert.equal(h.size, 4);
+}
+// After a jump, in one walk: a Node changes (the table is not made yet, so it is not told), then a new Node is looked
+// for (now the table is made, from the snapshot before). The table must not be taken for the new snapshot's: it holds the
+// changed Node as it was.
+{
+  interface T { id: string; title: string; children: { attached: T[] } }
+  const leaf = (id: string): T => ({ id, title: id, children: { attached: [] } });
+  const root: T = { id: 'root', title: 'r', children: { attached: [leaf('a'), leaf('b'), leaf('c')] } };
+  const h = new Hints();
+  const s1 = share(null, root, h);
+  root.children.attached[0].title = 'A';
+  share(s1, root, h);
+  const back = thaw(s1) as T; // undo
+  assert.equal(share(s1, back, h), s1);
+  back.children.attached[0].title = 'A2';
+  back.children.attached.push(leaf('n'));
+  const s3 = share(s1, back, h);
+  assert.equal(h.get('a'), s3.children.attached[0], 'the table holds the changed Node as it is in the new snapshot');
+  // It moves under another Node: found through the table and shared, not made again.
+  const a = back.children.attached.shift()!;
+  back.children.attached[0].children.attached.push(a);
+  const s4 = share(s3, back, h);
+  assert.equal(s4.children.attached[0].children.attached[0], s3.children.attached[0], 'a Node that only moved is the object it was');
+  // From here on the table is kept up again: new Nodes are looked for and it is not made again for each.
+  back.children.attached.push(leaf('x'));
+  const s5 = share(s4, back, h);
+  const fills = h.fills;
+  back.children.attached.push(leaf('y'));
+  share(s5, back, h);
+  assert.equal(h.fills, fills, 'one walk was not told of a Node; the walks after it are');
+}
+// A walk from another snapshot that never looks in the table leaves the table as it is: the table of the snapshot it
+// was made for. Back at that snapshot it is used as it stands, so nothing of the other walk may be in it.
+{
+  interface T { id: string; title: string; children: { attached: T[] } }
+  const leaf = (id: string): T => ({ id, title: id, children: { attached: [] } });
+  const root: T = { id: 'root', title: 'r', children: { attached: [leaf('a'), leaf('b'), leaf('c')] } };
+  const h = new Hints();
+  const s1 = share(null, root, h);
+  root.children.attached[0].title = 'A';
+  const s2 = share(s1, root, h); // the table is the one of s2
+  const one = thaw(s1) as T;
+  one.children.attached[1].title = 'B'; // at s1 again, and b changes there: nothing is looked up
+  share(s1, one, h);
+  const two = thaw(s2) as T; // back at s2: b moves under c
+  assert.equal(share(s2, two, h), s2);
+  const b = two.children.attached.splice(1, 1)[0];
+  two.children.attached[1].children.attached.push(b);
+  const s3 = share(s2, two, h);
+  assert.equal(s3.children.attached[1].children.attached[0], s2.children.attached[1], 'b is the object it is in s2, not the one of the other walk');
+}
+// The same when the walk from the other snapshot made no Node at all (only an object without an id changed).
+{
+  interface T { id: string; title: string; children: { attached: T[] } }
+  interface Page { name: string; top: T }
+  const leaf = (id: string): T => ({ id, title: id, children: { attached: [] } });
+  const page: Page = { name: 'p', top: { id: 'root', title: 'r', children: { attached: [leaf('a'), leaf('b'), leaf('c')] } } };
+  const h = new Hints();
+  const s1 = share(null, page, h);
+  page.top.children.attached[0].title = 'A';
+  share(s1, page, h); // the table is the one of this snapshot now
+  const one = thaw(s1) as Page; // at s1 again: only the page's name changes
+  one.name = 'q';
+  const s3 = share(s1, one, h);
+  const a = one.top.children.attached.shift()!; // then a moves under b
+  one.top.children.attached[0].children.attached.push(a);
+  const s4 = share(s3, one, h);
+  assert.equal(s4.top.children.attached[0].children.attached[0], s1.top.children.attached[0], 'a is the object it is in s1');
+}
 console.log('ok - snapshot: the table holds only the Nodes of the map');
 
 // ---------------------------------------------------------------- random maps, random edits
@@ -490,9 +608,13 @@ console.log('ok - snapshot: the table holds only the Nodes of the map');
         last = nodes;
         assert.ok(frozenAll(next), `${what}: frozen all the way down`);
       }
-      // The table holds the Nodes of the map and no others, each as an object of this snapshot.
-      assert.equal(h.size, last.last.size, `${what}: the table holds the Nodes of the map and no others`);
-      if (step % 4 === 0) for (const [id, set] of last.all) assert.ok(set.has(h.get(id)!), `${what}: the table's Node ${id} is one of this snapshot`);
+      // The table holds the Nodes of the map and no others, each as an object of this snapshot. It is made only when a
+      // walk needs it (and looking at it here makes it), so it is looked at on some steps only: between them a table
+      // that is still to be made goes from walk to walk, as it does in the app.
+      if (step % 5 === 0) {
+        assert.equal(h.size, last.last.size, `${what}: the table holds the Nodes of the map and no others`);
+        for (const [id, set] of last.all) assert.ok(set.has(h.get(id)!), `${what}: the table's Node ${id} is one of this snapshot`);
+      }
       if (step % 8 === 0) {
         const back = thaw(next);
         assert.equal(text(back), now, `${what}: thawed`);

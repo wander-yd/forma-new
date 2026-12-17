@@ -97,6 +97,7 @@
     "src/store/devicesizes.ts",
     "src/store/drafts.ts",
     "src/store/filename.ts",
+    "src/store/livesnap.ts",
     "src/store/mapstore.ts",
     "src/store/merge.ts",
     "src/store/registry.ts",

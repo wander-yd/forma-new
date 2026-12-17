@@ -8,6 +8,7 @@ import type { Files } from '../core/files';
 import { FileSaver, MapStore, ReadOnlySaver, type SaverOptions, type StoreView } from './mapstore';
 import { isConflictCopy, syncOriginal } from './saves';
 import { namesOf } from './filename';
+import { FUSE_NOTICE } from './livesnap';
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
@@ -46,7 +47,7 @@ export class MapStores {
         ready: this.files.readBytes(path).then(async (bytes) => {
           speed.add('open read', performance.now() - readStart, `${(bytes.length / 1024).toFixed(0)} KB`);
           const doc = speed.time('open parse', () => readMap(bytes));
-          const store = new MapStore(doc, saver, this.options.packIdle);
+          const store = new MapStore(doc, saver, () => this.tell(saver.path, `${nameOf(saver.path)}: ${FUSE_NOTICE}`));
           if (saver instanceof FileSaver) {
             saver.read(bytes, doc);
             await saver.lineage(doc); // a copy of another map file starts its own names (FN11)

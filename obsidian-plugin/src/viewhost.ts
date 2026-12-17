@@ -4,6 +4,7 @@
 import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
+import { removeNote } from './newnote';
 import { speed } from './core/speedlog';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { foldedIds, isNoteAt, setNote, setNoteText, type NoteAction } from './note';
@@ -20,6 +21,7 @@ import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
 import { ViewClipboard } from './viewclipboard';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
+import { type Sheets, reading } from './store/livesnap';
 
 /** Something a person asked for, from a menu, a button or a key. Plain data, so a menu can be checked in a test. */
 export type Command =
@@ -133,6 +135,9 @@ export interface ViewEffects {
   /** Opens the New Sprint window (src/obsidian/sprintmodal.ts); [pin] pins the selection to the Sprint it makes; [here]: its box goes where the right-click was. */
   newSprint?(pin: boolean, here?: boolean): void;
 }
+
+/** A note made by a double tap that nothing was typed in yet: its id, and the map and the selection from before it. */
+export interface PendingNote { id: string; before: Sheets; selected: string | null; selectedIds: string[] }
 
 export class ViewHost implements StoreView {
   /** The open file's document, undo and saving, shared with the other views of the same file. */
@@ -585,12 +590,20 @@ export class ViewHost implements StoreView {
    * Runs one edit as an undo step, then selects what it returns, redraws
    * and saves. [edit] returns null when nothing changed. [settle] false: the edit settled the statuses of the Nodes it
    * moved itself (Split by line reads a board again, so a card that had subtasks and has none now is its own to settle).
+   * Returns whether the map changed.
    */
-  change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true): void {
-    if (!this.doc || !this.store) return;
+  change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true): boolean {
+    if (!this.doc || !this.store) return false;
     const started = performance.now();
-    if (this.apply(edit, editAfter, keepSelection, settle)) speed.add('edit', performance.now() - started);
+    this.store.walked();
+    if (!this.apply(edit, editAfter, keepSelection, settle)) return false;
+    speed.add('edit', performance.now() - started);
+    speed.add('snapshot', this.store.walked()); // the part of the edit spent walking the map for its snapshots
+    return true;
   }
+
+  /** The map as it is now, frozen (see MapStore.snapshot); null with no file open. */
+  snapshot(): Sheets | null { return this.store ? this.store.snapshot() : null; }
 
   /** The work of change(): the edit, the undo step, the redraw and the save. False when nothing changed. */
   private apply(edit: () => string | null, editAfter: boolean, keepSelection: boolean, settle: boolean): boolean {
@@ -599,12 +612,14 @@ export class ViewHost implements StoreView {
     this.bus.emit('change');
     // Text typed in another view of this file is its own step, before this one.
     this.store.settle(this);
-    const before = JSON.stringify(this.doc.sheets);
+    // The map before the edit, as a frozen snapshot: the edit changed something when the snapshot after it is another one.
+    const before = this.store.snapshot();
     const selectedBefore = this.selected;
     const idsBefore = this.selectedIds;
     const next = edit();
-    if (next === null || JSON.stringify(this.doc.sheets) === before) return false;
-    const previous: RawSheet[] = JSON.parse(before);
+    if (next === null || this.store.snapshot() === before) return false;
+    // What follows only reads the map from before (a write to it would throw: it is the undo step too).
+    const previous = reading(before);
     preserveFloatingPositions(previous[0].rootTopic, this.doc.sheets[0].rootTopic, this.effects.plainNote);
     // A Node that lost its child tasks keeps the status it showed, inside this same undo step.
     const root = this.doc.sheets[0].rootTopic;
@@ -614,7 +629,7 @@ export class ViewHost implements StoreView {
     // either: its status is what the step gave it.
     const wasNote = (id: string) => isNoteAt(previous[0].rootTopic, id);
     if (settle) settleTasks(previous[0].rootTopic, root, today(), (id) => isNoteAt(root, id) || opened.has(id) || wasNote(id));
-    this.store.record(previous, selectedBefore);
+    this.store.record(before, selectedBefore);
     // Which objects stay selected is independent of where the user is looking.
     if (keepSelection) {
       const after = this.doc!.sheets[0].rootTopic;
@@ -628,10 +643,31 @@ export class ViewHost implements StoreView {
     return true;
   }
 
+  /**
+   * A double tap on empty space: [make] puts an empty note into the sheet and gives its id. The note is selected, and is
+   * in no undo step yet: commitNewNote makes it one once it is typed in, dropNewNote takes it away without a trace. What is
+   * kept meanwhile is the map from before the note, as a snapshot. Null with no file open.
+   */
+  beginNewNote(make: (sheet: RawSheet) => string): PendingNote | null {
+    if (!this.doc || !this.store) return null;
+    const before = this.store.snapshot();
+    const id = make(this.doc.sheets[0]);
+    const pending = { id, before, selected: this.selected, selectedIds: [...this.selectedIds] };
+    this.selected = id;
+    return pending;
+  }
+
+  /** A note from beginNewNote that was never typed in goes out of the sheet; what was selected before it is selected again. */
+  dropNewNote(pending: PendingNote): void {
+    if (!this.doc) return;
+    removeNote(this.doc.sheets[0], pending.id);
+    this.selectedIds = pending.selectedIds;
+  }
+
   /** A provisional note is already in the tree. Its first edit uses the snapshot from before creation. */
-  commitNewNote(pending: { id: string; before: string; selected: string | null }): void {
+  commitNewNote(pending: { id: string; before: Sheets; selected: string | null }): void {
     if (!this.store) return;
-    this.store.record(JSON.parse(pending.before), pending.selected);
+    this.store.record(pending.before, pending.selected);
     this.selected = pending.id;
     this.effects.render();
     this.store.changed(this);

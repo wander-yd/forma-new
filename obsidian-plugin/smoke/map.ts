@@ -24,8 +24,8 @@ import { ObsidianFiles } from '../src/obsidian/files';
 import { rootTitle } from '../src/store/rootname';
 import { wrapLines } from '../src/wrap';
 import { font } from '../src/space/font';
-import { idleCall } from '../src/ui/idle';
 import { DrawnFrame } from '../src/obsidian/framegate';
+import { FUSE_SMALL, fuse } from '../src/store/livesnap';
 import { DeviceSizes, type SizeBacking, type SizeRecord } from '../src/store/devicesizes';
 import type { Box } from '../src/layout';
 
@@ -136,7 +136,7 @@ const vault = leaf.app.vault as Vault;
 /** A file as it was at some moment (syncOldName). */
 let snapshotBytes: Uint8Array | null = null;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
-const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true, frame: new DrawnFrame(), packIdle: idleCall });
+const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true, frame: new DrawnFrame() });
 // main.ts: a file renamed in the vault, by hand or by Forma, moves its open map.
 vault.on('rename', ((f: TFile, old: string) => stores.rename(old, f.path)) as never);
 /** The sizes this device keeps (main.ts): in memory here; `stored` is what the device's storage would hold. */
@@ -161,6 +161,9 @@ const drawCheckOn = !(window as unknown as { formaNoDrawCheck?: boolean }).forma
 type Checked = { check: ((problem: string) => void) | null };
 const checkInto = (tab: string) => (problem: string): void => { if (drawProblems.length < 20) drawProblems.push(`${tab}: ${problem}`); };
 if (drawCheckOn) (sc.drawing as Checked).check = checkInto('tab 1');
+// The fuse of the map snapshots (src/store/livesnap.ts) compares every snapshot with the map's text here, whatever the size of
+// the map, and the test fails when one differs (map.fuseTrips). The timed parts run it as the app does (it costs time).
+if (drawCheckOn) fuse.mode = 'always';
 /** How many elements the page made since map.countElements (null: not counting). */
 let elementsMade: number | null = null;
 const makeElement = document.createElementNS.bind(document);
@@ -761,6 +764,29 @@ const map = {
   layouts: (): number => (sc.drawing as { layouts: number }).layouts,
   /** What the draw check found since the last call (and forgets it), see drawProblems above. */
   drawProblems: (): string[] => drawProblems.splice(0),
+  /** How many times a snapshot of a map was found different from the map since the last call (the fuse; it must stay 0). */
+  fuseTrips(): number { const n = fuse.trips; fuse.trips = 0; return n; },
+  /**
+   * Runs [f] and counts the times the whole map was made into text or read from text meanwhile (JSON.stringify giving, or
+   * JSON.parse given, more than FUSE_SMALL characters): what an edit does before its frame (docs/design/undo-save-shared.md,
+   * section 8). The fuse's own comparison is off meanwhile: it is counted apart (one edit in twenty of a big map).
+   */
+  bigJsonIn(f: () => void): { stringify: number; parse: number } {
+    const out = { stringify: 0, parse: 0 };
+    const stringify = JSON.stringify, parse = JSON.parse, mode = fuse.mode;
+    JSON.stringify = ((...a: Parameters<typeof JSON.stringify>) => {
+      const text = stringify(...a) as string | undefined;
+      if (typeof text === 'string' && text.length > FUSE_SMALL) out.stringify++;
+      return text;
+    }) as typeof JSON.stringify;
+    JSON.parse = ((...a: Parameters<typeof JSON.parse>) => {
+      if (typeof a[0] === 'string' && a[0].length > FUSE_SMALL) out.parse++;
+      return parse(...a) as unknown;
+    }) as typeof JSON.parse;
+    fuse.mode = 'off';
+    try { f(); } finally { JSON.stringify = stringify; JSON.parse = parse; fuse.mode = mode; }
+    return out;
+  },
   /**
    * Counts the elements the page makes with createElementNS (the map's SVG) from now on; elementsCounted says how many. The draw
    * check is off meanwhile: it builds fresh elements to compare with.

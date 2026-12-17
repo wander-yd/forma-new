@@ -1,0 +1,209 @@
+// The snapshot of the live map and its fuse (docs/design/undo-save-shared.md, I7b; src/store/livesnap.ts).
+import assert from 'node:assert/strict';
+import type { RawSheet, RawTopic } from '../xmind';
+import { FUSE_EVERY, FUSE_SMALL, LiveSnapshot, type Sheets, type SnapshotTools, fuse, roomOfSteps } from './livesnap';
+import { share, thaw } from './snapshot';
+import { MapStore } from './mapstore';
+
+const map = (nodes: number, words = 'a Node'): RawSheet[] => {
+  const kids: RawTopic[] = Array.from({ length: nodes }, (_, i) => ({ id: `n${i}`, title: `${words} ${i}`, children: { attached: [{ id: `n${i}k`, title: 'child' }] } }));
+  return [{ id: 'sheet', title: 'Sheet 1', rootTopic: { id: 'root', title: 'Central Node', children: { attached: kids } } }];
+};
+const text = (v: unknown): string => JSON.stringify(v);
+
+/** Runs [f] and says how many times JSON.stringify was called with a whole map (a list of sheets) meanwhile. */
+function wholeMaps(f: () => void): number {
+  const real = JSON.stringify;
+  let n = 0;
+  JSON.stringify = ((...a: Parameters<typeof JSON.stringify>) => {
+    const v = a[0] as unknown;
+    if (Array.isArray(v) && v.length > 0 && typeof v[0] === 'object' && v[0] !== null && 'rootTopic' in v[0]) n++;
+    return real(...a);
+  }) as typeof JSON.stringify;
+  try { f(); } finally { JSON.stringify = real; }
+  return n;
+}
+
+/** Runs [f] with the fuse in [mode]; what it counted meanwhile is not left behind for the run's own check (test-setup.ts). */
+function withFuse(mode: typeof fuse.mode, f: () => void): number {
+  const was = { ...fuse };
+  fuse.mode = mode;
+  fuse.trips = 0;
+  try { f(); return fuse.trips; } finally { fuse.mode = was.mode; fuse.trips = was.trips; }
+}
+
+// The same object while nothing changed, another one when something did; undo's copy can be changed and its step comes back.
+{
+  const live = map(5);
+  const s = new LiveSnapshot();
+  const a = s.take(live);
+  assert.equal(s.take(live), a, 'nothing changed: the same snapshot');
+  assert.equal(text(a), text(live));
+  live[0].rootTopic.children!.attached![2].title = 'changed';
+  const b = s.take(live);
+  assert.notEqual(b, a);
+  assert.equal(b[0].rootTopic.children!.attached![1], a[0].rootTopic.children!.attached![1], 'a branch that did not change is the same object');
+  assert.equal(text(b), text(live));
+  assert.ok(Object.isFrozen(b[0].rootTopic), 'frozen');
+  const back = s.thaw(a);
+  s.put(a);
+  assert.equal(text(back), text(a));
+  assert.ok(!Object.isFrozen(back[0].rootTopic), 'the copy can be changed');
+  assert.equal(s.take(back), a, 'the map put back is its step');
+  back[0].rootTopic.title = 'again';
+  assert.notEqual(s.take(back), a);
+  assert.ok(s.walked() >= 0);
+  assert.equal(s.walked(), 0, 'asked once');
+  assert.equal(s.tripped, null);
+}
+console.log('ok - live snapshot');
+
+// How often the fuse compares: a small map every time, a big one the first time and then one time in FUSE_EVERY.
+{
+  const small = map(20), big = map(1200, 'a longer title that makes the text of the map long enough to count as big');
+  assert.ok(text(small).length <= FUSE_SMALL && text(big).length > FUSE_SMALL);
+  const trips = withFuse('usual', () => {
+    const s = new LiveSnapshot();
+    assert.equal(wholeMaps(() => { for (let i = 0; i < 10; i++) s.take(small); }), 20, 'small: the map and the snapshot as text, every time');
+    const b = new LiveSnapshot();
+    assert.equal(wholeMaps(() => b.take(big)), 2, 'big: the first time (its size is not known yet)');
+    assert.equal(wholeMaps(() => { for (let i = 0; i < FUSE_EVERY - 1; i++) { big[0].rootTopic.title = `t${i}`; b.take(big); } }), 0, 'then not');
+    assert.equal(wholeMaps(() => b.take(big)), 2, `the ${FUSE_EVERY}th time again`);
+    const snap = b.take(big);
+    assert.equal(wholeMaps(() => { for (let i = 0; i < FUSE_EVERY - 2; i++) { b.thaw(snap); } }), 0, 'undo counts the same way');
+    assert.equal(wholeMaps(() => b.thaw(snap)), 2);
+    // A big map that became small is checked every time from its next check on.
+    const shrunk = new LiveSnapshot();
+    shrunk.take(big);
+    for (let i = 0; i < FUSE_EVERY; i++) shrunk.take(small);
+    assert.equal(wholeMaps(() => shrunk.take(small)), 2);
+  });
+  assert.equal(trips, 0);
+  assert.equal(withFuse('always', () => { const s = new LiveSnapshot(); s.take(big); assert.equal(wholeMaps(() => s.take(big)), 2, 'always: every time, whatever the size'); }), 0);
+  assert.equal(withFuse('off', () => { const s = new LiveSnapshot(); assert.equal(wholeMaps(() => { s.take(small); s.take(big); s.thaw(s.take(big)); }), 0, 'off: never'); }), 0);
+}
+console.log('ok - how often the fuse compares');
+
+// A share() that goes wrong: the fuse goes at that very snapshot, the snapshot handed out is right, and from then on the
+// old way (the whole text) decides, with the same answers.
+{
+  /** Wrong from the [at]th call on, for good: once the fuse went, share() is not asked again. */
+  const wrongOnce = (at: number, how: 'not seen' | 'other'): SnapshotTools => {
+    let n = 0;
+    return {
+      thaw,
+      share: ((old, live, hints) => {
+        const right = share(old, live, hints);
+        if (++n < at) return right;
+        if (how === 'not seen' && old) return old;
+        const copy = JSON.parse(JSON.stringify(right)) as RawSheet[];
+        copy[0].rootTopic.title = 'not what the map says';
+        return copy;
+      }) as typeof share,
+    };
+  };
+  for (const how of ['not seen', 'other'] as const) {
+    const told: string[] = [];
+    const live = map(6);
+    const trips = withFuse('usual', () => {
+      const s = new LiveSnapshot((why) => told.push(why), wrongOnce(3, how));
+      const a = s.take(live);
+      assert.equal(s.take(live), a);
+      live[0].rootTopic.title = 'changed';
+      const b = s.take(live); // the third walk: share() is wrong here
+      assert.equal(text(b), text(live), 'the snapshot handed out is what the map is');
+      assert.notEqual(b, a, 'and the change is seen');
+      assert.equal(told.length, 1);
+      assert.equal(told[0], how === 'not seen' ? 'a change of the map was not seen' : 'a snapshot was not what the map is');
+      assert.equal(s.tripped, told[0]);
+      // The old way from here on: the same snapshot while the text is the same, another when it is not.
+      assert.equal(s.take(live), b);
+      live[0].rootTopic.children!.attached!.pop();
+      const c = s.take(live);
+      assert.notEqual(c, b);
+      assert.equal(text(c), text(live));
+      const back = s.thaw(b);
+      s.put(b);
+      assert.equal(text(back), text(b));
+      assert.equal(s.take(back), b, 'undo: the step is the snapshot again');
+      assert.equal(told.length, 1, 'told once');
+    });
+    assert.equal(trips, 1);
+  }
+  // Wrong on a walk where nothing changed: no change is reported.
+  {
+    const live = map(4);
+    const trips = withFuse('usual', () => {
+      const s = new LiveSnapshot(undefined, wrongOnce(2, 'other'));
+      const a = s.take(live);
+      assert.equal(s.take(live), a, 'the snapshot before is still what the map is');
+      assert.notEqual(s.tripped, null);
+    });
+    assert.equal(trips, 1);
+  }
+  // A thaw() that goes wrong: undo puts back the step all the same.
+  {
+    const live = map(4);
+    const trips = withFuse('usual', () => {
+      const badThaw = ((snap: Sheets) => { const t = thaw(snap) as RawSheet[]; t[0].rootTopic.children!.attached!.pop(); return t; }) as typeof thaw;
+      const told: string[] = [];
+      const s = new LiveSnapshot((why) => told.push(why), { share, thaw: badThaw });
+      const a = s.take(live);
+      const back = s.thaw(a);
+      assert.equal(text(back), text(a));
+      assert.deepEqual(told, ['the map put back by undo was not the step']);
+      assert.equal(text(s.thaw(a)), text(a), 'and the next ones are made the old way');
+    });
+    assert.equal(trips, 1);
+  }
+}
+console.log('ok - the fuse goes and the old way takes over');
+
+// The room undo steps take: a hundred steps of a big map are a small part of one map.
+{
+  // 40 branches of 50 Nodes each, every Node with a child: 4,041 Nodes.
+  const live = map(40);
+  for (const b of live[0].rootTopic.children!.attached!) b.children = { attached: map(50, `under ${b.id}`)[0].rootTopic.children!.attached!.map((t) => ({ ...t, id: `${b.id}-${t.id}` })) };
+  const s = new LiveSnapshot();
+  const steps: Sheets[] = [];
+  const whole = roomOfSteps([s.take(live)], null);
+  for (let i = 0; i < 100; i++) {
+    steps.push(s.take(live));
+    live[0].rootTopic.children!.attached![i % 40].children!.attached![(i * 7) % 50].title = `a new title, number ${i}`;
+  }
+  const now = s.take(live);
+  assert.ok(s.walked() > 0, 'the time the walks took is kept for the speed report');
+  const room = roomOfSteps(steps, now);
+  assert.ok(whole > 200_000, `one map of 4,000 Nodes is big (${whole})`);
+  assert.ok(room > 100 * 500 && room < whole / 2, `a hundred steps hold the changed Nodes and the lists above them, not a hundred maps (${room} of ${whole})`);
+  assert.equal(roomOfSteps([now], now), 0, 'a step that is the map itself takes nothing more');
+  assert.equal(roomOfSteps([], now), 0);
+  console.log(`ok - the room undo steps take (100 steps ${Math.round(room / 1024)} KB, one map ${Math.round(whole / 1024)} KB)`);
+}
+
+// In the store: an undo makes the map a copy of the step and the step's own snapshot is the map's again (so the steps
+// around it go on sharing with it); what the report says about the room.
+{
+  const doc = { sheets: map(30), entries: {} };
+  const store = new MapStore(doc, { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0 });
+  const a = store.snapshot();
+  assert.equal(store.snapshot(), a);
+  assert.equal(store.edit(() => true), false, 'an edit that changes nothing');
+  assert.equal(store.edit((d) => { d.sheets[0].rootTopic.children!.attached![3].title = 'new'; return true; }), true);
+  const b = store.snapshot();
+  assert.notEqual(b, a);
+  assert.deepEqual(store.history.snapshots, [a], 'the step is the snapshot from before the edit');
+  const room = store.undoRoom();
+  assert.ok(room > 0 && room < 1000, `one step of one changed title: ${room} bytes`);
+  assert.deepEqual(store.step(false, 'x'), { selected: '' });
+  assert.equal(store.snapshot(), a, 'undo: the very snapshot of the step');
+  assert.equal(doc.sheets[0].rootTopic.children!.attached![3].title, 'a Node 3');
+  assert.ok(!Object.isFrozen(doc.sheets[0].rootTopic), 'the map can be changed');
+  assert.deepEqual(store.history.snapshots, [b], 'and redo holds the map from before the undo');
+  assert.deepEqual(store.step(true, null), { selected: 'x' });
+  assert.equal(store.snapshot(), b);
+  assert.equal(store.step(true, null), undefined, 'nothing more to do again');
+  assert.equal(store.fuseWent, null);
+  assert.ok(store.walked() >= 0);
+}
+console.log('ok - undo steps in the store are snapshots');
