@@ -51,8 +51,11 @@ export class LiveSnapshot {
   private text: string | null = null;
   /** The length of the map's text when it was last checked; -1 before the first check. */
   private chars = -1;
-  /** Snapshots taken or thawed since the last check. */
-  private since = 0;
+  /**
+   * Snapshots taken, and steps thawed, since each was last checked. Counted apart: an undo does one of each in turn, so
+   * counted together a run of undos could check the same kind every time and never the other. The first thaw is checked.
+   */
+  private since = { take: 0, thaw: FUSE_EVERY - 1 };
   private spent = 0;
   /** Why this map went to the old way; null while the fuse holds. */
   tripped: string | null = null;
@@ -83,9 +86,9 @@ export class LiveSnapshot {
       if (typeof snap === 'string') return JSON.parse(snap) as RawSheet[];
       if (this.tripped !== null) return JSON.parse(JSON.stringify(snap)) as RawSheet[];
       const live = this.tools.thaw(snap) as RawSheet[];
-      if (!this.due()) return live;
+      if (!this.due('thaw')) return live;
       const text = JSON.stringify(snap);
-      this.checked(text);
+      this.checked('thaw', text);
       if (JSON.stringify(live) === text) return live;
       this.trip('the map put back by undo was not the step');
       return JSON.parse(text) as RawSheet[];
@@ -112,9 +115,9 @@ export class LiveSnapshot {
 
   private walk(live: RawSheet[]): Sheets {
     const snap = this.tools.share<RawSheet[]>(this.last, live, this.hints);
-    if (this.due()) {
+    if (this.due('take')) {
       const text = JSON.stringify(live);
-      this.checked(text);
+      this.checked('take', text);
       if (JSON.stringify(snap) !== text) {
         this.trip(snap === this.last ? 'a change of the map was not seen' : 'a snapshot was not what the map is');
         return this.plain(live, text); // (the snapshot before may still be what the map is: then it is given back, as before)
@@ -131,16 +134,16 @@ export class LiveSnapshot {
     return (this.last = JSON.parse(text) as Sheets);
   }
 
-  /** Is this snapshot one to check? */
-  private due(): boolean {
+  /** Is this snapshot (or this thawed step) one to check? */
+  private due(kind: 'take' | 'thaw'): boolean {
     if (fuse.mode === 'off') return false;
     if (fuse.mode === 'always' || this.chars < 0 || this.chars <= FUSE_SMALL) return true;
-    return ++this.since >= FUSE_EVERY;
+    return ++this.since[kind] >= FUSE_EVERY;
   }
 
-  private checked(text: string): void {
+  private checked(kind: 'take' | 'thaw', text: string): void {
     this.chars = text.length;
-    this.since = 0;
+    this.since[kind] = 0;
   }
 
   private trip(why: string): void {

@@ -70,7 +70,14 @@ console.log('ok - live snapshot');
     assert.equal(wholeMaps(() => { for (let i = 0; i < FUSE_EVERY - 1; i++) { big[0].rootTopic.title = `t${i}`; b.take(big); } }), 0, 'then not');
     assert.equal(wholeMaps(() => b.take(big)), 2, `the ${FUSE_EVERY}th time again`);
     const snap = b.take(big);
-    assert.equal(wholeMaps(() => { for (let i = 0; i < FUSE_EVERY - 2; i++) { b.thaw(snap); } }), 0, 'undo counts the same way');
+    // What undo puts back is counted apart from the snapshots taken: the first one is compared, then one in FUSE_EVERY,
+    // whatever number of snapshots is taken in between.
+    assert.equal(wholeMaps(() => b.thaw(snap)), 2, 'the first undo');
+    assert.equal(wholeMaps(() => { for (let i = 0; i < FUSE_EVERY - 1; i++) { b.thaw(snap); } }), 0, 'then not');
+    assert.equal(wholeMaps(() => b.thaw(snap)), 2, `the ${FUSE_EVERY}th undo again`);
+    assert.equal(wholeMaps(() => { for (let i = 0; i < FUSE_EVERY - 2; i++) { b.take(big); } }), 0, 'thaws did not use up the snapshots\' count');
+    assert.equal(wholeMaps(() => b.take(big)), 2, 'nor reset it');
+    assert.equal(wholeMaps(() => { for (let i = 0; i < FUSE_EVERY - 1; i++) { b.thaw(snap); } }), 0, 'and the other way round');
     assert.equal(wholeMaps(() => b.thaw(snap)), 2);
     // A big map that became small is checked every time from its next check on.
     const shrunk = new LiveSnapshot();
@@ -249,3 +256,35 @@ console.log('ok - undo steps in the store are snapshots');
 }
 console.log('ok - after the fuse went undo steps are text');
 
+
+// A run of undos on a big map: each undo takes one snapshot and thaws one step, in turn. Counted together, one time in
+// FUSE_EVERY (an even number) fell on the same kind every time, so with the wrong start a hundred undos never compared
+// the map put back with its step. Takes and thaws are counted apart: whatever came before the run, a thaw that goes
+// wrong is caught within FUSE_EVERY undos, and the maps put back are the right ones.
+for (const extra of [0, 1]) {
+  const doc = { sheets: map(1200, 'a longer title that makes the text of the map long enough to count as big'), entries: {} };
+  let thaws = 0, wrong = 0;
+  const tools: SnapshotTools = {
+    share,
+    thaw: ((snap) => { // right the first time (the first undo is always compared), wrong from then on
+      const live = thaw(snap) as RawSheet[];
+      if (++thaws > 1) { live[0].rootTopic.children!.attached![7].title = 'LOST'; wrong++; }
+      return live as never;
+    }) as typeof thaw,
+  };
+  const texts: string[] = [];
+  const trips = withFuse('usual', () => {
+    const store = new MapStore(doc, { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0 }, undefined, tools);
+    for (let i = 0; i < 60; i++) { texts.push(text(doc.sheets)); store.edit((d) => { d.sheets[0].rootTopic.title = `e${i}`; return true; }); }
+    for (let i = 0; i < extra; i++) store.snapshot(); // one more take before the run (a speed report, an edit that changed nothing)
+    let undone = 0;
+    while (store.fuseWent === null && store.step(false, null)) undone++;
+    assert.ok(store.fuseWent !== null, `extra takes ${extra}: the fuse went (after ${undone} undos, ${wrong} wrong maps)`);
+    assert.ok(wrong <= FUSE_EVERY, `extra takes ${extra}: within ${FUSE_EVERY} undos, got ${wrong}`);
+    while (store.step(false, null)) undone++;
+    assert.equal(undone, 60);
+    assert.equal(text(doc.sheets), texts[0], 'once the fuse went the maps put back are the steps');
+  });
+  assert.equal(trips, 1);
+}
+console.log('ok - a run of undos on a big map compares what undo puts back');
