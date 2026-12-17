@@ -11,6 +11,7 @@ import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, canon, mergeMaps } from './merge';
 import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
+import type { Draft, Drafts } from './drafts';
 import { fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
 
 /** A view showing the file (a ViewHost). */
@@ -211,6 +212,8 @@ export interface SaverOptions {
   moved?: (from: string, to: string) => void;
   /** Runs a function when the app has a moment to spare: older undo steps are packed then (Q3). Left out: they stay as they are. */
   packIdle?: PackIdle;
+  /** Where the map is kept when the page goes with a save not finished (the web version). Left out: nothing is kept. */
+  drafts?: Drafts;
 }
 
 /**
@@ -256,6 +259,9 @@ export class FileSaver implements Saver {
   private readonly follow: () => boolean;
   private readonly moved?: (from: string, to: string) => void;
   private readonly frame: FrameGate;
+  private readonly drafts?: Drafts;
+  /** How many times the map was kept for a page that may go (a draft is forgotten only if no newer one was kept). */
+  private stashes = 0;
   /** The central Node's words as last read, saved or merged here (null before the file is read). */
   private titleSeen: string | null = null;
   /** The words they were before the title changes made here that are not renamed for yet (null: none). */
@@ -280,6 +286,7 @@ export class FileSaver implements Saver {
     this.follow = options.follow ?? (() => true);
     this.moved = options.moved;
     this.frame = options.frame ?? noFrame;
+    this.drafts = options.drafts;
     this.queue = new SaveQueue((e) => { this.failed++; this.tell(this.path, `save failed: ${e.message}`); });
   }
 
@@ -520,7 +527,83 @@ export class FileSaver implements Saver {
   }
 
   /** The file is closing, hidden, or the app quits: saves waiting for the next frame go on now. */
-  flush(): void { this.frame.release(); }
+  flush(): void {
+    this.stash(); // first: what the write below may not finish
+    this.frame.release();
+  }
+
+  /**
+   * The page is going (or hidden) and a save is not finished: a write the browser does not finish is lost, so the map as
+   * it is now is kept on this device first (drafts). It is forgotten when the saves have finished; when the page is gone
+   * instead, recover() reads it in the next time the file is opened.
+   */
+  stash(): void {
+    const drafts = this.drafts, store = this.store;
+    if (!drafts || !store || this.closed || (this.count === 0 && !this.unsaved)) return;
+    const path = this.path;
+    // The map's chain starts with the id of the last edit that asked for a save (stamped then), so the draft is known by it.
+    const mine = ++this.stashes;
+    drafts.put(path, { bytes: packMap(snapshotMap(store.doc, extOf(path))), at: this.editedAt });
+    // Forgotten when the saves have finished (the page stayed), unless the map was kept again since.
+    void this.queue.idle().then(() => { if (this.count === 0 && !this.unsaved && this.path === path && this.stashes === mine) return drafts.clear(path); }).catch(() => {});
+  }
+
+  /** The map was opened: a draft left by a page that went with a save not finished is merged in (never over a newer file). */
+  recover(): void {
+    const drafts = this.drafts;
+    if (!drafts || this.closed) return;
+    this.checks++;
+    this.queue.add(async () => {
+      try {
+        const path = this.path;
+        const draft = await drafts.get(path).catch(() => null);
+        if (!draft) return;
+        await this.look(); // the map first shows what the file has now
+        if (this.store?.typing) return; // not under the typing: the draft stays for the next time
+        if (await this.mergeDraft(draft)) await drafts.clear(path);
+      } finally {
+        this.checks--;
+      }
+    });
+  }
+
+  /**
+   * Merges the map kept when the page went into the map (like a conflict copy, FS12): the file already has it, or is
+   * newer, then nothing changes; the file older, the draft is the map; both changed, the two are merged (§7). True when
+   * the draft is dealt with (it can be forgotten).
+   */
+  private async mergeDraft(draft: Draft): Promise<boolean> {
+    const store = this.store;
+    if (!store || this.closed || this.broken) return false;
+    const name = nameOf(this.path);
+    let other: XmindDoc;
+    try {
+      other = readMap(draft.bytes);
+    } catch {
+      return true; // a draft that does not read is of no use
+    }
+    const id = savesOf(other)[0];
+    if (id && savesOf(store.doc).includes(id)) return true; // the write did finish (or a later one): the file has it
+    // The file is this device's own earlier write (its newest save is in the draft's chain): the draft is the later side. A file
+    // that came from elsewhere is later only when it was changed after the draft's last edit.
+    const own = savesOf(store.doc)[0];
+    const fromHere = !own || savesOf(other).includes(own);
+    const later = fromHere || draft.at >= ((await this.files.modified?.(this.path)) ?? 0) ? 'theirs' : 'mine';
+    const base = await this.baseOf(other, store.doc, null);
+    const mine = copyDoc(store.doc);
+    const r = mergeMaps(base, mine, other, later);
+    const lost = r.clashes.length ? (later === 'theirs' ? await this.copyOf(writeMap(mine, extOf(this.path))) : await this.copyOf(draft.bytes)) : null;
+    if (!sameDoc(r.doc, mine)) {
+      setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
+      setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));
+      this.generation++;
+      store.reload(r.doc);
+      this.sawTitle(r.doc);
+      await this.putNow(store.doc);
+      this.tell(this.path, `${name}: your last edit was not saved when the page closed. It is back now.${clashNote(r.clashes, lost, later)}`);
+    } // else the file has everything the draft had (the write ended, under another save id)
+    return true;
+  }
 
   /**
    * The map [doc] as it is now, to be written: a new save id goes in front of its chain and the file's name into its
