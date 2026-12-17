@@ -37,8 +37,8 @@ import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
 import { type Built, BuiltCache } from '../space/builtcache';
 import { type KeptLook, KeptPanels } from '../space/keptpanels';
+import type { Typing } from '../space/render';
 import { sprintBelow, sprintMayShow } from '../space/panelfind';
-import { NOTE_FLAG } from '../note/model';
 import { hashKey } from '../store/devicesizes';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
@@ -87,10 +87,10 @@ export interface SprintBoxEffects extends CardEditorEffects {
   /** A phone tapped the text of card [id]: its note opens as a page, else the Node is selected. */
   openCard(id: string): void;
   /**
-   * The Node or note box being typed in, if any. Its typed text is in the file only while the map is laid out (render.ts
-   * layoutTyped), and the file is not changed until the typing ends.
+   * The Node or note box being typed in while the map is laid out, if any, and its words as saved: the typed text is in
+   * the file only during that layout (render.ts withTyped), and the file is not changed until the typing ends.
    */
-  typing?(): string | null;
+  typing?(): Typing | null;
   /** The menu of Sprint box [b] itself (mapview/menus.ts topicMenu for a Sprint box: End Sprint…, Delete). */
   boxMenu(b: Box): MenuEntry[];
 }
@@ -953,34 +953,40 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     // Found once, and only when something is selected or typed in: each Node by its id and where it hangs.
     let index: TopicIndex | null = null;
     // A Node or note box being typed in: its text in the file changes at every letter (for the layout only). A box that
-    // does not show it is drawn from the file without that Node's words (N2), so the letters do not build it again.
-    const typingId = this.fx.typing?.() ?? null;
-    const typed = typingId ? (index ??= indexTopics(sheet.rootTopic)).topics.get(typingId) ?? null : null;
-    let bareJson: string | null = null;
-    const bare = (): string => (bareJson ??= withoutWords(typed!, () => JSON.stringify(sheet)));
+    // does not show it is drawn from the file as saved (N2): the same key as before the typing, so the letters, and the
+    // start and end of the typing, do not build it again, and a size kept on the device still serves.
+    const typing = this.fx.typing?.() ?? null;
+    const typed = typing ? (index ??= indexTopics(sheet.rootTopic)).topics.get(typing.id) ?? null : null;
+    let savedJson: string | null = null, savedHash: string | null = null;
+    const saved = (): string => (savedJson ??= withSaved(typed!, typing!.saved, () => JSON.stringify(sheet)));
     const todo: { box: SprintBox; keys: string[]; drawn: Drawn; plain: boolean }[] = [];
     for (const box of this.boxes.values()) {
       const id = box.topic.id;
-      // The box shows the Node typed in: it is the box, a card or under one (a subtask), or the branch of a card (its row).
-      const shows = !!typed && (typed.id === id || sprintMayShow(index!, box.sprint.id, [typed.id]) || sprintBelow(typed, box.sprint.id));
-      const keys = this.keysOf(box, open, typed && !shows ? bare : all);
+      // The box shows the Node typed in: it is the box, a card or under one (a subtask), or above a card (the card's path
+      // shows its title). A box with its Add column, a filter or Display open lists other Nodes too: it counts as showing it.
+      const shows = !!typed && (typed.id === id || !this.untouched(box) || sprintMayShow(index!, box.sprint.id, [typed.id]) || sprintBelow(typed, box.sprint.id));
+      const asSaved = !!typed && !shows;
+      const text = asSaved ? saved : all;
+      const keys = this.keysOf(box, open, text);
       keysOf.set(id, keys);
       // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
       if (this.built.holds(id, keys, (e) => e.sheet === sheet && e.topic === box.topic)) continue;
       // The box itself or a card it may show is selected: built now, so what it draws is known (the keys, the menus).
       const holds = selected.length > 0 && (selected.includes(id) || sprintMayShow(index ??= indexTopics(sheet.rootTopic), box.sprint.id, selected));
       // Two boxes may be drawn from the same file and choices: the device keeps each by its own Node too.
-      const key = (): string => `${id}|${hash ??= hashKey(all())}|${keys[1]}`;
-      // While a Node is typed in, the file is not as saved: no size kept on the device is looked up or kept.
-      const size = holds || typed ? undefined : this.kept.size(id, keys, { sheet, box, open }, (was) => was.sheet === sheet && was.box.topic === box.topic, key);
+      const fileHash = (): string => (asSaved ? (savedHash ??= hashKey(saved())) : (hash ??= hashKey(all())));
+      const key = (): string => `${id}|${fileHash()}|${keys[1]}`;
+      // A box that shows the Node typed in is drawn from a file that is not as saved: no size kept on the device is used or kept.
+      const live = !!typed && shows;
+      const size = holds || live ? undefined : this.kept.size(id, keys, { sheet, box, open }, (was) => was.sheet === sheet && was.box.topic === box.topic, key);
       if (size) kept.set(id, size);
-      else todo.push({ box, keys, drawn: traced(), plain: !typed && this.untouched(box) });
+      else todo.push({ box, keys, drawn: traced(), plain: !live && this.untouched(box) });
     }
     for (const { item, el, size } of this.kept.measureAll(todo, (x) => this.buildTraced(sheet, x.box, open, x.drawn))) {
       const id = item.box.topic.id;
       this.built.put(id, { keys: item.keys, size, el, sheet, topic: item.box.topic, drawn: item.drawn });
       // Only a box as a file opens it (nothing opened, folded or filtered in it this session) is kept on the device.
-      if (item.plain) this.kept.put(() => `${id}|${hash ??= hashKey(all())}|${item.keys[1]}`, size);
+      if (item.plain) this.kept.put(() => `${id}|${item.keys[0] === json ? (hash ??= hashKey(all())) : (savedHash ??= hashKey(saved()))}|${item.keys[1]}`, size);
     }
     return { kept, keys: keysOf };
   }
@@ -1452,17 +1458,20 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 }
 
 /**
- * Runs [f] with the words of [t] (title, note, tags) out of it, and puts them back where they were (the fields keep their
- * place, so the file is written as before). JSON leaves out a field that is undefined.
+ * Runs [f] with the words of [t] as saved ([saved]: title, note, tags), and puts the typed ones back after. A field keeps
+ * its place in the topic, so the file is written as before; JSON leaves out a field that is undefined.
  */
-function withoutWords<T>(t: RawTopic, f: () => T): T {
+function withSaved<T>(t: RawTopic, saved: Readonly<Record<string, unknown>>, f: () => T): T {
   const r = t as Record<string, unknown>;
-  const fields = ['title', 'notes', 'labels', NOTE_FLAG].filter((k) => k in r);
-  const was = fields.map((k) => r[k]);
-  for (const k of fields) r[k] = undefined;
+  const fields = Object.keys(saved);
+  const had = fields.map((k) => k in r), was = fields.map((k) => r[k]);
+  for (const k of fields) if (k in r || saved[k] !== undefined) r[k] = saved[k];
   try {
     return f();
   } finally {
-    fields.forEach((k, i) => { r[k] = was[i]; });
+    fields.forEach((k, i) => {
+      if (had[i]) r[k] = was[i];
+      else delete r[k];
+    });
   }
 }

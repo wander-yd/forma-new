@@ -2785,9 +2785,10 @@ await part('Sprint boxes are not built again while a Node or note is typed in (d
   const card = () => m(() => document.querySelector('.fsb [data-scard]')?.textContent ?? null);
   // The Sprint box stays drawn wherever it is while it is selected; the map is laid out at every letter typed in a Node title.
   const typeIn = async (title, text) => {
-    await m(([t]) => { map.select([t]); map.focus(); }, [title]); await page.keyboard.press('F2'); await settle();
+    await m(([t]) => { map.select([t]); map.focus(); }, [title]); await settle();
+    await mark(); // before the typing starts: starting it does not build the box again either
+    await page.keyboard.press('F2'); await settle();
     await page.keyboard.press('End');
-    await mark();
     await page.keyboard.type(text, { delay: 20 }); await page.waitForTimeout(60);
     const k = await kept();
     await page.keyboard.press('Enter'); await settle();
@@ -2814,7 +2815,20 @@ await part('Sprint boxes are not built again while a Node or note is typed in (d
   await page.keyboard.press('End');
   await page.keyboard.type('q', { delay: 20 }); await page.waitForTimeout(60);
   const shown = await card();
-  ok(shown === null || shown.includes('A1q'), `a card's title typed in shows in the Sprint box at once (${shown})`);
+  ok(shown?.includes('A1q'), `a card's title typed in shows in the Sprint box at once (${shown})`);
+  await page.keyboard.press('Enter'); await settle();
+  // With its Add cards column open the box lists Nodes that are not cards yet (B): their titles follow the letters too.
+  const sb = await m(([b]) => { map.selectIds([b]); const r = document.querySelector(`g[data-id="${b}"]`).getBBox(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }, [box]);
+  const left = Math.min(-300, sb.x) - 20, zoom = Math.min(1, 1150 / (Math.max(sb.x + sb.w, 300) + 600 - left));
+  await m(([x, z]) => { map.look(x, -400, z); }, [left, zoom]); await settle();
+  await page.locator(`g[data-id="${box}"] .fsb-add`).click(); await settle();
+  const listed = () => m(([b]) => document.querySelector(`g[data-id="${b}"] .fsb`)?.textContent ?? '', [box]);
+  ok((await listed()).includes('Bxy'), 'the Add cards column lists B');
+  await m(() => { map.select(['Bxy']); map.focus(); }); await page.keyboard.press('F2'); await settle();
+  await page.keyboard.press('End');
+  await page.keyboard.type('k', { delay: 20 }); await page.waitForTimeout(60);
+  const list = await listed();
+  ok(list.includes('Bxyk'), `with Add cards open, a Node typed in shows its letters there at once (${list.slice(0, 80)})`);
   await page.keyboard.press('Enter'); await settle();
   await page.close();
 });
