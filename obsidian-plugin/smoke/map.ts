@@ -767,6 +767,27 @@ const map = {
     if (drawCheckOn) (sc.drawing as Checked).check = checkInto('tab 1');
     return n;
   },
+  /** The central Node's id. */
+  rootId: (): string => root().id,
+  /** The title of the Node with this id, as the checks name it (a note box: `note:` and its first line). */
+  titleOfId: (id: string): string => titleOf(id),
+  /**
+   * Marks every element of the map on the page now (I2): an element that a later draw keeps still has the mark, one built
+   * again has none. keptMarks says, of the elements on the page then, which have it and which do not (as "g <title>" or "path <title>").
+   */
+  markDrawn(): number {
+    const els = [...(sc.world as SVGGElement).children] as (Element & { formaKept?: boolean })[];
+    for (const el of els) el.formaKept = true;
+    return els.length;
+  },
+  keptMarks(): { kept: string[]; made: string[] } {
+    const kept: string[] = [], made: string[] = [];
+    for (const el of [...(sc.world as SVGGElement).children] as (SVGElement & { formaKept?: boolean })[]) {
+      const id = el.dataset.id;
+      (el.formaKept ? kept : made).push(`${el.tagName.toLowerCase()} ${id ? titleOf(id) : '-'}`);
+    }
+    return { kept, made };
+  },
   selected: (): string[] => host.selectedIds.map(titleOf),
   menu: (): unknown[] | null => { const m = openMenu(); return m ? menuData(m) : null; },
   menuCount: (): number => menus.length,

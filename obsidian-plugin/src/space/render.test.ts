@@ -995,7 +995,20 @@ function seeded(seed: number): () => number {
 {
   const rnd = seeded(20261217);
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
-  const s = stand({ viewSize: () => ({ w: 800, h: 600 }), remembered: () => ({ tx: 400, ty: 300, scale: 1 }) });
+  // What is typed in and hovered changes as the steps go; a note box says what it draws its text from (so it can be kept),
+  // and its look is written on its group, so a note kept with a look that is no longer its look is found.
+  let typed: { id: string; text: string; note?: boolean } | null = null;
+  let hovered: string | null = null;
+  const s = stand({
+    viewSize: () => ({ w: 800, h: 600 }), remembered: () => ({ tx: 400, ty: 300, scale: 1 }),
+    editing: () => ({ preview: typed } as never), measuring: measuring({ preview: () => typed }).m,
+  }, null, { note: {
+    editing: () => typed?.id, hovered: () => hovered, gripShown: (b) => hovered === b.id,
+    content: (b) => { const fo = new Node('foreignObject'); fo.textContent = `${b.noteText}`; fo.setAttribute('at', `${b.x},${b.y},${b.w},${b.h}`); return fo as unknown as SVGElement; },
+    contentKey: (b) => `${b.customWidth ?? ''}|${b.noteText}`,
+    // (As the real note box: the zoom only sizes the grip and the handle.)
+    drawNote: (g, _rect, _b, look) => { const { content, ...rest } = look; g.setAttribute('look', JSON.stringify({ ...rest, scale: rest.grip || rest.handle ? rest.scale : null })); if (content) g.appendChild(content); },
+  } });
   const root = s.doc.sheets[0].rootTopic;
   let n = 0;
   const topic = (depth: number): RawTopic => {
@@ -1031,21 +1044,39 @@ function seeded(seed: number): () => number {
     ['note grows', () => { const t = pick(all().filter((x) => isNoteBox(x, true))); if (t) s.host.change(() => { setNoteText(t, `${noteText(t)}\nmore ${n++}`); return t.id; }); return 'draw'; }],
     ['float moves', () => { const t = pick(detachedOf(s.host.doc!.sheets[0].rootTopic)); if (t) s.host.change(() => { t.position = { x: Math.round(rnd() * 2000 - 1000), y: Math.round(rnd() * 1400 - 700) }; return t.id; }); return 'draw'; }],
     ['drag', () => { dragged = rnd() < 0.5 ? [] : [pick(nodes()).id]; return 'draw'; }],
+    ['type', () => { const t = pick(all()); typed = rnd() < 0.4 ? null : isNoteBox(t, true) ? { id: t.id, text: `${noteText(t)}\ntyped ${n++}`, note: true } : { id: t.id, text: `Typing ${n++}${rnd() < 0.3 ? ' and more words that make it wider' : ''}` }; return 'draw'; }],
+    ['hover', () => { hovered = rnd() < 0.4 ? null : pick(all().filter((x) => isNoteBox(x, true))).id; return 'draw'; }],
+    ['again', () => 'draw'],
     ['undo', () => { s.host.undo(); return 'draw'; }],
     ['redo', () => { s.host.redo(); return 'draw'; }],
     ['zoom', () => { const scale = pick([0.5, 0.75, 1, 1.25, 1.5]); s.viewport.jumpTo({ tx: 400 - rnd() * 600 * scale, ty: 300 - rnd() * 400 * scale, scale }); return 'draw'; }],
     ['pan', () => { const p = s.viewport.pan; s.viewport.jumpTo({ ...p, tx: p.tx + Math.round(rnd() * 900 - 450), ty: p.ty + Math.round(rnd() * 700 - 350) }); return 'pan'; }],
   ];
   const key = (c: Node): string => `${c.tag} ${c.dataset.id ?? '-'}`;
-  let draws = 0;
+  let moved = false;
+  let draws = 0, kept = 0, shown = 0, keptNotes = 0, keptOnSelect = 0, shownOnSelect = 0, untouched = 0;
   for (let step = 0; step < 2000; step++) {
     // A map that lost most of its Nodes to deleting grows again first.
     const [name, act] = nodes().length < 50 ? steps[2] : pick(steps);
+    // What is typed in is put down before the file changes under it (as the app does).
+    if (name !== 'type' && name !== 'hover' && name !== 'select' && name !== 'again' && name !== 'pan' && name !== 'zoom') typed = null;
     const what = act();
+    if (typed && !all().some((t) => t.id === typed!.id)) typed = null;
     s.log.length = 0;
-    if (what === 'pan') { s.render.refill(rnd() < 0.3); continue; }
+    if (what === 'pan') { s.render.refill(rnd() < 0.3); moved = true; continue; }
+    const had = new Set(s.world.children);
+    // (After a move of the view a draw has another range to draw: only a draw right after a draw changes nothing.)
+    const was: Node[] | null = name === 'again' && !moved ? [...s.world.children] : null;
+    moved = false;
     s.render.draw();
     draws++;
+    // I2: what did not change is the element it was.
+    const still = s.world.children.filter((c) => had.has(c));
+    kept += still.length;
+    shown += s.world.children.length;
+    keptNotes += still.filter((c) => c.tag === 'g' && (c.dataset.id === 'n' || c.dataset.id === 'n2')).length;
+    if (name === 'select') { keptOnSelect += still.length; shownOnSelect += s.world.children.length; }
+    if (was) { assert.ok(was.length === s.world.children.length && was.every((c, i) => c === s.world.children[i]), `step ${step}: a draw with nothing changed leaves every element as it is`); untouched++; }
     const fresh = new Node('g');
     new MapRender({ ...s.surface, world: () => fresh as unknown as SVGGElement }).draw();
     const mine = s.world.children.map(key), full = fresh.children.map(key);
@@ -1054,6 +1085,221 @@ function seeded(seed: number): () => number {
   }
   assert.deepEqual(problems.slice(0, 5), [], 'the living drawing never found itself different from a full draw');
   assert.ok(draws > 1500 && all().length > 50, `enough was drawn (${draws} draws, ${all().length} topics at the end)`);
+  // I2: the living drawing kept most of what it had (a full draw keeps nothing), a click nearly all of it.
+  assert.ok(kept > shown * 0.5, `most elements were kept from one draw to the next (${kept} of ${shown})`);
+  assert.ok(keptOnSelect > shownOnSelect * 0.9, `a selection keeps nearly every element (${keptOnSelect} of ${shownOnSelect})`);
+  assert.ok(keptNotes > 300, `note boxes were kept too (${keptNotes} times)`);
+  assert.ok(untouched > 20, `draws with nothing changed were tried (${untouched})`);
+}
+
+// ---------------------------------------------------------------- what did not change stays on the page (I2, docs/design/incremental-redraw.md section 5.2)
+
+/** Are [a] and [b] the very same elements, in the same order? (Not compared by what they hold: only which they are.) */
+const sameElements = (a: readonly Node[], b: readonly Node[]): boolean => a.length === b.length && a.every((c, i) => c === b[i]);
+
+/** A page that counts the elements made in it. */
+function counted(): { page: Pick<Document, 'createElementNS'>; made: () => number } {
+  let n = 0;
+  return { page: { createElementNS: (_ns: string, tag: string) => { n++; return new Node(tag); } } as unknown as Pick<Document, 'createElementNS'>, made: () => { const was = n; n = 0; return was; } };
+}
+
+// A click: the Node that was selected and the one that is now are drawn again, every other element is the one it was.
+{
+  const c = counted();
+  const s = big(undefined, { page: c.page });
+  /** The page is what a full draw makes (the check builds elements to compare with: they are not counted). */
+  const checked = (what: string): void => { assert.deepEqual(s.render.checkPage(), [], what); c.made(); };
+  s.render.draw();
+  // Two Nodes on screen.
+  const [one, two] = drawn(s).boxes.filter((id) => /^r\d+$/.test(id)).slice(3, 5);
+  c.made();
+  s.render.forget();
+  s.host.selectedIds = [one];
+  s.render.draw();
+  const first = c.made();
+  const before = new Map(s.world.children.map((el) => [`${el.tag} ${el.dataset.id}`, el]));
+  assert.ok(first > 100 && before.size > 40, `a first draw makes everything near the screen (${first} elements)`);
+  s.host.selectedIds = [two];
+  s.render.draw();
+  const click = c.made();
+  assert.ok(click > 0 && click <= 12, `a click makes only the two Nodes it changes (${click} elements, ${first} at first)`);
+  const changed = s.world.children.filter((el) => before.get(`${el.tag} ${el.dataset.id}`) !== el).map((el) => `${el.tag} ${el.dataset.id}`);
+  assert.deepEqual(changed.sort(), [`g ${one}`, `g ${two}`].sort(), 'only their groups are new');
+  assert.equal(s.world.children.length, before.size, 'and nothing is there twice');
+  checked('after a click');
+  // The same draw again: nothing at all is made, and nothing is moved.
+  const page = [...s.world.children];
+  s.render.draw();
+  assert.equal(c.made(), 0, 'a draw with nothing changed makes no element');
+  assert.ok(sameElements(s.world.children, page), 'and every element is the one it was, where it was');
+  // Forgotten (the theme changed): everything is made again.
+  s.render.forget();
+  s.render.draw();
+  assert.equal(c.made(), first, 'after forget() every element is built again');
+  assert.ok(s.world.children.every((el) => !page.includes(el)), 'none of the old elements stays');
+  assert.equal(s.world.children.length, page.length);
+  checked('after forget()');
+}
+
+// What something else put on the map (a drag preview, the flash of a link) goes at a draw, as it always did; what the
+// draw keeps is not moved for it.
+{
+  const s = stand();
+  s.render.draw();
+  const ours = [...s.world.children];
+  const overlay = new Node('g');
+  s.world.insertBefore(overlay, s.world.children[2]);
+  s.world.appendChild(new Node('rect'));
+  s.render.draw();
+  assert.ok(sameElements(s.world.children.filter((c) => c.tag !== 'g' || c.dataset.id !== 'n'), ours.filter((c) => c.tag !== 'g' || c.dataset.id !== 'n')), 'only the map is on the page, every element the one it was');
+  assert.equal(s.world.children.length, ours.length);
+  assert.equal(overlay.parent, null);
+}
+
+// A Node moved to another branch: its elements go where a full draw puts them, the others stay the elements they were.
+{
+  const s = stand();
+  const root = s.doc.sheets[0].rootTopic;
+  root.children!.attached!.push({ id: 'c', title: 'C' }, { id: 'd', title: 'D' });
+  s.host.open(s.doc);
+  s.render.check = (p) => { assert.fail(p); };
+  s.render.draw();
+  const before = new Map(s.world.children.map((el) => [`${el.tag} ${el.dataset.id}`, el]));
+  // B goes after D.
+  const kids = root.children!.attached!;
+  kids.push(kids.splice(1, 1)[0]);
+  s.render.draw();
+  assert.deepEqual(s.world.children.filter((c) => c.tag === 'g').map((c) => c.dataset.id), s.render.boxes.map((b) => b.id), 'the groups are in the order of the boxes');
+  assert.equal(s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'root'), before.get('g root'), 'the central Node is the element it was');
+  assert.equal(s.world.children.find((c) => c.tag === 'path' && c.dataset.id === 'a'), before.get('path a'), 'a line that did not change is the element it was');
+}
+
+// The Node being typed in shows no words of its own (the editor is over it); when typing ends they are drawn again.
+{
+  let typed: { id: string; text: string } | null = null;
+  const s = stand({ editing: () => ({ preview: typed } as never), measuring: measuring({ preview: () => typed }).m });
+  s.render.check = (p) => { assert.fail(p); };
+  s.render.draw();
+  const words = (): number => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'b')!.children.filter((c) => c.tag === 'text').length;
+  assert.equal(words(), 1);
+  typed = { id: 'b', text: 'B' };
+  s.render.draw();
+  assert.equal(words(), 0, 'typed in: no words under the editor, though its box is the same');
+  typed = null;
+  s.render.draw();
+  assert.equal(words(), 1, 'typing ended: the words are back');
+}
+
+// A space object that says what it is drawn from (keyOf) is kept while that stays the same; one that does not say is
+// drawn again every time, as before. What is kept is found by the check when its key is no longer true.
+{
+  let key: string | null = 'one';
+  const drawn: string[] = [];
+  const panel: SpaceObject = {
+    kind: 'board', field: 'formaKanban', placement: 'in-place',
+    panels: () => ({ right: null, measure: (t) => (t.id === 'a' ? { w: 300, h: 200 } : undefined) }),
+    draws: (b) => !!b.panel && b.id === 'a',
+    draw: (g, _rect, b) => { drawn.push(b.id); g.appendChild(new Node(`panel-${key}`) as unknown as SVGElement); },
+    keyOf: () => key,
+  };
+  const s = stand({}, null, { panel });
+  const group = (): Node => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!;
+  s.render.draw();
+  const first = group();
+  s.render.draw();
+  assert.equal(group(), first, 'the same key: the same element');
+  assert.deepEqual(drawn, ['a'], 'and the object is not asked to draw again');
+  key = 'two';
+  assert.ok(s.render.checkPage().some((p) => p.includes('a') && p.includes('no longer')), 'the check finds an object kept with a key that is no longer true');
+  s.render.draw();
+  assert.notEqual(group(), first, 'another key: drawn again');
+  assert.deepEqual(group().children.map((c) => c.tag), ['rect', 'panel-two']);
+  assert.deepEqual(s.render.checkPage(), []);
+  // Selected: the outline changes, so the group is drawn again though the object's own key is the same.
+  const second = group();
+  s.host.selectedIds = ['a'];
+  s.render.draw();
+  assert.notEqual(group(), second);
+  assert.equal(group().children[0].attrs['stroke-width'], '4');
+  // No key: every draw builds it again.
+  key = null;
+  s.render.draw();
+  const third = group();
+  s.render.draw();
+  assert.notEqual(group(), third, 'an object that cannot say what it is drawn from is never kept');
+  assert.equal(drawn.length, 5, 'drawn: at first, for the new key, when selected, and at both draws with no key');
+}
+
+// An object whose key exists only once it is drawn (a board names the element it built) is kept from the next draw on:
+// the key is asked again after the build, not only before it.
+{
+  let built = 0;
+  const panel: SpaceObject = {
+    kind: 'board', field: 'formaKanban', placement: 'in-place',
+    panels: () => ({ right: null, measure: (t) => (t.id === 'a' ? { w: 300, h: 200 } : undefined) }),
+    draws: (b) => !!b.panel && b.id === 'a',
+    draw: (g) => { built++; g.appendChild(new Node('panel') as unknown as SVGElement); },
+    keyOf: () => (built ? `#${built}` : null),
+  };
+  const s = stand({}, null, { panel });
+  const group = (): Node => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!;
+  s.render.draw();
+  const first = group();
+  s.render.draw();
+  s.render.draw();
+  assert.equal(group(), first, 'a key that is only there after the build keeps the element at the next draws');
+  assert.equal(built, 1);
+  assert.deepEqual(s.render.checkPage(), []);
+}
+
+// Another group to draw into (the screen was built again): nothing is taken from the old one.
+{
+  const s = stand();
+  s.render.draw();
+  const old = [...s.world.children];
+  const other = new Node('g');
+  s.set({ world: () => other as unknown as SVGGElement });
+  s.render.draw();
+  assert.equal(other.children.length, old.length, 'the new group holds the whole map');
+  assert.ok(other.children.every((c) => !old.includes(c)), 'made of its own elements');
+  assert.ok(sameElements(s.world.children, old), 'and the old group keeps what it had');
+}
+
+// A note box is kept while its look and its text are the same (it says so through contentKey); a note that cannot say is
+// drawn again every time.
+{
+  let hovered: string | null = null;
+  const s = stand({}, null, { note: { contentKey: (b) => `${b.noteText}`, hovered: () => hovered } });
+  const note = (): Node => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'n')!;
+  s.render.draw();
+  const first = note();
+  s.log.length = 0;
+  s.host.selectedIds = ['b'];
+  s.render.draw();
+  assert.equal(note(), first, 'a click elsewhere keeps the note box');
+  assert.ok(!s.log.includes('note n'), 'its text is not asked for again');
+  hovered = 'n';
+  s.render.draw();
+  assert.notEqual(note(), first, 'hovered: drawn again');
+  assert.equal(s.looks.get('n')!.hovered, true);
+  const plain = stand();
+  plain.render.draw();
+  const was = plain.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'n');
+  plain.render.draw();
+  assert.notEqual(plain.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'n'), was, 'no contentKey: never kept');
+}
+
+// A move of the view fills in from the last layout; the next draw keeps what the fill-in drew.
+{
+  const s = big();
+  s.render.draw();
+  s.viewport.jumpTo({ tx: 400, ty: 300 - 1500, scale: 1 });
+  s.render.refill();
+  const filled = s.world.children.filter((c) => c.tag === 'g');
+  s.render.draw();
+  const after = s.world.children.filter((c) => c.tag === 'g');
+  assert.ok(after.filter((c) => filled.includes(c)).length > after.length * 0.8, 'what a fill-in drew is kept by the next draw');
+  assert.deepEqual(s.render.checkPage(), []);
 }
 
 // ---------------------------------------------------------------- the rules of the module

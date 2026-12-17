@@ -122,6 +122,8 @@ const SAMPLE = '# Title of a sample\nA line of **bold** and ==marked== words, lo
 export interface KeptStats { fingerprintMs: number; verified: number; wrong: number }
 
 interface Shown {
+  /** A number no other drawn note has had (drawKey). */
+  n: number;
   key: string;
   fo: SVGForeignObjectElement;
   /** Its HTML is built (it has been on screen). */
@@ -138,6 +140,7 @@ export class NoteRenderer {
   /** Elements built while measuring, waiting to be drawn (taken by draw, dropped after each redraw). */
   private spare = new Map<string, HTMLElement>();
   private shown = new Map<string, Shown>();
+  private lastShown = 0;
   /** Where the lines of a note are drawn, per (text, width): see lineSpans. */
   private spans = new Map<string, LineSpan[]>();
   private host: HTMLElement | null = null;
@@ -361,7 +364,7 @@ export class NoteRenderer {
     if (!s || s.key !== key) {
       const fo = this.doc().createElementNS(SVG, 'foreignObject');
       fo.setAttribute('class', 'fn-fo');
-      s = { key, fo, built: false, text, customWidth: b.customWidth, box: { x: 0, y: 0, w: 0, h: 0 } };
+      s = { n: ++this.lastShown, key, fo, built: false, text, customWidth: b.customWidth, box: { x: 0, y: 0, w: 0, h: 0 } };
       this.shown.set(b.id, s);
     }
     const iw = Math.max(0, b.w - 2 * NOTE.padX), ih = Math.max(0, b.h - 2 * NOTE.padY);
@@ -373,6 +376,16 @@ export class NoteRenderer {
     if (s.built) (s.fo.firstChild as HTMLElement).style.width = `${iw}px`;
     this.cullOne(s);
     return s.fo;
+  }
+
+  /**
+   * What [draw] gives for note [b] now, as text (I2): while the answer is the same, the element [draw] gave before is the
+   * one it would give again, with the same text, width and pictures (its place and size are the box's). Null: [draw]
+   * would make another element (the note was never drawn, was forgotten, or its text changed).
+   */
+  drawKey(b: Box): string | null {
+    const s = this.shown.get(b.id);
+    return s && s.key === this.keyOf(b.noteText ?? '', b.customWidth) ? `${s.n}` : null;
   }
 
   /** After a redraw: forget notes that are gone (ids [kept] stay) and the measuring leftovers. */

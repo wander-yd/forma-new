@@ -60,6 +60,16 @@ export class SpaceObjects {
     return true;
   }
 
+  /**
+   * What the kind that draws box [b] draws it from, as text (I2): the drawing keeps the box's group while it is the same.
+   * Null when that kind does not say (or no kind draws [b]): the box is drawn again at every draw.
+   */
+  keyOf(b: Box, selected: boolean): string | null {
+    const k = this.kinds.find((x) => x.draws(b));
+    const key = k?.keyOf?.(b, selected) ?? null;
+    return key === null ? null : `${k!.kind}:${key}`;
+  }
+
   /** The grey outline of panel [b] from the kind that draws it (G3), or null. */
   ghost(b: Box): Ghost | null {
     if (!b.panel) return null;
