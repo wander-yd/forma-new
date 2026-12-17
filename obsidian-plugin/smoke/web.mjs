@@ -40,13 +40,31 @@ const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
 // memory is a stand-in. Everywhere else it is the real IndexedDB.
 const standIn = !!process.env.CI;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-/** Waits until [f] (run in the page) is truthy; the test fails (not hangs) after [ms]. */
-const until = async (page, f, arg, what, ms = 8000) => { try { await page.waitForFunction(f, arg, { timeout: ms }); return true; } catch { fails.push(`${what} (waited ${ms} ms)`); checks++; return false; } };
+/**
+ * Waits until [f] (run in the page) is truthy; the test fails (not hangs) after [ms]. [f] may be async. It is polled from here and
+ * its result awaited (page.evaluate): Playwright's waitForFunction does not wait for a Promise, so an async [f] ended the wait after
+ * one read and the test looked at a file that was still being written.
+ */
+const until = async (page, f, arg, what, ms = 8000) => {
+  const end = Date.now() + ms;
+  let last = '';
+  for (;;) {
+    // Each read is raced against the time left, so a check that never settles fails here instead of hanging the run.
+    try { if (await Promise.race([page.evaluate(f, arg), wait(Math.max(1, end - Date.now())).then(() => false)])) return true; } catch (e) { last = String(e.message ?? e).split('\n')[0]; /* a reload in between is normal: ask again */ }
+    if (Date.now() >= end) break;
+    await wait(50);
+  }
+  fails.push(`${what} (waited ${ms} ms${last ? `; last error: ${last}` : ''})`); checks++; return false;
+};
+// SMOKE_SLOW_WRITE=<ms> makes every file write in the page take that long to finish, so a test that reads the file too early fails here
+// as it did (rarely) on a slow CI machine. Unset: writes are as fast as the browser makes them.
+const slowWrite = Number(process.env.SMOKE_SLOW_WRITE) || 0;
 
 async function open(mobile) {
   const page = await browser.newPage(mobile ? phoneOptions() : { viewport: { width: 1200, height: 800 } });
   page.on('pageerror', (e) => fails.push(`${mobile ? 'phone' : 'desktop'} page error: ${e}`));
   page.on('crash', () => fails.push(`${mobile ? 'phone' : 'desktop'} page crashed`));
+  if (slowWrite) await page.addInitScript((ms) => { if (typeof FileSystemWritableFileStream === 'undefined') return; const close = FileSystemWritableFileStream.prototype.close; FileSystemWritableFileStream.prototype.close = async function (...a) { await new Promise((r) => setTimeout(r, ms)); return close.apply(this, a); }; }, slowWrite);
   await page.goto(url);
   await page.waitForFunction(() => 'web' in window);
   await page.evaluate(() => web.clear());
