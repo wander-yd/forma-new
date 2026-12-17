@@ -288,3 +288,36 @@ for (const extra of [0, 1]) {
   assert.equal(trips, 1);
 }
 console.log('ok - a run of undos on a big map compares what undo puts back');
+
+// verify(): what a file being hidden or closed asks for (I7c: a save is handed the snapshot). Snapshots taken since the
+// map was last compared are compared now; when none was, or the file is on the old way already, nothing is made into text.
+{
+  const big = map(1200, 'a longer title that makes the text of the map long enough to count as big');
+  const trips = withFuse('usual', () => {
+    const s = new LiveSnapshot();
+    s.take(big); // (compared: the first of a big map)
+    assert.equal(wholeMaps(() => s.verify(big)), 0, 'nothing taken since the map was compared');
+    big[0].rootTopic.title = 'changed';
+    const a = s.take(big);
+    assert.equal(wholeMaps(() => s.verify(big)), 2, 'a snapshot taken and not compared: the map and the snapshot as text');
+    assert.equal(s.take(big), a, 'the snapshot is the one from before');
+    assert.equal(wholeMaps(() => s.verify(big)), 2, 'taken again since');
+    assert.equal(wholeMaps(() => s.verify(big)), 0);
+    assert.equal(s.tripped, null);
+  });
+  assert.equal(trips, 0);
+  // On the old way (here the fuse went in a thaw, with snapshots taken and not compared before it) there is nothing to compare.
+  const told: string[] = [];
+  assert.equal(withFuse('usual', () => {
+    const wrong: SnapshotTools = { share, thaw: ((snap) => { const live = thaw(snap) as RawSheet[]; live[0].rootTopic.title = 'wrong'; return live as never; }) as typeof thaw };
+    const s = new LiveSnapshot((why) => told.push(why), wrong);
+    s.take(big);
+    const a = s.take(big);
+    s.take(big);
+    s.thaw(a); // the first thaw is compared: the fuse goes
+    assert.equal(told.length, 1);
+    assert.equal(wholeMaps(() => s.verify(big)), 0, 'on the old way: nothing');
+  }), 1);
+  assert.equal(withFuse('off', () => { const s = new LiveSnapshot(); s.take(big); s.take(big); assert.equal(wholeMaps(() => s.verify(big)), 0, 'off: never'); }), 0);
+}
+console.log('ok - a file hidden or closed compares what was not compared');

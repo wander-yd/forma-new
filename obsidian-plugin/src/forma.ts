@@ -58,8 +58,13 @@ export function writeMap(doc: XmindDoc, ext: string): Uint8Array {
  * in place) and later made into bytes with packMap(); the compressing is the costly part (Q2).
  */
 export function snapshotMap(doc: XmindDoc, ext: string): MapSnapshot {
+  return { entries: otherFiles(doc, ext), content: JSON.stringify(doc.sheets) };
+}
+
+/** The files of the map other than its sheets, as they are now (by reference); a .forma file always carries its forma.json. */
+export function otherFiles(doc: XmindDoc, ext: string): Record<string, Uint8Array> {
   if (ext === 'forma' && !doc.entries['forma.json']) doc.entries['forma.json'] = infoBytes();
-  return { entries: { ...doc.entries }, content: JSON.stringify(doc.sheets) };
+  return { ...doc.entries };
 }
 
 /** The bytes of a snapshot: the same bytes writeMap() makes. */

@@ -100,6 +100,7 @@ export class MapStores {
     if (!entry) return;
     entry.holds = Math.max(0, entry.holds - 1);
     if (entry.holds > 0) return;
+    store.verify(); // the last holder lets go: a snapshot a save was handed and that was never compared with the map is, now
     const drop = (): void => {
       if (entry.holds === 0 && entry.saver.pending === 0 && this.entries.get(entry.saver.path) === entry) this.entries.delete(entry.saver.path);
     };

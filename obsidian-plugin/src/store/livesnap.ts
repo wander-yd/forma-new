@@ -41,7 +41,12 @@ export const fuse = {
 export const FUSE_NOTICE = 'undo is back on the older, slower way for this file. Nothing is lost. Please send the speed report (Debug: copy speed report).';
 
 /** The two functions a LiveSnapshot is made of (the tests hand in ones that go wrong, to see the fuse go). */
-export interface SnapshotTools { share: typeof share; thaw: typeof thaw }
+export interface SnapshotTools {
+  share: typeof share;
+  thaw: typeof thaw;
+  /** How often this one map's fuse compares, whatever fuse.mode says (a test that runs beside others). */
+  mode?: typeof fuse.mode;
+}
 
 export class LiveSnapshot {
   private hints = new Hints();
@@ -56,6 +61,8 @@ export class LiveSnapshot {
    * counted together a run of undos could check the same kind every time and never the other. The first thaw is checked.
    */
   private since = { take: 0, thaw: FUSE_EVERY - 1 };
+  /** The snapshot being taken is compared whatever its turn (verify). */
+  private forced = false;
   private spent = 0;
   /** Why this map went to the old way; null while the fuse holds. */
   tripped: string | null = null;
@@ -73,7 +80,18 @@ export class LiveSnapshot {
     }
   }
 
-  /** [snap] as an undo step keeps it: the snapshot itself, or its text once the fuse went. */
+  /**
+   * The file is being hidden or closed: if snapshots were taken since the map was last compared with one (a big map,
+   * where that is one time in FUSE_EVERY), the map is compared now. A save is handed the snapshot (I7c), so this is what
+   * says the file is not left with a snapshot that was not the map; when it was, the fuse goes (and the map is saved again).
+   */
+  verify(live: RawSheet[]): void {
+    if (this.tripped !== null || this.mode === 'off' || this.since.take === 0) return;
+    this.forced = true;
+    try { this.take(live); } finally { this.forced = false; }
+  }
+
+  /** [snap] as an undo step or a save keeps it: the snapshot itself, or its text once the fuse went. */
   keep(snap: Sheets): Kept {
     if (this.tripped === null) return snap;
     return snap === this.last && this.text !== null ? this.text : JSON.stringify(snap);
@@ -134,10 +152,12 @@ export class LiveSnapshot {
     return (this.last = JSON.parse(text) as Sheets);
   }
 
+  private get mode(): typeof fuse.mode { return this.tools.mode ?? fuse.mode; }
+
   /** Is this snapshot (or this thawed step) one to check? */
   private due(kind: 'take' | 'thaw'): boolean {
-    if (fuse.mode === 'off') return false;
-    if (fuse.mode === 'always' || this.chars < 0 || this.chars <= FUSE_SMALL) return true;
+    if (this.mode === 'off') return false;
+    if (this.mode === 'always' || this.forced || this.chars < 0 || this.chars <= FUSE_SMALL) return true;
     return ++this.since[kind] >= FUSE_EVERY;
   }
 
