@@ -345,7 +345,6 @@ export class MapRender {
     const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
     const want: SVGElement[] = [];
     const farSrc = this.farSource(canvas, ctx);
-    let at: string | null = null;
     try {
       // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
       const lineIds = new Set(todo.lines);
@@ -358,25 +357,17 @@ export class MapRender {
       const boxIds = new Set(todo.boxes);
       for (const b of this.boxes) {
         if (!boxIds.has(b.id)) continue;
-        at = b.id;
         const g = this.keptGroup(b, ctx, faded.has(b.id), had?.groups.get(b.id));
         want.push(g);
         drawnGroups.set(b.id, g);
       }
-      at = null;
     } catch (e) {
-      // Stopped before the page took the new elements: a space object (a board, a note) or a table title may have moved
-      // its one body into a new group that never reached the page, leaving its group on the page empty with the same key.
-      // The page stays as it was, minus those groups that were being built again (they come back at the next draw), and
-      // nothing on it is kept by the next draw.
-      if (had) {
-        for (const id of [...drawnGroups.keys(), ...(at ? [at] : [])]) {
-          const old = had.groups.get(id), b = byId.get(id);
-          if (!old || drawnGroups.get(id) === old || !b || !(b.panel || b.tableTitle || s.objects.draws(b))) continue;
-          old.remove();
-          had.groups.delete(id);
-        }
-      }
+      // Stopped before the page took the new elements: a space object (a board, a note) may have moved its one body into a
+      // new group that never reached the page, leaving its group on the page empty with the same key. The page stays as it
+      // was, nothing on it is kept by the next draw (which builds it all again), and nothing is filled in meanwhile: what
+      // was drawn last no longer matches the layout.
+      this.kept = null;
+      s.far?.show(null);
       this.forget();
       throw e;
     }

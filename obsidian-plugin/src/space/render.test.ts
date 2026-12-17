@@ -1257,10 +1257,10 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   fail = true;
   s.host.selectedIds = ['a'];
   assert.throws(() => s.render.draw(), /half way/);
-  assert.equal(group(), undefined, 'the board that was being built again is not left on the page empty');
-  assert.ok(s.world.children.some((c) => c.tag === 'g' && c.dataset.id === 'root'), 'the rest of the page stays');
+  assert.ok(s.world.children.some((c) => c.tag === 'g' && c.dataset.id === 'root'), 'the page stays as it was');
+  const page = [...s.world.children];
   s.render.refill(true);
-  assert.equal(group(), undefined, 'and a pan does not bring the empty one back');
+  assert.ok(sameElements(s.world.children, page), 'and a pan fills nothing in from a drawing that no longer matches the layout');
   fail = false;
   // Not selected any more: what the board is drawn from is what the old group was drawn from.
   s.host.selectedIds = [];
