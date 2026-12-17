@@ -2,6 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm ci",
-  "buildCommand": "npm run build:web",
+  "buildCommand": "npx tsc --noEmit && npm test && npm run build:web",
   "outputDirectory": "build/web"
 }
