@@ -1230,6 +1230,41 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   assert.equal(drawn.length, 5, 'drawn: at first, for the new key, when selected, and at both draws with no key');
 }
 
+// A draw that throws half way (review of I2, finding 1): a board's body is one element, moved into each new group. When
+// the draw stops after moving it, the page still has the old group, now empty; the next draw must not keep that group
+// because its key looks the same: it is built again, with the body in it.
+{
+  const body = new Node('div');
+  let fail = false;
+  const panel: SpaceObject = {
+    kind: 'board', field: 'formaKanban', placement: 'in-place',
+    panels: () => ({ right: null, measure: (t) => (t.id === 'a' ? { w: 300, h: 200 } : undefined) }),
+    draws: (b) => !!b.panel && b.id === 'a',
+    draw: (g) => {
+      const fo = new Node('foreignObject');
+      fo.appendChild(body);
+      g.appendChild(fo as unknown as SVGElement);
+      if (fail) throw new Error('a draw that stops half way');
+    },
+    // (as LocalBoards.keyOf: the body, while it sits in a frame)
+    keyOf: () => (body.parent?.tag === 'foreignObject' ? 'board' : null),
+  };
+  const s = stand({}, null, { panel });
+  const group = (): Node => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!;
+  s.render.draw();
+  assert.equal(body.parent?.parent, group(), 'the body is in the board');
+  // Selected: the group is built again, and that draw throws after moving the body.
+  fail = true;
+  s.host.selectedIds = ['a'];
+  assert.throws(() => s.render.draw(), /half way/);
+  fail = false;
+  // Not selected any more: what the board is drawn from is what the old group was drawn from.
+  s.host.selectedIds = [];
+  s.render.draw();
+  assert.equal(body.parent?.parent, group(), 'after a draw that threw, the next one puts the body back in the board');
+  assert.deepEqual(s.render.checkPage(), []);
+}
+
 // An object whose key exists only once it is drawn (a board names the element it built) is kept from the next draw on:
 // the key is asked again after the build, not only before it.
 {

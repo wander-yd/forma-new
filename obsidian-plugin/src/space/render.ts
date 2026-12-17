@@ -318,7 +318,7 @@ export class MapRender {
     // Where the map will be on screen, before the notes are drawn, so those off screen are not built.
     if (!s.viewport.fitted) this.fit();
     const world = s.world();
-    // What is in use is drawn wherever it is (read before the page is emptied: the focus is in it).
+    // What is in use is drawn wherever it is (read before the page changes: the focus is in it).
     const faded = this.fadedIds();
     const focused = s.focused();
     const always = new Set([...host.selectedIds, ...s.objects.owners(host.selectedIds), ...faded]);
@@ -344,24 +344,31 @@ export class MapRender {
     const had = this.kept;
     const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
     const want: SVGElement[] = [];
-    // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
-    const lineIds = new Set(todo.lines);
-    for (const b of this.boxes) {
-      if (!lineIds.has(b.id)) continue;
-      const path = this.keptLine(b, byId.get(b.parentId!)!, colourOf(b), faded.has(b.id), had?.lines.get(b.id));
-      want.push(path);
-      lines.set(b.id, path);
+    try {
+      // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
+      const lineIds = new Set(todo.lines);
+      for (const b of this.boxes) {
+        if (!lineIds.has(b.id)) continue;
+        const path = this.keptLine(b, byId.get(b.parentId!)!, colourOf(b), faded.has(b.id), had?.lines.get(b.id));
+        want.push(path);
+        lines.set(b.id, path);
+      }
+      const boxIds = new Set(todo.boxes);
+      for (const b of this.boxes) {
+        if (!boxIds.has(b.id)) continue;
+        const g = this.keptGroup(b, ctx, faded.has(b.id), had?.groups.get(b.id));
+        want.push(g);
+        drawnGroups.set(b.id, g);
+      }
+      // The page becomes these elements in this order: what is in place is not touched, and what else was on the map (the
+      // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
+      arrange<Element>(world, want);
+    } catch (e) {
+      // Stopped half way: an object may have moved its one body (a board's, a note's) into a group that is not on the page,
+      // leaving the group on the page empty but with the same key. Nothing on the page is trusted by the next draw.
+      this.forget();
+      throw e;
     }
-    const boxIds = new Set(todo.boxes);
-    for (const b of this.boxes) {
-      if (!boxIds.has(b.id)) continue;
-      const g = this.keptGroup(b, ctx, faded.has(b.id), had?.groups.get(b.id));
-      want.push(g);
-      drawnGroups.set(b.id, g);
-    }
-    // The page becomes these elements in this order: what is in place is not touched, and what else was on the map (the
-    // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
-    arrange<Element>(world, want);
     // A picture of a title with no size is looked at wherever its Node is, so the Nodes under it do not jump when it
     // comes into view.
     for (const b of this.boxes) {
@@ -470,6 +477,12 @@ export class MapRender {
     if (when === 'draw') for (const [id, el] of k.groups) {
       const b = byId.get(id), was = this.keys.get(el);
       if (b && was !== undefined && was !== this.keyOf(b, k.ctx, k.faded.has(id))) out.push(`${when}: ${id} is kept, but what it was drawn from is no longer what it would be drawn from`);
+      // A board's or Sprint box's frame holds its body: an empty frame in a kept group lost it to a group that never reached
+      // the page. (A note's own frame, class fn-fo, is filled only once it comes near the screen.)
+      if (b && was !== undefined && (b.panel || s.objects.draws(b))) {
+        const frames = Array.from(el.children).filter((c) => c.tagName.toLowerCase() === 'foreignobject');
+        if (frames.some((c) => !(c.getAttribute('class') ?? '').split(' ').includes('fn-fo') && c.children.length === 0 && !c.textContent)) out.push(`${when}: ${id} is kept, but its frame is empty`);
+      }
     }
     for (const [id, el] of k.lines) {
       const b = byId.get(id), p = b?.parentId ? byId.get(b.parentId) : undefined;
