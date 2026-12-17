@@ -980,6 +980,12 @@ const map = {
     const c = v.contentEl.querySelector('button[aria-label="Add child (Tab)"]') as HTMLButtonElement;
     return [!s.disabled, !c.disabled];
   },
+  /** Is the typing bar's round + ↳ ✓ row on screen? (the bar that sits above the keyboard on a phone) */
+  typingRound(): boolean {
+    const bars = [...v.contentEl.querySelectorAll<HTMLButtonElement>('button[aria-label="Add sibling (Enter)"]')]
+      .map((b) => b.parentElement?.parentElement as HTMLElement | null).filter((x): x is HTMLElement => !!x && x.style.justifyContent === 'space-between');
+    return bars.some((bar) => shown(bar));
+  },
   clickButton(label: string): void {
     const named = [...v.contentEl.querySelectorAll('button')].filter((x) => x.getAttribute('aria-label') === label || x.textContent === label);
     const b = named.find((x) => x.offsetParent !== null) ?? named[0]; // the one on screen first

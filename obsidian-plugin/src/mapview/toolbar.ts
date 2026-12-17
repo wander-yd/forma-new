@@ -220,9 +220,11 @@ export class Toolbar {
     for (const b of [this.selCut, this.selDelete]) b.style.display = onlyRoot ? 'none' : '';
     // Typing in the note page: the page has its own bar (format buttons above the keyboard, ✓ at the top).
     const titleTyping = typing && !h.pageOpen;
-    this.typingBar.style.display = titleTyping ? 'flex' : 'none';
-    this.marksGroup.style.display = titleTyping && h.titleTextBox && this.host.platform.isPhone ? 'flex' : 'none'; // a desktop has the top bar
-    if (titleTyping) this.placeTypingBar();
+    // The round buttons (+ ↳ ✓) are for a phone: a desktop has Enter, Tab and Esc (UI review, owner choice 2).
+    const roundBar = titleTyping && this.host.platform.isPhone;
+    this.typingBar.style.display = roundBar ? 'flex' : 'none';
+    this.marksGroup.style.display = roundBar && h.titleTextBox ? 'flex' : 'none';
+    if (roundBar) this.placeTypingBar();
 
     const box = h.boxes.find((x) => x.id === h.view.selected);
     const blank = h.blankTapAt;
