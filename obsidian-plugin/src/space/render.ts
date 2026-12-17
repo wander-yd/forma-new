@@ -224,8 +224,8 @@ export class MapRender {
   check: ((problem: string) => void) | null = null;
   /** What each element on the page was drawn from ([keyOf], [keptLine]): it is kept while that is the same (I2). */
   private keys = new WeakMap<Element, string>();
-  /** The last draw threw before the page took its elements: the page no longer matches the layout (see draw). */
-  private broken = false;
+  /** What a space object's group was built with, and each element's first child (intact). */
+  private held = new WeakMap<Element, [Element, ChildNode | null][]>();
   /** The group the last draw drew into: nothing is kept for another one. */
   private drawnIn: Element | null = null;
 
@@ -347,36 +347,25 @@ export class MapRender {
     const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
     const want: SVGElement[] = [];
     const farSrc = this.farSource(canvas, ctx);
-    try {
-      // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
-      const lineIds = new Set(todo.lines);
-      for (const b of this.boxes) {
-        if (!lineIds.has(b.id)) continue;
-        const path = this.keptLine(b, byId.get(b.parentId!)!, colourOf(b), faded.has(b.id), had?.lines.get(b.id));
-        want.push(path);
-        lines.set(b.id, path);
-      }
-      const boxIds = new Set(todo.boxes);
-      for (const b of this.boxes) {
-        if (!boxIds.has(b.id)) continue;
-        const g = this.keptGroup(b, ctx, faded.has(b.id), had?.groups.get(b.id));
-        want.push(g);
-        drawnGroups.set(b.id, g);
-      }
-    } catch (e) {
-      // Stopped before the page took the new elements: a space object (a board, a note) may have moved its one body into a
-      // new group that never reached the page, leaving its group on the page empty with the same key. The page (and the
-      // far canvas) stays as it was, nothing on it is kept by the next draw, which builds it all again, and a move of the
-      // view draws it all instead of filling in from a drawing that no longer matches the layout.
-      this.forget();
-      this.broken = true;
-      throw e;
+    // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
+    const lineIds = new Set(todo.lines);
+    for (const b of this.boxes) {
+      if (!lineIds.has(b.id)) continue;
+      const path = this.keptLine(b, byId.get(b.parentId!)!, colourOf(b), faded.has(b.id), had?.lines.get(b.id));
+      want.push(path);
+      lines.set(b.id, path);
+    }
+    const boxIds = new Set(todo.boxes);
+    for (const b of this.boxes) {
+      if (!boxIds.has(b.id)) continue;
+      const g = this.keptGroup(b, ctx, faded.has(b.id), had?.groups.get(b.id));
+      want.push(g);
+      drawnGroups.set(b.id, g);
     }
     // The page becomes these elements in this order: what is in place is not touched, and what else was on the map (the
     // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
     arrange<Element>(world, want);
     this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc };
-    this.broken = false;
     // A picture of a title with no size is looked at wherever its Node is, so the Nodes under it do not jump when it
     // comes into view.
     for (const b of this.boxes) {
@@ -398,7 +387,6 @@ export class MapRender {
    * leaves the screen far from every edge but most of the page out of range: that goes too (needsTrim), unless held.
    */
   refill(trim = false): void {
-    if (this.broken) { this.draw(); return; } // (the last draw threw: see draw)
     const k = this.kept, s = this.s;
     const size = s.viewSize();
     if (!k || !size) return;
@@ -704,7 +692,7 @@ export class MapRender {
   private keptGroup(b: Box, c: DrawContext, faded: boolean, old: SVGGElement | undefined): SVGGElement {
     if (old) {
       const key = this.keyOf(b, c, faded);
-      if (key !== null && this.keys.get(old) === key) return old;
+      if (key !== null && this.keys.get(old) === key && this.intact(old)) return old;
     }
     return this.built(b, c, faded);
   }
@@ -716,7 +704,21 @@ export class MapRender {
     // Asked after the build: what a space object or a note built for it is part of what it says.
     const key = this.keyOf(b, c, faded);
     if (key !== null) this.keys.set(g, key);
+    // A space object or a table title gives the group an element it keeps and moves into its next group (a note's frame,
+    // a board's body): what the group held is noted, so the group is kept only while it still holds it (intact).
+    if (key !== null && (b.panel || b.tableTitle || this.s.objects.draws(b))) this.held.set(g, Array.from(g.children, (e) => [e, e.firstChild]));
     return g;
+  }
+
+  /**
+   * Does group [g] still hold what it was built with (built)? A draw that stopped half way (it threw) may have moved a
+   * note's frame or a board's body into a group that never reached the page: the group on the page has the same key
+   * but is empty, and is built again rather than kept (review of I2, finding 1). A frame that was empty when built (a
+   * note not yet near the screen) may have been filled since.
+   */
+  private intact(g: Element): boolean {
+    const held = this.held.get(g);
+    return !held || held.every(([e, first]) => e.parentNode === g && (first === null || e.firstChild === first));
   }
 
   /**

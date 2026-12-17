@@ -62,6 +62,8 @@ class Node {
     return [...Object.entries(this.attrs), ...Object.entries(this.dataset).map(([k, v]) => [`data-${k}`, v]), ...(style ? [['style', style]] : [])].map(([name, value]) => ({ name, value }));
   }
   get tagName(): string { return this.tag; }
+  get parentNode(): Node | null { return this.parent; }
+  get firstChild(): Node | null { return this.children[0] ?? null; }
 }
 const page = { createElementNS: (_ns: string, tag: string) => new Node(tag) };
 
@@ -1253,27 +1255,16 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   const group = (): Node => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!;
   s.render.draw();
   assert.equal(body.parent?.parent, group(), 'the body is in the board');
-  // Selected: the group is built again, and that draw throws after moving the body.
-  const throwing = (): void => {
-    fail = true;
-    s.host.selectedIds = s.host.selectedIds.length ? [] : ['a'];
-    assert.throws(() => s.render.draw(), /half way/);
-    fail = false;
-  };
-  throwing();
-  assert.ok(s.world.children.some((c) => c.tag === 'g' && c.dataset.id === 'root'), 'the page stays as it was');
+  // Selected: the group is built again, and that draw throws after moving the body into it.
+  fail = true;
+  s.host.selectedIds = ['a'];
+  assert.throws(() => s.render.draw(), /half way/);
+  fail = false;
+  assert.deepEqual(s.render.checkPage().filter((p) => p.includes('frame is empty')).length, 1, 'the check finds the board on the page empty');
   // Back as it was: what the board is drawn from is what the old group (on the page, empty) was drawn from.
   s.host.selectedIds = [];
   s.render.draw();
   assert.equal(body.parent?.parent, group(), 'after a draw that threw, the next one puts the body back in the board');
-  assert.deepEqual(s.render.checkPage(), []);
-  // A pan after a draw that threw draws it all (it throws again while the board still does).
-  throwing();
-  fail = true;
-  assert.throws(() => s.render.refill(true), /half way/);
-  fail = false;
-  s.render.refill(true);
-  assert.equal(body.parent?.parent, group(), 'a pan after a draw that threw draws it all again, the body back in the board');
   assert.deepEqual(s.render.checkPage(), []);
 }
 
