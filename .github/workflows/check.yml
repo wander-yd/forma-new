@@ -168,6 +168,9 @@ jobs:
   webkit-daywheel:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    container: # Playwright's own image: WebKit and its ~250 system libraries are already in it (no apt, no browser cache; ci-speed-2 B1)
+      image: mcr.microsoft.com/playwright:v1.63.0-noble # must equal the playwright version in package-lock.json (smoke/ci-cache-check.mjs checks)
+      options: --init --ipc=host
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -176,9 +179,6 @@ jobs:
           cache: npm
           cache-dependency-path: obsidian-plugin/package-lock.json
       - run: npm ci
-      - uses: ./.github/actions/playwright
-        with:
-          browser: webkit
       - name: Daywheel phone keyboard (WebKit)
         timeout-minutes: 4
         run: node smoke/smoke.mjs
@@ -189,6 +189,9 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    container: # Playwright's own image: WebKit and its ~250 system libraries are already in it (no apt, no browser cache; ci-speed-2 B1)
+      image: mcr.microsoft.com/playwright:v1.63.0-noble # must equal the playwright version in package-lock.json (smoke/ci-cache-check.mjs checks)
+      options: --init --ipc=host
     strategy:
       fail-fast: false
       matrix:
@@ -201,9 +204,6 @@ jobs:
           cache: npm
           cache-dependency-path: obsidian-plugin/package-lock.json
       - run: npm ci
-      - uses: ./.github/actions/playwright
-        with:
-          browser: webkit
       - name: Map phone parts (WebKit), slice ${{ matrix.shard }} of ${{ strategy.job-total }}
         timeout-minutes: 6
         run: node smoke/map.mjs

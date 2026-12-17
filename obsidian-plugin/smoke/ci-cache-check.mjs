@@ -27,11 +27,14 @@ rules('actions/playwright/action.yml', action, [
   [/key:.*playwright.*\$\{\{\s*steps\.pw\.outputs\.version\s*\}\}/, 'keys on the Playwright version'],
   [/key:.*webkit.*\$\{\{ runner\.os \}\}/, 'keeps WebKit\'s cache apart from Chromium\'s'],
   [/for try in 1 2 3[\s\S]*timeout \d+ npx playwright install-deps \$\{\{ inputs\.browser \}\}/, 'system libraries with a time limit and retries'],
+  [/grep -l 'packages\\\.microsoft\\\.com'[^\n]*xargs -r sudo rm -f/, 'takes the packages.microsoft.com apt source file off first (its 403 failed `apt-get update` and a whole job)'],
   [/pkill -x apt-get/, 'stops the apt-get a timed-out try leaves behind (it holds the dpkg lock)'],
   [/cache-hit != 'true'\n[^\n]*\n[^\n]*\n\s*working-directory: obsidian-plugin\n\s*run: timeout \d+ npx playwright install \$\{\{ inputs\.browser \}\}/, 'browser downloaded only on a cache miss, with a time limit'],
 ]);
 
 const check = read('workflows/check.yml');
+const playwrightVersion = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')).packages['node_modules/playwright']?.version;
+if (!playwrightVersion) { console.error('package-lock.json has no node_modules/playwright entry: the WebKit image tag cannot be checked'); process.exit(1); }
 // split into the jobs: `  name:` at two spaces under `jobs:`
 const jobsText = check.split(/^jobs:\n/m)[1] ?? '';
 const jobs = {};
@@ -62,10 +65,17 @@ for (const name of ['static', 'smoke', 'timed', 'webkit-daywheel', 'webkit-map']
   // the steps' own limits must fit in the job's (else the job's runs out first and the failure names no step)
   const limits = [...t.matchAll(/timeout-minutes:\s*(\d+)/g)].map((m) => +m[1]);
   if (limits.slice(1).reduce((a, b) => a + b, 0) > limits[0]) { console.error(`check.yml: the steps of job ${name} may take ${limits.slice(1).join(' + ')} minutes, more than the job's ${limits[0]}`); bad++; }
-  if (name !== 'static') rules(`check.yml (${name})`, t, [[/uses: \.\/\.github\/actions\/playwright/, 'sets the browser up with the shared action']]);
+  if (name === 'smoke' || name === 'timed') rules(`check.yml (${name})`, t, [[/uses: \.\/\.github\/actions\/playwright\n\s*with:\n\s*browser: chromium/, 'sets Chromium up with the shared action (Playwright\'s image costs 21 s to start, the action 13 s: ci-speed-2 B1)']]);
+  // the WebKit jobs run in Playwright's image (WebKit's ~250 system libraries took 25 to 180 s to install with apt): its tag must be the Playwright version we install
+  if (name.startsWith('webkit-')) {
+    const image = t.match(/image:\s*mcr\.microsoft\.com\/playwright:v([\d.]+)-noble\b/);
+    if (!image) { console.error(`check.yml: job ${name} must run in the mcr.microsoft.com/playwright:v<version>-noble image`); bad++; }
+    else if (image[1] !== playwrightVersion) { console.error(`check.yml: job ${name} runs in the Playwright ${image[1]} image but the lock file has Playwright ${playwrightVersion}: the browser in the image would not match`); bad++; }
+    rules(`check.yml (${name})`, t, [[/options:.*--ipc=host/, 'shares the host\'s memory (WebKit needs more than the default 64 MB of /dev/shm)']]);
+    lacks(`check.yml (${name})`, t, /actions\/playwright/, 'install the browser itself (it is in the image)');
+  }
 }
 rules('check.yml', check, [
-  [/browser: webkit/, 'installs WebKit for the WebKit jobs'],
   [/SMOKE_BROWSER: webkit/, 'runs the smoke tests with SMOKE_BROWSER=webkit'],
   [/fromJSON\(needs\.plan\.outputs\.shards\)/, 'sizes the smoke matrix from the plan job'],
   [/fromJSON\(needs\.plan\.outputs\.webkit\)/, 'sizes the WebKit matrix from the plan job'],
