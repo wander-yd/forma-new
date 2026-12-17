@@ -101,6 +101,7 @@
     "src/store/merge.ts",
     "src/store/registry.ts",
     "src/store/saves.ts",
+    "src/store/snapshot.ts",
     "src/tagpick.ts",
     "src/tagrow.ts",
     "src/tags.ts",
