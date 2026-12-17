@@ -23,6 +23,8 @@ import { backlinkList, backlinkPopover, isolate } from './ui/backlinklist';
 import { MAP_EXTENSIONS } from './forma';
 import { placeClear } from './placement';
 import { zoomInLevel, zoomOutLevel } from './zoom';
+import { fitKeyOf, selectionRect } from './space/fitkeys';
+import { contentBounds } from './space/minimap';
 import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } from './edit';
 import { extend, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
@@ -2088,6 +2090,20 @@ export class MapScreen {
     if (this.viewport.recentre(centreRect(this.boxes), view)) this.render();
   }
 
+  /** Shift+1 and the command "Fit whole map": every Node and object, never zoomed in past 150%; kept like any move. */
+  fitAll(): void { this.fitTo(contentBounds(this.boxes)); }
+
+  /** Shift+2 and the command "Fit selection": the selected Nodes that are drawn; with none selected, the whole map. */
+  fitSelection(): void { this.fitTo(selectionRect(this.boxes, this.host.selectedIds) ?? contentBounds(this.boxes)); }
+
+  private fitTo(target: Rect | null): void {
+    if (!this.host.doc) return;
+    this.host.finishEditing?.(true);
+    this.cancelReveal();
+    const view = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
+    if (this.viewport.recentre(target, view)) this.render();
+  }
+
   /** Names the file after the central Node once, and it follows from then on (docs/design/file-name-follows-root.md, FN13). */
   nameFileAfterRoot(): void { this.store?.nameFileAfterRoot(); }
 
@@ -2160,7 +2176,9 @@ export class MapScreen {
     const hover = ctrl ? null : this.hoverAction(e);
     // Asked once: what the key does to a Node drawn inside an object (Delete and Backspace always delete).
     const objectKey = this.host.selected && !['Delete', 'Backspace'].includes(k) ? this.objects.keyOn(this.host.selected, k) : undefined;
-    if (ctrl && k.toLowerCase() === 'z') run = e.shiftKey ? () => this.host.redo() : () => this.host.undo();
+    const fit = fitKeyOf(e);
+    if (fit) run = fit === 'all' ? () => this.fitAll() : () => this.fitSelection();
+    else if (ctrl && k.toLowerCase() === 'z') run = e.shiftKey ? () => this.host.redo() : () => this.host.undo();
     else if (ctrl && k.toLowerCase() === 'y') run = () => this.host.redo();
     else if (ctrl && k === '/') run = () => this.toggleFoldSelected();
     // XMind's Show Branch Only: the selected Node's branch alone, and the same key again for all.
