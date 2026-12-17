@@ -224,6 +224,8 @@ export class MapRender {
   check: ((problem: string) => void) | null = null;
   /** What each element on the page was drawn from ([keyOf], [keptLine]): it is kept while that is the same (I2). */
   private keys = new WeakMap<Element, string>();
+  /** What a space object's group was built with, and each element's first child (intact). */
+  private held = new WeakMap<Element, [Element, ChildNode | null][]>();
   /** The group the last draw drew into: nothing is kept for another one. */
   private drawnIn: Element | null = null;
 
@@ -318,7 +320,7 @@ export class MapRender {
     // Where the map will be on screen, before the notes are drawn, so those off screen are not built.
     if (!s.viewport.fitted) this.fit();
     const world = s.world();
-    // What is in use is drawn wherever it is (read before the page is emptied: the focus is in it).
+    // What is in use is drawn wherever it is (read before the page changes: the focus is in it).
     const faded = this.fadedIds();
     const focused = s.focused();
     const always = new Set([...host.selectedIds, ...s.objects.owners(host.selectedIds), ...faded]);
@@ -334,8 +336,8 @@ export class MapRender {
     const look = !range || !s.far ? null : this.kept && s.held() ? before : lookFor(s.viewport.scale, before);
     const canvas = this.canvasIds(look, always);
     const todo = without(plan(this.boxes, range, always, FOLD_DISTANCE), canvas);
-    // Boards and Sprint boxes laid out with a size kept on the device are built now, before the page is emptied and filled
-    // again, so measuring them lays out only them (G2).
+    // Boards and Sprint boxes laid out with a size kept on the device are built now, before the page changes, so measuring
+    // them lays out only them (G2).
     s.objects.willDraw(todo.boxes);
     s.showView();
     // An element on the page that would be drawn from the same things again is kept; the others are built (I2).
@@ -344,6 +346,7 @@ export class MapRender {
     const had = this.kept;
     const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
     const want: SVGElement[] = [];
+    const farSrc = this.farSource(canvas, ctx);
     // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
     const lineIds = new Set(todo.lines);
     for (const b of this.boxes) {
@@ -362,6 +365,7 @@ export class MapRender {
     // The page becomes these elements in this order: what is in place is not touched, and what else was on the map (the
     // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
     arrange<Element>(world, want);
+    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc };
     // A picture of a title with no size is looked at wherever its Node is, so the Nodes under it do not jump when it
     // comes into view.
     for (const b of this.boxes) {
@@ -370,7 +374,6 @@ export class MapRender {
     }
     // Every note of the map is kept, drawn or not: one off screen keeps its size and its formatted text for when it comes back.
     s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle) && b.id !== ed?.id).map((b) => b.id)));
-    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc: this.farSource(canvas, ctx) };
     this.paintFar();
     s.drawn();
     this.report('draw');
@@ -470,6 +473,12 @@ export class MapRender {
     if (when === 'draw') for (const [id, el] of k.groups) {
       const b = byId.get(id), was = this.keys.get(el);
       if (b && was !== undefined && was !== this.keyOf(b, k.ctx, k.faded.has(id))) out.push(`${when}: ${id} is kept, but what it was drawn from is no longer what it would be drawn from`);
+      // A board's or Sprint box's frame holds its body: an empty frame in a kept group lost it to a group that never reached
+      // the page. (A note's own frame, class fn-fo, is filled only once it comes near the screen.)
+      if (b && was !== undefined && (b.panel || s.objects.draws(b))) {
+        const frames = Array.from(el.children).filter((c) => c.tagName.toLowerCase() === 'foreignobject');
+        if (frames.some((c) => !(c.getAttribute('class') ?? '').split(' ').includes('fn-fo') && c.children.length === 0 && !c.textContent)) out.push(`${when}: ${id} is kept, but its frame is empty`);
+      }
     }
     for (const [id, el] of k.lines) {
       const b = byId.get(id), p = b?.parentId ? byId.get(b.parentId) : undefined;
@@ -683,7 +692,7 @@ export class MapRender {
   private keptGroup(b: Box, c: DrawContext, faded: boolean, old: SVGGElement | undefined): SVGGElement {
     if (old) {
       const key = this.keyOf(b, c, faded);
-      if (key !== null && this.keys.get(old) === key) return old;
+      if (key !== null && this.keys.get(old) === key && this.intact(old)) return old;
     }
     return this.built(b, c, faded);
   }
@@ -695,7 +704,21 @@ export class MapRender {
     // Asked after the build: what a space object or a note built for it is part of what it says.
     const key = this.keyOf(b, c, faded);
     if (key !== null) this.keys.set(g, key);
+    // A space object or a table title gives the group an element it keeps and moves into its next group (a note's frame,
+    // a board's body): what the group held is noted, so the group is kept only while it still holds it (intact).
+    if (key !== null && (b.panel || b.tableTitle || this.s.objects.draws(b))) this.held.set(g, Array.from(g.children, (e) => [e, e.firstChild]));
     return g;
+  }
+
+  /**
+   * Does group [g] still hold what it was built with (built)? A draw that stopped half way (it threw) may have moved a
+   * note's frame or a board's body into a group that never reached the page: the group on the page has the same key
+   * but is empty, and is built again rather than kept (review of I2, finding 1). A frame that was empty when built (a
+   * note not yet near the screen) may have been filled since.
+   */
+  private intact(g: Element): boolean {
+    const held = this.held.get(g);
+    return !held || held.every(([e, first]) => e.parentNode === g && (first === null || e.firstChild === first));
   }
 
   /**
