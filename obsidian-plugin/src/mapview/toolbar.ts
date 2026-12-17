@@ -220,9 +220,12 @@ export class Toolbar {
     for (const b of [this.selCut, this.selDelete]) b.style.display = onlyRoot ? 'none' : '';
     // Typing in the note page: the page has its own bar (format buttons above the keyboard, ✓ at the top).
     const titleTyping = typing && !h.pageOpen;
-    this.typingBar.style.display = titleTyping ? 'flex' : 'none';
-    this.marksGroup.style.display = titleTyping && h.titleTextBox && this.host.platform.isPhone ? 'flex' : 'none'; // a desktop has the top bar
-    if (titleTyping) this.placeTypingBar();
+    // The round buttons (+ ↳ ✓) are for a phone: a desktop has Enter, Tab and Esc (UI review, owner choice 2).
+    // A touch screen on a desktop (a 2-in-1, a laptop with a touch screen) has no Tab or Esc on its keyboard: it keeps them.
+    const roundBar = titleTyping && (this.host.platform.isPhone || this.touchFirst());
+    this.typingBar.style.display = roundBar ? 'flex' : 'none';
+    this.marksGroup.style.display = roundBar && h.titleTextBox ? 'flex' : 'none';
+    if (roundBar) this.placeTypingBar();
 
     const box = h.boxes.find((x) => x.id === h.view.selected);
     const blank = h.blankTapAt;
@@ -259,6 +262,10 @@ export class Toolbar {
    * Typing bar: right above the keyboard while it is open (the view has
    * shrunk to end there), else at the bottom bar's height.
    */
+  private touchFirst(): boolean {
+    return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  }
+
   private placeTypingBar(): void {
     this.typingBar.style.top = 'auto';
     this.typingBar.style.bottom = this.keyboardOpen ? '12px' : this.host.liftBottom;

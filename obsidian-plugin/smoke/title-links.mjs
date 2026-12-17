@@ -91,6 +91,7 @@ export async function titleLinkChecks({ part, open, ok, same }) {
     await m((l) => map.clickButton(l), 'Edit'); await settle();
     same(await m(() => map.editing()), 'A1', 'phone: Edit opens the title');
     same(await m(() => map.typingMarks()), [true, true, true], 'phone: the typing bar has B, I and a link button');
+    same(await m(() => map.typingRound()), true, 'phone: the round + ↳ ✓ buttons are drawn while typing (the control for the desktop check)');
     const bar = await m(() => [...document.querySelectorAll('button[data-typing]')].map((b) => b.getBoundingClientRect().height));
     ok(bar.every((h) => h >= 44), `phone: each is at least 44 px tall (${bar})`);
     const press = async (label) => { const b = await m((l) => { const r = document.querySelector(`button[aria-label="${l}"][data-typing]`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, label); await tap(b); };
