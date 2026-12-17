@@ -51,6 +51,7 @@ export class MapStores {
             saver.read(bytes, doc);
             await saver.lineage(doc); // a copy of another map file starts its own names (FN11)
             saver.store = store;
+            saver.recover(); // what a page that went with a save not finished kept (web)
           }
           made.store = store;
           return store;

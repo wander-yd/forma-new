@@ -27,6 +27,7 @@ import { showMenu } from './menu';
 import { watchFolder, type ObserverClass } from './observer';
 import { Timings, type RunKind, type TimingStore } from './timing';
 import { lastReadable } from './versions';
+import { DeviceDrafts } from './drafts';
 import { WebVault, webLinks } from './vault';
 import { idleCall } from '../src/ui/idle';
 
@@ -259,6 +260,7 @@ export class WebApp {
     this.sizes = new DeviceSizes(new DeviceSizeStore(`web-${id}`), pageClock);
     this.stores = new MapStores(files, (_path, message) => this.notice(`Forma: ${message}`, 10000), {
       versions: new DeviceVersions(`web-${id}`),
+      drafts: new DeviceDrafts(id), // an edit whose write the page did not live to finish is kept here
       rootTitle,
       packIdle: idleCall,
       follow: () => false, // the file name does not follow the central Node here (the plugin does that)
