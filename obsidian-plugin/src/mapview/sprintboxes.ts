@@ -29,7 +29,7 @@ import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/mode
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint } from '../sprint/drop';
 import { type SubContext, drawSprintCard, drawSprintRecord } from '../cards/sprintcard';
-import { drawDisplayPanel } from '../cards/displaypanel';
+import { drawDisplayPanel, type PanelRow } from '../cards/displaypanel';
 import { drawPhoneCard } from '../cards/phonecard';
 import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '../sprint/phonelist';
 import { takesStatus } from '../viewmenu';
@@ -89,6 +89,8 @@ export interface SprintBoxEffects extends CardEditorEffects {
   openCard(id: string): void;
   /** The menu of Sprint box [b] itself (mapview/menus.ts topicMenu for a Sprint box: End Sprint…, Delete). */
   boxMenu(b: Box): MenuEntry[];
+  /** Show [entries] as a menu with its corner at [x], [y] (the box's ⋯ button). */
+  openMenu(entries: MenuEntry[], x: number, y: number): void;
 }
 
 /** A box's position is its top-left corner: it grows down and right and never moves by itself. */
@@ -536,6 +538,19 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     }
     this.host.selected = b.id;
     return this.fx.boxMenu(b);
+  }
+
+  /** The Display panel's rows for lanes: Lanes (None / By area), and Lane style while rows are drawn. */
+  private laneRows(id: string, info: { lanes: boolean; style: string }, drawn: boolean): PanelRow[] {
+    const rows: PanelRow[] = [{ label: 'Lanes', items: [
+      { name: 'None', on: !info.lanes, pick: () => { if (info.lanes) this.host.setSprintBoxLanes(id, false); } },
+      { name: 'By area', on: info.lanes, pick: () => { if (!info.lanes) this.host.setSprintBoxLanes(id, true); } },
+    ] }];
+    if (drawn) rows.push({ label: 'Lane style', items: [
+      { name: 'Left column', on: info.style !== 'top', pick: () => this.host.setSprintBoxStyle(id, 'left') },
+      { name: 'Top bar', on: info.style === 'top', pick: () => this.host.setSprintBoxStyle(id, 'top') },
+    ] });
+    return rows;
   }
 
   /** The subtask or card under the mouse (the quick keys act on it). */
@@ -1125,25 +1140,26 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       add.className = 'fsb-add';
       add.setAttribute('aria-pressed', String(adds));
       add.title = 'Cards that can be added to this Sprint';
-      const rows = button(title, 'Rows by area', () => this.host.setSprintBoxLanes(id, !box.info.lanes));
-      rows.className = 'fsb-rows';
-      rows.setAttribute('aria-pressed', String(box.info.lanes));
-      rows.title = 'One row for each main branch';
-      // The rows are drawn (Rows by area, or a card shown as a lane): their names go in a column on the left, or in a bar above each row.
+      // The rows are drawn (Lanes By area, or a card shown as a lane): their names go in a column on the left, or in a bar above each row.
       const byRows = sprintBoxRows(sheet, sprint.id, box.info.laneCards, box.info.lanes);
-      if (byRows.length) {
-        const bar = button(title, 'Top bar', () => this.host.setSprintBoxStyle(id, box.info.style === 'top' ? 'left' : 'top'));
-        bar.className = 'fsb-style';
-        bar.setAttribute('aria-pressed', String(box.info.style === 'top'));
-        bar.title = 'Lane style: the name of each row in a bar above it (off: in a column on the left)';
-      }
       const display = button(title, 'Display', () => this.toggleDisplay(id));
       display.className = 'fsb-display';
       display.setAttribute('aria-pressed', String(this.displayOpen.has(id)));
-      display.title = 'What the cards show';
+      display.title = 'What the box shows';
+      const more: HTMLButtonElement = button(title, '⋯', () => {
+        const target = this.fx.drawn().find((d) => d.id === id);
+        if (!target) return;
+        const r = more.getBoundingClientRect();
+        this.host.finishEditing?.(true);
+        this.host.selected = id;
+        this.fx.openMenu(this.fx.boxMenu(target), r.left, r.bottom + 2);
+      });
+      more.className = 'fsb-more';
+      more.title = 'More';
+      more.setAttribute('aria-label', 'More');
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
       // What a card shows: the board's Display choices that Sprint cards have, kept in the box (one undo step each).
-      if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress', 'tags'], subtasks: false, done: true }, (change) => this.host.setSprintBoxDisplay(id, change));
+      if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress', 'tags'], subtasks: false, done: true, extra: this.laneRows(id, box.info, byRows.length > 0) }, (change) => this.host.setSprintBoxDisplay(id, change));
       if (open[0]?.id === sprint.id && sprint.end < today()) part(head, 'fs-late', 'Past its end date.');
       if (adds) this.drawAdd(body, sheet, box);
       this.drawColumns(main, sheet, box, sprint, selected);
