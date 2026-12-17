@@ -4,7 +4,7 @@
 // the view into modules cannot change them unnoticed. Run with `npm run smoke` (CI and the release run it; smoke/run-all.mjs runs it in two halves at once).
 // PLAYWRIGHT_CHROMIUM=<path> uses a Chromium already on the machine.
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -42,7 +42,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const shard = process.env.SHARD ? process.env.SHARD.match(/^(\d+)\/(\d+)$/) : null;
 if (process.env.SHARD && (!shard || +shard[1] < 1 || +shard[1] > +shard[2])) throw new Error(`SHARD must be <i>/<n> with 1 <= i <= n, got ${process.env.SHARD}`);
 const out = join(here, '..', 'build', shard ? `smoke-${shard[1]}of${shard[2]}` : 'smoke'); // one folder per shard: they run side by side
-// SMOKE_COUNT=1: only count the parts (no build, no browser) and print `SMOKE_COUNT total=<all parts> timed=<the timed ones> ran=<parts this run, with its SHARD and SMOKE_PERF, would run>`;
+// SMOKE_COUNT=1: only count the parts (no build, no browser) and print `SMOKE_COUNT total=<all parts> timed=<the timed ones> ran=<parts this run, with its SHARD and SMOKE_PERF, would run> work=<their seconds by smoke/part-times.json>`;
 // smoke/plan.mjs (the CI planning job) uses it to size the matrix of slices.
 const countOnly = !!process.env.SMOKE_COUNT;
 let timedSeen = 0;
@@ -118,7 +118,17 @@ const SELECT_ALL = ['---', 'Select All'];
 // Each part runs to the end or reports where it stopped; the other part still runs.
 // PART=<words>: run only the parts whose name has them (while fixing one).
 // SHARD=<i>/<n>: run only the parts whose place in the list is i, i+n, i+2n... (every shard counts all the parts, so each part runs in exactly one).
-let seen = 0, phoneSeen = 0, ran = 0, skipped = 0, knownFailed = 0;
+let seen = 0, phoneSeen = 0, ran = 0, work = 0, skipped = 0, knownFailed = 0;
+const partTimes = JSON.parse(readFileSync(join(here, 'part-times.json'), 'utf8')); // seconds per part (smoke/weigh.mjs writes it from CI logs)
+const typical = Object.values(partTimes).sort((a, b) => a - b)[Math.floor(Object.keys(partTimes).length / 2)] ?? 1; // a part not listed (a new one) counts as the median
+const sliceLoad = shard ? Array(+shard[2]).fill(0) : [];
+/** The slice (0-based) with the least work so far gets this part; the first one when equal. */
+const lightestSlice = (name) => {
+  let best = 0;
+  for (let i = 1; i < sliceLoad.length; i++) if (sliceLoad[i] < sliceLoad[best]) best = i;
+  sliceLoad[best] += partTimes[name] ?? typical;
+  return best;
+};
 const part = async (name, run) => {
   const place = seen++;
   // Parts that time the page ("speed", "performance") must not share the machine with the other slices, so they have their own run:
@@ -128,10 +138,14 @@ const part = async (name, run) => {
   if (isWebkit && !/phone|\(P\d\)/i.test(name)) return; // WebKit runs the phone parts only (SMOKE_BROWSER=webkit, see engine.mjs)
   // the slices of a WebKit run are cut among the phone parts only (so they hold equal numbers of them); the others' by place in the whole list
   const slot = isWebkit ? phoneSeen++ : place;
+  // Chromium's slices are cut by how long each part takes (smoke/part-times.json): a part goes to the slice with the least work so far, so the slices
+  // end together (cut by place they differed by 40 s). Every slice makes the same choices, so each part still runs in exactly one. The timed parts are
+  // cut by place: they are not in the slices in CI.
+  const slice = shard && !isWebkit && !timed ? lightestSlice(name) : shard ? slot % +shard[2] : 0;
   if (process.env.SMOKE_PERF === 'skip' && timed) return;
-  if (process.env.SMOKE_PERF === 'only' ? !timed : shard && slot % +shard[2] !== +shard[1] - 1) return;
+  if (process.env.SMOKE_PERF === 'only' ? !timed : shard && slice !== +shard[1] - 1) return;
   if (process.env.PART && !name.includes(process.env.PART)) return;
-  if (countOnly) { ran++; return; } // (only counting: this is a part this run would run)
+  if (countOnly) { ran++; work += partTimes[name] ?? typical; return; } // (only counting: this is a part this run would run)
   ran++;
   const t0 = Date.now();
   const known = isWebkit ? WEBKIT_KNOWN[name] : undefined, failsBefore = fails.length, pagesBefore = openPages.length;
@@ -2822,7 +2836,7 @@ await farLookChecks({ part, open, ok, same });
 await browser.close();
 // SMOKE_EXPECT_TOTAL: the part count the planning job saw; a different count here means the planned slices and this run disagree (a part added or removed between them)
 if (process.env.SMOKE_EXPECT_TOTAL && +process.env.SMOKE_EXPECT_TOTAL !== seen) fails.push(`this run counted ${seen} parts, the plan counted ${process.env.SMOKE_EXPECT_TOTAL}: the slices would not cover every part`);
-if (countOnly) { console.log(`SMOKE_COUNT total=${seen} timed=${timedSeen} ran=${ran}`); if (fails.length) console.error(fails.join('\n')); process.exit(fails.length ? 1 : 0); }
+if (countOnly) { console.log(`SMOKE_COUNT total=${seen} timed=${timedSeen} ran=${ran} work=${work.toFixed(1)}`); if (fails.length) console.error(fails.join('\n')); process.exit(fails.length ? 1 : 0); }
 if (process.env.SMOKE_RAN_FILE) mkdirSync(dirname(process.env.SMOKE_RAN_FILE), { recursive: true }), writeFileSync(process.env.SMOKE_RAN_FILE, JSON.stringify({ ran, total: seen })); // CI: the gate adds the slices up (a part no slice ran fails it)
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
 if (isWebkit) {
