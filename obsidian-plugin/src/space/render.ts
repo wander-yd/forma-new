@@ -364,24 +364,26 @@ export class MapRender {
         drawnGroups.set(b.id, g);
       }
       at = null;
-      // The page becomes these elements in this order: what is in place is not touched, and what else was on the map (the
-      // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
-      arrange<Element>(world, want);
-      this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc };
     } catch (e) {
-      // Stopped before the page took the new elements: an object (a board, a note) may have moved its one body into a new
-      // group that never reached the page, leaving its group on the page empty with the same key. The page stays as it
-      // was, minus the groups that were being built again (they come back at the next draw), and nothing on it is kept
-      // by the next draw.
+      // Stopped before the page took the new elements: a space object (a board, a note) or a table title may have moved
+      // its one body into a new group that never reached the page, leaving its group on the page empty with the same key.
+      // The page stays as it was, minus those groups that were being built again (they come back at the next draw), and
+      // nothing on it is kept by the next draw.
       if (had) {
         for (const id of [...drawnGroups.keys(), ...(at ? [at] : [])]) {
-          const old = had.groups.get(id);
-          if (old && drawnGroups.get(id) !== old) { old.remove(); had.groups.delete(id); }
+          const old = had.groups.get(id), b = byId.get(id);
+          if (!old || drawnGroups.get(id) === old || !b || !(b.panel || b.tableTitle || s.objects.draws(b))) continue;
+          old.remove();
+          had.groups.delete(id);
         }
       }
       this.forget();
       throw e;
     }
+    // The page becomes these elements in this order: what is in place is not touched, and what else was on the map (the
+    // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
+    arrange<Element>(world, want);
+    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc };
     // A picture of a title with no size is looked at wherever its Node is, so the Nodes under it do not jump when it
     // comes into view.
     for (const b of this.boxes) {
