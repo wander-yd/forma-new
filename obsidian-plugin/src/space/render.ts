@@ -26,7 +26,7 @@ import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { badgeMap } from '../board/model';
 import { priorityMap, type Priority } from '../board/priority';
 import { setTags } from '../tags';
-import { pinMap } from '../sprint/model';
+import { pinMap, sprintOf } from '../sprint/model';
 import { foldButton, foldCount, FOLD_DISTANCE } from '../fold';
 import { typedNoteMeasure } from '../typing';
 import { entersMultiSelect } from '../selection';
@@ -39,6 +39,7 @@ import type { CornerPins } from './pins';
 import type { Pan, Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 import { hlFill } from '../note/syntax/highlight';
+import { lineStatuses } from '../note/linemarks';
 import { additions, drawRange, needsRefill, needsTrim, plan, stale, type CullPlan, type CullRect } from './cull';
 import { anyBars, curveOf, lookFor, onCanvas, sameLook, type FarLook } from './far';
 import { safeHref, type Pictures } from '../note/html';
@@ -168,10 +169,23 @@ interface Kept {
   farSrc: FarSource | null;
 }
 
+/** What the last layout measured for the note being typed in (MapRender.typedNote). */
+type TypedNote = { id: string; customWidth: number | undefined; picks: string; w: number; h: number };
+
+/** The tags and priority picked while typing (they add a row of chips to the box), as one string to compare. */
+function picksOf(ed: NonNullable<Editing['preview']>): string {
+  return JSON.stringify([ed.tags ?? null, ed.priority ?? null]);
+}
+
 export class MapRender {
   /** The Nodes, notes and panels as laid out by the last draw. */
   boxes: Box[] = [];
   private kept: Kept | null = null;
+  /**
+   * The note being typed in as the last layout measured it: its id, width setting, tags and priority picked while typing,
+   * and its size. Null when that layout measured no note being typed in.
+   */
+  private typedNote: TypedNote | null = null;
 
   constructor(private readonly s: RenderSurface) {}
 
@@ -428,6 +442,23 @@ export class MapRender {
    */
   private layoutTyped(root: RawTopic, ed: Editing['preview']): void {
     const s = this.s;
+    this.withTyped(root, ed, (edTopic) => {
+      // The saved text drops a trailing Enter or space: measure what is typed, so the box grows at once.
+      // A note typed in a plain text box (phone) is measured plain; in the note editor, as drawn.
+      this.typedNote = null;
+      const measureNote = edTopic && ed?.note ? this.noting(typedNoteMeasure(s.measuring.note, edTopic.id, ed.text, s.measuring.typed), ed) : s.measuring.note;
+      // Notes not measured yet are measured together, in one layout of the page.
+      s.notes.prewarm(detached(root).filter((t) => isNoteBox(t, true)).map((t) => ({ text: noteText(t), customWidth: customWidthOf(t) })));
+      this.boxes = this.layout(root, measureNote);
+      s.pins.apply(this.boxes, s.host.doc?.sheets);
+    });
+  }
+
+  /**
+   * Runs [f] with the text being typed ([ed]) and the tags picked while typing put in the topic typed in (handed to [f]),
+   * and puts the saved ones back after, whatever [f] does.
+   */
+  private withTyped<T>(root: RawTopic, ed: Editing['preview'], f: (edTopic: RawTopic | null) => T): T {
     const edTopic = ed ? findTopic(root, ed.id) : null;
     const oldTitle = edTopic?.title;
     const oldNotes = edTopic?.notes;
@@ -440,13 +471,7 @@ export class MapRender {
       else edTopic.title = ed.text;
     }
     try {
-      // The saved text drops a trailing Enter or space: measure what is typed, so the box grows at once.
-      // A note typed in a plain text box (phone) is measured plain; in the note editor, as drawn.
-      const measureNote = edTopic && ed?.note ? typedNoteMeasure(s.measuring.note, edTopic.id, ed.text, s.measuring.typed) : s.measuring.note;
-      // Notes not measured yet are measured together, in one layout of the page.
-      s.notes.prewarm(detached(root).filter((t) => isNoteBox(t, true)).map((t) => ({ text: noteText(t), customWidth: customWidthOf(t) })));
-      this.boxes = this.layout(root, measureNote);
-      s.pins.apply(this.boxes, s.host.doc?.sheets);
+      return f(edTopic);
     } finally {
       if (edTopic) {
         if (oldLabels === undefined) delete edTopic['labels'];
@@ -461,6 +486,43 @@ export class MapRender {
         }
       }
     }
+  }
+
+  /** [measure], keeping what it measures for the note being typed in ([ed]) as typedNote. */
+  private noting(measure: MeasureNote, ed: NonNullable<Editing['preview']>): MeasureNote {
+    return (text, customWidth, id) => {
+      const m = measure(text, customWidth, id);
+      if (id === ed.id) this.typedNote = { id, customWidth, picks: picksOf(ed), w: m.w, h: m.h };
+      return m;
+    };
+  }
+
+  /**
+   * The text of the note being typed in changed: true when the note measures the size the last layout gave it, with the
+   * same width setting and the same tags and priority picked, so nothing on the map moves and draw() need not run (the
+   * editor shows the new text; the drawn note under it shows none). Its box takes the new text and lines, as a layout
+   * would give them (what reads a note's lines, a line link or a picture, reads the text as typed). False: lay out and
+   * draw again; always for a note that something else on the map shows as it is typed: a card of an open Sprint box (its
+   * title is the note's first line) or a note that was a board (the status marks beside its lines, Kanban 6c).
+   */
+  typedKeepsSize(): boolean {
+    const s = this.s, ed = s.editing().preview, last = this.typedNote;
+    if (!ed?.note || !last || last.id !== ed.id || !this.kept) return false;
+    const root = s.host.doc?.sheets[0].rootTopic;
+    const topic = root ? findTopic(root, ed.id) : null;
+    const box = this.boxes.find((b) => b.id === ed.id);
+    if (!root || !topic || !box || box.noteLines === undefined) return false;
+    if (customWidthOf(topic) !== last.customWidth || picksOf(ed) !== last.picks) return false;
+    if (sprintOf(topic) !== null || lineStatuses(topic) !== null) return false;
+    // Measured as the layout measures the note being typed in (the text as typed, from the editor).
+    const typed = this.withTyped(root, ed, (t) => {
+      const text = noteText(t!);
+      return { text, m: typedNoteMeasure(s.measuring.note, ed.id, ed.text, s.measuring.typed)(text, last.customWidth, ed.id) };
+    });
+    if (typed.m.w !== last.w || typed.m.h !== last.h) return false;
+    box.noteText = typed.text;
+    box.noteLines = typed.m.lines;
+    return true;
   }
 
   /** The line from parent [p] to its child [b]. */

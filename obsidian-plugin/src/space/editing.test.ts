@@ -141,6 +141,7 @@ function make(opts: { mobile?: boolean; keyboard?: boolean; pastePictures?: Edit
     layout,
     plainNote: plain,
     render: () => draw(),
+    typedKeepsSize: () => false, // (the note editor needs a real page: smoke/map.mjs checks it)
     updateChrome: () => {},
     revealSoon: (reason) => { log.push(`reveal ${reason}`); },
     cancelReveal: () => { log.push('cancelReveal'); },

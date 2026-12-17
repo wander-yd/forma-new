@@ -93,6 +93,8 @@ export interface EditingSurface {
   plainNote: MeasureNote;
   /** Draws the map and its chrome again. */
   render(): void;
+  /** The note being typed in still measures the size it is drawn at: nothing on the map moves (space/render.ts). */
+  typedKeepsSize(): boolean;
   updateChrome(): void;
   /** Asks the viewport to show the caret in a moment, and says why ([reason], see RevealReason). */
   revealSoon(reason: RevealReason): void;
@@ -749,7 +751,13 @@ export class Editing {
         showPicks();
         touched = true;
         this.editingPreview.text = text;
-        this.view.render(); // ends with the view's applyTransform, which calls place
+        // A key that leaves the note its size moves nothing on the map: only the editor shows it (a redraw of a big map, with
+        // note boxes and Sprint boxes in it, took most of each key). The editor stays where it is: place() keeps its bars there.
+        // What a redraw would also have refreshed does not change with the letters: the top bar follows the editor itself
+        // (watch), the outline, minimap and branch tabs read the saved file and the layout, and the phone's note page is not
+        // in use (a phone types notes there). A note something else shows as it is typed is drawn again (typedKeepsSize).
+        if (mode === 'note' && this.view.typedKeepsSize()) place();
+        else this.view.render(); // ends with the view's applyTransform, which calls place
         // A size drag does not move the caret: the view stays where the user put it (R2).
         this.view.revealSoon(moveCaret ? 'caret' : 'resize');
       },
