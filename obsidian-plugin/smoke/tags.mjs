@@ -116,7 +116,7 @@ export async function tagChecks({ part, open, ok, same }) {
     await page.waitForTimeout(450);
     const p = await at('Research Project');
     await page.mouse.click(p.x, p.y, { button: 'right' });
-    await m(() => map.pick(['Turn into Kanban']));
+    await m(() => map.pick(['Turn into', 'Turn into Kanban']));
     await page.waitForTimeout(450);
     const chips = (id) => page.locator(`[data-task="${id}"] .fm-tag`).evaluateAll((els) => els.map((e) => e.textContent));
     same(await chips('read'), ['Waiting', 'urgent', 'later', '+1'], 'a card shows its first three tags, then +N');
@@ -287,7 +287,7 @@ export async function tagChecks({ part, open, ok, same }) {
     });
     const p = await at('Research Project');
     await page.mouse.click(p.x, p.y, { button: 'right' });
-    await m(() => map.pick(['Turn into Kanban']));
+    await m(() => map.pick(['Turn into', 'Turn into Kanban']));
     await settle();
     const chips = () => page.locator('.fk-editor .forma-picks .fm-tag').allTextContents();
     const find = (t, id) => { if (t.id === id) return t; for (const k of [...(t.children?.attached ?? []), ...(t.children?.detached ?? [])]) { const f = find(k, id); if (f) return f; } return null; };

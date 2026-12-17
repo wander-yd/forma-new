@@ -13,6 +13,8 @@ export interface MenuItem {
   title?: string;
   icon?: string;
   checked?: boolean;
+  /** The key that does the same, at the right of the row ('Mod' is Ctrl, or Cmd on a Mac). */
+  hint?: string;
   disabled?: boolean;
   separator?: boolean;
   onClick?: () => void;

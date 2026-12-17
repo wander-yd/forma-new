@@ -180,22 +180,33 @@ await part('desktop', async () => {
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'desktop: the map loads');
 
   // ---- what the right-click menu offers, by kind of topic ----
-  same(titles(await menuOn('Central')), ['Copy', 'Paste', '---', 'Tags…', '---', ['Select', ['All Descendants', ...SELECT_ALL]], '---', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Turn into Kanban', 'Copy as outline', 'Add link…', 'Copy link'],
+  same(titles(await menuOn('Central')), ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…', '---',
+    ['Branch', [['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
+    ['Turn into', ['Turn into Kanban']], ['More', ['Copy as outline', 'Add link…', 'Copy link']]],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---',
-    ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Turn into Kanban', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link'],
+  same(titles(await menuOn('A')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
+    ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
+    'Fold', ['Branch', ['Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---',
+      ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
+    ['Turn into', ['Turn into Kanban', 'Back to note']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link']]],
   'right-click a main topic with subtopics');
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['scissors', 'copy', 'clipboard-paste', 'copy-plus', 'folder-input', 'trash-2', 'circle-dot', 'flag', 'bookmark', 'tag', 'mouse-pointer-2', 'chevrons-down-up', 'locate-fixed', 'list-tree', 'chevrons-up-down', 'kanban', 'sticky-note', 'list-ordered', 'link', 'link'], 'right-click menu icons');
+  same(icons, ['pencil', 'corner-down-right', 'plus', 'scissors', 'copy', 'clipboard-paste', 'copy-plus', 'trash-2', 'circle-dot', 'flag', 'tag', 'chevrons-down-up', 'list-tree', 'refresh-cw', 'more-horizontal'], 'right-click menu icons');
+  // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac).
+  same(Object.fromEntries((await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
+    { Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del', Fold: '/' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---',
-    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---', ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Add link…', 'Copy link'], 'right-click a subtopic');
+  same(titles(await menuOn('A1')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
+    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
+    ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
+    ['Turn into', ['Turn into Kanban']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('note:Shopping')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Tags…', '---',
-    ['Select', ['All Floating Nodes', ...SELECT_ALL]], '---',
-    'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'right-click a note (by its grip)');
+  same(titles(await menuOn('note:Shopping')), ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…', '---',
+    ['Select', ['All Floating Nodes', ...SELECT_ALL]],
+    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']],
+    ['More', ['Move to…', 'Copy as outline', 'Copy link']]], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');
   await m(() => map.closeMenu()); await settle();
   // Mac: Ctrl+click opens the menu on the press (Ctrl held, left button); the button-up is not a click.
@@ -220,7 +231,7 @@ await part('desktop', async () => {
 
   // ---- menu items do what they say ----
   await menuOn('A');
-  await pick('Select', 'All Siblings');
+  await pick('Branch', 'Select', 'All Siblings');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'Select ▸ All Siblings');
   await menuOn('A');
   await pick('Fold');
@@ -229,7 +240,7 @@ await part('desktop', async () => {
   await pick('Unfold');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Unfold');
   await menuOn('A');
-  await pick('Copy as outline');
+  await pick('More', 'Copy as outline');
   same(await m(() => map.clipboard()), '1. A\n\ta. A1\n\tb. A2', 'Copy as outline puts the branch on the clipboard');
 
   // ---- status: Status ▸ sets it, the badge shows it, a parent rolls up, undo and the saved file agree ----
@@ -264,7 +275,7 @@ await part('desktop', async () => {
   await m(() => map.closeMenu()); await settle();
   // Several selected: one pick sets them all.
   await menuOn('A');
-  await pick('Select', 'All Descendants');
+  await pick('Branch', 'Select', 'All Descendants');
   await menuOn('A1');
   await pick('Status', 'WIP');
   same(await m(() => map.badges()), { A: 'wip', A1: 'wip', A2: 'wip' }, 'Status ▸ applies to every selected topic');
@@ -492,10 +503,10 @@ await part('desktop', async () => {
 
   // ---- note actions from the menu, and back ----
   await menuOn('note:Shopping');
-  await pick('Turn into mind map');
+  await pick('Turn into', 'Turn into mind map');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [Shopping(eggs,milk)]', 'Turn into mind map');
-  same(titles(await menuOn('Shopping')).includes('Back to note'), true, 'a map made from a note offers Back to note');
-  await pick('Back to note');
+  same(JSON.stringify(titles(await menuOn('Shopping'))).includes('Back to note'), true, 'a map made from a note offers Back to note');
+  await pick('Turn into', 'Back to note');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Back to note gives the same text');
   await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
 
@@ -1340,14 +1351,14 @@ await part('placement', async () => {
   const grip = await m(() => map.point('note:Alpha', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes('Alpha(a1') && t.includes('Beta(b1') && t.includes('Gamma(c1')), true, 'placement: the note became three maps');
   same(await m(() => map.overlaps()), [], 'a note turned into several maps: the maps keep clear of each other and of the notes');
 
   // Back to note on one of those maps folds back only that one; the others stay maps.
   const rc = async (title) => { const p = await m(([t]) => map.point(t), [title]); await page.mouse.move(p.x, p.y, { steps: 2 }); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle(); };
   await rc('Beta');
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   const after = await m(() => map.tree());
   ok(after.includes('Alpha(a1') && after.includes('Gamma(c1'), 'Back to note on one map leaves the other maps alone');
   ok(after.includes('note:Beta'), 'and the selected one is a note again');
@@ -1357,7 +1368,7 @@ await part('placement', async () => {
   await m(() => map.select(['Alpha', 'Gamma']));
   await rc('Alpha');
   same((await m(() => map.selected())).sort(), ['Alpha', 'Gamma'], 'right-click on a selected map keeps the other selected map');
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   const both = await m(() => map.tree());
   ok(!both.includes('Alpha(a1') && !both.includes('Gamma(c1') && /note:[^\]]*Alpha[^\]]*/.test(both) && /note:Gamma|- c1/.test(both) && both.includes('note:Beta'),
     `Back to note takes every selected map into one note (${both})`);
@@ -1378,7 +1389,7 @@ await part('note to map: formatting (desktop)', async () => {
   const grip = await m(() => map.point('note:# Plan', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
 
   const buy = await m(() => map.drawn('**Buy** milk'));
   same(buy.pieces.map((p) => p.text), ['☑', 'Buy', 'milk'], 'the done item shows its ticked box and its words, no symbols');
@@ -1397,7 +1408,7 @@ await part('note to map: formatting (desktop)', async () => {
   const root = await m(() => map.point('Plan'));
   await page.mouse.move(root.x, root.y, { steps: 2 }); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
   await m(([x, y]) => map.contextMenu(x, y), [root.x, root.y]); await settle();
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes(`note:${TEXT.replace(/\n/g, '/')}`)), true, 'Back to note gives the text back as it was');
   await page.close();
 });
@@ -2851,7 +2862,7 @@ await part('note to map: two headings (desktop)', async () => {
   const grip = await m(() => map.point('note:# Final Deliverable', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes('[Final Deliverable(Toolkit Prototype') && t.includes('[Milestones(an initial prototype')), true, 'two headings: the note became two maps, each with its branches');
   const top = await m(() => map.point('Final Deliverable')), low = await m(() => map.point('Milestones'));
   ok(top.y < low.y, `two headings: the first heading's map stays above the second's, as in the note (${top.y} / ${low.y})`);

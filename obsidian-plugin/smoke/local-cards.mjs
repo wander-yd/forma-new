@@ -37,7 +37,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     const convert = async (title, command = 'Turn into Kanban') => {
       const p = await at(title);
       await page.mouse.click(p.x, p.y, { button: 'right' });
-      await m(c => map.pick([c]), command);
+      await m(c => map.pick(['Turn into', c]), command);
     };
     const topic = async id => find(JSON.parse(await m(() => map.current()))[0].rootTopic, id);
     const saved = async id => find(JSON.parse(await m(() => map.saved()))[0].rootTopic, id);
@@ -463,11 +463,11 @@ export async function localCardChecks({ part, open, same, ok }) {
     const offered = async title => {
       const p = await at(title);
       await page.mouse.click(p.x, p.y, { button: 'right' });
-      const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
+      const titles = (await m(() => map.menu())).flatMap(i => i === '---' ? [] : [i.title, ...(i.sub ?? []).map(s => s.title)]);
       return titles.includes('Turn into Kanban');
     };
     ok(await offered('Literature Review'), 'an ordinary Node offers Turn into Kanban');
-    await m(p => map.pick(p), ['Reference']);
+    await m(p => map.pick(p), ['More', 'Reference']);
     ok(!await offered('Literature Review'), 'a Reference Node does not');
     await m(() => map.closeMenu());
     ok(!await offered('Search papers'), 'nor a Node under it');
@@ -498,12 +498,12 @@ export async function localCardChecks({ part, open, same, ok }) {
     await convert('Research Project');
     same(await page.locator('[data-local-board]').count(), 1, 'the outer board hides the board inside it');
     await board('project').locator('.fk-name').click({ button: 'right' });
-    await m(p => map.pick(p), ['Reference']);
+    await m(p => map.pick(p), ['More', 'Reference']);
     same((await topic('project')).formaTask.kind, 'reference', 'the board Node is Reference');
     same(await page.locator('[data-local-board]').count(), 0, 'its board closed, and the one inside it did not come back');
     const p = await at('Research Project');
     await page.mouse.click(p.x, p.y, { button: 'right' });
-    const titles = (await m(() => map.menu())).map(i => i === '---' ? i : i.title);
+    const titles = (await m(() => map.menu())).flatMap(i => i === '---' ? [] : [i.title, ...(i.sub ?? []).map(s => s.title)]);
     ok(!titles.includes('Turn into Kanban'), 'and it does not offer to open one again');
     await m(() => map.closeMenu());
   });
@@ -715,12 +715,12 @@ export async function localCardChecks({ part, open, same, ok }) {
     await convert('note:Trip');
     same(await titles(), ['Book flight', 'Visa'], 'the indent nests');
     // The board's own menu offers Split by line (unticked); a plain board does not.
-    ok((await menu()).some(i => i.title === 'Split by line'), 'the board offers Split by line');
+    ok((await menu()).some(i => i.title === 'Turn into' && i.sub.some(s => s.title === 'Split by line')), 'the board offers Split by line');
     await page.keyboard.press('Escape');
     let before = await view();
     const at1 = await corner();
     await page.mouse.click((await at('Trip')).x, (await at('Trip')).y, { button: 'right' });
-    await m(c => map.pick([c]), 'Split by line');
+    await m(c => map.pick(['Turn into', c]), 'Split by line');
     same(await titles(), ['Book flight', 'Pack bag', 'Visa', 'plain line'], 'every line is a card');
     same((await topic('trip')).children.attached[0].formaTask?.status, 'done', 'Book flight is a card of its own now: its box is Done (split)');
     same(await board('trip').count(), 1, 'it is still one board');
