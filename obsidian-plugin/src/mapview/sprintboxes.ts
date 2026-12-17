@@ -37,6 +37,8 @@ import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
 import { type Built, BuiltCache } from '../space/builtcache';
 import { type KeptLook, KeptPanels } from '../space/keptpanels';
+import type { Ghost } from '../space/ghost';
+import { type GhostSpec, readGhost } from '../space/ghostread';
 import { sprintMayShow } from '../space/panelfind';
 import { hashKey } from '../store/devicesizes';
 import type { MenuEntry } from '../viewhost';
@@ -143,7 +145,23 @@ interface BuiltBox extends Built {
   sheet: RawSheet;
   topic: RawTopic;
   drawn: Drawn;
+  /** Its grey outline as built (G3). */
+  ghost: Ghost | null;
 }
+
+/**
+ * What a Sprint box's grey outline is made of zoomed far out (G3, docs/design/grey-boards.md, owner choice A): its name,
+ * the columns with their names and coloured dots, each card with its words and its branch edge, the lanes and the lines
+ * between rows; on the phone its list rows. A list that scrolls shows only what is in sight in it.
+ */
+const SPRINT_GHOST: GhostSpec = {
+  fills: '.fs-col, .fsb-side',
+  cards: '.fs-card',
+  words: '.fs-name, .fs-label, .fs-title, .fsb-lanename, .fsp-title, .fsp-grouptitle',
+  beforeDots: '.fs-label',
+  edges: [['.fs-card', 'left'], ['.fsb-row', 'top'], ['.fsb-lane', 'left'], ['.fsb-lane', 'right'], ['.fsp-card', 'left'], ['.fsp-card', 'bottom']],
+  clips: '.fsb-list',
+};
 
 export class SprintBoxes implements SpaceObject<SprintDrop> {
   readonly kind = 'sprint';
@@ -214,7 +232,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly subCtx = new Map<string, SubContext>();
 
   constructor(private readonly host: ViewHost, private readonly fx: SprintBoxEffects) {
-    this.kept = new KeptPanels('sprint', () => fx.kept(), () => fx.container, () => fx.keptWrong());
+    this.kept = new KeptPanels('sprint', () => fx.kept(), () => fx.container, () => fx.keptWrong(), (el, size) => readGhost(el, size, SPRINT_GHOST));
     this.drag = new BoardDrag(fx.container, (id, to) => {
       if (this.dragSub) return this.takeOut(id, to);
       const ids = this.carried(id);
@@ -286,11 +304,16 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   /** Boxes [ids] are about to be drawn: the Sprint boxes among them laid out with a kept size are built, measured together and checked (G2). */
   willDraw(ids: readonly string[]): void {
-    this.kept.buildDrawn(ids, (w, d) => this.buildTraced(w.from.sheet, w.from.box, w.from.open, d), traced, (id, w, el, size, d) => {
+    this.kept.buildDrawn(ids, (w, d) => this.buildTraced(w.from.sheet, w.from.box, w.from.open, d), traced, (id, w, el, size, d, ghost) => {
       this.elements.set(id, el);
       this.remember(d, id);
-      if (!this.busy()) this.built.put(id, { keys: [...w.keys], size, el, sheet: w.from.sheet, topic: w.from.box.topic, drawn: d });
+      if (!this.busy()) this.built.put(id, { keys: [...w.keys], size, el, sheet: w.from.sheet, topic: w.from.box.topic, drawn: d, ghost });
     });
+  }
+
+  /** The grey outline of Sprint box [id] as the last layout has it (built, used again or kept on the device), or null (G3). */
+  ghost(id: string): Ghost | null {
+    return this.boxes.has(id) ? this.kept.ghost(id) : null;
   }
 
   /**
@@ -961,11 +984,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       if (size) kept.set(id, size);
       else todo.push({ box, keys, drawn: traced(), plain: this.untouched(box) });
     }
-    for (const { item, el, size } of this.kept.measureAll(todo, (x) => this.buildTraced(sheet, x.box, open, x.drawn))) {
+    for (const { item, el, size, ghost } of this.kept.measureAll(todo, (x) => this.buildTraced(sheet, x.box, open, x.drawn))) {
       const id = item.box.topic.id;
-      this.built.put(id, { keys: item.keys, size, el, sheet, topic: item.box.topic, drawn: item.drawn });
+      this.built.put(id, { keys: item.keys, size, el, sheet, topic: item.box.topic, drawn: item.drawn, ghost });
       // Only a box as a file opens it (nothing opened, folded or filtered in it this session) is kept on the device.
-      if (item.plain) this.kept.put(() => `${id}|${hash ??= hashKey(all())}|${item.keys[1]}`, size);
+      if (item.plain) this.kept.put(() => `${id}|${hash ??= hashKey(all())}|${item.keys[1]}`, size, ghost);
     }
     return { kept, keys: keysOf };
   }
@@ -1005,12 +1028,16 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const keys = known ?? this.keysOf(box, open, () => (json ??= JSON.stringify(sheet)));
     // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
     const hit = this.built.hit(id, keys, (e) => e.sheet === sheet && e.topic === box.topic);
-    if (hit) return this.reuse(id, hit);
+    if (hit) {
+      this.kept.shaped(id, hit.ghost);
+      return this.reuse(id, hit);
+    }
     const drawn = traced();
-    const [{ el, size }] = this.kept.measureAll([box], (b) => this.buildTraced(sheet, b, open, drawn));
+    const [{ el, size, ghost }] = this.kept.measureAll([box], (b) => this.buildTraced(sheet, b, open, drawn));
     this.elements.set(id, el);
     this.remember(drawn, id);
-    if (!this.busy()) this.built.put(id, { keys, size, el, sheet, topic: box.topic, drawn });
+    this.kept.shaped(id, ghost);
+    if (!this.busy()) this.built.put(id, { keys, size, el, sheet, topic: box.topic, drawn, ghost });
     return size;
   }
 

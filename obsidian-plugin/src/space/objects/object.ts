@@ -10,6 +10,7 @@
 import type { RawTopic } from '../../xmind';
 import type { Box, BranchPanels } from '../../layout';
 import type { Command, MenuEntry } from '../../viewhost';
+import type { Ghost } from '../ghost';
 
 /** What a key pressed while a Node drawn inside an object is selected does (see [SpaceObject.keyOn]). */
 export type ObjectKey = 'edit' | 'subtask' | 'stop' | 'pass';
@@ -42,6 +43,11 @@ export interface SpaceObject<Drop extends object = object> {
    * out with a size kept on the device and not built yet (space/keptpanels.ts, G2) is built and measured now, in one go.
    */
   willDraw?(ids: readonly string[]): void;
+  /**
+   * The grey outline of box [id] (a board, a Sprint box) as its last build measured it or the device kept it, or null when
+   * none is known: zoomed far out the drawing then paints it instead of building it (G3, space/ghost.ts).
+   */
+  ghost?(id: string): Ghost | null;
 
   /**
    * The Nodes this kind draws instead of their subtree, measured, for the layout; undefined when it draws none now.

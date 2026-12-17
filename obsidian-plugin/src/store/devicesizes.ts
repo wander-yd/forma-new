@@ -12,7 +12,11 @@
 // - the record is read in the background and never waited for, and written when the page is idle;
 // - when storage fails, nothing is kept and everything is measured as before.
 
+import { asGhost, type Ghost } from '../space/ghost';
+
 export type Size = { w: number; h: number };
+/** A kept size, with the grey outline of a board or Sprint box when one was kept with it (G3). */
+export type KeptSize = Size & { ghost?: Ghost };
 
 /** One file's record: the sizes of the boxes of its last open, for one look of the device. */
 export interface SizeRecord {
@@ -25,6 +29,8 @@ export interface SizeRecord {
   at: number;
   /** Hash of a box's key -> [width, height]. */
   notes: Record<string, [number, number]>;
+  /** Hash of a board's or Sprint box's key -> its grey outline (G3); only numbers and colours. Older records have none. */
+  shapes?: Record<string, Ghost>;
 }
 
 /** How many files keep a record, and how many boxes one file keeps. */
@@ -71,7 +77,16 @@ export function parseRecord(x: unknown, path: string): SizeRecord | null {
     if (n++ >= MAX_BOXES) break;
     notes[k] = [s[0], s[1]];
   }
-  return { v: 1, path, fp: r.fp, at: r.at, notes };
+  const out: SizeRecord = { v: 1, path, fp: r.fp, at: r.at, notes };
+  // An outline that is not one is left out: its box is built when it is drawn, as before G3.
+  if (typeof r.shapes === 'object' && r.shapes !== null) {
+    out.shapes = {};
+    for (const [k, g] of Object.entries(r.shapes as Record<string, unknown>)) {
+      const ghost = k in notes ? asGhost(g) : null;
+      if (ghost) out.shapes[k] = ghost;
+    }
+  }
+  return out;
 }
 
 /** Of the files that have a record, the ones to drop so that at most [max] stay: those written longest ago. */
@@ -89,10 +104,13 @@ export interface SizeBacking {
 
 /** What a screen asks of a file's kept sizes (the note renderer). [fp] is the device's look; [key] what the size comes from. */
 export interface KeptSizes {
-  get(fp: string, key: string): Size | undefined;
-  put(fp: string, key: string, size: Size): void;
-  /** The kept size of [key] was wrong: [right] is what the page measured. */
-  wrong(fp: string, key: string, right: Size): void;
+  get(fp: string, key: string): KeptSize | undefined;
+  /** [ghost]: the grey outline of a board or Sprint box measured with it (G3). */
+  put(fp: string, key: string, size: Size, ghost?: Ghost | null): void;
+  /** The kept size of [key] was wrong: [right] is what the page measured, [ghost] its outline. */
+  wrong(fp: string, key: string, right: Size, ghost?: Ghost | null): void;
+  /** The kept size of [key] was built and found right: [ghost] is its outline, kept beside it (a record from before G3 has none). */
+  shaped(fp: string, key: string, ghost: Ghost): void;
   /** A screen opened the file: wrong sizes are counted again from none. */
   opened(): void;
 }
@@ -116,8 +134,9 @@ export interface Clock {
 export class FileSizes implements KeptSizes {
   /** What storage had for the file, once it has been read. */
   private stored: SizeRecord | null = null;
-  /** The sizes in use, for the look [fp]. */
+  /** The sizes in use, for the look [fp], and the outlines kept with some of them. */
   private entries = new Map<string, [number, number]>();
+  private shapes = new Map<string, Ghost>();
   private fp: string | null = null;
   /** The hashes asked for or measured this session: only these are written again. */
   private readonly used = new Set<string>();
@@ -138,18 +157,27 @@ export class FileSizes implements KeptSizes {
     if (!r || this.dropped) return;
     this.stored = r;
     // Sizes measured in the meantime stay; the kept ones fill in what is missing.
-    if (this.fp === r.fp) for (const [k, s] of Object.entries(r.notes)) if (!this.entries.has(k)) this.entries.set(k, s);
+    if (this.fp === r.fp) {
+      for (const [k, s] of Object.entries(r.notes)) {
+        if (this.entries.has(k)) continue;
+        this.entries.set(k, s);
+        const g = r.shapes?.[k];
+        if (g) this.shapes.set(k, g);
+      }
+    }
   }
 
   /** Makes [fp] the look the entries are for. */
   private look(fp: string): void {
     if (this.fp === fp) return;
     this.fp = fp;
-    this.entries = new Map(this.stored?.fp === fp ? Object.entries(this.stored.notes) : []);
+    const mine = this.stored?.fp === fp;
+    this.entries = new Map(mine ? Object.entries(this.stored!.notes) : []);
+    this.shapes = new Map(mine ? Object.entries(this.stored!.shapes ?? {}) : []);
     this.used.clear();
   }
 
-  get(fp: string, key: string): Size | undefined {
+  get(fp: string, key: string): KeptSize | undefined {
     if (this.dropped) return undefined;
     this.look(fp);
     const h = hashKey(key);
@@ -157,31 +185,46 @@ export class FileSizes implements KeptSizes {
     if (!s) return undefined;
     this.used.add(h);
     this.n.used++;
-    return { w: s[0], h: s[1] };
+    const ghost = this.shapes.get(h);
+    return ghost ? { w: s[0], h: s[1], ghost } : { w: s[0], h: s[1] };
   }
 
-  put(fp: string, key: string, size: Size): void {
+  put(fp: string, key: string, size: Size, ghost?: Ghost | null): void {
     this.n.measured++;
     if (this.dropped) return;
     this.look(fp);
     const h = hashKey(key);
     this.entries.set(h, [size.w, size.h]);
+    if (ghost) this.shapes.set(h, ghost);
+    else this.shapes.delete(h);
     this.used.add(h);
     this.fresh++;
     this.dirty = true;
     this.schedule();
   }
 
-  wrong(fp: string, key: string, right: Size): void {
+  shaped(fp: string, key: string, ghost: Ghost): void {
+    if (this.dropped) return;
+    this.look(fp);
+    const h = hashKey(key);
+    if (!this.entries.has(h)) return;
+    this.shapes.set(h, ghost);
+    this.used.add(h);
+    this.dirty = true;
+    this.schedule();
+  }
+
+  wrong(fp: string, key: string, right: Size, ghost?: Ghost | null): void {
     this.n.wrong++;
     this.streak++;
     if (this.dropped) return;
-    this.put(fp, key, right);
+    this.put(fp, key, right, ghost);
     this.n.measured--; // counted as wrong, not as one more measured
     if (this.streak >= WRONG_LIMIT) {
       // This device's sizes of the file cannot be trusted: nothing kept is used or written again this session.
       this.dropped = true;
       this.entries.clear();
+      this.shapes.clear();
       this.used.clear();
       this.stored = null;
       this.cancel?.();
@@ -205,12 +248,16 @@ export class FileSizes implements KeptSizes {
     if (!this.dirty || this.dropped || this.fp === null) return;
     this.dirty = false;
     const notes: Record<string, [number, number]> = {};
+    const shapes: Record<string, Ghost> = {};
     let n = 0;
     for (const h of this.used) {
       const s = this.entries.get(h);
-      if (s && n++ < MAX_BOXES) notes[h] = s;
+      if (!s || n++ >= MAX_BOXES) continue;
+      notes[h] = s;
+      const g = this.shapes.get(h);
+      if (g) shapes[h] = g;
     }
-    const record: SizeRecord = { v: 1, path: this.path, fp: this.fp, at: this.clock.now(), notes };
+    const record: SizeRecord = { v: 1, path: this.path, fp: this.fp, at: this.clock.now(), notes, ...(Object.keys(shapes).length ? { shapes } : {}) };
     this.stored = record;
     void this.backing.write(record).catch(() => {});
   }

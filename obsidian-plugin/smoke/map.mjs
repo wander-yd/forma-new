@@ -35,6 +35,7 @@ import { titleEditorChecks } from './title-editor.mjs';
 import { titleLinkChecks } from './title-links.mjs';
 import { drawVisibleChecks } from './draw-visible.mjs';
 import { farLookChecks } from './far-look.mjs';
+import { greyBoardChecks } from './grey-boards.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -2727,8 +2728,14 @@ const reuseChecks = async (mobile) => {
   const who = mobile ? 'phone' : 'desktop';
   await m(() => map.seedMixed());
   await m(() => map.seedBoards(2));
-  if (!mobile) await m(() => map.seedSprints(20));
+  if (!mobile) await m(() => map.seedSprints(20, -1100));
   await m(() => map.timeOpen());
+  // Zoomed in so far that the cards can be read (the whole map fitted is far out, where boards are grey outlines, G3), with
+  // the boards (and on desktop the Sprint boxes, placed beside them) on screen or near it.
+  await m(([x]) => map.centreAt(x, -1800, 0.5), [mobile ? -2150 : -1100]);
+  await m(() => map.frames());
+  const grey = await m(([ids]) => ids.map((id) => map.grey(id).painted), [['board0', 'board1']]);
+  same(grey, [false, false], `${who}: zoomed in, the boards are not grey`);
   // Marks the elements as drawn now; a mark that is still there after a redraw says the element was used again.
   const mark = () => page.evaluate(() => document.querySelectorAll('[data-local-board], .fsb').forEach((el) => { el.__kept = true; }));
   const kept = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-local-board], .fsb')].map((el) => [el.dataset.localBoard ?? 'sprint' + el.dataset.sprint, !!el.__kept])));
@@ -2878,6 +2885,7 @@ await titleEditorChecks({ part, open, ok, same });
 await titleLinkChecks({ part, open, ok, same });
 await drawVisibleChecks({ part, open, ok, same });
 await farLookChecks({ part, open, ok, same });
+await greyBoardChecks({ part, open, ok, same });
 await browser.close();
 // SMOKE_EXPECT_TOTAL: the part count the planning job saw; a different count here means the planned slices and this run disagree (a part added or removed between them)
 if (process.env.SMOKE_EXPECT_TOTAL && +process.env.SMOKE_EXPECT_TOTAL !== seen) fails.push(`this run counted ${seen} parts, the plan counted ${process.env.SMOKE_EXPECT_TOTAL}: the slices would not cover every part`);

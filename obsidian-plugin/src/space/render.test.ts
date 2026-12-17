@@ -878,6 +878,48 @@ const drawn = (s: Stand): { boxes: string[]; lines: string[] } => ({
   assert.ok(painted.includes('r3a') && !painted.includes('r3'), 'the Node below them is painted');
 }
 
+// Zoomed far out, a board whose cards cannot be read is painted grey on the canvas (G3, docs/design/grey-boards.md): it gets
+// no element and is not built (willDraw is not told), its line is painted with it. Selected, it is drawn as itself; zoomed
+// in, it is built and drawn; with no grey outline known it is drawn as itself.
+{
+  const built: string[] = [];
+  const shapes: { ghost: unknown }[] = [];
+  const ghost = { fills: [], cards: [10, 10, 100, 30], edges: [], dots: [], bars: [], colours: [] };
+  let known = true;
+  const board: SpaceObject = {
+    kind: 'board', field: 'formaKanban', placement: 'in-place',
+    panels: () => ({ right: null, measure: (t) => (t.id === 'a' ? { w: 300, h: 200 } : undefined) }),
+    draws: (b) => !!b.panel && b.id === 'a',
+    draw: () => {},
+    willDraw: (ids) => { built.push(...ids.filter((id) => id === 'a')); },
+    ghost: (id) => (known && id === 'a' ? ghost : null),
+  };
+  const shown: (string[] | null)[] = [];
+  const s = stand({
+    viewSize: () => ({ w: 800, h: 600 }), remembered: () => ({ tx: 400, ty: 300, scale: 0.3 }),
+    far: { show: (src) => { shown.push(src ? [...src.ids] : null); if (src) shapes.push({ ghost: src.ghostOf(s.render.boxes.find((b) => b.id === 'a')!) }); } },
+  }, null, { panel: board });
+  s.render.draw();
+  assert.ok(!drawn(s).boxes.includes('a') && !drawn(s).lines.includes('a'), 'grey: neither the board nor its line has an element');
+  assert.ok(shown[shown.length - 1]!.includes('a'), 'the canvas paints it');
+  assert.equal(shapes[shapes.length - 1].ghost, ghost, 'with its grey outline');
+  assert.equal(built.length, 0, 'and it is not built');
+  s.host.selectedIds = ['a'];
+  s.render.draw();
+  assert.ok(drawn(s).boxes.includes('a') && built.includes('a'), 'selected: built and drawn as itself');
+  s.host.selectedIds = [];
+  s.render.draw();
+  assert.ok(!drawn(s).boxes.includes('a'), 'unselected: grey again');
+  built.length = 0;
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(drawn(s).boxes.includes('a') && built.includes('a') && !(shown[shown.length - 1] ?? []).includes('a'), 'zoomed in: built and drawn, not painted');
+  known = false;
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.3 });
+  s.render.draw();
+  assert.ok(drawn(s).boxes.includes('a'), 'no grey outline known: drawn as itself');
+}
+
 // With no size (a background tab) nothing is painted: everything is SVG as before.
 {
   const shown: unknown[] = [];

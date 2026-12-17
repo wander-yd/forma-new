@@ -209,6 +209,45 @@ async function run(): Promise<void> {
     for (let i = 0; i < 300; i++) { sizes.file(`f${i}.forma`); sizes.file('first.forma'); }
     assert.equal(sizes.file('first.forma'), first, 'asking for a file again keeps it');
   }
+  // ---- a board's grey outline (G3) is kept with its size, read back, replaced with a wrong size, and a bad one is no outline
+  {
+    const ghost = { fills: [0, 0, 10, 10], cards: [1, 1, 5, 5], edges: [], dots: [2, 2, 9, 0], bars: [1, 2, 3, 1], colours: ['#e4a24b'] };
+    const { sizes, disk, wait, settle } = setup();
+    const f = sizes.file('a.forma');
+    f.put('fp', 'board', { w: 300, h: 200 }, ghost);
+    f.put('fp', 'note', { w: 30, h: 20 });
+    await wait(2500);
+    const r = disk.get('a.forma')!;
+    assert.deepEqual(r.shapes, { [hashKey('board')]: ghost }, 'the outline is written beside the size, only for the box that has one');
+    assert.deepEqual(parseRecord(JSON.parse(JSON.stringify(r)), 'a.forma'), r, 'and read back as it went');
+    const again = setup([r]);
+    const g = again.sizes.file('a.forma');
+    await again.settle();
+    assert.deepEqual(g.get('fp', 'board'), { w: 300, h: 200, ghost }, 'a kept size brings its outline');
+    assert.deepEqual(g.get('fp', 'note'), { w: 30, h: 20 }, 'a note has none');
+    const moved = { ...ghost, cards: [9, 9, 5, 5] };
+    g.wrong('fp', 'board', { w: 310, h: 200 }, moved);
+    assert.deepEqual(g.get('fp', 'board'), { w: 310, h: 200, ghost: moved }, 'a wrong size is replaced with its new outline');
+    // Read from storage: an outline that is not one is left out; the size stays.
+    const bad = parseRecord({ ...r, shapes: { [hashKey('board')]: { fills: 'x' } } }, 'a.forma')!;
+    assert.deepEqual([bad.notes[hashKey('board')], bad.shapes], [[300, 200], {}], 'a bad outline is dropped, its size kept');
+    assert.equal(parseRecord({ ...r, shapes: 3 }, 'a.forma')!.shapes, undefined, 'no outlines when they are not a table');
+    // An older record (G1, G2) has no outlines: its sizes are used as before.
+    const old = setup([rec('b.forma', 'fp', { [hashKey('board')]: [300, 200] })]);
+    const o = old.sizes.file('b.forma');
+    await old.settle();
+    assert.deepEqual(o.get('fp', 'board'), { w: 300, h: 200 });
+    // Built and found right, its outline is added to the kept size (not counted as measured), and written.
+    const measured = o.stats().measured;
+    o.shaped('fp', 'board', ghost);
+    o.shaped('fp', 'gone', ghost);
+    assert.deepEqual(o.get('fp', 'board'), { w: 300, h: 200, ghost }, 'an older kept size takes the outline it was built with');
+    assert.equal(o.get('fp', 'gone'), undefined, 'no outline without a kept size');
+    assert.equal(o.stats().measured, measured, 'adding an outline measures nothing');
+    await old.wait(2500);
+    assert.deepEqual(old.disk.get('b.forma')!.shapes, { [hashKey('board')]: ghost }, 'and it is written');
+    void settle;
+  }
   console.log('devicesizes: ok');
 }
 export const deviceSizesDone = run();
