@@ -48,8 +48,6 @@ export interface LocalBoardEffects extends CardEditorEffects {
   unpin(id: string): void;
   /** The board's own menu (its Node's right-click menu) at [x], [y]: the board's ⋯ button. */
   boardMenu(id: string, x: number, y: number): void;
-  /** Fold the board that a Note Box became back into that note (Back to note, Kanban 6b). */
-  note(id: string): void;
   /** Draw the map again and give it the keys. */
   redraw(): void;
   /** A desktop draws a board as columns; a phone (or tablet) as one list with a tick on each card (Kanban on a phone). */
@@ -702,7 +700,6 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const root = buildBoard(this.fx.container.ownerDocument, scope, this.preferences.get(id)!, displayOf(scope), {
       show: change => this.show(id, change),
       act: back => this.act(id, back),
-      note: () => this.fx.note(id),
       more: (x, y) => this.fx.boardMenu(id, x, y),
       add: (row, status) => this.add({ scope: id, row, status }),
       auto: nodeId => this.auto(nodeId),

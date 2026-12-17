@@ -30,8 +30,6 @@ const LANE_BASE = 774, LANE_COLUMN = 120;
 export const laneWidth = (width: number): string => Math.round(LANE_COLUMN * width / LANE_BASE) + 'px';
 
 export interface BoardHooks extends CardHooks {
-  /** Back to note, for a board that was a Note Box. */
-  note(): void;
   /** The board's own menu (the right-click menu of its Node), its corner at [x], [y] (px in the page). */
   more(x: number, y: number): void;
   add(row: string, status: Status): void;

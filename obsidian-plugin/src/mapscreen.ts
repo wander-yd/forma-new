@@ -364,13 +364,8 @@ export class MapScreen {
       if (!doc || !box) return;
       this.host.finishEditing?.(true);
       this.host.selected = id;
+      this.render();
       this.showMenu(topicMenu(doc.sheets[0].rootTopic, this.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.linkedItem(id), null, this.focusId), { x, y });
-    },
-    note: id => {
-      this.host.finishEditing?.(true);
-      this.cancelReveal();
-      this.host.selected = id;
-      this.run({ do: 'note', key: 'note', id });
     },
     redraw: () => { this.render(); this.contentEl.focus({ preventScroll: true }); },
     // A board card let go on a Sprint box is pinned there (Sprint module M4).
