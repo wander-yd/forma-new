@@ -164,6 +164,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private readonly phones = new Map<string, PhonePreference>();
   private right: number | null = null;
   private readonly elements = new Map<string, HTMLElement>();
+  /** The cards of each board in [elements], with the Node each is for: their selected mark is set by every draw (I4). */
+  private readonly marked = new Map<string, [HTMLElement, string][]>();
   // What the last layout built and measured for each board, used again while what it is drawn from is the same (Q4).
   private readonly built = new BuiltCache<BuiltBoard>();
   // The Sprint pins of the file, found once for a layout (the boards that are built need them; one that is reused does not).
@@ -249,6 +251,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.preferences.clear();
     this.phones.clear();
     this.elements.clear();
+    this.marked.clear();
     this.shown.clear();
     this.right = null;
   }
@@ -284,6 +287,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   willDraw(ids: readonly string[]): void {
     this.kept.buildDrawn(ids, (w, cards) => this.build(w.from, cards), (): [HTMLElement, string][] => [], (id, w, el, size, cards, ghost) => {
       this.elements.set(id, el);
+      this.marked.set(id, cards);
       if (!this.busy()) this.built.put(id, { keys: [...w.keys], size, el, scope: w.from, cards, ghost });
     });
   }
@@ -297,13 +301,28 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    * Something is going on in a board that changes its page elements apart from the build (a card or lane being carried, an
    * editor over a card, a finger held on a subtask, Nodes resting on a card): while it is, every board is built again.
    */
-  private busy(): boolean {
+  busy(): boolean {
     return !!(this.closeEditor || this.drag.dragging || this.stopHold || this.stopLaneDrag || this.restDrop);
   }
 
   /** Is [id] drawn as a card or a subtask of a visible board? */
   shows(id: string | null): boolean {
     return !!id && this.shown.has(id);
+  }
+
+  drawsInside(id: string): boolean {
+    return this.shown.has(id);
+  }
+
+  /** A draw begins (I4): each card drawn shows whether it is selected now, whether the boards were laid out again or not. */
+  drawing(selected: readonly string[]): void {
+    const on = new Set(selected);
+    for (const cards of this.marked.values()) {
+      for (const [el, card] of cards) {
+        const value = String(on.has(card));
+        if (el.dataset.selected !== value) el.dataset.selected = value;
+      }
+    }
   }
 
   /** Arrow keys walk the map: a step into a board stops at the board itself. */
@@ -509,6 +528,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   private forget(scope: string): void {
     this.elements.delete(scope);
+    this.marked.delete(scope);
     this.built.drop(scope);
     this.kept.drop(scope);
     this.laidOut.delete(scope);
@@ -518,6 +538,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   // Only visible branches reach measure. A parent board simply masks nested modes.
   panels(): BranchPanels | undefined {
     this.elements.clear();
+    this.marked.clear();
     this.shown.clear();
     this.laidOut.clear();
     // The file says which Nodes are boards. A Node that became Reference material (or sits under one) is no board,
@@ -592,15 +613,11 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return (!p || (p.expanded.size === 0 && p.references.size === 0 && !p.displayOpen)) && (!f || (f.folded.size === 0 && f.doneOpen.size === 0));
   }
 
-  /** A board built by an earlier layout, used again: only what is selected is told again. */
+  /** A board built by an earlier layout, used again: what it draws is told again (what is selected: by the draw, drawing). */
   private reuse(id: string, hit: BuiltBoard): { w: number; h: number } {
-    const selected = new Set(this.host.selectedIds);
-    for (const [el, card] of hit.cards) {
-      const on = String(selected.has(card));
-      if (el.dataset.selected !== on) el.dataset.selected = on;
-      this.shown.set(card, id);
-    }
+    for (const [, card] of hit.cards) this.shown.set(card, id);
     this.elements.set(id, hit.el);
+    this.marked.set(id, hit.cards);
     return hit.size;
   }
 
@@ -617,6 +634,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const cards: [HTMLElement, string][] = [];
     const [{ el, size, ghost }] = this.kept.measureAll([t], (x) => this.build(x, cards));
     this.elements.set(t.id, el);
+    this.marked.set(t.id, cards);
     this.kept.shaped(t.id, ghost);
     if (!this.busy()) this.built.put(t.id, { keys, size, el, scope: t, cards, ghost });
     return size;

@@ -244,7 +244,7 @@ export class MapScreen {
     pictureFile: (target) => this.pictureFile(target),
     newSprint: (pin, here) => this.sprintBoxes.askNew(pin, here),
     cancelReveal: () => this.cancelReveal(),
-    render: () => this.render(),
+    render: (onlySelection) => this.render(onlySelection),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
     notice: (message) => { this.shell.platform.notice(message); },
     edit: (id) => {
@@ -534,7 +534,7 @@ export class MapScreen {
       this.contentEl.setPointerCapture(pointerId);
     },
     cursor: (css) => { this.svg.style.cursor = css; },
-    render: () => this.render(),
+    render: (onlySelection) => this.render(onlySelection),
     updateChrome: () => this.updateChrome(),
     revealSoon: () => this.revealSoon('navigate'),
     targets: {
@@ -1819,7 +1819,7 @@ export class MapScreen {
     pictures: this.pictures,
     titlePictures: this.titlePictures,
     probe: (target) => this.probe(target),
-    lookAgain: () => this.pictures.missing.clear(),
+    lookAgain: () => { const had = this.pictures.missing.size > 0; this.pictures.missing.clear(); return had; },
     showView: () => this.setNoteView(),
     viewSize: () => this.viewSize(),
     dragged: () => this.nodeDrag.fading,
@@ -1863,10 +1863,11 @@ export class MapScreen {
   /** The Nodes, notes and panels as drawn now. */
   private get boxes(): Box[] { return this.drawing.boxes; }
 
-  private render(): void {
+  /** Draws the map again. [onlySelection]: only what is selected or hovered changed, so the last layout may be used (I4). */
+  private render(onlySelection = false): void {
     if (!this.host.doc) return;
     this.checkFocus();
-    speed.time('draw', () => this.drawing.draw(), this.notes.reason);
+    speed.time('draw', () => this.drawing.draw(onlySelection), this.notes.reason);
     // Back at all branches the view went where they were seen: that was used by this draw.
     if (this.focusId === null) this.allPan = null;
     this.outlineChanged();
@@ -2201,7 +2202,7 @@ export class MapScreen {
     // XMind's Show Branch Only: the selected Node's branch alone, and the same key again for all.
     else if (ctrl && k === ';' && !e.shiftKey && !e.altKey) run = () => this.toggleFocusSelected();
     // Xmind: Ctrl+A selects every topic; Ctrl+= / - / 0 zoom about the view's centre.
-    else if (ctrl && k.toLowerCase() === 'a') run = () => { this.host.selectedIds = this.boxes.map((b) => b.id); this.render(); };
+    else if (ctrl && k.toLowerCase() === 'a') run = () => { this.host.selectedIds = this.boxes.map((b) => b.id); this.render(true); };
     else if (ctrl && (k === '=' || k === '+')) run = () => this.zoomCentre(zoomInLevel(this.scale));
     else if (ctrl && k === '-') run = () => this.zoomCentre(zoomOutLevel(this.scale));
     else if (ctrl && k === '0') run = () => this.zoomCentre(1);
@@ -2210,10 +2211,10 @@ export class MapScreen {
     else if (e.altKey && k === 'ArrowLeft') run = () => this.links.goBack();
     else if (k === 'Escape' && [this.gestures.escape(), this.objects.cancelDrag()].includes(true)) run = () => {}; // both: a Node lifted over a board ends in each
     else if (k === 'Escape') {
-      if (this.host.selected) run = () => { this.host.selected = null; this.host.multiMode = false; this.render(); };
+      if (this.host.selected) run = () => { this.host.selected = null; this.host.multiMode = false; this.render(true); };
     } else if (!this.host.selected) {
       // Like the Flutter app: an arrow with nothing selected picks the root.
-      if (k.startsWith('Arrow')) run = () => { this.host.selected = root.id; this.render(); this.revealSoon('navigate'); };
+      if (k.startsWith('Arrow')) run = () => { this.host.selected = root.id; this.render(true); this.revealSoon('navigate'); };
     } else if (objectKey !== undefined) {
       // A Node drawn inside an object (a board's card) takes the object's keys: map structure keys mean nothing there.
       const does = objectKey;
@@ -2233,8 +2234,8 @@ export class MapScreen {
     } else if (k.startsWith('Arrow')) {
       const dir = k.slice(5).toLowerCase() as Direction;
       run = e.shiftKey
-        ? () => { const to = this.objects.owners(extend(root, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)).filter((x) => this.drawn(x)); if (to.length > 0) this.host.selectedIds = to; this.render(); this.revealSoon('navigate'); }
-        : () => { const to = navigate(root, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1); this.host.selectedIds = this.objects.owners([this.drawn(to) ? to : this.host.selected!]); this.render(); this.revealSoon('navigate'); };
+        ? () => { const to = this.objects.owners(extend(root, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)).filter((x) => this.drawn(x)); if (to.length > 0) this.host.selectedIds = to; this.render(true); this.revealSoon('navigate'); }
+        : () => { const to = navigate(root, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1); this.host.selectedIds = this.objects.owners([this.drawn(to) ? to : this.host.selected!]); this.render(true); this.revealSoon('navigate'); };
     }
     if (!run) return;
     e.preventDefault();

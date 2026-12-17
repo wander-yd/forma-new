@@ -61,9 +61,27 @@ export interface SpaceObject<Drop extends object = object> {
 
   /**
    * The Nodes this kind draws instead of their subtree, measured, for the layout; undefined when it draws none now.
-   * Called once at the start of every layout: what it measured is what [draw] shows.
+   * Called once at the start of every layout: what it measured is what [draw] shows. A draw where only the selection
+   * changed may use the last layout again (I4): then it is not called, and what it measured last time is drawn again.
    */
   panels?(): BranchPanels | undefined;
+  /**
+   * A draw begins, after the layout or without one ([panels] not called: only the selection changed, I4), before any box
+   * is drawn: what the object shows of the selection ([selected], the Nodes selected) is set again, and what it keeps for
+   * one draw goes.
+   */
+  drawing?(selected: readonly string[]): void;
+  /**
+   * Is something going on in the object that its layout must see (a card being carried, an editor over a card)? While
+   * it is, every draw lays the map out (I4).
+   */
+  busy?(): boolean;
+  /**
+   * Is Node [id] drawn inside the object as the last layout laid it out (a card, a lane, a subtask of a board built then)?
+   * A draw for a selection that holds a Node that is neither a box nor drawn inside lays the map out (I4): an object
+   * may need to build what shows it.
+   */
+  drawsInside?(id: string): boolean;
   /**
    * Does a main-button press at [target] belong to the object's own controls (a card, a button, its corner)? The map then
    * leaves the press alone. [ctrl]: the Ctrl key is down.

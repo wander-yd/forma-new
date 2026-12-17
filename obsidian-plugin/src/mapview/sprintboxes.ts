@@ -192,6 +192,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** The boxes the last layout drew, by their Node's id. */
   private boxes = new Map<string, SprintBox>();
   private readonly elements = new Map<string, HTMLElement>();
+  /** The marks of what is selected in each box in [elements] (Drawn.marks): set again by every draw (I4). */
+  private readonly marked = new Map<string, Drawn['marks']>();
   /** What the last layout built and measured for each box, used again while what it is drawn from is the same (Q4). */
   private readonly built = new BuiltCache<BuiltBox>();
   /** While a Node is typed in (set by each prepare): that Node, its saved words, and the boxes keyed on the file as saved. */
@@ -318,6 +320,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.stopHold?.();
     this.boxes.clear();
     this.elements.clear();
+    this.marked.clear();
     this.built.clear();
     this.kept.clear();
     this.cards.clear();
@@ -369,7 +372,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
    * Something is going on in a box that changes its page elements apart from the build (a card being carried, a corner being
    * dragged, an editor over a card, a finger held on a subtask, Nodes resting on a card): while it is, every box is built again.
    */
-  private busy(): boolean {
+  busy(): boolean {
     return !!(this.closeEditor || this.drag.dragging || this.stopResize || this.stopHold || this.restDrop);
   }
 
@@ -404,6 +407,22 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** Does box [id] show its Add cards column? Only a Sprint that has not ended takes cards. */
   private adds(box: SprintBox): boolean {
     return !box.sprint.ended && this.adding.has(box.topic.id);
+  }
+
+  drawsInside(id: string): boolean {
+    return this.cards.has(id) || this.subsShown.has(id) || this.lanes.has(id) || this.laneTasks.has(id);
+  }
+
+  /** A draw begins (I4): what each box drawn marks as selected follows the selection now, laid out again or not. */
+  drawing(selected: readonly string[]): void {
+    const on = new Set(selected);
+    for (const marks of this.marked.values()) {
+      for (const [el, node, attr] of marks) {
+        const value = String(on.has(node));
+        const name = attr === 'selected' ? 'data-selected' : attr;
+        if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+      }
+    }
   }
 
   /** Is the box Node [id] drawn as a Sprint box now? */
@@ -1085,6 +1104,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** The boxes to draw, measured, for layoutTree. Undefined when none (a phone, a file that is not the master map). */
   panels(): BranchPanels | undefined {
     this.elements.clear();
+    this.marked.clear();
     this.cards.clear();
     this.subsShown.clear();
     this.lanes.clear();
@@ -1209,14 +1229,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return !this.adds(box) && !this.filters.has(id) && !this.displayOpen.has(id) && !this.doneOpen.has(id) && this.subOpen.size === 0 && this.subAll.size === 0;
   }
 
-  /** A box built by an earlier layout, used again: only what is selected is told again. */
+  /** A box built by an earlier layout, used again: what it draws is told again (what is selected: by the draw, drawing). */
   private reuse(id: string, hit: BuiltBox): { w: number; h: number } {
-    const on = new Set(this.host.selectedIds);
-    for (const [el, node, attr] of hit.drawn.marks) {
-      const value = String(on.has(node));
-      const name = attr === 'selected' ? 'data-selected' : attr;
-      if (el.getAttribute(name) !== value) el.setAttribute(name, value);
-    }
     this.elements.set(id, hit.el);
     this.remember(hit.drawn, id);
     return hit.size;
@@ -1270,6 +1284,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   /** The tables of what is drawn where (cards, subtasks, lanes) take what a box drew. */
   private remember(d: Drawn, box: string): void {
+    this.marked.set(box, d.marks);
     for (const id of d.cards) this.cards.set(id, box);
     for (const id of d.subs) this.subsShown.set(id, box);
     for (const id of d.lanes) this.lanes.add(id);

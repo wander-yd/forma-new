@@ -209,9 +209,11 @@ export async function drawVisibleChecks({ part, open, ok, same }) {
     ok(all >= 8, `the map is drawn (${all} elements)`);
     // A click on a Node: its group is built again (the selection outline), everything else is the element it was.
     const one = await at('One');
+    const laidOut = await m(() => map.layouts());
     await page.mouse.click(one.x, one.y); await settle(page);
     let marks = await m(() => map.keptMarks());
     same(marks.made, ['g One'], 'a click builds only the Node it selects');
+    same(await m(() => map.layouts()) - laidOut, 0, 'a click lays nothing out (I4)');
     same(marks.kept.length, all - 1, 'every other element is the one it was');
     // Another Node: the two that changed.
     await m(() => map.markDrawn());

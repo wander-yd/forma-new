@@ -44,6 +44,9 @@ export class CornerPins {
     }
   }
 
+  /** No map is shifted: apply moves nothing. */
+  get empty(): boolean { return this.shifts.size === 0; }
+
   /** The map whose top box is [id] has its place in the file now (it was dragged, or became a note): its shift goes. */
   drop(id: string): void { this.shifts.delete(id); }
 
