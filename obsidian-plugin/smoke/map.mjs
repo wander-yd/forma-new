@@ -1974,6 +1974,29 @@ await part('note editor: a letter that keeps the box size does not redraw the ma
   await page.keyboard.press('Escape'); await settle();
   const tree = await m(() => map.tree());
   ok(tree.includes('Plan ab and enough words here to wrap onto one more line of the note'), `every letter is saved when the note closes (${tree})`);
+  // A note box that is a card of an open Sprint box: its card's title (the note's first line) follows every letter, as before.
+  const [task] = await m(() => map.addNotes([{ text: 'Task\nsome longer second line', x: 100, y: 200, width: 360 }]));
+  await m(([i]) => { map.setMaster(true); map.makeSprint([]); map.pinTo([i], map.sprintIds()[0]); map.command('show-sprint'); }, [task]);
+  await settle();
+  const cardText = () => m(([i]) => document.querySelector(`.fsb [data-scard="${i}"]`)?.textContent ?? null, [task]);
+  // Where the Sprint box is (selected, so it is drawn wherever it is): the view takes in it and the note.
+  const sb = await m(() => { const b = map.sprintBoxIds()[0]; map.selectIds([b]); const r = document.querySelector(`g[data-id="${b}"]`).getBBox(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+  const left = Math.min(100, sb.x) - 40, top = Math.min(200, sb.y) - 60;
+  const zoom = Math.min(1, 1100 / (Math.max(460, sb.x + sb.width) - left), 700 / (Math.max(320, sb.y + sb.height) - top));
+  await m(([x, y, z]) => { map.select([]); map.look(x, y, z); }, [left, top, zoom]); await settle();
+  if (process.env.DBG) console.log('card', JSON.stringify(sb), zoom, await cardText());
+  // (F2 on the selected note opens it for typing, as a click on its words does)
+  await m(([i]) => map.selectIds([i]), [task]); await page.keyboard.press('F2'); await settle();
+  same(await m(() => map.noteEditorOpen()), true, 'the note opens again for typing');
+  await page.keyboard.press('Control+Home'); await page.keyboard.press('End');
+  await m(() => map.startTiming());
+  await page.keyboard.type('Q', { delay: 20 });
+  await page.waitForTimeout(60);
+  const sprintDraws = (await m(() => map.stopTiming())).render.length;
+  ok(sprintDraws > 0, `a letter in a note box that is a Sprint card still draws the map (${sprintDraws})`);
+  const card = await cardText();
+  ok(card?.includes('TaskQ'), `its Sprint card shows the letter at once (${card})`);
+  await page.keyboard.press('Escape'); await settle();
   await page.close();
 });
 
