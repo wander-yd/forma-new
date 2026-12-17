@@ -115,7 +115,8 @@ export interface ViewEvents {
 
 /** The file view supplies these once. Presentation callbacks use the current mode. */
 export interface ViewEffects {
-  render(): void;
+  /** Draws the map again; [onlySelection]: only what is selected changed (the last layout may be used, I4). */
+  render(onlySelection?: boolean): void;
   /** Saves the document: only for a host given a document with open() (tests); a file's MapStore saves itself. */
   save?(): void;
   cancelReveal(): void;
@@ -247,7 +248,7 @@ export class ViewHost implements StoreView {
       case 'sprint-new': this.effects.newSprint?.(c.pin, c.here); break;
       case 'sprint-lane': this.setSprintBoxLaneCards(c.box, c.ids, c.on); break;
       case 'select':
-        if (c.ids.length > 0) { this.selectedIds = c.ids; this.effects.render(); }
+        if (c.ids.length > 0) { this.selectedIds = c.ids; this.effects.render(true); }
         break;
     }
   }

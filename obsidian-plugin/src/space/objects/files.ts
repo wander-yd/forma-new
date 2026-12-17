@@ -138,17 +138,23 @@ export class FreeFiles implements SpaceObject {
     return !!id && this.items.has(id);
   }
 
+  /**
+   * A draw begins (I4: laid out or not): what the last draw drew goes, and the crop mode ends when something else is
+   * selected (or the picture is gone: checked with the pictures, in panels).
+   */
+  drawing(selected: readonly string[]): void {
+    this.drawn.clear();
+    this.groupSeen.clear();
+    this.group = null;
+    if (this.cropping && !(selected.length === 1 && selected[0] === this.cropping)) this.cropping = null;
+  }
+
   /** The pictures to draw, measured, for layoutTree. Undefined when none. */
   panels(): BranchPanels | undefined {
     this.items.clear();
     this.floating.clear();
     this.crops.clear();
-    this.drawn.clear();
-    this.groupSeen.clear();
-    this.group = null;
     const root = this.s.host.doc?.sheets[0].rootTopic;
-    // The crop mode ends when something else is selected (or the picture is gone: checked below with the pictures).
-    if (this.cropping && !(this.s.host.selectedIds.length === 1 && this.s.host.selectedIds[0] === this.cropping)) this.cropping = null;
     if (!root) return;
     const add = (t: RawTopic, e: Embed, floating: boolean): void => {
       this.items.set(t.id, e);

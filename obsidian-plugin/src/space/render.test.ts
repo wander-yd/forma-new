@@ -357,7 +357,7 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
     pinned: () => null,
     pictures: { url: () => null, natural: () => null },
     probe: () => {},
-    lookAgain: () => { log.push('lookAgain'); },
+    lookAgain: () => { log.push('lookAgain'); return false; },
     showView: () => { log.push('showView'); },
     drawn: () => { log.push('drawn'); },
     viewSize: () => null,
@@ -1056,7 +1056,7 @@ function seeded(seed: number): () => number {
   ];
   const key = (c: Node): string => `${c.tag} ${c.dataset.id ?? '-'}`;
   let moved = false;
-  let draws = 0, kept = 0, shown = 0, keptNotes = 0, keptOnSelect = 0, shownOnSelect = 0, untouched = 0;
+  let draws = 0, kept = 0, shown = 0, keptNotes = 0, keptOnSelect = 0, shownOnSelect = 0, untouched = 0, reused = 0;
   for (let step = 0; step < 2000; step++) {
     // A map that lost most of its Nodes to deleting grows again first.
     const [name, act] = nodes().length < 50 ? steps[2] : pick(steps);
@@ -1070,8 +1070,12 @@ function seeded(seed: number): () => number {
     // (After a move of the view a draw has another range to draw: only a draw right after a draw changes nothing.)
     const was: Node[] | null = name === 'again' && !moved ? [...s.world.children] : null;
     moved = false;
-    s.render.draw();
+    // A click, a hover, or nothing: the view says only the selection changed (I4), and the last layout may be drawn again.
+    const only = name === 'select' || name === 'select several' || name === 'hover' || name === 'again';
+    const layouts = s.render.layouts;
+    s.render.draw(only);
     draws++;
+    if (s.render.layouts === layouts) reused++;
     // I2: what did not change is the element it was.
     const still = s.world.children.filter((c) => had.has(c));
     kept += still.length;
@@ -1080,9 +1084,13 @@ function seeded(seed: number): () => number {
     if (name === 'select') { keptOnSelect += still.length; shownOnSelect += s.world.children.length; }
     if (was) { assert.ok(was.length === s.world.children.length && was.every((c, i) => c === s.world.children[i]), `step ${step}: a draw with nothing changed leaves every element as it is`); untouched++; }
     const fresh = new Node('g');
-    new MapRender({ ...s.surface, world: () => fresh as unknown as SVGGElement }).draw();
-    const mine = s.world.children.map(key), full = fresh.children.map(key);
-    if (mine.join('|') !== full.join('|')) assert.deepEqual(mine, full, `step ${step} (${name}): the same elements, in the same order, as a full draw`);
+    // (Its own registry of the same kinds: asking it what to lay out does not tell the living drawing's that another layout was made.)
+    const full = new MapRender({ ...s.surface, objects: new SpaceObjects([...s.surface.objects.kinds]), world: () => fresh as unknown as SVGGElement });
+    full.draw();
+    // I4: the boxes drawn are the ones a layout made now gives.
+    if (JSON.stringify(s.render.boxes) !== JSON.stringify(full.boxes)) assert.deepEqual(s.render.boxes, full.boxes, `step ${step} (${name}): the boxes are a full layout's`);
+    const mine = s.world.children.map(key), theirs = fresh.children.map(key);
+    if (mine.join('|') !== theirs.join('|')) assert.deepEqual(mine, theirs, `step ${step} (${name}): the same elements, in the same order, as a full draw`);
     s.world.children.forEach((c, i) => { assert.equal(canon(c), canon(fresh.children[i]), `step ${step} (${name}): ${key(c)} looks as a full draw draws it`); });
   }
   assert.deepEqual(problems.slice(0, 5), [], 'the living drawing never found itself different from a full draw');
@@ -1092,6 +1100,8 @@ function seeded(seed: number): () => number {
   assert.ok(keptOnSelect > shownOnSelect * 0.9, `a selection keeps nearly every element (${keptOnSelect} of ${shownOnSelect})`);
   assert.ok(keptNotes > 300, `note boxes were kept too (${keptNotes} times)`);
   assert.ok(untouched > 20, `draws with nothing changed were tried (${untouched})`);
+  // (Fewer than the clicks: a click while text is typed in or Nodes are dragged, or on a Node folded away, lays out.)
+  assert.ok(reused > 50, `clicks and hovers drew the last layout again (${reused} times)`);
 }
 
 // ---------------------------------------------------------------- what did not change stays on the page (I2, docs/design/incremental-redraw.md section 5.2)
@@ -1375,6 +1385,107 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   const after = s.world.children.filter((c) => c.tag === 'g');
   assert.ok(after.filter((c) => filled.includes(c)).length > after.length * 0.8, 'what a fill-in drew is kept by the next draw');
   assert.deepEqual(s.render.checkPage(), []);
+}
+
+// ---------------------------------------------------------------- a click lays nothing out (I4, docs/design/incremental-redraw.md section 5.4)
+
+// A draw where only the selection or the hover changed draws the boxes of the last layout again; every other draw, and
+// one where anything the layout reads may have changed, lays the map out.
+{
+  let missing = false;
+  let dragged: string[] = [];
+  const s = stand({ lookAgain: () => missing, dragged: () => dragged });
+  const root = s.doc.sheets[0].rootTopic;
+  s.render.draw();
+  assert.equal(s.render.layouts, 1);
+  const laid = s.render.boxes;
+  s.host.selectedIds = ['a1'];
+  s.render.draw(true);
+  assert.equal(s.render.layouts, 1, 'a click lays nothing out');
+  assert.equal(s.render.boxes, laid, 'the boxes of the last layout are drawn again');
+  s.host.selectedIds = [];
+  s.render.draw(true);
+  assert.equal(s.render.layouts, 1, 'nothing selected: the same');
+  s.render.draw();
+  assert.equal(s.render.layouts, 2, 'a draw for anything else lays out');
+  const after = (what: string, change: () => void, back = () => {}): void => {
+    change();
+    const n = s.render.layouts;
+    s.render.draw(true);
+    assert.equal(s.render.layouts, n + 1, `${what}: laid out`);
+    back();
+    s.render.draw();
+  };
+  after('the file changed (its version moved)', () => { s.host.change(() => { root.children!.attached![1].title = 'B is longer now'; return 'b'; }); });
+  after('a Node selected that the layout left out (folded away)', () => {
+    s.host.change(() => { root.children!.attached![0].branch = 'folded'; return 'a'; });
+    s.render.draw();
+    s.host.selectedIds = ['a1'];
+  }, () => { s.host.change(() => { delete root.children!.attached![0].branch; return 'a'; }); });
+  after('a picture was missing', () => { missing = true; }, () => { missing = false; });
+  after('Nodes dragged', () => { dragged = ['b']; }, () => { dragged = []; });
+  after('a map shifted to keep a board\'s corner', () => { s.surface.pins.hold(s.render.boxes, 'b', 0, 0); s.render.draw(); s.surface.pins.hold(s.render.boxes, 'b', 40, 0); }, () => { s.surface.pins.clear(); });
+  after('the styles changed (forget)', () => { s.render.forget(); });
+  after('an edit laid the map out for itself (the objects were told that layout)', () => { s.render.layout(root); });
+  after('another file object (a reload)', () => { s.host.open(JSON.parse(JSON.stringify(s.doc)) as XmindDoc); });
+  // A Node typed in: laid out, and that layout is not kept (the typed text is in it).
+  const typed = stand({}, { id: 'b', text: 'Typed' });
+  typed.render.draw();
+  typed.render.draw(true);
+  assert.equal(typed.render.layouts, 2, 'text typed in: every draw lays out');
+}
+
+// The objects are told every draw, laid out or not, what is selected (a card shows it); a selected Node drawn inside one
+// (a card) is drawn again from the last layout, one that nothing draws is laid out; an object with something going on
+// lays out at every draw.
+{
+  let busy = false;
+  const told: string[][] = [];
+  let panels = 0;
+  const panel: SpaceObject = {
+    kind: 'board', field: 'formaKanban', placement: 'in-place',
+    panels: () => { panels++; return { right: null, measure: (t) => (t.id === 'a' ? { w: 300, h: 200 } : undefined) }; },
+    draws: (b) => !!b.panel && b.id === 'a',
+    draw: () => {},
+    drawing: (ids) => { told.push([...ids]); },
+    busy: () => busy,
+    drawsInside: (id) => id === 'a1',
+  };
+  const s = stand({}, null, { panel });
+  s.render.draw();
+  assert.deepEqual([panels, told], [1, [[]]]);
+  s.host.selectedIds = ['a1'];
+  s.render.draw(true);
+  assert.deepEqual([panels, told[told.length - 1]], [1, ['a1']], 'a card selected: not laid out, and the object is told');
+  s.host.selectedIds = ['b', 'nowhere'];
+  s.render.draw(true);
+  assert.equal(panels, 2, 'a Node neither laid out nor drawn inside: laid out');
+  busy = true;
+  s.host.selectedIds = ['b'];
+  s.render.draw(true);
+  assert.equal(panels, 3, 'something going on in an object: laid out');
+  busy = false;
+  // The objects asked for what they lay out outside a draw (Fold to level reads which Nodes are boards, and may change
+  // nothing): they were told about another layout, so the next click lays out (code review of I4).
+  s.surface.objects.panels();
+  s.host.selectedIds = ['a1'];
+  s.render.draw(true);
+  assert.equal(panels, 5, 'the objects were asked outside a draw: the next click lays out');
+}
+
+// Tests check a draw that used the last layout against a layout made now (I4): a missed change is told.
+{
+  const s = stand();
+  const problems: string[] = [];
+  s.render.check = (p) => { problems.push(p); };
+  s.render.draw();
+  s.render.draw(true);
+  assert.deepEqual(problems, [], 'nothing changed: nothing told');
+  // A title changed without the file's version moving (as a change that skipped the undo step would).
+  s.doc.sheets[0].rootTopic.children!.attached![1].title = 'B, renamed where the drawing was not told, with many more words';
+  s.render.draw(true);
+  assert.ok(problems.join('\n').includes('the last layout was used again'), `the stale layout is found (${problems.join('; ')})`);
+  assert.equal(s.render.layouts, 1, 'the check does not count as a layout');
 }
 
 // ---------------------------------------------------------------- the rules of the module

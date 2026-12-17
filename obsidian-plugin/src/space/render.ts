@@ -31,7 +31,7 @@ import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
 import { detached, layoutTree, customWidthOf, type Box, type MeasureNote } from '../layout';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
-import { badgeMap } from '../board/model';
+import { badgeMap, today } from '../board/model';
 import { priorityMap, type Priority } from '../board/priority';
 import { setTags } from '../tags';
 import { pinMap, sprintOf } from '../sprint/model';
@@ -128,8 +128,8 @@ export interface RenderSurface {
   objects: SpaceObjects;
   /** A note being typed in, or a Node's width being dragged, keeps its top-left corner: where. */
   pinned: () => { id: string; x: number; y: number } | null;
-  /** Pictures that were missing are looked up again by this draw. */
-  lookAgain: () => void;
+  /** Pictures that were missing are looked up again by this draw: true when any was missing (a layout may find it now). */
+  lookAgain: () => boolean;
   /** The vault's pictures, for the ones written among the words of a title. */
   pictures: Pictures;
   /** The pictures of a title can be picked and resized (space/titlepictures.ts); absent where nothing can. */
@@ -195,6 +195,14 @@ interface Kept {
 /** The Node typed in while the map is laid out, and its words as saved (absent: undefined); see MapRender.typing. */
 export interface Typing { id: string; saved: Readonly<Record<string, unknown>> }
 
+/**
+ * The last layout, kept for a draw where only the selection or what the mouse is over changed (I4): what it was made
+ * from (the file as it was, by its object and its version; the day, which a Sprint box reads) and the boxes. Kept only
+ * for a layout that nothing moved after it (no text typed in, no box pinned to a corner or a place), so the boxes are
+ * what the layout made and can be drawn again as they are.
+ */
+interface Laid { root: RawTopic; revision: number; day: string; boxes: Box[]; ids: Set<string> | null; asked: number }
+
 /** What the last layout measured for the note being typed in (MapRender.typedNote). */
 type TypedNote = { id: string; customWidth: number | undefined; picks: string; w: number; h: number };
 
@@ -228,6 +236,10 @@ export class MapRender {
   private held = new WeakMap<Element, [Element, ChildNode | null][]>();
   /** The group the last draw drew into: nothing is kept for another one. */
   private drawnIn: Element | null = null;
+  /** The last layout, to draw again when only the selection changed (I4); null: the next draw lays out. */
+  private laid: Laid | null = null;
+  /** How many times a draw laid the map out (tests, smoke): a draw for a click does not. */
+  layouts = 0;
 
   constructor(private readonly s: RenderSurface) {}
 
@@ -240,6 +252,7 @@ export class MapRender {
    */
   forget(): void {
     this.keys = new WeakMap();
+    this.laid = null;
   }
 
   /** The colour box [b] is drawn in (its branch's); null before the first draw. */
@@ -247,7 +260,7 @@ export class MapRender {
     return this.kept ? this.kept.ctx.colourOf(b) : null;
   }
 
-  /** The tree laid out for the map, with the boards and Sprint boxes in it. */
+  /** The tree laid out for the map, with the boards and Sprint boxes in it (a layout for a draw, or asked by an edit). */
   layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note): Box[] {
     return layoutTree(this.s.shown?.(root) ?? root, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
   }
@@ -263,16 +276,24 @@ export class MapRender {
     this.s.viewport.open({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, { w: r.width, h: r.height }, this.s.remembered());
   }
 
-  /** Lays the map out and draws it. The view calls this with a document open and the map (not a tab) on screen. */
-  draw(): void {
+  /**
+   * Lays the map out and draws it. The view calls this with a document open and the map (not a tab) on screen.
+   * [onlySelection]: the caller changed only what is selected or what the mouse is over (a click, a box selection, the
+   * arrow keys, a hover). The last layout is then drawn again, when nothing it was made from changed (reusable, I4).
+   */
+  draw(onlySelection = false): void {
     const s = this.s, host = s.host;
     if (!host.doc) return;
-    s.lookAgain(); // looking again below: only pictures still missing come back
+    const missing = s.lookAgain(); // looking again below: only pictures still missing come back
     // Xmind (phone): a second selected topic opens multi-select mode and its bar; only Done closes it.
     if (s.mobile() && entersMultiSelect(host.selectedIds.length, host.multiMode)) host.multiMode = true;
     const root = host.doc.sheets[0].rootTopic;
     const ed = s.editing().preview;
-    this.layoutTyped(root, ed);
+    const again = onlySelection && !missing ? this.reusable(root, ed) : null;
+    if (again) {
+      this.boxes = again;
+      this.typedNote = null;
+    } else this.layoutTyped(root, ed);
     // A note (or a floating Node's title) being typed in grows right and down from its top-left corner, so the text does not drift.
     // The same while its width is dragged (right edge only).
     const pinned = ed?.anchor ? { id: ed.id, ...ed.anchor } : s.pinned();
@@ -287,6 +308,8 @@ export class MapRender {
     }
     const byId = new Map(this.boxes.map((b) => [b.id, b]));
     host.selectedIds = s.objects.visibleSelection(root, host.selectedIds, byId);
+    // What the objects show of the selection is set by the draw, laid out or not (I4).
+    s.objects.drawing(host.selectedIds);
     const topics = new Map<string, RawTopic>();
     const collect = (t: RawTopic): void => { topics.set(t.id, t); for (const k of [...attached(t), ...detachedOf(t)]) collect(k); };
     collect(root);
@@ -341,7 +364,7 @@ export class MapRender {
     s.objects.willDraw(todo.boxes);
     s.showView();
     // An element on the page that would be drawn from the same things again is kept; the others are built (I2).
-    if (this.drawnIn !== world) this.forget();
+    if (this.drawnIn !== world) this.keys = new WeakMap();
     this.drawnIn = world;
     const had = this.kept;
     const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
@@ -377,6 +400,48 @@ export class MapRender {
     this.paintFar();
     s.drawn();
     this.report('draw');
+    if (again && this.check) this.checkLayout(root);
+  }
+
+  /**
+   * The boxes of the last layout, for a draw where only the selection changed (I4), or null: lay out. Used when the file
+   * is the same object at the same version on the same day, the objects were asked about no other layout since, nothing is
+   * typed in, pinned to a place or dragged, no object has something going on that rebuilds it, and every selected Node is
+   * a box of that layout or drawn inside an object
+   * (a card of a board built for it: a selected card of a board not built yet needs the layout to build it).
+   */
+  private reusable(root: RawTopic, ed: Editing['preview']): Box[] | null {
+    const l = this.laid, s = this.s;
+    if (!l || ed || l.root !== root || l.revision !== s.host.revision || l.day !== today()) return null;
+    // The objects were asked about another layout since (an edit that measured, Fold to level): they hold what that one built.
+    if (l.asked !== s.objects.asked) return null;
+    if (s.pinned() || s.dragged().length > 0 || !s.pins.empty || s.objects.busy()) return null;
+    const ids = s.host.selectedIds;
+    if (ids.length > 0) {
+      const has = l.ids ??= new Set(l.boxes.map((b) => b.id));
+      if (!ids.every((id) => has.has(id) || s.objects.drawsInside(id))) return null;
+    }
+    return l.boxes;
+  }
+
+  /**
+   * Tests only (I4): a draw that used the last layout again is checked against a layout made now, and each box that differs
+   * is told to [check]. (After the draw: the layout tells the objects what it laid out, as every layout does.)
+   */
+  private checkLayout(root: RawTopic): void {
+    const was = this.boxes, layouts = this.layouts;
+    this.layoutTyped(root, this.s.editing().preview);
+    this.layouts = layouts;
+    const now = new Map(this.boxes.map((b) => [b.id, JSON.stringify(b)]));
+    const out: string[] = [];
+    if (was.length !== this.boxes.length) out.push(`${was.length} boxes, a layout made now has ${this.boxes.length}`);
+    for (const b of was) {
+      const fresh = now.get(b.id);
+      if (fresh !== JSON.stringify(b)) out.push(fresh === undefined ? `${b.id} is not in a layout made now` : `${b.id} is ${JSON.stringify(b)}, a layout made now gives ${fresh}`);
+    }
+    for (const p of out.slice(0, 5)) this.check!(`draw: the last layout was used again, but ${p}`);
+    // The boxes drawn stay the ones used (the page was drawn from them); the layout kept is the one made now.
+    this.boxes = was;
   }
 
   /**
@@ -586,7 +651,10 @@ export class MapRender {
       // Notes not measured yet are measured together, in one layout of the page.
       s.notes.prewarm(detached(root).filter((t) => isNoteBox(t, true)).map((t) => ({ text: noteText(t), customWidth: customWidthOf(t) })));
       this.boxes = this.layout(root, measureNote);
+      this.layouts++;
       s.pins.apply(this.boxes, s.host.doc?.sheets);
+      // Kept for a click (I4) when nothing moves the boxes after the layout: they are drawn again as the layout made them.
+      this.laid = !ed && s.pins.empty && !s.pinned() ? { root, revision: s.host.revision, day: today(), boxes: this.boxes, ids: null, asked: s.objects.asked } : null;
     });
   }
 

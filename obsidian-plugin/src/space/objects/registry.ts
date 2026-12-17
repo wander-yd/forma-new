@@ -29,8 +29,16 @@ export class SpaceObjects {
     this.kinds = [...kinds];
   }
 
+  /**
+   * How many times the kinds were asked what to lay out ([panels]): each time they forget what they built and measured for
+   * the layout before, so a layout kept by the drawing (I4) is only drawn again while this has not moved.
+   */
+  get asked(): number { return this.panelsAsked; }
+  private panelsAsked = 0;
+
   /** What the layout leaves room for: every kind's panels, the first kind that measures a Node wins. */
   panels(): BranchPanels | undefined {
+    this.panelsAsked++;
     const all = this.kinds.map((k) => k.panels?.()).filter((p): p is BranchPanels => p !== undefined);
     if (all.length === 0) return undefined;
     if (all.length === 1) return all[0];
@@ -45,6 +53,21 @@ export class SpaceObjects {
         return undefined;
       },
     };
+  }
+
+  /** A draw begins (laid out or not, I4): every kind shows the selection [selected] again. */
+  drawing(selected: readonly string[]): void {
+    for (const k of this.kinds) k.drawing?.(selected);
+  }
+
+  /** Is something going on in any kind that its layout must see? */
+  busy(): boolean {
+    return this.kinds.some((k) => k.busy?.() ?? false);
+  }
+
+  /** Is Node [id] drawn inside a kind (a card of a board) as the last layout laid it out? */
+  drawsInside(id: string): boolean {
+    return this.kinds.some((k) => k.drawsInside?.(id) ?? false);
   }
 
   /** Does a kind draw box [b] (a note box, a picture...)? */

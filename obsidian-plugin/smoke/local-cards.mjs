@@ -91,6 +91,12 @@ export async function localCardChecks({ part, open, same, ok }) {
     await card('read').click();
     same(await m(() => map.selected()), ['Read papers'], 'a click selects the card');
     same(await card('read').getAttribute('data-selected'), 'true', 'the selected card is marked');
+    // Selected elsewhere on the map (as a click on a Node does): the card loses its mark, though the map is not laid out again (I4).
+    const laidOut = await m(() => map.layouts());
+    await m(() => map.selectIds([map.rootId()]));
+    same([await card('read').getAttribute('data-selected'), await m(() => map.layouts()) - laidOut], ['false', 0], 'a click elsewhere unmarks the card without a layout');
+    await m(() => map.selectIds(['read']));
+    same(await card('read').getAttribute('data-selected'), 'true', 'and a click on the card (as the map selects it) marks it again');
     same(await board('project').count(), 1, 'the board stays open');
     await card('contact').click({ modifiers: ['Shift'] });
     same(await m(() => map.selected()), ['Read papers', 'Contact Dr J'], 'Shift adds a card');

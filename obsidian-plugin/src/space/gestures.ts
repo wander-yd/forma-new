@@ -77,8 +77,8 @@ export interface GesturesSurface {
   capture(pointerId: number): void;
   /** The mouse cursor over the map ('' for the usual one). */
   cursor(css: string): void;
-  /** Draws the map and its chrome again. */
-  render(): void;
+  /** Draws the map and its chrome again. [onlySelection]: only what is selected or hovered changed (I4). */
+  render(onlySelection?: boolean): void;
   updateChrome(): void;
   /** Asks the viewport to show the selected note in a moment (reason 'navigate'). */
   revealSoon(): void;
@@ -214,7 +214,7 @@ export class Gestures {
       const original = this.boxSel.original;
       this.endBox();
       v.host.selectedIds = original;
-      v.render();
+      v.render(true);
     }
     return true;
   }
@@ -223,7 +223,7 @@ export class Gestures {
   pointerLeave(pressed: boolean): void {
     if (pressed || this.pointers.size > 0 || this.hover === null) return;
     this.hover = null;
-    this.view.render();
+    this.view.render(true);
   }
 
   /** The point of [e] in view pixels. */
@@ -492,7 +492,7 @@ export class Gestures {
         : toggle(host.selectedIds, box.id, host.multiMode);
       this.lastTap = null;
       this.blankTapAt = null;
-      v.render();
+      v.render(true);
       return;
     }
     const link = this.downLink;
@@ -532,7 +532,7 @@ export class Gestures {
       this.blankTapAt = null;
       if (box.id !== v.notePage.id) {
         host.selected = box.id;
-        v.render();
+        v.render(true);
         v.revealSoon();
       }
       return;
@@ -552,7 +552,7 @@ export class Gestures {
       this.lastTap = null;
       this.blankTapAt = null;
       host.selected = box.id;
-      v.render();
+      v.render(true);
       v.editNodeNote(box.id);
       return;
     }
@@ -564,7 +564,7 @@ export class Gestures {
       this.lastTap = null;
       this.blankTapAt = null;
       host.selected = box.id;
-      v.render();
+      v.render(true);
       const fresh = v.boxes().find((b) => b.id === box.id);
       const edit = v.mobile() ? wasOnly : !this.onGrip(box, at);
       if (fresh && edit) {
@@ -583,7 +583,7 @@ export class Gestures {
       this.blankTapAt = null;
       this.lastBlankTap = null;
       host.selected = box.id;
-      v.render();
+      v.render(true);
       if (v.mobile() ? wasOnly : again) {
         this.lastTap = null;
         v.picture.open(box.id);
@@ -616,7 +616,7 @@ export class Gestures {
       this.blankTapAt = null;
     }
     host.selected = box?.id ?? null;
-    v.render();
+    v.render(true);
   }
 
   /** Xmind: two-finger trackpad / wheel pans; Ctrl or Cmd (and a trackpad pinch) zooms at the pointer. */
@@ -774,7 +774,7 @@ export class Gestures {
     v.selectBox()?.show({ x: b.start.x * scale + tx, y: b.start.y * scale + ty }, p);
     if (next.length === host.selectedIds.length && next.every((id, i) => id === host.selectedIds[i])) return;
     host.selectedIds = next;
-    v.render();
+    v.render(true);
   }
 
   /** The finger or button is up: the box goes, the selection stays. */
@@ -799,7 +799,7 @@ export class Gestures {
     if (hover !== this.hover) {
       const was = this.hover;
       this.hover = hover;
-      if (was !== null || hover !== null) v.render();
+      if (was !== null || hover !== null) v.render(true);
     }
     v.cursor(edge ? 'ew-resize'
       : over?.noteLines ? (this.onGrip(over, p) ? 'grab' : 'text') : '');

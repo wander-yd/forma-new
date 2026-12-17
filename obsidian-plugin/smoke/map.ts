@@ -753,9 +753,12 @@ const map = {
     return [...e.querySelectorAll('button')].filter((b) => b.style.display !== 'none').map((b) => b.textContent ?? '');
   },
   /** Selects topics by title, as a menu's Select does. */
-  select(titles: string[]): void { host.selectedIds = titles.map(idOf); (sc.render as () => void)(); },
+  /** Selects these Nodes as a click does: only the selection changed, so the last layout may be drawn again (I4). */
+  select(titles: string[]): void { host.selectedIds = titles.map(idOf); (sc.render as (onlySelection: boolean) => void)(true); },
   /** Selects Nodes by id (a free picture has no title to find it by). */
-  selectIds(ids: string[]): void { host.selectedIds = ids; (sc.render as () => void)(); },
+  selectIds(ids: string[]): void { host.selectedIds = ids; (sc.render as (onlySelection: boolean) => void)(true); },
+  /** How many times the map was laid out since it opened (a click lays nothing out, I4). */
+  layouts: (): number => (sc.drawing as { layouts: number }).layouts,
   /** What the draw check found since the last call (and forgets it), see drawProblems above. */
   drawProblems: (): string[] => drawProblems.splice(0),
   /**
