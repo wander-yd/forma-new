@@ -178,4 +178,21 @@ export async function drawVisibleChecks({ part, open, ok, same }) {
     console.log(`  ${who}: 12 wheel steps in from 40 %: median ${t.median.toFixed(1)} ms, worst ${t.worst.toFixed(1)} ms; ${(await m(() => map.drawnCount())).drawn} elements after`);
     await page.close();
   });
+  // How many elements one change makes (docs/design/incremental-redraw.md, I1). Today every redraw builds again every element near the
+  // screen; the incremental redraw (I2, I3) makes only those that changed, and these limits come down with it. Printed for the record.
+  await part('big map: elements made by a click and a new Node (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => map.seedMixed());
+    const made = async (what, f, arg) => { await m(() => map.countElements()); await m(f, arg); const n = await m(() => map.elementsCounted()); console.log(`  ${what}: ${n} elements`); return n; };
+    await m(() => map.centreOn('b0s0', 1)); await settle(page);
+    await m(() => map.selectIds(['b0s1'])); await settle(page);
+    const click = await made('select a Node at 100 %', () => map.selectIds(['b0s0']));
+    const add = await made('add a Node at 100 %', () => map.addLeaf('b0s0', 'new one'));
+    await m(() => map.centreAt(6800, -200, 0.5)); await settle(page);
+    const notes = await made('select a Node among note boxes at 50 %', () => map.selectIds(['b0']));
+    ok(click > 0 && click <= 450, `select at 100 %: ${click} elements (at most 450)`);
+    ok(add > 0 && add <= 450, `add a Node at 100 %: ${add} elements (at most 450)`);
+    ok(notes > 0 && notes <= 150, `select among note boxes: ${notes} elements (at most 150)`);
+    await page.close();
+  });
 }

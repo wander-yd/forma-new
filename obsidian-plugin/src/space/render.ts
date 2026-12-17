@@ -41,7 +41,7 @@ import type { Pan, Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
 import { hlFill } from '../note/syntax/highlight';
 import { lineStatuses } from '../note/linemarks';
-import { additions, drawRange, needsRefill, needsTrim, plan, stale, type CullPlan, type CullRect } from './cull';
+import { REFILL_MARGIN, additions, drawRange, needsRefill, needsTrim, plan, stale, type CullPlan, type CullRect } from './cull';
 import { anyBars, curveOf, lookFor, onCanvas, sameLook, type FarLook } from './far';
 import type { Ghost } from './ghost';
 import { safeHref, type Pictures } from '../note/html';
@@ -49,6 +49,7 @@ import { baseName } from '../attach/embed';
 import { tagTint } from '../tags';
 import { TAG } from '../tagrow';
 import { minOf, maxOf } from '../core/extent';
+import { canon, firstDifference } from './drawcheck';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export { BRANCH_COLOURS };
@@ -198,6 +199,11 @@ export class MapRender {
    * keys itself on the file (a Sprint box that does not show that Node is drawn from the file as saved). Null otherwise.
    */
   typing: Typing | null = null;
+  /**
+   * Tests only (I1, docs/design/incremental-redraw.md section 8): after every draw and every fill-in of a moved view, each
+   * way the page differs from what a full draw would make there is told here. Null (always, outside tests): not checked.
+   */
+  check: ((problem: string) => void) | null = null;
 
   constructor(private readonly s: RenderSurface) {}
 
@@ -332,6 +338,7 @@ export class MapRender {
     this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc: this.farSource(canvas, ctx) };
     this.paintFar();
     s.drawn();
+    this.report('draw');
   }
 
   /**
@@ -377,6 +384,70 @@ export class MapRender {
     if (add.boxes.length || add.lines.length) this.insert(add, k);
     k.range = range;
     this.paintFar();
+    this.report('refill');
+  }
+
+  /** Tells [check] what checkPage finds (nothing when no test asks). */
+  private report(when: 'draw' | 'refill'): void {
+    if (this.check) for (const p of this.checkPage(when)) this.check(p);
+  }
+
+  /**
+   * How the page differs from what a full draw would make at this view (I1): the elements in the order a full draw puts
+   * them (lines first, then groups, both in the order of the boxes), every box and line the plan wants there (after a
+   * draw: nothing more either; after a fill-in more may stay, until a screen away), and each line and plain Node looking
+   * as one built fresh from the last layout looks. What a space object or a note draws inside its group is its own
+   * (with its own cache and tests): only its place is checked. Nothing is checked inside while a finger or button is down
+   * (a drag changes elements as it goes). Empty: the page is what a full draw makes.
+   */
+  checkPage(when: 'draw' | 'refill' = 'draw'): string[] {
+    const k = this.kept, s = this.s;
+    if (!k) return [];
+    const out: string[] = [];
+    const index = new Map(this.boxes.map((b, i) => [b.id, i]));
+    const ours = Array.from(s.world().children).filter((c) => {
+      const id = (c as SVGElement).dataset?.id;
+      return !!id && (k.groups.get(id) === c || k.lines.get(id) === c);
+    });
+    const sorted = (m: Map<string, Element>): Element[] => [...m.keys()].filter((id) => index.has(id)).sort((a, b) => index.get(a)! - index.get(b)!).map((id) => m.get(id)!);
+    const want = [...sorted(k.lines), ...sorted(k.groups)];
+    const name = (e: Element): string => `${e.tagName.toLowerCase?.() ?? e.tagName} ${(e as SVGElement).dataset?.id}`;
+    if (ours.length !== want.length || ours.some((e, i) => e !== want[i])) {
+      out.push(`${when}: the page holds [${ours.map(name).join(', ')}], a full draw puts [${want.map(name).join(', ')}]`);
+    }
+    for (const id of [...k.groups.keys(), ...k.lines.keys()]) if (!index.has(id)) out.push(`${when}: ${id} is on the page but not in the layout`);
+    // After a fill-in, what meets the screen and a quarter screen around it is on the page (cull.ts needsRefill): more may be.
+    const size = s.viewSize();
+    const near = size ? drawRange(s.viewport.visible(size), REFILL_MARGIN) : null;
+    const focused = s.focused();
+    const always = focused ? new Set([...k.always, focused]) : k.always;
+    const planned = without(plan(this.boxes, when === 'draw' ? k.range : near, always, FOLD_DISTANCE), k.canvas);
+    const missing = [...planned.boxes.filter((id) => !k.groups.has(id)).map((id) => `box ${id}`), ...planned.lines.filter((id) => !k.lines.has(id)).map((id) => `line ${id}`)];
+    if (missing.length) out.push(`${when}: a full draw would also draw ${missing.join(', ')}`);
+    if (when === 'draw') {
+      const boxes = new Set(planned.boxes), lines = new Set(planned.lines);
+      const extra = [...[...k.groups.keys()].filter((id) => !boxes.has(id)).map((id) => `box ${id}`), ...[...k.lines.keys()].filter((id) => !lines.has(id)).map((id) => `line ${id}`)];
+      if (extra.length) out.push(`${when}: a full draw would not draw ${extra.join(', ')}`);
+    }
+    if (s.held()) return out;
+    const byId = k.ctx.byId;
+    for (const [id, el] of k.lines) {
+      const b = byId.get(id), p = b?.parentId ? byId.get(b.parentId) : undefined;
+      if (!b || !p) continue;
+      const fresh = this.line(b, p, k.ctx.colourOf(b));
+      if (k.faded.has(id)) fade(fresh, id);
+      const a = canon(el), f = canon(fresh);
+      if (a !== f) out.push(`${when}: the line to ${id} differs from a fresh one: ${firstDifference(a, f)}`);
+    }
+    for (const [id, el] of k.groups) {
+      const b = byId.get(id);
+      if (!b || b.panel || b.tableTitle || s.objects.draws(b)) continue;
+      const fresh = this.box(b, k.ctx);
+      if (k.faded.has(id)) fade(fresh, id);
+      const a = canon(el), f = canon(fresh);
+      if (a !== f) out.push(`${when}: Node ${id} differs from a fresh one: ${firstDifference(a, f)}`);
+    }
+    return out;
   }
 
   /**
