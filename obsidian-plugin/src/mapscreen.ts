@@ -1825,10 +1825,11 @@ export class MapScreen {
     dragged: () => this.nodeDrag.fading,
     held: () => this.down.size > 0,
     focused: () => this.focusedNode(),
-    added: (g) => this.links.mark(g),
+    added: (g) => { this.links.mark(g); if (g.dataset.id) this.sprintBoxes.restoreScroll(g.dataset.id); },
     far: { show: (src) => this.farCanvas?.show(src) },
     drawn: () => {
       this.links.redrawn(this.world);
+      this.sprintBoxes.restoreScroll();
       this.minimap?.redrawn(); // the layout changed: its picture is made again
       this.applyTransform();
       this.syncNotePage();

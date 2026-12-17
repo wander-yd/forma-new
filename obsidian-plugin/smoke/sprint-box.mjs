@@ -246,6 +246,30 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     still(spot0, await spots(page, m), '1.5×: a card added');
   });
 
+  // Review of I2, finding 2: the Add cards list keeps where it was scrolled when the box is built again (here: selected),
+  // not only when its group is kept.
+  await scenario('Add cards: the list keeps its scroll when the box is built again', async ({ page, m, box }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await m(() => {
+      const b = map.idOf('B');
+      for (let i = 0; i < 40; i++) map.graft(b, { id: `many${i}`, title: `Many ${i}` });
+      map.makeSprint([]); map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]);
+    });
+    await settle(page);
+    await bring(page, m, box(), { x: 700, y: 60 });
+    await box().locator('.fsb-add').click();
+    await settle(page);
+    const list = box().locator('.fsb-list');
+    await list.evaluate((el) => { el.scrollTop = 200; });
+    await settle(page);
+    const before = await list.evaluate((el) => el.scrollTop);
+    ok(before > 100, `the list scrolls (${before} px)`);
+    // Selecting the box draws it again in a new group: the same list is moved into it.
+    await m(() => { map.selectIds([document.querySelector('.fsb').closest('g[data-id]').dataset.id]); });
+    await settle(page);
+    same(await box().locator('.fsb-list').evaluate((el) => el.scrollTop), before, 'the list is where it was scrolled after the box is built again');
+  });
+
   for (const zoom of [1, 1.5]) await scenario(`Add cards in the box at ${zoom}x`, async ({ page, m, box, card, col }) => {
     const side = () => box().locator('.fsb-side');
     const count = () => side().locator('.fs-count').getAttribute('data-count');
