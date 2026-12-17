@@ -60,11 +60,11 @@ const until = async (page, f, arg, what, ms = 8000) => {
 // as it did (rarely) on a slow CI machine. Unset: writes are as fast as the browser makes them.
 const slowWrite = Number(process.env.SMOKE_SLOW_WRITE) || 0;
 
-async function open(mobile) {
+async function open(mobile, slow = slowWrite) {
   const page = await browser.newPage(mobile ? phoneOptions() : { viewport: { width: 1200, height: 800 } });
   page.on('pageerror', (e) => fails.push(`${mobile ? 'phone' : 'desktop'} page error: ${e}`));
   page.on('crash', () => fails.push(`${mobile ? 'phone' : 'desktop'} page crashed`));
-  if (slowWrite) await page.addInitScript((ms) => { if (typeof FileSystemWritableFileStream === 'undefined') return; const close = FileSystemWritableFileStream.prototype.close; FileSystemWritableFileStream.prototype.close = async function (...a) { await new Promise((r) => setTimeout(r, ms)); return close.apply(this, a); }; }, slowWrite);
+  if (slow) await page.addInitScript((ms) => { if (typeof FileSystemWritableFileStream === 'undefined') return; const close = FileSystemWritableFileStream.prototype.close; FileSystemWritableFileStream.prototype.close = async function (...a) { await new Promise((r) => setTimeout(r, ms)); return close.apply(this, a); }; }, slow);
   await page.goto(url);
   await page.waitForFunction(() => 'web' in window);
   await page.evaluate(() => web.clear());
@@ -220,6 +220,33 @@ await part('web desktop', async () => {
   ok(/open: none yet/.test(await page.locator('.fw-timing pre').textContent()), 'desktop: Clear empties the numbers');
   await page.click('.fw-timing .fw-btn:has-text("Close")');
   ok(await page.locator('.fw-timing').count() === 0, 'desktop: Close closes the panel');
+  await page.close();
+});
+
+// ================================================================ the page goes while a file write is running
+await part('web reload during a write', async () => {
+  // Every write takes 400 ms to finish here; the page is reloaded right after the edit, so the write is still running when it goes.
+  // The edit must not be lost: it is kept on the device and is in the space (and the file) when the page is back.
+  const page = await open(false, 400);
+  await page.evaluate(() => web.put('Home.forma', web.sample(['A', 'B'])));
+  await page.evaluate((s) => web.start(false, s), standIn);
+  await page.click('.fw-open-btn');
+  await until(page, () => document.querySelectorAll('.fw-row').length >= 1, null, 'reload during a write: the list shows the folder');
+  await page.click('.fw-row.fw-file');
+  await until(page, () => web.drawn().includes('A') && web.drawn().includes('B'), null, 'reload during a write: the space is drawn');
+  const p = await page.evaluate(() => web.point('A'));
+  await page.mouse.click(p.x, p.y);
+  await wait(450);
+  await page.keyboard.press('Tab');
+  await editorOpen(page);
+  await page.keyboard.type('Child');
+  await page.keyboard.press('Enter');
+  await page.reload(); // at once: the write of this edit is still running
+  await page.waitForFunction(() => 'web' in window);
+  ok(!(await page.evaluate(async () => { const b = await web.get('Home.forma'); return !!b && web.tree(b).includes('(Child)'); })), 'reload during a write: the file did not get the edit before the reload (so this test means something)');
+  await page.evaluate((s) => web.start(false, s), standIn);
+  await until(page, () => web.drawn().includes('Child'), null, 'reload during a write: the last edit is in the space after the reload', 15000);
+  await until(page, async () => { const b = await web.get('Home.forma'); return b && web.tree(b).includes('(Child)'); }, null, 'reload during a write: and in the file', 15000);
   await page.close();
 });
 
