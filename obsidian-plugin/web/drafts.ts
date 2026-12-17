@@ -72,7 +72,7 @@ export class DeviceDrafts implements Drafts {
     if (!this.storage) return;
     try {
       const b64 = toBase64(draft.bytes);
-      if (b64.length > LOCAL_LIMIT) { this.storage.removeItem(localKey(this.folder, path)); return; }
+      if (b64.length > LOCAL_LIMIT) return; // too big: IndexedDB only (an older, smaller one stays: get() takes the later)
       this.storage.setItem(localKey(this.folder, path), JSON.stringify({ at: draft.at, b64 }));
     } catch {
       // full, or not allowed: IndexedDB has it

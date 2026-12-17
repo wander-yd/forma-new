@@ -33,6 +33,9 @@ async function run(): Promise<void> {
   const big = new Uint8Array(Math.ceil(LOCAL_LIMIT / 4 * 3) + 10);
   a.put('Big.forma', { bytes: big, at: 1 });
   assert.equal(storage.items.size, 0, 'a draft over the limit stays out of localStorage');
+  a.put('Home.forma', { bytes, at: 1 });
+  a.put('Home.forma', { bytes: big, at: 2 });
+  assert.equal(storage.items.size, 1, 'an older small draft is not thrown away when a bigger one cannot be kept');
 
   // Full storage does not throw.
   const full = { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => {} };

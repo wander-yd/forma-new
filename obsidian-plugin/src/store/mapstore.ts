@@ -260,6 +260,8 @@ export class FileSaver implements Saver {
   private readonly moved?: (from: string, to: string) => void;
   private readonly frame: FrameGate;
   private readonly drafts?: Drafts;
+  /** How many times the map was kept for a page that may go (a draft is forgotten only if no newer one was kept). */
+  private stashes = 0;
   /** The central Node's words as last read, saved or merged here (null before the file is read). */
   private titleSeen: string | null = null;
   /** The words they were before the title changes made here that are not renamed for yet (null: none). */
@@ -539,8 +541,11 @@ export class FileSaver implements Saver {
     const drafts = this.drafts, store = this.store;
     if (!drafts || !store || this.closed || (this.count === 0 && !this.unsaved)) return;
     const path = this.path;
+    // The map's chain starts with the id of the last edit that asked for a save (stamped then), so the draft is known by it.
+    const mine = ++this.stashes;
     drafts.put(path, { bytes: packMap(snapshotMap(store.doc, extOf(path))), at: this.editedAt });
-    void this.queue.idle().then(() => { if (this.count === 0 && !this.unsaved && this.path === path) return drafts.clear(path); }).catch(() => {});
+    // Forgotten when the saves have finished (the page stayed), unless the map was kept again since.
+    void this.queue.idle().then(() => { if (this.count === 0 && !this.unsaved && this.path === path && this.stashes === mine) return drafts.clear(path); }).catch(() => {});
   }
 
   /** The map was opened: a draft left by a page that went with a save not finished is merged in (never over a newer file). */
@@ -579,8 +584,11 @@ export class FileSaver implements Saver {
     }
     const id = savesOf(other)[0];
     if (id && savesOf(store.doc).includes(id)) return true; // the write did finish (or a later one): the file has it
-    const mainAt = Math.max((await this.files.modified?.(this.path)) ?? 0, this.editedAt);
-    const later = draft.at >= mainAt ? 'theirs' : 'mine';
+    // The file is this device's own earlier write (its newest save is in the draft's chain): the draft is the later side. A file
+    // that came from elsewhere is later only when it was changed after the draft's last edit.
+    const own = savesOf(store.doc)[0];
+    const fromHere = !own || savesOf(other).includes(own);
+    const later = fromHere || draft.at >= ((await this.files.modified?.(this.path)) ?? 0) ? 'theirs' : 'mine';
     const base = await this.baseOf(other, store.doc, null);
     const mine = copyDoc(store.doc);
     const r = mergeMaps(base, mine, other, later);
@@ -592,8 +600,8 @@ export class FileSaver implements Saver {
       store.reload(r.doc);
       this.sawTitle(r.doc);
       await this.putNow(store.doc);
-    }
-    this.tell(this.path, `${name}: your last edit was not saved when the page closed. It is back now.${clashNote(r.clashes, lost, later)}`);
+      this.tell(this.path, `${name}: your last edit was not saved when the page closed. It is back now.${clashNote(r.clashes, lost, later)}`);
+    } // else the file has everything the draft had (the write ended, under another save id)
     return true;
   }
 

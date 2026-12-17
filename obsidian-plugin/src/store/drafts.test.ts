@@ -126,7 +126,31 @@ async function run(): Promise<void> {
     assert.equal(drafts.kept.size, 0);
   }
 
-  // A draft the file already has (the write ended just as the page went) changes nothing.
+  // The write of edit 1 finished; edit 2 waits and its write is cut off by the page going: edit 2 comes back (the map's chain
+  // starts with the id of the write that did finish, which must not make the draft look saved).
+  {
+    const files = new MemFiles();
+    files.data.set('Life.forma', mapBytes());
+    const drafts = new MemoryDrafts();
+    const versions = new MemoryVersions();
+    const first = await page(files, drafts, versions);
+    first.v.setTitle('a', 'one');
+    await first.store.idle();
+    assert.equal(fileTitle(files, 'a'), 'one');
+    files.stuck = true;
+    first.v.setTitle('a', 'two');
+    first.stores.flush();
+    await tick();
+    assert.equal(fileTitle(files, 'a'), 'one', 'the file has edit 1 only');
+    files.stuck = false;
+    const second = await page(files, drafts, versions);
+    await second.store.idle();
+    assert.equal(titleOf(second.store.doc, 'a'), 'two', 'edit 2 is back');
+    assert.equal(fileTitle(files, 'a'), 'two');
+    assert.equal(drafts.kept.size, 0);
+  }
+
+  // The write ended after all (just as the page went): nothing is changed and nobody is told.
   {
     const files = new MemFiles();
     files.data.set('Life.forma', mapBytes());
@@ -134,9 +158,12 @@ async function run(): Promise<void> {
     const versions = new MemoryVersions();
     const first = await page(files, drafts, versions);
     first.v.setTitle('a', 'done');
-    first.stores.flush(); // kept while the write is still waiting for the frame...
-    await first.store.idle(); // ...and it finishes (the draft stays: the page was "gone")
-    drafts.kept.set('Life.forma', drafts.kept.get('Life.forma') ?? { bytes: files.data.get('Life.forma')!, at: 0 });
+    first.stores.flush(); // kept while the write waits for the frame...
+    const kept = drafts.kept.get('Life.forma');
+    assert.ok(kept, 'the map was kept');
+    await first.store.idle(); // ...and the write ends
+    await tick();
+    drafts.kept.set('Life.forma', kept!); // as if the page had gone before the saves ended
     const second = await page(files, drafts, versions);
     await second.store.idle();
     assert.equal(titleOf(second.store.doc, 'a'), 'done');
