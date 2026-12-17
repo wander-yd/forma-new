@@ -173,6 +173,9 @@ interface Kept {
   farSrc: FarSource | null;
 }
 
+/** The Node typed in while the map is laid out, and its words as saved (absent: undefined); see MapRender.typing. */
+export interface Typing { id: string; saved: Readonly<Record<string, unknown>> }
+
 /** What the last layout measured for the note being typed in (MapRender.typedNote). */
 type TypedNote = { id: string; customWidth: number | undefined; picks: string; w: number; h: number };
 
@@ -190,6 +193,11 @@ export class MapRender {
    * and its size. Null when that layout measured no note being typed in.
    */
   private typedNote: TypedNote | null = null;
+  /**
+   * While the map is laid out with text being typed in (withTyped): the Node typed in and its words as saved, for what
+   * keys itself on the file (a Sprint box that does not show that Node is drawn from the file as saved). Null otherwise.
+   */
+  typing: Typing | null = null;
 
   constructor(private readonly s: RenderSurface) {}
 
@@ -480,9 +488,12 @@ export class MapRender {
       if (ed.note) setNoteText(edTopic, ed.text);
       else edTopic.title = ed.text;
     }
+    const outer = this.typing;
+    if (edTopic) this.typing = { id: edTopic.id, saved: { title: oldTitle, notes: oldNotes, [NOTE_FLAG]: oldFlag, labels: oldLabels } };
     try {
       return f(edTopic);
     } finally {
+      this.typing = outer;
       if (edTopic) {
         if (oldLabels === undefined) delete edTopic['labels'];
         else edTopic['labels'] = oldLabels;

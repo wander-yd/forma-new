@@ -47,3 +47,9 @@ export function panelsToMeasure(root: RawTopic, isPanel: (t: RawTopic) => boolea
   for (const f of detachedOf(root)) if (!isNoteBox(f, true)) walk(f);
   return out;
 }
+
+/** Is a Node under [t] (not [t] itself; floating ones too) a card of Sprint [sprint]? The card's path then shows [t]'s title. */
+export function sprintBelow(t: RawTopic, sprint: string): boolean {
+  const walk = (x: RawTopic): boolean => [...attached(x), ...detachedOf(x)].some((c) => sprintOf(c) === sprint || walk(c));
+  return walk(t);
+}

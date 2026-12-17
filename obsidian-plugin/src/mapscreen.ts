@@ -385,6 +385,7 @@ export class MapScreen {
     dialogs: () => this.dialogs,
     notice: message => { this.shell.platform.notice(message); },
     drawn: () => this.boxes,
+    typing: () => this.drawing.typing,
     here: () => this.gestures.floatingPoint,
     revealSoon: () => this.revealSoon('navigate'),
     leave: () => {
