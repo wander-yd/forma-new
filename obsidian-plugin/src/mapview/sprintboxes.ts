@@ -37,7 +37,8 @@ import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
 import { type Built, BuiltCache } from '../space/builtcache';
 import { type KeptLook, KeptPanels } from '../space/keptpanels';
-import { sprintMayShow } from '../space/panelfind';
+import { sprintBelow, sprintMayShow } from '../space/panelfind';
+import { NOTE_FLAG } from '../note/model';
 import { hashKey } from '../store/devicesizes';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
@@ -85,6 +86,11 @@ export interface SprintBoxEffects extends CardEditorEffects {
   copy(text: string): void;
   /** A phone tapped the text of card [id]: its note opens as a page, else the Node is selected. */
   openCard(id: string): void;
+  /**
+   * The Node or note box being typed in, if any. Its typed text is in the file only while the map is laid out (render.ts
+   * layoutTyped), and the file is not changed until the typing ends.
+   */
+  typing?(): string | null;
   /** The menu of Sprint box [b] itself (mapview/menus.ts topicMenu for a Sprint box: End Sprint…, Delete). */
   boxMenu(b: Box): MenuEntry[];
 }
@@ -944,12 +950,20 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     let json: string | null = null, hash: string | null = null;
     const all = (): string => (json ??= JSON.stringify(sheet));
     const selected = this.host.selectedIds;
-    // Found once, and only when something is selected: each Node by its id and where it hangs.
+    // Found once, and only when something is selected or typed in: each Node by its id and where it hangs.
     let index: TopicIndex | null = null;
+    // A Node or note box being typed in: its text in the file changes at every letter (for the layout only). A box that
+    // does not show it is drawn from the file without that Node's words (N2), so the letters do not build it again.
+    const typingId = this.fx.typing?.() ?? null;
+    const typed = typingId ? (index ??= indexTopics(sheet.rootTopic)).topics.get(typingId) ?? null : null;
+    let bareJson: string | null = null;
+    const bare = (): string => (bareJson ??= withoutWords(typed!, () => JSON.stringify(sheet)));
     const todo: { box: SprintBox; keys: string[]; drawn: Drawn; plain: boolean }[] = [];
     for (const box of this.boxes.values()) {
       const id = box.topic.id;
-      const keys = this.keysOf(box, open, all);
+      // The box shows the Node typed in: it is the box, a card or under one (a subtask), or the branch of a card (its row).
+      const shows = !!typed && (typed.id === id || sprintMayShow(index!, box.sprint.id, [typed.id]) || sprintBelow(typed, box.sprint.id));
+      const keys = this.keysOf(box, open, typed && !shows ? bare : all);
       keysOf.set(id, keys);
       // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
       if (this.built.holds(id, keys, (e) => e.sheet === sheet && e.topic === box.topic)) continue;
@@ -957,9 +971,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const holds = selected.length > 0 && (selected.includes(id) || sprintMayShow(index ??= indexTopics(sheet.rootTopic), box.sprint.id, selected));
       // Two boxes may be drawn from the same file and choices: the device keeps each by its own Node too.
       const key = (): string => `${id}|${hash ??= hashKey(all())}|${keys[1]}`;
-      const size = holds ? undefined : this.kept.size(id, keys, { sheet, box, open }, (was) => was.sheet === sheet && was.box.topic === box.topic, key);
+      // While a Node is typed in, the file is not as saved: no size kept on the device is looked up or kept.
+      const size = holds || typed ? undefined : this.kept.size(id, keys, { sheet, box, open }, (was) => was.sheet === sheet && was.box.topic === box.topic, key);
       if (size) kept.set(id, size);
-      else todo.push({ box, keys, drawn: traced(), plain: this.untouched(box) });
+      else todo.push({ box, keys, drawn: traced(), plain: !typed && this.untouched(box) });
     }
     for (const { item, el, size } of this.kept.measureAll(todo, (x) => this.buildTraced(sheet, x.box, open, x.drawn))) {
       const id = item.box.topic.id;
@@ -1433,5 +1448,21 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       },
       stopped: () => { this.stopResize = null; },
     });
+  }
+}
+
+/**
+ * Runs [f] with the words of [t] (title, note, tags) out of it, and puts them back where they were (the fields keep their
+ * place, so the file is written as before). JSON leaves out a field that is undefined.
+ */
+function withoutWords<T>(t: RawTopic, f: () => T): T {
+  const r = t as Record<string, unknown>;
+  const fields = ['title', 'notes', 'labels', NOTE_FLAG].filter((k) => k in r);
+  const was = fields.map((k) => r[k]);
+  for (const k of fields) r[k] = undefined;
+  try {
+    return f();
+  } finally {
+    fields.forEach((k, i) => { r[k] = was[i]; });
   }
 }

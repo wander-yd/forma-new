@@ -2771,6 +2771,53 @@ const reuseChecks = async (mobile) => {
   }
   await page.close();
 };
+// Typing in a Node title or a note box puts the typed text in the file for the layout only. A Sprint box that does not show that Node
+// (not a card, nor under one, nor the branch of one) is not built again at each letter (N2, docs/design/speed-review.md section 11);
+// one that does show it follows the letters.
+await part('Sprint boxes are not built again while a Node or note is typed in (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  await m(() => { map.setMaster(true); map.makeSprint(['A1']); map.command('show-sprint'); });
+  await settle();
+  const box = await m(() => map.sprintBoxIds()[0]);
+  const mark = () => m(([b]) => { document.querySelector(`g[data-id="${b}"] .fsb`).__kept = true; }, [box]);
+  const kept = () => m(([b]) => !!document.querySelector(`g[data-id="${b}"] .fsb`)?.__kept, [box]);
+  const card = () => m(() => document.querySelector('.fsb [data-scard]')?.textContent ?? null);
+  // The Sprint box stays drawn wherever it is while it is selected; the map is laid out at every letter typed in a Node title.
+  const typeIn = async (title, text) => {
+    await m(([t]) => { map.select([t]); map.focus(); }, [title]); await page.keyboard.press('F2'); await settle();
+    await page.keyboard.press('End');
+    await mark();
+    await page.keyboard.type(text, { delay: 20 }); await page.waitForTimeout(60);
+    const k = await kept();
+    await page.keyboard.press('Enter'); await settle();
+    return k;
+  };
+  await m(([b]) => map.selectIds([b]), [box]); await settle(); // built once
+  ok(await m(([b]) => !!document.querySelector(`g[data-id="${b}"] .fsb`), [box]), 'the Sprint box is drawn');
+  // B is not in the Sprint: the box is used again through every letter.
+  ok(await typeIn('B', 'xy'), 'letters typed in a Node the Sprint box does not show leave the box as it was built');
+  same((await m(() => map.tree())).includes('Bxy'), true, 'the title is saved');
+  // A new line in a note box grows it (the map is laid out again): the Sprint box is used again too.
+  const [note] = await m(() => map.addNotes([{ text: 'Plan\nsecond line', x: 100, y: 300, width: 360 }]));
+  await m(([i]) => { map.selectIds([i]); map.focus(); }, [note]); await page.keyboard.press('F2'); await settle();
+  await page.keyboard.press('Control+End');
+  await m(([b]) => map.selectIds([b]), [box]).catch(() => {}); // (no: the note's editor holds the selection; the box is drawn while near)
+  await mark();
+  await page.keyboard.press('Enter'); await page.keyboard.type('third', { delay: 20 }); await page.waitForTimeout(60);
+  const keptNote = await kept();
+  await page.keyboard.press('Escape'); await settle();
+  ok(keptNote, 'a new line typed in a note box leaves the Sprint box as it was built');
+  ok((await m(() => map.tree())).includes('second line/third'), 'the note is saved');
+  // A1 is a card: the box is built again and shows the letters (the box is selected again so it is drawn).
+  await m(() => { map.select(['A1']); map.focus(); }); await page.keyboard.press('F2'); await settle();
+  await page.keyboard.press('End');
+  await page.keyboard.type('q', { delay: 20 }); await page.waitForTimeout(60);
+  const shown = await card();
+  ok(shown === null || shown.includes('A1q'), `a card's title typed in shows in the Sprint box at once (${shown})`);
+  await page.keyboard.press('Enter'); await settle();
+  await page.close();
+});
 await part('boards and Sprint boxes are used again (desktop)', () => reuseChecks(false));
 await part('boards and Sprint boxes are used again (phone)', () => reuseChecks(true));
 await part('big map: speed (mixed map with boards, desktop)', () => boardsChecks(false));

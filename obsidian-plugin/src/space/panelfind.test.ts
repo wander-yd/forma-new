@@ -1,7 +1,7 @@
 // What boards and Sprint boxes know from the file before they are built (docs/design/grey-boards.md, G2).
 import assert from 'node:assert/strict';
 import { type RawTopic, indexTopics } from '../xmind';
-import { holdsAny, panelsToMeasure, sprintMayShow } from './panelfind';
+import { holdsAny, panelsToMeasure, sprintBelow, sprintMayShow } from './panelfind';
 
 const t = (id: string, kids: RawTopic[] = [], extra: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}), ...extra });
 const board = t('board', [t('lane', [t('card', [t('sub')])]), t('direct')]);
@@ -31,6 +31,11 @@ assert.ok(sprintMayShow(sup, 's1', ['p']), 'a pinned card');
 assert.ok(sprintMayShow(sup, 's1', ['p2']), 'a Node under a pinned card');
 assert.ok(!sprintMayShow(sup, 's1', ['o', 'free', 'r']), 'Nodes of another Sprint or of none');
 assert.ok(!sprintMayShow(sup, 's1', ['gone']), 'an id the file does not have');
+// A Node above a card is in that card's path (its title shows on the card); the card itself and Nodes beside it are not "below".
+assert.ok(sprintBelow(sroot, 's1') && sprintBelow(sroot, 's2'), 'the central Node is above every card');
+assert.ok(!sprintBelow(pinned, 's1'), 'a card is not below itself');
+assert.ok(!sprintBelow(t('free'), 's1') && !sprintBelow(pinned, 's2'), 'no card of that Sprint under it');
+assert.ok(sprintBelow(t('area', [t('mid', [t('c', [], { formaTask: { sprint: 's3' } })])]), 's3'), 'a card deep below');
 
 // The boards a layout asks a size of: not under a folded Node, not inside another board, floating ones too, no note box.
 const open = new Set(['board', 'hiddenBoard', 'innerBoard', 'fb', 'x', 'note']);
