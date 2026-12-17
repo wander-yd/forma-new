@@ -1254,18 +1254,26 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   s.render.draw();
   assert.equal(body.parent?.parent, group(), 'the body is in the board');
   // Selected: the group is built again, and that draw throws after moving the body.
-  fail = true;
-  s.host.selectedIds = ['a'];
-  assert.throws(() => s.render.draw(), /half way/);
+  const throwing = (): void => {
+    fail = true;
+    s.host.selectedIds = s.host.selectedIds.length ? [] : ['a'];
+    assert.throws(() => s.render.draw(), /half way/);
+    fail = false;
+  };
+  throwing();
   assert.ok(s.world.children.some((c) => c.tag === 'g' && c.dataset.id === 'root'), 'the page stays as it was');
-  const page = [...s.world.children];
-  s.render.refill(true);
-  assert.ok(sameElements(s.world.children, page), 'and a pan fills nothing in from a drawing that no longer matches the layout');
-  fail = false;
-  // Not selected any more: what the board is drawn from is what the old group was drawn from.
+  // Back as it was: what the board is drawn from is what the old group (on the page, empty) was drawn from.
   s.host.selectedIds = [];
   s.render.draw();
   assert.equal(body.parent?.parent, group(), 'after a draw that threw, the next one puts the body back in the board');
+  assert.deepEqual(s.render.checkPage(), []);
+  // A pan after a draw that threw draws it all (it throws again while the board still does).
+  throwing();
+  fail = true;
+  assert.throws(() => s.render.refill(true), /half way/);
+  fail = false;
+  s.render.refill(true);
+  assert.equal(body.parent?.parent, group(), 'a pan after a draw that threw draws it all again, the body back in the board');
   assert.deepEqual(s.render.checkPage(), []);
 }
 
