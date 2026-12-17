@@ -8,6 +8,8 @@ await esbuild.build(test
       bundle: true,
       platform: 'node',
       format: 'cjs',
+      // Strict like the plugin itself (main.js is): a write to a frozen object throws here too, as it would in Obsidian.
+      banner: { js: '"use strict";' },
       outfile: 'build/test.cjs',
     }
   : {
