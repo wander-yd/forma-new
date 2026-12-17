@@ -151,6 +151,24 @@ const sc = view.screen as unknown as Record<string, unknown>;
 const host = (sc as unknown as { host: ViewHost }).host;
 const v = view as unknown as Record<string, unknown> & FileView & { scope: Scope };
 
+/**
+ * The draw check (src/space/drawcheck.ts, docs/design/incremental-redraw.md I1): after each draw the map compares its page with
+ * what a full draw would show, and what it finds is kept here for the test to read (map.drawProblems). On in every part except the
+ * timed ones (the check costs time): smoke/map.mjs turns it off for those before the plugin starts.
+ */
+const drawProblems: string[] = [];
+const drawCheckOn = !(window as unknown as { formaNoDrawCheck?: boolean }).formaNoDrawCheck;
+type Checked = { check: ((problem: string) => void) | null };
+const checkInto = (tab: string) => (problem: string): void => { if (drawProblems.length < 20) drawProblems.push(`${tab}: ${problem}`); };
+if (drawCheckOn) (sc.drawing as Checked).check = checkInto('tab 1');
+/** How many elements the page made since map.countElements (null: not counting). */
+let elementsMade: number | null = null;
+const makeElement = document.createElementNS.bind(document);
+document.createElementNS = ((ns: string, name: string, options?: ElementCreationOptions) => {
+  if (elementsMade !== null) elementsMade++;
+  return makeElement(ns, name, options);
+}) as typeof document.createElementNS;
+
 /** The key event Obsidian's keymap hands a scope handler. */
 function scopeEvent(mods: string[], key: string): KeyboardEvent {
   const mod = mods.includes('Mod') || mods.includes('Ctrl');
@@ -736,6 +754,19 @@ const map = {
   select(titles: string[]): void { host.selectedIds = titles.map(idOf); (sc.render as () => void)(); },
   /** Selects Nodes by id (a free picture has no title to find it by). */
   selectIds(ids: string[]): void { host.selectedIds = ids; (sc.render as () => void)(); },
+  /** What the draw check found since the last call (and forgets it), see drawProblems above. */
+  drawProblems: (): string[] => drawProblems.splice(0),
+  /**
+   * Counts the elements the page makes with createElementNS (the map's SVG) from now on; elementsCounted says how many. The draw
+   * check is off meanwhile: it builds fresh elements to compare with.
+   */
+  countElements(): void { elementsMade = 0; (sc.drawing as Checked).check = null; },
+  elementsCounted(): number {
+    const n = elementsMade ?? 0;
+    elementsMade = null;
+    if (drawCheckOn) (sc.drawing as Checked).check = checkInto('tab 1');
+    return n;
+  },
   selected: (): string[] => host.selectedIds.map(titleOf),
   menu: (): unknown[] | null => { const m = openMenu(); return m ? menuData(m) : null; },
   menuCount: (): number => menus.length,
@@ -1005,6 +1036,7 @@ const map = {
    */
   async openSecondTab(path = 'Map.forma'): Promise<void> {
     second = new XmindView(leaf as never, stores);
+    if (drawCheckOn) ((second.screen as unknown as Record<string, unknown>).drawing as Checked).check = checkInto('tab 2');
     const s = second as unknown as FileView;
     v.containerEl.style.right = '50%';
     Object.assign(s.containerEl.style, { position: 'fixed', top: '0', bottom: '0', left: '50%', right: '0' });

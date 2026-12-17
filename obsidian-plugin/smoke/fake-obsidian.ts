@@ -138,11 +138,21 @@ export class Vault {
   on(name: string, f: (...a: never[]) => void): unknown { this.handlers.push({ name, f: f as (...a: unknown[]) => void }); return {}; }
   /** Tells whoever listens (the map view) that a file came, went or was renamed, as Obsidian does. */
   emit(name: string, ...a: unknown[]): void { for (const h of this.handlers) if (h.name === name) h.f(...a); }
-  /** A address the page can load [f] from: its bytes as a blob. */
+  /**
+   * A address the page can load [f] from: its bytes as a blob. The same file at the same time of change gets the same address, as
+   * Obsidian's (`app://…/path?mtime`) does: the draw check (I1) compares a drawn picture with one drawn again.
+   */
   getResourcePath(f: TFile): string {
-    const bytes = this.files.get(f.path)!;
-    return URL.createObjectURL(new Blob([bytes.slice()], { type: MIME[f.extension.toLowerCase()] ?? 'application/octet-stream' }));
+    const key = `${f.path}|${this.mtimes.get(f.path)}`;
+    let url = this.resourceUrls.get(key);
+    if (!url) {
+      const bytes = this.files.get(f.path)!;
+      url = URL.createObjectURL(new Blob([bytes.slice()], { type: MIME[f.extension.toLowerCase()] ?? 'application/octet-stream' }));
+      this.resourceUrls.set(key, url);
+    }
+    return url;
   }
+  private readonly resourceUrls = new Map<string, string>();
   getAbstractFileByPath(p: string): TFile | null { return this.getFileByPath(p); }
   adapter = {
     exists: async (p: string) => this.files.has(p),

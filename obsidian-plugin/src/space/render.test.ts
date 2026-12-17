@@ -7,8 +7,10 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Box } from '../layout';
-import { textToNote } from '../note';
-import { findTopic, type XmindDoc } from '../xmind';
+import { isNoteBox, noteText, setNoteText, textToNote } from '../note';
+import { setTags } from '../tags';
+import { canon } from './drawcheck';
+import { attached, detachedOf, findTopic, type RawTopic, type XmindDoc } from '../xmind';
 import { ViewHost } from '../viewhost';
 import { CornerPins } from './pins';
 import { Measuring, type MeasureSurface } from './measure';
@@ -54,6 +56,12 @@ class Node {
     return out;
   }
   get classList() { return { toggle: (c: string, on: boolean) => { if (on) this.classes.add(c); else this.classes.delete(c); } }; }
+  /** As the page reports them (space/drawcheck.ts reads them): the data and style attributes are attributes too. */
+  get attributes(): { name: string; value: string }[] {
+    const style = Object.entries(this.style).map(([k, v]) => `${k}:${v}`).join(';');
+    return [...Object.entries(this.attrs), ...Object.entries(this.dataset).map(([k, v]) => [`data-${k}`, v]), ...(style ? [['style', style]] : [])].map(([name, value]) => ({ name, value }));
+  }
+  get tagName(): string { return this.tag; }
 }
 const page = { createElementNS: (_ns: string, tag: string) => new Node(tag) };
 
@@ -296,7 +304,7 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
 /** How many places link to each box (what the view's backlinks say). */
 const linked = new Map<string, number>();
 
-interface Stand { render: MapRender; host: ViewHost; world: Node; viewport: Viewport; log: string[]; looks: Map<string, NoteLook>; doc: XmindDoc; set(over: Partial<RenderSurface>): void }
+interface Stand { render: MapRender; host: ViewHost; world: Node; viewport: Viewport; log: string[]; looks: Map<string, NoteLook>; doc: XmindDoc; surface: RenderSurface; set(over: Partial<RenderSurface>): void }
 
 /** [note]: what the note box is told of its surroundings; [panel]: one more kind of space object, asked first. */
 interface Extra { note?: Partial<NoteBoxSurface>; panel?: SpaceObject }
@@ -370,7 +378,7 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
     })]),
     ...over,
   };
-  return { render: new MapRender(surface), host, world, viewport, log, looks, doc, set: (o) => Object.assign(surface, o) };
+  return { render: new MapRender(surface), host, world, viewport, log, looks, doc, surface, set: (o) => Object.assign(surface, o) };
 }
 
 // Branches of a floating Node take their own colours, like the lanes of a board made from it (core/colours.ts).
@@ -935,6 +943,117 @@ const drawn = (s: Stand): { boxes: string[]; lines: string[] } => ({
   s.host.open(null);
   s.render.draw();
   assert.deepEqual(s.log, []);
+}
+
+// ---------------------------------------------------------------- a redraw equals a full draw (I1, docs/design/incremental-redraw.md section 8)
+
+// The check finds what is not as a full draw makes it: an element that looks different from one built fresh, one out of
+// order, one missing, one too many; a page drawn in full has nothing to report.
+{
+  const s = big();
+  const told: string[] = [];
+  s.render.check = (p) => { told.push(p); };
+  s.render.draw();
+  assert.deepEqual(told, [], 'a full draw is what a full draw makes');
+  const rows = s.world.children.filter((c) => c.tag === 'g' && /^r\d+$/.test(c.dataset.id ?? ''));
+  assert.ok(rows.length > 3, 'rows are drawn');
+  const [one, two] = rows;
+  const was = one.children[0].attrs.stroke;
+  one.children[0].setAttribute('stroke', 'red');
+  assert.ok(s.render.checkPage().some((p) => p.includes(`Node ${one.dataset.id} differs`) && p.includes('red')), 'a changed look is found, with what differs');
+  one.children[0].setAttribute('stroke', was);
+  assert.deepEqual(s.render.checkPage(), [], 'put back: nothing to report');
+  s.world.appendChild(two);
+  assert.ok(s.render.checkPage().some((p) => p.includes('the page holds')), 'an element out of order is found');
+  s.render.draw();
+  s.world.children.find((c) => c.tag === 'path')!.remove();
+  assert.ok(s.render.checkPage().some((p) => p.includes('the page holds')), 'an element taken off is found');
+  s.render.draw();
+  s.set({ focused: () => 'far' }); // the focus moved into a far Node: a draw would draw it
+  assert.ok(s.render.checkPage().some((p) => p.includes('also draw box far')), 'what a draw would add is found');
+  s.set({ focused: () => null });
+  s.render.draw();
+  assert.deepEqual(s.render.checkPage(), [], 'drawn again: nothing');
+}
+
+/** A random source that gives the same numbers for the same seed (mulberry32). */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Many random steps on one map (adding, deleting, renaming, folding, moving branches, notes growing, selecting, dragging,
+// status and priority, tags, undo and redo, panning and zooming). After every step one drawing that lives through all of
+// them draws again, and a drawing made new for that step draws the same map in full: the two pages must be the same,
+// element for element, in the same order. After a pan the living one only fills in, and checks itself.
+{
+  const rnd = seeded(20261217);
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
+  const s = stand({ viewSize: () => ({ w: 800, h: 600 }), remembered: () => ({ tx: 400, ty: 300, scale: 1 }) });
+  const root = s.doc.sheets[0].rootTopic;
+  let n = 0;
+  const topic = (depth: number): RawTopic => {
+    const id = `t${n++}`;
+    const kids = depth < 3 ? Array.from({ length: Math.floor(rnd() * 4) }, () => topic(depth + 1)) : [];
+    return { id, title: `Topic ${id}${rnd() < 0.2 ? ' with **bold** words' : ''}`, ...(kids.length ? { children: { attached: kids } } : {}) };
+  };
+  root.children!.attached = Array.from({ length: 8 }, () => topic(1));
+  const note2 = textToNote('Second note\nwith a few lines\nof text');
+  note2.id = 'n2';
+  note2.position = { x: -700, y: 250 };
+  (root.children!.detached as RawTopic[]).push(note2, { id: 'fl', title: 'Floating', position: { x: 900, y: -200 }, children: { attached: [topic(2), topic(2)] } } as never);
+  s.host.open(s.doc);
+  const problems: string[] = [];
+  s.render.check = (p) => { problems.push(p); };
+  const all = (): RawTopic[] => { const out: RawTopic[] = []; const walk = (t: RawTopic): void => { out.push(t); for (const k of [...attached(t), ...detachedOf(t)]) walk(k); }; walk(s.host.doc!.sheets[0].rootTopic); return out; };
+  const parentOf = (id: string): RawTopic | null => all().find((t) => [...attached(t), ...detachedOf(t)].some((k) => k.id === id)) ?? null;
+  const under = (t: RawTopic, id: string): boolean => t.id === id || [...attached(t), ...detachedOf(t)].some((k) => under(k, id));
+  const nodes = (): RawTopic[] => all().filter((t) => t.id !== s.host.doc!.sheets[0].rootTopic.id && !isNoteBox(t, true));
+  let dragged: string[] = [];
+  s.set({ dragged: () => dragged });
+  const steps: [string, () => 'draw' | 'pan'][] = [
+    ['select', () => { s.host.selectedIds = rnd() < 0.15 ? [] : [pick(all()).id]; return 'draw'; }],
+    ['select several', () => { s.host.selectedIds = Array.from({ length: 2 + Math.floor(rnd() * 3) }, () => pick(all()).id); return 'draw'; }],
+    ['add', () => { const p = pick([...nodes(), s.host.doc!.sheets[0].rootTopic]); s.host.change(() => { p.children = { ...p.children, attached: [...attached(p), { id: `t${n++}`, title: rnd() < 0.3 ? 'A longer title that wraps over a line or two in the map' : 'New' }] }; return p.id; }); return 'draw'; }],
+    ['delete', () => { const leaves = nodes().filter((x) => attached(x).length === 0); const t = rnd() < 0.85 && leaves.length ? pick(leaves) : pick(nodes()), p = parentOf(t.id); if (p) s.host.change(() => { p.children = { ...p.children, attached: attached(p).filter((k) => k.id !== t.id), detached: detachedOf(p).filter((k) => k.id !== t.id) }; return p.id; }); return 'draw'; }],
+    ['rename', () => { const t = pick(all()); if (!isNoteBox(t, true)) s.host.change(() => { t.title = rnd() < 0.5 ? `Renamed ${n++}` : `**Big** news ${'word '.repeat(Math.floor(rnd() * 12))}`; return t.id; }); return 'draw'; }],
+    ['fold', () => { const t = pick(nodes().filter((x) => attached(x).length > 0)); if (t) s.host.change(() => { if (t.branch === 'folded') delete t.branch; else t.branch = 'folded'; return t.id; }); return 'draw'; }],
+    ['move', () => { const t = pick(nodes()), to = pick(nodes()), p = parentOf(t.id); if (p && !under(t, to.id)) s.host.change(() => { p.children = { ...p.children, attached: attached(p).filter((k) => k.id !== t.id), detached: detachedOf(p).filter((k) => k.id !== t.id) }; to.children = { ...to.children, attached: [...attached(to), t] }; return t.id; }); return 'draw'; }],
+    ['status', () => { s.host.selectedIds = [pick(nodes()).id]; s.host.send({ do: 'status', status: pick(['wip', 'done', 'backlog']) } as never); return 'draw'; }],
+    ['priority', () => { s.host.selectedIds = [pick(nodes()).id]; s.host.send({ do: 'priority', priority: pick([0, 1, 2, 3]) } as never); return 'draw'; }],
+    ['tags', () => { const t = pick(nodes()); s.host.change(() => { setTags(t, rnd() < 0.3 ? [] : [pick(['home', 'work', 'later'])]); return t.id; }); return 'draw'; }],
+    ['note grows', () => { const t = pick(all().filter((x) => isNoteBox(x, true))); if (t) s.host.change(() => { setNoteText(t, `${noteText(t)}\nmore ${n++}`); return t.id; }); return 'draw'; }],
+    ['float moves', () => { const t = pick(detachedOf(s.host.doc!.sheets[0].rootTopic)); if (t) s.host.change(() => { t.position = { x: Math.round(rnd() * 2000 - 1000), y: Math.round(rnd() * 1400 - 700) }; return t.id; }); return 'draw'; }],
+    ['drag', () => { dragged = rnd() < 0.5 ? [] : [pick(nodes()).id]; return 'draw'; }],
+    ['undo', () => { s.host.undo(); return 'draw'; }],
+    ['redo', () => { s.host.redo(); return 'draw'; }],
+    ['zoom', () => { const scale = pick([0.5, 0.75, 1, 1.25, 1.5]); s.viewport.jumpTo({ tx: 400 - rnd() * 600 * scale, ty: 300 - rnd() * 400 * scale, scale }); return 'draw'; }],
+    ['pan', () => { const p = s.viewport.pan; s.viewport.jumpTo({ ...p, tx: p.tx + Math.round(rnd() * 900 - 450), ty: p.ty + Math.round(rnd() * 700 - 350) }); return 'pan'; }],
+  ];
+  const key = (c: Node): string => `${c.tag} ${c.dataset.id ?? '-'}`;
+  let draws = 0;
+  for (let step = 0; step < 2000; step++) {
+    // A map that lost most of its Nodes to deleting grows again first.
+    const [name, act] = nodes().length < 50 ? steps[2] : pick(steps);
+    const what = act();
+    s.log.length = 0;
+    if (what === 'pan') { s.render.refill(rnd() < 0.3); continue; }
+    s.render.draw();
+    draws++;
+    const fresh = new Node('g');
+    new MapRender({ ...s.surface, world: () => fresh as unknown as SVGGElement }).draw();
+    const mine = s.world.children.map(key), full = fresh.children.map(key);
+    if (mine.join('|') !== full.join('|')) assert.deepEqual(mine, full, `step ${step} (${name}): the same elements, in the same order, as a full draw`);
+    s.world.children.forEach((c, i) => { assert.equal(canon(c), canon(fresh.children[i]), `step ${step} (${name}): ${key(c)} looks as a full draw draws it`); });
+  }
+  assert.deepEqual(problems.slice(0, 5), [], 'the living drawing never found itself different from a full draw');
+  assert.ok(draws > 1500 && all().length > 50, `enough was drawn (${draws} draws, ${all().length} topics at the end)`);
 }
 
 // ---------------------------------------------------------------- the rules of the module

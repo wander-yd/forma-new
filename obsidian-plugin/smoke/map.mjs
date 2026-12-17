@@ -67,6 +67,8 @@ const same = (got, want, what) => {
 const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
 
 const openPages = []; // every page a part opened, so a part that skips itself can close them
+/** The part running now (parts run one after the other): open() reads it. */
+let partNow = { name: '', timed: false };
 async function open(mobile, init) {
   const page = limitPage(await browser.newPage(mobile
     ? phoneOptions()
@@ -86,6 +88,16 @@ async function open(mobile, init) {
   await page.addInitScript(() => { try { localStorage.setItem('forma-branch-tabs', 'off'); } catch { /* none */ } });
   // The minimap (O6) sits at the bottom right over the add buttons: the parts that are not about it leave it off, as a user may (smoke/minimap.mjs turns it on).
   await page.addInitScript(() => { try { localStorage.setItem('forma-minimap', 'off'); } catch { /* none */ } });
+  // The draw check (I1, docs/design/incremental-redraw.md) compares the page with a full draw after each draw; it costs time, so the timed parts go without.
+  if (partNow.timed) await page.addInitScript(() => { window.formaNoDrawCheck = true; });
+  const where = `${partNow.name} (${mobile ? 'phone' : 'desktop'})`;
+  /** What the check found on this page since the last look, as failures of the part. */
+  page.drawCheck = async () => {
+    const found = await page.evaluate(() => (typeof map === 'undefined' ? [] : map.drawProblems())).catch(() => []);
+    for (const p of found) fails.push(`${where}: the page differs from a full draw: ${p}`);
+  };
+  const close = page.close.bind(page);
+  page.close = async (...a) => { if (!page.isClosed()) await page.drawCheck(); return close(...a); };
   if (init) await page.addInitScript(init); // (runs before the plugin starts: for what the page has when Obsidian starts, like Electron's require)
   await page.goto(pathToFileURL(join(out, 'map.html')).href + (mobile ? '?mobile' : ''));
   await page.waitForFunction(() => 'map' in window);
@@ -152,14 +164,16 @@ const part = async (name, run) => {
   ran++;
   const t0 = Date.now();
   const known = isWebkit ? WEBKIT_KNOWN[name] : undefined, failsBefore = fails.length, pagesBefore = openPages.length;
+  partNow = { name, timed };
   try { await run(); } catch (e) {
     if (e instanceof NeedsChromium) { // not run on this browser: nothing it did counts, and its pages go
-      fails.splice(failsBefore);
       for (const p of openPages.splice(pagesBefore)) await p.close().catch(() => {});
+      fails.splice(failsBefore); // (after the close: closing reads the draw check)
       skipped++; console.log(`  part ${name}: skipped, ${e.message}`); return;
     }
     fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`);
   }
+  for (const p of openPages.slice(pagesBefore)) if (!p.isClosed()) await p.drawCheck(); // (a page the part left open)
   const took = (Date.now() - t0) / 1000;
   partsTook.push([name, took]); // (a part that failed or is a known WebKit failure took its time too)
   if (known) { // a part that is known to fail on WebKit: its failures are printed, not counted; passing is news
