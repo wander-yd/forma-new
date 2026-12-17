@@ -14,7 +14,7 @@ import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
 import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
 import { pinMap, sprintsOf } from '../sprint/model';
-import { type Built, BuiltCache, pictureTail } from '../space/builtcache';
+import { type Built, BuiltCache, nameOf, pictureTail } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
 import { laneMenu } from '../viewmenu';
@@ -649,6 +649,15 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   /** The boards the last layout measured are the ones drawn (built already, or built when drawn). */
   draws(box: Box): boolean {
     return !!box.panel && this.laidOut.has(box.id);
+  }
+
+  /**
+   * A board's group holds the element built for it: kept while that element is the same one and still in the frame that
+   * was drawn around it (a board built again, or not drawn yet, is drawn).
+   */
+  keyOf(box: Box): string | null {
+    const body = this.elements.get(box.id);
+    return body && body.parentElement?.localName === 'foreignObject' ? nameOf(body) : null;
   }
 
   draw(group: SVGGElement, _rect: SVGRectElement, box: Box): void {

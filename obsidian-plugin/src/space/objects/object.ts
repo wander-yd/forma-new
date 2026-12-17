@@ -39,6 +39,16 @@ export interface SpaceObject<Drop extends object = object> {
   /** Draws box [b] into its group [g]; [rect] is the box's outline, already in [g]. */
   draw(g: SVGGElement, rect: SVGRectElement, b: Box, selected: boolean): void;
   /**
+   * Everything [draw] draws box [b] from, as text, besides the box's place and size (x, y, w, h), which the drawing
+   * compares itself: while the answer is the same, the group on the page is what [draw] would make again, and the drawing
+   * keeps it instead of building it (I2, docs/design/incremental-redraw.md section 5.2). What [draw] reads of anything
+   * else must be in the answer: the rest of the box (a note's text), [selected], the view (the zoom, phone or desktop),
+   * what is hovered or typed in. Null, or no keyOf: not known, [draw] runs at every draw. Asked after [willDraw]; an
+   * element the kind keeps between draws and puts in the group is part of the answer too, so a box whose element was
+   * built again is drawn again.
+   */
+  keyOf?(b: Box, selected: boolean): string | null;
+  /**
    * Boxes [ids] are about to be drawn (a draw, or the boxes added as the view moved), before the page changes: what was laid
    * out with a size kept on the device and not built yet (space/keptpanels.ts, G2) is built and measured now, in one go.
    */

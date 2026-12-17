@@ -58,6 +58,19 @@ export class BuiltCache<E extends Built> {
   get counts(): { hits: number; builds: number } { return { hits: this.hits, builds: this.builds }; }
 }
 
+const names = new WeakMap<object, number>();
+let lastName = 0;
+
+/**
+ * A name for [el] that no other element ever has: what is drawn around a built element (its group on the map) is kept
+ * while the element it holds has the same name, and drawn again when the element was built again (I2).
+ */
+export function nameOf(el: object): string {
+  let n = names.get(el);
+  if (n === undefined) names.set(el, n = ++lastName);
+  return `#${n}`;
+}
+
 /**
  * What decides how picture cards are drawn besides their text: whether the vault has each file in [targets] and the size it
  * turned out to have. '' when there are none (most boards). A file that loads later changes this, so the element is built

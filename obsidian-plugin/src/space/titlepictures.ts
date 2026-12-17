@@ -131,6 +131,13 @@ export class TitlePictures {
     return out;
   }
 
+  /** What [draw] adds to the group of Node [b] now, as text: '' for nothing, else the handles' places and sizes. */
+  keyOf(b: Box): string {
+    const members = this.members();
+    if (members.length === 0 || b.id !== members[members.length - 1].box.id) return '';
+    return JSON.stringify([members.map((m) => [m.key, m.rect]), this.s.scale(), this.s.mobile()]);
+  }
+
   /** Draws the handles of the picked pictures into [g], the group of Node [b]: the last Node that holds one draws the group's. */
   draw(g: SVGGElement, b: Box): void {
     const members = this.members();

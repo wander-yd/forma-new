@@ -13,6 +13,13 @@
 // still holds the whole map (`boxes`), so a tap, box selection, the arrow keys and search, which read the boxes, see
 // everything. When the view moves, [refill] adds what comes near from the last layout, without a new one.
 //
+// What did not change stays on the page (I2, docs/design/incremental-redraw.md section 5.2): a draw notes what each
+// element was drawn from, as one string ([keyOf] mirrors [box], [keptLine] has the line's), and the next draw builds only
+// the elements whose string is another now. The page is then put in the order a full draw gives it, moving nothing that
+// is in place already (space/arrange.ts), and whatever else was put on the map (a drag preview, the flash of a link) is
+// taken off, as a draw always did. A space object says what it is drawn from itself (SpaceObject.keyOf); one that does
+// not is built again by every draw. In tests every draw is compared with a full one ([checkPage]).
+//
 // Zoomed far out (speed plan V4c, docs/design/big-map-open.md section 6, owner choice A), the plain Nodes whose words
 // would be smaller than about 4.5 px on screen get no element at all: space/far.ts says which, and the surface's `far`
 // painter (space/farcanvas.ts) paints them and their lines on one canvas under the SVG, their words as grey bars. Readable
@@ -50,6 +57,7 @@ import { tagTint } from '../tags';
 import { TAG } from '../tagrow';
 import { minOf, maxOf } from '../core/extent';
 import { canon, firstDifference } from './drawcheck';
+import { arrange } from './arrange';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export { BRANCH_COLOURS };
@@ -60,6 +68,11 @@ export interface NoteDrawer {
   prewarm(items: { text: string; customWidth?: number }[]): void;
   /** Note [b]'s formatted text, to add to its group. */
   draw(b: Box): SVGElement;
+  /**
+   * What [draw] gives for [b] now, as text: while the answer is the same, the element on the page is the one [draw]
+   * would give, with the same text in it (I2). Null: [draw] would make another. Absent: never known, drawn every time.
+   */
+  drawKey?(b: Box): string | null;
   /** After a redraw: forget notes that are gone (ids [kept] stay). */
   sweep(kept: Set<string>): void;
 }
@@ -120,7 +133,12 @@ export interface RenderSurface {
   /** The vault's pictures, for the ones written among the words of a title. */
   pictures: Pictures;
   /** The pictures of a title can be picked and resized (space/titlepictures.ts); absent where nothing can. */
-  titlePictures?: { attach(img: Element, b: Box, index: number): void; draw(g: SVGGElement, b: Box): void };
+  titlePictures?: {
+    attach(img: Element, b: Box, index: number): void;
+    draw(g: SVGGElement, b: Box): void;
+    /** What [draw] adds to the group of [b] now, as text ('' for nothing): the group is kept while it is the same (I2). */
+    keyOf(b: Box): string;
+  };
   /** A picture of a title with no size and no known shape is being looked at: draws again when it has loaded. */
   probe: (target: string) => void;
   /** Tells the notes which part of the map is on screen, so those off screen are not built. */
@@ -204,11 +222,23 @@ export class MapRender {
    * way the page differs from what a full draw would make there is told here. Null (always, outside tests): not checked.
    */
   check: ((problem: string) => void) | null = null;
+  /** What each element on the page was drawn from ([keyOf], [keptLine]): it is kept while that is the same (I2). */
+  private keys = new WeakMap<Element, string>();
+  /** The group the last draw drew into: nothing is kept for another one. */
+  private drawnIn: Element | null = null;
 
   constructor(private readonly s: RenderSurface) {}
 
   /** The boxes painted on the canvas of the far look now (V4c): they have no element. */
   get painted(): ReadonlySet<string> { return this.kept?.canvas ?? new Set(); }
+
+  /**
+   * Nothing on the page is kept by the next draw: every element is built again (the theme's fonts or styles changed, or
+   * another file was opened: what was measured and built is out of date).
+   */
+  forget(): void {
+    this.keys = new WeakMap();
+  }
 
   /** The colour box [b] is drawn in (its branch's); null before the first draw. */
   colourOf(b: Box): string | null {
@@ -308,25 +338,30 @@ export class MapRender {
     // again, so measuring them lays out only them (G2).
     s.objects.willDraw(todo.boxes);
     s.showView();
-    world.replaceChildren();
+    // An element on the page that would be drawn from the same things again is kept; the others are built (I2).
+    if (this.drawnIn !== world) this.forget();
+    this.drawnIn = world;
+    const had = this.kept;
     const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
+    const want: SVGElement[] = [];
     // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
     const lineIds = new Set(todo.lines);
     for (const b of this.boxes) {
       if (!lineIds.has(b.id)) continue;
-      const path = this.line(b, byId.get(b.parentId!)!, colourOf(b));
-      if (faded.has(b.id)) fade(path, b.id);
-      world.appendChild(path);
+      const path = this.keptLine(b, byId.get(b.parentId!)!, colourOf(b), faded.has(b.id), had?.lines.get(b.id));
+      want.push(path);
       lines.set(b.id, path);
     }
     const boxIds = new Set(todo.boxes);
     for (const b of this.boxes) {
       if (!boxIds.has(b.id)) continue;
-      const g = this.box(b, ctx);
-      if (faded.has(b.id)) fade(g, b.id);
-      world.appendChild(g);
+      const g = this.keptGroup(b, ctx, faded.has(b.id), had?.groups.get(b.id));
+      want.push(g);
       drawnGroups.set(b.id, g);
     }
+    // The page becomes these elements in this order: what is in place is not touched, and what else was on the map (the
+    // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
+    arrange<Element>(world, want);
     // A picture of a title with no size is looked at wherever its Node is, so the Nodes under it do not jump when it
     // comes into view.
     for (const b of this.boxes) {
@@ -431,6 +466,11 @@ export class MapRender {
     }
     if (s.held()) return out;
     const byId = k.ctx.byId;
+    // What a draw kept was drawn from what it would be drawn from now (I2): a space object is checked by this alone.
+    if (when === 'draw') for (const [id, el] of k.groups) {
+      const b = byId.get(id), was = this.keys.get(el);
+      if (b && was !== undefined && was !== this.keyOf(b, k.ctx, k.faded.has(id))) out.push(`${when}: ${id} is kept, but what it was drawn from is no longer what it would be drawn from`);
+    }
     for (const [id, el] of k.lines) {
       const b = byId.get(id), p = b?.parentId ? byId.get(b.parentId) : undefined;
       if (!b || !p) continue;
@@ -494,8 +534,7 @@ export class MapRender {
     for (let i = this.boxes.length - 1; i >= 0; i--) {
       const b = this.boxes[i];
       if (!newGroups.has(b.id)) { next = k.groups.get(b.id) ?? next; continue; }
-      const g = this.box(b, k.ctx);
-      if (k.faded.has(b.id)) fade(g, b.id);
+      const g = this.built(b, k.ctx, k.faded.has(b.id));
       world.insertBefore(g, next);
       k.groups.set(b.id, g);
       next = g;
@@ -504,8 +543,7 @@ export class MapRender {
     for (let i = this.boxes.length - 1; i >= 0; i--) {
       const b = this.boxes[i];
       if (!newLines.has(b.id)) { next = k.lines.get(b.id) ?? next; continue; }
-      const path = this.line(b, k.ctx.byId.get(b.parentId!)!, k.ctx.colourOf(b));
-      if (k.faded.has(b.id)) fade(path, b.id);
+      const path = this.keptLine(b, k.ctx.byId.get(b.parentId!)!, k.ctx.colourOf(b), k.faded.has(b.id), undefined);
       world.insertBefore(path, next);
       k.lines.set(b.id, path);
       next = path;
@@ -619,16 +657,77 @@ export class MapRender {
 
   /** The line from parent [p] to its child [b]. */
   private line(b: Box, p: Box, colour: string): SVGPathElement {
-    // From the parent's edge facing the child to the child's inner edge. Xmind: below the root, lines run straight from
-    // the edge to the folding point (where the fold button sits) and split there (the canvas paints the same, far.ts).
-    const { x1, y1, fx, mid, x2, y2 } = curveOf(b, p, FOLD_DISTANCE);
     const path = this.s.page.createElementNS(SVG_NS, 'path');
     path.dataset.id = b.id;
-    path.setAttribute('d', `M${x1},${y1} H${fx} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
+    path.setAttribute('d', lineShape(b, p));
     path.setAttribute('fill', 'none');
     path.setAttribute('stroke', colour);
-    path.setAttribute('stroke-width', b.depth === 1 ? '2.5' : '1.5');
+    path.setAttribute('stroke-width', lineWidth(b));
     return path;
+  }
+
+  /**
+   * The line to [b]: [old], the one on the page, when it was drawn from the same things (its shape, colour and width,
+   * faded or not); else a new one.
+   */
+  private keptLine(b: Box, p: Box, colour: string, faded: boolean, old: SVGPathElement | undefined): SVGPathElement {
+    const key = `${lineShape(b, p)}|${colour}|${lineWidth(b)}|${faded}`;
+    if (old && this.keys.get(old) === key) return old;
+    const path = this.line(b, p, colour);
+    if (faded) fade(path, b.id);
+    this.keys.set(path, key);
+    return path;
+  }
+
+  /** Box [b]'s group: [old], the one on the page, when it was drawn from the same things ([keyOf]); else a new one. */
+  private keptGroup(b: Box, c: DrawContext, faded: boolean, old: SVGGElement | undefined): SVGGElement {
+    if (old) {
+      const key = this.keyOf(b, c, faded);
+      if (key !== null && this.keys.get(old) === key) return old;
+    }
+    return this.built(b, c, faded);
+  }
+
+  /** Box [b]'s group built new, with what it was drawn from noted for the next draw. */
+  private built(b: Box, c: DrawContext, faded: boolean): SVGGElement {
+    const g = this.box(b, c);
+    if (faded) fade(g, b.id);
+    // Asked after the build: what a space object or a note built for it is part of what it says.
+    const key = this.keyOf(b, c, faded);
+    if (key !== null) this.keys.set(g, key);
+    return g;
+  }
+
+  /**
+   * Everything [box] draws box [b] from, as one string: the box as laid out (its place, size, words, pictures, tags),
+   * its branch's colour, whether it is selected, faded or typed in, its marks (status, priority, Sprint pin, who links
+   * to it, the fold button) and, for a space object, a note or a title's pictures, what they say they draw from. Two
+   * draws with the same string give the same group. Null: not known (a space object that does not say): built every time.
+   * It must read whatever [box] reads; the draw check ([checkPage], on in every test) finds what it misses for a Node.
+   */
+  private keyOf(b: Box, c: DrawContext, faded: boolean): string | null {
+    const s = this.s;
+    const sel = s.host.selectedIds.includes(b.id);
+    const linked = c.links.get(b.id);
+    // (A phone's count of who links takes no tap: see linkCount.)
+    const common = [c.colourOf(b), sel, faded, linked && c.scale >= LINK_BADGE_MIN_SCALE ? linked : 0, s.mobile()];
+    const object = s.objects.draws(b);
+    if (b.panel || object) {
+      // Around a space object the drawing itself reads only the box's place, size, level and tags; what the object reads
+      // more of the box (a note's text) is in what the object says (a long note is not written out here at every draw).
+      const own = object ? s.objects.keyOf(b, sel) : '';
+      return own === null ? null : JSON.stringify([b.id, b.x, b.y, b.w, b.h, b.depth, b.side, !!b.panel, b.tags ?? null, ...common, own]);
+    }
+    const typed = b.id === c.ed?.id;
+    let inside: unknown = null;
+    if (typed) inside = null; // the editor is over it: no words are drawn
+    else if (b.tableTitle) {
+      inside = s.notes.drawKey?.({ ...b, noteText: b.title }) ?? null;
+      if (inside === null) return null;
+    } else if (b.spans) {
+      inside = [(b.pictures ?? []).map((p) => s.pictures.url(p.target)), b.pictures?.length ? s.titlePictures?.keyOf(b) ?? '' : ''];
+    }
+    return JSON.stringify([b, ...common, typed, inside, c.badges.get(b.id) ?? null, c.priorities.get(b.id) ?? null, c.pins.has(b.id), foldButton(b, sel, c.scale)]);
   }
 
   /**
@@ -901,6 +1000,21 @@ export class MapRender {
 function fade(el: SVGElement, id: string): void {
   el.style.opacity = FADED;
   el.querySelectorAll?.<SVGElement>(`[data-id="${id}"]`).forEach((n) => { n.style.opacity = FADED; });
+}
+
+/**
+ * The shape of the line from parent [p] to its child [b]: from the parent's edge facing the child to the child's inner
+ * edge. Xmind: below the root, lines run straight from the edge to the folding point (where the fold button sits) and
+ * split there (the canvas paints the same, far.ts).
+ */
+function lineShape(b: Box, p: Box): string {
+  const { x1, y1, fx, mid, x2, y2 } = curveOf(b, p, FOLD_DISTANCE);
+  return `M${x1},${y1} H${fx} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
+}
+
+/** How thick the line to [b] is: the lines to the main branches are thicker. */
+function lineWidth(b: Box): string {
+  return b.depth === 1 ? '2.5' : '1.5';
 }
 
 /** What drawing one box needs from the whole map. */
