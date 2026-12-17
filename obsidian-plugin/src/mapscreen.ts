@@ -410,6 +410,7 @@ export class MapScreen {
       } else { this.host.finishEditing?.(true); this.host.selected = id; this.render(); }
     },
     copy: text => { void navigator.clipboard.writeText(text).then(() => this.shell.platform.notice('Forma: copied.'), () => this.shell.platform.notice('Forma: could not copy.')); },
+    openMenu: (entries, x, y) => this.showMenu(entries, { x, y }),
     boxMenu: b => topicMenu(this.host.doc!.sheets[0].rootTopic, this.boxes, this.host.selectedIds, b, this.sprintBoxes.forMenu(), true),
     kept: () => this.notes.keptLook(),
     keptWrong: () => this.drawSoon(),

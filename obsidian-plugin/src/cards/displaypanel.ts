@@ -17,6 +17,14 @@ export interface PanelChoices {
   laneStyle?: boolean;
   /** Reference Show / Hide: only while the board has Reference Nodes. */
   reference?: boolean;
+  /** Rows of the box's own, drawn first (a Sprint box's Lanes: None / By area). */
+  extra?: readonly PanelRow[];
+}
+
+/** A row of buttons the box writes itself: each button's name, whether it is on, and what it does. */
+export interface PanelRow {
+  label: string;
+  items: readonly { name: string; on: boolean; pick(): void }[];
 }
 
 const FIELD_LABELS: Record<CardField, string> = { subtasks: 'Subtasks', note: 'Note', priority: 'Priority', progress: 'Progress', tags: 'Tags' };
@@ -40,6 +48,7 @@ export function drawDisplayPanel(parent: HTMLElement, display: Display, choices:
       if (toggle) b.dataset.toggle = 'true';
     }
   };
+  for (const row of choices.extra ?? []) choice(row.label, row.items.map(i => [i.name, i, i.on] as [string, PanelRow['items'][number], boolean]), i => i.pick());
   if (choices.lanes) choice('Lanes', [['Auto', 'auto', display.grouping === 'auto'], ['All', 'all', display.grouping === 'all'], ['None', 'none', display.grouping === 'none']] as [string, Display['grouping'], boolean][], grouping => show({ grouping }));
   if (choices.laneStyle) choice('Lane style', [['Left column', 'left', display.style === 'left'], ['Top bar', 'top', display.style === 'top']] as [string, Display['style'], boolean][], style => show({ style }));
   if (choices.reference) choice('Reference', [['Show', false, !display.hideReference], ['Hide', true, display.hideReference]], hideReference => show({ hideReference }));
