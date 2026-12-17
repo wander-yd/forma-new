@@ -4,13 +4,14 @@
 // when both this device and the other one changed the map, the two are merged into one (N5b, §7).
 // No page, no Obsidian, no timers (FS14): it stays a calculation file.
 
-import type { RawSheet, XmindDoc } from '../xmind';
-import { History } from '../edit';
-import { readMap, writeMap } from '../forma';
+import type { MapSnapshot, RawSheet, XmindDoc } from '../xmind';
+import { History, type PackIdle } from '../edit';
+import { packMap, readMap, snapshotMap, writeMap } from '../forma';
+import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, canon, mergeMaps } from './merge';
-import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves } from './saves';
-import { fileNameFor, follows, joinNames, namesOf, sameName, setNames, withName } from './filename';
+import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
+import { fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
 
 /** A view showing the file (a ViewHost). */
 export interface StoreView {
@@ -39,19 +40,44 @@ export interface Saver {
   readonly readOnly?: boolean;
   /** Names the file after the central Node once, whatever it is called now (FN13). */
   nameAfterRoot?(): void;
+  /** Writes what waits for the next frame now (the file is closing, hidden, or the app is quitting). */
+  flush?(): void;
 }
+
+/**
+ * The moment after the screen was drawn (Q2): a save only takes a snapshot of the map when the edit is made, and
+ * compresses and writes it once next() has come. release() brings every waiting one at once (closing, hiding, quitting,
+ * or someone waiting for the saves). No page here: the Obsidian side makes the real one (obsidian/framegate.ts).
+ */
+export interface FrameGate {
+  /** Resolves after the next frame has been drawn (at once when no page waits for one). */
+  next(): Promise<void>;
+  /** Resolves every next() that is waiting now. */
+  release(): void;
+}
+
+/** No waiting: the save goes on at once (tests, and anywhere no screen is drawn). */
+export const noFrame: FrameGate = { next: () => Promise.resolve(), release: () => {} };
 
 /** The selection an undo step keeps for an edit made outside any view: the view that undoes keeps its own. */
 export const OUTSIDE = '';
 
 export class MapStore {
   /** Undo and redo for the file, not for one view (FS3): undo in one tab takes back an edit made in another. */
-  readonly history = new History();
+  readonly history: History;
   private readonly views = new Set<StoreView>();
   /** True while views hand in their typing, so a view that edits from there does not ask the others again. */
   private settling = false;
 
-  constructor(public doc: XmindDoc, readonly saver: Saver) {}
+  constructor(public doc: XmindDoc, readonly saver: Saver, packIdle?: PackIdle) {
+    this.history = new History({ idle: packIdle });
+  }
+
+  /** Moves with every change of the document (an edit, undo, redo, an outside edit, a reload): what is made from the document may be kept while it stays (Q7). */
+  revision = 0;
+
+  /** The size of the file as last read or written (bytes); null when not known. */
+  get fileBytes(): number | null { return (this.saver as { known?: Uint8Array | null }).known?.length ?? null; }
 
   /** The views showing the file now. */
   get viewCount(): number { return this.views.size; }
@@ -76,6 +102,7 @@ export class MapStore {
   reload(next: XmindDoc): boolean {
     this.doc.sheets = next.sheets;
     this.doc.entries = next.entries;
+    this.revision++;
     const had = this.history.canUndo || this.history.canRedo;
     this.history.clear();
     for (const v of [...this.views]) v.changed();
@@ -98,11 +125,13 @@ export class MapStore {
 
   /** One undo step: [sheets] as they were before the edit, and what was selected then. */
   record(sheets: RawSheet[], selected: string | null): void {
+    this.revision++;
     this.history.record(sheets, selected);
   }
 
   /** [from] changed the document (null: no view did): the other views draw it again, and the file is saved (FS4). */
   changed(from: StoreView | null): void {
+    this.revision++;
     for (const v of [...this.views]) if (v !== from) v.changed();
     this.saver.save(this.doc);
   }
@@ -112,6 +141,7 @@ export class MapStore {
     const r = redo ? this.history.redo(this.doc.sheets, selected) : this.history.undo(this.doc.sheets, selected);
     if (!r) return undefined;
     this.doc.sheets = r.sheets;
+    this.revision++;
     return { selected: r.selected };
   }
 
@@ -133,10 +163,22 @@ export class MapStore {
 
   /** Resolves once every save asked for so far has finished. */
   idle(): Promise<void> { return this.saver.idle(); }
+
+  /** Writes what waits for the next frame now. */
+  flush(): void { this.saver.flush?.(); }
 }
 
 const extOf = (path: string): string => path.slice(path.lastIndexOf('.') + 1).toLowerCase();
-const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+/** The same bytes? A plain loop: Array.every is about eight times slower on a 50 KB file. */
+export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true;
+  const n = a.length;
+  if (n !== b.length) return false;
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+const same = sameBytes;
+const kb = (n: number): string => `${(n / 1024).toFixed(0)} KB`;
 const two = (n: number): string => String(n).padStart(2, '0');
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
@@ -161,10 +203,14 @@ export interface SaverOptions {
   newId?: () => string;
   /** The central Node's plain words of a document (FN5). Left out: the file is never renamed after its Node. */
   rootTitle?: (doc: XmindDoc) => string;
+  /** Waits for the screen to be drawn before a save is compressed and written (Q2). Left out: no wait. */
+  frame?: FrameGate;
   /** Is the setting "File name follows the central Node" on (FN13)? Left out: on. */
   follow?: () => boolean;
   /** The file was renamed here from [from] to [to] (FN14): whoever keeps files by path moves it too. */
   moved?: (from: string, to: string) => void;
+  /** Runs a function when the app has a moment to spare: older undo steps are packed then (Q3). Left out: they stay as they are. */
+  packIdle?: PackIdle;
 }
 
 /**
@@ -209,6 +255,7 @@ export class FileSaver implements Saver {
   private readonly rootTitle?: (doc: XmindDoc) => string;
   private readonly follow: () => boolean;
   private readonly moved?: (from: string, to: string) => void;
+  private readonly frame: FrameGate;
   /** The central Node's words as last read, saved or merged here (null before the file is read). */
   private titleSeen: string | null = null;
   /** The words they were before the title changes made here that are not renamed for yet (null: none). */
@@ -217,6 +264,11 @@ export class FileSaver implements Saver {
   private writtenTitle = '';
   /** Title-changing saves queued whose rename step has not run (the last one renames, FN3). */
   private titleSaves = 0;
+  /**
+   * The file is a copy of another map file made on purpose (Obsidian's Make a copy): the names it carries are the
+   * original's. The next save starts its own list, so it never looks like the original renamed (FN11).
+   */
+  private copied = false;
 
   /** [path] changes when the file is renamed; a save writes to where the file is when it runs. */
   constructor(private readonly files: Files, public path: string, options: SaverOptions) {
@@ -227,6 +279,7 @@ export class FileSaver implements Saver {
     this.rootTitle = options.rootTitle;
     this.follow = options.follow ?? (() => true);
     this.moved = options.moved;
+    this.frame = options.frame ?? noFrame;
     this.queue = new SaveQueue((e) => { this.failed++; this.tell(this.path, `save failed: ${e.message}`); });
   }
 
@@ -240,6 +293,24 @@ export class FileSaver implements Saver {
     this.outside = bytes;
     this.keep(doc, bytes, true);
     this.sawTitle(doc);
+  }
+
+  /**
+   * After read(): is the file a copy of another map file? Its names say it was last saved under another name; when a
+   * file of that name is beside it with the same central Node, it is a copy (made by hand, or by Obsidian's Make a
+   * copy), not the map renamed. Done before the map is handed out, so no save can carry the original's names first.
+   */
+  async lineage(doc: XmindDoc): Promise<void> {
+    const names = namesOf(doc);
+    const own = nameOf(this.path);
+    if (extOf(this.path) !== 'forma' || names.length === 0 || names[0] === own) return;
+    const other = this.path.slice(0, this.path.lastIndexOf('/') + 1) + names[0];
+    if (other === this.path) return;
+    try {
+      if (rootIdOf(readMap(await this.files.readBytes(other))) === rootIdOf(doc)) this.copied = true;
+    } catch {
+      // no such file (the map was renamed while closed, here or on the other device): its names go on
+    }
   }
 
   /** The map was read, or came from outside or a merge: its title is not one changed here (FN2); nothing renames for it. */
@@ -259,8 +330,10 @@ export class FileSaver implements Saver {
       this.toldClosed = true;
       return;
     }
-    // The bytes are made now: a later edit does not change what this save writes.
-    const bytes = this.stamped(doc);
+    // The map is taken now (its text, the save id, the names): a later edit does not change what this save writes. Only the
+    // compressing waits, until the screen has been drawn (Q2).
+    const snap = this.stamp(doc);
+    const frame = this.frame.next();
     const generation = this.generation;
     // A title changed here (FN1): its words, and the rename step queued behind the write.
     const title = this.rootTitle && this.titleSeen !== null ? this.rootTitle(doc) : null;
@@ -273,6 +346,7 @@ export class FileSaver implements Saver {
     this.count++;
     this.queue.add(async () => {
       try {
+        await frame; // the edit is drawn; the queue keeps the saves in order meanwhile
         if (this.closed) {
           // The file went away after this save was asked for: not saved, and merged in if the file comes back.
           this.failed++;
@@ -280,10 +354,10 @@ export class FileSaver implements Saver {
           if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
           this.toldClosed = true;
         } else if (generation === this.generation) {
-          await this.write(bytes, doc);
+          const bytes = this.pack(snap.snap); // compressed here, after the frame
+          await this.write(bytes, snap.id);
           if (this.known === bytes && title !== null) this.writtenTitle = title; // the file has these words now
         } // else a save from before the map was merged with a newer file: its edit is in the merged map, already written
-
       } finally {
         this.count--;
       }
@@ -350,9 +424,33 @@ export class FileSaver implements Saver {
       this.tell(path, `${nameOf(path)} could not be renamed to ${name}${ext} (${(e as Error).message}).`);
       return false;
     }
-    this.path = to;
+    this.moveTo(to);
     this.moved?.(path, to);
     return true;
+  }
+
+  /**
+   * The file is at [to] now (renamed here by Forma or by hand, or its folder moved): saves go there, the versions this
+   * device keeps follow it, and a new name is written into the file at once (FN11), so the other device can tell the
+   * renamed map from a copy made on purpose and merge an old name that comes back.
+   */
+  moveTo(to: string): void {
+    const from = this.path;
+    if (from === to) return;
+    this.path = to;
+    void this.versions.move?.(from, to).catch(() => {}); // versions under the old path only thin out a little later
+    if (nameOf(from) === nameOf(to) || this.closed) return;
+    this.checks++;
+    this.queue.add(async () => {
+      try {
+        const store = this.store;
+        if (!store || this.closed || this.broken || this.unsaved || extOf(this.path) !== 'forma') return;
+        if (namesOf(store.doc)[0] === nameOf(this.path) && !this.copied) return; // written already (a save came first)
+        await this.writeNow(store.doc);
+      } finally {
+        this.checks--;
+      }
+    });
   }
 
   check(): void {
@@ -384,6 +482,25 @@ export class FileSaver implements Saver {
     });
   }
 
+  /**
+   * The file at [other] may be this map under a name it had before, brought back by Syncthing (FN11): the other device
+   * changed it under that name before the rename reached it (or renamed it too). When it is (same central Node, and the
+   * names say so), it is merged in like a conflict copy (FS12, FS13) and goes to the trash when nothing clashed.
+   * [free]: nobody has the other file open here (it is not merged or trashed under someone looking at it).
+   */
+  takeInOld(other: string, free: () => boolean): void {
+    if (this.closed) return;
+    this.checks++;
+    this.queue.add(async () => {
+      try {
+        await this.look();
+        await this.mergeCopy(other, free);
+      } finally {
+        this.checks--;
+      }
+    });
+  }
+
   /** The file came back after a delete (Syncthing may replace a file by deleting it and making it again). */
   reopen(): void {
     this.closed = false;
@@ -396,26 +513,63 @@ export class FileSaver implements Saver {
     this.check();
   }
 
-  idle(): Promise<void> { return this.queue.idle(); }
+  /** Resolves once every save asked for so far has finished; whoever waits does not wait for the next frame. */
+  idle(): Promise<void> {
+    this.frame.release();
+    return this.queue.idle();
+  }
 
-  /** The bytes to write for [doc], with a new save id in front of its chain (a .forma only). */
-  private stamped(doc: XmindDoc): Uint8Array {
+  /** The file is closing, hidden, or the app quits: saves waiting for the next frame go on now. */
+  flush(): void { this.frame.release(); }
+
+  /**
+   * The map [doc] as it is now, to be written: a new save id goes in front of its chain and the file's name into its
+   * names (a .forma only), then the map is taken as a snapshot (cheap). Compressing it is packMap(), later.
+   */
+  private stamp(doc: XmindDoc): { snap: MapSnapshot; id: string | undefined } {
     setSaves(doc, [this.newId(), ...savesOf(doc)]);
-    setNames(doc, withName(namesOf(doc), nameOf(this.path))); // the names the file has had (FN11)
-    return writeMap(doc, extOf(this.path));
+    // The names the file has had (FN11); a copy starts its own list.
+    setNames(doc, withName(this.copied ? [] : namesOf(doc), nameOf(this.path)));
+    this.copied = false;
+    return { snap: snapshotMap(doc, extOf(this.path)), id: savesOf(doc)[0] };
+  }
+
+  /** The bytes of a snapshot (the costly part of a save: compressing). */
+  private pack(snap: MapSnapshot): Uint8Array {
+    const start = performance.now();
+    const bytes = packMap(snap);
+    speed.add('compress', performance.now() - start, kb(bytes.length));
+    return bytes;
+  }
+
+  /** Stamps and compresses [doc] and writes it with the usual check of the disk first: for a save made right away (a rename). */
+  private async writeNow(doc: XmindDoc): Promise<void> {
+    const s = this.stamp(doc);
+    await this.write(this.pack(s.snap), s.id);
+  }
+
+  /** The same without the check: for the map just merged with the file (a merge, a conflict copy). */
+  private async putNow(doc: XmindDoc): Promise<void> {
+    const s = this.stamp(doc);
+    await this.put(this.pack(s.snap), s.id);
   }
 
   /**
    * Keeps [bytes] (the version [doc]) on this device, by its save id, as the base of a later merge; [outside]: read
    * from the file, written elsewhere.
    */
-  private keep(doc: XmindDoc, bytes: Uint8Array, outside = false): void {
-    const id = savesOf(doc)[0];
-    if (id) void this.versions.put(id, this.path, bytes, outside).catch(() => {}); // a version not kept only makes a later merge cruder
+  private keep(doc: XmindDoc, bytes: Uint8Array, outside = false): void { this.keepAs(savesOf(doc)[0], bytes, outside); }
+
+  /** Keeps [bytes] as the version with save id [id] (the id the save was stamped with, not the one the map has by now). */
+  private keepAs(id: string | undefined, bytes: Uint8Array, outside = false): void {
+    if (!id) return;
+    const start = performance.now();
+    // a version not kept only makes a later merge cruder
+    void this.versions.put(id, this.path, bytes, outside).then(() => speed.add('versions put', performance.now() - start), () => {});
   }
 
   /** One save: written only when the disk still has what Forma last knew there (FS5). */
-  private async write(bytes: Uint8Array, doc: XmindDoc): Promise<void> {
+  private async write(bytes: Uint8Array, id: string | undefined): Promise<void> {
     const disk = await this.disk();
     if (disk !== null && this.known !== null && !same(disk, this.known)) {
       // Written over from elsewhere since (or unreadable): this edit is not on disk yet.
@@ -430,16 +584,18 @@ export class FileSaver implements Saver {
       await this.newer(disk, true);
       return;
     }
-    await this.put(bytes, doc);
+    await this.put(bytes, id);
   }
 
-  /** Writes [bytes] (the version [doc]) to the file: now the file has it. */
-  private async put(bytes: Uint8Array, doc: XmindDoc): Promise<void> {
+  /** Writes [bytes] (the version with save id [id]) to the file: now the file has it. */
+  private async put(bytes: Uint8Array, id: string | undefined): Promise<void> {
+    const start = performance.now();
     await this.files.writeBytes(this.path, bytes);
+    speed.add('write', performance.now() - start, kb(bytes.length));
     this.known = bytes;
     this.broken = false;
     this.unsaved = false;
-    this.keep(doc, bytes);
+    this.keepAs(id, bytes);
   }
 
   /** A check (FS7, FS8): our own write, or nothing new, is left alone; a newer file is read in. */
@@ -507,12 +663,15 @@ export class FileSaver implements Saver {
     this.unsaved = false;
     store.reload(r.doc);
     this.sawTitle(r.doc);
-    await this.put(this.stamped(store.doc), store.doc);
+    await this.putNow(store.doc);
     this.tell(this.path, `${name} was also changed elsewhere: both are merged into one map. Its undo history is cleared.${clashNote(r.clashes, copy, later)}`);
   }
 
-  /** Merges Syncthing's conflict copy [path] into the map (FS12, FS13). */
-  private async mergeCopy(path: string): Promise<void> {
+  /**
+   * Merges Syncthing's conflict copy [path] into the map (FS12, FS13). With [free]: [path] is a file that may be this
+   * map under an older name (FN11), merged only when it is, and while nobody has it open here.
+   */
+  private async mergeCopy(path: string, free?: () => boolean): Promise<void> {
     const store = this.store;
     if (!store || this.closed || this.broken) return;
     let bytes: Uint8Array;
@@ -529,10 +688,18 @@ export class FileSaver implements Saver {
       this.tell(this.path, `${nameOf(path)} (a conflict copy of ${name}) cannot be read (${(e as Error).message}); it is left as it is.`);
       return;
     }
+    const copyAt = (await this.files.modified?.(path)) ?? 0;
+    if (free) {
+      if (!free() || rootIdOf(other) === null || rootIdOf(other) !== rootIdOf(store.doc)) return;
+      const kind = olderName(namesOf(store.doc), name, nameOf(syncOriginal(path) ?? path), namesOf(other));
+      if (kind === null) return;
+      // Both renamed: the one saved later keeps its name; when that is the other file, this map is merged into it there
+      // (on the device that has it open, or here once this map is closed and the file changes again).
+      if (kind === 'race' && raceWinner({ path: this.path, at: (await this.files.modified?.(this.path)) ?? 0 }, { path, at: copyAt }) !== this.path) return;
+    }
     // Merged before (its newest save is in the map's chain): a copy kept after a clash is not merged again.
     const id = savesOf(other)[0];
     if (id && savesOf(store.doc).includes(id)) return;
-    const copyAt = (await this.files.modified?.(path)) ?? 0;
     const mainAt = Math.max((await this.files.modified?.(this.path)) ?? 0, this.editedAt);
     const later = copyAt > mainAt ? 'theirs' : 'mine';
     const base = await this.baseOf(other, store.doc, null); // the file's last version is no base for a copy made beside it
@@ -547,19 +714,28 @@ export class FileSaver implements Saver {
       this.generation++;
       store.reload(r.doc);
       this.sawTitle(r.doc);
-      await this.put(this.stamped(store.doc), store.doc);
+      await this.putNow(store.doc);
     } else if (id) {
       // Nothing new from the copy, but the file remembers it was merged (its chain takes the copy's ids).
       setSaves(store.doc, joinChains(savesOf(store.doc), savesOf(other)));
-      await this.put(this.stamped(store.doc), store.doc);
+      await this.putNow(store.doc);
     }
-    const what = `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in`;
-    if (r.clashes.length) {
+    const what = free
+      ? `${nameOf(path)} (this map under an earlier name, brought back by sync) is merged into ${name}`
+      : `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in`;
+    if (r.clashes.length && !(free && later === 'theirs')) {
       this.tell(this.path, `${what}.${clashNote(r.clashes, lost, later)}`);
       return;
     }
+    const note = r.clashes.length ? clashNote(r.clashes, lost, later) : '';
+    // An old-name file whose side won every clash is all in the map now (and this map's own side is in Forma's copy):
+    // it goes to the trash like a clean merge, so no third file with the same central Node is left behind.
+    if (free && !free()) {
+      this.tell(this.path, `${what}; it is open, so it stays.${note}`);
+      return;
+    }
     const gone = this.files.trash ? await this.files.trash(path).then(() => true, () => false) : false;
-    this.tell(this.path, `${what}${gone ? ' and moved to the trash' : '; it can be deleted'}.`);
+    this.tell(this.path, `${what}${gone ? ' and moved to the trash' : '; it can be deleted'}.${note}`);
   }
 
   /**
@@ -601,10 +777,13 @@ export class FileSaver implements Saver {
 
   /** The file's bytes now, or null when it is not there (deleted or moved: the vault's events handle that). */
   private async disk(): Promise<Uint8Array | null> {
+    const start = performance.now();
     try {
       return await this.files.readBytes(this.path);
     } catch {
       return null;
+    } finally {
+      speed.add('disk read', performance.now() - start);
     }
   }
 }
@@ -643,6 +822,9 @@ function sameDoc(a: XmindDoc, b: XmindDoc): boolean {
   }
   return true;
 }
+
+/** The id of the central Node of the first sheet (null when there is none). */
+const rootIdOf = (doc: XmindDoc): string | null => doc.sheets[0]?.rootTopic?.id ?? null;
 
 /** A copy of [doc] that edits to the map do not reach. */
 const copyDoc = (doc: XmindDoc): XmindDoc => ({ sheets: JSON.parse(JSON.stringify(doc.sheets)) as RawSheet[], entries: { ...doc.entries } });

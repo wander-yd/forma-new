@@ -4,7 +4,7 @@
 // writes nothing.
 
 import { type RawTopic, type RawSheet, attached, detachedOf } from '../xmind';
-import { isNoteAt, noteText } from '../note';
+import { isNoteAt, noteOf, noteText } from '../note';
 import { plainTitle } from '../note/wikilink';
 import { type Status, STATUSES, TASK_KEY, isLeafTask, isReference, isTaskChild, progressOf, rolledStatus, taskOf } from '../board/model';
 import { type Display, splitDone } from '../board/display';
@@ -52,6 +52,8 @@ export interface SprintSub {
   leaf: boolean;
   /** Its tags, in the order added (design 2026-12-15, tags T2). */
   tags: string[];
+  /** It holds a note: its row wears the page icon (NP1b). */
+  note: boolean;
   subs: SprintSub[];
 }
 
@@ -96,7 +98,7 @@ function foldedCards(root: RawTopic, v: Visit, id: string): SprintCard[] {
 function subsOf(root: RawTopic, t: RawTopic): SprintSub[] {
   return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden && !isNoteAt(root, c.id) && !isSprintBox(c)).map((c) => {
     const subs = subsOf(root, c);
-    return { id: c.id, title: plainTitle(noteText(c).split('\n')[0]) || 'Untitled', status: rolledStatus(c), leaf: subs.length === 0, tags: tagsOf(c), subs };
+    return { id: c.id, title: plainTitle(noteText(c).split('\n')[0]) || 'Untitled', status: rolledStatus(c), leaf: subs.length === 0, tags: tagsOf(c), note: noteOf(c).trim() !== '', subs };
   });
 }
 

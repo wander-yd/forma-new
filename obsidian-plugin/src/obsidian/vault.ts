@@ -31,7 +31,7 @@ export function obsidianVault(app: App): Vault {
     },
 
     watch(on) {
-      const fire = (event: VaultEvent) => (f?: { name: string }): void => on(event, f);
+      const fire = (event: VaultEvent) => (f?: { name: string; path?: string }): void => on(event, f);
       const refs: Array<[{ offref?(ref: EventRef): void }, EventRef]> = [
         [app.vault, app.vault.on('create', fire('create'))],
         [app.vault, app.vault.on('delete', fire('delete'))],
@@ -61,6 +61,8 @@ export function obsidianLinks(app: App, leaf: () => WorkspaceLeaf | null): Links
       if (!file) return (path.slice(path.lastIndexOf('/') + 1)).replace(/\.md$/, '');
       return app.metadataCache.fileToLinktext?.(file, from, true) ?? file.basename;
     },
+    // getTags is in Obsidian's index but not in its typings
+    tags: () => Object.keys((app.metadataCache as { getTags?(): Record<string, number> }).getTags?.() ?? {}),
     placeLinks() {
       const out: { path: string; link: string }[] = [];
       for (const f of app.vault.getFiles()) {

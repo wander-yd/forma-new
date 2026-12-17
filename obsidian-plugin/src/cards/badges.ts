@@ -32,3 +32,34 @@ export function priorityBadge(parent: HTMLElement, priority: Priority, cls = '')
 
 /** Progress of a Node with child tasks, as "2/5". */
 export const progressText = (p: { done: number; total: number }): string => `${p.done}/${p.total}`;
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const NOTE_PATHS = ['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z', 'M14 2v4a2 2 0 0 0 2 2h4', 'M10 9H8', 'M16 13H8', 'M16 17H8'];
+
+/**
+ * The page icon of a card or task whose note is not shown on it (design note-preview.md, NP1b): the same icon as a map Node
+ * wears, at the end of the title row. [id] is the Node's id (data-note-icon): resting the mouse on the icon opens the
+ * note window (mapscreen.ts reads it); a phone's list shows it as a mark only (its menu has Show note). [cls]: the card's own class.
+ */
+export function noteIcon(parent: HTMLElement, id: string, cls: string): HTMLElement {
+  const doc = parent.ownerDocument;
+  const el = doc.createElement('span');
+  el.className = cls + ' fm-noteicon';
+  el.dataset.noteIcon = id;
+  el.setAttribute('role', 'img');
+  el.setAttribute('aria-label', 'Has a note');
+  const svg = doc.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  for (const d of NOTE_PATHS) {
+    const path = doc.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.appendChild(path);
+  }
+  el.appendChild(svg);
+  return parent.appendChild(el);
+}

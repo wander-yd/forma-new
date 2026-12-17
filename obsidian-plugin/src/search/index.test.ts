@@ -1,12 +1,11 @@
-// Searching the other Forma files of the vault (src/search/index.ts, searchAll in match.ts). Run with `npm test`.
+// Searching the other Forma files of the vault (FormaIndex.searchEntries in note/linkindex.ts, searchAll in match.ts). Run with `npm test`.
 
 import assert from 'node:assert/strict';
 import { newForma, readMap, writeMap } from '../forma';
 import { NOTE_FLAG, setNoteText } from '../note/model';
-import type { IndexSource } from '../note/linkindex';
+import { FormaIndex, type IndexSource } from '../note/linkindex';
 import type { RawTopic } from '../xmind';
 import { entriesIn } from './entries';
-import { SearchIndex } from './index';
 import { searchAll } from './match';
 
 const file = (title: string, notes: string[]): Uint8Array => {
@@ -43,23 +42,27 @@ const src: IndexSource = {
 }
 
 async function main(): Promise<void> {
-  const index = new SearchIndex(src);
-  const all = await index.all('own.forma');
+  const index = new FormaIndex(src);
+  const all = await index.searchEntries('own.forma');
   assert.deepEqual(all.map((f) => f.path), ['a.forma', 'b.forma'], 'the open file and a file that cannot be read are left out');
   assert.equal(reads, 3, 'the open file is not read');
-  await index.all('own.forma');
+  await index.searchEntries('own.forma');
   assert.equal(reads, 3, 'a file that did not change is not read again');
   files.set('a.forma', { bytes: file('Alpha', ['Rome\nthe colosseum', 'Rome tour']), mtime: 2 });
-  const again = await index.all('own.forma');
+  const again = await index.searchEntries('own.forma');
   assert.equal(reads, 4, 'a file whose version changed is read again');
   assert.equal(again[0].entries.filter((e) => e.kind === 'note').length, 2);
   // Two searches at once (typing fast) read a file once.
   files.set('a.forma', { bytes: file('Alpha', ['Rome tour']), mtime: 3 });
   const before = reads;
-  await Promise.all([index.all('own.forma'), index.all('own.forma'), index.all('own.forma')]);
+  await Promise.all([index.searchEntries('own.forma'), index.searchEntries('own.forma'), index.searchEntries('own.forma')]);
   assert.equal(reads - before, 1, 'overlapping searches read a changed file once');
+  // The same read serves the links: nothing is read again for the places of a file the search has just read.
+  const afterSearch = reads;
+  assert.deepEqual((await index.all()).map((f) => f.path).sort(), ['a.forma', 'b.forma', 'own.forma'], 'links see the files the search read');
+  assert.equal(reads - afterSearch, 1, 'only the open file (the search left it out) is read for the links');
   files.delete('b.forma');
-  assert.deepEqual((await index.all('own.forma')).map((f) => f.path), ['a.forma'], 'a deleted file is gone');
+  assert.deepEqual((await index.searchEntries('own.forma')).map((f) => f.path), ['a.forma'], 'a deleted file is gone');
 }
 
 main().then(() => console.log('search index ok')).catch((e) => { console.error(e); process.exit(1); });

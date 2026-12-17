@@ -1,0 +1,181 @@
+// Only the Nodes and lines near the screen are drawn (docs/design/draw-visible.md, V3b): on a map of 2,000 Nodes the
+// page holds a few dozen groups, and whatever comes on screen (a pan, a zoom, a search jump, the edge of the view while a
+// Node is dragged, a wider window) is drawn at once. The selection, the Nodes being dragged and notes with links stay right.
+export async function drawVisibleChecks({ part, open, ok, same }) {
+  const settle = (page) => page.waitForTimeout(450);
+  /** Opens a page with the map of 2,000 Nodes, the central Node in the middle of the view at 100 %. */
+  const big = async (mobile) => {
+    const o = await open(mobile);
+    await o.m(() => map.seedBig('wide'));
+    await o.m(() => map.lookAt('Central'));
+    return o;
+  };
+  const noBlank = async (m, what) => { const b = await m(() => map.blank()); same(b.slice(0, 5), [], `${what}: everything on screen is drawn`); };
+
+  for (const mobile of [false, true]) await part(`big map: only what is near the screen is drawn (${mobile ? 'phone' : 'desktop'})`, async () => {
+    const { page, m } = await big(mobile);
+    const who = mobile ? 'phone' : 'desktop';
+    const c = await m(() => map.drawnCount());
+    ok(c.boxes > 2000 && c.drawn < 300, `${who}: ${c.drawn} of ${c.boxes} boxes have an element (fewer than 300)`);
+    await noBlank(m, `${who}, opened`);
+    // A pan with a real pointer, a screen at a time: what comes on screen is drawn on the way, from the last layout.
+    const v0 = await m(() => map.viewport());
+    const from = mobile ? { x: 200, y: 700 } : { x: 600, y: 650 };
+    if (mobile) {
+      for (let k = 0; k < 3; k++) {
+        const cdp = await page.context().newCDPSession(page);
+        const pt = (y) => [{ x: from.x, y, id: 1 }];
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(from.y) });
+        for (let y = from.y; y >= from.y - 600; y -= 40) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(y) });
+        await noBlank(m, `${who}, panning, finger still down (${k + 1})`);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await settle(page);
+        await noBlank(m, `${who}, panned ${k + 1} screens`);
+      }
+    } else {
+      for (let k = 0; k < 3; k++) {
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down({ button: 'right' });
+        await page.mouse.move(from.x - 200, from.y - 550, { steps: 12 });
+        await noBlank(m, `${who}, panning, button still down (${k + 1})`);
+        await page.mouse.up({ button: 'right' });
+        await page.keyboard.press('Escape'); // (a right-button drag that moved opens no menu; Escape is only in case)
+        await settle(page);
+        await noBlank(m, `${who}, panned ${k + 1} screens`);
+      }
+    }
+    const v1 = await m(() => map.viewport());
+    ok(Math.abs(v1.ty - v0.ty) > 1000, `${who}: the map moved (${v0.ty} to ${v1.ty})`);
+    // Each pan was held down, so nothing went during it: letting go takes off what is now far away.
+    const c1 = await m(() => map.drawnCount());
+    ok(c1.drawn < 300, `${who}: after the pans, ${c1.drawn} boxes have an element (fewer than 300)`);
+    // Zoomed out far, then in again.
+    await m(() => { const v = map.viewport(); map.look(-v.tx / v.scale, -v.ty / v.scale, 0.25); });
+    await noBlank(m, `${who}, zoomed out to 25 %`);
+    await m(() => { const v = map.viewport(); map.look(-v.tx / v.scale + 3000, -v.ty / v.scale + 3000, 1); });
+    await noBlank(m, `${who}, zoomed in elsewhere`);
+    // A wider window shows what it brings into view.
+    if (!mobile) {
+      await page.setViewportSize({ width: 2400, height: 1400 });
+      for (let i = 0; i < 40 && (await m(() => map.blank())).length; i++) await settle(page); // the resize reaches the view on a later frame
+      await noBlank(m, `${who}, a wider window`);
+    }
+    await page.close();
+  });
+
+  await part('big map: box selection, then far away (desktop)', async () => {
+    const { page, m } = await big(false);
+    // From empty space above the central Node, a box over part of the branches to its right, held at the top edge so the map scrolls.
+    const r = await m(() => map.laidOut('Central'));
+    const start = { x: (r.left + r.right) / 2, y: r.top - 120 };
+    same(await m(([x, y]) => document.elementFromPoint(x, y)?.closest('g[data-id]')?.getAttribute('data-id') ?? null, [start.x, start.y]), null, 'the box starts on empty space');
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 500, 3, { steps: 6 });
+    await page.waitForTimeout(300); // the map scrolls down under the box
+    await noBlank(m, 'while the box is held at the edge');
+    await page.mouse.up();
+    const sel = await m(() => map.selected());
+    ok(sel.length > 10, `the box selected many Nodes (${sel.length})`);
+    // Far away, every selected Node still has its element (a drag copies them, the bars follow them).
+    await m(() => { const v = map.viewport(); map.look(-v.tx / v.scale - 6000, -v.ty / v.scale + 8000, 1); });
+    const missing = await m(([ids]) => ids.filter((id) => map.opacityOf(id).group === null), [sel]);
+    same(missing, [], 'every selected Node is drawn wherever it is');
+    await noBlank(m, 'far away');
+    await page.close();
+  });
+
+  await part('big map: search jumps far (desktop)', async () => {
+    const { page, m } = await big(false);
+    await m(() => map.focus());
+    const far = 'b19s9l8';
+    same(await m(([t]) => map.opacityOf(t).group, [far]), null, 'the Node searched for is far away: no element yet');
+    await page.keyboard.press('Control+f'); await settle(page);
+    await page.keyboard.type(far); await settle(page);
+    await page.keyboard.press('Enter'); await page.waitForTimeout(120);
+    ok(await m(() => map.flashShown()), 'it flashes where it is');
+    await settle(page);
+    same(await m(() => map.selected()), [far], 'it is selected');
+    const c = await m(([t]) => map.centreOf(t), [far]);
+    ok(Math.abs(c.box.x - c.view.x) <= 3 && Math.abs(c.box.y - c.view.y) <= 3, `it has its element, in the middle (${JSON.stringify(c)})`);
+    await noBlank(m, 'after the jump');
+    await page.close();
+  });
+
+  await part('big map: drag a branch to the edge (desktop)', async () => {
+    const { page, m } = await big(false);
+    // A sub-branch well inside the view, with its 9 Nodes.
+    const id = await m(() => {
+      const inside = (g) => { const r = g.getBoundingClientRect(); return r.left > 300 && r.right < innerWidth - 300 && r.top > 200 && r.bottom < innerHeight - 200; };
+      return [...document.querySelectorAll('svg g[data-id]')].find((g) => /^b\d+s\d$/.test(g.dataset.id) && inside(g))?.dataset.id ?? null;
+    });
+    ok(id !== null, `a sub-branch to drag (${id})`);
+    const branch = [id, ...Array.from({ length: 9 }, (_, l) => `${id}l${l}`)];
+    const parentOf = () => m(([x]) => { const walk = (t, p) => t.id === x ? p : (t.children?.attached ?? []).reduce((f, k) => f ?? walk(k, t.id), null); const r = JSON.parse(map.current())[0].rootTopic; return walk(r, null) ?? ((r.children?.detached ?? []).some((t) => t.id === x) ? 'floating' : null); }, [id]);
+    const parent0 = await parentOf();
+    const p = await m(([t]) => map.point(t), [id]);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x + 30, p.y + 30, { steps: 4 });
+    await page.mouse.move(p.x, (await m(() => innerHeight)) - 2, { steps: 8 });
+    const v0 = await m(() => map.viewport());
+    for (let i = 0; i < 20 && v0.ty - (await m(() => map.viewport())).ty < 1200; i++) await page.waitForTimeout(300); // the map scrolls up under the pointer
+    const v1 = await m(() => map.viewport());
+    ok(v0.ty - v1.ty >= 1200, `the map scrolls more than a screen at the edge while the branch is carried (${v0.ty} to ${v1.ty})`);
+    await noBlank(m, 'while it scrolls');
+    const looks = await m(([ids]) => ids.map((x) => map.opacityOf(x)), [branch]);
+    ok(looks.every((o) => o.group === '0.3' && (o.line === null || o.line === '0.3')), `the carried branch is faded, all of it (${JSON.stringify(looks)})`);
+    // Let go on empty space to the far left of everything: it floats there.
+    await page.mouse.move(40, 300, { steps: 6 });
+    await page.mouse.up();
+    await settle(page);
+    const parent1 = await parentOf();
+    ok(parent1 !== parent0, `it was moved (${parent0} to ${parent1})`);
+    const after = await m(([ids]) => ids.map((x) => map.opacityOf(x).group).filter((o) => o !== null && o !== ''), [branch]);
+    same(after, [], 'nothing stays faded');
+    await noBlank(m, 'after the drop');
+    await page.close();
+  });
+
+  await part('links in a note off screen (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settleP = () => settle(page);
+    const [tid] = await m(() => map.addNotes([{ text: 'Target note\nbody', x: 200, y: 300 }]));
+    const [sid] = await m(([t]) => map.addNotes([{ text: `See [[#^${t}|the target]] here`, x: 8000, y: 300 }]), [tid]);
+    // Seen once (its text is built and kept), then left: off screen it has no element.
+    await m(() => map.look(7800, 0, 1)); await settleP();
+    same(await m(([i]) => map.linkClasses(i, 'the target'), [sid]), 'fn-a fn-wiki', 'the link shows as a link');
+    await m(() => map.look(0, 0, 1)); await settleP();
+    same(await m(([i]) => map.opacityOf(i).group, [sid]), null, 'far away the note has no element');
+    // The target is deleted while the note is away: when it comes back, its link is struck through.
+    await m(() => map.select(['note:Target note']));
+    await m(() => map.focus());
+    await page.keyboard.press('Delete'); await settleP();
+    await m(() => map.look(7800, 0, 1)); await settleP();
+    same(await m(([i]) => map.linkClasses(i, 'the target'), [sid]), 'fn-a fn-wiki fn-broken', 'back on screen, the link to the deleted note is struck through');
+    // Undone while the note is away again: back on screen, the link is a link again.
+    await m(() => map.look(0, 0, 1)); await settleP();
+    await page.keyboard.press('Control+z'); await settleP();
+    await m(() => map.look(7800, 0, 1)); await settleP();
+    same(await m(([i]) => map.linkClasses(i, 'the target'), [sid]), 'fn-a fn-wiki', 'after undo it is a link again');
+    await page.close();
+  });
+  for (const mobile of [false, true]) await part(`big map: zooming in takes off what is far away (${mobile ? 'phone' : 'desktop'})`, async () => {
+    const { page, m } = await big(mobile);
+    const who = mobile ? 'phone' : 'desktop';
+    // Zoomed far out, everything is in range and gets an element.
+    await m(() => map.lookAt('Central', 0.4)); await settle(page);
+    const wide = await m(() => map.drawnCount());
+    ok(wide.drawn > 60, `${who}: zoomed out ${wide.drawn} of ${wide.boxes} boxes have an element`);
+    // In to 100 % with no finger down and no redraw: the screen is nowhere near an edge, the far elements still go.
+    await m(() => map.lookAt('Central')); await settle(page);
+    const c = await m(() => map.drawnCount());
+    ok(c.drawn < wide.drawn * 0.6, `${who}: zoomed in, ${c.drawn} of ${c.boxes} boxes have an element (zoomed out ${wide.drawn})`);
+    await noBlank(m, `${who}, zoomed in`);
+    // The step in the speed report: timed as it is run, printed only.
+    await m(() => map.lookAt('Central', 0.4)); await settle(page);
+    const t = await m(() => map.zoomStepTimes(12, 1));
+    console.log(`  ${who}: 12 wheel steps in from 40 %: median ${t.median.toFixed(1)} ms, worst ${t.worst.toFixed(1)} ms; ${(await m(() => map.drawnCount())).drawn} elements after`);
+    await page.close();
+  });
+}

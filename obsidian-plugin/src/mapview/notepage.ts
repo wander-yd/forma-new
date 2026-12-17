@@ -20,6 +20,9 @@ import { barRoom } from '../planner/keyboard';
 import { PictureViewer } from '../ui/pictureview';
 import { pickFiles } from '../ui/pick-files';
 import { NoteEditor } from '../note/editor';
+import { pickChips } from '../note/pickchips';
+import type { NoteTokenSurface } from '../note/pm/tokens';
+import type { Picked } from '../viewmenu';
 import { FormatBar } from '../note/format-bar';
 import { inCell, insertTable } from '../note/pm/table-tools';
 import type { Backlink } from '../note/backlinks';
@@ -37,6 +40,8 @@ export interface NotePageHost {
   title(id: string): string;
   /** The note boxes in reading order (readingOrder in note/page.ts). */
   order(): string[];
+  /** The page shows the note of a Node, not a note box (NP3): [id]'s title is the heading above the note; typing writes the note only (NP4). */
+  nodeTitle?(id: string): string | null;
   /** Another note was asked for (‹ ›): select it and bring it into view above the sheet. */
   show(id: string): void;
   /** Tick box number [n] of note [id] turned over (one undo step). */
@@ -69,9 +74,17 @@ export interface NotePageHost {
    * What was typed in note [id] (it opened with [initial]): the view writes it as one undo step. [save] false: the
    * typing was dropped. An empty note goes away, as on the desktop.
    */
-  typed(id: string, text: string, initial: string, save: boolean): void;
+  typed(id: string, text: string, initial: string, save: boolean, picked?: Picked): void;
+  /** What "@waiting" typed in note [id]'s page can do (the note's tags to offer); undefined when it takes none. */
+  tokens?(id: string): Pick<NoteTokenSurface, 'can' | 'rows' | 'others' | 'has'> | undefined;
   /** The sheet's size changed, or it opened or closed: the map above may need to move. */
   layoutChanged(): void;
+}
+
+/** What was picked from "@tag" typed in [editor] (none when nothing was). */
+function picksOf(editor: NoteEditor): Picked | undefined {
+  const p = editor.tokens;
+  return p?.any ? { tags: [...p.picks.tags], priority: p.picks.priority } : undefined;
 }
 
 const STYLE_ID = 'forma-note-page-styles';
@@ -85,6 +98,7 @@ const PAGE_CSS = `
 .fn-page-btn { flex: none; min-width: 44px; height: 44px; padding: 0 8px; background: transparent; box-shadow: none; border: none; font-size: 16px; color: var(--forma-text-normal); }
 .fn-page-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px var(--fn-room, 64px); touch-action: pan-y; }
 .fn-page.fn-full .fn-page-body { padding-bottom: 12px; }
+.fn-page-heading { margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--forma-background-modifier-border); font-size: 18px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .fn-page-body .fn-note { font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
 .fn-page-body .fn-tw { max-width: 100%; overflow-x: auto; touch-action: pan-x pan-y; }
 .fn-page-body .fn-img { max-width: 100%; height: auto; display: block; }
@@ -114,17 +128,6 @@ const PAGE_CSS = `
 .fn-page-fmt .fn-fmt { font-weight: 600; border-radius: 6px; }
 .fn-page-fmt .fn-fmt[data-format="italic"] { font-style: italic; }
 .fn-page-fmt .fn-fmt.fn-on { background: var(--forma-interactive-accent); color: var(--forma-text-on-accent); }
-.fn-page .fn-linkbox.fn-lb-full { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; width: auto; max-width: none; padding: 4px 14px 12px; border: none; border-radius: 0; font-size: 16px; }
-.fn-lb-full .fn-lb-title { flex: none; display: flex; align-items: center; min-height: 44px; font-size: 18px; font-weight: 600; }
-.fn-lb-full .fn-lb-row { flex: none; margin-bottom: 8px; }
-.fn-lb-full .fn-lb-name { flex-basis: 110px; font-size: 14px; }
-.fn-lb-full input { min-height: 44px; font-size: 16px; }
-.fn-lb-full .fn-lb-list { flex: 1; min-height: 0; max-height: none; margin: 4px 0 8px; }
-.fn-lb-full .fn-lb-hit { min-height: 52px; padding: 6px 12px; }
-.fn-lb-full .fn-lb-label { font-size: 16px; }
-.fn-lb-full .fn-lb-detail { font-size: 12px; }
-.fn-lb-full .fn-lb-buttons { flex: none; gap: 10px; }
-.fn-lb-full .fn-lb-buttons button { min-width: 96px; min-height: 44px; font-size: 16px; }
 .fn-page .fn-editor .fn-resize-right { display: none; }
 .fn-page .fn-editor .fn-resize-corner { width: 16px; height: 16px; margin: -3px 0 0 -3px; border-radius: 8px; touch-action: none; }
 .fn-page .fn-editor .fn-resize-corner::before { inset: -14px; }
@@ -162,7 +165,7 @@ export class NotePage {
   /** The handle is being pulled: a redraw must not put the sheet back to its size under the finger. */
   private pulling = false;
   /** While typing: the editor, its format bar, the text it opened with, and the size to go back to. */
-  private typer: { editor: NoteEditor; bar: FormatBar; initial: string; before: PageMode; off: () => void } | null = null;
+  private typer: { editor: NoteEditor; bar: FormatBar; initial: string; before: PageMode; off: () => void; settle: () => void } | null = null;
 
   constructor(private readonly host: NotePageHost) {
     this.viewer = new PictureViewer(host.contentEl);
@@ -252,6 +255,7 @@ export class NotePage {
     this.host.contentEl.appendChild(sheet);
     this.sheet = sheet;
     this.noteId = id;
+    this.nodeNote = this.host.nodeTitle?.(id) != null;
     this.mode = 'half';
     this.shown = '';
     this.sync();
@@ -296,6 +300,7 @@ export class NotePage {
     this.stopTyping(true);
     if (!this.sheet) return;
     this.noteId = id;
+    this.nodeNote = this.host.nodeTitle?.(id) != null;
     this.shown = '';
     this.body.scrollTop = 0;
     this.sync();
@@ -309,7 +314,8 @@ export class NotePage {
     const text = this.host.text(id);
     if (text === null) { this.stopTyping(false); this.close(); return; } // the note is gone (an undo, another file)
     const linked = this.host.linked(id);
-    const key = `${text}\u0000${pictureKey(text, this.host.pictures)}\u0000${linked.map((b) => `${b.kind}|${b.path}|${b.from}|${b.line ?? ''}|${b.snippet?.text ?? ''}`).join('\u0001')}`;
+    const heading = this.host.nodeTitle?.(id) ?? null;
+    const key = `${heading ?? ''}\u0002${text}\u0000${pictureKey(text, this.host.pictures)}\u0000${linked.map((b) => `${b.kind}|${b.path}|${b.from}|${b.line ?? ''}|${b.snippet?.text ?? ''}`).join('\u0001')}`;
     if (!this.typer && key !== this.shown) { // while typing the editor is what shows
       const doc = sheet.ownerDocument;
       this.shown = key;
@@ -318,7 +324,9 @@ export class NotePage {
       tree.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
       // Who links here, folded at the bottom of the page.
       const more = linked.length === 0 ? [] : [this.linkedList(doc, linked)];
-      this.body.replaceChildren(tree, ...more);
+      // A Node's note: its title as a heading above the note (the page of a note box has the note only).
+      const head = heading === null || heading === '' ? [] : [this.heading(doc, heading)];
+      this.body.replaceChildren(...head, tree, ...more);
       this.body.scrollTop = keep;
     }
     this.label.textContent = pageLabel(this.host.filePath());
@@ -328,6 +336,16 @@ export class NotePage {
     sheet.setAttribute('data-note-id', id);
     if (!this.pulling) this.applyMode();
   }
+
+  private heading(doc: Document, title: string): HTMLElement {
+    const h = doc.createElement('div');
+    h.className = 'fn-page-heading';
+    h.textContent = title;
+    return h;
+  }
+
+  /** The page shows the note of a Node (read only), not a note box: decided when the note is put on the page. */
+  private nodeNote = false;
 
   /** "Linked from (N)": folded, and the same list as beside a count on a desktop. */
   private linkedList(doc: Document, linked: Backlink[]): HTMLElement {
@@ -401,7 +419,11 @@ export class NotePage {
     const b0 = this.body.getBoundingClientRect();
     const spot = at ? { x: at.clientX - b0.left, y: at.clientY - b0.top } : null;
     const scroll = this.body.scrollTop;
-    const editor = new NoteEditor(doc, initial, {
+    // "@waiting" typed in the page tags the whole note; what was picked shows as chips under the text.
+    const chips = pickChips(doc);
+    const source = this.host.tokens?.(id);
+    const editor: NoteEditor = new NoteEditor(doc, initial, {
+      tokens: source ? { ...source, parent: sheet, above: true, changed: () => chips.set(editor.tokens!.picks) } : undefined,
       changed: () => undefined, // nothing on the map follows the typing: the page covers it
       moved: () => this.typer?.bar.update(),
       openLink: (href) => { this.stopTyping(true); this.host.openLink(href, id); }, // Ctrl+click (a real keyboard)
@@ -436,8 +458,10 @@ export class NotePage {
     // The editor sits in a holder that scrolls with the text, so the link box lines up with the caret.
     const holder = doc.createElement('div');
     holder.className = 'fn-page-typer';
-    holder.appendChild(editor.dom);
-    this.body.replaceChildren(holder);
+    holder.append(editor.dom, chips.el);
+    // A Node's note keeps its title above it, so the text does not jump when typing starts.
+    const title = this.nodeNote ? this.host.nodeTitle?.(id) ?? '' : '';
+    this.body.replaceChildren(...(title === '' ? [] : [this.heading(doc, title)]), holder);
     sheet.insertBefore(bar.dom, sheet.querySelector('.fn-page-nav'));
     // The table menu (▦, or a long press in a cell) opens over the page.
     editor.tableBar.place(sheet, 0, 0);
@@ -465,6 +489,7 @@ export class NotePage {
     win?.addEventListener('keyboardDidHide', hide);
     this.typer = {
       editor, bar, initial, before: this.mode,
+      settle: () => { editor.tokens?.settle(); chips.set({ tags: [], priority: undefined }); },
       off: () => {
         dom.removeEventListener('pointerdown', finger);
         dom.removeEventListener('keydown', key);
@@ -489,6 +514,7 @@ export class NotePage {
     if (!t || !this.sheet) return;
     this.typer = null;
     const text = t.editor.text;
+    const picked = picksOf(t.editor);
     const doc = this.sheet.ownerDocument;
     const hadFocus = t.editor.dom.contains(doc.activeElement);
     t.off();
@@ -501,7 +527,7 @@ export class NotePage {
     if (hadFocus || doc.activeElement === doc.body) this.host.contentEl.focus({ preventScroll: true });
     this.host.typing(id ?? '', null, null);
     // The view writes the text and redraws once, with it (may empty the note away, which closes the page).
-    if (id !== null) this.host.typed(id, text, t.initial, save);
+    if (id !== null) this.host.typed(id, text, t.initial, save, picked);
     if (!this.sheet) return;
     this.sync();
     this.host.layoutChanged();
@@ -512,10 +538,12 @@ export class NotePage {
     const t = this.typer, id = this.noteId;
     if (!t || id === null) return;
     const text = t.editor.text;
-    if (text === t.initial || text.trim() === '') return;
+    const picked = picksOf(t.editor);
+    if ((text === t.initial && !picked) || text.trim() === '') return;
     const before = t.initial;
     t.initial = text; // ✓ later writes only what changes after this
-    this.host.typed(id, text, before, true);
+    this.host.typed(id, text, before, true, picked);
+    t.settle(); // what was picked is the note's now, and the chips under the text go
   }
 
   private button(doc: Document, text: string, label: string, run: () => void): HTMLButtonElement {
@@ -599,6 +627,7 @@ export class NotePage {
       if (id === null || this.typer || !this.body.contains(t) || t.closest('.fn-page-linked')) return; // typing: the editor has its own presses; the list of links in has its own
       const box = t.closest('.fn-box');
       if (box) {
+        if (this.nodeNote) return; // a to-do shows but does not tick
         const n = [...this.body.querySelectorAll('.fn-box')].indexOf(box);
         if (n >= 0 && n < taskCount(this.host.text(id) ?? '')) this.host.toggleTask(id, n);
         return;

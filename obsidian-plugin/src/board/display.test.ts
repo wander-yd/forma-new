@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { RawTopic } from '../xmind';
 import { TASK_KEY, isLane, laneFlagOf, setLane } from './model';
 import { objectBoard } from './projection';
-import { KANBAN_KEY, displayOf, setDisplay, fieldShown, splitDone, clampBoardWidth, clampBoardHeight, openBoard, closeBoard } from './display';
+import { KANBAN_KEY, displayOf, setDisplay, fieldShown, splitDone, noteMarkShown, clampBoardWidth, clampBoardHeight, openBoard, closeBoard } from './display';
 
 const leaf = (id: string, task?: Record<string, unknown>): RawTopic => ({ id, title: id, ...(task ? { [TASK_KEY]: task } : {}) });
 const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): RawTopic =>
@@ -134,6 +134,17 @@ const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): R
   assert.equal(fieldShown(compact, 'progress'), true, 'compact keeps the progress');
   assert.equal(fieldShown(compact, 'priority'), true, 'compact keeps the priority');
   console.log('ok - fieldShown follows the chosen fields and compact mode');
+}
+
+// NP1b: a card shows the page icon of its note only when its note text is not on the card.
+{
+  const d = (change: Partial<ReturnType<typeof displayOf>>) => ({ ...displayOf(leaf('x')), ...change });
+  assert.equal(noteMarkShown(d({}), 0), false, 'the note text shows on the card: no icon');
+  assert.equal(noteMarkShown(d({ compact: true }), 0), true, 'compact hides the note text: icon');
+  assert.equal(noteMarkShown(d({ hidden: ['note'] }), 0), true, 'Note switched off: icon');
+  assert.equal(noteMarkShown(d({ hidden: ['priority'] }), 0), false, 'another field off changes nothing');
+  assert.equal(noteMarkShown(d({}), 1), true, 'a subtask never shows its note text: icon');
+  console.log('ok - the note icon of a card shows only when its note text is hidden');
 }
 
 {

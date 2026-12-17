@@ -15,14 +15,23 @@ export interface MapTarget {
   showSprint(): void;
   pasteSeparateNotes(): Promise<void> | void;
   noteSizeReport(): string;
+  /** The speed report (src/core/speedlog.ts): counts, timings of the last open, edits and saves, as text. */
+  speedReport(): string;
   moveTo(): void;
   openTags(): void;
   searchSpace(): void;
   recentre(): void;
+  fitAll(): void;
+  fitSelection(): void;
   /** Names the file after the central Node once, and it follows from then on (docs/design/file-name-follows-root.md, FN13). */
   nameFileAfterRoot(): void;
+  /** Asks for a name for this tab (kept in the tab's own state, never in the file); empty goes back to the automatic one. */
+  nameTab(): void;
   /** Shows or hides the format bar at the top of the space (design top-toolbar.md). */
   toggleTopBar(): void;
+  /** Shows or hides the main-branch tabs at the top of the space (this device; while one branch is shown they stay). */
+  toggleBranchTabs(): void;
+  toggleMinimap(): void;
 }
 
 /** What the commands need from the app. */
@@ -36,6 +45,11 @@ export interface CommandHost {
   notify(message: string): void;
   quickCapture(): void;
   openDaywheel(): Promise<void>;
+  /** Writes every search copy again (src/search/copies.ts), and says what it did. */
+  rebuildSearchCopies(): void;
+  /** Opens the Forma outline in the right sidebar (src/outline/panel.ts); false where there is no sidebar to use (a phone). */
+  canOpenOutline(): boolean;
+  openOutline(): Promise<void>;
 }
 
 export interface FormaCommand {
@@ -89,13 +103,31 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
           (e: Error) => host.notify(`Forma: could not copy the report: ${e.message}`));
       },
     },
+    {
+      id: 'debug-speed', name: 'Debug: copy speed report',
+      available: onMap,
+      run: () => {
+        const v = map();
+        if (!v) return;
+        void host.copyText(v.speedReport()).then(
+          () => host.notify('Forma: speed report copied. Paste it into the chat.'),
+          (e: Error) => host.notify(`Forma: could not copy the report: ${e.message}`));
+      },
+    },
     { id: 'move-to', name: 'Move selected to…', available: onMap, run: () => map()?.moveTo() },
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
+    { id: 'fit-all', name: 'Fit whole map', available: onMap, run: () => map()?.fitAll() },
+    { id: 'fit-selection', name: 'Fit selection', available: onMap, run: () => map()?.fitSelection() },
     { id: 'name-file-after-root', name: 'Name file after central Node', available: () => map()?.file?.extension === 'forma', run: () => map()?.nameFileAfterRoot() },
+    { id: 'name-tab', name: 'Name this tab…', available: onMap, run: () => map()?.nameTab() },
     { id: 'toggle-top-bar', name: 'Show / hide format toolbar', available: onMap, run: () => map()?.toggleTopBar() },
+    { id: 'toggle-branch-tabs', name: 'Show / hide branch tabs', available: onMap, run: () => map()?.toggleBranchTabs() },
+    { id: 'toggle-minimap', name: 'Show / hide minimap', available: onMap, run: () => map()?.toggleMinimap() },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },
+    { id: 'rebuild-search-copies', name: 'Rebuild all search copies', run: () => host.rebuildSearchCopies() },
+    { id: 'open-outline', name: 'Open Forma outline', available: () => host.canOpenOutline(), run: () => void host.openOutline() },
   ];
 }

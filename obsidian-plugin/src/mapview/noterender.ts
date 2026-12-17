@@ -18,6 +18,8 @@ import { Pictures, cardOnError, noteTree, pictureKey, toDom } from '../note/html
 import { ensureNoteStyles } from '../note/css';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
 import { blockStarts } from '../note/linemarks';
+import { sameSize, type KeptSizes } from '../store/devicesizes';
+import type { KeptLook } from '../space/keptpanels';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -110,6 +112,15 @@ function activate(note: HTMLElement): void {
   }
 }
 
+/**
+ * A note shown the same way on every device of a kind: its size must come out the same, or the kept sizes (kept on this
+ * device, store/devicesizes.ts) are not for this look (a font, a theme, a snippet, a pixel ratio changed it).
+ */
+const SAMPLE = '# Title of a sample\nA line of **bold** and ==marked== words, long enough to wrap around the edge of the box.\n- one\n- two\n| a | b |\n|---|---|\n| 1 | 2 |';
+
+/** What the kept sizes did (the speed report). */
+export interface KeptStats { fingerprintMs: number; verified: number; wrong: number }
+
 interface Shown {
   key: string;
   fo: SVGForeignObjectElement;
@@ -139,9 +150,64 @@ export class NoteRenderer {
   readonly log: MeasureLog[] = [];
   private pics: Pictures | undefined;
   private learn: LearnSize | undefined;
+  /** This file's sizes kept on the device (null: every size is measured), and whether this device is a phone (part of its look). */
+  private kept: KeptSizes | null = null;
+  private phone = false;
+  /** After a style change (reset) nothing kept is trusted until another file is opened: the notes are measured again. */
+  private keptOff = false;
+  /** The device's look for kept sizes (pixel ratio, phone or desktop, how a sample note comes out), measured once. */
+  private fp: string | null = null;
+  /** Sizes taken from the device's record that no built note has been compared with yet. */
+  private unverified = new Set<string>();
+  /** Notes that came into view with a kept size: built and measured together, then drawn (flushVerify). */
+  private pending: { s: Shown; note: HTMLElement }[] = [];
+  /** Called when a kept size turned out wrong: the map is laid out again with the right one. */
+  onWrong?: () => void;
+  /** More of the device's look, from the other boxes whose sizes are kept (how a sample board comes out, G2). */
+  lookMore?: () => string;
+  readonly keptStats: KeptStats = { fingerprintMs: 0, verified: 0, wrong: 0 };
   /** What a note's key says besides its text and width: its pictures (kept by text; only notes with pictures). */
   private keyOf(text: string, customWidth: number | undefined): string {
     return `${customWidth ?? ''}|${pictureKey(text, this.pics)}|${text}`;
+  }
+
+  /** Uses [kept] (this file's sizes on the device) from now on; null: none. [phone]: this device is a phone. */
+  useKept(kept: KeptSizes | null, phone: boolean): void {
+    if (kept !== this.kept || phone !== this.phone) this.fp = null;
+    this.kept = kept;
+    this.phone = phone;
+    this.keptOff = false;
+    kept?.opened();
+  }
+
+  /**
+   * This file's sizes kept on the device and the device's look, for the other boxes whose sizes are kept (boards and Sprint
+   * boxes, G2: one look for the whole file); null when none are in use (none kept, or a style changed since the file opened).
+   */
+  keptLook(): KeptLook | null {
+    return this.kept && !this.keptOff ? { sizes: this.kept, look: this.fingerprint() } : null;
+  }
+
+  /** The device's look: how a sample note comes out here, measured once (one layout of a small page). */
+  private fingerprint(): string {
+    if (this.fp !== null) return this.fp;
+    const t = performance.now();
+    const host = this.measureHost();
+    const doc = host.ownerDocument;
+    const els = [undefined, 200].map((w) => {
+      const note = buildNote(doc, SAMPLE, w, undefined, undefined);
+      if (w !== undefined) note.style.width = `${this.innerWidth(w)}px`;
+      const row = doc.createElement('div');
+      row.appendChild(note);
+      host.appendChild(row);
+      return { w, note, row };
+    });
+    const sizes = els.map(({ w, note }) => sizeOf(note, w));
+    for (const { row } of els) row.remove();
+    const ratio = (doc.defaultView ?? window).devicePixelRatio;
+    this.fp = `${ratio}|${this.phone ? 'p' : 'd'}|${sizes.map((z) => `${z.w}x${z.h}`).join('|')}|${this.lookMore?.() ?? ''}`;
+    this.keptStats.fingerprintMs = performance.now() - t;
+    return this.fp;
   }
 
   /** The vault's pictures, and what to call when a picture with no stored size has loaded and its size is known. */
@@ -187,13 +253,25 @@ export class NoteRenderer {
 
   /** Measures notes [items] that have no size yet, all in one layout of the page. */
   prewarm(items: { text: string; customWidth?: number }[]): void {
-    const todo = new Map<string, { text: string; customWidth?: number }>();
+    const missing = new Map<string, { text: string; customWidth?: number }>();
     for (const it of items) {
       const k = this.keyOf(it.text, it.customWidth);
-      if (!this.sizes.has(k)) todo.set(k, it);
+      if (!this.sizes.has(k)) missing.set(k, it);
+    }
+    if (missing.size === 0) return;
+    if (this.sizes.size + missing.size > MAX_SIZES) { this.sizes.clear(); this.unverified.clear(); }
+    // The device's look is taken before anything is built for measuring (it is a layout of its own).
+    const fp = this.kept ? this.fingerprint() : '';
+    const todo = new Map<string, { text: string; customWidth?: number }>();
+    for (const [k, it] of missing) {
+      // A size kept on this device is used as it is; a built note is compared with it when the note is drawn (flushVerify).
+      const kept = this.keptOff ? undefined : this.kept?.get(fp, k);
+      if (kept) {
+        this.sizes.set(k, kept);
+        this.unverified.add(k);
+      } else todo.set(k, it);
     }
     if (todo.size === 0) return;
-    if (this.sizes.size + todo.size > MAX_SIZES) this.sizes.clear();
     const host = this.measureHost();
     const els = [...todo].map(([k, it]) => {
       const note = buildNote(host.ownerDocument, it.text, it.customWidth, this.pics, this.learn);
@@ -207,6 +285,8 @@ export class NoteRenderer {
     for (const { k, it, note } of els) {
       const s = sizeOf(note, it.customWidth);
       this.sizes.set(k, s);
+      this.unverified.delete(k);
+      this.kept?.put(fp, k, s);
       this.record(this.reason, it.text, s);
     }
     for (const { k, note, row } of els) {
@@ -299,6 +379,7 @@ export class NoteRenderer {
   sweep(kept: Set<string>): void {
     for (const id of this.shown.keys()) if (!kept.has(id)) this.shown.delete(id);
     this.spare.clear();
+    this.flushVerify();
   }
 
   /** The part of the map on screen (map units); notes well outside it are hidden. */
@@ -306,6 +387,7 @@ export class NoteRenderer {
     const mx = v.w * CULL_MARGIN, my = v.h * CULL_MARGIN;
     this.view = { x: v.x - mx, y: v.y - my, w: v.w + 2 * mx, h: v.h + 2 * my };
     for (const s of this.shown.values()) this.cullOne(s);
+    this.flushVerify();
   }
 
   /** How many notes are drawn now, and how many of them are hidden as off screen (smoke tests). */
@@ -363,6 +445,10 @@ export class NoteRenderer {
     this.measured.clear();
     this.spare.clear();
     this.shown.clear();
+    this.fp = null;
+    this.keptOff = true;
+    this.unverified.clear();
+    this.pending = [];
   }
 
   destroy(): void {
@@ -376,15 +462,63 @@ export class NoteRenderer {
     const on = !v || (b.x < v.x + v.w && v.x < b.x + b.w && b.y < v.y + v.h && v.y < b.y + b.h);
     const display = on ? '' : 'none';
     if (s.fo.style.display !== display) s.fo.style.display = display;
-    if (on && !s.built) {
-      const note = this.spare.get(s.key) ?? buildNote(this.doc(), s.text, s.customWidth, this.pics, this.learn);
-      this.spare.delete(s.key);
-      note.style.width = `${b.w}px`;
-      note.style.display = 'flow-root'; // drawn as a block (measured as an inline-block, as wide as its text)
-      activate(note);
-      s.fo.appendChild(note);
-      s.built = true;
-      this.onBuilt?.(note);
+    if (!on || s.built) return;
+    const spare = this.spare.get(s.key);
+    if (!spare && this.unverified.has(s.key)) {
+      // Its size was kept from an earlier open: built now, and measured with the others that come into view (one layout).
+      if (!this.pending.some((p) => p.s === s)) {
+        this.pending.push({ s, note: buildNote(this.doc(), s.text, s.customWidth, this.pics, this.learn) });
+        if (this.pending.length === 1) queueMicrotask(() => this.flushVerify());
+      }
+      return;
     }
+    this.mount(s, spare ?? buildNote(this.doc(), s.text, s.customWidth, this.pics, this.learn));
+    this.spare.delete(s.key);
+  }
+
+  private mount(s: Shown, note: HTMLElement): void {
+    note.style.width = `${s.box.w}px`;
+    note.style.display = 'flow-root'; // drawn as a block (measured as an inline-block, as wide as its text)
+    activate(note);
+    s.fo.appendChild(note);
+    s.built = true;
+    this.onBuilt?.(note);
+  }
+
+  /**
+   * The notes that came into view with a kept size: all measured in one layout and compared with what was kept (the
+   * safety net of store/devicesizes.ts), then drawn. A size that is wrong is replaced by the measured one and the map is
+   * laid out again; the record of the file is dropped when that happens twice.
+   */
+  private flushVerify(): void {
+    if (this.pending.length === 0) return;
+    const todo = this.pending;
+    this.pending = [];
+    const host = this.measureHost();
+    const rows = todo.map(({ s, note }) => {
+      if (s.customWidth !== undefined) note.style.width = `${this.innerWidth(s.customWidth)}px`;
+      const row = host.ownerDocument.createElement('div');
+      row.appendChild(note);
+      host.appendChild(row);
+      return row;
+    });
+    const fresh = todo.map(({ s, note }) => sizeOf(note, s.customWidth));
+    let wrong = false;
+    todo.forEach(({ s }, i) => {
+      if (!this.unverified.delete(s.key)) return; // another note of the same text and width was compared already
+      this.keptStats.verified++;
+      const had = this.sizes.get(s.key);
+      if (had && sameSize(had, fresh[i])) return;
+      wrong = true;
+      this.keptStats.wrong++;
+      this.sizes.set(s.key, fresh[i]);
+      const m = this.measured.get(s.key);
+      if (m) { m.w = fresh[i].w; m.h = fresh[i].h; }
+      this.kept?.wrong(this.fingerprint(), s.key, fresh[i]);
+      this.record('kept size wrong', s.text, fresh[i], had);
+    });
+    rows.forEach((row) => row.remove());
+    for (const { s, note } of todo) if (!s.built) this.mount(s, note);
+    if (wrong) this.onWrong?.();
   }
 }

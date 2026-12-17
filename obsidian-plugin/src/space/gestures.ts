@@ -13,6 +13,7 @@ import { foldButton, hitFoldButton, FOLD_R, UNFOLD_R } from '../fold';
 import { DragGesture, MAP_LONG_PRESS_MS, edgeScroll, wheelAction, RESIZE_TOLERANCE_MOUSE, RESIZE_TOLERANCE_TOUCH } from '../drag';
 import { BlankTap, DOUBLE_TAP_MS, isDoubleBlankTap } from '../newnote';
 import { toggle, addRange, boxHits, boxMode, boxSelection, spanned, BoxMode } from '../selection';
+import { onMark, onMarkTouch } from './notemark';
 import { gripHeight, gripShown, onGrip, onHandle } from './objects/notegeometry';
 import type { ViewHost } from '../viewhost';
 import type { Editing } from './editing';
@@ -35,8 +36,10 @@ export interface PressTargets {
    * or not, began on: the click is the object's own. The rest of an object selects or moves it like a Node.
    */
   inObject(target: EventTarget | null, ctrl: boolean): boolean;
-  /** The link (its target) in a drawn note that the press is on, if any. */
+  /** The link (its target) in a drawn note or Node title that the press is on, if any. */
   link(target: EventTarget | null): string | null;
+  /** The Node or note whose drawing holds [target] (its id), if any: whose link a press on a link is. */
+  owner?(target: EventTarget | null): string | null;
   /** The video or audio card in a drawn note that the press is on, if any. */
   play(target: EventTarget | null): HTMLElement | null;
   /**
@@ -95,6 +98,8 @@ export interface GesturesSurface {
   readonly notePage: { readonly isOpen: boolean; readonly id: string | null };
   /** Opens note [id] as a page (a phone reads a note there first). */
   openNotePage(id: string): void;
+  /** A desktop clicked the page icon of Node [id]: its note window stays open and is typed in (NP4). */
+  editNodeNote?(id: string): void;
   /** A free picture (space/objects/): is Node [id] one, and open it full screen. */
   readonly picture?: { is(id: string): boolean; open(id: string): void };
   /** Typing on the map (space/editing.ts): which press opens an edit is decided here. */
@@ -120,7 +125,10 @@ export class Gestures {
   private downObject: (() => void) | null = null;
   /** Where the last tap on the map landed (screen), for placing the menu. */
   private tapPoint: Point | null = null;
-  private lastTap: { id: string; t: number } | null = null;
+  /** The last tap on a Node, for a double tap; [link]: it opened a link of the Node's title (desktop). */
+  private lastTap: { id: string; t: number; link?: boolean } | null = null;
+  /** The Node whose drawn title holds the link the press began on (null: none, or a link in a note). */
+  private downLinkOwner: string | null = null;
   /** The last tap on empty space, to tell a double tap (a new note) from two single ones. */
   private lastBlankTap: BlankTap | null = null;
   /** The one-finger (or mouse) gesture in progress: tap, pan or drag. */
@@ -290,6 +298,7 @@ export class Gestures {
       }
       this.downAt = { ...p, t: e.timeStamp };
       this.downLink = v.targets.link(e.target);
+      this.downLinkOwner = this.downLink === null ? null : v.targets.owner?.(e.target) ?? null;
       this.downPlay = v.targets.play(e.target);
       this.downObject = v.targets.object?.(e.target) ?? null;
       // On a desktop a note moves only by its grip (it drags at once); pressing its middle pans the map, and a
@@ -467,6 +476,7 @@ export class Gestures {
     if (box) this.lastBlankTap = null; // a tap on a topic or note breaks a blank double tap, whichever way it goes on
     if (host.doc && box?.noteLines && this.downLink !== null && (e.ctrlKey || e.metaKey) && !e.shiftKey && !host.multiMode) {
       // Ctrl+click (Cmd on a Mac) on a link in a note opens it in a new tab, as in Obsidian; it does not select the note.
+      // On a Node's title Ctrl+click still adds the Node to the selection (below), so a Node that is all link can be picked.
       const href = this.downLink;
       this.downLink = null;
       this.lastTap = null;
@@ -496,9 +506,22 @@ export class Gestures {
       v.play(play);
       return;
     }
-    if (host.doc && box?.noteLines && link !== null) {
-      // A link in a note opens (OneNote); the note is not edited.
+    // A link in a Node's title (A3), of the Node that was pressed (not one drawn over it). A phone or tablet: the first tap
+    // selects the Node and a tap on the link of the selected Node opens it, so a finger can still pick a Node that is all
+    // link; a quick second tap is a double tap (it types in the title). A desktop: a click opens it; the second click of a
+    // double click does not open it again.
+    const titleLink = !!box && !box.noteLines && link !== null && this.downLinkOwner === box.id && !v.notePage.isOpen;
+    const again = !!box && this.lastTap?.id === box.id && now - this.lastTap.t < DOUBLE_TAP_MS;
+    if (host.doc && box && titleLink && !v.mobile() && again && this.lastTap?.link) {
       this.lastTap = null;
+      this.blankTapAt = null;
+      return;
+    }
+    const titleLinkOpens = titleLink && (!v.mobile() || (host.selected === box?.id && host.selectedIds.length === 1 && !again));
+    if (host.doc && box && link !== null && (box.noteLines || titleLinkOpens)) {
+      // A link in a note (OneNote) or in a Node's title opens; the note or Node is not edited or selected. (With the
+      // phone's note page open a tap on a Node does nothing, as below.)
+      this.lastTap = box.noteLines || v.mobile() ? null : { id: box.id, t: now, link: true };
       this.blankTapAt = null;
       v.openLink(link, false, box.id);
       return;
@@ -515,6 +538,24 @@ export class Gestures {
       return;
     }
     if (host.doc && v.notePage.isOpen && !box?.noteLines) { this.lastTap = null; this.blankTapAt = null; return; } // the page stays until it is closed
+    if (host.doc && box?.noteMark && v.mobile() && !host.multiMode && host.selected === box.id && host.selectedIds.length === 1
+      && onMarkTouch(box, (at.x - tx) / scale, (at.y - ty) / scale, scale)) {
+      // A phone: the page icon of the selected Node (a 44 px touch area, only while it is selected) opens its note page
+      // (NP3). The first tap on the Node only selects it, as anywhere else on it.
+      this.lastTap = null;
+      this.blankTapAt = null;
+      v.openNotePage(box.id);
+      return;
+    }
+    if (host.doc && box?.noteMark && !v.mobile() && !host.multiMode && v.editNodeNote && onMark(box, (at.x - tx) / scale, (at.y - ty) / scale)) {
+      // A desktop: a click on the page icon selects the Node and types in its note, in the window (NP4).
+      this.lastTap = null;
+      this.blankTapAt = null;
+      host.selected = box.id;
+      v.render();
+      v.editNodeNote(box.id);
+      return;
+    }
     if (host.doc && box?.noteLines) {
       // A note. Desktop: its grip selects it; its middle edits the text at once (OneNote). Phone or tablet: the
       // first tap selects it (and shows the menu), a tap on it once selected edits, so the keyboard opens only on
@@ -654,6 +695,12 @@ export class Gestures {
     }
     this.dragPointer = { ...at };
     this.scrollFrame = this.view.timers.requestAnimationFrame(() => this.edgeScrollFrame());
+  }
+
+  /** The minimap's box was dragged (mapview/minimap.ts): the map moves [dx, dy] px, a pan like any other (it is the user's own move). */
+  moveMap(dx: number, dy: number): void {
+    this.view.viewport.cancelReveal();
+    this.view.viewport.panBy(dx, dy);
   }
 
   /** While dragging, near an edge, pans the map a little each frame (Xmind's startReveal). */

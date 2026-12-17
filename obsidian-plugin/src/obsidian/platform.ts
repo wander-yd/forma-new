@@ -3,6 +3,7 @@
 // OBSIDIAN_RUNTIME whitelist and can be tested with stand-ins. The caller (main.ts, later the map shell) fills it in.
 
 import type { Files } from '../core/files';
+import { hintText } from '../hinttext';
 import type { Dialogs, FormaPlatform, IconFn, Links, MenuItem, MenuPoint, Settings, Vault } from '../core/platform';
 
 /** A menu as Obsidian's Menu class builds it: the parts Forma uses. */
@@ -33,6 +34,16 @@ export interface ObsidianApi {
   settings: Settings;
 }
 
+/** Writes [hint] at the right of the row [o] when the Obsidian version gives the row's element (`dom`); else the row has none. */
+function showHint(o: ObsidianMenuItem, hint: string): void {
+  const dom = (o as { dom?: HTMLElement }).dom;
+  if (!dom) return;
+  const span = dom.ownerDocument.createElement('span');
+  span.className = 'menu-item-hotkey fn-menu-key';
+  span.textContent = hintText(hint);
+  dom.appendChild(span);
+}
+
 /** Puts `items` into an Obsidian menu (sub menus when the Obsidian version has them, else flattened under the title). */
 export function fillMenu(menu: ObsidianMenu, items: MenuItem[]): void {
   for (const it of items) {
@@ -42,6 +53,7 @@ export function fillMenu(menu: ObsidianMenu, items: MenuItem[]): void {
       if (it.title !== undefined) o.setTitle(it.title);
       if (it.icon) o.setIcon(it.icon);
       if (it.checked !== undefined) o.setChecked(it.checked);
+      if (it.hint) showHint(o, it.hint);
       if (it.items?.length && o.setSubmenu) { fillMenu(o.setSubmenu(), it.items); if (it.disabled) o.setDisabled(true); return; }
       if (it.items?.length) { flatten = true; o.setDisabled(true); return; } // no sub menus here: the title is a heading, children follow
       if (it.disabled) o.setDisabled(true);

@@ -223,3 +223,39 @@ export const WEB = `<meta charset='utf-8'><table width="780" border="0" cellspac
 
 /** The same menu without the layout: a plain article (Chrome's copy), with a heading, paragraphs, a list and a data table. */
 export const ARTICLE = `<meta charset='utf-8'><h2 style="color: rgb(0, 0, 0); font-family: Georgia; font-size: 24px; font-weight: 700;">Trip plan</h2><p style="font-weight: 400; font-size: 16px;">Pack <span style="font-weight: 700;">light</span>, and <span style="font-style: italic;">book early</span> at <a href="https://example.com/fares" style="color: rgb(0, 0, 238); text-decoration: underline;">the fares page</a>.</p><ul style="font-size: 16px;"><li>Passport</li><li>Charger<ul><li>USB-C</li></ul></li></ul><p>Second paragraph.</p>`;
+
+/**
+ * OneNote desktop, three note containers selected and copied (shape as OneNote writes it, words shortened): every
+ * container is a div of its own with its position on the page (margin-left, margin-top, width) inside the one outer div.
+ * The first holds a line, an empty line and a bullet list; the second only plain paragraphs; the third a heading.
+ */
+export const ONENOTE_CONTAINERS = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns="http://www.w3.org/TR/REC-html40">
+<head><meta http-equiv=Content-Type content="text/html; charset=utf-8"><meta name=ProgId content=OneNote.File><meta name=Generator content="Microsoft OneNote 15"></head>
+<body lang=en-US style="font-family:Calibri;font-size:11pt">
+<!--StartFragment-->
+<div style="direction:ltr;border-width:100%">
+
+<div style="direction:ltr;margin-top:0in;margin-left:0in;width:3.2in">
+<p style="margin:0in;font-family:Aptos;font-size:11.0pt" lang="en-US">Buy milk</p>
+<p style="margin:0in;font-family:Aptos;font-size:11.0pt" lang="en-US">&nbsp;</p>
+<ul style="direction:ltr;unicode-bidi:embed;margin-top:0in;margin-bottom:0in">
+ <li style="margin-top:0;margin-bottom:0;vertical-align:middle" lang="en-US"><span style="font-family:Aptos;font-size:11.0pt">eggs</span></li>
+ <li style="margin-top:0;margin-bottom:0;vertical-align:middle" lang="en-US"><span style="font-family:Aptos;font-size:11.0pt">bread</span></li>
+</ul>
+</div>
+
+<div style="direction:ltr;margin-top:1.4in;margin-left:0.2in;width:2.5in">
+<p style="margin:0in;font-family:Aptos;font-size:11.0pt" lang="en-US">Call Sam</p>
+<p style="margin:0in;font-family:Aptos;font-size:11.0pt" lang="en-US">about the lease</p>
+</div>
+
+<div style="direction:ltr;margin-top:0.3in;margin-left:3.6in;width:2.8in">
+<h1 style="margin:0in;font-family:Aptos;font-size:16.0pt;color:#1E4E79" lang="en-US">Ideas</h1>
+</div>
+
+</div>
+<!--EndFragment-->
+</body></html>`;
+
+/** The same copy as plain text, as OneNote writes it: the containers one after the other. */
+export const ONENOTE_CONTAINERS_TEXT = 'Buy milk\r\n\r\neggs\r\nbread\r\n\r\nCall Sam\r\nabout the lease\r\n\r\nIdeas\r\n';

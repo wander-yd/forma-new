@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { isFill } from './note/fill';
 import type { RawTopic } from './xmind';
-import { addTag, allTags, isTagList, mergeTagLists, parseTags, removeTag, setTags, tagColour, tagKey, tagName, tagsOf } from './tags';
+import { addTag, allTags, withVaultTags, vaultNames, isTagList, mergeTagLists, parseTags, removeTag, setTags, tagColour, tagKey, tagName, tagsOf } from './tags';
 
 const PINNED = ['yellow', 'yellow', 'green', 'orange', 'gray'];
 const topic = (labels?: unknown, id = 't'): RawTopic => (labels === undefined ? { id, title: 'T' } : { id, title: 'T', labels });
@@ -159,6 +159,18 @@ const topic = (labels?: unknown, id = 't'): RawTopic => (labels === undefined ? 
   // Only a list of strings (or no field) gets the set rule; anything else is picked the usual way by the merge.
   assert.ok(isTagList(undefined) && isTagList([]) && isTagList(['a', 'B']));
   assert.ok(!isTagList('oops') && !isTagList(['a', 1]) && !isTagList(null) && !isTagList({ a: 1 }));
+}
+
+// The tags of the Obsidian vault join Forma's list (C2): spelled like a tag, no repeat whatever the case, Forma's own
+// first (its spelling stays), the vault's after with no count; what is no tag is left out.
+{
+  assert.deepEqual(vaultNames(['#Waiting', '#work/plan', '#2024', '', '#a b']), ['Waiting', 'work/plan', 'a-b']);
+  const uses = [{ key: 'waiting', name: 'waiting', count: 3 }];
+  assert.deepEqual(withVaultTags(uses, ['#Waiting', '#idea', '#IDEA']), [
+    { key: 'waiting', name: 'waiting', count: 3 },
+    { key: 'idea', name: 'idea', count: 0 },
+  ], 'a tag Forma has is not offered twice; the vault\'s own repeats are one');
+  assert.deepEqual(withVaultTags([], []), []);
 }
 
 console.log('ok - tags');

@@ -2,7 +2,8 @@
 // Run with `npm test` (imported by xmind.test.ts).
 
 import assert from 'node:assert/strict';
-import { EditorState, TextSelection, Plugin } from 'prosemirror-state';
+import { AllSelection, EditorState, NodeSelection, TextSelection, Plugin } from 'prosemirror-state';
+import { Fragment, Slice } from 'prosemirror-model';
 import { history } from 'prosemirror-history';
 import { tableEditing } from 'prosemirror-tables';
 import { GapCursor } from 'prosemirror-gapcursor';
@@ -10,8 +11,8 @@ import { NOTE_SAMPLES, RICH_SAMPLES } from '../../note.samples';
 import { keyOf, numberItems, readMarkdown, writeMarkdown } from '../markdown';
 import { todoMarked } from '../html';
 import { toggleTodo } from './format';
-import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf } from './convert';
-import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
+import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './convert';
+import { enter, backspace, indent, isAddress, keys, linkTarget, outdent, run, setLink, titleKeys, titleLinkSelection, toggleHeading, toggleList, typingRules, wikiPlain } from './commands';
 import { MIN_PICTURE, caretAfter, resizedPicture } from './pictures';
 import { insertTable, tableActions } from './table-tools';
 import { nodes, schema } from './schema';
@@ -63,6 +64,18 @@ function type(e: Ed, s: string): Ed {
     if (!handled) state = state.apply(state.tr.insertText(ch, from, to));
   }
   return { ...e, state };
+}
+
+// A table written in a Node's title (opened in the editor from the map) changes only what was typed: the words around
+// it, the line breaks in cells and the alignment come back as they were; the table that was edited is written in the
+// usual form (`| --- |` separator row).
+{
+  const plain = ed('| Item | Next |\n|---|---|\n| A<br>B | ‸X |');
+  assert.equal(text(plain), '| Item | Next |\n|---|---|\n| A<br>B | X |', 'opened and closed, the title is the same');
+  assert.equal(text(type(plain, 'y')), '| Item | Next |\n| --- | --- |\n| A<br>B | yX |', 'a letter typed in a cell, the rest stays');
+  const around = ed('Intro\n\n| a | b |\n|:---|---:|\n| 1 | ‸2 |\n\nAfter');
+  assert.equal(text(around), 'Intro\n\n| a | b |\n|:---|---:|\n| 1 | 2 |\n\nAfter', 'with words around it, the same');
+  assert.equal(text(type(around, 'y')), 'Intro\n\n| a | b |\n| :--- | ---: |\n| 1 | y2 |\n\nAfter', 'words and alignment stay');
 }
 
 // The table tool operates at a caret, never inside another table or across a selection.
@@ -583,4 +596,106 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   const words = sliceFromText('see ![[a.png|10x10]] here', false);
   assert.equal(words.content.firstChild!.type, schema.nodes.paragraph, 'an embed inside a sentence stays words');
   assert.equal(sliceFromText('![[a.png|10x10]]', true).content.firstChild!.type, schema.nodes.paragraph, 'in a table cell it is words (a cell holds one line)');
+}
+
+// ------------------------------------------------------------------ a Node's title in the editor (convert.ts title*, commands.ts titleKeys)
+{
+  // Every line is words: list, heading and quote signs stay as typed; marks, links and line breaks come back the same.
+  const titles = ['Plan', '1. step', '- item', '# not a heading', '> quote', '**bold** and *it*', '[site](https://example.com)', '[[Other note|alias]]',
+    'a\nb', 'a\n\nb', '==mark== ~~gone~~', '![[p.png|10x10]]\nunder it', '| A | B |', '@later !1', '2026. year'];
+  for (const t of titles) {
+    const { doc } = titleDocFromText(t);
+    doc.forEach((n) => assert.ok(n.type === schema.nodes.paragraph || n.type === schema.nodes.embed, `only lines and pictures in a title: ${JSON.stringify(t)}`));
+    assert.equal(titleTextOf(doc), t, `a title comes back as typed: ${JSON.stringify(t)}`);
+  }
+  // Pasted lines become lines of words too.
+  const pasted = titleSliceFromText('- one\n1. two\n');
+  const lines: string[] = [];
+  pasted.content.forEach((n) => lines.push(n.textContent));
+  assert.deepEqual(lines, ['- one', '1. two'], 'a pasted list stays words in a title');
+  // Dropped into a title: each line of a list, heading or table becomes a line of words; bold stays bold.
+  const dropped = docFromText('# Head\n- **one**\n\n| A | B |\n| --- | --- |').doc;
+  const droppedLines: string[] = [];
+  titleSliceOf(new Slice(dropped.content, 0, 0)).content.forEach((n) => { assert.equal(n.type, schema.nodes.paragraph, 'only lines of words'); droppedLines.push(n.textContent); });
+  assert.deepEqual(droppedLines.filter((t) => t !== ''), ['Head', 'one', 'A', 'B'], 'a dropped heading, list and table come in as their words');
+  // A picture dropped from a note leaves its line id and indent behind.
+  const notePic = docFromText('- x\n  ![[p.png|10x10]] ^abc123').doc;
+  const picIn = titleSliceOf(new Slice(notePic.content, 0, 0));
+  const picDoc = schema.nodes.doc.create(null, picIn.content);
+  assert.ok(titleTextOf(picDoc).endsWith('\n![[p.png|10x10]]'), `a picture comes into a title without its line id or indent (${JSON.stringify(titleTextOf(picDoc))})`);
+  // A few words dropped (inline, no block around them) come in as they are.
+  const words = new Slice(Fragment.from(schema.text('two words', [schema.marks.bold.create()])), 0, 0);
+  const wordsIn = titleSliceOf(words);
+  assert.equal(wordsIn.content.textBetween(0, wordsIn.content.size), 'two words', 'a few words dropped come in');
+  // Typing "1. " or "- " starts no list in a title; ** still makes bold.
+  const typedDoc = (text: string, lines: boolean) => {
+    const doc = titleDocFromText('').doc;
+    const state = EditorState.create({ doc, selection: TextSelection.atEnd(doc), plugins: [typingRules(lines)] });
+    return type({ state, md: { blocks: [], source: '' } }, text).state.doc;
+  };
+  const typed = (text: string, lines: boolean): string => titleTextOf(typedDoc(text, lines));
+  assert.equal(typed('1. step', false), '1. step', '"1. " stays words in a title');
+  assert.equal(typed('- item', false), '- item', '"- " stays words in a title');
+  assert.equal(typed('**b**', false), '**b**', 'marks are still typed in a title');
+  assert.equal(typedDoc('- item', false).firstChild!.type, schema.nodes.paragraph, 'no list line in a title');
+  assert.notEqual(typedDoc('- item', true).firstChild!.type, schema.nodes.paragraph, '(in a note "- " does start a list)');
+  // Enter ends the title; Shift+Enter and Ctrl+Enter start a new line; no indent keys.
+  let ended = 0;
+  const k = titleKeys(() => { ended++; return true; });
+  const start = EditorState.create({ doc: titleDocFromText('ab').doc });
+  const at1 = start.apply(start.tr.setSelection(TextSelection.create(start.doc, 2)));
+  assert.equal(k.Enter(at1), true); assert.equal(ended, 1, 'Enter ends the title');
+  let split = at1;
+  assert.equal(k['Shift-Enter'](at1, (tr) => { split = at1.apply(tr); }), true);
+  assert.equal(titleTextOf(split.doc), 'a\nb', 'Shift+Enter starts a new line');
+  assert.equal(k.Tab(at1, () => assert.fail('Tab must not change a title')), true, 'Tab does nothing in a title (it does not leave the editor either)');
+  // The whole title picked (as it opens): Shift+Enter puts a line break in its place.
+  const all = start.apply(start.tr.setSelection(new AllSelection(start.doc)));
+  let broken = all;
+  assert.equal(k['Shift-Enter'](all, (tr) => { broken = all.apply(tr); }), true, 'Shift+Enter is taken with the whole title picked');
+  assert.equal(titleTextOf(broken.doc), '\n', '…and the title becomes a line break');
+  // After a picture (the caret in the gap after it, or the picture picked): Shift+Enter starts a line of words below it.
+  const pic = titleDocFromText('![[p.png|10x10]]').doc;
+  for (const [name, sel] of [['gap', new GapCursor(pic.resolve(pic.content.size))], ['picked', NodeSelection.create(pic, 0)]] as const) {
+    const st = EditorState.create({ doc: pic, selection: sel });
+    let next = st;
+    assert.equal(k['Shift-Enter'](st, (tr) => { next = st.apply(tr); }), true, `Shift+Enter is taken after a picture (${name})`);
+    assert.equal(titleTextOf(next.doc), '![[p.png|10x10]]\n', `…and starts a new line below it (${name})`);
+    assert.equal(next.selection.$from.parent.type, schema.nodes.paragraph, `…with the caret in it (${name})`);
+  }
+  // Lines not changed are written back as they were, escapes and HTML too; a changed line is written fresh.
+  const source = '\\#urgent is literal\n<b>x</b>\nnotes';
+  const opened = titleDocFromText(source).doc;
+  const last = opened.child(2);
+  const edited = opened.replace(opened.content.size - last.nodeSize, opened.content.size, new Slice(Fragment.from(schema.nodes.paragraph.create(null, schema.text('notes2'))), 0, 0));
+  assert.equal(titleTextOf(edited), '\\#urgent is literal\n<b>x</b>\nnotes2', 'the lines not changed keep their text byte for byte');
+  // Two lines that mean the same: each keeps its own bytes, in order, when the one before goes.
+  const twins = titleDocFromText('<b>x</b>\n**x**').doc;
+  assert.equal(titleTextOf(twins.cut(twins.child(0).nodeSize)), '**x**', 'the line left is written with its own bytes');
+  // A changed line is written as it reads (an escape it had is not kept: what is seen is what is saved).
+  const esc = titleDocFromText('\\#urgent is literal').doc;
+  const escEdited = esc.replace(esc.content.size - 1, esc.content.size - 1, new Slice(Fragment.from(schema.text('!')), 0, 0));
+  assert.equal(titleTextOf(escEdited), '#urgent is literal!', 'a changed line is written as it reads');
+  // A line split in two: neither half claims the old line's bytes.
+  const both = EditorState.create({ doc: titleDocFromText('\\#a #b').doc });
+  const before = both.apply(both.tr.setSelection(TextSelection.create(both.doc, 4)));
+  let parted = before;
+  k['Shift-Enter'](before, (tr) => { parted = before.apply(tr); });
+  assert.equal(titleTextOf(parted.doc), '#a \n#b', 'both halves of a split line are written as they read');
+  // Split at the start of a line: the words move down and keep how they were written; the new line above is empty.
+  const atStart = both.apply(both.tr.setSelection(TextSelection.create(both.doc, 1)));
+  let pushed = atStart;
+  k['Shift-Enter'](atStart, (tr) => { pushed = atStart.apply(tr); });
+  assert.equal(titleTextOf(pushed.doc), '\n\\#a #b', 'a line pushed down keeps its escape');
+  // Add link… (A3): a one-line title is picked whole, so the link box shows its words; else the caret goes to the end.
+  const pickedFor = (t: string): string => {
+    const st0 = EditorState.create({ doc: titleDocFromText(t).doc });
+    let st = st0;
+    titleLinkSelection(st0, (tr) => { st = st0.apply(tr); });
+    return linkTarget(st).text;
+  };
+  assert.equal(pickedFor('Plan **this**'), 'Plan this', 'a one-line title is picked whole for its link');
+  assert.equal(pickedFor('one\ntwo'), '', 'a title of two lines: nothing picked (the link goes in at the end)');
+  assert.equal(pickedFor(''), '', 'an empty title: nothing picked');
+  assert.equal(pickedFor('![[p.png|10x10]]\nunder'), '', 'a title with a picture: nothing picked');
 }

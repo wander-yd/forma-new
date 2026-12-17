@@ -21,6 +21,17 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
   });
   const titles = (menu) => (menu ?? []).filter((i) => i !== '---').map((i) => (i.sub ? [i.title, titles(i.sub)] : i.title));
   const settle = (page) => page.waitForTimeout(450);
+  // A row of the Display panel (Lanes, Lane style): the panel opens for a moment and closes again, so the cards stay where they were.
+  const laneButton = (box, row, name) => box().locator('.fk-display .fk-choice').filter({ has: box().page().locator('.fk-choicename', { hasText: new RegExp('^' + row + '$') }) }).getByRole('button', { name, exact: true });
+  const withPanel = async (page, box, run) => {
+    const was = await box().locator('.fk-display').count();
+    if (!was) { await box().locator('.fsb-display').click(); await settle(page); }
+    const out = await run();
+    if (!was) { await box().locator('.fsb-display').click(); await settle(page); }
+    return out;
+  };
+  const laneOn = (page, box, row, name) => withPanel(page, box, async () => (await laneButton(box, row, name).count()) ? laneButton(box, row, name).getAttribute('aria-pressed') : 'none');
+  const laneClick = (page, box, row, name) => withPanel(page, box, async () => { await laneButton(box, row, name).click(); await settle(page); });
   // Where things are on screen: the central Node, and the box's top-left corner.
   const spots = async (page, m, el = page.locator('.fsb')) => ({
     root: await m(() => map.rect('Central')),
@@ -577,6 +588,31 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same([await card('a').locator('[data-sub]').count(), await field()], [2, undefined], 'one undo shows the tasks again');
   });
 
+  // NP1b (docs/design/note-preview.md): a Sprint card shows no note text, so a card whose Node has a note always wears the
+  // page icon (its tasks too); the mouse on the icon opens the note window, on the card nothing does.
+  await scenario('note icon on a card', async ({ page, m, box, card }) => {
+    await m(() => { map.setNoteOf('A', 'Why **A** matters'); map.makeSprint(['A']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    const icon = (id) => page.locator('.fsb [data-note-icon="' + id + '"]');
+    same(await icon('a').count(), 1, 'a card whose Node has a note wears the icon');
+    same(await page.locator('.fsb [data-note-icon]').count(), 1, 'the others do not');
+    const before = await spots(page, m);
+    const c = await card('a').boundingBox();
+    await page.mouse.move(c.x + 30, c.y + c.height - 4, { steps: 3 }); await page.waitForTimeout(900);
+    same(await m(() => map.preview()), null, 'resting on the card opens no window');
+    const ib = await icon('a').boundingBox();
+    await page.mouse.move(ib.x + ib.width / 2, ib.y + ib.height / 2, { steps: 3 }); await page.waitForTimeout(260);
+    const w = await m(() => map.preview());
+    ok(w !== null && w.id === 'a' && w.title === 'A' && w.text.includes('Why') && w.strong === 1, 'resting on the icon opens the Node\'s note, formatted');
+    still(before, await spots(page, m), 'the window');
+    await page.mouse.move(5, 5, { steps: 3 }); await page.waitForTimeout(500);
+    same(await m(() => map.preview()), null, 'it closes when the mouse leaves');
+    // A task with a note wears it on its row.
+    await m(() => { map.setNoteOf('A1', 'task note'); });
+    await settle(page);
+    same(await page.locator('.fsb [data-sub="a1"] [data-note-icon="a1"]').count(), 1, 'a task with a note wears the icon on its row');
+  });
+
   // ---- a card with many tasks stays short: its own tasks only, a task with tasks is closed, 12 lines and a "+N"
   await scenario('long task lists fold', async ({ page, m, card }) => {
     await m(() => {
@@ -639,6 +675,22 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await m(() => map.undo());
     await settle(page);
     same(await tree(), start, 'one undo takes it away');
+    // ---- "@tag" and "!2" typed in the new subtask (docs/design/typing-tags-priority.md, I3): the words leave, the tag and priority stay
+    await card('a').locator('.fs-title').click();
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('A4 @Todo');
+    same(await page.locator('.forma-inline-list .forma-inline-row').evaluateAll((r) => r.map((x) => x.dataset.row)), ['new:Todo'], 'typing @Todo in a new subtask lists the new tag');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type(' !2');
+    await page.keyboard.press('Tab');
+    same(await page.locator('.fk-editor .forma-picks .fm-tag').allTextContents(), ['Todo', 'P2'], 'the picks show as chips under the editor');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    same(await tree(), [['A', [['A1'], ['A2'], ['A4']]], ['B']], 'the subtask is added without the picked words');
+    same(await m(() => [map.labels('A4'), map.priorities()['A4']]), [['Todo'], '2'], 'it has the tag and the priority');
+    await m(() => map.undo());
+    await settle(page);
+    same(await tree(), start, 'one undo takes the subtask, tag and priority away');
     // ---- Tab on a subtask: a subtask of the subtask
     await sub('a1').locator('.fs-subtitle').click();
     await page.keyboard.press('Tab');
@@ -764,8 +816,8 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     const before = await spots(page, m);
     await box().locator('.fsb-display').click();
     await settle(page);
-    same(await box().locator('.fk-choicename').allTextContents(), ['On cards', 'Cards', 'Done subtasks'], 'the board\'s choices a Sprint card has (no Inside/Cards for subtasks yet)');
-    same(await box().locator('.fk-choice').first().locator('button').allTextContents(), ['Subtasks', 'Priority', 'Progress', 'Tags'], 'the fields of a card');
+    same(await box().locator('.fk-choicename').allTextContents(), ['Lanes', 'On cards', 'Cards', 'Done subtasks'], 'Lanes first (Lane style only while rows are drawn), then the board\'s choices a Sprint card has (no Inside/Cards for subtasks yet)');
+    same(await box().locator('.fk-choice').nth(1).locator('button').allTextContents(), ['Subtasks', 'Priority', 'Progress', 'Tags'], 'the fields of a card');
     same(await saved(), { sprint: await saved().then((v) => v.sprint), style: 'top' }, 'opening the panel writes nothing');
     if (process.env.SMOKE_DISPLAY_SHOT) await box().screenshot({ path: process.env.SMOKE_DISPLAY_SHOT });
     // Priority off: the badge goes, the choice is in the file.
@@ -801,15 +853,30 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await box().locator('.fk-display').count(), 0, 'the Display button closes the panel');
   });
 
+  await scenario('header: End Sprint, Add cards, Display and More in one row', async ({ page, m, box }) => {
+    await m(() => { map.makeSprint(['A1', 'B']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
+    await settle(page);
+    const names = ['.fs-name', '.fs-tally', '.fs-end', '.fsb-add', '.fsb-display', '.fsb-more'];
+    const tops = [];
+    for (const n of names) tops.push(Math.round((await box().locator(n).first().boundingBox()).y + (await box().locator(n).first().boundingBox()).height / 2));
+    ok(Math.max(...tops) - Math.min(...tops) <= 12, 'one row: ' + tops.join(','));
+    same(await box().locator('.fsb-rows, .fsb-style').count(), 0, 'no Rows by area or Top bar button in the header');
+    await box().locator('.fsb-more').click();
+    await settle(page);
+    const menu = titles(await m(() => map.menu())).map((i) => (Array.isArray(i) ? i[0] : i));
+    ok(menu.includes('Delete'), 'the box menu: ' + menu.join(', '));
+    const bb = await box().boundingBox();
+    for (const n of names) { const r = await box().locator(n).first().boundingBox(); ok(r.x >= bb.x && r.x + r.width <= bb.x + bb.width + 1, n + ' is inside the box'); }
+  });
+
   await scenario('rows by area', async ({ page, m, box, card }) => {
     for (const zoom of [1, 1.5]) {
       await m(([z]) => { map.makeSprint(['A1', 'B']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); }, [zoom]);
       await settle(page);
       same(await box().locator('.fsb-row').count(), 0, 'rows are off at first: the three columns');
       const before = await spots(page, m);
-      const toggle = box().locator('.fsb-rows');
-      same(await toggle.getAttribute('aria-pressed'), 'false', 'the switch is off');
-      await toggle.click();
+      same(await laneOn(page, box, 'Lanes', 'By area'), 'false', 'the Lanes row says By area is off');
+      await laneClick(page, box, 'Lanes', 'By area');
       await settle(page);
       same(await box().locator('.fsb-row').evaluateAll((r) => r.map((x) => x.dataset.area)), ['a', 'b'], `one row for each main branch with cards (${zoom}x)`);
       same(await box().locator('.fsb-lanename').allTextContents(), ['A', 'B'], 'named in a bar above each row (Top bar, the style of a new box)');
@@ -857,7 +924,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await page.setViewportSize({ width: 2000, height: 900 });
     await m(([z]) => { map.makeSprint(['A', 'B']); map.look(-200, -150, z); map.command('show-sprint'); map.look(-200, -150, z); map.select([]); }, [zoom]);
     await settle(page);
-    same(await box().locator('.fsb-style').count(), 0, 'no rows drawn: no lane style to choose');
+    same(await laneOn(page, box, 'Lane style', 'Top bar'), 'none', 'no rows drawn: no lane style to choose');
     same(await box().locator('.fs-tally').textContent(), '0 of 2 done', 'two cards');
     const before = await spots(page, m);
     const treeBefore = await attached();
@@ -895,15 +962,14 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     ok(!taskMenu.includes('Remove from Sprint') && !taskMenu.includes('Show as lane'), 'a task of a lane: no pin of its own, and not a lane itself');
     await page.keyboard.press('Escape');
     // ---- Top bar and Left column: the style button, the fold
-    same(await box().locator('.fsb-style').getAttribute('aria-pressed'), 'true', 'the Top bar button is on');
+    same(await laneOn(page, box, 'Lane style', 'Top bar'), 'true', 'the Top bar button is on');
     await box().locator('.fsb-rowfold').first().click();
     await settle(page);
     same(await saved().then((v) => v.foldedRows), ['~cards'], 'a bar\'s arrow folds its row, kept in the box');
     same(await box().locator('.fsb-row[data-area="~cards"] [data-scard]').count(), 0, 'its cards are hidden');
     await box().locator('.fsb-rowfold').first().click();
     await settle(page);
-    await box().locator('.fsb-style').click();
-    await settle(page);
+    await laneClick(page, box, 'Lane style', 'Left column');
     same([await box().locator('.fsb-top').count(), await box().locator('.fsb-rowfold').count()], [0, 0], 'Left column: the names in a column, no arrows');
     same(await saved().then((v) => v.style), undefined, 'the file has no style then');
     const lane = box().locator('.fsb-lane[data-slane="' + (await saved()).laneCards[0] + '"]');
@@ -1036,7 +1102,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(area, [false, null], 'a main branch lane does not light a card');
     same([await tree(), (await saved()).laneCards], [start, ['c', 'b']], 'nothing moved');
     // ---- Left column: the corner above the names is the lane column's top
-    await box().locator('.fsb-style').click();
+    await laneClick(page, box, 'Lane style', 'Left column');
     await settle(page);
     await carry(name('b').locator('.fsb-lanename'), at(box().locator('.fsb-lane-corner'), 0.5));
     same([(await saved()).laneCards, await tree()], [['b', 'c'], start], 'B let go on the corner: the first lane');
@@ -1102,8 +1168,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await m(() => map.tree()), note0, 'nothing moved');
 
     // A column's title takes the drop too, with rows by area as without.
-    await box().locator('.fsb-rows').click();
-    await settle(page);
+    await laneClick(page, box, 'Lanes', 'By area');
     const title = box().locator('.fsb-rowheads .fs-label[data-status="wip"]');
     let head = null;
     await dragTo(page, await nodeAt(m, 'A2'), await middle(title), async () => { head = await marked(title); });
@@ -1209,7 +1274,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await bring(page, m, box(), { x: 300, y: 40 });
     const a = await at('Plan');
     await page.mouse.click(a.x, a.y, { button: 'right' });
-    await m(() => map.pick(['Turn into Kanban']));
+    await m(() => map.pick(['Turn into', 'Turn into Kanban']));
     await settle(page);
     const board = page.locator('[data-local-board="plan"]');
     same(await board.count(), 1, 'Plan is a board');
@@ -1285,7 +1350,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       same(await box().locator('.fsp-group').allTextContents(), ['WIP · 1', 'Backlog · 2', 'Done · 1 ▸'], 'groups by status, WIP first, Done folded');
       same(await box().locator('.fs-tally').textContent(), '1 of 4 done', 'the tally');
       same(await box().locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard)), ['a2', 'b', 'note'], 'the cards of WIP and Backlog');
-      same([await box().locator('.fs-end, .fsb-add, .fsb-rows, .fsb-resize, .fs-plus').count(), await box().locator('.fs-col').count()], [0, 0], 'no End Sprint, Add cards, rows, corner or columns');
+      same([await box().locator('.fs-end, .fsb-add, .fsb-display, .fsb-more, .fsb-resize, .fs-plus').count(), await box().locator('.fs-col').count()], [0, 0], 'no End Sprint, Add cards, rows, corner or columns');
       const rows = await box().locator('.fsp-card').evaluateAll((es) => es.map((e) => e.getBoundingClientRect().height));
       ok(rows.every((h) => h >= 44), 'every card is at least 44 px high');
       const ticks = await box().locator('.fsp-tick').evaluateAll((es) => es.map((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height]));

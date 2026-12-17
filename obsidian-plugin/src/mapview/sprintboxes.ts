@@ -8,7 +8,7 @@
 import type { Box, BranchPanels } from '../layout';
 import type { Dialogs } from '../core/platform';
 import type { Pan } from '../space/viewport';
-import type { RawSheet } from '../xmind';
+import { type RawSheet, type RawTopic, type TopicIndex, findTopic, indexTopics } from '../xmind';
 import type { Command, ViewHost } from '../viewhost';
 import { toggle } from '../selection';
 import { type Status, STATUSES, STATUS_TITLES, today } from '../board/model';
@@ -16,7 +16,8 @@ import { BoardDrag, type DragMarks, clearCells, holdToLift, markCell } from '../
 import { fieldShown } from '../board/display';
 import { addSubtask } from '../board/objectcards';
 import { parentOf } from '../edit';
-import { type CardEditorEffects, openCardEditor } from '../space/cardeditor';
+import { type CardEditorEffects, cardTokens, openCardEditor } from '../space/cardeditor';
+import { applyPicked } from '../viewmenu';
 import { canDropOnSprintCard, canTakeOutSubtask, cardIdOf, dropOnSprintCard, takeOutSubtask } from '../sprint/subtasks';
 import { canMakeLane, canMoveIntoLane, canNestInBox, laneToCard, makeLane, moveIntoLane, nestInBox } from '../sprint/lanemoves';
 import { CardRest } from '../board/rest';
@@ -29,12 +30,19 @@ import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/mode
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint } from '../sprint/drop';
 import { type SubContext, drawSprintCard, drawSprintRecord } from '../cards/sprintcard';
-import { drawDisplayPanel } from '../cards/displaypanel';
+import { drawDisplayPanel, type PanelRow } from '../cards/displaypanel';
 import { drawPhoneCard } from '../cards/phonecard';
 import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '../sprint/phonelist';
 import { takesStatus } from '../viewmenu';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
+import { type Built, BuiltCache } from '../space/builtcache';
+import { type KeptLook, KeptPanels } from '../space/keptpanels';
+import type { Typing } from '../space/render';
+import type { Ghost } from '../space/ghost';
+import { type GhostSpec, readGhost } from '../space/ghostread';
+import { sprintBelow, sprintMayShow } from '../space/panelfind';
+import { hashKey } from '../store/devicesizes';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
 import { masterMapPath } from '../sprint/master';
@@ -56,6 +64,10 @@ export interface SprintBoxEffects extends CardEditorEffects {
   dialogs(): Dialogs;
   /** Says something to the person (a notice). */
   notice(message: string): void;
+  /** This file's box sizes kept on the device and the device's look (G2); null when none are in use. */
+  kept(): KeptLook | null;
+  /** A kept size was wrong: lay the map out again soon (not during this draw). */
+  keptWrong(): void;
   /** The Nodes, notes and panels as drawn now. */
   drawn(): Box[];
   /** Where the right-click on blank space was, in map units (New Sprint here…, Show Sprint ▸); null when none. */
@@ -77,8 +89,15 @@ export interface SprintBoxEffects extends CardEditorEffects {
   copy(text: string): void;
   /** A phone tapped the text of card [id]: its note opens as a page, else the Node is selected. */
   openCard(id: string): void;
+  /**
+   * The Node or note box being typed in while the map is laid out, if any, and its words as saved: the typed text is in
+   * the file only during that layout (render.ts withTyped), and the file is not changed until the typing ends.
+   */
+  typing?(): Typing | null;
   /** The menu of Sprint box [b] itself (mapview/menus.ts topicMenu for a Sprint box: End Sprint…, Delete). */
   boxMenu(b: Box): MenuEntry[];
+  /** Show [entries] as a menu with its corner at [x], [y] (the box's ⋯ button). */
+  openMenu(entries: MenuEntry[], x: number, y: number): void;
 }
 
 /** A box's position is its top-left corner: it grows down and right and never moves by itself. */
@@ -128,6 +147,42 @@ export interface SprintDrop { sprint: string; status: Status; onto?: string; wai
 const axisOf = (handle: HTMLElement): 'both' | 'x' | 'y' =>
   handle.dataset.edge === 'right' ? 'x' : handle.dataset.edge === 'bottom' ? 'y' : 'both';
 
+/** What a box drew that the box's own tables and its selection marks need: filled while it is built, kept with it (Q4). */
+interface Drawn {
+  cards: string[]; subs: string[]; lanes: string[]; laneTasks: string[];
+  /** Each lane drawn, with the key of the row it goes back to as a card (SL2). */
+  laneHome: [string, string][];
+  /** The elements that show what is selected, with the Node each is for, and the attribute that shows it. */
+  marks: [HTMLElement, string, string][];
+}
+
+/** An empty record of what a box draws, filled while it is built. */
+const traced = (): Drawn => ({ cards: [], subs: [], lanes: [], laneTasks: [], laneHome: [], marks: [] });
+
+/** A box as a layout built it: its element and size, what it was drawn from (the sheet and the Node: its buttons read them), and what it drew. */
+interface BuiltBox extends Built {
+  el: HTMLElement;
+  sheet: RawSheet;
+  topic: RawTopic;
+  drawn: Drawn;
+  /** Its grey outline as built (G3). */
+  ghost: Ghost | null;
+}
+
+/**
+ * What a Sprint box's grey outline is made of zoomed far out (G3, docs/design/grey-boards.md, owner choice A): its name,
+ * the columns with their names and coloured dots, each card with its words and its branch edge, the lanes and the lines
+ * between rows; on the phone its list rows. A list that scrolls shows only what is in sight in it.
+ */
+const SPRINT_GHOST: GhostSpec = {
+  fills: '.fs-col, .fsb-side',
+  cards: '.fs-card',
+  words: '.fs-name, .fs-label, .fs-title, .fsb-lanename, .fsp-title, .fsp-grouptitle',
+  beforeDots: '.fs-label',
+  edges: [['.fs-card', 'left'], ['.fsb-row', 'top'], ['.fsb-lane', 'left'], ['.fsb-lane', 'right'], ['.fsp-card', 'left'], ['.fsp-card', 'bottom']],
+  clips: '.fsb-list',
+};
+
 export class SprintBoxes implements SpaceObject<SprintDrop> {
   readonly kind = 'sprint';
   readonly field = SPRINT_BOX_KEY;
@@ -136,6 +191,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** The boxes the last layout drew, by their Node's id. */
   private boxes = new Map<string, SprintBox>();
   private readonly elements = new Map<string, HTMLElement>();
+  /** What the last layout built and measured for each box, used again while what it is drawn from is the same (Q4). */
+  private readonly built = new BuiltCache<BuiltBox>();
+  /** While a Node is typed in (set by each prepare): that Node, its saved words, and the boxes keyed on the file as saved. */
+  private savedFor: { typed: RawTopic; saved: Readonly<Record<string, unknown>>; ids: Set<string> } | null = null;
+  /** What the box being built draws. */
+  private trace: Drawn | null = null;
+  /** Sizes kept on the device (G2): a box with one is built only when it is drawn. What it is built from waits with it. */
+  private readonly kept: KeptPanels<{ sheet: RawSheet; box: SprintBox; open: Sprint[] }>;
   /** Every card a drawn box shows, with the box that shows it. A Node can be a card in one box only (one Sprint). */
   private readonly cards = new Map<string, string>();
   /** Every subtask the cards of a desktop box list, with the box (S-3). */
@@ -207,6 +270,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly subCtx = new Map<string, SubContext>();
 
   constructor(private readonly host: ViewHost, private readonly fx: SprintBoxEffects) {
+    this.kept = new KeptPanels('sprint', () => fx.kept(), () => fx.container, () => fx.keptWrong(), (el, size) => readGhost(el, size, SPRINT_GHOST));
     this.drag = new BoardDrag(fx.container, (id, to) => {
       const act = this.action;
       this.action = null;
@@ -235,6 +299,9 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         // The drop, if any, runs right after this (its [action] or [spot] was worked out before).
         this.dragged = true;
         this.carrying = false;
+        // A box built once is used again while nothing changes: the strip's mark comes off the element itself.
+        this.fx.container.querySelectorAll('.fsb-carrying').forEach((el) => el.classList.remove('fsb-carrying'));
+        for (const el of this.elements.values()) el.classList.remove('fsb-carrying');
         this.laneFits.clear();
         this.fx.redraw();
       },
@@ -250,6 +317,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.stopHold?.();
     this.boxes.clear();
     this.elements.clear();
+    this.built.clear();
+    this.kept.clear();
     this.cards.clear();
     this.subsShown.clear();
     this.lanes.clear();
@@ -270,6 +339,37 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.subAll.clear();
     this.displayOpen.clear();
     this.subCtx.clear();
+  }
+
+  /** The theme's fonts or styles changed: what was measured is out of date. */
+  restyle(): void {
+    this.built.clear();
+    this.kept.clear();
+  }
+
+  /** What the kept sizes did on this screen (the speed report, smoke tests). */
+  get keptStats(): KeptPanels<unknown>['stats'] { return this.kept.stats; }
+
+  /** Boxes [ids] are about to be drawn: the Sprint boxes among them laid out with a kept size are built, measured together and checked (G2). */
+  willDraw(ids: readonly string[]): void {
+    this.kept.buildDrawn(ids, (w, d) => this.buildTraced(w.from.sheet, w.from.box, w.from.open, d), traced, (id, w, el, size, d, ghost) => {
+      this.elements.set(id, el);
+      this.remember(d, id);
+      if (!this.busy()) this.built.put(id, { keys: [...w.keys], size, el, sheet: w.from.sheet, topic: w.from.box.topic, drawn: d, ghost });
+    });
+  }
+
+  /** The grey outline of Sprint box [id] as the last layout has it (built, used again or kept on the device), or null (G3). */
+  ghost(id: string): Ghost | null {
+    return this.boxes.has(id) ? this.kept.ghost(id) : null;
+  }
+
+  /**
+   * Something is going on in a box that changes its page elements apart from the build (a card being carried, a corner being
+   * dragged, an editor over a card, a finger held on a subtask, Nodes resting on a card): while it is, every box is built again.
+   */
+  private busy(): boolean {
+    return !!(this.closeEditor || this.drag.dragging || this.stopResize || this.stopHold || this.restDrop);
   }
 
   /** How the cards of [box] are drawn now: its Display choices, from the file. A tick is the same status edit as a drag to another column. */
@@ -486,6 +586,24 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return this.fx.boxMenu(b);
   }
 
+  /** The Display panel's rows for lanes: Lanes (None / By area), and Lane style while rows are drawn. */
+  private laneRows(id: string, info: { lanes: boolean; style: string }, drawn: boolean): PanelRow[] {
+    const rows: PanelRow[] = [{ label: 'Lanes', items: [
+      { name: 'None', on: !info.lanes && !drawn, pick: () => { if (info.lanes) this.host.setSprintBoxLanes(id, false); } },
+      { name: 'By area', on: info.lanes, pick: () => { if (!info.lanes) this.host.setSprintBoxLanes(id, true); } },
+    ] }];
+    if (drawn) rows.push({ label: 'Lane style', items: [
+      { name: 'Left column', on: info.style !== 'top', pick: () => this.host.setSprintBoxStyle(id, 'left') },
+      { name: 'Top bar', on: info.style === 'top', pick: () => this.host.setSprintBoxStyle(id, 'top') },
+    ] });
+    return rows;
+  }
+
+  /** The subtask or card under the mouse (the quick keys act on it). */
+  nodeAt(x: number, y: number): string | null {
+    return this.subAt(x, y) ?? this.cardAt(x, y)?.card ?? null;
+  }
+
   /** One box per Sprint: a box is never cut, copied, duplicated or pasted into, nor moved by a Node's menu. */
   staysOut(id: string): boolean {
     return this.has(id);
@@ -539,14 +657,20 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       initial: '',
       anchor: () => this.itemEl(id),
       closed: () => { this.closeEditor = null; },
-      save: (text) => {
+      tokens: cardTokens(this.host, this.fx, null), // a new subtask: no Node yet
+      save: (text, picked) => {
         const root = this.host.doc?.sheets[0].rootTopic;
         if (!root) return;
         // The list it goes into shows, even if it was folded by hand.
         this.subOpen.set(id, true);
         this.showWholeList(id);
         let made: string | null = null;
-        this.host.change(() => (made = addSubtask(root, id, text)));
+        this.host.change(() => {
+          made = addSubtask(root, id, text);
+          const t = made ? findTopic(root, made) : null;
+          if (t) applyPicked(root, t, picked); // "@tag" and "!1" typed in it go on the new subtask
+          return made;
+        });
         if (made) this.picked = made;
       },
     });
@@ -971,30 +1095,178 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     for (const b of sprintBoxes(sheet)) this.boxes.set(b.topic.id, b);
     // A box that is gone (deleted, or its file changed) keeps no session state.
     for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); }
-    if (this.boxes.size === 0) return;
+    if (this.boxes.size === 0) {
+      this.built.clear();
+      this.kept.clear();
+      return;
+    }
     this.subCtx.clear();
     for (const b of this.boxes.values()) this.subCtx.set(b.topic.id, this.subs(b));
+    const ids = new Set(this.boxes.keys());
+    this.built.keepOnly(ids);
+    this.kept.keepOnly(ids);
     const open = openSprints(sheet);
-    const selected = new Set(this.host.selectedIds);
-    const container = this.fx.container;
+    // Something going on in a box: every box is built again, as it is measured.
+    if (this.busy()) {
+      this.built.clear();
+      this.kept.clear();
+    }
+    this.savedFor = null; // (prepare sets it again)
+    const ready = this.busy() ? null : this.prepare(sheet, open);
     return {
       right: null,
       measure: (t) => {
         const box = this.boxes.get(t.id);
         if (!box) return;
-        const el = this.fx.desktop ? this.build(sheet, box, open, selected) : this.buildPhone(sheet, box, selected);
-        el.style.visibility = 'hidden';
-        container.appendChild(el);
-        const size = { w: el.offsetWidth, h: el.offsetHeight };
-        el.remove();
-        el.style.visibility = '';
-        this.elements.set(t.id, el);
+        // Laid out with the size this device kept (built when drawn), or used again or built now (what it draws is known).
+        const size = ready?.kept.get(t.id) ?? this.measureOne(sheet, box, open, ready?.keys.get(t.id));
         return { ...size, anchor: this.fx.desktop && this.adds(box) ? WITH_COLUMN : CORNER };
       },
     };
   }
 
+  /** What a box is drawn from: the whole file (a box lists cards from the whole map, [all]) and this session's choices for it. */
+  private keysOf(box: SprintBox, open: Sprint[], all: () => string): string[] {
+    return [all(), this.stateKey(box, open)];
+  }
+
+  /**
+   * Before the layout asks: the sizes of the boxes whose size this device kept, which are not built until they are drawn
+   * (G2), unless they may draw what is selected (what they draw must be known now); the boxes that are neither drawn from
+   * the same things as last time (Q4) nor kept are built and measured together, in one layout of the page, ready for the
+   * layout to use. Only a box the layout asks for tells what it draws (measureOne): with one branch shown, none does.
+   */
+  private prepare(sheet: RawSheet, open: Sprint[]): { kept: Map<string, { w: number; h: number }>; keys: Map<string, string[]> } {
+    const kept = new Map<string, { w: number; h: number }>(), keysOf = new Map<string, string[]>();
+    let json: string | null = null, hash: string | null = null;
+    const all = (): string => (json ??= JSON.stringify(sheet));
+    const selected = this.host.selectedIds;
+    // Found once, and only when something is selected or typed in: each Node by its id and where it hangs.
+    let index: TopicIndex | null = null;
+    // A Node or note box being typed in: its text in the file changes at every letter (for the layout only). A box that
+    // does not show it is drawn from the file as saved (N2): the same key as before the typing, so the letters, and the
+    // start and end of the typing, do not build it again, and a size kept on the device still serves.
+    const typing = this.fx.typing?.() ?? null;
+    const typed = typing ? (index ??= indexTopics(sheet.rootTopic)).topics.get(typing.id) ?? null : null;
+    // The saved words go back in their places; a field the typing took out (the last tag, an emptied note) would come back
+    // at the end of the Node and the file would not read as saved: then every box is drawn from the file as it is now.
+    const asSavedOk = !!typed && inPlace(typed, typing!.saved);
+    this.savedFor = asSavedOk ? { typed: typed!, saved: typing!.saved, ids: new Set() } : null;
+    let savedJson: string | null = null, savedHash: string | null = null;
+    const saved = (): string => (savedJson ??= withSaved(typed!, typing!.saved, () => JSON.stringify(sheet)));
+    const todo: { box: SprintBox; keys: string[]; drawn: Drawn; plain: boolean }[] = [];
+    for (const box of this.boxes.values()) {
+      const id = box.topic.id;
+      // The box shows the Node typed in: it is the box, a card or under one (a subtask), or above a card (the card's path
+      // shows its title). A box with its Add column, a filter or Display open lists other Nodes too: it counts as showing it.
+      const shows = !!typed && (typed.id === id || !this.untouched(box) || sprintMayShow(index!, box.sprint.id, [typed.id]) || sprintBelow(typed, box.sprint.id));
+      const asSaved = asSavedOk && !shows;
+      if (asSaved) this.savedFor!.ids.add(id);
+      const text = asSaved ? saved : all;
+      const keys = this.keysOf(box, open, text);
+      keysOf.set(id, keys);
+      // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
+      if (this.built.holds(id, keys, (e) => e.sheet === sheet && e.topic === box.topic)) continue;
+      // The box itself or a card it may show is selected: built now, so what it draws is known (the keys, the menus).
+      const holds = selected.length > 0 && (selected.includes(id) || sprintMayShow(index ??= indexTopics(sheet.rootTopic), box.sprint.id, selected));
+      // Two boxes may be drawn from the same file and choices: the device keeps each by its own Node too.
+      const fileHash = (): string => (asSaved ? (savedHash ??= hashKey(saved())) : (hash ??= hashKey(all())));
+      const key = (): string => `${id}|${fileHash()}|${keys[1]}`;
+      // Any other box, while a Node is typed in, is drawn from a file that is not as saved: no size kept on the device is
+      // used or kept, and the one it was laid out with (not built yet) is forgotten, so the draw builds it from the typed text.
+      const live = !!typed && !asSaved;
+      if (live) this.kept.drop(id);
+      const size = holds || live ? undefined : this.kept.size(id, keys, { sheet, box, open }, (was) => was.sheet === sheet && was.box.topic === box.topic, key);
+      if (size) kept.set(id, size);
+      else todo.push({ box, keys, drawn: traced(), plain: !live && this.untouched(box) });
+    }
+    for (const { item, el, size, ghost } of this.kept.measureAll(todo, (x) => this.buildFrom(sheet, x.box, open, x.drawn))) {
+      const id = item.box.topic.id;
+      this.built.put(id, { keys: item.keys, size, el, sheet, topic: item.box.topic, drawn: item.drawn, ghost });
+      // Only a box as a file opens it (nothing opened, folded or filtered in it this session) is kept on the device.
+      if (item.plain) this.kept.put(() => `${id}|${item.keys[0] === json ? (hash ??= hashKey(all())) : (savedHash ??= hashKey(saved()))}|${item.keys[1]}`, size, ghost);
+    }
+    return { kept, keys: keysOf };
+  }
+
+  /** Has nothing been opened, folded, filtered or shown in box [box] this session (a box as a file opens it)? */
+  private untouched(box: SprintBox): boolean {
+    const id = box.topic.id;
+    return !this.adds(box) && !this.filters.has(id) && !this.displayOpen.has(id) && !this.doneOpen.has(id) && this.subOpen.size === 0 && this.subAll.size === 0;
+  }
+
+  /** A box built by an earlier layout, used again: only what is selected is told again. */
+  private reuse(id: string, hit: BuiltBox): { w: number; h: number } {
+    const on = new Set(this.host.selectedIds);
+    for (const [el, node, attr] of hit.drawn.marks) {
+      const value = String(on.has(node));
+      const name = attr === 'selected' ? 'data-selected' : attr;
+      if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+    }
+    this.elements.set(id, hit.el);
+    this.remember(hit.drawn, id);
+    return hit.size;
+  }
+
+  /** Builds box [box] and notes what it draws in [drawn]. */
+  private buildTraced(sheet: RawSheet, box: SprintBox, open: Sprint[], drawn: Drawn): HTMLElement {
+    this.trace = drawn;
+    try {
+      return this.fx.desktop ? this.build(sheet, box, open, new Set(this.host.selectedIds)) : this.buildPhone(sheet, box, new Set(this.host.selectedIds));
+    } finally { this.trace = null; }
+  }
+
+  /** Box [box] as the layout asks for it: used again, or built and measured alone. [known]: its keys, found already (prepare). */
+  private measureOne(sheet: RawSheet, box: SprintBox, open: Sprint[], known?: string[]): { w: number; h: number } {
+    const id = box.topic.id;
+    if (this.busy()) this.built.clear();
+    let json: string | null = null;
+    const keys = known ?? this.keysOf(box, open, () => (json ??= JSON.stringify(sheet)));
+    // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
+    const hit = this.built.hit(id, keys, (e) => e.sheet === sheet && e.topic === box.topic);
+    if (hit) {
+      this.kept.shaped(id, hit.ghost);
+      return this.reuse(id, hit);
+    }
+    const drawn = traced();
+    const [{ el, size, ghost }] = this.kept.measureAll([box], (b) => this.buildFrom(sheet, b, open, drawn));
+    this.elements.set(id, el);
+    this.remember(drawn, id);
+    this.kept.shaped(id, ghost);
+    if (!this.busy()) this.built.put(id, { keys, size, el, sheet, topic: box.topic, drawn, ghost });
+    return size;
+  }
+
+  /**
+   * Builds box [box] (buildTraced); one keyed on the file as saved while a Node is typed in (prepare) is built from the file
+   * as saved, so what it shows matches its key whatever it reads.
+   */
+  private buildFrom(sheet: RawSheet, box: SprintBox, open: Sprint[], drawn: Drawn): HTMLElement {
+    const s = this.savedFor;
+    return s && s.ids.has(box.topic.id) ? withSaved(s.typed, s.saved, () => this.buildTraced(sheet, box, open, drawn)) : this.buildTraced(sheet, box, open, drawn);
+  }
+
+  /** What a box is drawn from besides the file: this session's choices for it (its Add cards column, Display panel, folds), the day, and desktop or phone. */
+  private stateKey(box: SprintBox, open: Sprint[]): string {
+    const id = box.topic.id;
+    return JSON.stringify([
+      this.fx.desktop, this.adds(box), this.filters.get(id) ?? null, this.displayOpen.has(id), this.doneOpen.has(id),
+      [...this.subOpen], [...this.subAll], open[0]?.id ?? null, today(),
+    ]);
+  }
+
+  /** The tables of what is drawn where (cards, subtasks, lanes) take what a box drew. */
+  private remember(d: Drawn, box: string): void {
+    for (const id of d.cards) this.cards.set(id, box);
+    for (const id of d.subs) this.subsShown.set(id, box);
+    for (const id of d.lanes) this.lanes.add(id);
+    for (const id of d.laneTasks) this.laneTasks.add(id);
+    for (const [id, key] of d.laneHome) this.laneHome.set(id, key);
+  }
+
   draw(group: SVGGElement, _rect: SVGRectElement, box: Box): void {
+    // Laid out with the size this device kept and not built yet (willDraw was not told): built and checked now.
+    if (!this.elements.has(box.id)) this.willDraw([box.id]);
     const body = this.elements.get(box.id);
     if (!body) return;
     const frame = group.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
@@ -1060,25 +1332,27 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       add.className = 'fsb-add';
       add.setAttribute('aria-pressed', String(adds));
       add.title = 'Cards that can be added to this Sprint';
-      const rows = button(title, 'Rows by area', () => this.host.setSprintBoxLanes(id, !box.info.lanes));
-      rows.className = 'fsb-rows';
-      rows.setAttribute('aria-pressed', String(box.info.lanes));
-      rows.title = 'One row for each main branch';
-      // The rows are drawn (Rows by area, or a card shown as a lane): their names go in a column on the left, or in a bar above each row.
+      // The rows are drawn (Lanes By area, or a card shown as a lane): their names go in a column on the left, or in a bar above each row.
       const byRows = sprintBoxRows(sheet, sprint.id, box.info.laneCards, box.info.lanes);
-      if (byRows.length) {
-        const bar = button(title, 'Top bar', () => this.host.setSprintBoxStyle(id, box.info.style === 'top' ? 'left' : 'top'));
-        bar.className = 'fsb-style';
-        bar.setAttribute('aria-pressed', String(box.info.style === 'top'));
-        bar.title = 'Lane style: the name of each row in a bar above it (off: in a column on the left)';
-      }
       const display = button(title, 'Display', () => this.toggleDisplay(id));
       display.className = 'fsb-display';
       display.setAttribute('aria-pressed', String(this.displayOpen.has(id)));
-      display.title = 'What the cards show';
+      display.title = 'What the box shows';
+      const more: HTMLButtonElement = button(title, '⋯', () => {
+        const target = this.fx.drawn().find((d) => d.id === id);
+        if (!target) return;
+        const r = more.getBoundingClientRect();
+        this.host.finishEditing?.(true);
+        this.host.selected = id;
+        this.fx.render();
+        this.fx.openMenu(this.fx.boxMenu(target), r.left, r.bottom + 2);
+      });
+      more.className = 'fsb-more';
+      more.title = 'More';
+      more.setAttribute('aria-label', 'More');
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
       // What a card shows: the board's Display choices that Sprint cards have, kept in the box (one undo step each).
-      if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress', 'tags'], subtasks: false, done: true }, (change) => this.host.setSprintBoxDisplay(id, change));
+      if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress', 'tags'], subtasks: false, done: true, extra: this.laneRows(id, box.info, byRows.length > 0) }, (change) => this.host.setSprintBoxDisplay(id, change));
       if (open[0]?.id === sprint.id && sprint.end < today()) part(head, 'fs-late', 'Past its end date.');
       if (adds) this.drawAdd(body, sheet, box);
       this.drawColumns(main, sheet, box, sprint, selected);
@@ -1149,7 +1423,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         for (const c of g.cards) {
           const card = drawPhoneCard(list, c, this.fx.colours, !c.folded && takesStatus(root, c.topic), subs);
           card.setAttribute('aria-current', String(selected.has(c.topic.id)));
-          this.cards.set(c.topic.id, id);
+          this.trace?.marks.push([card, c.topic.id, 'aria-current']);
+          this.trace?.cards.push(c.topic.id);
         }
       }
     }
@@ -1268,20 +1543,21 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         const lane = r.lane;
         name.dataset.slane = lane.topic.id;
         name.dataset.selected = String(selected.has(lane.topic.id));
+        this.trace?.marks.push([name, lane.topic.id, 'selected']);
         name.dataset.status = lane.status;
         name.style.setProperty('--fs-color', lane.area >= 0 ? this.fx.colours[lane.area % this.fx.colours.length] : '#929ba9');
         if (lane.progress) part(name, 'fsb-laneprogress', progressText(lane.progress));
-        this.cards.set(lane.topic.id, id);
-        this.lanes.add(lane.topic.id);
+        this.trace?.cards.push(lane.topic.id);
+        this.trace?.lanes.push(lane.topic.id);
         // As a card again it goes to the row of cards, or to its own area's row (rows by area).
-        this.laneHome.set(lane.topic.id, box.info.lanes ? lane.areaId ?? '~floating' : CARDS_ROW);
+        this.trace?.laneHome.push([lane.topic.id, box.info.lanes ? lane.areaId ?? '~floating' : CARDS_ROW]);
       }
       if (folded) continue;
       for (const status of STATUSES) {
         const col = part(grid, 'fs-col');
         col.dataset.column = status;
         for (const card of r.columns[status]) {
-          if (r.lane) this.laneTasks.add(card.topic.id);
+          if (r.lane) this.trace?.laneTasks.push(card.topic.id);
           this.drawCard(col, card, id, selected);
         }
         part(col, 'fs-add');
@@ -1292,10 +1568,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private drawCard(parent: HTMLElement, c: SprintCard, box: string, selected: Set<string>): void {
     const card = drawSprintCard(parent, c, this.fx.colours, undefined, this.subCtx.get(box));
     card.setAttribute('aria-pressed', String(selected.has(c.topic.id)));
-    this.cards.set(c.topic.id, box);
+    this.trace?.marks.push([card, c.topic.id, 'aria-pressed']);
+    this.trace?.cards.push(c.topic.id);
     card.querySelectorAll<HTMLElement>('[data-sub]').forEach((row) => {
-      this.subsShown.set(row.dataset.sub!, box);
+      this.trace?.subs.push(row.dataset.sub!);
       row.dataset.selected = String(selected.has(row.dataset.sub!));
+      this.trace?.marks.push([row, row.dataset.sub!, 'selected']);
     });
   }
 
@@ -1310,6 +1588,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   // column, a subtask out of its card into a column, either onto another card (S-3); on the corner it resizes. Anywhere
   // else in the box the map takes the press: it selects the box, or moves it when dragged.
   private press(e: PointerEvent, box: string, el: HTMLElement): void {
+    // A press may start a drag, a resize or an editor on this box: its next layout builds it again.
+    this.built.drop(box);
     this.dragged = false;
     this.pressed = null;
     this.nestFits.clear();
@@ -1395,6 +1675,30 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         if (!this.host.setSprintBoxSize(box, width, height)) this.fx.redraw();
       },
       stopped: () => { this.stopResize = null; },
+    });
+  }
+}
+
+/** Can [saved] go back into [t] with every field in its place (none of them was taken out by the typing)? */
+function inPlace(t: RawTopic, saved: Readonly<Record<string, unknown>>): boolean {
+  return Object.keys(saved).every((k) => k in t || saved[k] === undefined);
+}
+
+/**
+ * Runs [f] with the words of [t] as saved ([saved]: title, note, tags), and puts the typed ones back after. A field keeps
+ * its place in the topic, so the file is written as before; JSON leaves out a field that is undefined.
+ */
+function withSaved<T>(t: RawTopic, saved: Readonly<Record<string, unknown>>, f: () => T): T {
+  const r = t as Record<string, unknown>;
+  const fields = Object.keys(saved);
+  const had = fields.map((k) => k in r), was = fields.map((k) => r[k]);
+  for (const k of fields) if (k in r || saved[k] !== undefined) r[k] = saved[k];
+  try {
+    return f();
+  } finally {
+    fields.forEach((k, i) => {
+      if (had[i]) r[k] = was[i];
+      else delete r[k];
     });
   }
 }

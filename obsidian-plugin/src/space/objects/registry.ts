@@ -6,6 +6,7 @@ import type { RawTopic } from '../../xmind';
 import type { Box, BranchPanels } from '../../layout';
 import type { ObjectKey, SpaceObject } from './object';
 import type { Command, MenuEntry } from '../../viewhost';
+import type { Ghost } from '../ghost';
 
 /** Where dragged Nodes would land: in which kind, and what that kind said (K3). */
 export interface ObjectDrop {
@@ -46,12 +47,29 @@ export class SpaceObjects {
     };
   }
 
+  /** Does a kind draw box [b] (a note box, a picture...)? */
+  draws(b: Box): boolean {
+    return this.kinds.some((x) => x.draws(b));
+  }
+
   /** Draws box [b] if a kind draws it: true, and nothing else is drawn in [g]. */
   draw(g: SVGGElement, rect: SVGRectElement, b: Box, selected: boolean): boolean {
     const k = this.kinds.find((x) => x.draws(b));
     if (!k) return false;
     k.draw(g, rect, b, selected);
     return true;
+  }
+
+  /** The grey outline of panel [b] from the kind that draws it (G3), or null. */
+  ghost(b: Box): Ghost | null {
+    if (!b.panel) return null;
+    const k = this.kinds.find((x) => x.draws(b));
+    return k?.ghost?.(b.id) ?? null;
+  }
+
+  /** Boxes [ids] are about to be drawn: every kind builds and measures what it has not built yet (G2). */
+  willDraw(ids: readonly string[]): void {
+    for (const k of this.kinds) k.willDraw?.(ids);
   }
 
   /** Does a main-button press at [target] belong to an object's own controls? */
@@ -93,6 +111,11 @@ export class SpaceObjects {
     for (const k of this.kinds) k.reset?.();
   }
 
+  /** The theme's fonts or styles changed: whatever an object measured is out of date. */
+  restyle(): void {
+    for (const k of this.kinds) k.restyle?.();
+  }
+
   /** The selection, with what is hidden inside an object replaced by what shows it. */
   visibleSelection(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[] {
     return this.kinds.reduce((at, k) => k.visibleSelection?.(root, at, boxes) ?? at, ids);
@@ -118,6 +141,15 @@ export class SpaceObjects {
     for (const k of this.kinds) {
       const m = k.menuAt?.(b, x, y);
       if (m) return m;
+    }
+    return null;
+  }
+
+  /** The Node drawn inside a kind (a card, a lane title, a subtask) at window point (x, y), or null: what the quick keys act on under the mouse. */
+  nodeAt(x: number, y: number): string | null {
+    for (const k of this.kinds) {
+      const id = k.nodeAt?.(x, y);
+      if (id) return id;
     }
     return null;
   }

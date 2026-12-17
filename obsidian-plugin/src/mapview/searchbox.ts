@@ -1,13 +1,13 @@
 // The search box of a Forma space (Ctrl+F): type words, a list of the notes and Nodes that have them, Enter or a tap
 // goes there. Plain DOM in the shared picker (ui/picker.ts), which opens the keyboard on a phone. What is found and in
 // which order is src/search/. Design 2026-12-15, docs/design/search.md. Filters (tag, priority, status) are chips: typed
-// as # ! or a status word and picked from the list, or from the Tag / Priority / Status buttons (docs/design/search-filters-research.md).
+// as # (or @) ! or a status word and picked from the list, or from the Tag / Priority / Status buttons (docs/design/search-filters-research.md).
 
 import { openPicker } from '../ui/picker';
 import { SearchEntry } from '../search/entries';
 import { SearchHit, Span, search, searchAll, termsOf } from '../search/match';
 import { Chip, ChipKind, addChip, chipId, chipText, dropToken, filterOf, removeChip, suggestFor, tagCounts, tokenOf, valuesOf } from '../search/chips';
-import type { TagUse } from '../tags';
+import { type TagUse, withVaultTags } from '../tags';
 
 /** Puts [text] in [parent], the stretches [spans] in <mark>. */
 export function appendMarked(doc: Document, parent: HTMLElement, text: string, spans: Span[]): void {
@@ -78,8 +78,10 @@ const keepBox = (b: HTMLElement): void => b.addEventListener('mousedown', (e) =>
  * has closed) with where the chosen note or Node is. Chips (kept while the box is open) narrow what is found: the box finds
  * with no words at all when a chip is chosen.
  */
-export function openSearch(doc: Document, entries: SearchEntry[], others: () => Promise<{ path: string; entries: SearchEntry[] }[]>, onGo: (to: SearchTarget) => void): void {
+export function openSearch(doc: Document, entries: SearchEntry[], others: () => Promise<{ path: string; entries: SearchEntry[] }[]>, vaultTags: () => string[], onGo: (to: SearchTarget) => void): void {
   let chips: Chip[] = [];
+  /** The vault's tags, read once when the box opens (the app's index is walked for them). */
+  const vault = vaultTags();
   /** A field's whole list is shown (the Tag / Priority / Status button was pressed); typing ends it. */
   let menu: ChipKind | null = null;
   /** The next chip picked from [menu] is a "not". */
@@ -89,10 +91,11 @@ export function openSearch(doc: Document, entries: SearchEntry[], others: () => 
   let paintBar = (): void => undefined;
 
   const rowsFor = (q: string, files: { path: string; entries: SearchEntry[] }[] | null): Row[] => {
-    const tags: TagUse[] = tagCounts(files ? [...entries, ...files.flatMap((f) => f.entries)] : entries);
     const token = menu === null ? tokenOf(q) : null;
+    // The tags of every Node are counted only when a chip is offered (not on every letter typed).
+    const tags: TagUse[] = menu === null && !token ? [] : withVaultTags(tagCounts(files ? [...entries, ...files.flatMap((f) => f.entries)] : entries), vault);
     const offers = menu !== null ? valuesOf(menu, tags, chips, not) : token ? suggestFor(token, tags, chips) : [];
-    const chipRows: Row[] = offers.map((chip) => ({ kind: 'chip', chip, count: chip.kind === 'tag' ? tags.find((t) => t.key === chip.name.toLowerCase())?.count : undefined }));
+    const chipRows: Row[] = offers.map((chip) => ({ kind: 'chip', chip, count: chip.kind === 'tag' ? tags.find((t) => t.key === chip.name.toLowerCase())?.count || undefined : undefined }));
     if (menu !== null) return chipRows;
     const filter = filterOf(chips);
     const hits = files ? searchAll(entries, files, q, 50, 30, filter) : search(entries, q, 50, filter);

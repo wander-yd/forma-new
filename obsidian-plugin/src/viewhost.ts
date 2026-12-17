@@ -1,14 +1,15 @@
 // One host per view of a file, shared by its presentation modes. No SVG, hit testing or viewport state here.
 // The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
 // of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
-import { type XmindDoc, type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
+import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
+import { speed } from './core/speedlog';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
-import { foldedIds, isNoteAt, setNoteText, type NoteAction } from './note';
+import { foldedIds, isNoteAt, setNote, setNoteText, type NoteAction } from './note';
 import { topLevel } from './selection';
 import { type Status, isLeafTask, setLane, setManual, setReference, setStatusFollowingTasks, settleTasks, today } from './board/model';
-import { canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus, takesTags } from './viewmenu';
+import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus, takesTags } from './viewmenu';
 import { addTag, removeTag } from './tags';
 import { type Priority, setPriority } from './board/priority';
 import { type NewSprint, type AddResult, addSprint, canPin, openSprints, setSprint } from './sprint/model';
@@ -24,6 +25,8 @@ import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 export type Command =
   | { do: 'toggle-kanban'; id: string }
   | { do: 'board-open'; id: string }
+  /** A phone: open the note of Node or card [id] in the note page (read only; NP3). */
+  | { do: 'show-note'; id: string }
   /** Split by line on a board that came from a note, on or off (Kanban 6c, note/convert.ts splitBoard). */
   | { do: 'split-lines'; id: string; on: boolean }
   | { do: 'cut' | 'copy' | 'duplicate' | 'delete' | 'fold' | 'edit' | 'reset-width' | 'multi-select' }
@@ -34,8 +37,18 @@ export type Command =
   | { do: 'undo' | 'redo' | 'add-child' | 'add-sibling' | 'copy-outline' | 'paste-separate' }
   /** Copy a link to the selected note or node (src/note/linkcopy.ts), and go back to where the map was before a link was followed. */
   | { do: 'copy-link' | 'link-back' }
+  /** Add link… on the selected Node: its title opens for typing with the link box (A3, design node-title-editing.md). */
+  | { do: 'add-link' }
+  /** The phone's typing bar, for a title in the text box: B or I around the picked words, or 🔗 the link box (A3). */
+  | { do: 'title-mark'; mark: 'bold' | 'italic' }
+  | { do: 'title-link' }
   /** Open the search box (the button at the top right; Ctrl+F does the same). */
   | { do: 'search' }
+  /** Show only the branch of Node [id] (null: all branches again), as the tabs at the top do (space/focus.ts). */
+  | { do: 'focus-branch'; id: string | null }
+  /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */
+  | { do: 'fold-level'; id: string; level: 1 | 2 | 3 }
+  | { do: 'unfold-all'; id: string }
   /** Go to the central Node and its first branches and fit them to the view (the button beside Search, the right-click menu, the command). */
   | { do: 'recentre' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */
@@ -84,7 +97,8 @@ export type Command =
 
 export type CommandName = Command['do'];
 
-export interface MenuItem { title: string; icon?: string; checked?: boolean; cmd: Command }
+/** [hint]: the key that does the same, shown at the right of the row ('Mod' is Ctrl, or Cmd on a Mac); only the desktop menu draws it. */
+export interface MenuItem { title: string; icon?: string; checked?: boolean; hint?: string; cmd: Command }
 export interface SubMenu { title: string; icon?: string; sub: MenuEntry[] }
 /** A menu as data: items, submenus and separators ('-'), in order. */
 export type MenuEntry = MenuItem | SubMenu | '-';
@@ -154,6 +168,8 @@ export class ViewHost implements StoreView {
   get ownPath(): string | null { return this.effects.filePath?.() ?? null; }
 
   get doc(): XmindDoc | null { return this.store?.doc ?? null; }
+  /** Moves with every change of the document (see MapStore.revision). */
+  get revision(): number { return this.store?.revision ?? 0; }
   get canUndo(): boolean { return !!this.store?.history.canUndo; }
   get canRedo(): boolean { return !!this.store?.history.canRedo; }
   get typing(): boolean { return this.finishEditing !== null; }
@@ -188,7 +204,8 @@ export class ViewHost implements StoreView {
   changed(): void {
     if (!this.doc) return;
     const root = this.doc.sheets[0].rootTopic;
-    const kept = this.selectedIds.filter((id) => findTopic(root, id));
+    const index = this.selectedIds.length > MANY_IDS ? indexTopics(root) : undefined;
+    const kept = this.selectedIds.filter((id) => (index ? index.topics.has(id) : findTopic(root, id)));
     if (kept.length !== this.selectedIds.length) this.selectedIds = kept;
     this.effects.cancelReveal();
     // As for an edit made here: what listens (the paste options chip) lets go of what it held.
@@ -242,15 +259,16 @@ export class ViewHost implements StoreView {
   }
 
   /** Applies [edit] to each selected topic that can take it, as one undo step. The selection stays as it is. */
-  private editSelected(edit: (t: RawTopic) => boolean, can: (root: RawTopic, t: RawTopic | null) => t is RawTopic = takesStatus): void {
+  private editSelected(edit: (t: RawTopic) => boolean, can: (root: RawTopic, t: RawTopic | null, index?: TopicIndex) => t is RawTopic = takesStatus): void {
     if (!this.doc) return;
     const ids = this.selectedIds;
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
+      const index = ids.length > MANY_IDS ? indexTopics(root) : undefined; // one walk, not one per selected Node
       let any = false;
       for (const id of ids) {
-        const t = findTopic(root, id);
-        if (can(root, t ?? null) && edit(t!)) any = true;
+        const t = index ? index.topics.get(id) : findTopic(root, id);
+        if (can(root, t ?? null, index) && edit(t!)) any = true;
       }
       return any ? this.selected : null;
     }, false, true);
@@ -280,9 +298,10 @@ export class ViewHost implements StoreView {
       };
       walk(root, 0);
       const order = [...ids].sort((x, y) => (depth.get(y) ?? 0) - (depth.get(x) ?? 0));
+      const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
       for (const id of order) {
-        const t = findTopic(root, id);
-        if (t && takesStatus(root, t) && setStatusFollowingTasks(t, status, day)) any = true;
+        const t = index ? index.topics.get(id) : findTopic(root, id);
+        if (t && takesStatus(root, t, index) && setStatusFollowingTasks(t, status, day)) any = true;
       }
       return any ? this.selected ?? '' : null;
     }, false, true);
@@ -294,16 +313,21 @@ export class ViewHost implements StoreView {
    * as one undo step. The selection stays as it is.
    */
   private setPrioritySelected(priority: Priority): void {
+    this.setPriorityOf(this.selectedIds, priority);
+  }
+
+  /** Gives [priority] to the Nodes [ids] that can take one, as one undo step. The selection stays as it is. */
+  setPriorityOf(ids: readonly string[], priority: Priority): void {
     if (!this.doc) return;
-    const ids = this.selectedIds;
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
+      const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
       let any = false;
       for (const id of ids) {
-        const t = findTopic(root, id);
-        if (takesPriority(root, t) && setPriority(t, priority)) any = true;
+        const t = (index ? index.topics.get(id) : findTopic(root, id)) ?? null;
+        if (takesPriority(root, t, index) && setPriority(t, priority)) any = true;
       }
-      return any ? this.selected : null;
+      return any ? this.selected ?? '' : null; // a Node under the mouse may be the only one touched, with nothing selected
     }, false, true);
   }
 
@@ -316,8 +340,9 @@ export class ViewHost implements StoreView {
     let any = false;
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
+      const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
       for (const id of ids) {
-        const t = findTopic(root, id);
+        const t = index ? index.topics.get(id) : findTopic(root, id);
         if (takesTags(root, t ?? null) && (on ? addTag(t!, name) : removeTag(t!, name))) any = true;
       }
       return any ? this.selected ?? '' : null;
@@ -507,26 +532,50 @@ export class ViewHost implements StoreView {
     const ids = topLevel(root, this.selectedIds);
     if (ids.length === 0) return; // only the root: it can't be deleted
     // Deleting only notes keeps the surviving selection, as in 0.4.1.
-    const notesOnly = ids.every((id) => isNoteAt(root, id));
+    const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
+    const notesOnly = ids.every((id) => isNoteAt(root, id, index));
     this.change(() => deleteTopics(root, ids), false, notesOnly);
   }
 
   /** Like paste and resize, a text commit keeps the corner in change(). */
-  setNoteBody(id: string, text: string): void {
+  setNoteBody(id: string, text: string, picked?: Picked): void {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const t = findTopic(root, id);
       if (!t) return null;
       setNoteText(t, text);
+      applyPicked(root, t, picked); // "@waiting" typed in the note tags the whole note box
       return id;
     }, false, true);
   }
 
-  setTitle(id: string, title: string): void {
+  /**
+   * Gives Node [id] the note [text] (the hover window and the phone page type in it, NP4): one undo step. Only the note
+   * changes: the title stays, no note flag is set, and an empty text takes the note away.
+   */
+  setNodeNote(id: string, text: string): void {
     this.change(() => {
       const t = findTopic(this.doc!.sheets[0].rootTopic, id);
       if (!t) return null;
+      setNote(t, text);
+      return id;
+    }, false, true);
+  }
+
+  /**
+   * Gives Node [id] its new [title], with the tags and priority picked while it was typed ("@waiting", "!1") when it takes
+   * them: one undo step.
+   */
+  setTitle(id: string, title: string, picked?: Picked, place?: (t: RawTopic) => void): void {
+    this.change(() => {
+      const root = this.doc!.sheets[0].rootTopic;
+      const t = findTopic(root, id);
+      if (!t) return null;
       t.title = title;
+      applyPicked(root, t, picked);
+      // [place]: a floating Node typed in keeps its top-left corner (space/editing.ts), worked out from the Node as it is
+      // now (new title and tags), in the same undo step.
+      place?.(t);
       return id;
     });
   }
@@ -538,6 +587,13 @@ export class ViewHost implements StoreView {
    */
   change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true): void {
     if (!this.doc || !this.store) return;
+    const started = performance.now();
+    if (this.apply(edit, editAfter, keepSelection, settle)) speed.add('edit', performance.now() - started);
+  }
+
+  /** The work of change(): the edit, the undo step, the redraw and the save. False when nothing changed. */
+  private apply(edit: () => string | null, editAfter: boolean, keepSelection: boolean, settle: boolean): boolean {
+    if (!this.doc || !this.store) return false;
     this.effects.cancelReveal();
     this.bus.emit('change');
     // Text typed in another view of this file is its own step, before this one.
@@ -546,7 +602,7 @@ export class ViewHost implements StoreView {
     const selectedBefore = this.selected;
     const idsBefore = this.selectedIds;
     const next = edit();
-    if (next === null || JSON.stringify(this.doc.sheets) === before) return;
+    if (next === null || JSON.stringify(this.doc.sheets) === before) return false;
     const previous: RawSheet[] = JSON.parse(before);
     preserveFloatingPositions(previous[0].rootTopic, this.doc.sheets[0].rootTopic, this.effects.plainNote);
     // A Node that lost its child tasks keeps the status it showed, inside this same undo step.
@@ -559,11 +615,16 @@ export class ViewHost implements StoreView {
     if (settle) settleTasks(previous[0].rootTopic, root, today(), (id) => isNoteAt(root, id) || opened.has(id) || wasNote(id));
     this.store.record(previous, selectedBefore);
     // Which objects stay selected is independent of where the user is looking.
-    if (keepSelection) this.selectedIds = idsBefore.filter((id) => findTopic(this.doc!.sheets[0].rootTopic, id));
+    if (keepSelection) {
+      const after = this.doc!.sheets[0].rootTopic;
+      const index = idsBefore.length > MANY_IDS ? indexTopics(after) : undefined;
+      this.selectedIds = idsBefore.filter((id) => (index ? index.topics.has(id) : findTopic(after, id)));
+    }
     else this.selected = next;
     this.effects.render();
     this.store.changed(this);
     if (editAfter) this.effects.edit(next);
+    return true;
   }
 
   /** A provisional note is already in the tree. Its first edit uses the snapshot from before creation. */
@@ -582,14 +643,20 @@ export class ViewHost implements StoreView {
   private step(redo: boolean): void {
     this.finishEditing?.(true); // a note made by a double tap is only in history once it is typed in
     if (!this.store) return;
+    const started = performance.now();
     this.store.settle(this);
     const r = this.store.step(redo, this.selected);
     if (!r) return;
     this.effects.cancelReveal();
     // A step made outside any view (quick capture) keeps this view's selection, less what the step took away.
-    if (r.selected === OUTSIDE) this.selectedIds = this.selectedIds.filter((id) => findTopic(this.doc!.sheets[0].rootTopic, id));
+    if (r.selected === OUTSIDE) {
+      const now = this.doc!.sheets[0].rootTopic;
+      const index = this.selectedIds.length > MANY_IDS ? indexTopics(now) : undefined;
+      this.selectedIds = this.selectedIds.filter((id) => (index ? index.topics.has(id) : findTopic(now, id)));
+    }
     else this.selected = r.selected;
     this.effects.render();
     this.store.changed(this);
+    speed.add(redo ? 'redo' : 'undo', performance.now() - started);
   }
 }

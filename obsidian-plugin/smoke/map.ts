@@ -6,6 +6,7 @@ import { savesOf, setSaves } from '../src/store/saves';
 import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, notices, openModals } from './fake-obsidian';
 import type { ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
+import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
 import { newForma, readMap, writeMap } from '../src/forma';
 import { RawTopic, attached, findTopic } from '../src/xmind';
@@ -15,10 +16,18 @@ import type { AttachServices } from '../src/attach/lines';
 import { installDomHelpers } from '../src/planner/dom';
 import { setMasterMap } from '../src/sprint/master';
 import type { Viewport } from '../src/space/viewport';
+import { lineBounds, meets } from '../src/space/cull';
+import { FOLD_DISTANCE } from '../src/fold';
 import { MapStores } from '../src/store/registry';
 import type { MapStore } from '../src/store/mapstore';
 import { ObsidianFiles } from '../src/obsidian/files';
 import { rootTitle } from '../src/store/rootname';
+import { wrapLines } from '../src/wrap';
+import { font } from '../src/space/font';
+import { idleCall } from '../src/ui/idle';
+import { DrawnFrame } from '../src/obsidian/framegate';
+import { DeviceSizes, type SizeBacking, type SizeRecord } from '../src/store/devicesizes';
+import type { Box } from '../src/layout';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
@@ -77,6 +86,7 @@ Object.defineProperty(navigator, 'clipboard', {
 // ---- links a note opens (window.open is recorded, not followed) ----
 const opened: string[] = [];
 const vaultLinks: string[] = [];
+let counted = 0;
 let timed: { render: number[]; move: number[] } = { render: [], move: [] };
 window.open = ((url?: string | URL) => { opened.push(String(url)); return null; }) as typeof window.open;
 
@@ -101,6 +111,8 @@ function startMap(): Uint8Array {
 
 const leaf = new WorkspaceLeaf();
 const cssChange: (() => void)[] = [];
+/** How many times the tab layout was asked to be saved (a tab's own state changed). */
+let layoutSaves = 0;
 /** Files Obsidian was asked to open from a link, and how. */
 const openedFiles: { path: string; sub: string | null; newTab: boolean }[] = [];
 /** What opening a file from a link does in Obsidian: the tab shows that file, then is told where to look. */
@@ -115,16 +127,23 @@ async function openFileFromLink(file: TFile, state: { eState?: unknown } | undef
 leaf.openFile = (file, state) => openFileFromLink(file, state, false);
 (leaf.app as unknown as { workspace: unknown }).workspace = {
   openLinkText: (l: string) => { vaultLinks.push(l); },
+  requestSaveLayout: () => { layoutSaves++; },
   getLeaf: () => ({ openFile: (file: TFile, state?: { eState?: unknown }) => openFileFromLink(file, state, true) }),
   on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return { name, f }; },
   offref: (ref: { name?: string; f?: () => void }) => { const i = cssChange.indexOf(ref.f!); if (ref.name === 'css-change' && i >= 0) cssChange.splice(i, 1); },
 };
 const vault = leaf.app.vault as Vault;
+/** A file as it was at some moment (syncOldName). */
+let snapshotBytes: Uint8Array | null = null;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
-const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true });
+const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true, frame: new DrawnFrame(), packIdle: idleCall });
 // main.ts: a file renamed in the vault, by hand or by Forma, moves its open map.
 vault.on('rename', ((f: TFile, old: string) => stores.rename(old, f.path)) as never);
-const view = new XmindView(leaf as never, stores);
+/** The sizes this device keeps (main.ts): in memory here; `stored` is what the device's storage would hold. */
+const stored = new Map<string, SizeRecord>();
+const deviceStore: SizeBacking = { read: async (p) => stored.get(p) ?? null, write: async (r) => { stored.set(r.path, r); }, remove: async (p) => { stored.delete(p); } };
+const deviceSizes = new DeviceSizes(deviceStore, { now: () => Date.now(), later: (f, ms) => { const t = window.setTimeout(f, ms); return () => window.clearTimeout(t); } });
+const view = new XmindView(leaf as never, stores, deviceSizes);
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
 /** The map screen inside the view (src/mapscreen.ts): its insides, for the checks. */
@@ -206,7 +225,7 @@ function idOf(title: string): string {
 function menuData(m: Menu): unknown[] {
   return m.items.map((i: MenuItem | null) => (i === null ? '---' : {
     title: i.title, ...(i.icon ? { icon: i.icon } : {}), ...(i.checked ? { checked: true } : {}),
-    ...(i.disabled ? { disabled: true } : {}), ...(i.submenu ? { sub: menuData(i.submenu) } : {}),
+    ...(i.disabled ? { disabled: true } : {}), ...(i.dom.querySelector('.fn-menu-key') ? { key: i.dom.querySelector('.fn-menu-key')!.textContent } : {}), ...(i.submenu ? { sub: menuData(i.submenu) } : {}),
   }));
 }
 
@@ -217,6 +236,8 @@ const openMenu = (): Menu | null => {
 
 const shown = (el: HTMLElement | undefined): boolean => !!el && el.style.display !== 'none' && el.isConnected;
 
+let outlinePanel: OutlinePanel | null = null;
+const outlineMemory = new Map<string, string>();
 const map = {
   async ready(): Promise<void> {
     vault.files.set('Map.forma', startMap());
@@ -235,6 +256,13 @@ const map = {
     r.children.detached = [...((r.children.detached ?? []) as RawTopic[]), ...seeded];
     (sc.render as () => void)();
   },
+  /** Moves floating Node [id] as a change from outside would (a reload from disk): its stored centre, then a redraw. */
+  movedOutside(id: string, dx: number, dy: number): void {
+    const t = findTopic(root(), id)!;
+    const p = t.position as { x: number; y: number };
+    t.position = { x: p.x + dx, y: p.y + dy };
+    (sc.render as () => void)();
+  },
   /** Marks the Node [id] as one whose board was saved before Lanes All, so turning it into a board keeps it Auto. */
   legacyBoard(id: string): void {
     const t = findTopic(root(), id);
@@ -249,10 +277,159 @@ const map = {
       return child.id;
     });
   },
+  /** Adds a leaf titled [title] under [parentId] (one edit, one redraw). */
+  addLeaf(parentId: string, title: string): void { map.graft(parentId, { id: `leaf-${title}`, title }); },
+  /**
+   * Seeds a big tree under the central Node, as one step: 'wide' = 20 branches x 101 Nodes (2,020), 'tall' = one branch with 1,000 rows.
+   * [titles]: 'short' = the id (as before), 'chinese' = a different line of about 25 Chinese characters each (which wraps like a real one).
+   * Returns how many Nodes the map has.
+   */
+  seedBig(shape: 'wide' | 'tall', titles: 'short' | 'chinese' = 'short'): number {
+    const pool = '的一是不了人我在有他这中大来上国个到说们为子和你地出道也时年得就那要下以生会自着去之过家学对可她里后小么心多天而能好都然没日于起还发成事只作当想看文无开手十用主行方又如前所本见经头面公同三已老从动两长知民样现分将外但身些与高意进把法此实回二理美点月明其种声全工已';
+    const title = (id: string, n: number): string => {
+      if (titles === 'short') return id;
+      let x = n * 2654435761 % 4294967296;
+      let out = '';
+      for (let i = 0; i < 25; i++) { x = (x * 1664525 + 1013904223) % 4294967296; out += pool[x % pool.length]; }
+      return out;
+    };
+    let n = 0;
+    const t = (id: string, children?: RawTopic[]): RawTopic => ({ id, title: title(id, n++), ...(children ? { children: { attached: children } } : {}) });
+    const top: RawTopic[] = shape === 'tall'
+      ? [t('tall', Array.from({ length: 1000 }, (_, i) => t(`row${i}`)))]
+      : Array.from({ length: 20 }, (_, b) => t(`b${b}`, Array.from({ length: 10 }, (_, s) => t(`b${b}s${s}`, Array.from({ length: 9 }, (_, l) => t(`b${b}s${s}l${l}`))))));
+    host.change(() => { const r = root(); r.children = { ...r.children, attached: [...attached(r), ...top] }; return 'seed'; });
+    const count = (x: RawTopic): number => 1 + attached(x).reduce((k, c) => k + count(c), 0);
+    return count(root());
+  },
+  /**
+   * Seeds a map like a real one (docs/design/speed-review.md): 20 branches x 10 x 9 (2,021 Nodes) with 2 to 4 word titles in
+   * English and Chinese, a note of about 300 characters on every tenth Node, and 50 floating note boxes of about 1,000 characters.
+   * Returns Nodes plus note boxes (2,071).
+   */
+  seedMixed(): number {
+    const words = ['plan', 'review', 'budget', 'draft', 'meeting', 'travel', 'read', 'design', '计划', '复习', '预算', '会议', '旅行', '笔记', '项目', '整理', '周报', '目标'];
+    const title = (i: number): string => Array.from({ length: 2 + (i % 3) }, (_, k) => words[(i * 7 + k * 5) % words.length]).join(i % 2 ? ' ' : '');
+    const note = (i: number, len: number): string => {
+      let s = `Notes ${i}: `;
+      for (let k = 0; s.length < len; k++) s += `${words[(i + k * 3) % words.length]}${k % 9 === 8 ? '。' : ' '}`;
+      return s;
+    };
+    let n = 0;
+    const t = (id: string, children?: RawTopic[]): RawTopic => {
+      const topic: RawTopic = { id, title: title(n), ...(children ? { children: { attached: children } } : {}) };
+      if (n++ % 10 === 0) topic.notes = { plain: { content: note(n, 300) } };
+      return topic;
+    };
+    const top = Array.from({ length: 20 }, (_, b) => t(`b${b}`, Array.from({ length: 10 }, (_, s) => t(`b${b}s${s}`, Array.from({ length: 9 }, (_, l) => t(`b${b}s${s}l${l}`))))));
+    host.change(() => { const r = root(); r.children = { ...r.children, attached: [...attached(r), ...top] }; return 'seed'; });
+    map.addNotes(Array.from({ length: 50 }, (_, i) => ({ x: 6000 + (i % 5) * 420, y: (Math.floor(i / 5) - 5) * 400, text: `# ${title(i)}\n${note(i, 1000)}` })));
+    const count = (x: RawTopic): number => 1 + [...attached(x), ...((x.children?.detached ?? []) as RawTopic[])].reduce((m, k) => m + count(k), 0);
+    return count(root());
+  },
+  /**
+   * Adds [n] open boards (floating Nodes), each with 4 lanes of 25 cards (a hundred cards), a third of them with two subtasks and the
+   * statuses spread over the columns (docs/design/speed-review.md, Q4). Returns how many cards there are.
+   */
+  seedBoards(n: number): number {
+    const status = ['backlog', 'wip', 'done'];
+    let cards = 0;
+    const items: RawTopic[] = Array.from({ length: n }, (_, b) => ({
+      id: `board${b}`, title: `Board ${b}`, position: { x: -3000 + b * 900, y: -2200 },
+      formaKanban: { open: true, grouping: 'all', style: b % 2 ? 'top' : 'left' },
+      children: { attached: Array.from({ length: 4 }, (_, l) => ({
+        id: `board${b}lane${l}`, title: `Lane ${l}`,
+        children: { attached: Array.from({ length: 25 }, (_, c) => {
+          cards++;
+          const id = `board${b}l${l}c${c}`;
+          return {
+            id, title: `Card ${c} of lane ${l}`, formaTask: { status: status[(c + l) % 3] },
+            ...(c % 3 === 0 ? { children: { attached: [{ id: id + 'a', title: 'First step' }, { id: id + 'b', title: 'Second step', formaTask: { status: 'done' } }] } } : {}),
+          } as RawTopic;
+        }) },
+      })) },
+    }));
+    map.addFloating(items);
+    return cards;
+  },
+  /**
+   * Makes the two Sprints that can be open, each with a box holding [each] cards pinned from the map (the master map; call
+   * seedMixed first). Returns the ids of the Sprints.
+   */
+  seedSprints(each: number, x = 6000): string[] {
+    map.setMaster(true);
+    const ids = (k: number): string[] => Array.from({ length: each }, (_, i) => `b${(i + k * each) % 20}s${(i * 3 + k) % 10}l${(i + k) % 9}`);
+    host.createSprint({}, ids(0), undefined, { x, y: -2400 });
+    host.createSprint({ start: '2099-01-04', end: '2099-01-10' }, ids(1), undefined, { x: x + 1000, y: -2400 });
+    return map.sprintIds();
+  },
+  /** One edit (a new leaf under [parentId]) the way a person makes it: how long the whole change took, redraw and save included (ms). */
+  timeEdit(parentId: string, title: string): number {
+    const s = performance.now();
+    map.addLeaf(parentId, title);
+    return performance.now() - s;
+  },
+  /**
+   * Breaks many texts into lines two ways on the page's real canvas fonts (V4b): the exact way (the line so far measured at every word)
+   * and the way the map measures (each word once, src/wrap.ts). English, Chinese, mixed, emoji, long words, tabs, line breaks, at the
+   * three depths and several widths. Says how many wraps there were, how many broke differently, the first few that did, and the
+   * most the words of a final line added up differ from the line measured whole (px).
+   */
+  wrapCompare(): { checked: number; differing: number; examples: string[]; drift: number } {
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const words = ['plan', 'review', 'a', 'I', 'budget', 'extraordinarily', 'internationalization', 'draft', 'meeting', 'to', 'WWW', 'i', 'mm', 'fi', 'AV', 'T.', 'Yo', '(a)', 'e-mail', '12:30', 'https://example.com/a/b?c=d', '计划', '复习', '预算', '会议', '，', '。', '「引用」', '（注）', '🙂', '👨‍👩‍👧', 'ｆｕｌｌ', 'x'.repeat(70), '一二三四五六七八九十一二三四五六七八九十', 'ありがとう', '한국어'];
+    const seps = [' ', ' ', ' ', '  ', '\t', '', '', '\n', ' \n'];
+    let seed = 11;
+    const rnd = (n: number): number => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed % n; };
+    const samples: string[] = ['', '中文'.repeat(70), 'word '.repeat(60), 'ab'.repeat(90), '   spaces   ', 'a\n\n\nb'];
+    for (let i = 0; i < 700; i++) {
+      let t = '';
+      for (let k = 1 + rnd(26); k > 0; k--) t += words[rnd(words.length)] + seps[rnd(seps.length)];
+      samples.push(t);
+    }
+    let checked = 0;
+    let differing = 0;
+    let drift = 0;
+    const examples: string[] = [];
+    for (const depth of [0, 1, 2]) {
+      const f = font(depth);
+      const widthOf = (t: string): number => { ctx.font = `${f.weight} ${f.size}px sans-serif`; return ctx.measureText(t).width; };
+      const memo = new Map<string, number>();
+      for (const maxW of [40, 100, 160, 220, 300, 301, 420]) {
+        for (const text of samples) {
+          const exact = wrapLines(text, maxW, widthOf);
+          const fast = wrapLines(text, maxW, widthOf, memo);
+          checked++;
+          if (JSON.stringify(exact) !== JSON.stringify(fast)) { differing++; if (examples.length < 3) examples.push(`${depth}/${maxW}: ${JSON.stringify(text).slice(0, 100)}`); }
+          for (const line of exact.filter((x) => !x.includes('\t'))) {
+            const parts = line.match(/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|\s+|[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]+/g) ?? [];
+            if (parts.length > 1 && parts.every((x) => widthOf(x) < maxW)) drift = Math.max(drift, Math.abs(parts.reduce((w, x) => w + widthOf(x), 0) - widthOf(line)));
+          }
+        }
+      }
+    }
+    return { checked, differing, examples, drift };
+  },
+  /** The speed report as the command copies it. */
+  speedReport: (): string => (view as unknown as { speedReport(): string }).speedReport(),
+  /** Counts the text widths the page reads (the canvas asked how wide a text is) from now on; stopCounting says how many. */
+  startCounting(): void {
+    const proto = CanvasRenderingContext2D.prototype as unknown as { measureText: (s: string) => TextMetrics; __real?: (s: string) => TextMetrics };
+    proto.__real ??= proto.measureText;
+    counted = 0;
+    proto.measureText = function (this: unknown, s: string) { counted++; return proto.__real!.call(this, s); };
+  },
+  stopCounting(): number {
+    const proto = CanvasRenderingContext2D.prototype as unknown as { measureText: (s: string) => TextMetrics; __real?: (s: string) => TextMetrics };
+    if (proto.__real) proto.measureText = proto.__real;
+    return counted;
+  },
   /** Screen point inside topic [title] (its middle), or on a note's grip with [where] = 'grip'. */
   point(title: string, where: 'middle' | 'grip' | 'left' = 'middle'): { x: number; y: number } {
-    const g = document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement;
-    const r = g.getBoundingClientRect();
+    const g = document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement | null;
+    // A Node painted on the canvas of the far look (V4c) has no element: where the layout puts it on screen.
+    const l = g ? null : map.laidOut(title);
+    const r = g ? g.getBoundingClientRect() : { left: l!.left, top: l!.top, width: l!.right - l!.left, height: l!.bottom - l!.top };
     if (where === 'grip') return { x: r.left + r.width / 2, y: r.top - 4 };
     if (where === 'left') return { x: r.left + 8, y: r.top + r.height / 2 };
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -408,6 +585,135 @@ const map = {
   rect(title: string): { left: number; top: number; right: number; bottom: number } {
     const r = (document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  },
+  /**
+   * Where Node [title] is on screen by the layout and the view (as [rect] reads it from its element), whether or not it is
+   * drawn: only what is near the screen has an element (docs/design/draw-visible.md).
+   */
+  laidOut(title: string): { left: number; top: number; right: number; bottom: number } {
+    const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === idOf(title))!;
+    const svg = v.contentEl.querySelector('svg')!.getBoundingClientRect();
+    const { tx, ty, scale } = (sc.viewport as Viewport).pan;
+    return { left: svg.left + tx + b.x * scale, top: svg.top + ty + b.y * scale, right: svg.left + tx + (b.x + b.w) * scale, bottom: svg.top + ty + (b.y + b.h) * scale };
+  },
+  /**
+   * What should be seen on screen but has no element (docs/design/draw-visible.md): the boxes that meet the screen, and
+   * the lines ('line ' and the child's id) whose outline meets it. Empty when nothing is missing.
+   */
+  blank(): string[] {
+    const boxes = sc.boxes as { id: string; parentId: string | null; x: number; y: number; w: number; h: number; depth: number; side: number }[];
+    const view = (sc.viewport as Viewport).visible({ w: v.contentEl.clientWidth, h: v.contentEl.clientHeight });
+    const byId = new Map(boxes.map((b) => [b.id, b]));
+    const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
+    const groups = new Set(kids.filter((c) => c.tagName === 'g').map((c) => c.dataset.id));
+    const lines = new Set(kids.filter((c) => c.tagName === 'path').map((c) => c.dataset.id));
+    // What the canvas of the far look paints (V4c) is drawn there, box and line, while the canvas shows.
+    if (map.far().shown) for (const id of (sc.drawing as { painted: ReadonlySet<string> }).painted) { groups.add(id); lines.add(id); }
+    const out: string[] = [];
+    for (const b of boxes) {
+      if (meets(view, b) && !groups.has(b.id)) out.push(b.id);
+      const p = b.parentId ? byId.get(b.parentId) : undefined;
+      if (p && meets(view, lineBounds(b, p, FOLD_DISTANCE)) && !lines.has(b.id)) out.push(`line ${b.id}`);
+    }
+    return out;
+  },
+  /**
+   * The far look (V4c, space/farcanvas.ts): how many boxes the canvas paints now, whether the canvas shows, and for Node
+   * [title] whether it is one of them and whether the canvas has paint where its first line of words is (null: no title).
+   */
+  far(title?: string): { painted: number; shown: boolean; mine: boolean | null; ink: boolean | null } {
+    const painted = (sc.drawing as { painted: ReadonlySet<string> }).painted;
+    const el = v.contentEl.querySelector('canvas.fn-far') as HTMLCanvasElement | null;
+    const shown = !!el && el.style.display !== 'none' && el.width > 0;
+    if (title === undefined) return { painted: painted.size, shown, mine: null, ink: null };
+    const b = (sc.boxes as { id: string; x: number; y: number; depth: number }[]).find((x) => x.id === idOf(title))!;
+    let ink = false;
+    if (shown) {
+      const f = font(b.depth), { tx, ty, scale } = (sc.viewport as Viewport).pan;
+      const ratio = el!.width / el!.clientWidth;
+      const px = Math.round((tx + (b.x + f.padX + 2) * scale) * ratio), py = Math.round((ty + (b.y + f.padY + f.size * 0.6) * scale) * ratio);
+      const d = el!.getContext('2d')!.getImageData(Math.max(0, px - 1), Math.max(0, py - 1), 3, 3).data;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) ink = true;
+    }
+    return { painted: painted.size, shown, mine: painted.has(b.id), ink };
+  },
+  /**
+   * A board or Sprint box seen from far (G3, src/space/ghost.ts): painted as its grey outline or not, built (an element on
+   * the page) or not, how many parts its outline has, and the canvas's pixels (r, g, b, a) at its page colour (a spot no
+   * part covers), at its first word bar and at its first coloured dot ([] when the canvas is hidden).
+   */
+  grey(id: string): { painted: boolean; built: boolean; ghost: { cards: number; bars: number; dots: number; edges: number; fills: number } | null; paper: number[]; bar: number[]; dot: number[]; dotColour: string | null } {
+    const b = (sc.boxes as Box[]).find((x) => x.id === id)!;
+    const objects = sc.objects as { ghost(b: Box): { cards: number[]; bars: number[]; dots: number[]; edges: number[]; fills: number[]; colours: string[] } | null };
+    const g = objects.ghost(b);
+    const painted = (sc.drawing as { painted: ReadonlySet<string> }).painted.has(id);
+    const built = !!document.querySelector(`[data-local-board="${id}"], [data-sprint-box="${id}"]`);
+    const el = v.contentEl.querySelector('canvas.fn-far') as HTMLCanvasElement | null;
+    const shown = !!el && el.style.display !== 'none' && el.width > 0;
+    const px = (x: number, y: number): number[] => {
+      if (!shown) return [];
+      const { tx, ty, scale } = (sc.viewport as Viewport).pan;
+      const ratio = el!.width / el!.clientWidth;
+      return [...el!.getContext('2d')!.getImageData(Math.round((tx + x * scale) * ratio), Math.round((ty + y * scale) * ratio), 1, 1).data];
+    };
+    let paper: number[] = [];
+    if (g) {
+      // A spot inside the frame that no part of the outline covers (nor comes near).
+      const near = (x: number, y: number): boolean => [g.fills, g.cards, g.bars].some((l) => { for (let i = 0; i < l.length; i += 4) if (x > l[i] - 6 && x < l[i] + l[i + 2] + 6 && y > l[i + 1] - 6 && y < l[i + 1] + l[i + 3] + 6) return true; return false; })
+        || (() => { for (let i = 0; i < g.edges.length; i += 5) if (x > g.edges[i] - 6 && x < g.edges[i] + g.edges[i + 2] + 6 && y > g.edges[i + 1] - 6 && y < g.edges[i + 1] + g.edges[i + 3] + 6) return true; return false; })();
+      outer: for (let y = 16; y < b.h - 16; y += 8) for (let x = 16; x < b.w - 16; x += 8) if (!near(x, y)) { paper = px(b.x + x, b.y + y); break outer; }
+    }
+    return {
+      painted, built,
+      ghost: g && { cards: g.cards.length / 4, bars: g.bars.length / 4, dots: g.dots.length / 4, edges: g.edges.length / 5, fills: g.fills.length / 4 },
+      paper,
+      bar: g && g.bars.length ? px(b.x + g.bars[0] + g.bars[2] / 2, b.y + g.bars[1] + g.bars[3] / 2) : [],
+      dot: g && g.dots.length ? px(b.x + g.dots[0], b.y + g.dots[1]) : [],
+      dotColour: g && g.dots.length ? g.colours[g.dots[3]] ?? null : null,
+    };
+  },
+  /** The page's theme: light or dark (the Obsidian colours the plugin reads), and Obsidian's css-change event. */
+  theme(light: boolean): void {
+    const s = document.body.style;
+    for (const [k, l, d] of [['--text-normal', '#222', '#ddd'], ['--text-muted', '#555', '#aaa'], ['--background-primary', '#ffffff', '#111'], ['--background-secondary', '#f2f2f2', '#1c1c1c']]) s.setProperty(k, light ? l : d);
+    document.body.style.background = light ? '#fff' : '#111';
+    map.cssChange();
+  },
+  /** The view at [scale] with the map point [x], [y] (content units) in its middle. */
+  centreAt(x: number, y: number, scale: number): void {
+    map.look(x - v.contentEl.clientWidth / 2 / scale, y - v.contentEl.clientHeight / 2 / scale, scale);
+  },
+  /** The view at [scale] with Node [title] in its middle (by the layout: it need not be drawn). */
+  lookAt(title: string, scale = 1): void {
+    const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === idOf(title))!;
+    map.look(b.x + b.w / 2 - v.contentEl.clientWidth / 2 / scale, b.y + b.h / 2 - v.contentEl.clientHeight / 2 / scale, scale);
+  },
+  /**
+   * [n] Ctrl+wheel steps in and out over the middle of the view, each dispatched as the browser does and timed to the end
+   * of the handler plus the frame's style and layout (the sizes read back), in ms.
+   */
+  zoomStepTimes(n: number, dir = 0): { median: number; worst: number } {
+    const el = v.contentEl as HTMLElement;
+    const r = el.getBoundingClientRect();
+    const times: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const t0 = performance.now();
+      el.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: dir ? -100 * dir : i % 2 === 0 ? -100 : 100, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+      void el.offsetHeight; // the page's style and layout of this step, as the next frame would do
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    return { median: times[times.length >> 1], worst: times[times.length - 1] };
+  },
+  /** How many Nodes, notes and panels have an element now, and how many the layout has. */
+  drawnCount(): { drawn: number; boxes: number } {
+    return { drawn: [...(sc.world as SVGGElement).children].filter((c) => c.tagName === 'g' && (c as SVGElement).dataset.id).length, boxes: (sc.boxes as unknown[]).length };
+  },
+  /** The opacity of Node [id]'s group and line ('' when not set; null when it has no element). */
+  opacityOf(id: string): { group: string | null; line: string | null } {
+    const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
+    const g = kids.find((c) => c.tagName === 'g' && c.dataset.id === id), l = kids.find((c) => c.tagName === 'path' && c.dataset.id === id);
+    return { group: g ? g.style.opacity : null, line: l ? l.style.opacity : null };
   },
   /** The selection box drawn on the map while one is being dragged, or null. */
   boxOverlay(): { left: number; top: number; width: number; height: number } | null {
@@ -712,6 +1018,42 @@ const map = {
     (sc.render as () => void)();
     await frames();
   },
+  /** The name tab [tab] shows (1: the first, 2: the second). */
+  tabTitle: (tab: 1 | 2): string => (tab === 1 ? view : second!).getDisplayText(),
+  /** What tab [tab] keeps of itself in the layout. */
+  tabState: (tab: 1 | 2): Record<string, unknown> => (tab === 1 ? view : second!).getState(),
+  /** Opens tab [tab] again from the state kept in the layout, as a restart does. */
+  async restoreTab(tab: 1 | 2, state: Record<string, unknown>): Promise<void> { await (tab === 1 ? view : second!).setState(state, {} as never); },
+  /** The titles of the tab's own menu, and how often the layout and the tab header were told about a change. */
+  paneMenu(tab: 1 | 2): string[] {
+    const menu = new Menu();
+    (tab === 1 ? view : second!).onPaneMenu(menu as never, 'tab-header');
+    return menu.items.filter((i): i is MenuItem => !!i).map((i) => i.title);
+  },
+  clickPaneItem(tab: 1 | 2, title: string): void {
+    const menu = new Menu();
+    (tab === 1 ? view : second!).onPaneMenu(menu as never, 'tab-header');
+    menu.items.find((i) => i?.title === title)!.click!();
+  },
+  /** The command "Name this tab…" as the command palette runs it (the tab that has the focus). */
+  nameTabCommand(tab: 1 | 2): void { (tab === 1 ? view : second!).nameTab(); },
+  headerUpdates: (): number => leaf.headerUpdates,
+  layoutSaves: (): number => layoutSaves,
+  /** Types [text] into the open "Name this tab" window and presses [action] (save or automatic). */
+  nameTabWindow(text: string, action: 'save' | 'automatic'): boolean {
+    const d = lastDialog();
+    (d.querySelector('input') as HTMLInputElement).value = text;
+    (d.querySelector(`button[data-action="${action}"]`) as HTMLElement).click();
+    return d.isConnected;
+  },
+  nameTabWindowText: (): string => (lastDialog().querySelector('input') as HTMLInputElement | null)?.value ?? '',
+  /** Moves tab 1's view so the Node [id] fills it (a pan and a zoom), as a drag and a wheel would. */
+  centreOn(id: string, scale: number): void {
+    const b = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((x) => x.id === id)!;
+    const W = v.contentEl.clientWidth, H = v.contentEl.clientHeight;
+    (sc.viewport as Viewport).jumpTo({ tx: W / 2 - (b.x + b.w / 2) * scale, ty: H / 2 - (b.y + b.h / 2) * scale, scale });
+    (sc.applyTransform as () => void)();
+  },
   /** Closes the second tab, as Obsidian does when the tab is closed. */
   async closeSecondTab(): Promise<void> {
     if (!second) return;
@@ -761,6 +1103,22 @@ const map = {
     stores.changedOutside(copy);
     return copy;
   },
+  /** Remembers the file [path] as it is now (what another device has before a rename reaches it). */
+  snapshot(path: string): void { snapshotBytes = vault.files.get(path)!.slice(); },
+  /**
+   * What Syncthing does when the other device changed the map under its old name before the rename reached it: the
+   * remembered version, with [title] renamed [to] and saved there, comes back as [old] (FN11).
+   */
+  syncOldName(old: string, title: string, to: string): void {
+    if (!snapshotBytes) throw new Error('no snapshot');
+    const d = readMap(snapshotBytes);
+    const t = findTopic(d.sheets[0].rootTopic, idOf(title));
+    if (!t) throw new Error(`no topic ${title}`);
+    t.title = to;
+    setSaves(d, ['phone1', ...savesOf(d)]);
+    vault.files.set(old, writeMap(d, 'forma'));
+    stores.changedOutside(old);
+  },
   /** Renames the open map's file as a person does in the file list (Obsidian's rename; the open map follows). */
   async renameFileTo(from: string, to: string): Promise<void> {
     await (leaf.app.fileManager as unknown as { renameFile(f: TFile, to: string): Promise<void> }).renameFile(new TFile(from), to);
@@ -797,6 +1155,14 @@ const map = {
   /** Pins the selection to the current Sprint, as Add to Sprint does. */
   pinSelected(): void { host.send({ do: 'sprint-pin', sprint: ((host.doc!.sheets[0].formaSprints as { id: string }[])[0]).id }); },
   /** The ids of the Sprints in the file, current first. */
+  /** Puts Nodes [ids] in the Sprint [sprint] (one undo step), in Backlog. */
+  pinTo(ids: string[], sprint: string): void { host.dropOnSprint(ids, sprint, 'backlog'); },
+  /** Shows only the branch of Node [id] (null: all), as the branch tabs do. */
+  showBranch(id: string | null): void { (sc.setFocus as (id: string | null) => void).call(sc, id); },
+  /** Does a Sprint box say it draws Node [id] as a card (what the keys, menus and editing go by)? */
+  sprintShows: (id: string): boolean => (sc.sprintBoxes as { shows(id: string): boolean }).shows(id),
+  /** The Nodes of the Sprint boxes drawn, in the order of their Sprints. */
+  sprintBoxIds: (): string[] => (sc.sprintBoxes as { ids: string[] }).ids,
   sprintIds: (): string[] => (host.doc!.sheets[0].formaSprints as { id: string }[]).map((x) => x.id),
   /** Shows the Sprint's cards named by title as lanes in its box (the menu's Show as lane); the box must be on the map. */
   sprintLanes(titles: string[]): void {
@@ -903,6 +1269,11 @@ const map = {
     const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);
     return t ? { title: t.title ?? '', position: { ...(t.position as { x: number; y: number }) } } : null;
   },
+  /** The status stored on the Node titled [title] ('backlog', 'wip', 'done'), or null when it has none. */
+  statusOf(title: string): string | null {
+    const find = (t: RawTopic): RawTopic | null => (t.title === title ? t : attached(t).map(find).find((x) => x) ?? null);
+    return (find(root())?.formaTask as { status?: string } | undefined)?.status ?? null;
+  },
   /** A Node's stored title and custom width (the pictures written in a title are resized there). */
   topicOf(id: string): { title: string; customWidth: number | null } | null {
     const t = findTopic(root(), id);
@@ -933,23 +1304,28 @@ const map = {
   /** Note [id] as drawn: its box (map units), its formatted HTML and how it sits in the box (screen px). */
   note(id: string) {
     const box = (sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).find((b) => b.id === id)!;
-    const g = document.querySelector(`g[data-id="${id}"]`)!;
-    const fo = g.querySelector('foreignObject');
+    // (A note far off screen has no element at all: only what is near the screen is drawn, docs/design/draw-visible.md.)
+    const g = document.querySelector(`g[data-id="${id}"]`);
+    const fo = g?.querySelector('foreignObject');
     const html = fo?.querySelector('.fn-note') as HTMLElement | null;
-    const rect = (g.querySelector('rect') as SVGRectElement).getBoundingClientRect();
+    const rect = (g?.querySelector('rect') as SVGRectElement | undefined)?.getBoundingClientRect();
     const inner = html?.getBoundingClientRect();
     return {
       box: { x: box.x, y: box.y, w: box.w, h: box.h },
+      /** Has an element on the page. */
+      drawn: !!g,
       html: html?.innerHTML ?? null,
       text: html?.textContent ?? null,
-      svgText: g.querySelectorAll('text').length,
+      svgText: g?.querySelectorAll('text').length ?? 0,
       shown: !!fo && fo.style.display !== 'none',
       // The HTML fits inside the note's box (it is measured as drawn): its bottom is not below the box's.
-      fits: !!inner && inner.bottom <= rect.bottom + 0.5 && inner.right <= rect.right + 0.5,
+      fits: !!inner && !!rect && inner.bottom <= rect.bottom + 0.5 && inner.right <= rect.right + 0.5,
       scrollFits: !!html && html.scrollHeight <= html.clientHeight + 1,
       tags: html ? [...new Set([...html.querySelectorAll('*')].map((e) => e.tagName.toLowerCase()))].sort() : [],
     };
   },
+  /** The id of the Node or note box with this title (a note: `note:` and its first words). */
+  noteIdOf: (title: string): string => idOf(title),
   /** Note [id]'s saved text (title line first), as in the file. */
   noteSource(id: string): string | null {
     const t = ((root().children?.detached ?? []) as RawTopic[]).find((x) => x.id === id);
@@ -1052,12 +1428,66 @@ const map = {
     const r = (document.querySelector(`g[data-id="${idOf(title)}"] rect`) as SVGRectElement).getBoundingClientRect();
     return { view: { x: c.left + c.width / 2, y: c.top + c.height / 2 }, box: { x: r.left + r.width / 2, y: r.top + r.height / 2 } };
   },
+  /** Sizes kept on this device (store/devicesizes.ts): the counts so far, and what the screen compared. */
+  keptStats: () => ({ ...deviceSizes.stats(), ...(sc.notes as { keptStats: { verified: number; wrong: number; fingerprintMs: number } }).keptStats }),
+  /** Every box's place and size, as one string (two layouts are the same when it is). */
+  layoutKey: () => JSON.stringify((sc.boxes as { id: string; x: number; y: number; w: number; h: number }[]).map((b) => [b.id, b.x, b.y, b.w, b.h])),
+  /** The next reads of the kept sizes of the open file say each size is [by] px wider than it was measured (a stale record). */
+  keptLie(by: number): void {
+    const f = deviceSizes.file('Map.forma');
+    const get = f.get.bind(f);
+    f.get = (fp: string, key: string) => { const s = get(fp, key); return s && { w: s.w + by, h: s.h }; };
+  },
+  /** What the kept sizes did for the boards and Sprint boxes of this screen (G2), and how many of them are on the page now. */
+  panelStats: () => ({
+    boards: (sc.localBoards as { keptStats: object }).keptStats as { kept: number; measured: number; compared: number; wrong: number },
+    sprints: (sc.sprintBoxes as { keptStats: object }).keptStats as { kept: number; measured: number; compared: number; wrong: number },
+    onPage: document.querySelectorAll('[data-local-board]').length,
+    sprintsOnPage: document.querySelectorAll('.fsb').length,
+    selectedCards: [...document.querySelectorAll('[data-local-board] [data-selected="true"]')].map((el) => (el as HTMLElement).dataset.task ?? (el as HTMLElement).dataset.sub),
+  }),
+  /**
+   * Opens the map again as the page would on another day, at the view it shows now (where the file was last seen): the
+   * note and title sizes the page measured are forgotten, the sizes kept on the device stay. How long it took (ms).
+   */
+  async reopenHere(): Promise<number> {
+    const pan = (sc.viewport as Viewport).pan;
+    (sc.seen as { set(path: string, pan: unknown): void }).set('Map.forma', pan);
+    vault.files.set('Map.forma', writeMap(host.doc!, 'forma'));
+    (sc.notes as { reset(): void }).reset();
+    (sc.measuring as { reset?(): void }).reset?.();
+    const s = performance.now();
+    await view.onLoadFile(v.file as never);
+    await frames();
+    return performance.now() - s;
+  },
+  /** What the device's storage holds for the open file (how many boxes), or null. */
+  keptRecord: () => { const r = stored.get('Map.forma'); return r ? Object.keys(r.notes).length : null; },
   /** How many notes are drawn, hidden off screen, and built (mapview/noterender.ts). */
   noteCounts: () => (sc.notes as { counts(): { drawn: number; hidden: number; built: number } }).counts(),
   /** Zooms to [scale] with map point [x, y] (map units) at the view's top-left corner. */
   look(x: number, y: number, scale: number): void {
     (sc.viewport as Viewport).jumpTo({ tx: -x * scale, ty: -y * scale, scale });
     (sc.applyTransform as () => void)();
+  },
+  /**
+   * Pans the map [dx] px in each of [n] frames, as a held drag does, from the view as it is; how long each frame took from
+   * one to the next (ms), the browser's own drawing included (the middle one is the usual frame).
+   */
+  async panFrames(n: number, dx = 6): Promise<number[]> {
+    const out: number[] = [];
+    let last = 0;
+    for (let i = 0; i <= n; i++) {
+      await new Promise<void>((done) => requestAnimationFrame((t) => {
+        if (i > 0) out.push(t - last);
+        last = t;
+        const vp = sc.viewport as Viewport, p = vp.pan;
+        vp.jumpTo({ ...p, tx: p.tx + dx });
+        (sc.applyTransform as () => void)();
+        done();
+      }));
+    }
+    return out;
   },
   /** Times every redraw and every move of the map from now on, until stopTiming (ms each). */
   startTiming(): void {
@@ -1086,6 +1516,81 @@ const map = {
     r.children = { attached: nodes, ...(notes.length ? { detached: notes } : {}) };
     vault.files.set(path, writeMap(doc, 'forma'));
   },
+  /** A Forma file with a whole tree under the central Node: [kids] are nested { id, title?, kids? }. */
+  putTree(path: string, kids: { id: string; title?: string; kids?: unknown[] }[]): void {
+    const doc = readMap(newForma());
+    const r = doc.sheets[0].rootTopic;
+    r.id = `root-${path}`;
+    r.title = 'Top';
+    const make = (k: { id: string; title?: string; kids?: unknown[] }): RawTopic => ({ id: k.id, title: k.title ?? k.id, ...(k.kids?.length ? { children: { attached: (k.kids as typeof kids).map(make) } } : {}) });
+    r.children = { attached: kids.map(make) };
+    vault.files.set(path, writeMap(doc, 'forma'));
+  },
+  /** The titles of the Nodes the map draws now. */
+  drawnNames: (): string[] => [...v.contentEl.querySelectorAll('g[data-id]')].map((g) => titleOf((g as SVGGElement).dataset.id!)),
+  /** The branch tabs and the path above the space: the words of each, which tab is chosen, and the bar's box (null: no bar). */
+  branchBar(): { tabs: string[]; on: string | null; path: string[]; box: { left: number; top: number; width: number; height: number }; tabHeight: number } | null {
+    const bar = v.contentEl.querySelector('.fn-ftabs') as HTMLElement | null;
+    if (!bar || bar.style.display === 'none') return null;
+    const r = bar.getBoundingClientRect();
+    const tabs = [...bar.querySelectorAll('.fn-ftab')] as HTMLElement[];
+    return {
+      tabs: tabs.map((b) => b.textContent ?? ''), on: tabs.find((b) => b.classList.contains('fn-on'))?.textContent ?? null,
+      path: [...bar.querySelectorAll('.fn-fstep')].map((b) => b.textContent ?? ''),
+      box: { left: r.left, top: r.top, width: r.width, height: r.height }, tabHeight: Math.round(tabs[0]?.getBoundingClientRect().height ?? 0),
+    };
+  },
+  /** The outline panel (O2) at the right edge, following this map; folds are kept in the page's own memory, as Obsidian's local storage keeps them. */
+  outlineOpen(): void {
+    map.outlineClose();
+    const box = document.createElement('div');
+    box.id = 'smoke-outline';
+    box.style.cssText = 'position:fixed;right:0;top:0;width:280px;height:100%;z-index:99999;background:#fff';
+    document.body.append(box);
+    outlinePanel = new OutlinePanel(box, { get: (k) => outlineMemory.get(k) ?? null, set: (k, x) => { outlineMemory.set(k, x); } });
+    outlinePanel.setSource(view.screen.outline);
+  },
+  /** The panel follows no space (the Forma tab it followed is gone). */
+  outlineDetach(): void { outlinePanel?.setSource(null); },
+  outlineClose(): void { outlinePanel?.destroy(); outlinePanel = null; document.getElementById('smoke-outline')?.remove(); },
+  /** The rows drawn now: id, words (the row's text), level, whether it is the selected one, the twisty, the dot colour. */
+  outlineRows: (): { id: string; text: string; level: number; selected: boolean; twisty: string; dot: string; marks: string[] }[] => [...document.querySelectorAll<HTMLElement>('#smoke-outline .fn-orow')].map((r) => ({
+    id: r.dataset.id!, text: r.querySelector('.fn-olabel')!.textContent ?? '', level: Number(r.getAttribute('aria-level')), selected: r.classList.contains('fn-osel'),
+    twisty: r.querySelector('.fn-otw')!.textContent ?? '', dot: (r.querySelector('.fn-odot') as HTMLElement | null)?.style.background ?? '', marks: [...r.querySelectorAll('mark')].map((x) => x.textContent ?? ''),
+  })),
+  /** The centre of the outline's row [text] (or its twisty), the filter box, in screen pixels. */
+  outlinePoint(text: string, part: 'row' | 'twisty' | 'filter' = 'row'): { x: number; y: number } {
+    const row = [...document.querySelectorAll<HTMLElement>('#smoke-outline .fn-orow')].find((r) => r.querySelector('.fn-olabel')?.textContent === text);
+    const el = part === 'filter' ? document.querySelector<HTMLElement>('#smoke-outline .fn-outline-filter')! : part === 'twisty' ? row!.querySelector<HTMLElement>('.fn-otw')! : row!.querySelector<HTMLElement>('.fn-olabel')!;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  outlineFocusList(): void { document.querySelector<HTMLElement>('#smoke-outline .fn-outline-list')!.focus(); },
+  outlineNotice: (): string => document.querySelector('#smoke-outline .fn-outline-empty')?.textContent ?? '',
+  /** How many rows are in the page (only those in sight are drawn) and how tall the whole list is. */
+  outlineDrawn: (): { rows: number; height: number } => ({ rows: document.querySelectorAll('#smoke-outline .fn-orow').length, height: document.querySelector<HTMLElement>('#smoke-outline .fn-outline-spacer')!.offsetHeight }),
+  outlineScroll(top: number): void { document.querySelector<HTMLElement>('#smoke-outline .fn-outline-list')!.scrollTop = top; },
+  /** The minimap (mapview/minimap.ts): whether it is shown, where its picture and its box are on screen, and how many boxes it was drawn from (canvas pixels with colour). */
+  minimap(): { shown: boolean; picture: { x: number; y: number; w: number; h: number }; box: { x: number; y: number; w: number; h: number }; inked: boolean } | null {
+    const el = v.contentEl.querySelector<HTMLElement>('.fn-minimap');
+    if (!el) return null;
+    const r = el.getBoundingClientRect(), b = el.querySelector<HTMLElement>('.fn-minimap-view')!.getBoundingClientRect();
+    const c = el.querySelector('canvas')!;
+    const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let inked = false;
+    for (let i = 3; i < px.length; i += 4) if (px[i] > 0) { inked = true; break; }
+    return { shown: el.style.display !== 'none', picture: { x: r.left, y: r.top, w: r.width, h: r.height }, box: { x: b.left, y: b.top, w: b.width, h: b.height }, inked };
+  },
+  /** The command "Show / hide minimap". */
+  toggleMinimap(): void { (sc.toggleMinimap as () => void)(); },
+  /** The centre of a tab or a path step of the bar, in screen pixels. */
+  barPoint(words: string, kind: 'tab' | 'step' = 'tab'): { x: number; y: number } {
+    const b = [...v.contentEl.querySelectorAll(kind === 'tab' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  /** Brings Node [title] into view as a link or the capture notice's Open does. */
+  showTopic: (title: string): boolean => view.showTopic(idOf(title)),
   /** Writes the open file to the vault now (the notes a test put in with addNotes are not saved by themselves). */
   async saveNow(): Promise<void> {
     // Through the map's one save path (src/store/mapstore.ts): a file written behind its back reads as a newer version
@@ -1109,6 +1614,18 @@ const map = {
   },
   /** The words of every link in note [id]. */
   linkWords: (id: string): string[] => [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].map((x) => x.textContent ?? ''),
+  /** A link drawn in the title of Node [id] with words [text] (A3): its middle on screen, its address and the pointer over it; null when none is drawn. */
+  titleLink(id: string, text: string): { x: number; y: number; href: string; cursor: string } | null {
+    const t = [...document.querySelectorAll(`g[data-id="${id}"] text[data-href]`)].find((x) => x.textContent === text);
+    if (!t) return null;
+    const r = t.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, href: t.getAttribute('data-href') ?? '', cursor: getComputedStyle(t).cursor };
+  },
+  /** The typing bar's B, I and link buttons for a title in the text box (A3): which of them show. */
+  typingMarks: (): boolean[] => ['Bold', 'Italic', 'Add link'].map((l) => {
+    const b = v.contentEl.querySelector(`button[aria-label="${l}"][data-typing]`) as HTMLElement | null;
+    return !!b && shown(b) && shown(b.parentElement as HTMLElement) && shown(b.parentElement!.parentElement as HTMLElement);
+  }),
   /** Closes the file as Obsidian does when the tab shows another one. */
   async unload(): Promise<void> { await view.onUnloadFile(); },
   /**
@@ -1121,6 +1638,7 @@ const map = {
     (sc.seenPath as unknown) = null;
     vault.files.set('Map.forma', writeMap(host.doc!, 'forma'));
     (sc.notes as { reset(): void }).reset();
+    (sc.measuring as { reset?(): void }).reset?.(); // (the Node titles' sizes too: as if the page had just been opened)
     (sc.viewport as Viewport).unfit();
     const s = performance.now();
     await view.onLoadFile(v.file as never);

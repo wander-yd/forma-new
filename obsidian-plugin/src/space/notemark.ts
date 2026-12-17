@@ -20,3 +20,14 @@ export function onMark(b: Pick<Box, 'x' | 'y' | 'w' | 'depth' | 'noteMark'>, x: 
   const r = markRect(b);
   return r !== null && x >= r.x - slop && x <= r.x + r.w + slop && y >= r.y - slop && y <= r.y + r.h + slop;
 }
+
+/**
+ * A finger on the icon (touch rule: 44 px): the touch area is [markSlop] around the 14 px square, but never reaches the
+ * title: on the left it stops at the gap between the words and the icon, so a tap on the last letters still edits.
+ */
+export function onMarkTouch(b: Pick<Box, 'x' | 'y' | 'w' | 'depth' | 'noteMark'>, x: number, y: number, scale: number): boolean {
+  const r = markRect(b);
+  if (!r) return false;
+  const slop = Math.max(4, (44 / scale - NOTE_MARK.size) / 2);
+  return x >= r.x - Math.min(slop, NOTE_MARK.gap) && x <= r.x + r.w + slop && y >= r.y - slop && y <= r.y + r.h + slop;
+}

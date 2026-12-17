@@ -102,3 +102,33 @@ export function joinNames(a: string[], b: string[]): string[] {
   for (let i = 0; i < Math.max(a.length, b.length); i++) for (const x of [a[i], b[i]]) if (x !== undefined && !out.includes(x)) out.push(x);
   return out.slice(0, NAMES);
 }
+
+/**
+ * Two .forma files in one folder whose central Node is the same Node (FN11). [yNames]/[yFile]: the remembered names and
+ * the file name of the map kept here; [xFile]/[xNames]: those of the other file (for a Syncthing conflict copy, the file
+ * it is a copy of). 'old': the other file is the map under a name it had before (it was renamed here or on the device
+ * that renamed it, and the other device changed it under the old name): it is merged into this one. 'race': both were
+ * renamed from a name they shared (or each was renamed from the other): the one saved later keeps its name, the other is
+ * merged into it (raceWinner). null: not the same map under another name (a copy made on purpose, a map that once had the
+ * name), or this file is not settled under its own name yet (renamed or copied and not saved since): left alone.
+ */
+export function olderName(yNames: string[], yFile: string, xFile: string, xNames: string[]): 'old' | 'race' | null {
+  if (yFile === xFile || yNames[0] !== yFile) return null;
+  const yKnowsX = yNames.slice(1).includes(xFile);
+  const xKnowsY = xNames.includes(yFile);
+  if (yKnowsX && !xKnowsY) return 'old';
+  if (xNames[0] !== xFile) return null; // the other file is a copy, or renamed and not saved since: no telling
+  if (yKnowsX && xKnowsY) return 'race';
+  if (!yKnowsX && !xKnowsY && yNames.slice(1).some((n) => xNames.slice(1).includes(n))) return 'race';
+  return null;
+}
+
+/**
+ * Of two files that were both renamed (FN11, 'race'): the path of the one that keeps its name, the one saved later
+ * ([at]: its file's time, which Syncthing carries from the device that saved it). A tie goes to the path first in
+ * order, so both devices choose the same file.
+ */
+export function raceWinner(a: { path: string; at: number }, b: { path: string; at: number }): string {
+  if (a.at !== b.at) return a.at > b.at ? a.path : b.path;
+  return a.path < b.path ? a.path : b.path;
+}

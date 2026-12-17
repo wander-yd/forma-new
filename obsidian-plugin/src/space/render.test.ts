@@ -19,6 +19,8 @@ import type { SpaceObject } from './objects/object';
 import { SpaceObjects } from './objects/registry';
 import { Viewport } from './viewport';
 import { font } from './font';
+import { drawRange, plan } from './cull';
+import { FOLD_DISTANCE } from '../fold';
 
 // ---------------------------------------------------------------- a stand-in page: SVG elements that keep what was set
 class Node {
@@ -26,12 +28,31 @@ class Node {
   readonly children: Node[] = [];
   readonly dataset: Record<string, string> = {};
   readonly classes = new Set<string>();
+  readonly style: Record<string, string> = {};
+  parent: Node | null = null;
   textContent = '';
   constructor(readonly tag: string) {}
   setAttribute(k: string, v: string): void { this.attrs[k] = v; }
   getAttribute(k: string): string | null { return this.attrs[k] ?? null; }
-  appendChild(c: Node): Node { this.children.push(c); return c; }
-  replaceChildren(): void { this.children.length = 0; }
+  appendChild(c: Node): Node { return this.insertBefore(c, null); }
+  insertBefore(c: Node, before: Node | null): Node {
+    c.parent?.children.splice(c.parent.children.indexOf(c), 1);
+    const at = before ? this.children.indexOf(before) : -1;
+    if (before && at < 0) throw new Error('insertBefore: not a child');
+    this.children.splice(at < 0 ? this.children.length : at, 0, c);
+    c.parent = this;
+    return c;
+  }
+  remove(): void { if (this.parent) { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; } }
+  replaceChildren(): void { for (const c of this.children) c.parent = null; this.children.length = 0; }
+  /** Only `[data-id="x"]`, what the drawing asks. */
+  querySelectorAll(sel: string): Node[] {
+    const id = /^\[data-id="(.*)"\]$/.exec(sel)?.[1];
+    const out: Node[] = [];
+    const walk = (n: Node): void => { for (const c of n.children) { if (c.dataset.id === id) out.push(c); walk(c); } };
+    walk(this);
+    return out;
+  }
   get classList() { return { toggle: (c: string, on: boolean) => { if (on) this.classes.add(c); else this.classes.delete(c); } }; }
 }
 const page = { createElementNS: (_ns: string, tag: string) => new Node(tag) };
@@ -41,7 +62,7 @@ const page = { createElementNS: (_ns: string, tag: string) => new Node(tag) };
 /** Every character 10 px wide. */
 const ctx = { font: '', measureText: (s: string) => ({ width: s.length * 10 }) } as unknown as CanvasRenderingContext2D;
 
-function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; text: string } | null = null) {
+function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; text: string; table?: boolean } | null = null) {
   const sized: string[] = [];
   const recorded: string[] = [];
   const drawn = () => ({ w: 150, h: 40, lines: [] as string[] });
@@ -98,6 +119,14 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   const editing = measuring({}, { id: 'x', text: table });
   assert.equal(editing.m.title(table, 2, undefined, 'x').tableTitle, undefined, 'while it is typed in, it is plain text');
   assert.equal(editing.sized.length, 0);
+  // Typed in the note editor (desktop), it stays a table Node and is measured as the editor shows it.
+  const rich = measuring({}, { id: 'x', text: table, table: true });
+  const t = rich.m.title(table, 2, undefined, 'x');
+  assert.deepEqual([t.w, t.h, t.lines, t.tableTitle], [150, 40, [], true], 'a table typed in the note editor is still a table Node');
+  assert.equal(rich.m.title(table, 2, undefined, 'other').tableTitle, true, 'another Node with a table is unchanged');
+  const away = measuring({}, { id: 'x', text: 'plain', table: true });
+  assert.equal(away.m.title('plain', 2, undefined, 'y').tableTitle, undefined, 'a plain Node is unchanged');
+  assert.equal(away.m.title('plain', 2, undefined, 'x').tableTitle, true, 'the table editor stays the Node\'s size until it closes, even if the table is deleted');
 }
 
 // A title with bold, italic, a link or a check box is measured by the words it shows (no symbols), in pieces with
@@ -170,6 +199,90 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.equal(measuring().m.title('node![[a.png|50x20]]', 2, undefined, 'x').pictures, undefined, 'a surface with no pictures draws as before');
 }
 
+// A title measured once keeps its size (V4a): a redraw after one edit measures only the Node that changed. The key is
+// everything the size depends on; a title being typed in, one with pictures (the file's shape arrives later) and a table
+// are never kept; the page's font changing (reset) drops everything; the memory has a limit.
+{
+  let calls = 0;
+  const counting = { font: '', measureText: (s: string) => { calls++; return { width: s.length * 10 }; } } as unknown as CanvasRenderingContext2D;
+  const { m } = measuring({ ctx: counting });
+  const ask = (text: string, depth = 2, width?: number, check?: 'open' | 'done') => m.title(text, depth, width, 'x', check);
+  const text = 'word '.repeat(20).trim();
+  const first = ask(text, 2, 200);
+  const spent = calls;
+  assert.ok(spent > 0);
+  assert.deepEqual(ask(text, 2, 200), first, 'the same title and width give the same size');
+  assert.equal(calls, spent, 'the second time nothing is measured');
+  const spentBefore = calls;
+  ask(text, 2, 200, undefined);
+  assert.equal(calls, spentBefore, 'no check box and an omitted one are the same key');
+  // Everything the size depends on is part of the key.
+  assert.ok(ask(text, 2, 300).lines!.length < first.lines!.length, 'another width wraps again');
+  assert.ok(ask(text, 0, 200).h !== first.h, 'another depth measures again');
+  assert.equal(ask('milk', 2, undefined, 'done').lines![0], '☑ milk', 'a check box measures again');
+  assert.equal(ask('milk', 2, undefined, 'open').lines![0], '☐ milk');
+  assert.equal(ask('milk', 2, undefined, undefined).lines![0], 'milk');
+  assert.notEqual(ask(text + ' more', 2, 200).lines!.length, 0);
+  assert.ok(ask('**Buy** milk').spans !== undefined && ask('Buy milk').spans === undefined, 'formatting is in the text, so in the key');
+  // The same title in another Node is the same size.
+  const other = m.title(text, 2, 200, 'another');
+  assert.deepEqual(other, first);
+  // What was returned can be changed without changing what is kept.
+  other.lines!.push('junk'); other.w = 1;
+  assert.deepEqual(m.title(text, 2, 200, 'x'), first, 'a caller changing a result does not change the next one');
+  // A font change drops the memory.
+  m.reset();
+  const before = calls;
+  assert.deepEqual(m.title(text, 2, 200, 'x'), first);
+  assert.ok(calls > before, 'after reset the title is measured again');
+}
+
+// The title being typed in is measured as typed every time, and is not kept for the Node that comes after.
+{
+  let preview: { id: string; text: string } | null = { id: 'a', text: 'Hi ' };
+  const typing = measuring({ preview: () => preview }).m;
+  const typed = typing.title('Hi ', 2, undefined, 'a').w;
+  preview = { id: 'a', text: 'Hi' };
+  assert.ok(typing.title('Hi ', 2, undefined, 'b').w < typed, 'a saved title does not get the width of the same text typed in');
+  preview = { id: 'a', text: 'Hi ' };
+  assert.equal(typing.title('Hi ', 2, undefined, 'a').w, typed, 'the title typed in still shows its space');
+  preview = null;
+  assert.ok(typing.title('Hi ', 2, undefined, 'a').w < typed, 'once typing ends the saved size is read again');
+}
+
+// A title with a picture is never kept: the picture's own shape arrives when the file has loaded.
+{
+  let natural: { w: number; h: number } | null = null;
+  const pics = { url: (t: string) => `vault://${t}`, natural: () => natural };
+  const { m } = measuring({ pictures: pics });
+  const line = 'x ![[wide.png]]';
+  assert.deepEqual([m.title(line, 2, undefined, 'x').pictures![0].w, m.title(line, 2, undefined, 'x').pictures![0].h], [200, 150], 'not loaded: a placeholder');
+  natural = { w: 100, h: 50 };
+  assert.deepEqual([m.title(line, 2, undefined, 'x').pictures![0].w, m.title(line, 2, undefined, 'x').pictures![0].h], [100, 50], 'loaded: the file shape');
+}
+
+// The memory has a limit: a long session or many files cannot grow it without end.
+{
+  const { m } = measuring();
+  for (let i = 0; i < 50_000; i++) m.title(`title ${i}`, 2, undefined, 'x');
+  assert.ok(m.cached <= 20_000, `kept titles stay within the limit (${m.cached})`);
+  assert.ok(m.cached > 0);
+}
+
+// A Node or note box with no tags has no tag row, and asking for it touches nothing on the canvas (Q8): the layout asks for
+// every box on every redraw, and setting the canvas font alone cost about 8 ms per redraw for 2,000 Nodes on a phone.
+{
+  let fonts = 0, widths = 0;
+  const counting = { measureText: (s: string) => { widths++; return { width: s.length * 10 }; } } as unknown as CanvasRenderingContext2D;
+  Object.defineProperty(counting, 'font', { get: () => '', set: () => { fonts++; } });
+  const { m } = measuring({ ctx: counting });
+  for (const kind of [0, 1, 2, 'note'] as const) assert.equal(m.tags([], kind, { w: 120, h: 30 }), null, `no tags, no row (${kind})`);
+  assert.equal(m.tags([], 2, { w: 120, h: 30 }, 200), null, 'no tags, no row (a set width)');
+  assert.deepEqual([fonts, widths], [0, 0], 'no tags: the canvas font is not set and nothing is measured');
+  const row = m.tags(['home'], 2, { w: 120, h: 30 });
+  assert.ok(row && row.row.chips.length === 1 && fonts === 1 && widths > 0, 'a tag is still measured');
+}
+
 // A note that is not the one typed in is measured as drawn; without an open editor the drawn size is all there is.
 {
   const { m, recorded } = measuring({}, { id: 'n', text: 'typed' });
@@ -237,6 +350,11 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
     lookAgain: () => { log.push('lookAgain'); },
     showView: () => { log.push('showView'); },
     drawn: () => { log.push('drawn'); },
+    viewSize: () => null,
+    dragged: () => [],
+    held: () => false,
+    focused: () => null,
+    added: (g) => { log.push(`added ${g.dataset.id}`); },
     objects: new SpaceObjects([...(extra.panel ? [extra.panel] : []), new NoteBoxes({
       drawNote: (_g, _r, b, look) => { looks.set(b.id, look); },
       content: (b) => notes.draw(b),
@@ -463,6 +581,352 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   assert.deepEqual(ids, ['a1', 'b', 'n', 'root'], 'the other Nodes are still drawn');
   assert.equal(s.world.children.filter((c) => c.tag === 'path' && c.dataset.id === 'a1').length, 0, 'no line to a parent that is not there');
   assert.equal(s.log[s.log.length - 1], 'drawn', 'and the redraw finishes');
+}
+
+// ---------------------------------------------------------------- only what is near the screen (V3b, docs/design/draw-visible.md)
+
+/** Every element of [n] as text: tag, attributes, data, style and children (what a person would see, and what code finds). */
+const shape = (n: Node): string => `<${n.tag} ${JSON.stringify(n.attrs)} ${JSON.stringify(n.dataset)} ${JSON.stringify(n.style)}>${n.textContent}${n.children.map(shape).join('')}</${n.tag}>`;
+/** What the page holds, in order: "path a", "g root"... */
+const order = (w: Node): string[] => w.children.map((c) => `${c.tag} ${c.dataset.id ?? '-'}`);
+
+/**
+ * A map with a column of 120 Nodes under the central one (tall: a screen is 600 px, a row about 30), a floating Node far
+ * to the right with a child, and a note box far below. The view is 800 x 600 px at 100 %, its top-left corner at
+ * [at] (map units).
+ */
+function big(at = { x: -400, y: -300 }, over: Partial<RenderSurface> = {}): Stand {
+  const s = stand({ viewSize: () => ({ w: 800, h: 600 }), remembered: () => ({ tx: -at.x, ty: -at.y, scale: 1 }), ...over });
+  const root = s.doc.sheets[0].rootTopic;
+  root.children!.attached = Array.from({ length: 120 }, (_, i) => ({ id: `r${i}`, title: `Row ${i}` }));
+  const far = textToNote('Far note');
+  far.id = 'farnote';
+  far.position = { x: 0, y: 9000 };
+  root.children!.detached = [
+    { id: 'far', title: 'Far', position: { x: 5000, y: 0 }, children: { attached: [{ id: 'far1', title: 'Far child' }] } } as never,
+    far,
+  ];
+  s.host.open(s.doc);
+  return s;
+}
+
+/** The ids drawn as groups, and as lines (by their child's id). */
+const drawn = (s: Stand): { boxes: string[]; lines: string[] } => ({
+  boxes: s.world.children.filter((c) => c.tag === 'g').map((c) => c.dataset.id),
+  lines: s.world.children.filter((c) => c.tag === 'path').map((c) => c.dataset.id),
+});
+
+// A draw makes elements only for what space/cull.ts says meets the screen and half a screen around it; the layout keeps
+// the whole map, and every note is still kept for later.
+{
+  const s = big();
+  s.render.draw();
+  const all = s.render.boxes.map((b) => b.id);
+  assert.ok(['far', 'far1', 'farnote', 'r0', 'r39'].every((id) => all.includes(id)), 'the layout has the whole map');
+  const want = plan(s.render.boxes, drawRange({ x: -400, y: -300, w: 800, h: 600 }), new Set(), FOLD_DISTANCE);
+  assert.deepEqual(drawn(s), want, 'the elements are the plan, in the order of the boxes');
+  assert.ok(!drawn(s).boxes.includes('far') && !drawn(s).boxes.includes('farnote') && !drawn(s).lines.includes('far1'), 'what is far away has no element');
+  assert.ok(drawn(s).boxes.length < all.length, `fewer groups than boxes (${drawn(s).boxes.length} of ${all.length})`);
+  assert.ok(s.log.some((l) => l.startsWith('sweep ') && l.includes('farnote')), 'a note off screen is kept (its size and text stay for when it comes back)');
+  assert.ok(!s.log.some((l) => l.startsWith('added ')), 'a draw is not reported group by group (the redraw reports it all)');
+}
+
+// With no size yet (a tab in the background) everything is drawn.
+{
+  const s = big(undefined, { viewSize: () => null });
+  s.render.draw();
+  assert.equal(drawn(s).boxes.length, s.render.boxes.length, 'every box');
+  assert.ok(drawn(s).lines.includes('far1'));
+}
+
+// What is in use is drawn wherever it is: the selection (and the board that shows a selected card), the Node typed in,
+// the one holding the focus, and the Nodes being dragged with their branches, which are faded (line, group and the link
+// count in it).
+{
+  const s = big();
+  s.host.selectedIds = ['far'];
+  s.render.draw();
+  assert.ok(drawn(s).boxes.includes('far') && !drawn(s).boxes.includes('far1'), 'a selected Node is drawn far away; its child is not');
+
+  const f = big(undefined, { focused: () => 'farnote' });
+  f.render.draw();
+  assert.ok(drawn(f).boxes.includes('farnote'), 'the Node holding the keyboard focus is drawn');
+
+  linked.set('far1', 2);
+  const d = big(undefined, { dragged: () => ['far'] });
+  d.render.draw();
+  linked.delete('far1');
+  assert.ok(drawn(d).boxes.includes('far') && drawn(d).boxes.includes('far1'), 'a dragged Node and its branch are drawn');
+  const g = d.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'far1')!;
+  assert.equal(g.style.opacity, '0.3', 'faded');
+  assert.equal(g.children.find((c) => c.tag === 'link-far1-2')?.style.opacity, undefined, 'a part not marked with the id keeps its own look');
+  assert.ok(!drawn(d).lines.includes('far1'), 'lines follow the line rule (far away: none)');
+  assert.equal(d.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'root')?.style.opacity, undefined, 'the others are not');
+}
+
+// Moving the view: nothing happens while the screen is well inside what was drawn; near its edge, what comes into range
+// is drawn from the last layout (no new layout), looking exactly as a full draw there would, in the same order, under
+// anything put on top since; what is more than a screen away goes.
+{
+  const s = big();
+  s.render.draw();
+  const before = [...s.world.children];
+  const top = new Node('g'); // a drag preview, the flash of a link
+  s.world.appendChild(top);
+  s.viewport.jumpTo({ tx: 400, ty: 250, scale: 1 }); // 50 px up: still well inside
+  s.render.refill();
+  assert.deepEqual(s.world.children, [...before, top], 'a small move changes nothing');
+
+  s.log.length = 0;
+  const layouts = s.render.boxes;
+  s.viewport.jumpTo({ tx: 400, ty: -300, scale: 1 }); // one screen down: some rows stay, some come, some go
+  s.render.refill();
+  assert.equal(s.render.boxes, layouts, 'no new layout');
+  assert.equal(s.world.children[s.world.children.length - 1], top, 'what was put on top stays on top');
+  s.world.children.pop();
+  const fresh = big({ x: -400, y: 300 });
+  fresh.render.draw();
+  const full = big({ x: -400, y: 300 }, { viewSize: () => null });
+  full.render.draw();
+  const ids = new Set(order(s.world));
+  assert.deepEqual(order(s.world), order(full.world).filter((x) => ids.has(x)), 'every element is where a full draw puts it');
+  assert.ok(order(fresh.world).every((x) => ids.has(x)), 'everything a draw there would make is on the page');
+  const byKey = (w: Node) => new Map(w.children.map((c) => [`${c.tag} ${c.dataset.id}`, shape(c)]));
+  const mine = byKey(s.world), theirs = byKey(full.world);
+  for (const [k, v] of mine) assert.equal(v, theirs.get(k), `${k} looks as a full draw draws it`);
+  assert.ok(s.log.some((l) => l.startsWith('added r')), 'each group drawn by the move is reported (the links in it are checked)');
+  assert.ok(!s.log.includes('drawn'), 'a move is no redraw');
+
+  s.viewport.jumpTo({ tx: -4600, ty: 300, scale: 1 }); // to the floating Node
+  s.render.refill();
+  assert.deepEqual(drawn(s), { boxes: ['far', 'far1'], lines: ['far1'] }, 'far from the rows, only what is there stays');
+}
+
+// While a finger or a button is down, a move only adds: a drag stays tied to the element it began on.
+{
+  let held = true;
+  const s = big(undefined, { held: () => held });
+  s.render.draw();
+  const r0 = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'root')!;
+  assert.ok(r0, 'the central Node is drawn');
+  s.viewport.jumpTo({ tx: -4600, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(s.world.children.includes(r0) && drawn(s).boxes.includes('far'), 'held: added, nothing taken off');
+  held = false;
+  s.viewport.jumpTo({ tx: -4700, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(s.world.children.includes(r0), 'let go: still there until the screen nears the edge again');
+  s.viewport.jumpTo({ tx: -5300, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(!s.world.children.includes(r0), 'then taken off');
+}
+// Zooming in leaves the screen well inside what was drawn, so no edge is near: the elements of the wide look still go
+// (Q5), at once when nothing is held, and never the ones in use; held, they stay until the pointer is let go.
+{
+  const zoomed = (over: Partial<RenderSurface> = {}, ids: string[] = []): Stand => {
+    const s = big(undefined, { remembered: () => ({ tx: 400, ty: 300, scale: 0.1 }), ...over });
+    s.host.selectedIds = ids;
+    s.render.draw();
+    return s;
+  };
+  const s = zoomed();
+  const wide = drawn(s).boxes.length;
+  assert.ok(drawn(s).boxes.includes('far') && wide > 100, 'zoomed out, the far Node and the rows are on the page');
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(!drawn(s).boxes.includes('far') && drawn(s).boxes.length < wide * 0.8, `zoomed in: far things taken off (${drawn(s).boxes.length} of ${wide})`);
+  assert.ok(drawn(s).boxes.includes('root'), 'what is on screen stays');
+
+  const sel = zoomed({}, ['far']);
+  sel.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  sel.render.refill();
+  assert.ok(drawn(sel).boxes.includes('far'), 'a selected Node far away stays');
+
+  let held = true;
+  const h = zoomed({ held: () => held });
+  h.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  h.render.refill();
+  assert.ok(drawn(h).boxes.includes('far'), 'held: nothing taken off');
+  held = false;
+  h.render.refill(true);
+  assert.ok(!drawn(h).boxes.includes('far'), 'let go: taken off');
+
+  const near = zoomed();
+  near.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.08 });
+  const n0 = drawn(near).boxes.length;
+  near.render.refill();
+  assert.equal(drawn(near).boxes.length, n0, 'a small zoom keeps what is drawn');
+}
+// What a held move left far away goes as soon as the pointer is let go (refill(true)), not only at the next edge.
+{
+  let held = true;
+  const s = big(undefined, { held: () => held });
+  s.render.draw();
+  const root = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'root')!;
+  s.viewport.jumpTo({ tx: -4600, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(s.world.children.includes(root), 'held: kept');
+  s.render.refill(true);
+  assert.ok(s.world.children.includes(root), 'still held: a trim does nothing');
+  held = false;
+  s.render.refill();
+  assert.ok(s.world.children.includes(root), 'let go, but no move: a plain refill waits for the edge');
+  s.render.refill(true);
+  assert.ok(!s.world.children.includes(root), 'the trim on letting go takes it off');
+  const kids = [...s.world.children];
+  s.render.refill(true);
+  assert.deepEqual(s.world.children, kids, 'a second trim has nothing to do');
+}
+
+// The Nodes being dragged stay faded when they come into view as the map scrolls (the edge of the view while dragging).
+{
+  const s = big(undefined, { dragged: () => ['far'], held: () => true });
+  s.render.draw();
+  s.viewport.jumpTo({ tx: -4600, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.equal(s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'far1')?.style.opacity, '0.3');
+  assert.equal(s.world.children.find((c) => c.tag === 'path' && c.dataset.id === 'far1')?.style.opacity, '0.3', 'its line too');
+}
+
+// A picture of a title with no size is looked at wherever its Node is (so the Nodes under it do not jump when it comes into view).
+{
+  const pics = { url: (t: string) => `vault://${t}`, natural: () => null };
+  const probed: string[] = [];
+  const s = big(undefined, { measuring: measuring({ pictures: pics }).m, pictures: pics, probe: (t) => { probed.push(t); } });
+  findTopic(s.doc.sheets[0].rootTopic, 'far')!.title = 'Far ![[far.png]]';
+  s.host.open(s.doc);
+  s.render.draw();
+  assert.ok(!drawn(s).boxes.includes('far'), 'not drawn');
+  assert.deepEqual(probed, ['far.png'], 'but looked at');
+}
+
+// V4c (docs/design/big-map-open.md section 6, owner choice A): zoomed far out, the plain Nodes whose words would be
+// smaller than about 4.5 px are painted together on the canvas (as grey bars) instead of one group each, with their
+// lines; what is in use, note boxes and readable words stay SVG. Zooming back in brings the groups back.
+{
+  const shown: (string[] | null)[] = [];
+  const far = { show: (src: { ids: ReadonlySet<string> } | null) => { shown.push(src ? [...src.ids].sort() : null); } };
+  const s = big(undefined, { remembered: () => ({ tx: 400, ty: 300, scale: 0.15 }), far });
+  s.render.draw();
+  const all = s.render.boxes.map((b) => b.id);
+  const painted = shown[shown.length - 1]!;
+  assert.ok(painted && ['root', 'r0', 'r119', 'far', 'far1'].every((id) => painted.includes(id)), 'the plain Nodes are painted on the canvas, near or far');
+  assert.ok(!painted.includes('farnote'), 'a note box keeps its own drawing');
+  assert.deepEqual(drawn(s), { boxes: ['farnote'].filter((id) => drawn(s).boxes.includes(id)), lines: [] }, 'no group and no line for what the canvas paints');
+  assert.ok(drawn(s).boxes.length < 5, `${drawn(s).boxes.length} groups for ${all.length} boxes`);
+
+  // A selected Node is drawn in full, in SVG, wherever it is; its line too.
+  s.host.selectedIds = ['r7'];
+  s.render.draw();
+  assert.ok(drawn(s).boxes.includes('r7') && drawn(s).lines.includes('r7'), 'the selection is SVG');
+  assert.ok(!shown[shown.length - 1]!.includes('r7'), 'and not painted under it');
+  s.host.selectedIds = [];
+  s.render.draw();
+
+  // Zooming in a little: the central Node's words would be 5.3 px, readable coming from nearer, but still under 5.5 px
+  // coming from farther, so nothing changes (no flipping at the edge).
+  const kids = [...s.world.children];
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.24 });
+  s.render.refill();
+  assert.deepEqual(s.world.children, kids, 'still the simple look');
+  assert.ok(shown[shown.length - 1] !== null, 'still painted');
+
+  // While a finger is down (a pinch) the look does not change under it; on letting go it does.
+  let held = true;
+  s.set({ held: () => held });
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(!drawn(s).boxes.includes('r0'), 'held: no new groups yet');
+  held = false;
+  s.render.refill(true);
+  const want = plan(s.render.boxes, drawRange({ x: -400, y: -300, w: 800, h: 600 }), new Set(), FOLD_DISTANCE);
+  assert.deepEqual(drawn(s), want, 'let go at 100 %: the groups and lines are back, exactly as a full draw there');
+  assert.equal(shown[shown.length - 1], null, 'and the canvas is empty');
+
+  // Zoomed out with the wheel (nothing held): at once.
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.2 });
+  s.render.refill();
+  assert.ok(!drawn(s).boxes.includes('r0') && shown[shown.length - 1]!.includes('r0'), 'zoomed out: painted again');
+}
+
+// A redraw while a finger or button is down (a picture loads during a pinch) keeps the look the gesture began with.
+{
+  let held = false;
+  const shown: (string[] | null)[] = [];
+  const s = big(undefined, { held: () => held, far: { show: (src: { ids: ReadonlySet<string> } | null) => { shown.push(src ? [...src.ids] : null); } } });
+  s.render.draw();
+  assert.equal(shown[shown.length - 1], null, 'at 100 %: nothing painted');
+  held = true;
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.15 });
+  s.render.draw();
+  assert.equal(shown[shown.length - 1], null, 'held: a redraw does not change the look');
+  assert.ok(drawn(s).boxes.includes('r0'), 'held: the Nodes keep their elements');
+  held = false;
+  s.render.refill(true);
+  assert.ok(shown[shown.length - 1]!.includes('r0') && !drawn(s).boxes.includes('r0'), 'let go: the far look');
+}
+
+// The central Node and the main branches keep their words while those can be read (at 30 % only the rest are bars).
+{
+  const shown: (string[] | null)[] = [];
+  const s = big(undefined, { remembered: () => ({ tx: 400, ty: 300, scale: 0.3 }), far: { show: (src: { ids: ReadonlySet<string> } | null) => { shown.push(src ? [...src.ids] : null); } } });
+  findTopic(s.doc.sheets[0].rootTopic, 'r3')!.children = { attached: [{ id: 'r3a', title: 'Deep' }] };
+  s.host.open(s.doc);
+  s.render.draw();
+  const painted = shown[shown.length - 1]!;
+  assert.ok(drawn(s).boxes.includes('root') && drawn(s).boxes.includes('r3'), 'the central Node and main branches are SVG text');
+  assert.ok(painted.includes('r3a') && !painted.includes('r3'), 'the Node below them is painted');
+}
+
+// Zoomed far out, a board whose cards cannot be read is painted grey on the canvas (G3, docs/design/grey-boards.md): it gets
+// no element and is not built (willDraw is not told), its line is painted with it. Selected, it is drawn as itself; zoomed
+// in, it is built and drawn; with no grey outline known it is drawn as itself.
+{
+  const built: string[] = [];
+  const shapes: { ghost: unknown }[] = [];
+  const ghost = { fills: [], cards: [10, 10, 100, 30], edges: [], dots: [], bars: [], colours: [] };
+  let known = true;
+  const board: SpaceObject = {
+    kind: 'board', field: 'formaKanban', placement: 'in-place',
+    panels: () => ({ right: null, measure: (t) => (t.id === 'a' ? { w: 300, h: 200 } : undefined) }),
+    draws: (b) => !!b.panel && b.id === 'a',
+    draw: () => {},
+    willDraw: (ids) => { built.push(...ids.filter((id) => id === 'a')); },
+    ghost: (id) => (known && id === 'a' ? ghost : null),
+  };
+  const shown: (string[] | null)[] = [];
+  const s = stand({
+    viewSize: () => ({ w: 800, h: 600 }), remembered: () => ({ tx: 400, ty: 300, scale: 0.3 }),
+    far: { show: (src) => { shown.push(src ? [...src.ids] : null); if (src) shapes.push({ ghost: src.ghostOf(s.render.boxes.find((b) => b.id === 'a')!) }); } },
+  }, null, { panel: board });
+  s.render.draw();
+  assert.ok(!drawn(s).boxes.includes('a') && !drawn(s).lines.includes('a'), 'grey: neither the board nor its line has an element');
+  assert.ok(shown[shown.length - 1]!.includes('a'), 'the canvas paints it');
+  assert.equal(shapes[shapes.length - 1].ghost, ghost, 'with its grey outline');
+  assert.equal(built.length, 0, 'and it is not built');
+  s.host.selectedIds = ['a'];
+  s.render.draw();
+  assert.ok(drawn(s).boxes.includes('a') && built.includes('a'), 'selected: built and drawn as itself');
+  s.host.selectedIds = [];
+  s.render.draw();
+  assert.ok(!drawn(s).boxes.includes('a'), 'unselected: grey again');
+  built.length = 0;
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  s.render.refill();
+  assert.ok(drawn(s).boxes.includes('a') && built.includes('a') && !(shown[shown.length - 1] ?? []).includes('a'), 'zoomed in: built and drawn, not painted');
+  known = false;
+  s.viewport.jumpTo({ tx: 400, ty: 300, scale: 0.3 });
+  s.render.draw();
+  assert.ok(drawn(s).boxes.includes('a'), 'no grey outline known: drawn as itself');
+}
+
+// With no size (a background tab) nothing is painted: everything is SVG as before.
+{
+  const shown: unknown[] = [];
+  const s = big(undefined, { viewSize: () => null, remembered: () => ({ tx: 0, ty: 0, scale: 0.1 }), far: { show: (src: unknown) => { shown.push(src); } } });
+  s.render.draw();
+  assert.equal(drawn(s).boxes.length, s.render.boxes.length);
+  assert.ok(shown.every((x) => x === null));
 }
 
 // No document: nothing is drawn.

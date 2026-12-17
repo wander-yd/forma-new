@@ -6,7 +6,7 @@
 // (notes.plain.content). Nothing is tidied on the way in: list markers, #,
 // indents and blank lines all stay, so noteText gives back the very text.
 
-import { RawTopic, attached } from '../xmind';
+import { RawTopic, TopicIndex, attached } from '../xmind';
 import { newId, parentOf } from '../edit';
 import { SRC_KEY } from './source';
 
@@ -45,8 +45,12 @@ export function isNoteBox(t: RawTopic, floating: boolean): boolean {
 }
 
 /** isNoteBox for the topic [id] of a sheet whose root is [root]. */
-export function isNoteAt(root: RawTopic, id: string): boolean {
+export function isNoteAt(root: RawTopic, id: string, index?: TopicIndex): boolean {
   if (id === root.id) return false;
+  if (index) {
+    const where = index.parents.get(id), t = index.topics.get(id);
+    return !!where && !!t && isNoteBox(t, where.list === 'detached' && where.parent === root);
+  }
   const at = parentOf(root, id);
   if (!at) return false;
   const t = (at.parent.children![at.list] as RawTopic[])[at.index];

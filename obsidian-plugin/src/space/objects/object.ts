@@ -10,6 +10,7 @@
 import type { RawTopic } from '../../xmind';
 import type { Box, BranchPanels } from '../../layout';
 import type { Command, MenuEntry } from '../../viewhost';
+import type { Ghost } from '../ghost';
 
 /** What a key pressed while a Node drawn inside an object is selected does (see [SpaceObject.keyOn]). */
 export type ObjectKey = 'edit' | 'subtask' | 'stop' | 'pass';
@@ -37,6 +38,16 @@ export interface SpaceObject<Drop extends object = object> {
   draws(b: Box): boolean;
   /** Draws box [b] into its group [g]; [rect] is the box's outline, already in [g]. */
   draw(g: SVGGElement, rect: SVGRectElement, b: Box, selected: boolean): void;
+  /**
+   * Boxes [ids] are about to be drawn (a draw, or the boxes added as the view moved), before the page changes: what was laid
+   * out with a size kept on the device and not built yet (space/keptpanels.ts, G2) is built and measured now, in one go.
+   */
+  willDraw?(ids: readonly string[]): void;
+  /**
+   * The grey outline of box [id] (a board, a Sprint box) as its last build measured it or the device kept it, or null when
+   * none is known: zoomed far out the drawing then paints it instead of building it (G3, space/ghost.ts).
+   */
+  ghost?(id: string): Ghost | null;
 
   /**
    * The Nodes this kind draws instead of their subtree, measured, for the layout; undefined when it draws none now.
@@ -70,6 +81,8 @@ export interface SpaceObject<Drop extends object = object> {
   cancelDrag?(): boolean;
   /** A new file, or none: whatever the object kept for this session goes. */
   reset?(): void;
+  /** The theme's fonts or styles changed: whatever the object measured or built for the layout is out of date (Q4). */
+  restyle?(): void;
   /** The ids of [ids] that are still shown; one hidden inside an object becomes what shows it. */
   visibleSelection?(root: RawTopic, ids: string[], boxes: ReadonlyMap<string, Box>): string[];
   /** Explicit navigation to Node [id]: opens what hides it. True when the layout changes. */
@@ -85,6 +98,8 @@ export interface SpaceObject<Drop extends object = object> {
    * null when it has none (the map's menu then shows). It first makes the selection the menu acts on; the view draws.
    */
   menuAt?(b: Box | null, x: number, y: number): MenuEntry[] | null;
+  /** The Node this kind draws inside itself (a card, a lane title, a subtask) at window point (x, y), or null: the quick keys act on it (I1). */
+  nodeAt?(x: number, y: number): string | null;
   /** Is Node [id] left out when Nodes are cut, copied, duplicated, pasted into or moved by a Node's menu (a Sprint box)? */
   staysOut?(id: string): boolean;
   /**

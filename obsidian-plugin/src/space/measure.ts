@@ -3,7 +3,7 @@
 
 import { NOTE, type Measure, type MeasureNote, type MeasureTags, type TitlePicture, type TitleSpan } from '../layout';
 import { TAG, layoutTagRow } from '../tagrow';
-import { DEFAULT_WRAP, wrapLines, wrapWithTails } from '../wrap';
+import { DEFAULT_WRAP, wordsWidth, wrapLines, wrapLooks, wrapWithTails } from '../wrap';
 import { inlineText, readMarkdown, tidyRuns, type Run } from '../note/markdown';
 import { CHECK_GLYPH, lineRuns, titlePieces, titleRuns, type Check, type TitlePiece } from '../note/titletext';
 import type { Pictures } from '../note/html';
@@ -28,7 +28,7 @@ export interface MeasureSurface {
   ctx: CanvasRenderingContext2D;
   notes: MeasuredNotes;
   /** The Node or note being typed in, with its text so far (space/editing.ts). */
-  preview: () => Readonly<{ id: string; text: string }> | null;
+  preview: () => Readonly<{ id: string; text: string; table?: boolean; title?: boolean }> | null;
   /** The open note editor, null when none is open on the map. */
   editor: () => Editing['editor'];
   /** The map's zoom: the typed note is measured as the zoomed editor shows it. */
@@ -37,13 +37,70 @@ export interface MeasureSurface {
   pictures?: Pictures;
 }
 
+/** A kept size handed out: the list of lines is the caller's own (the spans, pictures and rows are only read). */
+function copyOf(size: Sized): Sized {
+  return size.lines ? { ...size, lines: [...size.lines] } : { ...size };
+}
+
 /** The space between the rows of a title that holds pictures (px). */
 const ROW_GAP = 4;
 /** The shape of a picture whose line has no size and whose file has not loaded yet. */
 const PLACEHOLDER: Size = { w: 200, h: 150 };
 
+/**
+ * How many Node titles' sizes are kept: two generations of this many (the newer one, and the one before it). A map with
+ * more titles than one generation holds measures part of them again on each redraw (no worse than before V4a).
+ */
+const KEEP = 10_000;
+
+type Sized = ReturnType<Measure>;
+
 export class Measuring {
   constructor(private readonly s: MeasureSurface) {}
+
+  /**
+   * The size each saved title measured to (V4a), so a redraw after one edit measures only the Node that changed. Two
+   * generations: a title is looked for in the newer, then the older (and moves to the newer); when the newer is full
+   * the older is let go, so the memory stays within 2 x KEEP titles however long the page is open.
+   */
+  private kept = new Map<string, Sized>();
+  private older = new Map<string, Sized>();
+
+  /**
+   * The width of each word of the titles measured, one set for each look a title is drawn in (V4b): a title breaks into
+   * lines by adding up the words' widths instead of measuring the line so far at every word. Cleared with the sizes.
+   */
+  private words = new Map<string, Map<string, number>>();
+
+  /** The words of one look ([key] says which: the depth and the marks), made when first asked for. */
+  private wordsOf(key: string): Map<string, number> {
+    let memo = this.words.get(key);
+    if (!memo) this.words.set(key, (memo = new Map()));
+    return memo;
+  }
+
+  /** How many titles are kept (for the tests). */
+  get cached(): number { return this.kept.size + this.older.size; }
+
+  /** The page's fonts or theme changed: every kept size is out of date (the notes do the same, mapview/noterender.ts). */
+  reset(): void {
+    this.kept = new Map();
+    this.older = new Map();
+    this.words = new Map();
+  }
+
+  /**
+   * About how wide [line] of a plain title at [depth] is: its words added up from the same memo the wrapping fills, so a
+   * line laid out a moment ago reads no text width (V4c: the grey bar drawn for words too small to read).
+   */
+  lineWidth(depth: number, line: string): number {
+    const f = font(depth), ctx = this.s.ctx;
+    let set = false;
+    return wordsWidth(line, (s) => {
+      if (!set) { ctx.font = `${f.weight} ${f.size}px sans-serif`; set = true; }
+      return ctx.measureText(s).width;
+    }, this.wordsOf(`${depth}`));
+  }
 
   /** A note measured as drawn (the finished note). */
   get note(): MeasureNote { return this.s.notes.measure; }
@@ -53,7 +110,9 @@ export class Measuring {
    * row, and a Node with no set width to the row's width (never past the wrap width).
    */
   readonly tags: MeasureTags = (names, kind, size, customWidth) => {
-    const f = kind === 'note' ? { padX: NOTE.padX, padY: NOTE.padY } : font(kind);
+    // Most boxes have no tags: no row, and the canvas font is not set (setting it costs, for every box on every redraw; Q8).
+    if (names.length === 0) return null;
+    const f =kind === 'note' ? { padX: NOTE.padX, padY: NOTE.padY } : font(kind);
     const ctx = this.s.ctx;
     ctx.font = `500 ${TAG.size}px sans-serif`;
     const fixed = kind === 'note' || customWidth !== undefined;
@@ -67,8 +126,35 @@ export class Measuring {
     };
   };
 
-  /** Box size and wrapped lines: 300 px of text by default, or the topic's customWidth (Xmind). */
+  /**
+   * Box size and wrapped lines: 300 px of text by default, or the topic's customWidth (Xmind). A saved title is
+   * measured once for the same text, depth, width and check box. Not kept: the title being typed in (its size is the
+   * editor's or the text as typed), a table (the notes keep theirs) and a title with a picture (the picture's own shape
+   * arrives when its file has loaded).
+   */
   readonly title: Measure = (text, depth, customWidth, id, check) => {
+    const typing = this.s.preview();
+    if (typing && (typing.id === id || typing.text === text)) return this.measureTitle(text, depth, customWidth, id, check);
+    const key = `${depth}\u0001${customWidth ?? ''}\u0001${check ?? ''}\u0001${text}`;
+    const known = this.kept.get(key) ?? this.older.get(key);
+    if (known) {
+      if (!this.kept.has(key)) this.keep(key, known);
+      return copyOf(known);
+    }
+    const size = this.measureTitle(text, depth, customWidth, id, check);
+    if (!size.tableTitle && !size.pictures) this.keep(key, size);
+    return copyOf(size);
+  };
+
+  private keep(key: string, size: Sized): void {
+    if (this.kept.size >= KEEP) { this.older = this.kept; this.kept = new Map(); }
+    this.kept.set(key, size);
+  }
+
+  private measureTitle(text: string, depth: number, customWidth: number | undefined, id: string | undefined, check: Check | undefined): Sized {
+    // A table in a Node's title typed in the note editor (desktop) is measured from that editor, like a note being typed.
+    const own = this.s.preview();
+    if (own?.table && own.id === id) return { ...this.typed(text, customWidth, id), lines: [], tableTitle: true };
     // Keep ordinary titles on the SVG path. A title editor is still a plain
     // textarea, so give it the space for the actual Markdown while open.
     if (text.includes('\n') && text.includes('|') && text.includes('-') &&
@@ -86,11 +172,36 @@ export class Measuring {
     const maxText = customWidth !== undefined ? Math.max(1, customWidth - 2 * f.padX) : DEFAULT_WRAP;
     // A space just typed shows at once, at the end of any of its lines (only in the title being typed, not in saved ones).
     const wrapped = this.s.preview()?.text === text ? wrapWithTails(text, maxText, widthOf) : null;
-    const lines = wrapped?.lines ?? wrapLines(text, maxText, widthOf);
+    const lines = wrapped?.lines ?? wrapLines(text, maxText, widthOf, this.wordsOf(`${depth}`));
     const widths = wrapped?.widths ?? lines.map(widthOf);
     const natural = Math.ceil(Math.max(...widths, widthOf(' '))) + 2 * f.padX;
-    return { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines };
-  };
+    const sized = { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines };
+    // A title typed in the note editor (desktop, A2) shows its words formatted: the box is what the editor shows.
+    return own?.title && own.id === id ? this.typedTitle(sized, depth, customWidth, widthOf(' ')) : sized;
+  }
+
+  /**
+   * The Node title being typed in the note editor, measured from the editor (its words are formatted there, so the
+   * text with its symbols would be too wide): the same wrap width as a drawn title, the Node's own padding.
+   */
+  private typedTitle(sized: { w: number; h: number; lines: string[] }, depth: number, customWidth: number | undefined, space: number): { w: number; h: number; lines: string[] } {
+    const editor = this.s.editor();
+    if (!editor) return sized;
+    const f = font(depth);
+    const wrap = editor.dom;
+    const previous = { width: wrap.style.width, maxWidth: wrap.style.maxWidth };
+    try {
+      if (customWidth !== undefined) wrap.style.width = `${Math.max(1, customWidth - 2 * f.padX)}px`;
+      else Object.assign(wrap.style, { width: 'max-content', maxWidth: `${DEFAULT_WRAP}px` });
+      const r = editor.view.dom.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return sized; // the pane is hidden: nothing to measure
+      const zoom = wrap.style.transform ? this.s.scale() : 1;
+      const w = customWidth ?? Math.ceil(Math.max(r.width / zoom, space)) + 2 * f.padX;
+      return { ...sized, w, h: Math.ceil(r.height / zoom) + 2 * f.padY };
+    } finally {
+      Object.assign(wrap.style, previous);
+    }
+  }
 
   /**
    * A title with formatting to draw (bold, italic, a link, a to-do's box; note/titletext.ts): the lines are the words
@@ -133,7 +244,7 @@ export class Measuring {
       // A line is broken by the widest look the paragraph has (its bold, its fixed-width), so no piece runs past the wrap.
       const looks = [...new Set(runs.map((r) => `${r.marks?.includes('bold') ? 'b' : ''}${r.marks?.includes('italic') ? 'i' : ''}${r.marks?.includes('code') ? 'c' : ''}`))]
         .map((k) => [...(k.includes('b') ? ['bold'] : []), ...(k.includes('i') ? ['italic'] : []), ...(k.includes('c') ? ['code'] : [])]);
-      const wrapped = wrapLines(inlineText(runs), maxText, (s) => Math.max(...looks.map((marks) => widthIn(s, marks))));
+      const wrapped = wrapLooks(inlineText(runs), maxText, looks.map((marks) => (s: string) => widthIn(s, marks)), looks.map((marks) => this.wordsOf(`${depth}:${marks.join('+')}`)));
       lineRuns(runs, wrapped).forEach((pieces, i) => {
         // A piece is placed by where its words start: the spaces at its edges only move it (SVG text drops them).
         let x = 0;

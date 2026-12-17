@@ -118,6 +118,28 @@ export function allTags(root: RawTopic): TagUse[] {
   return [...rows.values()];
 }
 
+/** The names of the vault's tags ("#idea" as Obsidian lists them): spelled as a Forma tag, those that are no tag left out, without repeats. */
+export function vaultNames(raw: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    const name = tagName(r);
+    if (name !== null && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); out.push(name); }
+  }
+  return out;
+}
+
+/** [uses] (Forma's tags, with counts) followed by the vault's tags [raw] that Forma does not have, with count 0: one list for both sides. */
+export function withVaultTags(uses: TagUse[], raw: string[]): TagUse[] {
+  const seen = new Set(uses.map((u) => u.key));
+  const extra: TagUse[] = [];
+  for (const name of vaultNames(raw)) {
+    const key = name.toLowerCase();
+    if (!seen.has(key)) { seen.add(key); extra.push({ key, name, count: 0 }); }
+  }
+  return [...uses, ...extra];
+}
+
 /** Can the sync merge treat [v] as a tag list? A list of words, or no field at all. */
 export const isTagList = (v: unknown): v is string[] | undefined => v === undefined || (Array.isArray(v) && v.every((x) => typeof x === 'string'));
 

@@ -70,6 +70,32 @@ export async function searchChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // Q7: the box keeps the entries of the map until it changes, so a Node typed in (not yet finished) and an edit made between two openings must both be found.
+  await part('search finds what was just typed (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => { map.select(['A1']); map.focus(); });
+    await page.keyboard.press('Control+f'); await settle(page);
+    await page.keyboard.type('zebraword'); await settle(page);
+    same((await rows(m)).length, 0, 'nothing has the word yet');
+    await page.keyboard.press('Escape'); await settle(page);
+    // The title is typed but not ended: opening the box settles it first.
+    await m(() => { map.select(['A1']); map.focus(); });
+    await page.keyboard.press('F2'); await settle(page);
+    await page.keyboard.type('zebraword'); await settle(page);
+    await page.keyboard.press('Control+f'); await settle(page);
+    await page.keyboard.type('zebraword'); await settle(page);
+    ok((await rows(m)).some((r) => r.text.includes('zebraword')), 'a title still being typed is found');
+    await page.keyboard.press('Escape'); await settle(page);
+    // A change by undo, and one more edit, between openings.
+    await m(() => map.focus());
+    await page.keyboard.press('Control+z'); await settle(page);
+    await page.keyboard.press('Control+f'); await settle(page);
+    await page.keyboard.type('zebraword'); await settle(page);
+    ok(!(await rows(m)).some((r) => r.text.includes('zebraword')), 'after undo the word is no longer found');
+    await page.keyboard.press('Escape'); await settle(page);
+    await page.close();
+  });
+
   await part('search (phone)', async () => {
     const { page, m } = await open(true);
     await m(() => map.addNotes([{ text: 'Packing list\nbring the rental voucher', x: 2000, y: 1200 }, { text: 'Hotel\nrental car pickup at the desk', x: 2000, y: 1500 }]));
@@ -213,6 +239,15 @@ export async function searchChecks({ part, open, ok, same }) {
     same(await hits(m), ['t3', 't4'], 'not Done and tagged home');
     const rows = await m(() => [...document.querySelectorAll('.forma-picker-row[data-id]')].map((r) => r.textContent));
     ok(rows[0].includes('#later #home'), `the Node with no title is named by its tags (${rows[0]})`);
+    // @ picks a tag as # does (docs/design/typing-tags-priority.md, I3): one habit wherever a tag is typed.
+    await page.keyboard.type('@wa'); await settle(page);
+    same(await offers(m), ['tag:waiting'], '@ offers the tags that begin with the letters, as # does');
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await settle(page);
+    await page.keyboard.type('＠wa'); await settle(page);
+    same(await offers(m), ['tag:waiting'], 'a full-width ＠ works like @');
+    await page.keyboard.press('Enter'); await settle(page);
+    same(await pills(m), ['-Done', '#home', '#Waiting'], 'Enter makes the @ word a tag chip');
+    await page.keyboard.press('Backspace'); await settle(page);
 
     // Enter goes there like any hit: the Node with no title is selected and flashes.
     await page.keyboard.press('Enter'); await page.waitForTimeout(120);

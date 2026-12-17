@@ -1,6 +1,6 @@
 # Kanban card display (in-place board)
 
-Status: built, PR open (2026-12-14). Desktop only, like the in-place board. Research: the owner's Kanban UI research (Jira, Linear, Trello, ClickUp, GitHub, Notion), kept in the project files as `kanban-ui-research.md`. Follows [kanban-display-options.md](kanban-display-options.md) (5a, 5b); 5c (subtasks as cards) is still to do.
+Status: built, PR open (2026-12-14). Desktop only, like the in-place board. Research: the owner's Kanban UI research (Jira, Linear, Trello, ClickUp, GitHub, Notion), now in the repo as [../research/kanban-ui-research.md](../research/kanban-ui-research.md). Follows [kanban-display-options.md](kanban-display-options.md) (5a, 5b); 5c (subtasks as cards) is still to do.
 
 All new choices live in the board Node's `formaKanban` field next to `open`, `grouping`, `style`, `hideReference` and `folded`. Only non-default values are written, damaged values read as the default, a field this build does not know is kept, and every change is one undo step that saves at once.
 

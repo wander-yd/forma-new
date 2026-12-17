@@ -3,9 +3,14 @@
 // it and its saves have finished. No page, no Obsidian, no timers (FS14).
 
 import { readMap } from '../forma';
+import { speed } from '../core/speedlog';
 import type { Files } from '../core/files';
 import { FileSaver, MapStore, ReadOnlySaver, type SaverOptions, type StoreView } from './mapstore';
 import { isConflictCopy, syncOriginal } from './saves';
+import { namesOf } from './filename';
+
+const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
 interface Entry {
   /** The store once the file is read (several openers at once share the one read). */
@@ -34,25 +39,32 @@ export class MapStores {
     if (!entry) {
       // A conflict copy opens read-only (FS16): nothing typed there would survive its merge into the map.
       const saver = isConflictCopy(path) ? new ReadOnlySaver(path, this.tell) : new FileSaver(this.files, path, { ...this.options, tell: this.tell, moved: (from, to) => this.rename(from, to) });
+      const readStart = performance.now();
       const made: Entry = {
         saver,
         holds: 0,
-        ready: this.files.readBytes(path).then((bytes) => {
-          const doc = readMap(bytes);
-          const store = new MapStore(doc, saver);
+        ready: this.files.readBytes(path).then(async (bytes) => {
+          speed.add('open read', performance.now() - readStart, `${(bytes.length / 1024).toFixed(0)} KB`);
+          const doc = speed.time('open parse', () => readMap(bytes));
+          const store = new MapStore(doc, saver, this.options.packIdle);
           if (saver instanceof FileSaver) {
             saver.read(bytes, doc);
+            await saver.lineage(doc); // a copy of another map file starts its own names (FN11)
             saver.store = store;
           }
           made.store = store;
           return store;
         }),
       };
-      // Syncthing's conflict copies of the map left while it was closed are merged in now (FS12).
+      // Syncthing's conflict copies of the map left while it was closed are merged in now (FS12), and so are files
+      // with a name the map had before, brought back by Syncthing (FN11).
       if (saver instanceof FileSaver) {
-        void made.ready.then(async () => {
-          const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-          for (const p of (await this.files.list?.(dir).catch(() => [])) ?? []) if (syncOriginal(p) === saver.path) saver.takeIn(p);
+        void made.ready.then(async (store) => {
+          const old = namesOf(store.doc).slice(1);
+          for (const p of (await this.files.list?.(dirOf(saver.path)).catch(() => [])) ?? []) {
+            if (syncOriginal(p) === saver.path) saver.takeIn(p);
+            else if (p !== saver.path && this.mayBeOld(p) && old.includes(nameOf(syncOriginal(p) ?? p))) saver.takeInOld(p, () => this.free(p));
+          }
         }, () => {});
       }
       // A file that cannot be read leaves nothing behind: the next open tries again.
@@ -102,8 +114,10 @@ export class MapStores {
     if (original !== null) {
       const saver = this.entries.get(original)?.saver;
       if (saver instanceof FileSaver) saver.takeIn(path);
+      else this.oldName(path);
       return;
     }
+    if (!this.entries.has(path) && !this.gone.has(path)) this.oldName(path);
     const back = this.entries.has(path) ? undefined : this.gone.get(path);
     if (back) {
       // Deleted and made again (how some file watchers report Syncthing replacing a file): the open map goes on.
@@ -116,13 +130,43 @@ export class MapStores {
     else void entry?.ready.then((s) => s.check(), () => {}); // still being read: it reads the newest anyway, but look once more
   }
 
+  /**
+   * The .forma file [path], not open here, changed or appeared: it may be an open map under a name that map had before
+   * (FN11), brought back by Syncthing. Each open map in the folder that was ever renamed looks at it.
+   */
+  private oldName(path: string): void {
+    if (!this.mayBeOld(path)) return;
+    for (const entry of this.entries.values()) {
+      const saver = entry.saver;
+      if (!(saver instanceof FileSaver) || !entry.store || saver.closed || saver.path === path || dirOf(saver.path) !== dirOf(path)) continue;
+      const names = namesOf(entry.store.doc);
+      // Only a map settled under its own name that has had other names can have [name] as an old name (or have been
+      // renamed in a race with it): no file is read for the others.
+      if (names[0] !== nameOf(saver.path) || names.length < 2) continue;
+      saver.takeInOld(path, () => this.free(path));
+    }
+  }
+
+  /** Could [path] be a map under an older name: a .forma file, or Syncthing's conflict copy of one (not Forma's own copy)? */
+  private mayBeOld(path: string): boolean {
+    const original = syncOriginal(path);
+    if (original === null && isConflictCopy(path)) return false;
+    return (original ?? path).toLowerCase().endsWith('.forma');
+  }
+
+  /** Nobody has the file at [path] open here (its store is not held, nor kept after a delete). */
+  private free(path: string): boolean {
+    return !this.entries.has(path) && !this.gone.has(path);
+  }
+
   /** The file (or a folder holding it) moved from [from] to [to]: its store keeps going, saving to the new place. */
   rename(from: string, to: string): void {
     for (const [path, entry] of [...this.entries]) {
       const moved = path === from ? to : path.startsWith(`${from}/`) ? to + path.slice(from.length) : null;
       if (moved === null) continue;
       this.entries.delete(path);
-      entry.saver.path = moved;
+      if (entry.saver instanceof FileSaver) entry.saver.moveTo(moved);
+      else entry.saver.path = moved;
       // A store already at the new place lost its file to this one: it saves nothing more there.
       const replaced = this.entries.get(moved);
       if (replaced && replaced !== entry) replaced.saver.closed = true;
@@ -138,6 +182,20 @@ export class MapStores {
       this.entries.delete(p);
       if (entry.holds > 0) this.gone.set(p, entry);
     }
+  }
+
+  /**
+   * Writes every save that waits for the next frame now (Q2): the app is going to the background, losing focus or
+   * quitting, or a window is closing. A save that was asked for is never kept back past that.
+   */
+  flush(): void {
+    for (const entry of [...this.entries.values(), ...this.gone.values()]) if (entry.saver instanceof FileSaver) entry.saver.flush();
+  }
+
+  /** Resolves once every save asked for so far, in every open file, has been written (or failed); nothing waits for a frame. */
+  async settled(): Promise<void> {
+    this.flush();
+    await Promise.all([...this.entries.values(), ...this.gone.values()].map((e) => e.saver.idle()));
   }
 
   /** How many files are held now (for tests). */

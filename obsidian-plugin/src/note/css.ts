@@ -70,6 +70,7 @@ ${fillCss()}
 .fn-editor-wrap { position: absolute; z-index: 10; margin: 0; padding: 0; transform-origin: 0 0; }
 .fn-note.fn-editor { user-select: text; -webkit-user-select: text; outline: none; cursor: text; caret-color: var(--forma-text-normal, #222222); }
 .fn-editor-wrap .fn-editor { white-space: break-spaces; }
+.fn-editor-wrap.fn-title-editor .fn-note { font-size: var(--fn-title-size, 13px); font-weight: var(--fn-title-weight, 400); line-height: 1.3; color: var(--fn-title-color, var(--forma-text-normal, #222222)); caret-color: var(--fn-title-color, var(--forma-text-normal, #222222)); }
 .fn-sizing > .fn-editor > :is(.fn-p,.fn-h,.fn-li,.fn-code,.fn-pic:not(.fn-sized)) { max-width: 300px; }
 .fn-sizing > .fn-editor > .fn-tw:not(.fn-sized) { max-width: 600px; }
 .fn-editor .fn-tholder { position: relative; display: block; width: fit-content; }
@@ -150,6 +151,14 @@ ${fillCss()}
 .fn-top-btn.fn-on { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); box-shadow: inset 0 0 0 1px var(--forma-interactive-accent, #7b6cd9); }
 .fn-top-btn.fn-off { opacity: .4; cursor: default; }
 .fn-top-style { justify-content: space-between; gap: 6px; min-width: 104px; }
+.menu-item .fn-menu-key { margin-left: auto; padding-left: 24px; color: var(--forma-text-faint, #9a9ba3); font-size: 0.85em; }
+.fn-top-lbl { gap: 5px; padding: 0 9px; white-space: nowrap; }
+.fn-top-lbl > span { line-height: 1; }
+.fn-top-ctx.fn-compact .fn-top-lbl { gap: 3px; padding: 0 6px; }
+.fn-top-ctx.fn-compact .fn-top-lbl > span:not(.fn-top-caret) { display: none; }
+.fn-top-head { padding: 5px 10px 2px; font-size: 11px; opacity: .6; }
+.fn-top-sep { height: 1px; margin: 3px 4px; background: var(--forma-background-modifier-border, #d8d8de); }
+.fn-top-item.fn-sub { padding-left: 20px; }
 .fn-top-arrow { min-width: 16px; padding: 0 3px; }
 .fn-top-caret { font-size: 10px; }
 .fn-top .fn-sw { width: 10px; height: 10px; margin-left: 4px; }
@@ -162,6 +171,45 @@ ${fillCss()}
 .fn-top-menu .fn-palette button.fn-sw { width: 26px; height: 26px; margin: 0; padding: 0; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 5px; cursor: pointer; }
 .fn-top-menu .fn-palette button.fn-sw.fn-on { outline: 2px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: 1px; }
 .fn-top-menu .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; padding: 4px 9px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+/* The main-branch tabs and the path (mapview/branchtabs.ts): over the space, under the format bar (21). */
+.fn-ftabs { position: absolute; z-index: 20; right: 0; box-sizing: border-box; display: flex; align-items: center; gap: 4px 10px; padding: 4px 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border-bottom: 1px solid var(--forma-background-modifier-border, #d8d8de); }
+.fn-ftabs-row { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; }
+.fn-fpath { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; color: var(--forma-text-muted, #5f6068); }
+.fn-ftab, .fn-fstep { flex: none; box-sizing: border-box; min-height: 28px; padding: 0 12px; border: none; border-radius: 14px; box-shadow: none; background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.fn-ftab.fn-on { background: var(--forma-interactive-accent, #7b6cd9); color: var(--forma-text-on-accent, #ffffff); }
+.fn-fstep { padding: 0 6px; background: transparent; border-radius: 4px; color: inherit; }
+.fn-fstep:disabled { color: var(--forma-text-normal, #222222); cursor: default; }
+.fn-fstep:not(:disabled):hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-fsep { flex: none; opacity: .6; }
+.fn-ftabs-phone { flex-wrap: wrap; padding: 0 8px; }
+.fn-ftabs-phone .fn-ftabs-row { flex: 1 1 100%; }
+.fn-ftabs-phone .fn-fpath { flex: 1 1 100%; }
+.fn-ftabs-phone .fn-ftab, .fn-ftabs-phone .fn-fstep { min-height: 44px; }
+@media (pointer: coarse) { .fn-ftab, .fn-fstep { min-height: 44px; } }
+/* The minimap at the bottom right of the space (mapview/minimap.ts): the whole map small, and a box for what the screen shows. */
+.fn-minimap { position: absolute; z-index: 6; box-sizing: border-box; overflow: hidden; border-radius: 6px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); background: var(--forma-background-primary, #ffffff); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); opacity: .92; cursor: pointer; touch-action: none; user-select: none; }
+.fn-minimap canvas { position: absolute; left: 0; top: 0; display: block; pointer-events: none; }
+.fn-minimap-view { position: absolute; box-sizing: border-box; border: 2px solid #f0a030; background: rgba(240, 160, 48, 0.14); border-radius: 2px; cursor: grab; pointer-events: none; }
+.fn-minimap.fn-minimap-drag, .fn-minimap.fn-minimap-drag .fn-minimap-view { cursor: grabbing; }
+/* The Forma outline in the side panel (outline/panel.ts): a filter over a list with only the rows in sight drawn. */
+.fn-outline { display: flex; flex-direction: column; height: 100%; min-height: 0; font: var(--forma-font-ui-small, 13px) var(--forma-font-interface, sans-serif); color: var(--forma-text-normal, #222222); }
+.fn-outline-bar { flex: none; padding: 6px 8px; }
+.fn-outline-filter { width: 100%; box-sizing: border-box; }
+.fn-outline-list { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; outline: none; }
+.fn-outline-spacer { position: relative; width: 100%; }
+.fn-outline-empty { padding: 12px; color: var(--forma-text-muted, #5f6068); }
+.fn-orow { position: absolute; left: 0; right: 0; box-sizing: border-box; height: 26px; display: flex; align-items: center; gap: 4px; padding-right: 8px; cursor: pointer; white-space: nowrap; }
+.fn-orow:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-orow.fn-osel { background: var(--forma-text-selection, rgba(91, 70, 199, 0.25)); }
+.fn-outline-list:focus-visible .fn-orow.fn-ocur { outline: 1px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: -1px; }
+.fn-orow.fn-ogroup { cursor: default; color: var(--forma-text-muted, #5f6068); font-weight: 600; }
+.fn-otw { flex: none; width: 14px; text-align: center; color: var(--forma-text-muted, #5f6068); }
+.fn-otw.fn-oon { cursor: pointer; }
+.fn-odot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--forma-text-faint, #9a9ba3); }
+.fn-odot.fn-onote { border-radius: 2px; }
+.fn-olabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fn-olabel.fn-oblank { color: var(--forma-text-faint, #9a9ba3); }
+.fn-olabel mark { background: var(--forma-text-highlight-bg, rgba(255, 208, 0, 0.4)); color: inherit; border-radius: 2px; }
 /* A touch screen on a desktop (a touch laptop): a finger is 44 px. */
 @media (pointer: coarse) { .fn-top { height: 44px; } .fn-top-btn, .fn-top-item { min-height: 44px; min-width: 44px; } .fn-top-style { min-width: 112px; } .fn-top-arrow { min-width: 28px; } }
 .fn-linkbox { position: absolute; z-index: 20; box-sizing: border-box; width: 340px; padding: 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
@@ -173,6 +221,18 @@ ${fillCss()}
 .fn-lb-hit { display: flex; flex-direction: column; justify-content: center; min-height: 36px; padding: 3px 8px; cursor: pointer; }
 .fn-lb-hit.fn-on, .fn-lb-hit:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
 .fn-lb-detail { font-size: 11px; color: var(--forma-text-muted, #5f6068); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The link box filling the screen on a phone: in the note page, and over the map for a Node's title (A3). */
+.fn-linkbox.fn-lb-full { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; width: auto; max-width: none; padding: 4px 14px 12px; border: none; border-radius: 0; font-size: 16px; }
+.fn-lb-full .fn-lb-title { flex: none; display: flex; align-items: center; min-height: 44px; font-size: 18px; font-weight: 600; }
+.fn-lb-full .fn-lb-row { flex: none; margin-bottom: 8px; }
+.fn-lb-full .fn-lb-name { flex-basis: 110px; font-size: 14px; }
+.fn-lb-full input { min-height: 44px; font-size: 16px; }
+.fn-lb-full .fn-lb-list { flex: 1; min-height: 0; max-height: none; margin: 4px 0 8px; }
+.fn-lb-full .fn-lb-hit { min-height: 52px; padding: 6px 12px; }
+.fn-lb-full .fn-lb-label { font-size: 16px; }
+.fn-lb-full .fn-lb-detail { font-size: 12px; }
+.fn-lb-full .fn-lb-buttons { flex: none; gap: 10px; }
+.fn-lb-full .fn-lb-buttons button { min-width: 96px; min-height: 44px; font-size: 16px; }
 .fn-lb-hit[data-kind="note"] .fn-lb-label::before { content: "📄 "; }
 .fn-lb-buttons { display: flex; justify-content: flex-end; gap: 6px; }
 .fn-lb-buttons button { cursor: pointer; font: inherit; padding: 4px 12px; }
@@ -193,7 +253,10 @@ ${fillCss()}
 .fn-preview .fn-note { user-select: text; -webkit-user-select: text; }
 .fn-preview .fn-note .fn-tw { max-width: 100%; overflow-x: auto; }
 .fn-preview .fn-note .fn-pic, .fn-preview .fn-note .fn-pic .fn-img { max-width: 100%; }
-.fn-preview .fn-note .fn-box { pointer-events: none; }
+.fn-preview:not(.fn-editing) .fn-note .fn-box { pointer-events: none; }
+.fn-preview.fn-editing { border-color: var(--forma-interactive-accent, #7b6cd9); }
+.fn-preview .fn-editor-wrap { position: static; z-index: auto; transform: none; width: auto; }
+.fn-preview .fn-note.fn-editor { cursor: text; }
 .fn-page-linked > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--forma-text-muted, #5f6068); }
 `;
 

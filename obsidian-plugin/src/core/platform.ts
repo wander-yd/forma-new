@@ -13,6 +13,8 @@ export interface MenuItem {
   title?: string;
   icon?: string;
   checked?: boolean;
+  /** The key that does the same, at the right of the row ('Mod' is Ctrl, or Cmd on a Mac). */
+  hint?: string;
   disabled?: boolean;
   separator?: boolean;
   onClick?: () => void;
@@ -52,6 +54,8 @@ export interface Links {
   textFor(path: string, from: string): string;
   /** The links of the notes that name a place in a file ("Trip.forma#^id", with their own path): from the app's own link index. */
   placeLinks(): { path: string; link: string }[];
+  /** The tags used in the vault's notes, as the app lists them ("#idea"); empty when the app has none. */
+  tags(): string[];
 }
 
 /** A file of the vault (the folder of notes and pictures Forma works in). */
@@ -82,7 +86,7 @@ export interface Vault {
   /** A free path for a new attachment called `name` made from the file `from`: where the app keeps new attachments. */
   attachmentPath(name: string, from: string): Promise<string>;
   /** Tells `on` when the vault changes (`file` as it was named then, for create, delete and rename). Returns the way to stop. */
-  watch(on: (event: VaultEvent, file?: { name: string }) => void): () => void;
+  watch(on: (event: VaultEvent, file?: { name: string; path?: string }) => void): () => void;
 }
 
 /** Saved settings (one JSON object, small). */

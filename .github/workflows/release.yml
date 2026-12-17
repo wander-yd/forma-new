@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # smoke/release-reuse.mjs reads the parent commit's Check plugin run
 
 jobs:
   release:
@@ -20,6 +21,8 @@ jobs:
         working-directory: obsidian-plugin
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # the parent commit, for the reuse check below
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -36,25 +39,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "${{ steps.v.outputs.version }}" >/dev/null 2>&1; then echo "done=true" >> "$GITHUB_OUTPUT"; else echo "done=false" >> "$GITHUB_OUTPUT"; fi
+      # A release that only bumps the version of code whose Check plugin run (both gates) already passed on its parent commit does not test the
+      # same code again (ci-speed-2.md C2): it only builds and publishes. Anything unclear (another file changed, no green run for exactly the
+      # parent, the call failed) runs everything as before. The rule is in smoke/release-reuse.mjs.
+      - name: Can the parent's green check stand in for the tests?
+        id: reuse
+        if: steps.seen.outputs.done == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          node smoke/release-reuse.mjs | tee reuse.out
+          if grep -q '^reuse=true' reuse.out; then echo "full=false" >> "$GITHUB_OUTPUT"; else echo "full=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.seen.outputs.done == 'false'
-        run: npm ci && npx tsc --noEmit && npm test
+        run: npm ci
+      - if: steps.reuse.outputs.full == 'true'
+        run: npx tsc --noEmit && npm test
       - name: Playwright version
         id: pw
-        if: steps.seen.outputs.done == 'false'
+        if: steps.reuse.outputs.full == 'true'
         run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browser
         id: pwcache
-        if: steps.seen.outputs.done == 'false'
+        if: steps.reuse.outputs.full == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - if: steps.seen.outputs.done == 'false' && steps.pwcache.outputs.cache-hit != 'true'
+      - if: steps.reuse.outputs.full == 'true' && steps.pwcache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
-      - if: steps.seen.outputs.done == 'false' && steps.pwcache.outputs.cache-hit == 'true'
+      - if: steps.reuse.outputs.full == 'true' && steps.pwcache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
+      - if: steps.reuse.outputs.full == 'true'
+        run: npm run smoke
       - if: steps.seen.outputs.done == 'false'
-        run: npm run smoke && npm run build
+        run: npm run build
       - if: steps.seen.outputs.done == 'false'
         env:
           GH_TOKEN: ${{ github.token }}

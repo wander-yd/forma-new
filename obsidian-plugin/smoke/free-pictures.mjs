@@ -579,12 +579,12 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
       await page.mouse.move(p.x, p.y, { steps: 2 });
       await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
       await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle();
-      return (await m(() => map.menu())).map((e) => e.title ?? e);
+      return (await m(() => map.menu())).flatMap((e) => (e === '---' ? [e] : [e.title, ...(e.sub ?? []).map((s) => s.title)]));
     };
     const boxBefore = await m(([i]) => map.noteBox(i), [note]);
     const drawn = await imgRect(note);
     ok((await menu(note)).includes('Take out of note box'), 'a note that is only a picture offers Take out of note box');
-    await m(() => map.pick(['Take out of note box'])); await settle();
+    await m(() => map.pick(['More', 'Take out of note box'])); await settle();
     const free = (await m(() => map.freePictures())).find((f) => f.id === note);
     ok(!!free && free.image, 'it is a free picture now, drawn');
     near(ok, free.rect.x, drawn.x, 'the picture did not move (x)', 1); near(ok, free.rect.y, drawn.y, '…(y)', 1);
@@ -609,7 +609,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await settle();
     const loneDrawn = await imgRect(lone);
     ok((await menu(lone)).includes('Turn into one node'), 'a note that is only a picture offers Turn into one node');
-    await m(() => map.pick(['Turn into one node'])); await settle();
+    await m(() => map.pick(['Turn into', 'Turn into one node'])); await settle();
     const loneFree = (await m(() => map.freePictures())).find((f) => f.id === lone);
     ok(!!loneFree && loneFree.image, 'Turn into one node: the picture is drawn, not its line of text');
     near(ok, loneFree.rect.x, loneDrawn.x, '…it did not move (x)', 1); near(ok, loneFree.rect.y, loneDrawn.y, '…(y)', 1);
@@ -652,6 +652,32 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(() => map.undo()); await settle();
     same(await m(([i]) => map.noteSource(i), [note]), 'Trip\n![[pic.png|200x100]]\nend', 'one undo puts the picture back in the note');
     same((await m(() => map.freePictures())).length, 2, '…and the free picture is gone');
+    await page.close();
+  });
+
+  // A Node whose title is a table opens in the table editor (A1); a picture written with the table is not taken out by a drag
+  // onto empty space: that drop writes a note box's text, which would turn the Node into a note box.
+  await part('free pictures not taken out of a table Node (desktop)', async () => {
+    const c = await begin(false);
+    const { page, m, settle } = c;
+    const title = '![[pic.png|200x100]]\n| A | B |\n| --- | --- |\n| C | D |';
+    await m((t) => { map.addFloating([{ id: 'tbl', title: t, position: { x: 760, y: 180 } }]); map.select([t]); map.focus(); }, title);
+    await settle();
+    await page.keyboard.press('F2'); await settle();
+    ok(await m(() => map.noteEditorOpen()), 'the table Node is open in the table editor');
+    const pic = await m(() => { const i = document.querySelector('.fn-editor img'); if (!i) return null; const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    ok(pic !== null, 'the picture shows in the editor');
+    await page.mouse.click(pic.x, pic.y); await settle();
+    const grab = { x: pic.x + 30, y: pic.y + 10 };
+    await page.mouse.move(grab.x, grab.y);
+    await page.mouse.down();
+    await page.mouse.move(grab.x - 8, grab.y + 4, { steps: 2 });
+    await page.mouse.move(pic.x - 300, pic.y + 300, { steps: 12 });
+    await page.mouse.up(); await settle();
+    same((await m(() => map.freePictures())).length, 2, 'no free picture was made');
+    await m(() => { map.focus(); }); await page.keyboard.press('Escape'); await settle();
+    same(await m((t) => map.topicNote(t), title), null, 'the table Node has no note written into it');
+    ok(await m((t) => { try { map.noteIdOf(t); return true; } catch { return false; } }, title), 'the table Node keeps its title');
     await page.close();
   });
 

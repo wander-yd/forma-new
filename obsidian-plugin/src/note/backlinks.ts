@@ -78,19 +78,78 @@ export function linksIn(text: string): { parts: WikiParts; snippet: Snippet }[] 
   return out;
 }
 
-/** Every link with an id in the sheet [root], in the order the Nodes are drawn. */
-export function refsIn(root: RawTopic): LinkRef[] {
+/** What [RefScan] keeps of one Node or note box: its parsed links (when it has any) and its words, each valid while its text is the same. */
+interface Scanned { text: string; links: { parts: WikiParts; snippet: Snippet }[]; titleKey: string; title: string }
+
+/**
+ * Remembers, between reads of one space, what [refsIn] worked out for each Node or note box that has links, so a read
+ * after an edit parses only the text that changed. A Node with no link in its text costs one search for `#^`; nothing is
+ * kept of it. Entries are checked against the text itself, so a stale one is never used (the document is changed in place).
+ */
+export class RefScan {
+  private readonly kept = new Map<string, Scanned>();
+  /** Texts parsed for their links since the start (tests). */
+  parsed = 0;
+  /** Titles worked out since the start (tests). */
+  titled = 0;
+
+  /** The links of [t] ([text] is its text): the parsed ones are kept while the text stays. */
+  linksOf(t: RawTopic, text: string): Scanned | null {
+    if (!text.includes('#^')) return null;
+    let e = this.kept.get(t.id);
+    if (!e || e.text !== text) {
+      this.parsed++;
+      e = { text, links: linksIn(text), titleKey: '', title: '' };
+      this.kept.set(t.id, e);
+    }
+    return e;
+  }
+
+  /** The words of [t] as a link's place: kept while the text it comes from stays. */
+  titleOf(t: RawTopic, note: boolean, text: string): string {
+    const key = (note ? 'n' : 't') + (note ? text : (t.title ?? ''));
+    const e = this.kept.get(t.id) ?? { text, links: [], titleKey: '', title: '' };
+    if (e.titleKey !== key) {
+      this.titled++;
+      e.title = note ? linkTitle(t) : linkText(plainTitle(t.title ?? ''));
+      e.titleKey = key;
+      this.kept.set(t.id, e);
+    }
+    return e.title;
+  }
+
+  /** Forgets the Nodes that are gone ([live]: the ids still in the sheet). */
+  prune(live: ReadonlySet<string>): void {
+    for (const id of this.kept.keys()) if (!live.has(id)) this.kept.delete(id);
+  }
+}
+
+/**
+ * Every link with an id in the sheet [root], in the order the Nodes are drawn. With [scan] the work of the last read is
+ * reused; the titles above a link are worked out only when a link is found below them.
+ */
+export function refsIn(root: RawTopic, scan: RefScan = new RefScan()): LinkRef[] {
   const out: LinkRef[] = [];
-  const visit = (t: RawTopic, trail: string, floating: boolean): void => {
+  const live = new Set<string>();
+  const path: { t: RawTopic; note: boolean }[] = [];
+  const visit = (t: RawTopic, floating: boolean): void => {
+    live.add(t.id);
     const note = isNoteBox(t, floating);
     const text = noteText(t);
-    const title = note ? linkTitle(t) : linkText(plainTitle(t.title ?? ''));
-    for (const { parts, snippet } of linksIn(text)) out.push({ file: parts.file, id: parts.id!, from: t.id, title, trail, snippet });
-    const next = trail === '' ? title : `${trail}${SEP}${title}`;
-    for (const k of attached(t)) visit(k, note ? trail : next, false);
-    for (const k of detachedOf(t)) visit(k, note ? trail : next, t === root);
+    const found = scan.linksOf(t, text);
+    if (found && found.links.length > 0) {
+      const title = scan.titleOf(t, note, text);
+      let trail = '';
+      for (const p of path) { const w = scan.titleOf(p.t, p.note, noteText(p.t)); trail = trail === '' ? w : `${trail}${SEP}${w}`; }
+      for (const { parts, snippet } of found.links) out.push({ file: parts.file, id: parts.id!, from: t.id, title, trail, snippet });
+    }
+    if (!note) path.push({ t, note });
+    for (const k of attached(t)) visit(k, false);
+    for (const k of detachedOf(t)) visit(k, t === root);
+    if (!note) path.pop();
   };
-  visit(root, '', false);
+  visit(root, false);
+  scan.prune(live);
   return out;
 }
 

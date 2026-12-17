@@ -34,6 +34,8 @@ export class Toolbar {
   /** Its Sprint button: the view goes to the Sprint box (the master map, a Sprint that runs). */
   private sprintBtn: HTMLButtonElement;
   private typingBar: HTMLDivElement;
+  /** B, I and the link button on the typing bar: only for a title in the text box (the note editor has the top bar). */
+  private marksGroup: HTMLDivElement;
   /** Obsidian mobile's keyboard is up (its keyboardDidShow / keyboardDidHide events). */
   keyboardOpen = false;
 
@@ -148,11 +150,24 @@ export class Toolbar {
       g.append(...bs);
       return g;
     };
+    // B, I and a link for a title in the plain text box (A3): they write the Markdown signs around the picked words.
+    const mark = (icon: string, label: string, c: Command): HTMLButtonElement => {
+      const b = button(icon, label, c);
+      b.style.width = '44px';
+      b.dataset.typing = '1';
+      return b;
+    };
+    this.marksGroup = group(
+      mark('bold', 'Bold', { do: 'title-mark', mark: 'bold' }),
+      mark('italic', 'Italic', { do: 'title-mark', mark: 'italic' }),
+      mark('link', 'Add link', { do: 'title-link' }),
+    );
     this.typingBar.append(
       group(
         button('plus', 'Add sibling (Enter)', { do: 'add-from-editor', child: false }),
         button('corner-down-right', 'Add child (Tab)', { do: 'add-from-editor', child: true }),
       ),
+      this.marksGroup,
       group(button('check', 'Done', { do: 'done-editing' })),
     );
     el.appendChild(this.typingBar);
@@ -206,6 +221,7 @@ export class Toolbar {
     // Typing in the note page: the page has its own bar (format buttons above the keyboard, ✓ at the top).
     const titleTyping = typing && !h.pageOpen;
     this.typingBar.style.display = titleTyping ? 'flex' : 'none';
+    this.marksGroup.style.display = titleTyping && h.titleTextBox && this.host.platform.isPhone ? 'flex' : 'none'; // a desktop has the top bar
     if (titleTyping) this.placeTypingBar();
 
     const box = h.boxes.find((x) => x.id === h.view.selected);
