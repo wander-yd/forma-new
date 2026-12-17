@@ -23,6 +23,6 @@ From the first input event to the painted frame, median of 12 runs minus 2 warm-
 
 | | Now | Budget | Target |
 |---|---|---|---|
-| "Check plugin" on `main`, median of the last 10 green runs | about 135 s (2026-12-17, after ci-speed-2 PR-1 and PR-2; was 200-230 s on 2026-12-16) | 240 s | 120 s (what PR 100 reached on 2026-12-14) |
+| "Check plugin" on `main`, median of the last 10 green runs | about 135-145 s (2026-12-17, after ci-speed-2 PR-1 and PR-2; was 200-230 s on 2026-12-16) | 240 s | 120 s (what PR 100 reached on 2026-12-14) |
 
-The CI speed rules are in the owner's generic kit (flow "ci-speed"). Why CI slowed down (median to green 102 s on 2026-12-15 to 211 s, p90 274 s, over 679 runs) and the fix plan are in `docs/design/ci-speed-2.md` (PR 198); PR-1 (parallel jobs) and PR-2 (WebKit image, slices cut by part time) brought the median to about 135 s, PR-3 (no main-into-branch reruns, release without a retest, budget, daily watch) is next. Its budget step should use the `ci` key of `budgets.json` rather than a second budget file, and its daily watch can reuse `health.mjs ci`.
+The CI speed rules are in the owner's generic kit (flow "ci-speed"). Why CI slowed down (median to green 102 s on 2026-12-15 to 211 s, p90 274 s, over 679 runs) and the fix plan are in `docs/design/ci-speed-2.md` (PR 198); PR-1 (parallel jobs) and PR-2 (WebKit image, slices cut by part time) brought the median to about 135-145 s, PR-3 (no main-into-branch reruns, release without a retest, budget, daily watch) is next. Its budget step should use the `ci` key of `budgets.json` rather than a second budget file, and its daily watch can reuse `health.mjs ci`.

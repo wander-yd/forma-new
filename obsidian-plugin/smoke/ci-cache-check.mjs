@@ -27,13 +27,14 @@ rules('actions/playwright/action.yml', action, [
   [/key:.*playwright.*\$\{\{\s*steps\.pw\.outputs\.version\s*\}\}/, 'keys on the Playwright version'],
   [/key:.*webkit.*\$\{\{ runner\.os \}\}/, 'keeps WebKit\'s cache apart from Chromium\'s'],
   [/for try in 1 2 3[\s\S]*timeout \d+ npx playwright install-deps \$\{\{ inputs\.browser \}\}/, 'system libraries with a time limit and retries'],
-  [/grep -l 'packages\\\.microsoft\\\.com'[^\n]*xargs -r sudo rm -f/, 'takes the packages.microsoft.com apt source off first (its 403 failed `apt-get update` and a whole job)'],
+  [/grep -l 'packages\\\.microsoft\\\.com'[^\n]*xargs -r sudo rm -f/, 'takes the packages.microsoft.com apt source file off first (its 403 failed `apt-get update` and a whole job)'],
   [/pkill -x apt-get/, 'stops the apt-get a timed-out try leaves behind (it holds the dpkg lock)'],
   [/cache-hit != 'true'\n[^\n]*\n[^\n]*\n\s*working-directory: obsidian-plugin\n\s*run: timeout \d+ npx playwright install \$\{\{ inputs\.browser \}\}/, 'browser downloaded only on a cache miss, with a time limit'],
 ]);
 
 const check = read('workflows/check.yml');
-const playwrightVersion = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')).packages['node_modules/playwright'].version;
+const playwrightVersion = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')).packages['node_modules/playwright']?.version;
+if (!playwrightVersion) { console.error('package-lock.json has no node_modules/playwright entry: the WebKit image tag cannot be checked'); process.exit(1); }
 // split into the jobs: `  name:` at two spaces under `jobs:`
 const jobsText = check.split(/^jobs:\n/m)[1] ?? '';
 const jobs = {};

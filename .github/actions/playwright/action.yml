@@ -27,8 +27,8 @@ runs:
       working-directory: obsidian-plugin
       run: |
         # The runner image lists packages.microsoft.com among its apt sources and `apt-get update` fails on it when that host answers 403 (seen 12-17:
-        # a whole job lost). Nothing Playwright needs comes from there, so its source files are taken off first.
-        grep -l 'packages\.microsoft\.com' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null | grep -v '^/etc/apt/sources.list$' | xargs -r sudo rm -f || true # (nothing found is not an error)
+        # a whole job lost). Nothing Playwright needs comes from there, so its own source file is taken off first.
+        grep -l 'packages\.microsoft\.com' /etc/apt/sources.list.d/*microsoft* 2>/dev/null | xargs -r sudo rm -f || true # (only a file of its own, named for it; nothing found is not an error)
         for try in 1 2 3; do
           if timeout 120 npx playwright install-deps ${{ inputs.browser }}; then exit 0; fi
           echo "::warning::install-deps ${{ inputs.browser }} did not finish in 120 s (try $try of 3)"

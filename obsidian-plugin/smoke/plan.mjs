@@ -16,9 +16,9 @@ export const shardCount = (parts, perShard = budget.partsPerShard, max = budget.
 /** What map.mjs says about itself with SMOKE_COUNT=1 and the given SHARD / SMOKE_PERF / SMOKE_BROWSER. */
 export function count(env = {}) {
   const out = execFileSync(process.execPath, [dir + 'map.mjs'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SMOKE_COUNT: '1', SHARD: '', SMOKE_PERF: '', SMOKE_BROWSER: '', PART: '', SMOKE_EXPECT_TOTAL: '', ...env }, encoding: 'utf8' });
-  const m = out.match(/SMOKE_COUNT total=(\d+) timed=(\d+) ran=(\d+) work=([\d.]+)/);
+  const m = out.match(/SMOKE_COUNT total=(\d+) timed=(\d+) ran=(\d+) work=([\d.]+) unlisted=(\d+)/);
   if (!m) throw new Error(`map.mjs did not say how many parts there are:\n${out}`);
-  return { total: +m[1], timed: +m[2], ran: +m[3], work: +m[4] };
+  return { total: +m[1], timed: +m[2], ran: +m[3], work: +m[4], unlisted: +m[5] };
 }
 
 /** The slices of one browser: every part runs in exactly one of them (and the timed ones in none, when `perf` is 'skip'). Throws if not. */
@@ -41,7 +41,8 @@ function check() {
   expect(shardCount(0) === 1, 'no parts still needs one slice');
   expect(shardCount(46) === 1 && shardCount(47) === 2, 'a slice holds partsPerShard parts, the next part starts another');
   expect(shardCount(10_000) === budget.maxShards, 'the slice count stops at maxShards');
-  const { total, timed } = count();
+  const { total, timed, unlisted } = count();
+  if (unlisted > total * 0.15) console.log(`::warning::${unlisted} of ${total} smoke parts are not in smoke/part-times.json (they count as the median part): the slices may end apart; refresh it with node smoke/weigh.mjs <run id>`);
   const n = shardCount(total - timed);
   try {
     count({ SMOKE_EXPECT_TOTAL: String(total) });
