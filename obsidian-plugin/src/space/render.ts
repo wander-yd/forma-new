@@ -16,8 +16,9 @@
 // Zoomed far out (speed plan V4c, docs/design/big-map-open.md section 6, owner choice A), the plain Nodes whose words
 // would be smaller than about 4.5 px on screen get no element at all: space/far.ts says which, and the surface's `far`
 // painter (space/farcanvas.ts) paints them and their lines on one canvas under the SVG, their words as grey bars. Readable
-// words, what is in use and every space object stay SVG. The look changes with the zoom ([refill]), never under a held
-// finger or button.
+// words, what is in use and every other space object stay SVG; a board or Sprint box whose cards cannot be read is painted
+// there as its grey outline and not built (G3, docs/design/grey-boards.md). The look changes with the zoom ([refill]),
+// never under a held finger or button.
 
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
@@ -41,6 +42,7 @@ import type { SpaceObjects } from './objects/registry';
 import { hlFill } from '../note/syntax/highlight';
 import { additions, drawRange, needsRefill, needsTrim, plan, stale, type CullPlan, type CullRect } from './cull';
 import { anyBars, curveOf, lookFor, onCanvas, sameLook, type FarLook } from './far';
+import type { Ghost } from './ghost';
 import { safeHref, type Pictures } from '../note/html';
 import { baseName } from '../attach/embed';
 import { tagTint } from '../tags';
@@ -77,6 +79,8 @@ export interface FarSource {
   colourOf(b: Box): string;
   /** About how wide a plain line of a title is (for its grey bar). */
   widthOf(depth: number, line: string): number;
+  /** The grey outline of a board or Sprint box (G3), or null. */
+  ghostOf(b: Box): Ghost | null;
 }
 
 /** Paints the far look (space/farcanvas.ts). */
@@ -353,19 +357,25 @@ export class MapRender {
     this.paintFar();
   }
 
-  /** The boxes the canvas paints with [look]: the plain Nodes whose words are bars and that are not in use. */
+  /**
+   * The boxes the canvas paints with [look]: the plain Nodes whose words are bars and that are not in use, and the boards
+   * and Sprint boxes whose cards are bars, not in use, as their grey outline (G3: they are not built).
+   */
   private canvasIds(look: FarLook | null, always: ReadonlySet<string>): Set<string> {
     const out = new Set<string>();
     if (!anyBars(look)) return out;
-    const draws = (b: Box): boolean => this.s.objects.draws(b);
-    for (const b of this.boxes) if (onCanvas(b, look, always, draws)) out.add(b.id);
+    const objects = this.s.objects;
+    const draws = (b: Box): boolean => objects.draws(b);
+    const ghost = (b: Box): boolean => objects.ghost(b) !== null;
+    for (const b of this.boxes) if (onCanvas(b, look, always, draws, ghost)) out.add(b.id);
     return out;
   }
 
   /** What the canvas paints for the boxes [ids]; null when there are none. */
   private farSource(ids: ReadonlySet<string>, ctx: DrawContext): FarSource | null {
     const m = this.s.measuring;
-    return ids.size === 0 ? null : { boxes: this.boxes, ids, colourOf: ctx.colourOf, widthOf: (depth, line) => m.lineWidth(depth, line) };
+    const objects = this.s.objects;
+    return ids.size === 0 ? null : { boxes: this.boxes, ids, colourOf: ctx.colourOf, widthOf: (depth, line) => m.lineWidth(depth, line), ghostOf: (b) => objects.ghost(b) };
   }
 
   /** The canvas paints what it paints now, at the view as it is now (at once, so it never lags the SVG by a frame). */

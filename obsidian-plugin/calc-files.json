@@ -73,6 +73,7 @@
     "src/space/far.ts",
     "src/space/focus.ts",
     "src/space/font.ts",
+    "src/space/ghost.ts",
     "src/space/linkjump.ts",
     "src/space/minimap.ts",
     "src/space/objects/notegeometry.ts",

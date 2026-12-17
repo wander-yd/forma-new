@@ -6,6 +6,7 @@ import type { RawTopic } from '../../xmind';
 import type { Box, BranchPanels } from '../../layout';
 import type { ObjectKey, SpaceObject } from './object';
 import type { Command, MenuEntry } from '../../viewhost';
+import type { Ghost } from '../ghost';
 
 /** Where dragged Nodes would land: in which kind, and what that kind said (K3). */
 export interface ObjectDrop {
@@ -57,6 +58,13 @@ export class SpaceObjects {
     if (!k) return false;
     k.draw(g, rect, b, selected);
     return true;
+  }
+
+  /** The grey outline of panel [b] from the kind that draws it (G3), or null. */
+  ghost(b: Box): Ghost | null {
+    if (!b.panel) return null;
+    const k = this.kinds.find((x) => x.draws(b));
+    return k?.ghost?.(b.id) ?? null;
   }
 
   /** Boxes [ids] are about to be drawn: every kind builds and measures what it has not built yet (G2). */

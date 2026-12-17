@@ -50,6 +50,11 @@ export interface NodeDragSurface {
   readonly objects: Pick<SpaceObjects, 'alone' | 'landsFree' | 'canBeChild' | 'dropAt' | 'endDrop' | 'dropIn' | 'pictureDropAt' | 'pictureDropIn'>;
   /** [id] was put where it is seen: a screen shift that held its corner goes (space/pins.ts). */
   unpin(id: string): void;
+  /**
+   * Is map point [p] on a board or Sprint box painted as its grey outline (zoomed far out, G3)? It has no cells to take
+   * Nodes, so Nodes let go there land nowhere, as over a board's title bar. Absent: nothing is painted so.
+   */
+  greyAt?(p: Point): boolean;
 }
 
 export class NodeDrag {
@@ -154,7 +159,9 @@ export class NodeDrag {
     const r = this.view.viewRect();
     // Only pictures: an object that takes pictures may take them (a note box); no other object does.
     const pictures = !alone && rest.length === 0;
-    const into = alone ? undefined : pictures ? objects.pictureDropAt(d.ids, p.x + r.left, p.y + r.top) : objects.dropAt(rest, p.x + r.left, p.y + r.top);
+    const asked = alone ? undefined : pictures ? objects.pictureDropAt(d.ids, p.x + r.left, p.y + r.top) : objects.dropAt(rest, p.x + r.left, p.y + r.top);
+    // Over a grey board (no cells): over an object that does not take them.
+    const into = asked === undefined && !alone && this.view.greyAt?.(d.to) ? null : asked;
     d.pictures = pictures;
     const boxes = this.view.boxes().filter((b) => !objects.alone(b.id) && !objects.landsFree(b.id));
     const root = host.doc.sheets[0].rootTopic;

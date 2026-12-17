@@ -27,6 +27,7 @@ import { font } from '../src/space/font';
 import { idleCall } from '../src/ui/idle';
 import { DrawnFrame } from '../src/obsidian/framegate';
 import { DeviceSizes, type SizeBacking, type SizeRecord } from '../src/store/devicesizes';
+import type { Box } from '../src/layout';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
@@ -355,11 +356,11 @@ const map = {
    * Makes the two Sprints that can be open, each with a box holding [each] cards pinned from the map (the master map; call
    * seedMixed first). Returns the ids of the Sprints.
    */
-  seedSprints(each: number): string[] {
+  seedSprints(each: number, x = 6000): string[] {
     map.setMaster(true);
     const ids = (k: number): string[] => Array.from({ length: each }, (_, i) => `b${(i + k * each) % 20}s${(i * 3 + k) % 10}l${(i + k) % 9}`);
-    host.createSprint({}, ids(0), undefined, { x: 6000, y: -2400 });
-    host.createSprint({ start: '2099-01-04', end: '2099-01-10' }, ids(1), undefined, { x: 7000, y: -2400 });
+    host.createSprint({}, ids(0), undefined, { x, y: -2400 });
+    host.createSprint({ start: '2099-01-04', end: '2099-01-10' }, ids(1), undefined, { x: x + 1000, y: -2400 });
     return map.sprintIds();
   },
   /** One edit (a new leaf under [parentId]) the way a person makes it: how long the whole change took, redraw and save included (ms). */
@@ -635,6 +636,52 @@ const map = {
       for (let i = 3; i < d.length; i += 4) if (d[i] > 0) ink = true;
     }
     return { painted: painted.size, shown, mine: painted.has(b.id), ink };
+  },
+  /**
+   * A board or Sprint box seen from far (G3, src/space/ghost.ts): painted as its grey outline or not, built (an element on
+   * the page) or not, how many parts its outline has, and the canvas's pixels (r, g, b, a) at its page colour (a spot no
+   * part covers), at its first word bar and at its first coloured dot ([] when the canvas is hidden).
+   */
+  grey(id: string): { painted: boolean; built: boolean; ghost: { cards: number; bars: number; dots: number; edges: number; fills: number } | null; paper: number[]; bar: number[]; dot: number[]; dotColour: string | null } {
+    const b = (sc.boxes as Box[]).find((x) => x.id === id)!;
+    const objects = sc.objects as { ghost(b: Box): { cards: number[]; bars: number[]; dots: number[]; edges: number[]; fills: number[]; colours: string[] } | null };
+    const g = objects.ghost(b);
+    const painted = (sc.drawing as { painted: ReadonlySet<string> }).painted.has(id);
+    const built = !!document.querySelector(`[data-local-board="${id}"], [data-sprint-box="${id}"]`);
+    const el = v.contentEl.querySelector('canvas.fn-far') as HTMLCanvasElement | null;
+    const shown = !!el && el.style.display !== 'none' && el.width > 0;
+    const px = (x: number, y: number): number[] => {
+      if (!shown) return [];
+      const { tx, ty, scale } = (sc.viewport as Viewport).pan;
+      const ratio = el!.width / el!.clientWidth;
+      return [...el!.getContext('2d')!.getImageData(Math.round((tx + x * scale) * ratio), Math.round((ty + y * scale) * ratio), 1, 1).data];
+    };
+    let paper: number[] = [];
+    if (g) {
+      // A spot inside the frame that no part of the outline covers (nor comes near).
+      const near = (x: number, y: number): boolean => [g.fills, g.cards, g.bars].some((l) => { for (let i = 0; i < l.length; i += 4) if (x > l[i] - 6 && x < l[i] + l[i + 2] + 6 && y > l[i + 1] - 6 && y < l[i + 1] + l[i + 3] + 6) return true; return false; })
+        || (() => { for (let i = 0; i < g.edges.length; i += 5) if (x > g.edges[i] - 6 && x < g.edges[i] + g.edges[i + 2] + 6 && y > g.edges[i + 1] - 6 && y < g.edges[i + 1] + g.edges[i + 3] + 6) return true; return false; })();
+      outer: for (let y = 16; y < b.h - 16; y += 8) for (let x = 16; x < b.w - 16; x += 8) if (!near(x, y)) { paper = px(b.x + x, b.y + y); break outer; }
+    }
+    return {
+      painted, built,
+      ghost: g && { cards: g.cards.length / 4, bars: g.bars.length / 4, dots: g.dots.length / 4, edges: g.edges.length / 5, fills: g.fills.length / 4 },
+      paper,
+      bar: g && g.bars.length ? px(b.x + g.bars[0] + g.bars[2] / 2, b.y + g.bars[1] + g.bars[3] / 2) : [],
+      dot: g && g.dots.length ? px(b.x + g.dots[0], b.y + g.dots[1]) : [],
+      dotColour: g && g.dots.length ? g.colours[g.dots[3]] ?? null : null,
+    };
+  },
+  /** The page's theme: light or dark (the Obsidian colours the plugin reads), and Obsidian's css-change event. */
+  theme(light: boolean): void {
+    const s = document.body.style;
+    for (const [k, l, d] of [['--text-normal', '#222', '#ddd'], ['--text-muted', '#555', '#aaa'], ['--background-primary', '#ffffff', '#111'], ['--background-secondary', '#f2f2f2', '#1c1c1c']]) s.setProperty(k, light ? l : d);
+    document.body.style.background = light ? '#fff' : '#111';
+    map.cssChange();
+  },
+  /** The view at [scale] with the map point [x], [y] (content units) in its middle. */
+  centreAt(x: number, y: number, scale: number): void {
+    map.look(x - v.contentEl.clientWidth / 2 / scale, y - v.contentEl.clientHeight / 2 / scale, scale);
   },
   /** The view at [scale] with Node [title] in its middle (by the layout: it need not be drawn). */
   lookAt(title: string, scale = 1): void {
