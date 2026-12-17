@@ -190,9 +190,58 @@ export async function drawVisibleChecks({ part, open, ok, same }) {
     const add = await made('add a Node at 100 %', () => map.addLeaf('b0s0', 'new one'));
     await m(() => map.centreAt(6800, -200, 0.5)); await settle(page);
     const notes = await made('select a Node among note boxes at 50 %', () => map.selectIds(['b0']));
-    ok(click > 0 && click <= 450, `select at 100 %: ${click} elements (at most 450)`);
-    ok(add > 0 && add <= 450, `add a Node at 100 %: ${add} elements (at most 450)`);
-    ok(notes > 0 && notes <= 150, `select among note boxes: ${notes} elements (at most 150)`);
+    // I2 (measured 9 / 191 / 9; before it 381 / 375 / 99). A new Node moves the ones under it, which are built again until I3 only moves them.
+    ok(click > 0 && click <= 20, `select at 100 %: ${click} elements (at most 20)`);
+    ok(add > 0 && add <= 220, `add a Node at 100 %: ${add} elements (at most 220)`);
+    ok(notes > 0 && notes <= 20, `select among note boxes: ${notes} elements (at most 20)`);
+    await page.close();
+  });
+  // What did not change stays on the page (docs/design/incremental-redraw.md, I2): the very elements, not ones that look the same. A
+  // note box, a Sprint box and the Nodes around them are marked, and after each change only what changed has lost its mark.
+  await part('a redraw keeps the elements that did not change (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    await m(() => { map.addLeaf(map.rootId(), 'One'); map.addLeaf(map.rootId(), 'Two'); map.addLeaf(map.rootId(), 'Three'); });
+    await m(() => map.addNotes([{ text: 'Stay\nwhere you are', x: 420, y: -160 }, { text: 'Carry me', x: 420, y: 40 }]));
+    await m(() => { map.setMaster(true); map.makeSprint(['Three']); map.look(-300, -250, 0.8); map.command('show-sprint'); map.look(-300, -250, 0.8); });
+    await m(() => map.select([])); await settle(page);
+    const sprint = `g ${await m(() => map.titleOfId(map.sprintBoxIds()[0]))}`;
+    const all = await m(() => map.markDrawn());
+    ok(all >= 8, `the map is drawn (${all} elements)`);
+    // A click on a Node: its group is built again (the selection outline), everything else is the element it was.
+    const one = await at('One');
+    await page.mouse.click(one.x, one.y); await settle(page);
+    let marks = await m(() => map.keptMarks());
+    same(marks.made, ['g One'], 'a click builds only the Node it selects');
+    same(marks.kept.length, all - 1, 'every other element is the one it was');
+    // Another Node: the two that changed.
+    await m(() => map.markDrawn());
+    const two = await at('Two');
+    await page.mouse.click(two.x, two.y); await settle(page);
+    marks = await m(() => map.keptMarks());
+    same([...marks.made].sort(), ['g One', 'g Two'], 'the next click builds the Node that was selected and the one that is');
+    ok(marks.kept.includes('g note:Stay') && marks.kept.includes(sprint), `the note box and the Sprint box are kept (${marks.kept.join(', ')})`);
+    // A note box carried by its grip while the map is drawn again (as when a picture loads): what is on the page stays under
+    // the held button, and the note lands where it is let go.
+    const before = await m(() => map.noteBox(map.noteIdOf('note:Carry me')));
+    await page.mouse.move(before.left + 20, before.top + 10);
+    const grip = await at('note:Carry me', 'grip');
+    await page.mouse.move(grip.x, grip.y, { steps: 2 });
+    await page.mouse.down();
+    await page.mouse.move(grip.x - 50, grip.y + 40, { steps: 4 });
+    await m(() => map.markDrawn());
+    await m(() => map.render());
+    marks = await m(() => map.keptMarks());
+    same(marks.made, [], 'a draw while the button is down builds nothing again');
+    ok(marks.kept.includes('g note:Carry me'), 'the note being carried is the element that was pressed');
+    await page.mouse.move(grip.x - 150, grip.y + 120, { steps: 4 });
+    await page.mouse.up(); await settle(page);
+    const after = await m(() => map.noteBox(map.noteIdOf('note:Carry me')));
+    ok(Math.abs(after.left - before.left + 150) < 3 && Math.abs(after.top - before.top - 120) < 3, `the note landed where it was let go (${Math.round(after.left - before.left)}, ${Math.round(after.top - before.top)})`);
+    // A change of theme: nothing is kept.
+    await m(() => map.markDrawn());
+    await m(() => map.cssChange()); await settle(page);
+    marks = await m(() => map.keptMarks());
+    same(marks.kept, [], 'after a theme change every element is built again');
     await page.close();
   });
 }

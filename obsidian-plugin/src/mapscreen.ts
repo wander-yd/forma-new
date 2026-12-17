@@ -466,6 +466,7 @@ export class MapScreen {
     new NoteBoxes({
       drawNote,
       content: (b) => this.notes.draw(b),
+      contentKey: (b) => this.notes.drawKey(b),
       editing: () => this.editing.preview?.id,
       selectedIds: () => this.host.selectedIds,
       hovered: () => this.gestures.hoverId,
@@ -798,7 +799,7 @@ export class MapScreen {
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
-    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.objects.restyle(); this.farCanvas?.restyle(); this.measuredBecause('css-change', () => this.render()); }));
+    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.objects.restyle(); this.farCanvas?.restyle(); this.drawing.forget(); this.measuredBecause('css-change', () => this.render()); }));
     // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.pictures, (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); });
@@ -1590,6 +1591,7 @@ export class MapScreen {
     this.letGo();
     try {
       this.objects.reset();
+      this.drawing.forget(); // another file: nothing drawn for the last one is kept
       this.pins.clear();
       // Notes of this file come with the sizes this device kept of them (read in the background, never waited for).
       this.notes.useKept(this.shell.sizes?.file(file.path) ?? null, this.shell.platform.isPhone);
@@ -1732,6 +1734,7 @@ export class MapScreen {
     this.letGo();
     this.gestures.reset();
     this.objects.reset();
+    this.drawing.forget();
     this.pins.clear();
     this.links.closed();
     this.farCanvas?.show(null);

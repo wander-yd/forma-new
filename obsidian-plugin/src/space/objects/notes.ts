@@ -36,6 +36,11 @@ export interface NoteBoxSurface {
   drawNote(g: SVGGElement, rect: SVGRectElement, b: Box, look: NoteLook): void;
   /** Note [b]'s formatted text (mapview/noterender.ts). */
   content(b: Box): SVGElement;
+  /**
+   * What [content] gives for [b] now, as text (mapview/noterender.ts drawKey): the note box is kept on the page while it
+   * and its look are the same (I2). Null: [content] would make another element. Absent: the note is drawn at every draw.
+   */
+  contentKey?(b: Box): string | null;
   /** The note being typed in now, if any. */
   editing(): string | undefined;
   /** The selected Nodes. */
@@ -79,15 +84,30 @@ export class NoteBoxes implements SpaceObject {
   }
 
   draw(g: SVGGElement, rect: SVGRectElement, b: Box, selected: boolean): void {
+    const look = this.look(b, selected);
+    this.s.drawNote(g, rect, b, { ...look, content: look.editing ? undefined : this.s.content(b) });
+  }
+
+  /** How note [b] looks now, all but its text. */
+  private look(b: Box, selected: boolean): Omit<NoteLook, 'content'> {
     const s = this.s, ed = s.editing(), mobile = s.mobile();
-    s.drawNote(g, rect, b, {
+    return {
       selected, hovered: s.hovered() === b.id, editing: b.id === ed,
-      content: b.id === ed ? undefined : s.content(b),
       grip: s.gripShown(b), handle: mobile && selected && s.selectedIds().length === 1 && b.id !== ed && !s.pageTyping(),
       scale: s.scale(), mobile,
       progress: s.progress(b.id),
       marks: s.marks?.(b),
-    });
+    };
+  }
+
+  /** What [draw] draws note [b] from: its look (the zoom only while it sizes a grip or a handle) and what its text is drawn from. */
+  keyOf(b: Box, selected: boolean): string | null {
+    const s = this.s;
+    if (!s.contentKey) return null;
+    const look = this.look(b, selected);
+    const content = look.editing ? '' : s.contentKey(b);
+    if (content === null) return null;
+    return JSON.stringify([{ ...look, scale: look.grip || look.handle ? look.scale : 0 }, content]);
   }
 
   // F2: free pictures let go on a note box become lines of its text, between two lines.

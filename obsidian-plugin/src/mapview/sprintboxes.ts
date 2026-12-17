@@ -36,7 +36,7 @@ import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '..
 import { takesStatus } from '../viewmenu';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
-import { type Built, BuiltCache } from '../space/builtcache';
+import { type Built, BuiltCache, nameOf } from '../space/builtcache';
 import { type KeptLook, KeptPanels } from '../space/keptpanels';
 import type { Typing } from '../space/render';
 import type { Ghost } from '../space/ghost';
@@ -1275,6 +1275,15 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     for (const id of d.lanes) this.lanes.add(id);
     for (const id of d.laneTasks) this.laneTasks.add(id);
     for (const [id, key] of d.laneHome) this.laneHome.set(id, key);
+  }
+
+  /**
+   * A Sprint box's group holds the element built for it: kept while that element is the same one and still in the frame
+   * that was drawn around it (a box built again, or not drawn yet, is drawn). A kept box keeps its scrolled list without being told.
+   */
+  keyOf(box: Box): string | null {
+    const body = this.elements.get(box.id);
+    return body && body.parentElement?.localName === 'foreignObject' ? nameOf(body) : null;
   }
 
   draw(group: SVGGElement, _rect: SVGRectElement, box: Box): void {
