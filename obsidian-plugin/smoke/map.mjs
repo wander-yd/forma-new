@@ -1941,6 +1941,42 @@ await part('note editor: the box fits what is typed (desktop)', async () => {
   await page.close();
 });
 
+// A letter typed in a note box that leaves the box its size moves nothing on the map: the map is not laid out and drawn again
+// (on a big map with note boxes and Sprint boxes around, that redraw made each key 30-90 ms). A letter that does grow it still does.
+await part('note editor: a letter that keeps the box size does not redraw the map (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const [id] = await m(() => map.addNotes([{ text: 'Plan\nshort line\nsecond line', x: 100, y: 0 }]));
+  await m(() => map.look(0, -100, 1));
+  const at = await m(([i]) => { const g = document.querySelectorAll(`g[data-id="${i}"] .fn-note p`)[0].getBoundingClientRect(); return { x: g.left + 3, y: g.top + g.height / 2 }; }, [id]);
+  await page.mouse.click(at.x, at.y); await settle();
+  if (!(await m(() => map.noteEditorOpen()))) { await page.mouse.click(at.x, at.y); await settle(); } // the first click may only select the note
+  same((await m(() => map.noteEditor()))?.focused, true, 'a click on the note opens it for typing');
+  await page.keyboard.press('End');
+  const boxRect = () => m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; }, [id]);
+  const below = () => m(([i]) => document.querySelector('.fn-editor').getBoundingClientRect().bottom - document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect().bottom, [id]);
+  const before = await boxRect();
+  await m(() => map.startTiming());
+  await page.keyboard.type(' ab', { delay: 20 });
+  await page.waitForTimeout(60);
+  const quiet = (await m(() => map.stopTiming())).render.length;
+  same(quiet, 0, 'three letters that leave the box its size draw the map no more');
+  same(await boxRect(), before, '…and the box keeps its size');
+  // Words enough for a line more: the box grows, the map is drawn again, and the text stays inside.
+  await m(() => map.startTiming());
+  await page.keyboard.type(' and enough words here to wrap onto one more line of the note', { delay: 5 });
+  await settle();
+  const grew = (await m(() => map.stopTiming())).render.length;
+  const after = await boxRect();
+  ok(grew > 0 && after.h > before.h, `a line more draws the map again and the box grows (${grew} draws, ${before.h} -> ${after.h} px)`);
+  ok((await below()) <= 1.5, 'the text stays inside the box');
+  // The letters typed while the map was not drawn are all saved when the note closes.
+  await page.keyboard.press('Escape'); await settle();
+  const tree = await m(() => map.tree());
+  ok(tree.includes('Plan ab and enough words here to wrap onto one more line of the note'), `every letter is saved when the note closes (${tree})`);
+  await page.close();
+});
+
 // ================================================================ notes: speed
 // 200 different notes (each measured, none cached by sharing text): opening, moving the map and redrawing stay fast.
 // The limits are a few times what a laptop takes, so a slow CI machine passes and a real slowdown does not.

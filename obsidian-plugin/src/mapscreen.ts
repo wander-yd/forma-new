@@ -314,6 +314,7 @@ export class MapScreen {
     layout: (root) => this.mapLayout(root),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
     render: () => this.render(),
+    typedKeepsSize: () => this.drawing.typedKeepsSize(),
     updateChrome: () => this.updateChrome(),
     revealSoon: (reason) => this.revealSoon(reason),
     cancelReveal: () => this.cancelReveal(),
