@@ -161,6 +161,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly elements = new Map<string, HTMLElement>();
   /** What the last layout built and measured for each box, used again while what it is drawn from is the same (Q4). */
   private readonly built = new BuiltCache<BuiltBox>();
+  /** While a Node is typed in (set by each prepare): that Node, its saved words, and the boxes keyed on the file as saved. */
+  private savedFor: { typed: RawTopic; saved: Readonly<Record<string, unknown>>; ids: Set<string> } | null = null;
   /** What the box being built draws. */
   private trace: Drawn | null = null;
   /** Sizes kept on the device (G2): a box with one is built only when it is drawn. What it is built from waits with it. */
@@ -921,6 +923,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       this.built.clear();
       this.kept.clear();
     }
+    this.savedFor = null; // (prepare sets it again)
     const ready = this.busy() ? null : this.prepare(sheet, open);
     return {
       right: null,
@@ -957,6 +960,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     // start and end of the typing, do not build it again, and a size kept on the device still serves.
     const typing = this.fx.typing?.() ?? null;
     const typed = typing ? (index ??= indexTopics(sheet.rootTopic)).topics.get(typing.id) ?? null : null;
+    // The saved words go back in their places; a field the typing took out (the last tag, an emptied note) would come back
+    // at the end of the Node and the file would not read as saved: then every box is drawn from the file as it is now.
+    const asSavedOk = !!typed && inPlace(typed, typing!.saved);
+    this.savedFor = asSavedOk ? { typed: typed!, saved: typing!.saved, ids: new Set() } : null;
     let savedJson: string | null = null, savedHash: string | null = null;
     const saved = (): string => (savedJson ??= withSaved(typed!, typing!.saved, () => JSON.stringify(sheet)));
     const todo: { box: SprintBox; keys: string[]; drawn: Drawn; plain: boolean }[] = [];
@@ -965,7 +972,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       // The box shows the Node typed in: it is the box, a card or under one (a subtask), or above a card (the card's path
       // shows its title). A box with its Add column, a filter or Display open lists other Nodes too: it counts as showing it.
       const shows = !!typed && (typed.id === id || !this.untouched(box) || sprintMayShow(index!, box.sprint.id, [typed.id]) || sprintBelow(typed, box.sprint.id));
-      const asSaved = !!typed && !shows;
+      const asSaved = asSavedOk && !shows;
+      if (asSaved) this.savedFor!.ids.add(id);
       const text = asSaved ? saved : all;
       const keys = this.keysOf(box, open, text);
       keysOf.set(id, keys);
@@ -976,13 +984,15 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       // Two boxes may be drawn from the same file and choices: the device keeps each by its own Node too.
       const fileHash = (): string => (asSaved ? (savedHash ??= hashKey(saved())) : (hash ??= hashKey(all())));
       const key = (): string => `${id}|${fileHash()}|${keys[1]}`;
-      // A box that shows the Node typed in is drawn from a file that is not as saved: no size kept on the device is used or kept.
-      const live = !!typed && shows;
+      // Any other box, while a Node is typed in, is drawn from a file that is not as saved: no size kept on the device is
+      // used or kept, and the one it was laid out with (not built yet) is forgotten, so the draw builds it from the typed text.
+      const live = !!typed && !asSaved;
+      if (live) this.kept.drop(id);
       const size = holds || live ? undefined : this.kept.size(id, keys, { sheet, box, open }, (was) => was.sheet === sheet && was.box.topic === box.topic, key);
       if (size) kept.set(id, size);
       else todo.push({ box, keys, drawn: traced(), plain: !live && this.untouched(box) });
     }
-    for (const { item, el, size } of this.kept.measureAll(todo, (x) => this.buildTraced(sheet, x.box, open, x.drawn))) {
+    for (const { item, el, size } of this.kept.measureAll(todo, (x) => this.buildFrom(sheet, x.box, open, x.drawn))) {
       const id = item.box.topic.id;
       this.built.put(id, { keys: item.keys, size, el, sheet, topic: item.box.topic, drawn: item.drawn });
       // Only a box as a file opens it (nothing opened, folded or filtered in it this session) is kept on the device.
@@ -1028,11 +1038,20 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const hit = this.built.hit(id, keys, (e) => e.sheet === sheet && e.topic === box.topic);
     if (hit) return this.reuse(id, hit);
     const drawn = traced();
-    const [{ el, size }] = this.kept.measureAll([box], (b) => this.buildTraced(sheet, b, open, drawn));
+    const [{ el, size }] = this.kept.measureAll([box], (b) => this.buildFrom(sheet, b, open, drawn));
     this.elements.set(id, el);
     this.remember(drawn, id);
     if (!this.busy()) this.built.put(id, { keys, size, el, sheet, topic: box.topic, drawn });
     return size;
+  }
+
+  /**
+   * Builds box [box] (buildTraced); one keyed on the file as saved while a Node is typed in (prepare) is built from the file
+   * as saved, so what it shows matches its key whatever it reads.
+   */
+  private buildFrom(sheet: RawSheet, box: SprintBox, open: Sprint[], drawn: Drawn): HTMLElement {
+    const s = this.savedFor;
+    return s && s.ids.has(box.topic.id) ? withSaved(s.typed, s.saved, () => this.buildTraced(sheet, box, open, drawn)) : this.buildTraced(sheet, box, open, drawn);
   }
 
   /** What a box is drawn from besides the file: this session's choices for it (its Add cards column, Display panel, folds), the day, and desktop or phone. */
@@ -1455,6 +1474,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       stopped: () => { this.stopResize = null; },
     });
   }
+}
+
+/** Can [saved] go back into [t] with every field in its place (none of them was taken out by the typing)? */
+function inPlace(t: RawTopic, saved: Readonly<Record<string, unknown>>): boolean {
+  return Object.keys(saved).every((k) => k in t || saved[k] === undefined);
 }
 
 /**

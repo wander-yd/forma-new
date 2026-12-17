@@ -2810,7 +2810,9 @@ await part('Sprint boxes are not built again while a Node or note is typed in (d
   await page.keyboard.press('Escape'); await settle();
   ok(keptNote, 'a new line typed in a note box leaves the Sprint box as it was built');
   ok((await m(() => map.tree())).includes('second line/third'), 'the note is saved');
-  // A1 is a card: the box is built again and shows the letters (the box is selected again so it is drawn).
+  // A1 is a card: the box is built again and shows the letters, also when the file was opened with the box's size kept on
+  // the device (laid out with that size, not built yet).
+  await m(() => map.reopenHere()); await settle();
   await m(() => { map.select(['A1']); map.focus(); }); await page.keyboard.press('F2'); await settle();
   await page.keyboard.press('End');
   await page.keyboard.type('q', { delay: 20 }); await page.waitForTimeout(60);
