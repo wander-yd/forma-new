@@ -100,7 +100,7 @@ export async function tableChecks({ part, open, ok, same }) {
     await page.mouse.move(grip.x, grip.y);
     await page.mouse.click(grip.x, grip.y, { button: 'right' });
     await m(p => map.contextMenu(p.x, p.y), grip);
-    await m(() => map.pick(['Turn into one node']));
+    await m(() => map.pick(['Turn into', 'Turn into one node']));
     same(await pin(), before, 'convert keeps viewport and reference');
     await page.waitForTimeout(450);
     same(await pin(), before, 'convert keeps viewport and reference after 450ms');

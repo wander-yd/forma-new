@@ -57,14 +57,15 @@ export async function focusChecks({ part, open, ok, same }) {
     // Back at all: where all was seen.
     // The menu: Show this branch only on a Node with children; the Node alone, and the same item goes back.
     const menuA = await menuOn('A');
-    ok(menuA.includes('Show this branch only') && menuA.some((x) => x[0] === 'Fold to level') && menuA.includes('Unfold all'), `menu on A: ${JSON.stringify(menuA)}`);
-    const icons = (await m(() => map.menu())).filter((i) => i !== '---' && !i.sub && /branch/.test(i.title)).map((i) => i.title);
+    const has = (menu, t) => JSON.stringify(menu).includes(`"${t}"`);
+    ok(has(menuA, 'Show this branch only') && has(menuA, 'Fold to level') && has(menuA, 'Unfold all'), `menu on A: ${JSON.stringify(menuA)}`);
+    const icons = (await m(() => map.menu())).find((i) => i.title === 'Branch').sub.filter((i) => i !== '---' && !i.sub && /branch/.test(i.title)).map((i) => i.title);
     same(icons, ['Show this branch only']);
-    await m(() => map.pick(['Show this branch only'])); await settle();
+    await m(() => map.pick(['Branch', 'Show this branch only'])); await settle();
     same((await drawn()).sort(), ['A', 'A1', 'A2', 'Central'], 'the menu shows A alone');
     same(await m(() => map.selected()), ['A'], 'and selects it');
-    ok((await menuOn('A')).includes('Show all branches'), 'on that Node the menu goes back');
-    await m(() => map.pick(['Show all branches'])); await settle();
+    ok(JSON.stringify(await menuOn('A')).includes('"Show all branches"'), 'on that Node the menu goes back');
+    await m(() => map.pick(['Branch', 'Show all branches'])); await settle();
     same((await drawn()).length, 6, 'all again');
     ok(!(await menuOn('A2')).includes('Show this branch only'), 'a Node with no children has no such item');
     await m(() => map.closeMenu()); await settle();
@@ -129,18 +130,18 @@ export async function focusChecks({ part, open, ok, same }) {
     const tree = () => m(() => map.tree());
     same(await tree(), 'Top(W(a(a1(a1x),a2),b,c(c1)),H(h1))', 'the start');
     const items = titles(await (async () => { await rightClick(await at('W')); return m(() => map.menu()); })());
-    ok(JSON.stringify(items).includes('["Fold to level",["Level 1","Level 2","Level 3"]]') && items.includes('Unfold all'), `menu: ${JSON.stringify(items)}`);
+    ok(JSON.stringify(items).includes('["Fold to level",["Level 1","Level 2","Level 3"]]') && JSON.stringify(items).includes('"Unfold all"'), `menu: ${JSON.stringify(items)}`);
     await m(() => map.closeMenu()); await settle();
-    await run('W', ['Fold to level', 'Level 1']);
+    await run('W', ['Branch', 'Fold to level', 'Level 1']);
     same(await tree(), 'Top(W(a+(a1(a1x),a2),b,c+(c1)),H(h1))', 'Level 1: the children of W show, the ones with children fold');
-    await run('W', ['Fold to level', 'Level 2']);
+    await run('W', ['Branch', 'Fold to level', 'Level 2']);
     same(await tree(), 'Top(W(a(a1+(a1x),a2),b,c(c1)),H(h1))', 'Level 2: a and c open, a1 folds');
     await m(() => map.undo());
     same(await tree(), 'Top(W(a+(a1(a1x),a2),b,c+(c1)),H(h1))', 'one undo step goes back to Level 1');
-    await run('W', ['Unfold all']);
+    await run('W', ['Branch', 'Unfold all']);
     same(await tree(), 'Top(W(a(a1(a1x),a2),b,c(c1)),H(h1))', 'Unfold all');
     // From the central Node: every branch to level 1.
-    await run('Top', ['Fold to level', 'Level 1']);
+    await run('Top', ['Branch', 'Fold to level', 'Level 1']);
     same(await tree(), 'Top(W+(a(a1(a1x),a2),b,c(c1)),H+(h1))', 'from the central Node, Level 1 folds the main branches');
     await page.close();
   });

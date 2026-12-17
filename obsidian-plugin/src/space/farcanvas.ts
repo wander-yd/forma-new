@@ -1,11 +1,11 @@
 // The canvas of the far look (speed plan V4c, docs/design/big-map-open.md section 6): the plain Nodes whose words are
 // too small to read, painted together under the map's SVG instead of one SVG group each. What to paint is
-// space/render.ts's (FarSource), the shapes are space/far.ts's; this only puts them on the canvas, at the view's
+// space/render.ts's (FarSource), the shapes are space/far.ts's (and a board's or Sprint box's grey outline space/ghost.ts's); this only puts them on the canvas, at the view's
 // transform, at once (a paint in the next frame would trail the SVG while the map moves) and only when what it paints or
 // the view changed. It never takes a pointer (pointer-events: none): a tap, a drag, a box selection or
 // the note window find their Node in the layout, as they do for the SVG.
 
-import { farItems, farScene, type Curve, type FarItem, type Rect } from './far';
+import { farItems, farScene, type Curve, type FarItem, type FarScene, type Rect } from './far';
 import type { FarPainter, FarSource } from './render';
 import type { Viewport } from './viewport';
 import { FOLD_DISTANCE } from '../fold';
@@ -27,6 +27,8 @@ const BAR_ALPHA = 0.3;
 const ROOT_BAR = 'rgba(255, 255, 255, 0.55)';
 /** What render.ts fills the central Node with, and the faint fill of a main branch (its colour + "22"). */
 const ROOT_FILL = '#2b3a4e';
+/** A board's grey outline (G3): its cells and columns are the text colour this much over the background, its lines and card edges this much. */
+const SOFT_ALPHA = 0.06, LINE_ALPHA = 0.18;
 
 export class FarCanvas implements FarPainter {
   readonly el: HTMLCanvasElement;
@@ -37,15 +39,17 @@ export class FarCanvas implements FarPainter {
   private items: { src: FarSource; items: FarItem[] } | null = null;
   /** Something is on the canvas. */
   private painted = false;
-  /** The theme's text colour, read once (and again after a theme change). */
+  /** The theme's text and background colours, read once (and again after a theme change). */
   private ink: string | null = null;
+  private paper: string | null = null;
 
   constructor(private readonly d: FarCanvasDeps) {
     const doc = d.parent.ownerDocument;
     this.el = doc.createElement('canvas');
     this.el.className = 'fn-far';
     this.el.setAttribute('aria-hidden', 'true');
-    Object.assign(this.el.style, { position: 'absolute', left: '0', top: '0', display: 'none', pointerEvents: 'none', color: 'var(--forma-text-normal)' });
+    // The theme's colours are read from the canvas's own style: its text colour, and its (never drawn) outline colour.
+    Object.assign(this.el.style, { position: 'absolute', left: '0', top: '0', display: 'none', pointerEvents: 'none', color: 'var(--forma-text-normal)', outlineColor: 'var(--forma-background-primary)' });
     d.parent.insertBefore(this.el, d.under);
   }
 
@@ -61,6 +65,7 @@ export class FarCanvas implements FarPainter {
   /** The theme or font changed: the colours are read again. */
   restyle(): void {
     this.ink = null;
+    this.paper = null;
     this.last = null;
     if (this.src) this.paint();
   }
@@ -97,13 +102,17 @@ export class FarCanvas implements FarPainter {
     el.style.display = 'block';
     const g = el.getContext('2d');
     if (!g) return;
-    this.ink ??= this.el.ownerDocument.defaultView?.getComputedStyle(el).color || '#222222';
+    if (this.ink === null || this.paper === null) {
+      const cs = this.el.ownerDocument.defaultView?.getComputedStyle(el);
+      this.ink = cs?.color || '#222222';
+      this.paper = cs?.outlineColor || '#ffffff';
+    }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, w, h);
     this.painted = true;
     this.last = { src, key };
     g.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * tx, ratio * ty);
-    if (this.items?.src !== src) this.items = { src, items: farItems(src.boxes, src.ids, src.colourOf, src.widthOf, FOLD_DISTANCE) };
+    if (this.items?.src !== src) this.items = { src, items: farItems(src.boxes, src.ids, src.colourOf, src.widthOf, FOLD_DISTANCE, src.ghostOf) };
     const scene = farScene(this.items.items, this.d.viewport.visible(size));
     /** A line is never thinner than one screen pixel. */
     const thick = (width: number): number => Math.max(width, 1 / scale);
@@ -128,6 +137,7 @@ export class FarCanvas implements FarPainter {
       g.lineWidth = thick(1.5);
       g.stroke();
     }
+    for (const p of scene.panels) panel(g, p, this.ink, this.paper, thick);
     for (const [key, s] of scene.strokes) {
       if (s.segs.length === 0) continue;
       g.strokeStyle = key.slice(0, key.lastIndexOf('|'));
@@ -140,6 +150,64 @@ export class FarCanvas implements FarPainter {
     bars(g, scene.bars, this.ink, BAR_ALPHA);
     bars(g, scene.rootBars, ROOT_BAR, 1);
   }
+}
+
+/**
+ * A board or a Sprint box seen from far (G3): the page colour inside its frame, its cells and columns faint, the lines
+ * between its parts, each card as a small page with a faint edge, the coloured dots, and the frame in its branch colour
+ * as render.ts draws a panel's outline. Its words are grey bars, painted with the others.
+ */
+function panel(g: CanvasRenderingContext2D, p: FarScene['panels'][number], ink: string, paper: string, thick: (w: number) => number): void {
+  const { ghost } = p;
+  g.fillStyle = paper;
+  g.beginPath();
+  rounded(g, p.rect, 10);
+  g.fill();
+  if (ghost.fills.length) {
+    g.globalAlpha = SOFT_ALPHA;
+    g.fillStyle = ink;
+    g.beginPath();
+    for (const r of ghost.fills) rounded(g, r, 6);
+    g.fill();
+    g.globalAlpha = 1;
+  }
+  if (ghost.cards.length) {
+    g.fillStyle = paper;
+    g.beginPath();
+    for (const r of ghost.cards) rounded(g, r, 5);
+    g.fill();
+    g.globalAlpha = LINE_ALPHA;
+    g.strokeStyle = ink;
+    g.lineWidth = thick(1);
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+  // The grey lines in one go, each coloured one in its colour (a lane's strip, a card's branch edge).
+  const grey = ghost.edges.filter((e) => e.colour === null);
+  if (grey.length) {
+    g.globalAlpha = LINE_ALPHA * 1.5;
+    g.fillStyle = ink;
+    g.beginPath();
+    for (const e of grey) g.rect(e.rect.x, e.rect.y, e.rect.w, e.rect.h);
+    g.fill();
+    g.globalAlpha = 1;
+  }
+  for (const e of ghost.edges) {
+    if (e.colour === null) continue;
+    g.fillStyle = e.colour;
+    g.fillRect(e.rect.x, e.rect.y, e.rect.w, e.rect.h);
+  }
+  for (const d of ghost.dots) {
+    g.fillStyle = d.colour;
+    g.beginPath();
+    g.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.strokeStyle = p.colour;
+  g.lineWidth = thick(2);
+  g.beginPath();
+  rounded(g, p.rect, 10);
+  g.stroke();
 }
 
 function curve(g: CanvasRenderingContext2D, c: Curve): void {

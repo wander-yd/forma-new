@@ -4,7 +4,7 @@
 // the view into modules cannot change them unnoticed. Run with `npm run smoke` (CI and the release run it; smoke/run-all.mjs runs it in two halves at once).
 // PLAYWRIGHT_CHROMIUM=<path> uses a Chromium already on the machine.
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -35,6 +35,7 @@ import { titleEditorChecks } from './title-editor.mjs';
 import { titleLinkChecks } from './title-links.mjs';
 import { drawVisibleChecks } from './draw-visible.mjs';
 import { farLookChecks } from './far-look.mjs';
+import { greyBoardChecks } from './grey-boards.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,7 +43,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const shard = process.env.SHARD ? process.env.SHARD.match(/^(\d+)\/(\d+)$/) : null;
 if (process.env.SHARD && (!shard || +shard[1] < 1 || +shard[1] > +shard[2])) throw new Error(`SHARD must be <i>/<n> with 1 <= i <= n, got ${process.env.SHARD}`);
 const out = join(here, '..', 'build', shard ? `smoke-${shard[1]}of${shard[2]}` : 'smoke'); // one folder per shard: they run side by side
-// SMOKE_COUNT=1: only count the parts (no build, no browser) and print `SMOKE_COUNT total=<all parts> timed=<the timed ones> ran=<parts this run, with its SHARD and SMOKE_PERF, would run>`;
+// SMOKE_COUNT=1: only count the parts (no build, no browser) and print `SMOKE_COUNT total=<all parts> timed=<the timed ones> ran=<parts this run, with its SHARD and SMOKE_PERF, would run> work=<their seconds by smoke/part-times.json> unlisted=<parts not in that file>`;
 // smoke/plan.mjs (the CI planning job) uses it to size the matrix of slices.
 const countOnly = !!process.env.SMOKE_COUNT;
 let timedSeen = 0;
@@ -118,9 +119,20 @@ const SELECT_ALL = ['---', 'Select All'];
 // Each part runs to the end or reports where it stopped; the other part still runs.
 // PART=<words>: run only the parts whose name has them (while fixing one).
 // SHARD=<i>/<n>: run only the parts whose place in the list is i, i+n, i+2n... (every shard counts all the parts, so each part runs in exactly one).
-let seen = 0, phoneSeen = 0, ran = 0, skipped = 0, knownFailed = 0;
+let seen = 0, phoneSeen = 0, ran = 0, work = 0, unlisted = 0, skipped = 0, knownFailed = 0;
+const partTimes = JSON.parse(readFileSync(join(here, 'part-times.json'), 'utf8')); // seconds per part (smoke/weigh.mjs writes it from CI logs)
+const typical = Object.values(partTimes).sort((a, b) => a - b)[Math.floor(Object.keys(partTimes).length / 2)] ?? 1; // a part not listed (a new one) counts as the median
+const sliceLoad = shard ? Array(+shard[2]).fill(0) : [];
+/** The slice (0-based) with the least work so far gets this part; the first one when equal. */
+const lightestSlice = (name) => {
+  let best = 0;
+  for (let i = 1; i < sliceLoad.length; i++) if (sliceLoad[i] < sliceLoad[best]) best = i;
+  sliceLoad[best] += partTimes[name] ?? typical;
+  return best;
+};
 const part = async (name, run) => {
   const place = seen++;
+  if (countOnly && !isWebkit && !(name in partTimes)) unlisted++;
   // Parts that time the page ("speed", "performance") must not share the machine with the other slices, so they have their own run:
   // SMOKE_PERF=skip leaves them out (the slices), SMOKE_PERF=only runs just them (run-all.mjs does that once the slices are done).
   const timed = /speed|performance/.test(name);
@@ -128,10 +140,14 @@ const part = async (name, run) => {
   if (isWebkit && !/phone|\(P\d\)/i.test(name)) return; // WebKit runs the phone parts only (SMOKE_BROWSER=webkit, see engine.mjs)
   // the slices of a WebKit run are cut among the phone parts only (so they hold equal numbers of them); the others' by place in the whole list
   const slot = isWebkit ? phoneSeen++ : place;
+  // Chromium's slices are cut by how long each part takes (smoke/part-times.json): a part goes to the slice with the least work so far, so the slices
+  // end together (cut by place they differed by 40 s). Every slice makes the same choices, so each part still runs in exactly one. The timed parts are
+  // cut by place: they are not in the slices in CI.
+  const slice = shard && !isWebkit && !timed ? lightestSlice(name) : shard ? slot % +shard[2] : 0;
   if (process.env.SMOKE_PERF === 'skip' && timed) return;
-  if (process.env.SMOKE_PERF === 'only' ? !timed : shard && slot % +shard[2] !== +shard[1] - 1) return;
+  if (process.env.SMOKE_PERF === 'only' ? !timed : shard && slice !== +shard[1] - 1) return;
   if (process.env.PART && !name.includes(process.env.PART)) return;
-  if (countOnly) { ran++; return; } // (only counting: this is a part this run would run)
+  if (countOnly) { ran++; work += partTimes[name] ?? typical; return; } // (only counting: this is a part this run would run)
   ran++;
   const t0 = Date.now();
   const known = isWebkit ? WEBKIT_KNOWN[name] : undefined, failsBefore = fails.length, pagesBefore = openPages.length;
@@ -179,22 +195,33 @@ await part('desktop', async () => {
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'desktop: the map loads');
 
   // ---- what the right-click menu offers, by kind of topic ----
-  same(titles(await menuOn('Central')), ['Copy', 'Paste', '---', 'Tags…', '---', ['Select', ['All Descendants', ...SELECT_ALL]], '---', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Turn into Kanban', 'Copy as outline', 'Add link…', 'Copy link'],
+  same(titles(await menuOn('Central')), ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…', '---',
+    ['Branch', [['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
+    ['Turn into', ['Turn into Kanban']], ['More', ['Copy as outline', 'Add link…', 'Copy link']]],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---',
-    ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Turn into Kanban', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link'],
+  same(titles(await menuOn('A')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
+    ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
+    'Fold', ['Branch', ['Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---',
+      ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
+    ['Turn into', ['Turn into Kanban', 'Back to note']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link']]],
   'right-click a main topic with subtopics');
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['scissors', 'copy', 'clipboard-paste', 'copy-plus', 'folder-input', 'trash-2', 'circle-dot', 'flag', 'bookmark', 'tag', 'mouse-pointer-2', 'chevrons-down-up', 'locate-fixed', 'list-tree', 'chevrons-up-down', 'kanban', 'sticky-note', 'list-ordered', 'link', 'link'], 'right-click menu icons');
+  same(icons, ['pencil', 'corner-down-right', 'plus', 'scissors', 'copy', 'clipboard-paste', 'copy-plus', 'trash-2', 'circle-dot', 'flag', 'tag', 'chevrons-down-up', 'list-tree', 'refresh-cw', 'more-horizontal'], 'right-click menu icons');
+  // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac).
+  same(Object.fromEntries((await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
+    { Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del', Fold: '/' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---',
-    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---', ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Add link…', 'Copy link'], 'right-click a subtopic');
+  same(titles(await menuOn('A1')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
+    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
+    ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
+    ['Turn into', ['Turn into Kanban']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('note:Shopping')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Tags…', '---',
-    ['Select', ['All Floating Nodes', ...SELECT_ALL]], '---',
-    'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'right-click a note (by its grip)');
+  same(titles(await menuOn('note:Shopping')), ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…', '---',
+    ['Select', ['All Floating Nodes', ...SELECT_ALL]],
+    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']],
+    ['More', ['Move to…', 'Copy as outline', 'Copy link']]], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');
   await m(() => map.closeMenu()); await settle();
   // Mac: Ctrl+click opens the menu on the press (Ctrl held, left button); the button-up is not a click.
@@ -219,7 +246,7 @@ await part('desktop', async () => {
 
   // ---- menu items do what they say ----
   await menuOn('A');
-  await pick('Select', 'All Siblings');
+  await pick('Branch', 'Select', 'All Siblings');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'Select ▸ All Siblings');
   await menuOn('A');
   await pick('Fold');
@@ -228,7 +255,7 @@ await part('desktop', async () => {
   await pick('Unfold');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Unfold');
   await menuOn('A');
-  await pick('Copy as outline');
+  await pick('More', 'Copy as outline');
   same(await m(() => map.clipboard()), '1. A\n\ta. A1\n\tb. A2', 'Copy as outline puts the branch on the clipboard');
 
   // ---- status: Status ▸ sets it, the badge shows it, a parent rolls up, undo and the saved file agree ----
@@ -263,7 +290,7 @@ await part('desktop', async () => {
   await m(() => map.closeMenu()); await settle();
   // Several selected: one pick sets them all.
   await menuOn('A');
-  await pick('Select', 'All Descendants');
+  await pick('Branch', 'Select', 'All Descendants');
   await menuOn('A1');
   await pick('Status', 'WIP');
   same(await m(() => map.badges()), { A: 'wip', A1: 'wip', A2: 'wip' }, 'Status ▸ applies to every selected topic');
@@ -491,10 +518,10 @@ await part('desktop', async () => {
 
   // ---- note actions from the menu, and back ----
   await menuOn('note:Shopping');
-  await pick('Turn into mind map');
+  await pick('Turn into', 'Turn into mind map');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [Shopping(eggs,milk)]', 'Turn into mind map');
-  same(titles(await menuOn('Shopping')).includes('Back to note'), true, 'a map made from a note offers Back to note');
-  await pick('Back to note');
+  same(JSON.stringify(titles(await menuOn('Shopping'))).includes('Back to note'), true, 'a map made from a note offers Back to note');
+  await pick('Turn into', 'Back to note');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Back to note gives the same text');
   await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
 
@@ -1339,14 +1366,14 @@ await part('placement', async () => {
   const grip = await m(() => map.point('note:Alpha', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes('Alpha(a1') && t.includes('Beta(b1') && t.includes('Gamma(c1')), true, 'placement: the note became three maps');
   same(await m(() => map.overlaps()), [], 'a note turned into several maps: the maps keep clear of each other and of the notes');
 
   // Back to note on one of those maps folds back only that one; the others stay maps.
   const rc = async (title) => { const p = await m(([t]) => map.point(t), [title]); await page.mouse.move(p.x, p.y, { steps: 2 }); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle(); };
   await rc('Beta');
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   const after = await m(() => map.tree());
   ok(after.includes('Alpha(a1') && after.includes('Gamma(c1'), 'Back to note on one map leaves the other maps alone');
   ok(after.includes('note:Beta'), 'and the selected one is a note again');
@@ -1356,7 +1383,7 @@ await part('placement', async () => {
   await m(() => map.select(['Alpha', 'Gamma']));
   await rc('Alpha');
   same((await m(() => map.selected())).sort(), ['Alpha', 'Gamma'], 'right-click on a selected map keeps the other selected map');
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   const both = await m(() => map.tree());
   ok(!both.includes('Alpha(a1') && !both.includes('Gamma(c1') && /note:[^\]]*Alpha[^\]]*/.test(both) && /note:Gamma|- c1/.test(both) && both.includes('note:Beta'),
     `Back to note takes every selected map into one note (${both})`);
@@ -1377,7 +1404,7 @@ await part('note to map: formatting (desktop)', async () => {
   const grip = await m(() => map.point('note:# Plan', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
 
   const buy = await m(() => map.drawn('**Buy** milk'));
   same(buy.pieces.map((p) => p.text), ['☑', 'Buy', 'milk'], 'the done item shows its ticked box and its words, no symbols');
@@ -1396,7 +1423,7 @@ await part('note to map: formatting (desktop)', async () => {
   const root = await m(() => map.point('Plan'));
   await page.mouse.move(root.x, root.y, { steps: 2 }); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
   await m(([x, y]) => map.contextMenu(x, y), [root.x, root.y]); await settle();
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes(`note:${TEXT.replace(/\n/g, '/')}`)), true, 'Back to note gives the text back as it was');
   await page.close();
 });
@@ -2727,8 +2754,14 @@ const reuseChecks = async (mobile) => {
   const who = mobile ? 'phone' : 'desktop';
   await m(() => map.seedMixed());
   await m(() => map.seedBoards(2));
-  if (!mobile) await m(() => map.seedSprints(20));
+  if (!mobile) await m(() => map.seedSprints(20, -1100));
   await m(() => map.timeOpen());
+  // Zoomed in so far that the cards can be read (the whole map fitted is far out, where boards are grey outlines, G3), with
+  // the boards (and on desktop the Sprint boxes, placed beside them) on screen or near it.
+  await m(([x]) => map.centreAt(x, -1800, 0.5), [mobile ? -2150 : -1100]);
+  await m(() => map.frames());
+  const grey = await m(([ids]) => ids.map((id) => map.grey(id).painted), [['board0', 'board1']]);
+  same(grey, [false, false], `${who}: zoomed in, the boards are not grey`);
   // Marks the elements as drawn now; a mark that is still there after a redraw says the element was used again.
   const mark = () => page.evaluate(() => document.querySelectorAll('[data-local-board], .fsb').forEach((el) => { el.__kept = true; }));
   const kept = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-local-board], .fsb')].map((el) => [el.dataset.localBoard ?? 'sprint' + el.dataset.sprint, !!el.__kept])));
@@ -2907,7 +2940,7 @@ await part('note to map: two headings (desktop)', async () => {
   const grip = await m(() => map.point('note:# Final Deliverable', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes('[Final Deliverable(Toolkit Prototype') && t.includes('[Milestones(an initial prototype')), true, 'two headings: the note became two maps, each with its branches');
   const top = await m(() => map.point('Final Deliverable')), low = await m(() => map.point('Milestones'));
   ok(top.y < low.y, `two headings: the first heading's map stays above the second's, as in the note (${top.y} / ${low.y})`);
@@ -2941,10 +2974,11 @@ await titleEditorChecks({ part, open, ok, same });
 await titleLinkChecks({ part, open, ok, same });
 await drawVisibleChecks({ part, open, ok, same });
 await farLookChecks({ part, open, ok, same });
+await greyBoardChecks({ part, open, ok, same });
 await browser.close();
 // SMOKE_EXPECT_TOTAL: the part count the planning job saw; a different count here means the planned slices and this run disagree (a part added or removed between them)
 if (process.env.SMOKE_EXPECT_TOTAL && +process.env.SMOKE_EXPECT_TOTAL !== seen) fails.push(`this run counted ${seen} parts, the plan counted ${process.env.SMOKE_EXPECT_TOTAL}: the slices would not cover every part`);
-if (countOnly) { console.log(`SMOKE_COUNT total=${seen} timed=${timedSeen} ran=${ran}`); if (fails.length) console.error(fails.join('\n')); process.exit(fails.length ? 1 : 0); }
+if (countOnly) { console.log(`SMOKE_COUNT total=${seen} timed=${timedSeen} ran=${ran} work=${work.toFixed(1)} unlisted=${unlisted}`); if (fails.length) console.error(fails.join('\n')); process.exit(fails.length ? 1 : 0); }
 if (process.env.SMOKE_RAN_FILE) mkdirSync(dirname(process.env.SMOKE_RAN_FILE), { recursive: true }), writeFileSync(process.env.SMOKE_RAN_FILE, JSON.stringify({ ran, total: seen })); // CI: the gate adds the slices up (a part no slice ran fails it)
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
 if (isWebkit) {

@@ -30,6 +30,8 @@ import { type PhonePreference, buildPhoneBoard } from '../board/phoneboard';
 import type { SpaceObject } from '../space/objects/object';
 import { type KeptLook, KeptPanels } from '../space/keptpanels';
 import { holdsAny, panelsToMeasure } from '../space/panelfind';
+import type { Ghost } from '../space/ghost';
+import { type GhostSpec, readGhost } from '../space/ghostread';
 
 export type { LaneStyle };
 
@@ -44,8 +46,8 @@ export interface LocalBoardEffects extends CardEditorEffects {
   keepCorner(sheet: RawSheet, id: string, corner: { x: number; y: number }): void;
   /** The screen shift that held board [id]'s corner (pin) goes: its corner is in the file now. */
   unpin(id: string): void;
-  /** Fold the board that a Note Box became back into that note (Back to note, Kanban 6b). */
-  note(id: string): void;
+  /** The board's own menu (its Node's right-click menu) at [x], [y]: the board's ⋯ button. */
+  boardMenu(id: string, x: number, y: number): void;
   /** Draw the map again and give it the keys. */
   redraw(): void;
   /** A desktop draws a board as columns; a phone (or tablet) as one list with a tick on each card (Kanban on a phone). */
@@ -129,7 +131,24 @@ interface BuiltBoard extends Built {
   /** The Node it was built from: a file read again makes new objects, and the board is built again from them. */
   scope: RawTopic;
   cards: [HTMLElement, string][];
+  /** Its grey outline as built (G3). */
+  ghost: Ghost | null;
 }
+
+/**
+ * What a board's grey outline is made of zoomed far out (G3, docs/design/grey-boards.md, owner choice A): its name, the
+ * column names with their dots, the lane names, the cells, each card with its title, and the lines between them (the title
+ * bar's underline, the rows', a lane's colour strip, a cell's and a card's branch edge). The phone's list: its name, the
+ * lane rows and each card row with its edge. Buttons and counts are left out (nothing can be read or pressed from far).
+ */
+const BOARD_GHOST: GhostSpec = {
+  fills: '.fk-cell',
+  cards: '.fk-task',
+  words: '.fk-name, .fk-label > .fk-text, .fk-lanename, .fk-task > .fk-line .fk-text, .fk-pname, .fsp-title',
+  dots: '.fk-label > .fk-dot',
+  edges: [['.fk-bar', 'bottom'], ['.fk-row', 'top'], ['.fk-lane', 'left'], ['.fk-lane', 'right'], ['.fk-cell', 'top'], ['.fk-task', 'left'],
+    ['.fkp-lane', 'left'], ['.fsp-card', 'left'], ['.fsp-card', 'bottom']],
+};
 
 export class LocalBoards implements SpaceObject<BoardDrop> {
   readonly kind = 'board';
@@ -183,7 +202,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private stopLaneDrag: (() => void) | null = null;
 
   constructor(private readonly host: ViewHost, private readonly fx: LocalBoardEffects) {
-    this.kept = new KeptPanels('board', () => fx.kept(), () => fx.container, () => fx.keptWrong());
+    this.kept = new KeptPanels('board', () => fx.kept(), () => fx.container, () => fx.keptWrong(), (el, size) => readGhost(el, size, BOARD_GHOST));
     this.drag = new BoardDrag(fx.container, (id, to) => this.move(id, to), {
       // A subtask inside a card is carried as a card is (B1): let go in a cell, it is a card there.
       ...MARKS, sub: 'sub', row: 'row', title: '.fk-text', edgeScroll: false,
@@ -253,7 +272,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.pins = new Map();
     let m: { size: { w: number; h: number } };
     try {
-      [m] = this.kept.measureAll([sampleBoard()], (t) => this.build(t, []), false);
+      [m] = this.kept.measureAll([sampleBoard()], (t) => this.build(t, []), false, false);
     } finally { this.pins = pins; }
     this.preferences.delete(id);
     this.phones.delete(id);
@@ -263,10 +282,15 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   /** Boxes [ids] are about to be drawn: the boards among them laid out with a kept size are built, measured together and checked (G2). */
   willDraw(ids: readonly string[]): void {
-    this.kept.buildDrawn(ids, (w, cards) => this.build(w.from, cards), (): [HTMLElement, string][] => [], (id, w, el, size, cards) => {
+    this.kept.buildDrawn(ids, (w, cards) => this.build(w.from, cards), (): [HTMLElement, string][] => [], (id, w, el, size, cards, ghost) => {
       this.elements.set(id, el);
-      if (!this.busy()) this.built.put(id, { keys: [...w.keys], size, el, scope: w.from, cards });
+      if (!this.busy()) this.built.put(id, { keys: [...w.keys], size, el, scope: w.from, cards, ghost });
     });
+  }
+
+  /** The grey outline of board [id] as the last layout has it (built, used again or kept on the device), or null (G3). */
+  ghost(id: string): Ghost | null {
+    return this.laidOut.has(id) ? this.kept.ghost(id) : null;
   }
 
   /**
@@ -551,10 +575,10 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       if (size) kept.set(t.id, size);
       else todo.push({ t, keys, cards: [], plain: this.untouched(t.id) });
     }
-    for (const { item, el, size } of this.kept.measureAll(todo, (x) => this.build(x.t, x.cards))) {
-      this.built.put(item.t.id, { keys: item.keys, size, el, scope: item.t, cards: item.cards });
+    for (const { item, el, size, ghost } of this.kept.measureAll(todo, (x) => this.build(x.t, x.cards))) {
+      this.built.put(item.t.id, { keys: item.keys, size, el, scope: item.t, cards: item.cards, ghost });
       // Only a board as a file opens it (nothing opened or folded in it this session) is kept on the device.
-      if (item.plain) this.kept.put(() => item.keys.join('\u0000'), size);
+      if (item.plain) this.kept.put(() => item.keys.join('\u0000'), size, ghost);
     }
     // Built for measuring: what each draws is told when the layout asks for it.
     const built = new Set(todo.map((x) => x.t.id));
@@ -586,11 +610,15 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (this.busy()) this.built.clear();
     const keys = known ?? this.keysOf(t);
     const hit = this.built.hit(t.id, keys, e => e.scope === t);
-    if (hit) return this.reuse(t.id, hit);
+    if (hit) {
+      this.kept.shaped(t.id, hit.ghost);
+      return this.reuse(t.id, hit);
+    }
     const cards: [HTMLElement, string][] = [];
-    const [{ el, size }] = this.kept.measureAll([t], (x) => this.build(x, cards));
+    const [{ el, size, ghost }] = this.kept.measureAll([t], (x) => this.build(x, cards));
     this.elements.set(t.id, el);
-    if (!this.busy()) this.built.put(t.id, { keys, size, el, scope: t, cards });
+    this.kept.shaped(t.id, ghost);
+    if (!this.busy()) this.built.put(t.id, { keys, size, el, scope: t, cards, ghost });
     return size;
   }
 
@@ -672,7 +700,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const root = buildBoard(this.fx.container.ownerDocument, scope, this.preferences.get(id)!, displayOf(scope), {
       show: change => this.show(id, change),
       act: back => this.act(id, back),
-      note: () => this.fx.note(id),
+      more: (x, y) => this.fx.boardMenu(id, x, y),
       add: (row, status) => this.add({ scope: id, row, status }),
       auto: nodeId => this.auto(nodeId),
       tick: nodeId => this.tick(nodeId),

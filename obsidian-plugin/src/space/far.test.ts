@@ -6,6 +6,7 @@ import type { Box } from '../layout';
 import { BAR_IN, BAR_OUT, anyBars, barsOf, curveOf, farItems, farScene, kindOf, lookFor, onCanvas, sameLook } from './far';
 import { font } from './font';
 import { FOLD_DISTANCE } from '../fold';
+import type { Ghost } from './ghost';
 
 const box = (over: Partial<Box> & { id: string }): Box => ({
   title: over.id, depth: 2, x: 0, y: 0, w: 100, h: 25, parentId: null, folded: false, hiddenChildren: 0, foldable: false,
@@ -98,5 +99,33 @@ const box = (over: Partial<Box> & { id: string }): Box => ({
   assert.deepEqual([c.x1, c.y1, c.fx, c.x2, c.y2], [180, 0, 180 + FOLD_DISTANCE, 250, -30]);
   const left = curveOf({ ...a, x: -300, side: -1 }, r, FOLD_DISTANCE);
   assert.deepEqual([left.x1, left.fx, left.x2], [-50, -50, -240], 'from the central Node no folding point; on the left from its left edge');
+}
+// ---------------------------------------------------------------- boards and Sprint boxes (G3, docs/design/grey-boards.md)
+{
+  // A panel goes grey with the ordinary Nodes (its cards' words are 13 px like theirs), when its grey outline is known.
+  const panel = box({ id: 'p', depth: 1, panel: true });
+  const none = (): boolean => false, known = (): boolean => true;
+  const mid = lookFor(0.3, null);
+  assert.deepEqual([mid[1], mid[2]], [false, true], '(at 30 % a main branch keeps its words, the rest are bars)');
+  assert.equal(onCanvas(panel, mid, new Set(), known, known), true, 'a board whose cards cannot be read is painted grey, even as a main branch');
+  assert.equal(onCanvas(panel, mid, new Set(), known, none), false, 'with no grey outline known it is drawn as itself');
+  assert.equal(onCanvas(panel, lookFor(0.5, null), new Set(), known, known), false, 'cards readable: the board itself');
+  assert.equal(onCanvas(panel, mid, new Set(['p']), known, known), false, 'in use (selected, a card selected, typed in, dragged): the board itself');
+  assert.equal(onCanvas(box({ id: 'n', noteLines: ['x'], noteText: 'x' }), mid, new Set(), known, known), false, 'a note box is not a panel: never grey');
+
+  const ghost: Ghost = { fills: [10, 40, 80, 60], cards: [14, 44, 72, 20], edges: [0, 30, 300, 1, -1], dots: [20, 35, 9, 0], bars: [16, 50, 40, 6], colours: ['#e4a24b'] };
+  const r = box({ id: 'r', depth: 0, x: -50, y: -15, w: 100, h: 30 });
+  const p = { ...panel, x: 100, y: -100, w: 300, h: 200, parentId: 'r' };
+  const items = farItems([r, p], new Set(['p']), () => '#f00', () => 0, FOLD_DISTANCE, (b) => (b.id === 'p' ? ghost : null));
+  assert.ok(items[0].line, 'its line from the parent is painted with it');
+  const scene = farScene(items, { x: -100, y: -200, w: 600, h: 400 });
+  assert.deepEqual(scene.branches, [], 'a board at depth 1 is not a main branch box');
+  assert.equal(scene.panels.length, 1);
+  const g = scene.panels[0];
+  assert.deepEqual([g.colour, g.rect], ['#f00', { x: 100, y: -100, w: 300, h: 200 }], 'its frame in its branch colour, the box\'s size');
+  assert.deepEqual(g.ghost.cards, [{ x: 114, y: -56, w: 72, h: 20 }], 'every card in its place');
+  assert.deepEqual(g.ghost.dots, [{ x: 120, y: -65, r: 4.5, colour: '#e4a24b' }], 'the coloured dots');
+  assert.deepEqual(scene.bars, [{ x: 116, y: -50, w: 40, h: 6 }], 'its words are grey bars with the others');
+  assert.equal(farScene(items, { x: 1000, y: 1000, w: 10, h: 10 }).panels.length, 0, 'off screen: not painted');
 }
 console.log('space far ok');

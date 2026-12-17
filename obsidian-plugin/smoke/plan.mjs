@@ -16,9 +16,9 @@ export const shardCount = (parts, perShard = budget.partsPerShard, max = budget.
 /** What map.mjs says about itself with SMOKE_COUNT=1 and the given SHARD / SMOKE_PERF / SMOKE_BROWSER. */
 export function count(env = {}) {
   const out = execFileSync(process.execPath, [dir + 'map.mjs'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, SMOKE_COUNT: '1', SHARD: '', SMOKE_PERF: '', SMOKE_BROWSER: '', PART: '', SMOKE_EXPECT_TOTAL: '', ...env }, encoding: 'utf8' });
-  const m = out.match(/SMOKE_COUNT total=(\d+) timed=(\d+) ran=(\d+)/);
+  const m = out.match(/SMOKE_COUNT total=(\d+) timed=(\d+) ran=(\d+) work=([\d.]+) unlisted=(\d+)/);
   if (!m) throw new Error(`map.mjs did not say how many parts there are:\n${out}`);
-  return { total: +m[1], timed: +m[2], ran: +m[3] };
+  return { total: +m[1], timed: +m[2], ran: +m[3], work: +m[4], unlisted: +m[5] };
 }
 
 /** The slices of one browser: every part runs in exactly one of them (and the timed ones in none, when `perf` is 'skip'). Throws if not. */
@@ -41,7 +41,8 @@ function check() {
   expect(shardCount(0) === 1, 'no parts still needs one slice');
   expect(shardCount(46) === 1 && shardCount(47) === 2, 'a slice holds partsPerShard parts, the next part starts another');
   expect(shardCount(10_000) === budget.maxShards, 'the slice count stops at maxShards');
-  const { total, timed } = count();
+  const { total, timed, unlisted } = count();
+  if (unlisted > total * 0.15) console.log(`::warning::${unlisted} of ${total} smoke parts are not in smoke/part-times.json (they count as the median part): the slices may end apart; refresh it with node smoke/weigh.mjs <run id>`);
   const n = shardCount(total - timed);
   try {
     count({ SMOKE_EXPECT_TOTAL: String(total) });
@@ -49,6 +50,11 @@ function check() {
     try { count({ SMOKE_EXPECT_TOTAL: String(total + 1) }); } catch { noticed = true; }
     expect(noticed, 'a run told a different part count than it has does not fail');
     for (const k of new Set([1, n, n + 1])) checkCover(k, { SMOKE_PERF: 'skip' });
+    // the slices hold about the same amount of work (by smoke/part-times.json): one with more would be the one the whole run waits for
+    if (n > 1) {
+      const work = Array.from({ length: n }, (_, i) => count({ SMOKE_PERF: 'skip', SHARD: `${i + 1}/${n}` }).work);
+      expect(Math.max(...work) <= Math.min(...work) * 1.15, `the ${n} slices hold ${work.map((w) => w.toFixed(0)).join(', ')} s of work: the heaviest should be within 15% of the lightest`);
+    }
     checkCover(budget.webkitShards, { SMOKE_BROWSER: 'webkit' });
     // the WebKit slices hold equal numbers of phone parts (a slice with few would fail the floor of phone parts that must pass)
     const sizes = Array.from({ length: budget.webkitShards }, (_, i) => count({ SMOKE_BROWSER: 'webkit', SHARD: `${i + 1}/${budget.webkitShards}` }).ran);

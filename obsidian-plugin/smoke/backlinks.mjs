@@ -36,8 +36,8 @@ export async function backlinkChecks({ part, open, ok, same }) {
     await page.mouse.move(grip.x, grip.y + 20, { steps: 2 });
     const g2 = await m(() => map.point('note:Plan', 'grip'));
     await m(([x, y]) => map.contextMenu(x, y), [g2.x, g2.y]); await settle(page);
-    ok((await m(() => map.menu())).some((i) => i.title === 'Linked from…'), 'the right-click menu has Linked from…');
-    await m(() => map.pick(['Linked from…'])); await settle(page);
+    ok((await m(() => map.menu())).flatMap((i) => i === '---' ? [] : [i.title, ...(i.sub ?? []).map((s) => s.title)]).includes('Linked from…'), 'the right-click menu has Linked from…');
+    await m(() => map.pick(['More', 'Linked from…'])); await settle(page);
     ok((await m(() => map.backlinkList()))?.rows.length === 2, 'Linked from… opens the list');
     await page.keyboard.press('Escape'); await page.mouse.click(5, 5); await settle(page);
     ok(!(await m(() => map.backlinkList())), 'a click elsewhere closes the list');

@@ -1,3 +1,6 @@
+// The board's Lanes, Lane style and Reference switches are in its Display panel: open it first (it stays as it is).
+const disp = async (b) => { const d = b.getByRole('button', { name: 'Display', exact: true }); if ((await d.getAttribute('aria-expanded')) !== 'true') await d.click(); };
+
 // Desktop map, true pointer events, with the same menu stand-in as the main map smoke.
 export async function localBoardChecks({ part, open, same, ok }) {
   const scenario = (label, run) => part('desktop in-place Kanban ' + label, async () => {
@@ -21,7 +24,7 @@ export async function localBoardChecks({ part, open, same, ok }) {
         return null;
       }, title) ?? await at(title);
       await page.mouse.click(p.x, p.y, { button: 'right' });
-      await m(c => map.pick([c]), command);
+      await m(c => map.pick(['Turn into', c]), command);
     };
     try { await run({ ...ctx, board, convert }); } catch (error) {
       throw new Error(error.message.split('\n').slice(0, 10).join(' '));
@@ -135,6 +138,7 @@ export async function localBoardChecks({ part, open, same, ok }) {
     await checkRows();
     await b.getByRole('button', { name: 'Expand PsycINFO' }).click();
     await checkRows();
+    await disp(b);
     await b.getByRole('button', { name: 'None', exact: true }).click();
     same(await b.locator('.fk-lane').count(), 0, 'no reserved lane header in flat mode');
     const first = await b.locator('[data-column="backlog"]').boundingBox();
@@ -149,6 +153,7 @@ export async function localBoardChecks({ part, open, same, ok }) {
     const button = (name) => b.getByRole('button', { name, exact: true });
     const sub = id => b.locator('[data-sub="' + id + '"]');
     await convert('Literature Review');
+    await disp(board('review'));
     await board('review').getByRole('button', { name: 'None', exact: true }).click();
     await convert('Research Project');
     same(await board('review').count(), 0, 'parent masks nested board');
@@ -164,17 +169,20 @@ export async function localBoardChecks({ part, open, same, ok }) {
     await button('Collapse PsycINFO').click();
     same(await sub('filter').count(), 0, 'collapse a subtree');
     await button('Collapse Search papers').click();
+    await disp(b);
     await button('None').click();
     same(await sub('psyc').count(), 0, 'explicit collapse survives a change in depth');
     same(await b.locator('[data-row="review"]').count(), 0, 'no lanes');
     same(await b.locator('[data-task="review"]').count(), 1, 'branch becomes a card');
     same(await button('Next Level').count(), 0, 'there is no Next Level: it did what Auto does');
+    await disp(b);
     await button('Auto').click();
     same(await b.locator('[data-row="review"]').count(), 1, 'Auto brings the lane back');
     await stable(ctx, before, 'group and expand');
-    await button('Mind Map').click();
+    await b.locator('.fk-morebutton').click(); await m(() => map.pick(['Turn into', 'Turn into Mind Map']));
+    await disp(board('review'));
     same(await board('review').getByRole('button', { name: 'None', exact: true }).getAttribute('aria-pressed'), 'true', 'nested preference survives');
-    await board('review').getByRole('button', { name: 'Mind Map' }).click();
+    await board('review').locator('.fk-morebutton').click(); await m(() => map.pick(['Turn into', 'Turn into Mind Map']));
     same(await page.locator('g[data-id="search"]').count(), 0, 'original branch still folded');
     await stable(ctx, before, 'restore nested');
   });
