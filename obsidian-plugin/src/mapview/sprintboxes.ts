@@ -543,7 +543,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** The Display panel's rows for lanes: Lanes (None / By area), and Lane style while rows are drawn. */
   private laneRows(id: string, info: { lanes: boolean; style: string }, drawn: boolean): PanelRow[] {
     const rows: PanelRow[] = [{ label: 'Lanes', items: [
-      { name: 'None', on: !info.lanes, pick: () => { if (info.lanes) this.host.setSprintBoxLanes(id, false); } },
+      { name: 'None', on: !info.lanes && !drawn, pick: () => { if (info.lanes) this.host.setSprintBoxLanes(id, false); } },
       { name: 'By area', on: info.lanes, pick: () => { if (!info.lanes) this.host.setSprintBoxLanes(id, true); } },
     ] }];
     if (drawn) rows.push({ label: 'Lane style', items: [
@@ -1152,6 +1152,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         const r = more.getBoundingClientRect();
         this.host.finishEditing?.(true);
         this.host.selected = id;
+        this.fx.render();
         this.fx.openMenu(this.fx.boxMenu(target), r.left, r.bottom + 2);
       });
       more.className = 'fsb-more';

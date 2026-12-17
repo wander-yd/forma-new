@@ -865,6 +865,8 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await settle(page);
     const menu = titles(await m(() => map.menu())).map((i) => (Array.isArray(i) ? i[0] : i));
     ok(menu.includes('Delete'), 'the box menu: ' + menu.join(', '));
+    const bb = await box().boundingBox();
+    for (const n of names) { const r = await box().locator(n).first().boundingBox(); ok(r.x >= bb.x && r.x + r.width <= bb.x + bb.width + 1, n + ' is inside the box'); }
   });
 
   await scenario('rows by area', async ({ page, m, box, card }) => {
