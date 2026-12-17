@@ -1825,7 +1825,7 @@ export class MapScreen {
     dragged: () => this.nodeDrag.fading,
     held: () => this.down.size > 0,
     focused: () => this.focusedNode(),
-    added: (g) => { this.links.mark(g); this.sprintBoxes.restoreScroll(); },
+    added: (g) => { this.links.mark(g); if (g.dataset.id) this.sprintBoxes.restoreScroll(g.dataset.id); },
     far: { show: (src) => this.farCanvas?.show(src) },
     drawn: () => {
       this.links.redrawn(this.world);
