@@ -195,15 +195,15 @@ await part('desktop', async () => {
   same(icons, ['pencil', 'corner-down-right', 'plus', 'scissors', 'copy', 'clipboard-paste', 'copy-plus', 'trash-2', 'circle-dot', 'flag', 'tag', 'chevrons-down-up', 'list-tree', 'refresh-cw', 'more-horizontal'], 'right-click menu icons');
   // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac).
   same(Object.fromEntries((await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
-    { Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del', 'Tags…': 'T', Fold: '/' }, 'right-click menu key hints');
+    { Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del', Fold: '/' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('A1')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
     ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
-    ['Branch', [['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
+    ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
     ['Turn into', ['Turn into Kanban']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('note:Shopping')), ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…', '---',
-    ['Branch', [['Select', ['All Floating Nodes', ...SELECT_ALL]]]],
+    ['Select', ['All Floating Nodes', ...SELECT_ALL]],
     ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']],
     ['More', ['Move to…', 'Copy as outline', 'Copy link']]], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');

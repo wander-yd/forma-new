@@ -5,6 +5,7 @@
 
 import type { MenuItem, MenuPoint } from '../src/core/platform';
 import { setIcon } from './icons';
+import { hintText } from '../src/hinttext';
 
 interface Open { el: HTMLElement; /** The line of the menu below it that this sub menu opened from. */ from: HTMLElement | null }
 
@@ -47,6 +48,7 @@ export function showMenu(doc: Document, items: MenuItem[], at: MenuPoint | Mouse
       title.className = 'fw-menu-title';
       title.textContent = it.title ?? '';
       row.append(icon, title);
+      if (it.hint) { const key = doc.createElement('span'); key.className = 'fw-menu-key'; key.textContent = hintText(it.hint); row.appendChild(key); }
       const sub = it.items?.length ? it.items : null;
       if (sub) { const more = doc.createElement('span'); more.className = 'fw-menu-more'; setIcon(more, 'chevron-right'); row.appendChild(more); }
       if (!it.disabled) {

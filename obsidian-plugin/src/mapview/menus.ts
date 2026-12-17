@@ -124,7 +124,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const tags = tagsItem(root, selectedIds);
   // Sprints: only on the master map, and not for the central Node.
   const pins = isRoot ? [] : sprintItems(root, selectedIds, sprints);
-  groups.push([st, pr, tags ? keyed(tags, 'T') : null, ...pins].filter((x): x is MenuEntry => !!x));
+  groups.push([st, pr, tags, ...pins].filter((x): x is MenuEntry => !!x));
   // Fold, then Branch: one branch alone and folding to a level (for one Node at a time; a board is drawn as a whole, it
   // has no levels), then Xmind's Select submenu, whose items depend on the right-clicked topic's kind.
   const picks: [string, string[]][] = [];
@@ -138,10 +138,11 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const select: MenuEntry[] = picks.map(([title, ids]) => ({ title, cmd: { do: 'select', ids } }));
   select.push('-', { title: 'Select All', cmd: { do: 'select', ids: boxes.map((b) => b.id) } });
   const levels = one && t && !box.panel ? branchItems(root, t, focused) : [];
-  const branch: MenuEntry[] = [...levels, ...(levels.length ? ['-' as const] : []), { title: 'Select', icon: 'mouse-pointer-2', sub: select }];
+  const selectItem: MenuEntry = { title: 'Select', icon: 'mouse-pointer-2', sub: select };
+  // Branch only when it holds more than Select (a leaf Node or a note box has no levels: Select sits in the group itself).
   groups.push([
     ...(!isRoot && !box.panel && t && hasChildren(t) ? [keyed(foldItem(t), '/')] : []),
-    { title: 'Branch', icon: 'list-tree', sub: branch },
+    levels.length ? { title: 'Branch', icon: 'list-tree', sub: [...levels, '-' as const, selectItem] } : selectItem,
   ]);
   // Turn into: another form of this note, board or Node. Reference material is no task, so it is no board either; a board
   // that is open can always be closed. A Note Box becomes one board too (Kanban 6b): its text read as a tree.
