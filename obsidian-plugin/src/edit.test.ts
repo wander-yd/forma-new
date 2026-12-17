@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { addChild, addSibling, deleteTopic, navigate, toggleFold, History, newId, moveTopic, floatTopic, setWidth, resetWidth, moveTopics, floatTopics, deleteTopics } from './edit';
 import { colourIndexes } from './core/colours';
+import { Hints, share, thaw } from './store/snapshot';
+import type { Sheets } from './store/livesnap';
 
 function map(): RawSheet[] {
   // root
@@ -102,36 +104,43 @@ console.log('ok - toggleFold');
 }
 console.log('ok - navigate');
 
-// History
+// History: a step is a snapshot of the map from before an edit (src/store/snapshot.ts), swapped with what is on screen.
 {
   let sheets = map();
   let sel: string | null = 'b';
+  const hints = new Hints();
+  let last: Sheets | null = null;
+  /** The map as it is now, sharing what did not change with the snapshot before (what MapStore.snapshot does). */
+  const snap = (): Sheets => (last = share<RawSheet[]>(last, sheets, hints));
   const h = new History();
   assert.equal(h.canUndo, false);
-  h.record(sheets, sel);
+  h.record(snap(), sel);
   sel = deleteTopic(sheets[0].rootTopic, 'b');
-  h.record(sheets, sel);
+  h.record(snap(), sel);
   sel = addChild(sheets[0].rootTopic, 'a');
   const afterBoth = JSON.stringify(sheets);
+  assert.equal(h.undoCount, 2);
+  assert.equal(h.snapshots.length, 2);
 
-  let r = h.undo(sheets, sel)!;
-  sheets = r.sheets; sel = r.selected;
+  let r = h.undo(snap(), sel)!;
+  sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
   assert.equal(sel, 'c', 'selection from before the add (set by the delete)');
   assert.deepEqual(ids(findTopic(sheets[0].rootTopic, 'a')!), ['a1', 'a2']);
-  r = h.undo(sheets, sel)!;
-  sheets = r.sheets; sel = r.selected;
+  r = h.undo(snap(), sel)!;
+  sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
   assert.equal(sel, 'b');
   assert.equal(JSON.stringify(sheets), JSON.stringify(map()));
-  assert.equal(h.undo(sheets, sel), null);
+  assert.equal(h.undo(snap(), sel), null);
+  assert.equal(h.snapshots.length, 2, 'the steps wait in redo');
 
-  r = h.redo(sheets, sel)!; sheets = r.sheets; sel = r.selected;
-  r = h.redo(sheets, sel)!; sheets = r.sheets; sel = r.selected;
+  r = h.redo(snap(), sel)!; sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
+  r = h.redo(snap(), sel)!; sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
   assert.equal(JSON.stringify(sheets), afterBoth);
-  assert.equal(h.redo(sheets, sel), null);
+  assert.equal(h.redo(snap(), sel), null);
 
   // A new change drops the redo list.
-  h.undo(sheets, sel);
-  h.record(sheets, sel);
+  h.undo(snap(), sel);
+  h.record(snap(), sel);
   assert.equal(h.canRedo, false);
 
   // Kept to History.LIMIT steps; the oldest go first.
@@ -139,12 +148,13 @@ console.log('ok - navigate');
   for (let i = 0; i < History.LIMIT + 5; i++) {
     const s = map();
     s[0].rootTopic.title = `v${i}`;
-    capped.record(s, null);
+    capped.record(share<RawSheet[]>(null, s), null);
   }
-  let cur = map(), n = 0, last = '';
-  for (let r2; (r2 = capped.undo(cur, null)); n++) { cur = r2.sheets; last = cur[0].rootTopic.title!; }
+  const top = share<RawSheet[]>(null, map());
+  let n = 0, title = '';
+  for (let r2; (r2 = capped.undo(top, null)); n++) title = (r2.snap as Sheets)[0].rootTopic.title!;
   assert.equal(n, History.LIMIT);
-  assert.equal(last, 'v5');
+  assert.equal(title, 'v5');
   capped.clear();
   assert.equal(capped.canUndo || capped.canRedo, false);
 }

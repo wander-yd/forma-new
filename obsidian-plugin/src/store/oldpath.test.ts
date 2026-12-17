@@ -7,7 +7,7 @@
 // undone and redone, the revision, what was drawn and what was handed to the saver. While the real code still works the
 // old way (I7a) this proves the copy is faithful; from I7b on it proves the new way gives what the old one gave.
 import assert from 'node:assert/strict';
-import { ViewHost, type ViewEffects } from '../viewhost';
+import { type PendingNote, ViewHost, type ViewEffects } from '../viewhost';
 import { MapStore, OUTSIDE, type Saver, type StoreView } from './mapstore';
 import { type RawSheet, type RawTopic, type XmindDoc, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from '../xmind';
 import { preserveFloatingPositions } from '../layout';
@@ -19,11 +19,14 @@ import { type MapCapture, capture, uncapture } from '../capture';
 import { closeBoard, openBoard } from '../board/display';
 import { moveToBranch } from '../branchpick';
 import { topLevel } from '../selection';
+import { type SnapshotTools, fuse } from './livesnap';
+import { share, thaw } from './snapshot';
 
 // ---------------------------------------------------------------- the old way, kept as the standard
 // Copied from src/edit.ts (History, without the idle packing, which never changed a result), src/store/mapstore.ts
 // (MapStore) and src/viewhost.ts (apply, commitNewNote, step) as they were on 2026-12-17. Do not "fix" this part: it is
-// what the new code is measured against.
+// what the new code is measured against. (Since I7b change() says whether the map changed and the real commitNewNote
+// takes a snapshot, so the copy's change() returns that too and its commitNewNote is named commitOldNote: no logic changed.)
 
 interface OldStep { json: string; selected: string | null }
 
@@ -143,8 +146,8 @@ class OldHost extends ViewHost {
   override get canUndo(): boolean { return !!this.old?.history.canUndo; }
   override get canRedo(): boolean { return !!this.old?.history.canRedo; }
 
-  override change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true): void {
-    if (!this.doc || !this.old) return;
+  override change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true): boolean {
+    if (!this.doc || !this.old) return false;
     this.fx.cancelReveal();
     this.bus.emit('change');
     this.old.settle(this);
@@ -152,7 +155,7 @@ class OldHost extends ViewHost {
     const selectedBefore = this.selected;
     const idsBefore = this.selectedIds;
     const next = edit();
-    if (next === null || JSON.stringify(this.doc.sheets) === before) return;
+    if (next === null || JSON.stringify(this.doc.sheets) === before) return false;
     const previous = JSON.parse(before) as RawSheet[];
     preserveFloatingPositions(previous[0].rootTopic, this.doc.sheets[0].rootTopic, this.fx.plainNote);
     const root = this.doc.sheets[0].rootTopic;
@@ -169,9 +172,10 @@ class OldHost extends ViewHost {
     this.fx.render();
     this.old.changed(this);
     if (editAfter) this.fx.edit(next);
+    return true;
   }
 
-  override commitNewNote(pending: { id: string; before: string; selected: string | null }): void {
+  commitOldNote(pending: { id: string; before: string; selected: string | null }): void {
     if (!this.old) return;
     this.old.record(JSON.parse(pending.before) as RawSheet[], pending.selected);
     this.selected = pending.id;
@@ -216,12 +220,12 @@ function oldBeginNote(host: ViewHost, fx: ViewEffects, corner: { x: number; y: n
   return pending;
 }
 
-function oldCommitNote(host: ViewHost, fx: ViewEffects, pending: OldPending, text: string, corner: { x: number; y: number }): void {
+function oldCommitNote(host: OldHost, fx: ViewEffects, pending: OldPending, text: string, corner: { x: number; y: number }): void {
   const t = findTopic(host.doc!.sheets[0].rootTopic, pending.id);
   if (!t) { fx.render(); return; }
   setNoteText(t, text);
   t.position = { x: corner.x + 20, y: corner.y + 10 };
-  host.commitNewNote(pending);
+  host.commitOldNote(pending);
 }
 
 function oldDropNote(host: ViewHost, fx: ViewEffects, pending: OldPending): void {
@@ -282,11 +286,38 @@ function oldWorld(doc: XmindDoc): World {
   };
 }
 
+// The note made by a double tap in the real code: what the map screen does around the host's own bookkeeping
+// (src/space/editing.ts newNoteAt, commitPendingNote, discardPendingNote; the rest of those needs a page).
+
+function nowBeginNote(host: ViewHost, fx: ViewEffects, corner: { x: number; y: number }): PendingNote | null {
+  if (!host.doc) return null;
+  host.finishEditing?.(true);
+  fx.cancelReveal();
+  host.bus.emit('change');
+  const pending = host.beginNewNote((sheet) => addNoteAt(sheet, corner, fx.plainNote('', undefined)));
+  fx.render();
+  return pending;
+}
+
+function nowCommitNote(host: ViewHost, fx: ViewEffects, pending: PendingNote, text: string, corner: { x: number; y: number }): void {
+  const t = findTopic(host.doc!.sheets[0].rootTopic, pending.id);
+  if (!t) { fx.render(); return; }
+  setNoteText(t, text);
+  t.position = { x: corner.x + 20, y: corner.y + 10 };
+  host.commitNewNote(pending);
+}
+
+function nowDropNote(host: ViewHost, fx: ViewEffects, pending: PendingNote): void {
+  if (!host.doc) return;
+  host.dropNewNote(pending);
+  fx.render();
+}
+
 /** The real ViewHost and MapStore. What changes with I7b and I7c changes here, and only here. */
-function nowWorld(doc: XmindDoc): World {
+function nowWorld(doc: XmindDoc, tools?: SnapshotTools, fuseWent?: (why: string) => void): World {
   const log: string[] = [], saves: string[] = [];
   const saver: Saver = { save: (d) => { saves.push(JSON.stringify(d.sheets)); }, idle: () => Promise.resolve(), pending: 0, failures: 0 };
-  const store = new MapStore(doc, saver);
+  const store = new MapStore(doc, saver, fuseWent, tools);
   const fx = [effects(log, 'view 0'), effects(log, 'view 1')];
   const hosts = fx.map((f) => { const h = new ViewHost(f); h.attach(store); return h; });
   return {
@@ -295,11 +326,9 @@ function nowWorld(doc: XmindDoc): World {
     get undoCount() { return store.history.undoCount; },
     outside: (edit) => store.edit(edit),
     reload: (next) => store.reload(next),
-    // The note made by a double tap is kept by the map screen (space/editing.ts), which needs a page: until its
-    // bookkeeping moves into ViewHost (I7b) the real way is the old way, word for word.
-    beginNote: (v, corner) => oldBeginNote(hosts[v], fx[v], corner),
-    commitNote: (v, pending, text, corner) => oldCommitNote(hosts[v], fx[v], pending as OldPending, text, corner),
-    dropNote: (v, pending) => oldDropNote(hosts[v], fx[v], pending as OldPending),
+    beginNote: (v, corner) => nowBeginNote(hosts[v], fx[v], corner),
+    commitNote: (v, pending, text, corner) => nowCommitNote(hosts[v], fx[v], pending as PendingNote, text, corner),
+    dropNote: (v, pending) => nowDropNote(hosts[v], fx[v], pending as PendingNote),
   };
 }
 
@@ -399,13 +428,14 @@ function startMap(r: () => number): RawSheet[] {
 
 interface Op { what: string; run(w: World): void }
 
-function run(seed: number, steps: number): number {
+/** [tools], [fuseWent]: for the world "now" (a share() or thaw() that goes wrong, and what the fuse says then). */
+function run(seed: number, steps: number, tools?: SnapshotTools, fuseWent?: (why: string) => void): number {
   const r = rng(seed);
   const int = (n: number): number => Math.floor(r() * n);
   const pick = <X>(list: readonly X[]): X => list[int(list.length)];
   const start = JSON.stringify(startMap(r));
   const fresh = (text: string): XmindDoc => ({ sheets: JSON.parse(text) as RawSheet[], entries: {} });
-  const old = oldWorld(fresh(start)), now = nowWorld(fresh(start));
+  const old = oldWorld(fresh(start)), now = nowWorld(fresh(start), tools, fuseWent);
   compare(old, now, `seed ${seed}: at the start`);
 
   // What the next edit is made of is read from the old world (the two hold the same map: compared after every step).
@@ -419,6 +449,8 @@ function run(seed: number, steps: number): number {
   const words = ['plan', 'review', '预算', '会议', 'ship it @waiting', 'x', 'two\nlines', '| a | b |\n| - | - |\n| 1 | 2 |', ''];
   /** Those of [ids] still in the map of [w] (a note left open and dropped when the typing ended is gone by now). */
   const there = (w: World, ids: string[]): string[] => ids.filter((id) => findTopic(rootOf(w), id));
+  /** What change() answered (did the map change? Move to… tells the person by it): compared with the rest of the log. */
+  const said = (w: World, changed: boolean): void => { w.log.push(`changed: ${changed}`); };
   /** The view [v] of [w], with what is typed there handed in first (as a click elsewhere does on the map). */
   const view = (w: World, v: number): ViewHost => { const h = w.hosts[v]; h.finishEditing?.(true); return h; };
 
@@ -433,16 +465,16 @@ function run(seed: number, steps: number): number {
     const kind = big ? pick([3, 3, 16]) : small ? pick([1, 2, 12, 14]) : int(31);
     switch (kind) {
       case 0: return { what: `select ${some.join(',')} in view ${v}`, run: (w) => w.hosts[v].send({ do: 'select', ids: some }) };
-      case 1: return { what: `add a child to ${id}`, run: (w) => { const h = view(w, v); h.change(() => addChild(rootOf(w), id), true); } };
+      case 1: return { what: `add a child to ${id}`, run: (w) => { const h = view(w, v); said(w, h.change(() => addChild(rootOf(w), id), true)); } };
       case 2: return { what: `add a sibling to ${id}`, run: (w) => { const h = view(w, v); h.change(() => addSibling(rootOf(w), id, r2(w) < 0.5), true); } };
       case 3: return { what: `delete ${some.join(',')}`, run: (w) => { const h = view(w, v); h.selectedIds = there(w, some); h.send({ do: 'delete' }); } };
       case 4: { const title = pick(words); return { what: `title of ${id}`, run: (w) => view(w, v).setTitle(id, title) }; }
       case 5: { const same = nodes.find((t) => t.id === id)!.title ?? ''; return { what: `the same title for ${id}`, run: (w) => view(w, v).setTitle(id, same) }; }
       case 6: { const text = pick(words), nid = notes.length ? pick(notes) : id; return { what: `note box ${nid} typed`, run: (w) => view(w, v).setNoteBody(nid, `${text}\nmore`) }; }
       case 7: { const text = pick(words); return { what: `note of ${id}`, run: (w) => view(w, v).setNodeNote(id, text) }; }
-      case 8: return { what: `fold ${id}`, run: (w) => { const h = view(w, v); h.change(() => toggleFold(rootOf(w), id)); } };
+      case 8: return { what: `fold ${id}`, run: (w) => { const h = view(w, v); said(w, h.change(() => toggleFold(rootOf(w), id))); } };
       case 9: { const slot = int(4); return { what: `drag ${some.join(',')} onto ${other}`, run: (w) => { const h = view(w, v); h.change(() => moveTopics(rootOf(w), topLevel(rootOf(w), there(w, some)), other, slot)); } }; }
-      case 10: return { what: `move ${some.join(',')} to ${other}`, run: (w) => { const h = view(w, v); h.change(() => moveToBranch(rootOf(w), some, other)); } };
+      case 10: return { what: `move ${some.join(',')} to ${other}`, run: (w) => { const h = view(w, v); said(w, h.change(() => moveToBranch(rootOf(w), some, other))); } };
       case 11: { const status = pick(['backlog', 'wip', 'done'] as const); return { what: `status ${status} on ${some.join(',')}`, run: (w) => { const h = view(w, v); h.selectedIds = there(w, some); h.send({ do: 'status', status }); } }; }
       case 12: { const c = pick([{ do: 'auto' }, { do: 'reference', on: true }, { do: 'reference', on: false }, { do: 'lane', on: true }, { do: 'lane', on: false }, { do: 'priority', priority: 1 }, { do: 'priority', priority: 0 }, { do: 'duplicate' }] as const); return { what: `${c.do} on ${some.join(',')}`, run: (w) => { const h = view(w, v); h.selectedIds = there(w, some); h.send(c); } }; }
       case 13: { const name = pick(['waiting', 'Home', 'x']), on = r() < 0.6; return { what: `tag ${name} ${on ? 'on' : 'off'} ${some.join(',')}`, run: (w) => { view(w, v).setTagOn(some, name, on); } }; }
@@ -483,7 +515,7 @@ function run(seed: number, steps: number): number {
           w.reload(copy);
         } };
       }
-      case 27: return { what: 'an edit that changes nothing', run: (w) => { const h = view(w, v); h.change(() => (r2(w) < 0.5 ? null : id)); } };
+      case 27: return { what: 'an edit that changes nothing', run: (w) => { const h = view(w, v); const changed = h.change(() => (r2(w) < 0.5 ? null : id)); assert.equal(changed, false); said(w, changed); } };
       case 28: { // a field taken away and put back (it is the last one now), and values JSON rewrites
         const how = int(5);
         return { what: `odd write ${how} on ${id}`, run: (w) => { const h = view(w, v); h.change(() => {
@@ -536,4 +568,39 @@ function run(seed: number, steps: number): number {
   let steps = 0;
   for (const seed of [11, 12, 13, 14, 15]) { run(seed, 1000); steps += 1000; }
   console.log(`ok - undo and save: ${steps} random steps, the old way and the code now agree at every one (${Math.round(performance.now() - started)} ms)`);
+}
+
+// The fuse (src/store/livesnap.ts): in the middle of a run share() misses a change, or gives a snapshot that is not the
+// map, or thaw() gives undo a wrong copy. The fuse sees it at that very snapshot, the file goes on the old way, and the two
+// worlds still agree at every step, to the end of the run (the undo steps from before, all the way back and forth, too).
+{
+  const started = performance.now();
+  const wrong = (at: number, how: 'not seen' | 'other' | 'thaw'): SnapshotTools => {
+    let shares = 0, thaws = 0; // wrong from the [at]th call on, for good: once the fuse went neither is asked again
+    const spoil = <T>(v: T): T => { const copy = JSON.parse(JSON.stringify(v)) as RawSheet[]; copy[0].rootTopic.title = 'not what the map says'; return copy as T; };
+    return {
+      share: ((old, live, hints) => {
+        const right = share(old, live, hints);
+        if (how === 'thaw' || ++shares < at) return right;
+        if (how === 'not seen') return old ?? right; // every change from here on is missed
+        return spoil(right);
+      }) as typeof share,
+      thaw: ((snap) => {
+        const right = thaw(snap);
+        if (how !== 'thaw' || ++thaws < at) return right;
+        return spoil(right);
+      }) as typeof thaw,
+    };
+  };
+  const before = fuse.trips;
+  let steps = 0;
+  for (const [seed, at, how] of [[21, 400, 'not seen'], [22, 400, 'other'], [23, 20, 'thaw']] as const) {
+    const told: string[] = [];
+    run(seed, 500, wrong(at, how), (why) => told.push(why));
+    steps += 500;
+    assert.equal(told.length, 1, `${how}: the fuse went, once (${told.join('; ')})`);
+  }
+  assert.equal(fuse.trips - before, 3);
+  fuse.trips = before; // (these were made on purpose: the run's own check counts the others, test-setup.ts)
+  console.log(`ok - the fuse: ${steps} random steps with a snapshot gone wrong in the middle, the old way and the code now still agree (${Math.round(performance.now() - started)} ms)`);
 }

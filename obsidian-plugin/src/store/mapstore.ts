@@ -5,11 +5,12 @@
 // No page, no Obsidian, no timers (FS14): it stays a calculation file.
 
 import type { MapSnapshot, RawSheet, XmindDoc } from '../xmind';
-import { History, type PackIdle } from '../edit';
+import { History } from '../edit';
 import { packMap, readMap, snapshotMap, writeMap } from '../forma';
 import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, canon, mergeMaps } from './merge';
+import { LiveSnapshot, type Sheets, type SnapshotTools, roomOfSteps } from './livesnap';
 import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
 import type { Draft, Drafts } from './drafts';
 import { fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
@@ -70,9 +71,35 @@ export class MapStore {
   /** True while views hand in their typing, so a view that edits from there does not ask the others again. */
   private settling = false;
 
-  constructor(public doc: XmindDoc, readonly saver: Saver, packIdle?: PackIdle) {
-    this.history = new History({ idle: packIdle });
+  /** The map as a snapshot, kept true by a walk of the map each time it is asked for (I7b). */
+  private readonly live: LiveSnapshot;
+
+  /**
+   * [fuseWent]: a snapshot was found different from the map, so this file is back on the old, slower undo
+   * (store/livesnap.ts). [tools]: only the tests give them.
+   */
+  constructor(public doc: XmindDoc, readonly saver: Saver, fuseWent?: (why: string) => void, tools?: SnapshotTools) {
+    this.history = new History();
+    this.live = new LiveSnapshot((why) => {
+      speed.add('snapshot fuse', 0, why);
+      fuseWent?.(why);
+    }, tools);
   }
+
+  /**
+   * The map as it is now: frozen, and the very same object as last time when nothing changed since. The one place that
+   * says whether the map changed (an edit compares the snapshot before with the one after), and what an undo step keeps.
+   */
+  snapshot(): Sheets { return this.live.take(this.doc.sheets); }
+
+  /** The ms spent on snapshots since this was last asked (the speed report). */
+  walked(): number { return this.live.walked(); }
+
+  /** Why undo went back to the old way for this file, or null (the speed report). */
+  get fuseWent(): string | null { return this.live.tripped; }
+
+  /** How the undo steps are kept: about how many bytes they take beyond the map itself (the speed report). */
+  undoRoom(): number { return roomOfSteps(this.history.snapshots, this.snapshot()); }
 
   /** Moves with every change of the document (an edit, undo, redo, an outside edit, a reload): what is made from the document may be kept while it stays (Q7). */
   revision = 0;
@@ -124,10 +151,10 @@ export class MapStore {
     }
   }
 
-  /** One undo step: [sheets] as they were before the edit, and what was selected then. */
-  record(sheets: RawSheet[], selected: string | null): void {
+  /** One undo step: the map as it was before the edit ([before], from snapshot()), and what was selected then. */
+  record(before: Sheets, selected: string | null): void {
     this.revision++;
-    this.history.record(sheets, selected);
+    this.history.record(this.live.keep(before), selected);
   }
 
   /** [from] changed the document (null: no view did): the other views draw it again, and the file is saved (FS4). */
@@ -139,9 +166,13 @@ export class MapStore {
 
   /** Takes the last step back (or does it again, [redo]); what was selected then, or undefined when there was none. */
   step(redo: boolean, selected: string | null): { selected: string | null } | undefined {
-    const r = redo ? this.history.redo(this.doc.sheets, selected) : this.history.undo(this.doc.sheets, selected);
+    if (!(redo ? this.history.canRedo : this.history.canUndo)) return undefined;
+    const now = this.live.keep(this.snapshot());
+    const r = redo ? this.history.redo(now, selected) : this.history.undo(now, selected);
     if (!r) return undefined;
-    this.doc.sheets = r.sheets;
+    // The step's snapshot stays as it is (it may be put back again); the map is a copy of it that can be changed.
+    this.doc.sheets = this.live.thaw(r.snap);
+    this.live.put(r.snap);
     this.revision++;
     return { selected: r.selected };
   }
@@ -152,9 +183,9 @@ export class MapStore {
    */
   edit(edit: (doc: XmindDoc) => boolean): boolean {
     this.settle(null);
-    const before = JSON.stringify(this.doc.sheets);
-    if (!edit(this.doc) || JSON.stringify(this.doc.sheets) === before) return false;
-    this.record(JSON.parse(before) as RawSheet[], OUTSIDE);
+    const before = this.snapshot();
+    if (!edit(this.doc) || this.snapshot() === before) return false;
+    this.record(before, OUTSIDE);
     this.changed(null);
     return true;
   }
@@ -210,8 +241,6 @@ export interface SaverOptions {
   follow?: () => boolean;
   /** The file was renamed here from [from] to [to] (FN14): whoever keeps files by path moves it too. */
   moved?: (from: string, to: string) => void;
-  /** Runs a function when the app has a moment to spare: older undo steps are packed then (Q3). Left out: they stay as they are. */
-  packIdle?: PackIdle;
   /** Where the map is kept when the page goes with a save not finished (the web version). Left out: nothing is kept. */
   drafts?: Drafts;
 }

@@ -29,7 +29,6 @@ import { Timings, type RunKind, type TimingStore } from './timing';
 import { lastReadable } from './versions';
 import { DeviceDrafts } from './drafts';
 import { WebVault, webLinks } from './vault';
-import { idleCall } from '../src/ui/idle';
 
 declare const FORMA_WEB_VERSION: string | undefined;
 export const WEB_VERSION: string = typeof FORMA_WEB_VERSION === 'undefined' ? 'dev' : FORMA_WEB_VERSION;
@@ -262,7 +261,6 @@ export class WebApp {
       versions: new DeviceVersions(`web-${id}`),
       drafts: new DeviceDrafts(id), // an edit whose write the page did not live to finish is kept here
       rootTitle,
-      packIdle: idleCall,
       follow: () => false, // the file name does not follow the central Node here (the plugin does that)
       frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2)
     });

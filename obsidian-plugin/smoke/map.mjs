@@ -95,6 +95,9 @@ async function open(mobile, init) {
   page.drawCheck = async () => {
     const found = await page.evaluate(() => (typeof map === 'undefined' ? [] : map.drawProblems())).catch(() => []);
     for (const p of found) fails.push(`${where}: the page differs from a full draw: ${p}`);
+    // The fuse of the map snapshots (src/store/livesnap.ts): a snapshot that was not what the map is.
+    const trips = await page.evaluate(() => (typeof map === 'undefined' ? 0 : map.fuseTrips())).catch(() => 0);
+    if (trips) fails.push(`${where}: a snapshot of the map differed from the map ${trips} time(s) (the fuse went)`);
   };
   const close = page.close.bind(page);
   page.close = async (...a) => { if (!page.isClosed()) await page.drawCheck(); return close(...a); };
@@ -2670,7 +2673,8 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
     const [, nodes, boxes] = (report.match(/^(\d+) Nodes, (\d+) note boxes/m) ?? []).map(Number);
     ok(nodes >= n && nodes <= n + 20, `${who}: the speed report counts ${nodes} Nodes (the map had ${n}, a few leaves were added since)`);
     ok(boxes >= 50, `${who}: the speed report counts ${boxes} note boxes (at least the 50 seeded)`);
-    for (const kind of ['open read', 'open parse', 'open total', 'draw', 'edit', 'compress', 'write']) ok(new RegExp(`^${kind} \\| \\d+ \\|`, 'm').test(report), `${who}: the speed report has timings for "${kind}"`);
+    ok(/undo \d+ steps \(about \d+ KB\)/.test(report), `${who}: the speed report says how many undo steps there are and about how much room they take (${(report.match(/undo [^\n]*/) ?? ['?'])[0]})`);
+    for (const kind of ['open read', 'open parse', 'open total', 'draw', 'edit', 'snapshot', 'compress', 'write']) ok(new RegExp(`^${kind} \\| \\d+ \\|`, 'm').test(report), `${who}: the speed report has timings for "${kind}"`);
     console.log(report.split('\n').slice(0, 20).join('\n'));
   }
   await page.close();

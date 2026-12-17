@@ -19,40 +19,54 @@ const DROP = Symbol('left out');
 const hasOwn = Object.prototype.hasOwnProperty;
 const plainProto = Object.prototype;
 
+/** No snapshot (Hints): the table is not made yet, or is to be made again. */
+const NONE = Symbol('no snapshot');
+
 type Bag = Record<string, unknown>;
 const isObj = (v: unknown): v is Bag => typeof v === 'object' && v !== null;
 
 /**
  * What share() keeps between calls for one map: every Node of the last snapshot by its id, so a branch moved under
  * another parent is found again and shared, not copied. Only a help for sharing: a wrong or missing entry never changes
- * the result's text. Also counts, for the tests and the speed report.
+ * the result's text. The table is made from a snapshot only when a walk first needs it (see ready()). Also counts, for
+ * the tests.
  */
 export class Hints {
   private byId = new Map<string, object>();
-  /** The snapshot the table was made for: the last result of share(), or the [old] it was last given. */
-  private last: unknown = undefined;
+  /** The snapshot the table holds the Nodes of now; NONE when it is to be made again before it is next used. */
+  private filled: unknown = NONE;
+  /** The snapshot the walk now running started from; after it, the snapshot it gave. */
+  private old: unknown = undefined;
   /** Objects with an id met in the walk now running. */
   private seen = 0;
   /** The walk now running found a Node through the table, or made one whose id another object has: see end(). */
   private unsure = false;
-  /** The last snapshot holds two objects with the same id (a map should not, but one read from a file may). */
+  /** The walk now running made a Node while the table was still to be made, so the table was not told of it. */
+  private untold = false;
+  /** The snapshot the table was last made from holds two objects with the same id (a map should not, but one read from a file may). */
   private repeated = false;
   /** Objects and lists made (not shared) by every share() so far. */
   made = 0;
+  /** How many times the table was made from a snapshot (the tests). */
+  fills = 0;
 
   /** The Node with [id] in the last snapshot (the tests). */
-  get(id: string): object | undefined { return this.byId.get(id); }
+  get(id: string): object | undefined { this.ready(); return this.byId.get(id); }
   /** Entries kept now (the tests). */
-  get size(): number { return this.byId.size; }
+  get size(): number { this.ready(); return this.byId.size; }
 
   /** The walk asks for the Node with [id] that is not where it was: one that moved, or a second one with that id. */
   find(id: string): object | undefined {
+    this.ready();
     const found = this.byId.get(id);
     if (found !== undefined) this.unsure = true;
     return found;
   }
   /** [made] is a new snapshot object with [id], made from [was] (the object it was, if any). */
   set(id: string, made: object, was: object | null): void {
+    // The table is still to be made (it is made whole when a walk first looks in it). If this walk makes it later, from
+    // the snapshot before, it will not know of this Node: see end().
+    if (this.filled !== this.old) { this.untold = true; return; }
     const had = this.byId.get(id);
     if (had !== undefined && had !== was) this.unsure = true; // another object has this id
     this.byId.set(id, made);
@@ -60,24 +74,39 @@ export class Hints {
   /** An object with an id of the live map is walked. */
   met(): void { this.seen++; }
 
-  /** Before a walk from [old]: when that is not the snapshot the table holds (an undo went to another one), the table is made again. */
+  /** Before a walk from [old]. */
   begin(old: unknown): void {
     this.seen = 0;
     this.unsure = false;
-    if (old !== this.last) this.fill(old);
+    this.untold = false;
+    this.old = old;
   }
 
   /**
-   * After a walk that gave [snapshot]: the table holds its Nodes and no others. A walk only adds and replaces entries, so
-   * the table is made again when it may hold more than the map: a Node went away (deleted, or given another id: more
-   * entries than Nodes met), or the count cannot tell (a Node was found through the table, an id is there twice).
+   * A walk looks in the table: it must hold the Nodes of the snapshot the walk started from. It is made (one walk of
+   * that snapshot) only here, when it is first looked in, so a walk in which every Node is where it was never pays for
+   * it: an undo puts another snapshot back, and the walk after it looks nothing up; neither does a changed title.
+   */
+  private ready(): void {
+    if (this.filled !== this.old) this.fill(this.old);
+  }
+
+  /**
+   * After a walk that gave [snapshot]. While the table held the Nodes of the snapshot before, the walk added and
+   * replaced entries in it, so it holds the Nodes of [snapshot] and no others unless it may hold more than the map: a
+   * Node went away (deleted, or given another id: more entries than Nodes met), or the count cannot tell (a Node was
+   * found through the table, an id is there twice), or the table was made in the middle of this walk, after a Node it
+   * was not told of. Then it is made again from the snapshot of the walk that next looks in it.
    */
   end(snapshot: unknown): void {
-    if (snapshot !== this.last && (this.unsure || this.repeated || this.byId.size !== this.seen)) this.fill(snapshot);
-    this.last = snapshot;
+    if (snapshot !== this.old && this.filled === this.old) {
+      this.filled = this.unsure || this.untold || this.repeated || this.byId.size !== this.seen ? NONE : snapshot;
+    } // else nothing changed (the table is for what it was for), or the table was not for the snapshot before (it still is not)
+    this.old = snapshot;
   }
 
   private fill(snapshot: unknown): void {
+    this.fills++;
     this.byId.clear();
     let met = 0;
     const walk = (v: unknown): void => {
@@ -88,7 +117,7 @@ export class Hints {
       for (let i = 0; i < keys.length; i++) walk(v[keys[i]]);
     };
     walk(snapshot);
-    this.last = snapshot;
+    this.filled = snapshot;
     this.repeated = this.byId.size !== met;
   }
 }

@@ -1151,9 +1151,7 @@ export class MapScreen {
     void pickBranch(this.dialogs, this.shell.file()?.path ?? '', items, (item) => {
       if (!this.host.doc) return;
       const r = this.host.doc.sheets[0].rootTopic;
-      const before = JSON.stringify(this.host.doc.sheets);
-      this.host.change(() => moveToBranch(r, ids, item.id));
-      if (JSON.stringify(this.host.doc.sheets) === before) return; // nothing moved (already there)
+      if (!this.host.change(() => moveToBranch(r, ids, item.id))) return; // nothing moved (already there)
       this.host.selectedIds = ids.filter((x) => findTopic(r, x));
       this.render();
       this.shell.platform.notice(`Moved to ${item.path}`);
@@ -1668,8 +1666,7 @@ export class MapScreen {
     const notes = this.boxes.filter((b) => b.noteLines).length;
     const bytes = this.store?.fileBytes ?? null;
     const heap = (performance as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize;
-    const u = this.store?.history.size();
-    const undoSize = u ? ` (${u.packed} packed, ${u.plain} plain, ${(u.bytes / 1048576).toFixed(1)} MB)` : '';
+    const undoSize = this.store ? ` (about ${(this.store.undoRoom() / 1024).toFixed(0)} KB${this.store.fuseWent === null ? '' : `; ON THE OLD WAY: ${this.store.fuseWent}`})` : '';
     const nav = win.navigator as Navigator & { deviceMemory?: number };
     return speed.report([
       `Forma speed report, ${new Date().toISOString()}`,
