@@ -964,13 +964,16 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     }
     this.savedFor = null; // (prepare sets it again)
     const ready = this.busy() ? null : this.prepare(sheet, open);
+    // Without ready keys (something going on in a box) each box asks what it reads: one walk of the map for all of them.
+    let reading: Map<string, string> | null = null;
+    const readingNow = (): Map<string, string> => (reading ??= sprintReads(sheet, [...this.boxes.values()].filter((b) => !this.adds(b)).map((b) => b.sprint.id)));
     return {
       right: null,
       measure: (t) => {
         const box = this.boxes.get(t.id);
         if (!box) return;
         // Laid out with the size this device kept (built when drawn), or used again or built now (what it draws is known).
-        const size = ready?.kept.get(t.id) ?? this.measureOne(sheet, box, open, ready?.keys.get(t.id));
+        const size = ready?.kept.get(t.id) ?? this.measureOne(sheet, box, open, ready?.keys.get(t.id), readingNow);
         return { ...size, anchor: this.fx.desktop && this.adds(box) ? WITH_COLUMN : CORNER };
       },
     };
@@ -989,7 +992,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
    */
   private readsOf(sheet: RawSheet, box: SprintBox, found?: Map<string, string>): string {
     if (this.adds(box)) return JSON.stringify(sheet);
-    const text = (found ?? sprintReads(sheet, [box.sprint.id])).get(box.sprint.id) ?? '';
+    const text = (found ?? sprintReads(sheet, [box.sprint.id])).get(box.sprint.id) ?? sprintReads(sheet, [box.sprint.id]).get(box.sprint.id)!;
     return text + '\n' + JSON.stringify(box.info);
   }
 
@@ -1078,10 +1081,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /** Box [box] as the layout asks for it: used again, or built and measured alone. [known]: its keys, found already (prepare). */
-  private measureOne(sheet: RawSheet, box: SprintBox, open: Sprint[], known?: string[]): { w: number; h: number } {
+  private measureOne(sheet: RawSheet, box: SprintBox, open: Sprint[], known?: string[], reading?: () => Map<string, string>): { w: number; h: number } {
     const id = box.topic.id;
     if (this.busy()) this.built.clear();
-    const keys = known ?? this.keysOf(box, open, () => this.readsOf(sheet, box));
+    const keys = known ?? this.keysOf(box, open, () => this.readsOf(sheet, box, reading?.()));
     // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
     const hit = this.built.hit(id, keys, (e) => e.sheet === sheet && e.topic === box.topic);
     if (hit) {
