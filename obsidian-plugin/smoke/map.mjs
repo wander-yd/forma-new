@@ -160,13 +160,13 @@ const part = async (name, run) => {
     }
     fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`);
   }
+  const took = (Date.now() - t0) / 1000;
+  partsTook.push([name, took]); // (a part that failed or is a known WebKit failure took its time too)
   if (known) { // a part that is known to fail on WebKit: its failures are printed, not counted; passing is news
     const got = fails.splice(failsBefore);
     if (got.length) { knownFailed++; console.log(`  part ${name}: known WebKit failure (${got.length} checks), ${known}`); return; }
     fails.push(`${name}: now passes on WebKit, take it off WEBKIT_KNOWN in smoke/engine.mjs`);
   }
-  const took = (Date.now() - t0) / 1000;
-  partsTook.push([name, took]);
   console.log(`  part ${name}: ${took.toFixed(1)} s`); // so the slow parts show in CI logs
 };
 

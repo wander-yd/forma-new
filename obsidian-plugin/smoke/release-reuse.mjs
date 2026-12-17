@@ -1,6 +1,7 @@
 // Release workflow (.github/workflows/release.yml): can the release skip type check, unit tests and smoke because the check already passed
 // on this exact code? Yes only when BOTH hold:
-//   1. the commit changes nothing but the `"version"` line of the three version files (a release bump), and
+//   1. the commit changes nothing but the `"version"` line of the three version files, both manifests among them (a release bump), and
+//   (a push of one commit: a manual run, or several commits pushed together, runs everything)
 //   2. its parent commit has a finished "Check plugin" run on main (push) that succeeded (both gates, `check` and `webkit`).
 // The parent has to be the exact commit (a run for "the latest green main" may be for other code: queued runs on main are dropped, ci-speed-2.md 2.5).
 // Anything unclear (no run, still running, failed, cancelled, the call failed, another file changed) says false and the release runs everything as before.
@@ -12,9 +13,9 @@ import { pathToFileURL } from 'node:url';
 
 export const VERSION_FILES = ['obsidian-plugin/manifest.json', 'manifest.json', 'obsidian-plugin/package.json'];
 
-/** `changed`: the file names the commit touches; `patch`: `git diff -U0` of them. A bump when only version lines of the version files changed. */
+/** `changed`: the file names the commit touches; `patch`: `git diff -U0` of them. A bump when both manifests changed and only version lines of the version files did. */
 export function isVersionBump(changed, patch) {
-  if (!changed.length || changed.some((f) => !VERSION_FILES.includes(f))) return false;
+  if (!changed.includes('manifest.json') || !changed.includes('obsidian-plugin/manifest.json') || changed.some((f) => !VERSION_FILES.includes(f))) return false; // both manifests move together (the release job needs them equal)
   const lines = patch.split('\n').filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l));
   return lines.length > 0 && lines.every((l) => /^[+-]\s*"version"\s*:\s*"[^"]*",?\s*$/.test(l));
 }
@@ -31,7 +32,8 @@ function selfTest() {
   expect(isVersionBump(['manifest.json', 'obsidian-plugin/manifest.json'], bump + bump), 'a version bump of both manifests is a bump');
   expect(!isVersionBump([], ''), 'no change is not a bump');
   expect(!isVersionBump(['manifest.json', 'obsidian-plugin/src/space/gestures.ts'], bump), 'a source file next to the bump is not a bump');
-  expect(!isVersionBump(['manifest.json'], bump + '-  "minAppVersion": "1.0.0",\n+  "minAppVersion": "1.5.0",\n'), 'another line in a version file is not a bump');
+  expect(!isVersionBump(['manifest.json'], bump), 'one manifest moving alone is not a bump (the release job needs both equal)');
+  expect(!isVersionBump(['manifest.json', 'obsidian-plugin/manifest.json'], bump + '-  "minAppVersion": "1.0.0",\n+  "minAppVersion": "1.5.0",\n'), 'another line in a version file is not a bump');
   expect(!isVersionBump(['obsidian-plugin/package-lock.json'], bump), 'the lock file is not a version file (a dependency "version" line looks the same)');
   expect(!isVersionBump(['manifest.json'], '+  "version": "0.4.75",\n+  "version": "0.4.76",\n+  "name": "x",\n'), 'a new line that is not a version line is not a bump');
   const run = (o) => ({ event: 'push', head_branch: 'main', status: 'completed', conclusion: 'success', ...o });
@@ -52,6 +54,8 @@ function main() {
   let reuse = false, why;
   try {
     const parent = sh('git', ['rev-parse', 'HEAD^']).trim();
+    if (process.env.GITHUB_EVENT_NAME && process.env.GITHUB_EVENT_NAME !== 'push') throw new Error('not a push (a manual run tests everything)');
+    if (process.env.BEFORE && process.env.BEFORE !== parent) throw new Error('the push holds more than this one commit');
     const changed = sh('git', ['diff', '--name-only', 'HEAD^', 'HEAD']).split('\n').filter(Boolean);
     if (!isVersionBump(changed, sh('git', ['diff', '-U0', 'HEAD^', 'HEAD', '--', ...VERSION_FILES]))) why = 'the commit changes more than the version lines';
     else {

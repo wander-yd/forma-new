@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # smoke/release-reuse.mjs reads the parent commit's Check plugin run
 
 jobs:
   release:
@@ -46,6 +47,7 @@ jobs:
         if: steps.seen.outputs.done == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
         run: |
           node smoke/release-reuse.mjs | tee reuse.out
           if grep -q '^reuse=true' reuse.out; then echo "full=false" >> "$GITHUB_OUTPUT"; else echo "full=true" >> "$GITHUB_OUTPUT"; fi

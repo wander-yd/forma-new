@@ -130,7 +130,7 @@ function watchIssue(slug, over, body) {
     if (over && !open) { send('POST', `repos/${slug}/issues`, { title, body }); note('opened the issue'); }
     else if (over) { send('PATCH', `repos/${slug}/issues/${open.number}`, { body }); note(`updated issue #${open.number}`); }
     else if (open) { send('PATCH', `repos/${slug}/issues/${open.number}`, { state: 'closed' }); note(`closed issue #${open.number}: back under the budget`); }
-  } catch (e) { note(`the issue could not be written (${String(e.message).split('\n')[0]})`); }
+  } catch (e) { fail(`the issue could not be written (${String(e.message).split('\n')[0]})`); } // (red on purpose: a daily watch that cannot speak is not watching)
 }
 
 /** Which periodic reviews are due, from the review log and the merges since. */
