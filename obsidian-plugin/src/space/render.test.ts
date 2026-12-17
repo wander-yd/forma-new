@@ -1257,6 +1257,9 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   fail = true;
   s.host.selectedIds = ['a'];
   assert.throws(() => s.render.draw(), /half way/);
+  assert.equal(s.world.children.length, 0, 'the page is emptied, as a draw that threw always left it');
+  s.render.refill(true);
+  assert.equal(s.world.children.length, 0, 'and a pan does not bring back what was drawn before');
   fail = false;
   // Not selected any more: what the board is drawn from is what the old group was drawn from.
   s.host.selectedIds = [];

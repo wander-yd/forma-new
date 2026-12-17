@@ -334,17 +334,17 @@ export class MapRender {
     const look = !range || !s.far ? null : this.kept && s.held() ? before : lookFor(s.viewport.scale, before);
     const canvas = this.canvasIds(look, always);
     const todo = without(plan(this.boxes, range, always, FOLD_DISTANCE), canvas);
-    // Boards and Sprint boxes laid out with a size kept on the device are built now, before the page is emptied and filled
-    // again, so measuring them lays out only them (G2).
-    s.objects.willDraw(todo.boxes);
-    s.showView();
-    // An element on the page that would be drawn from the same things again is kept; the others are built (I2).
-    if (this.drawnIn !== world) this.forget();
-    this.drawnIn = world;
-    const had = this.kept;
-    const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
-    const want: SVGElement[] = [];
     try {
+      // Boards and Sprint boxes laid out with a size kept on the device are built now, before the page changes, so
+      // measuring them lays out only them (G2).
+      s.objects.willDraw(todo.boxes);
+      s.showView();
+      // An element on the page that would be drawn from the same things again is kept; the others are built (I2).
+      if (this.drawnIn !== world) this.forget();
+      this.drawnIn = world;
+      const had = this.kept;
+      const lines = new Map<string, SVGPathElement>(), drawnGroups = new Map<string, SVGGElement>();
+      const want: SVGElement[] = [];
       // Lines first, so boxes sit on top. (The plan has no line to the central Node, nor to a parent not in the layout.)
       const lineIds = new Set(todo.lines);
       for (const b of this.boxes) {
@@ -363,23 +363,26 @@ export class MapRender {
       // The page becomes these elements in this order: what is in place is not touched, and what else was on the map (the
       // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
       arrange<Element>(world, want);
+      // A picture of a title with no size is looked at wherever its Node is, so the Nodes under it do not jump when it
+      // comes into view.
+      for (const b of this.boxes) {
+        if (!b.spans || b.tableTitle || b.id === ed?.id) continue;
+        for (const p of b.pictures ?? []) if (p.guess && s.pictures.url(p.target)) s.probe(p.target);
+      }
+      // Every note of the map is kept, drawn or not: one off screen keeps its size and its formatted text for when it comes back.
+      s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle) && b.id !== ed?.id).map((b) => b.id)));
+      this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc: this.farSource(canvas, ctx) };
+      this.paintFar();
+      s.drawn();
     } catch (e) {
-      // Stopped half way: an object may have moved its one body (a board's, a note's) into a group that is not on the page,
-      // leaving the group on the page empty but with the same key. Nothing on the page is trusted by the next draw.
+      // Stopped half way: an object may have moved its one body (a board's, a note's) into a group that never reached the
+      // page, leaving the group on the page empty with the same key. Nothing drawn is trusted: the page is emptied (as a
+      // draw that threw left it before I2) and the next draw builds it all; a pan draws nothing meanwhile.
       this.forget();
+      this.kept = null;
+      world.replaceChildren();
       throw e;
     }
-    // A picture of a title with no size is looked at wherever its Node is, so the Nodes under it do not jump when it
-    // comes into view.
-    for (const b of this.boxes) {
-      if (!b.spans || b.tableTitle || b.id === ed?.id) continue;
-      for (const p of b.pictures ?? []) if (p.guess && s.pictures.url(p.target)) s.probe(p.target);
-    }
-    // Every note of the map is kept, drawn or not: one off screen keeps its size and its formatted text for when it comes back.
-    s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle) && b.id !== ed?.id).map((b) => b.id)));
-    this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc: this.farSource(canvas, ctx) };
-    this.paintFar();
-    s.drawn();
     this.report('draw');
   }
 
