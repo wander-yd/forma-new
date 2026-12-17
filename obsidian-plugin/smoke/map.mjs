@@ -547,6 +547,12 @@ await part('desktop', async () => {
   await page.keyboard.press('Escape');
   same(await m(() => map.addBar()), [false, false], 'Escape clears the selection; the add buttons go grey');
   same(await m(() => map.pills()), { topic: null, blank: null }, 'desktop has no dark selection menu');
+  // The phone's round buttons (+ ↳ ✓) are not drawn while typing on a desktop: Enter, Tab and Esc do it (UI review, owner choice 2).
+  await m(() => map.select(['A']));
+  await page.keyboard.press('Space'); await page.waitForTimeout(150);
+  same(await m(() => map.editing() !== null), true, 'desktop: Space opens the title');
+  same(await m(() => map.typingRound()), false, 'desktop: no round + ↳ ✓ buttons while typing');
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.waitForTimeout(100);
   await page.keyboard.press('ArrowRight');
   same(await m(() => map.selected()), ['Central'], 'an arrow with nothing selected picks the central topic');
   ok(await m(() => map.key('Mod', 'A')), 'Ctrl+A is taken by the map');
