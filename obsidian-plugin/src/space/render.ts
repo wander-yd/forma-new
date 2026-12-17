@@ -676,12 +676,17 @@ export class MapRender {
   }
 
   /**
-   * The line to [b]: [old], the one on the page, when it was drawn from the same things (its shape, colour and width,
-   * faded or not); else a new one.
+   * The line to [b]: [old], the one on the page, when it was drawn the same way (its colour and width, faded or not),
+   * given its shape now; else a new one.
    */
   private keptLine(b: Box, p: Box, colour: string, faded: boolean, old: SVGPathElement | undefined): SVGPathElement {
-    const key = `${lineShape(b, p)}|${colour}|${lineWidth(b)}|${faded}`;
-    if (old && this.keys.get(old) === key) return old;
+    const shape = lineShape(b, p), look = `|${colour}|${lineWidth(b)}|${faded}`, key = shape + look;
+    const was = old ? this.keys.get(old) : undefined;
+    if (old && was !== undefined && was.endsWith(look)) {
+      // The same look, maybe somewhere else (a Node above was added): the element only takes its new shape (I3).
+      if (was !== key) { old.setAttribute('d', shape); this.keys.set(old, key); }
+      return old;
+    }
     const path = this.line(b, p, colour);
     if (faded) fade(path, b.id);
     this.keys.set(path, key);
@@ -692,9 +697,26 @@ export class MapRender {
   private keptGroup(b: Box, c: DrawContext, faded: boolean, old: SVGGElement | undefined): SVGGElement {
     if (old) {
       const key = this.keyOf(b, c, faded);
-      if (key !== null && this.keys.get(old) === key && this.intact(old)) return old;
+      if (key !== null && this.keys.get(old) === key && this.intact(old)) {
+        // A plain Node's key leaves out where it is (I3): one that only moved is moved, not built again.
+        if (this.movable(b)) {
+          const at = at0(b);
+          if (old.getAttribute('transform') !== at) old.setAttribute('transform', at);
+        }
+        return old;
+      }
     }
     return this.built(b, c, faded);
+  }
+
+  /**
+   * Is [b] drawn from its own top-left corner and put in place by its group's transform (I3)? Plain Nodes are: one that
+   * only moved (a Node was added above it) is moved, not built again. Not a space object, a panel, a table title or a
+   * title with pictures: something in those places itself where the map is (a picture's handles, a board's corner, a
+   * note's page), so they are built again where they are (docs/design/incremental-redraw.md section 6, point 4).
+   */
+  private movable(b: Box): boolean {
+    return !b.panel && !b.tableTitle && !b.pictures?.length && !this.s.objects.draws(b);
   }
 
   /** Box [b]'s group built new, with what it was drawn from noted for the next draw. */
@@ -750,7 +772,9 @@ export class MapRender {
     } else if (b.spans) {
       inside = [(b.pictures ?? []).map((p) => s.pictures.url(p.target)), b.pictures?.length ? s.titlePictures?.keyOf(b) ?? '' : ''];
     }
-    return JSON.stringify([b, ...common, typed, inside, c.badges.get(b.id) ?? null, c.priorities.get(b.id) ?? null, c.pins.has(b.id), foldButton(b, sel, c.scale)]);
+    // A plain Node is drawn from its own corner, put in place by its group (I3): where it is, is not part of how it looks.
+    const at = this.movable(b) ? { ...b, x: 0, y: 0 } : b;
+    return JSON.stringify([at, ...common, typed, inside, c.badges.get(b.id) ?? null, c.priorities.get(b.id) ?? null, c.pins.has(b.id), foldButton(at, sel, c.scale)]);
   }
 
   /**
@@ -908,6 +932,14 @@ export class MapRender {
 
   /** One Node, note or panel as an SVG group. */
   private box(b: Box, c: DrawContext): SVGGElement {
+    if (!this.movable(b)) return this.drawBox(b, c);
+    const g = this.drawBox({ ...b, x: 0, y: 0 }, c);
+    g.setAttribute('transform', at0(b));
+    return g;
+  }
+
+  /** Box [b]'s group, everything in it where [b] says (box() gives a plain Node its own corner as [b]). */
+  private drawBox(b: Box, c: DrawContext): SVGGElement {
     const s = this.s, page = s.page, ed = c.ed;
     const f = font(b.depth);
     const colour = c.colourOf(b);
@@ -1033,6 +1065,11 @@ function fade(el: SVGElement, id: string): void {
 function lineShape(b: Box, p: Box): string {
   const { x1, y1, fx, mid, x2, y2 } = curveOf(b, p, FOLD_DISTANCE);
   return `M${x1},${y1} H${fx} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
+}
+
+/** The transform that puts a group drawn from its own corner where box [b] is (I3). */
+function at0(b: Box): string {
+  return `translate(${b.x},${b.y})`;
 }
 
 /** How thick the line to [b] is: the lines to the main branches are thicker. */

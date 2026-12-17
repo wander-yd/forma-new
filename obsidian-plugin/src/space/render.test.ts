@@ -1143,6 +1143,43 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   checked('after forget()');
 }
 
+// I3 (docs/design/incremental-redraw.md section 5.3): Nodes added in the middle of a column moves the Nodes around it.
+// Those are the same elements, moved (their group's transform, their line's shape): only what is new or looks different
+// is built.
+{
+  const c = counted();
+  const s = big(undefined, { page: c.page });
+  s.render.draw();
+  const rows = drawn(s).boxes.filter((id) => /^r\d+$/.test(id));
+  const parent = rows[Math.floor(rows.length / 2)], below = rows[rows.length - 2], above = rows[1];
+  const before = new Map(s.world.children.map((el) => [`${el.tag} ${el.dataset.id}`, el]));
+  const where = (id: string): { x: number; y: number } => { const b = s.render.boxes.find((x) => x.id === id)!; return { x: b.x, y: b.y }; };
+  const was = { below: where(below), above: where(above) };
+  c.made();
+  const root = s.doc.sheets[0].rootTopic;
+  const topic = root.children!.attached!.find((t) => t.id === parent)!;
+  topic.children = { attached: [1, 2, 3].map((n) => ({ id: `new${n}`, title: `New ${n}` })) }; // (three: the branch grows taller)
+  s.render.draw();
+  const made = c.made();
+  const g = (id: string): Node => s.world.children.find((el) => el.tag === 'g' && el.dataset.id === id)!;
+  const line = (id: string): Node => s.world.children.find((el) => el.tag === 'path' && el.dataset.id === id)!;
+  assert.ok(where(below).y !== was.below.y && where(above).y !== was.above.y, 'the rows around it moved');
+  assert.ok(made > 0 && made <= 25, `adding Nodes builds only what is new or looks different (${made} elements)`);
+  for (const id of [below, above]) {
+    assert.equal(g(id), before.get(`g ${id}`), `row ${id} is the element it was`);
+    assert.equal(g(id).attrs.transform, `translate(${where(id).x},${where(id).y})`, `row ${id} is where the layout puts it`);
+    assert.equal(line(id), before.get(`path ${id}`), `the line to ${id} is the element it was, with its new shape`);
+  }
+  assert.deepEqual(s.render.checkPage(), [], 'and the page is what a full draw makes');
+  c.made();
+  // Taken away again: the same elements go back.
+  delete topic.children;
+  s.render.draw();
+  assert.equal(g(below), before.get(`g ${below}`));
+  assert.ok(c.made() <= 12, 'taking it away builds only its parent again');
+  assert.deepEqual(s.render.checkPage(), []);
+}
+
 // What something else put on the map (a drag preview, the flash of a link) goes at a draw, as it always did; what the
 // draw keeps is not moved for it.
 {
