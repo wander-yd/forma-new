@@ -2093,8 +2093,11 @@ export class MapScreen {
   /** Shift+1 and the command "Fit whole map": every Node and object, never zoomed in past 150%; kept like any move. */
   fitAll(): void { this.fitTo(contentBounds(this.boxes)); }
 
-  /** Shift+2 and the command "Fit selection": the selected Nodes that are drawn; with none selected, the whole map. */
-  fitSelection(): void { this.fitTo(selectionRect(this.boxes, this.host.selectedIds) ?? contentBounds(this.boxes)); }
+  /** Shift+2 and the command "Fit selection": the selected Nodes that are drawn; with none selected, the whole map. A selection with nothing drawn in it (a card inside a board) does nothing. */
+  fitSelection(): void {
+    if (this.host.selectedIds.length === 0) { this.fitAll(); return; }
+    this.fitTo(selectionRect(this.boxes, this.host.selectedIds));
+  }
 
   private fitTo(target: Rect | null): void {
     if (!this.host.doc) return;
@@ -2177,7 +2180,7 @@ export class MapScreen {
     // Asked once: what the key does to a Node drawn inside an object (Delete and Backspace always delete).
     const objectKey = this.host.selected && !['Delete', 'Backspace'].includes(k) ? this.objects.keyOn(this.host.selected, k) : undefined;
     const fit = fitKeyOf(e);
-    if (fit) run = fit === 'all' ? () => this.fitAll() : () => this.fitSelection();
+    if (fit) run = this.menuOpen || this.host.typing || this.gestures.pressing || this.nodeDrag.active || this.widthDrag.active || this.notePage.isOpen ? () => {} : fit === 'all' ? () => this.fitAll() : () => this.fitSelection();
     else if (ctrl && k.toLowerCase() === 'z') run = e.shiftKey ? () => this.host.redo() : () => this.host.undo();
     else if (ctrl && k.toLowerCase() === 'y') run = () => this.host.redo();
     else if (ctrl && k === '/') run = () => this.toggleFoldSelected();

@@ -14,6 +14,7 @@ assert.equal(fitKeyOf(key('Digit1', { ctrlKey: true })), null, 'with Ctrl it is 
 assert.equal(fitKeyOf(key('Digit1', { metaKey: true })), null, 'with Cmd it is Obsidian\'s');
 assert.equal(fitKeyOf(key('Digit1', { altKey: true })), null, 'with Alt it is another key');
 assert.equal(fitKeyOf(key('Digit1', { isComposing: true })), null, 'an input method is composing: the key is for it');
+assert.equal(fitKeyOf(key('Digit1', { keyCode: 229 })), null, 'the first key of a composition (keyCode 229, not yet composing) is the input method\'s');
 assert.equal(fitKeyOf(key('Digit1', { repeat: true })), null, 'a held key does not fit again and again');
 // A Chinese or other layout: Shift+1 types "！" or "!", but the key is still the one in the digit row.
 assert.equal(fitKeyOf({ ...key('Digit1'), key: '！' } as never), 'all', 'read by the key\'s place, not by the character');

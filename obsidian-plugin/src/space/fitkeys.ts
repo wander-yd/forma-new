@@ -14,15 +14,16 @@ export interface FitKeyLike {
   metaKey: boolean;
   isComposing?: boolean;
   repeat?: boolean;
+  keyCode?: number;
 }
 
 /**
  * What the fit key [e] asks for, or null. Read by the key's place in the digit row (`code`), not by the character it
  * types, so "!" on one layout and "！" with a Chinese input method on another both work. Not while an input method is
- * composing (the key is its), with Ctrl, Cmd or Alt (those are Obsidian's), or held down.
+ * composing (the key is its; Chrome marks the first key of a composition with keyCode 229 and isComposing false), with Ctrl, Cmd or Alt (those are Obsidian's), or held down.
  */
 export function fitKeyOf(e: FitKeyLike): 'all' | 'selection' | null {
-  if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.repeat) return null;
+  if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode === 229 || e.repeat) return null;
   if (e.code === 'Digit1') return 'all';
   if (e.code === 'Digit2') return 'selection';
   return null;
