@@ -46,6 +46,8 @@ export interface LocalBoardEffects extends CardEditorEffects {
   keepCorner(sheet: RawSheet, id: string, corner: { x: number; y: number }): void;
   /** The screen shift that held board [id]'s corner (pin) goes: its corner is in the file now. */
   unpin(id: string): void;
+  /** The board's own menu (its Node's right-click menu) at [x], [y]: the board's ⋯ button. */
+  boardMenu(id: string, x: number, y: number): void;
   /** Fold the board that a Note Box became back into that note (Back to note, Kanban 6b). */
   note(id: string): void;
   /** Draw the map again and give it the keys. */
@@ -701,6 +703,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       show: change => this.show(id, change),
       act: back => this.act(id, back),
       note: () => this.fx.note(id),
+      more: (x, y) => this.fx.boardMenu(id, x, y),
       add: (row, status) => this.add({ scope: id, row, status }),
       auto: nodeId => this.auto(nodeId),
       tick: nodeId => this.tick(nodeId),

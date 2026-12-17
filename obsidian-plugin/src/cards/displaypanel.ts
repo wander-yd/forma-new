@@ -11,6 +11,12 @@ export interface PanelChoices {
   subtasks: boolean;
   /** Done subtasks Fold / Show: not for a board that draws its subtasks as cards. */
   done: boolean;
+  /** Lanes Auto / All / None (a board). */
+  lanes?: boolean;
+  /** Lane style Left column / Top bar: only while the board has lanes. */
+  laneStyle?: boolean;
+  /** Reference Show / Hide: only while the board has Reference Nodes. */
+  reference?: boolean;
 }
 
 const FIELD_LABELS: Record<CardField, string> = { subtasks: 'Subtasks', note: 'Note', priority: 'Priority', progress: 'Progress', tags: 'Tags' };
@@ -34,6 +40,9 @@ export function drawDisplayPanel(parent: HTMLElement, display: Display, choices:
       if (toggle) b.dataset.toggle = 'true';
     }
   };
+  if (choices.lanes) choice('Lanes', [['Auto', 'auto', display.grouping === 'auto'], ['All', 'all', display.grouping === 'all'], ['None', 'none', display.grouping === 'none']] as [string, Display['grouping'], boolean][], grouping => show({ grouping }));
+  if (choices.laneStyle) choice('Lane style', [['Left column', 'left', display.style === 'left'], ['Top bar', 'top', display.style === 'top']] as [string, Display['style'], boolean][], style => show({ style }));
+  if (choices.reference) choice('Reference', [['Show', false, !display.hideReference], ['Hide', true, display.hideReference]], hideReference => show({ hideReference }));
   // A field is on unless it is switched off (Compact leaves out Subtasks and Note whatever is chosen).
   const fields = choices.fields.filter(f => f !== 'subtasks' || display.subtasks === 'inside');
   choice('On cards', fields.map(f => [FIELD_LABELS[f], f, !display.hidden.includes(f)] as [string, CardField, boolean]),

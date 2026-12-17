@@ -3,7 +3,7 @@
 // its hooks and keeps nothing itself.
 import { DIRECT_COLOUR, branchColour, colourIndexes } from '../core/colours';
 import { type RawTopic, attached } from '../xmind';
-import { srcOf, waitingCount } from '../note';
+import { waitingCount } from '../note';
 import { objectBoard } from './projection';
 import { type Display, CARD_FIELDS } from './display';
 import { STATUSES, STATUS_TITLES, type Status, isLeafTask, isReference, manualOf } from './model';
@@ -32,6 +32,8 @@ export const laneWidth = (width: number): string => Math.round(LANE_COLUMN * wid
 export interface BoardHooks extends CardHooks {
   /** Back to note, for a board that was a Note Box. */
   note(): void;
+  /** The board's own menu (the right-click menu of its Node), its corner at [x], [y] (px in the page). */
+  more(x: number, y: number): void;
   add(row: string, status: Status): void;
   /** Bring back as cards the statuses the note kept whose lines are gone (Back to note, PR 6a). */
   restore(): void;
@@ -54,52 +56,20 @@ export function buildBoard(doc: Document, scope: RawTopic, state: BoardPreferenc
   }
   const header = div(root, 'bar');
   div(header, 'name', plainTitle(scope.title ?? '') || 'Untitled');
-  const modes = div(header, 'modes');
-  modes.setAttribute('role', 'group');
-  modes.setAttribute('aria-label', 'Swimlanes');
-  for (const [key, label] of [['auto', 'Auto'], ['all', 'All'], ['none', 'None']] as const) {
-    const b = button(modes, label, () => hooks.show({ grouping: key }));
-    b.setAttribute('aria-pressed', String(display.grouping === key));
-    b.title = 'Swimlanes · ' + label;
-  }
-  if (data.lanes.length) {
-    const styles = div(header, 'modes');
-    styles.setAttribute('role', 'group');
-    styles.setAttribute('aria-label', 'Lane style');
-    for (const [key, label] of [['left', 'Left column'], ['top', 'Top bar']] as const) {
-      const b = button(styles, label, () => hooks.show({ style: key }));
-      b.setAttribute('aria-pressed', String(display.style === key));
-      b.title = 'Lane style · ' + label;
-    }
-  }
-  if (hasReference(scope)) {
-    const refs = div(header, 'modes');
-    refs.setAttribute('role', 'group');
-    refs.setAttribute('aria-label', 'Reference');
-    for (const [hide, label] of [[false, 'Show'], [true, 'Hide']] as const) {
-      const b = button(refs, label, () => hooks.show({ hideReference: hide }));
-      b.setAttribute('aria-pressed', String(display.hideReference === hide));
-      b.title = 'Reference · ' + label;
-    }
-  }
+  // Name, then Display (Lanes, Lane style, Reference and what the cards show, each with its name) and ⋯ (the board's own
+  // menu: Turn into mind map, Back to note, Split by line, Delete). Owner choice 4 of the UI review.
   const displayButton = button(header, 'Display', () => {
     state.displayOpen = !state.displayOpen;
     act(false);
   });
   displayButton.className = 'fk-displaybutton';
   displayButton.setAttribute('aria-expanded', String(state.displayOpen));
-  displayButton.title = 'What the cards show';
+  displayButton.title = 'What the board shows';
   displayButton.setAttribute('aria-label', 'Display');
-  const back = button(header, 'Mind Map', () => act(true));
-  back.className = 'fk-back';
-  back.setAttribute('aria-label', 'Mind Map');
-  // A board that was a Note Box folds back into that note in one click (Kanban 6b); statuses are kept in it.
-  if (srcOf(scope)?.from === scope.id) {
-    const note = button(header, 'Back to note', () => hooks.note());
-    note.className = 'fk-tonote';
-    note.title = 'Back to note: the board becomes the note again, its statuses kept';
-    note.setAttribute('aria-label', 'Back to note');
-  }
+  const more = button(header, '⋯', () => { const r = more.getBoundingClientRect(); hooks.more(r.left, r.bottom + 2); });
+  more.className = 'fk-morebutton';
+  more.title = 'More';
+  more.setAttribute('aria-label', 'More');
   // The note this board was opened from kept statuses whose lines were edited away. Never dropped: one click
   // brings them back as cards (docs/design/kanban-notebox-roundtrip.md).
   const waiting = waitingCount(scope);
@@ -111,7 +81,7 @@ export function buildBoard(doc: Document, scope: RawTopic, state: BoardPreferenc
   }
   if (state.displayOpen) {
     // What a card shows. Each choice is saved in the file as one undo step; only what differs from the default is stored.
-    drawDisplayPanel(root, display, { fields: CARD_FIELDS, subtasks: true, done: true }, hooks.show);
+    drawDisplayPanel(root, display, { fields: CARD_FIELDS, subtasks: true, done: true, lanes: true, laneStyle: data.lanes.length > 0, reference: hasReference(scope) }, hooks.show);
   }
   referenceLines(cards, root, scope, scope.id);
 

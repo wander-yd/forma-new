@@ -359,6 +359,13 @@ export class MapScreen {
     forgetTap: () => this.gestures.forgetTap(),
     keepCorner: (sheet, id, corner) => this.keepCorner(sheet, id, corner),
     unpin: (id) => this.pins.drop(id),
+    boardMenu: (id, x, y) => {
+      const doc = this.host.doc, box = this.boxes.find((b) => b.id === id);
+      if (!doc || !box) return;
+      this.host.finishEditing?.(true);
+      this.host.selected = id;
+      this.showMenu(topicMenu(doc.sheets[0].rootTopic, this.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.linkedItem(id), null, this.focusId), { x, y });
+    },
     note: id => {
       this.host.finishEditing?.(true);
       this.cancelReveal();
