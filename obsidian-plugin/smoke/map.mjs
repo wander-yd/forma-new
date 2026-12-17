@@ -2800,12 +2800,18 @@ const reuseChecks = async (mobile) => {
   same(await page.locator('[data-local-board="board0"] [data-task="fresh"]').count(), 1, `${who}: the new card is in board 0`);
   same(await page.locator('[data-local-board="board1"] [data-task="fresh"]').count(), 0, `${who}: and not in board 1`);
   if (!mobile) {
-    // Marks again: a change to a Node on the map that no card is made from builds a Sprint box again (it lists cards from the whole file) and leaves the boards.
+    // Marks again: a change to a Node on the map that no card is made from leaves the boards and the Sprint boxes (a box is built again
+    // only when what it reads changes, I5); a task added under a card of one Sprint builds that box only.
     await mark();
     await m(() => map.addLeaf('root', 'elsewhere'));
     now = await kept();
     ok(now.board0 && now.board1, `${who}: an edit elsewhere on the map leaves both boards`);
-    ok(sprints.every((_, i) => now[sprintKey(i)] === false), `${who}: and builds the Sprint boxes again, which list cards from the whole map`);
+    ok(sprints.every((_, i) => now[sprintKey(i)] === true), `${who}: and leaves the Sprint boxes, which read only their own cards (${JSON.stringify(now)})`);
+    await mark();
+    await m(() => map.graft('b0s0l0', { id: 'subtask-new', title: 'A new task' }));
+    now = await kept();
+    ok(now[sprintKey(0)] === false && now[sprintKey(1)] === true, `${who}: a task added under a card builds the box of its Sprint and not the other (${JSON.stringify(now)})`);
+    ok((await page.locator(`.fsb[data-sprint="${sprints[0]}"] [data-sub="subtask-new"]`).count()) === 1, `${who}: the new task is in the box that was built again`);
     await mark();
     await m(() => map.selectIds(['b0s0l1']));
     now = await kept();

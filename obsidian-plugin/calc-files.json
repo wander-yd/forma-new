@@ -90,6 +90,7 @@
     "src/sprint/master.ts",
     "src/sprint/model.ts",
     "src/sprint/phonelist.ts",
+    "src/sprint/reads.ts",
     "src/sprintboxkey.ts",
     "src/store/devicesizes.ts",
     "src/store/filename.ts",

@@ -42,6 +42,7 @@ import type { Ghost } from '../space/ghost';
 import { type GhostSpec, readGhost } from '../space/ghostread';
 import { sprintBelow, sprintMayShow } from '../space/panelfind';
 import { hashKey } from '../store/devicesizes';
+import { sprintReads } from '../sprint/reads';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
 import { masterMapPath } from '../sprint/master';
@@ -975,9 +976,21 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     };
   }
 
-  /** What a box is drawn from: the whole file (a box lists cards from the whole map, [all]) and this session's choices for it. */
-  private keysOf(box: SprintBox, open: Sprint[], all: () => string): string[] {
-    return [all(), this.stateKey(box, open)];
+  /** What a box is drawn from: what it reads of the file ([reads]) and this session's choices for it. */
+  private keysOf(box: SprintBox, open: Sprint[], reads: () => string): string[] {
+    return [reads(), this.stateKey(box, open)];
+  }
+
+  /**
+   * What box [box] reads of the file, as text (sprint/reads.ts): its Sprint, the cards pinned to it with all that is under
+   * them and the words above them, and its own settings. A box with its Add cards column open lists Nodes that are no card
+   * yet: it reads the whole file. [found]: what all the boxes read, found together in one walk of the map (the file
+   * as saved while a Node is typed in, as the caller says); without it the walk is for this box alone.
+   */
+  private readsOf(sheet: RawSheet, box: SprintBox, found?: Map<string, string>): string {
+    if (this.adds(box)) return JSON.stringify(sheet);
+    const text = (found ?? sprintReads(sheet, [box.sprint.id])).get(box.sprint.id) ?? '';
+    return text + '\n' + JSON.stringify(box.info);
   }
 
   /**
@@ -988,8 +1001,6 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
    */
   private prepare(sheet: RawSheet, open: Sprint[]): { kept: Map<string, { w: number; h: number }>; keys: Map<string, string[]> } {
     const kept = new Map<string, { w: number; h: number }>(), keysOf = new Map<string, string[]>();
-    let json: string | null = null, hash: string | null = null;
-    const all = (): string => (json ??= JSON.stringify(sheet));
     const selected = this.host.selectedIds;
     // Found once, and only when something is selected or typed in: each Node by its id and where it hangs.
     let index: TopicIndex | null = null;
@@ -1002,8 +1013,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     // at the end of the Node and the file would not read as saved: then every box is drawn from the file as it is now.
     const asSavedOk = !!typed && inPlace(typed, typing!.saved);
     this.savedFor = asSavedOk ? { typed: typed!, saved: typing!.saved, ids: new Set() } : null;
-    let savedJson: string | null = null, savedHash: string | null = null;
-    const saved = (): string => (savedJson ??= withSaved(typed!, typing!.saved, () => JSON.stringify(sheet)));
+    // What the boxes read, found in one walk of the map: as it is now, and (while typing) as saved.
+    const sprintIds = [...this.boxes.values()].filter((b) => !this.adds(b)).map((b) => b.sprint.id);
+    let now: Map<string, string> | null = null, was: Map<string, string> | null = null;
+    const found = (asSaved: boolean): Map<string, string> => (asSaved ? (was ??= withSaved(typed!, typing!.saved, () => sprintReads(sheet, sprintIds))) : (now ??= sprintReads(sheet, sprintIds)));
     const todo: { box: SprintBox; keys: string[]; drawn: Drawn; plain: boolean }[] = [];
     for (const box of this.boxes.values()) {
       const id = box.topic.id;
@@ -1012,16 +1025,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const shows = !!typed && (typed.id === id || !this.untouched(box) || sprintMayShow(index!, box.sprint.id, [typed.id]) || sprintBelow(typed, box.sprint.id));
       const asSaved = asSavedOk && !shows;
       if (asSaved) this.savedFor!.ids.add(id);
-      const text = asSaved ? saved : all;
-      const keys = this.keysOf(box, open, text);
+      const keys = this.keysOf(box, open, () => this.readsOf(sheet, box, found(asSaved)));
       keysOf.set(id, keys);
       // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
       if (this.built.holds(id, keys, (e) => e.sheet === sheet && e.topic === box.topic)) continue;
       // The box itself or a card it may show is selected: built now, so what it draws is known (the keys, the menus).
       const holds = selected.length > 0 && (selected.includes(id) || sprintMayShow(index ??= indexTopics(sheet.rootTopic), box.sprint.id, selected));
       // Two boxes may be drawn from the same file and choices: the device keeps each by its own Node too.
-      const fileHash = (): string => (asSaved ? (savedHash ??= hashKey(saved())) : (hash ??= hashKey(all())));
-      const key = (): string => `${id}|${fileHash()}|${keys[1]}`;
+      const key = (): string => `${id}|${hashKey(keys[0])}|${keys[1]}`;
       // Any other box, while a Node is typed in, is drawn from a file that is not as saved: no size kept on the device is
       // used or kept, and the one it was laid out with (not built yet) is forgotten, so the draw builds it from the typed text.
       const live = !!typed && !asSaved;
@@ -1034,7 +1045,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const id = item.box.topic.id;
       this.built.put(id, { keys: item.keys, size, el, sheet, topic: item.box.topic, drawn: item.drawn, ghost });
       // Only a box as a file opens it (nothing opened, folded or filtered in it this session) is kept on the device.
-      if (item.plain) this.kept.put(() => `${id}|${item.keys[0] === json ? (hash ??= hashKey(all())) : (savedHash ??= hashKey(saved()))}|${item.keys[1]}`, size, ghost);
+      if (item.plain) this.kept.put(() => `${id}|${hashKey(item.keys[0])}|${item.keys[1]}`, size, ghost);
     }
     return { kept, keys: keysOf };
   }
@@ -1070,8 +1081,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private measureOne(sheet: RawSheet, box: SprintBox, open: Sprint[], known?: string[]): { w: number; h: number } {
     const id = box.topic.id;
     if (this.busy()) this.built.clear();
-    let json: string | null = null;
-    const keys = known ?? this.keysOf(box, open, () => (json ??= JSON.stringify(sheet)));
+    const keys = known ?? this.keysOf(box, open, () => this.readsOf(sheet, box));
     // Its buttons read the file's Nodes when pressed: a box built from other objects (a file read again) is built again.
     const hit = this.built.hit(id, keys, (e) => e.sheet === sheet && e.topic === box.topic);
     if (hit) {
