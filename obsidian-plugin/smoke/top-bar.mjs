@@ -179,7 +179,7 @@ export async function topBarChecks({ part, open, ok, same }) {
     });
     const p = await at('Research Project');
     await page.mouse.click(p.x, p.y, { button: 'right' });
-    await m(() => map.pick(['Turn into Kanban']));
+    await m(() => map.pick(['Turn into', 'Turn into Kanban']));
     await settle();
     await page.locator('[data-task="read"]').dblclick(); await settle();
     same(await page.locator('.fk-editor').count(), 1, 'a double-click opens the card editor');

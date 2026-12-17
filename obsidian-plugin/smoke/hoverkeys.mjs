@@ -109,7 +109,7 @@ export async function hoverKeyChecks({ part, open, ok, same }) {
     await m(() => map.look(1200, 600, 1));
     const p = await at('Research Project');
     await page.mouse.click(p.x, p.y, { button: 'right' });
-    await m(() => map.pick(['Turn into Kanban']));
+    await m(() => map.pick(['Turn into', 'Turn into Kanban']));
     await settle();
     const card = (id) => page.locator(`[data-task="${id}"]`);
     const hover = async (id) => { const b = await card(id).boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 2 }); };

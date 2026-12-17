@@ -14,7 +14,7 @@ import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
 import { canFocus } from '../space/focus';
-import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteItems, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
+import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteConversions, noteExtras, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
 
@@ -97,26 +97,36 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const own = findTopic(root, box.id);
   if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
   const isRoot = selectedIds.includes(root.id);
-  const m: MenuEntry[] = [];
-  if (!isRoot) m.push(CUT);
-  m.push(COPY);
-  // A picture inside the Node under the pointer (several selected: the menu is for the whole selection).
-  if (picture && selectedIds.length === 1) m.push(picture);
-  m.push({ title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } });
-  if (!isRoot) {
-    m.push(DUPLICATE, MOVE_TO);
-    m.push('-', DELETE);
+  const one = selectedIds.length === 1;
+  const t = findTopic(root, box.id);
+  // Groups, in the order of the owner's choice 6 (2026-12-16): what is done most, the clipboard, marks, structure, then the
+  // rest behind Turn into and More. Empty groups leave no separator.
+  const groups: MenuEntry[][] = [];
+  // Edit, Add child, Add sibling: for one Node. A board takes none of them (its keys are swallowed); a note box only Edit
+  // (Tab and Enter on it still make a Node of it, but the menu does not advertise that).
+  const add: MenuEntry[] = [];
+  if (one && !box.panel) {
+    add.push(keyed({ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, 'Space'));
+    if (!box.noteLines) add.push(keyed({ title: 'Add child', icon: 'corner-down-right', cmd: { do: 'add-child' } }, 'Tab'), keyed({ title: 'Add sibling', icon: 'plus', cmd: { do: 'add-sibling' } }, 'Enter'));
   }
+  groups.push(add);
+  const clip: MenuEntry[] = [];
+  if (!isRoot) clip.push(keyed(CUT, 'Mod+X'));
+  clip.push(keyed(COPY, 'Mod+C'));
+  // A picture inside the Node under the pointer (several selected: the menu is for the whole selection).
+  if (picture && one) clip.push(picture);
+  clip.push(keyed({ title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } }, 'Mod+V'));
+  if (!isRoot) clip.push(keyed(DUPLICATE, 'Mod+D'), keyed(DELETE, 'Del'));
+  groups.push(clip);
   const st = statusMenu(root, selectedIds);
   // Not when the central topic is selected too: this is its menu, and it takes no priority.
   const pr = isRoot ? null : priorityMenu(root, selectedIds);
-  const ref = isRoot ? null : referenceItem(root, selectedIds);
-  const marks = [st, pr, ref, tagsItem(root, selectedIds)].filter((x): x is MenuEntry => !!x);
-  if (marks.length) m.push('-', ...marks);
+  const tags = tagsItem(root, selectedIds);
   // Sprints: only on the master map, and not for the central Node.
   const pins = isRoot ? [] : sprintItems(root, selectedIds, sprints);
-  if (pins.length) m.push('-', ...pins);
-  // Xmind's Select submenu: items depend on the right-clicked topic's kind.
+  groups.push([st, pr, tags ? keyed(tags, 'T') : null, ...pins].filter((x): x is MenuEntry => !!x));
+  // Fold, then Branch: one branch alone and folding to a level (for one Node at a time; a board is drawn as a whole, it
+  // has no levels), then Xmind's Select submenu, whose items depend on the right-clicked topic's kind.
   const picks: [string, string[]][] = [];
   if (box.floating) picks.push(['All Floating Nodes', selectFloating(boxes)]);
   const subtopics = selectSubtopics(boxes, selectedIds);
@@ -125,33 +135,49 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     picks.push(['All Siblings', selectSiblings(boxes, selectedIds)]);
     picks.push(['All Same Level Nodes', selectSameLevel(boxes, selectedIds)]);
   }
-  const sub: MenuEntry[] = picks.map(([title, ids]) => ({ title, cmd: { do: 'select', ids } }));
-  sub.push('-', { title: 'Select All', cmd: { do: 'select', ids: boxes.map((b) => b.id) } });
-  m.push('-', { title: 'Select', icon: 'mouse-pointer-2', sub });
-  const t = findTopic(root, box.id);
-  if (!isRoot && !box.panel && t && hasChildren(t)) m.push('-', foldItem(t));
-  // One branch alone, and folding to a level: for one Node at a time (a board is drawn as a whole, it has no levels).
-  const levels = selectedIds.length === 1 && t && !box.panel ? branchItems(root, t, focused) : [];
-  if (levels.length) m.push(...(!isRoot && hasChildren(t) ? [] : ['-' as const]), ...levels);
-  m.push('-');
-  // Reference material is no task, so it is no board either; a board that is open can always be closed.
-  // A Note Box becomes one board too (Kanban 6b): its text read as a tree.
-  if (selectedIds.length === 1 && box.noteLines && canTurnIntoBoard(root, box.id)) {
-    m.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: box.id } });
-  } else if (selectedIds.length === 1 && !box.noteLines && (box.panel || canBeBoard(root, findTopic(root, box.id)))) {
-    m.push({ title: box.panel ? 'Turn into Mind Map' : 'Turn into Kanban', icon: box.panel ? 'network' : 'kanban',
+  const select: MenuEntry[] = picks.map(([title, ids]) => ({ title, cmd: { do: 'select', ids } }));
+  select.push('-', { title: 'Select All', cmd: { do: 'select', ids: boxes.map((b) => b.id) } });
+  const levels = one && t && !box.panel ? branchItems(root, t, focused) : [];
+  const branch: MenuEntry[] = [...levels, ...(levels.length ? ['-' as const] : []), { title: 'Select', icon: 'mouse-pointer-2', sub: select }];
+  groups.push([
+    ...(!isRoot && !box.panel && t && hasChildren(t) ? [keyed(foldItem(t), '/')] : []),
+    { title: 'Branch', icon: 'list-tree', sub: branch },
+  ]);
+  // Turn into: another form of this note, board or Node. Reference material is no task, so it is no board either; a board
+  // that is open can always be closed. A Note Box becomes one board too (Kanban 6b): its text read as a tree.
+  const into: MenuEntry[] = [];
+  if (one && box.noteLines && canTurnIntoBoard(root, box.id)) {
+    into.push({ title: 'Turn into Kanban', icon: 'kanban', cmd: { do: 'toggle-kanban', id: box.id } });
+  } else if (one && !box.noteLines && (box.panel || canBeBoard(root, findTopic(root, box.id)))) {
+    into.push({ title: box.panel ? 'Turn into Mind Map' : 'Turn into Kanban', icon: box.panel ? 'network' : 'kanban',
       cmd: { do: 'toggle-kanban', id: box.id } });
   }
   // A board that came from a note can read the note's text by line (Kanban 6c): the headings stay lanes, every other line a card.
-  if (selectedIds.length === 1 && box.panel && box.floating && canSplitBoard(root, box.id)) {
-    m.push({ title: 'Split by line', icon: 'split', checked: displayOf(t!).split, cmd: { do: 'split-lines', id: box.id, on: !displayOf(t!).split } });
+  if (one && box.panel && box.floating && canSplitBoard(root, box.id)) {
+    into.push({ title: 'Split by line', icon: 'split', checked: displayOf(t!).split, cmd: { do: 'split-lines', id: box.id, on: !displayOf(t!).split } });
   }
-  m.push(...noteItems(root, box.id, selectedIds.length === 1 && takesLink(root, findTopic(root, box.id), box)));
+  into.push(...noteConversions(root, box.id));
+  // More: the rest, one row each, out of the way.
+  const more: MenuEntry[] = [];
+  if (!isRoot) more.push(MOVE_TO);
+  const ref = isRoot ? null : referenceItem(root, selectedIds);
+  if (ref) more.push(ref);
+  more.push(...noteTakeOut(root, box.id), ...noteExtras(one && takesLink(root, findTopic(root, box.id), box)));
   // Right-click on a line of a note box: a link to that line (the plain Copy link is to the whole box).
-  if (lineLink && selectedIds.length === 1) m.push(lineLink);
+  if (lineLink && one) more.push(lineLink);
   // Who links here (only when somebody does): the same list as the count on the box.
-  if (linked && selectedIds.length === 1) m.push(linked);
+  if (linked && one) more.push(linked);
+  groups.push(into.length ? [{ title: 'Turn into', icon: 'refresh-cw', sub: into }] : [], more.length ? [{ title: 'More', icon: 'more-horizontal', sub: more }] : []);
+  // Fold and Branch, Turn into and More sit together (as in the mock-up); the other groups are set apart.
+  const m: MenuEntry[] = [];
+  const set = [groups[0], groups[1], groups[2], [...groups[3], ...groups[4], ...groups[5]]];
+  for (const g of set) if (g.length) m.push(...(m.length ? ['-' as const] : []), ...g);
   return m;
+}
+
+/** [e] with the key that does the same shown at the right of its row (a submenu has none). */
+function keyed(e: MenuEntry, hint: string): MenuEntry {
+  return e !== '-' && 'cmd' in e ? { ...e, hint } : e;
 }
 
 /** Right-click on a card of a board inside the map: the shared items that act on the selection alone. [edit]: false on a phone's list, which has no card editor. */

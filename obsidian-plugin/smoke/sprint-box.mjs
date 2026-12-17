@@ -1135,7 +1135,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await bring(page, m, box(), { x: 300, y: 40 });
     const a = await at('Plan');
     await page.mouse.click(a.x, a.y, { button: 'right' });
-    await m(() => map.pick(['Turn into Kanban']));
+    await m(() => map.pick(['Turn into', 'Turn into Kanban']));
     await settle(page);
     const board = page.locator('[data-local-board="plan"]');
     same(await board.count(), 1, 'Plan is a board');

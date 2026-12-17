@@ -579,12 +579,12 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
       await page.mouse.move(p.x, p.y, { steps: 2 });
       await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
       await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle();
-      return (await m(() => map.menu())).map((e) => e.title ?? e);
+      return (await m(() => map.menu())).flatMap((e) => (e === '---' ? [e] : [e.title, ...(e.sub ?? []).map((s) => s.title)]));
     };
     const boxBefore = await m(([i]) => map.noteBox(i), [note]);
     const drawn = await imgRect(note);
     ok((await menu(note)).includes('Take out of note box'), 'a note that is only a picture offers Take out of note box');
-    await m(() => map.pick(['Take out of note box'])); await settle();
+    await m(() => map.pick(['More', 'Take out of note box'])); await settle();
     const free = (await m(() => map.freePictures())).find((f) => f.id === note);
     ok(!!free && free.image, 'it is a free picture now, drawn');
     near(ok, free.rect.x, drawn.x, 'the picture did not move (x)', 1); near(ok, free.rect.y, drawn.y, '…(y)', 1);
@@ -609,7 +609,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await settle();
     const loneDrawn = await imgRect(lone);
     ok((await menu(lone)).includes('Turn into one node'), 'a note that is only a picture offers Turn into one node');
-    await m(() => map.pick(['Turn into one node'])); await settle();
+    await m(() => map.pick(['Turn into', 'Turn into one node'])); await settle();
     const loneFree = (await m(() => map.freePictures())).find((f) => f.id === lone);
     ok(!!loneFree && loneFree.image, 'Turn into one node: the picture is drawn, not its line of text');
     near(ok, loneFree.rect.x, loneDrawn.x, '…it did not move (x)', 1); near(ok, loneFree.rect.y, loneDrawn.y, '…(y)', 1);

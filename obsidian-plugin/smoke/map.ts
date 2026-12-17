@@ -224,7 +224,7 @@ function idOf(title: string): string {
 function menuData(m: Menu): unknown[] {
   return m.items.map((i: MenuItem | null) => (i === null ? '---' : {
     title: i.title, ...(i.icon ? { icon: i.icon } : {}), ...(i.checked ? { checked: true } : {}),
-    ...(i.disabled ? { disabled: true } : {}), ...(i.submenu ? { sub: menuData(i.submenu) } : {}),
+    ...(i.disabled ? { disabled: true } : {}), ...(i.dom.querySelector('.fn-menu-key') ? { key: i.dom.querySelector('.fn-menu-key')!.textContent } : {}), ...(i.submenu ? { sub: menuData(i.submenu) } : {}),
   }));
 }
 

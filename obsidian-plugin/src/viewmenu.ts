@@ -178,17 +178,24 @@ export function priorityMenu(root: RawTopic, ids: string[]): MenuEntry | null {
 
 /** The smart paste actions for topic [id] (src/note/), then Copy as outline, [link]: Add link…, then Copy link: in both topic menus. */
 export function noteItems(root: RawTopic, id: string, link = false): MenuEntry[] {
+  return [...noteTakeOut(root, id), ...noteConversions(root, id), ...noteExtras(link)];
+}
+
+/** A note box that is only one picture can give the picture back as a free picture (F2). */
+export function noteTakeOut(root: RawTopic, id: string): MenuEntry[] {
   const t = findTopic(root, id);
-  // A note box that is only one picture can give the picture back as a free picture (F2).
-  const free: MenuEntry[] = t && isNoteAt(root, id) && canTakeOut(t)
+  return t && isNoteAt(root, id) && canTakeOut(t)
     ? [{ title: 'Take out of note box', icon: 'image', cmd: { do: 'file', key: 'take-out', id } }] : [];
-  return [
-    ...free,
-    ...noteActions(root, id).map((a): MenuEntry => ({ title: a.title, icon: a.icon, cmd: { do: 'note', key: a.key, id } })),
-    COPY_OUTLINE,
-    ...(link ? [ADD_LINK] : []),
-    COPY_LINK,
-  ];
+}
+
+/** What turns a note, a map or a Node into another form (note/actions.ts), for the Turn into list of the desktop menu. */
+export function noteConversions(root: RawTopic, id: string): MenuEntry[] {
+  return noteActions(root, id).map((a): MenuEntry => ({ title: a.title, icon: a.icon, cmd: { do: 'note', key: a.key, id } }));
+}
+
+/** Copy as outline, Add link…, Copy link: what the note menu offers besides turning it into another form. */
+export function noteExtras(link = false): MenuEntry[] {
+  return [COPY_OUTLINE, ...(link ? [ADD_LINK] : []), COPY_LINK];
 }
 
 /** [entries] as the app's menu items (core/platform.ts): a picked item runs [run] with its command. */
@@ -196,8 +203,19 @@ export function menuItems(entries: MenuEntry[], run: (c: Command) => void): Menu
   return entries.map((e): MenuItem => {
     if (e === '-') return { separator: true };
     if ('sub' in e) return { title: e.title, icon: e.icon, items: menuItems(e.sub, run) };
-    return { title: e.title, icon: e.icon, checked: e.checked, onClick: () => run(e.cmd) };
+    return { title: e.title, icon: e.icon, checked: e.checked, hint: e.hint, onClick: () => run(e.cmd) };
   });
+}
+
+/** An Obsidian without submenus: the items of a submenu follow its greyed title, indented, a submenu inside one under its own greyed title. */
+function drawIndented(m: Menu, entries: MenuEntry[], indent: string, run: (c: Command) => void): void {
+  for (const s of entries) {
+    if (s === '-') continue;
+    if ('sub' in s) {
+      m.addItem((x) => x.setTitle(`${indent}${s.title}`).setDisabled(true));
+      drawIndented(m, s.sub, `${indent}  `, run);
+    } else m.addItem((x) => x.setTitle(`${indent}${s.title}`).onClick(() => run(s.cmd)));
+  }
 }
 
 /** Fills Obsidian menu [m] with [entries]; a picked item runs [run] with its command. */
@@ -214,7 +232,7 @@ export function drawMenu(m: Menu, entries: MenuEntry[], run: (c: Command) => voi
         else {
           // Older Obsidian: the submenu's items follow, indented, under a greyed title.
           i.setDisabled(true);
-          for (const s of e.sub) if (s !== '-' && !('sub' in s)) m.addItem((x) => x.setTitle(`  ${s.title}`).onClick(() => run(s.cmd)));
+          drawIndented(m, e.sub, '  ', run);
         }
       });
       continue;

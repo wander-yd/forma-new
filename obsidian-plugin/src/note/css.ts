@@ -151,6 +151,7 @@ ${fillCss()}
 .fn-top-btn.fn-on { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); box-shadow: inset 0 0 0 1px var(--forma-interactive-accent, #7b6cd9); }
 .fn-top-btn.fn-off { opacity: .4; cursor: default; }
 .fn-top-style { justify-content: space-between; gap: 6px; min-width: 104px; }
+.menu-item .fn-menu-key { margin-left: auto; padding-left: 24px; color: var(--text-faint); font-size: var(--font-ui-smaller); }
 .fn-top-lbl { gap: 5px; padding: 0 9px; white-space: nowrap; }
 .fn-top-lbl > span { line-height: 1; }
 .fn-top-ctx.fn-compact .fn-top-lbl { gap: 3px; padding: 0 6px; }

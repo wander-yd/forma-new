@@ -265,7 +265,7 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     await settle();
     const p = await at('Plan board');
     await page.mouse.click(p.x, p.y, { button: 'right' });
-    await m(() => map.pick(['Turn into Kanban'])); await settle();
+    await m(() => map.pick(['Turn into', 'Turn into Kanban'])); await settle();
     // A card made taller: the board keeps its corner, so the map it is in is shifted on screen.
     await page.locator('[data-task="one"]').dblclick(); await settle();
     await page.keyboard.press('End');
