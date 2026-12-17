@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 改一下只重画改了的部分（增量重画） | 2026-12-17 | tldraw（文档：性能、signals）、simple-mind-map（更新记录、API）、tidy-tree（源码 `partial_layout`）、Excalidraw（`ShapeCache` 接口）；XMind、MindNode、OneNote 只看行为 | 大家按 id 留着元素，只更新钥匙或依赖变了的；树排版只重算从改动处到根的那条链；Excalidraw 的缓存怎么失效接口里没写 | [../design/incremental-redraw.md](../design/incremental-redraw.md) |
 | 界面和操作全面检查：看全图的键、快捷键在哪里查、Esc 结束打字、选中直接打字 | 2026-12-16 | Obsidian Canvas（官方说明）、XMind（官方说明）、Miro（官方快捷键表）；其余用已有的调研 | Canvas 用 Shift+1 看全图、Shift+2 看选中的，Miro 用 Alt+1、Alt+2；两者都有一张能查的快捷键表；Canvas 按 Esc 是结束编辑；XMind 点一下 topic 再打字就替换标题。XMind 按 Esc 是保留还是丢掉，官方说明没写 | [../design/ui-ux-review.md](../design/ui-ux-review.md) 第 4 节 |
 | 换语言或框架、Rust + GPUI、AI 改写库、个人代码库 | 2026-12-16 | GPUI（Zed）、GPUI Kit、gpui-mobile、Zed、Discord、tldraw、simple-mind-map、MiniJinja 的 Go 版、RepoMod-Bench | 不换语言：实测慢在“改一下就全部重画”，不在 TypeScript；GPUI 官方没有手机，也没有富文本编辑器和画布组件；AI 改写只适合有测试的纯计算库 | [language-and-gpui.md](language-and-gpui.md) |
 | 缩得很小时的画法（细节层次）、量标题的速度 | 2026-12-16 | Obsidian Canvas（论坛）、tldraw（文档）；XMind 没查到可靠资料 | Obsidian Canvas 缩小到一定程度就不显示卡片内容，有阈值设置；tldraw 按缩放减少细节（去阴影、虚线变实线）；Forma 的大图慢在每次重量全部标题 | [../design/big-map-open.md](../design/big-map-open.md) |
@@ -57,7 +58,7 @@
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
 | Notebook Navigator | 许可证、大小、缓存、启动代价 | [architecture-routes.md](architecture-routes.md) |
 | Chrome（电脑和 Android）、Android 文件夹选择器 | 网页打开本机文件夹、允许、变化通知、写入是否完整、哪些文件夹选不到 | [../design/web-shell.md](../design/web-shell.md) |
-| tldraw | 代码分层、裁剪、工具栏、只画看得见的形状 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar、[language-and-gpui.md](language-and-gpui.md)、[../design/draw-visible.md](../design/draw-visible.md) |
+| tldraw | 代码分层、裁剪、工具栏、只画看得见的形状、只重画改了的形状 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar、[language-and-gpui.md](language-and-gpui.md)、[../design/draw-visible.md](../design/draw-visible.md)、[../design/incremental-redraw.md](../design/incremental-redraw.md) |
 | GPUI、GPUI Kit（Rust 界面框架和组件库） | 平台（电脑、网页、手机）、组件清单、稳定性、公布的速度数字 | [language-and-gpui.md](language-and-gpui.md) |
 | Zed、Discord | 谁在用 GPUI、手机怎么办、启动和内存的数字 | [language-and-gpui.md](language-and-gpui.md) |
 | Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用、长页面的折叠和路径 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links、outline-view |

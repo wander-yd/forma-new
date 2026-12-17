@@ -425,10 +425,6 @@ body {
 .fk-name { flex: 1; min-width: 0; font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
 .fk-modes { padding: 3px; background: var(--fk-soft); border-radius: 8px; }
 .fk-modes button[aria-pressed=true] { color: var(--forma-text-normal); box-shadow: 0 1px 4px #0002; background: var(--forma-background-primary); }
-.fk-board .fk-back { border: 1px solid var(--fk-line); height: 30px; color: var(--forma-text-normal); }
-.fk-back::before { content: '↩'; margin-right: 6px; }
-.fk-board .fk-tonote { border: 1px solid var(--fk-line); height: 30px; color: var(--forma-text-normal); }
-.fk-tonote::before { content: '▤'; margin-right: 6px; }
 .fk-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
 .fk-heads { padding: 12px 0 8px; }
 .fk-label { gap: 8px; padding: 0 7px; font-weight: 600; }
@@ -837,6 +833,7 @@ body {
 .fk-choicename { flex: none; width: 96px; font-size: 12px; color: var(--forma-text-muted); }
 .fk-displaybutton[aria-expanded=true] { color: var(--forma-text-normal); background: var(--fk-soft); }
 .fk-board button.fk-displaybutton::after { content: ' ▾'; margin-left: 4px; }
+.fk-board button.fk-morebutton { min-width: 30px; font-weight: 600; letter-spacing: 1px; }
 
 /* Alignment: the arrow, the dot and the title are one group at the top left; a long title wraps inside the group beside them,
    and only the badges (Progress, Manual, priority) move to the next line. Text is left aligned. */

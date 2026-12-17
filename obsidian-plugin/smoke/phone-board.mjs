@@ -63,7 +63,7 @@ export async function phoneBoardChecks({ part, open, same, ok, makePng }) {
       same(await board.locator('.fkp-lane').allTextContents(), ['▾Notes1 / 4', '▾Kanban0 / 1', '▾Direct tasks0 / 1'], 'a section per lane, then Direct tasks, each with its count');
       same(await board.locator('.fk-pgroup').allTextContents(), ['WIP · 2', 'Backlog · 1', 'Done · 1 ▸', 'Backlog · 1', 'Backlog · 1'], 'groups by status, WIP first, Done folded');
       same(await board.locator('[data-task]').evaluateAll((es) => es.map((e) => e.dataset.task)), ['n3', 'n4', 'n1', 'k1', 'loose'], 'the cards of WIP and Backlog, lane by lane');
-      same(await board.locator('.fk-resize, .fk-add, .fk-modes, .fk-displaybutton, .fk-back').count(), 0, 'no corner, +, swimlane or display buttons: a phone views and ticks');
+      same(await board.locator('.fk-resize, .fk-add, .fk-modes, .fk-displaybutton, .fk-morebutton').count(), 0, 'no corner, +, swimlane or display buttons: a phone views and ticks');
       const rows = await board.locator('.fsp-card').evaluateAll((es) => es.map((e) => e.getBoundingClientRect().height));
       ok(rows.length === 5 && rows.every((h) => h >= 44), 'every card is at least 44 px high');
       const ticks = await board.locator('.fsp-tick').evaluateAll((es) => es.map((e) => [e.dataset.tick, e.getBoundingClientRect().width, e.getBoundingClientRect().height]));
