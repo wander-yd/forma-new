@@ -1296,9 +1296,19 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     frame.style.overflow = 'visible';
     frame.appendChild(body);
     group.appendChild(frame);
-    // A list scrolled before a redraw stays where it was (only an attached element can scroll).
-    const list = body.querySelector<HTMLElement>('.fsb-list');
-    if (list) list.scrollTop = this.listTop.get(box.id) ?? 0;
+    // A list scrolled before a redraw stays where it was: the group is not on the page yet, where a list cannot scroll,
+    // so restoreScroll puts it back once the map is drawn.
+  }
+
+  /**
+   * The map was drawn (or a group added to it): each Add cards list on the page is scrolled where it was. A box built
+   * again moves its list into a new frame, which loses its scroll (review of I2, finding 2).
+   */
+  restoreScroll(): void {
+    for (const [id, top] of this.listTop) {
+      const list = this.elements.get(id)?.querySelector<HTMLElement>('.fsb-list');
+      if (list?.isConnected && list.scrollTop !== top) list.scrollTop = top;
+    }
   }
 
   // ------------------------------------------------------------- drawing

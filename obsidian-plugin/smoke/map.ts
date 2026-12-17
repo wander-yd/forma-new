@@ -297,6 +297,8 @@ const map = {
   },
   /** Adds a leaf titled [title] under [parentId] (one edit, one redraw). */
   addLeaf(parentId: string, title: string): void { map.graft(parentId, { id: `leaf-${title}`, title }); },
+  /** The id of the Node titled [title]. */
+  idOf: (title: string): string => idOf(title),
   /**
    * Seeds a big tree under the central Node, as one step: 'wide' = 20 branches x 101 Nodes (2,020), 'tall' = one branch with 1,000 rows.
    * [titles]: 'short' = the id (as before), 'chinese' = a different line of about 25 Chinese characters each (which wraps like a real one).
