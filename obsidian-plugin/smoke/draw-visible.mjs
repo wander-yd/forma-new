@@ -192,7 +192,7 @@ export async function drawVisibleChecks({ part, open, ok, same }) {
     const notes = await made('select a Node among note boxes at 50 %', () => map.selectIds(['b0']));
     // I2 (measured 9 / 191 / 9; before it 381 / 375 / 99). A new Node moves the ones under it, which are built again until I3 only moves them.
     ok(click > 0 && click <= 20, `select at 100 %: ${click} elements (at most 20)`);
-    ok(add > 0 && add <= 220, `add a Node at 100 %: ${add} elements (at most 220)`);
+    ok(add > 0 && add <= 30, `add a Node at 100 %: ${add} elements (at most 30)`);
     ok(notes > 0 && notes <= 20, `select among note boxes: ${notes} elements (at most 20)`);
     await page.close();
   });
