@@ -126,7 +126,11 @@ export class KeptPanels<F> {
     for (const { item: { id, w, made: m }, el, size, ghost } of this.measureAll(todo, (x) => build(x.w, x.made), false)) {
       this.stats.compared++;
       this.shapes.set(id, ghost);
-      if (sameSize(w.size, size)) done(id, w, el, w.size, m, ghost);
+      if (sameSize(w.size, size)) {
+        // A size kept before outlines were (G2) has none: the one just read is kept beside it, so the next open far out is grey.
+        if (ghost && !w.ghost) this.kept()?.sizes.shaped(w.look, w.key, ghost);
+        done(id, w, el, w.size, m, ghost);
+      }
       else {
         wrong = true;
         this.stats.wrong++;

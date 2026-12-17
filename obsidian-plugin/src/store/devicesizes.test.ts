@@ -237,6 +237,15 @@ async function run(): Promise<void> {
     const o = old.sizes.file('b.forma');
     await old.settle();
     assert.deepEqual(o.get('fp', 'board'), { w: 300, h: 200 });
+    // Built and found right, its outline is added to the kept size (not counted as measured), and written.
+    const measured = o.stats().measured;
+    o.shaped('fp', 'board', ghost);
+    o.shaped('fp', 'gone', ghost);
+    assert.deepEqual(o.get('fp', 'board'), { w: 300, h: 200, ghost }, 'an older kept size takes the outline it was built with');
+    assert.equal(o.get('fp', 'gone'), undefined, 'no outline without a kept size');
+    assert.equal(o.stats().measured, measured, 'adding an outline measures nothing');
+    await old.wait(2500);
+    assert.deepEqual(old.disk.get('b.forma')!.shapes, { [hashKey('board')]: ghost }, 'and it is written');
     void settle;
   }
   console.log('devicesizes: ok');

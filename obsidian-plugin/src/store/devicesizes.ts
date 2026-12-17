@@ -109,6 +109,8 @@ export interface KeptSizes {
   put(fp: string, key: string, size: Size, ghost?: Ghost | null): void;
   /** The kept size of [key] was wrong: [right] is what the page measured, [ghost] its outline. */
   wrong(fp: string, key: string, right: Size, ghost?: Ghost | null): void;
+  /** The kept size of [key] was built and found right: [ghost] is its outline, kept beside it (a record from before G3 has none). */
+  shaped(fp: string, key: string, ghost: Ghost): void;
   /** A screen opened the file: wrong sizes are counted again from none. */
   opened(): void;
 }
@@ -197,6 +199,17 @@ export class FileSizes implements KeptSizes {
     else this.shapes.delete(h);
     this.used.add(h);
     this.fresh++;
+    this.dirty = true;
+    this.schedule();
+  }
+
+  shaped(fp: string, key: string, ghost: Ghost): void {
+    if (this.dropped) return;
+    this.look(fp);
+    const h = hashKey(key);
+    if (!this.entries.has(h)) return;
+    this.shapes.set(h, ghost);
+    this.used.add(h);
     this.dirty = true;
     this.schedule();
   }
