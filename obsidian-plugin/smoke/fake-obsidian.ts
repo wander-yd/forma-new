@@ -58,6 +58,8 @@ export class MenuItem {
   checked = false;
   disabled = false;
   submenu: Menu | null = null;
+  /** The row's element, as Obsidian's MenuItem has (a key hint is written into it). */
+  dom: HTMLElement = document.createElement('div');
   click: (() => unknown) | null = null;
   setTitle(t: string): this { this.title = t; return this; }
   setIcon(i: string): this { this.icon = i; return this; }

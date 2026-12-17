@@ -35,6 +35,7 @@ import { titleEditorChecks } from './title-editor.mjs';
 import { titleLinkChecks } from './title-links.mjs';
 import { drawVisibleChecks } from './draw-visible.mjs';
 import { farLookChecks } from './far-look.mjs';
+import { greyBoardChecks } from './grey-boards.mjs';
 import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -194,22 +195,33 @@ await part('desktop', async () => {
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'desktop: the map loads');
 
   // ---- what the right-click menu offers, by kind of topic ----
-  same(titles(await menuOn('Central')), ['Copy', 'Paste', '---', 'Tags…', '---', ['Select', ['All Descendants', ...SELECT_ALL]], '---', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Turn into Kanban', 'Copy as outline', 'Add link…', 'Copy link'],
+  same(titles(await menuOn('Central')), ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…', '---',
+    ['Branch', [['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
+    ['Turn into', ['Turn into Kanban']], ['More', ['Copy as outline', 'Add link…', 'Copy link']]],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---',
-    ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', 'Turn into Kanban', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link'],
+  same(titles(await menuOn('A')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
+    ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
+    'Fold', ['Branch', ['Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---',
+      ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
+    ['Turn into', ['Turn into Kanban', 'Back to note']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link']]],
   'right-click a main topic with subtopics');
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['scissors', 'copy', 'clipboard-paste', 'copy-plus', 'folder-input', 'trash-2', 'circle-dot', 'flag', 'bookmark', 'tag', 'mouse-pointer-2', 'chevrons-down-up', 'locate-fixed', 'list-tree', 'chevrons-up-down', 'kanban', 'sticky-note', 'list-ordered', 'link', 'link'], 'right-click menu icons');
+  same(icons, ['pencil', 'corner-down-right', 'plus', 'scissors', 'copy', 'clipboard-paste', 'copy-plus', 'trash-2', 'circle-dot', 'flag', 'tag', 'chevrons-down-up', 'list-tree', 'refresh-cw', 'more-horizontal'], 'right-click menu icons');
+  // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac).
+  same(Object.fromEntries((await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
+    { Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del', Fold: '/' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---',
-    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', '---', ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Add link…', 'Copy link'], 'right-click a subtopic');
+  same(titles(await menuOn('A1')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
+    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
+    ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
+    ['Turn into', ['Turn into Kanban']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('note:Shopping')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', 'Tags…', '---',
-    ['Select', ['All Floating Nodes', ...SELECT_ALL]], '---',
-    'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'right-click a note (by its grip)');
+  same(titles(await menuOn('note:Shopping')), ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…', '---',
+    ['Select', ['All Floating Nodes', ...SELECT_ALL]],
+    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']],
+    ['More', ['Move to…', 'Copy as outline', 'Copy link']]], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');
   await m(() => map.closeMenu()); await settle();
   // Mac: Ctrl+click opens the menu on the press (Ctrl held, left button); the button-up is not a click.
@@ -234,7 +246,7 @@ await part('desktop', async () => {
 
   // ---- menu items do what they say ----
   await menuOn('A');
-  await pick('Select', 'All Siblings');
+  await pick('Branch', 'Select', 'All Siblings');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'Select ▸ All Siblings');
   await menuOn('A');
   await pick('Fold');
@@ -243,7 +255,7 @@ await part('desktop', async () => {
   await pick('Unfold');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Unfold');
   await menuOn('A');
-  await pick('Copy as outline');
+  await pick('More', 'Copy as outline');
   same(await m(() => map.clipboard()), '1. A\n\ta. A1\n\tb. A2', 'Copy as outline puts the branch on the clipboard');
 
   // ---- status: Status ▸ sets it, the badge shows it, a parent rolls up, undo and the saved file agree ----
@@ -278,7 +290,7 @@ await part('desktop', async () => {
   await m(() => map.closeMenu()); await settle();
   // Several selected: one pick sets them all.
   await menuOn('A');
-  await pick('Select', 'All Descendants');
+  await pick('Branch', 'Select', 'All Descendants');
   await menuOn('A1');
   await pick('Status', 'WIP');
   same(await m(() => map.badges()), { A: 'wip', A1: 'wip', A2: 'wip' }, 'Status ▸ applies to every selected topic');
@@ -506,10 +518,10 @@ await part('desktop', async () => {
 
   // ---- note actions from the menu, and back ----
   await menuOn('note:Shopping');
-  await pick('Turn into mind map');
+  await pick('Turn into', 'Turn into mind map');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [Shopping(eggs,milk)]', 'Turn into mind map');
-  same(titles(await menuOn('Shopping')).includes('Back to note'), true, 'a map made from a note offers Back to note');
-  await pick('Back to note');
+  same(JSON.stringify(titles(await menuOn('Shopping'))).includes('Back to note'), true, 'a map made from a note offers Back to note');
+  await pick('Turn into', 'Back to note');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Back to note gives the same text');
   await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
 
@@ -1354,14 +1366,14 @@ await part('placement', async () => {
   const grip = await m(() => map.point('note:Alpha', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes('Alpha(a1') && t.includes('Beta(b1') && t.includes('Gamma(c1')), true, 'placement: the note became three maps');
   same(await m(() => map.overlaps()), [], 'a note turned into several maps: the maps keep clear of each other and of the notes');
 
   // Back to note on one of those maps folds back only that one; the others stay maps.
   const rc = async (title) => { const p = await m(([t]) => map.point(t), [title]); await page.mouse.move(p.x, p.y, { steps: 2 }); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle(); };
   await rc('Beta');
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   const after = await m(() => map.tree());
   ok(after.includes('Alpha(a1') && after.includes('Gamma(c1'), 'Back to note on one map leaves the other maps alone');
   ok(after.includes('note:Beta'), 'and the selected one is a note again');
@@ -1371,7 +1383,7 @@ await part('placement', async () => {
   await m(() => map.select(['Alpha', 'Gamma']));
   await rc('Alpha');
   same((await m(() => map.selected())).sort(), ['Alpha', 'Gamma'], 'right-click on a selected map keeps the other selected map');
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   const both = await m(() => map.tree());
   ok(!both.includes('Alpha(a1') && !both.includes('Gamma(c1') && /note:[^\]]*Alpha[^\]]*/.test(both) && /note:Gamma|- c1/.test(both) && both.includes('note:Beta'),
     `Back to note takes every selected map into one note (${both})`);
@@ -1392,7 +1404,7 @@ await part('note to map: formatting (desktop)', async () => {
   const grip = await m(() => map.point('note:# Plan', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
 
   const buy = await m(() => map.drawn('**Buy** milk'));
   same(buy.pieces.map((p) => p.text), ['☑', 'Buy', 'milk'], 'the done item shows its ticked box and its words, no symbols');
@@ -1411,7 +1423,7 @@ await part('note to map: formatting (desktop)', async () => {
   const root = await m(() => map.point('Plan'));
   await page.mouse.move(root.x, root.y, { steps: 2 }); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
   await m(([x, y]) => map.contextMenu(x, y), [root.x, root.y]); await settle();
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes(`note:${TEXT.replace(/\n/g, '/')}`)), true, 'Back to note gives the text back as it was');
   await page.close();
 });
@@ -1953,6 +1965,65 @@ await part('note editor: the box fits what is typed (desktop)', async () => {
   const report = await m(() => map.noteReport());
   ok(/editor open: shows \d+x\d+, its box holds \d+x\d+\n/.test(report) && !report.includes('TEXT OUTSIDE THE BOX'), `the report shows the open editor fitting its box (${report.split('\n').find((l) => l.startsWith('editor open'))})`);
   ok(/typed: editor differs from drawn \|[^\n]*\(drawn \d+x\d+\)/.test(report), 'the report logs when the editor measured differently from the drawn note');
+  await page.close();
+});
+
+// A letter typed in a note box that leaves the box its size moves nothing on the map: the map is not laid out and drawn again
+// (on a big map with note boxes and Sprint boxes around, that redraw made each key 30-90 ms). A letter that does grow it still does.
+await part('note editor: a letter that keeps the box size does not redraw the map (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const [id] = await m(() => map.addNotes([{ text: 'Plan\nshort line\nsecond line', x: 100, y: 0 }]));
+  await m(() => map.look(0, -100, 1));
+  const at = await m(([i]) => { const g = document.querySelectorAll(`g[data-id="${i}"] .fn-note p`)[0].getBoundingClientRect(); return { x: g.left + 3, y: g.top + g.height / 2 }; }, [id]);
+  await page.mouse.click(at.x, at.y); await settle();
+  if (!(await m(() => map.noteEditorOpen()))) { await page.mouse.click(at.x, at.y); await settle(); } // the first click may only select the note
+  same((await m(() => map.noteEditor()))?.focused, true, 'a click on the note opens it for typing');
+  await page.keyboard.press('End');
+  const boxRect = () => m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; }, [id]);
+  const below = () => m(([i]) => document.querySelector('.fn-editor').getBoundingClientRect().bottom - document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect().bottom, [id]);
+  const before = await boxRect();
+  await m(() => map.startTiming());
+  await page.keyboard.type(' ab', { delay: 20 });
+  await page.waitForTimeout(60);
+  const quiet = (await m(() => map.stopTiming())).render.length;
+  same(quiet, 0, 'three letters that leave the box its size draw the map no more');
+  same(await boxRect(), before, '…and the box keeps its size');
+  // Words enough for a line more: the box grows, the map is drawn again, and the text stays inside.
+  await m(() => map.startTiming());
+  await page.keyboard.type(' and enough words here to wrap onto one more line of the note', { delay: 5 });
+  await settle();
+  const grew = (await m(() => map.stopTiming())).render.length;
+  const after = await boxRect();
+  ok(grew > 0 && after.h > before.h, `a line more draws the map again and the box grows (${grew} draws, ${before.h} -> ${after.h} px)`);
+  ok((await below()) <= 1.5, 'the text stays inside the box');
+  // The letters typed while the map was not drawn are all saved when the note closes.
+  await page.keyboard.press('Escape'); await settle();
+  const tree = await m(() => map.tree());
+  ok(tree.includes('Plan ab and enough words here to wrap onto one more line of the note'), `every letter is saved when the note closes (${tree})`);
+  // A note box that is a card of an open Sprint box: its card's title (the note's first line) follows every letter, as before.
+  const [task] = await m(() => map.addNotes([{ text: 'Task\nsome longer second line', x: 100, y: 200, width: 360 }]));
+  await m(([i]) => { map.setMaster(true); map.makeSprint([]); map.pinTo([i], map.sprintIds()[0]); map.command('show-sprint'); }, [task]);
+  await settle();
+  const cardText = () => m(([i]) => document.querySelector(`.fsb [data-scard="${i}"]`)?.textContent ?? null, [task]);
+  // Where the Sprint box is (selected, so it is drawn wherever it is): the view takes in it and the note.
+  const sb = await m(() => { const b = map.sprintBoxIds()[0]; map.selectIds([b]); const r = document.querySelector(`g[data-id="${b}"]`).getBBox(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+  const left = Math.min(100, sb.x) - 40, top = Math.min(200, sb.y) - 60;
+  const zoom = Math.min(1, 1100 / (Math.max(460, sb.x + sb.width) - left), 700 / (Math.max(320, sb.y + sb.height) - top));
+  await m(([x, y, z]) => { map.select([]); map.look(x, y, z); }, [left, top, zoom]); await settle();
+  if (process.env.DBG) console.log('card', JSON.stringify(sb), zoom, await cardText());
+  // (F2 on the selected note opens it for typing, as a click on its words does)
+  await m(([i]) => map.selectIds([i]), [task]); await page.keyboard.press('F2'); await settle();
+  same(await m(() => map.noteEditorOpen()), true, 'the note opens again for typing');
+  await page.keyboard.press('Control+Home'); await page.keyboard.press('End');
+  await m(() => map.startTiming());
+  await page.keyboard.type('Q', { delay: 20 });
+  await page.waitForTimeout(60);
+  const sprintDraws = (await m(() => map.stopTiming())).render.length;
+  ok(sprintDraws > 0, `a letter in a note box that is a Sprint card still draws the map (${sprintDraws})`);
+  const card = await cardText();
+  ok(card?.includes('TaskQ'), `its Sprint card shows the letter at once (${card})`);
+  await page.keyboard.press('Escape'); await settle();
   await page.close();
 });
 
@@ -2683,8 +2754,14 @@ const reuseChecks = async (mobile) => {
   const who = mobile ? 'phone' : 'desktop';
   await m(() => map.seedMixed());
   await m(() => map.seedBoards(2));
-  if (!mobile) await m(() => map.seedSprints(20));
+  if (!mobile) await m(() => map.seedSprints(20, -1100));
   await m(() => map.timeOpen());
+  // Zoomed in so far that the cards can be read (the whole map fitted is far out, where boards are grey outlines, G3), with
+  // the boards (and on desktop the Sprint boxes, placed beside them) on screen or near it.
+  await m(([x]) => map.centreAt(x, -1800, 0.5), [mobile ? -2150 : -1100]);
+  await m(() => map.frames());
+  const grey = await m(([ids]) => ids.map((id) => map.grey(id).painted), [['board0', 'board1']]);
+  same(grey, [false, false], `${who}: zoomed in, the boards are not grey`);
   // Marks the elements as drawn now; a mark that is still there after a redraw says the element was used again.
   const mark = () => page.evaluate(() => document.querySelectorAll('[data-local-board], .fsb').forEach((el) => { el.__kept = true; }));
   const kept = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-local-board], .fsb')].map((el) => [el.dataset.localBoard ?? 'sprint' + el.dataset.sprint, !!el.__kept])));
@@ -2800,7 +2877,7 @@ await part('note to map: two headings (desktop)', async () => {
   const grip = await m(() => map.point('note:# Final Deliverable', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes('[Final Deliverable(Toolkit Prototype') && t.includes('[Milestones(an initial prototype')), true, 'two headings: the note became two maps, each with its branches');
   const top = await m(() => map.point('Final Deliverable')), low = await m(() => map.point('Milestones'));
   ok(top.y < low.y, `two headings: the first heading's map stays above the second's, as in the note (${top.y} / ${low.y})`);
@@ -2834,6 +2911,7 @@ await titleEditorChecks({ part, open, ok, same });
 await titleLinkChecks({ part, open, ok, same });
 await drawVisibleChecks({ part, open, ok, same });
 await farLookChecks({ part, open, ok, same });
+await greyBoardChecks({ part, open, ok, same });
 await browser.close();
 // SMOKE_EXPECT_TOTAL: the part count the planning job saw; a different count here means the planned slices and this run disagree (a part added or removed between them)
 if (process.env.SMOKE_EXPECT_TOTAL && +process.env.SMOKE_EXPECT_TOTAL !== seen) fails.push(`this run counted ${seen} parts, the plan counted ${process.env.SMOKE_EXPECT_TOTAL}: the slices would not cover every part`);

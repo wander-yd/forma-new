@@ -21,6 +21,8 @@ export interface MapTarget {
   openTags(): void;
   searchSpace(): void;
   recentre(): void;
+  fitAll(): void;
+  fitSelection(): void;
   /** Names the file after the central Node once, and it follows from then on (docs/design/file-name-follows-root.md, FN13). */
   nameFileAfterRoot(): void;
   /** Asks for a name for this tab (kept in the tab's own state, never in the file); empty goes back to the automatic one. */
@@ -116,6 +118,8 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
     { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
+    { id: 'fit-all', name: 'Fit whole map', available: onMap, run: () => map()?.fitAll() },
+    { id: 'fit-selection', name: 'Fit selection', available: onMap, run: () => map()?.fitSelection() },
     { id: 'name-file-after-root', name: 'Name file after central Node', available: () => map()?.file?.extension === 'forma', run: () => map()?.nameFileAfterRoot() },
     { id: 'name-tab', name: 'Name this tab…', available: onMap, run: () => map()?.nameTab() },
     { id: 'toggle-top-bar', name: 'Show / hide format toolbar', available: onMap, run: () => map()?.toggleTopBar() },

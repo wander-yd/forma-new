@@ -319,4 +319,36 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   drag.end(false);
 }
 
+
+// A board or Sprint box painted grey zoomed far out (G3, docs/design/grey-boards.md) has no cells to drop into: Nodes let
+// go over it land nowhere (as over a board's title bar), not by the map's rules among its neighbours.
+for (const grey of [false, true]) {
+  const doc: XmindDoc = {
+    entries: {},
+    sheets: [{ id: 'sheet', rootTopic: { id: 'root', title: 'Root', children: { attached: [{ id: 'a', title: 'A' }, { id: 'p', title: 'Board' }] } } }],
+  };
+  const plain = (text: string) => ({ w: 120, h: 30, lines: text.split('\n') });
+  const layout = () => layoutTree(doc.sheets[0].rootTopic, () => ({ w: 60, h: 20, lines: ['x'] }), plain);
+  let boxes = layout();
+  const host = new ViewHost({ cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {} });
+  host.open(doc);
+  const viewport = new Viewport({ size: () => ({ w: 800, h: 600 }), apply: () => {} });
+  viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  const world = { appendChild() {}, querySelector: () => null, querySelectorAll: () => [] } as unknown as SVGGElement;
+  const p = boxes.find((b) => b.id === 'p')!;
+  const drag = new NodeDrag({
+    host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
+    render: () => { boxes = layout(); }, updateChrome: () => {},
+    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
+    greyAt: (w) => grey && w.x >= p.x && w.x <= p.x + p.w && w.y >= p.y && w.y <= p.y + p.h,
+  });
+  const a = boxes.find((b) => b.id === 'a')!;
+  assert.equal(drag.start('a', viewport.toScreen({ x: a.x + 5, y: a.y + 5 })), true);
+  drag.move(viewport.toScreen({ x: p.x + p.w / 2, y: p.y + p.h / 2 + 1 }));
+  drag.end(true);
+  const order = doc.sheets[0].rootTopic.children!.attached!.map((t) => t.id);
+  if (grey) assert.deepEqual(order, ['a', 'p'], 'let go over a grey board: nothing moves');
+  else assert.deepEqual(order, ['p', 'a'], '(over a plain Node there the map\'s rules move it)');
+}
+
 console.log('space nodedrag ok');

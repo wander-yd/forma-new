@@ -34,6 +34,7 @@ body {
 .fw-menu-item.is-disabled { color: var(--forma-text-faint); cursor: default; }
 .fw-menu-item.is-disabled:hover { background: transparent; }
 .fw-menu-title { flex: 1; }
+.fw-menu-key { margin-left: 24px; opacity: 0.6; font-size: 0.85em; }
 .fw-menu-sep { height: 1px; margin: 4px 0; background: var(--forma-background-modifier-border); }
 @media (pointer: coarse) { .fw-menu-item, .fw-btn { min-height: 44px; } .fw-row { min-height: 44px; } }
 

@@ -21,7 +21,7 @@ export async function localBoardChecks({ part, open, same, ok }) {
         return null;
       }, title) ?? await at(title);
       await page.mouse.click(p.x, p.y, { button: 'right' });
-      await m(c => map.pick([c]), command);
+      await m(c => map.pick(['Turn into', c]), command);
     };
     try { await run({ ...ctx, board, convert }); } catch (error) {
       throw new Error(error.message.split('\n').slice(0, 10).join(' '));

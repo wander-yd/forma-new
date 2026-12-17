@@ -97,7 +97,8 @@ export type Command =
 
 export type CommandName = Command['do'];
 
-export interface MenuItem { title: string; icon?: string; checked?: boolean; cmd: Command }
+/** [hint]: the key that does the same, shown at the right of the row ('Mod' is Ctrl, or Cmd on a Mac); only the desktop menu draws it. */
+export interface MenuItem { title: string; icon?: string; checked?: boolean; hint?: string; cmd: Command }
 export interface SubMenu { title: string; icon?: string; sub: MenuEntry[] }
 /** A menu as data: items, submenus and separators ('-'), in order. */
 export type MenuEntry = MenuItem | SubMenu | '-';

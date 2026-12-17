@@ -21,6 +21,47 @@ export async function viewportChecks({ part, open, ok, same, makePng }) {
     map.focus();
   }, zoom);
 
+  await part('fit keys: Shift+1 whole map, Shift+2 selection (desktop)', async () => {
+    const { page, m } = await open(false);
+    const inView = (title) => m((t) => { const r = map.rect(t); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }, title);
+    // Far away on a tall map: only a corner is in view.
+    await m(() => { map.look(3000, 2000, 2); map.select(['A1']); map.focus(); });
+    await page.waitForTimeout(100);
+    const before = await m(() => map.viewport());
+    // Real keys. Digit1 with Shift types "!" on this layout; the key is read by its place, so the character does not matter.
+    await page.keyboard.press('Shift+Digit1');
+    await page.waitForTimeout(100);
+    const all = await m(() => map.viewport());
+    ok(all.scale < before.scale && all.scale <= 1.5 + 1e-9, `Shift+1 zooms out to the whole map, never past 150%: ${JSON.stringify(all)}`);
+    for (const t of ['Central', 'A', 'A1', 'B']) ok(await inView(t), `Shift+1 shows ${t}`);
+    same(await m(() => map.selected()), ['A1'], 'Shift+1 keeps the selection');
+    // Shift+2: the selected Node alone, zoomed to fill (up to 150%).
+    await m(() => map.look(-900, -700, 0.5));
+    await page.keyboard.press('Shift+Digit2');
+    await page.waitForTimeout(100);
+    const sel = await m(() => map.viewport());
+    ok(sel.scale > 0.5 && sel.scale <= 1.5 + 1e-9, `Shift+2 goes to the selected Node: ${JSON.stringify(sel)}`);
+    ok(await inView('A1'), 'Shift+2 shows the selected Node');
+    // A plain 1 is the hover key for priority and Shift+1 never touches it: the view moved, the Node did not change.
+    same(await m(() => map.priorities()), {}, 'no priority was set');
+    // The Ctrl and Alt forms are Obsidian's: nothing moves.
+    const kept = await m(() => map.viewport());
+    await page.keyboard.press('Control+Shift+Digit1');
+    await page.keyboard.press('Alt+Shift+Digit2');
+    same(await m(() => map.viewport()), kept, 'Ctrl+Shift+1 and Alt+Shift+2 are left alone');
+    // While a title is typed, Shift+1 types "!" and the view stays.
+    await page.keyboard.press('F2');
+    await page.waitForTimeout(100);
+    const typing = await m(() => map.viewport());
+    await page.keyboard.type('!');
+    await page.keyboard.press('Shift+Digit1');
+    await page.waitForTimeout(100);
+    same(await m(() => map.viewport()), typing, 'Shift+1 while typing does not move the view');
+    ok(await m(() => map.editing() !== null), 'still typing');
+    await page.keyboard.press('Escape');
+    await page.close();
+  });
+
   await part('viewport remembered between opens and Recentre (desktop)', async () => {
     const { page, m } = await open(false);
     const view = () => m(() => map.viewport());
