@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Maintenance health report for Forma: file sizes, CI time, which reviews are due. Budgets: maintenance/budgets.json.
-// Copied from the owner's generic maintenance kit (templates/scripts/health.mjs). Local changes: none.
+// Copied from the owner's generic maintenance kit (templates/scripts/health.mjs). Local changes: `ci --issue` (the daily CI watch, ci-speed-2.md D2).
 //
 //   node maintenance/health.mjs [all|sizes|boundaries|ci|reviews] [--strict]
+//   node maintenance/health.mjs ci --issue     also opens (or updates, or closes) one issue titled "CI is slower than its budget" (needs a token that can write issues)
 //
 // Report mode (default) always exits 0, so it can never block parallel work. --strict exits 1 when a budget fails.
 // No dependencies: Node 18+, git, and optionally the GitHub CLI (`gh`) for the CI timing.
@@ -106,7 +107,30 @@ function ci() {
   const median = secs[Math.floor(secs.length / 2)];
   const line = `median ${Math.round(median)} s over ${secs.length} runs (budget ${c.medianSecondsMax} s${c.targetSeconds ? `, target ${c.targetSeconds} s` : ''})`;
   if (median > c.medianSecondsMax) fail(`${line}: run the CI speed flow`); else ok(line);
+  // the slowest jobs and the longest wait for a machine in the newest green run: where the time goes
+  let table = '';
+  try {
+    const jobs = JSON.parse(run('gh', ['api', `repos/${slug}/actions/runs/${runs[0].id}/jobs?per_page=100`])).jobs;
+    const took = (j) => (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 1000;
+    const slow = jobs.filter((j) => j.completed_at).sort((a, b) => took(b) - took(a)).slice(0, 3);
+    const wait = Math.max(0, ...jobs.map((j) => (Date.parse(j.started_at) - Date.parse(j.created_at)) / 1000));
+    table = `Slowest jobs in the newest green run (${runs[0].html_url}):\n\n| job | s |\n|---|---|\n${slow.map((j) => `| ${j.name} | ${Math.round(took(j))} |`).join('\n')}\n\nLongest wait for a machine: ${Math.round(wait)} s (a run uses about 14 jobs; the free limit is 20 at once, so waits that grow mean fewer slices: \`ci.smoke.partsPerShard\` in budgets.json).`;
+    note(`slowest jobs: ${slow.map((j) => `${j.name} ${Math.round(took(j))} s`).join(', ')}; longest wait for a machine ${Math.round(wait)} s`);
+  } catch { /* the median alone is still reported */ }
+  if (args.includes('--issue')) watchIssue(slug, median > c.medianSecondsMax, `${line}\n\n${table}\n\nThe budget is \`ci\` in \`maintenance/budgets.json\`; the plan and the causes are in \`docs/design/ci-speed-2.md\`. This issue is kept by the daily CI watch (\`.github/workflows/health.yml\`) and closes itself when the median is back under the budget.`);
   say();
+}
+
+/** One open issue while CI is over its budget: opened, then updated each day, closed when the median is back under. REST only (`gh issue` needs GraphQL). */
+function watchIssue(slug, over, body) {
+  const title = 'CI is slower than its budget';
+  try {
+    const open = JSON.parse(run('gh', ['api', `repos/${slug}/issues?state=open&per_page=100`])).find((i) => !i.pull_request && i.title === title);
+    const send = (method, path, fields) => run('gh', ['api', '-X', method, path, ...Object.entries(fields).flatMap(([k, v]) => ['-f', `${k}=${v}`])]);
+    if (over && !open) { send('POST', `repos/${slug}/issues`, { title, body }); note('opened the issue'); }
+    else if (over) { send('PATCH', `repos/${slug}/issues/${open.number}`, { body }); note(`updated issue #${open.number}`); }
+    else if (open) { send('PATCH', `repos/${slug}/issues/${open.number}`, { state: 'closed' }); note(`closed issue #${open.number}: back under the budget`); }
+  } catch (e) { note(`the issue could not be written (${String(e.message).split('\n')[0]})`); }
 }
 
 /** Which periodic reviews are due, from the review log and the merges since. */

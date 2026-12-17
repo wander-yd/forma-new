@@ -5,14 +5,17 @@ name: Maintenance health
 on:
   schedule:
     - cron: '0 1 * * 1' # Mondays 01:00 UTC
+    - cron: '30 1 * * *' # every day 01:30 UTC: the CI watch below
   workflow_dispatch:
 
 permissions:
   contents: read
   actions: read # to read CI run times
+  issues: write # the CI watch opens, updates and closes one issue
 
 jobs:
   health:
+    if: github.event.schedule != '30 1 * * *' # the weekly report and manual runs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -23,5 +26,20 @@ jobs:
         with:
           node-version: 22
       - run: node maintenance/health.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Daily CI watch (ci-speed-2.md D2): one open issue while the median time of the last green runs on main is over the budget in
+  # maintenance/budgets.json ("ci"), with the slowest jobs; it closes itself when the median is back under. Changes nothing else, never fails a PR.
+  ci-watch:
+    if: github.event.schedule == '30 1 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node maintenance/health.mjs ci --issue
         env:
           GH_TOKEN: ${{ github.token }}
