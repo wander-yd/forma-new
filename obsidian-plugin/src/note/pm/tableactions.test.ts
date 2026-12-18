@@ -32,8 +32,12 @@ assert.deepEqual([...groups].sort((a, b) => order.indexOf(a) - order.indexOf(b))
 assert.deepEqual(TABLE_ACTIONS.filter((a) => a.danger).map((a) => a.group), ['delete', 'delete', 'delete']);
 assert.deepEqual(TABLE_ACTIONS.filter((a) => a.group === 'insert').map((a) => a.label), ['Insert row above', 'Insert row below', 'Insert column left', 'Insert column right']);
 
-// What is available where the caret is: everything but sizes (they need a view to measure) in a plain table.
+// What is available where the caret is. Asked with no view, the three tools that measure the drawn table say yes (the
+// list greys them out only when a view shows they would change nothing); Reset widths and heights says no for a table
+// that has no sizes.
 const can = (state: EditorState): string[] => TABLE_ACTIONS.filter((a) => a.command(state, undefined)).map((a) => a.label);
+for (const size of ['Fit to note width', 'Distribute columns evenly', 'Fit to content']) assert.ok(can(caretIn(TABLE, 0)).includes(size), `${size} is offered with no view`);
+assert.ok(!can(caretIn(TABLE, 0)).includes('Reset widths and heights'), 'a table with no sizes has nothing to reset');
 assert.ok(can(caretIn(TABLE, 0)).includes('Delete table'));
 assert.ok(can(caretIn(TABLE, 0)).includes('Delete row'));
 assert.ok(can(caretIn(TABLE, 0)).includes('Delete column'));
