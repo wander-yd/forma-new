@@ -75,7 +75,7 @@ export class SelectionBar {
       add(f.text, f.label, command(f.run!), () => !!f.on?.(formatAt(view.state)), id);
     };
     // B I U S: the same list the top bar is built from (pm/format.ts), so the two cannot differ.
-    for (const m of MARK_BUTTONS) add(m.text, m.name, command(m.run), () => markAt(view.state, m.mark), m.id);
+    for (const m of MARK_BUTTONS) add(m.text, m.key ? `${m.name} (${m.key})` : m.name, command(m.run), () => markAt(view.state, m.mark), m.id);
 
     // 🖍: one click uses the colour used last (yellow before any); the arrow opens the colours.
     const hl = add('🖍', 'Highlight', command((s, d, v) => highlightButton(lastHighlight() ?? 'yellow')(s, d, v)), () => markAt(view.state, marks.highlight), 'highlight');

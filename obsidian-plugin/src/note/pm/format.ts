@@ -55,7 +55,7 @@ export const nextHeading: Command = (state, dispatch, view) => {
   return toggleHeading(level === 0 ? 1 : level >= 3 ? level : level + 1)(state, dispatch, view);
 };
 
-/** B, I, U and S: the four marks every bar offers. The top bar, the small bar beside selected words and the phone's bar are built from this one list (each takes what it needs), so a mark added here shows on all of them. */
+/** B, I, U and S: the four marks every bar offers. The top bar and the small bar beside selected words are built from this one list, so a mark added here shows on both; the phone's bar takes only B and I from it for now (its row is short). */
 export interface MarkButton {
   id: 'bold' | 'italic' | 'underline' | 'strike';
   /** What the button shows on a bar with letters. */
@@ -81,7 +81,7 @@ export const MARK_BUTTONS: readonly MarkButton[] = [
 ];
 
 /** S: the words are struck through, or not. No key yet (design: the first version has the button only). */
-export const toggleStrike: Command = MARK_BUTTONS[3]!.run;
+export const toggleStrike: Command = toggleMark(marks.strike);
 
 const markOf = (id: MarkButton['id']): MarkButton => MARK_BUTTONS.find((b) => b.id === id)!;
 

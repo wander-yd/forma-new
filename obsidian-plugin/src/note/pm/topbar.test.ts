@@ -93,6 +93,7 @@ const press = (e: Ed, cmd: Parameters<typeof run>[1]): Ed => ({ ...e, state: run
     assert.ok(m.text.length > 0 && m.icon.length > 0, `${m.id} has a face for each bar`);
     assert.equal(text(press(ed('‸word‸'), m.run)) !== 'word', true, `${m.id} changes the words`);
   }
+  assert.equal(text(press(ed('‸word‸'), toggleStrike)), text(press(ed('‸word‸'), MARK_BUTTONS.find((b) => b.id === 'strike')!.run)), 'toggleStrike is the list\'s S');
 }
 
 console.log('ok - top bar');
