@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import type { Box } from '../layout';
-import { branchInView, branchLabel, cleanTabName, readTabName, tabTitle, TAB_NAME_KEY } from './tabname';
+import { FLOATING_FOCUS } from './focus';
+import { branchInView, branchLabel, cleanTabName, readTabName, tabBranch, tabTitle, TAB_NAME_KEY } from './tabname';
 
 const box = (id: string, x: number, y: number, w: number, h: number, over: Partial<Box> = {}): Box =>
   ({ id, title: id, depth: 1, x, y, w, h, parentId: 'root', folded: false, hiddenChildren: 0, foldable: false, lines: [id], side: 1, ...over });
@@ -63,5 +64,13 @@ assert.equal(readTabName({ file: 'a.forma' }), '');
 assert.equal(readTabName({ formaTabName: 5 }), '');
 assert.equal(readTabName(null), '');
 assert.equal(readTabName('x'), '');
+
+// F2: while all the floating objects are shown the title says so ("file · Floating"); otherwise the branch in view.
+assert.equal(tabBranch(FLOATING_FOCUS, null), 'Floating');
+assert.equal(tabBranch(FLOATING_FOCUS, 'Work'), 'Floating', 'no main branch is drawn then; the look decides');
+assert.equal(tabBranch('work', 'Work'), 'Work');
+assert.equal(tabBranch(null, 'Work'), 'Work');
+assert.equal(tabBranch(null, null), null);
+assert.equal(tabTitle('Todo', '', tabBranch(FLOATING_FOCUS, null)), 'Todo · Floating');
 
 console.log('tabname ok');
