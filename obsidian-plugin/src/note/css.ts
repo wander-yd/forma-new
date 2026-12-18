@@ -180,6 +180,20 @@ ${fillCss()}
 .fn-fstep:disabled { color: var(--forma-text-normal, #222222); cursor: default; }
 .fn-fstep:not(:disabled):hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
 .fn-fsep { flex: none; opacity: .6; }
+.fn-fgoup, .fn-fdrop { flex: none; box-sizing: border-box; min-width: 28px; min-height: 28px; padding: 0 6px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.fn-fgoup:hover, .fn-fdrop:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-fgoup { margin-right: 4px; border-right: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 4px 0 0 4px; }
+.fn-fdrop { padding: 0 4px; opacity: .75; }
+/* The list a › opens (mapview/pathmenu.ts). */
+.fn-pmenu { position: absolute; z-index: 30; box-sizing: border-box; min-width: 180px; max-width: 320px; display: flex; flex-direction: column; padding: 4px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
+.fn-pfilter { box-sizing: border-box; width: 100%; margin: 0 0 4px; }
+.fn-plist { max-height: 320px; overflow-y: auto; }
+.fn-pitem { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 28px; box-sizing: border-box; padding: 3px 8px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fn-pitem:hover, .fn-pitem.fn-on { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-pitem[aria-current] .fn-pwords { font-weight: 600; }
+.fn-pwords { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-pdetail { flex: none; color: var(--forma-text-muted, #5f6068); font-size: 12px; }
+.fn-pnone { padding: 4px 8px; }
 .fn-ftabs-phone { flex-wrap: wrap; padding: 0 8px; }
 .fn-ftabs-phone .fn-ftabs-row { flex: 1 1 100%; }
 .fn-ftabs-phone .fn-fpath { flex: 1 1 100%; }
