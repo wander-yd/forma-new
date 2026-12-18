@@ -9,7 +9,7 @@ import { run } from './commands';
 import { MARK_BUTTONS } from './format';
 import { inCell } from './table-tools';
 import { CellSelection, tableEditing } from 'prosemirror-tables';
-import { STYLES, TOP_BUTTONS, setHeading, styleLabel, tableAt, topFormatAt, toggleStrike } from './topbar';
+import { SELECTION_BUTTONS, STYLES, TOP_BUTTONS, topButton, setHeading, styleLabel, tableAt, topFormatAt, toggleStrike } from './topbar';
 
 interface Ed { state: EditorState; md: ReturnType<typeof docFromText>['md'] }
 
@@ -119,3 +119,16 @@ const press = (e: Ed, cmd: Parameters<typeof run>[1]): Ed => ({ ...e, state: run
 }
 
 console.log('ok - top bar');
+
+// The small bar beside selected words takes its buttons from the top bar's list: each has an icon, a tip and (but the colours arrow) a command, so the two bars draw the same icons.
+{
+  const own = SELECTION_BUTTONS.filter((id) => id !== 'colours');
+  for (const id of own) {
+    const b = topButton(id);
+    assert.ok(b.icon && b.label, `${id} has an icon and a tip in the top bar`);
+    assert.ok(b.run, `${id} has a command`);
+  }
+  assert.deepEqual(SELECTION_BUTTONS.slice(0, 4), MARK_BUTTONS.map((m) => m.id), 'it starts with B I U S, as the top bar does');
+  const order = own.map((id) => TOP_BUTTONS.findIndex((b) => b.id === id));
+  assert.deepEqual(order, [...order].sort((x, y) => x - y), 'in the top bar\'s order');
+}

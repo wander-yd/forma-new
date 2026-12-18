@@ -80,3 +80,17 @@ export const TOP_BUTTONS: readonly TopButton[] = [
 
 /** Buttons that go behind "⋯" when the bar is narrow, the first to go first (design: attachments, link, table, indents). The colours arrow goes just before the highlight it belongs to. */
 export const DROP_ORDER: readonly string[] = ['file', 'picture', 'table', 'link', 'indent', 'outdent', 'todo', 'num', 'bullet', 'clear', 'strike', 'colours', 'highlight', 'tbl-menu'];
+
+/**
+ * The buttons the small bar beside selected words has, left to right: the same ones as the top bar (so the same icon, tip,
+ * command and lighting come from TOP_BUTTONS), in the top bar's order. "colours" is the arrow beside the highlight, the
+ * bar's own; the rest are looked up with [topButton].
+ */
+export const SELECTION_BUTTONS: readonly string[] = ['bold', 'italic', 'underline', 'strike', 'highlight', 'colours', 'clear', 'bullet', 'num'];
+
+/** The top bar's button [id] (the one the small bar copies). */
+export function topButton(id: string): TopButton {
+  const b = TOP_BUTTONS.find((x) => x.id === id);
+  if (!b) throw new Error(`no top bar button "${id}"`);
+  return b;
+}

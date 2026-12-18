@@ -80,6 +80,8 @@ export interface EditingSurface {
   typeInPage(id: string): void;
   /** Px at the top of the view that the format bar covers (0 when it is not there): the editors' own bars keep below it. */
   topInset(): number;
+  /** Draws a Lucide icon into an element (the small bar beside selected words uses the top bar's icons). */
+  icon?(el: HTMLElement, name: string): void;
   /** The tags of the other Forma files, for the list that "@" opens in a title. */
   otherTags(): Promise<string[]>;
   /** The map whose top box is [id] has its place in the file now: the session's shift that held a board's corner goes (space/pins.ts). */
@@ -813,7 +815,7 @@ export class Editing {
       const sc = viewport.scale;
       const inset = this.view.topInset();
       if (!title) editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc, inset); // a title has no tables of its own
-      editor.selectionBar.place(container, inset);
+      editor.selectionBar.place(container, inset, this.view.icon ? (el, name) => this.view.icon!(el, name) : undefined);
       editor.tokens?.place();
       // The note's (or the Node's) own size and font, scaled to the zoom: the same layout as the one drawn on the map.
       const padX = title ? f.padX : NOTE.padX, padY = title ? f.padY : NOTE.padY;
