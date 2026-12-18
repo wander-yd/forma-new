@@ -25,6 +25,7 @@ Status: Decided 2026-12-11, checked against the UI and code 2026-12-14. The word
 | Back to note | Turns a Node or board made from a note back into that note. |
 | Turn into mind map / Turn into Kanban | Turns a note into a Node tree, or into a board. |
 | Split by line | A choice in the right-click menu of a board made from a note: every line under a heading is its own card. Does not change the text. |
+| Door | A Node that stands for another Forma file: its mark ↘N after the title opens that file in the same tab, and the path above the space leads back up (code: `formaDoor`). |
 | Link | Text that jumps to a note box, a Node, another Forma file or an Obsidian note. Made with Ctrl+K or Copy link. |
 | Attachment | A picture, video, audio, PDF or file a note refers to. |
 

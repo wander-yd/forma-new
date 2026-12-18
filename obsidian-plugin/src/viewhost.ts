@@ -48,6 +48,8 @@ export type Command =
   | { do: 'search' }
   /** Show only the branch of Node [id] (null: all branches again), as the tabs at the top do (space/focus.ts). */
   | { do: 'focus-branch'; id: string | null }
+  /** A door to another Forma file (door.ts, mapview/doors.ts): open it, make Node [id] one, make it a plain Node again, or go up to the file with a door here. */
+  | { do: 'door'; act: 'open' | 'make' | 'remove' | 'up'; id?: string }
   /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */
   | { do: 'fold-level'; id: string; level: 1 | 2 | 3 }
   | { do: 'unfold-all'; id: string }

@@ -21,6 +21,8 @@ export interface BranchTabsDeps {
   bar(): FocusBar | null;
   /** Show only the branch of Node [id] (null: all). */
   go(id: string | null): void;
+  /** Opens file [i] of the files above this one through doors (FocusBar.above; 0: the top one). */
+  up?(i: number): void;
   /** The tabs were shown or hidden by the user. */
   changed(): void;
   /** Where the bar goes: px from the top and left of the space (below the format bar, or the round buttons). */
@@ -91,9 +93,22 @@ export class BranchTabs {
   private build(bar: FocusBar): void {
     const doc = this.dom.ownerDocument;
     this.tabs.replaceChildren(...bar.tabs.map((t) => this.chip(t.id === null ? 'All' : t.label || '…', t.active, t.id)));
+    this.tabs.style.display = bar.tabs.length ? '' : 'none';
     const steps: HTMLElement[] = [];
-    bar.path.forEach((p, i) => {
+    // The files above this one through doors (map-levels.md, LV2): each a step up, in the same path.
+    (bar.above ?? []).forEach((a, i) => {
       if (i > 0) { const sep = doc.createElement('span'); sep.className = 'fn-fsep'; sep.textContent = '›'; steps.push(sep); }
+      const step = doc.createElement('button');
+      step.type = 'button';
+      step.className = 'fn-fstep fn-fup';
+      step.textContent = a.label || '…';
+      step.title = a.label;
+      step.addEventListener('click', () => this.deps.up?.(i));
+      steps.push(step);
+    });
+    const lead = steps.length;
+    bar.path.forEach((p, i) => {
+      if (i > 0 || lead > 0) { const sep = doc.createElement('span'); sep.className = 'fn-fsep'; sep.textContent = '›'; steps.push(sep); }
       const last = i === bar.path.length - 1;
       const step = this.chip(p.label || '…', false, p.id);
       step.className = 'fn-fstep';
