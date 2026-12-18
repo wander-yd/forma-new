@@ -43,6 +43,9 @@ export class BranchTabs {
     this.dom.style.display = 'none';
     stopMapEvents(this.dom);
     this.dom.addEventListener('contextmenu', (e) => e.stopPropagation());
+    // A finger sliding along the tab row or the path must scroll it: the map cancels every touchmove it hears (space/gestures
+    // keepTouch), which stops a row from scrolling. The bar keeps its touches to itself (Obsidian's side panels do not hear them either).
+    for (const t of ['touchstart', 'touchmove']) this.dom.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
     this.tabs = doc.createElement('div');
     this.tabs.className = 'fn-ftabs-row';
     this.path = doc.createElement('div');
@@ -101,7 +104,11 @@ export class BranchTabs {
     this.path.style.display = steps.length ? 'flex' : 'none';
     // The chosen tab is in sight (only the row scrolls: scrollIntoView could move the space's own box).
     const on = this.tabs.querySelector<HTMLElement>('.fn-on');
-    if (on && on.offsetLeft + on.offsetWidth > this.tabs.clientWidth) this.tabs.scrollLeft = on.offsetLeft - 8;
+    if (on) {
+      const row = this.tabs.getBoundingClientRect(), r = on.getBoundingClientRect();
+      if (r.left < row.left) this.tabs.scrollLeft -= row.left - r.left + 8;
+      else if (r.right > row.right) this.tabs.scrollLeft += r.right - row.right + 8;
+    }
   }
 
   /** The command "Show / hide branch tabs". */
