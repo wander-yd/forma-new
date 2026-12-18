@@ -26,26 +26,33 @@ export async function tableChecks({ part, open, ok, same }) {
     return { ...ctx, id, box, check };
   };
 
-  // Step 7. Drive the same button on a blank line and in an existing cell.
+  // Step 7. The table tools are in the top bar (design table-tools.md, T2): the ▦ button puts a table in a blank line, and
+  // while the caret is in a table the group of table buttons shows next to it.
   const tools = (page) => {
-    const bar = page.locator('.fn-table-bar');
-    const toggle = bar.getByRole('button', { name: 'Table', exact: true });
+    const bar = page.locator('.fn-top');
+    const toggle = bar.locator('[data-top="table"]');
+    const group = bar.locator('[data-group="table"]');
     const run = async (label) => {
-      await toggle.click({ timeout: 2000 });
-      if (label) await bar.getByRole('button', { name: label, exact: true }).click({ timeout: 2000 });
+      if (!label) await toggle.click({ timeout: 2000 });
+      else if (/^Insert/.test(label)) await bar.getByRole('button', { name: label, exact: true }).click({ timeout: 2000 });
+      else {
+        // Delete and the sizes are in the menus of the Delete and Column width buttons.
+        await bar.locator(/^Delete/.test(label) ? '[data-top="tbl-delete"]' : '[data-top="tbl-size"]').click({ timeout: 2000 });
+        await bar.locator('.fn-top-menu').getByRole('button', { name: label, exact: true }).click({ timeout: 2000 });
+      }
       ok(await page.locator('.fn-editor:focus').count() === 1, (label || 'Insert') + ' keeps focus');
     };
     const grid = page.locator('.fn-editor table');
     const values = () => grid.evaluate(t => Array.from(t.rows, r => Array.from(r.cells, c => c.textContent)));
-    return { bar, toggle, run, grid, values };
+    return { bar, toggle, group, run, grid, values };
   };
 
   await part('desktop create a table in a blank note', async () => {
     const { page, m, id, check } = await begin('Draft', 1.5);
-    const { bar, run, grid, values } = tools(page);
+    const { toggle, group, run, grid, values } = tools(page);
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Backspace');
-    same(await bar.locator('button:visible').count(), 1, 'only the table button on an empty line');
+    ok(await toggle.isVisible() && !(await group.isVisible()), 'the table button, and no table tools, on an empty line');
     await run();
     same(await values(), Array(3).fill(['', '', '']), '3 by 3 empty table');
     same(await grid.locator('th').count(), 3, 'one header');
@@ -81,7 +88,8 @@ export async function tableChecks({ part, open, ok, same }) {
     await check('save table');
     const blank = await page.locator('g[data-id="' + id + '"] tr').nth(2).boundingBox();
     ok(blank.height >= 18 * 1.5, 'a saved blank row keeps its line height');
-    same(await bar.count(), 0, 'toolbar removed on close');
+    same(await page.locator('.fn-table-bar').count(), 0, 'table list holder removed on close');
+    ok(!(await group.isVisible()), 'the table tools go with the note');
     const note = await m(i => map.note(i), id);
     ok(note.tags.includes('table') && note.fits && note.scrollFits && note.text.includes('End'), 'new table fits saved note');
     // The rendered SVG note ignores pointer events. Use a real click at the header.
@@ -348,7 +356,7 @@ export async function tableChecks({ part, open, ok, same }) {
         // The table in a Node opens in the table editor, as in a note box: click a cell, type, Tab from the last cell
         // adds a row, Escape saves into the Node's title.
         ok(await page.locator('.fn-editor table').count() === 1, 'a table Node opens in the table editor, not a plain text box');
-        ok(await page.locator('.fn-table-bar').count() >= 1, 'with the table tools');
+        ok(await page.locator('.fn-top [data-group="table"]').isVisible(), 'with the table tools');
         const last = page.locator('.fn-editor td').last();
         await last.click();
         await page.keyboard.press('End');
@@ -405,14 +413,14 @@ export async function tableChecks({ part, open, ok, same }) {
     const { bar, grid } = tools(page);
     const cells = page.locator('.fn-editor td');
     const fillOf = loc => loc.evaluate(el => [el.dataset.fill ?? null, getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)']);
-    const shade = bar.getByRole('button', { name: 'Shading', exact: true });
-    const colours = bar.getByRole('button', { name: 'Shading colours', exact: true });
+    const shade = bar.locator('[data-top="tbl-shade"]');
+    const colours = bar.locator('[data-top="tbl-shade-more"]');
     await grid.locator('th').first().click();
     ok(await shade.isVisible(), 'Shading shows in a table');
     // The palette: eight colours and No colour.
     await cells.first().click();
     await colours.click();
-    same(await bar.locator('.fn-palette button.fn-sw').count(), 8, 'eight colours');
+    same(await bar.locator('.fn-top-menu .fn-palette button.fn-sw').count(), 8, 'eight colours');
     await bar.getByRole('button', { name: 'Yellow', exact: true }).click();
     same(await fillOf(cells.first()), ['yellow', true], 'C is yellow and drawn with a colour');
     same(await m(() => map.editing()), md.replace('| C |', '| <!--bg:yellow-->C |'), 'the marker is in the text');
