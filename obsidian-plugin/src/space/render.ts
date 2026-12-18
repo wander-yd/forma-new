@@ -279,8 +279,10 @@ export class MapRender {
     const minY = minOf(this.boxes.map((b) => b.y));
     const maxX = maxOf(this.boxes.map((b) => b.x + b.w));
     const maxY = maxOf(this.boxes.map((b) => b.y + b.h));
-    // A page opens at its title, at 100% (docs/design/page-space.md); a mind map fits.
-    const title = pageTitleOf(this.boxes), view = { w: r.width, h: r.height };
+    // A page opens at its title, at 100% (docs/design/page-space.md); a mind map fits, and so does one branch shown alone.
+    const root = this.s.host.doc?.sheets[0].rootTopic;
+    const whole = !root || !this.s.shown || this.s.shown(root) === root;
+    const title = whole ? pageTitleOf(this.boxes) : null, view = { w: r.width, h: r.height };
     this.s.viewport.open({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, view, this.s.remembered(), title ? topPan(title, view, this.s.topInset?.() ?? 0) : null);
   }
 
@@ -993,7 +995,9 @@ export class MapRender {
     rect.setAttribute('stroke-width', '1.5');
     if (!typed) {
       const empty = b.title.trim() === '';
-      (empty ? [pageHint(this.s.host.ownPath)] : b.lines).forEach((line, i) => {
+      // An empty title was measured as the grey name (space/measure.ts): its lines, or the name on one line.
+      const named = b.lines.some((l) => l.trim() !== '');
+      (empty && !named ? [pageHint(this.s.host.ownPath)] : b.lines).forEach((line, i) => {
         const t = page.createElementNS(SVG_NS, 'text');
         t.setAttribute('x', `${b.x + f.padX}`);
         t.setAttribute('y', `${b.y + f.padY + f.size * (1.3 * i + 1) - f.size * 0.15}`);

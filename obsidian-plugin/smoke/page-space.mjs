@@ -8,7 +8,7 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
   await part('page: a new page opens at its title (desktop)', async () => {
     const { page, m } = await open(false);
     const settle = () => page.waitForTimeout(450); // past the double-click time and the menu's tap guard
-    await m(() => map.putPage('Plans/Untitled 3.forma', '', [{ id: 'n1', title: 'N1', x: 120, y: 200 }, { id: 'n2', title: 'N2', x: -200, y: 420 }]));
+    await m(() => map.putPage('Plans/Untitled 3.forma', '', [{ id: 'n1', title: 'N1', x: 120, y: 200 }, { id: 'n2', title: 'N2', x: -200, y: 420 }, { id: 'n3', title: 'N3', x: 2400, y: 2600 }]));
     await m(() => map.openPath('Plans/Untitled 3.forma'));
     await settle();
     // The format bar floats over the top of the space: the title is just below it.
@@ -74,6 +74,17 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await settle();
     const back = await m(() => map.viewport());
     ok(near(back.scale, 1) && near(back.tx, 48) && near(back.ty, bar + 32), `Back to top: the title at the top left, 100% (${JSON.stringify(back)})`);
+
+    // Show this only on a Node far down the page: the view goes to that Node, not back to the title.
+    await m(() => map.select(['N3'])); await m(() => map.focus());
+    await page.keyboard.press('Control+;'); await settle();
+    same((await m(() => map.drawnNames())).sort(), ['Design 2.0', 'N3'], 'only the title and N3 are shown');
+    const looked = await m(() => map.viewport());
+    ok(looked.scale < 0.9, `what is shown is fitted, as on a mind map, not the title at 100% (${JSON.stringify(looked)})`);
+    const n3 = await m(() => map.point('N3'));
+    const size = await m(() => ({ w: innerWidth, h: innerHeight }));
+    ok(n3.x > 0 && n3.x < size.w && n3.y > 0 && n3.y < size.h, `Show this only brings the far Node into view (${JSON.stringify(n3)})`);
+    await page.keyboard.press('Control+;'); await settle();
     await page.close();
   });
 

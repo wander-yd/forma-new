@@ -123,8 +123,9 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'move-to', name: 'Move selected to…', available: onMap, run: () => map()?.moveTo() },
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
-    { id: 'recentre', name: 'Recentre', available: () => !!map() && !map()!.isPage, run: () => map()?.recentre() },
-    // On a page there is no centre: the same move goes to the title at the top left (docs/design/page-space.md).
+    // On a page there is no centre: the same move goes to the title at the top left (docs/design/page-space.md). Recentre
+    // stays on a page too, so a hotkey set on it keeps working; Back to top is the name a page shows.
+    { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
     { id: 'back-to-top', name: 'Back to top', available: () => !!map()?.isPage, run: () => map()?.recentre() },
     { id: 'fit-all', name: 'Fit whole map', available: onMap, run: () => map()?.fitAll() },
     { id: 'fit-selection', name: 'Fit selection', available: onMap, run: () => map()?.fitSelection() },

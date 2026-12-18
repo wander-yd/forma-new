@@ -35,6 +35,8 @@ export interface MeasureSurface {
   scale: () => number;
   /** The vault's pictures, for the ones written among the words of a title; without it every title is words only. */
   pictures?: Pictures;
+  /** The words shown in grey in a page's empty title (the file's name, src/page.ts): measured in its place. */
+  hint?: () => string;
 }
 
 /** A kept size handed out: the list of lines is the caller's own (the spans, pictures and rows are only read). */
@@ -133,6 +135,9 @@ export class Measuring {
    * arrives when its file has loaded).
    */
   readonly title: Measure = (text, depth, customWidth, id, check) => {
+    // An empty page title shows the file's name in grey: the box, its line and the place to click fit those words.
+    const hint = depth < 0 && text.trim() === '' ? this.s.hint?.() : undefined;
+    if (hint) return this.title(hint, depth, customWidth, id, check);
     const typing = this.s.preview();
     if (typing && (typing.id === id || typing.text === text)) return this.measureTitle(text, depth, customWidth, id, check);
     const key = `${depth}\u0001${customWidth ?? ''}\u0001${check ?? ''}\u0001${text}`;

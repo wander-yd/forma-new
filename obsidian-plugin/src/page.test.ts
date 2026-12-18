@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { formaInfo, newForma, newFormaPage, readMap, writeMap } from './forma';
 import { createdLabel, isPage, pageHint, pageOf } from './page';
-import { readXmind, writeXmind } from './xmind';
+import { type RawTopic, readXmind, writeXmind } from './xmind';
+import { takesTags } from './viewmenu';
 import { sampleXmind } from './xmind.sample';
 
 // A new Forma space is a page: the root is the page, its title empty, made now.
@@ -66,4 +67,15 @@ import { sampleXmind } from './xmind.sample';
   assert.equal(pageHint('Design 2.0.forma'), 'Design 2.0');
   assert.equal(pageHint(null), 'Untitled');
   console.log('ok - the hint is the file name');
+}
+
+// The page title takes no tags: they would have no place to be drawn (only Nodes on the page and a mind map's central Node take them).
+{
+  const page = readMap(newFormaPage()).sheets[0].rootTopic;
+  assert.equal(takesTags(page, page), false, 'the page title takes no tags');
+  const node: RawTopic = { id: 'n', title: 'N' };
+  page.children = { detached: [node] };
+  assert.equal(takesTags(page, node), true, 'a Node on the page does');
+  const map = readMap(newForma()).sheets[0].rootTopic;
+  assert.equal(takesTags(map, map), true, 'a mind map\'s central Node still does');
 }

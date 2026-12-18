@@ -92,7 +92,7 @@ import { hoverChange, hoverKeyOf, targetIds } from './hoverkeys';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
 import { isMasterMap } from './sprint/master';
-import { isPage } from './page';
+import { isPage, pageHint } from './page';
 import { MAX_OPEN, openSprints } from './sprint/model';
 import { sprintsWithoutBox } from './sprint/box';
 
@@ -1789,6 +1789,7 @@ export class MapScreen {
     editor: () => this.editing.editor,
     scale: () => this.scale,
     pictures: this.pictures,
+    hint: () => pageHint(this.host.ownPath),
   });
 
   /** Pictures written among the words of a Node's title whose own shape is being read (once each). */

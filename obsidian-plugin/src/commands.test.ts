@@ -84,15 +84,16 @@ sidebar = false;
 assert.equal(by('open-outline').available!(), false);
 sidebar = true;
 
-// Recentre on a mind map, Back to top on a page (docs/design/page-space.md): one move, two names
+// Recentre on a mind map, Back to top on a page (docs/design/page-space.md): one move, two names. A hotkey set on
+// Recentre still works on a page (it goes to the top there).
 active = target();
 assert.equal(by('recentre').available!(), true);
 assert.equal(by('back-to-top').available!(), false);
 active = target({ isPage: true });
-assert.equal(by('recentre').available!(), false);
+assert.equal(by('recentre').available!(), true, 'a Recentre hotkey keeps working on a page');
 assert.equal(by('back-to-top').available!(), true);
-by('back-to-top').run();
-assert.deepEqual(log.splice(0), ['recentre']);
+by('back-to-top').run(); by('recentre').run();
+assert.deepEqual(log.splice(0), ['recentre', 'recentre']);
 assert.equal(by('new-centre-map').name, 'New mind map');
 assert.equal(by('new-mind-map').name, 'New Forma space');
 active = target();
