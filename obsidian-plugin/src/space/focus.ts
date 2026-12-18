@@ -20,6 +20,9 @@ export function chainTo(root: RawTopic, id: string): RawTopic[] | null {
  */
 export const FLOATING_FOCUS = '/floating';
 
+/** The one word for all the floating objects together: the last tab of the bar, and the branch word in a tab's title. */
+export const FLOATING_LABEL = 'Floating';
+
 /** The Nodes from a floating Node (the top of a detached tree) down to [id], through attached children only; null when [id] is not in a floating tree. The central Node is not in it. */
 export function floatChain(root: RawTopic, id: string): RawTopic[] | null {
   for (const f of detachedOf(root)) {
@@ -151,14 +154,15 @@ export function unfoldAll(root: RawTopic, id: string, skip: (t: RawTopic) => boo
 export interface BarItem { id: string | null; label: string; active: boolean }
 export interface FocusBar { tabs: BarItem[]; path: { id: string | null; label: string }[] }
 
-/** Does the bar of main-branch tabs show: when there are branches to choose from, and always while one is chosen (the way back). */
+/** Does the bar of tabs show: when there is something to choose between (two or more main branches, or any floating object, which gets the Floating tab), and always while a look is chosen (the way back). */
 export function barShown(root: RawTopic, focusId: string | null): boolean {
-  return focusId !== null || mainBranches(root).length >= 2;
+  return focusId !== null || mainBranches(root).length >= 2 || detachedOf(root).length > 0;
 }
 
 /**
- * The tabs (All, then each main branch; the one [focusId] is in is active) and the path to [focusId] (empty with no focus;
- * it starts at the central Node, which stands for all). [label]: a Node's title as a few words.
+ * The tabs (All, then each main branch, then Floating when the space has floating objects; the one [focusId] is in is
+ * active) and the path to [focusId] (empty with no focus; it starts at the central Node, which stands for all). [label]: a
+ * Node's title as a few words. One floating Node looked at alone (F1) turns no tab on: Floating is all of them together.
  */
 export function focusBar(root: RawTopic, focusId: string | null, label: (title: string) => string): FocusBar {
   const chain = focusId === null ? null : chainTo(root, focusId);
@@ -167,6 +171,7 @@ export function focusBar(root: RawTopic, focusId: string | null, label: (title: 
   const floating = focusId === null || chain ? null : focusId === FLOATING_FOCUS ? [] : floatChain(root, focusId);
   const tabs: BarItem[] = [{ id: null, label: '', active: main === null && floating === null }];
   for (const b of mainBranches(root)) tabs.push({ id: b.id, label: label(b.title ?? ''), active: b.id === main });
+  if (detachedOf(root).length > 0) tabs.push({ id: FLOATING_FOCUS, label: FLOATING_LABEL, active: focusId === FLOATING_FOCUS });
   const path = chain && chain.length > 1
     ? chain.map((t, i) => ({ id: i === 0 ? null : t.id, label: label(t.title ?? '') }))
     : floating && floating.length > 0 ? [{ id: null, label: label(root.title ?? '') }, ...floating.map((t) => ({ id: t.id, label: label(t.title ?? '') }))] : [];
