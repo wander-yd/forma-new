@@ -107,6 +107,38 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // The page title and the file name are the same, both ways (PG2): typing the title renames the file (even one named by
+  // hand), with the characters a file cannot take cleaned out of the name only; renaming the file in the file list
+  // changes the title.
+  await part('page: title and file name stay the same (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putPage('Mine.forma', 'Trip', [{ id: 'n1', title: 'Pack', x: 100, y: 160 }]));
+    await m(() => map.openPath('Mine.forma'));
+    await settle();
+    const t = await m(() => map.pageTitle());
+    await page.mouse.click(t.box.left + 20, (t.box.top + t.box.bottom) / 2);
+    await settle();
+    await m(() => map.focus());
+    await page.keyboard.press('F2');
+    await settle();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Rome/Plan');
+    await page.keyboard.press('Enter');
+    await settle();
+    await m(() => map.settled());
+    same([...await m(() => map.filesNamed('Rome')), ...await m(() => map.filesNamed('Mine'))], ['Rome Plan.forma'], 'the file takes the title, cleaned');
+    same(await m(() => map.rootTitle()), 'Rome/Plan', 'the title keeps what was typed');
+    await m(() => map.renameFileTo('Rome Plan.forma', 'Holiday.forma'));
+    await m(() => map.settled());
+    await settle();
+    same(await m(() => map.rootTitle()), 'Holiday', 'renaming the file changes the title');
+    same((await m(() => map.pageTitle())).words, 'Holiday', 'and it is drawn');
+    same((await m(() => map.fileTitles('Holiday.forma')))[0], 'Holiday', 'and saved');
+    same([...await m(() => map.filesNamed('Holiday')), ...await m(() => map.filesNamed('Rome'))], ['Holiday.forma'], 'no rename back');
+    await page.close();
+  });
+
   await part('page: an old map opens as before (desktop)', async () => {
     const { page, m } = await open(false);
     const settle = () => page.waitForTimeout(450);

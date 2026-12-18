@@ -8,6 +8,7 @@ import type { Files } from '../core/files';
 import { FileSaver, MapStore, ReadOnlySaver, type SaverOptions, type StoreView } from './mapstore';
 import { isConflictCopy, syncOriginal } from './saves';
 import { namesOf } from './filename';
+import { isPage } from '../page';
 import { FUSE_NOTICE } from './livesnap';
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
@@ -27,6 +28,8 @@ export class MapStores {
   private readonly entries = new Map<string, Entry>();
   /** Stores whose file was deleted while views still hold them: a file made again at that path brings them back. */
   private readonly gone = new Map<string, Entry>();
+  /** Renames Forma is making now ("from\u0000to"): the vault's event for one of them is not a rename by hand (PG2). */
+  private readonly own = new Set<string>();
 
   /** [tell]: something the person must know about the file at path (a failed save, a newer version read in). */
   constructor(private readonly files: Files, private readonly tell: (path: string, message: string) => void, private readonly options: Omit<SaverOptions, 'tell'> = {}) {}
@@ -39,7 +42,12 @@ export class MapStores {
     let entry = this.entries.get(path);
     if (!entry) {
       // A conflict copy opens read-only (FS16): nothing typed there would survive its merge into the map.
-      const saver = isConflictCopy(path) ? new ReadOnlySaver(path, this.tell) : new FileSaver(this.files, path, { ...this.options, tell: this.tell, moved: (from, to) => this.rename(from, to) });
+      const saver = isConflictCopy(path) ? new ReadOnlySaver(path, this.tell) : new FileSaver(this.files, path, {
+        ...this.options,
+        tell: this.tell,
+        moved: (from, to) => this.rename(from, to),
+        renaming: (from, to, on) => { if (on) this.own.add(`${from}\u0000${to}`); else this.own.delete(`${from}\u0000${to}`); },
+      });
       const readStart = performance.now();
       const made: Entry = {
         saver,
@@ -162,18 +170,53 @@ export class MapStores {
     return !this.entries.has(path) && !this.gone.has(path);
   }
 
-  /** The file (or a folder holding it) moved from [from] to [to]: its store keeps going, saving to the new place. */
+  /**
+   * The file (or a folder holding it) moved from [from] to [to]: its store keeps going, saving to the new place. A
+   * rename Forma did not make itself (by hand, a command, another plugin) gives a page its new name as its title
+   * (page-space.md §5, PG2), also when the page is not open.
+   */
   rename(from: string, to: string): void {
+    const byHand = !this.own.has(`${from}\u0000${to}`);
+    let open = false;
     for (const [path, entry] of [...this.entries]) {
       const moved = path === from ? to : path.startsWith(`${from}/`) ? to + path.slice(from.length) : null;
       if (moved === null) continue;
+      open = true;
       this.entries.delete(path);
-      if (entry.saver instanceof FileSaver) entry.saver.moveTo(moved);
+      if (entry.saver instanceof FileSaver) entry.saver.moveTo(moved, byHand);
       else entry.saver.path = moved;
       // A store already at the new place lost its file to this one: it saves nothing more there.
       const replaced = this.entries.get(moved);
       if (replaced && replaced !== entry) replaced.saver.closed = true;
       this.entries.set(moved, entry);
+    }
+    if (!open && byHand && nameOf(from) !== nameOf(to) && to.toLowerCase().endsWith('.forma') && !isConflictCopy(to) && syncOriginal(to) === null) void this.titleAfterName(to);
+  }
+
+  /**
+   * The page at [path], not open here, was renamed by hand: it is opened, its title takes the file's name, and it is let
+   * go once that is saved (PG2). A mind map, or a page whose file already says it was saved under this name (the rename
+   * came from the other device), is only read.
+   */
+  private async titleAfterName(path: string): Promise<void> {
+    if (!this.options.rootTitle || this.entries.has(path)) return;
+    try {
+      const doc = readMap(await this.files.readBytes(path));
+      if (!isPage(doc.sheets[0]?.rootTopic) || namesOf(doc)[0] === nameOf(path)) return;
+    } catch {
+      return; // gone again, or cannot be read: nothing to do
+    }
+    let store: MapStore;
+    try {
+      store = await this.open(path);
+    } catch {
+      return;
+    }
+    try {
+      if (store.saver instanceof FileSaver) await store.saver.titleFromName();
+      await store.idle();
+    } finally {
+      this.release(store);
     }
   }
 
