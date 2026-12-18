@@ -1644,9 +1644,10 @@ const map = {
   outlineDetach(): void { outlinePanel?.setSource(null); },
   outlineClose(): void { outlinePanel?.destroy(); outlinePanel = null; document.getElementById('smoke-outline')?.remove(); },
   /** The rows drawn now: id, words (the row's text), level, whether it is the selected one, the twisty, the dot colour. */
-  outlineRows: (): { id: string; text: string; level: number; selected: boolean; twisty: string; dot: string; marks: string[] }[] => [...document.querySelectorAll<HTMLElement>('#smoke-outline .fn-orow')].map((r) => ({
+  outlineRows: (): { id: string; text: string; level: number; selected: boolean; twisty: string; dot: string; marks: string[]; kind: string; glyph: string; height: number }[] => [...document.querySelectorAll<HTMLElement>('#smoke-outline .fn-orow')].map((r) => ({
     id: r.dataset.id!, text: r.querySelector('.fn-olabel')!.textContent ?? '', level: Number(r.getAttribute('aria-level')), selected: r.classList.contains('fn-osel'),
-    twisty: r.querySelector('.fn-otw')!.textContent ?? '', dot: (r.querySelector('.fn-odot') as HTMLElement | null)?.style.background ?? '', marks: [...r.querySelectorAll('mark')].map((x) => x.textContent ?? ''),
+    twisty: r.querySelector('.fn-otw')!.textContent ?? '', dot: ((r.querySelector('.fn-odot') ?? r.querySelector('.fn-oicon')) as HTMLElement | null)?.style.background || ((r.querySelector('.fn-oicon') as HTMLElement | null)?.style.color ?? ''), marks: [...r.querySelectorAll('mark')].map((x) => x.textContent ?? ''),
+    kind: r.dataset.kind ?? '', glyph: r.querySelector('.fn-oicon')?.textContent ?? '', height: Math.round(r.getBoundingClientRect().height),
   })),
   /** The centre of the outline's row [text] (or its twisty), the filter box, in screen pixels. */
   outlinePoint(text: string, part: 'row' | 'twisty' | 'filter' = 'row'): { x: number; y: number } {

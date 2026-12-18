@@ -18,6 +18,8 @@ export interface OutlineSource {
   selected(): string | null;
   /** Go to Node [id] on the map: select it, bring it on screen, keep the way back. */
   go(id: string): void;
+  /** Look at all the floating objects together, as the Floating tab does. */
+  showFloating(): void;
   /** [f] is called after the map drew again or the selection moved; the returned function stops it. */
   watch(f: () => void): () => void;
 }
@@ -25,7 +27,15 @@ export interface OutlineSource {
 /** Where the outline's folds are kept on this device. */
 export interface OutlineMemory { get(key: string): string | null; set(key: string, value: string): void }
 
-const ROW = 26;
+/** A row is this tall (px): 26 with a mouse, 44 where a finger is the pointer (a phone's drawer, a touch laptop). */
+const ROW_MOUSE = 26;
+const ROW_TOUCH = 44;
+/** What marks each kind of floating object in front of its words (a Node and a note box have a dot and a rounded square). */
+const ICONS: Partial<Record<OutlineRow['kind'], { glyph: string; name: string }>> = {
+  board: { glyph: '▦', name: 'Board' },
+  sprint: { glyph: '◷', name: 'Sprint box' },
+  picture: { glyph: '▣', name: 'Picture or file' },
+};
 const EXTRA = 6;
 /** The map and the selection are read again this long after the last change (a drag redraws many times). */
 const SETTLE_MS = 120;
@@ -50,12 +60,16 @@ export class OutlinePanel {
   /** The map changed while the panel could not be seen: it is read again when it can. */
   private stale = false;
   private readonly resize: ResizeObserver | null;
+  private readonly rowHeight: number;
 
   constructor(parent: HTMLElement, private readonly memory: OutlineMemory) {
     const doc = parent.ownerDocument;
     ensureNoteStyles(doc);
+    const touch = !!doc.defaultView?.matchMedia?.('(pointer: coarse)').matches;
+    this.rowHeight = touch ? ROW_TOUCH : ROW_MOUSE;
     this.dom = doc.createElement('div');
-    this.dom.className = 'fn-outline';
+    // The fold arrow's size follows the row's, from the same reading, so the two never disagree.
+    this.dom.className = 'fn-outline' + (touch ? ' fn-otouch' : '');
     const bar = doc.createElement('div');
     bar.className = 'fn-outline-bar';
     this.filter = doc.createElement('input');
@@ -164,9 +178,9 @@ export class OutlinePanel {
     }
     this.rows = outlineRows(root, this.folds, query);
     this.show(this.rows.length === 0 ? 'Nothing found' : null);
-    this.spacer.style.height = `${this.rows.length * ROW}px`;
+    this.spacer.style.height = `${this.rows.length * this.rowHeight}px`;
     const at = now ? rowIndex(this.rows, now) : -1;
-    if (reveal && at >= 0) this.list.scrollTop = scrollFor(this.list.scrollTop, this.list.clientHeight, ROW, at);
+    if (reveal && at >= 0) this.list.scrollTop = scrollFor(this.list.scrollTop, this.list.clientHeight, this.rowHeight, at);
     this.draw();
   }
 
@@ -180,7 +194,7 @@ export class OutlinePanel {
   /** Draws the rows in sight (the rest of the list is the spacer's height). */
   private draw(): void {
     const doc = this.dom.ownerDocument;
-    const { first, last } = windowOf(this.list.scrollTop, this.list.clientHeight || 600, ROW, this.rows.length, EXTRA);
+    const { first, last } = windowOf(this.list.scrollTop, this.list.clientHeight || 600, this.rowHeight, this.rows.length, EXTRA);
     const filtering = this.filter.value.trim() !== '';
     const els: HTMLElement[] = [];
     for (let i = first; i < last; i++) {
@@ -188,19 +202,23 @@ export class OutlinePanel {
       const el = doc.createElement('div');
       el.className = 'fn-orow' + (r.kind === 'group' ? ' fn-ogroup' : '') + (r.id === this.selected ? ' fn-osel' : '') + (r.id === this.cursor ? ' fn-ocur' : '');
       el.dataset.id = r.id;
-      el.style.top = `${i * ROW}px`;
+      el.dataset.kind = r.kind;
+      el.style.top = `${i * this.rowHeight}px`;
+      el.style.height = `${this.rowHeight}px`;
       el.style.paddingLeft = `${6 + r.depth * 14}px`;
       el.setAttribute('role', 'treeitem');
       el.setAttribute('aria-level', String(r.depth + 1));
       el.setAttribute('aria-selected', String(r.id === this.selected));
-      if (r.hasChildren && r.kind !== 'group') el.setAttribute('aria-expanded', String(r.open));
+      if (r.hasChildren) el.setAttribute('aria-expanded', String(r.open));
       const twisty = doc.createElement('span');
-      twisty.className = 'fn-otw' + (r.hasChildren && r.kind !== 'group' && !filtering ? ' fn-oon' : '');
-      twisty.textContent = r.hasChildren && r.kind !== 'group' && !filtering ? (r.open ? '▾' : '▸') : '';
+      twisty.className = 'fn-otw' + (r.hasChildren && !filtering ? ' fn-oon' : '');
+      twisty.textContent = r.hasChildren && !filtering ? (r.open ? '▾' : '▸') : '';
+      // A Node is a dot, a note box a rounded square, the other floating objects a small icon; the colour a Node keeps tints it.
+      const icon = ICONS[r.kind];
       const dot = doc.createElement('span');
-      dot.className = 'fn-odot';
-      if (r.branch >= 0) dot.style.background = branchColour(r.branch);
-      else if (r.kind === 'note') dot.className += ' fn-onote';
+      dot.className = icon ? 'fn-oicon' : 'fn-odot' + (r.kind === 'note' ? ' fn-onote' : '');
+      if (icon) { dot.textContent = icon.glyph; dot.title = icon.name; dot.setAttribute('aria-label', icon.name); }
+      if (r.branch >= 0) { if (icon) dot.style.color = branchColour(r.branch); else dot.style.background = branchColour(r.branch); }
       const text = doc.createElement('span');
       text.className = 'fn-olabel' + (r.label === '' ? ' fn-oblank' : '');
       if (r.marks.length === 0) text.textContent = r.label === '' ? '…' : r.label;
@@ -223,12 +241,17 @@ export class OutlinePanel {
     if (!row) return;
     this.cursor = row.id;
     if ((e.target as Element).closest('.fn-oon')) { this.toggle(row, !row.open); return; }
-    if (row.kind !== 'group') this.source?.go(row.id);
+    this.open(row);
+  }
+
+  /** What a row does when it is chosen: a Node, a note box or another object is gone to on the map; the Floating group shows all the floating objects. */
+  private open(row: OutlineRow): void {
+    if (row.kind === 'group') this.source?.showFloating(); else this.source?.go(row.id);
   }
 
   private toggle(row: OutlineRow, open: boolean): void {
     const root = this.source?.root();
-    if (!root || this.filter.value.trim() !== '' || !row.hasChildren || row.kind === 'group') return;
+    if (!root || this.filter.value.trim() !== '' || !row.hasChildren) return;
     this.folds = setOpen(this.folds, row.id, row.depth, open);
     this.save(root);
     this.refresh();
@@ -242,7 +265,7 @@ export class OutlinePanel {
       if (hit && this.filter.value.trim() !== '') this.source?.go(hit.id);
       e.preventDefault();
     } else if (e.key === 'ArrowDown') {
-      const first = this.rows.find((r) => r.kind !== 'group');
+      const first = this.rows[0];
       if (first) { this.cursor = first.id; this.draw(); this.list.focus({ preventScroll: true }); }
       e.preventDefault();
     }
@@ -250,7 +273,7 @@ export class OutlinePanel {
 
   private listKey(e: KeyboardEvent): void {
     if (e.altKey || e.ctrlKey || e.metaKey) return; // Obsidian's own keys (Alt+← back) stay Obsidian's
-    const rows = this.rows.filter((r) => r.kind !== 'group');
+    const rows = this.rows;
     let i = rows.findIndex((r) => r.id === this.cursor);
     const row = rows[i];
     let move = false;
@@ -259,7 +282,7 @@ export class OutlinePanel {
       case 'ArrowUp': i = Math.max(0, i - 1); move = true; break;
       case 'Home': i = 0; move = true; break;
       case 'End': i = rows.length - 1; move = true; break;
-      case 'Enter': if (row) this.source?.go(row.id); break;
+      case 'Enter': if (row) this.open(row); break;
       case 'ArrowRight': if (row?.hasChildren && !row.open) this.toggle(row, true); else if (row?.open) { i = Math.min(rows.length - 1, i + 1); move = true; } break;
       case 'ArrowLeft': if (row?.hasChildren && row.open) this.toggle(row, false); else if (row) { const up = this.parentRow(row); if (up) { this.cursor = up.id; move = false; this.reveal(up.id); } } break;
       default: return;
@@ -270,14 +293,14 @@ export class OutlinePanel {
 
   /** The row above [row] one level up. */
   private parentRow(row: OutlineRow): OutlineRow | null {
-    for (let j = rowIndex(this.rows, row.id) - 1; j >= 0; j--) if (this.rows[j].depth < row.depth) return this.rows[j].kind === 'group' ? null : this.rows[j];
+    for (let j = rowIndex(this.rows, row.id) - 1; j >= 0; j--) if (this.rows[j].depth < row.depth) return this.rows[j];
     return null;
   }
 
   /** Brings row [id] into sight and draws. */
   private reveal(id: string): void {
     const at = rowIndex(this.rows, id);
-    if (at >= 0) this.list.scrollTop = scrollFor(this.list.scrollTop, this.list.clientHeight, ROW, at);
+    if (at >= 0) this.list.scrollTop = scrollFor(this.list.scrollTop, this.list.clientHeight, this.rowHeight, at);
     this.draw();
   }
 }
