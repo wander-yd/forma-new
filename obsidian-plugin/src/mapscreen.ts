@@ -320,6 +320,7 @@ export class MapScreen {
     cancelReveal: () => this.cancelReveal(),
     keyboardOpen: () => !!this.toolbar?.keyboardOpen,
     topInset: () => this.topCover,
+    icon: (el, name) => this.shell.platform.icon(el, name),
     openLink: (href, newTab, from) => this.links.open(href, newTab, from),
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
@@ -607,6 +608,7 @@ export class MapScreen {
     otherLineIds: (id) => this.otherLineIds(id),
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     topInset: () => this.topCover,
+    icon: (el, name) => this.shell.platform.icon(el, name),
     lend: (id, editor, end) => {
       this.editing.pageTyping(editor && end ? { id, editor, end } : null);
       this.updateChrome();
