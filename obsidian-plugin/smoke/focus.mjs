@@ -226,7 +226,7 @@ export async function focusChecks({ part, open, ok, same }) {
     await m(() => map.openPath('Many.forma')); await settle();
     await m(() => map.addFloating([{ id: 'fl', title: 'Float', position: { x: 900, y: 900 } }]));
     await settle();
-    const tap = async (words) => { const p = await m((w) => map.barPoint(w, 'tab'), words); await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const tap = async (words) => { await m((w) => { const b = [...document.querySelectorAll('.fn-ftab')].find((x) => x.textContent === w); const row = b.parentElement, r = b.getBoundingClientRect(), q = row.getBoundingClientRect(); if (r.left < q.left || r.right > q.right) row.scrollLeft += r.left < q.left ? r.left - q.left : r.right - q.right; }, words); const p = await m((w) => map.barPoint(w, 'tab'), words); await page.touchscreen.tap(p.x, p.y); await settle(); };
     const inSight = (s) => !!s.on && s.on.left >= 0 && s.on.right <= s.width;
     const s0 = await m(() => map.barScroll());
     ok(s0.overflow, `the tabs do not fit: the row scrolls (${JSON.stringify(s0)})`);

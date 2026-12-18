@@ -105,9 +105,9 @@ export class BranchTabs {
     // The chosen tab is in sight (only the row scrolls: scrollIntoView could move the space's own box).
     const on = this.tabs.querySelector<HTMLElement>('.fn-on');
     if (on) {
-      const right = on.offsetLeft + on.offsetWidth;
-      if (on.offsetLeft < this.tabs.scrollLeft) this.tabs.scrollLeft = Math.max(0, on.offsetLeft - 8);
-      else if (right > this.tabs.scrollLeft + this.tabs.clientWidth) this.tabs.scrollLeft = right - this.tabs.clientWidth + 8;
+      const row = this.tabs.getBoundingClientRect(), r = on.getBoundingClientRect();
+      if (r.left < row.left) this.tabs.scrollLeft -= row.left - r.left + 8;
+      else if (r.right > row.right) this.tabs.scrollLeft += r.right - row.right + 8;
     }
   }
 
