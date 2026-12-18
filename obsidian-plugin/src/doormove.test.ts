@@ -441,24 +441,26 @@ void (async () => {
   const stores = new MapStores(files, () => {});
   const index = new FormaIndex({ files: () => [...map].map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })), read: async (p) => map.get(p)!.bytes });
   const doc: XmindDoc = readMap(map.get(here)!.bytes);
+  let shown: XmindDoc = doc; // what the tab shows
   const undo: string[] = [], redo: string[] = [];
   const log: string[] = [];
   let picker: { items: BranchItem[]; onPick: (i: BranchItem) => void } | null = null;
-  const doors = new Doors({
-    doc: () => doc, path: () => here, index: () => index,
+  const deps: DoorsDeps = {
+    doc: () => shown, path: () => here, index: () => index,
     exists: (p) => { if (racy.delete(p)) return false; return map.has(p); },
     open: () => {}, render: () => {}, drawnDoors: () => [],
     change: (edit) => { const before = text(doc.sheets); const r = edit(); if (r === null || text(doc.sheets) === before) return false; undo.push(before); redo.length = 0; return true; },
     notice: (m) => log.push(m), pick: (items, onPick) => { picker = { items, onPick }; },
     files, stores, saves: () => ({ failures: 0, idle: async () => {} }),
-  });
+  };
+  const doors = new Doors(deps);
   doors.loaded(here);
-  const step = async (back: boolean): Promise<void> => {
+  const step = async (back: boolean, tab = doors): Promise<void> => {
     const from = back ? undo : redo, to = back ? redo : undo;
     to.push(text(doc.sheets));
     doc.sheets = JSON.parse(from.pop()!) as RawSheet[];
-    doors.check();
-    await doors.idle();
+    tab.check();
+    await tab.idle();
   };
   const root = (): RawTopic => doc.sheets[0].rootTopic;
   const pick = async (id: string, file: string): Promise<void> => {
@@ -511,6 +513,12 @@ void (async () => {
   assert.equal(doorOf(findTopic(root(), 'pub'))?.file, 'Same.forma', 'a door');
   assert.deepEqual(kids(findTopic(root(), 'pub')), [], 'the copies here went');
   assert.deepEqual(kids(sheetOf(map.get('Same.forma')?.bytes)?.rootTopic), ['p1'], 'once in that file');
+  // Its undo puts the copies here again and leaves that file as it was (it had them before).
+  await step(true);
+  assert.deepEqual(kids(findTopic(root(), 'pub')), ['p1']);
+  assert.deepEqual(kids(sheetOf(map.get('Same.forma')?.bytes)?.rootTopic), ['p1'], 'that file keeps what it had');
+  await step(false);
+  assert.deepEqual(kids(sheetOf(map.get('Same.forma')?.bytes)?.rootTopic), ['p1']);
 
   // A bring-back undone when its file cannot be written again: what it held stays here and the Node is no door.
   await doors.moveOut('ra');
@@ -523,5 +531,28 @@ void (async () => {
   assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y'], 'never in neither');
   assert.equal(map.has(back), false);
   assert.ok(log.some((l) => l.includes('its Nodes stay here')), log.join(' | '));
+
+  // Moved in tab A, undone in tab B of the same map (tab A closed meanwhile): the file follows all the same.
+  broken.clear();
+  const tabB = new Doors(deps);
+  tabB.loaded(here);
+  await doors.moveOut('ra');
+  const fromA = doorOf(findTopic(root(), 'ra'))!.file;
+  await step(true, tabB);
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y']);
+  assert.equal(map.has(fromA), false, 'the file made in tab A went to the trash');
+  // Redo in tab B, which opens another file at once; the file cannot be made again: the branches come back under the
+  // Node in the map's file (never in neither).
+  broken.add(fromA);
+  undo.push(text(doc.sheets));
+  doc.sheets = JSON.parse(redo.pop()!) as RawSheet[];
+  map.set(here, { bytes: writeMap(doc, 'forma'), mtime: 400 }); // saved as the redo left it
+  tabB.check();
+  shown = readMap(newForma());
+  await tabB.idle();
+  const saved = sheetOf(map.get(here)?.bytes)!;
+  assert.deepEqual(kids(findTopic(saved.rootTopic, 'ra')), ['j', 'y'], 'the branches are in the map file');
+  assert.equal(doorOf(findTopic(saved.rootTopic, 'ra')), null);
+  assert.equal(map.has(fromA), false);
   console.log('ok - edge cases of moving to a file');
 })().catch((e) => { console.error(e); process.exitCode = 1; });
