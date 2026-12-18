@@ -147,7 +147,7 @@ export async function phoneBoardChecks({ part, open, same, ok, makePng }) {
       await tap(await m(() => map.point('note:Shopping')));
       same(await m(() => map.selected()), ['note:Shopping'], 'a tap selects the note box');
       await tapPill('⋮');
-      same(titles(await m(() => map.menu())).slice(0, 5), ['Duplicate', 'Move to…', 'Tags…', 'Multi-select', 'Turn into Kanban'], '⋮ on a note box offers Turn into Kanban');
+      same(titles(await m(() => map.menu())).slice(0, 6), ['Duplicate', 'Move to…', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban'], '⋮ on a note box offers Turn into Kanban');
       await pick('Turn into Kanban');
       const board = page.locator('[data-local-board]');
       same(await board.count(), 1, 'the note is a board now');

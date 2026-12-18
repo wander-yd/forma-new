@@ -153,9 +153,10 @@ assert.ok(!shape(topicMenu(root, boxes, ['root'], box('root'))).some((x) => Arra
 assert.ok(!shape(topicMenu(root, boxes, ['note'], box('note'))).some((x) => Array.isArray(x) && x[0] === 'Status'), 'not on a note box');
 const onNote = topicMenu(root, boxes, ['note'], box('note'));
 assert.deepEqual(shape(onNote), ['Edit', '-', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '-', 'Tags…', '-',
-  ['Select', ['All Floating Nodes', '-', 'Select All']],
+  ['Branch', ['Show this only', '-', ['Select', ['All Floating Nodes', '-', 'Select All']]]],
   ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']],
-  ['More', ['Move to…', 'Copy as outline', 'Copy link']]], 'note (Edit only: Tab and Enter would turn it into a Node)');
+  ['More', ['Move to…', 'Copy as outline', 'Copy link']]], 'note (Edit only: Tab and Enter would turn it into a Node; a floating note can be shown alone)');
+assert.deepEqual(item(onNote, 'Show this only'), { do: 'focus-branch', id: 'note' }, 'a floating note can be looked at alone (F1)');
 assert.deepEqual(item(onNote, 'Turn into mind map'), { do: 'note', key: 'map', id: 'note' });
 assert.deepEqual(item(onNote, 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' }, 'a Note Box becomes one board (Kanban 6b)');
 assert.deepEqual(item(onNote, 'All Floating Nodes'), { do: 'select', ids: ['note'] });
@@ -201,10 +202,10 @@ assert.deepEqual(shape(moreMenu(root, t('a'), false)), ['Duplicate', 'Move to…
 assert.deepEqual(shape(moreMenu(root, t('b'), true)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Unfold', 'Done selecting', 'Back to note', 'Copy as outline', 'Copy link'], '⋮ while multi-selecting');
 assert.deepEqual(shape(moreMenu(root, t('a2'), false)), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Multi-select', 'Copy as outline', 'Add link…', 'Copy link', 'Reset width'], '⋮ on a topic with its own width');
 assert.deepEqual(shape(moreMenu(root, t('note'), false)),
-  ['Duplicate', 'Move to…', 'Tags…', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], '⋮ on a note');
+  ['Duplicate', 'Move to…', 'Tags…', 'Show this only', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], '⋮ on a note');
 // A phone draws a board as a list (Kanban on a phone, P6): a note box can be turned into one, and a board back into branches.
 assert.deepEqual(shape(moreMenu(root, t('note'), false, box('note'))),
-  ['Duplicate', 'Move to…', 'Tags…', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], '⋮ on a note box offers Turn into Kanban');
+  ['Duplicate', 'Move to…', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], '⋮ on a note box offers Turn into Kanban');
 assert.deepEqual(item(moreMenu(root, t('note'), false, box('note')), 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' });
 assert.ok(!shape(moreMenu(root, t('a'), false, box('a'))).includes('Turn into Kanban'), 'an ordinary Node is turned into a board on a desktop');
 const asBoard = { ...box('a'), panel: true };
@@ -300,7 +301,9 @@ assert.ok(['    All Descendants', '    All Siblings', '    All Same Level Nodes'
   assert.deepEqual(ids(['a']), ['sibling', 'child', 'edit', 'status', 'priority', 'tags', 'branch', 'more'], 'a Node with children also has Branch');
   assert.ok(!ids(['root']).includes('priority'), 'the central Node takes no priority');
   assert.ok(ids(['root']).includes('branch'), 'but it has Branch (show one branch, fold to a level)');
-  assert.ok(!ids(['note']).includes('priority') && !ids(['note']).includes('branch'), 'a note box: no priority, no branch');
+  assert.ok(!ids(['note']).includes('priority'), 'a note box: no priority');
+  assert.ok(ids(['note']).includes('branch'), 'but a floating note has Branch (show it alone)');
+  assert.deepEqual(shape(contextItems(root, boxes, ['note'], null, () => false).find((i) => i.id === 'branch')!.entries!), ['Show this only'], 'with just that: no children to fold');
   assert.deepEqual(ids(['a1', 'a2']), ['status', 'priority', 'tags', 'more'], 'several selected: only what acts on all of them');
   assert.deepEqual(ids(['a1'], null, (id) => id === 'a1'), [], 'a Sprint box offers nothing (the bar stays the format bar)');
   assert.ok(!contextItems(root, boxes, ['a1'], null, () => false, (id) => id === 'a1').some((i) => i.id === 'sibling' || i.id === 'child'), 'a free picture or file takes no sibling and no child (Enter and Tab do not)');
