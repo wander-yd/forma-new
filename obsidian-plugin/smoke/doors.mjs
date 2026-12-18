@@ -1,5 +1,5 @@
 // Doors (design docs/design/map-levels.md, LV2; src/door.ts, src/mapview/doors.ts): a Node that stands for another Forma
-// file. Made from the menu, its mark shows what is inside; a click (or a tap) opens the file in the same tab, and the path
+// file. Made from the menu, its mark shows what is inside; a click (or a tap on a selected one) opens the file in the same tab, and the path
 // above the space (or Alt+↑) leads back up, to the door it came by. Real mouse, keys and touch in the real view.
 export async function doorChecks({ part, open, ok, same }) {
   const RA = 'Areas/RA.forma';
@@ -55,13 +55,17 @@ export async function doorChecks({ part, open, ok, same }) {
     const { page, m } = await open(true);
     const settle = () => page.waitForTimeout(450);
     await m(([p]) => map.putForma(p, [{ id: 'drj', title: 'Dr J' }]), [RA]);
-    await m(([p, r]) => map.makeDoor('a', p, r), [RA, RA_ROOT]);
+    await m(([p, r]) => { map.makeDoor('a', p, r); map.selectIds([]); }, [RA, RA_ROOT]);
     await settle(); await settle(); // the other files are read a moment after a change
     const mark = await m(() => map.doorMark('a'));
     ok(mark && mark.label === '↘1', `the mark shows (${JSON.stringify(mark)})`);
-    // A tap on the pill itself opens it, with no need to select the Node first.
+    // As with the page icon: the first tap selects the Node, a tap on the mark of the selected Node opens it.
     await page.touchscreen.tap(mark.x, mark.y); await settle();
-    same(await m(() => map.currentPath()), RA, 'a tap on the mark opens the file');
+    same(await m(() => map.currentPath()), 'Map.forma', 'the first tap only selects');
+    same(await m(() => map.selectedIds()), ['a']);
+    const mark2 = await m(() => map.doorMark('a'));
+    await page.touchscreen.tap(mark2.x - mark2.w / 2 + 2, mark2.y + mark2.h / 2 + 3); await settle(); // (a finger at the edge of the small pill still counts)
+    same(await m(() => map.currentPath()), RA, 'a tap on the mark of the selected Node opens the file');
     const up = await m(() => map.upSteps());
     same(up.map((s) => s.label), ['Central']);
     ok(up[0].h >= 44, `the step up is 44 px high (${up[0].h})`);

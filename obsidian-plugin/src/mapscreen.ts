@@ -306,6 +306,7 @@ export class MapScreen {
     open: (path, anchor) => this.openForma(path, anchor, false),
     change: (edit) => this.host.change(edit, false, true),
     render: () => this.render(),
+    drawnDoors: () => this.boxes.filter((b) => b.doorMark).map((b) => b.id),
     notice: (message) => { this.shell.platform.notice(message); },
     pick: (items, onPick, placeholder) => { void pickBranch(this.dialogs, 'forma-doors', items, onPick, placeholder); },
   });

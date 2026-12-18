@@ -24,6 +24,8 @@ export interface DoorsDeps {
   /** One undo step (viewhost.ts change): [edit] returns the id to select, null when nothing changed. */
   change(edit: () => string | null): boolean;
   render(): void;
+  /** The ids of the doors the last layout drew (Box.doorMark): one with no look yet has its file read. */
+  drawnDoors(): Iterable<string>;
   notice(message: string): void;
   /** The search list to pick one of [items] (mapview/branchpicker.ts). */
   pick(items: BranchItem[], onPick: (item: BranchItem) => void, placeholder: string): void;
@@ -45,8 +47,19 @@ export class Doors {
 
   constructor(private readonly d: DoorsDeps) {}
 
-  /** How each door of the open file looks now, by its Node's id (space/render.ts draws them). */
-  lookMap(): ReadonlyMap<string, DoorLook> { return this.looks; }
+  /**
+   * How each door of the open file looks now, by its Node's id (space/render.ts draws them). A door drawn with no look
+   * yet (just made, pasted, back by an undo) has its file read in a moment.
+   */
+  lookMap(): ReadonlyMap<string, DoorLook> {
+    if (!this.refreshing && this.d.path() !== '') {
+      for (const id of this.d.drawnDoors()) if (!this.looks.has(id)) { void this.refresh(); break; }
+    }
+    return this.looks;
+  }
+  /** A read is going on (the doors drawn meanwhile wait for it, or for one more read after it). */
+  private refreshing = false;
+  private again = false;
 
   /** The files above this one (the top first), with the words of the path. */
   crumbs(): DoorCrumb[] {
@@ -79,6 +92,14 @@ export class Doors {
    * and when other files changed (with who links here).
    */
   async refresh(): Promise<void> {
+    if (this.refreshing) { this.again = true; return; }
+    this.refreshing = true;
+    try {
+      do { this.again = false; await this.readDoors(); } while (this.again);
+    } finally { this.refreshing = false; }
+  }
+
+  private async readDoors(): Promise<void> {
     const doc = this.d.doc(), path = this.d.path();
     if (!doc || path === '') return;
     const read = ++this.reads;
@@ -87,27 +108,35 @@ export class Doors {
     const looks = new Map<string, DoorLook>();
     const follow: { id: string; title: string }[] = [];
     for (const { id, door } of doorsIn(root)) {
-      let file = door.file;
-      let peek = await index.peekOf(file);
-      // Its file was renamed or moved: found again by the id of its central Node.
-      if (!peek || peek.id !== door.id) {
-        const found = await index.rootFile(door.id, path);
-        if (found) { file = found; peek = await index.peekOf(found); } else peek = null;
-      }
-      if (peek) { this.peeks.set(file, peek); follow.push({ id, title: doorTitle(peek, file) }); }
-      looks.set(id, lookOf(file, peek));
+      const file = await this.whereIs(door.file, door.id, path);
+      const peek = file === null ? null : await index.peekOf(file);
+      if (file !== null && peek) { this.peeks.set(file, peek); follow.push({ id, title: doorTitle(peek, file) }); }
+      looks.set(id, lookOf(file ?? door.file, file === null ? null : peek));
     }
     await index.readAll();
-    if (read !== this.reads || this.d.path() !== path) return;
-    const rootId = root.id;
-    const { way } = wayUp(path, rootId, (p, id) => index.doorsToNow(p, id), (p) => index.rootNow(p), this.came);
+    if (read !== this.reads || this.d.path() !== path || this.d.doc() !== doc) return;
+    const { way } = wayUp(path, root.id, (p, id) => index.doorsToNow(p, id), (p) => index.rootNow(p), this.came);
     for (const s of way) { const peek = await index.peekOf(s.path); if (peek) this.peeks.set(s.path, peek); }
-    if (read !== this.reads || this.d.path() !== path) return;
+    if (read !== this.reads || this.d.path() !== path || this.d.doc() !== doc) return;
+    // A door made while this read went on keeps its look (the next read has it too).
+    for (const [id, look] of this.looks) if (!looks.has(id) && this.isDoor(id)) looks.set(id, look);
     const before = JSON.stringify([[...this.looks], this.way]);
     this.looks = looks;
     this.way = way;
     const changed = this.followTitles(follow);
     if (!changed && JSON.stringify([[...this.looks], this.way]) !== before) this.d.render();
+  }
+
+  /**
+   * Where the file of a door is now: the path it names when the file there has its central Node [id]; else the file
+   * that has that central Node (renamed or moved); null when none (lost: a file now at the old path is another file).
+   */
+  private async whereIs(file: string, id: string, here: string): Promise<string | null> {
+    const index = this.d.index();
+    const peek = this.d.exists(file) ? await index.peekOf(file) : null;
+    if (peek?.id === id) return file;
+    const found = await index.rootFile(id, here, file);
+    return found === here ? null : found;
   }
 
   /** Takes each file's title into its door where it changed since the door last took it: one undo step for all; true when any changed. */
@@ -124,27 +153,20 @@ export class Doors {
     });
   }
 
-  /** Opens the file door [id] leads to, in this tab (a lost file is looked for by its central Node's id first, and the door mended). */
+  /** Opens the file door [id] leads to, in this tab (a moved file is found by its central Node's id first, and the door mended). */
   async open(id: string): Promise<void> {
     const doc = this.d.doc(), here = this.d.path();
     const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
     const door = doorOf(t);
     if (!doc || !t || !door) return;
-    let file = door.file;
-    const index = this.d.index();
-    const peek = this.d.exists(file) ? await index.peekOf(file) : null;
-    if (!peek || peek.id !== door.id) {
-      const found = await index.rootFile(door.id, here);
-      if (found) {
-        file = found;
-        // The door remembers where its file is now (one undo step).
-        this.d.change(() => { const at = findTopic(doc.sheets[0].rootTopic, id); const d = doorOf(at); if (!at || !d || d.file === found) return null; setDoor(at, { ...d, file: found }); return id; });
-      } else if (!this.d.exists(file)) {
-        this.d.notice(`Forma: cannot find ${fileLabel(door.file)}`);
-        return;
-      }
+    const file = await this.whereIs(door.file, door.id, here);
+    // Another file was opened meanwhile: this click is old.
+    if (this.d.path() !== here || this.d.doc() !== doc) return;
+    if (file === null) { this.d.notice(`Forma: cannot find ${fileLabel(door.file)}`); return; }
+    if (file !== door.file) {
+      // The door remembers where its file is now (one undo step).
+      this.d.change(() => { const at = findTopic(doc.sheets[0].rootTopic, id); const d = doorOf(at); if (!at || !d || d.file === file) return null; setDoor(at, { ...d, file }); return id; });
     }
-    if (file === here) return;
     // This tab comes down by this door: the way up so far (as shown), then this file (named as it is now in the path).
     this.peeks.set(here, peekOf(doc.sheets[0].rootTopic));
     this.pending = { path: file, came: [...this.way, { path: here, door: id }] };

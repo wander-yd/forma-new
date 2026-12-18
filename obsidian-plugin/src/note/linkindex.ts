@@ -348,16 +348,24 @@ export class FormaIndex {
     return (await this.load(f, false)).peek;
   }
 
-  /** The file whose central Node is [id] (not [except]): a door finds its file again by it after a rename or a move. */
-  async rootFile(id: string, except?: string): Promise<string | null> {
+  /**
+   * The file whose central Node is [id] (not [except]): a door finds its file again by it after a rename or a move.
+   * A copy of a file has the same id: then the one named like [named] (the path the door had) wins, else none (which
+   * of them was meant cannot be told).
+   */
+  async rootFile(id: string, except?: string, named?: string): Promise<string | null> {
+    const found: string[] = [];
     for (const f of this.listed()) {
       if (f.path === except) continue;
       const before = this.parsed;
       const c = await this.load(f, false);
       if (this.parsed !== before) await this.src.rest?.();
-      if (c.peek?.id === id) return f.path;
+      if (c.peek?.id === id) found.push(f.path);
     }
-    return null;
+    if (found.length <= 1) return found[0] ?? null;
+    const want = named === undefined ? null : baseName(named).toLowerCase();
+    const same = found.filter((p) => baseName(p).toLowerCase() === want);
+    return same.length === 1 ? same[0] : null;
   }
 
   /**
@@ -369,7 +377,8 @@ export class FormaIndex {
     const there = new Set(this.src.files().map((f) => f.path));
     for (const [p, c] of this.cache) {
       if (p === path || !there.has(p)) continue;
-      for (const d of c.doors) if (d.door.file === path || (rootId !== null && d.door.id === rootId)) out.push({ path: p, door: d.id });
+      // By the path it names; by the id of the central Node only when that path is gone (a copy of a file has the same id).
+      for (const d of c.doors) if (d.door.file === path || (rootId !== null && d.door.id === rootId && !there.has(d.door.file))) out.push({ path: p, door: d.id });
     }
     return out;
   }

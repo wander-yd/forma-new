@@ -542,11 +542,11 @@ export class Gestures {
     }
     if (host.doc && v.notePage.isOpen && !box?.noteLines) { this.lastTap = null; this.blankTapAt = null; return; } // the page stays until it is closed
     if (host.doc && box?.doorMark && v.openDoor && !host.multiMode) {
-      // The mark of a door opens its file (map-levels.md, LV2). A finger: on the pill itself, or in a 44 px area around it
-      // once the Node is selected (so a tap near the end of the words of a Node not selected still selects it).
+      // The mark of a door opens its file (map-levels.md, LV2). A finger: like the page icon, the first tap selects the
+      // Node, a tap on the mark of the selected Node (a 44 px area) opens it.
       const mx = (at.x - tx) / scale, my = (at.y - ty) / scale;
       const only = host.selected === box.id && host.selectedIds.length === 1;
-      if (v.mobile() ? (only ? onDoorTouch(box, mx, my, scale) : onDoor(box, mx, my, 2)) : onDoor(box, mx, my)) {
+      if (v.mobile() ? only && onDoorTouch(box, mx, my, scale) : onDoor(box, mx, my)) {
         this.lastTap = null;
         this.blankTapAt = null;
         v.openDoor(box.id);

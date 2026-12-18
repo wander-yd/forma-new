@@ -210,6 +210,16 @@ asyncTests.push((async () => {
   assert.equal(await index.rootFile('raRoot', 'Areas/RA.forma'), null, 'a file can be left out');
   assert.equal(index.rootNow('Areas/RA.forma'), 'raRoot');
   assert.deepEqual(index.knownFiles().map((f) => [f.path, f.peek?.title ?? null]), [['Academic.forma', 'Academic'], ['Broken.forma', null], ['Areas/RA.forma', 'RA']]);
+  // A copy of a file has the same central Node: a door that names a file still there leads only there, and a lost
+  // door finds the copy named like its old path, or none when that cannot be told.
+  store.set('Areas/RA copy.forma', store.get('Areas/RA.forma')!);
+  store.set('RA.forma', store.get('Areas/RA.forma')!);
+  assert.deepEqual(index.doorsToNow('Areas/RA copy.forma', 'raRoot'), [], 'the door names RA.forma, which is there: the copy is not it');
+  assert.deepEqual(index.doorsToNow('RA.forma', 'raRoot'), [{ path: 'Academic.forma', door: 'ra' }]);
+  store.delete('RA.forma');
+  assert.equal(await index.rootFile('raRoot', undefined, 'Old/RA.forma'), 'Areas/RA.forma', 'two files: the one with the old name');
+  assert.equal(await index.rootFile('raRoot', undefined, 'Old/Other.forma'), null, 'two files, neither named so: none');
+  store.delete('Areas/RA copy.forma');
   // A file that is gone has no doors any more.
   store.delete('Academic.forma');
   assert.deepEqual(index.doorsToNow('Areas/RA.forma', 'raRoot'), []);
@@ -234,6 +244,7 @@ asyncTests.push((async () => {
     open: (p, anchor) => { log.push(`open ${p}#${anchor}`); open = p; doors.loaded(p); },
     change: (edit) => { const r = edit(); if (r !== null) undo++; return r !== null; },
     render: () => log.push('render'),
+    drawnDoors: () => [],
     notice: (m) => log.push(`notice ${m}`),
     pick: (items, onPick) => { picker = { items, onPick }; },
   };
@@ -269,11 +280,25 @@ asyncTests.push((async () => {
   doors.loaded('Areas/RA.forma');
   await doors.up();
   assert.equal(open, 'Academic.forma');
+  // A new, other file at the old path of a door is not its file: lost, nothing opens.
+  store.set('Teach.forma', { bytes: fileOf({ id: 'someoneElse', title: 'Teach' }), mtime: 1 });
+  const opens = log.filter((l) => l.startsWith('open')).length;
+  await doors.open('f');
+  assert.equal(log.filter((l) => l.startsWith('open')).length, opens, 'another file at the old path does not open');
+  assert.equal(log[log.length - 1], 'notice Forma: cannot find Teach');
+  // A click whose file is read while another file is opened does nothing when the read ends.
+  const slow = doors.open('ra');
+  open = 'Other.forma';
+  docs.set('Other.forma', readMap(fileOf({ id: 'o', title: 'Other' })));
+  await slow;
+  assert.equal(open, 'Other.forma', 'an old click opens nothing');
+  open = 'Academic.forma';
+  doors.loaded('Academic.forma');
   // Make a door: the list of the other files, then the Node takes the file's title; remove makes it plain again.
   await doors.make('p1');
   assert.ok(picker, 'a list to pick from');
   const p = picker as unknown as { items: BranchItem[]; onPick: (i: BranchItem) => void };
-  assert.deepEqual(p.items.map((i) => i.id), ['Areas/RA.forma'], 'readable files but this one');
+  assert.deepEqual(p.items.map((i) => i.id), ['Areas/RA.forma', 'Teach.forma'], 'readable files but this one');
   p.onPick(p.items[0]);
   const p1 = findTopic(docOf('Academic.forma').sheets[0].rootTopic, 'p1')!;
   assert.deepEqual(doorOf(p1), { file: 'Areas/RA.forma', id: 'raRoot', seen: 'RA' });
@@ -281,6 +306,13 @@ asyncTests.push((async () => {
   doors.remove('p1');
   assert.equal(doorOf(p1), null);
   assert.equal(p1.title, 'RA');
+  // A door drawn with no look yet (pasted, back by an undo) has its file read.
+  const fresh = new Doors({ ...deps, drawnDoors: () => ['ra'] });
+  fresh.loaded('Academic.forma');
+  assert.equal(fresh.lookMap().size, 0);
+  await new Promise((r) => setTimeout(r, 0));
+  await fresh.refresh();
+  assert.equal(fresh.lookMap().get('ra')?.count, 3, 'read when it was drawn');
   console.log('ok - opening, going up, making and removing doors');
 })());
 
