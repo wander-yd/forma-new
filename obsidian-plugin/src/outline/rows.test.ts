@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import type { RawTopic } from '../xmind';
 import { BRANCH_COLOURS } from '../core/colours';
 import { setNoteText } from '../note/model';
+import { KANBAN_KEY } from '../board/display';
+import { SPRINT_BOX_KEY } from '../sprintboxkey';
+import { FILE_KEY } from '../filekey';
 import { DEFAULT_OPEN_DEPTH, FLOATING_ID, ancestorsOf, outlineRows, parseFolds, pruneFolds, rowIndex, scrollFor, setOpen, showRow, serializeFolds, windowOf } from './rows';
 
 const t = (id: string, kids: RawTopic[] = [], over: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}), ...over });
@@ -24,9 +27,10 @@ const ids = (rows: { id: string }[]): string[] => rows.map((r) => r.id);
 assert.equal(DEFAULT_OPEN_DEPTH, 2);
 {
   const rows = outlineRows(build(), {}, '');
-  assert.deepEqual(ids(rows), ['root', 'work', 'a', 'b', 'c', 'home', 'h1', 'h2', 'lone', FLOATING_ID, 'note', 'fl', 'fl1'], 'down to level 2; the floating ones as a last group');
+  assert.deepEqual(ids(rows), [FLOATING_ID, 'note', 'fl', 'fl1', 'root', 'work', 'a', 'b', 'c', 'home', 'h1', 'h2', 'lone'], 'down to level 2; the floating ones as the first group');
   const by = (id: string) => rows.find((r) => r.id === id)!;
   assert.deepEqual([by('root').depth, by('work').depth, by('a').depth, by(FLOATING_ID).depth, by('note').depth], [0, 1, 2, 0, 1]);
+  assert.deepEqual([by(FLOATING_ID).hasChildren, by(FLOATING_ID).open], [true, true], 'the group is open to start with and can be closed');
   assert.deepEqual([by('a').hasChildren, by('a').open, by('b').hasChildren, by('work').open], [true, false, false, true]);
   assert.deepEqual([by('note').kind, by(FLOATING_ID).kind, by('work').kind], ['note', 'group', 'node']);
   assert.equal(by('note').label, 'Packing list', 'a note box is named by its first line with words');
@@ -37,12 +41,54 @@ assert.equal(DEFAULT_OPEN_DEPTH, 2);
 // A map with no floating things has no group row.
 { const r = build(); r.children!.detached = []; assert.ok(!ids(outlineRows(r, {}, '')).includes(FLOATING_ID)); }
 
+// The Floating group: at the top, collapsible with a fold of its own, its objects in map order, each kind with its own row kind.
+{
+  const float = (id: string, x: number | null, y: number | null, over: Partial<RawTopic> = {}): RawTopic => t(id, [], { ...(x === null || y === null ? {} : { position: { x, y } }), ...over });
+  const root = t('root', [t('work', [t('w1')])]);
+  const board = float('board', 40, 100, { [KANBAN_KEY]: { open: true } });
+  const sprint = float('sprint', 400, 100, { title: 'Sprint 7', [SPRINT_BOX_KEY]: { sprint: 's7' } });
+  const pic = float('pic', 0, 100, { title: '![[Attachments/holiday photo.png|300x200]]', [FILE_KEY]: { name: 'x' } });
+  const lower = float('lower', 10, 500, { title: 'Lower node' });
+  const unplaced = float('unplaced', null, null, { title: 'No position' });
+  const top = float('top', 700, 20, { title: 'Top right' });
+  const same = float('same', 20, 100, { title: 'Same height, between' });
+  const note = float('anote', 900, 300);
+  setNoteText(note, 'A floating note');
+  root.children!.detached = [lower, unplaced, sprint, board, top, pic, same, note];
+  const rows = outlineRows(root, {}, '');
+  assert.deepEqual(ids(rows).slice(0, 10), [FLOATING_ID, 'top', 'pic', 'same', 'board', 'sprint', 'anote', 'lower', 'unplaced', 'root'], 'top to bottom, then left to right; one with no position last; then the central Node');
+  const by = (id: string) => rows.find((r) => r.id === id)!;
+  assert.deepEqual(['top', 'pic', 'board', 'sprint', 'anote'].map((id) => by(id).kind), ['node', 'picture', 'board', 'sprint', 'note'], 'each kind of object has its own row kind');
+  assert.equal(by('pic').label, 'holiday photo.png', 'a picture shows its file name, not the folder');
+  assert.equal(by('sprint').label, 'Sprint 7');
+  assert.equal(by('board').label, 'board');
+  // The group closed: its objects are not listed (and a filter ignores the fold).
+  assert.deepEqual(ids(outlineRows(root, { [FLOATING_ID]: false }, '')), [FLOATING_ID, 'root', 'work', 'w1'], 'a closed group lists none of them');
+  assert.deepEqual([outlineRows(root, { [FLOATING_ID]: false }, '')[0].open, outlineRows(root, { [FLOATING_ID]: false }, '')[0].hasChildren], [false, true]);
+  assert.deepEqual(ids(outlineRows(root, { [FLOATING_ID]: false }, 'lower')), [FLOATING_ID, 'lower'], 'a filter shows its matches in a closed group');
+  // The group's own fold is kept like any other, and a floating Node chosen on the map opens the group.
+  assert.deepEqual(pruneFolds(root, { [FLOATING_ID]: false, gone: true }), { [FLOATING_ID]: false }, 'the group\'s fold is not pruned while there are floating objects');
+  const plain = t('root', [t('work')]);
+  assert.deepEqual(pruneFolds(plain, { [FLOATING_ID]: false }), {}, 'with no floating objects it is');
+  assert.deepEqual(showRow(root, { [FLOATING_ID]: false }, 'lower'), {}, 'the group opens (open is its default, so the override goes)');
+  assert.deepEqual(showRow(root, { [FLOATING_ID]: false }, 'w1'), { [FLOATING_ID]: false }, 'a Node on a branch leaves it');
+  assert.deepEqual(setOpen({}, FLOATING_ID, 0, false), { [FLOATING_ID]: false });
+}
+
+// A floating object's own saved colour (formaColour) is its dot; the Nodes under it have the same; none saved: no colour.
+{
+  const root = t('root', [t('work')]);
+  root.children!.detached = [t('c', [t('c1')], { formaColour: 4, position: { x: 0, y: 0 } }), t('n', [], { position: { x: 0, y: 50 } }), t('bad', [], { formaColour: -3, position: { x: 0, y: 60 } })];
+  const rows = outlineRows(root, {}, '');
+  assert.deepEqual(['c', 'c1', 'n', 'bad'].map((id) => rows.find((r) => r.id === id)!.branch), [4, 4, -1, -1]);
+}
+
 // Folds are the outline's own: an override opens or closes one Node; the file's own folds (branch: "folded") are not read.
 {
   const root = build();
   root.children!.attached![0].branch = 'folded';
   assert.ok(ids(outlineRows(root, {}, '')).includes('a'), 'the file\'s own fold does not hide anything in the outline');
-  assert.deepEqual(ids(outlineRows(build(), { a: true }, '')).slice(1, 6), ['work', 'a', 'a1', 'a2', 'b'], 'opened: its children show');
+  assert.deepEqual(ids(outlineRows(build(), { a: true }, '')).slice(5, 10), ['work', 'a', 'a1', 'a2', 'b'], 'opened: its children show');
   assert.ok(!ids(outlineRows(build(), { work: false }, '')).includes('a'), 'closed: its children go');
   assert.ok(ids(outlineRows(build(), { work: false }, '')).includes('home'));
 }

@@ -1793,6 +1793,10 @@ export class MapScreen {
         if (!this.links.goTo(id)) this.shell.platform.notice('Forma: cannot find that');
         this.contentEl.focus({ preventScroll: true }); // Alt+← goes back from here
       },
+      showFloating: () => {
+        this.setFocus(FLOATING_FOCUS);
+        this.contentEl.focus({ preventScroll: true });
+      },
       watch: (f) => { this.outlineWatchers.add(f); return () => { this.outlineWatchers.delete(f); }; },
     };
   }
