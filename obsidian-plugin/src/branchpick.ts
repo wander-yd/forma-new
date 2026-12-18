@@ -37,7 +37,7 @@ export function branchList(root: RawTopic, exclude: string[]): BranchItem[] {
     for (const c of attached(t)) walk(c, path);
   };
   // A page's title is the file's name, not a branch: what stands on the page is listed, with no title in front of its path.
-  if (isPage(root)) { if (!skip.has(root.id)) for (const c of attached(root)) walk(c, ''); } else walk(root, '');
+  if (isPage(root)) { for (const c of attached(root)) walk(c, ''); } else walk(root, '');
   for (const f of detachedOf(root)) if (!isNoteBox(f, true)) walk(f, '');
   return out;
 }
