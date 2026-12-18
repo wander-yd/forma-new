@@ -17,10 +17,15 @@ export interface PathStep {
   file?: number;
   /** How many things the › after it lists (the screen sets it; 0: no › to press). */
   inside?: number;
+  /** For the last step: how many others are at its level (what the phone's list of the level shows; the screen sets it). */
+  beside?: number;
 }
 
 /** One line of the list after a step: where it goes, its words, and what is inside it or what it is. [current]: the step of the path goes through this one. */
 export interface DropItem { id: string; label: string; detail: string; current?: boolean }
+
+/** One heading of the phone's sheet and its lines; a choice runs [pick] with the line's id. */
+export interface SheetSection { title: string; items: DropItem[]; pick(id: string): void }
 
 /**
  * The steps of the path while [focusId] is looked at (null: all). [above]: the files above this one, the top first. With
@@ -93,6 +98,27 @@ export function levelUp(root: RawTopic, focusId: string | null): { to: string | 
   const up = chain ? null : floatChain(root, focusId);
   if (up) return { to: up.length > 1 ? up[up.length - 2].id : FLOATING_FOCUS };
   return { to: null };
+}
+
+/**
+ * The phone's long press on ↑ (docs/design/path-bar.md §4.9): every level above the last step, the nearest first, the files
+ * at the end. An id is the step's place in [path]; a choice goes there as a tap on that step does.
+ */
+export function wayUp(path: PathStep[]): DropItem[] {
+  const out: DropItem[] = [];
+  for (let i = path.length - 2; i >= 0; i--) out.push({ id: String(i), label: path[i].label, detail: path[i].kind === 'file' ? 'File' : '' });
+  return out;
+}
+
+/**
+ * Who else is at the level of the last step of [path] (the phone's list: tap the last step): what the › before it lists,
+ * the last step's own marked. The first step of a file, and a file above, have nobody next to them.
+ */
+export function sameLevel(root: RawTopic, path: PathStep[], label: (title: string) => string): DropItem[] {
+  if (path.length < 2) return [];
+  const here = path[path.length - 1], before = path[path.length - 2];
+  if (before.kind === 'file' || here.kind === 'file') return [];
+  return dropItems(root, before, label).map((x) => ({ ...x, current: x.id === here.id }));
 }
 
 /**

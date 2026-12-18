@@ -1,6 +1,6 @@
 # 一条路径栏：文件、浮动东西、分支
 
-**状态：已决定 2026-12-18。主人选了一条路径栏，↑ 只上一层（第 8 节）。PB1（电脑）已做（2026-12-18，`src/space/pathbar.ts`、`mapview/branchtabs.ts`、`mapview/pathmenu.ts`，偏离写在 decisions.md）；PB2（手机）要 go，还没写。** 起因：主人看了浮动导航的示意（PR 257，`docs/design/floating-nav.md`，还没合并）后问：“还是应该像 file explorer 这样？先查查其他 tool 怎么做？和现在的门 navigation 有冲突吗？”
+**状态：已决定 2026-12-18。主人选了一条路径栏，↑ 只上一层（第 8 节）。PB1（电脑）已做（2026-12-18，`src/space/pathbar.ts`、`mapview/branchtabs.ts`、`mapview/pathmenu.ts`，偏离写在 decisions.md）；PB2（手机）已做（2026-12-18，`mapview/pathsheet.ts`、`branchtabs.ts`，偏离写在 decisions.md）。** 起因：主人看了浮动导航的示意（PR 257，`docs/design/floating-nav.md`，还没合并）后问：“还是应该像 file explorer 这样？先查查其他 tool 怎么做？和现在的门 navigation 有冲突吗？”
 
 相关：[map-levels.md](map-levels.md)（门，LV2 已做）、[outline-view.md](outline-view.md)（O1 只看一个分支、分支标签）、[free-attachments.md](free-attachments.md)（F2 Floating 标签）。
 

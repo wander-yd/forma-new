@@ -35,8 +35,9 @@ import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './mapvie
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
 import { BranchTabs, PathBar, tabsOff } from './mapview/branchtabs';
-import { dropItems, insideCount, levelUp, pathSteps } from './space/pathbar';
+import { PathStep, dropItems, insideCount, levelUp, pathSteps, sameLevel } from './space/pathbar';
 import { PathMenu } from './mapview/pathmenu';
+import { PathSheet } from './mapview/pathsheet';
 import { Minimap } from './mapview/minimap';
 import { FarCanvas } from './space/farcanvas';
 import type { OutlineSource } from './outline/panel';
@@ -921,12 +922,19 @@ export class MapScreen {
         const label = (title: string): string => branchLabel(plainTitle(title));
         const tabs = barShown(root, this.focusId) && (this.focusId !== null || !tabsOff()) ? focusBar(root, this.focusId, label).tabs : null;
         // The files above this one through doors (map-levels.md, LV2) lead the path; the bar shows for them alone too.
-        const above = this.doors.crumbs().map((c) => ({ label: branchLabel(c.label) }));
-        const path = pathSteps(root, tabs ? this.focusId : null, label, above).map((s) => ({ ...s, inside: insideCount(root, s) }));
+        const path = this.pathNow(root, tabs !== null).map((s) => ({ ...s, inside: insideCount(root, s) }));
+        if (path.length > 0 && this.shell.platform.isPhone) path[path.length - 1].beside = sameLevel(root, path, label).length; // (the phone's sheet lists them)
         return tabs || path.length > 0 ? { tabs: tabs ?? [], path } : null;
       },
       go: (id) => this.setFocus(id),
       menu: new PathMenu(host.contentEl),
+      sheet: this.shell.platform.isPhone ? new PathSheet(host.contentEl) : undefined,
+      beside: () => {
+        const root = this.host.doc?.sheets[0].rootTopic;
+        if (!root) return [];
+        const label = (t: string): string => branchLabel(plainTitle(t));
+        return sameLevel(root, this.pathNow(root, barShown(root, this.focusId) && (this.focusId !== null || !tabsOff())), label);
+      },
       up: (i) => this.doors.goUp(i),
       levelUp: () => this.levelUp(),
       inside: (step) => {
@@ -1594,6 +1602,13 @@ export class MapScreen {
 
   /** Is Node [id] drawn (with one branch shown, an arrow key must not land on one that is out of sight)? */
   private drawn(id: string): boolean { return this.focusId === null || this.boxes.some((b) => b.id === id); }
+
+  /** The steps of the path bar now ([looked]: the branch looked at counts; else the whole file, with the files above through doors). */
+  private pathNow(root: RawTopic, looked: boolean): PathStep[] {
+    const label = (t: string): string => branchLabel(plainTitle(t));
+    const above = this.doors.crumbs().map((c) => ({ label: branchLabel(c.label) }));
+    return pathSteps(root, looked ? this.focusId : null, label, above);
+  }
 
   /**
    * ↑ and Alt+↑: one level up (docs/design/path-bar.md): a Node to its parent, a floating object to Floating, a main
