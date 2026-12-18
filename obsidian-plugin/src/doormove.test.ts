@@ -327,5 +327,21 @@ void (async () => {
   await doors.bringBack('pub');
   assert.equal(doorOf(findTopic(root(), 'pub')), null);
   assert.equal(map.has(open), false);
+
+  // Remove door by hand (here in another tab of this map: no remove() in this tab): the file keeps the branches.
+  await doors.moveOut('pub');
+  const kept = doorOf(findTopic(root(), 'pub'))!.file;
+  delete findTopic(root(), 'pub')![DOOR_KEY];
+  doors.check();
+  await doors.idle();
+  assert.deepEqual(kids(sheetOf(map.get(kept)?.bytes)?.rootTopic), ['p1'], 'a removed door is no undo: the file keeps them');
+  // Two doors in this map to one file: bringing one back is refused (the other would lead nowhere).
+  const twinRoot = sheetOf(map.get(kept)!.bytes)!.rootTopic.id;
+  findTopic(root(), 'pub')![DOOR_KEY] = { file: kept, id: twinRoot };
+  findTopic(root(), 'y')![DOOR_KEY] = { file: kept, id: twinRoot };
+  await doors.bringBack('pub');
+  assert.ok(doorOf(findTopic(root(), 'pub')), 'still a door');
+  assert.ok(log[log.length - 1].includes('another door in this map'), log[log.length - 1]);
+  assert.ok(map.has(kept));
   console.log('ok - moving to a file and back, with undo and redo');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

@@ -50,15 +50,18 @@ export interface DoorsDeps {
  * A move this tab made (LV3), kept so that an undo or redo of it in this map moves the other file too. [here]: the map
  * it was made in; [node]: the Node that became a door (or stopped being one); [door]: whether it is a door now, as the
  * move left it (or as the last undo or redo did).
- * - 'out': "Move to its own file" ([made]: the file was made for it, with that central Node, as first written) or a door made to a file
+ * [rootId]: the central Node of the other file (a door made by hand to another file is no undo or redo of the move).
+ * - 'out': "Move to its own file" ([made]: the file was made for it, as first written) or a door made to a file
  *   that exists, which took the Node's branches [ids]; [keep]: the branches as they were when they last left this map.
  * - 'back': "Bring back into this map"; [bytes]: the file as it was, put back if the bring-back is undone.
  */
 type Move =
-  | { kind: 'out'; here: string; node: string; path: string; door: boolean; ids: string[]; made: { rootId: string; bytes: Uint8Array } | null; keep: Branches }
-  | { kind: 'back'; here: string; node: string; path: string; door: boolean; bytes: Uint8Array };
+  | { kind: 'out'; here: string; node: string; path: string; door: boolean; ids: string[]; rootId: string; made: { bytes: Uint8Array } | null; keep: Branches }
+  | { kind: 'back'; here: string; node: string; path: string; door: boolean; rootId: string; bytes: Uint8Array };
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+/** [v] as text with its keys in order: the same Node read and written another way is the same text. */
+const canon = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '');
 /** The same map in both (the file's own names in forma.json may differ: a file opened again writes them). */
 const sameMap = (a: Uint8Array, b: Uint8Array): boolean => {
@@ -319,7 +322,7 @@ export class Doors {
     }
     this.forget(id);
     if (parts) {
-      this.moves.push({ kind: 'out', here, node: id, path, door: true, ids: parts.topics.map((k) => k.id), made: null, keep: parts });
+      this.moves.push({ kind: 'out', here, node: id, path, door: true, ids: parts.topics.map((k) => k.id), rootId: peek.id, made: null, keep: parts });
       this.d.notice(`Forma: its branches went to the end of ${fileLabel(path)}${this.sprintNote(parts)}`);
     }
     // The file just got the branches: its look is read again (a door drawn with no look has its file read).
@@ -492,7 +495,7 @@ export class Doors {
     });
     if (!ok) { await this.trash(path); this.d.notice('Forma: the branch changed meanwhile; nothing was moved'); return; }
     this.forget(id);
-    this.moves.push({ kind: 'out', here, node: id, path, door: true, ids: parts.topics.map((k) => k.id), made: { rootId: root.id, bytes }, keep: parts });
+    this.moves.push({ kind: 'out', here, node: id, path, door: true, ids: parts.topics.map((k) => k.id), rootId: root.id, made: { bytes }, keep: parts });
     this.peeks.set(path, peek);
     this.looks.set(id, lookOf(path, peek));
     this.d.render();
@@ -512,10 +515,7 @@ export class Doors {
     if (!doc || here === '' || !door) return;
     const path = await this.whereIs(door.file, door.id, here);
     if (path === null) { this.d.notice(`Forma: cannot find ${fileLabel(door.file)}`); return; }
-    const index = this.d.index();
-    await index.readAll();
-    const other = index.doorsToNow(path, door.id).find((s) => s.path !== here);
-    if (other) { this.d.notice(`Forma: ${fileLabel(other.path)} has a door to ${fileLabel(path)} too; remove that door first`); return; }
+    if (await this.inUse(path, door.id, id)) return;
     // The file's one document is held until it is in the trash, so nothing typed or saved there is missed.
     const store = await this.d.stores.open(path);
     try {
@@ -543,7 +543,7 @@ export class Doors {
       this.forget(id);
       this.looks.delete(id);
       // Kept at once: an undo pressed while this map is saved puts the file back (check()).
-      const move: Move = { kind: 'back', here, node: id, path, door: false, bytes };
+      const move: Move = { kind: 'back', here, node: id, path, door: false, rootId: theirs.rootTopic.id, bytes };
       this.moves.push(move);
       // The file goes only once this map has its Nodes on disk, and only while the Node is still no door.
       if (!(await this.d.saved())) { this.d.notice(`Forma: this map could not be saved; ${fileLabel(path)} is kept`); return; }
@@ -584,6 +584,8 @@ export class Doors {
       const door = doorOf(t);
       if (!t || (door !== null) === m.door) continue;
       m.door = door !== null;
+      // A door made by hand to another file (here or in another tab of this map) is no redo of this move: not followed any more.
+      if (door && door.id !== m.rootId) { this.moves = this.moves.filter((x) => x !== m); continue; }
       if (m.kind === 'out') await (door ? this.outAgain(m, door) : this.outUndone(m));
       else await (door ? this.backUndone(m, door) : this.backAgain(m));
     }
@@ -597,11 +599,16 @@ export class Doors {
   private async outUndone(m: Extract<Move, { kind: 'out' }>): Promise<void> {
     const doc = this.d.doc()!;
     const plainNow = (): boolean => { const t = findTopic(doc.sheets[0].rootTopic, m.node); return !!t && !doorOf(t) && this.d.doc() === doc; };
-    const newer = await this.readFrom(m.path, m.ids);
+    // Only the branches that are here again leave that file: a door removed by hand (Remove door, maybe in another tab
+    // of this map) leaves the Node with none, and the file keeps them.
+    const here = new Set(attached(findTopic(doc.sheets[0].rootTopic, m.node) ?? { id: '' }).map((k) => k.id));
+    const ids = m.ids.filter((x) => here.has(x));
+    if (ids.length === 0) { this.moves = this.moves.filter((x) => x !== m); return; }
+    const newer = await this.readFrom(m.path, ids);
     if (!plainNow()) return; // done again meanwhile: the next check follows that
     if (newer) {
       const versions = new Map(newer.topics.map((k) => [k.id, k]));
-      const changed = (): boolean => attached(findTopic(doc.sheets[0].rootTopic, m.node) ?? { id: '' }).some((k) => versions.has(k.id) && JSON.stringify(versions.get(k.id)) !== JSON.stringify(k));
+      const changed = (): boolean => attached(findTopic(doc.sheets[0].rootTopic, m.node) ?? { id: '' }).some((k) => versions.has(k.id) && canon(versions.get(k.id)) !== canon(k));
       if (changed()) {
         this.d.change(() => {
           const at = findTopic(doc.sheets[0].rootTopic, m.node);
@@ -615,7 +622,7 @@ export class Doors {
     }
     if (!(await this.d.saved())) { this.d.notice(`Forma: this map could not be saved; ${fileLabel(m.path)} is kept`); return; }
     if (!plainNow()) return;
-    await this.takeFrom(m.path, m.ids, m.made?.rootId ?? null);
+    await this.takeFrom(m.path, ids, m.made ? m.rootId : null);
     const now = branchesOf(doc.sheets[0], m.node);
     if (now) m.keep = now;
   }
@@ -674,7 +681,29 @@ export class Doors {
   private async backAgain(m: Extract<Move, { kind: 'back' }>): Promise<void> {
     if (!this.d.exists(m.path)) return;
     if (!(await this.d.saved())) return;
+    // As for the first bring-back: not while a tab shows it, nor while another door leads to it.
+    if (await this.inUse(m.path, m.rootId, m.node)) return;
     if (!sameMap(await this.d.files.readBytes(m.path), m.bytes)) { this.d.notice(`Forma: ${fileLabel(m.path)} was changed meanwhile and is kept`); return; }
     await this.trash(m.path);
+  }
+
+  /**
+   * Does something still need the file [path] (central Node [rootId]) that door [node] of this map leads to: a door to it
+   * from another file or from another Node of this map, or a tab that shows it? Says which, and true.
+   */
+  private async inUse(path: string, rootId: string, node: string): Promise<boolean> {
+    const here = this.d.path(), doc = this.d.doc();
+    const twin = doc ? doorsIn(doc.sheets[0].rootTopic).find((x) => x.id !== node && (x.door.id === rootId || x.door.file === path)) : undefined;
+    if (twin) { this.d.notice(`Forma: another door in this map leads to ${fileLabel(path)} too; remove it first`); return true; }
+    const index = this.d.index();
+    await index.readAll();
+    const other = index.doorsToNow(path, rootId).find((x) => x.path !== here);
+    if (other) { this.d.notice(`Forma: ${fileLabel(other.path)} has a door to ${fileLabel(path)} too; remove that door first`); return true; }
+    let store: MapStore;
+    try { store = await this.d.stores.open(path); } catch { return false; }
+    const shown = store.viewCount > 0;
+    this.d.stores.release(store);
+    if (shown) this.d.notice(`Forma: ${fileLabel(path)} is open in a tab; close it first`);
+    return shown;
   }
 }
