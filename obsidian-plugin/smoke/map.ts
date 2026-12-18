@@ -1735,6 +1735,26 @@ const map = {
     const r = b.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
+  /** The path bar's buttons (docs/design/path-bar.md): the ↑ button, each step with its › (null: none), "…", each with the screen pixel to click. */
+  pathUi(): { up: { x: number; y: number } | null; steps: { label: string; file: boolean; last: boolean; x: number; y: number; drop: { x: number; y: number } | null }[]; dots: { x: number; y: number } | null; width: number } {
+    const c = (b: Element | null): { x: number; y: number } | null => { if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+    const path = v.contentEl.querySelector('.fn-fpath') as HTMLElement | null;
+    const steps = [...(path?.querySelectorAll('.fn-fstep:not(.fn-fdots)') ?? [])].map((b) => {
+      const next = b.nextElementSibling;
+      return { label: b.textContent ?? '', file: b.classList.contains('fn-fup'), last: (b as HTMLButtonElement).disabled, ...c(b)!, drop: next && next.classList.contains('fn-fdrop') ? c(next) : null };
+    });
+    return { up: c(path?.querySelector('.fn-fgoup') ?? null), steps, dots: c(path?.querySelector('.fn-fdots') ?? null), width: Math.round(path?.getBoundingClientRect().width ?? 0) };
+  },
+  /** The list a › opened: its lines (with where to click) and whether it has a filter box; null when none is open. */
+  pathMenu(): { items: { label: string; detail: string; current: boolean; on: boolean; x: number; y: number }[]; filter: boolean } | null {
+    const menu = v.contentEl.querySelector('.fn-pmenu');
+    if (!menu) return null;
+    const items = [...menu.querySelectorAll('.fn-pitem')].map((b) => {
+      const r = b.getBoundingClientRect();
+      return { label: b.querySelector('.fn-pwords')?.textContent ?? '', detail: b.querySelector('.fn-pdetail')?.textContent ?? '', current: b.hasAttribute('aria-current'), on: b.classList.contains('fn-on'), x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    return { items, filter: !!menu.querySelector('.fn-pfilter') };
+  },
   /** Brings Node [title] into view as a link or the capture notice's Open does. */
   showTopic: (title: string): boolean => view.showTopic(idOf(title)),
   /** Writes the open file to the vault now (the notes a test put in with addNotes are not saved by themselves). */

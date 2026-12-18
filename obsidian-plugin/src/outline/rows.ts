@@ -49,7 +49,7 @@ export function labelOf(t: RawTopic, floating: boolean): string {
 }
 
 /** What a floating top-level object is. A free picture or file first (its title is an embed), then a Sprint box, a note box, an open board. */
-function floatKind(t: RawTopic): OutlineRow['kind'] {
+export function floatKind(t: RawTopic): OutlineRow['kind'] {
   if (freeFile(t, true)) return 'picture';
   if (isSprintBox(t)) return 'sprint';
   if (isNoteBox(t, true)) return 'note';
@@ -58,7 +58,7 @@ function floatKind(t: RawTopic): OutlineRow['kind'] {
 }
 
 /** A free picture or file is named by its file: the name without the folder or the #page part. */
-function fileLabel(t: RawTopic): string {
+export function fileLabel(t: RawTopic): string {
   const target = parseEmbedLine(t.title ?? '')?.target ?? '';
   const name = target.split('#')[0].split('/').pop() ?? '';
   return name.trim();
