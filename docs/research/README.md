@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 页面式 Forma space：左上角标题 = 文件名，没有中心 Node | 2026-12-18 | OneNote（支持文档）、Obsidian（inline title、社区插件页） | OneNote 每页左上标题 + 建立日期时间，无标题叫 Untitled page；Obsidian 标题就是文件名 | [../design/page-space.md](../design/page-space.md) |
 | 撤销和保存怎么不复制整份文档 | 2026-12-17 | Excalidraw（`store.d.ts` 的接口和注释）、tldraw（文档：History、Persistence）、TanStack Query（`replaceEqualDeep`）、Obsidian（`requestSave` 延后 2 秒）；Immer 没读到一手文档 | 没有一家每改一下就把整份文档转成文字：要么按记录存差，要么留一份快照、只克隆变了的部分、没变的沿用旧对象 | [../design/undo-save-shared.md](../design/undo-save-shared.md) 第 4 节 |
 | 改一下只重画改了的部分（增量重画） | 2026-12-17 | tldraw（文档：性能、signals）、simple-mind-map（更新记录、API）、tidy-tree（源码 `partial_layout`）、Excalidraw（`ShapeCache` 接口）；XMind、MindNode、OneNote 只看行为 | 大家按 id 留着元素，只更新钥匙或依赖变了的；树排版只重算从改动处到根的那条链；Excalidraw 的缓存怎么失效接口里没写 | [../design/incremental-redraw.md](../design/incremental-redraw.md) |
 | 界面和操作全面检查：看全图的键、快捷键在哪里查、Esc 结束打字、选中直接打字 | 2026-12-16 | Obsidian Canvas（官方说明）、XMind（官方说明）、Miro（官方快捷键表）；其余用已有的调研 | Canvas 用 Shift+1 看全图、Shift+2 看选中的，Miro 用 Alt+1、Alt+2；两者都有一张能查的快捷键表；Canvas 按 Esc 是结束编辑；XMind 点一下 topic 再打字就替换标题。XMind 按 Esc 是保留还是丢掉，官方说明没写 | [../design/ui-ux-review.md](../design/ui-ux-review.md) 第 4 节 |
