@@ -257,6 +257,10 @@ export class OutlineView extends ItemView {
         this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
         own.go(id);
       },
+      showFloating: () => {
+        this.app.workspace.setActiveLeaf(view.leaf, { focus: true });
+        own.showFloating();
+      },
     };
   }
 }
