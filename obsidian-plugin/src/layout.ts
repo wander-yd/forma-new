@@ -16,6 +16,7 @@ import { tagsOf } from './tags';
 import type { TagRowBox } from './tagrow';
 import { doorOf } from './door';
 import { pageOf } from './page';
+import { positionOf } from './floating';
 
 /** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
 export interface TitleSpan {
@@ -192,11 +193,7 @@ export function detached(t: RawTopic): RawTopic[] {
   return (t.children?.detached as RawTopic[] | undefined) ?? [];
 }
 
-export function positionOf(t: RawTopic): Point | null {
-  const p = t.position as { x?: unknown; y?: unknown } | undefined;
-  if (!p || typeof p.x !== 'number' || typeof p.y !== 'number') return null;
-  return { x: p.x, y: p.y };
-}
+export { positionOf };
 
 function descendants(t: RawTopic): number {
   return attached(t).reduce((n, c) => n + 1 + descendants(c), 0);

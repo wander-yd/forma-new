@@ -8,12 +8,12 @@ import { isNoteBox } from '../note/model';
 import { linkTitle } from '../note/linkcopy';
 import { plainTitle } from '../note/wikilink';
 import { tagsOf } from '../tags';
-import { positionOf } from '../layout';
+import { FloatKind, floatKind, floatingInOrder } from '../floating';
 import { storedColour } from '../core/colours';
-import { displayOf } from '../board/display';
-import { isSprintBox } from '../sprintboxkey';
-import { freeFile } from '../attach/free';
+import { isPage } from '../page';
 import { parseEmbedLine } from '../note/syntax/embed';
+
+export { floatKind, floatingInOrder };
 
 /** Nodes shallower than this are open until the user closes them: the central Node (0) and the main branches (1), so rows show down to level 2. */
 export const DEFAULT_OPEN_DEPTH = 2;
@@ -28,8 +28,8 @@ export interface OutlineRow {
   label: string;
   /** 0 for the central Node and the floating group; each step under a Node adds one. */
   depth: number;
-  /** What it is: a Node, a note box, an in-place board, a Sprint box, a free picture or file (the last four only among the floating objects), or the Floating group's head. */
-  kind: 'node' | 'note' | 'board' | 'sprint' | 'picture' | 'group';
+  /** What it is: a Node, a note box, an in-place board, a Sprint box, a free picture or file (the last four only among the floating objects), the Floating group's head, or a page's title. */
+  kind: FloatKind | 'group' | 'page';
   hasChildren: boolean;
   /** Its children are listed below it (a filter lists only the matches). */
   open: boolean;
@@ -48,15 +48,6 @@ export function labelOf(t: RawTopic, floating: boolean): string {
   return tags.map((x) => `#${x}`).join(' ');
 }
 
-/** What a floating top-level object is. A free picture or file first (its title is an embed), then a Sprint box, a note box, an open board. */
-export function floatKind(t: RawTopic): OutlineRow['kind'] {
-  if (freeFile(t, true)) return 'picture';
-  if (isSprintBox(t)) return 'sprint';
-  if (isNoteBox(t, true)) return 'note';
-  if (displayOf(t).open) return 'board';
-  return 'node';
-}
-
 /** A free picture or file is named by its file: the name without the folder or the #page part. */
 export function fileLabel(t: RawTopic): string {
   const target = parseEmbedLine(t.title ?? '')?.target ?? '';
@@ -64,24 +55,15 @@ export function fileLabel(t: RawTopic): string {
   return name.trim();
 }
 
-/** The floating objects in the order the map shows them: top to bottom, then left to right; one with no position (an old file) after the others, in file order. */
-export function floatingInOrder(root: RawTopic): RawTopic[] {
-  const items = detachedOf(root).map((t, i) => ({ t, i, p: positionOf(t) }));
-  const order = (a: typeof items[number], b: typeof items[number]): number => {
-    if (a.p && b.p) return (a.p.y - b.p.y) || (a.p.x - b.p.x) || (a.i - b.i);
-    if (a.p || b.p) return a.p ? -1 : 1; // the one with a position first
-    return a.i - b.i;
-  };
-  return items.sort(order).map((x) => x.t);
-}
-
 const isOpen = (folds: Folds, id: string, depth: number): boolean => folds[id] ?? depth < DEFAULT_OPEN_DEPTH;
 
 /**
  * The rows to show for the space [root], with the outline's own [folds]. With a [filter] (any case, spaces at the ends
- * ignored) the rows are the Nodes whose label has it and the Nodes above them, all open; folds are not read then.
+ * ignored) the rows are the Nodes whose label has it and the Nodes above them, all open; folds are not read then. On a
+ * page (src/page.ts) the first row is its title ([pageName]: the file's name, shown while the title is empty) and the
+ * things on it follow one level under, top to bottom: there is no central Node and no Floating group.
  */
-export function outlineRows(root: RawTopic, folds: Folds, filter: string): OutlineRow[] {
+export function outlineRows(root: RawTopic, folds: Folds, filter: string, pageName = ''): OutlineRow[] {
   const q = filter.trim();
   // Found in the label as written (a letter that changes length in lower case cannot shift the marks).
   const find = q === '' ? null : new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
@@ -105,8 +87,18 @@ export function outlineRows(root: RawTopic, folds: Folds, filter: string): Outli
     rows[mine].open = q === '' ? kids.length > 0 && isOpen(folds, t.id, depth) : any;
     return true;
   };
-  // The floating objects come first, under a group head that opens and closes (its fold is in the folds like any other).
   const loose = floatingInOrder(root);
+  if (isPage(root)) {
+    const label = labelOf(root, false) || pageName;
+    const hit = find ? find.exec(label) : null;
+    const head = rows.length;
+    rows.push({ id: root.id, label, depth: 0, kind: 'page', hasChildren: false, open: false, branch: -1, marks: hit ? [[hit.index, hit.index + hit[0].length]] : [] });
+    let any = false;
+    for (const t of loose) any = visit(t, 1, true, storedColour(t) ?? -1, true) || any;
+    if (q !== '' && !hit && !any) rows.length = head;
+    return rows;
+  }
+  // The floating objects come first, under a group head that opens and closes (its fold is in the folds like any other).
   if (loose.length > 0) {
     const head = rows.length;
     const open = q === '' ? isOpen(folds, FLOATING_ID, 0) : true;
@@ -157,7 +149,7 @@ export function showRow(root: RawTopic, folds: Folds, id: string): Folds {
   const at = locate(root, id);
   let next = folds;
   // A floating object is under the Floating group: it has to be open too.
-  if (at?.floating && !isOpen(next, FLOATING_ID, 0)) next = setOpen(next, FLOATING_ID, 0, true);
+  if (at?.floating && !isPage(root) && !isOpen(next, FLOATING_ID, 0)) next = setOpen(next, FLOATING_ID, 0, true);
   at?.above.forEach((a, i) => {
     const depth = at.depth - at.above.length + i; // the central Node's tree starts at 0, a floating Node's at 1
     if (!isOpen(next, a, depth)) next = setOpen(next, a, depth, true);
@@ -171,7 +163,7 @@ export function pruneFolds(root: RawTopic, folds: Folds): Folds {
   const walk = (t: RawTopic): void => { here.add(t.id); for (const k of attached(t)) walk(k); };
   walk(root);
   for (const f of detachedOf(root)) walk(f);
-  if (detachedOf(root).length > 0) here.add(FLOATING_ID);
+  if (detachedOf(root).length > 0 && !isPage(root)) here.add(FLOATING_ID);
   return Object.fromEntries(Object.entries(folds).filter(([id]) => here.has(id)));
 }
 

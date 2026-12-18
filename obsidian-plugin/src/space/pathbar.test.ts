@@ -100,3 +100,32 @@ assert.equal(collapseCount([50, 50], 10, 20), 0, 'two steps: nothing to fold');
 assert.equal(collapseCount([], 100, 20), 0);
 assert.equal(collapseCount([100, 30, 30, 30, 100], 250, 20), 2, 'the fewest that fit: one folded is 100 + 20 + 30 + 30 + 100 = 280 > 250, two is 100 + 20 + 30 + 100 = 250 fits');
 console.log('ok - path bar');
+
+// PG3 (docs/design/page-space.md section 3): on a page the first step is the page (its title, or the file's name while it has
+// none), there is no Floating step (everything is floating), and the › after the page lists what is on it.
+{
+  const page = t('page', [], { title: 'Trip', formaPage: { created: '' } });
+  page.children = {
+    detached: [
+      t('days', [t('d1', [t('d1x')]), t('d2')], { position: { x: 0, y: 100 } }),
+      t('plan', [t('p1')], { position: { x: 0, y: 300 } }),
+      t('pic', [], { position: { x: 400, y: 50 } }),
+    ],
+  };
+  const v = (s: PathStep[]): string => s.map((x) => `${x.kind}:${x.id}:${x.label}`).join(' > ');
+  assert.equal(v(pathSteps(page, null, label, [])), '', 'all shown and not from a door: no path');
+  assert.equal(v(pathSteps(page, 'd1x', label, [])), 'root:null:TRIP > node:days:DAYS > node:d1:D1 > node:d1x:D1X', 'inside a Node of the page: the page, then down; no Floating step');
+  assert.equal(v(pathSteps(page, 'days', label, [{ label: 'ACADEMIC' }])), 'file:null:ACADEMIC > root:null:TRIP > node:days:DAYS', 'from a door: the file above, then the page');
+  const untitled = t('page', [], { title: '', formaPage: { created: '' }, children: page.children });
+  assert.equal(pathSteps(untitled, 'days', label, [], 'Untitled 3')[0].label, 'UNTITLED 3', 'no title yet: the file\'s name, as the page shows it');
+  assert.equal(pathSteps(untitled, 'days', label, [])[0].label, '', 'no name to give: empty, as before');
+  assert.equal(pathSteps(t('r', [], { title: '' }), null, label, [{ label: 'X' }], 'ignored')[1].label, '', 'a mind map never takes the hint');
+  const rootStep = pathSteps(page, 'days', label, [])[0];
+  assert.deepEqual(dropItems(page, rootStep, label).map((x) => [x.id, x.detail]), [['pic', ''], ['days', '2'], ['plan', '1']], 'after the page: what is on it, top first, with how many each has inside');
+  assert.equal(insideCount(page, rootStep), 3, 'the › counts them');
+  assert.deepEqual(levelUp(page, 'days'), { to: null }, 'up from a Node on the page: all');
+  assert.deepEqual(levelUp(page, 'd1x'), { to: 'd1' });
+  assert.deepEqual(levelUp(page, null), { file: true });
+  assert.deepEqual(sameLevel(page, pathSteps(page, 'plan', label, []), label).map((x) => [x.id, x.current]), [['pic', false], ['days', false], ['plan', true]], 'a Node on the page: the others on it');
+  console.log('ok - path bar on a page');
+}

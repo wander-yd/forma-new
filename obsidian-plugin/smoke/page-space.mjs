@@ -139,6 +139,70 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // PG3 (design section 3, rows 6, 11-13): the tabs, the path bar, the outline, the minimap and the tab's name know the page:
+  // no central Node, no Floating tab, the page's title is the first step and the first row.
+  await part('page: tabs, path bar, outline and minimap know the page (desktop)', async () => {
+    const ON = () => { try { localStorage.setItem('forma-branch-tabs', 'on'); localStorage.setItem('forma-minimap', 'on'); } catch { /* none */ } };
+    const { page, m } = await open(false, ON);
+    const settle = () => page.waitForTimeout(450);
+    const click = async (p) => { await page.mouse.click(p.x, p.y); await settle(); };
+    await m(() => map.putPage('Trip.forma', 'Trip', [
+      { id: 'plan', title: 'plan', x: 100, y: 500, kids: [{ id: 'p1', title: 'p1' }] },
+      { id: 'days', title: 'days', x: 100, y: 200, kids: [{ id: 'd1', title: 'd1', kids: [{ id: 'd1x', title: 'd1x' }] }, { id: 'd2', title: 'd2' }] },
+      { id: 'memo', title: 'memo', x: 100, y: 800 },
+      { id: 'far', title: 'far', x: 3000, y: 2600 },
+    ]));
+    await m(() => map.openPath('Trip.forma'));
+    await settle();
+    let bar = await m(() => map.branchBar());
+    same(bar.tabs, ['All', 'days', 'plan'], 'the tabs are All and the Nodes that have branches, top first: no Floating tab, no lone Node');
+    same(bar.on, 'All', 'All is on');
+    same(await m(() => map.tabTitle(1)), 'Trip', 'the tab is the file name');
+
+    // A tab shows that Node alone, and the path starts with the page.
+    await click(await m(() => map.barPoint('plan', 'tab')));
+    same((await m(() => map.drawnNames())).sort(), ['Trip', 'p1', 'plan'], 'plan is shown alone, under the page title');
+    let ui = await m(() => map.pathUi());
+    same(ui.steps.map((s) => s.label), ['Trip', 'plan'], 'the path: the page, then plan (no Floating step)');
+    same(await m(() => map.tabTitle(1)), 'Trip', 'the tab name takes no branch');
+    // The › after the page lists what is on it, top first.
+    await click(ui.steps[0].drop);
+    const list = await m(() => map.pathMenu());
+    same(list.items.map((i) => [i.label, i.detail, i.current]), [['days', '2', false], ['plan', '1', true], ['memo', '', false], ['far', '', false]], 'after the page: what is on it');
+    await click(list.items[0]);
+    same((await m(() => map.drawnNames())).sort(), ['Trip', 'd1', 'd1x', 'd2', 'days'].sort(), 'a choice shows that Node');
+    // Up goes to all, not to a Floating look.
+    await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowUp'); await settle();
+    const all = await m(() => map.drawnNames());
+    ok(all.includes('days') && all.includes('plan') && all.includes('memo'), 'up from a Node on the page shows the whole page');
+    same((await m(() => map.branchBar())).on, 'All', 'All is on again');
+
+    // The outline: the title, then the things on the page, no Floating group.
+    await m(() => map.outlineOpen()); await settle();
+    const rows = await m(() => map.outlineRows());
+    same(rows.map((r) => [r.text, r.level, r.kind]), [['Trip', 1, 'page'], ['days', 2, 'node'], ['d1', 3, 'node'], ['d2', 3, 'node'], ['plan', 2, 'node'], ['p1', 3, 'node'], ['memo', 2, 'node'], ['far', 2, 'node']], 'the outline starts with the page, what is on it follows, top to bottom');
+    // A click on the title goes to the top of the page.
+    await m(() => map.centreAt(2800, 2500, 0.6));
+    await settle();
+    // The minimap draws the page (its title is a line, the Nodes are boxes) while the view is away from most of it.
+    const mini = await m(() => map.minimap());
+    ok(mini && mini.shown && mini.inked, 'the minimap shows the page');
+    await click(await m(() => map.outlinePoint('Trip')));
+    const top = await m(() => map.viewport());
+    ok(top.tx > 0 && top.ty > 0, `the title row goes to the title (${JSON.stringify(top)})`);
+    await m(() => map.outlineClose());
+
+    // Shift+1 shows the whole page, the title included.
+    await m(() => map.focus());
+    await page.keyboard.press('Shift+Digit1'); await settle();
+    const fit = await m(() => map.viewport());
+    ok(fit.scale < 1, `Shift+1 fits the whole page (${JSON.stringify(fit)})`);
+    const t = await m(() => map.pageTitle());
+    ok(t && t.box.left >= 0 && t.box.top >= 0, 'the title is in view');
+    await page.close();
+  });
+
   await part('page: an old map opens as before (desktop)', async () => {
     const { page, m } = await open(false);
     const settle = () => page.waitForTimeout(450);

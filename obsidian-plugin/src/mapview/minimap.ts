@@ -132,7 +132,7 @@ export class Minimap {
       boxes.forEach((b, i) => {
         if ((b.depth > 1) !== faint) return;
         const d = dots[i];
-        g.fillStyle = b.depth === 0 ? ROOT : b.noteLines ? NOTE : this.deps.colour(b) ?? ROOT;
+        g.fillStyle = b.depth <= 0 ? ROOT : b.noteLines ? NOTE : this.deps.colour(b) ?? ROOT;
         g.fillRect(d.x, d.y, d.w, d.h);
       });
     }

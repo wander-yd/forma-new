@@ -53,3 +53,14 @@ const far = panDelta(m, at, 0.5, { x: 5000, y: 5000 }, grab);
 const after = { x: at.x - far.dx / 0.5, y: at.y - far.dy / 0.5, w: at.w, h: at.h };
 const mid = miniRect(m, after);
 assert.ok(mid.x + mid.w / 2 <= MINIMAP.w + 1e-6 && mid.y + mid.h / 2 <= MINIMAP.h + 1e-6, 'the middle of the view box stays inside the minimap');
+
+// PG3 (docs/design/page-space.md section 3, row 13): a page's title is a line, not a box: as thin as a dot, at the foot of the title.
+{
+  const title = { x: 0, y: 0, w: 320, h: 70, page: { created: '', textH: 36 } };
+  const mm = { scale: 0.1, ox: 0, oy: 0 };
+  const [t, n] = dotRects([title, { x: 0, y: 200, w: 100, h: 40 }], mm);
+  assert.ok(t.h <= 1.5 + 1e-9 && t.w >= 32 - 1e-9, `the title is a line (${t.w} x ${t.h})`);
+  assert.ok(Math.abs(t.y + t.h / 2 - 7) < 1e-6, `at the foot of the title (${t.y + t.h / 2})`);
+  assert.deepEqual([n.w, n.h], [10, 4], 'other boxes are as before');
+  console.log('ok - page title in the minimap');
+}
