@@ -38,7 +38,7 @@ import { BranchTabs, tabsOff } from './mapview/branchtabs';
 import { Minimap } from './mapview/minimap';
 import { FarCanvas } from './space/farcanvas';
 import type { OutlineSource } from './outline/panel';
-import { barShown, canFocus, canFocusHere, focusBar, focusView, foldToLevel, inFocus, unfoldAll } from './space/focus';
+import { FLOATING_FOCUS, barShown, canFocus, canFocusHere, focusBar, focusView, foldToLevel, inFocus, unfoldAll } from './space/focus';
 import { NotePage } from './mapview/notepage';
 import { NotePreview } from './mapview/notepreview';
 import { onMark } from './space/notemark';
@@ -61,7 +61,7 @@ import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
 import { ViewMemory, type KeyValue } from './space/viewmemory';
-import { TAB_NAME_MAX, branchInView, branchLabel, cleanTabName } from './space/tabname';
+import { TAB_NAME_MAX, branchInView, branchLabel, cleanTabName, tabBranch } from './space/tabname';
 import { askTabName } from './ui/nametab';
 import { centreRect, firstOnPage, pageTitleOf, topPan } from './space/centre';
 import { randomId } from './core/ids';
@@ -978,6 +978,7 @@ export class MapScreen {
     this.focusFloating = id !== null && root ? new Set(detachedOf(root).map((t) => t.id)) : null;
     // The next draw puts the view where it belongs: on the branch, or back where all of them were seen.
     this.viewport.unfit();
+    this.readBranchSoon(); // the tab's title says Floating (or the branch) once the view has settled
   }
 
   /**
@@ -1003,7 +1004,9 @@ export class MapScreen {
     this.host.finishEditing?.(true);
     this.cancelReveal();
     this.applyFocus(id);
-    if (id !== null) this.host.selected = id;
+    // A branch or a floating Node is selected when it is looked at; all the floating objects together are no Node (the selection keeps what is still shown).
+    if (id === FLOATING_FOCUS) this.host.selectedIds = this.host.selectedIds.filter((x) => inFocus(root, id, x));
+    else if (id !== null) this.host.selected = id;
     this.render();
     this.shell.tab?.focusChanged?.(id);
     this.revealSoon('navigate');
@@ -2049,7 +2052,7 @@ export class MapScreen {
     this.branchTimer = 0;
     const size = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
     const b = this.host.doc && size.w > 0 && size.h > 0 ? branchInView(this.boxes, this.viewport.visible(size)) : null;
-    const label = b ? branchLabel(plainTitle(b.title)) || null : null;
+    const label = tabBranch(this.focusId, b ? branchLabel(plainTitle(b.title)) || null : null);
     if (label === this.branchShown) return;
     this.branchShown = label;
     this.shell.tab?.changed();

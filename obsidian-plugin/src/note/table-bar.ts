@@ -3,7 +3,8 @@ import { Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { CellSelection } from 'prosemirror-tables';
 import { FILLS, Fill, fillLabel, isFill } from './fill';
-import { inCell, insertTable, setFill, tableActions } from './pm/table-tools';
+import { inCell, insertTable, setFill, TABLE_ACTIONS } from './pm/table-tools';
+import { tableIcon } from './tableicons';
 
 const SHADING_KEY = 'forma-shading';
 
@@ -131,10 +132,18 @@ export class TableBar {
     into.appendChild(grid);
   }
 
+  /** The table tools, a picture and the words each, a line between rows and columns, size and delete. */
   private actionButtons(into: HTMLElement): void {
-    for (const [label, command] of Object.entries(tableActions)) {
-      const item = this.button(label, () => this.run(command));
-      item.disabled = !command(this.view.state, undefined, this.view);
+    const doc = this.dom.ownerDocument;
+    let group = '';
+    for (const a of TABLE_ACTIONS) {
+      if (group && a.group !== group) into.appendChild(doc.createElement('hr'));
+      group = a.group;
+      const item = this.button('', () => this.run(a.command));
+      item.append(tableIcon(doc, a.glyph), a.label);
+      item.classList.add('fn-act');
+      if (a.danger) item.classList.add('fn-danger');
+      item.disabled = !a.command(this.view.state, undefined, this.view);
       into.appendChild(item);
     }
   }

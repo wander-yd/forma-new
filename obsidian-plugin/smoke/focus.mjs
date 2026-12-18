@@ -28,7 +28,7 @@ export async function focusChecks({ part, open, ok, same }) {
 
     // The bar: All and each main branch; All is chosen; no path yet. It sits at the top, under nothing, full width.
     const b0 = await bar();
-    same(b0.tabs, ['All', 'A', 'B'], 'tabs: All, then the main branches');
+    same(b0.tabs, ['All', 'A', 'B', 'Floating'], 'tabs: All, then the main branches, then Floating (the space has a floating note)');
     same([b0.on, b0.path], ['All', []], 'all branches shown: All is chosen, no path');
     ok(b0.box.width > 800, 'the bar runs across the space');
     ok((await drawn()).includes('B') && (await drawn()).includes('A1'), 'everything is drawn');
@@ -158,6 +158,66 @@ export async function focusChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('Floating tab: all floating objects, no branch (desktop)', async () => {
+    const { page, m } = await open(false, ON);
+    const settle = () => page.waitForTimeout(450);
+    const drawn = () => m(() => map.drawnNames());
+    const bar = () => m(() => map.branchBar());
+    const click = async (words) => { const p = await m(([w]) => map.barPoint(w, 'tab'), [words]); await page.mouse.click(p.x, p.y); await settle(); };
+    const state = () => m(() => map.tabState(1));
+    const TREE = 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]';
+    same((await bar()).tabs, ['All', 'A', 'B', 'Floating'], 'Floating is the last tab');
+    await click('Floating');
+    same((await drawn()).sort(), ['Central', 'note:Shopping'], 'the floating note and the central Node, no branch');
+    const b = await bar();
+    same([b.on, b.path], ['Floating', []], 'Floating is the chosen tab; no path');
+    same((await state()).formaFocus, '/floating', 'the tab keeps it in its own state');
+    same(await m(() => map.tabTitle(1)), 'Map · Floating', 'the tab title says Floating');
+    same(await m(() => map.tree()), TREE, 'the file is not changed');
+    const r = await m(() => map.rect('note:Shopping'));
+    ok(r.left >= 0 && r.right <= 1200 && r.top >= 0 && r.bottom <= 800, 'the note is in view');
+    await click('A');
+    same((await drawn()).sort(), ['A', 'A1', 'A2', 'Central'], 'a branch tab leaves the Floating look');
+    same(await m(() => map.tabTitle(1)), 'Map · A', 'and the title follows');
+    await click('Floating');
+    await click('All');
+    same((await drawn()).length, 6, 'All: everything again');
+    ok(!('formaFocus' in (await state())), 'nothing is kept for all');
+    // A saved tab shows it again; the title with it.
+    await m(() => map.restoreTab(1, { file: 'Map.forma', formaFocus: '/floating' }));
+    same((await drawn()).sort(), ['Central', 'note:Shopping'], 'a saved tab shows the floating objects again');
+    await page.close();
+  });
+
+  await part('Floating tab: a space with one branch, and with no floating object (desktop)', async () => {
+    const { page, m } = await open(false, ON);
+    const settle = () => page.waitForTimeout(450);
+    // One branch and no floating object: nothing to choose, no bar (as before).
+    await m(() => map.putTree('One.forma', [{ id: 'o', title: 'O', kids: [{ id: 'o1', title: 'o1' }] }]));
+    await m(() => map.openPath('One.forma')); await settle();
+    same(await m(() => map.branchBar()), null, 'one branch, nothing floating: no bar');
+    // A floating note makes the bar show, with All and Floating.
+    await page.mouse.dblclick(900, 600); await page.waitForTimeout(60);
+    await page.keyboard.type('Call Sam');
+    await page.keyboard.press('Escape'); await settle();
+    const b = await m(() => map.branchBar());
+    same(b?.tabs, ['All', 'O', 'Floating'], 'a floating note: the bar shows with Floating');
+    await page.close();
+  });
+
+  await part('Floating tab (phone)', async () => {
+    const { page, m } = await open(true, ON);
+    const settle = () => page.waitForTimeout(450);
+    const b0 = await m(() => map.branchBar());
+    ok(b0.tabs.includes('Floating') && b0.tabHeight >= 44, `a 44 px Floating tab: ${JSON.stringify(b0.tabs)} ${b0.tabHeight}`);
+    const p = await m(() => map.barPoint('Floating', 'tab'));
+    ok(p.x > 0 && p.x < 1000, `the tab is on screen: ${p.x}`);
+    await page.touchscreen.tap(p.x, p.y); await settle();
+    same((await m(() => map.drawnNames())).sort(), ['Central', 'note:Shopping'], 'a tap on Floating shows the floating objects');
+    same((await m(() => map.branchBar())).on, 'Floating');
+    await page.close();
+  });
+
   await part('fold a branch to a level and unfold all (desktop)', async () => {
     const { page, m, at } = await open(false, ON);
     const settle = () => page.waitForTimeout(450);
@@ -196,7 +256,7 @@ export async function focusChecks({ part, open, ok, same }) {
     const tap = async (words, kind = 'tab') => { const p = await m(([w, k]) => map.barPoint(w, k), [words, kind]); await page.touchscreen.tap(p.x, p.y); await settle(); };
     const drawn = () => m(() => map.drawnNames());
     const b0 = await m(() => map.branchBar());
-    same(b0?.tabs, ['All', 'A', 'B'], 'the phone has the tabs too');
+    same(b0?.tabs, ['All', 'A', 'B', 'Floating'], 'the phone has the tabs too');
     ok(b0.tabHeight >= 44, `a tab is 44 px high: ${b0.tabHeight}`);
     ok(b0.box.top >= 44 && b0.box.left + b0.box.width <= 1000, 'under the round buttons, not over them');
     await tap('A');

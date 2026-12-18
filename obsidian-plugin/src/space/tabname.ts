@@ -3,6 +3,7 @@
 // (never in the .forma file), so saving and syncing do not know about it. Only calculates.
 
 import type { Box } from '../layout';
+import { FLOATING_FOCUS, FLOATING_LABEL } from './focus';
 import type { Rect } from './viewport';
 
 /** The key the user's name for a tab is kept under in the tab's state (Obsidian saves that with the layout). */
@@ -59,6 +60,11 @@ export function branchInView(boxes: readonly Box[], view: Rect): Box | null {
     if (!t || s.near < t.near - 1e-9 || (Math.abs(s.near - t.near) <= 1e-9 && s.area > t.area)) best = b;
   }
   return best;
+}
+
+/** The word after the file's name in the tab's title: "Floating" while all the floating objects are shown (no main branch is drawn then), else the branch in view. */
+export function tabBranch(focusId: string | null, inView: string | null): string | null {
+  return focusId === FLOATING_FOCUS ? FLOATING_LABEL : inView;
 }
 
 /** A Node's title as a few words for a tab: its first line, single spaces, cut at 24 characters with "…". */
