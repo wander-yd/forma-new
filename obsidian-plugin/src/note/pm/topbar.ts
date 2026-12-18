@@ -4,9 +4,8 @@
 // No DOM: the bar itself is mapview/topbar.ts.
 
 import { Command, EditorState } from 'prosemirror-state';
-import { toggleMark } from 'prosemirror-commands';
 import { keys, setHeading, toggleList } from './commands';
-import { FormatAt, formatAt, markAt, toggleTodo } from './format';
+import { FormatAt, MARK_BUTTONS, formatAt, markAt, toggleStrike, toggleTodo } from './format';
 import { marks } from './schema';
 import { clearFormat, highlightLast } from './selection-tools';
 
@@ -22,8 +21,7 @@ export function topFormatAt(state: EditorState): TopFormat {
   return { ...formatAt(state), underline: markAt(state, marks.underline), strike: markAt(state, marks.strike) };
 }
 
-/** S: the words are struck through, or not. No key yet (design: the first version has the button only). */
-export const toggleStrike: Command = toggleMark(marks.strike);
+export { toggleStrike };
 
 /** The Style box's choices. Level 0 is body text. */
 export const STYLES: readonly { level: number; label: string }[] = [
@@ -54,10 +52,8 @@ export interface TopButton {
 
 /** The format buttons, left to right (the undo, Style and highlight colour controls are the bar's own). */
 export const TOP_BUTTONS: readonly TopButton[] = [
-  { id: 'bold', label: 'Bold (Ctrl+B)', icon: 'bold', group: 'mark', run: toggleMark(marks.bold), on: (f) => f.bold },
-  { id: 'italic', label: 'Italic (Ctrl+I)', icon: 'italic', group: 'mark', run: toggleMark(marks.italic), on: (f) => f.italic },
-  { id: 'underline', label: 'Underline (Ctrl+U)', icon: 'underline', group: 'mark', run: toggleMark(marks.underline), on: (f) => f.underline },
-  { id: 'strike', label: 'Strikethrough', icon: 'strikethrough', group: 'mark', run: toggleStrike, on: (f) => f.strike },
+  // B I U S come from the one list the other bars use too (format.ts).
+  ...MARK_BUTTONS.map((m): TopButton => ({ id: m.id, label: m.key ? `${m.name} (${m.key})` : m.name, icon: m.icon, group: 'mark', run: m.run, on: (f) => f[m.id] })),
   { id: 'highlight', label: 'Highlight (Ctrl+Alt+H)', icon: 'highlighter', group: 'colour', run: highlightLast, on: (f) => f.highlight },
   { id: 'clear', label: 'Clear formatting', icon: 'remove-formatting', group: 'colour', run: clearFormat },
   { id: 'bullet', label: 'Bullets (Ctrl+.)', icon: 'list', group: 'paragraph', run: toggleList('bullet'), on: (f) => f.list === 'bullet' },

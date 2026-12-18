@@ -1,15 +1,14 @@
-// The small bar beside selected words on the desktop (design highlight-colours.md, H2; OneNote's mini toolbar): B, I, U,
+// The small bar beside selected words on the desktop (design highlight-colours.md, H2; OneNote's mini toolbar): B, I, U, S,
 // the highlight with its colours, bullets, numbering and clear formatting. It shows when words are selected (after the
 // mouse is let go, or at once with Shift+arrows), over the words or under them when there is no room, and goes when the
 // selection does. A press on it never takes the focus from the note, so the command sees the words as they were.
 // What each button does is pm/format.ts and pm/selection-tools.ts; where the bar goes is barplace.ts.
 
 import { closeHistory } from 'prosemirror-history';
-import { toggleMark } from 'prosemirror-commands';
 import { EditorView } from 'prosemirror-view';
 import { Fill, isFill } from './fill';
 import { highlightGrid } from './palette';
-import { FORMAT_BUTTONS, formatAt, markAt } from './pm/format';
+import { FORMAT_BUTTONS, MARK_BUTTONS, formatAt, markAt } from './pm/format';
 import { marks } from './pm/schema';
 import { barWanted, clearFormat, highlightButton, highlightColourAt, highlightValueAt, lastHighlight, rememberHighlight, setHighlight } from './pm/selection-tools';
 import { barPosition, Rect } from './barplace';
@@ -75,9 +74,8 @@ export class SelectionBar {
       const f = fmt(id);
       add(f.text, f.label, command(f.run!), () => !!f.on?.(formatAt(view.state)), id);
     };
-    formatButton('bold');
-    formatButton('italic');
-    add('U', 'Underline', command(toggleMark(marks.underline)), () => markAt(view.state, marks.underline), 'underline').style.textDecoration = 'underline';
+    // B I U S: the same list the top bar is built from (pm/format.ts), so the two cannot differ.
+    for (const m of MARK_BUTTONS) add(m.text, m.key ? `${m.name} (${m.key})` : m.name, command(m.run), () => markAt(view.state, m.mark), m.id);
 
     // 🖍: one click uses the colour used last (yellow before any); the arrow opens the colours.
     const hl = add('🖍', 'Highlight', command((s, d, v) => highlightButton(lastHighlight() ?? 'yellow')(s, d, v)), () => markAt(view.state, marks.highlight), 'highlight');

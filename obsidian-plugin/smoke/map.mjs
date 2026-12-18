@@ -1925,12 +1925,14 @@ await part('note editor: bar beside selected words (desktop)', async () => {
   await press('.fn-sel-palette .fn-none');
   ok((await typedText()).includes('alpha beta gamma'), 'No colour takes it off');
 
-  // B, I and U; the buttons light for the words; clear formatting takes them all off.
+  // B, I, U and S (the same four as the top bar); the buttons light for the words; clear formatting takes them all off.
+  same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button')].map((x) => x.dataset.sel).slice(0, 4)), ['bold', 'italic', 'underline', 'strike'], 'the bar starts with B I U S');
   await press('[data-sel="bold"]');
   await press('[data-sel="italic"]');
   await press('[data-sel="underline"]');
-  ok((await typedText()).includes('<u>***beta***</u>') || /<u>.*beta.*<\/u>/.test(await typedText()), `bold, italic and underline on the word (${await typedText()})`);
-  same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button.fn-on')].map((x) => x.dataset.sel)), ['bold', 'italic', 'underline'], 'those three light up');
+  await press('[data-sel="strike"]');
+  ok((await typedText()).includes('~~') && /<u>.*beta.*<\/u>/.test(await typedText()), `bold, italic, underline and strikethrough on the word (${await typedText()})`);
+  same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button.fn-on')].map((x) => x.dataset.sel)), ['bold', 'italic', 'underline', 'strike'], 'those four light up');
   await press('[data-sel="clear"]');
   ok((await typedText()).includes('alpha beta gamma'), 'clear formatting takes them all off');
 

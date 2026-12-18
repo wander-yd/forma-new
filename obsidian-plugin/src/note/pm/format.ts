@@ -55,6 +55,36 @@ export const nextHeading: Command = (state, dispatch, view) => {
   return toggleHeading(level === 0 ? 1 : level >= 3 ? level : level + 1)(state, dispatch, view);
 };
 
+/** B, I, U and S: the four marks every bar offers. The top bar and the small bar beside selected words are built from this one list, so a mark added here shows on both; the phone's bar takes only B and I from it for now (its row is short). */
+export interface MarkButton {
+  id: 'bold' | 'italic' | 'underline' | 'strike';
+  /** What the button shows on a bar with letters. */
+  text: string;
+  /** Its name (read aloud, and the start of its tip). */
+  name: string;
+  /** The key that does the same, for the tip; none when it has no key. */
+  key?: string;
+  /** A Lucide icon name, for the bar that draws icons. */
+  icon: string;
+  mark: MarkType;
+  run: Command;
+}
+
+const markButton = (id: MarkButton['id'], text: string, name: string, icon: string, mark: MarkType, key?: string): MarkButton =>
+  ({ id, text, name, key, icon, mark, run: toggleMark(mark) });
+
+export const MARK_BUTTONS: readonly MarkButton[] = [
+  markButton('bold', 'B', 'Bold', 'bold', marks.bold, 'Ctrl+B'),
+  markButton('italic', 'I', 'Italic', 'italic', marks.italic, 'Ctrl+I'),
+  markButton('underline', 'U', 'Underline', 'underline', marks.underline, 'Ctrl+U'),
+  markButton('strike', 'S', 'Strikethrough', 'strikethrough', marks.strike),
+];
+
+/** S: the words are struck through, or not. No key yet (design: the first version has the button only). */
+export const toggleStrike: Command = toggleMark(marks.strike);
+
+const markOf = (id: MarkButton['id']): MarkButton => MARK_BUTTONS.find((b) => b.id === id)!;
+
 export interface FormatButton {
   id: string;
   /** What the button shows. */
@@ -70,8 +100,8 @@ export interface FormatButton {
 }
 
 export const FORMAT_BUTTONS: readonly FormatButton[] = [
-  { id: 'bold', text: 'B', label: 'Bold', run: toggleMark(marks.bold), on: (f) => f.bold },
-  { id: 'italic', text: 'I', label: 'Italic', run: toggleMark(marks.italic), on: (f) => f.italic },
+  { id: 'bold', text: markOf('bold').text, label: markOf('bold').name, run: markOf('bold').run, on: (f) => f.bold },
+  { id: 'italic', text: markOf('italic').text, label: markOf('italic').name, run: markOf('italic').run, on: (f) => f.italic },
   { id: 'highlight', text: '🖍', label: 'Highlight', run: highlightLast, on: (f) => f.highlight },
   // ▾: the colours (a row the bar opens above itself, note/format-bar.ts).
   { id: 'colours', text: '▾', label: 'Highlight colours' },
