@@ -21,7 +21,7 @@ import { allLineIds } from './note/lines';
 import { Backlink, RefScan, backlinksFor, refsIn, type Others } from './note/backlinks';
 import { backlinkList, backlinkPopover, isolate } from './ui/backlinklist';
 import { MAP_EXTENSIONS } from './forma';
-import { placeClear } from './placement';
+import { belowPage, placeClear } from './placement';
 import { zoomInLevel, zoomOutLevel } from './zoom';
 import { fitKeyOf, selectionRect } from './space/fitkeys';
 import { contentBounds } from './space/minimap';
@@ -1235,7 +1235,9 @@ export class MapScreen {
     this.host.finishEditing?.(true);
     const root = this.host.doc.sheets[0].rootTopic;
     let r: MapCapture | null = null;
-    this.host.change(() => { r = capture(root, text, branchId); return r ? (r as MapCapture).id : null; }, false, true);
+    // A new Inbox on a page goes under what is drawn, at its left (with one branch shown only part is drawn: it is guessed then).
+    const at = isPage(root) ? belowPage(root, this.focusId === null ? this.boxes : undefined) : undefined;
+    this.host.change(() => { r = capture(root, text, branchId, at); return r ? (r as MapCapture).id : null; }, false, true);
     const done = r as MapCapture | null;
     if (!done) return null;
     return { capture: done, path: branchList(root, []).find((i) => i.id === done.branchId)?.path ?? '' };

@@ -5,6 +5,7 @@
 
 import { readMap } from '../forma';
 import { RawTopic, attached, detachedOf } from '../xmind';
+import { isPage } from '../page';
 import { isNoteBox, noteText } from './model';
 import { linkable, wordsOf } from './lines';
 import { readMarkdown } from './markdown';
@@ -57,7 +58,7 @@ export function placesIn(root: RawTopic, allLines = false): LinkPlace[] {
     const lid = srcOf(t)?.lid;
     if (lid) out.push({ id: lid, title, trail, alias: true });
     if (note) linesOf(t, trail === '' ? title : `${trail}${SEP}${title}`, allLines, out);
-    const next = trail === '' ? title : `${trail}${SEP}${title}`;
+    const next = trail === '' ? (t === root && isPage(root) ? '' : title) : `${trail}${SEP}${title}`; // a page's title is the file's name: no step
     const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl); };
     below(attached(t), false);
     below(detachedOf(t), t === root);
