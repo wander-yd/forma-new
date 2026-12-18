@@ -2,7 +2,7 @@
 // file changes anywhere the box does not look, another text as soon as it changes where it does. Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { RawSheet, RawTopic, findTopic } from '../xmind';
+import { RawSheet, RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { SPRINTS_KEY } from './model';
 import { sprintReads } from './reads';
 
@@ -105,3 +105,23 @@ assert.equal(sprintReads(sheet(), []).size, 0, 'no box, nothing read');
 
 // ---- the text is the same for the same file (it is a key)
 assert.equal(reads(sheet()).get('s1'), reads(sheet()).get('s1'));
+
+// ---- a page: the areas are the Nodes standing on it, so what changes them changes what a box reads
+{
+  const pageSheet = (): RawSheet => {
+    const s = sheet();
+    const r = s.rootTopic;
+    r.formaPage = { created: '' };
+    const all = [...attached(r), ...detachedOf(r)];
+    all.forEach((t, i) => { t.position = { x: 0, y: 100 * (i + 1) }; });
+    r.children = { detached: all };
+    return s;
+  };
+  const base = sprintReads(pageSheet(), ['s1', 's2']);
+  const edited = (change: (s: RawSheet) => void): Map<string, string> => { const s = pageSheet(); change(s); return sprintReads(s, ['s1', 's2']); };
+  assert.equal(edited(() => {}).get('s1'), base.get('s1'), 'nothing changed: the same read');
+  assert.notEqual(edited((s) => { at(s, 'a').position = { x: 0, y: 900 }; }).get('s1'), base.get('s1'), 'a top-level Node moves past the others: the order of the rows changed');
+  assert.notEqual(edited((s) => { at(s, 'b').title = 'Area B more'; }).get('s1'), base.get('s1'), 'the area is retitled: its row says so');
+  assert.equal(edited((s) => { at(s, 'free').title = 'Elsewhere 2'; }).get('s1'), base.get('s1'), 'a Node that is no card is retitled');
+  console.log('ok - Sprint reads on a page');
+}

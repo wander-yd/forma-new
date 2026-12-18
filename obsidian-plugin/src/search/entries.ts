@@ -9,6 +9,7 @@ import { plainTitle } from '../note/wikilink';
 import { tagsOf } from '../tags';
 import { Priority, priorityOf } from '../board/priority';
 import { Status, isReference, rolledStatus } from '../board/model';
+import { isPage } from '../page';
 
 /** One note box or node the search can take you to. */
 export interface SearchEntry {
@@ -67,7 +68,7 @@ export function entriesAt(root: RawTopic): EntryAt[] {
     if (note || title !== '' || text !== '') {
       out.push({ id: t.id, kind: note ? 'note' : 'node', title, trail, text, tags, priority: priorityOf(t), status: note || t === root || ref ? null : rolledStatus(t), depth, bare });
     }
-    const next = name === '' ? trail : trail === '' ? name : `${trail}${SEP}${name}`; // a Node with no words adds nothing to the trail
+    const next = name === '' || (t === root && isPage(root)) ? trail : trail === '' ? name : `${trail}${SEP}${name}`; // a Node with no words adds nothing to the trail, nor does a page's title (the file's name)
     const down = note || name === '' ? depth : depth + 1;
     const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl, ref, down); };
     below(attached(t), false);

@@ -16,6 +16,8 @@ import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 import { keptOf } from '../note/keep';
 import { SPRINTS_KEY, sprintOf } from './model';
+import { areasOf } from '../areas';
+import { isPage } from '../page';
 
 /**
  * For each of [ids] (Sprint ids), what a box of that Sprint reads from [sheet], as text: equal texts mean the box draws
@@ -56,6 +58,8 @@ export function sprintReads(sheet: RawSheet, ids: readonly string[]): Map<string
     above.pop();
   };
   attached(root).forEach((c, i) => walk(c, i, false, new Set()));
-  for (const f of detachedOf(root)) walk(f, -1, true, new Set());
+  // On a page a Node standing on it is an area, at its place among them (rows and colours follow it).
+  const areas = isPage(root) ? areasOf(root) : [];
+  for (const f of detachedOf(root)) walk(f, areas.indexOf(f), true, new Set());
   return new Map(ids.map((id) => [id, parts.get(id)!.join('\n')]));
 }

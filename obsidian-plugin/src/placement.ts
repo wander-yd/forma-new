@@ -4,7 +4,8 @@
 // sheet's positions only, and asks [layout] where everything is drawn.
 
 import type { Box } from './layout';
-import { RawSheet, RawTopic, detachedOf } from './xmind';
+import { RawSheet, RawTopic, attached, detachedOf } from './xmind';
+import { floatKind, positionOf } from './floating';
 import { minOf, maxOf } from './core/extent';
 
 /** Space kept between a placed group and its neighbours, in map units. */
@@ -73,4 +74,38 @@ export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Bo
       }
     }
   });
+}
+
+
+/** How big a new Node on a page is taken to be when a drawing is not at hand: where its middle is from the corner (map units). */
+const NEW_NODE = { w: 80, h: 36 };
+/** Space kept between the new Node and what is above it (map units). */
+const BELOW_GAP = 32;
+
+/** About how tall floating object [t] is when nothing is drawn to measure: a row for each Node at the end of a branch; a note box, board, Sprint box or picture a fixed amount. */
+function guessHeight(t: RawTopic): number {
+  const kind = floatKind(t);
+  if (kind === 'note') return 200;
+  if (kind === 'board' || kind === 'sprint') return 480;
+  if (kind === 'picture') return 320;
+  const rows = (n: RawTopic): number => { const k = attached(n); return k.length === 0 ? 1 : k.reduce((s, c) => s + rows(c), 0); };
+  return Math.max(60, rows(t) * 44);
+}
+
+/**
+ * Where the middle of a new Node standing on page [root] goes (docs/design/page-space.md section 2): under everything on the
+ * page, at its left. With the page's drawn [boxes] (the screen has them) that is measured; without (a file that is not
+ * open), what stands on the page is sized by a guess (guessHeight) and the Node goes below that, generously.
+ */
+export function belowPage(root: RawTopic, boxes?: readonly Pick<Box, 'x' | 'y' | 'w' | 'h' | 'floating' | 'page'>[]): { x: number; y: number } {
+  if (boxes && boxes.length > 0) {
+    const bottom = maxOf(boxes.map((b) => b.y + b.h));
+    const own = boxes.filter((b) => b.floating);
+    const left = own.length > 0 ? minOf(own.map((b) => b.x)) : 0;
+    return { x: left + NEW_NODE.w / 2, y: bottom + BELOW_GAP + NEW_NODE.h / 2 };
+  }
+  const placed = detachedOf(root).map((t) => ({ t, p: positionOf(t) })).filter((x): x is { t: RawTopic; p: { x: number; y: number } } => x.p !== null);
+  if (placed.length === 0) return { x: NEW_NODE.w / 2, y: 140 };
+  const bottom = maxOf(placed.map(({ t, p }) => p.y + guessHeight(t) / 2));
+  return { x: minOf(placed.map(({ p }) => p.x)), y: bottom + BELOW_GAP + NEW_NODE.h / 2 };
 }

@@ -2,7 +2,10 @@
 // Plain functions (the map, the text, the map file's shared document), so tests can check them; the panel is
 // src/obsidian/capture.ts. The branch list and its order are src/branchpick.ts, shared with Move to….
 
-import { RawTopic, attached, findTopic } from './xmind';
+import { RawTopic, attached, detachedOf, findTopic } from './xmind';
+import { isPage } from './page';
+import { floatKind } from './floating';
+import { belowPage } from './placement';
 import { newId } from './edit';
 import { setNote } from './note';
 import { BranchItem, branchList, unfoldTo } from './branchpick';
@@ -48,9 +51,20 @@ export function captureTopic(text: string): RawTopic | null {
   return t;
 }
 
-/** The id of the Inbox main branch (any case), made at the end of the main branches if there is none. */
-export function inboxOf(root: RawTopic): string {
-  const found = attached(root).find((t) => (t.title ?? '').trim().toLowerCase() === INBOX.toLowerCase());
+/**
+ * The id of the Inbox (any case): a main branch of a mind map, made at the end of the main branches if there is none; on a
+ * page (no branches) a Node standing on it, made at [at] (under what is there, at its left, when not told).
+ */
+export function inboxOf(root: RawTopic, at?: { x: number; y: number }): string {
+  const named = (t: RawTopic): boolean => (t.title ?? '').trim().toLowerCase() === INBOX.toLowerCase();
+  if (isPage(root)) {
+    const found = detachedOf(root).find((t) => named(t) && floatKind(t) === 'node');
+    if (found) return found.id;
+    const inbox: RawTopic = { id: newId(), title: INBOX, position: at ?? belowPage(root) };
+    root.children = { ...root.children, detached: [...detachedOf(root), inbox] };
+    return inbox.id;
+  }
+  const found = attached(root).find(named);
   if (found) return found.id;
   const inbox: RawTopic = { id: newId(), title: INBOX };
   root.children = { ...root.children, attached: [...attached(root), inbox] };
@@ -68,18 +82,18 @@ export interface MapCapture {
 }
 
 /**
- * Puts [text] under branch [branchId] (Inbox when null or no longer there) as its last child; the branches above
- * it unfold. Null when nothing was typed.
+ * Puts [text] under branch [branchId] (Inbox when null or no longer there; on a page never the title) as its last child; the
+ * branches above it unfold. Null when nothing was typed. [at]: where a new Inbox goes on a page (map units, its middle).
  */
-export function capture(root: RawTopic, text: string, branchId: string | null): MapCapture | null {
+export function capture(root: RawTopic, text: string, branchId: string | null, at?: { x: number; y: number }): MapCapture | null {
   const t = captureTopic(text);
   if (!t) return null;
-  let target = branchId !== null ? findTopic(root, branchId) : null;
+  let target = branchId !== null && !(isPage(root) && branchId === root.id) ? findTopic(root, branchId) : null;
   let made: string | null = null;
   if (!target) {
-    const had = attached(root).length;
-    target = findTopic(root, inboxOf(root))!;
-    if (attached(root).length > had) made = target.id;
+    const had = attached(root).length + detachedOf(root).length;
+    target = findTopic(root, inboxOf(root, at))!;
+    if (attached(root).length + detachedOf(root).length > had) made = target.id;
   }
   target.children = { ...target.children, attached: [...attached(target), t] };
   unfoldTo(root, target.id);
@@ -99,7 +113,10 @@ export function uncapture(root: RawTopic, c: MapCapture): boolean {
   const parent = findTopic(root, c.branchId);
   if (!parent || !attached(parent).some((x) => x.id === c.id)) return false;
   drop(parent, c.id);
-  if (c.made === parent.id && attached(parent).length === 0 && attached(root).some((x) => x.id === parent.id)) drop(root, parent.id);
+  if (c.made === parent.id && attached(parent).length === 0) {
+    if (attached(root).some((x) => x.id === parent.id)) drop(root, parent.id);
+    else if (isPage(root) && detachedOf(root).some((x) => x.id === parent.id)) root.children = { ...root.children, detached: detachedOf(root).filter((x) => x.id !== parent.id) };
+  }
   return true;
 }
 

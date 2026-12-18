@@ -271,3 +271,17 @@ const tree = (): RawTopic => ({
   const all = searchAll(e.slice(0, 1), [{ path: 'O.forma', entries: e.slice(1) }], '', 50, 30, { priorities: [1, 2] });
   assert.deepEqual(all.map((h) => [h.id, h.file]), [['a', undefined], ['b', 'O.forma']]);
 }
+
+// A page (docs/design/page-space.md section 3, row 18): its title is the file's name, so the trail of what is on it does not
+// start with the title; the link box lists the same trails.
+{
+  const page = tree();
+  page.formaPage = { created: '' };
+  page.children = { detached: [{ ...node('days', 'Days', '', [node('d1', 'Airport')]), position: { x: 0, y: 100 } }, { ...node('f2', 'Memo'), position: { x: 0, y: 300 } }] };
+  const entries = entriesIn(page);
+  assert.deepEqual(entries.map((e) => [e.id, e.trail]), [['root', ''], ['days', ''], ['d1', 'Days'], ['f2', '']], 'no "Trip ›" at the start of a trail');
+  assert.deepEqual(placesIn(page).map((p) => [p.id, p.trail]), [['root', ''], ['days', ''], ['d1', 'Days'], ['f2', '']], 'the link box says the same');
+  // A mind map keeps its central Node in the trail.
+  assert.deepEqual(entriesIn(tree()).filter((e) => e.id === 'a1').map((e) => e.trail), ['Trip › Day 1']);
+  console.log('ok - search trails on a page');
+}

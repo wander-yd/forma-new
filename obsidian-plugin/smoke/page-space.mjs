@@ -203,6 +203,72 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // PG3b (design section 3, rows 14, 18): quick capture and Move to… know the page: its title is no branch, and Inbox is a
+  // Node standing on the page, under what is there.
+  await part('page: quick capture and the branch list know the page (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(300);
+    await m(() => map.putPage('Trip.forma', 'Trip', [
+      { id: 'days', title: 'Days', x: 200, y: 200, kids: [{ id: 'd1', title: 'Airport' }, { id: 'd2', title: 'Hotel' }] },
+      { id: 'memo', title: 'Memo', x: 600, y: 320 },
+    ]));
+    await m(() => map.openPath('Trip.forma'));
+    await settle();
+    const panel = () => m(() => map.capturePanel());
+    await m(() => map.openCapture());
+    await settle();
+    same((await panel()).chip, 'Inbox', 'it starts on Inbox');
+    await page.keyboard.type('Milk #tr');
+    same((await panel()).rows, [], 'the page\'s title is no branch to pick');
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.type('ho');
+    same((await panel()).rows, ['HotelDays › Hotel'], 'a branch\'s path has no title in front');
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
+    await page.keyboard.press('Control+Enter');
+    await settle();
+    same((await panel()).open, false, 'Save closes the panel');
+    const tree = JSON.parse(await m(() => map.pageTree()));
+    same(tree.attached, [], 'nothing hangs on the title');
+    same(tree.detached.map(([name]) => name), ['Days', 'Memo', 'Inbox'], 'Inbox stands on the page');
+    same(tree.detached[2][1], ['Milk'], 'with the capture in it');
+    const inbox = await m(() => map.laidOut('Inbox'));
+    const days = await m(() => map.laidOut('Days')), memo = await m(() => map.laidOut('Memo'));
+    ok(inbox.top >= Math.max(days.bottom, memo.bottom) - 1, `Inbox is under what is there (${JSON.stringify({ inbox, days, memo })})`);
+    ok(inbox.left <= Math.min(days.left, memo.left) + 60, 'at its left');
+    // The notice's Undo takes the capture and the Inbox it made away.
+    ok(await m(() => map.undoCapture()), 'Undo takes it out');
+    same(JSON.parse(await m(() => map.pageTree())).detached.map(([name]) => name), ['Days', 'Memo'], 'and the Inbox with it');
+    await page.close();
+  });
+
+  // PG3b (design section 3, row 15): a Sprint box's rows by area are the Nodes standing on a page, top first; a note box is Other.
+  await part('page: a Sprint box has its rows by Node on the page (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putPage('Trip.forma', 'Trip', [
+      { id: 'plan', title: 'Plan', x: 200, y: 500, kids: [{ id: 'p1', title: 'Book flights' }] },
+      { id: 'days', title: 'Days', x: 200, y: 200, kids: [{ id: 'd1', title: 'Airport' }, { id: 'd2', title: 'Hotel' }] },
+    ]));
+    await m(() => map.openPath('Trip.forma'));
+    await settle();
+    await m(() => map.setMaster(true, 'Trip.forma'));
+    try {
+      await m(() => { map.makeSprint(['Airport', 'Book flights']); map.command('show-sprint'); });
+      await settle();
+      const box = page.locator('.fsb');
+      same(await box.count(), 1, 'the Sprint is a box on the page');
+      same(await box.locator('[data-scard]').count(), 2, 'with its two cards');
+      await box.locator('.fsb-display').click(); await settle();
+      await box.locator('.fk-display .fk-choice').filter({ has: page.locator('.fk-choicename', { hasText: /^Lanes$/ }) }).getByRole('button', { name: 'By area', exact: true }).click();
+      await settle();
+      same(await box.locator('.fsb-row').evaluateAll((r) => r.map((x) => x.dataset.area)), ['days', 'plan'], 'a row for each Node on the page that has cards, top first');
+      same(await box.locator('.fsb-lanename').allTextContents(), ['Days', 'Plan'], 'named by them, not by a main branch');
+      same(await box.locator('.fsb-row[data-area=days] [data-column=backlog] [data-scard]').count(), 1, 'the card is in its Node\'s row');
+    } finally {
+      await m(() => map.setMaster(false));
+    }
+    await page.close();
+  });
+
   await part('page: an old map opens as before (desktop)', async () => {
     const { page, m } = await open(false);
     const settle = () => page.waitForTimeout(450);

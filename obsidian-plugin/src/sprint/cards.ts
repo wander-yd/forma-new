@@ -14,6 +14,7 @@ import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 import { type KeptLine, keptOf } from '../note/keep';
 import { tagsOf } from '../tags';
+import { areasOf } from '../areas';
 
 export interface SprintCard {
   topic: RawTopic;
@@ -76,7 +77,7 @@ function visits(root: RawTopic): Visit[] {
 }
 
 /** The records of a note's formaKeep that are pinned to Sprint [id], as cards: the note is their path, their stand-in Node holds what the record kept. */
-function foldedCards(root: RawTopic, v: Visit, id: string): SprintCard[] {
+function foldedCards(root: RawTopic, v: Visit, id: string, areas: readonly RawTopic[]): SprintCard[] {
   const lines = keptOf(v.topic)?.lines;
   if (!lines) return [];
   const out: SprintCard[] = [];
@@ -84,7 +85,7 @@ function foldedCards(root: RawTopic, v: Visit, id: string): SprintCard[] {
     // The note's own line is the note itself; a Reference record makes no card.
     if (line.id === v.topic.id || line.task?.sprint !== id || line.task.kind === 'reference') continue;
     const stand: RawTopic = { id: line.id, title: line.title ?? '', [TASK_KEY]: JSON.parse(JSON.stringify(line.task)) };
-    const card = cardOf(root, { topic: stand, above: [...v.above, v.topic], order: v.order });
+    const card = cardOf(root, { topic: stand, above: [...v.above, v.topic], order: v.order }, false, areas);
     card.folded = line;
     out.push(card);
   }
@@ -102,15 +103,16 @@ function subsOf(root: RawTopic, t: RawTopic): SprintSub[] {
   });
 }
 
-const cardOf = (root: RawTopic, v: Visit, withSubs = false): SprintCard => {
-  const area = v.above[0] ?? (attached(root).includes(v.topic) ? v.topic : null);
+/** [areas]: what the rows are made of (areasOf): a mind map's main branches, a page's Nodes. */
+const cardOf = (root: RawTopic, v: Visit, withSubs = false, areas: readonly RawTopic[] = areasOf(root)): SprintCard => {
+  const area = v.above[0] ?? (areas.includes(v.topic) ? v.topic : null);
   const t = v.topic;
   return {
     topic: t,
     title: plainTitle(noteText(t).split('\n')[0]) || 'Untitled',
     path: v.above.map((a) => plainTitle(a.title ?? '') || 'Untitled').join(' › '),
-    area: area ? attached(root).indexOf(area) : -1,
-    areaId: area && attached(root).includes(area) ? area.id : null,
+    area: area ? areas.indexOf(area) : -1,
+    areaId: area && areas.includes(area) ? area.id : null,
     priority: priorityOf(t),
     status: rolledStatus(t),
     progress: progressOf(t),
@@ -132,6 +134,7 @@ function sprintVisits(sheet: RawSheet, id: string): { card: SprintCard; order: n
   const root = sheet.rootTopic;
   const out: { card: SprintCard; order: number }[] = [];
   const covered = new Set<RawTopic>();
+  const areas = areasOf(root);
   for (const v of visits(root)) {
     const mine = sprintOf(v.topic) === id;
     if (v.above.some((a) => covered.has(a) || sprintOf(a) === id)) {
@@ -140,11 +143,11 @@ function sprintVisits(sheet: RawSheet, id: string): { card: SprintCard; order: n
     }
     if (mine) {
       covered.add(v.topic);
-      out.push({ card: cardOf(root, v, true), order: v.order });
+      out.push({ card: cardOf(root, v, true, areas), order: v.order });
       continue;
     }
     // A note this Node was folded into: what it keeps for Nodes pinned to this Sprint still counts, as cards.
-    for (const card of foldedCards(root, v, id)) out.push({ card, order: v.order });
+    for (const card of foldedCards(root, v, id, areas)) out.push({ card, order: v.order });
   }
   return out.sort(byPriority);
 }
@@ -187,6 +190,7 @@ export function sprintLayout(sheet: RawSheet, id: string, laneIds: readonly stri
   const plain = all.filter((v) => !laneOf.has(v.card.topic.id)).map((v) => v.card);
   const lanes: SprintLane[] = [];
   const aboveOf = new Map(visits(root).map((x) => [x.topic, x.above]));
+  const areas = areasOf(root);
   for (const laneId of laneIds) {
     const v = laneOf.get(laneId);
     if (!v || lanes.some((l) => l.card.topic.id === laneId)) continue;
@@ -197,7 +201,7 @@ export function sprintLayout(sheet: RawSheet, id: string, laneIds: readonly stri
       // A task planned for another Sprint is a card of that one's box, not of this lane's row.
       const pin = sprintOf(t);
       if (pin !== null && pin !== id) continue;
-      const task = cardOf(root, { topic: t, above, order: v.order }, true);
+      const task = cardOf(root, { topic: t, above, order: v.order }, true, areas);
       task.lane = v.card.title;
       columns[task.status].push(task);
     }
@@ -263,13 +267,13 @@ export interface SprintRow { areaId: string | null; title: string; area: number;
  * branch with no card has no row. The cards are those of sprintColumns, so the two views always agree.
  */
 export function sprintRows(sheet: RawSheet, id: string): SprintRow[] {
-  const root = sheet.rootTopic;
+  const areas = areasOf(sheet.rootTopic);
   const rows = new Map<string | null, SprintRow>();
   if (!openSprints(sheet).some((s) => s.id === id)) return [];
   for (const { card } of sprintVisits(sheet, id)) {
     let row = rows.get(card.areaId);
     if (!row) {
-      const area = card.areaId ? attached(root).find((a) => a.id === card.areaId) : undefined;
+      const area = card.areaId ? areas.find((a) => a.id === card.areaId) : undefined;
       row = { areaId: card.areaId, title: area ? area.title || 'Untitled' : 'Other', area: card.area, columns: { backlog: [], wip: [], done: [] } };
       rows.set(card.areaId, row);
     }
@@ -304,7 +308,7 @@ export function sprintBoxRows(sheet: RawSheet, id: string, laneIds: readonly str
   if (!openSprints(sheet).some((s) => s.id === id)) return [];
   const { plain, lanes } = sprintLayout(sheet, id, laneIds);
   if (lanes.length === 0 && !byArea) return [];
-  const root = sheet.rootTopic;
+  const areaList = areasOf(sheet.rootTopic);
   const rows: { row: BoxRow; at: number; lane: number }[] = [];
   const laneRow = (l: SprintLane, i: number): { row: BoxRow; at: number; lane: number } => ({
     row: { key: 'lane:' + l.card.topic.id, title: l.card.title, areaId: l.card.areaId, area: l.card.area, columns: l.columns, lane: l.card },
@@ -315,7 +319,7 @@ export function sprintBoxRows(sheet: RawSheet, id: string, laneIds: readonly str
     for (const card of plain) {
       let row = areas.get(card.areaId);
       if (!row) {
-        const area = card.areaId ? attached(root).find((a) => a.id === card.areaId) : undefined;
+        const area = card.areaId ? areaList.find((a) => a.id === card.areaId) : undefined;
         row = { key: card.areaId ?? '~floating', title: area ? area.title || 'Untitled' : 'Other', areaId: card.areaId, area: card.area, columns: { backlog: [], wip: [], done: [] } };
         areas.set(card.areaId, row);
       }
@@ -341,7 +345,7 @@ export const NO_FILTER: CandidateFilter = { priorities: [], area: null, notDone:
 
 /** The main branches (Reference left out), for the area picker. */
 export function areaChoices(sheet: RawSheet): { id: string; title: string }[] {
-  return attached(sheet.rootTopic).filter((a) => !isReference(a)).map((a) => ({ id: a.id, title: a.title || 'Untitled' }));
+  return areasOf(sheet.rootTopic).filter((a) => !isReference(a)).map((a) => ({ id: a.id, title: a.title || 'Untitled' }));
 }
 
 /** [filter] with priority [p] turned on or off. */
@@ -364,13 +368,14 @@ export function usableFilter(sheet: RawSheet, filter: CandidateFilter): Candidat
 export function candidates(sheet: RawSheet, id: string, filter: CandidateFilter): SprintCard[] {
   const root = sheet.rootTopic;
   const pinned = pinMap(sheet);
+  const areas = areasOf(root);
   const out: { card: SprintCard; order: number }[] = [];
   for (const v of visits(root)) {
     const t = v.topic;
     if (pinned.has(t.id) || isNoteAt(root, t.id)) continue;
     if (v.above.some((a) => sprintOf(a) === id)) continue;
     if (!isLeafTask(t) && !priorityOf(t)) continue;
-    const card = cardOf(root, v);
+    const card = cardOf(root, v, false, areas);
     if (filter.notDone && card.status === 'done') continue;
     if (filter.priorities.length && !filter.priorities.includes(card.priority)) continue;
     if (filter.area !== null && card.areaId !== filter.area) continue;

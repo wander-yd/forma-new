@@ -231,3 +231,20 @@ const cardIds = (s: RawSheet) => pinnedCards(s, 'now').map((c) => c.topic.id).so
   assert.equal(at(s, note.id).position, undefined);
 }
 console.log('ok - Nodes and note boxes let go on a Sprint card are its subtasks');
+
+// ---- a page (docs/design/page-space.md section 3, row 16): a task let go beside its card on a page becomes a Node standing on
+// the page, a little below the card, as it does beside a floating card on a mind map
+{
+  const s = sheet();
+  const r = s.rootTopic;
+  r.formaPage = { created: '' };
+  r.children = { detached: [{ ...attached(r)[1], position: { x: 300, y: 200 } }] }; // 'top' with its 'top1'
+  const card = findTopic(r, 'top')!;
+  assert.deepEqual(detachedOf(r).map((x) => x.id), ['top'], 'the card stands on the page');
+  assert.equal(takeOutSubtask(s, 'top1', 'now', 'wip'), 'top1');
+  assert.deepEqual(detachedOf(r).map((x) => x.id), ['top', 'top1'], 'the task now stands on the page too');
+  assert.deepEqual(findTopic(r, 'top1')!.position, { x: 300, y: 200 + BESIDE_FLOATING }, 'a little below its card');
+  assert.deepEqual(attached(card).map((x) => x.id), [], 'and left the card');
+  assert.equal(sprintOf(findTopic(r, 'top1')!), 'now', 'pinned to the Sprint, so a card of its own');
+  console.log('ok - a task leaves its card on a page');
+}

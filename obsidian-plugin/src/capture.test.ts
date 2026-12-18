@@ -2,12 +2,13 @@
 
 import assert from 'node:assert/strict';
 import type { RawTopic } from './xmind';
-import { attached, findTopic } from './xmind';
+import { attached, detachedOf, findTopic } from './xmind';
 import { noteOf } from './note';
 import { newForma, readMap, writeMap } from './forma';
 import type { Files } from './core/files';
 import { MapStores } from './store/registry';
 import { capture, captureToFile, captureTopic, hashQuery, inboxOf, readBranches, removeToken, uncapture, undoCapture } from './capture';
+import { branchList } from './branchpick';
 
 function life(): RawTopic {
   return {
@@ -191,3 +192,53 @@ async function fileTests(): Promise<void> {
   console.log('ok - quick capture');
 }
 export const captureDone = fileTests();
+
+// ---- a page (docs/design/page-space.md section 3, row 14): no branches, so Inbox is a Node standing on the page
+{
+  const page = (): RawTopic => ({
+    id: 'page', title: 'Trip', formaPage: { created: '' },
+    children: { detached: [
+      { id: 'days', title: 'Days', position: { x: 100, y: 200 }, children: { attached: [{ id: 'd1', title: 'Airport' }, { id: 'd2', title: 'Hotel' }, { id: 'd3', title: 'Food' }] } },
+      { id: 'memo', title: 'Memo', position: { x: 400, y: 300 } },
+    ] },
+  });
+  const p = page();
+  assert.deepEqual(branchList(p, []).map((i) => [i.id, i.path]), [['days', 'Days'], ['d1', 'Days › Airport'], ['d2', 'Days › Hotel'], ['d3', 'Days › Food'], ['memo', 'Memo']], 'the branches: what is on the page; the title is not one and not in a path');
+  // No branch picked: Inbox, a Node on the page, under what is there and at its left.
+  const c = capture(p, 'Buy milk', null, { x: 80, y: 700 })!;
+  const inbox = findTopic(p, c.branchId)!;
+  assert.equal(inbox.title, 'Inbox');
+  assert.deepEqual(attached(p), [], 'not a branch of the title');
+  assert.deepEqual(detachedOf(p).map((x) => x.id), ['days', 'memo', inbox.id], 'it stands on the page');
+  assert.deepEqual(inbox.position, { x: 80, y: 700 }, 'where it was told');
+  assert.equal(c.made, inbox.id);
+  assert.equal(attached(inbox)[0].title, 'Buy milk');
+  // A second capture finds that Inbox (any case) and does not make another.
+  inbox.title = 'inbox';
+  const c2 = capture(p, 'Call Ana', null, { x: 80, y: 900 })!;
+  assert.equal(c2.branchId, inbox.id);
+  assert.equal(c2.made, null);
+  assert.equal(detachedOf(p).length, 3);
+  // The title is never a branch: a capture "into" it goes to Inbox.
+  assert.equal(capture(p, 'Pack', 'page', { x: 0, y: 0 })!.branchId, inbox.id);
+  // Under a Node of the page.
+  const c3 = capture(p, 'Taxi', 'days')!;
+  assert.equal(c3.branchId, 'days');
+  assert.deepEqual(attached(findTopic(p, 'days')!).map((x) => x.id).slice(-1), [c3.id]);
+  // Undo takes the Inbox it made away again, when it is empty then.
+  const q = page();
+  const first = capture(q, 'One', null, { x: 0, y: 500 })!;
+  assert.equal(uncapture(q, first), true);
+  assert.deepEqual(detachedOf(q).map((x) => x.id), ['days', 'memo'], 'the Inbox is gone with its only capture');
+  // With no place given, Inbox goes under what is there anyway (a file that is not open has no drawing to measure).
+  const r = page();
+  const guess = capture(r, 'Two', null)!;
+  const at = findTopic(r, guess.branchId)!.position as { x: number; y: number };
+  assert.ok(at.y > 300 + 30, `below the lowest of them (${at.y})`);
+  assert.ok(at.x <= 400, `at their left, not beyond them (${at.x})`);
+  // A mind map still makes Inbox a main branch.
+  const m = life();
+  capture(m, 'x', null);
+  assert.deepEqual(attached(m).map((b) => b.title), ['Health', 'Work', 'Inbox']);
+  console.log('ok - quick capture on a page');
+}

@@ -1249,7 +1249,7 @@ const map = {
   /** How many times the vault wrote a file. */
   writes: (): number => vault.writes,
   /** Makes the open file the master map (Sprints live there), or not. */
-  setMaster(on: boolean): void { setMasterMap(() => (on ? 'Map.forma' : '')); },
+  setMaster(on: boolean, path = 'Map.forma'): void { setMasterMap(() => (on ? path : '')); },
   /** Sets the priority (1-3) of the Nodes with these titles, as the menu does. */
   setPriority(titles: string[], priority: 1 | 2 | 3): void { map.select(titles); host.send({ do: 'priority', priority }); map.select([]); },
   /** Gives the Nodes with these titles a status, as Status ▸ does. */
