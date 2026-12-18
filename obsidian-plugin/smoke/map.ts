@@ -1624,14 +1624,15 @@ const map = {
   },
   /**
    * A page (docs/design/page-space.md) at [path], made on 18 December 2026 at 21:15 UTC: its title [title] ('' shows the
-   * file's name in grey) and floating Nodes [items] at their places (centres, from the title's top-left corner).
+   * file's name in grey) and floating Nodes [items] (with the Nodes [kids] under them) at their places (centres, from the title's top-left corner).
    */
-  putPage(path: string, title: string, items: { id: string; title?: string; x: number; y: number }[]): void {
+  putPage(path: string, title: string, items: { id: string; title?: string; x: number; y: number; kids?: unknown[] }[]): void {
     const doc = readMap(newFormaPage(new Date('2026-12-18T21:15:00Z')));
     const r = doc.sheets[0].rootTopic;
     r.id = `page-${path}`;
     r.title = title;
-    r.children = { detached: items.map((it) => ({ id: it.id, title: it.title ?? it.id, position: { x: it.x, y: it.y } })) };
+    const make = (k: { id: string; title?: string; kids?: unknown[] }): RawTopic => ({ id: k.id, title: k.title ?? k.id, ...(k.kids?.length ? { children: { attached: (k.kids as typeof items).map(make) } } : {}) });
+    r.children = { detached: items.map((it) => ({ ...make(it), position: { x: it.x, y: it.y } })) };
     vault.files.set(path, writeMap(doc, 'forma'));
   },
   /** The page's title as drawn (null: none drawn): its words (or the grey name), their colour, the date, the line, and its box on screen. */

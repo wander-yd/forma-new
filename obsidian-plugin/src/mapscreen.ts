@@ -1607,7 +1607,8 @@ export class MapScreen {
   private pathNow(root: RawTopic, looked: boolean): PathStep[] {
     const label = (t: string): string => branchLabel(plainTitle(t));
     const above = this.doors.crumbs().map((c) => ({ label: branchLabel(c.label) }));
-    return pathSteps(root, looked ? this.focusId : null, label, above);
+    const file = this.shell.file()?.path;
+    return pathSteps(root, looked ? this.focusId : null, label, above, file ? pageHint(file) : '');
   }
 
   /**

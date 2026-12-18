@@ -5,6 +5,7 @@
 
 import type { RawTopic } from '../xmind';
 import { branchColour } from '../core/colours';
+import { pageHint } from '../page';
 import { ensureNoteStyles } from '../note/css';
 import { Folds, OutlineRow, outlineRows, parseFolds, pruneFolds, rowIndex, scrollFor, serializeFolds, setOpen, showRow, windowOf } from './rows';
 
@@ -176,7 +177,7 @@ export class OutlinePanel {
         if (next !== this.folds) { this.folds = next; this.save(root); }
       }
     }
-    this.rows = outlineRows(root, this.folds, query);
+    this.rows = outlineRows(root, this.folds, query, this.path === null ? '' : pageHint(this.path));
     this.show(this.rows.length === 0 ? 'Nothing found' : null);
     this.spacer.style.height = `${this.rows.length * this.rowHeight}px`;
     const at = now ? rowIndex(this.rows, now) : -1;
@@ -200,7 +201,7 @@ export class OutlinePanel {
     for (let i = first; i < last; i++) {
       const r = this.rows[i];
       const el = doc.createElement('div');
-      el.className = 'fn-orow' + (r.kind === 'group' ? ' fn-ogroup' : '') + (r.id === this.selected ? ' fn-osel' : '') + (r.id === this.cursor ? ' fn-ocur' : '');
+      el.className = 'fn-orow' + (r.kind === 'group' || r.kind === 'page' ? ' fn-ogroup' : '') + (r.id === this.selected ? ' fn-osel' : '') + (r.id === this.cursor ? ' fn-ocur' : '');
       el.dataset.id = r.id;
       el.dataset.kind = r.kind;
       el.style.top = `${i * this.rowHeight}px`;
@@ -229,7 +230,7 @@ export class OutlinePanel {
         text.append(r.label.slice(0, a), mark, r.label.slice(b));
       }
       el.title = r.label;
-      el.append(twisty, ...(r.kind === 'group' ? [] : [dot]), text);
+      el.append(twisty, ...(r.kind === 'group' || r.kind === 'page' ? [] : [dot]), text);
       els.push(el);
     }
     this.spacer.replaceChildren(...els);

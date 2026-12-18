@@ -238,3 +238,40 @@ assert.equal(foldedRoot.branch, 'folded', 'and the file keeps its fold');
 const nested = withFloats();
 (nested.children!.detached as RawTopic[])[1].children!.detached = [t('inner', [], { position: { x: 1, y: 1 } })];
 assert.deepEqual(ids(focusView(nested, 'fl1')!).sort(), ['fl', 'fl1', 'fl1x', 'root'], 'a floating object inside the floating Node above is left out');
+
+// PG3 (docs/design/page-space.md section 3, row 11): on a page there is no central Node and no main branch. The tabs are All and
+// each Node on the page that has branches of its own, top to bottom as the map shows them; no Floating tab (everything is floating).
+{
+  const pageRoot = (): RawTopic => {
+    const r = t('page', [], { formaPage: { created: '' }, title: 'Trip' });
+    r.children = {
+      detached: [
+        t('plan', [t('p1', [t('p1x')]), t('p2')], { position: { x: 0, y: 300 } }),
+        t('memo', [], { position: { x: 0, y: 900 } }),
+        t('days', [t('d1')], { position: { x: 0, y: 100 } }),
+        t('note', [], { position: { x: 400, y: 50 } }),
+      ],
+    };
+    return r;
+  };
+  const p = pageRoot();
+  const lab = (s: string): string => s.toUpperCase();
+  assert.deepEqual(focusBar(p, null, lab).tabs.map((x) => [x.id, x.label, x.active]), [[null, '', true], ['days', 'DAYS', false], ['plan', 'PLAN', false]], 'All, then the Nodes with branches, top first; no Floating tab, no lone Node');
+  assert.equal(barShown(p, null), true, 'two Nodes with branches: something to choose');
+  const one = pageRoot(); one.children!.detached = (one.children!.detached as RawTopic[]).filter((x) => x.id !== 'days');
+  assert.equal(barShown(one, null), false, 'one Node with branches: nothing to choose, no bar');
+  assert.equal(barShown(one, 'plan'), true, 'a look that is on keeps the bar, the way back');
+  const none = pageRoot(); none.children!.detached = [t('memo', [], { position: { x: 0, y: 0 } })];
+  assert.equal(barShown(none, null), false, 'only lone Nodes: no bar (the old Floating tab is gone)');
+  assert.deepEqual(focusBar(p, 'p1x', lab).tabs.map((x) => x.active), [false, false, true], 'inside a Node of the page: its tab is on');
+  assert.deepEqual(focusBar(p, 'days', lab).tabs.map((x) => x.active), [false, true, false]);
+  assert.deepEqual(focusBar(p, 'memo', lab).tabs.map((x) => x.active), [false, false, false], 'a lone Node or a note looked at alone turns no tab on (as on a mind map, F1); the path says where it is');
+  // The old look at all floating objects does not exist on a page: it is dropped (checkFocus), the tab opens all.
+  assert.equal(canFocus(p, FLOATING_FOCUS), false);
+  assert.equal(canFocus(p, 'plan'), true, 'a Node on the page can be looked at alone');
+  assert.equal(canFocus(p, 'page'), false, 'the title cannot');
+  assert.deepEqual(focusBar(p, FLOATING_FOCUS, lab).tabs.map((x) => x.active), [true, false, false], 'a stale Floating look turns nothing on');
+  // A mind map is unchanged (the central Node, main branches and Floating as before).
+  assert.equal(focusBar(wf, null, label).tabs.slice(-1)[0].label, 'Floating');
+  console.log('ok - tabs on a page');
+}

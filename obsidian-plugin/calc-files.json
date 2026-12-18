@@ -1,5 +1,6 @@
 {
   "files": [
+    "src/areas.ts",
     "src/attach/card.ts",
     "src/attach/copyout.ts",
     "src/attach/embed.ts",
@@ -23,6 +24,7 @@
     "src/drag.ts",
     "src/edit.ts",
     "src/filekey.ts",
+    "src/floating.ts",
     "src/forma.ts",
     "src/indent.ts",
     "src/labels.ts",

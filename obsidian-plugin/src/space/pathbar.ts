@@ -5,7 +5,9 @@
 
 import { RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { FLOATING_FOCUS, FLOATING_LABEL, chainTo, floatChain } from './focus';
-import { fileLabel, floatKind, floatingInOrder, labelOf } from '../outline/rows';
+import { fileLabel, labelOf } from '../outline/rows';
+import { floatKind, floatingInOrder } from '../floating';
+import { isPage } from '../page';
 
 /** One step of the path: a file above, the central Node, Floating, or a Node. */
 export interface PathStep {
@@ -29,27 +31,29 @@ export interface SheetSection { title: string; items: DropItem[]; pick(id: strin
 
 /**
  * The steps of the path while [focusId] is looked at (null: all). [above]: the files above this one, the top first. With
- * no look and no file above there is no path. [label]: a Node's title as a few words.
+ * no look and no file above there is no path. [label]: a Node's title as a few words. On a page the first step is the page
+ * (its title; [pageName], the file's name, while it has none) and there is no Floating step: everything on it is floating.
  */
-export function pathSteps(root: RawTopic, focusId: string | null, label: (title: string) => string, above: { label: string }[]): PathStep[] {
+export function pathSteps(root: RawTopic, focusId: string | null, label: (title: string) => string, above: { label: string }[], pageName = ''): PathStep[] {
+  const page = isPage(root);
   const files: PathStep[] = above.map((a, i) => ({ kind: 'file', id: null, label: a.label, file: i }));
-  const here: PathStep = { kind: 'root', id: null, label: label(root.title ?? '') };
+  const here: PathStep = { kind: 'root', id: null, label: label(root.title ?? '') || (page ? label(pageName) : '') };
   const node = (t: RawTopic): PathStep => ({ kind: 'node', id: t.id, label: label(t.title ?? '') });
   const floating: PathStep = { kind: 'floating', id: FLOATING_FOCUS, label: FLOATING_LABEL };
   let rest: PathStep[] = [];
-  if (focusId === FLOATING_FOCUS) rest = [here, floating];
+  if (focusId === FLOATING_FOCUS) rest = page ? [] : [here, floating];
   else if (focusId !== null) {
     const chain = chainTo(root, focusId);
     const up = chain ? null : floatChain(root, focusId);
     if (chain && chain.length > 1) rest = [here, ...chain.slice(1).map(node)];
-    else if (up) rest = [here, floating, ...up.map(node)];
+    else if (up) rest = [here, ...(page ? [] : [floating]), ...up.map(node)];
   }
   if (rest.length === 0 && files.length > 0) rest = [here];
   return [...files, ...rest];
 }
 
 /** What a floating top-level object is called when it has no words. */
-const KIND_WORD: Record<ReturnType<typeof floatKind>, string> = { node: 'Node', note: 'Note', board: 'Board', sprint: 'Sprint', picture: 'Picture', group: 'Floating' };
+const KIND_WORD: Record<ReturnType<typeof floatKind>, string> = { node: 'Node', note: 'Note', board: 'Board', sprint: 'Sprint', picture: 'Picture' };
 
 /**
  * What the › after [step] lists: after the central Node the main branches and Floating (when there are floating objects);
@@ -60,19 +64,19 @@ export function dropItems(root: RawTopic, step: PathStep, label: (title: string)
   const words = (t: RawTopic, floating: boolean): string => label(labelOf(t, floating));
   const count = (t: RawTopic): string => (attached(t).length > 0 ? String(attached(t).length) : '');
   if (step.kind === 'file') return [];
+  const onPage = (): DropItem[] => floatingInOrder(root).map((t) => {
+    const kind = floatKind(t);
+    const text = kind === 'picture' ? fileLabel(t) : words(t, true);
+    return { id: t.id, label: text || KIND_WORD[kind], detail: kind === 'node' ? count(t) : KIND_WORD[kind] };
+  });
+  if (step.kind === 'root' && isPage(root)) return onPage();
   if (step.kind === 'root') {
     const out: DropItem[] = attached(root).map((t) => ({ id: t.id, label: words(t, false), detail: count(t) }));
     const n = detachedOf(root).length;
     if (n > 0) out.push({ id: FLOATING_FOCUS, label: FLOATING_LABEL, detail: String(n) });
     return out;
   }
-  if (step.kind === 'floating') {
-    return floatingInOrder(root).map((t) => {
-      const kind = floatKind(t);
-      const text = kind === 'picture' ? fileLabel(t) : words(t, true);
-      return { id: t.id, label: text || KIND_WORD[kind], detail: kind === 'node' ? count(t) : KIND_WORD[kind] };
-    });
-  }
+  if (step.kind === 'floating') return onPage();
   const t = step.id === null ? null : findTopic(root, step.id);
   return t ? attached(t).map((c) => ({ id: c.id, label: words(c, false), detail: count(c) })) : [];
 }
@@ -80,6 +84,7 @@ export function dropItems(root: RawTopic, step: PathStep, label: (title: string)
 /** How many lines the › after [step] lists (dropItems without their words: the bar asks at every draw). */
 export function insideCount(root: RawTopic, step: PathStep): number {
   if (step.kind === 'file') return 0;
+  if (step.kind === 'root' && isPage(root)) return detachedOf(root).length;
   if (step.kind === 'root') return attached(root).length + (detachedOf(root).length > 0 ? 1 : 0);
   if (step.kind === 'floating') return detachedOf(root).length;
   const t = step.id === null ? null : findTopic(root, step.id);
@@ -96,7 +101,7 @@ export function levelUp(root: RawTopic, focusId: string | null): { to: string | 
   const chain = chainTo(root, focusId);
   if (chain && chain.length > 1) return { to: chain.length > 2 ? chain[chain.length - 2].id : null };
   const up = chain ? null : floatChain(root, focusId);
-  if (up) return { to: up.length > 1 ? up[up.length - 2].id : FLOATING_FOCUS };
+  if (up) return { to: up.length > 1 ? up[up.length - 2].id : isPage(root) ? null : FLOATING_FOCUS };
   return { to: null };
 }
 
