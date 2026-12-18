@@ -105,7 +105,9 @@ ${fillCss()}
 :is(.fn-table-menu, .fn-shade-menu)[hidden] { display: none; }
 :is(.fn-table-menu, .fn-shade-menu).fn-above { top: auto; bottom: calc(100% + 4px); }
 :is(.fn-table-menu, .fn-shade-menu) button { display: block; width: 100%; text-align: left; }
-:is(.fn-table-menu, .fn-shade-menu) > button:last-child { color: var(--forma-text-error, #c9302c); }
+:is(.fn-table-menu, .fn-shade-menu) button.fn-danger { color: var(--forma-text-error, #c9302c); }
+:is(.fn-table-menu, .fn-shade-menu) button.fn-act { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.fn-ti { flex: none; }
 .fn-table-bar { display: flex; gap: 4px; align-items: flex-start; }
 .fn-shade { position: relative; display: flex; gap: 2px; }
 .fn-shade[hidden], .fn-table-bar [hidden] { display: none; }

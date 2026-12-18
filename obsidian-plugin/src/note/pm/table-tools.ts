@@ -133,19 +133,36 @@ const fitToContent: Command = (state, dispatch, view) => {
 
 const resetSizesCommand: Command = (state, dispatch) => resetSizes(state, dispatch);
 
-export const tableActions: Record<string, Command> = {
-  'Insert row above': edit(addRowBefore),
-  'Insert row below': edit(addRowAfter),
-  'Insert column left': edit(addColumnBefore),
-  'Insert column right': edit(addColumnAfter),
-  'Delete row': edit(deleteRow),
-  'Delete column': edit(deleteColumn),
-  'Fit to note width': fitToNoteWidth,
-  'Distribute columns evenly': distributeEvenly,
-  'Fit to content': fitToContent,
-  'Reset widths and heights': resetSizesCommand,
-  'Delete table': edit(deleteTable),
-};
+/** One table tool as the lists and the bar show it: its words, picture, place in the list and what it does. */
+export interface TableAction {
+  /** The words (also what a test or a screen reader finds it by). */
+  label: string;
+  /** A picture of `note/tableicons.ts`. */
+  glyph: string;
+  /** Rows, columns, size and delete sit together, in this order, with a line between groups. */
+  group: 'insert' | 'size' | 'delete';
+  command: Command;
+  /** Takes something away (drawn red). */
+  danger?: boolean;
+}
+
+/** Every table tool, in the order of the lists: the one place the right-click list, the Table list and the top bar read. */
+export const TABLE_ACTIONS: readonly TableAction[] = [
+  { label: 'Insert row above', glyph: 'row-above', group: 'insert', command: edit(addRowBefore) },
+  { label: 'Insert row below', glyph: 'row-below', group: 'insert', command: edit(addRowAfter) },
+  { label: 'Insert column left', glyph: 'column-left', group: 'insert', command: edit(addColumnBefore) },
+  { label: 'Insert column right', glyph: 'column-right', group: 'insert', command: edit(addColumnAfter) },
+  { label: 'Fit to note width', glyph: 'widen', group: 'size', command: fitToNoteWidth },
+  { label: 'Distribute columns evenly', glyph: 'even', group: 'size', command: distributeEvenly },
+  { label: 'Fit to content', glyph: 'fit', group: 'size', command: fitToContent },
+  { label: 'Reset widths and heights', glyph: 'reset', group: 'size', command: resetSizesCommand },
+  { label: 'Delete row', glyph: 'trash', group: 'delete', command: edit(deleteRow), danger: true },
+  { label: 'Delete column', glyph: 'trash', group: 'delete', command: edit(deleteColumn), danger: true },
+  { label: 'Delete table', glyph: 'trash', group: 'delete', command: edit(deleteTable), danger: true },
+];
+
+/** The same tools by their words. */
+export const tableActions: Record<string, Command> = Object.fromEntries(TABLE_ACTIONS.map((a) => [a.label, a.command]));
 
 /**
  * Colours the cell the caret is in, or every selected cell (a drag across cells), or takes the colour off (null).
