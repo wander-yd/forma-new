@@ -9,7 +9,7 @@
 // The cards of a board have their own editors (mapview/localboards.ts); they lend this the open one
 // ([lend]) so its keys reach it.
 
-import { Box, MeasureNote, NOTE, NOTE_MARK, centreFor, positionOf } from '../layout';
+import { Box, DOOR_MARK, MeasureNote, NOTE, NOTE_MARK, centreFor, positionOf } from '../layout';
 import { EDITOR_WRAP_SLACK } from '../notelook';
 import { noteText, setNoteText } from '../note';
 import { deleteTopics } from '../edit';
@@ -821,7 +821,7 @@ export class Editing {
         left: `${viewport.tx + (b.x + padX) * sc}px`,
         top: `${viewport.ty + (b.y + padY) * sc}px`,
         // A Node with a note keeps the page icon's room free (layout.ts sizedTopic), as its drawn title does.
-        width: `${Math.max(0, b.w - 2 * padX - (title && b.noteMark ? NOTE_MARK.reserve : 0))}px`,
+        width: `${Math.max(0, b.w - 2 * padX - (title && b.noteMark ? NOTE_MARK.reserve : 0) - (title && b.doorMark ? DOOR_MARK.reserve : 0))}px`,
         transform: `scale(${sc})`,
       } as Partial<CSSStyleDeclaration>);
     };

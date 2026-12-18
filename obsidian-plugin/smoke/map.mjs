@@ -18,6 +18,7 @@ import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
 import { tabNameChecks } from './tabname.mjs';
 import { focusChecks } from './focus.mjs';
+import { doorChecks } from './doors.mjs';
 import { outlineChecks } from './outline.mjs';
 import { minimapChecks } from './minimap.mjs';
 import { linkChecks } from './links.mjs';
@@ -225,7 +226,7 @@ await part('desktop', async () => {
     ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
     'Fold', ['Branch', ['Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---',
       ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
-    ['Turn into', ['Turn into Kanban', 'Back to note']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link']]],
+    ['Turn into', ['Turn into Kanban', 'Back to note']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link', 'Make it a door to a file…']]],
   'right-click a main topic with subtopics');
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
   same(icons, ['pencil', 'corner-down-right', 'plus', 'scissors', 'copy', 'clipboard-paste', 'copy-plus', 'trash-2', 'circle-dot', 'flag', 'tag', 'chevrons-down-up', 'list-tree', 'refresh-cw', 'more-horizontal'], 'right-click menu icons');
@@ -236,7 +237,7 @@ await part('desktop', async () => {
   same(titles(await menuOn('A1')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
     ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
     ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
-    ['Turn into', ['Turn into Kanban']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link']]], 'right-click a subtopic');
+    ['Turn into', ['Turn into Kanban']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('note:Shopping')), ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…', '---',
     ['Branch', ['Show this only', '---', ['Select', ['All Floating Nodes', ...SELECT_ALL]]]],
@@ -588,7 +589,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link'], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -2992,6 +2993,7 @@ await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
 await tabNameChecks({ part, open, ok, same });
 await focusChecks({ part, open, ok, same });
+await doorChecks({ part, open, ok, same });
 await outlineChecks({ part, open, ok, same });
 await minimapChecks({ part, open, ok, same });
 await linkChecks({ part, open, ok, same });

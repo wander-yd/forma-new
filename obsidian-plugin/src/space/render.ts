@@ -41,6 +41,8 @@ import { entersMultiSelect } from '../selection';
 import type { ViewHost } from '../viewhost';
 import { font, spanFont } from './font';
 import { markRect } from './notemark';
+import { doorLabel, doorRect } from './doormark';
+import type { DoorLook } from '../door';
 import type { Editing } from './editing';
 import type { Measuring } from './measure';
 import type { CornerPins } from './pins';
@@ -124,6 +126,8 @@ export interface RenderSurface {
   mobile: () => boolean;
   /** How many places link to each Node and note box (note/backlinks.ts). */
   linkCounts: () => ReadonlyMap<string, number>;
+  /** How each door looks now (door.ts, mapview/doors.ts), by its Node's id; absent: every door looks not read yet. */
+  doorLooks?: () => ReadonlyMap<string, DoorLook>;
   /** The note boxes, in-place boards and Sprint boxes: what the layout leaves room for, and what they draw. */
   objects: SpaceObjects;
   /** A note being typed in, or a Node's width being dragged, keeps its top-left corner: where. */
@@ -353,7 +357,7 @@ export class MapRender {
     const range = this.range();
     const priorities = priorityMap(root);
     if (ed?.priority !== undefined && !ed.note) priorities.set(ed.id, ed.priority as Exclude<Priority, 0>); // picked from "!1" while typing
-    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0]), links: s.linkCounts(), scale: s.viewport.scale };
+    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0]), links: s.linkCounts(), doors: s.doorLooks?.() ?? NO_DOORS, scale: s.viewport.scale };
     // Zoomed far out, the plain Nodes whose words cannot be read are painted on the canvas (no element). A redraw while a
     // finger or button is down (a picture loaded during a pinch) keeps the look the gesture began with; refill(true) on
     // letting go changes it.
@@ -844,7 +848,7 @@ export class MapRender {
     }
     // A plain Node is drawn from its own corner, put in place by its group (I3): where it is, is not part of how it looks.
     const at = this.movable(b) ? { ...b, x: 0, y: 0 } : b;
-    return JSON.stringify([at, ...common, typed, inside, c.badges.get(b.id) ?? null, c.priorities.get(b.id) ?? null, c.pins.has(b.id), foldButton(at, sel, c.scale)]);
+    return JSON.stringify([at, ...common, typed, inside, c.badges.get(b.id) ?? null, c.priorities.get(b.id) ?? null, c.pins.has(b.id), foldButton(at, sel, c.scale), b.doorMark ? c.doors.get(b.id) ?? null : null]);
   }
 
   /**
@@ -991,6 +995,52 @@ export class MapRender {
     g.appendChild(icon);
   }
 
+  /**
+   * The mark of a door (space/doormark.ts): a pill "↘3" in the colour of the words, grey and "↘?" when its file is lost;
+   * its tooltip shows the file's first two levels (door.ts peekText). A click on it opens the file (space/gestures.ts).
+   */
+  private drawDoorMark(g: SVGGElement, b: Box, c: DrawContext): void {
+    const r = doorRect(b);
+    if (!r) return;
+    const page = this.s.page;
+    const look = c.doors.get(b.id) ?? null;
+    const lost = !!look?.lost;
+    const ink = lost ? 'var(--forma-text-faint, #999)' : b.depth === 0 && !b.floating ? '#fff' : 'var(--forma-text-normal)';
+    const mark = page.createElementNS(SVG_NS, 'g');
+    mark.dataset.forma = 'door-mark';
+    mark.dataset.door = b.id;
+    if (lost) mark.dataset.lost = '1';
+    const pill = page.createElementNS(SVG_NS, 'rect');
+    pill.setAttribute('x', `${r.x}`);
+    pill.setAttribute('y', `${r.y}`);
+    pill.setAttribute('width', `${r.w}`);
+    pill.setAttribute('height', `${r.h}`);
+    pill.setAttribute('rx', `${r.h / 2}`);
+    pill.setAttribute('fill', 'transparent');
+    pill.setAttribute('stroke', ink);
+    pill.setAttribute('stroke-width', '1.2');
+    pill.setAttribute('opacity', '0.75');
+    if (lost) pill.setAttribute('stroke-dasharray', '3 2');
+    mark.appendChild(pill);
+    const t = page.createElementNS(SVG_NS, 'text');
+    t.setAttribute('x', `${r.x + r.w / 2}`);
+    t.setAttribute('y', `${r.y + r.h / 2}`);
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('dominant-baseline', 'central');
+    t.setAttribute('font-size', '11');
+    t.setAttribute('font-family', 'sans-serif');
+    t.setAttribute('fill', ink);
+    t.setAttribute('pointer-events', 'none');
+    t.textContent = doorLabel(look?.count ?? null, lost);
+    mark.appendChild(t);
+    if (look?.tip) {
+      const tip = page.createElementNS(SVG_NS, 'title');
+      tip.textContent = look.tip;
+      mark.appendChild(tip);
+    }
+    g.appendChild(mark);
+  }
+
   /** Who links to it: a count in the corner that is free (notes, panels and floating Nodes: top right; the others: bottom, away from the parent). */
   private linkCount(g: SVGGElement, b: Box, c: DrawContext): void {
     const s = this.s, linked = c.links.get(b.id);
@@ -1062,6 +1112,7 @@ export class MapRender {
     });
     this.drawTags(g, b);
     this.drawNoteMark(g, b);
+    this.drawDoorMark(g, b, c);
     if (b.depth >= 2) {
       // Xmind draws sub-topics as text on an underline.
       const u = page.createElementNS(SVG_NS, 'path');
@@ -1148,12 +1199,16 @@ function lineWidth(b: Box): string {
 }
 
 /** What drawing one box needs from the whole map. */
+const NO_DOORS: ReadonlyMap<string, DoorLook> = new Map();
+
 interface DrawContext {
   byId: ReadonlyMap<string, Box>;
   colourOf: (b: Box) => string;
   ed: Editing['preview'];
   badges: ReturnType<typeof badgeMap>;
   links: ReadonlyMap<string, number>;
+  /** How each door looks (its count, lost or not, its hover text). */
+  doors: ReadonlyMap<string, DoorLook>;
   priorities: ReturnType<typeof priorityMap>;
   pins: ReturnType<typeof pinMap>;
   /** The zoom of the draw: what is drawn when the view moves looks like what the draw drew (fold buttons, link counts). */

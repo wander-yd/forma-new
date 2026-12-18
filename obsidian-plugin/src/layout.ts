@@ -14,6 +14,7 @@ import { RawTopic, attached, isFolded } from './xmind';
 import { checkOf, isNoteBox, noteOf, noteText, type Check, type Mark } from './note';
 import { tagsOf } from './tags';
 import type { TagRowBox } from './tagrow';
+import { doorOf } from './door';
 
 /** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
 export interface TitleSpan {
@@ -92,6 +93,8 @@ export interface Box {
   tags?: TagRowBox;
   /** The Node has a note: the page icon sits at the end of its title, inside the box, in the width NOTE_MARK.reserve gave it (space/notemark.ts). */
   noteMark?: true;
+  /** The Node is a door to another file (door.ts): its mark sits at the very end of its title, in DOOR_MARK.reserve (space/doormark.ts). */
+  doorMark?: true;
 }
 
 /** Box [b]'s top-left corner for a stored centre [p]. */
@@ -114,6 +117,12 @@ export const NOTE = { size: 13, lineH: 1.4, padX: 8, padY: 6, minW: 60 };
  * words. The box is [reserve] px wider than its words need (a Node with a set width keeps it: its words wrap earlier).
  */
 export const NOTE_MARK = { size: 14, gap: 6, reserve: 20 };
+
+/**
+ * The mark of a door (design map-levels.md, LV2): a small pill "↘3" after the title, [w] x [h] px, [gap] px from the
+ * words (or from the page icon). The box is [reserve] px wider than its words need, as for the page icon.
+ */
+export const DOOR_MARK = { w: 28, h: 16, gap: 6, reserve: 34 };
 
 /** Tabs to spaces, to the next stop every 4 columns (the typing box uses the same tab size). */
 export function expandTabs(text: string): string {
@@ -138,6 +147,8 @@ export type Measure = (text: string, depth: number, customWidth?: number, id?: s
   w: number; h: number; lines?: string[]; spans?: TitleSpan[][]; tableTitle?: boolean; pictures?: TitlePicture[]; rowY?: number[];
   /** Set by the layout, not the measuring: the Node's note icon is in [w]. */
   noteMark?: true;
+  /** Set by the layout, not the measuring: the Node's door mark is in [w]. */
+  doorMark?: true;
 };
 
 /**
@@ -198,17 +209,23 @@ export function hasNote(t: RawTopic): boolean {
 }
 
 /**
- * A Node's size from its measured title. A Node with a note is [NOTE_MARK.reserve] wider for the page icon (the words of
- * one with a set width wrap that much earlier, so its width holds); a table title and a panel show no icon.
+ * A Node's size from its measured title. A Node with a note is [NOTE_MARK.reserve] wider for the page icon, a door
+ * [DOOR_MARK.reserve] wider for its mark (the words of one with a set width wrap that much earlier, so its width holds);
+ * a table title and a panel show neither.
  */
-function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | undefined, panel: ReturnType<BranchPanels['measure']>, withNote: boolean, measure: Measure): ReturnType<Measure> {
+function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | undefined, panel: ReturnType<BranchPanels['measure']>, measure: Measure): ReturnType<Measure> {
   if (panel) return panel;
-  if (!withNote) return measure(title, depth, cw, t.id, checkOf(t));
-  const reserve = NOTE_MARK.reserve;
+  const withNote = hasNote(t);
+  const isDoor = doorOf(t) !== null;
+  if (!withNote && !isDoor) return measure(title, depth, cw, t.id, checkOf(t));
+  const reserve = (withNote ? NOTE_MARK.reserve : 0) + (isDoor ? DOOR_MARK.reserve : 0);
   const m = measure(title, depth, cw === undefined ? undefined : Math.max(1, cw - reserve), t.id, checkOf(t));
   if (m.tableTitle) return cw === undefined ? m : measure(title, depth, cw, t.id, checkOf(t));
   // A set width holds whatever the measuring made of the shorter line (a long word, a least width).
-  return { ...m, w: cw ?? m.w + reserve, noteMark: true };
+  const out: ReturnType<Measure> = { ...m, w: cw ?? m.w + reserve };
+  if (withNote) out.noteMark = true;
+  if (isDoor) out.doorMark = true;
+  return out;
 }
 
 function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
@@ -220,8 +237,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     const title = t.title ?? '';
     const cw = customWidthOf(t);
     const panel = panels?.measure(t);
-    const withNote = !panel && hasNote(t);
-    const sized = sizedTopic(t, title, depth, cw, panel, withNote, measure);
+    const sized = sizedTopic(t, title, depth, cw, panel, measure);
     const { lines, spans, tableTitle, pictures, rowY } = sized;
     // A panel (a board, a Sprint box) and a table title show no chips.
     const tagged = panel || !tagBlock || tableTitle ? null : tagBlock(tagsOf(t), depth, sized, cw);
@@ -241,6 +257,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (rowY) box.rowY = rowY;
     if (tableTitle) box.tableTitle = true;
     if (sized.noteMark) box.noteMark = true;
+    if (sized.doorMark) box.doorMark = true;
     if (cw !== undefined) box.customWidth = cw;
     const first = boxes.length;
     boxes.push(box);
@@ -351,7 +368,7 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
   const rootTitle = root.title ?? '';
   const rcw = customWidthOf(root);
   const panel = panels?.measure(root);
-  const rawSize: ReturnType<Measure> = sizedTopic(root, rootTitle, 0, rcw, panel, !panel && hasNote(root), measure);
+  const rawSize: ReturnType<Measure> = sizedTopic(root, rootTitle, 0, rcw, panel, measure);
   const rootTags = panel || !tagBlock || rawSize.tableTitle ? null : tagBlock(tagsOf(root), 0, rawSize, rcw);
   const rm: ReturnType<Measure> = rootTags ? { ...rawSize, w: rootTags.w, h: rootTags.h } : rawSize;
   const rootBox: Box = {
@@ -366,6 +383,7 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
   if (rm.rowY) rootBox.rowY = rm.rowY;
   if (rm.tableTitle) rootBox.tableTitle = true;
   if (rm.noteMark) rootBox.noteMark = true;
+  if (rm.doorMark) rootBox.doorMark = true;
   if (rcw !== undefined) rootBox.customWidth = rcw;
   const boxes: Box[] = [rootBox];
 

@@ -152,7 +152,12 @@ export function unfoldAll(root: RawTopic, id: string, skip: (t: RawTopic) => boo
 
 /** One tab or step of the path: the Node it goes to (null: all branches), its words, and whether it is the chosen one. */
 export interface BarItem { id: string | null; label: string; active: boolean }
-export interface FocusBar { tabs: BarItem[]; path: { id: string | null; label: string }[] }
+export interface FocusBar {
+  tabs: BarItem[];
+  path: { id: string | null; label: string }[];
+  /** The files above this one through doors (map-levels.md, LV2), the top first: they lead the path, each goes up there. */
+  above?: { label: string }[];
+}
 
 /** Does the bar of tabs show: when there is something to choose between (two or more main branches, or any floating object, which gets the Floating tab), and always while a look is chosen (the way back). */
 export function barShown(root: RawTopic, focusId: string | null): boolean {

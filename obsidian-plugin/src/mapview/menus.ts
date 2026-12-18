@@ -15,6 +15,7 @@ import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
 import { canFocusHere } from '../space/focus';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteConversions, noteExtras, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
+import { canBeDoor, doorOf } from '../door';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
 
@@ -108,6 +109,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (one && !box.panel) {
     add.push(keyed({ title: 'Edit', icon: 'pencil', cmd: { do: 'edit' } }, 'Space'));
     if (!box.noteLines) add.push(keyed({ title: 'Add child', icon: 'corner-down-right', cmd: { do: 'add-child' } }, 'Tab'), keyed({ title: 'Add sibling', icon: 'plus', cmd: { do: 'add-sibling' } }, 'Enter'));
+    // A door (map-levels.md, LV2): what it is for comes first.
+    if (doorOf(t)) add.unshift({ title: 'Open its file', icon: 'arrow-down-right', cmd: { do: 'door', act: 'open', id: box.id } });
   }
   groups.push(add);
   const clip: MenuEntry[] = [];
@@ -168,6 +171,11 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (lineLink && one) more.push(lineLink);
   // Who links here (only when somebody does): the same list as the count on the box.
   if (linked && one) more.push(linked);
+  // A Node that stands for another Forma file (map-levels.md, LV2), or stops doing so.
+  if (one && t && !box.panel && !box.noteLines) {
+    if (doorOf(t)) more.push({ title: 'Remove door', icon: 'x', cmd: { do: 'door', act: 'remove', id: box.id } });
+    else if (canBeDoor(root, box.id)) more.push({ title: 'Make it a door to a file…', icon: 'arrow-down-right', cmd: { do: 'door', act: 'make', id: box.id } });
+  }
   groups.push(into.length ? [{ title: 'Turn into', icon: 'refresh-cw', sub: into }] : [], more.length ? [{ title: 'More', icon: 'more-horizontal', sub: more }] : []);
   // Fold and Branch, Turn into and More sit together (as in the mock-up); the other groups are set apart.
   const m: MenuEntry[] = [];
@@ -227,6 +235,9 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
  */
 export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null): MenuEntry[] {
   const m: MenuEntry[] = [...showNote(root, t)];
+  const door = doorOf(t) !== null;
+  // A door (map-levels.md, LV2): what it is for comes first.
+  if (door) m.unshift({ title: 'Open its file', icon: 'arrow-down-right', cmd: { do: 'door', act: 'open', id: t.id } });
   if (picture) m.push(picture);
   if (t.id !== root.id) m.push(DUPLICATE, ...(hasFileKey(t) ? [] : [MOVE_TO]));
   const st = statusMenu(root, [t.id]);
@@ -247,5 +258,9 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   // Xmind offers "reset width" only when the topic has one.
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });
   if (linked) m.push(linked);
+  if (!multiMode && !box?.panel && !box?.noteLines) {
+    if (door) m.push({ title: 'Remove door', icon: 'x', cmd: { do: 'door', act: 'remove', id: t.id } });
+    else if (canBeDoor(root, t.id)) m.push({ title: 'Make it a door to a file…', icon: 'arrow-down-right', cmd: { do: 'door', act: 'make', id: t.id } });
+  }
   return m;
 }

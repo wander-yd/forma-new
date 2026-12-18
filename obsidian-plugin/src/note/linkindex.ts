@@ -16,6 +16,7 @@ import { srcOf } from './source';
 import { isLineId } from './syntax/lineid';
 import { namesOf } from '../store/filename';
 import { SearchEntry, entriesIn } from '../search/entries';
+import { DoorPeek, DoorRef, UpStep, doorsIn, peekOf } from '../door';
 
 /**
  * A note box or node a link can point to. [trail]: the titles above it, "Trip › Day 1". [line]: it is a line of a note
@@ -171,8 +172,12 @@ export interface IndexSource {
 /**
  * [old]: the names the file had before (FN11), only when it is settled under its own name (its list starts with it).
  * [entries]: what the search finds in it; undefined until a search asked (a read for links does not make them).
+ * [peek]: what a door to the file shows of it (null when it cannot be read); [doors]: the doors in it (map-levels.md).
  */
-interface Cached { version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null }
+interface Cached {
+  version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null;
+  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[];
+}
 
 /**
  * What the Forma files of the vault hold, for links, who-links-here and search: one index for the whole app (every tab
@@ -231,13 +236,13 @@ export class FormaIndex {
       } else {
         const names = namesOf(doc);
         c = {
-          version, places: placesIn(root), refs: refsIn(root),
+          version, places: placesIn(root), refs: refsIn(root), peek: peekOf(root), doors: doorsIn(root),
           // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
           old: names[0] === baseName(path) ? names.slice(1) : [],
         };
         if (entries) c.entries = entriesIn(root);
       }
-    } catch { c = { version, places: null, refs: [], old: [], ...(entries ? { entries: null } : {}) }; }
+    } catch { c = { version, places: null, refs: [], old: [], peek: null, doors: [], ...(entries ? { entries: null } : {}) }; }
     // A read for links and a read for the entries of the same version can finish in either order: neither takes away what the other made.
     const now = this.cache.get(path);
     if (now?.version === version && c.entries === undefined && now.entries !== undefined) c = { ...c, entries: now.entries };
@@ -334,5 +339,59 @@ export class FormaIndex {
     }
     if (line && want !== null) { const hit = found.find((x) => named(x.path)); if (hit) return hit; }
     return line ? (found.length === 1 ? found[0] : null) : found[0] ?? null;
+  }
+
+  /** What a door to file [path] shows of it (read now if it changed); null when it is not there or cannot be read. */
+  async peekOf(path: string): Promise<DoorPeek | null> {
+    const f = this.src.files().find((x) => x.path === path);
+    if (!f) { this.cache.delete(path); return null; }
+    return (await this.load(f, false)).peek;
+  }
+
+  /** The file whose central Node is [id] (not [except]): a door finds its file again by it after a rename or a move. */
+  async rootFile(id: string, except?: string): Promise<string | null> {
+    for (const f of this.listed()) {
+      if (f.path === except) continue;
+      const before = this.parsed;
+      const c = await this.load(f, false);
+      if (this.parsed !== before) await this.src.rest?.();
+      if (c.peek?.id === id) return f.path;
+    }
+    return null;
+  }
+
+  /**
+   * The doors in every readable Forma file that lead to the file [path] (whose central Node is [rootId]), as last read:
+   * no file is read now (a door counts when it names the path, or the central Node's id when its file was moved).
+   */
+  doorsToNow(path: string, rootId: string | null): UpStep[] {
+    const out: UpStep[] = [];
+    const there = new Set(this.src.files().map((f) => f.path));
+    for (const [p, c] of this.cache) {
+      if (p === path || !there.has(p)) continue;
+      for (const d of c.doors) if (d.door.file === path || (rootId !== null && d.door.id === rootId)) out.push({ path: p, door: d.id });
+    }
+    return out;
+  }
+
+  /** Reads every Forma file that changed (so doorsToNow knows every door); true when any was read. */
+  async readAll(): Promise<boolean> {
+    let any = false;
+    for (const f of this.listed()) {
+      const before = this.parsed;
+      await this.load(f, false);
+      if (this.parsed !== before) { any = true; await this.src.rest?.(); }
+    }
+    return any;
+  }
+
+  /** The id of the central Node of file [path] as last read, null when never read. */
+  rootNow(path: string): string | null {
+    return this.cache.get(path)?.peek?.id ?? null;
+  }
+
+  /** Every Forma file with what a door to it shows (null: not read yet, or cannot be read), as last read. */
+  knownFiles(): { path: string; peek: DoorPeek | null }[] {
+    return this.src.files().map((f) => ({ path: f.path, peek: this.cache.get(f.path)?.peek ?? null }));
   }
 }
