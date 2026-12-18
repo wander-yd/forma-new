@@ -6,9 +6,17 @@
 // ViewHost and MapStore. After every step the two must agree on the map's text, the selection of every view, what can be
 // undone and redone, the revision, what was drawn and what was handed to the saver. While the real code still works the
 // old way (I7a) this proves the copy is faithful; from I7b on it proves the new way gives what the old one gave.
+//
+// The third layer (I7c): the save is handed the map's frozen snapshot and makes its text after the frame. In one run
+// both worlds also save through a real FileSaver into a file kept in memory, the old world the way before I7c (the
+// text made in the edit), with every frame held back to the end of the run, so each save waits while hundreds of later
+// edits change the map. Every write of the new way must hold, byte for byte, what the old way's holds.
 import assert from 'node:assert/strict';
 import { type PendingNote, ViewHost, type ViewEffects } from '../viewhost';
-import { MapStore, OUTSIDE, type Saver, type StoreView } from './mapstore';
+import { FileSaver, type FrameGate, MapStore, OUTSIDE, type Saver, type StoreView, sameBytes } from './mapstore';
+import type { Files } from '../core/files';
+import { readMap } from '../forma';
+import { unzipSync } from 'fflate';
 import { type RawSheet, type RawTopic, type XmindDoc, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from '../xmind';
 import { preserveFloatingPositions } from '../layout';
 import { foldedIds, isNoteAt, setNoteText, textToNote } from '../note';
@@ -269,9 +277,43 @@ const effects = (log: string[], tag: string): ViewEffects => ({
   notice: (message) => { log.push(`${tag} notice ${message}`); },
 });
 
-function oldWorld(doc: XmindDoc): World {
+// A real FileSaver writing into memory, with its frames held back until the run is over.
+
+class HeldFrame implements FrameGate {
+  private waiting: Array<() => void> = [];
+  next(): Promise<void> { return new Promise((resolve) => this.waiting.push(resolve)); }
+  release(): void { for (const w of this.waiting.splice(0)) w(); }
+}
+
+class MemFiles implements Files {
+  data = new Map<string, Uint8Array>();
+  /** Every write, in order. */
+  log: Uint8Array[] = [];
+  async exists(p: string) { return this.data.has(p); }
+  async read(): Promise<string> { throw new Error('no text'); }
+  async write(): Promise<void> { throw new Error('no text'); }
+  async mkdir(): Promise<void> {}
+  async readBytes(p: string) { const b = this.data.get(p); if (!b) throw new Error(`${p} not found`); return b; }
+  async writeBytes(p: string, b: Uint8Array) { this.log.push(b); this.data.set(p, b); }
+  async modified() { return null; }
+}
+
+interface Disk { files: MemFiles; saver: FileSaver; /** The text of the sheets at each save, in order. */ texts: string[] }
+
+function disk(): Disk {
+  const files = new MemFiles();
+  let id = 0;
+  const saver = new FileSaver(files, 'Map.forma', { tell: (_p, m) => { throw new Error(m); }, now: () => new Date(2026, 11, 17, 12, 0), newId: () => `save-${++id}`, frame: new HeldFrame() });
+  return { files, saver, texts: [] };
+}
+
+function oldWorld(doc: XmindDoc, onDisk?: Disk): World {
   const log: string[] = [], saves: string[] = [];
-  const store = new OldStore(doc, (d) => { saves.push(JSON.stringify(d.sheets)); });
+  const store = new OldStore(doc, (d) => {
+    saves.push(JSON.stringify(d.sheets));
+    // The way before I7c: no snapshot is handed in, so the saver makes the map's text at once, in the edit.
+    if (onDisk) { onDisk.texts.push(saves[saves.length - 1]); onDisk.saver.save(d); }
+  });
   const fx = [effects(log, 'view 0'), effects(log, 'view 1')];
   const hosts = fx.map((f) => { const h = new OldHost(f); h.join(store); return h; });
   return {
@@ -314,10 +356,26 @@ function nowDropNote(host: ViewHost, fx: ViewEffects, pending: PendingNote): voi
 }
 
 /** The real ViewHost and MapStore. What changes with I7b and I7c changes here, and only here. */
-function nowWorld(doc: XmindDoc, tools?: SnapshotTools, fuseWent?: (why: string) => void): World {
+function nowWorld(doc: XmindDoc, tools?: SnapshotTools, fuseWent?: (why: string) => void, onDisk?: Disk): World {
   const log: string[] = [], saves: string[] = [];
-  const saver: Saver = { save: (d) => { saves.push(JSON.stringify(d.sheets)); }, idle: () => Promise.resolve(), pending: 0, failures: 0 };
-  const store = new MapStore(doc, saver, fuseWent, tools);
+  /** The fuse just went: the save that follows at once is the map written again, the old way (not an edit's save). */
+  let again = false;
+  const saver: Saver = {
+    save: (d, sheets) => {
+      if (again) {
+        again = false;
+        assert.equal(sheets, undefined, 'the map written again when the fuse went: the old way');
+        return;
+      }
+      // An edit hands in what is to be written: the frozen snapshot of the map as it is now (its text once the fuse went).
+      assert.ok(sheets !== undefined, 'a save is handed the snapshot');
+      assert.ok(typeof sheets === 'string' ? store.fuseWent !== null : Object.isFrozen(sheets) && store.fuseWent === null);
+      saves.push(typeof sheets === 'string' ? sheets : JSON.stringify(sheets));
+      onDisk?.saver.save(d, sheets);
+    },
+    idle: () => Promise.resolve(), pending: 0, failures: 0,
+  };
+  const store: MapStore = new MapStore(doc, saver, (why) => { again = true; fuseWent?.(why); }, tools);
   const fx = [effects(log, 'view 0'), effects(log, 'view 1')];
   const hosts = fx.map((f) => { const h = new ViewHost(f); h.attach(store); return h; });
   return {
@@ -429,13 +487,13 @@ function startMap(r: () => number): RawSheet[] {
 interface Op { what: string; run(w: World): void }
 
 /** [tools], [fuseWent]: for the world "now" (a share() or thaw() that goes wrong, and what the fuse says then). */
-function run(seed: number, steps: number, tools?: SnapshotTools, fuseWent?: (why: string) => void): number {
+function run(seed: number, steps: number, tools?: SnapshotTools, fuseWent?: (why: string) => void, disks?: { old: Disk; now: Disk }): number {
   const r = rng(seed);
   const int = (n: number): number => Math.floor(r() * n);
   const pick = <X>(list: readonly X[]): X => list[int(list.length)];
   const start = JSON.stringify(startMap(r));
   const fresh = (text: string): XmindDoc => ({ sheets: JSON.parse(text) as RawSheet[], entries: {} });
-  const old = oldWorld(fresh(start)), now = nowWorld(fresh(start), tools, fuseWent);
+  const old = oldWorld(fresh(start), disks?.old), now = nowWorld(fresh(start), tools, fuseWent, disks?.now);
   compare(old, now, `seed ${seed}: at the start`);
 
   // What the next edit is made of is read from the old world (the two hold the same map: compared after every step).
@@ -604,3 +662,30 @@ function run(seed: number, steps: number, tools?: SnapshotTools, fuseWent?: (why
   fuse.trips = before; // (these were made on purpose: the run's own check counts the others, test-setup.ts)
   console.log(`ok - the fuse: ${steps} random steps with a snapshot gone wrong in the middle, the old way and the code now still agree (${Math.round(performance.now() - started)} ms)`);
 }
+
+// The saves themselves (I7c): one run with a real FileSaver in each world. Nothing is written until the run is over, then
+// every save goes to the file in order. The new way's writes hold what the old way's hold, byte for byte, and each
+// holds the map as it was at its own edit.
+export const savedDone = (async (): Promise<void> => {
+  const started = performance.now();
+  const disks = { old: disk(), now: disk() };
+  run(31, 500, undefined, undefined, disks);
+  assert.equal(disks.old.files.log.length + disks.now.files.log.length, 0, 'nothing is written while the frames are held');
+  await Promise.all([disks.old.saver.idle(), disks.now.saver.idle()]);
+  const olds = disks.old.files.log, nows = disks.now.files.log;
+  assert.ok(olds.length > 500, `saves made: ${olds.length}`);
+  assert.equal(olds.length, disks.old.texts.length, 'every save of the old way was written');
+  assert.equal(nows.length, olds.length, 'the new way wrote as many');
+  // The files inside each written file, in order, byte for byte (content.json is the map, forma.json its save ids and
+  // names). Not the zip around them: it carries the time of day it was made at, which is the clock's, not the save's.
+  const inside = (bytes: Uint8Array): Array<[string, Uint8Array]> => Object.entries(unzipSync(bytes));
+  for (const [i, bytes] of olds.entries()) {
+    const a = inside(bytes), b = inside(nows[i]);
+    assert.deepEqual(b.map(([name]) => name), a.map(([name]) => name), `write ${i}: the same files inside, in the same order`);
+    for (const [k, [name, data]] of a.entries()) assert.ok(sameBytes(b[k][1], data), `write ${i}: ${name} has the same bytes`);
+    if (i % 10 === 0 || i === olds.length - 1) assert.equal(JSON.stringify(readMap(bytes).sheets), JSON.stringify(JSON.parse(disks.old.texts[i])), `write ${i}: the map of its own edit`);
+  }
+  assert.equal(disks.old.saver.failures + disks.now.saver.failures, 0);
+  console.log(`ok - saves: ${olds.length} writes of a 500-step run, each made after hundreds of later edits, the same bytes inside as the old way (${Math.round(performance.now() - started)} ms)`);
+})();
+savedDone.catch((e) => { console.error(e); process.exit(1); });

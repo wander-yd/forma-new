@@ -2674,7 +2674,7 @@ const bigChecks = async (mobile, shape, what, titles = 'short') => {
     ok(nodes >= n && nodes <= n + 20, `${who}: the speed report counts ${nodes} Nodes (the map had ${n}, a few leaves were added since)`);
     ok(boxes >= 50, `${who}: the speed report counts ${boxes} note boxes (at least the 50 seeded)`);
     ok(/undo \d+ steps \(about \d+ KB\)/.test(report), `${who}: the speed report says how many undo steps there are and about how much room they take (${(report.match(/undo [^\n]*/) ?? ['?'])[0]})`);
-    for (const kind of ['open read', 'open parse', 'open total', 'draw', 'edit', 'snapshot', 'compress', 'write']) ok(new RegExp(`^${kind} \\| \\d+ \\|`, 'm').test(report), `${who}: the speed report has timings for "${kind}"`);
+    for (const kind of ['open read', 'open parse', 'open total', 'draw', 'edit', 'snapshot', 'save text', 'compress', 'write']) ok(new RegExp(`^${kind} \\| \\d+ \\|`, 'm').test(report), `${who}: the speed report has timings for "${kind}"`);
     console.log(report.split('\n').slice(0, 20).join('\n'));
   }
   await page.close();

@@ -4,13 +4,13 @@
 // when both this device and the other one changed the map, the two are merged into one (N5b, §7).
 // No page, no Obsidian, no timers (FS14): it stays a calculation file.
 
-import type { MapSnapshot, RawSheet, XmindDoc } from '../xmind';
+import type { RawSheet, XmindDoc } from '../xmind';
 import { History } from '../edit';
-import { packMap, readMap, snapshotMap, writeMap } from '../forma';
+import { otherFiles, packMap, readMap, snapshotMap, writeMap } from '../forma';
 import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, canon, mergeMaps } from './merge';
-import { LiveSnapshot, type Sheets, type SnapshotTools, roomOfSteps } from './livesnap';
+import { type Kept, LiveSnapshot, type Sheets, type SnapshotTools, roomOfSteps } from './livesnap';
 import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
 import type { Draft, Drafts } from './drafts';
 import { fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
@@ -27,7 +27,12 @@ export interface StoreView {
 
 /** Where the document goes when it changed. */
 export interface Saver {
-  save(doc: XmindDoc): void;
+  /**
+   * [doc] changed and is to be written. [sheets]: its sheets as they are now, as a frozen snapshot (their text once the
+   * fuse went): what is written, made into text only when the bytes are, after the frame (I7c). Left out: the text is
+   * made from [doc] at once (the way before I7c; saves that are not an edit's still come this way).
+   */
+  save(doc: XmindDoc, sheets?: Kept): void;
   /** Resolves once every save asked for so far has finished (or failed). */
   idle(): Promise<void>;
   /** Saves asked for and not finished yet. */
@@ -48,7 +53,7 @@ export interface Saver {
 
 /**
  * The moment after the screen was drawn (Q2): a save only takes a snapshot of the map when the edit is made, and
- * compresses and writes it once next() has come. release() brings every waiting one at once (closing, hiding, quitting,
+ * makes its text, compresses and writes it once next() has come. release() brings every waiting one at once (closing, hiding, quitting,
  * or someone waiting for the saves). No page here: the Obsidian side makes the real one (obsidian/framegate.ts).
  */
 export interface FrameGate {
@@ -83,6 +88,9 @@ export class MapStore {
     this.live = new LiveSnapshot((why) => {
       speed.add('snapshot fuse', 0, why);
       fuseWent?.(why);
+      // A save from before may have been handed a snapshot that was not the map: the map as it is now is written again,
+      // the old way (its text, made at once). An edit under way saves once more when it is done.
+      if (!this.saver.readOnly) this.saver.save(this.doc);
     }, tools);
   }
 
@@ -91,6 +99,12 @@ export class MapStore {
    * says whether the map changed (an edit compares the snapshot before with the one after), and what an undo step keeps.
    */
   snapshot(): Sheets { return this.live.take(this.doc.sheets); }
+
+  /**
+   * The file is being hidden or closed: the map is compared with its snapshot now if it was not since snapshots were
+   * taken (store/livesnap.ts verify). Does nothing in most calls; never changes the map.
+   */
+  verify(): void { this.live.verify(this.doc.sheets); }
 
   /** The ms spent on snapshots since this was last asked (the speed report). */
   walked(): number { return this.live.walked(); }
@@ -161,7 +175,8 @@ export class MapStore {
   changed(from: StoreView | null): void {
     this.revision++;
     for (const v of [...this.views]) if (v !== from) v.changed();
-    this.saver.save(this.doc);
+    // The map as it is now (after the edit's settling): one more walk, and no text of it before the frame (I7c).
+    this.saver.save(this.doc, this.live.keep(this.snapshot()));
   }
 
   /** Takes the last step back (or does it again, [redo]); what was selected then, or undefined when there was none. */
@@ -357,7 +372,7 @@ export class FileSaver implements Saver {
     this.titleBefore = null;
   }
 
-  save(doc: XmindDoc): void {
+  save(doc: XmindDoc, sheets?: Kept): void {
     this.editedAt = this.now().getTime();
     if (this.closed) {
       this.failed++;
@@ -366,9 +381,9 @@ export class FileSaver implements Saver {
       this.toldClosed = true;
       return;
     }
-    // The map is taken now (its text, the save id, the names): a later edit does not change what this save writes. Only the
-    // compressing waits, until the screen has been drawn (Q2).
-    const snap = this.stamp(doc);
+    // The map is taken now (its frozen snapshot, the save id, the names): a later edit does not change what this save
+    // writes. Making its text and compressing it wait until the screen has been drawn (Q2, I7c).
+    const snap = this.stamp(doc, sheets);
     const frame = this.frame.next();
     const generation = this.generation;
     // A title changed here (FN1): its words, and the rename step queued behind the write.
@@ -390,7 +405,7 @@ export class FileSaver implements Saver {
           if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
           this.toldClosed = true;
         } else if (generation === this.generation) {
-          const bytes = this.pack(snap.snap); // compressed here, after the frame
+          const bytes = this.pack(snap); // made into text and compressed here, after the frame
           await this.write(bytes, snap.id);
           if (this.known === bytes && title !== null) this.writtenTitle = title; // the file has these words now
         } // else a save from before the map was merged with a newer file: its edit is in the merged map, already written
@@ -557,6 +572,7 @@ export class FileSaver implements Saver {
 
   /** The file is closing, hidden, or the app quits: saves waiting for the next frame go on now. */
   flush(): void {
+    this.store?.verify(); // a snapshot handed to a save and never compared with the map is compared now (it saves again if not the map)
     this.stash(); // first: what the write below may not finish
     this.frame.release();
   }
@@ -636,34 +652,42 @@ export class FileSaver implements Saver {
 
   /**
    * The map [doc] as it is now, to be written: a new save id goes in front of its chain and the file's name into its
-   * names (a .forma only), then the map is taken as a snapshot (cheap). Compressing it is packMap(), later.
+   * names (a .forma only), then the map is taken (cheap): its other files by reference and its sheets as [sheets], the
+   * frozen snapshot of them an edit hands in (I7c), or as their text, made here, when none is. The text of a snapshot
+   * and the compressing are pack(), later.
    */
-  private stamp(doc: XmindDoc): { snap: MapSnapshot; id: string | undefined } {
+  private stamp(doc: XmindDoc, sheets?: Kept): Stamped {
     setSaves(doc, [this.newId(), ...savesOf(doc)]);
     // The names the file has had (FN11); a copy starts its own list.
     setNames(doc, withName(this.copied ? [] : namesOf(doc), nameOf(this.path)));
     this.copied = false;
-    return { snap: snapshotMap(doc, extOf(this.path)), id: savesOf(doc)[0] };
+    return { entries: otherFiles(doc, extOf(this.path)), sheets: sheets ?? JSON.stringify(doc.sheets), id: savesOf(doc)[0] };
   }
 
-  /** The bytes of a snapshot (the costly part of a save: compressing). */
-  private pack(snap: MapSnapshot): Uint8Array {
+  /**
+   * The bytes of a stamped map (the costly part of a save). A snapshot is made into text here: the same text the map
+   * had at its edit, since a snapshot reads as the map did and nothing can change it.
+   */
+  private pack(s: Stamped): Uint8Array {
     const start = performance.now();
-    const bytes = packMap(snap);
-    speed.add('compress', performance.now() - start, kb(bytes.length));
+    const content = typeof s.sheets === 'string' ? s.sheets : JSON.stringify(s.sheets);
+    const made = performance.now();
+    if (typeof s.sheets !== 'string') speed.add('save text', made - start);
+    const bytes = packMap({ entries: s.entries, content });
+    speed.add('compress', performance.now() - made, kb(bytes.length));
     return bytes;
   }
 
   /** Stamps and compresses [doc] and writes it with the usual check of the disk first: for a save made right away (a rename). */
   private async writeNow(doc: XmindDoc): Promise<void> {
     const s = this.stamp(doc);
-    await this.write(this.pack(s.snap), s.id);
+    await this.write(this.pack(s), s.id);
   }
 
   /** The same without the check: for the map just merged with the file (a merge, a conflict copy). */
   private async putNow(doc: XmindDoc): Promise<void> {
     const s = this.stamp(doc);
-    await this.put(this.pack(s.snap), s.id);
+    await this.put(this.pack(s), s.id);
   }
 
   /**
@@ -898,6 +922,13 @@ export class FileSaver implements Saver {
       speed.add('disk read', performance.now() - start);
     }
   }
+}
+
+/** A map taken for one save: its other files, its sheets (a frozen snapshot, or their text) and the save id it was stamped with. */
+interface Stamped {
+  entries: Record<string, Uint8Array>;
+  sheets: Kept;
+  id: string | undefined;
 }
 
 /** A conflict copy (FS16): shown like any map, never saved; the first change says so. */

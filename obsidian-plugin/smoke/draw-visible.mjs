@@ -194,16 +194,19 @@ export async function drawVisibleChecks({ part, open, ok, same }) {
     ok(click > 0 && click <= 20, `select at 100 %: ${click} elements (at most 20)`);
     ok(add > 0 && add <= 30, `add a Node at 100 %: ${add} elements (at most 30)`);
     ok(notes > 0 && notes <= 20, `select among note boxes: ${notes} elements (at most 20)`);
-    // The whole map as text (docs/design/undo-save-shared.md, I7b): before its frame an edit made the map into text four times and
-    // read it back once (to tell whether it changed, for the undo step and for the save), an undo twice and once. Now only the
-    // save does, once: what changed is told by snapshots that share what did not change. (I7c takes the save's away too.)
+    // The whole map as text (docs/design/undo-save-shared.md, I7b and I7c): before its frame an edit made the map into text four
+    // times and read it back once (to tell whether it changed, for the undo step and for the save), an undo twice and once. Now
+    // none does: what changed is told by snapshots that share what did not change, and the save is handed the snapshot and makes
+    // its text after the frame, with the compressing.
     const edit = await m(() => map.bigJsonIn(() => map.addLeaf('b0s0', 'counted')));
     const nothing = await m(() => map.bigJsonIn(() => map.graft('no such Node', { id: 'x', title: 'x' })));
     const undo = await m(() => map.bigJsonIn(() => map.undo()));
     console.log(`  whole map as text before the frame: an edit ${edit.stringify} written, ${edit.parse} read; an edit that changes nothing ${nothing.stringify}, ${nothing.parse}; an undo ${undo.stringify}, ${undo.parse}`);
-    ok(edit.stringify <= 1 && edit.parse === 0, `an edit makes the whole map into text ${edit.stringify} time(s) and reads it back ${edit.parse} time(s) (at most 1 and 0)`);
+    ok(edit.stringify === 0 && edit.parse === 0, `an edit makes the whole map into text ${edit.stringify} time(s) and reads it back ${edit.parse} time(s) before its frame (0 and 0)`);
     ok(nothing.stringify === 0 && nothing.parse === 0, `an edit that changes nothing: ${nothing.stringify} and ${nothing.parse} (0 and 0)`);
-    ok(undo.stringify <= 1 && undo.parse === 0, `an undo: ${undo.stringify} and ${undo.parse} (at most 1 and 0)`);
+    ok(undo.stringify === 0 && undo.parse === 0, `an undo: ${undo.stringify} and ${undo.parse} (0 and 0)`);
+    // The saves are written all the same, each with the map of its own edit (the last one: the map after the undo).
+    await m(() => map.settled());
     ok(!(await m(() => map.tree())).includes('counted'), 'the undo took the new Node away');
     await page.close();
   });
