@@ -105,10 +105,9 @@ assert.deepEqual(mainBranches(root).map((x) => x.id), ['work', 'home', 'lone']);
 assert.equal(barShown(root, null), true, 'three branches: the tabs show');
 assert.equal(barShown(t('r', [t('only')]), null), false, 'one branch: nothing to choose, no bar');
 assert.equal(barShown(t('r', [t('only')]), 'only'), true, 'but a bar that is on stays, to go back');
-assert.deepEqual(focusBar(root, null, label), { tabs: [{ id: null, label: '', active: true }, { id: 'work', label: 'WORK', active: false }, { id: 'home', label: 'HOME', active: false }, { id: 'lone', label: 'LONE', active: false }, { id: FLOATING_FOCUS, label: 'Floating', active: false }], path: [] }, 'build() has one floating note: the last tab is Floating (F2)');
+assert.deepEqual(focusBar(root, null, label), { tabs: [{ id: null, label: '', active: true }, { id: 'work', label: 'WORK', active: false }, { id: 'home', label: 'HOME', active: false }, { id: 'lone', label: 'LONE', active: false }, { id: FLOATING_FOCUS, label: 'Floating', active: false }] }, 'build() has one floating note: the last tab is Floating (F2)');
 const bar = focusBar(root, 'a1', label);
 assert.deepEqual(bar.tabs.map((x) => [x.id, x.active]), [[null, false], ['work', true], ['home', false], ['lone', false], [FLOATING_FOCUS, false]], 'the branch the Node is in is the active tab');
-assert.deepEqual(bar.path, [{ id: null, label: 'ROOT' }, { id: 'work', label: 'WORK' }, { id: 'a', label: 'A' }, { id: 'a1', label: 'A1' }], 'the path starts at the central Node, which means all');
 
 // What is in sight while one Node's branch is shown: it, what is under it, and the Nodes above it; nothing else.
 assert.equal(inFocus(root, 'a', 'a1x'), true);
@@ -210,10 +209,8 @@ assert.equal(inFocus(wf, 'gone', 'fl'), false, 'a look at a Node that is not the
 // The tabs and path for a floating Node: no main-branch tab is the chosen one; the path starts at the central Node (back to all).
 const fbar = focusBar(wf, 'fl1', label);
 assert.deepEqual(fbar.tabs.map((x) => x.active), [false, false, false, false, false], 'no branch tab is on, nor Floating: one floating Node is not the Floating tab (F2)');
-assert.deepEqual(fbar.path, [{ id: null, label: 'ROOT' }, { id: 'fl', label: 'FL' }, { id: 'fl1', label: 'FL1' }]);
 assert.equal(barShown(t('r', [t('only')]), 'fl'), true, 'a bar that is on stays, to go back');
 assert.deepEqual(focusBar(wf, FLOATING_FOCUS, label).tabs.map((x) => x.active), [false, false, false, false, true], 'all floating objects: the Floating tab is the chosen one (F2)');
-assert.deepEqual(focusBar(wf, FLOATING_FOCUS, label).path, []);
 
 // F2: one Floating tab (last) when the space has floating objects; none when it has none. Its words are not run through [label].
 assert.deepEqual(focusBar(wf, null, label).tabs[focusBar(wf, null, label).tabs.length - 1], { id: FLOATING_FOCUS, label: 'Floating', active: false });

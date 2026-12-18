@@ -150,13 +150,11 @@ export function unfoldAll(root: RawTopic, id: string, skip: (t: RawTopic) => boo
   return changed;
 }
 
-/** One tab or step of the path: the Node it goes to (null: all branches), its words, and whether it is the chosen one. */
+/** One tab: the Node it goes to (null: all branches), its words, and whether it is the chosen one. */
 export interface BarItem { id: string | null; label: string; active: boolean }
+/** The row of tabs. The path under it is src/space/pathbar.ts (docs/design/path-bar.md). */
 export interface FocusBar {
   tabs: BarItem[];
-  path: { id: string | null; label: string }[];
-  /** The files above this one through doors (map-levels.md, LV2), the top first: they lead the path, each goes up there. */
-  above?: { label: string }[];
 }
 
 /** Does the bar of tabs show: when there is something to choose between (two or more main branches, or any floating object, which gets the Floating tab), and always while a look is chosen (the way back). */
@@ -166,21 +164,18 @@ export function barShown(root: RawTopic, focusId: string | null): boolean {
 
 /**
  * The tabs (All, then each main branch, then Floating when the space has floating objects; the one [focusId] is in is
- * active) and the path to [focusId] (empty with no focus; it starts at the central Node, which stands for all). [label]: a
- * Node's title as a few words. One floating Node looked at alone (F1) turns no tab on: Floating is all of them together.
+ * active). [label]: a Node's title as a few words. One floating Node looked at alone (F1) turns no tab on: Floating is
+ * all of them together.
  */
 export function focusBar(root: RawTopic, focusId: string | null, label: (title: string) => string): FocusBar {
   const chain = focusId === null ? null : chainTo(root, focusId);
   const main = chain && chain.length > 1 ? chain[1].id : null;
-  // A floating Node (or all of them) is no main branch: no tab is the chosen one, and the path starts at the central Node (back to all).
+  // A floating Node (or all of them) is no main branch: no tab is the chosen one.
   const floating = focusId === null || chain ? null : focusId === FLOATING_FOCUS ? [] : floatChain(root, focusId);
   const tabs: BarItem[] = [{ id: null, label: '', active: main === null && floating === null }];
   for (const b of mainBranches(root)) tabs.push({ id: b.id, label: label(b.title ?? ''), active: b.id === main });
   if (detachedOf(root).length > 0) tabs.push({ id: FLOATING_FOCUS, label: FLOATING_LABEL, active: focusId === FLOATING_FOCUS });
-  const path = chain && chain.length > 1
-    ? chain.map((t, i) => ({ id: i === 0 ? null : t.id, label: label(t.title ?? '') }))
-    : floating && floating.length > 0 ? [{ id: null, label: label(root.title ?? '') }, ...floating.map((t) => ({ id: t.id, label: label(t.title ?? '') }))] : [];
-  return { tabs, path };
+  return { tabs };
 }
 
 /** The key the Node whose branch a tab shows alone is kept under in the tab's state (Obsidian saves that with the layout, as it does the tab's name). */
