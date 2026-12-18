@@ -23,8 +23,8 @@ export async function titleEditorChecks({ part, open, ok, same }) {
     same(await topOff(page, 'bold'), false, 'bold in the top bar works while a title is typed in');
     same(await topOff(page, 'bullet'), true, 'bullets are grey in a title');
 
-    // No Table button over a title (a title has no tables of its own).
-    same(await m(() => { const b = document.querySelector('.fn-table-bar'); return !!b && b.offsetParent !== null; }), false, 'no Table button over a title');
+    // No table tools in the bar for a title (a title has no tables of its own).
+    same(await m(() => { const b = document.querySelector('.fn-top [data-group="table"]'); return !!b && b.offsetParent !== null; }), false, 'no table tools for a title');
 
     // Ctrl+B makes the picked words bold; Enter ends the title and saves it.
     await page.keyboard.type('plan');

@@ -91,7 +91,7 @@ await part('web desktop', async () => {
   ok(/Trial/.test(await page.locator('.fw-version').textContent()), 'desktop: the page says it is a trial, with the version');
   await page.click('.fw-open-btn'); // (the picker is the browser's private folder here)
   await until(page, () => document.querySelectorAll('.fw-row').length >= 3, null, 'desktop: the list shows the folder');
-  same(await page.locator('.fw-row-text').allTextContents(), ['New Forma space', 'notes', 'Home.forma'], 'desktop: the list: new space, folders, then files');
+  same(await page.locator('.fw-row-text').allTextContents(), ['New Forma space', 'New mind map', 'notes', 'Home.forma'], 'desktop: the list: new space, new mind map, folders, then files');
   await page.click('.fw-row.fw-file');
   await until(page, () => web.drawn().includes('A') && web.drawn().includes('B'), null, 'desktop: the space is drawn');
   same(await page.evaluate(() => web.drawn().sort()), ['A', 'B', 'Central'], 'desktop: the space shows its Nodes');

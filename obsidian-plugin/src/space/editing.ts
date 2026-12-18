@@ -20,6 +20,7 @@ import type { Pictures } from '../note/html';
 import type { LinkSource } from '../note/linkindex';
 import { RawTopic, attached, findTopic } from '../xmind';
 import { hasFileKey } from '../filekey';
+import { pageHint } from '../page';
 import { childPicture } from '../attach/free';
 import type { PendingNote, ViewHost } from '../viewhost';
 import { font } from './font';
@@ -80,6 +81,8 @@ export interface EditingSurface {
   typeInPage(id: string): void;
   /** Px at the top of the view that the format bar covers (0 when it is not there): the editors' own bars keep below it. */
   topInset(): number;
+  /** Draws a Lucide icon into an element (the small bar beside selected words uses the top bar's icons). */
+  icon?(el: HTMLElement, name: string): void;
   /** The tags of the other Forma files, for the list that "@" opens in a title. */
   otherTags(): Promise<string[]>;
   /** The map whose top box is [id] has its place in the file now: the session's shift that held a board's corner goes (space/pins.ts). */
@@ -507,7 +510,8 @@ export class Editing {
     // Every other Node title is typed in the note editor too on a desktop (design node-title-editing.md, A2): bold,
     // highlight, links, both format bars, formatted paste. A picture Node keeps the text box (its title is its picture
     // line), and so does a phone (the typing bar hands one text box from Node to Node).
-    if (!this.view.mobile() && !this.handoffInput && !(topic && (hasFileKey(topic) || childPicture(topic) !== null))) {
+    // A page's title keeps the text box too: it is the file's name, plain words (docs/design/page-space.md).
+    if (!box.page && !this.view.mobile() && !this.handoffInput && !(topic && (hasFileKey(topic) || childPicture(topic) !== null))) {
       this.startNoteEditor(box, box.title, at, 'title');
       return;
     }
@@ -520,6 +524,8 @@ export class Editing {
     const input = reused ?? doc.createElement('textarea');
     const listeners = new AbortController();
     input.value = initial;
+    // An empty page title shows the file's name in grey, as the drawn title does.
+    input.placeholder = box.page ? pageHint(host.ownPath) : '';
     this.editingPreview = { id: box.id, text: initial };
     Object.assign(input.style, {
       position: 'absolute',
@@ -555,7 +561,7 @@ export class Editing {
         // let a word that wrap.ts had pushed down jump back up when a note was clicked.
         width: `${((b.w - 2 * f.padX) * sc + EDITOR_WRAP_SLACK) * k}px`,
         // The chips of its tags sit under the text: the editor stops above them.
-        height: `${(b.h - 2 * f.padY - (b.tags ? TAG.above + TAG.h : 0)) * sc * k}px`,
+        height: `${(b.page ? b.page.textH : b.h - 2 * f.padY - (b.tags ? TAG.above + TAG.h : 0)) * sc * k}px`,
         padding: '0',
         fontSize: `${f.size * sc * k}px`,
         background: 'none',
@@ -579,6 +585,7 @@ export class Editing {
       this.view.render(); // ends with the view's applyTransform, which calls place
     };
     const insertNewline = (): void => {
+      if (box.page) { finish(true); return; } // a page's title takes no line break (see Enter below)
       input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
       update();
       this.view.revealSoon('caret');
@@ -616,7 +623,7 @@ export class Editing {
     }, { signal: listeners.signal });
     if (!reused) container.appendChild(input);
     // "@word" and "!1" in the title (docs/design/typing-tags-priority.md, I2): not in a title that cannot take either.
-    const can = topicRoot && topic ? { tag: takesTags(topicRoot, topic), priority: takesPriority(topicRoot, topic) } : null;
+    const can = topicRoot && topic && !box.page ? { tag: takesTags(topicRoot, topic), priority: takesPriority(topicRoot, topic) } : null;
     if (can && (can.tag || can.priority)) {
       tokens = new TitleTokens(input, {
         parent: container,
@@ -650,7 +657,8 @@ export class Editing {
       this.editorIndent = null;
       if (this.editingPreview?.id === box.id) this.editingPreview = null;
       if (this.placeEditor === place || this.placeEditor === placeAll) this.placeEditor = null;
-      const text = input.value;
+      // A page's title is one line: words pasted on several lines are joined.
+      const text = box.page ? input.value.replace(/\s*\n\s*/g, ' ') : input.value;
       const picked = tokens?.any ? { tags: [...tokens.picks.tags], priority: tokens.picks.priority } : undefined;
       tokens?.destroy();
       if (this.handoffInput !== input) {
@@ -678,7 +686,9 @@ export class Editing {
       } else if (e.key === 'Enter') {
         e.preventDefault();
         const hardware = !this.view.mobile() || this.hardwareKeyboard || !this.view.keyboardOpen();
-        if (e.ctrlKey || e.metaKey || e.shiftKey || !hardware) insertNewline();
+        // A page's title is one line (a file's name): Enter always ends it, the phone's too.
+        if (box.page) finish(true);
+        else if (e.ctrlKey || e.metaKey || e.shiftKey || !hardware) insertNewline();
         else finish(true);
       } else if (e.key === 'Escape') {
         e.preventDefault();
@@ -813,7 +823,7 @@ export class Editing {
       const sc = viewport.scale;
       const inset = this.view.topInset();
       if (!title) editor.tableBar.place(container, viewport.tx + b.x * sc, viewport.ty + b.y * sc, inset); // a title has no tables of its own
-      editor.selectionBar.place(container, inset);
+      editor.selectionBar.place(container, inset, this.view.icon ? (el, name) => this.view.icon!(el, name) : undefined);
       editor.tokens?.place();
       // The note's (or the Node's) own size and font, scaled to the zoom: the same layout as the one drawn on the map.
       const padX = title ? f.padX : NOTE.padX, padY = title ? f.padY : NOTE.padY;

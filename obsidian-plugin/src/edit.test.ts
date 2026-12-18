@@ -329,3 +329,17 @@ console.log('ok - move into with a side');
   const kids = root.children!.attached as RawTopic[];
   assert.deepEqual(colourIndexes(kids), [0, 3, 1, 2], 'the new branch takes the next unused colour, the others keep theirs');
 }
+
+// A page (docs/design/page-space.md): deleting a Node on it selects nothing (its title is no Node to land on).
+{
+  const page: RawTopic = { id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [{ id: 'n', title: 'N', position: { x: 0, y: 100 } }, { id: 'o', title: 'O', position: { x: 0, y: 200 } }] } };
+  assert.equal(deleteTopics(page, ['n']), '', 'nothing selected after');
+  assert.deepEqual((page.children!.detached as RawTopic[]).map((t) => t.id), ['o'], 'and the Node is gone');
+  assert.equal(deleteTopics(page, ['page']), null, 'the title is not deleted');
+  const kid: RawTopic = { id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [{ id: 'n', title: 'N', children: { attached: [{ id: 'n1', title: 'N1' }] } }] } };
+  assert.equal(deleteTopics(kid, ['n1']), 'n', 'inside a Node, the parent is selected as before');
+  // A mind map is as before: the central Node.
+  const map: RawTopic = { id: 'root', title: 'R', children: { detached: [{ id: 'f', title: 'F' }] } };
+  assert.equal(deleteTopics(map, ['f']), 'root');
+  console.log('ok - delete on a page selects nothing');
+}

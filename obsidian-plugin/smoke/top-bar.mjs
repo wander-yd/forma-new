@@ -144,6 +144,75 @@ export async function topBarChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // The table tools (design table-tools.md, T2): a group of buttons that shows while the caret is in a table.
+  await part('table tools in the top bar (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    const typed = async () => (await m(() => map.editing())) ?? '(no editor)';
+    const [id] = await m(() => map.addNotes([{ text: 'intro line\n\n| A | B |\n| --- | --- |\n| C | D |', x: 600, y: -200 }]));
+    await m(() => map.look(400, -300, 1.5));
+    await settle();
+    const group = page.locator('.fn-top [data-group="table"]');
+    const rows = () => page.locator('.fn-editor tr').count();
+    ok(!(await group.isVisible()), 'no table tools while no note is typed in');
+    const intro = await m(([i]) => { const g = document.querySelector(`g[data-id="${i}"] .fn-note p`).getBoundingClientRect(); return { x: g.left + 3, y: g.top + g.height / 2 }; }, [id]);
+    await page.mouse.click(intro.x, intro.y); await settle();
+    ok(!(await group.isVisible()), 'none while the caret is in a line of words');
+    // A very narrow bar with no table under the caret has no Table entry behind "⋯" (that button only shows in a table).
+    await page.setViewportSize({ width: 420, height: 700 }); await settle();
+    await click(page, 'more'); await settle();
+    // (The insert-table button is called Table too: it may be there once, the table tools' own button must not be.)
+    ok((await page.locator('.fn-top-menu:visible .fn-top-item').allTextContents()).filter((t) => t === 'Table').length <= 1, 'no second Table entry behind ⋯ outside a table');
+    await page.keyboard.press('Escape'); await settle();
+    await page.setViewportSize({ width: 1280, height: 720 }); await settle();
+    const height = (await bar(page).boundingBox()).height;
+
+    // The caret in a cell: the group shows, the bar keeps its height, nothing on the space moves.
+    const d = await page.locator('.fn-editor td').last().boundingBox();
+    await page.mouse.click(d.x + 6, d.y + d.height / 2); await settle();
+    ok(await group.isVisible(), 'the table tools show with the caret in a cell');
+    same((await bar(page).boundingBox()).height, height, 'the bar keeps its height');
+    const vp = await m(() => map.viewport());
+    same(await isOff(page, 'tbl-row-below'), false, 'Insert row below is on');
+
+    // A real press on Insert row below: a row, the note keeps the focus and the caret, the space stays.
+    await click(page, 'tbl-row-below'); await settle();
+    same(await rows(), 3, 'Insert row below adds a row');
+    same(await focused(page), true, 'the note still has the focus');
+    await page.keyboard.type('z'); await settle();
+    ok((await typed()).includes('| C | zD |'), `typing goes on in the note (${await typed()})`);
+    same(await m(() => map.viewport()), vp, 'the space did not move');
+
+    // Shading: the arrow opens the eight colours, a pick colours the cell and is what the main button gives next.
+    await click(page, 'tbl-shade-more'); await settle();
+    same(await page.locator('.fn-top-menu:visible .fn-palette button.fn-sw').count(), 8, 'the arrow opens the eight colours');
+    await page.locator('.fn-top-menu .fn-sw[data-fill="green"]').click(); await settle();
+    ok((await typed()).includes('<!--bg:green-->'), `the cell is green (${await typed()})`);
+    same(await focused(page), true, 'the note keeps the focus after a colour');
+
+    // Delete is a menu: Delete row takes the caret's row away.
+    await click(page, 'tbl-delete'); await settle();
+    same(await page.locator('.fn-top-menu:visible .fn-act').allTextContents(), ['Delete row', 'Delete column', 'Delete table'], 'Delete lists the three');
+    await page.locator('.fn-top-menu').getByRole('button', { name: 'Delete row', exact: true }).click(); await settle();
+    same(await rows(), 2, 'Delete row takes a row away');
+
+    // Too narrow for the buttons one by one: one Table button holds the whole list.
+    await page.setViewportSize({ width: 560, height: 700 }); await settle();
+    ok(await btn(page, 'tbl-menu').isVisible() && !(await btn(page, 'tbl-row-below').isVisible()), 'a narrow bar has one Table button instead');
+    await click(page, 'tbl-menu'); await settle();
+    ok((await page.locator('.fn-top-menu:visible .fn-act').count()) >= 11, 'its menu has every tool');
+    await page.keyboard.press('Escape'); await settle();
+    await page.setViewportSize({ width: 1280, height: 720 }); await settle();
+    ok(await btn(page, 'tbl-row-below').isVisible(), 'wide again: the buttons one by one');
+
+    // The caret leaves the table: the group goes.
+    const again = await m(([i]) => { const g = document.querySelector(`g[data-id="${i}"] .fn-note p`)?.getBoundingClientRect(); return g ? { x: g.left + 3, y: g.top + g.height / 2 } : null; }, [id]);
+    if (again) await page.mouse.click(again.x, again.y); else { await page.keyboard.press('Control+Home'); }
+    await settle();
+    ok(!(await group.isVisible()), 'the group goes when the caret leaves the table');
+    await page.close();
+  });
+
   await part('format bar at the top: a Node title and Escape (desktop)', async () => {
     const { page, m } = await open(false);
     const settle = () => page.waitForTimeout(450);
@@ -209,13 +278,11 @@ export async function topBarChecks({ part, open, ok, same }) {
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
     await page.keyboard.type('x'); await settle();
     ok((await top()) >= bottom - 1, `the caret's line is brought out from under the bar (top ${await top()}, bar ${bottom})`);
-    // The small bar beside selected words and the Table button keep below it too, wherever the words are.
+    // The small bar beside selected words keeps below it too, wherever the words are.
     const w = await word(page, 'second');
     await page.mouse.dblclick(w.x, w.y); await settle();
     const small = await page.evaluate(() => { const s = document.querySelector('.fn-sel-bar'); if (!s || s.hidden) return null; return s.getBoundingClientRect().top; });
     ok(small !== null && small >= bottom - 1, `the small bar is not under the top bar (top ${small}, bar ${bottom})`);
-    const table = await page.evaluate(() => document.querySelector('.fn-table-bar').getBoundingClientRect().top);
-    ok(table >= bottom - 1, `the Table button is not under the top bar (top ${table}, bar ${bottom})`);
     await page.close();
   });
 

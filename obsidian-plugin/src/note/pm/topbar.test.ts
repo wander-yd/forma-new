@@ -7,7 +7,9 @@ import { history } from 'prosemirror-history';
 import { docFromText, textOf } from './convert';
 import { run } from './commands';
 import { MARK_BUTTONS } from './format';
-import { STYLES, TOP_BUTTONS, setHeading, styleLabel, topFormatAt, toggleStrike } from './topbar';
+import { inCell } from './table-tools';
+import { CellSelection, tableEditing } from 'prosemirror-tables';
+import { SELECTION_BUTTONS, STYLES, TOP_BUTTONS, topButton, setHeading, styleLabel, tableAt, topFormatAt, toggleStrike } from './topbar';
 
 interface Ed { state: EditorState; md: ReturnType<typeof docFromText>['md'] }
 
@@ -96,4 +98,37 @@ const press = (e: Ed, cmd: Parameters<typeof run>[1]): Ed => ({ ...e, state: run
   assert.equal(text(press(ed('‸word‸'), toggleStrike)), text(press(ed('‸word‸'), MARK_BUTTONS.find((b) => b.id === 'strike')!.run)), 'toggleStrike is the list\'s S');
 }
 
+// 6. The table tools group (design table-tools.md, T2): it shows where the caret is in a table cell or several cells are
+// selected, and not otherwise; the row and column tools are on where the table lists have them on.
+{
+  const TABLE = '| A | B |\n| --- | --- |\n| C | D |';
+  const { doc } = docFromText(TABLE);
+  const cells: number[] = [];
+  doc.descendants((n, pos) => { if (n.type.name === 'table_cell' || n.type.name === 'table_header') cells.push(pos); });
+  const plugins = [tableEditing()];
+  const inCellState = EditorState.create({ doc, selection: TextSelection.create(doc, cells[3] + 1), plugins });
+  assert.deepEqual(tableAt(inCellState), { show: true, edit: true }, 'the caret in a cell');
+  const several = EditorState.create({ doc, selection: CellSelection.create(doc, cells[0], cells[3]), plugins });
+  assert.equal(tableAt(several).show, true, 'several cells selected: the group shows');
+  assert.equal(tableAt(several).edit, inCell(several), 'and the row tools are on as in the lists');
+  const outside = EditorState.create({ doc: docFromText('words only').doc, plugins });
+  assert.deepEqual(tableAt(outside), { show: false, edit: false }, 'a line of words');
+  // A table has its own button on the bar: lit in a table (it opens the whole list there).
+  assert.equal(topFormatAt(inCellState).table, true);
+  assert.equal(topFormatAt(outside).table, false);
+}
+
 console.log('ok - top bar');
+
+// The small bar beside selected words takes its buttons from the top bar's list: each has an icon, a tip and (but the colours arrow) a command, so the two bars draw the same icons.
+{
+  const own = SELECTION_BUTTONS.filter((id) => id !== 'colours');
+  for (const id of own) {
+    const b = topButton(id);
+    assert.ok(b.icon && b.label, `${id} has an icon and a tip in the top bar`);
+    assert.ok(b.run, `${id} has a command`);
+  }
+  assert.deepEqual(SELECTION_BUTTONS.slice(0, 4), MARK_BUTTONS.map((m) => m.id), 'it starts with B I U S, as the top bar does');
+  const order = own.map((id) => TOP_BUTTONS.findIndex((b) => b.id === id));
+  assert.deepEqual(order, [...order].sort((x, y) => x - y), 'in the top bar\'s order');
+}

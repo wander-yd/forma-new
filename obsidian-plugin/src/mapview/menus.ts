@@ -11,6 +11,7 @@ import { type Sprint } from '../sprint/model';
 import { sprintBoxMenu, sprintItems } from '../sprint/menu';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
+import { isPage } from '../page';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
 import { canFocusHere } from '../space/focus';
@@ -21,6 +22,14 @@ import { canBeDoor, doorOf } from '../door';
 const FIND_FILE = (id: string): MenuEntry => ({ title: 'Find the file…', icon: 'search', cmd: { do: 'door', act: 'make', id } });
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
+
+/**
+ * A page's title (docs/design/page-space.md) is no Node: it is renamed and linked to, nothing else (no Cut, no branches,
+ * no marks). Rename types in it, as Edit does on a Node.
+ */
+const RENAME: MenuEntry = { title: 'Rename', icon: 'pencil', cmd: { do: 'edit' } };
+const pageTitleMenu = (): MenuEntry[] => [RENAME, COPY_LINK];
+const onPageTitle = (root: RawTopic, ids: readonly string[]): boolean => ids.length === 1 && ids[0] === root.id && isPage(root);
 
 /** A Node or card that holds a note shows it on the phone's note page; a note box already has its text in view (NP3). */
 function showNote(root: RawTopic, t: RawTopic | null): MenuEntry[] {
@@ -63,6 +72,7 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
     ];
   }
   if (selectedIds.some(sprintBox)) return [];
+  if (onPageTitle(root, selectedIds)) return [{ id: 'edit', group: 'add', label: 'Rename', icon: 'pencil', cmd: { do: 'edit' } }];
   const one = selectedIds.length === 1 ? selectedIds[0] : null;
   const t = one ? findTopic(root, one) : null;
   const box = one ? boxes.find((b) => b.id === one) : undefined;
@@ -100,6 +110,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   // [sprintBox]: [box] is drawn as a Sprint box (on the master map); elsewhere its Node gets the usual menu.
   const own = findTopic(root, box.id);
   if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
+  if (box.page && onPageTitle(root, selectedIds)) return pageTitleMenu();
   const isRoot = selectedIds.includes(root.id);
   const one = selectedIds.length === 1;
   const t = findTopic(root, box.id);
@@ -217,7 +228,7 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
  * Desktop right-click on empty space: paste there. On the master map ([boxes]): New Sprint here… (while fewer than two
  * Sprints are open), and Show Sprint ▸ with the Sprints that have no box, to put one there.
  */
-export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null = null): MenuEntry[] {
+export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null = null, page = false): MenuEntry[] {
   const here: MenuEntry[] = [];
   if (boxes?.canNew) here.push({ title: 'New Sprint here…', icon: 'pin', cmd: { do: 'sprint-new', pin: false, here: true } });
   if (boxes && boxes.without.length > 0) {
@@ -228,7 +239,8 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
     { title: 'Paste', icon: 'clipboard-paste', cmd: { do: 'paste' } },
     { title: 'Paste as separate notes', icon: 'clipboard-list', cmd: { do: 'paste-separate' } },
     '-',
-    { title: 'Recentre', icon: 'locate-fixed', cmd: { do: 'recentre' } },
+    // A page has no centre: the same move goes to its title at the top left (docs/design/page-space.md).
+    page ? { title: 'Back to top', icon: 'arrow-up-to-line', cmd: { do: 'recentre' } } : { title: 'Recentre', icon: 'locate-fixed', cmd: { do: 'recentre' } },
   ];
 }
 
@@ -237,6 +249,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
  * a note box offers Turn into Kanban, and a board Turn into Mind Map (the same commands as on a desktop).
  */
 export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: Box, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null): MenuEntry[] {
+  if (t.id === root.id && isPage(root)) return pageTitleMenu();
   const m: MenuEntry[] = [...showNote(root, t)];
   const door = doorOf(t) !== null;
   // A door (map-levels.md, LV2): what it is for comes first.

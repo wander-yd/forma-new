@@ -17,6 +17,7 @@ import { phoneBoardChecks } from './phone-board.mjs';
 import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
 import { tabNameChecks } from './tabname.mjs';
+import { pageSpaceChecks } from './page-space.mjs';
 import { focusChecks } from './focus.mjs';
 import { doorChecks } from './doors.mjs';
 import { outlineChecks } from './outline.mjs';
@@ -1928,6 +1929,10 @@ await part('note editor: bar beside selected words (desktop)', async () => {
 
   // B, I, U and S (the same four as the top bar); the buttons light for the words; clear formatting takes them all off.
   same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button')].map((x) => x.dataset.sel).slice(0, 4)), ['bold', 'italic', 'underline', 'strike'], 'the bar starts with B I U S');
+  // One source of truth: every button of this bar draws the same icon as the top bar's button with the same id.
+  same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button[data-sel]')].filter((b) => b.dataset.sel !== 'colours')
+    .map((b) => [b.dataset.sel, b.dataset.icon, document.querySelector(`.fn-top [data-top="${b.dataset.sel}"]`)?.dataset.icon])
+    .filter(([, mine, top]) => !mine || mine !== top)), [], 'the bar draws the top bar\'s icons');
   await press('[data-sel="bold"]');
   await press('[data-sel="italic"]');
   await press('[data-sel="underline"]');
@@ -1944,8 +1949,6 @@ await part('note editor: bar beside selected words (desktop)', async () => {
   await page.mouse.up(); await settle();
   b = await bar();
   ok(b !== null, 'the bar shows when the button is let go');
-  const tb = await page.evaluate(() => { const r = document.querySelector('.fn-table-bar').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
-  ok(b.right <= tb.left || b.left >= tb.right || b.bottom <= tb.top || b.top >= tb.bottom, `the bar does not sit on the Table button (${JSON.stringify(b)} vs ${JSON.stringify(tb)})`);
   await page.mouse.click(g.left + 2, g.y); await settle();
   same(await bar(), null, 'a click on the text takes the bar away');
 
@@ -2992,6 +2995,7 @@ await hostChecks({ part, open, same, ok });
 await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
 await tabNameChecks({ part, open, ok, same });
+await pageSpaceChecks({ part, open, ok, same });
 await focusChecks({ part, open, ok, same });
 await doorChecks({ part, open, ok, same });
 await outlineChecks({ part, open, ok, same });

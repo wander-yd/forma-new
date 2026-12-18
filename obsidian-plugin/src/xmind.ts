@@ -4,6 +4,7 @@
 // save loses nothing that Xmind (or our Flutter app) wrote.
 
 import { randomId } from './core/ids';
+import { PAGE_KEY, newPageMark } from './page';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 
 /** A topic as found in content.json; unknown fields are kept. */
@@ -135,13 +136,20 @@ export function indexTopics(root: RawTopic): TopicIndex {
 /** Random id like the ones Xmind writes (26 lowercase letters and digits). */
 const newId = (): string => randomId(26);
 
-/** A new, empty mind map: one sheet with one central topic. Opens in Forma and in the Xmind app. */
-export function newXmind(): Uint8Array {
+/**
+ * A new, empty mind map: one sheet with one central topic. Opens in Forma and in the Xmind app. With [page] (made at that
+ * time), a page instead (src/page.ts): the root is the page, with an empty title (the file's name shows in grey until
+ * one is typed). Xmind opens it too: the page title is its central topic.
+ */
+export function newXmind(page?: Date): Uint8Array {
+  const rootTopic: RawTopic = page
+    ? { id: newId(), class: 'topic', title: '', structureClass: 'org.xmind.ui.map.unbalanced', [PAGE_KEY]: newPageMark(page) }
+    : { id: newId(), class: 'topic', title: 'Central Node', structureClass: 'org.xmind.ui.map.unbalanced' };
   const sheets: RawSheet[] = [{
     id: newId(),
     class: 'sheet',
     title: 'Sheet 1',
-    rootTopic: { id: newId(), class: 'topic', title: 'Central Node', structureClass: 'org.xmind.ui.map.unbalanced' },
+    rootTopic,
   }];
   const metadata = { dataStructureVersion: '2', creator: { name: 'Forma' }, layoutEngineVersion: '3' };
   const manifest = { 'file-entries': { 'content.json': {}, 'metadata.json': {} } };

@@ -64,7 +64,7 @@ import { Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewpor
 import { ViewMemory, type KeyValue } from './space/viewmemory';
 import { TAB_NAME_MAX, branchInView, branchLabel, cleanTabName, tabBranch } from './space/tabname';
 import { askTabName } from './ui/nametab';
-import { centreRect } from './space/centre';
+import { centreRect, firstOnPage, pageTitleOf, topPan } from './space/centre';
 import { randomId } from './core/ids';
 import { Links, linkUnder, ownerUnder } from './space/links';
 import { Measuring } from './space/measure';
@@ -93,6 +93,7 @@ import { hoverChange, hoverKeyOf, targetIds } from './hoverkeys';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
 import { isMasterMap } from './sprint/master';
+import { isPage, pageHint } from './page';
 import { MAX_OPEN, openSprints } from './sprint/model';
 import { sprintsWithoutBox } from './sprint/box';
 
@@ -335,6 +336,7 @@ export class MapScreen {
     cancelReveal: () => this.cancelReveal(),
     keyboardOpen: () => !!this.toolbar?.keyboardOpen,
     topInset: () => this.topCover,
+    icon: (el, name) => this.shell.platform.icon(el, name),
     openLink: (href, newTab, from) => this.links.open(href, newTab, from),
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
@@ -623,6 +625,7 @@ export class MapScreen {
     otherLineIds: (id) => this.otherLineIds(id),
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     topInset: () => this.topCover,
+    icon: (el, name) => this.shell.platform.icon(el, name),
     lend: (id, editor, end) => {
       this.editing.pageTyping(editor && end ? { id, editor, end } : null);
       this.updateChrome();
@@ -1436,6 +1439,11 @@ export class MapScreen {
     this.sprintBoxes.askNew(pin, here);
   }
 
+  /** Is the open space a page (src/page.ts): a title at the top left, no central Node? */
+  get isPage(): boolean {
+    return isPage(this.host.doc?.sheets[0].rootTopic);
+  }
+
   /** Is there a Sprint box to show: the master map, a Sprint that runs. */
   get canShowSprint(): boolean {
     return this.sprintBoxes.canShow;
@@ -1476,7 +1484,7 @@ export class MapScreen {
       this.render();
       const sheet = this.host.doc.sheets[0];
       entries = blankMenu(isMasterMap(this.shell.file()?.path) && !this.shell.platform.isPhone
-        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet) } : null);
+        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet) } : null, isPage(sheet.rootTopic));
     }
     this.showMenu(entries, { x: e.clientX + 2, y: e.clientY + 2 });
   }
@@ -1816,6 +1824,7 @@ export class MapScreen {
     editor: () => this.editing.editor,
     scale: () => this.scale,
     pictures: this.pictures,
+    hint: () => pageHint(this.host.ownPath),
   });
 
   /** Pictures written among the words of a Node's title whose own shape is being read (once each). */
@@ -1850,6 +1859,7 @@ export class MapScreen {
     world: () => this.world,
     viewRect: () => this.svg.getBoundingClientRect(),
     remembered: () => (this.focusId !== null || this.seenPath === null ? null : this.allPan ?? this.seen.get(this.seenPath)),
+    topInset: () => this.topCover,
     shown: (root) => (this.focusId === null ? root : focusView(root, this.focusId, this.keptFloating(root)) ?? root),
     mainBranches: (root) => (this.focusId === null ? null : attached(root)),
     floatingTops: (root) => (this.focusId === null ? null : detachedOf(root)),
@@ -2136,13 +2146,21 @@ export class MapScreen {
   /** The command "Show / hide minimap". */
   toggleMinimap(): void { this.minimap?.toggle(); }
 
-  /** Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts). */
+  /**
+   * Recentre: the view goes to the central Node and its first branches, whole, and is kept like any move (space/centre.ts).
+   * On a page it is Back to top: the title at the top left, at 100% (docs/design/page-space.md).
+   */
   recentre(): void {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
     this.cancelReveal();
     const view = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
-    if (this.viewport.recentre(centreRect(this.boxes), view)) this.render();
+    const title = pageTitleOf(this.boxes);
+    if (title) {
+      if (!view.w || !view.h) return;
+      this.viewport.jumpTo(topPan(title, view, this.topCover));
+      this.render();
+    } else if (this.viewport.recentre(centreRect(this.boxes), view)) this.render();
   }
 
   /** Shift+1 and the command "Fit whole map": every Node and object, never zoomed in past 150%; kept like any move. */
@@ -2207,7 +2225,14 @@ export class MapScreen {
   // ------------------------------------------------------------ editing
   // Starting and ending an edit, and the new note of a double tap: src/space/editing.ts.
 
+  /** A page's title (src/page.ts) is selected: it takes no branch, Tab and Enter only end its typing. */
+  private onPageTitle(): boolean {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    return !!root && this.host.selected === root.id && isPage(root);
+  }
+
   private addChildTopic(): void {
+    if (this.onPageTitle()) return;
     const id = this.host.selected;
     // A card of a board: the new subtask is typed first, for one card only (the Node itself is made once it has text).
     if (id && this.objects.keyOn(id, 'Tab') === 'subtask') {
@@ -2218,6 +2243,7 @@ export class MapScreen {
   }
 
   private addSiblingTopic(before: boolean): void {
+    if (this.onPageTitle()) return;
     const id = this.host.selected;
     if (id && !this.freeFiles.floats(id)) this.host.change(() => addSibling(this.host.doc!.sheets[0].rootTopic, id, before), true);
   }
@@ -2265,8 +2291,8 @@ export class MapScreen {
     else if (k === 'Escape') {
       if (this.host.selected) run = () => { this.host.selected = null; this.host.multiMode = false; this.render(true); };
     } else if (!this.host.selected) {
-      // Like the Flutter app: an arrow with nothing selected picks the root.
-      if (k.startsWith('Arrow')) run = () => { this.host.selected = root.id; this.render(true); this.revealSoon('navigate'); };
+      // Like the Flutter app: an arrow with nothing selected picks the root; on a page the first thing at the top left.
+      if (k.startsWith('Arrow')) run = () => { this.host.selected = isPage(root) ? firstOnPage(this.boxes) ?? root.id : root.id; this.render(true); this.revealSoon('navigate'); };
     } else if (objectKey !== undefined) {
       // A Node drawn inside an object (a board's card) takes the object's keys: map structure keys mean nothing there.
       const does = objectKey;

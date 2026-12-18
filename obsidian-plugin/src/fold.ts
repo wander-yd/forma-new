@@ -16,7 +16,7 @@ export interface FoldButton { id: string; cx: number; cy: number; r: number; fol
 
 /** The button for [b], if it has one now. */
 export function foldButton(b: Box, selected: boolean, zoom: number): FoldButton | null {
-  if (zoom <= MIN_ZOOM || b.depth === 0) return null;
+  if (zoom <= MIN_ZOOM || b.depth <= 0) return null; // the central Node and a page's title do not fold
   if (!b.folded && !(selected && b.foldable)) return null;
   const edgeX = b.side > 0 ? b.x + b.w : b.x;
   return {

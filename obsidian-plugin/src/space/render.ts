@@ -29,7 +29,7 @@
 
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
-import { detached, layoutTree, customWidthOf, type Box, type MeasureNote } from '../layout';
+import { detached, layoutTree, customWidthOf, PAGE, type Box, type MeasureNote } from '../layout';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { badgeMap, today } from '../board/model';
 import { priorityMap, type Priority } from '../board/priority';
@@ -60,6 +60,8 @@ import { TAG } from '../tagrow';
 import { minOf, maxOf } from '../core/extent';
 import { canon, firstDifference } from './drawcheck';
 import { arrange } from './arrange';
+import { pageTitleOf, topPan } from './centre';
+import { createdLabel, pageHint } from '../page';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export { BRANCH_COLOURS };
@@ -123,6 +125,8 @@ export interface RenderSurface {
   viewRect: () => { width: number; height: number };
   /** Where this file was last seen on this device (space/viewmemory.ts), or null: the first draw then fits. */
   remembered: () => Pan | null;
+  /** How much of the top of the view a bar floats over (px): a page opens with its title below it. */
+  topInset?: () => number;
   mobile: () => boolean;
   /** How many places link to each Node and note box (note/backlinks.ts). */
   linkCounts: () => ReadonlyMap<string, number>;
@@ -271,7 +275,7 @@ export class MapRender {
     return layoutTree(this.s.shown?.(root) ?? root, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
   }
 
-  /** The first draw of a file with a usable size shows where it was last seen, else the whole map (never above 150%). */
+  /** The first draw of a file with a usable size shows where it was last seen, else a page's top or the whole map (never above 150%). */
   private fit(): void {
     if (this.boxes.length === 0) return;
     const r = this.s.viewRect();
@@ -279,7 +283,11 @@ export class MapRender {
     const minY = minOf(this.boxes.map((b) => b.y));
     const maxX = maxOf(this.boxes.map((b) => b.x + b.w));
     const maxY = maxOf(this.boxes.map((b) => b.y + b.h));
-    this.s.viewport.open({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, { w: r.width, h: r.height }, this.s.remembered());
+    // A page opens at its title, at 100% (docs/design/page-space.md); a mind map fits, and so does one branch shown alone.
+    const root = this.s.host.doc?.sheets[0].rootTopic;
+    const whole = !root || !this.s.shown || this.s.shown(root) === root;
+    const title = whole ? pageTitleOf(this.boxes) : null, view = { w: r.width, h: r.height };
+    this.s.viewport.open({ x: minX, y: minY, w: maxX - minX, h: maxY - minY }, view, this.s.remembered(), title ? topPan(title, view, this.s.topInset?.() ?? 0) : null);
   }
 
   /**
@@ -840,6 +848,8 @@ export class MapRender {
     const typed = b.id === c.ed?.id;
     let inside: unknown = null;
     if (typed) inside = null; // the editor is over it: no words are drawn
+    // A page's title draws the file's name while it has none, and the date in the words of today's locale.
+    else if (b.page) inside = [b.title.trim() === '' ? pageHint(s.host.ownPath) : '', createdLabel(b.page.created)];
     else if (b.tableTitle) {
       inside = s.notes.drawKey?.({ ...b, noteText: b.title }) ?? null;
       if (inside === null) return null;
@@ -972,6 +982,60 @@ export class MapRender {
     }
   }
 
+  /**
+   * A page's title (docs/design/page-space.md): its words at the top left with no box (the file's name in grey while it
+   * has none), a line under them as wide as the title, and the date the page was made below the line. Selected, the box
+   * shows a thin outline. [typed]: the editor is over the words, which are not drawn.
+   */
+  private drawPageTitle(g: SVGGElement, b: Box, rect: SVGRectElement, sel: boolean, typed: boolean): void {
+    const page = this.s.page, f = font(b.depth), mark = b.page!;
+    rect.setAttribute('x', `${b.x - 6}`);
+    rect.setAttribute('y', `${b.y - 4}`);
+    rect.setAttribute('width', `${b.w + 12}`);
+    rect.setAttribute('height', `${mark.textH + 8}`);
+    rect.setAttribute('rx', '4');
+    rect.setAttribute('fill', 'transparent');
+    rect.setAttribute('stroke', sel ? '#2f80ed' : 'transparent');
+    rect.setAttribute('stroke-width', '1.5');
+    if (!typed) {
+      const empty = b.title.trim() === '';
+      // An empty title was measured as the grey name (space/measure.ts): its lines, or the name on one line.
+      const named = b.lines.some((l) => l.trim() !== '');
+      (empty && !named ? [pageHint(this.s.host.ownPath)] : b.lines).forEach((line, i) => {
+        const t = page.createElementNS(SVG_NS, 'text');
+        t.setAttribute('x', `${b.x + f.padX}`);
+        t.setAttribute('y', `${b.y + f.padY + f.size * (1.3 * i + 1) - f.size * 0.15}`);
+        t.setAttribute('font-size', `${f.size}`);
+        t.setAttribute('font-weight', `${f.weight}`);
+        t.setAttribute('font-family', 'sans-serif');
+        t.setAttribute('fill', empty ? 'var(--forma-text-faint)' : 'var(--forma-text-normal)');
+        t.textContent = line;
+        g.appendChild(t);
+      });
+    }
+    const ruleY = b.y + mark.textH + PAGE.rule;
+    const rule = page.createElementNS(SVG_NS, 'path');
+    rule.setAttribute('d', `M${b.x},${ruleY} H${b.x + b.w}`);
+    rule.setAttribute('stroke', 'var(--forma-background-modifier-border)');
+    rule.setAttribute('stroke-width', '1');
+    rule.dataset.forma = 'page-rule';
+    g.appendChild(rule);
+    const label = createdLabel(mark.created);
+    if (label) {
+      const d = page.createElementNS(SVG_NS, 'text');
+      d.setAttribute('x', `${b.x}`);
+      d.setAttribute('y', `${ruleY + PAGE.dateBase}`);
+      d.setAttribute('font-size', `${PAGE.dateSize}`);
+      d.setAttribute('font-family', 'sans-serif');
+      d.setAttribute('fill', 'var(--forma-text-muted)');
+      d.setAttribute('xml:space', 'preserve');
+      d.style.whiteSpace = 'pre';
+      d.dataset.forma = 'page-date';
+      d.textContent = label;
+      g.appendChild(d);
+    }
+  }
+
   /** The page icon after the title of a Node that has a note (space/notemark.ts): the "file-text" icon, in the text's colour. */
   private drawNoteMark(g: SVGGElement, b: Box): void {
     const r = markRect(b);
@@ -1076,6 +1140,11 @@ export class MapRender {
     rect.setAttribute('stroke', sel ? '#2f80ed' : b.depth === 1 ? colour : 'transparent');
     rect.setAttribute('stroke-width', sel ? '3' : '1.5');
     g.appendChild(rect);
+    if (b.page) {
+      this.drawPageTitle(g, b, rect, sel, b.id === ed?.id);
+      this.linkCount(g, b, c);
+      return g;
+    }
     // A panel (a box the layout measured as an object) has the panel outline and nothing of a Node's own, whichever
     // object draws in it.
     if (b.panel) {

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { RawTopic } from './xmind';
-import { layoutTree, preserveFloatingPositions, detached, NOTE_MARK } from './layout';
+import { layoutTree, preserveFloatingPositions, detached, NOTE_MARK, PAGE, PAGE_DEPTH } from './layout';
 
 const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 30 });
 const root: RawTopic = {
@@ -296,3 +296,43 @@ console.log('ok - a Node with a note is wider by its icon');
   assert.equal(boxes.length, 300_002);
 }
 console.log('ok - a branch of 300,000 Nodes is laid out');
+
+// A page (docs/design/page-space.md, PG1): the root is the title at the top left, the origin is its top-left corner,
+// and nothing grows left of it unless a drop said so.
+{
+  const page: RawTopic = {
+    id: 'page', title: 'Design', formaPage: { created: '2026-12-18T21:15:00.000Z' },
+    children: {
+      detached: [
+        { id: 'l', title: 'Left', position: { x: -300, y: 200 }, children: { attached: [{ id: 'l1', title: 'L1' }] } },
+        { id: 'g', title: 'Grown left', position: { x: 400, y: 200 }, growSide: 'left', children: { attached: [{ id: 'g1', title: 'G1' }] } },
+      ],
+    },
+  };
+  const out = layoutTree(page, measure);
+  const at = new Map(out.map((b) => [b.id, b]));
+  const title = at.get('page')!;
+  assert.equal(title.depth, PAGE_DEPTH, 'the title is measured and drawn as the page title, not as a central Node');
+  assert.deepEqual({ x: title.x, y: title.y }, { x: 0, y: 0 }, 'its top-left corner is the origin');
+  assert.deepEqual(title.page, { created: '2026-12-18T21:15:00.000Z', textH: 30 }, 'it carries the date and where the words end');
+  assert.equal(title.w, PAGE.minW, 'a short title still has the long line under it');
+  assert.equal(title.h, 30 + PAGE.below, 'the date line is part of it');
+  assert.ok(at.get('l1')!.x > at.get('l')!.x, 'a Node left of the title still grows right (no centre to grow away from)');
+  assert.ok(at.get('g1')!.x < at.get('g')!.x, 'a drop that saved a side still wins');
+  // A long title is as wide as its words.
+  const long = layoutTree({ ...page, title: 'x'.repeat(60), children: {} }, measure)[0];
+  assert.equal(long.w, 20 + 60 * 8);
+  // Branches on the title (only an older Forma makes them): kept and shown, all on the right, level with the title.
+  const withKids = layoutTree({ ...page, children: { attached: [{ id: 'k1', title: 'K1' }, { id: 'k2', title: 'K2' }, { id: 'k3', title: 'K3' }] } }, measure);
+  const kids = withKids.filter((b) => b.parentId === 'page');
+  assert.equal(kids.length, 3);
+  assert.ok(kids.every((k) => k.side === 1 && k.x >= PAGE.minW), 'every branch grows right of the title');
+  const mid = (kids[0].y + kids[2].y + kids[2].h) / 2, titleMid = withKids[0].y + withKids[0].h / 2;
+  assert.ok(Math.abs(mid - titleMid) < 1, 'centred on the title');
+  // A mind map is laid out as before: the central Node centred on the origin, no page.
+  const plain = layoutTree({ id: 'r', title: 'Root' }, measure)[0];
+  assert.equal(plain.depth, 0);
+  assert.equal(plain.page, undefined);
+  assert.deepEqual({ x: plain.x, y: plain.y }, { x: -plain.w / 2, y: -plain.h / 2 });
+  console.log('ok - a page lays its title out at the top left');
+}

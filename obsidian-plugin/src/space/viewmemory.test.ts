@@ -87,6 +87,21 @@ function store(): KeyValue & { data: Map<string, string> } {
   const unsized = mk();
   assert.equal(unsized.open(content, { w: 0, h: 0 }, was), false, 'no size yet: nothing opens, the draw asks again');
   assert.equal(unsized.fitted, false);
+
+  // A page (docs/design/page-space.md) opens at its top left, at 100%, unless it was seen somewhere on this device.
+  const top = { tx: 48, ty: 32, scale: 1 };
+  const page = mk();
+  assert.equal(page.open(content, view, null, top), true);
+  assert.deepEqual(page.pan, top, 'a page opens at its top, not fitted');
+  assert.equal(page.fitted, true, 'and the next draw does not fit over it');
+  assert.equal(page.touched, false, 'nor is it the user\'s own position');
+  const pageBack = mk();
+  pageBack.open(content, view, was, top);
+  assert.deepEqual(pageBack.pan, was, 'where it was seen last still wins');
+  const pageLost = mk();
+  pageLost.open(content, view, { tx: -90000, ty: 0, scale: 1 }, top);
+  assert.deepEqual(pageLost.pan, top, 'a lost position goes to the top');
+  assert.equal(mk().open(content, { w: 0, h: 0 }, null, top), false, 'no size yet: the page does not open either');
 }
 
 // ---------------------------------------------------------------- what counts as the user's own move

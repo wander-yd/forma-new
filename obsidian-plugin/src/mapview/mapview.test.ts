@@ -351,3 +351,20 @@ assert.ok(['    All Descendants', '    All Siblings', '    All Same Level Nodes'
 }
 
 console.log('ok - map view modules');
+
+// A page (docs/design/page-space.md): its title is no Node. Right-click on it: Rename and Copy link only; the phone's ⋮ and
+// the top bar the same; empty space offers Back to top instead of Recentre.
+{
+  const page: RawTopic = { id: 'page', title: 'Design', formaPage: { created: '2026-12-18T21:15:00.000Z' }, children: { detached: [{ id: 'n', title: 'N', position: { x: 100, y: 200 } }] } };
+  const pb = layoutTree(page, measure);
+  const title = pb.find((b) => b.id === 'page')!;
+  assert.deepEqual(shape(topicMenu(page, pb, ['page'], title)), ['Rename', 'Copy link'], 'the title: Rename and Copy link');
+  assert.deepEqual(item(topicMenu(page, pb, ['page'], title), 'Rename'), { do: 'edit' });
+  assert.deepEqual(shape(moreMenu(page, page, false, title)), ['Rename', 'Copy link'], 'the phone\'s ⋮ on the title');
+  assert.deepEqual(contextItems(page, pb, ['page'], null, () => false).map((c) => c.label), ['Rename'], 'the top bar: Rename only (no Sibling, no Child)');
+  assert.ok(shape(topicMenu(page, pb, ['n'], pb.find((b) => b.id === 'n')!)).includes('Delete'), 'a Node on the page has its usual menu');
+  assert.deepEqual(blankMenu(null, true).map((e) => e !== '-' && 'title' in e && e.title), ['Paste', 'Paste as separate notes', false, 'Back to top'], 'empty space on a page');
+  assert.deepEqual(item(blankMenu(null, true), 'Back to top'), { do: 'recentre' });
+  assert.ok(shape(blankMenu()).includes('Recentre'), 'a mind map keeps Recentre');
+  console.log('ok - menus on a page');
+}

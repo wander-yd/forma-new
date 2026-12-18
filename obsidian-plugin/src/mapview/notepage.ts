@@ -137,7 +137,6 @@ const PAGE_CSS = `
 .fn-drop { position: fixed; z-index: 60; pointer-events: none; border-radius: 2px; background: var(--forma-interactive-accent); }
 .fn-page .fn-table-bar .fn-palette { grid-template-columns: repeat(4, 44px); gap: 8px; }
 .fn-page .fn-table-bar .fn-palette button.fn-sw { width: 44px; height: 44px; }
-.fn-page .fn-table-bar > :not(.fn-ctx) { display: none; }
 .fn-page .fn-table-bar .fn-ctx button { min-height: 44px; }
 `;
 

@@ -53,7 +53,7 @@ export class WidthDrag {
 
   /** Which side border of the selected box [b] the map point [w] grabs. A note only has its right one (OneNote). */
   edgeAt(b: Box, w: Point, tolerance: number): 'left' | 'right' | null {
-    if (b.panel) return null;
+    if (b.panel || b.page) return null; // a page's title is as wide as its words (and its line)
     const edge = resizeEdgeAt(b, w, this.view.scale(), tolerance);
     return b.noteLines && edge === 'left' ? null : edge;
   }

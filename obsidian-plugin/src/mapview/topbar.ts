@@ -12,16 +12,19 @@ import { closeHistory, redo, redoDepth, undo, undoDepth } from 'prosemirror-hist
 import type { EditorView } from 'prosemirror-view';
 import type { NoteEditor } from '../note/editor';
 import { highlightGrid } from '../note/palette';
-import { inCell, insertTable } from '../note/pm/table-tools';
-import { DROP_ORDER, STYLES, TOP_BUTTONS, TopButton, setHeading, styleLabel, topFormatAt } from '../note/pm/topbar';
+import { inCell, insertTable, setFill, TABLE_ACTIONS, TableAction } from '../note/pm/table-tools';
+import { DROP_ORDER, STYLES, TOP_BUTTONS, TopButton, setHeading, styleLabel, tableAt, topFormatAt } from '../note/pm/topbar';
 import { highlightColourAt, lastHighlight, rememberHighlight, setHighlight } from '../note/pm/selection-tools';
 import { ensureNoteStyles } from '../note/css';
-import { Fill } from '../note/fill';
+import { fillAtCaret, lastShade, rememberShade } from '../note/table-bar';
+import { tableIcon } from '../note/tableicons';
+import { Fill, fillLabel } from '../note/fill';
 import { overflow } from '../ui/overflow';
 import { pickFiles } from '../ui/pick-files';
 import type { MenuEntry } from '../viewhost';
 import type { ContextItem, MapHost } from './host';
-import { iconButton, pill, stopMapEvents } from './ui';
+import { iconButton, pill, recentreLook, stopMapEvents } from './ui';
+import { isPage } from '../page';
 
 /** The part of the note editor the bar needs (the map's own, or the one a board's card lent). */
 export type TopEditor = Pick<NoteEditor, 'view' | 'openLinkBox' | 'tableBar' | 'insertLines' | 'focus' | 'watch'> & { readonly titleMode?: boolean };
@@ -87,6 +90,10 @@ export class TopBar {
   private readonly redoBtn: HTMLButtonElement;
   private readonly style: HTMLButtonElement;
   private readonly swatch: HTMLElement;
+  /** The group of table tools (design table-tools.md): there while the caret is in a table. */
+  private readonly tbl: HTMLElement;
+  private readonly tblSwatch: HTMLElement;
+  private tblShown = false;
   private readonly expand: HTMLElement;
   /** The buttons that may be hidden when the bar is narrow, with their groups. */
   private readonly controls: Control[] = [];
@@ -97,6 +104,8 @@ export class TopBar {
   private unwatch: (() => void) | null = null;
   private resizer: ResizeObserver | null = null;
   private wasShown = false;
+  /** Recentre, or Back to top on a page. */
+  private centre!: HTMLButtonElement;
   private anchor: HTMLElement | null = null;
   /** Escape closes the open menu and nothing else (the note stays open). */
   private readonly escape = (e: KeyboardEvent): void => {
@@ -192,6 +201,45 @@ export class TopBar {
         arrow.addEventListener('click', () => this.controlFor('colours')?.fire());
       }
     }
+    // The table tools, in a group of their own after the others; the group is there while the caret is in a table.
+    this.tbl = this.group('table').el;
+    this.tbl.dataset.group = 'table';
+    this.tblSwatch = doc.createElement('span');
+    this.tblSwatch.className = 'fn-sw';
+    const tblBtn = (id: string, label: string, glyph: string, fire: (btn: HTMLButtonElement) => void, caret = false): HTMLButtonElement => {
+      const b = make(caret ? 'fn-top-lbl' : '', label, null);
+      b.dataset.top = id;
+      b.append(tableIcon(doc, glyph));
+      if (caret) {
+        const c = doc.createElement('span');
+        c.className = 'fn-top-caret';
+        c.textContent = '▾';
+        b.append(c);
+        b.setAttribute('aria-haspopup', 'true');
+        b.setAttribute('aria-expanded', 'false');
+      }
+      this.tbl.appendChild(b);
+      this.add('table', { id, el: b, label, fire: () => fire(b) });
+      b.addEventListener('click', () => this.controlFor(id)?.fire());
+      return b;
+    };
+    const tool = (label: string): TableAction => TABLE_ACTIONS.find((a) => a.label === label)!;
+    for (const [id, label] of [['tbl-row-above', 'Insert row above'], ['tbl-row-below', 'Insert row below'], ['tbl-col-left', 'Insert column left'], ['tbl-col-right', 'Insert column right']]) {
+      tblBtn(id, label, tool(label).glyph, () => this.runTable(tool(label)));
+    }
+    tblBtn('tbl-delete', 'Delete', 'trash', (b) => this.tableMenu(b, 'delete'), true);
+    const shade = tblBtn('tbl-shade', 'Shading', 'fill', () => this.shade());
+    shade.append(this.tblSwatch);
+    const arrow = make('fn-top-arrow', 'Shading colours', null, '▾');
+    arrow.dataset.top = 'tbl-shade-more';
+    arrow.setAttribute('aria-haspopup', 'true');
+    arrow.setAttribute('aria-expanded', 'false');
+    this.tbl.appendChild(arrow);
+    this.add('table', { id: 'tbl-shade-more', el: arrow, label: 'Shading colours', fire: () => this.tableMenu(arrow, 'colours') });
+    arrow.addEventListener('click', () => this.controlFor('tbl-shade-more')?.fire());
+    tblBtn('tbl-size', 'Column width', 'width', (b) => this.tableMenu(b, 'size'), true);
+    // Too narrow for those: one button with the whole list (colours, rows and columns, size, delete).
+    tblBtn('tbl-menu', 'Table', 'table', (b) => this.tableMenu(b, 'all'), true);
     this.more = make('fn-top-more', 'More', 'more-horizontal');
     this.more.dataset.top = 'more';
     this.more.setAttribute('aria-haspopup', 'true');
@@ -203,7 +251,7 @@ export class TopBar {
     // Right end: Recentre, Search (moved from the pill at the top right), fold.
     const right = doc.createElement('div');
     right.className = 'fn-top-grp fn-top-fixed fn-top-right';
-    const centre = make('', 'Recentre', 'locate-fixed');
+    const centre = this.centre = make('', 'Recentre', 'locate-fixed');
     centre.dataset.fnRecentre = '1';
     centre.addEventListener('click', () => send({ do: 'recentre' }));
     const find = make('', 'Search', 'search');
@@ -339,6 +387,64 @@ export class TopBar {
     ed.tableBar.openContext(r.left, r.bottom + 4);
   }
 
+  /** Runs one table tool on the note (one undo step) and keeps the caret where it was. */
+  private runTable(a: TableAction): void {
+    const ed = this.deps.editor();
+    if (!ed) return;
+    const v = ed.view;
+    this.closeMenu();
+    if (a.command(v.state, v.dispatch, v)) v.dispatch(closeHistory(v.state.tr));
+    v.focus();
+    this.update();
+  }
+
+  /** Colours the caret's cell or the selected cells (null: takes the colour off); the colour is the Shading button's next one. */
+  private applyShade(f: Fill | null): void {
+    const ed = this.deps.editor();
+    if (!ed) return;
+    const v = ed.view;
+    this.closeMenu();
+    if (f) rememberShade(f);
+    if (setFill(f)(v.state, v.dispatch, v)) v.dispatch(closeHistory(v.state.tr));
+    v.focus();
+    this.update();
+  }
+
+  /** The Shading button: the colour used last, or the colours to choose from when none was used yet. */
+  private shade(): void {
+    const last = lastShade();
+    if (last) this.applyShade(last);
+    else this.tableMenu(this.controlFor('tbl-shade-more')!.el, 'colours');
+  }
+
+  /** The bar's menu for the table tools: the colours, one group of the list, or all of it. */
+  private tableMenu(anchor: HTMLElement, what: 'colours' | TableAction['group'] | 'all'): void {
+    const ed = this.deps.editor();
+    if (!ed) return;
+    const v = ed.view;
+    // Shown from the "⋯" menu the button is hidden: the "⋯" button is where it opens.
+    const from = anchor.offsetParent !== null ? anchor : this.more;
+    this.toggleMenu(from, () => {
+      const line = (): void => { const l = this.doc.createElement('div'); l.className = 'fn-top-sep'; this.menu.appendChild(l); };
+      if (what === 'colours' || what === 'all') this.menu.appendChild(highlightGrid(this.doc, fillAtCaret(v), (f) => this.applyShade(f)));
+      let group = what === 'all' ? 'colours' : '';
+      for (const a of TABLE_ACTIONS) {
+        if (what !== 'all' && what !== a.group) continue;
+        if (group && group !== a.group) line();
+        group = a.group;
+        const b = this.doc.createElement('button');
+        b.type = 'button';
+        b.tabIndex = -1;
+        b.className = 'fn-top-item fn-act' + (a.danger ? ' fn-danger' : '');
+        b.append(tableIcon(this.doc, a.glyph), a.label);
+        const can = a.command(v.state, undefined, v);
+        off(b, !can);
+        b.addEventListener('click', () => { if (can) this.runTable(a); });
+        this.menu.appendChild(b);
+      }
+    });
+  }
+
   /** What is chosen is saved as attachments and their lines go in at the caret, as a pasted screenshot does. */
   private attach(ed: TopEditor, kind: 'photos' | 'files'): void {
     void pickFiles(this.doc, kind)
@@ -450,6 +556,8 @@ export class TopBar {
       return;
     }
     if (!this.wasShown) { this.wasShown = true; this.fit(); }
+    // On a page, Recentre is Back to top (docs/design/page-space.md).
+    recentreLook(this.centre, isPage(this.host.view.doc?.sheets[0].rootTopic), this.host.platform.icon);
     const ed = this.deps.editor();
     this.watch(ed);
     // No text typed: the buttons of what is selected take the place of the format buttons (they stay, grey, behind them).
@@ -469,6 +577,8 @@ export class TopBar {
     }
     const v: EditorView | null = ed?.view ?? null;
     const f = v ? topFormatAt(v.state) : null;
+    const tbl = v ? tableAt(v.state) : { show: false, edit: false };
+    if (tbl.show !== this.tblShown) { this.tblShown = tbl.show; this.fit(); }
     const inTitle = !!ed?.titleMode;
     for (const c of this.controls) {
       off(c.el, !v || (inTitle && NOT_IN_TITLE.has(c.id)));
@@ -483,9 +593,22 @@ export class TopBar {
     if (text && text.nodeType === 3) text.textContent = label; else this.style.prepend(label);
     const colour = v ? (highlightColourAt(v.state) ?? lastHighlight() ?? 'yellow') : (lastHighlight() ?? 'yellow');
     this.swatch.dataset.fill = colour;
+    if (tbl.show) this.lightTable(tbl.edit);
     off(this.undoBtn, v ? undoDepth(v.state) === 0 : !this.host.view.canUndo);
     off(this.redoBtn, v ? redoDepth(v.state) === 0 : !this.host.view.canRedo);
     if (!v) this.closeMenu();
+  }
+
+  /** The table group: the row, column and delete tools grey where the caret is in no single cell; the Shading button shows its colour. */
+  private lightTable(edit: boolean): void {
+    for (const id of ['tbl-row-above', 'tbl-row-below', 'tbl-col-left', 'tbl-col-right', 'tbl-delete']) {
+      const c = this.controlFor(id);
+      if (c) off(c.el, !edit);
+    }
+    const last = lastShade();
+    if (last) this.tblSwatch.dataset.fill = last; else delete this.tblSwatch.dataset.fill;
+    const main = this.controlFor('tbl-shade');
+    if (main) { const label = last ? `Shading: ${fillLabel(last)}` : 'Shading'; main.el.title = label; main.el.setAttribute('aria-label', label); }
   }
 
   /** The context buttons, made again only when the set of buttons changes (a press reads the newest [items], so lists are never stale). */
@@ -582,29 +705,50 @@ export class TopBar {
 
   /** Hides the buttons that do not fit, the least needed first, behind "⋯". Never wraps to a second row. */
   private fit(): void {
+    if (!this.mid.clientWidth) return;
+    let hidden = this.fitTools(false);
+    // The table tools one by one do not fit: they become one "Table" button with the list, before any other button goes.
+    if (this.tblShown && hidden.length > 0) hidden = this.fitTools(true);
+    this.hidden = hidden;
+    if (!this.menu.hidden) this.closeMenu();
+  }
+
+  /** The table tools' buttons: one by one, or (when [compact]) the one "Table" button; the group only while there is a table. */
+  private tblLayout(compact: boolean, hidden: readonly string[]): void {
+    for (const c of this.controls) {
+      if (!c.id.startsWith('tbl-')) continue;
+      const one = c.id === 'tbl-menu';
+      c.el.style.display = one === compact && !hidden.includes(c.id) ? '' : 'none';
+    }
+    this.tbl.style.display = this.tblShown && !(compact && hidden.includes('tbl-menu')) ? '' : 'none';
+  }
+
+  private fitTools(compact: boolean): string[] {
     const bar = this.mid;
-    if (!bar.clientWidth) return;
     for (const c of this.controls) c.el.style.display = '';
     for (const g of this.groups) g.el.style.display = '';
+    this.tblLayout(compact, []);
     this.more.style.display = 'flex';
     const moreWidth = this.more.offsetWidth;
     this.more.style.display = 'none';
     const items = this.controls.map((c) => ({ id: c.id, w: c.el.offsetWidth }));
     // What is not a button (gaps, the lines between groups) is taken off the room.
     const overhead = bar.scrollWidth - items.reduce((sum, i) => sum + i.w, 0);
-    let hidden = overflow(items, bar.clientWidth - Math.max(0, overhead), moreWidth, DROP_ORDER);
+    // The one Table button can go behind "⋯" only while it is the button that shows (a table, and too narrow for the rest).
+    const order = DROP_ORDER.filter((id) => id !== 'tbl-menu' || (compact && this.tblShown));
+    let hidden = overflow(items, bar.clientWidth - Math.max(0, overhead), moreWidth, order);
     const apply = (): void => {
       for (const c of this.controls) c.el.style.display = hidden.includes(c.id) ? 'none' : '';
       for (const g of this.groups) g.el.style.display = g.ids.length > 0 && g.ids.every((id) => hidden.includes(id)) ? 'none' : '';
+      this.tblLayout(compact, hidden);
       this.more.style.display = hidden.length ? 'flex' : 'none';
     };
     apply();
     // The lines between groups were only estimated: take more away while it still overflows.
-    for (const id of DROP_ORDER) {
+    for (const id of order) {
       if (bar.scrollWidth <= bar.clientWidth + 1) break;
       if (!hidden.includes(id)) { hidden = [...hidden, id]; apply(); }
     }
-    this.hidden = hidden;
-    if (!this.menu.hidden) this.closeMenu();
+    return hidden;
   }
 }
