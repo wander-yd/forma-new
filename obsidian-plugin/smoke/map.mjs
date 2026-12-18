@@ -1927,6 +1927,10 @@ await part('note editor: bar beside selected words (desktop)', async () => {
 
   // B, I, U and S (the same four as the top bar); the buttons light for the words; clear formatting takes them all off.
   same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button')].map((x) => x.dataset.sel).slice(0, 4)), ['bold', 'italic', 'underline', 'strike'], 'the bar starts with B I U S');
+  // One source of truth: every button of this bar draws the same icon as the top bar's button with the same id.
+  same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button[data-sel]')].filter((b) => b.dataset.sel !== 'colours')
+    .map((b) => [b.dataset.sel, b.dataset.icon, document.querySelector(`.fn-top [data-top="${b.dataset.sel}"]`)?.dataset.icon])
+    .filter(([, mine, top]) => !mine || mine !== top)), [], 'the bar draws the top bar\'s icons');
   await press('[data-sel="bold"]');
   await press('[data-sel="italic"]');
   await press('[data-sel="underline"]');
