@@ -1948,8 +1948,6 @@ await part('note editor: bar beside selected words (desktop)', async () => {
   await page.mouse.up(); await settle();
   b = await bar();
   ok(b !== null, 'the bar shows when the button is let go');
-  const tb = await page.evaluate(() => { const r = document.querySelector('.fn-table-bar').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
-  ok(b.right <= tb.left || b.left >= tb.right || b.bottom <= tb.top || b.top >= tb.bottom, `the bar does not sit on the Table button (${JSON.stringify(b)} vs ${JSON.stringify(tb)})`);
   await page.mouse.click(g.left + 2, g.y); await settle();
   same(await bar(), null, 'a click on the text takes the bar away');
 

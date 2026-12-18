@@ -24,7 +24,7 @@ export function barPosition(sel: SelectionBox, bar: { w: number; h: number }, ho
   const x = sel.oneLine ? (sel.left + sel.right) / 2 - bar.w / 2 : sel.left;
   const left = Math.round(clamp(x, MARGIN, host.w - bar.w - MARGIN));
   const over = Math.round(clamp(sel.top - GAP - bar.h, MARGIN, host.h - bar.h - MARGIN));
-  // Under the words when there is no room above, or when above would sit on [avoid] (the Table button over the note's corner).
+  // Under the words when there is no room above, or when above would sit on [avoid] (a button over the note's corner).
   const hits = !!avoid && left < avoid.right && left + bar.w > avoid.left && over < avoid.bottom && over + bar.h > avoid.top;
   const below = sel.top - GAP - bar.h < MARGIN || hits;
   return { left, top: below ? Math.round(clamp(sel.bottom + GAP, MARGIN, host.h - bar.h - MARGIN)) : over, below };

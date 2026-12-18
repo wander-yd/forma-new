@@ -6,8 +6,10 @@
 import { Command, EditorState } from 'prosemirror-state';
 import { keys, setHeading, toggleList } from './commands';
 import { FormatAt, MARK_BUTTONS, formatAt, markAt, toggleStrike, toggleTodo } from './format';
+import { CellSelection } from 'prosemirror-tables';
 import { marks } from './schema';
 import { clearFormat, highlightLast } from './selection-tools';
+import { inCell } from './table-tools';
 
 export { setHeading };
 
@@ -22,6 +24,15 @@ export function topFormatAt(state: EditorState): TopFormat {
 }
 
 export { toggleStrike };
+
+/**
+ * Where the caret is in a table, for the bar's group of table tools (design table-tools.md): [show] in a cell or with
+ * several cells selected, [edit] when the row, column and delete tools can run (the same test the table lists use).
+ */
+export function tableAt(state: EditorState): { show: boolean; edit: boolean } {
+  const edit = inCell(state);
+  return { show: edit || state.selection instanceof CellSelection, edit };
+}
 
 /** The Style box's choices. Level 0 is body text. */
 export const STYLES: readonly { level: number; label: string }[] = [
@@ -68,7 +79,7 @@ export const TOP_BUTTONS: readonly TopButton[] = [
 ];
 
 /** Buttons that go behind "⋯" when the bar is narrow, the first to go first (design: attachments, link, table, indents). The colours arrow goes just before the highlight it belongs to. */
-export const DROP_ORDER: readonly string[] = ['file', 'picture', 'table', 'link', 'indent', 'outdent', 'todo', 'num', 'bullet', 'clear', 'strike', 'colours', 'highlight'];
+export const DROP_ORDER: readonly string[] = ['file', 'picture', 'table', 'link', 'indent', 'outdent', 'todo', 'num', 'bullet', 'clear', 'strike', 'colours', 'highlight', 'tbl-menu'];
 
 /**
  * The buttons the small bar beside selected words has, left to right: the same ones as the top bar (so the same icon, tip,

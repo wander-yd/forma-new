@@ -287,7 +287,7 @@ export class NoteEditor {
     });
     this.tokens = host.tokens ? new NoteTokens(this.view, host.tokens) : null;
     this.tableBar = new TableBar(this.view);
-    this.selectionBar = new SelectionBar(this.view, !host.touch, () => this.tableBar.dom, !this.titleMode);
+    this.selectionBar = new SelectionBar(this.view, !host.touch, undefined, !this.titleMode);
     this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
     // A cut keeps the ids of its lines (the text pasted back has them, so links to the lines follow); a copy does not.
     this.view.dom.addEventListener('cut', () => { this.cutting = true; queueMicrotask(() => { this.cutting = false; }); }, true);
