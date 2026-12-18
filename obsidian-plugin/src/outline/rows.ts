@@ -66,10 +66,13 @@ function fileLabel(t: RawTopic): string {
 
 /** The floating objects in the order the map shows them: top to bottom, then left to right; one with no position (an old file) after the others, in file order. */
 export function floatingInOrder(root: RawTopic): RawTopic[] {
-  const at = (t: RawTopic): [number, number] => { const p = positionOf(t); return p ? [p.y, p.x] : [Infinity, Infinity]; };
-  return detachedOf(root).map((t, i) => ({ t, i, p: at(t) }))
-    .sort((a, b) => (a.p[0] - b.p[0]) || (a.p[1] - b.p[1]) || (a.i - b.i))
-    .map((x) => x.t);
+  const items = detachedOf(root).map((t, i) => ({ t, i, p: positionOf(t) }));
+  const order = (a: typeof items[number], b: typeof items[number]): number => {
+    if (a.p && b.p) return (a.p.y - b.p.y) || (a.p.x - b.p.x) || (a.i - b.i);
+    if (a.p || b.p) return a.p ? -1 : 1; // the one with a position first
+    return a.i - b.i;
+  };
+  return items.sort(order).map((x) => x.t);
 }
 
 const isOpen = (folds: Folds, id: string, depth: number): boolean => folds[id] ?? depth < DEFAULT_OPEN_DEPTH;

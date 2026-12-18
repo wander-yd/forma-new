@@ -210,8 +210,8 @@ ${fillCss()}
 .fn-odot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--forma-text-faint, #9a9ba3); }
 .fn-odot.fn-onote { border-radius: 2px; }
 .fn-oicon { flex: none; width: 10px; text-align: center; font-size: 11px; line-height: 1; color: var(--forma-text-faint, #9a9ba3); }
-/* A finger: the rows are 44 px tall (set by the panel) and the fold arrow is as wide as a finger. */
-@media (pointer: coarse) { .fn-otw { width: 36px; align-self: stretch; display: flex; align-items: center; justify-content: center; } }
+/* A finger: the rows are 44 px tall (set by the panel, which adds fn-otouch) and the fold arrow is as wide as a finger. */
+.fn-otouch .fn-otw { width: 36px; align-self: stretch; display: flex; align-items: center; justify-content: center; }
 .fn-olabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fn-olabel.fn-oblank { color: var(--forma-text-faint, #9a9ba3); }
 .fn-olabel mark { background: var(--forma-text-highlight-bg, rgba(255, 208, 0, 0.4)); color: inherit; border-radius: 2px; }

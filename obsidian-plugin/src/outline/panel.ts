@@ -65,9 +65,11 @@ export class OutlinePanel {
   constructor(parent: HTMLElement, private readonly memory: OutlineMemory) {
     const doc = parent.ownerDocument;
     ensureNoteStyles(doc);
-    this.rowHeight = doc.defaultView?.matchMedia?.('(pointer: coarse)').matches ? ROW_TOUCH : ROW_MOUSE;
+    const touch = !!doc.defaultView?.matchMedia?.('(pointer: coarse)').matches;
+    this.rowHeight = touch ? ROW_TOUCH : ROW_MOUSE;
     this.dom = doc.createElement('div');
-    this.dom.className = 'fn-outline';
+    // The fold arrow's size follows the row's, from the same reading, so the two never disagree.
+    this.dom.className = 'fn-outline' + (touch ? ' fn-otouch' : '');
     const bar = doc.createElement('div');
     bar.className = 'fn-outline-bar';
     this.filter = doc.createElement('input');
