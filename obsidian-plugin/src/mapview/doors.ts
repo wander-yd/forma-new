@@ -76,7 +76,7 @@ const sameMap = (a: Uint8Array, b: Uint8Array): boolean => {
 };
 
 /** The saves of one map file: how many failed so far, and waiting for those asked for. */
-export interface Saves { readonly failures: number; idle(): Promise<void> }
+export interface Saves { readonly failures: number; readonly readOnly?: boolean; idle(): Promise<void> }
 
 /** Waits for the saves of [s]: false when more failed than [failed] (an edit made since did not reach the file), or there is no file. */
 async function savedOf(s: Saves | null, failed: number): Promise<boolean> {
@@ -311,7 +311,8 @@ export class Doors {
     const t = findTopic(sheet.rootTopic, id);
     if (!t || !(doorOf(t) || canBeDoor(sheet.rootTopic, id))) return;
     // Only branches that could go to a file of their own (not a board's lanes and cards): others stay under the door.
-    const parts = !doorOf(t) && canMoveOut(sheet.rootTopic, id) ? branchesOf(sheet, id) : null;
+    // (Not from a read-only copy: what it gives up would stay in it on disk, so the Nodes would be in two files.)
+    const parts = !doorOf(t) && !this.readOnly() && canMoveOut(sheet.rootTopic, id) ? branchesOf(sheet, id) : null;
     // Put in that file by this (taken out again when the door is not made); false when it had them all already.
     let added = false;
     if (parts) {
@@ -397,10 +398,22 @@ export class Doors {
     return m.here === here;
   }
 
+  /** Is the open map a read-only copy (a Syncthing conflict copy: nothing changed in it is saved)? */
+  private readOnly(): boolean { return this.d.saves()?.readOnly === true; }
+
+  /** Says so and true when the open map is a read-only copy (moving Nodes out of it or into it would not be saved). */
+  private refusedReadOnly(): boolean {
+    if (!this.readOnly()) return false;
+    this.d.notice('Forma: this is a read-only copy; nothing was moved');
+    return true;
+  }
+
   /** A free path for a new file in the folder of [near], named after [words] ("Untitled" when they give no name). */
   private freePath(near: string, words: string): string {
     const dir = folderOf(near);
-    const taken = (name: string): boolean => this.d.exists(`${dir}${name}.forma`);
+    // A name that differs only in case is taken too (Windows and macOS disks ignore case).
+    const known = new Set(this.d.index().knownFiles().map((f) => f.path.toLowerCase()));
+    const taken = (name: string): boolean => { const p = `${dir}${name}.forma`; return this.d.exists(p) || known.has(p.toLowerCase()); };
     const name = fileNameFor(words, taken) || fileNameFor('Untitled', taken);
     return `${dir}${name}.forma`;
   }
@@ -529,7 +542,7 @@ export class Doors {
 
   private async doMoveOut(id: string): Promise<void> {
     const doc = this.d.doc(), here = this.d.path();
-    if (!doc || here === '') return;
+    if (!doc || here === '' || this.refusedReadOnly()) return;
     const sheet = doc.sheets[0];
     const t = findTopic(sheet.rootTopic, id);
     if (!t || !canMoveOut(sheet.rootTopic, id)) return;
@@ -570,7 +583,7 @@ export class Doors {
   private async doBringBack(id: string): Promise<void> {
     const doc = this.d.doc(), here = this.d.path();
     const door = doorOf(doc ? findTopic(doc.sheets[0].rootTopic, id) : null);
-    if (!doc || here === '' || !door) return;
+    if (!doc || here === '' || !door || this.refusedReadOnly()) return;
     const path = await this.whereIs(door.file, door.id, here);
     if (path === null) { this.d.notice(`Forma: cannot find ${fileLabel(door.file)}`); return; }
     if (await this.inUse(path, door.id, id)) return;

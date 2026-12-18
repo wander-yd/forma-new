@@ -314,7 +314,7 @@ export class MapScreen {
     stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
     saves: () => {
       const store = this.store;
-      return store ? { get failures() { return store.saver.failures; }, idle: () => store.idle() } : null;
+      return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle() } : null;
     },
   });
 

@@ -439,9 +439,10 @@ void (async () => {
   // Paths that say "free" once though a file is there (made by someone else right after the name was picked).
   const racy = new Set<string>();
   const stores = new MapStores(files, () => {});
-  const index = new FormaIndex({ files: () => [...map].map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })), read: async (p) => map.get(p)!.bytes });
+  const index = new FormaIndex({ files: () => [...map].filter(([p]) => !racy.has(p)).map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })), read: async (p) => map.get(p)!.bytes });
   const doc: XmindDoc = readMap(map.get(here)!.bytes);
   let shown: XmindDoc = doc; // what the tab shows
+  let readOnly = false; // a Syncthing conflict copy
   const undo: string[] = [], redo: string[] = [];
   const log: string[] = [];
   let picker: { items: BranchItem[]; onPick: (i: BranchItem) => void } | null = null;
@@ -451,7 +452,7 @@ void (async () => {
     open: () => {}, render: () => {}, drawnDoors: () => [],
     change: (edit) => { const before = text(doc.sheets); const r = edit(); if (r === null || text(doc.sheets) === before) return false; undo.push(before); redo.length = 0; return true; },
     notice: (m) => log.push(m), pick: (items, onPick) => { picker = { items, onPick }; },
-    files, stores, saves: () => ({ failures: 0, idle: async () => {} }),
+    files, stores, saves: () => ({ failures: 0, readOnly, idle: async () => {} }),
   };
   const doors = new Doors(deps);
   doors.loaded(here);
@@ -481,6 +482,22 @@ void (async () => {
   assert.equal(doorOf(findTopic(root(), 'ra')), null);
   assert.ok(log[log.length - 1].includes('nothing was moved'), log[log.length - 1]);
   map.delete('Areas/RA.forma');
+
+  // A name taken by a file that differs only in case is taken (Windows and macOS disks ignore case).
+  map.set('Areas/ra.forma', { bytes: theirs, mtime: 3 });
+  await doors.moveOut('ra');
+  assert.equal(doorOf(findTopic(root(), 'ra'))?.file, 'Areas/RA 1.forma');
+  await step(true);
+  assert.equal(map.get('Areas/ra.forma')?.bytes, theirs);
+  map.delete('Areas/ra.forma');
+  // Nothing moves out of a read-only copy (what it gives up would stay in it on disk).
+  readOnly = true;
+  const files0 = [...map.keys()].join();
+  await doors.moveOut('ra');
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y']);
+  assert.equal([...map.keys()].join(), files0, 'no file written');
+  assert.ok(log[log.length - 1].includes('read-only copy'), log[log.length - 1]);
+  readOnly = false;
 
   // This map's file renamed after a move (its name follows the central Node): an undo still takes the file back.
   await doors.moveOut('ra');
