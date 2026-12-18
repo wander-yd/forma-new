@@ -192,7 +192,7 @@ void (async () => {
     open: () => {}, render: () => {}, drawnDoors: () => [],
     change: (edit) => { const before = text(doc.sheets); const r = edit(); if (r === null || text(doc.sheets) === before) return false; undo.push(before); redo.length = 0; return true; },
     notice: (m) => log.push(m), pick: (items, onPick) => { picker = { items, onPick }; },
-    files, stores, failures: () => 0, saved: async () => true,
+    files, stores, saves: () => ({ failures: 0, idle: async () => {} }),
   };
   const doors = new Doors(deps);
   doors.loaded(here);
@@ -277,6 +277,26 @@ void (async () => {
   map.delete(f3);
   await doors.bringBack('ra');
   assert.equal(doorOf(ra()), null);
+
+  // Moved, the file grew there, brought back, then the bring-back undone: the file as it was, at its place, once.
+  await doors.moveOut('ra');
+  const f5 = doorOf(ra())!.file;
+  const grow = await stores.open(f5);
+  grow.edit((d) => { d.sheets[0].rootTopic.children!.detached = [{ id: 'idea', title: 'Idea', position: { x: 1, y: 2 } }]; return true; });
+  await grow.idle();
+  stores.release(grow);
+  const grown = text(sheetOf(map.get(f5)!.bytes));
+  await doors.bringBack('ra');
+  assert.equal(map.has(f5), false);
+  const fileList = (): string[] => [...map.keys()].sort();
+  const before5 = fileList();
+  await step(true);
+  assert.equal(doorOf(ra())?.file, f5, 'the door leads to its file again');
+  assert.equal(text(sheetOf(map.get(f5)?.bytes)), grown, 'as it was, the floating Node too');
+  assert.deepEqual(fileList(), [...before5, f5].sort(), 'one file came back, no second copy');
+  await step(false);
+  assert.equal(map.has(f5), false);
+  assert.ok(findTopic(root(), 'idea'), 'the floating Node is here');
 
   // A door from another file too: bringing back is refused (that door would lead nowhere).
   await doors.moveOut('ra');
