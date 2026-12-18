@@ -181,6 +181,7 @@ export class XmindView extends FileView {
   openTags(): void { this.screen.openTags(); }
   searchSpace(): void { this.screen.searchSpace(); }
   recentre(): void { this.screen.recentre(); }
+  get isPage(): boolean { return this.screen.isPage; }
   fitAll(): void { this.screen.fitAll(); }
   fitSelection(): void { this.screen.fitSelection(); }
   nameTab(): void { this.screen.nameTab(); }

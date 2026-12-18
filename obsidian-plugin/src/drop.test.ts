@@ -156,3 +156,20 @@ console.log('ok - drop side on a childless floating topic');
   assert.ok(!(d?.kind === 'into' && d.parentId === 'pic'), 'nothing goes into a picture child');
 }
 console.log('ok - a picture child takes no children');
+
+// A page (docs/design/page-space.md): its title takes nothing; let go over it, a Node floats there.
+{
+  const page: RawTopic = {
+    id: 'page', title: 'Design', formaPage: { created: '' },
+    children: { detached: [{ id: 'n', title: 'N', position: { x: 300, y: 300 } }, { id: 'm', title: 'M', position: { x: 300, y: 500 } }] },
+  };
+  const pb = layoutTree(page, measure);
+  const title = pb.find((b) => b.id === 'page')!;
+  for (const [x, y] of [[title.x + title.w / 2, title.y + title.h / 2], [title.x + title.w + H_GAP / 2, title.y + title.h / 2], [title.x - H_GAP / 2, title.y + 20]]) {
+    assert.deepEqual(dropTarget(page, pb, 'n', x, y), { kind: 'float' }, `over or beside the title (${x}, ${y}): floats`);
+  }
+  assert.equal(dropTarget(page, pb, 'page', 500, 500), null, 'the title is not dragged');
+  const m = pb.find((b) => b.id === 'm')!;
+  assert.deepEqual(into(dropTarget(page, pb, 'n', m.x + m.w + H_GAP / 2, m.y + m.h / 2)), ['m', 0], 'a Node on the page still takes children');
+  console.log('ok - a page title takes no drop');
+}

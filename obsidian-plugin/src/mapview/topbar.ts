@@ -21,7 +21,8 @@ import { overflow } from '../ui/overflow';
 import { pickFiles } from '../ui/pick-files';
 import type { MenuEntry } from '../viewhost';
 import type { ContextItem, MapHost } from './host';
-import { iconButton, pill, stopMapEvents } from './ui';
+import { iconButton, pill, recentreLook, stopMapEvents } from './ui';
+import { isPage } from '../page';
 
 /** The part of the note editor the bar needs (the map's own, or the one a board's card lent). */
 export type TopEditor = Pick<NoteEditor, 'view' | 'openLinkBox' | 'tableBar' | 'insertLines' | 'focus' | 'watch'> & { readonly titleMode?: boolean };
@@ -97,6 +98,8 @@ export class TopBar {
   private unwatch: (() => void) | null = null;
   private resizer: ResizeObserver | null = null;
   private wasShown = false;
+  /** Recentre, or Back to top on a page. */
+  private centre!: HTMLButtonElement;
   private anchor: HTMLElement | null = null;
   /** Escape closes the open menu and nothing else (the note stays open). */
   private readonly escape = (e: KeyboardEvent): void => {
@@ -203,7 +206,7 @@ export class TopBar {
     // Right end: Recentre, Search (moved from the pill at the top right), fold.
     const right = doc.createElement('div');
     right.className = 'fn-top-grp fn-top-fixed fn-top-right';
-    const centre = make('', 'Recentre', 'locate-fixed');
+    const centre = this.centre = make('', 'Recentre', 'locate-fixed');
     centre.dataset.fnRecentre = '1';
     centre.addEventListener('click', () => send({ do: 'recentre' }));
     const find = make('', 'Search', 'search');
@@ -450,6 +453,8 @@ export class TopBar {
       return;
     }
     if (!this.wasShown) { this.wasShown = true; this.fit(); }
+    // On a page, Recentre is Back to top (docs/design/page-space.md).
+    recentreLook(this.centre, isPage(this.host.view.doc?.sheets[0].rootTopic), this.host.platform.icon);
     const ed = this.deps.editor();
     this.watch(ed);
     // No text typed: the buttons of what is selected take the place of the format buttons (they stay, grey, behind them).

@@ -14,6 +14,7 @@ import { RawTopic, attached, isFolded } from './xmind';
 import { checkOf, isNoteBox, noteOf, noteText, type Check, type Mark } from './note';
 import { tagsOf } from './tags';
 import type { TagRowBox } from './tagrow';
+import { pageOf } from './page';
 
 /** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
 export interface TitleSpan {
@@ -92,7 +93,22 @@ export interface Box {
   tags?: TagRowBox;
   /** The Node has a note: the page icon sits at the end of its title, inside the box, in the width NOTE_MARK.reserve gave it (space/notemark.ts). */
   noteMark?: true;
+  /**
+   * The title of a page (src/page.ts): the root of a page, drawn at the top left as words, a line and the date it was
+   * made, with no box ([depth] is PAGE_DEPTH). [textH]: how tall its words are; the line and the date are below them.
+   */
+  page?: { created: string; textH: number };
 }
+
+/** The depth a page's title is measured and drawn at (space/font.ts): not a Node of the map, so below the central Node's 0. */
+export const PAGE_DEPTH = -1;
+
+/**
+ * A page title's size (docs/design/page-space.md): at least [minW] wide (the line under it, as OneNote draws it), and
+ * [below] px under its words for the line and the date: the line [rule] px below the words, the date's [dateSize] px
+ * words with their baseline [dateBase] px below the line.
+ */
+export const PAGE = { minW: 320, rule: 8, dateSize: 13, dateBase: 20, below: 34 };
 
 /** Box [b]'s top-left corner for a stored centre [p]. */
 export function cornerOf(b: { w: number; h: number; anchor?: { w: number; h: number } }, p: Point): Point {
@@ -347,7 +363,23 @@ export function rightCount(heights: number[], saved: number | null = null): numb
   return short(heights[0]) && short(heights[1]) ? Math.max(count, 2) : count;
 }
 
+/**
+ * The title of page [root] (src/page.ts) at the top left: its top-left corner is the origin (where the page's floating
+ * things are placed from). Plain words, no chips and no note icon: it is the file's name.
+ */
+function pageTitle(root: RawTopic, created: string, measure: Measure): Box {
+  const title = root.title ?? '';
+  const m = measure(title, PAGE_DEPTH, undefined, root.id);
+  return {
+    id: root.id, title, depth: PAGE_DEPTH, x: 0, y: 0, w: Math.max(PAGE.minW, m.w), h: m.h + PAGE.below,
+    parentId: null, folded: isFolded(root), hiddenChildren: isFolded(root) ? descendants(root) : 0, foldable: attached(root).length > 0,
+    lines: m.lines ?? title.split('\n'), side: 1, page: { created, textH: m.h },
+  };
+}
+
 export function layoutTree(root: RawTopic, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
+  const page = pageOf(root);
+  if (page) return layoutWith(root, pageTitle(root, page.created, measure), true, measure, measureNote, panels, tagBlock);
   const rootTitle = root.title ?? '';
   const rcw = customWidthOf(root);
   const panel = panels?.measure(root);
@@ -367,12 +399,21 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
   if (rm.tableTitle) rootBox.tableTitle = true;
   if (rm.noteMark) rootBox.noteMark = true;
   if (rcw !== undefined) rootBox.customWidth = rcw;
+  return layoutWith(root, rootBox, false, measure, measureNote, panels, tagBlock, panel !== undefined);
+}
+
+/**
+ * Everything of [root] around its box [rootBox]: the central Node's branches on both sides and the floating things; on a
+ * page ([page]), the title's branches (only an older Forma makes them) all on its right, level with it, and a floating
+ * Node grows right wherever it is (there is no centre to grow away from), unless a drop saved its side.
+ */
+function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
   const boxes: Box[] = [rootBox];
 
   const kids = panel || isFolded(root) ? [] : attached(root);
   const branches = kids.map((k) => layoutBranch(k, 1, root.id, measure, panels, tagBlock));
   const heights = branches.map((br) => { const v = vertical(br); return v.bottom - v.top; });
-  const nRight = typeof root.structureClass === 'string' && RIGHT_ONLY.test(root.structureClass)
+  const nRight = page || (typeof root.structureClass === 'string' && RIGHT_ONLY.test(root.structureClass))
     ? kids.length
     : rightCount(heights, panels?.right ?? savedRightNumber(root));
 
@@ -380,7 +421,7 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
   const stack = (idx: number[], side: 1 | -1): void => {
     if (idx.length === 0) return;
     const total = idx.reduce((s, i) => s + heights[i], 0) + V_GAP * (idx.length - 1);
-    let y = -total / 2;
+    let y = (page ? rootBox.y + rootBox.h / 2 : 0) - total / 2;
     for (const i of idx) {
       const br = branches[i];
       if (side < 0) mirror(br);
@@ -417,7 +458,7 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
     const p = positionOf(f) ?? floatingFallback(i);
     // Left of the root grows left (Xmind), unless a drop saved a side (growSide). A panel with its own anchor has
     // no branch to grow: it sits where its anchor says.
-    if (!top.anchor && (f.growSide === 'left' || (f.growSide !== 'right' && p.x < 0))) mirror(branch);
+    if (!top.anchor && (f.growSide === 'left' || (f.growSide !== 'right' && !page && p.x < 0))) mirror(branch);
     const a = top.anchor ?? top;
     shift(branch, p.x - (top.x + a.w / 2), p.y - (top.y + a.h / 2));
     for (const b of branch) boxes.push(b);

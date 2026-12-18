@@ -6,7 +6,8 @@
 import { placeMenu } from '../menu';
 import type { Command } from '../viewhost';
 import type { MapHost } from './host';
-import { iconButton, pill, stopMapEvents } from './ui';
+import { iconButton, pill, recentreLook, stopMapEvents } from './ui';
+import { isPage } from '../page';
 
 export class Toolbar {
   private undoBox: HTMLDivElement;
@@ -16,6 +17,7 @@ export class Toolbar {
   private backBox: HTMLDivElement;
   /** Top right: the search button, always there (a phone has no Ctrl+F). */
   private searchBox: HTMLDivElement;
+  private centreBtn: HTMLButtonElement;
   private bottomBar: HTMLDivElement;
   private childBtn: HTMLButtonElement;
   private siblingBtn: HTMLButtonElement;
@@ -71,6 +73,7 @@ export class Toolbar {
     const centre = iconButton(host.platform.icon, 'locate-fixed', 'Recentre', () => { send({ do: 'recentre' })(); this.update(); }, false);
     centre.style.width = '44px';
     centre.dataset.fnRecentre = '1';
+    this.centreBtn = centre;
     this.searchBox.append(centre, find);
 
     // Bottom: add sibling / add child. On phones the view runs under
@@ -199,8 +202,11 @@ export class Toolbar {
     this.undoBox.style.display = !bar && (h.view.canUndo || h.view.canRedo) ? 'flex' : 'none';
     this.backBox.style.display = h.canLinkBack && !typing ? 'flex' : 'none';
     this.searchBox.style.display = bar || typing || h.pageOpen || (this.host.platform.isPhone && h.view.multiMode) ? 'none' : 'flex';
-    // A Sprint box is no topic: nothing is added to it, and the topic menu does not open on it (M5).
-    const onBox = h.view.selectedIds.some((id) => h.isSprintBox(id));
+    // On a page, Recentre is Back to top (docs/design/page-space.md).
+    const page = isPage(root);
+    recentreLook(this.centreBtn, page, this.host.platform.icon);
+    // A Sprint box is no topic: nothing is added to it, and the topic menu does not open on it (M5). Nor to a page's title.
+    const onBox = h.view.selectedIds.some((id) => h.isSprintBox(id)) || (page && h.view.selected === root?.id);
     this.childBtn.disabled = !h.view.selected || onBox;
     this.siblingBtn.disabled = !h.view.selected || onBox;
     for (const b of [this.undoBtn, this.redoBtn, this.childBtn, this.siblingBtn]) {
@@ -243,11 +249,11 @@ export class Toolbar {
     // a Sprint box selects its Node, which may be far away): Cut and Delete must not sit under a finger for what is not seen.
     const seen = !!box && h.tx + box.x * h.scale < el.clientWidth && h.tx + (box.x + box.w) * h.scale > 0
       && h.ty + box.y * h.scale < el.clientHeight && h.ty + (box.y + box.h) * h.scale > 0;
-    const show = this.host.platform.isPhone && !!box && seen && !onBox && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen && !h.isCropping(box.id);
+    const show = this.host.platform.isPhone && !!box && seen && !(onBox && !box.page) && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen && !h.isCropping(box.id);
     this.menu.style.display = show ? 'flex' : 'none';
     if (box && show) {
       for (const b of [this.menuDelete, this.menuCut]) b.style.display = box.id === root?.id ? 'none' : '';
-      this.menuEdit.textContent = box.noteLines ? 'Open' : 'Edit';
+      this.menuEdit.textContent = box.noteLines ? 'Open' : box.page ? 'Rename' : 'Edit';
       // Xmind's placement (menu.ts).
       const W = el.clientWidth, H = el.clientHeight;
       const r = { x: h.tx + box.x * h.scale, y: h.ty + box.y * h.scale, w: box.w * h.scale, h: box.h * h.scale };

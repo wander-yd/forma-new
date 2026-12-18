@@ -8,7 +8,7 @@ import type { ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
-import { newForma, readMap, writeMap } from '../src/forma';
+import { newForma, newFormaPage, readMap, writeMap } from '../src/forma';
 import { RawTopic, attached, findTopic } from '../src/xmind';
 import { isNoteAt, noteOf, noteText, setNote, textToNote } from '../src/note';
 import { incomingFiles, linesFor } from '../src/attach/lines';
@@ -1606,6 +1606,38 @@ const map = {
     r.children = { attached: nodes, ...(notes.length ? { detached: notes } : {}) };
     vault.files.set(path, writeMap(doc, 'forma'));
   },
+  /**
+   * A page (docs/design/page-space.md) at [path], made on 18 December 2026 at 21:15 UTC: its title [title] ('' shows the
+   * file's name in grey) and floating Nodes [items] at their places (centres, from the title's top-left corner).
+   */
+  putPage(path: string, title: string, items: { id: string; title?: string; x: number; y: number }[]): void {
+    const doc = readMap(newFormaPage(new Date('2026-12-18T21:15:00Z')));
+    const r = doc.sheets[0].rootTopic;
+    r.id = `page-${path}`;
+    r.title = title;
+    r.children = { detached: items.map((it) => ({ id: it.id, title: it.title ?? it.id, position: { x: it.x, y: it.y } })) };
+    vault.files.set(path, writeMap(doc, 'forma'));
+  },
+  /** The page's title as drawn (null: none drawn): its words (or the grey name), their colour, the date, the line, and its box on screen. */
+  pageTitle(): { words: string; grey: boolean; date: string; rule: boolean; box: { left: number; top: number; right: number; bottom: number } } | null {
+    const g = v.contentEl.querySelector(`g[data-id="${root().id}"]`);
+    if (!g || !g.querySelector('[data-forma="page-rule"]')) return null;
+    const texts = [...g.querySelectorAll('text')].filter((t) => !(t as SVGElement).dataset.forma);
+    const r = (g.querySelector('rect') as SVGRectElement).getBoundingClientRect();
+    return {
+      words: texts.map((t) => t.textContent ?? '').join('\n'), grey: texts.some((t) => t.getAttribute('fill')?.includes('faint')),
+      date: g.querySelector('[data-forma="page-date"]')?.textContent ?? '', rule: true,
+      box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+    };
+  },
+  /** The page's title as stored. */
+  rootTitle: (): string => root().title ?? '',
+  /** The open map's root (on a page: the page) and its floating Nodes, as stored: id, title, attached children. */
+  pageTree: (): string => JSON.stringify({ attached: attached(root()).map((t) => t.title), detached: ((root().children?.detached ?? []) as RawTopic[]).map((t) => [t.title, attached(t).map((k) => k.title)]) }),
+  /** The whole file [path] as text (to compare byte for byte). */
+  fileText: (p: string): string => { const b = vault.files.get(p); return b ? Array.from(b, (x) => String.fromCharCode(x)).join('') : ''; },
+  /** The aria-label of the Recentre button in sight (Back to top on a page). */
+  recentreLabel: (): string => ([...v.contentEl.querySelectorAll<HTMLElement>('[data-fn-recentre]')].find((b) => b.offsetParent !== null) ?? null)?.getAttribute('aria-label') ?? '',
   /** A Forma file with a whole tree under the central Node: [kids] are nested { id, title?, kids? }. */
   putTree(path: string, kids: { id: string; title?: string; kids?: unknown[] }[]): void {
     const doc = readMap(newForma());

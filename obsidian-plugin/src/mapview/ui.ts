@@ -29,6 +29,21 @@ export function iconButton(setIcon: IconFn, icon: string, label: string, run: ()
   return b;
 }
 
+/**
+ * The Recentre button of a bar, as the space needs it: on a page (src/page.ts) it is Back to top, with its own icon
+ * (docs/design/page-space.md); the command is the same. Changes the button only when the kind of space changed.
+ */
+export function recentreLook(b: HTMLElement, page: boolean, setIcon: IconFn): void {
+  const want = page ? 'top' : 'centre';
+  if (b.dataset.fnLook === want) return;
+  b.dataset.fnLook = want;
+  const label = page ? 'Back to top' : 'Recentre';
+  b.replaceChildren();
+  setIcon(b, page ? 'arrow-up-to-line' : 'locate-fixed');
+  b.setAttribute('aria-label', label);
+  if (b.title) b.title = label;
+}
+
 /** A rounded bar floating over the map, added to [parent]; map gestures don't see presses on it. */
 export function pill(parent: HTMLElement, extra: Partial<CSSStyleDeclaration>): HTMLDivElement {
   const d = document.createElement('div');
