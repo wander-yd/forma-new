@@ -10,6 +10,7 @@ import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
 import { newForma, newFormaPage, readMap, writeMap } from '../src/forma';
 import { RawTopic, attached, findTopic } from '../src/xmind';
+import { doorOf, setDoor } from '../src/door';
 import { isNoteAt, noteOf, noteText, setNote, textToNote } from '../src/note';
 import { incomingFiles, linesFor } from '../src/attach/lines';
 import type { AttachServices } from '../src/attach/lines';
@@ -284,6 +285,21 @@ const map = {
     t.position = { x: p.x + dx, y: p.y + dy };
     (sc.render as () => void)();
   },
+  /** Makes Node [id] a door to Forma file [file] whose central Node is [rootId] (map-levels.md, LV2), as one undo step. */
+  makeDoor(id: string, file: string, rootId: string): void {
+    host.change(() => { const t = findTopic(root(), id); if (!t) return null; setDoor(t, { file, id: rootId }); return id; });
+  },
+  /** Where Node [id] of this map leads, null when it is no door. */
+  doorOf: (id: string): { file: string; id: string } | null => { const d = doorOf(findTopic(root(), id)); return d && { file: d.file, id: d.id }; },
+  /** The mark of door [id] on screen: its middle, size, words and hover text; null when none is drawn. */
+  doorMark(id: string): { x: number; y: number; w: number; h: number; label: string; tip: string; lost: boolean } | null {
+    const g = v.contentEl.querySelector(`g[data-forma="door-mark"][data-door="${id}"]`) as SVGGElement | null;
+    if (!g) return null;
+    const r = g.querySelector('rect')!.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, label: g.querySelector('text')?.textContent ?? '', tip: g.querySelector('title')?.textContent ?? '', lost: g.dataset.lost === '1' };
+  },
+  /** The steps of the path bar that go up to a file above (doors), with their middle and height on screen. */
+  upSteps: (): { label: string; x: number; y: number; h: number }[] => [...v.contentEl.querySelectorAll('.fn-fup')].map((b) => { const r = b.getBoundingClientRect(); return { label: b.textContent ?? '', x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; }),
   /** Marks the Node [id] as one whose board was saved before Lanes All, so turning it into a board keeps it Auto. */
   legacyBoard(id: string): void {
     const t = findTopic(root(), id);
@@ -1706,6 +1722,13 @@ const map = {
   },
   /** The command "Show / hide minimap". */
   toggleMinimap(): void { (sc.toggleMinimap as () => void)(); },
+  /** The tab row's scroll: how wide it is, how far it is scrolled, whether it overflows, and where the chosen tab is in it (px from the row's left edge). */
+  barScroll(): { width: number; scroll: number; overflow: boolean; on: { left: number; right: number } | null } {
+    const row = v.contentEl.querySelector('.fn-ftabs-row') as HTMLElement;
+    const on = row.querySelector('.fn-on') as HTMLElement | null;
+    const rr = row.getBoundingClientRect(), r = on?.getBoundingClientRect();
+    return { width: Math.round(rr.width), scroll: Math.round(row.scrollLeft), overflow: row.scrollWidth > row.clientWidth, on: r ? { left: Math.round(r.left - rr.left), right: Math.round(r.right - rr.left) } : null };
+  },
   /** The centre of a tab or a path step of the bar, in screen pixels. */
   barPoint(words: string, kind: 'tab' | 'step' = 'tab'): { x: number; y: number } {
     const b = [...v.contentEl.querySelectorAll(kind === 'tab' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;

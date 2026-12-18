@@ -45,7 +45,7 @@ export function sharedVaultIndex(key: object, files: Pick<Files, 'readBytes'>, v
 }
 
 export class LinkFiles implements LinkSource {
-  private readonly index: FormaIndex;
+  readonly index: FormaIndex;
 
   /** [own]: the open file's path; [sheet]: its root topic as it is now (null when nothing is open). [index]: the app's one index of the vault's Forma files (left out: this one makes its own). */
   constructor(

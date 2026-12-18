@@ -57,6 +57,7 @@ import { plainDialogs } from './ui/dialogs';
 import { VaultPictures } from './vault/pictures';
 import { PlayerLayer } from './mapview/playerlayer';
 import { pickBranch } from './mapview/branchpicker';
+import { Doors } from './mapview/doors';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
@@ -295,6 +296,20 @@ export class MapScreen {
     openFile: (path, id, newTab) => this.openForma(path, id, newTab),
     notice: (message) => { this.shell.platform.notice(message); },
     now: () => Date.now(),
+  });
+
+  /** Doors to other Forma files (map-levels.md, LV2): how they look, opening one in this tab, the way back up. */
+  private readonly doors = new Doors({
+    doc: () => this.host.doc,
+    path: () => this.shell.file()?.path ?? '',
+    index: () => this.linkFiles.index,
+    exists: (path) => !!this.vaultPlatform.vault.get(path),
+    open: (path, anchor) => this.openForma(path, anchor, false),
+    change: (edit) => this.host.change(edit, false, true),
+    render: () => this.render(),
+    drawnDoors: () => this.boxes.filter((b) => b.doorMark).map((b) => b.id),
+    notice: (message) => { this.shell.platform.notice(message); },
+    pick: (items, onPick, placeholder) => { void pickBranch(this.dialogs, 'forma-doors', items, onPick, placeholder); },
   });
 
   /**
@@ -556,6 +571,7 @@ export class MapScreen {
     notePage: this.notePage,
     openNotePage: (id) => this.openNotePage(id),
     editNodeNote: (id) => this.preview.edit(id),
+    openDoor: (id) => { void this.doors.open(id); },
     picture: { is: (id) => this.freeFiles.has(id), open: (id) => this.freeFiles.open(id) },
     editing: this.editing,
     selectBox: () => this.selectBox,
@@ -899,9 +915,16 @@ export class MapScreen {
     this.branchTabs = new BranchTabs(host, {
       bar: () => {
         const root = this.host.doc?.sheets[0].rootTopic;
-        return root && barShown(root, this.focusId) && (this.focusId !== null || !tabsOff()) ? focusBar(root, this.focusId, (title) => branchLabel(plainTitle(title))) : null;
+        if (!root) return null;
+        const label = (title: string): string => branchLabel(plainTitle(title));
+        const bar = barShown(root, this.focusId) && (this.focusId !== null || !tabsOff()) ? focusBar(root, this.focusId, label) : null;
+        // The files above this one through doors (map-levels.md, LV2) lead the path; the bar shows for them alone too.
+        const above = this.doors.crumbs().map((c) => ({ label: branchLabel(c.label) }));
+        if (above.length === 0) return bar;
+        return { tabs: bar?.tabs ?? [], path: bar?.path.length ? bar.path : [{ id: null, label: label(root.title ?? '') }], above };
       },
       go: (id) => this.setFocus(id),
+      up: (i) => this.doors.goUp(i),
       changed: () => this.updateChrome(),
       place: () => (this.topBar?.shown ? { top: this.topBar.height, left: 0 } : { top: 52, left: 60 }),
     });
@@ -1074,6 +1097,7 @@ export class MapScreen {
       case 'search': this.searchSpace(); break;
       case 'recentre': this.recentre(); break;
       case 'backlinks': this.showBacklinks(c.id); break;
+      case 'door': this.runDoor(c.act, c.id ?? this.host.selected); break;
       case 'add-child': this.addChildTopic(); break;
       case 'add-sibling': this.addSiblingTopic(false); break;
       case 'add-from-editor': this.editing.handOver(() => (c.child ? this.addChildTopic() : this.addSiblingTopic(false))); break;
@@ -1293,6 +1317,7 @@ export class MapScreen {
     this.othersTimer = window.setTimeout(() => {
       const at = this.shell.file()?.path;
       if (!at) return;
+      void this.doors.refresh();
       void this.linkFiles.backlinkSources().then((o) => {
         if (this.shell.file()?.path !== at) return; // another file was opened while it read
         const before = this.backlinkKey();
@@ -1634,6 +1659,7 @@ export class MapScreen {
     this.others = null;
     this.closeBacklinks();
     this.links.opened();
+    this.doors.loaded(file.path);
     this.measuredBecause('open', () => this.render());
     this.links.settle();
     this.refreshBacklinks();
@@ -1826,6 +1852,7 @@ export class MapScreen {
     notes: this.notes,
     parts: { statusBadge, refBadge, priorityBadge, pinBadge, linkBadge },
     linkCounts: () => this.linkCounts(),
+    doorLooks: () => this.doors.lookMap(),
     pins: this.pins,
     editing: () => this.editing,
     page: this.contentEl.ownerDocument,
@@ -2167,6 +2194,15 @@ export class MapScreen {
     this.vaultPlatform.links.follow(link, this.shell.file()?.path ?? '', newTab);
   }
 
+  /** A door command (menus, keys): open door [id], make Node [id] one, make it a plain Node again, or go up a file. */
+  private runDoor(act: 'open' | 'make' | 'remove' | 'up', id: string | null): void {
+    if (act === 'up') { void this.doors.up(); return; }
+    if (!id) return;
+    if (act === 'open') void this.doors.open(id);
+    else if (act === 'make') void this.doors.make(id);
+    else this.doors.remove(id);
+  }
+
   /** Opens the Forma file [path] and shows its note [id] (in a new tab, or in this one). */
   private openForma(path: string, id: string, newTab: boolean): void {
     if (!this.vaultPlatform.vault.get(path)) return;
@@ -2248,6 +2284,9 @@ export class MapScreen {
     else if (ctrl) return;
     else if (hover) run = hover;
     else if (e.altKey && k === 'ArrowLeft') run = () => this.links.goBack();
+    // Levels of files (map-levels.md, LV2): up to the file with a door to this one; down through the selected door.
+    else if (e.altKey && !e.shiftKey && k === 'ArrowUp') run = () => { void this.doors.up(); };
+    else if (e.altKey && !e.shiftKey && k === 'ArrowDown' && this.host.selected && this.doors.isDoor(this.host.selected)) run = () => { void this.doors.open(this.host.selected!); };
     else if (k === 'Escape' && [this.gestures.escape(), this.objects.cancelDrag()].includes(true)) run = () => {}; // both: a Node lifted over a board ends in each
     else if (k === 'Escape') {
       if (this.host.selected) run = () => { this.host.selected = null; this.host.multiMode = false; this.render(true); };

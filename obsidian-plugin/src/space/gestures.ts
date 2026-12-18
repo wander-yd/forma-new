@@ -14,6 +14,7 @@ import { DragGesture, MAP_LONG_PRESS_MS, edgeScroll, wheelAction, RESIZE_TOLERAN
 import { BlankTap, DOUBLE_TAP_MS, isDoubleBlankTap } from '../newnote';
 import { toggle, addRange, boxHits, boxMode, boxSelection, spanned, BoxMode } from '../selection';
 import { onMark, onMarkTouch } from './notemark';
+import { onDoor, onDoorTouch } from './doormark';
 import { gripHeight, gripShown, onGrip, onHandle } from './objects/notegeometry';
 import type { ViewHost } from '../viewhost';
 import type { Editing } from './editing';
@@ -100,6 +101,8 @@ export interface GesturesSurface {
   openNotePage(id: string): void;
   /** A desktop clicked the page icon of Node [id]: its note window stays open and is typed in (NP4). */
   editNodeNote?(id: string): void;
+  /** Opens the file a door leads to (mapview/doors.ts), in this tab; absent where there are no doors. */
+  openDoor?(id: string): void;
   /** A free picture (space/objects/): is Node [id] one, and open it full screen. */
   readonly picture?: { is(id: string): boolean; open(id: string): void };
   /** Typing on the map (space/editing.ts): which press opens an edit is decided here. */
@@ -538,6 +541,18 @@ export class Gestures {
       return;
     }
     if (host.doc && v.notePage.isOpen && !box?.noteLines) { this.lastTap = null; this.blankTapAt = null; return; } // the page stays until it is closed
+    if (host.doc && box?.doorMark && v.openDoor && !host.multiMode) {
+      // The mark of a door opens its file (map-levels.md, LV2). A finger: like the page icon, the first tap selects the
+      // Node, a tap on the mark of the selected Node (a 44 px area) opens it.
+      const mx = (at.x - tx) / scale, my = (at.y - ty) / scale;
+      const only = host.selected === box.id && host.selectedIds.length === 1;
+      if (v.mobile() ? only && onDoorTouch(box, mx, my, scale) : onDoor(box, mx, my)) {
+        this.lastTap = null;
+        this.blankTapAt = null;
+        v.openDoor(box.id);
+        return;
+      }
+    }
     if (host.doc && box?.noteMark && v.mobile() && !host.multiMode && host.selected === box.id && host.selectedIds.length === 1
       && onMarkTouch(box, (at.x - tx) / scale, (at.y - ty) / scale, scale)) {
       // A phone: the page icon of the selected Node (a 44 px touch area, only while it is selected) opens its note page
