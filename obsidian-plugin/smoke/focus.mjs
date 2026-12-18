@@ -218,6 +218,33 @@ export async function focusChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('many branches on a phone: the tab row scrolls and the chosen tab is always in sight', async () => {
+    const { page, m } = await open(true, ON);
+    const settle = () => page.waitForTimeout(450);
+    const BRANCHES = ['Life', 'Work', 'Health', 'Money', 'Travel', 'Reading', 'Projects', 'Family'].map((t) => ({ id: t.toLowerCase(), title: t, kids: [{ id: t.toLowerCase() + '1', title: t + ' 1' }] }));
+    await m((d) => map.putTree('Many.forma', d), BRANCHES);
+    await m(() => map.openPath('Many.forma')); await settle();
+    await m(() => map.addFloating([{ id: 'fl', title: 'Float', position: { x: 900, y: 900 } }]));
+    await settle();
+    const tap = async (words) => { const p = await m((w) => map.barPoint(w, 'tab'), words); await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const inSight = (s) => !!s.on && s.on.left >= 0 && s.on.right <= s.width;
+    const s0 = await m(() => map.barScroll());
+    ok(s0.overflow, `the tabs do not fit: the row scrolls (${JSON.stringify(s0)})`);
+    const row = await m(() => { const r = document.querySelector('.fn-ftabs-row').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    const cdp = await page.context().newCDPSession(page);
+    const pt = (x) => [{ x, y: row.y, id: 1 }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(row.x + 150) });
+    for (let x = row.x + 150; x >= row.x - 150; x -= 30) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(x) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await settle();
+    ok((await m(() => map.barScroll())).scroll > 0, 'a swipe along the row scrolls it');
+    await tap('Floating');
+    ok(inSight(await m(() => map.barScroll())), `Floating is in sight after a tap: ${JSON.stringify(await m(() => map.barScroll()))}`);
+    await tap('All');
+    ok(inSight(await m(() => map.barScroll())), `All is in sight after a tap: ${JSON.stringify(await m(() => map.barScroll()))}`);
+    await page.close();
+  });
+
   await part('fold a branch to a level and unfold all (desktop)', async () => {
     const { page, m, at } = await open(false, ON);
     const settle = () => page.waitForTimeout(450);

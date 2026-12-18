@@ -1674,6 +1674,13 @@ const map = {
   },
   /** The command "Show / hide minimap". */
   toggleMinimap(): void { (sc.toggleMinimap as () => void)(); },
+  /** The tab row's scroll: how wide it is, how far it is scrolled, whether it overflows, and where the chosen tab is in it (px from the row's left edge). */
+  barScroll(): { width: number; scroll: number; overflow: boolean; on: { left: number; right: number } | null } {
+    const row = v.contentEl.querySelector('.fn-ftabs-row') as HTMLElement;
+    const on = row.querySelector('.fn-on') as HTMLElement | null;
+    const rr = row.getBoundingClientRect(), r = on?.getBoundingClientRect();
+    return { width: Math.round(rr.width), scroll: Math.round(row.scrollLeft), overflow: row.scrollWidth > row.clientWidth, on: r ? { left: Math.round(r.left - rr.left), right: Math.round(r.right - rr.left) } : null };
+  },
   /** The centre of a tab or a path step of the bar, in screen pixels. */
   barPoint(words: string, kind: 'tab' | 'step' = 'tab'): { x: number; y: number } {
     const b = [...v.contentEl.querySelectorAll(kind === 'tab' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;
