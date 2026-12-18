@@ -291,5 +291,41 @@ void (async () => {
   assert.ok(map.has('Pubs.forma'));
   await step(false);
   assert.deepEqual(kids(sheetOf(map.get('Pubs.forma')?.bytes)?.rootTopic), ['old', 'p1'], 'redo: there again');
+  // That file's own undo was cleared: an undo there cannot take the branches away again.
+  const pubs = await stores.open('Pubs.forma');
+  assert.equal(pubs.history.canUndo, false, 'no undo step in the other file');
+  stores.release(pubs);
+
+  // Undo, then that file is gone before the redo: the branches stay here (never in neither file).
+  await step(true);
+  map.delete('Pubs.forma');
+  await step(false);
+  assert.deepEqual(kids(findTopic(root(), 'pub')), ['p1'], 'redo could not reach the file: the branches stay here');
+  assert.equal(doorOf(findTopic(root(), 'pub')), null);
+
+  // Moved, then the new file renamed (the door follows it): an undo takes the branches out of the file where it is now.
+  await doors.moveOut('pub');
+  const was = doorOf(findTopic(root(), 'pub'))!.file;
+  map.set('Moved/Pub.forma', map.get(was)!);
+  map.delete(was);
+  findTopic(root(), 'pub')![DOOR_KEY] = { ...doorOf(findTopic(root(), 'pub'))!, file: 'Moved/Pub.forma' };
+  doors.check();
+  await step(true);
+  assert.deepEqual(kids(findTopic(root(), 'pub')), ['p1']);
+  assert.equal(map.has('Moved/Pub.forma'), false, 'the renamed file gave them up (and, empty, went to the trash)');
+
+  // Bring back is refused while the file is open in a tab (that tab would go on saving it).
+  await doors.moveOut('pub');
+  const open = doorOf(findTopic(root(), 'pub'))!.file;
+  const shown = await stores.open(open);
+  const view = { settle: () => {}, changed: () => {}, typing: false };
+  shown.attach(view);
+  await doors.bringBack('pub');
+  assert.ok(doorOf(findTopic(root(), 'pub')), 'still a door');
+  assert.ok(log[log.length - 1].includes('is open in a tab'), log[log.length - 1]);
+  stores.release(shown, view);
+  await doors.bringBack('pub');
+  assert.equal(doorOf(findTopic(root(), 'pub')), null);
+  assert.equal(map.has(open), false);
   console.log('ok - moving to a file and back, with undo and redo');
 })().catch((e) => { console.error(e); process.exitCode = 1; });
