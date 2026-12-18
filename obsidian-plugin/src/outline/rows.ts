@@ -8,10 +8,16 @@ import { isNoteBox } from '../note/model';
 import { linkTitle } from '../note/linkcopy';
 import { plainTitle } from '../note/wikilink';
 import { tagsOf } from '../tags';
+import { positionOf } from '../layout';
+import { storedColour } from '../core/colours';
+import { displayOf } from '../board/display';
+import { isSprintBox } from '../sprintboxkey';
+import { freeFile } from '../attach/free';
+import { parseEmbedLine } from '../note/syntax/embed';
 
 /** Nodes shallower than this are open until the user closes them: the central Node (0) and the main branches (1), so rows show down to level 2. */
 export const DEFAULT_OPEN_DEPTH = 2;
-/** The id of the row that heads the floating notes, boards and Nodes (it is no Node of the file). */
+/** The id of the row that heads the floating notes, boards, Sprint boxes, pictures and Nodes (it is no Node of the file). */
 export const FLOATING_ID = '\u0000floating';
 /** What the user changed from the default, per Node: true = open, false = closed. */
 export type Folds = Record<string, boolean>;
@@ -22,11 +28,12 @@ export interface OutlineRow {
   label: string;
   /** 0 for the central Node and the floating group; each step under a Node adds one. */
   depth: number;
-  kind: 'node' | 'note' | 'group';
+  /** What it is: a Node, a note box, an in-place board, a Sprint box, a free picture or file (the last four only among the floating objects), or the Floating group's head. */
+  kind: 'node' | 'note' | 'board' | 'sprint' | 'picture' | 'group';
   hasChildren: boolean;
   /** Its children are listed below it (a filter lists only the matches). */
   open: boolean;
-  /** Index of the main branch it is on, as the map colours it; -1 for the central Node and anything floating. */
+  /** Index of the main branch it is on, as the map colours it; for a floating object the colour it keeps itself (the Nodes under it have it too); -1 for the central Node and anything with none. */
   branch: number;
   /** [start, end) of the filter's match in the label (none: not a match, or no filter). */
   marks: [number, number][];
@@ -39,6 +46,30 @@ export function labelOf(t: RawTopic, floating: boolean): string {
   if (words !== '') return words;
   const tags = tagsOf(t);
   return tags.map((x) => `#${x}`).join(' ');
+}
+
+/** What a floating top-level object is. A free picture or file first (its title is an embed), then a Sprint box, a note box, an open board. */
+function floatKind(t: RawTopic): OutlineRow['kind'] {
+  if (freeFile(t, true)) return 'picture';
+  if (isSprintBox(t)) return 'sprint';
+  if (isNoteBox(t, true)) return 'note';
+  if (displayOf(t).open) return 'board';
+  return 'node';
+}
+
+/** A free picture or file is named by its file: the name without the folder or the #page part. */
+function fileLabel(t: RawTopic): string {
+  const target = parseEmbedLine(t.title ?? '')?.target ?? '';
+  const name = target.split('#')[0].split('/').pop() ?? '';
+  return name.trim();
+}
+
+/** The floating objects in the order the map shows them: top to bottom, then left to right; one with no position (an old file) after the others, in file order. */
+export function floatingInOrder(root: RawTopic): RawTopic[] {
+  const at = (t: RawTopic): [number, number] => { const p = positionOf(t); return p ? [p.y, p.x] : [Infinity, Infinity]; };
+  return detachedOf(root).map((t, i) => ({ t, i, p: at(t) }))
+    .sort((a, b) => (a.p[0] - b.p[0]) || (a.p[1] - b.p[1]) || (a.i - b.i))
+    .map((x) => x.t);
 }
 
 const isOpen = (folds: Folds, id: string, depth: number): boolean => folds[id] ?? depth < DEFAULT_OPEN_DEPTH;
@@ -56,13 +87,14 @@ export function outlineRows(root: RawTopic, folds: Folds, filter: string): Outli
   const indexOf = new Map(attached(root).map((b, i) => [b.id, colours[i]]));
 
   /** Adds [t] and what is under it; with a filter, only if it or something under it matches. Returns whether it added anything. */
-  const visit = (t: RawTopic, depth: number, floating: boolean, branch: number): boolean => {
-    const label = labelOf(t, floating);
+  const visit = (t: RawTopic, depth: number, floating: boolean, branch: number, top = false): boolean => {
+    const kind = top ? floatKind(t) : isNoteBox(t, floating) ? 'note' : 'node';
+    const label = kind === 'picture' ? fileLabel(t) : labelOf(t, floating);
     const kids = attached(t);
     const hit = find ? find.exec(label) : null;
     const at = hit ? hit.index : -1;
     const mine = rows.length;
-    rows.push({ id: t.id, label, depth, kind: isNoteBox(t, floating) ? 'note' : 'node', hasChildren: kids.length > 0, open: false, branch, marks: hit ? [[hit.index, hit.index + hit[0].length]] : [] });
+    rows.push({ id: t.id, label, depth, kind, hasChildren: kids.length > 0, open: false, branch, marks: hit ? [[hit.index, hit.index + hit[0].length]] : [] });
     const below = depth === 0 && !floating ? (k: RawTopic) => indexOf.get(k.id) ?? -1 : () => branch;
     let any = false;
     if (q === '' ? isOpen(folds, t.id, depth) : true) for (const k of kids) any = visit(k, depth + 1, false, below(k)) || any;
@@ -70,16 +102,17 @@ export function outlineRows(root: RawTopic, folds: Folds, filter: string): Outli
     rows[mine].open = q === '' ? kids.length > 0 && isOpen(folds, t.id, depth) : any;
     return true;
   };
-  visit(root, 0, false, -1);
-
-  const loose = detachedOf(root);
+  // The floating objects come first, under a group head that opens and closes (its fold is in the folds like any other).
+  const loose = floatingInOrder(root);
   if (loose.length > 0) {
     const head = rows.length;
-    rows.push({ id: FLOATING_ID, label: 'Floating', depth: 0, kind: 'group', hasChildren: true, open: true, branch: -1, marks: [] });
+    const open = q === '' ? isOpen(folds, FLOATING_ID, 0) : true;
+    rows.push({ id: FLOATING_ID, label: 'Floating', depth: 0, kind: 'group', hasChildren: true, open, branch: -1, marks: [] });
     let any = false;
-    for (const t of loose) any = visit(t, 1, true, -1) || any;
+    if (open || q !== '') for (const t of loose) any = visit(t, 1, true, storedColour(t) ?? -1, true) || any;
     if (q !== '' && !any) rows.length = head;
   }
+  visit(root, 0, false, -1);
   return rows;
 }
 
@@ -89,17 +122,17 @@ export function rowIndex(rows: OutlineRow[], id: string): number {
 }
 
 /** Where Node [id] is in the outline: the Nodes above it to open to see it, and its level; null when it is not in the space. */
-function locate(root: RawTopic, id: string): { above: string[]; depth: number } | null {
+function locate(root: RawTopic, id: string): { above: string[]; depth: number; floating: boolean } | null {
   const walk = (t: RawTopic, path: string[]): string[] | null => {
     if (t.id === id) return path;
     for (const k of attached(t)) { const r = walk(k, [...path, t.id]); if (r) return r; }
     return null;
   };
   const main = walk(root, []);
-  if (main) return { above: main, depth: main.length };
+  if (main) return { above: main, depth: main.length, floating: false };
   for (const f of detachedOf(root)) {
     const r = walk(f, []);
-    if (r) return { above: r, depth: r.length + 1 };
+    if (r) return { above: r, depth: r.length + 1, floating: true };
   }
   return null;
 }
@@ -120,6 +153,8 @@ export function setOpen(folds: Folds, id: string, depth: number, open: boolean):
 export function showRow(root: RawTopic, folds: Folds, id: string): Folds {
   const at = locate(root, id);
   let next = folds;
+  // A floating object is under the Floating group: it has to be open too.
+  if (at?.floating && !isOpen(next, FLOATING_ID, 0)) next = setOpen(next, FLOATING_ID, 0, true);
   at?.above.forEach((a, i) => {
     const depth = at.depth - at.above.length + i; // the central Node's tree starts at 0, a floating Node's at 1
     if (!isOpen(next, a, depth)) next = setOpen(next, a, depth, true);
@@ -133,6 +168,7 @@ export function pruneFolds(root: RawTopic, folds: Folds): Folds {
   const walk = (t: RawTopic): void => { here.add(t.id); for (const k of attached(t)) walk(k); };
   walk(root);
   for (const f of detachedOf(root)) walk(f);
+  if (detachedOf(root).length > 0) here.add(FLOATING_ID);
   return Object.fromEntries(Object.entries(folds).filter(([id]) => here.has(id)));
 }
 
