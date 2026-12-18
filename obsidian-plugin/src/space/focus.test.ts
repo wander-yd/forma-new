@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { layoutTree } from '../layout';
 import type { RawTopic } from '../xmind';
-import { FOCUS_KEY, barShown, canFocus, chainTo, focusBar, focusView, foldToLevel, inFocus, mainBranches, readFocus, unfoldAll } from './focus';
+import { FLOATING_FOCUS, FOCUS_KEY, barShown, canFocus, canFocusHere, chainTo, floatChain, focusBar, focusView, foldToLevel, inFocus, mainBranches, readFocus, unfoldAll } from './focus';
 
 const t = (id: string, kids: RawTopic[] = [], over: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}), ...over });
 const measure = (): { w: number; h: number } => ({ w: 50, h: 20 });
@@ -25,11 +25,11 @@ assert.equal(chainTo(build(), 'root')!.length, 1);
 assert.equal(chainTo(build(), 'note'), null, 'a floating note is on no branch');
 assert.equal(chainTo(build(), 'nope'), null);
 
-// Which Nodes can be looked at alone: any Node under the central Node, not the central Node, not a floating one.
+// Which Nodes can be looked at alone: any Node under the central Node or in a floating tree (F1), not the central Node itself.
 assert.equal(canFocus(build(), 'work'), true);
 assert.equal(canFocus(build(), 'a1'), true);
 assert.equal(canFocus(build(), 'root'), false);
-assert.equal(canFocus(build(), 'note'), false);
+assert.equal(canFocus(build(), 'note'), true, 'a floating note can (F1)');
 assert.equal(canFocus(build(), 'nope'), false);
 
 // The tree to lay out: the central Node, the Nodes above the chosen one, and everything under it. Nothing else, and the file's own tree is untouched.
@@ -125,3 +125,103 @@ assert.equal(readFocus({ [FOCUS_KEY]: '' }), null);
 assert.equal(readFocus({ [FOCUS_KEY]: 5 }), null);
 assert.equal(readFocus({}), null);
 assert.equal(readFocus(null), null);
+
+// ------------------------------------------------ floating Nodes (F1: floating Nodes are the normal case, not an extra)
+
+const withFloats = (): RawTopic => {
+  const r = build();
+  r.children!.detached = [
+    t('note', [], { position: { x: 0, y: 300 } }),
+    t('fl', [t('fl1', [t('fl1x')]), t('fl2')], { position: { x: 400, y: -200 } }),
+    t('pic', [], { position: { x: -400, y: 100 } }),
+  ];
+  return r;
+};
+const wf = withFloats();
+
+// The chain inside a floating tree: from the floating Node (the top) down to [id]; not through the central Node.
+assert.deepEqual(floatChain(wf, 'fl1x')!.map((x) => x.id), ['fl', 'fl1', 'fl1x']);
+assert.deepEqual(floatChain(wf, 'note')!.map((x) => x.id), ['note']);
+assert.equal(floatChain(wf, 'a1'), null, 'a branch Node is not in a floating tree');
+assert.equal(floatChain(wf, 'root'), null);
+assert.equal(floatChain(wf, 'gone'), null);
+
+// A floating Node, and a Node under it, can be looked at alone; so can all floating objects together (when there are any).
+assert.equal(canFocus(wf, 'note'), true, 'a floating note');
+assert.equal(canFocus(wf, 'fl'), true);
+assert.equal(canFocus(wf, 'fl1x'), true, 'a Node under a floating Node');
+assert.equal(canFocus(wf, 'root'), false);
+assert.equal(canFocus(wf, FLOATING_FOCUS), true, 'all the floating objects');
+assert.equal(canFocus(build(), FLOATING_FOCUS), true, 'build() has one floating note');
+assert.equal(canFocus(t('r', [t('only')]), FLOATING_FOCUS), false, 'nothing floating: nothing to look at');
+// The menu and Ctrl+; offer it on a floating Node even with no children; on a branch it still needs children.
+assert.equal(canFocusHere(wf, findIn(wf, 'note')), true, 'a floating note has no children and still can');
+assert.equal(canFocusHere(wf, findIn(wf, 'fl')), true);
+assert.equal(canFocusHere(wf, findIn(wf, 'fl1')), true, 'a Node with children under a floating one');
+assert.equal(canFocusHere(wf, findIn(wf, 'fl2')), false, 'a leaf under a floating Node, as on a branch');
+assert.equal(canFocusHere(wf, findIn(wf, 'lone')), false, 'a leaf on a branch');
+assert.equal(canFocusHere(wf, findIn(wf, 'a')), true);
+assert.equal(canFocusHere(wf, wf), false, 'the central Node');
+function findIn(r: RawTopic, id: string): RawTopic {
+  const all: RawTopic[] = [];
+  const walk = (x: RawTopic): void => { all.push(x); for (const c of [...(x.children?.attached as RawTopic[] ?? []), ...(x.children?.detached as RawTopic[] ?? [])]) walk(c); };
+  walk(r);
+  return all.find((x) => x.id === id)!;
+}
+
+// What is laid out: the central Node (alone, no branches) and the floating Node's way down; other floating objects and all branches are left out; the file is untouched.
+const wfBefore = JSON.stringify(wf);
+assert.deepEqual(ids(focusView(wf, 'fl')!).sort(), ['fl', 'fl1', 'fl1x', 'fl2', 'root']);
+assert.deepEqual(ids(focusView(wf, 'fl1')!).sort(), ['fl', 'fl1', 'fl1x', 'root'], 'the floating Node above it is kept, its other child is not');
+assert.deepEqual(ids(focusView(wf, 'note')!).sort(), ['note', 'root']);
+assert.deepEqual(ids(focusView(wf, FLOATING_FOCUS)!).sort(), ['fl', 'fl1', 'fl1x', 'fl2', 'note', 'pic', 'root'], 'all floating, no branch');
+assert.equal(JSON.stringify(wf), wfBefore, 'the document is not changed');
+// The floating Node stays where the file put it, and keeps its depth and parents (selection, menus and colours go on working).
+const placed = layoutTree(focusView(wf, 'fl')!, measure).find((b) => b.id === 'fl')!;
+const placedAll = layoutTree(wf, measure).find((b) => b.id === 'fl')!;
+assert.deepEqual([placed.x, placed.y, placed.floating], [placedAll.x, placedAll.y, true], 'it does not move');
+// Folds on the way down are shown open (as for a branch).
+const fold = withFloats();
+(fold.children!.detached as RawTopic[])[1].branch = 'folded';
+assert.deepEqual(ids(focusView(fold, 'fl')!).sort(), ['fl', 'fl1', 'fl1x', 'fl2', 'root']);
+assert.equal(focusView(wf, 'gone'), null);
+assert.equal(focusView(t('r', [t('only')]), FLOATING_FOCUS), null, 'no floating objects: nothing to show');
+
+// A floating object made after the choice stays in sight (F1: making one no longer ends the look): [extra] names the ones to keep.
+assert.deepEqual(ids(focusView(wf, 'work', new Set(['note']))!).sort(), ['a', 'a1', 'a1x', 'a2', 'b', 'c', 'c1', 'note', 'root', 'work'], 'a branch look keeps a new floating object');
+assert.deepEqual(ids(focusView(wf, 'fl', new Set(['note']))!).sort(), ['fl', 'fl1', 'fl1x', 'fl2', 'note', 'root'], 'a look at one floating Node keeps the new one too');
+assert.deepEqual(ids(focusView(wf, 'work')!).sort(), ids(focusView(wf, 'work', new Set())!).sort(), 'with none named: as before');
+
+// What is in sight.
+assert.equal(inFocus(wf, 'fl', 'fl'), true);
+assert.equal(inFocus(wf, 'fl', 'fl1x'), true, 'under the chosen floating Node');
+assert.equal(inFocus(wf, 'fl1', 'fl'), true, 'above it');
+assert.equal(inFocus(wf, 'fl1', 'fl2'), false, 'its sibling is hidden');
+assert.equal(inFocus(wf, 'fl', 'root'), true, 'the central Node is drawn');
+assert.equal(inFocus(wf, 'fl', 'note'), false);
+assert.equal(inFocus(wf, 'fl', 'a'), false, 'a branch is hidden');
+assert.equal(inFocus(wf, 'a', 'fl'), false, 'a floating Node is hidden while a branch is shown');
+assert.equal(inFocus(wf, 'a', 'fl', new Set(['fl'])), true, 'unless it was made after the choice');
+assert.equal(inFocus(wf, 'a', 'fl1x', new Set(['fl'])), true, 'and so is what is under it');
+assert.equal(inFocus(wf, FLOATING_FOCUS, 'fl1x'), true);
+assert.equal(inFocus(wf, FLOATING_FOCUS, 'a'), false);
+assert.equal(inFocus(wf, 'gone', 'fl'), false, 'a look at a Node that is not there shows nothing');
+
+// The tabs and path for a floating Node: no main-branch tab is the chosen one; the path starts at the central Node (back to all).
+const fbar = focusBar(wf, 'fl1', label);
+assert.deepEqual(fbar.tabs.map((x) => x.active), [false, false, false, false], 'no branch tab is on');
+assert.deepEqual(fbar.path, [{ id: null, label: 'ROOT' }, { id: 'fl', label: 'FL' }, { id: 'fl1', label: 'FL1' }]);
+assert.equal(barShown(t('r', [t('only')]), 'fl'), true, 'a bar that is on stays, to go back');
+assert.deepEqual(focusBar(wf, FLOATING_FOCUS, label).tabs.map((x) => x.active), [false, false, false, false]);
+assert.deepEqual(focusBar(wf, FLOATING_FOCUS, label).path, []);
+
+// The central Node folded in the file must not hide the floating objects: it is drawn open for these looks (as the Nodes above a chosen one are).
+const foldedRoot = withFloats();
+foldedRoot.branch = 'folded';
+assert.deepEqual(ids(focusView(foldedRoot, 'note')!).sort(), ['note', 'root'], 'a folded central Node: the note is still shown');
+assert.deepEqual(ids(focusView(foldedRoot, FLOATING_FOCUS)!).sort(), ['fl', 'fl1', 'fl1x', 'fl2', 'note', 'pic', 'root']);
+assert.equal(foldedRoot.branch, 'folded', 'and the file keeps its fold');
+// Floating objects nested in the way down to a Node are not part of the look.
+const nested = withFloats();
+(nested.children!.detached as RawTopic[])[1].children!.detached = [t('inner', [], { position: { x: 1, y: 1 } })];
+assert.deepEqual(ids(focusView(nested, 'fl1')!).sort(), ['fl', 'fl1', 'fl1x', 'root'], 'a floating object inside the floating Node above is left out');

@@ -114,6 +114,50 @@ export async function focusChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('show one floating Node only, and a new note while looking at a branch (desktop)', async () => {
+    const { page, m, at } = await open(false, ON);
+    const settle = () => page.waitForTimeout(450);
+    const drawn = () => m(() => map.drawnNames());
+    const click = async (words) => { const p = await m(([w]) => map.barPoint(w, 'tab'), [words]); await page.mouse.click(p.x, p.y); await settle(); };
+    const rightClick = async (p) => {
+      await page.mouse.move(p.x, p.y, { steps: 2 });
+      await page.mouse.down({ button: 'right' });
+      await page.mouse.up({ button: 'right' });
+      await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]);
+    };
+    const state = () => m(() => map.tabState(1));
+    const TREE = 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]';
+
+    // Right-click on the floating note: it can be looked at alone (floating Nodes are the normal case, not an extra).
+    await rightClick(await at('note:Shopping'));
+    ok(JSON.stringify(await m(() => map.menu())).includes('"Show this only"'), 'the menu on a floating note offers to show it alone');
+    await m(() => map.pick(['Branch', 'Show this only'])); await settle();
+    same((await drawn()).sort(), ['Central', 'note:Shopping'], 'the central Node and the note, no branch');
+    ok(typeof (await state()).formaFocus === 'string', 'the tab keeps the look');
+    same(await m(() => map.tree()), TREE, 'the file is not changed');
+    await click('All');
+    same((await drawn()).length, 6, 'All: everything again');
+    // Ctrl+; on the selected note, and again to go back.
+    await m(() => map.select(['note:Shopping'])); await m(() => map.focus());
+    await page.keyboard.press('Control+;'); await settle();
+    same((await drawn()).sort(), ['Central', 'note:Shopping'], 'Ctrl+; shows the selected floating note alone');
+    await page.keyboard.press('Control+;'); await settle();
+    same((await drawn()).length, 6, 'and again, all');
+
+    // Looking at a branch, a double click on blank space makes a note: it is drawn, and the look stays (it used to be kicked back to All).
+    await click('A');
+    const focusA = (await state()).formaFocus;
+    await page.mouse.dblclick(900, 600); await page.waitForTimeout(60);
+    await page.keyboard.type('Call Sam');
+    await page.keyboard.press('Escape'); await settle();
+    same((await state()).formaFocus, focusA, 'the look at A stays');
+    ok((await drawn()).includes('note:Call Sam'), 'the new note is drawn');
+    ok(!(await drawn()).includes('B'), 'the other branch is still hidden');
+    await click('All');
+    ok((await drawn()).includes('note:Shopping') && (await drawn()).includes('note:Call Sam'), 'All shows both notes');
+    await page.close();
+  });
+
   await part('fold a branch to a level and unfold all (desktop)', async () => {
     const { page, m, at } = await open(false, ON);
     const settle = () => page.waitForTimeout(450);

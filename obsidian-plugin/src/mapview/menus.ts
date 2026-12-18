@@ -13,7 +13,7 @@ import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
-import { canFocus } from '../space/focus';
+import { canFocusHere } from '../space/focus';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteConversions, noteExtras, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
@@ -37,7 +37,7 @@ function foldItem(t: RawTopic): MenuEntry {
 function branchItems(root: RawTopic, t: RawTopic, focused: string | null): MenuEntry[] {
   const m: MenuEntry[] = [];
   if (focused !== null && (t.id === focused || t.id === root.id)) m.push({ title: 'Show all branches', icon: 'map', cmd: { do: 'focus-branch', id: null } });
-  else if (hasChildren(t) && canFocus(root, t.id)) m.push({ title: 'Show this branch only', icon: 'locate-fixed', cmd: { do: 'focus-branch', id: t.id } });
+  else if (canFocusHere(root, t)) m.push({ title: detachedOf(root).some((f) => f.id === t.id) ? 'Show this only' : 'Show this branch only', icon: 'locate-fixed', cmd: { do: 'focus-branch', id: t.id } });
   if (hasChildren(t)) {
     m.push({ title: 'Fold to level', icon: 'list-tree', sub: ([1, 2, 3] as const).map((level): MenuEntry => ({ title: `Level ${level}`, cmd: { do: 'fold-level', id: t.id, level } })) });
     m.push({ title: 'Unfold all', icon: 'chevrons-up-down', cmd: { do: 'unfold-all', id: t.id } });

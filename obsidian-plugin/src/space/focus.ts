@@ -2,7 +2,7 @@
 // Branch Only"). The look is never written to the file: the screen keeps the chosen Node for its tab and lays out a pruned
 // copy of the tree. Folds are the file's own (`branch: "folded"`). Only calculates.
 
-import { RawTopic, attached, findTopic, isFolded } from '../xmind';
+import { RawTopic, attached, detachedOf, findTopic, isFolded } from '../xmind';
 
 /** The Nodes from the central Node down to [id], through attached children only; null when [id] is not on a branch (a floating note, or not there). */
 export function chainTo(root: RawTopic, id: string): RawTopic[] | null {
@@ -14,37 +14,92 @@ export function chainTo(root: RawTopic, id: string): RawTopic[] | null {
   return null;
 }
 
-/** Can Node [id] be looked at alone: anything on a branch except the central Node itself. */
+/**
+ * The look at all the floating objects together (notes, boards, pictures, floating Nodes), kept as the Node id of a tab's
+ * state. It is no Node's id (a Node id never starts with a slash), so nothing else can be mistaken for it.
+ */
+export const FLOATING_FOCUS = '/floating';
+
+/** The Nodes from a floating Node (the top of a detached tree) down to [id], through attached children only; null when [id] is not in a floating tree. The central Node is not in it. */
+export function floatChain(root: RawTopic, id: string): RawTopic[] | null {
+  for (const f of detachedOf(root)) {
+    const c = chainTo(f, id);
+    if (c) return c;
+  }
+  return null;
+}
+
+/** Can Node [id] be looked at alone: anything on a branch or in a floating tree except the central Node itself; or all the floating objects together, when there are any. */
 export function canFocus(root: RawTopic, id: string): boolean {
-  return id !== root.id && chainTo(root, id) !== null;
+  if (id === FLOATING_FOCUS) return detachedOf(root).length > 0;
+  return id !== root.id && (chainTo(root, id) !== null || floatChain(root, id) !== null);
+}
+
+/**
+ * Does the menu (and Ctrl+;) offer looking at Node [t] alone. A Node with children, as always; and a floating Node itself
+ * (a note, a picture, a lone Node) even with none, since for it that is the way to see it with nothing else around.
+ */
+export function canFocusHere(root: RawTopic, t: RawTopic): boolean {
+  if (!canFocus(root, t.id)) return false;
+  return attached(t).length > 0 || detachedOf(root).some((f) => f.id === t.id);
+}
+
+/** The floating objects (top Nodes) to draw besides what the look shows: the ones made after the choice, [keep], so that making one is not made out of sight. */
+function keptFloating(root: RawTopic, keep: ReadonlySet<string> | undefined, not?: string): RawTopic[] {
+  return keep ? detachedOf(root).filter((f) => keep.has(f.id) && f.id !== not) : [];
 }
 
 /**
  * The tree to lay out when only Node [id] is looked at: the central Node, the Nodes above [id] (each with only the one
- * way down), and everything under [id]. Floating notes, boards and pictures are left out. A copy: the Nodes under [id]
- * are the file's own objects, and nothing in the file changes. Folds on the chosen Node and above it are ignored (drawn open). Null when [id] cannot be looked at.
+ * way down), and everything under [id]. For a Node in a floating tree: the central Node alone, and that floating Node's
+ * way down to [id] (it stays where the file put it). For FLOATING_FOCUS: the central Node alone and every floating object.
+ * Other floating notes, boards and pictures are left out, except those named in [keep] (made after the choice). A copy:
+ * the Nodes under [id] are the file's own objects, and nothing in the file changes. Folds on the chosen Node and above it
+ * are ignored (drawn open). Null when [id] cannot be looked at.
  */
-export function focusView(root: RawTopic, id: string): RawTopic | null {
-  const chain = chainTo(root, id);
-  if (!chain || chain.length < 2) return null;
+export function focusView(root: RawTopic, id: string, keep?: ReadonlySet<string>): RawTopic | null {
   // The Node chosen and the ones above it are drawn open whatever the file says, or the branch would show as one bare Node.
   const open = (t: RawTopic): RawTopic => {
     const { branch: _folded, ...rest } = t;
     return rest as RawTopic;
   };
+  if (id === FLOATING_FOCUS) {
+    const all = detachedOf(root);
+    return all.length === 0 ? null : { ...open(root), children: { ...root.children, attached: [], detached: all } };
+  }
+  const chain = chainTo(root, id);
+  if (!chain) {
+    const up = floatChain(root, id);
+    if (!up) return null;
+    let cur = open(up[up.length - 1]);
+    for (let i = up.length - 2; i >= 0; i--) {
+      const above = open(up[i]);
+      cur = { ...above, children: { ...above.children, attached: [cur], detached: [] } };
+    }
+    return { ...open(root), children: { ...root.children, attached: [], detached: [cur, ...keptFloating(root, keep, up[0].id)] } };
+  }
+  if (chain.length < 2) return null;
   let cur = open(chain[chain.length - 1]);
   for (let i = chain.length - 2; i >= 0; i--) {
     const up = open(chain[i]);
-    cur = { ...up, children: { ...up.children, attached: [cur], ...(i === 0 ? { detached: [] } : {}) } };
+    cur = { ...up, children: { ...up.children, attached: [cur], ...(i === 0 ? { detached: keptFloating(root, keep) } : {}) } };
   }
   return cur;
 }
 
-/** Is Node [id] in sight while only [focusId]'s branch is shown: the Node, what is under it, or a Node above it on the way down. */
-export function inFocus(root: RawTopic, focusId: string, id: string): boolean {
-  const down = chainTo(root, focusId);
-  const to = chainTo(root, id);
-  return !!down && !!to && (to.some((x) => x.id === focusId) || down.some((x) => x.id === id));
+/**
+ * Is Node [id] in sight while only [focusId] is shown: the Node, what is under it, a Node above it on the way down, and the
+ * central Node (always drawn). A floating object named in [keep] (made after the choice) is in sight with what is under it.
+ */
+export function inFocus(root: RawTopic, focusId: string, id: string, keep?: ReadonlySet<string>): boolean {
+  const top = floatChain(root, id)?.[0];
+  if (focusId === FLOATING_FOCUS) return id === root.id || !!top;
+  const down = chainTo(root, focusId) ?? floatChain(root, focusId);
+  if (!down) return false;
+  if (id === root.id) return true;
+  if (top && keep?.has(top.id)) return true;
+  const to = chainTo(root, id) ?? floatChain(root, id);
+  return !!to && (to.some((x) => x.id === focusId) || down.some((x) => x.id === id));
 }
 
 /** The main branches: the Nodes right under the central Node. */
@@ -108,9 +163,13 @@ export function barShown(root: RawTopic, focusId: string | null): boolean {
 export function focusBar(root: RawTopic, focusId: string | null, label: (title: string) => string): FocusBar {
   const chain = focusId === null ? null : chainTo(root, focusId);
   const main = chain && chain.length > 1 ? chain[1].id : null;
-  const tabs: BarItem[] = [{ id: null, label: '', active: main === null }];
+  // A floating Node (or all of them) is no main branch: no tab is the chosen one, and the path starts at the central Node (back to all).
+  const floating = focusId === null || chain ? null : focusId === FLOATING_FOCUS ? [] : floatChain(root, focusId);
+  const tabs: BarItem[] = [{ id: null, label: '', active: main === null && floating === null }];
   for (const b of mainBranches(root)) tabs.push({ id: b.id, label: label(b.title ?? ''), active: b.id === main });
-  const path = chain && chain.length > 1 ? chain.map((t, i) => ({ id: i === 0 ? null : t.id, label: label(t.title ?? '') })) : [];
+  const path = chain && chain.length > 1
+    ? chain.map((t, i) => ({ id: i === 0 ? null : t.id, label: label(t.title ?? '') }))
+    : floating && floating.length > 0 ? [{ id: null, label: label(root.title ?? '') }, ...floating.map((t) => ({ id: t.id, label: label(t.title ?? '') }))] : [];
   return { tabs, path };
 }
 

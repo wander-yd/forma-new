@@ -38,7 +38,7 @@ import { BranchTabs, tabsOff } from './mapview/branchtabs';
 import { Minimap } from './mapview/minimap';
 import { FarCanvas } from './space/farcanvas';
 import type { OutlineSource } from './outline/panel';
-import { barShown, canFocus, focusBar, focusView, foldToLevel, inFocus, unfoldAll } from './space/focus';
+import { barShown, canFocus, canFocusHere, focusBar, focusView, foldToLevel, inFocus, unfoldAll } from './space/focus';
 import { NotePage } from './mapview/notepage';
 import { NotePreview } from './mapview/notepreview';
 import { onMark } from './space/notemark';
@@ -223,7 +223,7 @@ export class MapScreen {
    * saves it with the tab), never in the file, so two tabs and two devices each look as they like.
    */
   private focusId: string | null = null;
-  /** The floating objects there were when one branch was chosen: a new one (a note made by a double click) ends the choice, or it would be made out of sight. */
+  /** The floating objects there were when one branch was chosen: one made after that is drawn besides the choice (see keptFloating), or it would be made out of sight. */
   private focusFloating: Set<string> | null = null;
   /** Where the view was looking at all branches, to go back to when the choice ends. */
   private allPan: Pan | null = null;
@@ -986,7 +986,9 @@ export class MapScreen {
   restoreFocus(id: string | null, now: boolean): void {
     if (id === this.focusId) return;
     this.focusId = id;
-    this.focusFloating = null;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    // The floating objects there are now are the ones that are hidden; one made from here on is drawn (a draw before the file is shown takes this itself).
+    this.focusFloating = id !== null && now && root ? new Set(detachedOf(root).map((t) => t.id)) : null;
     this.allPan = null;
     if (!now || !this.host.doc) return;
     this.viewport.unfit();
@@ -1006,13 +1008,19 @@ export class MapScreen {
     this.revealSoon('navigate');
   }
 
-  /** Before a draw: a choice the file no longer allows (the Node is gone, or moved off the branches), or a new floating note that would be out of sight, ends. */
+  /** The floating objects made since the look was chosen: they are drawn with it, so a new note made by a double click is not made out of sight (F1). Null: no look, or the baseline is not taken yet. */
+  private keptFloating(root: RawTopic): Set<string> | undefined {
+    if (this.focusId === null || !this.focusFloating) return undefined;
+    const made = detachedOf(root).map((t) => t.id).filter((x) => !this.focusFloating!.has(x));
+    return made.length > 0 ? new Set(made) : undefined;
+  }
+
+  /** Before a draw: a choice the file no longer allows (the Node is gone, or is no longer anywhere that can be looked at) ends. */
   private checkFocus(): void {
     const root = this.host.doc?.sheets[0].rootTopic;
     if (!root || this.focusId === null) return;
-    const floating = detachedOf(root).map((t) => t.id);
-    this.focusFloating ??= new Set(floating);
-    if (canFocus(root, this.focusId) && floating.every((x) => this.focusFloating!.has(x))) return;
+    this.focusFloating ??= new Set(detachedOf(root).map((t) => t.id));
+    if (canFocus(root, this.focusId)) return;
     this.applyFocus(null);
     this.shell.tab?.focusChanged?.(null);
   }
@@ -1020,7 +1028,7 @@ export class MapScreen {
   /** A jump (a link, search) to Node [id] that this look hides ends it, so the Node can be shown. True when it did. */
   private leaveFocusFor(id: string): boolean {
     const root = this.host.doc?.sheets[0].rootTopic;
-    if (!root || this.focusId === null || inFocus(root, this.focusId, id)) return false;
+    if (!root || this.focusId === null || inFocus(root, this.focusId, id, this.keptFloating(root))) return false;
     this.applyFocus(null);
     this.shell.tab?.focusChanged?.(null);
     return true;
@@ -1545,7 +1553,7 @@ export class MapScreen {
     const root = this.host.doc?.sheets[0].rootTopic;
     const id = this.host.selected;
     const t = root && id ? findTopic(root, id) : null;
-    if (root && id && t && attached(t).length > 0 && canFocus(root, id) && !this.boxes.some((b) => b.id === id && b.panel)) this.setFocus(id);
+    if (root && id && t && canFocusHere(root, t) && !this.boxes.some((b) => b.id === id && b.panel)) this.setFocus(id);
   }
 
   private toggleFoldSelected(): void {
@@ -1808,8 +1816,9 @@ export class MapScreen {
     world: () => this.world,
     viewRect: () => this.svg.getBoundingClientRect(),
     remembered: () => (this.focusId !== null || this.seenPath === null ? null : this.allPan ?? this.seen.get(this.seenPath)),
-    shown: (root) => (this.focusId === null ? root : focusView(root, this.focusId) ?? root),
+    shown: (root) => (this.focusId === null ? root : focusView(root, this.focusId, this.keptFloating(root)) ?? root),
     mainBranches: (root) => (this.focusId === null ? null : attached(root)),
+    floatingTops: (root) => (this.focusId === null ? null : detachedOf(root)),
     mobile: () => this.shell.platform.isPhone,
     objects: this.objects,
     pinned: () => this.widthDrag.pinned,
