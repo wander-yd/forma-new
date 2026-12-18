@@ -203,11 +203,14 @@ ${fillCss()}
 .fn-orow:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
 .fn-orow.fn-osel { background: var(--forma-text-selection, rgba(91, 70, 199, 0.25)); }
 .fn-outline-list:focus-visible .fn-orow.fn-ocur { outline: 1px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: -1px; }
-.fn-orow.fn-ogroup { cursor: default; color: var(--forma-text-muted, #5f6068); font-weight: 600; }
+.fn-orow.fn-ogroup { color: var(--forma-text-muted, #5f6068); font-weight: 600; }
 .fn-otw { flex: none; width: 14px; text-align: center; color: var(--forma-text-muted, #5f6068); }
 .fn-otw.fn-oon { cursor: pointer; }
 .fn-odot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--forma-text-faint, #9a9ba3); }
 .fn-odot.fn-onote { border-radius: 2px; }
+.fn-oicon { flex: none; width: 10px; text-align: center; font-size: 11px; line-height: 1; color: var(--forma-text-faint, #9a9ba3); }
+/* A finger: the rows are 44 px tall (set by the panel, which adds fn-otouch) and the fold arrow is as wide as a finger. */
+.fn-otouch .fn-otw { width: 36px; align-self: stretch; display: flex; align-items: center; justify-content: center; }
 .fn-olabel { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fn-olabel.fn-oblank { color: var(--forma-text-faint, #9a9ba3); }
 .fn-olabel mark { background: var(--forma-text-highlight-bg, rgba(255, 208, 0, 0.4)); color: inherit; border-radius: 2px; }
