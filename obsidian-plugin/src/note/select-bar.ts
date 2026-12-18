@@ -162,6 +162,7 @@ export class SelectionBar {
     this.iconsDrawn = true;
     for (const { el, name } of this.icons) {
       const sw = el.querySelector('.fn-sw');
+      el.textContent = ''; // the first letter goes, whatever the icon function does to children
       icon(el, name);
       if (sw) el.appendChild(sw);
     }
