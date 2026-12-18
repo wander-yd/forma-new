@@ -93,8 +93,6 @@ export class TopBar {
   private readonly tbl: HTMLElement;
   private readonly tblSwatch: HTMLElement;
   private tblShown = false;
-  /** The bar is too narrow for the table tools one by one: they are one "Table" button with the whole list. */
-  private tblCompact = false;
   private readonly expand: HTMLElement;
   /** The buttons that may be hidden when the bar is narrow, with their groups. */
   private readonly controls: Control[] = [];
@@ -704,9 +702,8 @@ export class TopBar {
   private fit(): void {
     if (!this.mid.clientWidth) return;
     let hidden = this.fitTools(false);
-    this.tblCompact = false;
     // The table tools one by one do not fit: they become one "Table" button with the list, before any other button goes.
-    if (this.tblShown && hidden.length > 0) { hidden = this.fitTools(true); this.tblCompact = true; }
+    if (this.tblShown && hidden.length > 0) hidden = this.fitTools(true);
     this.hidden = hidden;
     if (!this.menu.hidden) this.closeMenu();
   }
@@ -732,7 +729,9 @@ export class TopBar {
     const items = this.controls.map((c) => ({ id: c.id, w: c.el.offsetWidth }));
     // What is not a button (gaps, the lines between groups) is taken off the room.
     const overhead = bar.scrollWidth - items.reduce((sum, i) => sum + i.w, 0);
-    let hidden = overflow(items, bar.clientWidth - Math.max(0, overhead), moreWidth, DROP_ORDER);
+    // The one Table button can go behind "⋯" only while it is the button that shows (a table, and too narrow for the rest).
+    const order = DROP_ORDER.filter((id) => id !== 'tbl-menu' || (compact && this.tblShown));
+    let hidden = overflow(items, bar.clientWidth - Math.max(0, overhead), moreWidth, order);
     const apply = (): void => {
       for (const c of this.controls) c.el.style.display = hidden.includes(c.id) ? 'none' : '';
       for (const g of this.groups) g.el.style.display = g.ids.length > 0 && g.ids.every((id) => hidden.includes(id)) ? 'none' : '';
@@ -741,7 +740,7 @@ export class TopBar {
     };
     apply();
     // The lines between groups were only estimated: take more away while it still overflows.
-    for (const id of DROP_ORDER) {
+    for (const id of order) {
       if (bar.scrollWidth <= bar.clientWidth + 1) break;
       if (!hidden.includes(id)) { hidden = [...hidden, id]; apply(); }
     }

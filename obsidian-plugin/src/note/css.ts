@@ -114,7 +114,7 @@ ${fillCss()}
 .fn-table-bar .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; }
 .fn-table-menu hr { margin: 3px 0; border: none; border-top: 1px solid var(--forma-background-modifier-border, #d8d8de); }
 .fn-table-menu.fn-ctx { bottom: auto; }
-/* The small bar beside selected words (select-bar.ts): under the Table button's menus (19), which open over it. */
+/* The small bar beside selected words (select-bar.ts): under the table list (19), which opens over it. */
 .fn-sel-bar { position: absolute; z-index: 18; display: flex; gap: 1px; align-items: center; padding: 2px; font: 13px sans-serif; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
 .fn-hl-row { flex: none; display: flex; gap: 6px; align-items: center; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; padding: 4px 8px; border-top: 1px solid var(--forma-background-modifier-border); background: var(--forma-background-secondary); }
 .fn-hl-row[hidden] { display: none; }

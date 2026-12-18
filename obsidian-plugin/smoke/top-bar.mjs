@@ -158,6 +158,13 @@ export async function topBarChecks({ part, open, ok, same }) {
     const intro = await m(([i]) => { const g = document.querySelector(`g[data-id="${i}"] .fn-note p`).getBoundingClientRect(); return { x: g.left + 3, y: g.top + g.height / 2 }; }, [id]);
     await page.mouse.click(intro.x, intro.y); await settle();
     ok(!(await group.isVisible()), 'none while the caret is in a line of words');
+    // A very narrow bar with no table under the caret has no Table entry behind "⋯" (that button only shows in a table).
+    await page.setViewportSize({ width: 420, height: 700 }); await settle();
+    await click(page, 'more'); await settle();
+    // (The insert-table button is called Table too: it may be there once, the table tools' own button must not be.)
+    ok((await page.locator('.fn-top-menu:visible .fn-top-item').allTextContents()).filter((t) => t === 'Table').length <= 1, 'no second Table entry behind ⋯ outside a table');
+    await page.keyboard.press('Escape'); await settle();
+    await page.setViewportSize({ width: 1280, height: 720 }); await settle();
     const height = (await bar(page).boundingBox()).height;
 
     // The caret in a cell: the group shows, the bar keeps its height, nothing on the space moves.
