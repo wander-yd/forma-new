@@ -424,3 +424,104 @@ void (async () => {
   assert.deepEqual(kids(sheetOf(map.get('Ex2.forma')?.bytes)?.rootTopic), raKids, 'redo: there again');
   console.log('ok - moving to a file and back, with undo and redo');
 })().catch((e) => { console.error(e); process.exitCode = 1; });
+
+// Edge cases: a name taken while the file is written, this map renamed, a file that has the Nodes already, a file that
+// cannot be made again on undo.
+void (async () => {
+  const { map, files } = memoryVault();
+  const start = academic();
+  delete start.relationships;
+  let here = 'Areas/Academic.forma';
+  map.set(here, { bytes: writeMap({ sheets: [start], entries: {} }, 'forma'), mtime: 1 });
+  const broken = new Set<string>();
+  const write = files.writeBytes;
+  files.writeBytes = async (p, b) => { if (broken.has(p)) throw new Error('disk full'); await write(p, b); };
+  // Paths that say "free" once though a file is there (made by someone else right after the name was picked).
+  const racy = new Set<string>();
+  const stores = new MapStores(files, () => {});
+  const index = new FormaIndex({ files: () => [...map].map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })), read: async (p) => map.get(p)!.bytes });
+  const doc: XmindDoc = readMap(map.get(here)!.bytes);
+  const undo: string[] = [], redo: string[] = [];
+  const log: string[] = [];
+  let picker: { items: BranchItem[]; onPick: (i: BranchItem) => void } | null = null;
+  const doors = new Doors({
+    doc: () => doc, path: () => here, index: () => index,
+    exists: (p) => { if (racy.delete(p)) return false; return map.has(p); },
+    open: () => {}, render: () => {}, drawnDoors: () => [],
+    change: (edit) => { const before = text(doc.sheets); const r = edit(); if (r === null || text(doc.sheets) === before) return false; undo.push(before); redo.length = 0; return true; },
+    notice: (m) => log.push(m), pick: (items, onPick) => { picker = { items, onPick }; },
+    files, stores, saves: () => ({ failures: 0, idle: async () => {} }),
+  });
+  doors.loaded(here);
+  const step = async (back: boolean): Promise<void> => {
+    const from = back ? undo : redo, to = back ? redo : undo;
+    to.push(text(doc.sheets));
+    doc.sheets = JSON.parse(from.pop()!) as RawSheet[];
+    doors.check();
+    await doors.idle();
+  };
+  const root = (): RawTopic => doc.sheets[0].rootTopic;
+  const pick = async (id: string, file: string): Promise<void> => {
+    picker = null;
+    await doors.make(id);
+    const p = picker as unknown as { items: BranchItem[]; onPick: (i: BranchItem) => void };
+    p.onPick(p.items.find((i) => i.id === file)!);
+    await doors.idle();
+  };
+
+  // A file made at the picked name before it is written: it is not written over nor trashed, and nothing moves.
+  const theirs = new Uint8Array([7, 7]);
+  map.set('Areas/RA.forma', { bytes: theirs, mtime: 2 });
+  racy.add('Areas/RA.forma');
+  await doors.moveOut('ra');
+  assert.equal(map.get('Areas/RA.forma')?.bytes, theirs, 'the other file is untouched');
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y'], 'nothing left this map');
+  assert.equal(doorOf(findTopic(root(), 'ra')), null);
+  assert.ok(log[log.length - 1].includes('nothing was moved'), log[log.length - 1]);
+  map.delete('Areas/RA.forma');
+
+  // This map's file renamed after a move (its name follows the central Node): an undo still takes the file back.
+  await doors.moveOut('ra');
+  const made = doorOf(findTopic(root(), 'ra'))!.file;
+  map.set('Areas/Academic 2.forma', map.get(here)!);
+  map.delete(here);
+  here = 'Areas/Academic 2.forma';
+  doors.loaded(here);
+  await step(true);
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y']);
+  assert.equal(map.has(made), false, 'the file made for them went to the trash');
+
+  // A door to a file that has these Nodes already: other versions there, refused; the same there, the copies here go.
+  const holding = (path: string, title: string): void => {
+    const f = readMap(newForma());
+    f.sheets[0].rootTopic.id = `${title}Root`;
+    f.sheets[0].rootTopic.title = title;
+    f.sheets[0].rootTopic.children = { attached: [{ id: 'p1', title }] };
+    map.set(path, { bytes: writeMap(f, 'forma'), mtime: 50 });
+  };
+  holding('Diff.forma', 'Paper 1 (theirs)');
+  const before = map.get('Diff.forma')!.bytes;
+  await pick('pub', 'Diff.forma');
+  assert.equal(doorOf(findTopic(root(), 'pub')), null, 'no door');
+  assert.deepEqual(kids(findTopic(root(), 'pub')), ['p1']);
+  assert.equal(map.get('Diff.forma')!.bytes, before, 'that file is untouched');
+  assert.ok(log[log.length - 1].includes('other versions'), log[log.length - 1]);
+  holding('Same.forma', 'Paper 1');
+  await pick('pub', 'Same.forma');
+  assert.equal(doorOf(findTopic(root(), 'pub'))?.file, 'Same.forma', 'a door');
+  assert.deepEqual(kids(findTopic(root(), 'pub')), [], 'the copies here went');
+  assert.deepEqual(kids(sheetOf(map.get('Same.forma')?.bytes)?.rootTopic), ['p1'], 'once in that file');
+
+  // A bring-back undone when its file cannot be written again: what it held stays here and the Node is no door.
+  await doors.moveOut('ra');
+  const back = doorOf(findTopic(root(), 'ra'))!.file;
+  await doors.bringBack('ra');
+  assert.equal(map.has(back), false);
+  broken.add(back);
+  await step(true);
+  assert.equal(doorOf(findTopic(root(), 'ra')), null, 'no door to a file that is not there');
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y'], 'never in neither');
+  assert.equal(map.has(back), false);
+  assert.ok(log.some((l) => l.includes('its Nodes stay here')), log.join(' | '));
+  console.log('ok - edge cases of moving to a file');
+})().catch((e) => { console.error(e); process.exitCode = 1; });

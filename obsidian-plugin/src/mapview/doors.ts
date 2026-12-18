@@ -56,8 +56,8 @@ export interface DoorsDeps {
  * - 'back': "Bring back into this map"; [bytes]: the file as it was, put back if the bring-back is undone.
  */
 type Move =
-  | { kind: 'out'; here: string; node: string; path: string; door: boolean; ids: string[]; rootId: string; made: { bytes: Uint8Array } | null; keep: Branches }
-  | { kind: 'back'; here: string; node: string; path: string; door: boolean; rootId: string; bytes: Uint8Array };
+  | { kind: 'out'; here: string; doc: XmindDoc; node: string; path: string; door: boolean; ids: string[]; rootId: string; made: { bytes: Uint8Array } | null; keep: Branches }
+  | { kind: 'back'; here: string; doc: XmindDoc; node: string; path: string; door: boolean; rootId: string; bytes: Uint8Array };
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 /** [v] as text with its keys in order: the same Node read and written another way is the same text. */
@@ -307,12 +307,21 @@ export class Doors {
     if (!t || !(doorOf(t) || canBeDoor(sheet.rootTopic, id))) return;
     // Only branches that could go to a file of their own (not a board's lanes and cards): others stay under the door.
     const parts = !doorOf(t) && canMoveOut(sheet.rootTopic, id) ? branchesOf(sheet, id) : null;
+    // Put in that file by this (taken out again when the door is not made); false when it had them all already.
+    let added = false;
     if (parts) {
       const put = await this.putInto(path, parts);
-      if (put === 'there') this.d.notice(`Forma: ${fileLabel(path)} has these Nodes already; nothing was moved`);
-      if (put !== 'added') return;
+      if (put === 'failed') return;
+      added = put === 'added';
+      // The file has them all already (a move that stopped half way): the door is made only when they are the same
+      // there, so the copies here can go without losing anything.
+      if (!added && !(await this.sameThere(path, parts))) {
+        this.d.notice(`Forma: ${fileLabel(path)} has other versions of these Nodes; nothing was moved`);
+        return;
+      }
     }
-    if (this.d.path() !== here || this.d.doc() !== doc) { if (parts) await this.takeFrom(path, parts.topics.map((k) => k.id)); return; }
+    const giveBack = async (): Promise<void> => { if (parts && added) await this.takeFrom(path, parts.topics.map((k) => k.id)); };
+    if (this.d.path() !== here || this.d.doc() !== doc) { await giveBack(); return; }
     const title = doorTitle(peek, path);
     this.peeks.set(path, peek);
     const wanted = parts ? JSON.stringify(parts) : null;
@@ -328,13 +337,13 @@ export class Doors {
       return id;
     });
     if (!ok) {
-      if (parts) { await this.takeFrom(path, parts.topics.map((k) => k.id)); this.d.notice('Forma: the Node changed meanwhile; nothing was moved'); }
+      if (parts) { await giveBack(); this.d.notice('Forma: the Node changed meanwhile; nothing was moved'); }
       return;
     }
     this.settleMoves(id);
     if (parts) {
-      this.moves.push({ kind: 'out', here, node: id, path, door: true, ids: parts.topics.map((k) => k.id), rootId: peek.id, made: null, keep: parts });
-      this.d.notice(`Forma: its branches went to the end of ${fileLabel(path)}${this.sprintNote(parts)}`);
+      this.moves.push({ kind: 'out', here, doc, node: id, path, door: true, ids: parts.topics.map((k) => k.id), rootId: peek.id, made: null, keep: parts });
+      this.d.notice(added ? `Forma: its branches went to the end of ${fileLabel(path)}${this.sprintNote(parts)}` : `Forma: ${fileLabel(path)} has these branches already; the copies here went`);
     }
     // The file just got the branches: its look is read again (a door drawn with no look has its file read).
     if (parts) this.looks.delete(id);
@@ -369,7 +378,16 @@ export class Doors {
   private settleMoves(id: string): void {
     const doc = this.d.doc(), here = this.d.path();
     const d = doorOf(doc ? findTopic(doc.sheets[0].rootTopic, id) : null);
-    for (const m of this.moves) if (m.node === id && m.here === here) m.door = !!d && d.id === m.rootId;
+    for (const m of this.moves) if (m.node === id && this.ofHere(m, doc, here)) m.door = !!d && d.id === m.rootId;
+  }
+
+  /**
+   * Was move [m] made in the map open now ([doc] at [here])? The same document counts though its file was renamed since
+   * (its name follows the central Node, FN): the move then knows the new name.
+   */
+  private ofHere(m: Move, doc: XmindDoc | null, here: string): boolean {
+    if (doc !== null && m.doc === doc && m.here !== here) m.here = here;
+    return m.here === here;
   }
 
   /** A free path for a new file in the folder of [near], named after [words] ("Untitled" when they give no name). */
@@ -380,16 +398,21 @@ export class Doors {
     return `${dir}${name}.forma`;
   }
 
-  /** Writes [bytes] as the new file [path] and reads it back: throws when what is there is not what was written. */
+  /**
+   * Writes [bytes] as the new file [path] and reads it back: throws when what is there is not what was written, and
+   * when a file is at [path] already (one made since the name was picked is never written over).
+   */
   private async writeNew(path: string, bytes: Uint8Array): Promise<void> {
-    let ok = false;
+    if (this.d.exists(path)) throw new Error(`${fileLabel(path)} is there already; try again`);
+    let ok = false, wrote = false;
     try {
       await this.d.files.writeBytes(path, bytes);
+      wrote = true;
       ok = sameMap(await this.d.files.readBytes(path), bytes);
     } catch { /* told below */ }
     if (ok) return;
-    // Nothing half written stays behind (its Nodes would be in two files).
-    if (this.d.exists(path)) await this.trash(path).catch(() => {});
+    // Nothing half written stays behind (its Nodes would be in two files); only what this wrote goes.
+    if (wrote && this.d.exists(path)) await this.trash(path).catch(() => {});
     throw new Error(`could not write ${fileLabel(path)}`);
   }
 
@@ -437,6 +460,14 @@ export class Doors {
     } finally {
       this.d.stores.release(store);
     }
+  }
+
+  /** Does the map file [path] hold the branches [b] just as they are (each Node and everything under it)? */
+  private async sameThere(path: string, b: Branches): Promise<boolean> {
+    const there = await this.readFrom(path, b.topics.map((k) => k.id));
+    if (!there || there.topics.length !== b.topics.length) return false;
+    const mine = new Map(b.topics.map((k) => [k.id, canon(k)]));
+    return there.topics.every((k) => mine.get(k.id) === canon(k));
   }
 
   /** What the Nodes [ids] are in the map file [path] now (copies), without taking them; null when the file cannot be opened. */
@@ -501,7 +532,7 @@ export class Doors {
     const file = fileWith(readMap(newForma()), title, clone(parts));
     const root = file.sheets[0].rootTopic;
     const bytes = writeMap(file, 'forma');
-    await this.writeNew(path, bytes);
+    try { await this.writeNew(path, bytes); } catch (e) { this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}; nothing was moved`); return; }
     const peek = peekOf(root);
     const wanted = JSON.stringify(parts);
     // Only now do the branches leave this map; changed meanwhile (typed, another tab): nothing moves.
@@ -515,7 +546,7 @@ export class Doors {
     });
     if (!ok) { await this.trash(path); this.d.notice('Forma: the branch changed meanwhile; nothing was moved'); return; }
     this.settleMoves(id);
-    this.moves.push({ kind: 'out', here, node: id, path, door: true, ids: parts.topics.map((k) => k.id), rootId: root.id, made: { bytes }, keep: parts });
+    this.moves.push({ kind: 'out', here, doc, node: id, path, door: true, ids: parts.topics.map((k) => k.id), rootId: root.id, made: { bytes }, keep: parts });
     this.peeks.set(path, peek);
     this.looks.set(id, lookOf(path, peek));
     this.d.render();
@@ -564,7 +595,7 @@ export class Doors {
       this.settleMoves(id);
       this.looks.delete(id);
       // Kept at once: an undo pressed while this map is saved puts the file back (check()).
-      const move: Move = { kind: 'back', here, node: id, path, door: false, rootId: theirs.rootTopic.id, bytes };
+      const move: Move = { kind: 'back', here, doc, node: id, path, door: false, rootId: theirs.rootTopic.id, bytes };
       this.moves.push(move);
       // The file goes only once this map has its Nodes on disk, and only while the Node is still no door.
       if (!(await savedOf(saves, failedBefore))) { this.d.notice(`Forma: this map could not be saved; ${fileLabel(path)} is kept`); return; }
@@ -588,7 +619,7 @@ export class Doors {
     const root = doc.sheets[0].rootTopic;
     let flipped = false;
     for (const m of this.moves) {
-      if (m.here !== here) continue;
+      if (!this.ofHere(m, doc, here)) continue;
       const t = findTopic(root, m.node);
       const door = doorOf(t);
       // Only a door to this move's file counts (one made by hand to another file is nothing this move did).
@@ -612,7 +643,7 @@ export class Doors {
     // it then finds its file as it wants it (each does nothing when the file already holds, or lacks, its Nodes).
     for (const m of [...this.moves].reverse()) {
       const doc = this.d.doc();
-      if (!doc || this.d.path() !== m.here) continue;
+      if (!doc || !this.ofHere(m, doc, this.d.path())) continue;
       const t = findTopic(doc.sheets[0].rootTopic, m.node);
       const d = doorOf(t);
       const door = d && d.id === m.rootId ? d : null;
@@ -668,7 +699,7 @@ export class Doors {
    */
   private async outAgain(m: Extract<Move, { kind: 'out' }>, door: DoorRef, doc: XmindDoc): Promise<void> {
     m.path = door.file;
-    const same = (): boolean => this.d.doc() === doc && this.d.path() === m.here;
+    const same = (): boolean => this.d.doc() === doc && this.ofHere(m, doc, this.d.path());
     let ok = false;
     try {
       // A made file trashed by the undo, or another file at its place now: made again (beside that one).
@@ -708,19 +739,36 @@ export class Doors {
     if (back) { m.door = false; this.d.notice(`Forma: ${fileLabel(m.path)} could not take the branches; they stay here`); }
   }
 
-  /** A bring-back was undone: the Node is a door again, so its file comes back as it was. */
+  /**
+   * A bring-back was undone: the Node is a door again, so its file comes back as it was. When it cannot be written, what
+   * it held comes back under the Node again and it is no door (one more undo step), so those Nodes are never in neither.
+   */
   private async backUndone(m: Extract<Move, { kind: 'back' }>, door: DoorRef, doc: XmindDoc): Promise<void> {
-    if (!this.d.exists(m.path)) { await this.writeNew(m.path, m.bytes); return; }
-    // The file is still there (kept because it changed meanwhile): the door leads to it as it is.
-    const there = await this.d.files.readBytes(m.path).then((b) => readMap(b).sheets[0].rootTopic.id, () => null);
-    if (there === m.rootId) return;
-    // Another file is at that place now: the old one comes back beside it, and the door leads there.
-    const path = this.freePath(m.path, fileLabel(m.path));
-    await this.writeNew(path, m.bytes);
-    m.path = path;
-    // (Another file opened in this tab meanwhile: the door is mended by its file's central Node when next read, LV2.)
-    if (this.d.doc() !== doc || this.d.path() !== m.here) return;
-    this.d.change(() => { const t = findTopic(doc.sheets[0].rootTopic, m.node); if (!t || !doorOf(t)) return null; setDoor(t, { ...door, file: path }); return m.node; });
+    try {
+      if (!this.d.exists(m.path)) { await this.writeNew(m.path, m.bytes); return; }
+      // The file is still there (kept because it changed meanwhile): the door leads to it as it is.
+      const there = await this.d.files.readBytes(m.path).then((b) => readMap(b).sheets[0].rootTopic.id, () => null);
+      if (there === m.rootId) return;
+      // Another file is at that place now: the old one comes back beside it, and the door leads there.
+      const path = this.freePath(m.path, fileLabel(m.path));
+      await this.writeNew(path, m.bytes);
+      m.path = path;
+      // (Another file opened in this tab meanwhile: the door is mended by its file's central Node when next read, LV2.)
+      if (this.d.doc() !== doc || !this.ofHere(m, doc, this.d.path())) return;
+      this.d.change(() => { const t = findTopic(doc.sheets[0].rootTopic, m.node); if (!t || !doorOf(t)) return null; setDoor(t, { ...door, file: path }); return m.node; });
+    } catch (e) {
+      this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}`);
+      if (this.d.doc() !== doc || !this.ofHere(m, doc, this.d.path())) return;
+      const theirs = readMap(m.bytes).sheets[0];
+      const back = this.d.change(() => {
+        const sh = doc.sheets[0];
+        const at = findTopic(sh.rootTopic, m.node);
+        const d = doorOf(at);
+        if (!at || !d || d.id !== m.rootId || sharedIds(sh, theirs).length > 0) return null;
+        return bringIn(sh, m.node, theirs) ? m.node : null;
+      });
+      if (back) { m.door = false; this.d.notice(`Forma: ${fileLabel(m.path)} could not be made again; its Nodes stay here`); }
+    }
   }
 
   /** Does Node [m.node] hold every Node the file of bring-back [m] has (as it was brought back)? */
