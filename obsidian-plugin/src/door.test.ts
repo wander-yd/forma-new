@@ -303,6 +303,12 @@ asyncTests.push((async () => {
   const p1 = findTopic(docOf('Academic.forma').sheets[0].rootTopic, 'p1')!;
   assert.deepEqual(doorOf(p1), { file: 'Areas/RA.forma', id: 'raRoot', seen: 'RA' });
   assert.equal(p1.title, 'RA');
+  // Find the file… on a door: it leads to the file picked instead.
+  picker = null;
+  await doors.make('f');
+  const q = picker as unknown as { items: BranchItem[]; onPick: (i: BranchItem) => void };
+  q.onPick(q.items.find((i) => i.id === 'Teach.forma')!);
+  assert.deepEqual(doorOf(findTopic(docOf('Academic.forma').sheets[0].rootTopic, 'f')), { file: 'Teach.forma', id: 'someoneElse', seen: 'Teach' });
   doors.remove('p1');
   assert.equal(doorOf(p1), null);
   assert.equal(p1.title, 'RA');

@@ -215,7 +215,10 @@ export class Doors {
     return !!doc && canBeDoor(doc.sheets[0].rootTopic, id);
   }
 
-  /** Lets the user pick the Forma file Node [id] leads to, then makes it a door (its title becomes the file's). */
+  /**
+   * Lets the user pick the Forma file Node [id] leads to, then makes it a door (its title becomes the file's). For a
+   * door already (Find the file…: its file was lost), it leads to the file picked instead.
+   */
   async make(id: string): Promise<void> {
     const here = this.d.path();
     const index = this.d.index();
@@ -232,7 +235,7 @@ export class Doors {
       this.peeks.set(f.path, peek);
       this.d.change(() => {
         const t = findTopic(doc.sheets[0].rootTopic, id);
-        if (!t || !canBeDoor(doc.sheets[0].rootTopic, id)) return null;
+        if (!t || !(doorOf(t) || canBeDoor(doc.sheets[0].rootTopic, id))) return null;
         setDoor(t, { file: f.path, id: peek.id, seen: title });
         t.title = title;
         return id;

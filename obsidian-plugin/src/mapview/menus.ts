@@ -17,6 +17,9 @@ import { canFocusHere } from '../space/focus';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteConversions, noteExtras, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 import { canBeDoor, doorOf } from '../door';
 
+/** A door leads to the file picked instead (its file was lost, or another one is meant). */
+const FIND_FILE = (id: string): MenuEntry => ({ title: 'Find the file…', icon: 'search', cmd: { do: 'door', act: 'make', id } });
+
 const MOVE_TO: MenuEntry = { title: 'Move to…', icon: 'folder-input', cmd: { do: 'move-to' } };
 
 /** A Node or card that holds a note shows it on the phone's note page; a note box already has its text in view (NP3). */
@@ -173,7 +176,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (linked && one) more.push(linked);
   // A Node that stands for another Forma file (map-levels.md, LV2), or stops doing so.
   if (one && t && !box.panel && !box.noteLines) {
-    if (doorOf(t)) more.push({ title: 'Remove door', icon: 'x', cmd: { do: 'door', act: 'remove', id: box.id } });
+    if (doorOf(t)) more.push(FIND_FILE(box.id), { title: 'Remove door', icon: 'x', cmd: { do: 'door', act: 'remove', id: box.id } });
     else if (canBeDoor(root, box.id)) more.push({ title: 'Make it a door to a file…', icon: 'arrow-down-right', cmd: { do: 'door', act: 'make', id: box.id } });
   }
   groups.push(into.length ? [{ title: 'Turn into', icon: 'refresh-cw', sub: into }] : [], more.length ? [{ title: 'More', icon: 'more-horizontal', sub: more }] : []);
@@ -259,7 +262,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (t.customWidth !== undefined) m.push({ title: 'Reset width', icon: 'move-horizontal', cmd: { do: 'reset-width' } });
   if (linked) m.push(linked);
   if (!multiMode && !box?.panel && !box?.noteLines) {
-    if (door) m.push({ title: 'Remove door', icon: 'x', cmd: { do: 'door', act: 'remove', id: t.id } });
+    if (door) m.push(FIND_FILE(t.id), { title: 'Remove door', icon: 'x', cmd: { do: 'door', act: 'remove', id: t.id } });
     else if (canBeDoor(root, t.id)) m.push({ title: 'Make it a door to a file…', icon: 'arrow-down-right', cmd: { do: 'door', act: 'make', id: t.id } });
   }
   return m;
