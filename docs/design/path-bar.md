@@ -1,6 +1,6 @@
 # 一条路径栏：文件、浮动东西、分支
 
-**状态：设计 2026-12-18，只是文档，还没有决定，没有写代码。** 起因：主人看了浮动导航的示意（PR 257，`docs/design/floating-nav.md`，还没合并）后问：“还是应该像 file explorer 这样？先查查其他 tool 怎么做？和现在的门 navigation 有冲突吗？”
+**状态：设计 2026-12-18。主人选了一条路径栏（第 8 节问题 1）；问题 2 待选；没有写代码。** 起因：主人看了浮动导航的示意（PR 257，`docs/design/floating-nav.md`，还没合并）后问：“还是应该像 file explorer 这样？先查查其他 tool 怎么做？和现在的门 navigation 有冲突吗？”
 
 相关：[map-levels.md](map-levels.md)（门，LV2 已做）、[outline-view.md](outline-view.md)（O1 只看一个分支、分支标签）、[free-attachments.md](free-attachments.md)（F2 Floating 标签）。
 
@@ -102,5 +102,5 @@
 
 ## 8. 要主人选的
 
-1. 用一条路径栏（第 4 节），不要第二排标签？（推荐：是）
+1. 用一条路径栏（第 4 节），不要第二排标签？（推荐：是）**主人 2026-12-18 选了：是。**
 2. 只有在选了 1 之后才问：Alt+↑ 改成“只上一层”，到文件最上面才回上一个文件？（推荐：是。现在 LV2 是直接回上一个文件。）
