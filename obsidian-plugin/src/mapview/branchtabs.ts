@@ -5,7 +5,7 @@
 
 import type { BarItem } from '../space/focus';
 import { DropItem, PathStep, SheetSection, collapseCount, wayUp } from '../space/pathbar';
-import { longPress, LongPress } from '../ui/long-press';
+import { HOLD_SLOP, longPress, LongPress } from '../ui/long-press';
 import { ensureNoteStyles } from '../note/css';
 import type { MapHost } from './host';
 import { stopMapEvents } from './ui';
@@ -66,6 +66,7 @@ export class BranchTabs {
   private readonly tabs: HTMLElement;
   private readonly path: HTMLElement;
   private key = '';
+  private pathShape = '';
   private readonly menu: PathListPort;
 
   constructor(private readonly host: MapHost, private readonly deps: BranchTabsDeps) {
@@ -178,11 +179,14 @@ export class BranchTabs {
       } else if (!last) els.push(el('span', 'fn-fsep', '›'));
       return els;
     });
+    const was = this.path.scrollLeft;
     this.path.replaceChildren(...lead, ...groups.flat());
     this.path.style.display = groups.length ? 'flex' : 'none';
     if (desktop && groups.length > 2) this.fold(bar.path, groups, lead);
     // A phone's path scrolls sideways; its last step is always in sight (↑ stays at the left: it is sticky).
-    if (!desktop) this.path.scrollLeft = this.path.scrollWidth;
+    // Only when the path or the width changed: the tabs changing alone must not undo a finger's own scroll.
+    const shape = `${bar.path.map((p) => `${p.kind}:${p.id}:${p.label}`).join('|')}|${this.path.clientWidth}`;
+    if (!desktop) { this.path.scrollLeft = shape === this.pathShape ? was : this.path.scrollWidth; this.pathShape = shape; }
     // The chosen tab is in sight (only the row scrolls: scrollIntoView could move the space's own box).
     const on = this.tabs.querySelector<HTMLElement>('.fn-on');
     if (on) {
@@ -234,10 +238,16 @@ export class BranchTabs {
     btn.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       held = false;
+      from = { x: e.clientX, y: e.clientY };
       press?.cancel();
       press = path.length > 1 ? longPress({ x: e.clientX, y: e.clientY }, { timers, fire: () => { held = true; btn.classList.add('fn-held'); } }) : null;
     });
-    btn.addEventListener('pointermove', (e) => press?.move(e.clientX, e.clientY));
+    let from = { x: 0, y: 0 };
+    btn.addEventListener('pointermove', (e) => {
+      press?.move(e.clientX, e.clientY);
+      // Held, then dragged away: not a choice any more.
+      if (held && Math.hypot(e.clientX - from.x, e.clientY - from.y) > HOLD_SLOP) { held = false; btn.classList.remove('fn-held'); }
+    });
     btn.addEventListener('pointercancel', () => { press?.cancel(); press = null; held = false; btn.classList.remove('fn-held'); });
     btn.addEventListener('pointerup', () => {
       press?.end();

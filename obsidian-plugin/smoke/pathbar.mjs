@@ -199,9 +199,18 @@ export async function pathBarChecks({ part, open, ok, same }) {
     await touch('touchEnd'); await settle();
     s = await sheet();
     same(s.items.map((i) => [i.head, i.label]), [['Up to', 'a'], ['Up to', 'W'], ['Up to', 'Top']], 'the levels above, the nearest first');
+    // The click that ends the press may reach the sheet's dark part late: with no press of its own there, it closes nothing.
+    await m(() => document.querySelector('.fn-psback').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    ok(await sheet(), 'a click with no press on the dark part leaves the sheet open');
     same(labels(await ui()), ['Top', 'W', 'a', 'a1'], 'the long press did not also go up');
     await tap(s.items[1]);
     same(labels(await ui()), ['Top', 'W'], 'a tap on W jumps there');
+    // Held, then dragged away before lifting: no list.
+    u = await ui();
+    await touch('touchStart', u.up); await page.waitForTimeout(400);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: u.up.x + 60, y: u.up.y + 120, id: 1 }] });
+    await touch('touchEnd'); await settle();
+    same(await sheet(), null, 'held, then dragged away: no list');
     // A finger that moves away before 300 ms is not a long press; one that lifts early is a tap.
     u = await ui();
     await hold(u.up, 150);

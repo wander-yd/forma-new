@@ -46,7 +46,11 @@ export class PathSheet {
     }
     if (!sheet.firstChild) { const e = doc.createElement('div'); e.className = 'fn-pdetail fn-pnone'; e.textContent = 'Nothing'; sheet.appendChild(e); }
     back.appendChild(sheet);
-    back.addEventListener('click', (e) => { if (e.target === back) this.close(); });
+    // A tap on the dark part closes it, if the press began there too: the click that ends the long press which opened the
+    // sheet may arrive after it, over the ↑ button, and has no press of its own on the sheet.
+    let armed = false;
+    back.addEventListener('pointerdown', (e) => { armed = e.target === back; });
+    back.addEventListener('click', (e) => { const mine = armed && e.target === back; armed = false; if (mine) this.close(); });
     this.parent.appendChild(back);
     this.dom = back;
     const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(); } };
