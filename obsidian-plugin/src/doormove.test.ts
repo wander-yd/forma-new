@@ -192,7 +192,7 @@ void (async () => {
     open: () => {}, render: () => {}, drawnDoors: () => [],
     change: (edit) => { const before = text(doc.sheets); const r = edit(); if (r === null || text(doc.sheets) === before) return false; undo.push(before); redo.length = 0; return true; },
     notice: (m) => log.push(m), pick: (items, onPick) => { picker = { items, onPick }; },
-    files, stores, saved: async () => true,
+    files, stores, failures: () => 0, saved: async () => true,
   };
   const doors = new Doors(deps);
   doors.loaded(here);
@@ -256,6 +256,27 @@ void (async () => {
   await step(false);
   assert.equal(map.has(made), false);
   assert.equal(text(doc.sheets), now);
+
+  // Undo past a bring-back: back to the door (its file again), then past the move (the branches here, the file gone).
+  const beforeOut = text(doc.sheets);
+  await doors.moveOut('ra');
+  const f3 = doorOf(ra())!.file;
+  await doors.bringBack('ra');
+  await step(true);
+  assert.ok(map.has(f3), 'undo of the bring-back: the file again');
+  await step(true);
+  assert.equal(text(doc.sheets), beforeOut, 'undo of the move: as before');
+  assert.equal(map.has(f3), false, 'and the file is gone (not two copies)');
+  // Redo the move after another file took its name: made again beside it, the door leads there.
+  map.set(f3, { bytes: writeMap(readMap(newForma()), 'forma'), mtime: 200 });
+  await step(false);
+  const f4 = doorOf(ra())!.file;
+  assert.notEqual(f4, f3, 'beside the other file');
+  assert.deepEqual(kids(sheetOf(map.get(f4)?.bytes)?.rootTopic), ['j', 'y']);
+  assert.deepEqual(kids(sheetOf(map.get(f3)?.bytes)?.rootTopic), [], 'the other file is untouched');
+  map.delete(f3);
+  await doors.bringBack('ra');
+  assert.equal(doorOf(ra()), null);
 
   // A door from another file too: bringing back is refused (that door would lead nowhere).
   await doors.moveOut('ra');

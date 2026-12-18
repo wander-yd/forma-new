@@ -312,12 +312,12 @@ export class MapScreen {
     pick: (items, onPick, placeholder) => { void pickBranch(this.dialogs, 'forma-doors', items, onPick, placeholder); },
     files: this.vaultPlatform.files,
     stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
-    saved: async () => {
+    failures: () => this.store?.saver.failures ?? 0,
+    saved: async (failed) => {
       const store = this.store;
       if (!store) return false;
-      const failed = store.saver.failures;
       await store.idle();
-      return store.saver.failures === failed;
+      return store.saver.failures <= failed;
     },
   });
 
