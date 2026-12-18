@@ -214,3 +214,14 @@ assert.deepEqual(fbar.path, [{ id: null, label: 'ROOT' }, { id: 'fl', label: 'FL
 assert.equal(barShown(t('r', [t('only')]), 'fl'), true, 'a bar that is on stays, to go back');
 assert.deepEqual(focusBar(wf, FLOATING_FOCUS, label).tabs.map((x) => x.active), [false, false, false, false]);
 assert.deepEqual(focusBar(wf, FLOATING_FOCUS, label).path, []);
+
+// The central Node folded in the file must not hide the floating objects: it is drawn open for these looks (as the Nodes above a chosen one are).
+const foldedRoot = withFloats();
+foldedRoot.branch = 'folded';
+assert.deepEqual(ids(focusView(foldedRoot, 'note')!).sort(), ['note', 'root'], 'a folded central Node: the note is still shown');
+assert.deepEqual(ids(focusView(foldedRoot, FLOATING_FOCUS)!).sort(), ['fl', 'fl1', 'fl1x', 'fl2', 'note', 'pic', 'root']);
+assert.equal(foldedRoot.branch, 'folded', 'and the file keeps its fold');
+// Floating objects nested in the way down to a Node are not part of the look.
+const nested = withFloats();
+(nested.children!.detached as RawTopic[])[1].children!.detached = [t('inner', [], { position: { x: 1, y: 1 } })];
+assert.deepEqual(ids(focusView(nested, 'fl1')!).sort(), ['fl', 'fl1', 'fl1x', 'root'], 'a floating object inside the floating Node above is left out');

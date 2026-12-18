@@ -65,7 +65,7 @@ export function focusView(root: RawTopic, id: string, keep?: ReadonlySet<string>
   };
   if (id === FLOATING_FOCUS) {
     const all = detachedOf(root);
-    return all.length === 0 ? null : { ...root, children: { ...root.children, attached: [], detached: all } };
+    return all.length === 0 ? null : { ...open(root), children: { ...root.children, attached: [], detached: all } };
   }
   const chain = chainTo(root, id);
   if (!chain) {
@@ -74,9 +74,9 @@ export function focusView(root: RawTopic, id: string, keep?: ReadonlySet<string>
     let cur = open(up[up.length - 1]);
     for (let i = up.length - 2; i >= 0; i--) {
       const above = open(up[i]);
-      cur = { ...above, children: { ...above.children, attached: [cur] } };
+      cur = { ...above, children: { ...above.children, attached: [cur], detached: [] } };
     }
-    return { ...root, children: { ...root.children, attached: [], detached: [cur, ...keptFloating(root, keep, up[0].id)] } };
+    return { ...open(root), children: { ...root.children, attached: [], detached: [cur, ...keptFloating(root, keep, up[0].id)] } };
   }
   if (chain.length < 2) return null;
   let cur = open(chain[chain.length - 1]);

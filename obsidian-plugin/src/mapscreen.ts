@@ -986,7 +986,9 @@ export class MapScreen {
   restoreFocus(id: string | null, now: boolean): void {
     if (id === this.focusId) return;
     this.focusId = id;
-    this.focusFloating = null;
+    const root = this.host.doc?.sheets[0].rootTopic;
+    // The floating objects there are now are the ones that are hidden; one made from here on is drawn (a draw before the file is shown takes this itself).
+    this.focusFloating = id !== null && now && root ? new Set(detachedOf(root).map((t) => t.id)) : null;
     this.allPan = null;
     if (!now || !this.host.doc) return;
     this.viewport.unfit();
