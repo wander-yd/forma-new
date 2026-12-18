@@ -10,7 +10,7 @@ import type { MapHost } from './host';
 import { stopMapEvents } from './ui';
 
 /** The width kept for the "…" of a folded path (px). */
-const DOTS_WIDTH = 36;
+const DOTS_WIDTH = 48; // the button and the › after it
 
 /** Remembered on this device: "off" while the tabs are hidden (they still show while one branch is shown, the way back). */
 const KEY = 'forma-branch-tabs';

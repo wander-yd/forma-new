@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import type { RawTopic } from '../xmind';
 import { FLOATING_FOCUS } from './focus';
-import { collapseCount, dropItems, levelUp, pathSteps, PathStep } from './pathbar';
+import { collapseCount, dropItems, insideCount, levelUp, pathSteps, PathStep } from './pathbar';
 
 const t = (id: string, kids: RawTopic[] = [], over: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}), ...over });
 const label = (s: string): string => s.toUpperCase();
@@ -50,6 +50,9 @@ assert.deepEqual(float.find((x) => x.id === 'note')!.detail, '', 'a plain floati
 assert.deepEqual(dropItems(root, { kind: 'file', id: null, label: 'X', file: 0 }, label), [], 'a file above lists nothing (its inside is in the other file)');
 assert.equal(dropItems(root, steps('a')[1], label).find((x) => x.id === 'a')!.detail, '2', 'the number inside');
 assert.equal(dropItems(root, steps('a')[1], label).find((x) => x.id === 'b')!.detail, '', 'a leaf says nothing');
+
+// The count the bar asks at every draw is the length of the list.
+for (const focus of [null, 'a1x', 'fl1x', FLOATING_FOCUS, 'note']) for (const step of pathSteps(root, focus, label, [{ label: 'F' }])) assert.equal(insideCount(root, step), dropItems(root, step, label).length, `${step.kind} ${step.id}: the count is the list's length`);
 
 // ------------------------------------------------ ↑ goes one level only
 assert.deepEqual(levelUp(root, 'a1x'), { to: 'a1' }, 'up from a deep Node: its parent');

@@ -58,8 +58,7 @@ export class PathMenu {
     const move = (by: number): void => { if (shown.length > 0) { at = (at + by + shown.length) % shown.length; draw(); } };
     menu.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Escape') { e.preventDefault(); this.close(); (anchor as HTMLElement).focus?.({ preventScroll: true }); }
-      else if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
       else if (e.key === 'Enter') { e.preventDefault(); choose(shown[at]); }
     });
@@ -69,6 +68,8 @@ export class PathMenu {
       at = 0;
       draw();
     });
+    // Tab out of the list closes it.
+    menu.addEventListener('focusout', (e) => { const to = e.relatedTarget as Node | null; if (to && !menu.contains(to) && !anchor.contains(to)) this.close(); });
     draw();
     this.parent.appendChild(menu);
     this.dom = menu;
@@ -78,8 +79,11 @@ export class PathMenu {
     menu.style.left = `${Math.max(0, Math.min(Math.round(a.left - base.left), Math.round(base.width - menu.offsetWidth - 4)))}px`;
     // A press outside closes it (the press itself still does what it does).
     const outside = (e: Event): void => { if (!menu.contains(e.target as Node) && !anchor.contains(e.target as Node)) this.close(); };
+    // Esc closes it wherever the focus is (Tab can leave the list); the map does not hear that Esc.
+    const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(); if (anchor.isConnected) anchor.focus?.({ preventScroll: true }); } };
     doc.addEventListener('pointerdown', outside, true);
-    this.off = () => doc.removeEventListener('pointerdown', outside, true);
+    doc.addEventListener('keydown', esc, true);
+    this.off = () => { doc.removeEventListener('pointerdown', outside, true); doc.removeEventListener('keydown', esc, true); };
     (input ?? (list.children[at] as HTMLElement | undefined))?.focus?.({ preventScroll: true });
   }
 

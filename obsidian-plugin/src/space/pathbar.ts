@@ -72,6 +72,15 @@ export function dropItems(root: RawTopic, step: PathStep, label: (title: string)
   return t ? attached(t).map((c) => ({ id: c.id, label: words(c, false), detail: count(c) })) : [];
 }
 
+/** How many lines the › after [step] lists (dropItems without their words: the bar asks at every draw). */
+export function insideCount(root: RawTopic, step: PathStep): number {
+  if (step.kind === 'file') return 0;
+  if (step.kind === 'root') return attached(root).length + (detachedOf(root).length > 0 ? 1 : 0);
+  if (step.kind === 'floating') return detachedOf(root).length;
+  const t = step.id === null ? null : findTopic(root, step.id);
+  return t ? attached(t).length : 0;
+}
+
 /**
  * Where ↑ and Alt+↑ go from the look at [focusId]: one level only. `{ to }` is the look to show (null: all); `{ file }`
  * means the whole file is shown already, so the next step is the file above (through a door).

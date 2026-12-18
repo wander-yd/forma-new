@@ -35,7 +35,7 @@ import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './mapvie
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
 import { BranchTabs, PathBar, tabsOff } from './mapview/branchtabs';
-import { dropItems, levelUp, pathSteps } from './space/pathbar';
+import { dropItems, insideCount, levelUp, pathSteps } from './space/pathbar';
 import { PathMenu } from './mapview/pathmenu';
 import { Minimap } from './mapview/minimap';
 import { FarCanvas } from './space/farcanvas';
@@ -922,7 +922,7 @@ export class MapScreen {
         const tabs = barShown(root, this.focusId) && (this.focusId !== null || !tabsOff()) ? focusBar(root, this.focusId, label).tabs : null;
         // The files above this one through doors (map-levels.md, LV2) lead the path; the bar shows for them alone too.
         const above = this.doors.crumbs().map((c) => ({ label: branchLabel(c.label) }));
-        const path = pathSteps(root, tabs ? this.focusId : null, label, above).map((s) => ({ ...s, inside: dropItems(root, s, label).length }));
+        const path = pathSteps(root, tabs ? this.focusId : null, label, above).map((s) => ({ ...s, inside: insideCount(root, s) }));
         return tabs || path.length > 0 ? { tabs: tabs ?? [], path } : null;
       },
       go: (id) => this.setFocus(id),
