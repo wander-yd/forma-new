@@ -6,6 +6,7 @@ import { EditorState, TextSelection } from 'prosemirror-state';
 import { history } from 'prosemirror-history';
 import { docFromText, textOf } from './convert';
 import { run } from './commands';
+import { MARK_BUTTONS } from './format';
 import { STYLES, TOP_BUTTONS, setHeading, styleLabel, topFormatAt, toggleStrike } from './topbar';
 
 interface Ed { state: EditorState; md: ReturnType<typeof docFromText>['md'] }
@@ -77,6 +78,21 @@ const press = (e: Ed, cmd: Parameters<typeof run>[1]): Ed => ({ ...e, state: run
   const bold = TOP_BUTTONS.find((b) => b.id === 'bold')!;
   assert.match(bold.label, /Ctrl\+B/, 'the tip says the key');
   assert.equal(TOP_BUTTONS.find((b) => b.id === 'strike')!.label.includes('Ctrl'), false, 'strike has no key (first version)');
+}
+
+// 5. One list of the four marks (B I U S) builds the buttons of every bar, so one bar cannot lack what another has
+// (the small bar beside selected words had no S while the top bar had).
+{
+  assert.deepEqual(MARK_BUTTONS.map((b) => b.id), ['bold', 'italic', 'underline', 'strike'], 'B, I, U, S in that order');
+  const marked = TOP_BUTTONS.filter((b) => b.group === 'mark');
+  assert.deepEqual(marked.map((b) => b.id), MARK_BUTTONS.map((b) => b.id), 'the top bar shows exactly those');
+  for (const m of MARK_BUTTONS) {
+    const top = marked.find((b) => b.id === m.id)!;
+    assert.equal(top.run, m.run, `${m.id}: the top bar runs the same command`);
+    assert.ok(top.label.startsWith(m.name), `${m.id}: the top bar's tip starts with the shared name`);
+    assert.ok(m.text.length > 0 && m.icon.length > 0, `${m.id} has a face for each bar`);
+    assert.equal(text(press(ed('‸word‸'), m.run)) !== 'word', true, `${m.id} changes the words`);
+  }
 }
 
 console.log('ok - top bar');
