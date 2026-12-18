@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 大图的层次和跳转，一样东西不维护两份（进入一层、门、镜像） | 2026-12-18 | Workflowy（放大、路径、Mirror）、Logseq（block embed 和 reference）、Roam、Obsidian（嵌入）、Notion（Synced block）、XMind（Drill Down）、MindManager（Send To New Linked Map、Map Roll-up）、Heptabase（子白板、同一张卡在几个白板） | 层之间走大家都是"进入一项 + 路径"；一份内容放几处分两派：门或链接（以文件为单位的 MindManager、XMind）和活的副本（一个数据库的 Workflowy、Logseq、Notion）；MindManager 没有内置副本，Roll-up 会重复计算 | [../design/map-levels.md](../design/map-levels.md) |
 | 页面式 Forma space：左上角标题 = 文件名，没有中心 Node | 2026-12-18 | OneNote（支持文档）、Obsidian（inline title、社区插件页） | OneNote 每页左上标题 + 建立日期时间，无标题叫 Untitled page；Obsidian 标题就是文件名 | [../design/page-space.md](../design/page-space.md) |
 | 撤销和保存怎么不复制整份文档 | 2026-12-17 | Excalidraw（`store.d.ts` 的接口和注释）、tldraw（文档：History、Persistence）、TanStack Query（`replaceEqualDeep`）、Obsidian（`requestSave` 延后 2 秒）；Immer 没读到一手文档 | 没有一家每改一下就把整份文档转成文字：要么按记录存差，要么留一份快照、只克隆变了的部分、没变的沿用旧对象 | [../design/undo-save-shared.md](../design/undo-save-shared.md) 第 4 节 |
 | 改一下只重画改了的部分（增量重画） | 2026-12-17 | tldraw（文档：性能、signals）、simple-mind-map（更新记录、API）、tidy-tree（源码 `partial_layout`）、Excalidraw（`ShapeCache` 接口）；XMind、MindNode、OneNote 只看行为 | 大家按 id 留着元素，只更新钥匙或依赖变了的；树排版只重算从改动处到根的那条链；Excalidraw 的缓存怎么失效接口里没写 | [../design/incremental-redraw.md](../design/incremental-redraw.md) |
@@ -53,9 +54,9 @@
 
 | App | 看过的方面 | 文档 |
 |---|---|---|
-| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字 | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review |
+| XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字、Drill Down | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review、map-levels |
 | OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing |
-| Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签、Canvas 的缩放键和快捷键帮助 | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view、ui-ux-review |
+| Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签、Canvas 的缩放键和快捷键帮助、嵌入 `![[...]]` | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view、ui-ux-review、map-levels |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
 | Notebook Navigator | 许可证、大小、缓存、启动代价 | [architecture-routes.md](architecture-routes.md) |
@@ -64,15 +65,16 @@
 | Excalidraw（本体） | 形状缓存；Store 留快照、只克隆变了的元素、撤销存差 | [../design/incremental-redraw.md](../design/incremental-redraw.md)、[../design/undo-save-shared.md](../design/undo-save-shared.md) |
 | GPUI、GPUI Kit（Rust 界面框架和组件库） | 平台（电脑、网页、手机）、组件清单、稳定性、公布的速度数字 | [language-and-gpui.md](language-and-gpui.md) |
 | Zed、Discord | 谁在用 GPUI、手机怎么办、启动和内存的数字 | [language-and-gpui.md](language-and-gpui.md) |
-| Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用、长页面的折叠和路径 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links、outline-view |
+| Logseq | 为什么从文件改成数据库、Markdown Mirror、块引用、长页面的折叠和路径、block embed 和 reference 的区别 | [mature-apps-review.md](mature-apps-review.md)、[architecture-routes.md](architecture-routes.md)、internal-links、outline-view、map-levels |
+| Roam | block embed、ref、别名 | internal-links、map-levels |
 | AFFiNE、Figma、AppFlowy、JSON Canvas | 文档模型和文件格式 | [mature-apps-review.md](mature-apps-review.md) |
-| Heptabase | 手机白板、反向链接 | phone-notes、internal-links |
+| Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels |
 | Todoist | 快速添加的符号、筛选、标签 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings |
 | Linear、Jira | Sprint、泳道、快捷键、卡片 | sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display |
-| Notion | Sprint、看板、筛选、标签、手机 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes |
+| Notion | Sprint、看板、筛选、标签、手机、Synced block | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels |
 | Trello | 看板、标签、悬停按键 | kanban、tags、typing-tags-priority、kanban-branch-to-card |
-| Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board | phone-experience、tags、outline-view |
-| MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠 | outline-view |
+| Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board、Workflowy 的放大和 Mirror | phone-experience、tags、outline-view、map-levels |
+| MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠、MindManager 的 Send To New Linked Map 和 Map Roll-up | outline-view、map-levels |
 | Miro | 快捷键：看全图、看选中的、快捷键表 | ui-ux-review |
 | Syncthing | 怎么换文件、冲突副本、Android App 的现状 | file-sync、[architecture-routes.md](architecture-routes.md) |
 | Tauri、Capacitor、Electron、网页版 | 外壳对比 | [standalone-assessment.md](standalone-assessment.md)、[architecture-routes.md](architecture-routes.md) |
