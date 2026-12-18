@@ -265,6 +265,7 @@ assert.deepEqual(ids(focusView(nested, 'fl1')!).sort(), ['fl', 'fl1', 'fl1x', 'r
   assert.equal(barShown(none, null), false, 'only lone Nodes: no bar (the old Floating tab is gone)');
   assert.deepEqual(focusBar(p, 'p1x', lab).tabs.map((x) => x.active), [false, false, true], 'inside a Node of the page: its tab is on');
   assert.deepEqual(focusBar(p, 'days', lab).tabs.map((x) => x.active), [false, true, false]);
+  assert.deepEqual(focusBar(p, 'memo', lab).tabs.map((x) => x.active), [false, false, false], 'a lone Node or a note looked at alone turns no tab on (as on a mind map, F1); the path says where it is');
   // The old look at all floating objects does not exist on a page: it is dropped (checkFocus), the tab opens all.
   assert.equal(canFocus(p, FLOATING_FOCUS), false);
   assert.equal(canFocus(p, 'plan'), true, 'a Node on the page can be looked at alone');

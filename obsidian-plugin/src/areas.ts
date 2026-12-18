@@ -1,7 +1,7 @@
 // The top-level Nodes of a page (docs/design/page-space.md section 3): a page has no central Node and no main branches,
-// so what the branch tabs, the outline, the Sprint rows and quick capture treat as "a branch" is the Nodes that stand on
-// the page by themselves (not notes, boards, Sprint boxes or pictures), top to bottom as the map shows them. A mind map
-// keeps its main branches. Only calculates.
+// so what the code treats as "a branch" is the Nodes that stand on the page by themselves (not notes, boards, Sprint
+// boxes or pictures), top to bottom as the map shows them. A mind map keeps its main branches. The branch tabs read it
+// now (PG3a); the Sprint rows and quick capture will (PG3b). Only calculates.
 
 import { RawTopic, attached } from './xmind';
 import { isPage } from './page';
