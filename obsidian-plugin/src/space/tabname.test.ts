@@ -74,3 +74,12 @@ assert.equal(tabBranch(null, null), null);
 assert.equal(tabTitle('Todo', '', tabBranch(FLOATING_FOCUS, null)), 'Todo · Floating');
 
 console.log('tabname ok');
+
+// A page (docs/design/page-space.md): no main branches, the tab is the file's name only, even with Nodes in view.
+{
+  const title = box('page', 0, 0, 320, 70, { depth: -1, parentId: null, page: { created: '', textH: 36 } });
+  const onPage = [title, box('k', 400, 0, 80, 30, { parentId: 'page' }), box('n', 100, 200, 80, 30, { parentId: null, floating: true })];
+  assert.equal(branchInView(onPage, { x: -100, y: -100, w: 1000, h: 1000 }), null, 'nothing to name on a page');
+  assert.equal(tabTitle('Design', '', null), 'Design');
+  console.log('ok - a page tab is its file name');
+}

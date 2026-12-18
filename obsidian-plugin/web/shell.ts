@@ -5,8 +5,8 @@
 // The folder is remembered on this device (web/kv.ts). Without a change event for folders (Android has none), the shell looks
 // at the open file's folder every few seconds while the page is shown, and when it comes back to the front.
 
-import { MAP_EXTENSIONS, newForma, readMap } from '../src/forma';
-import { NEW_SPACE_LABEL } from '../src/labels';
+import { MAP_EXTENSIONS, newForma, newFormaPage, readMap } from '../src/forma';
+import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from '../src/labels';
 import { MapScreen, type ScreenShell, type ShownFile } from '../src/mapscreen';
 import { MapStores } from '../src/store/registry';
 import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
@@ -313,6 +313,7 @@ export class WebApp {
       this.list.appendChild(r);
     };
     row(NEW_SPACE_LABEL, 'plus', () => void this.newSpace(), 'fw-new');
+    row(NEW_MIND_MAP_LABEL, 'git-fork', () => void this.newSpace(true), 'fw-new fw-new-map');
     if (this.listing !== '') row('..', 'chevron-left', () => { this.listing = dirOf(this.listing); void this.renderList(); });
     for (const e of entries) {
       if (e.kind === 'directory') row(e.name, 'folder', () => { this.listing = e.path; void this.renderList(); }, 'fw-folder');
@@ -320,13 +321,14 @@ export class WebApp {
     }
   }
 
-  private async newSpace(): Promise<void> {
+  /** A new Forma space in the folder shown: a page (docs/design/page-space.md), or with [centre] a mind map with a central Node. */
+  private async newSpace(centre = false): Promise<void> {
     const files = this.files;
     if (!files) return;
     const base = this.listing === '' ? '' : `${this.listing}/`;
     let path = `${base}Untitled.forma`;
     for (let i = 1; await files.exists(path); i++) path = `${base}Untitled ${i}.forma`;
-    try { await files.writeBytes(path, newForma()); } catch (e) { this.notice(`Could not make the file: ${(e as Error).message}`); return; }
+    try { await files.writeBytes(path, centre ? newForma() : newFormaPage()); } catch (e) { this.notice(`Could not make the file: ${(e as Error).message}`); return; }
     await this.openFile(path);
   }
 

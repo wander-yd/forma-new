@@ -238,17 +238,19 @@ export class Viewport {
   }
 
   /**
-   * Opens a file's view: where it was last seen ([remembered]) if that still shows some of [content], else fitted (see
-   * fit). False when it cannot yet (no size, nothing drawn), and then the view stays unfitted. Like a fit, it does not
+   * Opens a file's view: where it was last seen ([remembered]) if that still shows some of [content], else at [start]
+   * (a page's top left), else fitted (see fit). False when it cannot yet (no size, nothing drawn), and then the view stays unfitted. Like a fit, it does not
    * apply: the draw that asks for it shows it. A remembered position does not count as touched until the user moves.
    */
-  open(content: Rect | null, view: Size, remembered: Pan | null): boolean {
+  open(content: Rect | null, view: Size, remembered: Pan | null, start: Pan | null = null): boolean {
     if (!fitPan(content, view)) return false;
-    if (remembered && usable(remembered, content, view)) {
-      this.at.tx = remembered.tx;
-      this.at.ty = remembered.ty;
-      this.at.scale = remembered.scale;
-      this.floor = Math.min(this.limits.min, remembered.scale);
+    // A page (docs/design/page-space.md) starts at [start], its top left, instead of fitted.
+    const at = remembered && usable(remembered, content, view) ? remembered : start;
+    if (at) {
+      this.at.tx = at.tx;
+      this.at.ty = at.ty;
+      this.at.scale = at.scale;
+      this.floor = Math.min(this.limits.min, at.scale);
       this.wasFitted = true;
       return true;
     }

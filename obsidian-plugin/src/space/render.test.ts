@@ -301,6 +301,17 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.equal(recorded.length, 0);
 }
 
+// An empty page title is measured as the file name shown in grey in its place (docs/design/page-space.md), so the line
+// under it and the place to click reach the end of the name.
+{
+  const { m } = measuring({ hint: () => 'Quarterly plans' });
+  const empty = m.title('', -1, undefined, 'page');
+  assert.equal(empty.w, 'Quarterly plans'.length * 10, 'as wide as the grey name');
+  assert.deepEqual(empty.lines, ['Quarterly plans'], 'with its lines');
+  assert.equal(m.title('Q', -1, undefined, 'page').w, 10, 'a title with words is measured as itself');
+  assert.equal(m.title('', 1, undefined, 'n').w, measuring().m.title('', 1, undefined, 'n').w, 'a Node is not measured as the page name');
+}
+
 // ---------------------------------------------------------------- drawing
 
 /** How many places link to each box (what the view's backlinks say). */

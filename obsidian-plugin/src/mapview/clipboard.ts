@@ -12,6 +12,7 @@ import {
 import { CtrlTap, chipLeft, optionForKey, pasteOptionRows } from '../pasteoptions';
 import { type MapHost, type Point, pastePoint } from './host';
 import { pill } from './ui';
+import { isPage } from '../page';
 
 export class PasteTool {
   /** Set while this module's own paste runs, so that edit does not hide the chip it is about to show. */
@@ -85,7 +86,8 @@ export class PasteTool {
     // A free picture or file card takes nothing into it (no child Nodes): with it selected, a paste goes where a paste on empty space does.
     const sel = h.view.selected;
     const top = h.view.doc.sheets[0].rootTopic;
-    const id = sel && (freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel))) ? null : sel;
+    // A page's title takes nothing either (it is no Node, docs/design/page-space.md): the paste lands on the page.
+    const id = sel && ((sel === top.id && isPage(top)) || freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel))) ? null : sel;
     // Text from other apps: a tree under the selected topic, or on empty
     // space one floating note (OneNote-style), to turn into a map later.
     const read = await h.view.clipboard.read();

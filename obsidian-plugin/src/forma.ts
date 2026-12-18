@@ -72,9 +72,18 @@ export function packMap(snap: MapSnapshot): Uint8Array {
   return writePacked(snap.entries, snap.content);
 }
 
-/** A new, empty .forma map. */
+/** A new, empty .forma mind map (a central Node). */
 export function newForma(): Uint8Array {
-  const entries = unzipSync(newXmind());
+  return newFormaOf();
+}
+
+/** A new, empty .forma page (src/page.ts), made at [now]: what a new Forma space is (docs/design/page-space.md). */
+export function newFormaPage(now: Date = new Date()): Uint8Array {
+  return newFormaOf(now);
+}
+
+function newFormaOf(page?: Date): Uint8Array {
+  const entries = unzipSync(newXmind(page));
   entries['forma.json'] = infoBytes();
   return zipSync(entries, { level: 6 });
 }

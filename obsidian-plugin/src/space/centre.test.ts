@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import type { Box } from '../layout';
-import { centreRect } from './centre';
+import { centreRect, firstOnPage, pageTitleOf, topPan } from './centre';
 
 const box = (id: string, x: number, y: number, w: number, h: number, over: Partial<Box> = {}): Box =>
   ({ id, title: id, depth: 1, x, y, w, h, parentId: 'root', folded: false, hiddenChildren: 0, foldable: false, lines: [id], side: 1, ...over });
@@ -20,3 +20,24 @@ assert.deepEqual(centreRect([root]), { x: 0, y: 0, w: 100, h: 40 }, 'a central N
 assert.equal(centreRect([]), null, 'nothing drawn');
 assert.equal(centreRect([box('far', 5, 5, 10, 10, { parentId: null, floating: true })]), null, 'no central Node');
 console.log('centre ok');
+
+// A page (docs/design/page-space.md): the view goes to the title at the top left, at 100%, with a margin.
+{
+  const title = box('page', 0, 0, 320, 70, { depth: -1, parentId: null, page: { created: '', textH: 36 } });
+  const far = box('n', 900, 900, 80, 30, { parentId: null, floating: true });
+  assert.equal(pageTitleOf([far, title]), title, 'the page title is found');
+  assert.equal(pageTitleOf([root]), null, 'a mind map has none');
+  assert.equal(centreRect([title, far]), null, 'a page has no centre');
+  assert.deepEqual(topPan(title, { w: 1200, h: 800 }), { tx: 48, ty: 32, scale: 1 }, 'desktop: the title near the top left, at 100%');
+  assert.deepEqual(topPan(title, { w: 400, h: 800 }), { tx: 16, ty: 16, scale: 1 }, 'phone: a smaller margin');
+  assert.deepEqual(topPan(title, { w: 1200, h: 800 }, 40), { tx: 48, ty: 72, scale: 1 }, 'below a bar over the top of the view');
+  assert.deepEqual(topPan({ ...title, x: -50, y: 20 }, { w: 1200, h: 800 }), { tx: 98, ty: 12, scale: 1 }, 'wherever the title is');
+  // An arrow with nothing selected: the thing nearest the top left (by its top, then its left), never the title.
+  const n1 = box('n1', 300, 120, 80, 30, { parentId: null, floating: true });
+  const n2 = box('n2', 50, 120, 80, 30, { parentId: null, floating: true });
+  const n3 = box('n3', 0, 400, 80, 30, { parentId: null, floating: true });
+  const kid = box('k', 0, 0, 80, 30, { depth: 2, parentId: 'n1' });
+  assert.equal(firstOnPage([title, n3, n1, kid, n2]), 'n2', 'the topmost, then the leftmost');
+  assert.equal(firstOnPage([title]), null, 'an empty page: nothing');
+  console.log('page top ok');
+}

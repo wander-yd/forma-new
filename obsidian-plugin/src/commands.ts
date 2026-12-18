@@ -3,7 +3,7 @@
 // (main.ts for Obsidian) only registers the list: `register()` in src/obsidian/commands.ts.
 
 import { isMasterMap, masterMapPath } from './sprint/master';
-import { NEW_SPACE_LABEL } from './labels';
+import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './labels';
 
 /** The Forma map that has the focus, as the commands see it. */
 export interface MapTarget {
@@ -21,6 +21,8 @@ export interface MapTarget {
   openTags(): void;
   searchSpace(): void;
   recentre(): void;
+  /** The space is a page (src/page.ts): Recentre is "Back to top" there. */
+  readonly isPage: boolean;
   fitAll(): void;
   fitSelection(): void;
   /** Names the file after the central Node once, and it follows from then on (docs/design/file-name-follows-root.md, FN13). */
@@ -38,7 +40,10 @@ export interface MapTarget {
 export interface CommandHost {
   /** The map in the focused tab, null when the focus is somewhere else. */
   activeMap(): MapTarget | null;
+  /** A new Forma space: a page (docs/design/page-space.md). */
   newMap(): Promise<void>;
+  /** A new mind map with a central Node. */
+  newCentreMap(): Promise<void>;
   convertMap(path: string): Promise<void>;
   dumpClipboard(): Promise<void>;
   copyText(text: string): Promise<void>;
@@ -83,6 +88,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
       run: () => map()?.showSprint(),
     },
     { id: 'new-mind-map', name: NEW_SPACE_LABEL, run: () => void host.newMap() },
+    { id: 'new-centre-map', name: NEW_MIND_MAP_LABEL, run: () => void host.newCentreMap() },
     {
       id: 'save-clipboard-formats', name: 'Save clipboard formats to a note',
       run: () => void host.dumpClipboard().catch((e: Error) => host.notify(`Forma: could not read the clipboard: ${e.message}`)),
@@ -117,7 +123,10 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'move-to', name: 'Move selected to…', available: onMap, run: () => map()?.moveTo() },
     { id: 'tags', name: 'Tags…', available: onMap, run: () => map()?.openTags() },
     { id: 'search-space', name: 'Search this space', available: onMap, run: () => map()?.searchSpace() },
+    // On a page there is no centre: the same move goes to the title at the top left (docs/design/page-space.md). Recentre
+    // stays on a page too, so a hotkey set on it keeps working; Back to top is the name a page shows.
     { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
+    { id: 'back-to-top', name: 'Back to top', available: () => !!map()?.isPage, run: () => map()?.recentre() },
     { id: 'fit-all', name: 'Fit whole map', available: onMap, run: () => map()?.fitAll() },
     { id: 'fit-selection', name: 'Fit selection', available: onMap, run: () => map()?.fitSelection() },
     { id: 'name-file-after-root', name: 'Name file after central Node', available: () => map()?.file?.extension === 'forma', run: () => map()?.nameFileAfterRoot() },

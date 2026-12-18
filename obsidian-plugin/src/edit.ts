@@ -7,6 +7,7 @@
 import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
 import { RawTopic, TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
+import { isPage } from './page';
 import type { Kept } from './store/livesnap';
 
 /** Random 32-hex id, the same shape Xmind uses. */
@@ -99,8 +100,9 @@ function deleteAt(root: RawTopic, at: ParentInfo | null): string | null {
   pinBranchColours(root, at.parent, at.list);
   const list = siblingsOf(at);
   list.splice(at.index, 1);
-  // A deleted floating topic hands the selection to the root (as in Flutter).
-  if (at.list === 'detached') return at.parent.id;
+  // A deleted floating topic hands the selection to the root (as in Flutter); on a page (src/page.ts) to nothing: its
+  // title is no Node to go on from ('' changes the map and selects nothing).
+  if (at.list === 'detached') return at.parent === root && isPage(root) ? '' : at.parent.id;
   const next = list[at.index] ?? list[at.index - 1] ?? at.parent;
   return next.id;
 }
@@ -211,6 +213,7 @@ export function deleteTopics(root: RawTopic, ids: string[]): string | null {
     if (at) gone.add(id);
     next = r ?? next;
   }
+  if (next === '') return '';
   return next && findTopic(root, next) ? next : next === null ? null : root.id;
 }
 
