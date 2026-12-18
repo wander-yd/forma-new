@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 层次的路径栏：一行路径、下拉、往上一层、手机上怎么放 | 2026-12-18 | Windows 文件管理器、Finder（Path Bar、Apple 设计指南）、VS Code（breadcrumbs）、Notion（同一层下拉）、Workflowy、Notebook Navigator、iPhone 长按返回；XMind、Logseq、Heptabase 用已有的 | 大家都是一行路径、点段就去、一个固定的“往上”；“这一层里有什么”放在段旁边的下拉里，没有一家做第二排标签；手机用长按返回出清单 | [../design/path-bar.md](../design/path-bar.md) |
 | 大图的层次和跳转，一样东西不维护两份（进入一层、门、镜像） | 2026-12-18 | Workflowy（放大、路径、Mirror）、Logseq（block embed 和 reference）、Roam、Obsidian（嵌入）、Notion（Synced block）、XMind（Drill Down）、MindManager（Send To New Linked Map、Map Roll-up）、Heptabase（子白板、同一张卡在几个白板） | 层之间走大家都是"进入一项 + 路径"；一份内容放几处分两派：门或链接（以文件为单位的 MindManager、XMind）和活的副本（一个数据库的 Workflowy、Logseq、Notion）；MindManager 没有内置副本，Roll-up 会重复计算 | [../design/map-levels.md](../design/map-levels.md) |
 | 页面式 Forma space：左上角标题 = 文件名，没有中心 Node | 2026-12-18 | OneNote（支持文档）、Obsidian（inline title、社区插件页） | OneNote 每页左上标题 + 建立日期时间，无标题叫 Untitled page；Obsidian 标题就是文件名 | [../design/page-space.md](../design/page-space.md) |
 | 撤销和保存怎么不复制整份文档 | 2026-12-17 | Excalidraw（`store.d.ts` 的接口和注释）、tldraw（文档：History、Persistence）、TanStack Query（`replaceEqualDeep`）、Obsidian（`requestSave` 延后 2 秒）；Immer 没读到一手文档 | 没有一家每改一下就把整份文档转成文字：要么按记录存差，要么留一份快照、只克隆变了的部分、没变的沿用旧对象 | [../design/undo-save-shared.md](../design/undo-save-shared.md) 第 4 节 |
@@ -59,7 +60,7 @@
 | Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签、Canvas 的缩放键和快捷键帮助、嵌入 `![[...]]` | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view、ui-ux-review、map-levels |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
-| Notebook Navigator | 许可证、大小、缓存、启动代价 | [architecture-routes.md](architecture-routes.md) |
+| Notebook Navigator | 许可证、大小、缓存、启动代价、没有路径栏（树 + 清单，手机一次一栏） | [architecture-routes.md](architecture-routes.md)、path-bar |
 | Chrome（电脑和 Android）、Android 文件夹选择器 | 网页打开本机文件夹、允许、变化通知、写入是否完整、哪些文件夹选不到 | [../design/web-shell.md](../design/web-shell.md) |
 | tldraw | 代码分层、裁剪、工具栏、只画看得见的形状、只重画改了的形状、撤销存记录的差 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar、[language-and-gpui.md](language-and-gpui.md)、[../design/draw-visible.md](../design/draw-visible.md)、[../design/incremental-redraw.md](../design/incremental-redraw.md)、[../design/undo-save-shared.md](../design/undo-save-shared.md) |
 | Excalidraw（本体） | 形状缓存；Store 留快照、只克隆变了的元素、撤销存差 | [../design/incremental-redraw.md](../design/incremental-redraw.md)、[../design/undo-save-shared.md](../design/undo-save-shared.md) |
@@ -71,13 +72,14 @@
 | Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels |
 | Todoist | 快速添加的符号、筛选、标签 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings |
 | Linear、Jira | Sprint、泳道、快捷键、卡片 | sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display |
-| Notion | Sprint、看板、筛选、标签、手机、Synced block | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels |
+| Notion | Sprint、看板、筛选、标签、手机、Synced block、路径上的同一层下拉 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels、path-bar |
 | Trello | 看板、标签、悬停按键 | kanban、tags、typing-tags-priority、kanban-branch-to-card |
-| Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board、Workflowy 的放大和 Mirror | phone-experience、tags、outline-view、map-levels |
+| Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board、Workflowy 的放大和 Mirror、Workflowy 的路径 | phone-experience、tags、outline-view、map-levels、path-bar |
 | MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠、MindManager 的 Send To New Linked Map 和 Map Roll-up | outline-view、map-levels |
 | Miro | 快捷键：看全图、看选中的、快捷键表 | ui-ux-review |
 | Syncthing | 怎么换文件、冲突副本、Android App 的现状 | file-sync、[architecture-routes.md](architecture-routes.md) |
 | Tauri、Capacitor、Electron、网页版 | 外壳对比 | [standalone-assessment.md](standalone-assessment.md)、[architecture-routes.md](architecture-routes.md) |
+| Windows 文件管理器、macOS Finder、VS Code、iPhone 返回键 | 路径栏、段旁边的下拉、往上一层、路径太长怎么收、长按返回 | path-bar |
 
 ## 还不在仓库里的
 
