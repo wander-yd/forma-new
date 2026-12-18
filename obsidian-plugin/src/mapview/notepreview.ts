@@ -47,6 +47,8 @@ export interface PreviewHost {
   pastePictures?(files: File[]): Promise<string[]>;
   /** How far the format bar at the top covers the view. */
   topInset(): number;
+  /** Draws a Lucide icon into an element (the small bar beside selected words uses the top bar's icons). */
+  icon?(el: HTMLElement, name: string): void;
   /** Typing began in the window ([editor] and [end], which finishes it keeping the text or not) or ended (both null): the keys of the map go to the editor. */
   lend(id: string, editor: NoteEditor | null, end: ((save: boolean) => void) | null): void;
   /** What was typed in the note of Node [id] (it opened with [initial]): written as one undo step; [save] false drops it. */
@@ -257,7 +259,7 @@ export class NotePreview {
     s.el.style.top = `${Math.round(at.y)}px`;
     const inset = this.host.topInset();
     e.editor.tableBar.place(host, at.x, at.y + 38, inset);
-    e.editor.selectionBar.place(host, inset);
+    e.editor.selectionBar.place(host, inset, this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined);
   }
 
   /** Ends the typing: [save] keeps the text (one undo step); the window closes. */

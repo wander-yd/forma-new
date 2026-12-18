@@ -8,10 +8,10 @@ import { closeHistory } from 'prosemirror-history';
 import { EditorView } from 'prosemirror-view';
 import { Fill, isFill } from './fill';
 import { highlightGrid } from './palette';
-import { FORMAT_BUTTONS, MARK_BUTTONS, formatAt, markAt } from './pm/format';
-import { marks } from './pm/schema';
-import { barWanted, clearFormat, highlightButton, highlightColourAt, highlightValueAt, lastHighlight, rememberHighlight, setHighlight } from './pm/selection-tools';
+import { SELECTION_BUTTONS, topButton, topFormatAt } from './pm/topbar';
+import { barWanted, clearFormat, highlightColourAt, highlightValueAt, lastHighlight, rememberHighlight, setHighlight } from './pm/selection-tools';
 import { barPosition, Rect } from './barplace';
+import type { IconFn } from '../core/platform';
 
 const TIP_MORE = 'Highlight colours';
 
@@ -28,8 +28,11 @@ export class SelectionBar {
   private shownFrom = -1;
   private shownTo = -1;
   private lit: { el: HTMLButtonElement; on: () => boolean }[] = [];
-  private swatch: HTMLElement;
-  private more: HTMLButtonElement;
+  /** Each button with the icon it draws (the top bar's), set once the map gives the icon function. */
+  private icons: { el: HTMLElement; name: string }[] = [];
+  private iconsDrawn = false;
+  private swatch!: HTMLElement;
+  private more!: HTMLButtonElement;
   private palette: HTMLElement;
   private readonly up = (): void => {
     if (!this.dragging) return;
@@ -51,7 +54,6 @@ export class SelectionBar {
     this.dom.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.dom.addEventListener('mousedown', (e) => e.preventDefault());
 
-    const fmt = (id: string) => FORMAT_BUTTONS.find((b) => b.id === id)!;
     const button = (text: string, label: string, id: string): HTMLButtonElement => {
       const b = doc.createElement('button');
       b.type = 'button';
@@ -63,34 +65,28 @@ export class SelectionBar {
       this.dom.appendChild(b);
       return b;
     };
-    const add = (text: string, label: string, run: () => void, on?: () => boolean, id = label): HTMLButtonElement => {
-      const b = button(text, label, id);
-      b.addEventListener('click', () => { run(); this.done(); });
-      if (on) this.lit.push({ el: b, on });
-      return b;
-    };
     const command = (c: typeof clearFormat) => (): void => { c(view.state, view.dispatch, view); };
-    const formatButton = (id: string): void => {
-      const f = fmt(id);
-      add(f.text, f.label, command(f.run!), () => !!f.on?.(formatAt(view.state)), id);
-    };
-    // B I U S: the same list the top bar is built from (pm/format.ts), so the two cannot differ.
-    for (const m of MARK_BUTTONS) add(m.text, m.key ? `${m.name} (${m.key})` : m.name, command(m.run), () => markAt(view.state, m.mark), m.id);
-
-    // 🖍: one click uses the colour used last (yellow before any); the arrow opens the colours.
-    const hl = add('🖍', 'Highlight', command((s, d, v) => highlightButton(lastHighlight() ?? 'yellow')(s, d, v)), () => markAt(view.state, marks.highlight), 'highlight');
-    this.swatch = doc.createElement('span');
-    this.swatch.className = 'fn-sw';
-    hl.appendChild(this.swatch);
-    this.more = button('▾', TIP_MORE, 'colours');
-    this.more.setAttribute('aria-haspopup', 'true');
-    this.more.setAttribute('aria-expanded', 'false');
-    this.more.addEventListener('click', () => { if (this.palette.hidden) this.openPalette(); else this.closePalette(); });
-    if (lines) {
-      formatButton('bullet');
-      formatButton('num');
+    // Every button but the colours arrow is the top bar's own (pm/topbar.ts): its tip, its command, when it lights up, and the icon drawn by setIcons.
+    for (const id of SELECTION_BUTTONS) {
+      if (id === 'colours') {
+        this.more = button('▾', TIP_MORE, 'colours');
+        this.more.setAttribute('aria-haspopup', 'true');
+        this.more.setAttribute('aria-expanded', 'false');
+        this.more.addEventListener('click', () => { if (this.palette.hidden) this.openPalette(); else this.closePalette(); });
+        continue;
+      }
+      if ((id === 'bullet' || id === 'num') && !lines) continue;
+      const t = topButton(id);
+      const b = button(t.label.charAt(0).toUpperCase(), t.label, id);
+      b.addEventListener('click', () => { command(t.run!)(); this.done(); });
+      if (t.on) this.lit.push({ el: b, on: () => !!t.on!(topFormatAt(view.state)) });
+      this.icons.push({ el: b, name: t.icon });
+      if (id === 'highlight') {
+        this.swatch = doc.createElement('span');
+        this.swatch.className = 'fn-sw';
+        b.appendChild(this.swatch);
+      }
     }
-    add('A✕', 'Clear formatting', command(clearFormat), undefined, 'clear');
 
     this.palette = doc.createElement('div');
     this.palette.className = 'fn-sel-palette';
@@ -152,11 +148,23 @@ export class SelectionBar {
   }
 
   /** The pane the bar lives in (the map's), set by the map each time the note is placed. [inset]: px at its top the format bar covers. */
-  place(host: HTMLElement, inset = 0): void {
+  place(host: HTMLElement, inset = 0, icon?: IconFn): void {
+    if (icon) this.setIcons(icon);
     this.host = host;
     this.inset = inset;
     if (this.dom.parentElement !== host) host.appendChild(this.dom);
     this.update();
+  }
+
+  /** Draws the buttons' icons, the same Lucide names the top bar uses; without the function (a test) the buttons keep their first letter. Once. */
+  private setIcons(icon: IconFn): void {
+    if (this.iconsDrawn) return;
+    this.iconsDrawn = true;
+    for (const { el, name } of this.icons) {
+      const sw = el.querySelector('.fn-sw');
+      icon(el, name);
+      if (sw) el.appendChild(sw);
+    }
   }
 
   /** Shows, hides and moves the bar for the selection as it is now, and lights its buttons. */
