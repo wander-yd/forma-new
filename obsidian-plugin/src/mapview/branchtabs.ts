@@ -4,7 +4,8 @@
 // Desktop and phone (a finger is 44 px). The state is the screen's; this only draws it and reports a click.
 
 import type { BarItem } from '../space/focus';
-import { DropItem, PathStep, collapseCount } from '../space/pathbar';
+import { DropItem, PathStep, SheetSection, collapseCount, wayUp } from '../space/pathbar';
+import { longPress, LongPress } from '../ui/long-press';
 import { ensureNoteStyles } from '../note/css';
 import type { MapHost } from './host';
 import { stopMapEvents } from './ui';
@@ -22,6 +23,13 @@ export function tabsOff(): boolean {
 
 /** What the bar draws: the tabs, and the path under them (src/space/pathbar.ts). */
 export interface PathBar { tabs: BarItem[]; path: PathStep[] }
+
+/** What the phone's bar needs of its sheet (mapview/pathsheet.ts). */
+export interface PathSheetPort {
+  readonly isOpen: boolean;
+  open(sections: SheetSection[]): void;
+  close(): void;
+}
 
 /** What the bar needs of the list a › opens. */
 export interface PathListPort {
@@ -43,6 +51,10 @@ export interface BranchTabsDeps {
   inside?(step: PathStep): DropItem[];
   /** The list a › opens (mapview/pathmenu.ts; made by the screen, since map modules do not import each other). */
   menu: PathListPort;
+  /** The phone's sheet (mapview/pathsheet.ts). */
+  sheet?: PathSheetPort;
+  /** Who else is at the level of the path's last step (the phone's sheet lists them). */
+  beside?(): DropItem[];
   /** The tabs were shown or hidden by the user. */
   changed(): void;
   /** Where the bar goes: px from the top and left of the space (below the format bar, or the round buttons). */
@@ -115,6 +127,7 @@ export class BranchTabs {
   private build(bar: PathBar): void {
     const doc = this.dom.ownerDocument;
     this.menu.close();
+    this.deps.sheet?.close();
     this.tabs.replaceChildren(...bar.tabs.map((t) => this.chip(t.id === null ? 'All' : t.label || '…', t.active, t.id)));
     this.tabs.style.display = bar.tabs.length ? '' : 'none';
     const desktop = !this.host.platform.isPhone;
@@ -126,12 +139,13 @@ export class BranchTabs {
     };
     // The ↑ button leads the path (desktop; the phone's row is PB2): one level up, and from the top of a file, the file above.
     const lead: HTMLElement[] = [];
-    if (desktop && bar.path.length > 0 && this.deps.levelUp) {
+    if (bar.path.length > 0 && this.deps.levelUp) {
       const up = el('button', 'fn-fgoup', '↑');
       up.type = 'button';
       up.title = 'Up one level (Alt+↑)';
       up.setAttribute('aria-label', 'Up one level');
-      up.addEventListener('click', () => this.deps.levelUp?.());
+      if (desktop) up.addEventListener('click', () => this.deps.levelUp?.());
+      else this.phoneUp(up, bar.path);
       lead.push(up);
     }
     // Each step is a button that goes there, and (desktop) a › that lists what is inside it.
@@ -143,7 +157,15 @@ export class BranchTabs {
       step.title = p.label;
       if (p.kind === 'file') step.addEventListener('click', () => this.deps.up?.(p.file ?? 0));
       else step.className = 'fn-fstep';
-      if (last) { step.disabled = true; step.setAttribute('aria-current', 'location'); }
+      if (last) {
+        step.setAttribute('aria-current', 'location');
+        // On a phone the last step is the way to its list: what is inside, and who else is at its level.
+        if (!desktop && this.deps.sheet && ((p.inside ?? 0) > 0 || (p.beside ?? 0) > 1)) {
+          step.classList.add('fn-fpull');
+          step.setAttribute('aria-haspopup', 'menu');
+          step.addEventListener('click', () => this.pull(p));
+        } else step.disabled = true;
+      }
       els.push(step);
       if (desktop && this.deps.inside && (p.inside ?? 0) > 0) {
         const more = el('button', 'fn-fdrop', '›');
@@ -159,6 +181,8 @@ export class BranchTabs {
     this.path.replaceChildren(...lead, ...groups.flat());
     this.path.style.display = groups.length ? 'flex' : 'none';
     if (desktop && groups.length > 2) this.fold(bar.path, groups, lead);
+    // A phone's path scrolls sideways; its last step is always in sight (↑ stays at the left: it is sticky).
+    if (!desktop) this.path.scrollLeft = this.path.scrollWidth;
     // The chosen tab is in sight (only the row scrolls: scrollIntoView could move the space's own box).
     const on = this.tabs.querySelector<HTMLElement>('.fn-on');
     if (on) {
@@ -200,6 +224,50 @@ export class BranchTabs {
     });
   }
 
+  /** A phone: ↑ goes one level up; a long press (300 ms, 8 px: src/ui/long-press.ts) lists the levels above, shown when the finger lifts. */
+  private phoneUp(btn: HTMLButtonElement, path: PathStep[]): void {
+    const win = btn.ownerDocument.defaultView;
+    if (!win) return;
+    const timers = { set: (fn: () => void, ms: number) => win.setTimeout(fn, ms), clear: (h: unknown) => win.clearTimeout(h as number) };
+    let press: LongPress | null = null;
+    let held = false;
+    btn.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      held = false;
+      press?.cancel();
+      press = path.length > 1 ? longPress({ x: e.clientX, y: e.clientY }, { timers, fire: () => { held = true; btn.classList.add('fn-held'); } }) : null;
+    });
+    btn.addEventListener('pointermove', (e) => press?.move(e.clientX, e.clientY));
+    btn.addEventListener('pointercancel', () => { press?.cancel(); press = null; held = false; btn.classList.remove('fn-held'); });
+    btn.addEventListener('pointerup', () => {
+      press?.end();
+      press = null;
+      btn.classList.remove('fn-held');
+      // Opened a moment after the lift, not in it: the click that ends this press goes to whatever is under the finger then, and must meet the ↑ button, not the sheet.
+      if (held) win.setTimeout(() => this.deps.sheet?.open([{ title: 'Up to', items: wayUp(path), pick: (id) => this.pickStep(path, Number(id)) }]), 0);
+    });
+    btn.addEventListener('contextmenu', (e) => e.preventDefault()); // a long press must not open the browser's menu
+    btn.addEventListener('click', () => { if (held) { held = false; return; } this.deps.levelUp?.(); });
+  }
+
+  /** A phone: the last step's sheet: what is inside it, and who else is at its level. */
+  private pull(step: PathStep): void {
+    const sheet = this.deps.sheet;
+    if (!sheet) return;
+    if (sheet.isOpen) { sheet.close(); return; }
+    sheet.open([
+      { title: 'Inside', items: this.deps.inside?.(step) ?? [], pick: (id) => this.deps.go(id) },
+      { title: 'Same level', items: this.deps.beside?.() ?? [], pick: (id) => this.deps.go(id) },
+    ]);
+  }
+
+  /** A choice from the way up: the step [i] of the path, as a tap on it does. */
+  private pickStep(path: PathStep[], i: number): void {
+    const p = path[i];
+    if (!p) return;
+    if (p.kind === 'file') this.deps.up?.(p.file ?? 0); else this.deps.go(p.id);
+  }
+
   /** The list after [step]: what is inside that level; a choice shows it alone. */
   private dropdown(anchor: HTMLElement, step: PathStep): void {
     if (this.menu.isOpen) { this.menu.close(); return; }
@@ -212,5 +280,5 @@ export class BranchTabs {
     this.deps.changed();
   }
 
-  destroy(): void { this.menu.close(); this.dom.remove(); }
+  destroy(): void { this.menu.close(); this.deps.sheet?.close(); this.dom.remove(); }
 }

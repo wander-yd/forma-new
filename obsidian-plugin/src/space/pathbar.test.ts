@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import type { RawTopic } from '../xmind';
 import { FLOATING_FOCUS } from './focus';
-import { collapseCount, dropItems, insideCount, levelUp, pathSteps, PathStep } from './pathbar';
+import { collapseCount, dropItems, insideCount, levelUp, pathSteps, PathStep, sameLevel, wayUp } from './pathbar';
 
 const t = (id: string, kids: RawTopic[] = [], over: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}), ...over });
 const label = (s: string): string => s.toUpperCase();
@@ -72,6 +72,23 @@ assert.deepEqual(levelUp(root, 'gone'), { to: null }, 'a Node that is gone: the 
   for (let i = 0; i < 10; i++) { const up = levelUp(root, at); if ('file' in up) break; at = up.to; way.push(at); }
   assert.deepEqual(way, ['fl1', 'fl', FLOATING_FOCUS, null], 'fl1x > fl1 > fl > Floating > whole file');
 }
+
+
+// ------------------------------------------------ the phone's lists (PB2): the way up, and who else is at this level
+const deep = pathSteps(root, 'a1x', label, [{ label: 'X' }, { label: 'Y' }]); // X > Y > ROOT > WORK > A > A1 > A1X
+assert.deepEqual(wayUp(deep).map((x) => x.label), ['A1', 'A', 'WORK', 'ROOT', 'Y', 'X'], 'the way up: every level above the last, the nearest first, the files at the end');
+assert.deepEqual(wayUp(deep).map((x) => x.id), ['5', '4', '3', '2', '1', '0'], 'each line says its place in the path');
+assert.deepEqual(wayUp(deep).map((x) => x.detail), ['', '', '', '', 'File', 'File'], 'a file above says it is a file');
+assert.deepEqual(wayUp(steps('work')).map((x) => x.label), ['ROOT'], 'a main branch: only the central Node is above');
+assert.deepEqual(wayUp(steps(null)), [], 'no path: nothing above');
+assert.deepEqual(wayUp(pathSteps(root, null, label, [{ label: 'X' }])).map((x) => x.label), ['X'], 'from a door, whole file: the file above');
+assert.deepEqual(wayUp(steps('fl1x')).map((x) => x.label), ['FL1', 'FL', 'Floating', 'ROOT'], 'inside a floating Node: its parents, Floating, the central Node');
+assert.deepEqual(sameLevel(root, steps('a2'), label).map((x) => [x.id, x.current]), [['a1', false], ['a2', true]], 'a Node: its parent\'s children, its own marked');
+assert.deepEqual(sameLevel(root, steps('work'), label).map((x) => [x.id, x.current]), [['work', true], ['home', false], ['lone', false], [FLOATING_FOCUS, false]], 'a main branch: the other main branches and Floating');
+assert.deepEqual(sameLevel(root, steps(FLOATING_FOCUS), label).map((x) => x.id), ['work', 'home', 'lone', FLOATING_FOCUS], 'Floating: next to the main branches');
+assert.deepEqual(sameLevel(root, steps('fl'), label).map((x) => [x.id, x.current]).filter((x) => x[1]), [['fl', true]], 'a floating object: the other floating objects, its own marked');
+assert.deepEqual(sameLevel(root, pathSteps(root, null, label, [{ label: 'X' }]), label), [], 'the central Node under a file: nothing next to it');
+assert.deepEqual(sameLevel(root, steps(null), label), [], 'no path: nothing');
 
 // ------------------------------------------------ a too long path folds the middle into "…"
 // widths: first step, middles, last step; [room]: what the bar has; [dots]: the width of "…".

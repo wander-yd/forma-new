@@ -1736,12 +1736,12 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
   /** The path bar's buttons (docs/design/path-bar.md): the ↑ button, each step with its › (null: none), "…", each with the screen pixel to click. */
-  pathUi(): { up: { x: number; y: number } | null; steps: { label: string; file: boolean; last: boolean; x: number; y: number; drop: { x: number; y: number } | null }[]; dots: { x: number; y: number } | null; width: number } {
+  pathUi(): { up: { x: number; y: number } | null; steps: { label: string; file: boolean; last: boolean; h: number; x: number; y: number; drop: { x: number; y: number } | null }[]; dots: { x: number; y: number } | null; width: number } {
     const c = (b: Element | null): { x: number; y: number } | null => { if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
     const path = v.contentEl.querySelector('.fn-fpath') as HTMLElement | null;
     const steps = [...(path?.querySelectorAll('.fn-fstep:not(.fn-fdots)') ?? [])].map((b) => {
       const next = b.nextElementSibling;
-      return { label: b.textContent ?? '', file: b.classList.contains('fn-fup'), last: (b as HTMLButtonElement).disabled, ...c(b)!, drop: next && next.classList.contains('fn-fdrop') ? c(next) : null };
+      return { label: b.textContent ?? '', file: b.classList.contains('fn-fup'), last: (b as HTMLButtonElement).disabled || b.hasAttribute('aria-current'), h: b.getBoundingClientRect().height, ...c(b)!, drop: next && next.classList.contains('fn-fdrop') ? c(next) : null };
     });
     return { up: c(path?.querySelector('.fn-fgoup') ?? null), steps, dots: c(path?.querySelector('.fn-fdots') ?? null), width: Math.round(path?.getBoundingClientRect().width ?? 0) };
   },
@@ -1754,6 +1754,26 @@ const map = {
       return { label: b.querySelector('.fn-pwords')?.textContent ?? '', detail: b.querySelector('.fn-pdetail')?.textContent ?? '', current: b.hasAttribute('aria-current'), on: b.classList.contains('fn-on'), x: r.left + r.width / 2, y: r.top + r.height / 2 };
     });
     return { items, filter: !!menu.querySelector('.fn-pfilter') };
+  },
+  /** The phone's sheet for the path bar (docs/design/path-bar.md, PB2): each heading with its lines (with where to tap and how tall they are); null when none is open. */
+  pathSheet(): { heads: string[]; items: { head: string; label: string; detail: string; current: boolean; x: number; y: number; h: number }[]; top: number } | null {
+    const sheet = v.contentEl.querySelector('.fn-psheet');
+    if (!sheet) return null;
+    const heads: string[] = [];
+    const items: { head: string; label: string; detail: string; current: boolean; x: number; y: number; h: number }[] = [];
+    for (const e of [...sheet.children]) {
+      if (e.classList.contains('fn-pshead')) { heads.push(e.textContent ?? ''); continue; }
+      const r = e.getBoundingClientRect();
+      items.push({ head: heads[heads.length - 1] ?? '', label: e.querySelector('.fn-pwords')?.textContent ?? '', detail: e.querySelector('.fn-pdetail')?.textContent ?? '', current: e.hasAttribute('aria-current'), x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height });
+    }
+    return { heads, items, top: Math.round(sheet.getBoundingClientRect().top) };
+  },
+  /** Where the path bar sits (screen px) and where the space's round buttons and the note page are, to check they do not overlap. */
+  barBox(): { bar: { left: number; top: number; right: number; bottom: number } | null; others: { name: string; left: number; top: number; right: number; bottom: number }[] } {
+    const box = (e: Element | null) => { if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+    const bar = v.contentEl.querySelector('.fn-ftabs') as HTMLElement | null;
+    const others = [...v.contentEl.querySelectorAll('[data-fn-back], [data-fn-search], [data-fn-recentre], .fn-page, .fn-top')].map((e) => ({ name: e.getAttribute('aria-label') || e.className.toString(), ...box(e)! })).filter((o) => o.right > o.left);
+    return { bar: bar && bar.style.display !== 'none' ? box(bar) : null, others };
   },
   /** Brings Node [title] into view as a link or the capture notice's Open does. */
   showTopic: (title: string): boolean => view.showTopic(idOf(title)),
