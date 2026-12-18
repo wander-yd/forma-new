@@ -1,6 +1,6 @@
 # 大图的层次和跳转（同一样东西不维护两份）
 
-**状态：已选 B（2026-12-18）：各自一个文件，用门连。LV2（门）做好了（2026-12-18，§10，合并卡）。** 下一步 LV3（Move to its own file / Bring back），要另外的 go；问题 2 已选"要"：门后面的文件算主图的一部分（LV4 另写设计）。
+**状态：已选 B（2026-12-18）：各自一个文件，用门连。LV2（门）做好了（2026-12-18，§10，合并卡）。LV3（Move to its own file / Bring back）做好了（2026-12-18，§11，合并卡）。** 问题 2 已选"要"：门后面的文件算主图的一部分（LV4 另写设计）。
 
 > 仓库里的这份是正本。相关：[outline-view.md](outline-view.md)（O1 只看一个分支和路径栏、O2 大纲、O6 小地图，都已做好），[internal-links.md](internal-links.md)（Node 和笔记框之间的链接、跨文件、反向链接），[node-title-editing.md](node-title-editing.md)（A3：Node 标题里的链接能点），[page-space.md](page-space.md)（页面式 Forma space），[decisions.md](../decisions.md)。
 
@@ -151,6 +151,17 @@ Academic 里的 "RA" 和 RA 这个文件是**同一样东西**。今天它们是
 - **存法**：`formaDoor: { file, id, seen }`（`seen` = 门最后一次跟过的文件标题）。旧版本 Forma 只看到一个普通 Node。
 - **代码**：`src/door.ts`（只计算：读写字段、预览、往上的路），`src/space/doormark.ts`（药丸的位置和点中），`src/mapview/doors.ts`（读别的文件、打开、回上一层、做门和删门），`FormaIndex` 多记每个文件的预览和门（`note/linkindex.ts`）。测试 `src/door.test.ts`，smoke `smoke/doors.mjs`（桌面做门、进去、回来、Alt+↑/↓、删门；手机点门和回来；文件搬家后找回、找不到时变灰）。
 
+## 11. LV3 做成了什么（2026-12-18）
+
+- **Move to its own file**：右键有子项的 Node ▸ More ▸ "Move to its own file"（手机 ⋮ 菜单一样）。Node 下面的分支搬进一个**新文件**，放在这个文件旁边，名字跟 Node 的标题（重名时加 " 1"），新文件的中心 Node 是 Node 的标题。Node 自己留在原处变成门：它的 id、笔记、状态、标签都不动。搬过去的 Node 保留原来的 id，所以指向它们的链接靠 8b 的修复（按 id 在所有 Forma 文件里找）照样找得到。
+- **先写新文件，再从这里拿走**：新文件写完、读回来对过，分支才离开这个地图。中间断电或者 Syncthing 半路同步，最坏是两边都有（不会两边都没有）。写文件期间分支被改了：什么都不搬，新文件进回收站。
+- **Bring back into this map**：门的右键 More ▸ "Bring back into this map"。那个文件中心 Node 下面的分支回到 Node 下面（接在它自己的子项后面），那个文件里浮着的东西在这里浮在同样的位置，文件里的 Sprint 列表加进来（这里已经有的不重复），中心 Node 上的笔记在 Node 没有笔记时给 Node。这个地图存好以后，那个文件进**回收站**（不是留着：留着就是两份）。不做的时候：别的文件也有门指向它（那扇门会指向空），或者它有和这里同 id 的 Node。
+- **撤销 / 重做**：一个撤销步骤。撤销"搬出去"：分支回来，那个文件交出它们；专门为它做的新文件空了就进回收站。如果那个文件在搬出去以后被改过，改过的版本先回到这里（多一个撤销步骤，之后不能重做）。重做：文件再写一次（内容和第一次一样）。撤销"搬回来"：文件按原样写回去，门照旧；重做：文件再进回收站（期间被改过就留着，并提示）。
+- **把已有子项的 Node 做成门**（LV2 的 "Make it a door to a file…"，你的 RA 情况）：Node 的子项先接到那个文件中心 Node 的最后面，写好了才从这里拿走；撤销时从那个文件里按 id 拿回来。LV2 的偏差 (b)（子项留在门下面）作废。
+- **Sprint**：搬出去的卡片保留它们的 Sprint 钉子（`formaTask.sprint`），但在 LV4 之前 Sprint 框读不到门后面的文件，所以看不到它们；搬的时候提示一句。搬回来就又看得到。
+- **往返**：搬出去再搬回来，地图的内容逐字节一样（`src/doormove.test.ts`）；有 XMind 关系线时，回来的关系线排在列表最后（Forma 不画关系线）。
+- **代码**：`src/doormove.ts`（只计算：能不能搬、拿走分支、新文件、按 id 拿回、搬回来），`src/mapview/doors.ts`（写文件、回收站、跟着撤销和重做走：`check()` 每次重画时看门有没有被撤销或重做翻过来）。测试 `src/doormove.test.ts`（内存里的文件和真的 MapStores），smoke "doors: move a branch to its own file, undo, redo, bring back (desktop)"、"doors: move a branch to its own file (phone)"。
+
 ## Deviations
 
 - 原来的 O1 菜单字 "Show this branch only" 不改；⤢ 和手机菜单的"进入"只是另一个入口，不加新的 UI 词（规则 9）。手机菜单的英文字在 LV1 里定，用最短的（例如 "Go into"）。
@@ -163,3 +174,11 @@ Academic 里的 "RA" 和 RA 这个文件是**同一样东西**。今天它们是
 - LV2：路径前面没有单独的 ↑ 按钮（那是 LV1 的东西，没做）；路径里上面文件的名字本身就是回去的按钮，加上 Alt+↑。
 - LV2：手机上药丸的 44 px 范围只在 Node 的框里面算（和笔记图标一样），点到框外面算点空白。
 - LV2：Alt+↓ 打开选中的门（设计里没写，和 Alt+↑ 配对）。
+- LV3：只有**有子项**的 Node 能 "Move to its own file"；看板和看板里的列、卡片，笔记框、Sprint 框、图片、门都不能（看板的列和卡片要跟着看板走）。
+- LV3：新文件的中心 Node 用新的 id，门保留原来 Node 的 id（一个 id 只在一个地方）。搬回来以后，指向那个文件中心 Node 的链接找不到了（那个 Node 不在了，它的标题在门上）。
+- LV3："Bring back" 把文件放进回收站，不是留着（§4 B 原来写"文件留着，由你删"）：留着就是两份，和你要的相反；回收站里还找得到。
+- LV3：XMind 关系线两端都在搬走的分支里才跟着走；一端在外面的留在这个地图（Forma 不画它们，不丢）。
+- LV3：搬回来时，文件中心 Node 上除了标题和笔记的东西（例如它的标签）不搬过来；它们留在回收站里的那个文件里。
+- LV3：这台设备记住的看板、笔记框大小是按文件记的，搬到新文件后它们回到默认大小。
+- LV3：撤销 / 重做跟着文件走，只在做这次搬动的标签页开着时有效（另一个标签页撤销时，这个标签页重画时跟上）。关掉那个标签页后，这个地图的撤销历史本来也就没了。
+- LV3：菜单图标用已有的 `split`（搬出去）和 `map`（搬回来），网页版的图标表不用加新的。

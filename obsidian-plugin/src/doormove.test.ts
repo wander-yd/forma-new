@@ -1,0 +1,295 @@
+// A branch to its own Forma file and back (src/doormove.ts, mapview/doors.ts; design docs/design/map-levels.md, LV3).
+// Run with `npm test`.
+
+import assert from 'node:assert/strict';
+import type { RawSheet, RawTopic, XmindDoc } from './xmind';
+import { attached, detachedOf, findTopic } from './xmind';
+import { DOOR_KEY, doorOf } from './door';
+import { addBranches, branchesOf, bringIn, canMoveOut, fileWith, isEmptyFile, sharedIds, takeBranches, takeByIds } from './doormove';
+import { newForma, readMap, writeMap } from './forma';
+import { FormaIndex } from './note/linkindex';
+import { MapStores } from './store/registry';
+import type { Files } from './core/files';
+import { Doors, DoorsDeps } from './mapview/doors';
+import type { BranchItem } from './branchpick';
+
+const academic = (): RawSheet => ({
+  id: 'sheet', title: 'Sheet',
+  rootTopic: {
+    id: 'root', title: 'Academic',
+    children: {
+      attached: [
+        {
+          id: 'ra', title: 'RA', notes: { plain: { content: 'my RA note' } }, formaTask: { status: 'wip' },
+          children: { attached: [
+            { id: 'j', title: 'Dr J', formaTask: { sprint: 's1' }, children: { attached: [{ id: 'j1', title: 'Paper' }] } },
+            { id: 'y', title: 'Dr Y' },
+          ] },
+        },
+        { id: 'pub', title: 'Publication', children: { attached: [{ id: 'p1', title: 'Paper 1' }] } },
+        { id: 'kb', title: 'Board', formaKanban: {}, children: { attached: [{ id: 'lane', title: 'Lane', children: { attached: [{ id: 'card', title: 'Card' }] } }] } },
+      ],
+      detached: [{ id: 'note', title: 'A note', position: { x: 0, y: 300 }, notes: { plain: { content: 'A note' } }, formaNote: true }],
+    },
+  },
+  relationships: [{ id: 'r1', end1Id: 'j', end2Id: 'y' }, { id: 'r2', end1Id: 'j', end2Id: 'p1' }],
+  formaSprints: [{ id: 's1', name: 'Week 51', start: '2026-12-14', end: '2026-12-20' }],
+});
+const text = (v: unknown): string => JSON.stringify(v);
+
+// Which Nodes can go to a file of their own.
+{
+  const root = academic().rootTopic;
+  assert.equal(canMoveOut(root, 'ra'), true, 'a Node with branches');
+  assert.equal(canMoveOut(root, 'root'), false, 'not the central Node');
+  assert.equal(canMoveOut(root, 'y'), false, 'nothing to move');
+  assert.equal(canMoveOut(root, 'kb'), false, 'a board keeps its lanes');
+  assert.equal(canMoveOut(root, 'lane'), false, 'a lane stays with its board');
+  findTopic(root, 'pub')![DOOR_KEY] = { file: 'Pub.forma', id: 'x' };
+  assert.equal(canMoveOut(root, 'pub'), false, 'a door already');
+  assert.equal(canMoveOut(root, 'nope'), false);
+}
+console.log('ok - which Nodes can move to their own file');
+
+// Out and back: the branches (with their ids, tasks and the relationship inside them) go to the new file; the Node
+// stays with its own id, note and task; bringing them back gives the same map, byte for byte.
+{
+  const sheet = academic();
+  const before = text(sheet);
+  const parts = branchesOf(sheet, 'ra')!;
+  assert.deepEqual(parts.topics.map((t) => t.id), ['j', 'y']);
+  assert.deepEqual(parts.relationships.map((r) => r.id), ['r1'], 'only the relationship with both ends inside');
+  const file = fileWith(readMap(newForma()), 'RA', parts);
+  const fr = file.sheets[0].rootTopic;
+  assert.equal(fr.title, 'RA');
+  assert.notEqual(fr.id, 'ra', 'the new central Node has an id of its own (the door keeps the Node\'s)');
+  assert.deepEqual(attached(fr).map((t) => t.id), ['j', 'y'], 'the moved Nodes keep their ids (links find them there)');
+  assert.deepEqual((findTopic(fr, 'j') as RawTopic).formaTask, { sprint: 's1' }, 'a Sprint card keeps its pin');
+  assert.deepEqual(file.sheets[0].relationships, [{ id: 'r1', end1Id: 'j', end2Id: 'y' }]);
+  // The file reads back as written.
+  const bytes = writeMap(file, 'forma');
+  assert.equal(text(readMap(bytes).sheets), text(file.sheets));
+
+  const taken = takeBranches(sheet, 'ra')!;
+  assert.equal(text(taken), text(parts));
+  const ra = findTopic(sheet.rootTopic, 'ra')!;
+  assert.deepEqual(attached(ra), []);
+  assert.equal((ra.notes as { plain: { content: string } }).plain.content, 'my RA note', 'the Node keeps its note');
+  assert.deepEqual(ra.formaTask, { status: 'wip' }, 'and its task');
+  assert.deepEqual((sheet.relationships as unknown[]).map((r) => (r as { id: string }).id), ['r2'], 'a relationship to outside stays');
+  ra[DOOR_KEY] = { file: 'RA.forma', id: fr.id, seen: 'RA' };
+  assert.equal(findTopic(sheet.rootTopic, 'j'), null, 'not in two places');
+
+  assert.equal(bringIn(sheet, 'ra', readMap(bytes).sheets[0]), true);
+  assert.equal(doorOf(ra), null, 'a plain Node again');
+  // The relationship that went comes back at the end of the list: here that is where it was not, so compare it apart.
+  const rels = sheet.relationships as { id: string }[];
+  assert.deepEqual(rels.map((r) => r.id), ['r2', 'r1']);
+  sheet.relationships = [rels[1], rels[0]];
+  assert.equal(text(sheet), before, 'out and back: the same map');
+  assert.equal(bringIn(sheet, 'ra', readMap(bytes).sheets[0]), false, 'only a door can be brought back');
+}
+{
+  // Without relationships the round trip is byte for byte as it is.
+  const sheet = academic();
+  delete sheet.relationships;
+  const before = writeMap({ sheets: [sheet], entries: {} }, 'forma');
+  const file = fileWith(readMap(newForma()), 'RA', branchesOf(sheet, 'ra')!);
+  takeBranches(sheet, 'ra');
+  findTopic(sheet.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: file.sheets[0].rootTopic.id };
+  bringIn(sheet, 'ra', readMap(writeMap(file, 'forma')).sheets[0]);
+  assert.deepEqual([...writeMap({ sheets: [sheet], entries: {} }, 'forma')], [...before], 'the same bytes');
+}
+console.log('ok - out and back gives the same map');
+
+// Bringing back a file that grew there: floating things float here, its Sprints come once, a note on its central
+// Node goes to a Node with none; what both have is found first.
+{
+  const sheet = academic();
+  const ra = findTopic(sheet.rootTopic, 'ra')!;
+  takeBranches(sheet, 'ra');
+  delete ra.notes;
+  ra[DOOR_KEY] = { file: 'RA.forma', id: 'raRoot' };
+  const file: RawSheet = {
+    id: 's2', rootTopic: {
+      id: 'raRoot', title: 'RA', notes: { plain: { content: 'from the file' } },
+      children: { attached: [{ id: 'j', title: 'Dr J' }, { id: 'z', title: 'Dr Z' }], detached: [{ id: 'idea', title: 'Idea', position: { x: 5, y: 6 } }] },
+    },
+    formaSprints: [{ id: 's1', name: 'Week 51', start: '2026-12-14', end: '2026-12-20' }, { id: 's2', name: 'Week 52', start: '2026-12-21', end: '2026-12-27' }],
+  };
+  assert.deepEqual(sharedIds(sheet, file), []);
+  assert.equal(bringIn(sheet, 'ra', file), true);
+  assert.deepEqual(attached(ra).map((t) => t.id), ['j', 'z']);
+  assert.deepEqual(detachedOf(sheet.rootTopic).map((t) => [t.id, t.position]), [['note', { x: 0, y: 300 }], ['idea', { x: 5, y: 6 }]]);
+  assert.deepEqual((sheet.formaSprints as { id: string }[]).map((s) => s.id), ['s1', 's2'], 'a Sprint this map has is not added twice');
+  assert.equal((ra.notes as { plain: { content: string } }).plain.content, 'from the file');
+  const again = academic();
+  assert.deepEqual(sharedIds(again, { id: 'x', rootTopic: { id: 'r', children: { attached: [{ id: 'y', title: 'Dr Y' }] } } }), ['y'], 'Nodes it has already');
+}
+console.log('ok - bringing back what grew in the file');
+
+// A door made to a file that exists: the Node's branches go to the end of that file; an undo takes them out by id.
+{
+  const target: RawSheet = { id: 't', rootTopic: { id: 'raRoot', title: 'RA', children: { attached: [{ id: 'old', title: 'Dr Old' }] } } };
+  const sheet = academic();
+  addBranches(target, branchesOf(sheet, 'ra')!);
+  assert.deepEqual(attached(target.rootTopic).map((t) => t.id), ['old', 'j', 'y']);
+  assert.deepEqual((target.relationships as { id: string }[]).map((r) => r.id), ['r1']);
+  // Moved deeper there meanwhile: still found by its id.
+  const y = attached(target.rootTopic).pop()!;
+  attached(target.rootTopic)[0].children = { attached: [y] };
+  const back = takeByIds(target, ['j', 'y', 'gone']);
+  assert.deepEqual(back.topics.map((t) => t.id), ['j', 'y'], 'in the order asked, wherever they are; one gone is left out');
+  assert.deepEqual(back.relationships.map((r) => r.id), ['r1']);
+  assert.deepEqual(target.relationships, []);
+  assert.deepEqual(attached(target.rootTopic).map((t) => [t.id, attached(t).length]), [['old', 0]]);
+  assert.equal(isEmptyFile(target), false);
+  takeByIds(target, ['old']);
+  assert.equal(isEmptyFile(target), true);
+}
+console.log('ok - into a file that exists, and out again');
+
+// ------------------------------------------------------------ the whole thing with files
+
+/** An in-memory vault: the files, as both the index and the stores read them. */
+function memoryVault(): { map: Map<string, { bytes: Uint8Array; mtime: number }>; files: Files; trashed: string[] } {
+  const map = new Map<string, { bytes: Uint8Array; mtime: number }>();
+  let clock = 1;
+  const trashed: string[] = [];
+  const files: Files = {
+    exists: async (p) => map.has(p),
+    read: async () => '',
+    write: async () => {},
+    mkdir: async () => {},
+    readBytes: async (p) => { const f = map.get(p); if (!f) throw new Error(`no ${p}`); return f.bytes; },
+    writeBytes: async (p, b) => { map.set(p, { bytes: b, mtime: ++clock }); },
+    modified: async (p) => map.get(p)?.mtime ?? null,
+    list: async () => [...map.keys()],
+    trash: async (p) => { map.delete(p); trashed.push(p); },
+  };
+  return { map, files, trashed };
+}
+
+const sheetOf = (bytes: Uint8Array | undefined): RawSheet | null => (bytes ? readMap(bytes).sheets[0] : null);
+const kids = (t: RawTopic | null | undefined): string[] => attached(t ?? { id: '' }).map((k) => k.id);
+
+void (async () => {
+  const { map, files, trashed } = memoryVault();
+  const start = academic();
+  delete start.relationships; // (their order after a round trip is checked above)
+  map.set('Areas/Academic.forma', { bytes: writeMap({ sheets: [start], entries: {} }, 'forma'), mtime: 1 });
+  map.set('Areas/RA.forma', { bytes: new Uint8Array([1]), mtime: 1 }); // the name is taken: the new file is "RA 1"
+  const stores = new MapStores(files, () => {});
+  const index = new FormaIndex({ files: () => [...map].map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })), read: async (p) => map.get(p)!.bytes });
+  const doc: XmindDoc = readMap(map.get('Areas/Academic.forma')!.bytes);
+  const here = 'Areas/Academic.forma';
+  // This map's undo: the sheets before each change (an undo puts them back, a redo the ones after).
+  const undo: string[] = [], redo: string[] = [];
+  const log: string[] = [];
+  let picker: { items: BranchItem[]; onPick: (i: BranchItem) => void } | null = null;
+  const deps: DoorsDeps = {
+    doc: () => doc, path: () => here, index: () => index, exists: (p) => map.has(p),
+    open: () => {}, render: () => {}, drawnDoors: () => [],
+    change: (edit) => { const before = text(doc.sheets); const r = edit(); if (r === null || text(doc.sheets) === before) return false; undo.push(before); redo.length = 0; return true; },
+    notice: (m) => log.push(m), pick: (items, onPick) => { picker = { items, onPick }; },
+    files, stores, saved: async () => true,
+  };
+  const doors = new Doors(deps);
+  doors.loaded(here);
+  const step = async (back: boolean): Promise<void> => {
+    const from = back ? undo : redo, to = back ? redo : undo;
+    to.push(text(doc.sheets));
+    doc.sheets = JSON.parse(from.pop()!) as RawSheet[];
+    doors.check();
+    await doors.idle();
+  };
+  const root = (): RawTopic => doc.sheets[0].rootTopic;
+  const original = text(doc.sheets);
+
+  // Move to its own file: written first, then the branches leave this map and the Node is a door.
+  await doors.moveOut('ra');
+  const ra = (): RawTopic => findTopic(root(), 'ra')!;
+  const door = doorOf(ra());
+  assert.equal(door?.file, 'Areas/RA 1.forma', 'beside this file, named after the Node');
+  const out = sheetOf(map.get('Areas/RA 1.forma')?.bytes)!;
+  assert.equal(out.rootTopic.title, 'RA');
+  assert.equal(out.rootTopic.id, door!.id, 'the door leads to the new central Node');
+  assert.deepEqual(kids(out.rootTopic), ['j', 'y']);
+  assert.deepEqual(kids(ra()), [], 'nothing left here');
+  assert.equal(findTopic(root(), 'j'), null, 'not in two files');
+  assert.ok(log.some((l) => l.includes('1 Sprint card went too')), `the notice names the Sprint card (${log.join(' | ')})`);
+  // Links to a moved Node find it in the new file (8b: by its id).
+  await index.readAll();
+  assert.equal((await index.find('j1', here))?.path, 'Areas/RA 1.forma');
+
+  // Undo: the branches are back here, and the file made for them goes to the trash.
+  await step(true);
+  assert.equal(text(doc.sheets), original, 'undo: the map as it was');
+  assert.equal(map.has('Areas/RA 1.forma'), false);
+  assert.deepEqual(trashed, ['Areas/RA 1.forma']);
+  // Redo: out again, and the file is there again with the same central Node.
+  await step(false);
+  assert.equal(doorOf(ra())?.file, 'Areas/RA 1.forma');
+  assert.equal(text(sheetOf(map.get('Areas/RA 1.forma')?.bytes)), text(out), 'the same file again');
+
+  // Changed in the other file, then undone here: the newer branch comes here (nothing lost), the file goes.
+  const store = await stores.open('Areas/RA 1.forma');
+  store.edit((d) => { findTopic(d.sheets[0].rootTopic, 'y')!.title = 'Dr Y (new)'; return true; });
+  await store.idle();
+  stores.release(store);
+  await step(true);
+  assert.equal(findTopic(root(), 'y')?.title, 'Dr Y (new)', 'what was changed there comes here');
+  assert.equal(map.has('Areas/RA 1.forma'), false);
+  assert.equal(findTopic(root(), 'j1')?.title, 'Paper');
+
+  // Bring back: out again, then back; the file goes to the trash and the map is as it was (here: the newer title).
+  const now = text(doc.sheets);
+  await doors.moveOut('ra');
+  const made = doorOf(ra())!.file;
+  await doors.bringBack('ra');
+  assert.equal(text(doc.sheets), now, 'out and back: the same map');
+  assert.equal(map.has(made), false, 'the file went to the trash');
+  // Undo of the bring-back: the door again, and its file as it was; redo: back again.
+  await step(true);
+  assert.equal(doorOf(ra())?.file, made);
+  assert.deepEqual(kids(sheetOf(map.get(made)?.bytes)?.rootTopic), ['j', 'y']);
+  await step(false);
+  assert.equal(map.has(made), false);
+  assert.equal(text(doc.sheets), now);
+
+  // A door from another file too: bringing back is refused (that door would lead nowhere).
+  await doors.moveOut('ra');
+  const path2 = doorOf(ra())!.file;
+  const other = readMap(newForma());
+  other.sheets[0].rootTopic.children = { attached: [{ id: 'w', title: 'RA', [DOOR_KEY]: { file: path2, id: doorOf(ra())!.id } }] };
+  map.set('Work.forma', { bytes: writeMap(other, 'forma'), mtime: 99 });
+  await doors.bringBack('ra');
+  assert.ok(doorOf(ra()), 'still a door');
+  assert.ok(map.has(path2), 'the file stays');
+  assert.ok(log[log.length - 1].includes('Work has a door to'), log[log.length - 1]);
+  map.delete('Work.forma');
+  await doors.bringBack('ra');
+  assert.equal(doorOf(ra()), null);
+
+  // A door made to a file that exists (the owner's RA case): the Node's own branches go to the end of that file first.
+  const ex = readMap(newForma());
+  ex.sheets[0].rootTopic.id = 'exRoot';
+  ex.sheets[0].rootTopic.title = 'Publications';
+  ex.sheets[0].rootTopic.children = { attached: [{ id: 'old', title: 'Old paper' }] };
+  map.set('Pubs.forma', { bytes: writeMap(ex, 'forma'), mtime: 100 });
+  await doors.make('pub');
+  const p = picker as unknown as { items: BranchItem[]; onPick: (i: BranchItem) => void };
+  p.onPick(p.items.find((i) => i.id === 'Pubs.forma')!);
+  await doors.idle();
+  assert.deepEqual(doorOf(findTopic(root(), 'pub')), { file: 'Pubs.forma', id: 'exRoot', seen: 'Publications' });
+  assert.deepEqual(kids(findTopic(root(), 'pub')), [], 'its branches left this map');
+  assert.deepEqual(kids(sheetOf(map.get('Pubs.forma')?.bytes)?.rootTopic), ['old', 'p1'], 'they are at the end of that file');
+  // Undo: back here, and out of that file again (the file stays: it was there before).
+  await step(true);
+  assert.deepEqual(kids(findTopic(root(), 'pub')), ['p1']);
+  assert.deepEqual(kids(sheetOf(map.get('Pubs.forma')?.bytes)?.rootTopic), ['old']);
+  assert.ok(map.has('Pubs.forma'));
+  await step(false);
+  assert.deepEqual(kids(sheetOf(map.get('Pubs.forma')?.bytes)?.rootTopic), ['old', 'p1'], 'redo: there again');
+  console.log('ok - moving to a file and back, with undo and redo');
+})().catch((e) => { console.error(e); process.exitCode = 1; });

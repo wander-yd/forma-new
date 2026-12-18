@@ -1,16 +1,25 @@
 // Doors of a map (design docs/design/map-levels.md, LV2): a Node that stands for another Forma file. This keeps how each
 // door looks (read from the other files through the app's one index), opens a door's file in the same tab, keeps the
 // way this tab came down through doors (for the path above the space and for going up), and makes or removes a door.
-// What a door is and what is worked out of it is door.ts; drawing its mark is space/render.ts; a click on the mark is
-// space/gestures.ts.
+// LV3: moves a Node's branches to a file of their own (the Node stays as a door) and brings them back, and keeps the
+// other file in step when such a move is undone or done again. What a door is and what is worked out of it is door.ts
+// and doormove.ts; drawing its mark is space/render.ts; a click on the mark is space/gestures.ts.
 
 import type { RawTopic, XmindDoc } from '../xmind';
-import { findTopic } from '../xmind';
+import { attached, findTopic } from '../xmind';
 import type { BranchItem } from '../branchpick';
 import type { FormaIndex } from '../note/linkindex';
+import type { Files } from '../core/files';
+import type { MapStore } from '../store/mapstore';
+import { newForma, readMap, writeMap } from '../forma';
+import { fileNameFor } from '../store/filename';
+import { taskOf } from '../board/model';
 import {
-  DoorLook, DoorPeek, UpStep, canBeDoor, clearDoor, doorOf, doorTitle, doorsIn, fileLabel, followTitle, lookOf, peekOf, setDoor, wayUp,
+  DoorLook, DoorPeek, DoorRef, UpStep, canBeDoor, clearDoor, doorOf, doorTitle, doorsIn, fileLabel, followTitle, lookOf, peekOf, plainLine, setDoor, wayUp,
 } from '../door';
+import {
+  Branches, addBranches, branchesOf, bringIn, canMoveOut, fileWith, idsIn, isEmptyFile, sharedIds, takeBranches, takeByIds,
+} from '../doormove';
 
 export interface DoorsDeps {
   doc(): XmindDoc | null;
@@ -29,7 +38,32 @@ export interface DoorsDeps {
   notice(message: string): void;
   /** The search list to pick one of [items] (mapview/branchpicker.ts). */
   pick(items: BranchItem[], onPick: (item: BranchItem) => void, placeholder: string): void;
+  /** The vault's files: a new map file is written, a file read, a file moved to the trash (LV3). */
+  files: Pick<Files, 'readBytes' | 'writeBytes' | 'trash'>;
+  /** The one document of another map file (store/registry.ts MapStores), shared with the tabs that show it. */
+  stores: { open(path: string): Promise<MapStore>; release(store: MapStore): void };
+  /** Waits for the open file's saves: false when one failed (its edit did not reach the file). */
+  saved(): Promise<boolean>;
 }
+
+/**
+ * A move this tab made (LV3), kept so that an undo or redo of it in this map moves the other file too. [here]: the map
+ * it was made in; [node]: the Node that became a door (or stopped being one); [door]: whether it is a door now, as the
+ * move left it (or as the last undo or redo did).
+ * - 'out': "Move to its own file" ([made]: the file was made for it, with that central Node, as first written) or a door made to a file
+ *   that exists, which took the Node's branches [ids]; [keep]: the branches as they were when they last left this map.
+ * - 'back': "Bring back into this map"; [bytes]: the file as it was, put back if the bring-back is undone.
+ */
+type Move =
+  | { kind: 'out'; here: string; node: string; path: string; door: boolean; ids: string[]; made: { rootId: string; bytes: Uint8Array } | null; keep: Branches }
+  | { kind: 'back'; here: string; node: string; path: string; door: boolean; bytes: Uint8Array };
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '');
+/** The same map in both (the file's own names in forma.json may differ: a file opened again writes them). */
+const sameMap = (a: Uint8Array, b: Uint8Array): boolean => {
+  try { return JSON.stringify(readMap(a).sheets) === JSON.stringify(readMap(b).sheets); } catch { return false; }
+};
 
 /** One file above this one on the way up, for the path above the space. */
 export interface DoorCrumb { path: string; door: string; label: string }
@@ -45,7 +79,22 @@ export class Doors {
   /** Counts the reads, so an old read that ends after a newer one changes nothing. */
   private reads = 0;
 
+  /** The moves made in this tab (LV3), followed when an undo or redo flips their Node. */
+  private moves: Move[] = [];
+  /** The file work asked for, one job after another (a move, a bring-back, following an undo). */
+  private work: Promise<void> = Promise.resolve();
+
   constructor(private readonly d: DoorsDeps) {}
+
+  /** Runs [job] after the file work asked for before it; a failure is told, and the next job still runs. */
+  private queue(job: () => Promise<void>): Promise<void> {
+    const run = this.work.then(job).catch((e: unknown) => { this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}`); });
+    this.work = run;
+    return run;
+  }
+
+  /** Resolves once the file work asked for so far is done. */
+  idle(): Promise<void> { return this.work; }
 
   /**
    * How each door of the open file looks now, by its Node's id (space/render.ts draws them). A door drawn with no look
@@ -228,27 +277,57 @@ export class Doors {
     const items: BranchItem[] = files.map((f) => ({ id: f.path, title: doorTitle(f.peek!, f.path), path: f.path }));
     this.d.pick(items, (item) => {
       const f = files.find((x) => x.path === item.id);
-      const doc = this.d.doc();
-      if (!f?.peek || !doc || this.d.path() !== here) return;
-      const peek = f.peek;
-      const title = doorTitle(peek, f.path);
-      this.peeks.set(f.path, peek);
-      this.d.change(() => {
-        const t = findTopic(doc.sheets[0].rootTopic, id);
-        if (!t || !(doorOf(t) || canBeDoor(doc.sheets[0].rootTopic, id))) return null;
-        setDoor(t, { file: f.path, id: peek.id, seen: title });
-        t.title = title;
-        return id;
-      });
-      this.looks.set(id, lookOf(f.path, peek));
-      this.d.render();
+      if (f?.peek) void this.queue(() => this.makeDoor(id, f.path, f.peek!, here));
     }, 'Which Forma file does it open?');
+  }
+
+  /**
+   * Makes Node [id] a door to the file [path] (whose central Node and first levels are [peek]): the Node takes the
+   * file's title. A Node that is no door yet and has branches puts them at the end of that file first (map-levels.md
+   * §4 B, the RA case), so that nothing is left behind or kept twice; the Node leaves this map only once the file has them.
+   */
+  private async makeDoor(id: string, path: string, peek: DoorPeek, here: string): Promise<void> {
+    const doc = this.d.doc();
+    if (!doc || this.d.path() !== here) return;
+    const sheet = doc.sheets[0];
+    const t = findTopic(sheet.rootTopic, id);
+    if (!t || !(doorOf(t) || canBeDoor(sheet.rootTopic, id))) return;
+    const parts = !doorOf(t) && attached(t).length > 0 ? branchesOf(sheet, id) : null;
+    if (parts && !(await this.putInto(path, parts))) return;
+    if (this.d.path() !== here || this.d.doc() !== doc) { if (parts) await this.takeFrom(path, parts.topics.map((k) => k.id)); return; }
+    const title = doorTitle(peek, path);
+    this.peeks.set(path, peek);
+    const wanted = parts ? JSON.stringify(parts) : null;
+    const ok = this.d.change(() => {
+      const at = findTopic(sheet.rootTopic, id);
+      if (!at || !(doorOf(at) || canBeDoor(sheet.rootTopic, id))) return null;
+      // Changed while the other file was written: it gives them back, nothing moves.
+      if (wanted !== null && JSON.stringify(branchesOf(sheet, id)) !== wanted) return null;
+      if (wanted !== null) takeBranches(sheet, id);
+      setDoor(at, { file: path, id: peek.id, seen: title });
+      at.title = title;
+      return id;
+    });
+    if (!ok) {
+      if (parts) { await this.takeFrom(path, parts.topics.map((k) => k.id)); this.d.notice('Forma: the Node changed meanwhile; nothing was moved'); }
+      return;
+    }
+    this.forget(id);
+    if (parts) {
+      this.moves.push({ kind: 'out', here, node: id, path, door: true, ids: parts.topics.map((k) => k.id), made: null, keep: parts });
+      this.d.notice(`Forma: its branches went to the end of ${fileLabel(path)}${this.sprintNote(parts)}`);
+    }
+    // The file just got the branches: its look is read again (a door drawn with no look has its file read).
+    if (parts) this.looks.delete(id);
+    else this.looks.set(id, lookOf(path, peek));
+    this.d.render();
   }
 
   /** Node [id] is a plain Node again (its title and own branches stay). */
   remove(id: string): void {
     const doc = this.d.doc();
     if (!doc) return;
+    this.forget(id);
     this.d.change(() => {
       const t: RawTopic | null = findTopic(doc.sheets[0].rootTopic, id);
       if (!t || !doorOf(t)) return null;
@@ -256,5 +335,264 @@ export class Doors {
       return id;
     });
     this.looks.delete(id);
+  }
+
+  // ------------------------------------------------------------ LV3: a branch to its own file and back
+
+  /** Can Node [id] go to a file of its own (doormove.ts canMoveOut)? */
+  canMoveOut(id: string): boolean {
+    const doc = this.d.doc();
+    return !!doc && canMoveOut(doc.sheets[0].rootTopic, id);
+  }
+
+  /** The moves of Node [id] are not followed any more (it was made a door, or a plain Node, by hand). */
+  private forget(id: string): void {
+    const here = this.d.path();
+    this.moves = this.moves.filter((m) => m.node !== id || m.here !== here);
+  }
+
+  /** A free path for a new file in the folder of [near], named after [words] ("Untitled" when they give no name). */
+  private freePath(near: string, words: string): string {
+    const dir = folderOf(near);
+    const taken = (name: string): boolean => this.d.exists(`${dir}${name}.forma`);
+    const name = fileNameFor(words, taken) || fileNameFor('Untitled', taken);
+    return `${dir}${name}.forma`;
+  }
+
+  /** Writes [bytes] as the new file [path] and reads it back: throws when what is there is not what was written. */
+  private async writeNew(path: string, bytes: Uint8Array): Promise<void> {
+    await this.d.files.writeBytes(path, bytes);
+    if (!sameMap(await this.d.files.readBytes(path), bytes)) throw new Error(`could not write ${fileLabel(path)}`);
+  }
+
+  /** Moves the file [path] to the trash (where it can be found again). */
+  private async trash(path: string): Promise<void> {
+    if (!this.d.files.trash) { this.d.notice(`Forma: ${fileLabel(path)} is not needed any more; move it to the trash yourself`); return; }
+    await this.d.files.trash(path);
+  }
+
+  /** Puts the branches [b] at the end of the map file [path] and waits until they are written; false (nothing left there) when they cannot be. */
+  private async putInto(path: string, b: Branches): Promise<boolean> {
+    const store = await this.d.stores.open(path);
+    try {
+      const ids = idsIn(b.topics);
+      if ([...idsIn([store.doc.sheets[0].rootTopic])].some((x) => ids.has(x))) {
+        this.d.notice(`Forma: ${fileLabel(path)} has some of these Nodes already; nothing was moved`);
+        return false;
+      }
+      const failed = store.saver.failures;
+      store.edit((doc) => { addBranches(doc.sheets[0], clone(b)); return true; });
+      await store.idle();
+      if (store.saver.failures > failed) {
+        store.edit((doc) => takeByIds(doc.sheets[0], b.topics.map((t) => t.id)).topics.length > 0);
+        this.d.notice(`Forma: could not save ${fileLabel(path)}; nothing was moved`);
+        return false;
+      }
+      return true;
+    } finally {
+      this.d.stores.release(store);
+    }
+  }
+
+  /** Takes the Nodes [ids] out of the map file [path] again; what they are there now (null when the file cannot be opened). */
+  private async takeFrom(path: string, ids: string[]): Promise<{ taken: Branches; empty: boolean; root: string } | null> {
+    if (!this.d.exists(path)) return null;
+    let store: MapStore;
+    try { store = await this.d.stores.open(path); } catch { return null; }
+    try {
+      let taken: Branches = { topics: [], relationships: [] };
+      store.edit((doc) => (taken = takeByIds(doc.sheets[0], ids)).topics.length > 0);
+      await store.idle();
+      return { taken, empty: isEmptyFile(store.doc.sheets[0]), root: store.doc.sheets[0].rootTopic.id };
+    } finally {
+      this.d.stores.release(store);
+    }
+  }
+
+  /** What "N Sprint cards went too" adds to a notice ('' for none): until Sprint reads files behind doors (LV4) they leave its box. */
+  private sprintNote(b: Branches): string {
+    let n = 0;
+    const visit = (t: RawTopic): void => { if (typeof taskOf(t).sprint === 'string') n++; for (const l of Object.values(t.children ?? {})) if (Array.isArray(l)) (l as RawTopic[]).forEach(visit); };
+    b.topics.forEach(visit);
+    return n === 0 ? '' : `. ${n} Sprint ${n === 1 ? 'card' : 'cards'} went too: the Sprint box shows ${n === 1 ? 'it again once it is' : 'them again once they are'} brought back`;
+  }
+
+  /**
+   * "Move to its own file": Node [id]'s branches go into a new Forma file beside this one (named after the Node, its
+   * central Node has the Node's title), and the Node stays here as a door to it. The new file is written and read back
+   * before anything leaves this map, so a crash leaves the branches in both files, never in none. One undo step here; an
+   * undo puts them back and takes them out of the new file (check()).
+   */
+  moveOut(id: string): Promise<void> { return this.queue(() => this.doMoveOut(id)); }
+
+  private async doMoveOut(id: string): Promise<void> {
+    const doc = this.d.doc(), here = this.d.path();
+    if (!doc || here === '') return;
+    const sheet = doc.sheets[0];
+    const t = findTopic(sheet.rootTopic, id);
+    if (!t || !canMoveOut(sheet.rootTopic, id)) return;
+    const parts = branchesOf(sheet, id)!;
+    const title = t.title ?? '';
+    const path = this.freePath(here, plainLine(title));
+    const file = fileWith(readMap(newForma()), title, clone(parts));
+    const root = file.sheets[0].rootTopic;
+    const bytes = writeMap(file, 'forma');
+    await this.writeNew(path, bytes);
+    const peek = peekOf(root);
+    const wanted = JSON.stringify(parts);
+    // Only now do the branches leave this map; changed meanwhile (typed, another tab): nothing moves.
+    const ok = this.d.path() === here && this.d.doc() === doc && this.d.change(() => {
+      const at = findTopic(sheet.rootTopic, id);
+      if (!at || doorOf(at) || JSON.stringify(branchesOf(sheet, id)) !== wanted) return null;
+      takeBranches(sheet, id);
+      setDoor(at, { file: path, id: root.id, seen: doorTitle(peek, path) });
+      return id;
+    });
+    if (!ok) { await this.trash(path); this.d.notice('Forma: the branch changed meanwhile; nothing was moved'); return; }
+    this.forget(id);
+    this.moves.push({ kind: 'out', here, node: id, path, door: true, ids: parts.topics.map((k) => k.id), made: { rootId: root.id, bytes }, keep: parts });
+    this.peeks.set(path, peek);
+    this.looks.set(id, lookOf(path, peek));
+    this.d.render();
+    this.d.notice(`Forma: moved to ${fileLabel(path)}${this.sprintNote(parts)}`);
+  }
+
+  /**
+   * "Bring back into this map": what the file of door [id] holds comes into this map under the Node (doormove.ts
+   * bringIn), the Node is a plain Node again, and the file goes to the trash once this map is saved. Not done when another
+   * file has a door to it too (that door would lead nowhere), or when some of its Nodes are here already.
+   */
+  bringBack(id: string): Promise<void> { return this.queue(() => this.doBringBack(id)); }
+
+  private async doBringBack(id: string): Promise<void> {
+    const doc = this.d.doc(), here = this.d.path();
+    const door = doorOf(doc ? findTopic(doc.sheets[0].rootTopic, id) : null);
+    if (!doc || here === '' || !door) return;
+    const sheet = doc.sheets[0];
+    const path = await this.whereIs(door.file, door.id, here);
+    if (path === null) { this.d.notice(`Forma: cannot find ${fileLabel(door.file)}`); return; }
+    const index = this.d.index();
+    await index.readAll();
+    const other = index.doorsToNow(path, door.id).find((s) => s.path !== here);
+    if (other) { this.d.notice(`Forma: ${fileLabel(other.path)} has a door to ${fileLabel(path)} too; remove that door first`); return; }
+    const store = await this.d.stores.open(path);
+    let bytes: Uint8Array;
+    try {
+      // What another tab of that file is typing goes in, and is written, first.
+      store.settle(null);
+      await store.idle();
+      bytes = await this.d.files.readBytes(path);
+    } finally {
+      this.d.stores.release(store);
+    }
+    const theirs = readMap(bytes).sheets[0];
+    if (this.d.path() !== here || this.d.doc() !== doc) return;
+    if (sharedIds(sheet, theirs).length > 0) { this.d.notice(`Forma: some Nodes of ${fileLabel(path)} are in this map already; nothing was brought back`); return; }
+    const peek = peekOf(theirs.rootTopic);
+    const ok = this.d.change(() => {
+      const at = findTopic(sheet.rootTopic, id);
+      if (!at || !doorOf(at)) return null;
+      followTitle(at, doorTitle(peek, path));
+      return bringIn(sheet, id, theirs) ? id : null;
+    });
+    if (!ok) return;
+    this.forget(id);
+    this.looks.delete(id);
+    // The file goes only once this map has its Nodes on disk.
+    if (!(await this.d.saved())) { this.d.notice(`Forma: this map could not be saved; ${fileLabel(path)} is kept`); return; }
+    this.moves.push({ kind: 'back', here, node: id, path, door: false, bytes });
+    await this.trash(path);
+  }
+
+  /**
+   * After a change of the map (an undo or redo here or in another tab of it): a move whose Node became a door again, or
+   * stopped being one, moves the other file too. Cheap when nothing was moved.
+   */
+  check(): void {
+    if (this.moves.length === 0) return;
+    const doc = this.d.doc(), here = this.d.path();
+    if (!doc) return;
+    const root = doc.sheets[0].rootTopic;
+    const flipped = this.moves.some((m) => {
+      if (m.here !== here) return false;
+      const t = findTopic(root, m.node);
+      return !!t && (doorOf(t) !== null) !== m.door;
+    });
+    if (flipped) void this.queue(() => this.follow());
+  }
+
+  private async follow(): Promise<void> {
+    for (const m of [...this.moves]) {
+      const doc = this.d.doc();
+      if (!doc || this.d.path() !== m.here) continue;
+      const t = findTopic(doc.sheets[0].rootTopic, m.node);
+      const door = doorOf(t);
+      if (!t || (door !== null) === m.door) continue;
+      m.door = door !== null;
+      if (m.kind === 'out') await (door ? this.outAgain(m, door) : this.outUndone(m));
+      else await (door ? this.backUndone(m, door) : this.backAgain(m));
+    }
+  }
+
+  /**
+   * A move out was undone: the Node has its branches here again, so the other file gives them up (a file made for them
+   * goes to the trash when nothing else is in it). What was changed in that file since comes here first (one more undo step).
+   */
+  private async outUndone(m: Extract<Move, { kind: 'out' }>): Promise<void> {
+    const doc = this.d.doc()!;
+    const sheet = doc.sheets[0];
+    if (!(await this.d.saved())) { this.d.notice(`Forma: this map could not be saved; ${fileLabel(m.path)} is kept`); return; }
+    const out = await this.takeFrom(m.path, m.ids);
+    if (out) {
+      const newer = new Map(out.taken.topics.map((k) => [k.id, k]));
+      const here = attached(findTopic(sheet.rootTopic, m.node) ?? { id: '' });
+      if (here.some((k) => newer.has(k.id) && JSON.stringify(newer.get(k.id)) !== JSON.stringify(k))) {
+        this.d.change(() => {
+          const at = findTopic(sheet.rootTopic, m.node);
+          if (!at?.children?.attached || doorOf(at)) return null;
+          at.children.attached = at.children.attached.map((k) => newer.get(k.id) ?? k);
+          return m.node;
+        });
+        await this.d.saved();
+      }
+      if (m.made && out.empty && out.root === m.made.rootId) await this.trash(m.path);
+    }
+    const now = this.d.doc() === doc ? branchesOf(sheet, m.node) : null;
+    if (now) m.keep = now;
+  }
+
+  /** A move out was done again (redo): the branches go back into the file (made again when it was trashed). */
+  private async outAgain(m: Extract<Move, { kind: 'out' }>, door: DoorRef): Promise<void> {
+    m.path = door.file;
+    if (m.made && !this.d.exists(m.path)) {
+      // The file as it was made, with the branches as they last left this map.
+      const file = readMap(m.made.bytes);
+      const sheet = file.sheets[0];
+      sheet.rootTopic.children = { ...sheet.rootTopic.children, attached: [] };
+      delete sheet.relationships;
+      addBranches(sheet, clone(m.keep));
+      await this.writeNew(m.path, writeMap(file, 'forma'));
+      return;
+    }
+    await this.putInto(m.path, m.keep);
+  }
+
+  /** A bring-back was undone: the Node is a door again, so its file comes back as it was. */
+  private async backUndone(m: Extract<Move, { kind: 'back' }>, door: DoorRef): Promise<void> {
+    if (!this.d.exists(m.path)) { await this.writeNew(m.path, m.bytes); return; }
+    if (sameMap(await this.d.files.readBytes(m.path), m.bytes)) return;
+    // Another file is at that place now: the old one comes back beside it, and the door leads there.
+    const path = this.freePath(m.path, fileLabel(m.path));
+    await this.writeNew(path, m.bytes);
+    m.path = path;
+    this.d.change(() => { const t = findTopic(this.d.doc()!.sheets[0].rootTopic, m.node); if (!t || !doorOf(t)) return null; setDoor(t, { ...door, file: path }); return m.node; });
+  }
+
+  /** A bring-back was done again (redo): the file goes to the trash again, unless it was changed since. */
+  private async backAgain(m: Extract<Move, { kind: 'back' }>): Promise<void> {
+    if (!this.d.exists(m.path)) return;
+    if (!(await this.d.saved())) return;
+    if (!sameMap(await this.d.files.readBytes(m.path), m.bytes)) { this.d.notice(`Forma: ${fileLabel(m.path)} was changed meanwhile and is kept`); return; }
+    await this.trash(m.path);
   }
 }

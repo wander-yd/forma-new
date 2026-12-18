@@ -247,6 +247,9 @@ asyncTests.push((async () => {
     drawnDoors: () => [],
     notice: (m) => log.push(`notice ${m}`),
     pick: (items, onPick) => { picker = { items, onPick }; },
+    files: { readBytes: async (p) => store.get(p)!.bytes, writeBytes: async (p, b) => { store.set(p, { bytes: b, mtime: 2 }); } },
+    stores: { open: async () => { throw new Error('no other file is opened here'); }, release: () => {} },
+    saved: async () => true,
   };
   const doors = new Doors(deps);
   doors.loaded(open);
@@ -300,6 +303,7 @@ asyncTests.push((async () => {
   const p = picker as unknown as { items: BranchItem[]; onPick: (i: BranchItem) => void };
   assert.deepEqual(p.items.map((i) => i.id), ['Areas/RA.forma', 'Teach.forma'], 'readable files but this one');
   p.onPick(p.items[0]);
+  await doors.idle();
   const p1 = findTopic(docOf('Academic.forma').sheets[0].rootTopic, 'p1')!;
   assert.deepEqual(doorOf(p1), { file: 'Areas/RA.forma', id: 'raRoot', seen: 'RA' });
   assert.equal(p1.title, 'RA');
@@ -308,6 +312,7 @@ asyncTests.push((async () => {
   await doors.make('f');
   const q = picker as unknown as { items: BranchItem[]; onPick: (i: BranchItem) => void };
   q.onPick(q.items.find((i) => i.id === 'Teach.forma')!);
+  await doors.idle();
   assert.deepEqual(doorOf(findTopic(docOf('Academic.forma').sheets[0].rootTopic, 'f')), { file: 'Teach.forma', id: 'someoneElse', seen: 'Teach' });
   doors.remove('p1');
   assert.equal(doorOf(p1), null);

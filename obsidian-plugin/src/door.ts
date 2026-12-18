@@ -58,7 +58,7 @@ export interface DoorPeek {
 }
 
 /** The first line of a title as plain words: no marks, no link syntax ("**Grant**" is "Grant"). */
-function plainLine(title: string): string {
+export function plainLine(title: string): string {
   return inlineText(readInline(plainTitle(title).split('\n')[0])).trim();
 }
 
