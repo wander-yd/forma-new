@@ -326,6 +326,11 @@ export class FileSaver implements Saver {
    * original's. The next save starts its own list, so it never looks like the original renamed (FN11).
    */
   private copied = false;
+  /**
+   * The path a page was renamed to by hand while text was being typed in it (FS11): its title takes that name when the
+   * typing ends (PG2). Null: none waits.
+   */
+  private nameWaits: string | null = null;
 
   /** [path] changes when the file is renamed; a save writes to where the file is when it runs. */
   constructor(private readonly files: Files, public path: string, options: SaverOptions) {
@@ -547,22 +552,30 @@ export class FileSaver implements Saver {
    * step, saved like any edit (one save). Not when the name is what the title already cleans to (a title with a `/`
    * keeps it), nor for a mind map (its central Node never follows the file), nor when the file already says it was
    * saved under this name: then the rename came from the other device, which wrote its title itself, and writing one
-   * here would start the two devices renaming back and forth.
+   * here would start the two devices renaming back and forth. While text is typed in the page nothing is written under
+   * it (FS11): the title follows when the typing ends ([waited]: that is now, and the rename was found to be one made
+   * here; saves since then carry the new name, so the file's names no longer tell).
    */
-  private async titleAfterName(): Promise<void> {
+  private async titleAfterName(waited = false): Promise<void> {
     const store = this.store;
     if (!store || !this.rootTitle || this.closed || this.broken || extOf(this.path) !== 'forma') return;
     if (!isPage(store.doc.sheets[0]?.rootTopic)) return;
     const own = nameOf(this.path);
-    const disk = await this.disk();
-    let there: string[] = [];
-    try {
-      if (disk) there = namesOf(readMap(disk));
-    } catch {
-      return; // cannot be read: nothing is written over it (FS10)
+    if (!waited) {
+      const disk = await this.disk();
+      let there: string[] = [];
+      try {
+        if (disk) there = namesOf(readMap(disk));
+      } catch {
+        return; // cannot be read: nothing is written over it (FS10)
+      }
+      await this.look(); // the map first shows what the file has now
+      if (there[0] === own) return;
     }
-    await this.look(); // the map first shows what the file has now
-    if (there[0] === own) return;
+    if (store.typing) {
+      this.nameWaits = this.path;
+      return;
+    }
     const root = store.doc.sheets[0]?.rootTopic;
     if (!isPage(root) || this.closed || this.broken || this.unsaved) return;
     const name = own.slice(0, own.lastIndexOf('.'));
@@ -630,6 +643,18 @@ export class FileSaver implements Saver {
   }
 
   typingEnded(): void {
+    const named = this.nameWaits;
+    if (named !== null && !this.closed) {
+      this.nameWaits = null;
+      this.checks++;
+      this.queue.add(async () => {
+        try {
+          if (this.path === named) await this.titleAfterName(true);
+        } finally {
+          this.checks--;
+        }
+      });
+    }
     if (!this.waiting) return;
     this.waiting = false;
     this.check();

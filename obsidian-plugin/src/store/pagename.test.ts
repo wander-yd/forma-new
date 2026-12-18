@@ -190,6 +190,26 @@ async function run(): Promise<void> {
     assert.deepEqual(only(files), ['Trip.forma'], 'undo of the title renames the file back');
   }
 
+  // Renamed by hand while something is typed in the page: nothing is written under the typing (FS11); the title takes
+  // the name when the typing ends, also after a save of what was typed.
+  {
+    const { files, stores, store } = await opened('Trip.forma', pageBytes('Trip', 'Trip.forma'));
+    const view = { typing: true, settle() {}, changed() {} };
+    store.attach(view);
+    files.byHand('Trip.forma', 'Holiday.forma');
+    await settle(stores, store);
+    assert.equal(rootTitle(store.doc), 'Trip', 'not under the typing');
+    view.typing = false;
+    store.edit((doc) => { findTopic(doc.sheets[0].rootTopic, 'n1')!.title = 'N1 typed'; return true; }); // what was typed goes in
+    await settle(stores, store);
+    store.typingEnded();
+    await settle(stores, store);
+    assert.equal(rootTitle(store.doc), 'Holiday', 'the title follows once the typing ended');
+    assert.equal(titleIn(files, 'Holiday.forma'), 'Holiday');
+    assert.equal(findTopic(store.doc.sheets[0].rootTopic, 'n1')?.title, 'N1 typed');
+    assert.deepEqual(files.renames, []);
+  }
+
   // A name that only differs in case, by hand: the title takes it too (the file and title are the same again).
   {
     const { files, stores, store } = await opened('trip.forma', pageBytes('trip', 'trip.forma'));
