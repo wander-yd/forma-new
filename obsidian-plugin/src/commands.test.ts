@@ -61,6 +61,9 @@ active = target({ file: { path: 'a.forma', extension: 'forma' } });
 assert.equal(by('name-file-after-root').available!(), true);
 by('name-file-after-root').run();
 assert.deepEqual(log.splice(0), ['name']);
+// A page's file name is always its title (PG2): the command has nothing to do there.
+active = target({ file: { path: 'a.forma', extension: 'forma' }, isPage: true });
+assert.equal(by('name-file-after-root').available!(), false, 'not on a page');
 
 // Name this tab…: any map (the name is the tab's own, not the file's)
 active = target({ file: { path: 'a.xmind', extension: 'xmind' } });
