@@ -298,6 +298,20 @@ void (async () => {
   assert.equal(map.has(f5), false);
   assert.ok(findTopic(root(), 'idea'), 'the floating Node is here');
 
+  // Brought back, undone, then Remove door by hand: no redo of the bring-back, the file stays.
+  await doors.moveOut('ra');
+  const f6 = doorOf(ra())!.file;
+  await doors.bringBack('ra');
+  await step(true);
+  assert.ok(map.has(f6));
+  doors.remove('ra');
+  await doors.idle();
+  assert.ok(map.has(f6), 'a removed door does not send its file to the trash');
+  // Put back as it was for what follows: a door again (undo of the remove), then brought back.
+  await step(true);
+  await doors.bringBack('ra');
+  assert.equal(doorOf(ra()), null);
+
   // A door from another file too: bringing back is refused (that door would lead nowhere).
   await doors.moveOut('ra');
   const path2 = doorOf(ra())!.file;
@@ -384,5 +398,29 @@ void (async () => {
   assert.ok(doorOf(findTopic(root(), 'pub')), 'still a door');
   assert.ok(log[log.length - 1].includes('another door in this map'), log[log.length - 1]);
   assert.ok(map.has(kept));
+
+  // A door made to a file that has Nodes of its own, brought back, undone, then undone past the door: only what came
+  // from here leaves that file; the file and its own Node stay; redo puts them there again.
+  const ex2 = readMap(newForma());
+  ex2.sheets[0].rootTopic.id = 'ex2Root';
+  ex2.sheets[0].rootTopic.title = 'Ex2';
+  ex2.sheets[0].rootTopic.children = { attached: [{ id: 'own', title: 'Its own' }] };
+  map.set('Ex2.forma', { bytes: writeMap(ex2, 'forma'), mtime: 300 });
+  picker = null;
+  await doors.make('ra');
+  const p2 = picker as unknown as { items: BranchItem[]; onPick: (i: BranchItem) => void };
+  p2.onPick(p2.items.find((i) => i.id === 'Ex2.forma')!);
+  await doors.idle();
+  const raKids = kids(sheetOf(map.get('Ex2.forma')?.bytes)?.rootTopic);
+  assert.equal(raKids[0], 'own');
+  await doors.bringBack('ra');
+  assert.equal(map.has('Ex2.forma'), false);
+  await step(true);
+  assert.deepEqual(kids(sheetOf(map.get('Ex2.forma')?.bytes)?.rootTopic), raKids, 'undo of the bring-back: the file again');
+  await step(true);
+  assert.deepEqual(kids(sheetOf(map.get('Ex2.forma')?.bytes)?.rootTopic), ['own'], 'undo of the door: the file keeps its own Node');
+  assert.deepEqual(kids(ra()), raKids.slice(1));
+  await step(false);
+  assert.deepEqual(kids(sheetOf(map.get('Ex2.forma')?.bytes)?.rootTopic), raKids, 'redo: there again');
   console.log('ok - moving to a file and back, with undo and redo');
 })().catch((e) => { console.error(e); process.exitCode = 1; });
