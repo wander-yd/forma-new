@@ -10,7 +10,7 @@ import { setMasterMap } from './sprint/master';
 async function main(): Promise<void> {
 const log: string[] = [];
 const target = (over: Partial<MapTarget> = {}): MapTarget => ({
-  file: { path: 'a.forma', extension: 'forma' }, hasFile: true, canShowSprint: false,
+  file: { path: 'a.forma', extension: 'forma' }, hasFile: true, canShowSprint: false, isPage: false,
   askSprint: (b) => log.push(`ask:${b}`), showSprint: () => log.push('show'), pasteSeparateNotes: () => { log.push('paste'); },
   noteSizeReport: () => 'report', speedReport: () => 'speed', moveTo: () => log.push('move'), openTags: () => log.push('tags'), searchSpace: () => log.push('search'), recentre: () => log.push('recentre'), fitAll: () => log.push('fitall'), fitSelection: () => log.push('fitsel'), nameFileAfterRoot: () => log.push('name'), nameTab: () => log.push('nametab'), toggleTopBar: () => log.push('topbar'), toggleBranchTabs: () => log.push('tabs'), toggleMinimap: () => log.push('minimap'), ...over,
 });
@@ -18,7 +18,7 @@ let active: MapTarget | null = null;
 let sidebar = true;
 const host: CommandHost = {
   activeMap: () => active,
-  newMap: async () => { log.push('new'); }, convertMap: async (p) => { log.push(`convert:${p}`); },
+  newMap: async () => { log.push('new'); }, newCentreMap: async () => { log.push('new-centre'); }, convertMap: async (p) => { log.push(`convert:${p}`); },
   dumpClipboard: async () => { log.push('dump'); }, copyText: async (t) => { log.push(`copy:${t}`); },
   notify: (m) => log.push(`note:${m}`), quickCapture: () => log.push('capture'), openDaywheel: async () => { log.push('wheel'); }, rebuildSearchCopies: () => log.push('rebuild'),
   canOpenOutline: () => sidebar, openOutline: async () => { log.push('outline'); },
@@ -27,11 +27,11 @@ const cmds = formaCommands(host);
 const by = (id: string) => cmds.find((c) => c.id === id)!;
 
 // ids are unique and kept (users bind hotkeys to them)
-assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'debug-speed', 'move-to', 'tags', 'search-space', 'recentre', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-minimap', 'quick-capture', 'open-day-planner', 'rebuild-search-copies', 'open-outline']);
-assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'save-clipboard-formats', 'quick-capture', 'open-day-planner', 'rebuild-search-copies']);
+assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'debug-speed', 'move-to', 'tags', 'search-space', 'recentre', 'back-to-top', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-minimap', 'quick-capture', 'open-day-planner', 'rebuild-search-copies', 'open-outline']);
+assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'quick-capture', 'open-day-planner', 'rebuild-search-copies']);
 
 // no map in focus: every map command is off
-for (const id of ['convert-to-forma', 'new-sprint', 'show-sprint', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-minimap']) assert.equal(by(id).available!(), false, id);
+for (const id of ['convert-to-forma', 'new-sprint', 'show-sprint', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'back-to-top', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-minimap']) assert.equal(by(id).available!(), false, id);
 
 // convert applies to .xmind only
 active = target();
@@ -84,9 +84,23 @@ sidebar = false;
 assert.equal(by('open-outline').available!(), false);
 sidebar = true;
 
+// Recentre on a mind map, Back to top on a page (docs/design/page-space.md): one move, two names. A hotkey set on
+// Recentre still works on a page (it goes to the top there).
+active = target();
+assert.equal(by('recentre').available!(), true);
+assert.equal(by('back-to-top').available!(), false);
+active = target({ isPage: true });
+assert.equal(by('recentre').available!(), true, 'a Recentre hotkey keeps working on a page');
+assert.equal(by('back-to-top').available!(), true);
+by('back-to-top').run(); by('recentre').run();
+assert.deepEqual(log.splice(0), ['recentre', 'recentre']);
+assert.equal(by('new-centre-map').name, 'New mind map');
+assert.equal(by('new-mind-map').name, 'New Forma space');
+active = target();
+
 // the rest
-by('move-to').run(); by('tags').run(); by('search-space').run(); by('recentre').run(); by('fit-all').run(); by('fit-selection').run(); by('toggle-top-bar').run(); by('toggle-branch-tabs').run(); by('toggle-minimap').run(); by('paste-separate-notes').run(); by('new-mind-map').run(); by('quick-capture').run(); by('open-day-planner').run(); by('rebuild-search-copies').run();
-assert.deepEqual(log.splice(0), ['move', 'tags', 'search', 'recentre', 'fitall', 'fitsel', 'topbar', 'tabs', 'minimap', 'paste', 'new', 'capture', 'wheel', 'rebuild']);
+by('move-to').run(); by('tags').run(); by('search-space').run(); by('recentre').run(); by('fit-all').run(); by('fit-selection').run(); by('toggle-top-bar').run(); by('toggle-branch-tabs').run(); by('toggle-minimap').run(); by('paste-separate-notes').run(); by('new-mind-map').run(); by('new-centre-map').run(); by('quick-capture').run(); by('open-day-planner').run(); by('rebuild-search-copies').run();
+assert.deepEqual(log.splice(0), ['move', 'tags', 'search', 'recentre', 'fitall', 'fitsel', 'topbar', 'tabs', 'minimap', 'paste', 'new', 'new-centre', 'capture', 'wheel', 'rebuild']);
 by('debug-note-sizes').run();
 await Promise.resolve(); await Promise.resolve();
 assert.deepEqual(log.splice(0), ['copy:report', 'note:Forma: note size report copied. Paste it into the chat.']);
@@ -108,6 +122,7 @@ registerCommands((c) => added.push(c), cmds);
 assert.equal(added.length, cmds.length);
 const reg = (id: string) => added.find((c) => c.id === id)!;
 assert.ok(reg('new-mind-map').callback && !reg('new-mind-map').checkCallback);
+assert.ok(reg('new-centre-map').callback && !reg('new-centre-map').checkCallback);
 active = null;
 assert.equal(reg('move-to').checkCallback!(true), false);
 assert.equal(reg('move-to').checkCallback!(false), false);

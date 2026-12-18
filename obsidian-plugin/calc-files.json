@@ -50,6 +50,7 @@
     "src/notelook.ts",
     "src/obsidian/commands.ts",
     "src/obsidian/vault.ts",
+    "src/page.ts",
     "src/placement.ts",
     "src/planner/circle.ts",
     "src/planner/clock.ts",

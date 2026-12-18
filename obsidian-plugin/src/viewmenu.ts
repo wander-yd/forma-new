@@ -12,6 +12,7 @@ import type { Command, MenuEntry } from './viewhost';
 import type { MenuItem } from './core/platform';
 import { isSprintBox } from './sprintboxkey';
 import { hasFileKey } from './filekey';
+import { isPage } from './page';
 import { childPicture } from './attach/free';
 import { linkable } from './note/lines';
 import { noteText } from './note/model';
@@ -135,12 +136,12 @@ export function takesLink(root: RawTopic, t: RawTopic | null, box?: { panel?: bo
 }
 
 /**
- * Can [t] take tags? Any Node, card or note box (the central Node too). Not a Sprint box, a free picture or file, or what has
+ * Can [t] take tags? Any Node, card or note box (the central Node too). Not a page's title (docs/design/page-space.md), a Sprint box, a free picture or file, or what has
  * no place to draw the chips: a board that is open, a picture Node and a Node whose title is a table. A tag a person
  * cannot see could not be found again to take away.
  */
-export function takesTags(_root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && !isSprintBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+export function takesTags(root: RawTopic, t: RawTopic | null): t is RawTopic {
+  return !!t && !(t.id === root.id && isPage(root)) && !isSprintBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
 }
 
 /** What was picked from "@waiting" and "!1" while text was typed (src/tokenpick.ts). */

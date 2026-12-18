@@ -1,7 +1,7 @@
 // Trial plugin: opens .xmind files in Obsidian (see src/view.ts), plus the Day Planner (src/planner/).
 
 import { normalizePath, Notice, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from 'obsidian';
-import { MAP_EXTENSIONS, convertToForma, newForma } from './src/forma';
+import { MAP_EXTENSIONS, convertToForma, newForma, newFormaPage } from './src/forma';
 import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
 import { OUTLINE_VIEW, OutlineView, VIEW_TYPE, XmindView } from './src/view';
@@ -18,7 +18,7 @@ import { setMasterMap } from './src/sprint/master';
 import { Split } from './src/planner/clock';
 import { Mode, PlannerHost, PlannerPrefs } from './src/planner/app';
 import { PLANNER_VIEW, PlannerView } from './src/obsidian/daywheel';
-import { NEW_SPACE_LABEL } from './src/labels';
+import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './src/labels';
 import { PlannerSettings, SettingsHost } from './src/planner/settings';
 import { Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
 import { formaCommands } from './src/commands';
@@ -132,13 +132,16 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       (e: Error) => { new Notice(`Forma: could not write the search copies: ${e.message}`, 10000); });
   }
 
-  /** Creates Untitled.forma (Untitled 1.forma, … if taken) in `folder`, or where new notes go, and opens it. */
-  async newMindMap(folder?: TFolder): Promise<void> {
+  /**
+   * Creates Untitled.forma (Untitled 1.forma, … if taken) in `folder`, or where new notes go, and opens it: a page (a new
+   * Forma space, docs/design/page-space.md), or with [centre] a mind map with a central Node (NEW_MIND_MAP_LABEL).
+   */
+  async newMindMap(folder?: TFolder, centre = false): Promise<void> {
     const parent = folder ?? this.app.fileManager.getNewFileParent(this.app.workspace.getActiveFile()?.path ?? '');
     const base = parent.isRoot() ? '' : parent.path + '/';
     let path = normalizePath(`${base}Untitled.forma`);
     for (let i = 1; this.app.vault.getAbstractFileByPath(path); i++) path = normalizePath(`${base}Untitled ${i}.forma`);
-    await new ObsidianFiles(this.app.vault).writeBytes(path, newForma());
+    await new ObsidianFiles(this.app.vault).writeBytes(path, centre ? newForma() : newFormaPage());
     const file = this.app.vault.getFileByPath(path);
     if (file) await this.app.workspace.getLeaf('tab').openFile(file);
   }
@@ -214,6 +217,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     registerCommands((c) => this.addCommand(c), formaCommands({
       activeMap: () => this.app.workspace.getActiveViewOfType(XmindView),
       newMap: () => this.newMindMap(),
+      newCentreMap: () => this.newMindMap(undefined, true),
       convertMap: async (path) => { const f = this.app.vault.getFileByPath(path); if (f) await this.convertMap(f); },
       dumpClipboard: () => dumpClipboard(this.app.vault),
       copyText: (text) => navigator.clipboard.writeText(text),
@@ -225,7 +229,10 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       openOutline,
     }));
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
-      if (file instanceof TFolder) menu.addItem((item) => item.setTitle(NEW_SPACE_LABEL).setIcon('git-fork').onClick(() => void this.newMindMap(file)));
+      if (file instanceof TFolder) {
+        menu.addItem((item) => item.setTitle(NEW_SPACE_LABEL).setIcon('file-plus').onClick(() => void this.newMindMap(file)));
+        menu.addItem((item) => item.setTitle(NEW_MIND_MAP_LABEL).setIcon('git-fork').onClick(() => void this.newMindMap(file, true)));
+      }
       else if (file instanceof TFile && file.extension === 'xmind') menu.addItem((item) => item.setTitle('Convert to .forma').setIcon('file-output').onClick(() => void this.convertMap(file)));
     }));
 
