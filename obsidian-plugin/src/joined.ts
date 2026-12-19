@@ -7,7 +7,7 @@
 // map as a second copy, which is what the owner does not want. Only calculates.
 //
 // What is followed (§4.2): from the master map, every door in drawing order (branches, then floating), depth first; a
-// file already on the way (the master map, a loop, a second door to one file) is not followed again; nor a door under
+// file already on the way (the master map, a loop, a second door to one file; paths compared without case) is not followed again; nor a door under
 // Reference material, in a Sprint box or on a picture (Sprint does not read those places). A Node whose id was already
 // met in another file (a sync merge, a copied file) is shown once, where it was met first, and listed in [dupes].
 
@@ -19,6 +19,7 @@ import { hasFileKey } from './filekey';
 import { isPage } from './page';
 import { isCentre } from './centre';
 import { isNoteBox } from './note/model';
+import { floatingInOrder } from './floating';
 
 /** A file a door leads to, as read: its vault path (where it is now) and its sheet (the first). */
 export interface DoorFile { path: string; sheet: RawSheet }
@@ -43,14 +44,22 @@ export interface Joined {
   doors: readonly DoorState[];
   /** An id met in two files: shown where it was met [first], left out where it was met again ([also]) with all under it. */
   dupes: readonly { id: string; first: string; also: string }[];
-  /** The Nodes behind a door that are note boxes in their own file (hung under a door, they no longer float there). */
+  /**
+   * The note boxes of the files behind doors. They are not hung under the door but float on the joined sheet's central
+   * Node (after the master map's own floating things), as in their own file, so every rule that tells a note box by its
+   * floating (isNoteAt) still does: they are no Nodes to add to a Sprint and no subtasks, and the cards they keep still count.
+   */
   notes: ReadonlySet<string>;
 }
 
-/** The first level of a file whose central Node is [root]: its branches, then what floats; on a page, what stands on it (a central Node kept there gives its branches). */
+/**
+ * The first level of a file whose central Node is [root]: its branches, then what floats on it in the order the map shows
+ * it (top to bottom). On a page, what stands on it, a central Node kept there giving its branches in its place (and
+ * branches an old Forma put on the page's title first, as the Sprint walk reads them).
+ */
 export function firstLevel(root: RawTopic): RawTopic[] {
-  if (isPage(root)) return detachedOf(root).flatMap((f) => (isCentre(f) ? attached(f) : [f]));
-  return [...attached(root), ...detachedOf(root)];
+  const floating = floatingInOrder(root);
+  return [...attached(root), ...(isPage(root) ? floating.flatMap((f) => (isCentre(f) ? attached(f) : [f])) : floating)];
 }
 
 const joinedSheets = new WeakSet<object>();
@@ -86,7 +95,11 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   const sheet = copyOf(master.sheet);
   const home = new Map<string, string>();
   const files = [master.path];
-  const on = new Set([master.path]);
+  // A vault's paths are compared without case (a file differs from another by more than case: store/doorfiles.ts).
+  const key = (path: string): string => path.toLowerCase();
+  const on = new Set([key(master.path)]);
+  /** Note boxes of the files behind doors, already walked: they float on the joined sheet once the walk is done. */
+  const lifted: RawTopic[] = [];
   const doors: DoorState[] = [];
   const dupes: { id: string; first: string; also: string }[] = [];
   const notes = new Set<string>();
@@ -101,16 +114,19 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
     let hung: { path: string; kids: RawTopic[] } | null = null;
     if (d) {
       const f = read(d);
-      const state: DoorState = { door: t.id, file: d.file, state: f === undefined ? 'unread' : f === null ? 'lost' : on.has(f.path) ? 'again' : 'joined' };
+      const state: DoorState = { door: t.id, file: d.file, state: f === undefined ? 'unread' : f === null ? 'lost' : on.has(key(f.path)) ? 'again' : 'joined' };
       if (f) state.path = f.path;
       doors.push(state);
       if (f && state.state === 'joined') {
-        on.add(f.path);
+        on.add(key(f.path));
         files.push(f.path);
         const root = copyOf(f.sheet.rootTopic);
         const floating = new Set(detachedOf(root));
-        const kids = firstLevel(root);
-        for (const k of kids) if (floating.has(k) && isNoteBox(k, true)) notes.add(k.id);
+        const kids: RawTopic[] = [];
+        for (const k of firstLevel(root)) {
+          if (!floating.has(k) || !isNoteBox(k, true)) kids.push(k);
+          else if (visit(k, f.path, true)) { notes.add(k.id); lifted.push(k); }
+        }
         hung = { path: f.path, kids };
       }
     }
@@ -128,6 +144,11 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
     return true;
   };
   visit(sheet.rootTopic, master.path, true);
+  if (lifted.length > 0) {
+    const root = sheet.rootTopic;
+    root.children ??= {};
+    root.children.detached = [...detachedOf(root), ...lifted];
+  }
 
   // Never saved: every save turns the sheets into text first (writeXmind, snapshotMap, MapStore), and that throws here.
   const never = { value: () => { throw new Error(NEVER_SAVED); }, enumerable: false };

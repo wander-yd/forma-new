@@ -124,6 +124,14 @@ console.log('ok - doors behind doors');
   assert.deepEqual(j.doors.map((d) => [d.door, d.state]), [['raDoor', 'joined'], ['backDoor', 'again'], ['raAgain', 'again'], ['raDoor2', 'again']]);
   assert.equal(pinnedCards(j.sheet, 's1').filter((c) => c.topic.id === 'drJ').length, 1, 'Dr J is one card');
 }
+{
+  // A door back to the master map spelled with other capitals is the same file (a vault's names do not differ by case).
+  const r = ra();
+  r.rootTopic.children!.attached!.push(door('caseDoor', 'Master', 'master.FORMA', 'mRoot'));
+  const j = joinDoors({ path: 'Master.forma', sheet: master() }, files({ 'Areas/RA.forma': r, 'master.FORMA': master() }));
+  assert.deepEqual(j.doors.map((d) => [d.door, d.state]), [['raDoor', 'joined'], ['caseDoor', 'again']]);
+  assert.deepEqual(j.files, ['Master.forma', 'Areas/RA.forma']);
+}
 console.log('ok - loops and a second door to one file');
 
 // The same id in two files (left by a sync merge, or a copied file): shown once, the first reached, and told.
@@ -176,29 +184,44 @@ console.log('ok - doors under Reference, in a Sprint box, on a picture');
 
 // A page-style file behind a door: its first level is what stands on the page; a central Node kept on it gives its branches.
 {
-  const page: RawSheet = { id: 'sheetP', rootTopic: { id: 'pRoot', title: 'Page', [PAGE_KEY]: { created: '2026-12-18T00:00:00.000Z' }, children: { detached: [
-    { id: 'p1', title: 'On the page', position: { x: 0, y: 0 } },
-    { id: 'pc', title: 'Old centre', [CENTRE_KEY]: 1, position: { x: 0, y: 200 }, children: { attached: [{ id: 'pb1', title: 'Branch 1' }, { id: 'pb2', title: 'Branch 2' }] } },
-  ] } } };
-  assert.deepEqual(firstLevel(page.rootTopic).map((t) => t.id), ['p1', 'pb1', 'pb2']);
+  const page: RawSheet = { id: 'sheetP', rootTopic: { id: 'pRoot', title: 'Page', [PAGE_KEY]: { created: '2026-12-18T00:00:00.000Z' }, children: {
+    attached: [{ id: 'pt', title: 'On the title (an old Forma)' }],
+    detached: [
+      { id: 'pc', title: 'Old centre', [CENTRE_KEY]: 1, position: { x: 0, y: 200 }, children: { attached: [{ id: 'pb1', title: 'Branch 1' }, { id: 'pb2', title: 'Branch 2' }] } },
+      { id: 'p1', title: 'On the page', position: { x: 0, y: 0 } },
+    ],
+  } } };
+  assert.deepEqual(firstLevel(page.rootTopic).map((t) => t.id), ['pt', 'p1', 'pb1', 'pb2'], 'top to bottom, as the page shows them');
   assert.deepEqual(firstLevel(ra().rootTopic).map((t) => t.id), ['drJ', 'drY', 'raFloat'], 'a mind map: branches, then what floats');
+  const r = ra();
+  (r.rootTopic.children!.detached as RawTopic[]).push({ id: 'raHigh', title: 'Higher up', position: { x: 0, y: -50 } });
+  assert.deepEqual(firstLevel(r.rootTopic).map((t) => t.id), ['drJ', 'drY', 'raHigh', 'raFloat'], 'what floats, top to bottom');
   const m = master();
   (m.rootTopic.children!.attached![0].children!.attached![0].formaDoor as DoorRef).file = 'Page.forma';
   const j = joinDoors({ path: 'Master.forma', sheet: m }, files({ 'Page.forma': page }));
-  assert.deepEqual(ids(findTopic(j.sheet.rootTopic, 'raDoor')), ['own', 'p1', 'pb1', 'pb2']);
+  assert.deepEqual(ids(findTopic(j.sheet.rootTopic, 'raDoor')), ['own', 'pt', 'p1', 'pb1', 'pb2']);
   assert.equal(j.home.has('pc'), false, 'the page\'s old central Node gives its place to its branches');
 }
 console.log('ok - a page behind a door');
 
-// What a note box was in its own file is kept: hung under a door it is no longer floating, so the drawing cannot tell by itself.
+// A note box behind a door floats on the joined sheet as it floats in its file: still a note box, so it is no Node to add
+// to a Sprint and no subtask of the door, and the cards it keeps for a Sprint still count.
 {
   const r = ra();
-  (r.rootTopic.children!.detached as RawTopic[]).push({ id: 'raNote', title: '', notes: { plain: { content: 'A note in RA' } }, position: { x: 0, y: 500 } });
+  (r.rootTopic.children!.detached as RawTopic[]).push({
+    id: 'raNote', title: '', notes: { plain: { content: 'A note in RA\nCall Dr Y' } }, position: { x: 0, y: 500 },
+    formaKeep: { v: 1, lines: [{ n: 1, h: 'x', id: 'folded', title: 'Call Dr Y', task: { sprint: 's1' } }] },
+  });
   const j = joinDoors({ path: 'Master.forma', sheet: master() }, files({ 'Areas/RA.forma': r }));
   assert.ok(j.notes.has('raNote'));
   assert.ok(!j.notes.has('raFloat'), 'a floating Node is no note box');
+  assert.deepEqual(ids(findTopic(j.sheet.rootTopic, 'raDoor')), ['own', 'drJ', 'drY', 'raFloat'], 'not hung under the door');
+  assert.deepEqual((j.sheet.rootTopic.children!.detached as RawTopic[]).map((t) => t.id), ['mFloat', 'raNote'], 'it floats after the master map\'s own');
+  assert.equal(j.home.get('raNote'), 'Areas/RA.forma');
+  assert.ok(!candidates(j.sheet, 's1', NO_FILTER).some((c) => c.topic.id === 'raNote'), 'not offered in Add cards');
+  assert.ok(pinnedCards(j.sheet, 's1').some((c) => c.topic.id === 'folded' && c.folded), 'the card it keeps for the Sprint counts');
 }
-console.log('ok - note boxes behind a door are named');
+console.log('ok - note boxes behind a door stay note boxes');
 
 // The Sprint calculations take the joined sheet as it is: a card behind a door is a card, with its path and area from the
 // master map; what a box reads (I5) changes when the file behind the door changes.
