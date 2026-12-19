@@ -4,9 +4,9 @@
 // too long path folds into "…". Only calculates; mapview/branchtabs.ts draws it.
 
 import { RawTopic, attached, detachedOf, findTopic } from '../xmind';
-import { FLOATING_FOCUS, FLOATING_LABEL, chainTo, floatChain } from './focus';
+import { chainTo, floatChain } from './focus';
 import { fileLabel, labelOf } from '../outline/rows';
-import { floatKind, floatingInOrder } from '../floating';
+import { FLOATING_ID, FLOATING_LABEL, floatKind, floatingInOrder } from '../floating';
 import { isPage } from '../page';
 
 /** One step of the path: a file above, the central Node, Floating, or a Node. */
@@ -39,9 +39,9 @@ export function pathSteps(root: RawTopic, focusId: string | null, label: (title:
   const files: PathStep[] = above.map((a, i) => ({ kind: 'file', id: null, label: a.label, file: i }));
   const here: PathStep = { kind: 'root', id: null, label: label(root.title ?? '') || (page ? label(pageName) : '') };
   const node = (t: RawTopic): PathStep => ({ kind: 'node', id: t.id, label: label(t.title ?? '') });
-  const floating: PathStep = { kind: 'floating', id: FLOATING_FOCUS, label: FLOATING_LABEL };
+  const floating: PathStep = { kind: 'floating', id: FLOATING_ID, label: FLOATING_LABEL };
   let rest: PathStep[] = [];
-  if (focusId === FLOATING_FOCUS) rest = page ? [] : [here, floating];
+  if (focusId === FLOATING_ID) rest = page ? [] : [here, floating];
   else if (focusId !== null) {
     const chain = chainTo(root, focusId);
     const up = chain ? null : floatChain(root, focusId);
@@ -73,7 +73,7 @@ export function dropItems(root: RawTopic, step: PathStep, label: (title: string)
   if (step.kind === 'root') {
     const out: DropItem[] = attached(root).map((t) => ({ id: t.id, label: words(t, false), detail: count(t) }));
     const n = detachedOf(root).length;
-    if (n > 0) out.push({ id: FLOATING_FOCUS, label: FLOATING_LABEL, detail: String(n) });
+    if (n > 0) out.push({ id: FLOATING_ID, label: FLOATING_LABEL, detail: String(n) });
     return out;
   }
   if (step.kind === 'floating') return onPage();
@@ -97,11 +97,11 @@ export function insideCount(root: RawTopic, step: PathStep): number {
  */
 export function levelUp(root: RawTopic, focusId: string | null): { to: string | null } | { file: true } {
   if (focusId === null) return { file: true };
-  if (focusId === FLOATING_FOCUS) return { to: null };
+  if (focusId === FLOATING_ID) return { to: null };
   const chain = chainTo(root, focusId);
   if (chain && chain.length > 1) return { to: chain.length > 2 ? chain[chain.length - 2].id : null };
   const up = chain ? null : floatChain(root, focusId);
-  if (up) return { to: up.length > 1 ? up[up.length - 2].id : isPage(root) ? null : FLOATING_FOCUS };
+  if (up) return { to: up.length > 1 ? up[up.length - 2].id : isPage(root) ? null : FLOATING_ID };
   return { to: null };
 }
 
