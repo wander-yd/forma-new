@@ -6,20 +6,15 @@ import type { RawTopic } from '../xmind';
 import { writeLink } from '../note/syntax/link';
 import { EntryAt, entriesAt } from './entries';
 import { syncOriginal } from '../store/saves';
+import { inFolder } from './folder';
 
-/** The folder the copies go in (all of them in one place, so one rule leaves them out of a search). */
-export const COPY_FOLDER = 'Forma search copies';
+export { COPY_FOLDER, inFolder } from './folder';
 
 const FORMA = /\.forma$/;
 
 /** Is [path] a Forma file that gets a copy? (A conflict copy of a map, Syncthing's or Forma's, and a file inside the copy folder do not.) */
 export function hasCopy(folder: string, path: string): boolean {
   return FORMA.test(path) && !inFolder(folder, path) && syncOriginal(path) === null && !/ \(conflict \d{4}-\d{2}-\d{2} \d{4}\)( \d+)?\.forma$/.test(path);
-}
-
-/** Is [path] in the copy folder (or the folder itself)? */
-export function inFolder(folder: string, path: string): boolean {
-  return path === folder || path.startsWith(`${folder}/`);
 }
 
 /** Where the copy of the Forma file [source] is: the same path under the copy folder, with .md ("Plans/Trip.forma" -> "Forma search copies/Plans/Trip.md"). */
