@@ -10,7 +10,7 @@
 import type { RawSheet, XmindDoc } from './xmind';
 import { findTopic } from './xmind';
 import type { Joined } from './joined';
-import { type NodeChange, type Step, applySteps, diffNodes, splitChanges, thaw, undoSteps } from './doorpatch';
+import { type NodeChange, type Step, applySteps, canApply, diffNodes, splitChanges, thaw, undoSteps } from './doorpatch';
 import { settleTasks } from './board/model';
 import { isNoteAt } from './note/model';
 import { fileLabel } from './door';
@@ -95,61 +95,63 @@ export class DoorWrites {
         : `Forma: ${quote(t?.title)} cannot go from one file to another here${files.length > 1 ? ` (${files.join(', ')})` : ''}. Nodes move between files only with Move to its own file or Bring back.`);
       return false;
     }
-    // The master map first: when it is not as it was read, nothing is written anywhere.
-    const own = split.files.get(master);
-    if (own) {
-      const h = this.d.host;
-      if (!h.doc || !h.change(() => (applySteps(h.doc!.sheets[0].rootTopic, own) ? h.selected ?? '' : null), false, true)) {
-        this.d.notice('Forma: the map changed meanwhile; nothing was changed. Try again.');
-        return false;
+    // Every file is looked at first: when one of them is not as it was read (or cannot be written), nothing is written anywhere.
+    const others: { path: string; steps: Step[]; store: MapStore }[] = [];
+    try {
+      for (const [path, steps] of split.files) {
+        if (path === master) continue;
+        const name = fileLabel(path);
+        let store: MapStore;
+        try { store = await this.d.stores.open(path); } catch { this.d.notice(`Forma: cannot open ${name}; nothing was changed.`); return false; }
+        others.push({ path, steps, store });
+        if (store.readOnly) { this.d.notice(`Forma: ${name} is a read-only copy; nothing was changed.`); return false; }
+        store.settle(null); // what a tab of it is typing goes in first
+        if (!canApply(store.doc.sheets[0].rootTopic, steps)) { this.d.notice(`Forma: ${name} changed since it was read; nothing was changed. Try again.`); return false; }
       }
+      const own = split.files.get(master);
+      const h = this.d.host;
+      if (own && (!h.doc || !canApply(h.doc.sheets[0].rootTopic, own))) { this.d.notice('Forma: the map changed meanwhile; nothing was changed. Try again.'); return false; }
+      if (own) h.change(() => (applySteps(h.doc!.sheets[0].rootTopic, own) ? h.selected ?? '' : null), false, true);
+      const written: Written[] = [];
+      for (const o of others) {
+        const w = await this.inFile(o.path, o.store, o.steps);
+        if (w) written.push(w);
+      }
+      if (written.length === 0) return !!own;
+      this.last = { message: `${what} (in ${written.map((w) => fileLabel(w.path)).join(', ')})`, files: written, revision: this.d.host.revision, keyed: false };
+      this.tell(this.last);
+      return true;
+    } finally {
+      for (const o of others) this.d.stores.release(o.store);
     }
-    const written: Written[] = [];
-    for (const [path, steps] of split.files) {
-      if (path === master) continue;
-      const w = await this.inFile(path, steps);
-      if (w) written.push(w);
-    }
-    if (written.length === 0) return !!own;
-    this.last = { message: `${what} (in ${written.map((w) => fileLabel(w.path)).join(', ')})`, files: written, revision: this.d.host.revision, keyed: false };
-    this.tell(this.last);
-    return true;
   }
 
-  /** Makes [steps] in the map file [path] as one undo step there and waits for the save; what it changed, or null (told why). */
-  private async inFile(path: string, steps: Step[]): Promise<Written | null> {
+  /**
+   * Makes [steps] in map file [path] (its open [store]) as one undo step there and waits for the save; what it changed,
+   * or null (told why). A save that fails takes the change back in that file (the other files keep theirs).
+   */
+  private async inFile(path: string, store: MapStore, steps: Step[]): Promise<Written | null> {
     const name = fileLabel(path);
-    let store: MapStore;
-    try { store = await this.d.stores.open(path); } catch { this.d.notice(`Forma: cannot open ${name}; nothing was changed there.`); return null; }
-    try {
-      if (store.readOnly) { this.d.notice(`Forma: ${name} is a read-only copy; nothing was changed there.`); return null; }
-      store.settle(null); // what a tab of it is typing goes in first
-      const prev = store.snapshot();
-      const failed = store.saver.failures;
-      const ok = store.edit((doc) => {
-        const root = doc.sheets[0].rootTopic;
-        if (!applySteps(root, steps)) return false;
-        // As every change of a map does (viewhost.ts apply): a Node that lost its child tasks keeps the status it showed.
-        settleTasks(reading(prev)[0].rootTopic, root, this.d.day(), (id) => isNoteAt(root, id));
-        return true;
-      });
-      if (!ok) {
-        this.d.notice(`Forma: ${name} changed since it was read; nothing was changed there. Try again.`);
-        return null;
-      }
-      const changes = diffNodes(reading(prev)[0].rootTopic, reading(store.snapshot())[0].rootTopic);
-      await store.idle();
-      if (store.saver.failures > failed) {
-        // Not on disk: taken back here too, so the file and what the map shows agree.
-        store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(changes)));
-        this.d.notice(`Forma: could not save ${name}; nothing was changed there.`);
-        return null;
-      }
-      this.d.wrote(path, store.doc.sheets[0]);
-      return { path, changes };
-    } finally {
-      this.d.stores.release(store);
+    const prev = store.snapshot();
+    const failed = store.saver.failures;
+    const ok = store.edit((doc) => {
+      const root = doc.sheets[0].rootTopic;
+      if (!applySteps(root, steps)) return false;
+      // As every change of a map does (viewhost.ts apply): a Node that lost its child tasks keeps the status it showed.
+      settleTasks(reading(prev)[0].rootTopic, root, this.d.day(), (id) => isNoteAt(root, id));
+      return true;
+    });
+    if (!ok) return null; // the same as the file has already
+    const changes = diffNodes(reading(prev)[0].rootTopic, reading(store.snapshot())[0].rootTopic);
+    await store.idle();
+    if (store.saver.failures > failed) {
+      // Not on disk: taken back here too, so the file and what the map shows agree.
+      store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(changes)));
+      this.d.notice(`Forma: could not save ${name}; nothing was changed there.`);
+      return null;
     }
+    this.d.wrote(path, store.doc.sheets[0]);
+    return { path, changes };
   }
 
   /** The notice of change [l], with Undo. */
@@ -166,6 +168,8 @@ export class DoorWrites {
         let store: MapStore;
         try { store = await this.d.stores.open(w.path); } catch { this.d.notice(`Forma: cannot open ${name}; nothing was undone there.`); continue; }
         try {
+          if (store.readOnly) { this.d.notice(`Forma: ${name} is a read-only copy; nothing was undone there.`); continue; }
+          store.settle(null); // what a tab of it is typing goes in first, and counts as a change since
           const failed = store.saver.failures;
           if (!store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(w.changes)))) {
             this.d.notice(`Forma: ${name} changed since; nothing was undone there.`);

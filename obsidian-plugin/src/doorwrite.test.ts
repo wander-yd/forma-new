@@ -227,6 +227,22 @@ void (async () => {
     assert.equal(w.host.canUndo, true, 'the master map\'s part is its own undo step');
   }
 
+  // Cards in both files while RA changed since the read: neither file is written (not the master map's part alone).
+  {
+    const w = await world();
+    const j = w.join();
+    const ra = await w.stores.open('RA.forma');
+    ra.edit((doc) => { node(doc.sheets[0].rootTopic, 'dry').children = { attached: [{ id: 'new', title: 'New' }] }; return true; });
+    await ra.idle();
+    w.stores.release(ra);
+    const m0 = w.v.map.get('Master.forma'), r0 = w.v.map.get('RA.forma');
+    assert.equal(await w.writes.write(j, (sheet) => { statusOn(sheet.rootTopic, ['a'], 'done', DAY); nestInSprint(sheet, 'drj', 'dry', 'sp1'); }, 'moved'), false);
+    await settle(w);
+    assert.equal(w.v.map.get('Master.forma'), m0, 'the master map as it was');
+    assert.equal(w.v.map.get('RA.forma'), r0, 'RA as it was');
+    assert.equal(w.host.canUndo, false, 'no undo step in the master map');
+  }
+
   // A read-only copy is not written.
   {
     const w = await world();

@@ -229,6 +229,11 @@ export function applySteps(root: RawTopic, steps: readonly Step[]): boolean {
   return true;
 }
 
+/** Could [steps] be made on the tree under [root] now (see applySteps)? Nothing changes. */
+export function canApply(root: RawTopic, steps: readonly Step[]): boolean {
+  return run(copy(root), steps);
+}
+
 function run(root: RawTopic, steps: readonly Step[]): boolean {
   const nodes = indexOf(root);
   const was = counts(root);

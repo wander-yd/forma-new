@@ -210,8 +210,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private through: Joined | null = null;
   /** Grey words under each box about the files behind doors (cannot be read, still being read, Nodes in two files). */
   private notes: string[] = [];
-  /** What was selected when cards were last picked in a box (a press, a right-click): a command on them may reach behind doors (LV4c). */
-  private pickedSel: string[] = [];
+  /**
+   * What was selected just before the map's own view made its part of a command (its change takes off the selection what
+   * is not in this file: the cards behind doors). Kept until the command has run (LV4c).
+   */
+  private selBefore: string[] | null = null;
   private readonly elements = new Map<string, HTMLElement>();
   /** The marks of what is selected in each box in [elements] (Drawn.marks): set again by every draw (I4). */
   private readonly marked = new Map<string, Drawn['marks']>();
@@ -329,6 +332,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         this.laneFits.clear();
         this.fx.redraw();
       },
+    });
+    // The map's own part of a command takes the cards behind doors off the selection: what it was is kept for the rest of
+    // the command (the same task; it is forgotten after).
+    host.bus.on('change', () => {
+      if (this.selBefore) return;
+      this.selBefore = [...host.selectedIds];
+      queueMicrotask(() => { this.selBefore = null; });
     });
     // A press anywhere but on a box: what is selected next is the map's.
     fx.container.addEventListener('pointerdown', (e) => { if (!boxOf(e.target as Element | null)) this.picked = null; }, true);
@@ -463,11 +473,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /**
-   * A card's menu (or a bar's button) on cards picked in a box that live behind doors (LV4c): the map's own view has
-   * done its part (the selected Nodes of this file); the rest is written to the files they live in. False when none are picked.
+   * A card's menu (or a bar's button) on selected cards that live behind doors (LV4c): the map's own view has done its part
+   * (the selected Nodes of this file); the rest is written to the files they live in. False when none is selected.
    */
   private runBehind(c: Command): boolean {
-    const ids = this.pickedBehind();
+    const selected = this.selectedAtCommand();
+    const ids = selected.filter((id) => this.behindDoor(id));
     if (ids.length === 0) return false;
     const day = today(), named = this.named(ids);
     switch (c.do) {
@@ -475,9 +486,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       case 'auto': this.write(ids, (sh) => autoOn(sh.rootTopic, ids), `${named} → Auto`); return true;
       case 'priority': this.write(ids, (sh) => priorityOn(sh.rootTopic, ids, c.priority), `${named} → ${c.priority ? `Priority ${c.priority}` : 'No priority'}`); return true;
       case 'sprint-pin': this.write(ids, (sh) => pinOn(sh, ids, c.sprint), `${named} ${c.sprint ? 'added to the Sprint' : 'taken off the Sprint'}`); return true;
-      case 'tags':
-        this.fx.tagBox(() => this.readNow()?.rootTopic ?? null, ids, (name, on) => this.write(ids, (sh) => tagOn(sh.rootTopic, ids, name, on), `${named} ${on ? 'tagged' : 'untagged'} ${name}`));
+      // The tag box is this command's only (the map's view has none): it tags every selected Node, here and behind doors.
+      case 'tags': {
+        const all = [...selected];
+        const name = this.named(all);
+        this.fx.tagBox(() => this.readNow()?.rootTopic ?? null, all, (tag, on) => this.write(all, (sh) => tagOn(sh.rootTopic, all, tag, on), `${name} ${on ? 'tagged' : 'untagged'} ${tag}`));
         return true;
+      }
       default: return false;
     }
   }
@@ -631,7 +646,6 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (sub) {
       this.host.selected = sub;
       this.picked = sub;
-      this.pickedSel = [sub];
       return sprintCardMenu(root, [sub], { add: this.takesSubtask(sub), subtask: true });
     }
     const at = this.cardAt(x, y);
@@ -640,7 +654,6 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       this.host.selectedIds = this.host.selectedIds.filter((id) => this.boxOfCard(id) === at.box);
       this.picked = at.card;
       const ids = this.host.selectedIds;
-      this.pickedSel = [...ids];
       // A task of a lane is a card of its row: no pin of its own to remove, and it is no lane itself (it is under one).
       if (ids.every((id) => this.laneTasks.has(id))) return sprintCardMenu(root, ids, { add: this.takesSubtask(at.card), subtask: true });
       // Show as lane / Show as card for what is selected: cards all, or lanes all (a mix has neither).
@@ -845,7 +858,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
     const zone = hit?.closest<HTMLElement>('.fsb-lane,.fsb-lane-corner,.fsb-newlane');
     const boxId = boxOf(zone), sheet = this.readNow(), box = boxId ? this.boxes.get(boxId) : undefined;
-    if (!zone || !box || !sheet || boxId !== this.dragBox || (!this.dragSub && this.carried(id).length > 1)) return null;
+    // A card behind a door is no lane of the box (its lanes are this map's Nodes; deviation LV4c).
+    if (!zone || !box || !sheet || boxId !== this.dragBox || this.behindDoor(id) || (!this.dragSub && this.carried(id).length > 1)) return null;
     let fits = this.laneFits.get(id);
     if (fits === undefined) {
       fits = canMakeLane(sheet, box.topic.id, id);
@@ -884,7 +898,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private toLane(id: string): void {
     const spot = this.spot;
     this.spot = null;
-    if (!spot || !this.host.doc) return;
+    if (!spot || !this.host.doc || this.behindDoor(id)) return;
     this.treeEdit(id, (sh) => makeLane(sh, spot.box, id, spot.before));
   }
 
@@ -1246,17 +1260,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (path) this.fx.openIn(path, id);
   }
 
-  /**
-   * The cards picked in a box (a press or its menu) that live behind doors, while they are still what is selected (the
-   * map's own part of a command may have taken them off the selection: they are not in this file).
-   */
-  private pickedBehind(): string[] {
-    const p = this.pickedSel;
-    if (p.length === 0 || !p.some((id) => this.behindDoor(id))) return [];
-    const now = this.host.selectedIds, here = p.filter((id) => !this.behindDoor(id));
-    const same = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
-    return same(now, p) || same(now, here) ? p.filter((id) => this.behindDoor(id)) : [];
+  /** The selected Nodes as they were when the command began (see selBefore). */
+  private selectedAtCommand(): string[] {
+    return this.selBefore ?? this.host.selectedIds;
   }
+
 
   /** The boxes to draw, measured, for layoutTree. Undefined when none (a phone, a file that is not the master map). */
   panels(): BranchPanels | undefined {
@@ -1822,7 +1830,6 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (e.shiftKey || e.ctrlKey || e.metaKey) this.host.selectedIds = toggle(mine, id, true);
     // A press on a card that is already selected keeps the selection: it may be the start of a drag of all of them.
     else if (!this.host.selectedIds.includes(id) || mine.length !== this.host.selectedIds.length) this.host.selected = id;
-    this.pickedSel = [...this.host.selectedIds];
     const ids = new Set(this.host.selectedIds);
     this.fx.container.querySelectorAll<HTMLElement>(CARD).forEach((c) => c.setAttribute('aria-pressed', String(ids.has(c.dataset.scard!))));
     this.fx.container.querySelectorAll<HTMLElement>('[data-sprint-box] [data-sub]').forEach((c) => { c.dataset.selected = String(ids.has(c.dataset.sub!)); });
