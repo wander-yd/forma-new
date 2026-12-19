@@ -14,6 +14,7 @@ import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { DoorSheets } from './doorsheets';
 import { DoorWrites } from './doorwrite';
+import { DoorJoin } from './doorjoin';
 import { today as todayDay } from './board/model';
 import type { DeviceSizes } from './store/devicesizes';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
@@ -439,10 +440,22 @@ export class MapScreen {
     cardMenu: ids => cardMenu(this.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu()),
     kept: () => this.notes.keptLook(),
     keptWrong: () => this.drawSoon(),
+    // A door on a board lists its file's tasks; a change to one is written to that file (LV4e part 2).
+    doors: () => this.doorJoin,
+    writes: () => this.doorWrites,
+    openIn: (path, id) => this.links.open(wikiHref(`${path}#^${id}`)),
+    notice: (message) => { this.shell.platform.notice(message); },
   });
 
   /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */
   private readonly doorSheets = new DoorSheets(this.linkFiles.index, () => this.render());
+
+  /**
+   * This file's joined read, for the boards and the status marks (LV4e part 2): its doors' files hung under them. Its own
+   * reads: the ones above follow the master map, and a read forgets what its map's doors do not reach.
+   */
+  private readonly joinSheets = new DoorSheets(this.linkFiles.index, () => this.render());
+  private readonly doorJoin = new DoorJoin(this.joinSheets, () => this.shell.file()?.path ?? null, () => this.host.revision);
 
   /** The master map's Sprints while this file is behind one of its doors, so its Nodes can be put in them from here (LV4d). */
   private readonly outside = new OutsideSprints({
@@ -465,7 +478,7 @@ export class MapScreen {
       if (p.undoNotice) p.undoNotice(message, undo);
       else p.notice(message);
     },
-    wrote: (path, sheet) => this.doorSheets.wrote(path, sheet),
+    wrote: (path, sheet) => { this.doorSheets.wrote(path, sheet); this.joinSheets.wrote(path, sheet); },
     day: () => todayDay(),
     restartUndo: () => this.store?.restartUndo(),
   });
@@ -917,6 +930,7 @@ export class MapScreen {
     }));
     this.register(() => window.clearTimeout(this.othersTimer));
     this.register(() => this.doorSheets.close());
+    this.register(() => this.joinSheets.close());
   }
 
   private drawFrame = 0;
@@ -1387,6 +1401,7 @@ export class MapScreen {
       if (!at) return;
       void this.doors.refresh();
       this.sprintBoxes.refreshDoors();
+      this.doorJoin.refresh(this.host.doc?.sheets[0]);
       void this.outside.refresh();
       void this.linkFiles.backlinkSources().then((o) => {
         if (this.shell.file()?.path !== at) return; // another file was opened while it read
@@ -1922,6 +1937,7 @@ export class MapScreen {
     linkCounts: () => this.linkCounts(),
     doorLooks: () => this.doors.lookMap(),
     outsideSprints: () => this.outside.open,
+    hungThrough: () => this.doorJoin.hungOf(this.host.doc?.sheets[0]),
     pins: this.pins,
     editing: () => this.editing,
     page: this.contentEl.ownerDocument,
@@ -2445,7 +2461,7 @@ export class MapScreen {
     // The mouse must be over the map: a phone or a tablet's finger has no hover, and a keyboard alone never changes Nodes.
     if (!key || !root || this.shell.platform.isPhone || !this.mouseAt) return null;
     if (this.menuOpen || this.host.typing || this.gestures.pressing || this.nodeDrag.active || this.widthDrag.active || this.notePage.isOpen) return null;
-    const change = hoverChange(root, key, targetIds(this.hoveredId(), this.host.selectedIds));
+    const change = hoverChange(root, key, targetIds(this.hoveredId(), this.host.selectedIds), this.doorJoin.hungOf(this.host.doc?.sheets[0]) ?? undefined);
     if (!change) return null;
     switch (change.do) {
       case 'priority': return () => this.host.setPriorityOf(change.ids, change.priority);

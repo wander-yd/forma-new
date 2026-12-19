@@ -3,7 +3,7 @@
 // decides: which key means what, which Nodes it acts on and what they become. The screen reads the mouse and runs the result.
 
 import { type RawTopic, type TopicIndex, MANY_IDS, indexTopics, topicsOf } from './xmind';
-import { type Status, rolledStatus } from './board/model';
+import { type HungOf, type Status, rolledStatus } from './board/model';
 import { type Priority, priorityOf } from './board/priority';
 import { takesPriority, takesStatus, takesTags } from './viewmenu';
 
@@ -61,9 +61,10 @@ export function targetIds(hovered: string | null, selected: readonly string[]): 
 
 /**
  * What [key] does to [ids] in the map under [root]: null when none of them can take it (the key then does nothing). The
- * same priority key on Nodes that all have it takes it off; Done on Nodes that are all Done sets Backlog.
+ * same priority key on Nodes that all have it takes it off; Done on Nodes that are all Done sets Backlog. [hung]: what
+ * doors hang from their files, so a door is judged by the status its mark shows (LV4e part 2).
  */
-export function hoverChange(root: RawTopic, key: HoverKey, ids: readonly string[]): HoverChange | null {
+export function hoverChange(root: RawTopic, key: HoverKey, ids: readonly string[], hung?: HungOf): HoverChange | null {
   const index = ids.length > MANY_IDS ? indexTopics(root) : undefined; // one walk for all the checks below
   const topics = (can: (r: RawTopic, t: RawTopic | null, index?: TopicIndex) => boolean): RawTopic[] =>
     topicsOf(root, ids, index).filter((t) => can(root, t, index));
@@ -76,7 +77,7 @@ export function hoverChange(root: RawTopic, key: HoverKey, ids: readonly string[
   if (key.do === 'status') {
     const ts = topics(takesStatus);
     if (ts.length === 0) return null;
-    const status = key.status === 'toggle-done' ? (ts.every((t) => rolledStatus(t) === 'done') ? 'backlog' : 'done') : key.status;
+    const status = key.status === 'toggle-done' ? (ts.every((t) => rolledStatus(t, hung) === 'done') ? 'backlog' : 'done') : key.status;
     return { do: 'status', status, ids: ts.map((t) => t.id) };
   }
   const ts = topics(takesTags);

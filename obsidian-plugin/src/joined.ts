@@ -11,9 +11,9 @@
 // Reference material, in a Sprint box or on a picture (Sprint does not read those places). A Node whose id was already
 // met in another file (a sync merge, a copied file) is shown once, where it was met first, and listed in [dupes].
 
-import { type RawSheet, type RawTopic, attached, detachedOf } from './xmind';
+import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { type DoorRef, doorOf } from './doorkey';
-import { isReference } from './board/model';
+import { isLeafTask, isReference, manualOf, rolledStatus, setManual, setStatus } from './board/model';
 import { isSprintBox } from './sprintboxkey';
 import { hasFileKey } from './filekey';
 import { isPage } from './page';
@@ -60,6 +60,13 @@ export interface Joined {
    * beside it, is written there.
    */
   hung: ReadonlyMap<string, Hung>;
+  /**
+   * The doors that are leaves in this file, with their file's tasks hung under them here. A status set on such a door by
+   * hand (Status, a hover key, a board drag) is kept as its `manual` as well as its own status (cardedits statusOn), so
+   * it wins over its file's tasks once they hang under it; with none, it follows them (LV4e part 2). keepDoorStatus
+   * keeps the two together on a write through this read.
+   */
+  leafDoors: ReadonlySet<string>;
 }
 
 /**
@@ -115,6 +122,7 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   const dupes: { id: string; first: string; also: string }[] = [];
   const notes = new Set<string>();
   const hung = new Map<string, Hung>();
+  const leafDoors = new Set<string>();
 
   /** The Nodes walked so far, by id, with their file: what tells a Node met again in another file. */
   const nodes = new Map<string, string>();
@@ -158,7 +166,11 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
       if (Array.isArray(t.children.attached)) t.children.attached = own.attached;
       if (Array.isArray(t.children.detached)) t.children.detached = own.detached;
     }
-    if (behind.length > 0) attachedList(t).push(...behind);
+    if (behind.length > 0) {
+      // With its file's tasks under it, a door that is a leaf here shows them, or its status by hand (LV4e part 2).
+      if (isLeafTask(t)) leafDoors.add(t.id);
+      attachedList(t).push(...behind);
+    }
     return [t];
   };
 
@@ -202,5 +214,66 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   Object.defineProperty(sheet.rootTopic, 'toJSON', never);
   freeze(sheet);
   joinedSheets.add(sheet);
-  return { sheet, home, files, doors, dupes, notes, hung };
+  return { sheet, home, files, doors, dupes, notes, hung, leafDoors };
+}
+
+/**
+ * After [after] (a thawed copy of [joined]'s sheet, [before] as it was) was changed: a door that is a leaf in its own
+ * file whose status by hand the change set or took off (a board drag on it compares with what it shows) takes it as its
+ * own status too (none: what its file's tasks show), as setDoorStatus does in its own file (LV4e part 2; see Joined.leafDoors).
+ */
+export function keepDoorStatus(before: RawTopic, after: RawTopic, joined: Pick<Joined, 'leafDoors'>, day: string): void {
+  for (const id of joined.leafDoors) {
+    const was = findTopic(before, id), now = findTopic(after, id);
+    if (!was || !now) continue;
+    let m = manualOf(now);
+    if (m === manualOf(was)) continue;
+    // Backlog by hand on a door is none (it follows its file's tasks), as Backlog from the Status menu is (setDoorStatus).
+    if (m === 'backlog') { setManual(now, null); m = null; }
+    // With none, its own status is what its file's tasks show now (as a branch moved to its own file keeps it).
+    setStatus(now, m ?? rolledStatus(now), day);
+  }
+}
+
+/**
+ * What each door of [master] hangs under it, read in place (nothing copied, nothing frozen): the same doors as
+ * joinDoors joins (not under Reference, a Sprint box or a picture; a file reached again or lost hangs nothing; doors in
+ * the files behind followed too), each with its file's first level (note boxes left out), for the map's status marks
+ * (board/model.ts HungOf). A first-level Node whose id, or one under it, was met already (ids in two files, rare) is
+ * left out of the marks, so no roll-up goes round (joinDoors keeps what only that file has). [unread]: some door's file
+ * is not read yet.
+ */
+export function doorsHung(master: DoorFile, read: ReadDoor): { hung: Map<string, readonly RawTopic[]>; unread: boolean } {
+  const out = new Map<string, readonly RawTopic[]>();
+  const key = (path: string): string => path.toLowerCase();
+  const on = new Set([key(master.path)]);
+  let unread = false;
+  /** The ids met so far: a Node met again in another file is left out with what is under it (no roll-up loops on it). */
+  const met = new Set<string>();
+  const walk = (t: RawTopic, follow: boolean): void => {
+    met.add(t.id);
+    const goes = follow && !isReference(t) && !isSprintBox(t) && !hasFileKey(t);
+    // The door's file is taken before what is under the door here, in the order joinDoors takes it.
+    const kids = goes ? hang(t) : null;
+    for (const c of attached(t)) walk(c, goes);
+    for (const c of detachedOf(t)) walk(c, goes);
+    for (const k of kids ?? []) walk(k, true);
+  };
+  const hang = (t: RawTopic): RawTopic[] | null => {
+    const d = doorOf(t);
+    if (!d) return null;
+    const got = read(d);
+    if (got === undefined) { unread = true; return null; }
+    if (!got || got.sheet.rootTopic?.id !== d.id || on.has(key(got.path))) return null;
+    on.add(key(got.path));
+    const root = got.sheet.rootTopic;
+    const floating = new Set(detachedOf(root));
+    const kids = firstLevel(root).filter((k) => !(floating.has(k) && isNoteBox(k, true)) && !met.has(k.id) && !holds(k, met));
+    out.set(t.id, kids);
+    return kids;
+  };
+  /** Is an id met already somewhere under [t]? Such a branch is left out of the marks (rare: ids in two files). */
+  const holds = (t: RawTopic, ids: ReadonlySet<string>): boolean => [...attached(t), ...detachedOf(t)].some((c) => ids.has(c.id) || holds(c, ids));
+  walk(master.sheet.rootTopic, true);
+  return { hung: out, unread };
 }

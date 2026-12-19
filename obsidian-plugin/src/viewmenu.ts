@@ -3,7 +3,7 @@ import type { Menu } from 'obsidian';
 import { RawTopic, TopicIndex, MANY_IDS, findTopic, indexTopics } from './xmind';
 import { isNoteAt, noteActions } from './note';
 import { canTakeOut } from './attach/intonote';
-import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
+import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafDoor, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
 import { displayOf } from './board/display';
 import { parentOf } from './edit';
 import { PRIORITIES, priorityOf, setPriority, type Priority } from './board/priority';
@@ -73,8 +73,9 @@ export function statusMenu(root: RawTopic, ids: string[]): MenuEntry | null {
   const ts = takers(root, ids, takesStatus);
   if (ts.length === 0) return null;
   const sub: MenuEntry[] = STATUSES.map((status) => ({ title: STATUS_TITLES[status], checked: ts.every((t) => rolledStatus(t) === status), cmd: { do: 'status', status } }));
-  if (ts.some((t) => !isLeafTask(t))) {
-    sub.push('-', { title: 'Auto', checked: ts.every((t) => isLeafTask(t) || manualOf(t) === null), cmd: { do: 'auto' } });
+  // (A door that is a leaf here follows its file's tasks with Auto, LV4e part 2.)
+  if (ts.some((t) => !isLeafTask(t) || isLeafDoor(t))) {
+    sub.push('-', { title: 'Auto', checked: ts.every((t) => (isLeafTask(t) && !isLeafDoor(t)) || manualOf(t) === null), cmd: { do: 'auto' } });
   }
   return { title: 'Status', icon: 'circle-dot', sub };
 }

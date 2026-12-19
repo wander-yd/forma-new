@@ -9,7 +9,7 @@
 
 import type { RawSheet, XmindDoc } from './xmind';
 import { findTopic } from './xmind';
-import type { Joined } from './joined';
+import { type Joined, keepDoorStatus } from './joined';
 import { type NodeChange, type Step, applySteps, canApply, diffNodes, splitChanges, thaw, undoSteps } from './doorpatch';
 import { settleTasks } from './board/model';
 import { isNoteAt } from './note/model';
@@ -65,10 +65,17 @@ export class DoorWrites {
 
   /**
    * Runs [edit] on a copy of the joined read [j] and writes what changed to the files the Nodes live in. [what] says what
-   * was done ('"Dr J" → Done'); the notice adds where. Resolves to whether anything was written.
+   * was done ('"Dr J" → Done'); the notice adds where. Resolves to whether anything was written. [j] may be asked for
+   * when the write runs, so a write asked for while another waits is made on the read as that one left it.
    */
-  write(j: Joined, edit: (sheet: RawSheet) => unknown, what: string): Promise<boolean> {
-    const run = this.queue.then(() => this.writeNow(j, edit, what));
+  write(j: Joined | (() => Joined | null), edit: (sheet: RawSheet) => unknown, what: string | (() => string)): Promise<boolean> {
+    const run = this.queue.then(() => {
+      const now = typeof j === 'function' ? j() : j;
+      if (now) return this.writeNow(now, edit, what);
+      // The doors it was asked through are gone meanwhile (removed, or their file lost): nothing is written from an old read.
+      this.d.notice('Forma: the map changed meanwhile; nothing was changed. Try again.');
+      return false;
+    });
     this.queue = run.catch(() => {});
     return run;
   }
@@ -88,9 +95,11 @@ export class DoorWrites {
     return true;
   }
 
-  private async writeNow(j: Joined, edit: (sheet: RawSheet) => unknown, what: string): Promise<boolean> {
+  private async writeNow(j: Joined, edit: (sheet: RawSheet) => unknown, what: string | (() => string)): Promise<boolean> {
     const before = thaw(j.sheet), after = thaw(j.sheet);
     edit(after);
+    // A door's status by hand is its own status too (LV4e part 2).
+    keepDoorStatus(before.rootTopic, after.rootTopic, j, this.d.day());
     const changes = diffNodes(before.rootTopic, after.rootTopic);
     if (changes.length === 0) return false;
     const split = splitChanges(changes, j);
@@ -119,7 +128,8 @@ export class DoorWrites {
         if (w && w !== 'failed') written.push(w);
       }
       if (written.length === 0) return !!own;
-      this.last = { message: `${what} (in ${written.map((w) => fileLabel(w.path)).join(', ')})`, files: written, revision: this.d.host.revision, keyed: false };
+      // ([what] may be told by [edit]: it is asked for after it ran.)
+      this.last = { message: `${typeof what === 'function' ? what() : what} (in ${written.map((w) => fileLabel(w.path)).join(', ')})`, files: written, revision: this.d.host.revision, keyed: false };
       this.tell(this.last);
       return true;
     } finally {
@@ -187,6 +197,7 @@ export class DoorWrites {
     const before = thaw(j.sheet), after = thaw(j.sheet);
     const result: EndResult = endSprint(after, id, input, day);
     if ('error' in result) return result;
+    keepDoorStatus(before.rootTopic, after.rootTopic, j, day);
     const changes = diffNodes(before.rootTopic, after.rootTopic);
     const split = splitChanges(changes, j);
     if ('cross' in split) return { error: 'files' };
