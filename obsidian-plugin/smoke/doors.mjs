@@ -109,6 +109,7 @@ export async function doorChecks({ part, open, ok, same }) {
     same(await m(() => map.doorOf('a')), { file: 'A.forma', id: (await m(() => map.doorOf('a')))?.id }, 'A is a door to a new file beside this one');
     same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'its branches are in the new file, with their ids');
     same(await m(() => map.kidsOf('a')), [], 'and no longer here');
+    same(await m(() => map.filePageTitle('A.forma')), 'A', 'the new file is a page, its title is the Node\'s');
     ok((await m(() => map.doorMark('a')))?.label === '↘2', 'the door counts them');
     // The move is no undo step (Bring back is the way back): Ctrl+Z changes nothing.
     ok((await m(() => map.notices())).some((t) => t.includes('Bring back into this map undoes it')), 'the message names Bring back');
@@ -116,6 +117,16 @@ export async function doorChecks({ part, open, ok, same }) {
     await page.keyboard.press('Control+z'); await settle();
     same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'Ctrl+Z: the file keeps them');
     same(await m(() => map.kidsOf('a')), [], 'and they do not come back here');
+    // Its file opens as a page: the branches stand under the title, inside the page's left edge, none on another.
+    await m(() => map.selectIds(['a'])); await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowDown'); await settle();
+    same(await m(() => map.currentPath()), 'A.forma', 'the door opens the new file');
+    const c1 = await m(() => map.boxCorner('a1')), c2 = await m(() => map.boxCorner('a2'));
+    ok(c1 && c2 && c1.x >= 0 && c2.x >= 0 && c1.y > 0 && c2.y > c1.y, `the branches stand under the title, one under the other (${JSON.stringify([c1, c2])})`);
+    same(await m(() => map.overlaps()), [], 'and none is on another');
+    await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowUp'); await settle();
+    same(await m(() => map.currentPath()), 'Map.forma', 'up again');
     // Bring back: the same map as before, the file goes to the trash.
     const d = await at('A');
     await m(([x, y]) => map.contextMenu(x, y), [d.x, d.y]);
