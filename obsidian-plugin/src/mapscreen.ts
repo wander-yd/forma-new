@@ -27,7 +27,7 @@ import { zoomInLevel, zoomOutLevel } from './zoom';
 import { fitKeyOf, selectionRect } from './space/fitkeys';
 import { contentBounds } from './space/minimap';
 import { Direction, addChild, addSibling, navigate, toggleFold, resetWidth } from './edit';
-import { extend, toggle } from './selection';
+import { extend, selectAll, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
 import { font } from './space/font';
@@ -2321,7 +2321,7 @@ export class MapScreen {
     // XMind's Show Branch Only: the selected Node's branch alone, and the same key again for all.
     else if (ctrl && k === ';' && !e.shiftKey && !e.altKey) run = () => this.where.toggle();
     // Xmind: Ctrl+A selects every topic; Ctrl+= / - / 0 zoom about the view's centre.
-    else if (ctrl && k.toLowerCase() === 'a') run = () => { this.host.selectedIds = this.boxes.map((b) => b.id); this.render(true); };
+    else if (ctrl && k.toLowerCase() === 'a') run = () => { const r = this.host.doc?.sheets[0].rootTopic; this.host.selectedIds = selectAll(this.boxes, r?.id ?? '', isPage(r)); this.render(true); };
     else if (ctrl && (k === '=' || k === '+')) run = () => this.zoomCentre(zoomInLevel(this.scale));
     else if (ctrl && k === '-') run = () => this.zoomCentre(zoomOutLevel(this.scale));
     else if (ctrl && k === '0') run = () => this.zoomCentre(1);
