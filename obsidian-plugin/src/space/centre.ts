@@ -3,6 +3,7 @@
 // on the middle of everything. Only calculates.
 
 import type { Box } from '../layout';
+import { holdPx, pagePad, type PagePad } from './pagepad';
 import type { Edge, Pan, Rect } from './viewport';
 
 /** The bounds of the central Node and its first branches, or null when there is no central Node drawn. */
@@ -44,9 +45,9 @@ function pageMargins(view: { w: number; h: number }, inset: number): { left: num
  * the page, with the margin Back to top leaves. The corner is the leftmost and the topmost of ALL the boxes, not the
  * title's: a file made before the edge may hold things left of or above the title, and they stay reachable. The far
  * corner is the rightmost and the bottommost of all of them: the view may go one screen past it (viewport.ts Edge), and
- * it moves out as something is put near it. Null for a mind map (no page title), where the view is free.
+ * it moves out as something is put near it. How much of that screen stays empty is the setting in pagepad.ts (hold). Null for a mind map (no page title), where the view is free.
  */
-export function pageEdge(boxes: readonly Box[], view: { w: number; h: number }, inset = 0): Edge | null {
+export function pageEdge(boxes: readonly Box[], view: { w: number; h: number }, inset = 0, pad: PagePad = pagePad()): Edge | null {
   if (!pageTitleOf(boxes)) return null;
   let x = Infinity, y = Infinity, fx = -Infinity, fy = -Infinity;
   for (const b of boxes) {
@@ -55,7 +56,7 @@ export function pageEdge(boxes: readonly Box[], view: { w: number; h: number }, 
     if (b.x + b.w > fx) fx = b.x + b.w;
     if (b.y + b.h > fy) fy = b.y + b.h;
   }
-  return { x, y, ...pageMargins(view, inset), far: { x: fx, y: fy } };
+  return { x, y, ...pageMargins(view, inset), far: { x: fx, y: fy }, hold: { x: holdPx(pad, view.w), y: holdPx(pad, view.h) } };
 }
 
 /**
