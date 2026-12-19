@@ -60,6 +60,7 @@
     "src/obsidian/commands.ts",
     "src/obsidian/vault.ts",
     "src/page.ts",
+    "src/pagelist.ts",
     "src/pagetree.ts",
     "src/placement.ts",
     "src/planner/circle.ts",

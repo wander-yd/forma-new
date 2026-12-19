@@ -154,7 +154,7 @@ await part('web desktop', async () => {
   ok((await page.evaluate(() => web.names())).some((n) => n.startsWith('Home.forma.damaged-')), 'desktop: the damaged file was kept beside it');
 
   // ---- words still being typed in a note box are saved when the page goes to the background (a phone switching apps) ----
-  await page.mouse.dblclick(1050, 650); // a new note box on blank space
+  await page.mouse.dblclick(800, 650); // a new note box on blank space (not under the page list, which stands at the right edge)
   await editorOpen(page);
   await page.keyboard.type('Unsent words');
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));

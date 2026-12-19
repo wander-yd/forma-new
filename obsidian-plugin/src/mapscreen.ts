@@ -45,6 +45,7 @@ import { PathMenu } from './mapview/pathmenu';
 import { PathSheet } from './mapview/pathsheet';
 import { Minimap } from './mapview/minimap';
 import { Scrollbars } from './mapview/scrollbars';
+import { PageList } from './mapview/pagelist';
 import { FarCanvas } from './space/farcanvas';
 import type { OutlineSource } from './outline/panel';
 import { foldToLevel, unfoldAll } from './space/focus';
@@ -188,8 +189,10 @@ function sessionStore(): KeyValue {
 export class MapScreen {
   /** Maps shifted on screen so a board keeps its corner when its height changes (src/space/pins.ts). This session only. */
   private readonly pins = new CornerPins();
+  /** What this device keeps (where each file was seen, the page list's width and folds): the app's, else only for as long as the screen lives. */
+  private readonly kept: KeyValue = this.shell.memory ?? sessionStore();
   /** Where each file was last seen on screen, on this device (space/viewmemory.ts). */
-  private readonly seen = new ViewMemory(this.shell.memory ?? sessionStore());
+  private readonly seen = new ViewMemory(this.kept);
   /** The file whose position is kept as the view moves: the one shown, once it has loaded. */
   private seenPath: string | null = null;
   private seenTimer = 0;
@@ -203,7 +206,7 @@ export class MapScreen {
    * scale and asks the viewport for every pan, zoom, fit, jump and reveal.
    */
   private readonly viewport = new Viewport({
-    size: () => ({ w: this.contentEl.clientWidth, h: this.contentEl.clientHeight }),
+    size: () => this.mapSpace(),
     apply: () => this.applyTransform(),
     edge: () => this.pageEdge(),
     timers: { later: (f, ms) => window.setTimeout(f, ms), cancel: (id) => window.clearTimeout(id) },
@@ -213,7 +216,7 @@ export class MapScreen {
    * the boxes as they are then (one pass over them, no cache: a cache would go stale when a box moves in place).
    */
   private pageEdge(): Edge | null {
-    return pageEdge(this.boxes, { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight }, this.topCover);
+    return pageEdge(this.boxes, this.mapSpace(), this.topCover);
   }
   private get tx(): number { return this.viewport.tx; }
   private get ty(): number { return this.viewport.ty; }
@@ -247,6 +250,8 @@ export class MapScreen {
   private minimap: Minimap | null = null;
   /** The thin scroll bars of a page, right and bottom (mapview/scrollbars.ts). */
   private scrollbars: Scrollbars | null = null;
+  /** The page list on the right of the space (a desktop only, mapview/pagelist.ts). */
+  private pageList: PageList | null = null;
   /** The canvas the plain Nodes are painted on when zoomed far out (V4c, space/farcanvas.ts). */
   private farCanvas: FarCanvas | null = null;
   /** Where this tab is (space/where.ts): one branch or all, the floating objects together, the files above through doors. */
@@ -314,7 +319,7 @@ export class MapScreen {
     boxes: () => this.boxes,
     world: () => this.world,
     // The part of the view a followed link brings its note into: not what the note page covers.
-    viewSize: () => ({ w: this.contentEl.clientWidth, h: Math.max(1, this.contentEl.clientHeight - (this.notePage.size === 'half' ? this.notePage.cover : 0)) }),
+    viewSize: () => ({ w: this.mapSpace().w, h: Math.max(1, this.contentEl.clientHeight - (this.notePage.size === 'half' ? this.notePage.cover : 0)) }),
     scale: () => this.scale,
     pan: () => this.viewport.pan,
     jumpTo: (pan) => this.viewport.jumpTo(pan),
@@ -514,7 +519,7 @@ export class MapScreen {
       this.cancelReveal();
       this.gestures.blankTapAt = null;
     },
-    viewWidth: () => this.contentEl.clientWidth,
+    viewWidth: () => this.mapSpace().w,
     jumpTo: pan => this.viewport.jumpTo(pan),
     openMap: id => { this.showTopic(id); },
     doors: this.doorSheets,
@@ -833,7 +838,7 @@ export class MapScreen {
 
     // Back to this tab, or the app back in front: the file may have synced in meanwhile (an Android phone may send no
     // change event for it), so the map's store looks at the disk (docs/design/file-sync.md FS8).
-    this.register(this.shell.onFront(() => this.store?.check()));
+    this.register(this.shell.onFront(() => { this.store?.check(); this.pageList?.refresh(); }));
     const doc = this.contentEl.ownerDocument; // the screen's own window (a pop-out has its own document)
     this.listen(doc, 'visibilitychange', () => { if (doc.visibilityState === 'visible') this.store?.check(); });
 
@@ -902,18 +907,7 @@ export class MapScreen {
 
     // The view often has no size yet when the file loads, so fit() skips.
     // Fit only on first usable size. Keyboard and pane changes keep the same world transform.
-    const ro = new ResizeObserver(() => {
-      this.viewW = this.contentEl.clientWidth;
-      this.viewH = this.contentEl.clientHeight;
-      this.setNoteView(); // notes the new size brings into view show, whatever happens next
-      this.drawing.refill(); // and so do the Nodes and lines
-      this.readBranchSoon(); // a tab that had no size when it opened (in the background) learns its branch now
-      if (this.host.finishEditing) {
-        if (!this.notePage.isTyping) this.revealSoon('keyboard'); // typing in the page: the map is under it, nothing to show
-        return;
-      }
-      if (this.host.doc && !this.viewport.fitted) { this.render(); this.links.settle(); }
-    });
+    const ro = new ResizeObserver(() => this.resized());
     ro.observe(this.contentEl);
     this.register(() => ro.disconnect());
     this.register(() => this.cancelReveal());
@@ -943,6 +937,20 @@ export class MapScreen {
     this.register(() => window.clearTimeout(this.othersTimer));
     this.register(() => this.doorSheets.close());
     this.register(() => this.joinSheets.close());
+  }
+
+  /** The space changed its size, or the page list opened, closed or changed its width: what is on screen is worked out again. */
+  private resized(): void {
+    this.pageList?.place(); // its width keeps to the window's
+    ({ w: this.viewW, h: this.viewH } = this.mapSpace());
+    this.setNoteView(); // notes the new size brings into view show, whatever happens next
+    this.drawing.refill(); // and so do the Nodes and lines
+    this.readBranchSoon(); // a tab that had no size when it opened (in the background) learns its branch now
+    if (this.host.finishEditing) {
+      if (!this.notePage.isTyping) this.revealSoon('keyboard'); // typing in the page: the map is under it, nothing to show
+      return;
+    }
+    if (this.host.doc && !this.viewport.fitted) { this.render(); this.links.settle(); }
   }
 
   private drawFrame = 0;
@@ -1078,6 +1086,25 @@ export class MapScreen {
       moveBy: (dx, dy) => this.gestures.moveMap(dx, dy),
     });
     this.register(() => this.scrollbars?.destroy());
+    this.pageList = new PageList(host, {
+      path: () => this.shell.file()?.path ?? null,
+      filesNow: () => this.linkFiles.index.pageFilesNow(),
+      files: () => this.linkFiles.index.pageFiles(),
+      open: (path, newTab) => {
+        this.host.finishEditing?.(true);
+        this.vaultPlatform.links.open({ path }, newTab);
+      },
+      // A file coming, going or renamed, or another file saved (a sync, another window): not this file's own saves, which change no place in the list.
+      watch: (on) => this.vaultPlatform.vault.watch((event, f) => {
+        if (event === 'index') return;
+        if (event === 'modify' && (!f || f.path === this.shell.file()?.path || !MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) return;
+        on();
+      }),
+      memory: this.kept,
+      top: () => this.topCover,
+      changed: () => this.resized(),
+    });
+    this.register(() => this.pageList?.destroy());
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
     });
@@ -1685,6 +1712,7 @@ export class MapScreen {
     this.topBar?.update(); // first: the round buttons step aside when it shows
     this.branchTabs?.update(); // under it
     this.minimap?.update();
+    if (this.pageList?.place()) this.resized(); // it came or went, or its width changed: the map is shown in the rest
     this.toolbar?.update();
     this.outlineChanged(); // the selected Node may have moved
   }
@@ -1756,9 +1784,11 @@ export class MapScreen {
     } catch (e) {
       this.host.open(null);
       this.contentEl.textContent = `Cannot open ${file.name}: ${(e as Error).message}`;
+      this.pageList?.fileChanged(); // (it has no page to stand by now: it goes)
       return;
     }
     this.viewport.unfit();
+    if (this.pageList?.fileChanged()) { this.viewW = 0; this.viewH = 0; } // the page list came or went: the map is fitted into the rest of the space
     this.seenPath = file.path;
     this.others = null;
     this.closeBacklinks();
@@ -2158,11 +2188,15 @@ export class MapScreen {
     this.notes.setView(this.viewport.visible(size));
   }
 
+  /** The room the map has (px): the space less the page list that stands at its right edge. Fits, centres, zooms and reveals work in this. */
+  private mapSpace(): { w: number; h: number } {
+    return { w: Math.max(0, this.contentEl.clientWidth - (this.pageList?.width ?? 0)), h: this.contentEl.clientHeight };
+  }
+
   /** The view's size on screen (px), or null while it has none (not laid out yet: nothing is hidden or left out). */
   private viewSize(): { w: number; h: number } | null {
     if (this.viewW === 0 || this.viewH === 0) {
-      this.viewW = this.contentEl.clientWidth;
-      this.viewH = this.contentEl.clientHeight;
+      ({ w: this.viewW, h: this.viewH } = this.mapSpace());
     }
     return this.viewW === 0 || this.viewH === 0 ? null : { w: this.viewW, h: this.viewH };
   }
@@ -2189,7 +2223,7 @@ export class MapScreen {
   private readBranch(): void {
     if (this.branchTimer) this.win.clearTimeout(this.branchTimer);
     this.branchTimer = 0;
-    const size = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
+    const size = this.mapSpace();
     const b = this.host.doc && size.w > 0 && size.h > 0 ? branchInView(this.boxes, this.viewport.visible(size)) : null;
     const label = this.where.tabWord(b ? branchLabel(plainTitle(b.title)) || null : null);
     if (label === this.branchShown) return;
@@ -2261,7 +2295,7 @@ export class MapScreen {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
     this.cancelReveal();
-    const view = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
+    const view = this.mapSpace();
     const title = pageTitleOf(this.boxes);
     if (title) {
       if (!view.w || !view.h) return;
@@ -2326,7 +2360,7 @@ export class MapScreen {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
     this.cancelReveal();
-    const view = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
+    const view = this.mapSpace();
     if (this.viewport.recentre(target, view)) this.render();
   }
 
@@ -2335,7 +2369,8 @@ export class MapScreen {
 
   private zoomCentre(newScale: number): void {
     this.cancelReveal();
-    this.viewport.zoomAt({ x: this.contentEl.clientWidth / 2, y: this.contentEl.clientHeight / 2 }, newScale);
+    const room = this.mapSpace();
+    this.viewport.zoomAt({ x: room.w / 2, y: room.h / 2 }, newScale);
     this.render();
   }
 
@@ -2412,7 +2447,7 @@ export class MapScreen {
       this.searchSpace();
       return;
     }
-    if (!this.host.doc || typingIn(e.target)) return;
+    if (!this.host.doc || typingIn(e.target) || this.pageList?.has(e.target)) return; // the page list has its own keys
     if (e.code && e.key !== 'Enter' && e.key !== 'Backspace') this.editing.hardwareKey();
     const ctrl = e.ctrlKey || e.metaKey;
     const k = e.key;

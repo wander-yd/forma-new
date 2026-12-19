@@ -230,6 +230,26 @@ ${fillCss()}
 .fn-scroll-thumb:hover, .fn-scroll-thumb.fn-scroll-drag { opacity: 1; background: var(--forma-text-muted, rgba(100, 100, 110, 0.85)); }
 .fn-scroll-h .fn-scroll-thumb:hover, .fn-scroll-h .fn-scroll-thumb.fn-scroll-drag { height: 8px; }
 .fn-scroll-v .fn-scroll-thumb:hover, .fn-scroll-v .fn-scroll-thumb.fn-scroll-drag { width: 8px; }
+/* The page list on the right of a space (mapview/pagelist.ts): this folder's pages, subpages indented, over the right edge. */
+.fn-pgl { position: absolute; right: 0; bottom: 0; z-index: 19; box-sizing: border-box; flex-direction: column; font: var(--forma-font-ui-small, 13px) var(--forma-font-interface, sans-serif); color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border-left: 1px solid var(--forma-background-modifier-border, #d8d8de); user-select: none; -webkit-user-select: none; }
+.fn-pgl-head { flex: none; display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 4px; border-bottom: 1px solid var(--forma-background-modifier-border, #d8d8de); }
+.fn-pgl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.fn-pgl-btn, .fn-pgl-tab { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: 4px; background: transparent; box-shadow: none; color: var(--forma-text-muted, #5f6068); cursor: pointer; }
+.fn-pgl-btn:hover, .fn-pgl-tab:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-pgl-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 0; }
+.fn-pgl-row { display: flex; align-items: center; gap: 2px; height: 28px; box-sizing: border-box; padding-right: 8px; cursor: pointer; outline: none; }
+.fn-pgl-row:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-pgl-row:focus-visible { box-shadow: inset 0 0 0 2px var(--forma-interactive-accent, #7f6df2); }
+.fn-pgl-cur, .fn-pgl-cur:hover { background: rgba(128, 128, 128, 0.22); }
+.fn-pgl-cur .fn-pgl-name { font-weight: 700; }
+.fn-pgl-xmind .fn-pgl-name { color: var(--forma-text-muted, #5f6068); }
+.fn-pgl-arrow { flex: none; width: 18px; text-align: center; color: var(--forma-text-muted, #5f6068); transition: transform .1s; }
+.fn-pgl-arrow.fn-pgl-open { transform: rotate(90deg); }
+.fn-pgl-icon { flex: none; display: inline-flex; width: 16px; color: var(--forma-text-muted, #5f6068); }
+.fn-pgl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-pgl-grip { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: ew-resize; touch-action: none; }
+.fn-pgl-tab { position: absolute; right: 0; top: 50%; z-index: 19; width: 20px; height: 44px; border-radius: 6px 0 0 6px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-right: none; background: var(--forma-background-primary, #ffffff); }
+@media (pointer: coarse) { .fn-pgl-row { height: 44px; } .fn-pgl-btn { width: 44px; height: 44px; } .fn-pgl-head { height: 52px; } .fn-pgl-tab { width: 28px; height: 56px; } .fn-pgl-grip { left: -12px; width: 20px; } }
 /* The Forma outline in the side panel (outline/panel.ts): a filter over a list with only the rows in sight drawn. */
 .fn-outline { display: flex; flex-direction: column; height: 100%; min-height: 0; font: var(--forma-font-ui-small, 13px) var(--forma-font-interface, sans-serif); color: var(--forma-text-normal, #222222); }
 .fn-outline-bar { flex: none; padding: 6px 8px; }

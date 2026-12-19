@@ -18,6 +18,7 @@ import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
 import { tabNameChecks } from './tabname.mjs';
 import { pageSpaceChecks } from './page-space.mjs';
+import { pageListChecks } from './pagelist.mjs';
 import { focusChecks } from './focus.mjs';
 import { doorChecks } from './doors.mjs';
 import { pathBarChecks } from './pathbar.mjs';
@@ -91,6 +92,8 @@ async function open(mobile, init) {
   await page.addInitScript(() => { try { localStorage.setItem('forma-branch-tabs', 'off'); } catch { /* none */ } });
   // The minimap (O6) sits at the bottom right over the add buttons: the parts that are not about it leave it off, as a user may (smoke/minimap.mjs turns it on).
   await page.addInitScript(() => { try { localStorage.setItem('forma-minimap', 'off'); } catch { /* none */ } });
+  // The page list (PT2) stands over the right of the space on a desktop: the parts that are not about it leave it closed, as a user may (smoke/pagelist.mjs opens it).
+  await page.addInitScript(() => { try { localStorage.setItem('forma-page-list', JSON.stringify({ open: false, fold: { closed: [], open: [] } })); } catch { /* none */ } });
   // The draw check (I1, docs/design/incremental-redraw.md) compares the page with a full draw after each draw; it costs time, so the timed parts go without.
   if (partNow.timed) await page.addInitScript(() => { window.formaNoDrawCheck = true; });
   const where = `${partNow.name} (${mobile ? 'phone' : 'desktop'})`;
@@ -2999,6 +3002,7 @@ await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
 await tabNameChecks({ part, open, ok, same });
 await pageSpaceChecks({ part, open, ok, same });
+await pageListChecks({ part, open, ok, same });
 await focusChecks({ part, open, ok, same });
 await doorChecks({ part, open, ok, same });
 await pathBarChecks({ part, open, ok, same });

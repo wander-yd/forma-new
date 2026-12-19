@@ -216,7 +216,7 @@ export class Toolbar {
     // Phones: centred. Wide screens (tablets, desktop): bottom right.
     const wide = el.clientWidth >= 700;
     Object.assign(this.bottomBar.style, wide
-      ? { left: 'auto', right: '16px', transform: 'none' }
+      ? { left: 'auto', right: 'calc(16px + var(--fn-list-w, 0px))', transform: 'none' } // clear of the page list
       : { left: '50%', right: 'auto', transform: 'translateX(-50%)' });
     const multi = this.host.platform.isPhone && h.view.multiMode && !typing;
     this.bottomBar.style.display = typing || multi || h.pageOpen ? 'none' : 'flex';

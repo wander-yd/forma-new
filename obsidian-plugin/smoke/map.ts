@@ -9,6 +9,7 @@ import { XmindView } from '../src/view';
 import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
 import { newForma, newFormaPage, readMap, writeMap } from '../src/forma';
+import { TREE_KEY } from '../src/pagetree';
 import { RawTopic, attached, detachedOf, findTopic } from '../src/xmind';
 import { doorOf, setDoor } from '../src/door';
 import { isNoteAt, noteOf, noteText, setNote, textToNote } from '../src/note';
@@ -1673,6 +1674,53 @@ const map = {
     const make = (k: { id: string; title?: string; kids?: unknown[]; extra?: Record<string, unknown> }): RawTopic => ({ id: k.id, title: k.title ?? k.id, ...k.extra, ...(k.kids?.length ? { children: { attached: (k.kids as typeof items).map(make) } } : {}) });
     r.children = { detached: items.map((it) => ({ ...make(it), position: { x: it.x, y: it.y } })) };
     vault.files.set(path, writeMap(doc, 'forma'));
+  },
+  /** Puts the tree mark (its upper page and place, docs/design/page-tree.md) on the root of the file at [path]. */
+  treeMark(path: string, mark: { parent?: string; rank: string }): void {
+    const doc = readMap(vault.files.get(path)!);
+    doc.sheets[0].rootTopic[TREE_KEY] = mark;
+    vault.files.set(path, writeMap(doc, 'forma'));
+  },
+  /** Tells the map view what Obsidian tells it when a file came, went or was renamed ([old]: where a renamed file was). */
+  vaultEmit(name: 'create' | 'delete' | 'rename' | 'modify', path: string, old?: string): void {
+    vault.emit(name, new TFile(path), ...(old === undefined ? [] : [old]));
+  },
+  /** The page list (docs/design/page-tree.md, PT2) as it is on screen: null when it is not shown; its place, head, lines (with where to click) and the tab that opens it. */
+  pageList(): { box: { left: number; top: number; width: number; height: number }; head: string; up: { x: number; y: number } | null; hide: { x: number; y: number } | null; grip: { x: number; y: number };
+    rows: { key: string; name: string; title: string; kind: string; level: number; cur: boolean; open: boolean | null; ellipsed: boolean; bold: boolean; x: number; y: number; arrow: { x: number; y: number }; tab: number }[]; empty: { x: number; y: number }; focus: string | null; room: string } | null {
+    const el = v.contentEl.querySelector<HTMLElement>('.fn-pgl');
+    if (!el || el.style.display === 'none') return null;
+    const mid = (e: Element): { x: number; y: number } => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+    const box = el.getBoundingClientRect();
+    const body = el.querySelector<HTMLElement>('.fn-pgl-body')!;
+    const rows = [...el.querySelectorAll<HTMLElement>('.fn-pgl-row')].map((r) => {
+      const name = r.querySelector<HTMLElement>('.fn-pgl-name')!;
+      const rect = r.getBoundingClientRect();
+      return {
+        key: r.dataset.key ?? '', name: name.textContent ?? '', title: r.title, kind: r.dataset.kind ?? '', level: Number(r.getAttribute('aria-level')) - 1,
+        cur: r.classList.contains('fn-pgl-cur'), open: r.hasAttribute('aria-expanded') ? r.getAttribute('aria-expanded') === 'true' : null,
+        ellipsed: name.scrollWidth > name.clientWidth, bold: Number(getComputedStyle(name).fontWeight) >= 600,
+        x: rect.left + 90, y: rect.top + rect.height / 2, arrow: mid(r.querySelector('[data-fn-arrow]')!), tab: r.tabIndex,
+      };
+    });
+    const last = rows.length ? body.querySelector<HTMLElement>('.fn-pgl-row:last-child')!.getBoundingClientRect().bottom : body.getBoundingClientRect().top;
+    const up = el.querySelector<HTMLElement>('.fn-pgl-head button');
+    const hide = el.querySelector<HTMLElement>('[data-fn-pgl="hide"]');
+    return {
+      box: { left: box.left, top: box.top, width: box.width, height: box.height }, head: el.querySelector('.fn-pgl-title')!.textContent ?? '',
+      up: up && up.style.visibility !== 'hidden' ? mid(up) : null, hide: hide ? mid(hide) : null,
+      grip: { x: box.left + 1, y: box.top + box.height / 2 }, rows, empty: { x: box.left + box.width / 2, y: Math.min(last + 40, box.bottom - 10) },
+      focus: (document.activeElement as HTMLElement | null)?.dataset?.key ?? null, room: v.contentEl.style.getPropertyValue('--fn-list-w'),
+    };
+  },
+  /** How wide the map's drawing is on screen (px). */
+  mapWidth: (): number => Math.round(v.contentEl.querySelector(':scope > svg')!.getBoundingClientRect().width),
+  /** The tab that opens the page list when it is closed: where to click, null when it is not there. */
+  pageListTab(): { x: number; y: number } | null {
+    const t = v.contentEl.querySelector<HTMLElement>('.fn-pgl-tab');
+    if (!t || t.style.display === 'none') return null;
+    const r = t.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
   /** The page's title as drawn (null: none drawn): its words (or the grey name), their colour, the date, the line, and its box on screen. */
   pageTitle(): { words: string; grey: boolean; date: string; rule: boolean; box: { left: number; top: number; right: number; bottom: number } } | null {
