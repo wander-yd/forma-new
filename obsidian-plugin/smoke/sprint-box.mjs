@@ -1394,6 +1394,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
   await part('phone sprint box reads a card behind a door', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2800);
+    await page.context().newCDPSession(page); // real Chromium touch (a tap on WebKit gives no click here): WebKit skips this part
     const box = () => page.locator('.fsb');
     try {
       await m(() => map.setMaster(true));
