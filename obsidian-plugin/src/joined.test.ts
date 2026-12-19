@@ -220,6 +220,13 @@ console.log('ok - a page behind a door');
   assert.equal(j.home.get('raNote'), 'Areas/RA.forma');
   assert.ok(!candidates(j.sheet, 's1', NO_FILTER).some((c) => c.topic.id === 'raNote'), 'not offered in Add cards');
   assert.ok(pinnedCards(j.sheet, 's1').some((c) => c.topic.id === 'folded' && c.folded), 'the card it keeps for the Sprint counts');
+  // The door's own children still come first: a note box with the id of one of them is the one left out.
+  const m = master();
+  m.rootTopic.children!.attached![0].children!.attached![0].children!.attached!.push({ id: 'raNote', title: 'Mine' });
+  const k = joinDoors({ path: 'Master.forma', sheet: m }, files({ 'Areas/RA.forma': r }));
+  assert.equal(k.home.get('raNote'), 'Master.forma');
+  assert.deepEqual(k.dupes, [{ id: 'raNote', first: 'Master.forma', also: 'Areas/RA.forma' }]);
+  assert.ok(!k.notes.has('raNote'));
 }
 console.log('ok - note boxes behind a door stay note boxes');
 

@@ -57,6 +57,8 @@ export interface Joined {
  * it (top to bottom). On a page, what stands on it, a central Node kept there giving its branches in its place (and
  * branches an old Forma put on the page's title first, as the Sprint walk reads them).
  */
+// The page's central Node itself is left out, as the Sprint walk leaves it out (sprint/cards.ts visits): it stands for the
+// file, as the door does.
 export function firstLevel(root: RawTopic): RawTopic[] {
   const floating = floatingInOrder(root);
   return [...attached(root), ...(isPage(root) ? floating.flatMap((f) => (isCentre(f) ? attached(f) : [f])) : floating)];
@@ -111,7 +113,7 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
     if (first === undefined) home.set(t.id, path);
     const goes = follow && !isReference(t) && !isSprintBox(t) && !hasFileKey(t);
     const d = goes ? doorOf(t) : null;
-    let hung: { path: string; kids: RawTopic[] } | null = null;
+    let hung: { path: string; kids: RawTopic[]; boxes: RawTopic[] } | null = null;
     if (d) {
       const f = read(d);
       const state: DoorState = { door: t.id, file: d.file, state: f === undefined ? 'unread' : f === null ? 'lost' : on.has(key(f.path)) ? 'again' : 'joined' };
@@ -122,12 +124,9 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
         files.push(f.path);
         const root = copyOf(f.sheet.rootTopic);
         const floating = new Set(detachedOf(root));
-        const kids: RawTopic[] = [];
-        for (const k of firstLevel(root)) {
-          if (!floating.has(k) || !isNoteBox(k, true)) kids.push(k);
-          else if (visit(k, f.path, true)) { notes.add(k.id); lifted.push(k); }
-        }
-        hung = { path: f.path, kids };
+        const kids: RawTopic[] = [], boxes: RawTopic[] = [];
+        for (const k of firstLevel(root)) (floating.has(k) && isNoteBox(k, true) ? boxes : kids).push(k);
+        hung = { path: f.path, kids, boxes };
       }
     }
     // Its own children first (they live here), then what the door's file hangs under it.
@@ -140,6 +139,7 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
     if (hung) {
       const mine = attachedList(t);
       for (const k of hung.kids) if (visit(k, hung.path, true)) mine.push(k);
+      for (const k of hung.boxes) if (visit(k, hung.path, true)) { notes.add(k.id); lifted.push(k); }
     }
     return true;
   };
