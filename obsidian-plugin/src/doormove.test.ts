@@ -49,6 +49,15 @@ const text = (v: unknown): string => JSON.stringify(v);
   assert.equal(canMoveOut(root, 'pub'), false, 'a door already');
   assert.equal(canMoveOut(root, 'nope'), false);
 }
+{
+  // XMind summaries and boundaries span children by position: such a Node does not move.
+  const sheet = academic();
+  findTopic(sheet.rootTopic, 'ra')!.summaries = [{ id: 's', range: '(0,1)', topicId: 'sum' }];
+  assert.equal(canMoveOut(sheet.rootTopic, 'ra'), false, 'not with a summary');
+  const b = academic();
+  findTopic(b.rootTopic, 'ra')!.boundaries = [{ id: 'b', range: 'master' }];
+  assert.equal(canMoveOut(b.rootTopic, 'ra'), false, 'not with a boundary');
+}
 console.log('ok - which Nodes can move to their own file');
 
 // Out and back: the branches (with their ids, tasks and the relationship inside them) go to the new file; the Node
@@ -126,6 +135,18 @@ console.log('ok - out and back gives the same map');
   const again = academic();
   assert.deepEqual(sharedIds(again, { id: 'x', rootTopic: { id: 'r', children: { attached: [{ id: 'y', title: 'Dr Y' }] } } }), ['y'], 'Nodes it has already');
 }
+{
+  // A relationship to the file's central Node does not come (that Node does not come, its id would point at nothing).
+  const here = academic();
+  delete here.relationships;
+  const parts = takeBranches(here, 'ra')!;
+  const file = fileWith(readMap(newForma()), 'RA', parts);
+  const fileRoot = file.sheets[0].rootTopic.id;
+  file.sheets[0].relationships = [{ id: 'in', end1Id: 'j', end2Id: 'y' }, { id: 'toRoot', end1Id: fileRoot, end2Id: 'j' }];
+  findTopic(here.rootTopic, 'ra')!.formaDoor = { file: 'RA.forma', id: fileRoot };
+  bringIn(here, 'ra', file.sheets[0]);
+  assert.deepEqual((here.relationships as { id: string }[]).map((r) => r.id), ['in']);
+}
 console.log('ok - bringing back what grew in the file');
 
 // A door made to a file that exists: the Node's branches go to the end of that file; an undo takes them out by id.
@@ -178,15 +199,17 @@ function harness(vault: ReturnType<typeof memoryVault>, here: string) {
   const { map, files } = vault;
   const stores = new MapStores(files, () => {});
   // Paths that say "free" once though a file is there (made by someone else right after the name was picked).
-  const racy = new Set<string>();
-  const index = new FormaIndex({ files: () => [...map].filter(([p]) => !racy.has(p)).map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })), read: async (p) => map.get(p)!.bytes });
+  // ([n] more looks, by the file list or by exists, do not see it.)
+  const racy = new Map<string, number>();
+  const unseen = (p: string): boolean => { const n = racy.get(p) ?? 0; if (n <= 0) return false; racy.set(p, n - 1); return true; };
+  const index = new FormaIndex({ files: () => [...map].filter(([p]) => !unseen(p)).map(([path, v]) => ({ path, mtime: v.mtime, size: v.bytes.length })), read: async (p) => map.get(p)!.bytes });
   const doc: XmindDoc = readMap(map.get(here)!.bytes);
   const undo: string[] = [];
   const log: string[] = [];
   const state = { readOnly: false, restarts: 0, failNextSave: false, failures: 0, picker: null as { items: BranchItem[]; onPick: (i: BranchItem) => void } | null };
   const deps: DoorsDeps = {
     doc: () => doc, path: () => here, index: () => index,
-    exists: (p) => { if (racy.delete(p)) return false; return map.has(p); },
+    exists: (p) => !unseen(p) && map.has(p),
     open: () => {}, render: () => {}, drawnDoors: () => [],
     change: (edit) => { const before = text(doc.sheets); const r = edit(); if (r === null || text(doc.sheets) === before) return false; undo.push(before); return true; },
     notice: (m) => log.push(m), pick: (items, onPick) => { state.picker = { items, onPick }; },
@@ -335,7 +358,7 @@ void (async () => {
   // A file made at the picked name before it is written: it is not written over nor trashed, and nothing moves.
   const theirs = new Uint8Array([7, 7]);
   map.set('Areas/RA.forma', { bytes: theirs, mtime: 2 });
-  h.racy.add('Areas/RA.forma');
+  h.racy.set('Areas/RA.forma', 2); // the name is picked (exists, then the file list), then the file is there
   await doors.moveOut('ra');
   assert.equal(map.get('Areas/RA.forma')?.bytes, theirs, 'the other file is untouched');
   assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y'], 'nothing left this map');
@@ -427,5 +450,21 @@ void (async () => {
   assert.ok(h.last().includes('more than one sheet'), h.last());
   assert.ok(map.has('Two.forma'));
   assert.deepEqual(kids(findTopic(root(), 'y')), []);
+  doors.remove('y');
+
+  // Bring back refuses a file that has a door to this map (this map would have a door to itself).
+  map.set('Up.forma', { bytes: withFile('upRoot', 'Up', [{ id: 'u1', title: 'Up again', formaDoor: { file: here, id: root().id } }]), mtime: 95 });
+  await h.pick('y', 'Up.forma');
+  await doors.bringBack('y');
+  assert.ok(h.last().includes('has a door to this map'), h.last());
+  assert.ok(map.has('Up.forma'));
+  assert.equal(findTopic(root(), 'u1'), null);
+  doors.remove('y');
+
+  // This map not saved after making a door that took branches: the message says so.
+  map.set('Pubs2.forma', { bytes: withFile('pubs2Root', 'Pubs2', []), mtime: 96 });
+  h.state.failNextSave = true;
+  await h.pick('ra', 'Pubs2.forma');
+  assert.ok(h.last().includes('could not be saved'), h.last());
   console.log('ok - edge cases of moving to a file');
 })().catch((e) => { console.error(e); process.exitCode = 1; });

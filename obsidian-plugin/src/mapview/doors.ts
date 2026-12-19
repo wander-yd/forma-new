@@ -320,6 +320,7 @@ export class Doors {
     const title = doorTitle(peek, path);
     this.peeks.set(path, peek);
     const wanted = parts ? JSON.stringify(parts) : null;
+    const saves = this.d.saves(), failedBefore = saves?.failures ?? 0;
     const ok = this.d.change(() => {
       const sh = doc.sheets[0]; // (an undo meanwhile puts in other sheets)
       const at = findTopic(sh.rootTopic, id);
@@ -335,16 +336,17 @@ export class Doors {
       if (parts) { await giveBack(); this.d.notice('Forma: the Node changed meanwhile; nothing was moved'); }
       return;
     }
-    if (parts) {
-      // Nodes went to another file: no undo step (Bring back is the way back).
-      this.d.restartUndo();
-      // (Bring back would bring that whole file, not only these branches: the notice does not offer it.)
-      this.d.notice(added ? `Forma: its branches went to the end of ${fileLabel(path)}${this.sprintNote(parts)}${RESTART_NOTE}` : `Forma: ${fileLabel(path)} has these branches already; the copies here went${RESTART_NOTE}`);
-    }
     // The file just got the branches: its look is read again (a door drawn with no look has its file read).
     if (parts) this.looks.delete(id);
     else this.looks.set(id, lookOf(path, peek));
+    if (!parts) { this.d.render(); return; }
+    // Nodes went to another file: no undo step.
+    this.d.restartUndo();
     this.d.render();
+    // Done once this map is on disk without them: until then both files have them there.
+    if (!(await savedOf(saves, failedBefore))) { this.d.notice(`Forma: this map could not be saved; its file still has the branches moved to ${fileLabel(path)}`); return; }
+    // (Bring back would bring that whole file, not only these branches: the notice does not offer it.)
+    this.d.notice(added ? `Forma: its branches went to the end of ${fileLabel(path)}${this.sprintNote(parts)}${RESTART_NOTE}` : `Forma: ${fileLabel(path)} has these branches already; the copies here went${RESTART_NOTE}`);
   }
 
   /** Node [id] is a plain Node again (its title and own branches stay). */
@@ -378,12 +380,17 @@ export class Doors {
     return true;
   }
 
+  /** Is a file at [path], or one whose name differs only in case (Windows and macOS disks ignore case)? */
+  private taken(path: string): boolean {
+    if (this.d.exists(path)) return true;
+    const low = path.toLowerCase();
+    return this.d.index().knownFiles().some((f) => f.path.toLowerCase() === low);
+  }
+
   /** A free path for a new file in the folder of [near], named after [words] ("Untitled" when they give no name). */
   private freePath(near: string, words: string): string {
     const dir = folderOf(near);
-    // A name that differs only in case is taken too (Windows and macOS disks ignore case).
-    const known = new Set(this.d.index().knownFiles().map((f) => f.path.toLowerCase()));
-    const taken = (name: string): boolean => { const p = `${dir}${name}.forma`; return this.d.exists(p) || known.has(p.toLowerCase()); };
+    const taken = (name: string): boolean => this.taken(`${dir}${name}.forma`);
     const name = fileNameFor(words, taken) || fileNameFor('Untitled', taken);
     return `${dir}${name}.forma`;
   }
@@ -393,7 +400,7 @@ export class Doors {
    * when a file is at [path] already (one made since the name was picked is never written over).
    */
   private async writeNew(path: string, bytes: Uint8Array): Promise<void> {
-    if (this.d.exists(path)) throw new Error(`${fileLabel(path)} is there already; try again`);
+    if (this.taken(path)) throw new Error(`${fileLabel(path)} is there already; try again`);
     let ok = false;
     try {
       await this.d.files.writeBytes(path, bytes);
@@ -401,7 +408,7 @@ export class Doors {
     } catch { /* told below */ }
     if (ok) return;
     // Nothing half written stays behind (its Nodes would be in two files). No file was there just before, but one can
-    // come meanwhile (Syncthing, another tab; then the write throws): only what is no map, or is what this wrote, goes.
+    // come meanwhile (Syncthing, another tab): only what is no map, or is what this wrote, goes.
     if (this.d.exists(path) && (await this.mineOrBroken(path, bytes))) await this.trash(path).catch(() => {});
     throw new Error(`could not write ${fileLabel(path)}`);
   }
@@ -583,6 +590,8 @@ export class Doors {
       }
       const theirs = readMap(bytes).sheets[0];
       if (this.d.path() !== here || this.d.doc() !== doc) return;
+      // A door in it to this map would lead from this map to itself.
+      if (doorsIn(theirs.rootTopic).some((x) => x.door.file === here || x.door.id === doc.sheets[0].rootTopic.id)) { this.d.notice(`Forma: ${fileLabel(path)} has a door to this map; remove it there first`); return; }
       if (sharedIds(doc.sheets[0], theirs).length > 0) { this.d.notice(`Forma: some Nodes of ${fileLabel(path)} are in this map already; nothing was brought back`); return; }
       const peek = peekOf(theirs.rootTopic);
       const saves = this.d.saves(), failedBefore = saves?.failures ?? 0;

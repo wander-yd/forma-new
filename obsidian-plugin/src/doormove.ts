@@ -45,6 +45,12 @@ function pathTo(root: RawTopic, id: string): RawTopic[] | null {
   return null;
 }
 
+/** Has [t] XMind boundaries or summaries over its children? */
+function hasSpans(t: RawTopic): boolean {
+  const filled = (v: unknown): boolean => Array.isArray(v) && v.length > 0;
+  return filled(t.boundaries) || filled(t.summaries) || filled(t.children?.summary);
+}
+
 /**
  * Can Node [id] go to its own file: a Node with branches that is not the central Node, a door, a note box, a picture,
  * a Sprint box, a board or part of one (a board's lanes and cards stay with their board).
@@ -55,6 +61,8 @@ export function canMoveOut(root: RawTopic, id: string): boolean {
   const t = path[path.length - 1];
   if (attached(t).length === 0 || doorOf(t) || hasFileKey(t) || isSprintBox(t)) return false;
   if (isNoteBox(t, detachedOf(root).includes(t))) return false;
+  // XMind boundaries and summaries span its children by position: they cannot stay behind nor go alone.
+  if (hasSpans(t)) return false;
   return !path.some((p) => p[KANBAN_KEY] !== undefined);
 }
 
@@ -152,7 +160,10 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
   const t = findTopic(sheet.rootTopic, id);
   if (!t || !doorOf(t)) return false;
   const fr = file.rootTopic;
-  addTo(sheet, t, { topics: attached(fr), relationships: (file.relationships as Json[] | undefined) ?? [] });
+  // Only relationships whose two ends come too (one to the file's central Node would point at nothing here).
+  const come = idsIn([...attached(fr), ...detachedOf(fr)]);
+  const rels = ((file.relationships as Json[] | undefined) ?? []).filter((r) => come.has(r.end1Id as string) && come.has(r.end2Id as string));
+  addTo(sheet, t, { topics: attached(fr), relationships: rels });
   const floating = detachedOf(fr);
   if (floating.length > 0) {
     sheet.rootTopic.children ??= {};
