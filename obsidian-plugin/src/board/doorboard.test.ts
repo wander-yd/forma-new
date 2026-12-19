@@ -187,9 +187,9 @@ const tests: [string, () => Promise<void> | void][] = [
     // A status by hand given on the joined read (a board drag on the door) is written as its own status.
     assert.equal(await w.writes.write(w.join(), (sh) => setManual(findTopic(sh.rootTopic, 'd')!, 'done'), 'done'), true);
     assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY, manual: 'done', sprint: 's1' });
-    // Back to Auto there: no status by hand (its own status Backlog), it follows its file's tasks again.
+    // Back to Auto there: no status by hand (its own status what RA shows), it follows its file's tasks again.
     assert.equal(await w.writes.write(w.join(), (sh) => setManual(findTopic(sh.rootTopic, 'd')!, null), 'auto'), true);
-    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { sprint: 's1' });
+    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'wip', sprint: 's1' });
     assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'wip', 'two of three done in RA');
   }],
 
@@ -233,6 +233,21 @@ const tests: [string, () => Promise<void> | void][] = [
     w.host.change(() => { findTopic(host(w), 'd')!.formaTask = { status: 'done', done: DAY, manual: 'wip' }; return 'd'; });
     assert.equal(await w.writes.write(w.join(), (sh) => statusOn(sh.rootTopic, ['dry'], 'done', DAY), 'tick'), true);
     assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY, manual: 'wip' });
+  }],
+
+  ['a door card dragged to Backlog on the joined read: no status by hand, it follows its file\'s tasks', async () => {
+    const w = await world();
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'wip');
+    // Lanes off: the door card (WIP, from RA) to Backlog, as a board drag on it does.
+    assert.equal(await w.writes.write(w.join(), (sh) => moveObjectCard(sh.rootTopic, 'plan', 'none', 'd', 'direct', 'backlog', null), 'moved'), true);
+    assert.equal(manualOf(findTopic(host(w), 'd')!), null, 'nothing by hand');
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'wip', 'it follows RA');
+    // Done by hand, then Done again when all of RA is Done (by hand goes, as for any Node): it shows Done, its own status too.
+    assert.equal(statusOn(host(w), ['d'], 'done', DAY), true);
+    for (const id of ['drj', 'dry', 's']) await w.writes.write(w.join(), (sh) => statusOn(sh.rootTopic, [id], 'done', DAY), 'tick');
+    assert.equal(await w.writes.write(w.join(), (sh) => statusOn(sh.rootTopic, ['d'], 'done', DAY), 'done'), true);
+    assert.deepEqual([statusOf(findTopic(host(w), 'd')!), manualOf(findTopic(host(w), 'd')!)], ['done', null]);
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'done');
   }],
 
   ['two quick writes: the second is made on the read as the first left it', async () => {

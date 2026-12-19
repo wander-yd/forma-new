@@ -13,7 +13,7 @@
 
 import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { type DoorRef, doorOf } from './doorkey';
-import { isLeafTask, isReference, manualOf, setStatus } from './board/model';
+import { isLeafTask, isReference, manualOf, rolledStatus, setManual, setStatus } from './board/model';
 import { isSprintBox } from './sprintboxkey';
 import { hasFileKey } from './filekey';
 import { isPage } from './page';
@@ -220,13 +220,17 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
 /**
  * After [after] (a thawed copy of [joined]'s sheet, [before] as it was) was changed: a door that is a leaf in its own
  * file whose status by hand the change set or took off (a board drag on it compares with what it shows) takes it as its
- * own status too (none: Backlog), as setDoorStatus does in its own file (LV4e part 2; see Joined.leafDoors).
+ * own status too (none: what its file's tasks show), as setDoorStatus does in its own file (LV4e part 2; see Joined.leafDoors).
  */
 export function keepDoorStatus(before: RawTopic, after: RawTopic, joined: Pick<Joined, 'leafDoors'>, day: string): void {
   for (const id of joined.leafDoors) {
     const was = findTopic(before, id), now = findTopic(after, id);
     if (!was || !now) continue;
-    const m = manualOf(now);
-    if (m !== manualOf(was)) setStatus(now, m ?? 'backlog', day);
+    let m = manualOf(now);
+    if (m === manualOf(was)) continue;
+    // Backlog by hand on a door is none (it follows its file's tasks), as Backlog from the Status menu is (setDoorStatus).
+    if (m === 'backlog') { setManual(now, null); m = null; }
+    // With none, its own status is what its file's tasks show now (as a branch moved to its own file keeps it).
+    setStatus(now, m ?? rolledStatus(now), day);
   }
 }
