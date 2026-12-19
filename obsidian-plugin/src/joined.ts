@@ -34,6 +34,9 @@ export type ReadDoor = (d: DoorRef) => DoorFile | null | undefined;
  */
 export interface DoorState { door: string; file: string; path?: string; state: 'joined' | 'again' | 'lost' | 'unread' }
 
+/** Where a Node hung under a door sits in its own file [path]: under Node [parent] there, in its [list]. */
+export interface Hung { path: string; parent: string; list: 'attached' | 'detached' }
+
 export interface Joined {
   /** The master sheet with the doors' files hung under them. Frozen; never saved (JSON.stringify of it throws). */
   sheet: RawSheet;
@@ -51,6 +54,12 @@ export interface Joined {
    * floating (isNoteAt) still does: they are no Nodes to add to a Sprint and no subtasks, and the cards they keep still count.
    */
   notes: ReadonlySet<string>;
+  /**
+   * Where each Node hung under a door sits in its own file (LV4c): the Node it is under there (the file's central Node, or
+   * on a page the central Node kept there) and in which list. A change that takes it from under the door, or puts one
+   * beside it, is written there.
+   */
+  hung: ReadonlyMap<string, Hung>;
 }
 
 /**
@@ -105,6 +114,7 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   const doors: DoorState[] = [];
   const dupes: { id: string; first: string; also: string }[] = [];
   const notes = new Set<string>();
+  const hung = new Map<string, Hung>();
 
   /** The Nodes walked so far, by id, with their file: what tells a Node met again in another file. */
   const nodes = new Map<string, string>();
@@ -167,6 +177,12 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
     files.push(f.path);
     const root = copyOf(f.sheet.rootTopic);
     const floating = new Set(detachedOf(root));
+    const at = (k: RawTopic, parent: string, list: Hung['list']): void => { if (!hung.has(k.id)) hung.set(k.id, { path: f.path, parent, list }); };
+    for (const k of attached(root)) at(k, root.id, 'attached');
+    for (const k of floating) {
+      if (isPage(root) && isCentre(k)) for (const c of attached(k)) at(c, k.id, 'attached');
+      else at(k, root.id, 'detached');
+    }
     const kids: RawTopic[] = [], boxes: RawTopic[] = [];
     for (const k of firstLevel(root)) (floating.has(k) && isNoteBox(k, true) ? boxes : kids).push(k);
     return { path: f.path, kids, boxes };
@@ -186,5 +202,5 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   Object.defineProperty(sheet.rootTopic, 'toJSON', never);
   freeze(sheet);
   joinedSheets.add(sheet);
-  return { sheet, home, files, doors, dupes, notes };
+  return { sheet, home, files, doors, dupes, notes, hung };
 }

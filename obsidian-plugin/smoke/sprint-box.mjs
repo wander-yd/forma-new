@@ -1333,10 +1333,10 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(titles(await rightClick(page, m, 1100, 60)), ['Paste', 'Paste as separate notes', 'Recentre', 'Turn into page'], 'and offers no Sprint items');
   });
 
-  // ---- LV4b: the box reads cards behind doors (docs/design/master-behind-doors.md); read only until LV4c
+  // ---- LV4b/LV4c: the box reads cards behind doors (docs/design/master-behind-doors.md) and writes a change to the file the card lives in
   const RA = 'Areas/RA.forma';
   const RA_ROOT = `root-${RA}`;
-  await scenario('reads a card behind a door (read only)', async ({ page, m, box, card, col }) => {
+  await scenario('reads and changes a card behind a door', async ({ page, m, box, card, col }) => {
     await page.setViewportSize({ width: 2000, height: 900 });
     await m(([p, r]) => {
       map.putForma(p, [{ id: 'drj', title: 'Dr J' }, { id: 'dry', title: 'Dr Y' }]);
@@ -1347,51 +1347,84 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await settle(page); await settle(page);
     same(await col('wip').locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard)), ['drj'], 'the card in the file behind the door is in WIP');
     same(await box().locator('.fs-tally').textContent(), '0 of 2 done', 'the tally counts it');
-    same(await card('drj').locator('.fs-title').textContent(), 'Dr J', 'with its title');
-    ok((await card('drj').textContent()).includes('RA'), `and the path from this map (${await card('drj').textContent()})`);
+    ok((await card('drj').textContent()).includes('RA'), `with the path from this map (${await card('drj').textContent()})`);
     same(await box().locator('.fsb-notes').count(), 0, 'nothing is said about files that read');
     const text = await m(() => map.mapText());
-    const files = await m(() => [map.fileKids('Areas/RA.forma')]);
-    // Read only: a click, a right-click and a tick change nothing and select nothing; a notice says why.
-    const before = await m(() => map.notices().length);
-    await card('drj').click();
+    const undoable = await m(() => map.canUndo());
+    const told = () => m(() => map.notices().join(' | '));
+    // Dragged to Done: written to RA, this map not touched; the notice says where, with Undo.
+    await dragTo(page, await middle(card('drj')), await middle(col('done')));
+    await m(() => map.doorWritesIdle());
     await settle(page);
-    same(await m(() => map.selectedIds()), [], 'a click selects nothing');
-    ok((await m(() => map.notices())).slice(before).some((n) => n.includes('"Dr J" is in RA') && n.includes('cannot be changed')), 'a notice says it is in RA');
-    const c = await card('drj').boundingBox();
-    const menu = await rightClick(page, m, c.x + 20, c.y + 14);
-    same(titles(menu), [], 'the right-click offers nothing');
+    same((await m(([p]) => map.taskInFile(p, 'drj'), [RA])).status, 'done', 'RA has Dr J Done');
     same(await m(() => map.mapText()), text, 'this map is the same');
-    same(await m(() => [map.fileKids('Areas/RA.forma')]), files, 'and so is the file behind the door');
-    same(await m(() => map.canUndo()), true, 'nothing was added to undo (the Sprint is its own step)');
-    // Typing in a Node of this map while files are joined: the box goes on showing the card (it is drawn from the file as it is).
-    await m(() => { map.select(['A2']); map.focus(); });
-    await page.keyboard.press('F2');
-    await page.keyboard.type('more');
+    same(await col('done').locator('[data-scard="drj"]').count(), 1, 'the box shows it Done at once');
+    ok((await told()).includes('"Dr J" → Done (in RA)'), await told());
+    // Ctrl+Z here does not reach into RA: it shows the notice again, and only the next one is this map's own.
+    const before = await m(() => map.notices().length);
+    await m(() => map.focus());
+    await page.keyboard.press('Control+z');
     await settle(page);
-    same(await col('wip').locator('[data-scard]').count(), 1, 'typing in a Node of this map: the card behind the door stays');
-    await page.keyboard.press('Escape');
+    same((await m(([p]) => map.taskInFile(p, 'drj'), [RA])).status, 'done', 'Ctrl+Z leaves RA alone');
+    same(await m(() => map.mapText()), text, 'and this map too');
+    ok((await m(() => map.notices())).slice(before).some((n) => n.includes('"Dr J" → Done (in RA)')), 'the notice again');
+    same(await m(() => map.canUndo()), undoable, 'this map\'s own undo is as it was');
+    // Undo on the notice takes it back in RA.
+    ok(await m(() => map.noticeButton('Undo')), 'the notice has Undo');
+    await m(() => map.doorWritesIdle());
     await settle(page);
-    // What is read is the file now: a change there (another tab, another device) shows after the vault says so.
+    same((await m(([p]) => map.taskInFile(p, 'drj'), [RA])).status, 'wip', 'Undo: Dr J is WIP again in RA');
+    same(await col('wip').locator('[data-scard="drj"]').count(), 1, 'and in the box');
+    // Its menu acts in RA: Priority 1 there; no Show as lane (the box's lanes are this map's).
+    const c = await card('drj').boundingBox();
+    const menu = titles(await rightClick(page, m, c.x + 20, c.y + 14));
+    ok(menu.some((i) => Array.isArray(i) && i[0] === 'Priority') && menu.includes('Remove from Sprint') && !menu.includes('Show as lane'), JSON.stringify(menu));
+    await m(() => map.pick(['Priority', 'Priority 1']));
+    await m(() => map.doorWritesIdle());
+    same(await m(([p]) => map.markersInFile(p, 'drj'), [RA]), [{ markerId: 'priority-1' }], 'Priority 1 in RA');
+    same(await m(() => map.mapText()), text, 'this map is the same');
+    // A change in the file behind the door (another tab, another device) shows after the vault says so.
     await m(([p]) => map.editFile(p, 'drj', { title: 'Dr J, PhD' }), [RA]);
     await settle(page); await settle(page); await settle(page);
     same(await card('drj').locator('.fs-title').textContent(), 'Dr J, PhD', 'a change in the file behind the door shows');
-    // Add cards lists what is behind the door; it cannot be added from here yet, the others can.
+    // Add cards lists what is behind the door and pins it there.
     await box().locator('.fsb-add').click();
     await settle(page);
     const side = box().locator('.fsb-side');
     ok((await side.locator('[data-cand] .fs-title').allTextContents()).includes('Dr Y'), 'Add cards lists a Node behind the door');
     await side.getByRole('button', { name: 'Add Dr Y' }).click();
+    await m(() => map.doorWritesIdle());
     await settle(page);
-    same(await col('backlog').locator('[data-scard="dry"]').count(), 0, 'it is not added from here');
-    same(await m(() => [map.fileKids('Areas/RA.forma')]), files, 'the file behind the door is the same');
+    same((await m(([p]) => map.taskInFile(p, 'dry'), [RA])).sprint, (await m(() => map.sprintIds()))[0], 'Dr Y is pinned in RA');
+    same(await col('backlog').locator('[data-scard="dry"]').count(), 1, 'and is a card of the box');
+    same(await m(() => map.mapText()), text, 'this map is still the same');
+    // Resting a card on a card, then letting go: a subtask, written where both live; never from one file into another.
+    const restOn = async (from, to) => {
+      const a = await middle(from), b = await middle(to);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 6 });
+      await page.mouse.move(b.x, b.y, { steps: 6 });
+      await page.waitForTimeout(650);
+      await page.mouse.up();
+      await m(() => map.doorWritesIdle());
+      await settle(page);
+    };
+    const kidsBefore = await m(([p]) => map.kidsInFile(p, 'drj'), [RA]);
+    await restOn(card('a1').locator('.fs-title'), card('drj'));
+    same(await m(() => map.mapText()), text, 'A1 (this map) is not put into Dr J (RA)');
+    same(await m(([p]) => map.kidsInFile(p, 'drj'), [RA]), kidsBefore, 'nor is RA changed');
+    ok((await told()).includes('Move to its own file'), await told());
+    await restOn(card('dry').locator('.fs-title'), card('drj'));
+    same(await m(([p]) => map.kidsInFile(p, 'drj'), [RA]), ['dry'], 'Dr Y let go on Dr J: its subtask in RA');
+    same(await m(() => map.mapText()), text, 'this map is the same');
     // A door whose file cannot be found is said, not silently left out.
     await m(() => map.makeDoor('a2', 'Gone.forma', 'root-Gone.forma'));
     await settle(page); await settle(page);
     same(await box().locator('.fsb-notes').allTextContents(), ['Gone cannot be read: the cards in it are not shown.'], 'a lost file is said');
   });
 
-  await part('phone sprint box reads a card behind a door', async () => {
+  await part('phone sprint box ticks a card behind a door', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2800);
     await page.context().newCDPSession(page); // real Chromium touch (a tap on WebKit gives no click here): WebKit skips this part
@@ -1406,11 +1439,11 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       await settle(page); await settle(page);
       same(await box().locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard).sort()), ['a1', 'drj'], 'the list has the card behind the door');
       const text = await m(() => map.mapText());
-      const before = await m(() => map.notices().length);
       await page.touchscreen.tap(...(await (async () => { const b = await box().locator('[data-scard="drj"] .fsp-tick').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; })()));
+      await m(() => map.doorWritesIdle());
       await settle(page);
-      same(await m(() => map.mapText()), text, 'a tick on it changes nothing here');
-      ok((await m(() => map.notices())).slice(before).some((n) => n.includes('Dr J') && n.includes('cannot be changed')), 'a notice says why');
+      same((await m(([p]) => map.taskInFile(p, 'drj'), [RA])).status, 'done', 'a tick on it: Done in RA');
+      same(await m(() => map.mapText()), text, 'this map is the same');
     } finally {
       await m(() => map.setMaster(false));
       await page.close();

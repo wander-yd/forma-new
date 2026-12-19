@@ -13,8 +13,14 @@ export function setIcon(el: HTMLElement, name: string): void {
 }
 
 export const notices: string[] = [];
+/** The buttons of the notices shown (an Undo on a notice, LV4c), newest last. */
+export const noticeButtons: HTMLButtonElement[] = [];
 export class Notice {
-  constructor(message: string) { notices.push(message); }
+  constructor(message: string | DocumentFragment) {
+    notices.push(typeof message === 'string' ? message : message.textContent ?? '');
+    if (typeof message !== 'string') noticeButtons.push(...Array.from(message.querySelectorAll('button')));
+  }
+  hide(): void {}
 }
 
 /** Every search box (SuggestModal) opened, oldest first; the open one is last until it closes. */

@@ -1,7 +1,7 @@
 // One host per view of a file, shared by its presentation modes. No SVG, hit testing or viewport state here.
 // The document, its undo and its saving belong to the file's MapStore (src/store/mapstore.ts), shared by every view
 // of the same file; this host keeps what is the view's own: the selection, the multi-select mode, the typing.
-import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
+import { type XmindDoc, type RawSheet, type RawTopic, type TopicIndex, MANY_IDS, findTopic, indexTopics } from './xmind';
 import { type MeasureNote, preserveFloatingPositions } from './layout';
 import { deleteTopics } from './edit';
 import { removeNote } from './newnote';
@@ -9,16 +9,16 @@ import { speed } from './core/speedlog';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { foldedIds, isNoteAt, setNote, setNoteText, type NoteAction } from './note';
 import { topLevel } from './selection';
-import { type Status, isLeafTask, setLane, setManual, setReference, setStatusFollowingTasks, settleTasks, today } from './board/model';
-import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesPriority, takesStatus, takesTags } from './viewmenu';
-import { addTag, removeTag } from './tags';
-import { type Priority, setPriority } from './board/priority';
-import { type NewSprint, type AddResult, addSprint, canPin, openSprints, setSprint } from './sprint/model';
+import { type Status, isLeafTask, setLane, setManual, setReference, settleTasks, today } from './board/model';
+import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesStatus } from './viewmenu';
+import type { Priority } from './board/priority';
+import { type NewSprint, type AddResult, addSprint, canPin, setSprint } from './sprint/model';
 import { type BoxDisplayChange, type LaneStyle, addSprintBox, boxInfo, setBoxDisplay, setBoxFoldedRows, setBoxLaneCards, setBoxLanes, setBoxOpen, setBoxSize, setBoxStyle } from './sprint/box';
 import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { canBeLane } from './sprint/cards';
 import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
+import { pinOn, priorityOn, statusOn, tagOn } from './cardedits';
 import { ViewClipboard } from './viewclipboard';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
@@ -145,6 +145,11 @@ export interface ViewEffects {
   pictureFile?(target: string): Promise<{ bytes: Uint8Array; type: string } | null>;
   /** Opens the New Sprint window (src/obsidian/sprintmodal.ts); [pin] pins the selection to the Sprint it makes; [here]: its box goes where the right-click was. */
   newSprint?(pin: boolean, here?: boolean): void;
+  /**
+   * Undo by hand meets a change made from this view in another file (doorwrite.ts undoKey): true when it took the press
+   * (it showed that change's notice, with its Undo), so nothing here is undone this time.
+   */
+  undoElsewhere?(): boolean;
 }
 
 /** A note made by a double tap that nothing was typed in yet: its id, and the map and the selection from before it. */
@@ -243,7 +248,7 @@ export class ViewHost implements StoreView {
 
   private run(c: Command): void {
     switch (c.do) {
-      case 'undo': this.undo(); break;
+      case 'undo': this.undoByHand(); break;
       case 'redo': this.redo(); break;
       case 'done-editing': this.finishEditing?.(true); break;
       case 'edit': if (this.selected) this.effects.edit(this.selected); break;
@@ -305,21 +310,7 @@ export class ViewHost implements StoreView {
     if (!this.doc) return false;
     let any = false;
     this.change(() => {
-      const root = this.doc!.sheets[0].rootTopic;
-      const day = today();
-      // Deepest first: a parent compares with what its children show after they took [status] (see setStatusFollowingTasks).
-      const depth = new Map<string, number>();
-      const walk = (t: RawTopic, d: number): void => {
-        depth.set(t.id, d);
-        for (const c of [...attached(t), ...detachedOf(t)]) walk(c, d + 1);
-      };
-      walk(root, 0);
-      const order = [...ids].sort((x, y) => (depth.get(y) ?? 0) - (depth.get(x) ?? 0));
-      const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
-      for (const id of order) {
-        const t = index ? index.topics.get(id) : findTopic(root, id);
-        if (t && takesStatus(root, t, index) && setStatusFollowingTasks(t, status, day)) any = true;
-      }
+      any = statusOn(this.doc!.sheets[0].rootTopic, ids, status, today());
       return any ? this.selected ?? '' : null;
     }, false, true);
     return any;
@@ -336,16 +327,8 @@ export class ViewHost implements StoreView {
   /** Gives [priority] to the Nodes [ids] that can take one, as one undo step. The selection stays as it is. */
   setPriorityOf(ids: readonly string[], priority: Priority): void {
     if (!this.doc) return;
-    this.change(() => {
-      const root = this.doc!.sheets[0].rootTopic;
-      const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
-      let any = false;
-      for (const id of ids) {
-        const t = (index ? index.topics.get(id) : findTopic(root, id)) ?? null;
-        if (takesPriority(root, t, index) && setPriority(t, priority)) any = true;
-      }
-      return any ? this.selected ?? '' : null; // a Node under the mouse may be the only one touched, with nothing selected
-    }, false, true);
+    // A Node under the mouse may be the only one touched, with nothing selected.
+    this.change(() => (priorityOn(this.doc!.sheets[0].rootTopic, ids, priority) ? this.selected ?? '' : null), false, true);
   }
 
   /**
@@ -356,12 +339,7 @@ export class ViewHost implements StoreView {
     if (!this.doc) return false;
     let any = false;
     this.change(() => {
-      const root = this.doc!.sheets[0].rootTopic;
-      const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
-      for (const id of ids) {
-        const t = index ? index.topics.get(id) : findTopic(root, id);
-        if (takesTags(root, t ?? null) && (on ? addTag(t!, name) : removeTag(t!, name))) any = true;
-      }
+      any = tagOn(this.doc!.sheets[0].rootTopic, ids, name, on);
       return any ? this.selected ?? '' : null;
     }, false, true);
     return any;
@@ -381,12 +359,7 @@ export class ViewHost implements StoreView {
     if (!this.doc) return false;
     let any = false;
     this.change(() => {
-      const sheet = this.doc!.sheets[0];
-      if (id !== null && !openSprints(sheet).some((s) => s.id === id)) return null;
-      for (const topicId of ids) {
-        const t = findTopic(sheet.rootTopic, topicId);
-        if (canPin(sheet.rootTopic, t ?? null) && setSprint(t!, id)) any = true;
-      }
+      any = pinOn(this.doc!.sheets[0], ids, id);
       return any ? this.selected ?? '' : null;
     }, false, true);
     return any;
@@ -686,6 +659,15 @@ export class ViewHost implements StoreView {
   }
 
   undo(): void { this.step(false); }
+
+  /**
+   * Undo asked for by the person (Ctrl+Z, the Undo button): when the last change was made from here in another file (a
+   * card behind a door, LV4c) and nothing changed here since, this one only shows its notice again (undoElsewhere).
+   */
+  undoByHand(): void {
+    if (this.effects.undoElsewhere?.()) return;
+    this.undo();
+  }
   redo(): void { this.step(true); }
 
   /** Undo ([redo] false) or redo, for the file: the step may come from another view of it (FS3). */

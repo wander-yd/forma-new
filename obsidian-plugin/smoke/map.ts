@@ -3,7 +3,7 @@
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
 import { savesOf, setSaves } from '../src/store/saves';
-import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, notices, openModals } from './fake-obsidian';
+import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, noticeButtons, notices, openModals } from './fake-obsidian';
 import type { ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { OutlinePanel } from '../src/outline/panel';
@@ -308,6 +308,20 @@ const map = {
   mapText: (): string => JSON.stringify(host.doc!.sheets),
   /** Waits for the file work of doors (a move to a file, a bring-back, an undo of one: map-levels.md LV3). */
   doorsIdle: (): Promise<void> => (sc.doors as { idle(): Promise<void> }).idle(),
+  /** Waits for the Sprint box's writes to files behind doors (LV4c) and their saves. */
+  doorWritesIdle: (): Promise<void> => (sc.doorWrites as { idle(): Promise<void> }).idle().then(() => stores.settled()),
+  /** Clicks the button [label] of the newest notice that has one (Undo on a change behind a door, LV4c); false when none. */
+  noticeButton(label: string): boolean {
+    const b = [...noticeButtons].reverse().find((x) => x.textContent === label);
+    b?.click();
+    return !!b;
+  },
+  /** The task fields (formaTask) of Node [id] in the Forma file [path] as saved. */
+  taskInFile: (path: string, id: string): Record<string, unknown> | null => { const b = vault.files.get(path); const t = b ? findTopic(readMap(b).sheets[0].rootTopic, id) : null; return t ? (t.formaTask as Record<string, unknown> | undefined) ?? {} : null; },
+  /** The markers (priority) of Node [id] in the Forma file [path] as saved. */
+  markersInFile: (path: string, id: string): unknown[] | null => { const b = vault.files.get(path); const t = b ? findTopic(readMap(b).sheets[0].rootTopic, id) : null; return t ? (t.markers as unknown[] | undefined) ?? [] : null; },
+  /** The ids of Node [id]'s children in the Forma file [path] as saved. */
+  kidsInFile: (path: string, id: string): string[] | null => { const b = vault.files.get(path); const t = b ? findTopic(readMap(b).sheets[0].rootTopic, id) : null; return t ? attached(t).map((k) => k.id) : null; },
   /** Where Node [id] of this map leads, null when it is no door. */
   doorOf: (id: string): { file: string; id: string } | null => { const d = doorOf(findTopic(root(), id)); return d && { file: d.file, id: d.id }; },
   /** The mark of door [id] on screen: its middle, size, words and hover text; null when none is drawn. */
