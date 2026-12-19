@@ -549,8 +549,27 @@ void (async () => {
   assert.equal(map.has(back), false);
   assert.ok(log.some((l) => l.includes('its Nodes stay here')), log.join(' | '));
 
-  // Moved in tab A, undone in tab B of the same map (tab A closed meanwhile): the file follows all the same.
   broken.clear();
+  // Moved, a Node deleted in the new file, brought back, and the bring-back undone: the file comes back as it was before
+  // the bring-back, and the older move does not put the deleted Node in again (nor anything here twice).
+  await doors.moveOut('ra');
+  const edited = doorOf(findTopic(root(), 'ra'))!.file;
+  const other = await stores.open(edited);
+  other.edit((d) => takeByIds(d.sheets[0], ['y']).topics.length > 0);
+  await other.idle();
+  stores.release(other);
+  await doors.bringBack('ra');
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j']);
+  await step(true);
+  assert.ok(doorOf(findTopic(root(), 'ra')), 'a door again');
+  assert.deepEqual(kids(findTopic(root(), 'ra')), []);
+  assert.deepEqual(kids(sheetOf(map.get(edited)?.bytes)?.rootTopic), ['j'], 'the file as it was: Dr Y stays deleted');
+  // Undo of the move too: the map as before it (Dr Y with it), the file gone.
+  await step(true);
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y']);
+  assert.equal(map.has(edited), false);
+
+  // Moved in tab A, undone in tab B of the same map (tab A closed meanwhile): the file follows all the same.
   const tabB = new Doors(deps);
   tabB.loaded(here);
   await doors.moveOut('ra');

@@ -78,6 +78,14 @@ const sameMap = (a: Uint8Array, b: Uint8Array): boolean => {
 /** The saves of one map file: how many failed so far, and waiting for those asked for. */
 export interface Saves { readonly failures: number; readonly readOnly?: boolean; idle(): Promise<void> }
 
+/** The branches of [b] none of whose Nodes are in [have], with the relationships between them. */
+function missingFrom(b: Branches, have: Set<string>): Branches {
+  const topics = b.topics.filter((t) => [...idsIn([t])].every((x) => !have.has(x)));
+  const ids = idsIn(topics);
+  const rel = (r: unknown): boolean => { const x = r as { end1Id?: string; end2Id?: string }; return ids.has(x.end1Id ?? '') && ids.has(x.end2Id ?? ''); };
+  return { topics, relationships: b.relationships.filter(rel) };
+}
+
 /** Waits for the saves of [s]: false when more failed than [failed] (an edit made since did not reach the file), or there is no file. */
 async function savedOf(s: Saves | null, failed: number): Promise<boolean> {
   if (!s) return false;
@@ -456,12 +464,14 @@ export class Doors {
    * Puts the branches [b] at the end of the map file [path] and waits until they are written: 'added'; 'there' when
    * that file has them all already; 'failed' (nothing left there) when some are there or they cannot be written.
    */
-  private async putInto(path: string, b: Branches): Promise<'added' | 'there' | 'failed'> {
+  private async putInto(path: string, all: Branches, onlyMissing = false): Promise<'added' | 'there' | 'failed'> {
     let store: MapStore;
     try { store = await this.d.stores.open(path); } catch { this.d.notice(`Forma: cannot open ${fileLabel(path)}; nothing was moved`); return 'failed'; }
     try {
-      const ids = idsIn(b.topics);
       const have = idsIn([store.doc.sheets[0].rootTopic]);
+      // [onlyMissing]: only branches none of whose Nodes the file has (what it has, changed or not, stays as it is there).
+      const b = onlyMissing ? missingFrom(all, have) : all;
+      const ids = idsIn(b.topics);
       const both = [...ids].filter((x) => have.has(x));
       if (both.length === ids.size) return 'there';
       if (both.length > 0) {
@@ -662,6 +672,8 @@ export class Doors {
     // Newest first: the move an undo or redo reaches first acts first; an older one of the same Node that flipped with
     // it then finds its file as it wants it (each does nothing when the file already holds, or lacks, its Nodes).
     // (Another tab of this map may follow the same flip: whichever looks first sets [m.door] before it waits, so it acts once.)
+    // Nodes whose file a newer move just wrote as it was: an older move of the same Node only takes the new state.
+    const done = new Set<string>();
     for (const m of [...movesOf(of)].reverse()) {
       const shown = this.d.doc() === of;
       if (shown && !this.ofHere(m, of, this.d.path())) continue;
@@ -674,11 +686,15 @@ export class Doors {
       // flip again), so they are in both meanwhile, never in neither.
       if (!shown && !door) continue;
       m.door = door !== null;
+      if (done.has(m.node)) continue;
       // A redo of a bring-back that finds the Node does not hold the whole file (the file had Nodes of its own: the door
       // was made to a file that existed) leaves it to the older move, which takes out only what it put in.
       if (m.kind === 'back' && !door && !(await this.holdsAll(m, of))) continue;
       if (m.kind === 'out') await (door ? this.outAgain(m, door) : this.outUndone(m, saves, failed));
-      else await (door ? this.backUndone(m, door, of) : this.backAgain(m, saves, failed));
+      else if (!door) await this.backAgain(m, saves, failed);
+      // The file as it was before the bring-back is the whole truth: what an older move put in it then is in it
+      // (changed or deleted there since, it stays so).
+      else if (await this.backUndone(m, door, of)) done.add(m.node);
     }
   }
 
@@ -746,7 +762,7 @@ export class Doors {
         await this.writeNew(m.path, writeMap(file, 'forma'));
         ok = true;
       } else {
-        ok = (await this.putInto(m.path, m.keep)) !== 'failed';
+        ok = (await this.putInto(m.path, m.keep, true)) !== 'failed';
       }
     } catch (e) {
       this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}`);
@@ -787,19 +803,22 @@ export class Doors {
    * A bring-back was undone: the Node is a door again, so its file comes back as it was. When it cannot be written, what
    * it held comes back under the Node again and it is no door (one more undo step), so those Nodes are never in neither.
    */
-  private async backUndone(m: Extract<Move, { kind: 'back' }>, door: DoorRef, doc: XmindDoc): Promise<void> {
+  private async backUndone(m: Extract<Move, { kind: 'back' }>, door: DoorRef, doc: XmindDoc): Promise<boolean> {
     try {
-      if (!this.d.exists(m.path)) { await this.writeNew(m.path, m.bytes); return; }
-      // The file is still there (kept because it changed meanwhile): the door leads to it as it is.
+      if (!this.d.exists(m.path)) { await this.writeNew(m.path, m.bytes); return true; }
+      // The file is still there (kept because it changed meanwhile, or a redo of an older move reached it): the door
+      // leads to it as it is, and an older move puts in what it lacks.
       const there = await this.d.files.readBytes(m.path).then((b) => readMap(b).sheets[0].rootTopic.id, () => null);
-      if (there === m.rootId) return;
+      if (there === m.rootId) return false;
       // Another file is at that place now: the old one comes back beside it, and the door leads there.
       const path = this.freePath(m.path, fileLabel(m.path));
       await this.writeNew(path, m.bytes);
       m.path = path;
       // (Another file opened in this tab meanwhile: the door is mended by its file's central Node when next read, LV2.)
-      if (this.d.doc() !== doc || !this.ofHere(m, doc, this.d.path())) return;
-      this.d.change(() => { const t = findTopic(doc.sheets[0].rootTopic, m.node); if (!t || !doorOf(t)) return null; setDoor(t, { ...door, file: path }); return m.node; });
+      if (this.d.doc() === doc && this.ofHere(m, doc, this.d.path())) {
+        this.d.change(() => { const t = findTopic(doc.sheets[0].rootTopic, m.node); if (!t || !doorOf(t)) return null; setDoor(t, { ...door, file: path }); return m.node; });
+      }
+      return true;
     } catch (e) {
       this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}`);
       const theirs = readMap(m.bytes).sheets[0];
@@ -810,6 +829,7 @@ export class Doors {
         return bringIn(sh, m.node, theirs);
       });
       if (back) { m.door = false; this.d.notice(`Forma: ${fileLabel(m.path)} could not be made again; its Nodes stay here`); }
+      return true;
     }
   }
 
