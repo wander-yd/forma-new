@@ -11,6 +11,7 @@ import { MapStores } from '../store/registry';
 import { ViewHost } from '../viewhost';
 import { doorsHung, joinDoors } from '../joined';
 import { statusMenu } from '../viewmenu';
+import { hoverChange } from '../hoverkeys';
 import { dropOnSprint } from '../sprint/drop';
 import { SPRINTS_KEY } from '../sprint/model';
 import { DoorWrites } from '../doorwrite';
@@ -292,6 +293,29 @@ const tests: [string, () => Promise<void> | void][] = [
     assert.equal(join.hungOf(sheet), h, 'kept while the map is the same');
     const ra = sheets.read({ file: 'RA.forma', id: 'raRoot' })!;
     assert.equal(h(findTopic(sheet.rootTopic, 'd')!)![0], attached(ra.sheet.rootTopic)[0], 'the file\'s own Node, not a copy');
+  }],
+
+  ['marks in place: a file is hung under the first door that reaches it; an id met again stops no draw; the Done key reads the mark', async () => {
+    const ra = raRoot();
+    const read = (files: Record<string, RawTopic>) => (d: { file: string }) => (files[d.file] ? { path: d.file, sheet: { id: 's', title: 'S', rootTopic: files[d.file] } as never } : null);
+    // Door D1 to RA holds a door D2 to RA too: RA hangs under D1, as on the boards (joinDoors).
+    const m1 = { id: 'm', title: 'M', children: { attached: [{ id: 'd1', title: 'RA', formaDoor: { file: 'RA.forma', id: 'raRoot' }, children: { attached: [{ id: 'd2', title: 'RA again', formaDoor: { file: 'RA.forma', id: 'raRoot' } }] } }] } } as RawTopic;
+    const sheet1 = { id: 's1', title: 'S', rootTopic: m1 } as never;
+    const h1 = doorsHung({ path: 'Master.forma', sheet: sheet1 }, read({ 'RA.forma': ra })).hung;
+    assert.deepEqual([...h1.keys()], ['d1']);
+    assert.deepEqual([...joinDoors({ path: 'Master.forma', sheet: sheet1 }, read({ 'RA.forma': ra })).doors.filter((d) => d.state === 'joined').map((d) => d.door)], ['d1']);
+    // Door K in RA leads to RB, whose first level holds a copy of K (same id): left out, the marks are drawn.
+    const k = { id: 'k', title: 'K', formaDoor: { file: 'RB.forma', id: 'rbRoot' } } as RawTopic;
+    const ra2 = { id: 'raRoot', title: 'RA', children: { attached: [k] } } as RawTopic;
+    const rb = { id: 'rbRoot', title: 'RB', children: { attached: [{ id: 'k', title: 'K copy', children: { attached: [{ id: 'x', title: 'X', formaTask: { status: 'done' } }] } }, { id: 'y', title: 'Y', formaTask: { status: 'wip' } }] } } as RawTopic;
+    const m2 = { id: 'm', title: 'M', children: { attached: [{ id: 'd', title: 'RA', formaDoor: { file: 'RA.forma', id: 'raRoot' } }] } } as RawTopic;
+    const h2 = doorsHung({ path: 'Master.forma', sheet: { id: 's2', title: 'S', rootTopic: m2 } as never }, read({ 'RA.forma': ra2, 'RB.forma': rb })).hung;
+    assert.deepEqual(h2.get('k')!.map((t) => t.id), ['y']);
+    assert.equal(badgeMap(m2, (t) => h2.get(t.id)).get('d'), 'wip');
+    // The Done key on a door whose mark shows Done (its tasks all Done, its own status Backlog): Backlog.
+    const allDone = { id: 'raRoot', title: 'RA', children: { attached: [{ id: 'z', title: 'Z', formaTask: { status: 'done' } }] } } as RawTopic;
+    const h3 = doorsHung({ path: 'Master.forma', sheet: { id: 's3', title: 'S', rootTopic: m2 } as never }, read({ 'RA.forma': allDone })).hung;
+    assert.deepEqual(hoverChange(m2, { do: 'status', status: 'toggle-done' }, ['d'], (t) => h3.get(t.id)), { do: 'status', status: 'backlog', ids: ['d'] });
   }],
 
   ['two quick writes: the second is made on the read as the first left it', async () => {

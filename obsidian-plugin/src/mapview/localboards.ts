@@ -1128,7 +1128,10 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const sub = this.dragSub;
     // A card of this file into a door's lane would sit under the door here, among its file's tasks.
     const lane = to.lane === DIRECT ? scope : to.lane;
-    if (!behindDoor(this.join, id) && this.joinedDoor(lane) && parentOf(root, id)?.parent.id !== lane) { this.doorIn(lane); return; }
+    // (A card of its own under the door here, at any depth, stays in this file: it may change column.)
+    const door = lane ? findTopic(root, lane) : null;
+    const under = !!door && id !== lane && findTopic(door, id) !== null;
+    if (!behindDoor(this.join, id) && this.joinedDoor(lane) && !under) { this.doorIn(lane); return; }
     // A card behind a door (or a row or place there): written to the files the Nodes live in (LV4e part 2).
     const j = this.through(id, to.lane, to.before) ?? this.drawnThrough(scope, id);
     if (j) {
@@ -1419,7 +1422,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!laneEl || !rowEl || id === undefined || scopeOf(rowEl) !== scope) return undefined;
     const root = this.host.doc?.sheets[0].rootTopic;
     const t = root ? findTopic(root, scope) : null;
-    if (!root || !t || !this.active.has(scope)) return null;
+    // Not into a board that is a door, nor among lanes behind one (LV4e part 2).
+    if (!root || !t || !this.active.has(scope) || this.joinedDoor(scope)) return null;
     const r = laneEl.getBoundingClientRect();
     const after = id === DIRECT || y > r.top + r.height / 2;
     let before: string | null = id === DIRECT ? null : id;
@@ -1431,7 +1435,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const key = ids.join(',') + '|' + scope + '|lane|' + before;
     const fits = this.dropFits.get(key) ?? canDropAsLanes(root, scope, displayOf(t).grouping, ids, before);
     this.dropFits.set(key, fits);
-    if (!fits) return null;
+    if (!fits || behindDoor(this.join, before)) return null;
     rowEl.classList.add('fk-lane-target');
     // Direct tasks are drawn last: the line above them is after the last lane.
     rowEl.dataset.after = String(id !== DIRECT && after);

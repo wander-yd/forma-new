@@ -239,30 +239,41 @@ export function keepDoorStatus(before: RawTopic, after: RawTopic, joined: Pick<J
  * What each door of [master] hangs under it, read in place (nothing copied, nothing frozen): the same doors as
  * joinDoors joins (not under Reference, a Sprint box or a picture; a file reached again or lost hangs nothing; doors in
  * the files behind followed too), each with its file's first level (note boxes left out), for the map's status marks
- * (board/model.ts HungOf). Ids met in two files are not sorted out here (joinDoors does): a mark may count such a Node
- * twice. [unread]: some door's file is not read yet.
+ * (board/model.ts HungOf). A first-level Node whose id, or one under it, was met already (ids in two files, rare) is
+ * left out of the marks, so no roll-up goes round (joinDoors keeps what only that file has). [unread]: some door's file
+ * is not read yet.
  */
 export function doorsHung(master: DoorFile, read: ReadDoor): { hung: Map<string, readonly RawTopic[]>; unread: boolean } {
   const out = new Map<string, readonly RawTopic[]>();
   const key = (path: string): string => path.toLowerCase();
   const on = new Set([key(master.path)]);
   let unread = false;
+  /** The ids met so far: a Node met again in another file is left out with what is under it (no roll-up loops on it). */
+  const met = new Set<string>();
   const walk = (t: RawTopic, follow: boolean): void => {
+    met.add(t.id);
     const goes = follow && !isReference(t) && !isSprintBox(t) && !hasFileKey(t);
+    // The door's file is taken before what is under the door here, in the order joinDoors takes it.
+    const kids = goes ? hang(t) : null;
     for (const c of attached(t)) walk(c, goes);
     for (const c of detachedOf(t)) walk(c, goes);
-    const d = goes ? doorOf(t) : null;
-    if (!d) return;
+    for (const k of kids ?? []) walk(k, true);
+  };
+  const hang = (t: RawTopic): RawTopic[] | null => {
+    const d = doorOf(t);
+    if (!d) return null;
     const got = read(d);
-    if (got === undefined) { unread = true; return; }
-    if (!got || got.sheet.rootTopic?.id !== d.id || on.has(key(got.path))) return;
+    if (got === undefined) { unread = true; return null; }
+    if (!got || got.sheet.rootTopic?.id !== d.id || on.has(key(got.path))) return null;
     on.add(key(got.path));
     const root = got.sheet.rootTopic;
     const floating = new Set(detachedOf(root));
-    const kids = firstLevel(root).filter((k) => !(floating.has(k) && isNoteBox(k, true)));
+    const kids = firstLevel(root).filter((k) => !(floating.has(k) && isNoteBox(k, true)) && !met.has(k.id) && !holds(k, met));
     out.set(t.id, kids);
-    for (const k of kids) walk(k, true);
+    return kids;
   };
+  /** Is an id met already somewhere under [t]? Such a branch is left out of the marks (rare: ids in two files). */
+  const holds = (t: RawTopic, ids: ReadonlySet<string>): boolean => [...attached(t), ...detachedOf(t)].some((c) => ids.has(c.id) || holds(c, ids));
   walk(master.sheet.rootTopic, true);
   return { hung: out, unread };
 }

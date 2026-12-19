@@ -2461,7 +2461,7 @@ export class MapScreen {
     // The mouse must be over the map: a phone or a tablet's finger has no hover, and a keyboard alone never changes Nodes.
     if (!key || !root || this.shell.platform.isPhone || !this.mouseAt) return null;
     if (this.menuOpen || this.host.typing || this.gestures.pressing || this.nodeDrag.active || this.widthDrag.active || this.notePage.isOpen) return null;
-    const change = hoverChange(root, key, targetIds(this.hoveredId(), this.host.selectedIds));
+    const change = hoverChange(root, key, targetIds(this.hoveredId(), this.host.selectedIds), this.doorJoin.hungOf(this.host.doc?.sheets[0]) ?? undefined);
     if (!change) return null;
     switch (change.do) {
       case 'priority': return () => this.host.setPriorityOf(change.ids, change.priority);

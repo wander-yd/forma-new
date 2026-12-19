@@ -2153,6 +2153,23 @@ export async function localCardChecks({ part, open, same, ok }) {
     same(await card('door3').locator('xpath=ancestor::*[@data-column][1]').getAttribute('data-column'), 'backlog', 'and the card stays there');
   });
 
+  await scenario('a door\'s own subtask shown as a card changes column in its lane', async ({ m, page, board, card, cell, cards, drag, topic }) => {
+    await doorFiles(m);
+    const plan = { ...doorBoard, formaKanban: { open: true, grouping: 'all', subtasks: 'cards' }, children: { attached: [doorBoard.children.attached[0], { ...doorBoard.children.attached[1], children: { attached: [
+      { id: 'mine4', title: 'Mine 4', children: { attached: [{ id: 'mine4s', title: 'Mine 4 step' }] } },
+    ] } }] } };
+    await m((b) => { map.addFloating([b]); map.look(1300, 500, 1); map.select([]); }, plan);
+    await page.waitForTimeout(450); await page.waitForTimeout(450);
+    const bb = await board('plan').boundingBox(), v = await m(() => map.viewport());
+    await m(([tx, ty, sc]) => map.look(-tx / sc, -ty / sc, sc), [v.tx + 40 - bb.x, v.ty + 60 - bb.y, v.scale]);
+    await page.waitForTimeout(450);
+    ok((await cards('plan', 'door', 'backlog')).includes('mine4s'), 'the step of Mine 4 is a card in the door\'s lane');
+    await drag(card('mine4s').locator('.fk-text').first(), cell('plan', 'door', 'wip'));
+    await page.waitForTimeout(450);
+    same((await topic('mine4s')).formaTask?.status, 'wip', 'it changed column, here');
+    ok(!(await m(() => map.notices().join(' | '))).includes('is a door'), 'with no notice');
+  });
+
   await part('phone: a door on a board lists its file\'s tasks, and a tick is written there', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2500);
