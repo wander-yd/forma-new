@@ -33,6 +33,8 @@ export interface DoorsDeps {
   open(path: string, anchor: string): void;
   /** One undo step (viewhost.ts change): [edit] returns the id to select, null when nothing changed. */
   change(edit: () => string | null): boolean;
+  /** A derived edit (X4): the map follows what changed elsewhere (a door's title, its file's path). Saved, drawn, no undo step. */
+  derive(edit: () => string | null): boolean;
   render(): void;
   /** The ids of the doors the last layout drew (Box.doorMark): one with no look yet has its file read. */
   drawnDoors(): Iterable<string>;
@@ -189,14 +191,14 @@ export class Doors {
     return found === here ? null : found;
   }
 
-  /** Takes each file's title into its door where it changed since the door last took it: one undo step for all; true when any changed. */
+  /** Takes each file's title into its door where it changed since the door last took it: a derived edit (no undo step); true when any changed. */
   private followTitles(follow: { id: string; title: string }[]): boolean {
     const doc = this.d.doc();
     if (!doc) return false;
     const root = doc.sheets[0].rootTopic;
     const due = follow.filter((f) => { const t = findTopic(root, f.id); return !!t && doorOf(t)?.seen !== f.title; });
     if (due.length === 0) return false;
-    return this.d.change(() => {
+    return this.d.derive(() => {
       let any = false;
       for (const f of due) { const t = findTopic(root, f.id); if (t && followTitle(t, f.title)) any = true; }
       return any ? due[0].id : null;
@@ -214,8 +216,8 @@ export class Doors {
     if (this.d.path() !== here || this.d.doc() !== doc) return;
     if (file === null) { this.d.notice(`Forma: cannot find ${fileLabel(door.file)}`); return; }
     if (file !== door.file) {
-      // The door remembers where its file is now (one undo step).
-      this.d.change(() => { const at = findTopic(doc.sheets[0].rootTopic, id); const d = doorOf(at); if (!at || !d || d.file === file) return null; setDoor(at, { ...d, file }); return id; });
+      // The door remembers where its file is now (a derived edit, no undo step).
+      this.d.derive(() => { const at = findTopic(doc.sheets[0].rootTopic, id); const d = doorOf(at); if (!at || !d || d.file === file) return null; setDoor(at, { ...d, file }); return id; });
     }
     // This tab comes down by this door: the way up so far (as shown), then this file (named as it is now in the path).
     this.peeks.set(here, peekOf(doc.sheets[0].rootTopic));

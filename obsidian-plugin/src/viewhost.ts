@@ -599,13 +599,14 @@ export class ViewHost implements StoreView {
    * Runs one edit as an undo step, then selects what it returns, redraws
    * and saves. [edit] returns null when nothing changed. [settle] false: the edit settled the statuses of the Nodes it
    * moved itself (Split by line reads a board again, so a card that had subtasks and has none now is its own to settle).
-   * Returns whether the map changed.
+   * [derived] true: the map follows a change made elsewhere (a door's title or path, X4): it is saved and drawn but is
+   * no undo step, and the redo steps stay. Returns whether the map changed.
    */
-  change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true): boolean {
+  change(edit: () => string | null, editAfter = false, keepSelection = false, settle = true, derived = false): boolean {
     if (!this.doc || !this.store) return false;
     const started = performance.now();
     this.store.walked();
-    if (!this.apply(edit, editAfter, keepSelection, settle)) return false;
+    if (!this.apply(edit, editAfter, keepSelection, settle, derived)) return false;
     speed.add('edit', performance.now() - started);
     speed.add('snapshot', this.store.walked()); // the part of the edit spent walking the map for its snapshots
     return true;
@@ -615,7 +616,7 @@ export class ViewHost implements StoreView {
   snapshot(): Sheets | null { return this.store ? this.store.snapshot() : null; }
 
   /** The work of change(): the edit, the undo step, the redraw and the save. False when nothing changed. */
-  private apply(edit: () => string | null, editAfter: boolean, keepSelection: boolean, settle: boolean): boolean {
+  private apply(edit: () => string | null, editAfter: boolean, keepSelection: boolean, settle: boolean, derived: boolean): boolean {
     if (!this.doc || !this.store) return false;
     this.effects.cancelReveal();
     this.bus.emit('change');
@@ -638,7 +639,7 @@ export class ViewHost implements StoreView {
     // either: its status is what the step gave it.
     const wasNote = (id: string) => isNoteAt(previous[0].rootTopic, id);
     if (settle) settleTasks(previous[0].rootTopic, root, today(), (id) => isNoteAt(root, id) || opened.has(id) || wasNote(id));
-    this.store.record(before, selectedBefore);
+    if (derived) this.store.derived(); else this.store.record(before, selectedBefore);
     // Which objects stay selected is independent of where the user is looking.
     if (keepSelection) {
       const after = this.doc!.sheets[0].rootTopic;

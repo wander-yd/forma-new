@@ -321,6 +321,7 @@ export class MapScreen {
     exists: (path) => !!this.vaultPlatform.vault.get(path),
     open: (path, anchor) => this.openForma(path, anchor, false),
     change: (edit) => this.host.change(edit, false, true),
+    derive: (edit) => this.host.change(edit, false, true, false, true),
     render: () => this.render(),
     drawnDoors: () => this.boxes.filter((b) => b.doorMark).map((b) => b.id),
     notice: (message) => { this.shell.platform.notice(message); },
