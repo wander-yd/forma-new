@@ -42,7 +42,7 @@ export class Toolbar {
   keyboardOpen = false;
 
   /** [register]: cleanup to run when the view closes. [onKeyboard]: the keyboard opened or closed. */
-  constructor(private host: MapHost, register: (cleanup: () => void) => void, onKeyboard: () => void) {
+  constructor(private host: MapHost, register: (cleanup: () => void) => void, onKeyboard: () => void, pages?: () => void) {
     const el = host.contentEl;
     const send = (c: Command) => (): void => { host.view.send(c); };
     const button = (icon: string, label: string, c: Command): HTMLButtonElement =>
@@ -74,6 +74,13 @@ export class Toolbar {
     centre.style.width = '44px';
     centre.dataset.fnRecentre = '1';
     this.centreBtn = centre;
+    // A phone: the page list is a sheet from the right (docs/design/page-tree.md §8, PT6), opened here.
+    if (host.platform.isPhone && pages) {
+      const list = iconButton(host.platform.icon, 'panel-right-open', 'Pages', () => { pages(); this.update(); }, false);
+      list.style.width = '44px';
+      list.dataset.fnPages = '1';
+      this.searchBox.append(list);
+    }
     this.searchBox.append(centre, find);
 
     // Bottom: add sibling / add child. On phones the view runs under

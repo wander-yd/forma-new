@@ -2,7 +2,7 @@
 // the real mouse and keys: this folder's pages with the subpages indented, the open page bold, a long name cut with "…", fold
 // and unfold (kept on the device), a folder folded until opened, a click opening a page (Ctrl+click in a new tab), ↑ to the
 // folder above, hide and show, the width dragged, the map shown in the rest of the space, and the map not hearing the list.
-// A phone has no list yet (PT6).
+// A phone has the same list as a sheet from the right (PT6): the 📑 button, a tap, the ⋮ menu, a swipe, a held page lifted.
 export async function pageListChecks({ part, open, ok, same }) {
   const OPEN = () => { try { localStorage.removeItem('forma-page-list'); } catch { /* none */ } };
   const LONG = 'A very long page name that goes on and on and on and on and on';
@@ -386,13 +386,173 @@ export async function pageListChecks({ part, open, ok, same }) {
     await page.close();
   });
 
-  await part('page list: a phone has none yet (phone)', async () => {
+  // ---------------------------------------------------------------- the phone's sheet (PT6)
+
+  await part('page list: a phone opens it from the 📑 button, a tap opens a page, the ⋮ menu moves pages (phone)', async () => {
     const { page, m } = await open(true, OPEN);
+    await scoped(m, 'Plans');
     const settle = () => page.waitForTimeout(450);
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const until = (want) => page.waitForFunction((w) => { const l = map.pageList(); return !!l && l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ') === w; }, want, { timeout: 3000 }).catch(() => {});
     await put(m);
     await m(() => map.openPath('Plans/Todo.forma')); await settle();
-    same(await m(() => map.pageList()), null, 'no list on a phone');
-    same(await m(() => map.pageListTab()), null, 'and no tab');
+    same(await m(() => map.pageList()), null, 'a phone starts with the list closed');
+    same(await m(() => map.pageListTab()), null, 'and no tab at the edge');
+    let s = await m(() => map.pageSheet());
+    ok(!!s.button, 'the 📑 button is at the top right');
+    const wide = await m(() => map.mapWidth());
+    await tap(s.button);
+    let l = await m(() => map.pageList());
+    ok(!!l, 'a tap on 📑 opens the list');
+    same((await m(() => map.pageListRaw())).head, '', 'the head has no folder title, the list is the whole vault');
+    same(shape(l), `Trip | -Hotel | -Flights | Todo | ${LONG} | 2026`, 'the pages of the folder, subpages under theirs, the folder after them');
+    same(l.rows.map((r) => r.cur), [false, false, false, true, false, false], 'the open page is marked');
+    ok(l.rows[3].bold && !l.rows[0].bold, 'and bold');
+    ok(l.rows.every((r) => Math.round(r.h) === 48), 'a line is 48 px');
+    ok(l.rows.every((r) => (r.kind === 'folder') === (r.more === null)), 'every page has a ⋮, a folder has none');
+    s = await m(() => map.pageSheet());
+    ok(s.width >= 280 && s.width <= 330, `the sheet is about 320 px wide (${s.width})`);
+    ok(!!s.back, 'the map is dimmed beside it');
+    same(await m(() => map.mapWidth()), wide, 'the sheet takes no room from the map');
+    ok(l.rows[4].ellipsed, 'a long name is cut');
+
+    // Closing: a tap on the dark part, the ✕, and the same again.
+    await tap(s.back);
+    same(await m(() => map.pageList()), null, 'a tap beside the sheet closes it');
+    await tap((await m(() => map.pageSheet())).button);
+    l = await m(() => map.pageList());
+    await tap(l.hide);
+    same(await m(() => map.pageList()), null, 'the ✕ closes it');
+
+    // A tap on a page opens it and the sheet goes; opened again it shows the page now open.
+    await tap((await m(() => map.pageSheet())).button);
+    l = await m(() => map.pageList());
+    await tap(l.rows[1]);
+    same(await m(() => map.currentPath()), 'Plans/Hotel.forma', 'a tap on a page opens it');
+    same(await m(() => map.pageList()), null, 'and the sheet goes');
+    await tap((await m(() => map.pageSheet())).button);
+    l = await m(() => map.pageList());
+    same(l.rows.map((r) => r.cur), [false, true, false, false, false, false], 'opened again, the page now open is the marked one');
+    // A tap on a folder unfolds it and keeps the sheet.
+    await tap(l.rows[5]);
+    l = await m(() => map.pageList());
+    same(shape(l), `Trip | -Hotel | -Flights | Todo | ${LONG} | 2026 | -Ideas`, 'a tap on a folder shows what is in it');
+    ok(!!(await m(() => map.pageSheet())).back, 'and the sheet stays');
+    await tap(l.rows[5]);
+
+    // The ⋮ of a page: its menu, with the whole name at the top.
+    l = await m(() => map.pageList());
+    const row = (name) => l.rows.find((r) => r.name === name);
+    await tap(row('Todo').more);
+    const menu = await m(() => map.menu());
+    same(menu.filter((i) => i !== '---').map((i) => `${i.title}${i.disabled ? ' (grey)' : ''}`),
+      ['Todo (grey)', 'New Page', 'Make Subpage', 'Promote Subpage (grey)', 'Collapse Subpages (grey)', 'Collapse All Subpages', 'Move Up', 'Move Down', 'Rename', 'Copy Link to Page', 'Delete'],
+      'the menu of the page, its name on top');
+    const trip = await m(() => map.treeMarkIn('Plans/Trip.forma'));
+    await m(() => map.pick(['Make Subpage']));
+    await until(`Trip | -Hotel | -Flights | -Todo | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Flights | -Todo | ${LONG} | 2026`, 'Make Subpage puts it last under the page above');
+    ok(!!(await m(() => map.pageSheet())).back, 'the sheet stays open for the next one');
+    await page.waitForFunction(() => map.treeMarkIn('Plans/Todo.forma')?.parent === 'page-Plans/Trip.forma', null, { timeout: 3000 }).catch(() => {});
+    same((await m(() => map.treeMarkIn('Plans/Todo.forma'))).parent, 'page-Plans/Trip.forma', 'its upper page is written into the page itself (the same write as the desktop menu)');
+    same(await m(() => map.treeMarkIn('Plans/Trip.forma')), trip, 'no other page is written');
+    // Promote it, then Move Up: the same writes from the same menu.
+    l = await m(() => map.pageList());
+    await tap(row('Todo').more);
+    await m(() => map.pick(['Promote Subpage']));
+    await until(`Trip | -Hotel | -Flights | Todo | ${LONG} | 2026`);
+    l = await m(() => map.pageList());
+    await tap(row('Todo').more);
+    await m(() => map.pick(['Move Up']));
+    await until(`Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`, 'Promote keeps its place, Move Up swaps it with the page above');
+    // New Page from the menu: a page after it, made and opened (the sheet goes with the page shown).
+    l = await m(() => map.pageList());
+    await tap(row('Todo').more);
+    await m(() => map.pick(['New Page']));
+    await page.waitForFunction(() => /Untitled/.test(map.currentPath() ?? ''), null, { timeout: 3000 }).catch(() => {});
+    ok(/Plans\/Untitled/.test(await m(() => map.currentPath())), 'New Page makes a page in this folder and opens it');
+    same(await m(() => map.pageList()), null, 'and the sheet goes');
+    await page.close();
+  });
+
+  await part('page list: a finger scrolls the sheet, a swipe closes it, a held page is lifted and dropped (phone)', async () => {
+    const { page, m } = await open(true, OPEN);
+    await scoped(m, 'Plans');
+    const settle = () => page.waitForTimeout(450);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] });
+    const lerp = (a, b, n = 8) => Array.from({ length: n }, (_, i) => ({ x: a.x + ((b.x - a.x) * (i + 1)) / n, y: a.y + ((b.y - a.y) * (i + 1)) / n }));
+    const finger = async (from, holdMs, path) => {
+      await touch('touchStart', from);
+      await page.waitForTimeout(holdMs);
+      for (const p of path) { await touch('touchMove', p); await page.waitForTimeout(16); }
+      return () => touch('touchEnd').then(settle);
+    };
+    // The first lines of the list (the rest is the many pages below them).
+    const top = (l, n = 5) => l.rows.slice(0, n).map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ');
+    const until = (want) => page.waitForFunction(([w, n]) => { const l = map.pageList(); return !!l && l.rows.slice(0, n).map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ') === w; }, [want, 5], { timeout: 3000 }).catch(() => {});
+    await put(m);
+    // Many pages, so the sheet has more than one screen.
+    await m(() => { for (let i = 1; i <= 16; i++) { map.putPage(`Plans/Extra ${String(i).padStart(2, '0')}.forma`, '', []); map.treeMark(`Plans/Extra ${String(i).padStart(2, '0')}.forma`, { rank: `d${String(i).padStart(2, '0')}` }); } });
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    await page.touchscreen.tap(...(([p]) => [p.x, p.y])([(await m(() => map.pageSheet())).button])); await settle();
+    let l = await m(() => map.pageList());
+    ok((await m(() => map.pageSheet())).scrollable, 'the sheet is longer than the screen');
+    const view0 = await m(() => map.viewport());
+
+    // A finger sliding up the list scrolls the list, and the map under it does not move.
+    const at = { x: l.box.left + 100, y: l.box.top + l.box.height - 80 };
+    const end = await finger(at, 30, lerp(at, { x: at.x, y: at.y - 240 }));
+    await end();
+    const s1 = await m(() => map.pageSheet());
+    ok(s1.scroll > 100, `a finger scrolls the list (${s1.scroll})`);
+    same(await m(() => map.viewport()), view0, 'the map under it did not move');
+    same(await m(() => map.currentPath()), 'Plans/Todo.forma', 'and no page was opened');
+    ok(!!s1.back, 'nor did it close');
+
+    // A swipe to the right closes the sheet.
+    l = await m(() => map.pageList());
+    const from = { x: l.box.left + 60, y: l.box.top + 200 };
+    const swiped = await finger(from, 30, lerp(from, { x: from.x + 150, y: from.y + 10 }));
+    await swiped();
+    same(await m(() => map.pageList()), null, 'a swipe to the right closes it');
+
+    // Held still for 300 ms, a page is lifted: it follows the finger, a bar shows where it lands, lifting the finger drops it.
+    await page.touchscreen.tap(...(([p]) => [p.x, p.y])([(await m(() => map.pageSheet())).button])); await settle();
+    await m(() => { const b = document.querySelector('.fn-pgl-body'); if (b) b.scrollTop = 0; });
+    await settle();
+    l = await m(() => map.pageList());
+    let row = (name) => l.rows.find((r) => r.name === name);
+    const todo = row('Todo'), trip = row('Trip');
+    let up = await finger(todo, 400, lerp(todo, { x: todo.x, y: trip.y - 14 }));
+    l = await m(() => map.pageList());
+    ok(row('Todo').lifted, 'held, the page is lifted');
+    ok(!!l.bar, 'a bar shows where it lands');
+    same((await m(() => map.pageSheet())).scroll, 0, 'the list did not scroll under the held finger');
+    await up();
+    await until(`Todo | Trip | -Hotel | -Flights | ${LONG}`);
+    l = await m(() => map.pageList());
+    same(top(l), `Todo | Trip | -Hotel | -Flights | ${LONG}`, 'dropped above Trip: first');
+    same(await m(() => map.currentPath()), 'Plans/Todo.forma', 'the drop opened no page');
+    await page.waitForFunction(() => { const t = map.treeMarkIn('Plans/Todo.forma'), r = map.treeMarkIn('Plans/Trip.forma'); return t && r && t.rank < r.rank; }, null, { timeout: 3000 }).catch(() => {});
+    const [tm, rm] = await m(() => [map.treeMarkIn('Plans/Todo.forma'), map.treeMarkIn('Plans/Trip.forma')]);
+    ok(tm.rank < rm.rank && tm.parent === undefined, `its place is written into the page itself, before Trip's (${tm.rank} < ${rm.rank})`);
+    ok(!!(await m(() => map.pageSheet())).back, 'the sheet stays open');
+
+    // A step to the right (24 px) at the end of the subpages makes a subpage: Todo below Flights, one level in.
+    l = await m(() => map.pageList());
+    row = (name) => l.rows.find((r) => r.name === name);
+    const fl = row('Flights'), td = row('Todo');
+    up = await finger(td, 400, lerp(td, { x: td.x + 30, y: fl.y + 14 }, 10));
+    ok(!!(await m(() => map.pageList())).bar, 'a bar shows at the level it asks for');
+    await up();
+    await until(`Trip | -Hotel | -Flights | -Todo | ${LONG}`);
+    l = await m(() => map.pageList());
+    same(top(l), `Trip | -Hotel | -Flights | -Todo | ${LONG}`, 'a step to the right: a subpage of Trip, after Flights');
+    await page.waitForFunction(() => map.treeMarkIn('Plans/Todo.forma')?.parent === 'page-Plans/Trip.forma', null, { timeout: 3000 }).catch(() => {});
+    same((await m(() => map.treeMarkIn('Plans/Todo.forma'))).parent, 'page-Plans/Trip.forma', 'its upper page is written into the page itself');
+    same(await m(() => map.currentPath()), 'Plans/Todo.forma', 'no page was opened by the drop');
     await page.close();
   });
 }

@@ -1,17 +1,21 @@
 // The page list on the right of a space (docs/design/page-tree.md, PT2): the Forma files of this file's folder, subpages
 // indented under their page, folders folded, the open page bold, long names cut with "…". Read only: a click opens a page,
-// nothing is written to a file. A desktop only (the phone's list is PT6). What is shown and kept is src/pagelist.ts; the
-// tree itself is src/pagetree.ts.
+// nothing is written to a file. What is shown and kept is src/pagelist.ts; the tree itself is src/pagetree.ts.
 // PT3: the right-click menu and its keys write: New Page (Ctrl+N), Make Subpage and Promote Subpage (Alt+Shift+→ / ←),
 // Move Up and Down (Alt+Shift+↑ / ↓), Rename (F2), Delete, Copy Link to Page, and fold (kept on the device). A page's
 // place is written into the page itself (store/pagemarks.ts), never as an undo step there.
 // PT4: a page is dragged by the mouse: up and down chooses the gap, left and right the level (one step of 16 px, a level's indent, each), a bar
 // shows where it lands, Esc or leaving the list cancels, and the drop writes what the menu's Move and Make Subpage write.
 //
+// PT6: on a phone (portrait) the same list is a sheet that slides in from the right edge (the 📑 button at the top right of
+// the space opens it): rows of 48 px, a › of 44 px, and a ⋮ of 44 px on each page that opens the same menu. A tap on a page opens
+// it and the sheet goes; a tap outside, a swipe to the right, Esc or the ✕ close it. The sheet takes no room from the map (it covers it).
+//
 // The list stands at the right edge of the space and the map lies beside it: the map's drawing is as wide as what the list leaves
 // (the svg), and the minimap, the scroll bar and the add buttons keep clear of it through the CSS length --fn-list-w on the space.
 
 import { ensureNoteStyles } from '../note/css';
+import { longPress, type LongPress } from '../ui/long-press';
 import {
   KEPT_KEY, LIST_WIDTH, clampWidth, deleteWrites, dirName, dropSpot, dropWrites, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget,
   shownRows, startsOpen, withWrites, type DropSpot, type Kept,
@@ -61,11 +65,15 @@ interface Drag {
   row: Row; id: number; x: number; y: number; started: boolean; spot: DropSpot | null; at: { x: number; y: number };
   /** The lines on screen and the files they come from when it started: the list is not drawn again under the pointer, so these are what the pointer is over. */
   rows: Row[]; files: PageFile[];
+  /** How far the pointer goes to the side for one level (px): a finger needs more than a mouse. */
+  step: number;
 }
 
 /** How far the pointer must go (px) before a press on a page is a drag, and how far a step to the side is (one level). */
 const DRAG_FROM = 5;
 const LEVEL_PX = 16; // as far as a level is indented in the list
+const SWIPE_PX = 72; // a swipe to the right this far closes a phone's sheet
+const TOUCH_LEVEL_PX = 24; // a finger's step to the side for one level (page-tree.md §8)
 
 /** The dir a path is in. */
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
@@ -77,6 +85,11 @@ export class PageList {
   private readonly title: HTMLElement;
   private readonly body: HTMLElement;
   private readonly tab: HTMLButtonElement;
+  /** A phone's sheet (PT6): its dark back, null on a desktop. */
+  private readonly back: HTMLElement | null = null;
+  private readonly phone: boolean;
+  /** Whether a phone's sheet is open. */
+  private sheet = false;
   private kept: Kept;
   /** Whether it is open now (the person's choice, else by the width of the space). */
   private opened: boolean | null = null;
@@ -100,6 +113,10 @@ export class PageList {
   private renaming: string | null = null;
   /** The page being dragged, null when none. */
   private drag: Drag | null = null;
+  /** A finger on a page, waiting for its 300 ms (PT6). */
+  private hold: { press: LongPress; id: number } | null = null;
+  /** When a page was last lifted (ms). */
+  private liftedAt = 0;
   /** The bar that shows where a dragged page lands. */
   private readonly bar: HTMLElement;
   private scrollTimer = 0;
@@ -111,10 +128,13 @@ export class PageList {
   /** Actions asked for and not done yet. */
   private busy = 0;
   private readonly stop: () => void;
+  /** What goes when the list does (listeners on the document). */
+  private readonly later: (() => void)[] = [];
 
   constructor(private readonly host: MapHost, private readonly deps: PageListDeps) {
     const doc = host.contentEl.ownerDocument;
     ensureNoteStyles(doc);
+    this.phone = host.platform.isPhone;
     this.kept = readKept(deps.memory.get(KEPT_KEY));
     const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent?: HTMLElement): HTMLElementTagNameMap[K] => {
       const el = doc.createElement(tag);
@@ -122,7 +142,7 @@ export class PageList {
       parent?.appendChild(el);
       return el;
     };
-    this.root = make('div', 'fn-pgl');
+    this.root = make('div', 'fn-pgl' + (this.phone ? ' fn-pgl-phone' : ''));
     this.root.style.display = 'none';
     this.head = make('div', 'fn-pgl-head', this.root);
     this.up = make('button', 'fn-pgl-btn', this.head);
@@ -139,15 +159,21 @@ export class PageList {
     host.platform.icon(add, 'file-plus');
     const close = make('button', 'fn-pgl-btn', this.head);
     close.type = 'button';
-    close.title = 'Hide pages';
-    close.setAttribute('aria-label', 'Hide pages');
+    close.title = this.phone ? 'Close' : 'Hide pages';
+    close.setAttribute('aria-label', this.phone ? 'Close pages' : 'Hide pages');
     close.dataset.fnPgl = 'hide';
-    host.platform.icon(close, 'panel-right-close');
+    host.platform.icon(close, this.phone ? 'x' : 'panel-right-close');
     this.body = make('div', 'fn-pgl-body', this.root);
     this.body.setAttribute('role', 'tree');
     const grip = make('div', 'fn-pgl-grip', this.root);
     this.bar = make('div', 'fn-pgl-bar', this.root);
     this.bar.style.display = 'none';
+    if (this.phone) {
+      this.back = make('div', 'fn-pgl-back');
+      this.back.style.display = 'none';
+      host.contentEl.appendChild(this.back);
+      grip.remove(); // (a sheet has a fixed width)
+    }
     host.contentEl.appendChild(this.root);
 
     this.tab = make('button', 'fn-pgl-tab');
@@ -160,16 +186,22 @@ export class PageList {
     host.contentEl.appendChild(this.tab);
 
     // Nothing of the map hears the pointer, the wheel or a copy here (no pan, no box, no new note, no paste into the map).
-    for (const el of [this.root, this.tab]) {
+    for (const el of this.back ? [this.root, this.tab, this.back] : [this.root, this.tab]) {
       for (const t of ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'wheel', 'copy', 'cut', 'paste']) el.addEventListener(t, (e) => e.stopPropagation());
+      // The map cancels every touchmove it hears (space/gestures keepTouch), which would stop the list from scrolling and Obsidian's
+      // side panels would hear a swipe: the list and its back keep their touches to themselves (as the branch bar does).
+      for (const t of ['touchstart', 'touchmove']) el.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
     }
-    close.addEventListener('click', () => this.setOpen(false));
+    close.addEventListener('click', () => (this.phone ? this.toggleSheet(false) : this.setOpen(false)));
     add.addEventListener('click', () => this.act(() => this.newPage(null)));
     this.body.addEventListener('contextmenu', (e) => this.menuAt(e));
     this.tab.addEventListener('click', () => this.setOpen(true));
+    if (this.back) this.sheetEvents(this.back);
     this.body.addEventListener('click', (e) => this.click(e, false));
     this.body.addEventListener('auxclick', (e) => { if (e.button === 1) this.click(e, true); });
     this.body.addEventListener('keydown', (e) => this.key(e));
+    // A page being lifted must not scroll the list under the finger (the touchmove is cancelled while it is held; before that the finger still scrolls).
+    this.body.addEventListener('touchmove', (e) => { if (this.drag?.started && e.cancelable) e.preventDefault(); }, { passive: false });
     this.body.addEventListener('pointerdown', (e) => this.dragDown(e));
     this.body.addEventListener('pointermove', (e) => this.dragMove(e));
     this.body.addEventListener('pointerup', (e) => this.dragUp(e));
@@ -182,16 +214,18 @@ export class PageList {
   destroy(): void {
     this.endDrag(false);
     this.stop();
+    for (const f of this.later) f();
     this.host.contentEl.ownerDocument.defaultView?.clearTimeout(this.timer);
     this.host.contentEl.style.removeProperty('--fn-list-w');
     this.host.svg.style.width = '100%';
     this.root.remove();
     this.tab.remove();
+    this.back?.remove();
   }
 
   /** Is [target] in the list (the map's own keys leave it alone)? */
   has(target: EventTarget | null): boolean {
-    return !!target && (this.root.contains(target as Node) || this.tab.contains(target as Node)); // not instanceof: a pop-out window has its own classes
+    return !!target && (this.root.contains(target as Node) || this.tab.contains(target as Node) || !!this.back?.contains(target as Node)); // not instanceof: a pop-out window has its own classes
   }
 
   /** Is the list on screen now? */
@@ -205,6 +239,7 @@ export class PageList {
    * room it takes changed (the owner then works out its view before it draws the file: a map is fitted into the rest of the space).
    */
   fileChanged(): boolean {
+    this.sheet = false; // (a phone's sheet goes when another page is shown)
     this.at = null;
     this.reveal = true;
     this.scrollToCurrent = true;
@@ -221,6 +256,7 @@ export class PageList {
 
   /** Shows, hides and puts the list for the state now (after every redraw of the bars, and when the space is resized). Whether the room it takes changed. */
   place(): boolean {
+    if (this.phone) return this.placeSheet();
     const before = this.width;
     const room = this.host.contentEl.clientWidth;
     const canShow = !this.host.platform.isPhone && !!this.host.view.doc && room > 0;
@@ -238,6 +274,63 @@ export class PageList {
     }
     this.host.svg.style.width = open ? `calc(100% - ${w}px)` : '100%'; // the map lies beside the list, not under it
     return this.width !== before;
+  }
+
+  /** A phone's sheet: shown while it is open and a file is shown. It takes no room from the map. */
+  private placeSheet(): boolean {
+    const open = this.sheet && !!this.host.view.doc;
+    this.root.style.display = open ? 'flex' : 'none';
+    if (this.back) this.back.style.display = open ? 'block' : 'none';
+    this.tab.style.display = 'none';
+    this.root.style.bottom = this.host.liftBottom;
+    return false;
+  }
+
+  /** Is a phone's sheet open? */
+  get sheetOpen(): boolean { return this.phone && this.root.style.display !== 'none'; }
+
+  /** A phone: opens the sheet (listing the folder of the page shown, the page in view) or closes it. */
+  toggleSheet(open: boolean = !this.sheet): void {
+    if (!this.phone || open === this.sheet) return;
+    this.sheet = open;
+    if (open) { this.at = null; this.reveal = true; this.scrollToCurrent = true; }
+    this.place();
+    if (open) this.reloadSoon(0);
+    else { this.endDrag(false); this.host.contentEl.ownerDocument.defaultView?.clearTimeout(this.timer); }
+  }
+
+  /** What closes the sheet: a tap on its dark back, Esc. (A swipe to the right on the sheet itself: see sheetSwipe.) */
+  private sheetEvents(back: HTMLElement): void {
+    let armed = false;
+    back.addEventListener('pointerdown', () => { armed = true; });
+    back.addEventListener('click', () => { if (armed) this.toggleSheet(false); armed = false; });
+    const doc = this.host.contentEl.ownerDocument;
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || !this.sheet || this.renaming !== null || this.drag) return;
+      if (!this.has(e.target) && e.target !== doc.body) return; // (a menu or dialog over the sheet has its own Esc)
+      e.preventDefault();
+      e.stopPropagation();
+      this.toggleSheet(false);
+    };
+    doc.addEventListener('keydown', esc, true);
+    this.later.push(() => doc.removeEventListener('keydown', esc, true));
+    this.sheetSwipe();
+  }
+
+  /** A swipe to the right on the sheet closes it (not one that began while a page was lifted: that moved a level). */
+  private sheetSwipe(): void {
+    let from: { x: number; y: number; at: number } | null = null;
+    this.root.addEventListener('touchstart', (e) => {
+      from = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now() } : null;
+    }, { passive: true });
+    this.root.addEventListener('touchend', (e) => {
+      const f = from;
+      from = null;
+      const t = e.changedTouches[0];
+      if (!f || !t || this.liftedAt >= f.at || e.touches.length > 0) return;
+      const dx = t.clientX - f.x, dy = t.clientY - f.y;
+      if (dx >= SWIPE_PX && Math.abs(dy) <= dx / 2) this.toggleSheet(false);
+    }, { passive: true });
   }
 
   private setOpen(open: boolean): void {
@@ -266,7 +359,7 @@ export class PageList {
 
   private reloadSoon(ms = 400): void {
     const win = this.host.contentEl.ownerDocument.defaultView;
-    if (!win || !this.opened || this.host.platform.isPhone) return;
+    if (!win || !(this.phone ? this.sheet : this.opened)) return;
     win.clearTimeout(this.timer);
     this.timer = win.setTimeout(() => { void this.reload(); }, ms);
   }
@@ -347,6 +440,16 @@ export class PageList {
       name.className = 'fn-pgl-name';
       name.textContent = r.name;
       row.appendChild(name);
+      if (this.phone && r.kind !== 'folder') { // the menu of the page, by a tap (a finger has no right button)
+        const more = doc.createElement('button');
+        more.type = 'button';
+        more.className = 'fn-pgl-more';
+        more.dataset.fnMore = '1';
+        more.title = 'Page menu';
+        more.setAttribute('aria-label', `Menu of ${r.name}`);
+        this.host.platform.icon(more, 'more-vertical');
+        row.appendChild(more);
+      }
       this.body.appendChild(row);
       if (r.key === focused) row.focus({ preventScroll: true });
     }
@@ -379,12 +482,14 @@ export class PageList {
     const r = el ? this.rows.find((x) => x.key === el.dataset.key) : undefined;
     if (!r) return;
     const t = e.target as Node;
+    if (t.instanceOf(Element) && t.closest('[data-fn-more]')) { if (!aux && r.kind !== 'folder') this.moreMenu(r, el!); return; }
     const onArrow = t.instanceOf(Element) && !!t.closest('[data-fn-arrow]');
     if (r.kind === 'folder' || (onArrow && r.hasKids)) { if (!aux) this.fold(r); return; }
     this.openRow(r, aux || e.ctrlKey || e.metaKey);
   }
 
   private openRow(r: Row, newTab: boolean): void {
+    if (this.phone) this.toggleSheet(false); // (the page is opened, the sheet goes)
     if (r.path === this.deps.path() && !newTab) return;
     this.deps.open(r.path, newTab);
   }
@@ -504,9 +609,17 @@ export class PageList {
     const el = this.rowOf(e);
     const r = el ? this.rows.find((x) => x.key === el.dataset.key) : undefined;
     e.preventDefault();
+    if (this.phone || this.drag?.started || this.hold) return; // a long press lifts the page (a phone's menu is the ⋮)
     if (!r || r.kind === 'folder') return; // folders are Notebook Navigator's (page-tree.md, deviation b)
     el?.focus({ preventScroll: true });
     this.deps.menu(this.menuItems(r), e);
+  }
+
+  /** A phone: the menu of the page on line [r] at its ⋮, with the whole name at the top (the line cuts it). */
+  private moreMenu(r: Row, row: HTMLElement): void {
+    const b = row.querySelector<HTMLElement>('[data-fn-more]')?.getBoundingClientRect();
+    const at = b ? { x: b.left + b.width / 2, y: b.top + b.height / 2 } : { x: 0, y: 0 };
+    this.deps.menu([{ title: r.name, disabled: true }, { separator: true }, ...this.menuItems(r).map((i) => ({ ...i, hint: undefined }))], at);
   }
 
   /** The menu of the page on line [r] (OneNote's, page-tree.md §6); what cannot be done there is greyed. */
@@ -638,31 +751,51 @@ export class PageList {
 
   /** The press on a line: a page or a mind map (not an .xmind, not a folder, not the › or a name being typed) may become a drag. */
   private dragDown(e: PointerEvent): void {
-    if (e.button !== 0 || e.pointerType === 'touch' || this.renaming !== null || this.drag) return; // (a touch scrolls the list: the phone's drag is PT6)
+    this.hold?.press.cancel();
+    this.hold = null;
+    if (e.button !== 0 || this.renaming !== null || this.drag) return;
     const el = this.rowOf(e);
     const r = el ? this.rows.find((x) => x.key === el.dataset.key) : undefined;
     if (!r || r.kind === 'folder' || r.kind === 'xmind') return;
     const t = e.target as Node;
-    if (t.instanceOf(Element) && (t.closest('[data-fn-arrow]') || t.closest('input'))) return;
-    this.drag = { row: r, id: e.pointerId, x: e.clientX, y: e.clientY, started: false, spot: null, at: { x: e.clientX, y: e.clientY }, rows: this.rows, files: this.now() };
+    if (t.instanceOf(Element) && (t.closest('[data-fn-arrow]') || t.closest('[data-fn-more]') || t.closest('input'))) return;
+    const touch = e.pointerType === 'touch';
+    const d: Drag = { row: r, id: e.pointerId, x: e.clientX, y: e.clientY, started: false, spot: null, at: { x: e.clientX, y: e.clientY }, rows: this.rows, files: this.now(), step: touch ? TOUCH_LEVEL_PX : LEVEL_PX };
+    if (!touch) { this.drag = d; return; }
+    // A finger: it scrolls the list, unless it is held still for 300 ms first (the one long-press rule, ui/long-press.ts): then the page is lifted.
+    const win = this.host.contentEl.ownerDocument.defaultView;
+    if (!win) return;
+    const press = longPress({ x: e.clientX, y: e.clientY }, {
+      timers: { set: (fn, ms) => win.setTimeout(fn, ms), clear: (h) => win.clearTimeout(h as number) },
+      fire: () => { this.hold = null; if (!this.drag) { this.drag = d; this.liftDrag(d); this.dragSpot(); } },
+    });
+    this.hold = { press, id: e.pointerId };
+  }
+
+  /** What a page being lifted needs: the lines and files as they are now, the pointer kept, the lifted look, Esc, and the list scrolling at its edges. */
+  private liftDrag(d: Drag): void {
+    d.started = true;
+    this.liftedAt = Date.now();
+    d.rows = this.rows; // what is on screen now (it may have been drawn again since the press)
+    d.files = this.now();
+    try { this.body.setPointerCapture(d.id); } catch { /* the pointer is gone */ }
+    this.root.classList.add('fn-pgl-dragging');
+    this.body.querySelector(`[data-key="${CSS.escape(d.row.key)}"]`)?.classList.add('fn-pgl-lifted');
+    const win = this.host.contentEl.ownerDocument.defaultView;
+    this.onKeyDrag = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); this.endDrag(); } };
+    this.host.contentEl.ownerDocument.addEventListener('keydown', this.onKeyDrag, true);
+    if (win) this.scrollTimer = win.setInterval(() => this.dragScroll(), 30);
   }
 
   private dragMove(e: PointerEvent): void {
+    const h = this.hold;
+    if (h && h.id === e.pointerId) { h.press.move(e.clientX, e.clientY); if (!h.press.active) this.hold = null; } // (moving first: a scroll, no lift)
     const d = this.drag;
     if (!d || d.id !== e.pointerId) return;
     if (!d.started) {
       if (e.buttons === 0) { this.drag = null; return; }
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_FROM) return;
-      d.started = true;
-      d.rows = this.rows; // what is on screen now (it may have been drawn again since the press)
-      d.files = this.now();
-      try { this.body.setPointerCapture(e.pointerId); } catch { /* the pointer is gone */ }
-      this.root.classList.add('fn-pgl-dragging');
-      this.body.querySelector(`[data-key="${CSS.escape(d.row.key)}"]`)?.classList.add('fn-pgl-lifted');
-      const win = this.host.contentEl.ownerDocument.defaultView;
-      this.onKeyDrag = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); this.endDrag(); } };
-      this.host.contentEl.ownerDocument.addEventListener('keydown', this.onKeyDrag, true);
-      if (win) this.scrollTimer = win.setInterval(() => this.dragScroll(), 30);
+      this.liftDrag(d);
     }
     d.at = { x: e.clientX, y: e.clientY };
     e.preventDefault();
@@ -696,7 +829,7 @@ export class PageList {
         const rect = els[i].getBoundingClientRect();
         if (y < rect.top + rect.height / 2) { gap = i; break; }
       }
-      spot = dropSpot(d.rows, d.files, d.row.path, gap, d.row.depth + Math.round((x - d.x) / LEVEL_PX));
+      spot = dropSpot(d.rows, d.files, d.row.path, gap, d.row.depth + Math.round((x - d.x) / d.step));
     }
     d.spot = spot;
     this.showBar(spot);
@@ -719,6 +852,7 @@ export class PageList {
   }
 
   private dragUp(e: PointerEvent): void {
+    if (this.hold?.id === e.pointerId) { this.hold.press.cancel(); this.hold = null; } // (lifted before the hold was over: a tap)
     const d = this.drag;
     if (!d || d.id !== e.pointerId) return;
     if (!d.started) { this.drag = null; return; }
@@ -739,6 +873,8 @@ export class PageList {
 
   /** The drag is over (dropped, cancelled by Esc, or the list was drawn again): nothing is written. */
   private endDrag(repaint = true): void {
+    this.hold?.press.cancel();
+    this.hold = null;
     const d = this.drag;
     if (!d) return;
     this.drag = null;
