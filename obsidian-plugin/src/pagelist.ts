@@ -184,7 +184,7 @@ export function dropSpot(rows: readonly Row[], files: readonly PageFile[], dragg
   const dir = dirOf(dragged);
   const there = (r: Row | undefined): r is Row => !!r && r.kind !== 'folder' && dirOf(r.path) === dir;
   const block = rows.filter(there);
-  const base = Math.min(...block.map((r) => r.depth));
+  const base = block.reduce((m, r) => Math.min(m, r.depth), Infinity);
   const rest = [...rows.slice(0, s), ...rows.slice(e)];
   const g = Math.max(0, Math.min(rows.length, Math.round(gap)));
   const at = g <= s ? g : g >= e ? g - (e - s) : s;
@@ -207,4 +207,9 @@ export function dropSpot(rows: readonly Row[], files: readonly PageFile[], dragg
   const writes = moveTo(treeOfFolder([...files], dir), dragged, parent, before);
   if (!writes) return null;
   return { gap: at <= s ? at : at + (e - s), depth, parent, before, writes };
+}
+
+/** What dropping the page [dragged] at [spot] writes with [files] as they are now (the spot's upper page and the page it lands before are looked up again); null when they are gone. */
+export function dropWrites(files: readonly PageFile[], dragged: string, spot: Pick<DropSpot, 'parent' | 'before'>): TreeWrite[] | null {
+  return moveTo(treeOfFolder([...files], dirOf(dragged)), dragged, spot.parent, spot.before);
 }

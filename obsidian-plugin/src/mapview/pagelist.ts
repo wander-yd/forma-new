@@ -5,7 +5,7 @@
 // PT3: the right-click menu and its keys write: New Page (Ctrl+N), Make Subpage and Promote Subpage (Alt+Shift+→ / ←),
 // Move Up and Down (Alt+Shift+↑ / ↓), Rename (F2), Delete, Copy Link to Page, and fold (kept on the device). A page's
 // place is written into the page itself (store/pagemarks.ts), never as an undo step there.
-// PT4: a page is dragged by the mouse: up and down chooses the gap, left and right the level (one step of 18 px each), a bar
+// PT4: a page is dragged by the mouse: up and down chooses the gap, left and right the level (one step of 16 px, a level's indent, each), a bar
 // shows where it lands, Esc or leaving the list cancels, and the drop writes what the menu's Move and Make Subpage write.
 //
 // The list stands at the right edge of the space and the map lies beside it: the map's drawing is as wide as what the list leaves
@@ -13,13 +13,12 @@
 
 import { ensureNoteStyles } from '../note/css';
 import {
-  KEPT_KEY, LIST_WIDTH, clampWidth, deleteWrites, dirName, dropSpot, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget,
-  shownRows, startsOpen, withWrites, type Kept,
+  KEPT_KEY, LIST_WIDTH, clampWidth, deleteWrites, dirName, dropSpot, dropWrites, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget,
+  shownRows, startsOpen, withWrites, type DropSpot, type Kept,
 } from '../pagelist';
 import { allFolded, listRows, toggled, type PageFile, type Row, type TreeMark, type TreeWrite } from '../pagetree';
 import type { MenuItem, MenuPoint } from '../core/platform';
 import { copyLinkText } from '../note/wikilink';
-import type { DropSpot } from '../pagelist';
 import type { KeyValue } from '../space/viewmemory';
 import type { MapHost } from './host';
 
@@ -66,7 +65,7 @@ interface Drag {
 
 /** How far the pointer must go (px) before a press on a page is a drag, and how far a step to the side is (one level). */
 const DRAG_FROM = 5;
-const LEVEL_PX = 18;
+const LEVEL_PX = 16; // as far as a level is indented in the list
 
 /** The dir a path is in. */
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
@@ -104,8 +103,8 @@ export class PageList {
   /** The bar that shows where a dragged page lands. */
   private readonly bar: HTMLElement;
   private scrollTimer = 0;
-  /** A drag just ended: the click that follows it is not a click. */
-  private justDragged = false;
+  /** When the last drag ended (ms): the click that follows it is not a click. */
+  private dragEnded = 0;
   /** The list was to be drawn while a page was dragged. */
   private late = false;
   private onKeyDrag: ((e: KeyboardEvent) => void) | null = null;
@@ -376,7 +375,7 @@ export class PageList {
   }
 
   private click(e: MouseEvent, aux: boolean): void {
-    if (this.justDragged) return; // the press that ended a drag opens nothing
+    if (Date.now() - this.dragEnded < 150) return; // the press that ended a drag opens nothing
     const el = this.rowOf(e);
     const r = el ? this.rows.find((x) => x.key === el.dataset.key) : undefined;
     if (!r) return;
@@ -737,9 +736,14 @@ export class PageList {
     const spot = d.spot;
     const r = d.row;
     this.endDrag();
-    this.justDragged = true;
-    this.host.contentEl.ownerDocument.defaultView?.setTimeout(() => { this.justDragged = false; }, 0);
-    if (spot && spot.writes.length > 0) this.act(() => this.writePlace(r, spot.writes));
+    this.dragEnded = Date.now();
+    // The drop is written against the files as they are now (another device may have moved a page since the drag began).
+    if (spot && spot.writes.length > 0) {
+      this.act(async () => {
+        const writes = dropWrites(this.now(), r.path, spot);
+        if (writes && writes.length > 0) await this.writePlace(r, writes);
+      });
+    }
   }
 
   /** The drag is over (dropped, cancelled by Esc, or the list was drawn again): nothing is written. */

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import type { PageFile, TreeWrite } from './pagetree';
-import { LIST_WIDTH, KEPT_MAX, clampWidth, deleteWrites, dirName, dropSpot, foldersOf, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget, shownRows, startsOpen, withWrites } from './pagelist';
+import { LIST_WIDTH, KEPT_MAX, clampWidth, deleteWrites, dirName, dropSpot, dropWrites, foldersOf, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget, shownRows, startsOpen, withWrites } from './pagelist';
 import { treeOfFolder } from './pagetree';
 import { NO_FOLD, listRows } from './pagetree';
 
@@ -217,5 +217,9 @@ const f = (path: string, id = path, parent?: string, rank = ''): PageFile => ({ 
   // A page that cannot hold subpages (not read yet: no id) is not made an upper page.
   const unread = [...files.filter((f) => f.path !== 'P/Long.forma'), x('P/Long.forma', '', 'page', undefined, 'c')];
   assert.equal(dropSpot(shownRows(unread, 'P', NO_FOLD, null).rows, unread, 'P/Todo.forma', 5, 1), null, 'no id: no subpages yet');
+  // The drop is written against the files as they are when it lands: the page it was to land before may be gone by then.
+  d = spot('Todo', 0, 0)!;
+  assert.equal(shape(dropWrites(files, 'P/Todo.forma', d)), shape(d.writes), 'the same files: the same writes');
+  assert.equal(dropWrites(files.filter((g) => g.path !== 'P/Trip.forma'), 'P/Todo.forma', d), null, 'the page it was to land before is gone: nothing is written');
   console.log('ok - where a dragged page lands');
 }
