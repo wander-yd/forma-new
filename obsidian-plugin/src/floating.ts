@@ -8,6 +8,16 @@ import { displayOf } from './board/display';
 import { isSprintBox } from './sprintboxkey';
 import { freeFile } from './attach/free';
 
+/**
+ * The floating objects together, as one place to be: the look at all of them (kept as the Node id of a tab's state, so
+ * it is the id the tabs, the path bar and Alt+↑ go to) and the outline's group row. It is no Node's id (a Node id never
+ * starts with a slash), so nothing else can be mistaken for it.
+ */
+export const FLOATING_ID = '/floating';
+
+/** The one word for all the floating objects together: the last tab of the bar, the path step, the outline's group, the branch word in a tab's title. */
+export const FLOATING_LABEL = 'Floating';
+
 /** What a floating top-level object is. */
 export type FloatKind = 'node' | 'note' | 'board' | 'sprint' | 'picture';
 

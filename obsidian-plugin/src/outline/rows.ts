@@ -8,7 +8,7 @@ import { isNoteBox } from '../note/model';
 import { linkTitle } from '../note/linkcopy';
 import { plainTitle } from '../note/wikilink';
 import { tagsOf } from '../tags';
-import { FloatKind, floatKind, floatingInOrder } from '../floating';
+import { FLOATING_ID, FLOATING_LABEL, FloatKind, floatKind, floatingInOrder } from '../floating';
 import { storedColour } from '../core/colours';
 import { isPage } from '../page';
 import { parseEmbedLine } from '../note/syntax/embed';
@@ -17,8 +17,8 @@ export { floatKind, floatingInOrder };
 
 /** Nodes shallower than this are open until the user closes them: the central Node (0) and the main branches (1), so rows show down to level 2. */
 export const DEFAULT_OPEN_DEPTH = 2;
-/** The id of the row that heads the floating notes, boards, Sprint boxes, pictures and Nodes (it is no Node of the file). */
-export const FLOATING_ID = '\u0000floating';
+/** The id the group row of the floating objects had before it was the look's own (X5): a fold kept under it is read as the group's. */
+const OLD_FLOATING_ID = '\u0000floating';
 /** What the user changed from the default, per Node: true = open, false = closed. */
 export type Folds = Record<string, boolean>;
 
@@ -102,7 +102,7 @@ export function outlineRows(root: RawTopic, folds: Folds, filter: string, pageNa
   if (loose.length > 0) {
     const head = rows.length;
     const open = q === '' ? isOpen(folds, FLOATING_ID, 0) : true;
-    rows.push({ id: FLOATING_ID, label: 'Floating', depth: 0, kind: 'group', hasChildren: true, open, branch: -1, marks: [] });
+    rows.push({ id: FLOATING_ID, label: FLOATING_LABEL, depth: 0, kind: 'group', hasChildren: true, open, branch: -1, marks: [] });
     let any = false;
     if (open || q !== '') for (const t of loose) any = visit(t, 1, true, storedColour(t) ?? -1, true) || any;
     if (q !== '' && !any) rows.length = head;
@@ -175,7 +175,12 @@ export function parseFolds(text: string | null): Folds {
   try {
     const v: unknown = JSON.parse(text);
     if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
-    return Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'boolean')) as Folds;
+    const folds = Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'boolean')) as Folds;
+    if (OLD_FLOATING_ID in folds) {
+      if (!(FLOATING_ID in folds)) folds[FLOATING_ID] = folds[OLD_FLOATING_ID];
+      delete folds[OLD_FLOATING_ID];
+    }
+    return folds;
   } catch { return {}; }
 }
 

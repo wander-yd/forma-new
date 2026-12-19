@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import type { Box } from '../layout';
-import { FLOATING_FOCUS } from './focus';
+import { FLOATING_ID } from '../floating';
 import { branchInView, branchLabel, cleanTabName, readTabName, tabBranch, tabTitle, TAB_NAME_KEY } from './tabname';
 
 const box = (id: string, x: number, y: number, w: number, h: number, over: Partial<Box> = {}): Box =>
@@ -66,12 +66,12 @@ assert.equal(readTabName(null), '');
 assert.equal(readTabName('x'), '');
 
 // F2: while all the floating objects are shown the title says so ("file · Floating"); otherwise the branch in view.
-assert.equal(tabBranch(FLOATING_FOCUS, null), 'Floating');
-assert.equal(tabBranch(FLOATING_FOCUS, 'Work'), 'Floating', 'no main branch is drawn then; the look decides');
+assert.equal(tabBranch(FLOATING_ID, null), 'Floating');
+assert.equal(tabBranch(FLOATING_ID, 'Work'), 'Floating', 'no main branch is drawn then; the look decides');
 assert.equal(tabBranch('work', 'Work'), 'Work');
 assert.equal(tabBranch(null, 'Work'), 'Work');
 assert.equal(tabBranch(null, null), null);
-assert.equal(tabTitle('Todo', '', tabBranch(FLOATING_FOCUS, null)), 'Todo · Floating');
+assert.equal(tabTitle('Todo', '', tabBranch(FLOATING_ID, null)), 'Todo · Floating');
 
 console.log('tabname ok');
 
