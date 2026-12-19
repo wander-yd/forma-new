@@ -7,7 +7,10 @@ import { attached, detachedOf, findTopic } from './xmind';
 import { DOOR_KEY, doorOf } from './door';
 import { addBranches, branchesOf, bringIn, canMoveOut, fileWith, isEmptyFile, sharedIds, takeBranches, takeByIds } from './doormove';
 import { KANBAN_KEY } from './board/display';
-import { newForma, readMap, writeMap } from './forma';
+import { newForma, newFormaPage, readMap, writeMap } from './forma';
+import { isPage } from './page';
+import { positionOf } from './floating';
+import { MOVED_KEY, floatsOf } from './doormove';
 import { FormaIndex } from './note/linkindex';
 import { MapStores } from './store/registry';
 import type { Files } from './core/files';
@@ -177,6 +180,89 @@ console.log('ok - bringing back what grew in the file');
 }
 console.log('ok - into a file that exists, and out again');
 
+// "Move to its own file" makes a PAGE: the Node's title is the page's title and each branch stands on the page, one under
+// the other, with its own branches growing right; ids, tasks and relationships go along. Bring back puts them under the
+// Node again, in the order the page shows them, whatever they look like there.
+{
+  const sheet = academic();
+  const before = text(sheet);
+  const parts = branchesOf(sheet, 'ra')!;
+  const file = fileWith(readMap(newFormaPage(new Date('2026-12-19T10:00:00Z'))), 'RA', parts);
+  const page = file.sheets[0];
+  assert.equal(isPage(page.rootTopic), true);
+  assert.equal(page.rootTopic.title, 'RA', 'the title of the page');
+  assert.deepEqual(attached(page.rootTopic), [], 'nothing hangs from the page title');
+  const stand = detachedOf(page.rootTopic);
+  assert.deepEqual(stand.map((t) => t.id), ['j', 'y'], 'the moved Nodes keep their ids');
+  assert.deepEqual(stand.map((t) => t[MOVED_KEY]), [1, 1], 'marked as branches');
+  const [pj, py] = stand.map((t) => positionOf(t)!);
+  assert.ok(pj && py, 'each has a place');
+  assert.ok(pj.x > 0 && py.x > 0 && pj.y > 100, 'under the title, inside the left edge');
+  assert.ok(py.y > pj.y + 44 * 2, 'one under the other, Dr J (a branch of two rows) leaves room: ' + JSON.stringify([pj, py]));
+  assert.deepEqual(attached(findTopic(page.rootTopic, 'j')!).map((t) => t.id), ['j1'], 'its own branches stay under it');
+  assert.deepEqual(page.relationships, [{ id: 'r1', end1Id: 'j', end2Id: 'y' }]);
+  assert.deepEqual(findTopic(page.rootTopic, 'j')!.formaTask, { sprint: 's1' });
+  // What the file holds as bytes reads back the same.
+  const bytes = writeMap(file, 'forma');
+  assert.equal(text(readMap(bytes).sheets), text(file.sheets));
+  assert.deepEqual(floatsOf(readMap(bytes).sheets[0]), [], 'nothing floats: everything is a branch');
+
+  // Back: the same map, every mark and place gone.
+  takeBranches(sheet, 'ra');
+  findTopic(sheet.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: page.rootTopic.id };
+  assert.equal(bringIn(sheet, 'ra', readMap(bytes).sheets[0]), true);
+  const rels = sheet.relationships as { id: string }[];
+  sheet.relationships = [rels[1], rels[0]];
+  assert.equal(text(sheet), before, 'out and back through a page: the same map');
+}
+{
+  // A leaf with a note is a note box on a page (a floating Node with a note and no branch is one); its mark brings it back as a branch.
+  const sheet = academic();
+  delete sheet.relationships;
+  findTopic(sheet.rootTopic, 'y')!.notes = { plain: { content: 'about Dr Y' } };
+  const before = text(sheet);
+  const file = fileWith(readMap(newFormaPage()), 'RA', branchesOf(sheet, 'ra')!);
+  takeBranches(sheet, 'ra');
+  findTopic(sheet.rootTopic, 'ra')![DOOR_KEY] = { file: 'RA.forma', id: file.sheets[0].rootTopic.id };
+  bringIn(sheet, 'ra', readMap(writeMap(file, 'forma')).sheets[0]);
+  assert.deepEqual(attached(findTopic(sheet.rootTopic, 'ra')!).map((t) => t.id), ['j', 'y'], 'Dr Y with a note is a branch again');
+  assert.equal(text(sheet), before, 'the same map');
+}
+{
+  // Made on the page since: Nodes become branches in the order the page shows them (top to bottom); a note, a board and a picture float here, not as branches.
+  const sheet = academic();
+  const ra = findTopic(sheet.rootTopic, 'ra')!;
+  const file = fileWith(readMap(newFormaPage()), 'RA', takeBranches(sheet, 'ra')!);
+  ra[DOOR_KEY] = { file: 'RA.forma', id: file.sheets[0].rootTopic.id };
+  const root = file.sheets[0].rootTopic;
+  root.children!.detached = [
+    ...detachedOf(root),
+    { id: 'low', title: 'Added last, lowest', position: { x: 60, y: 2000 } },
+    { id: 'top', title: 'Added last, highest', position: { x: 60, y: 20 } },
+    { id: 'memo', title: 'Memo', formaNote: true, position: { x: 400, y: 100 }, notes: { plain: { content: 'memo' } } },
+  ];
+  assert.deepEqual(floatsOf(file.sheets[0]), ['memo'], 'only the note floats');
+  bringIn(sheet, 'ra', file.sheets[0]);
+  assert.deepEqual(attached(ra).map((t) => t.id), ['top', 'j', 'y', 'low'], 'top to bottom, as the page shows them');
+  assert.ok(attached(ra).every((t) => t.position === undefined && t[MOVED_KEY] === undefined), 'no page place or mark is kept');
+  assert.deepEqual(detachedOf(sheet.rootTopic).map((t) => t.id), ['note', 'memo'], 'the note floats here');
+}
+{
+  // A door made to a page that exists: the branches stand on it under what is there (not as branches of its title); Bring back finds them.
+  const target: RawSheet = { id: 't', rootTopic: { id: 'pageRoot', title: 'RA', formaPage: { created: '2026-12-19T10:00:00.000Z' }, children: { detached: [{ id: 'old', title: 'Old', position: { x: 50, y: 160 } }] } } };
+  const sheet = academic();
+  addBranches(target, branchesOf(sheet, 'ra')!);
+  assert.deepEqual(attached(target.rootTopic), []);
+  assert.deepEqual(detachedOf(target.rootTopic).map((t) => t.id), ['old', 'j', 'y']);
+  const [, pj] = detachedOf(target.rootTopic).map((t) => positionOf(t)!);
+  assert.ok(pj.y > 160 + 20, 'under what was on the page: ' + pj.y);
+  assert.ok(detachedOf(target.rootTopic).slice(1).every((t) => t[MOVED_KEY] === 1));
+  const back = takeByIds(target, ['j', 'y']);
+  assert.ok(back.topics.every((t) => t[MOVED_KEY] === undefined), 'taken out again: no mark');
+}
+console.log('ok - a branch moved to its own file is a page, and comes back');
+
+
 // ------------------------------------------------------------ the whole thing with files
 
 /** An in-memory vault: the files, as both the index and the stores read them. */
@@ -200,6 +286,8 @@ function memoryVault(): { map: Map<string, { bytes: Uint8Array; mtime: number }>
 
 const sheetOf = (bytes: Uint8Array | undefined): RawSheet | null => (bytes ? readMap(bytes).sheets[0] : null);
 const kids = (t: RawTopic | null | undefined): string[] => attached(t ?? { id: '' }).map((k) => k.id);
+/** What a file made by Move to its own file holds: Nodes standing on its page. */
+const stood = (t: RawTopic | null | undefined): string[] => detachedOf(t ?? { id: '' }).map((k) => k.id);
 
 /** A map open in a tab, with its own undo (as ViewHost and MapStore keep it), and the Doors of that tab. */
 function harness(vault: ReturnType<typeof memoryVault>, here: string) {
@@ -236,7 +324,7 @@ function harness(vault: ReturnType<typeof memoryVault>, here: string) {
     p.onPick(p.items.find((i) => i.id === file)!);
     await doors.idle();
   };
-  return { doc, doors, stores, index, undo, log, state, racy, root, pick, last: (): string => log[log.length - 1] };
+  return { deps, doc, doors, stores, index, undo, log, state, racy, root, pick, last: (): string => log[log.length - 1] };
 }
 
 const withFile = (id: string, title: string, kidsOf: RawTopic[]): Uint8Array => {
@@ -271,7 +359,10 @@ void (async () => {
   const out = sheetOf(map.get('Areas/RA 1.forma')?.bytes)!;
   assert.equal(out.rootTopic.title, 'RA');
   assert.equal(out.rootTopic.id, door!.id, 'the door leads to the new central Node');
-  assert.deepEqual(kids(out.rootTopic), ['j', 'y']);
+  // The new file is a page (owner, 2026-12-19): the Node's title is the page title, its branches stand on the page.
+  assert.equal(isPage(out.rootTopic), true, 'a page, not a mind map');
+  assert.deepEqual(kids(out.rootTopic), [], 'no branch of the page title');
+  assert.deepEqual(detachedOf(out.rootTopic).map((t) => t.id), ['j', 'y'], 'the branches are its content');
   assert.deepEqual(kids(ra()), [], 'nothing left here');
   assert.equal(findTopic(root(), 'j'), null, 'not in two files');
   assert.deepEqual(undo, [], 'no undo step: the undo starts again here');
@@ -289,6 +380,29 @@ void (async () => {
   assert.deepEqual(trashed, ['Areas/RA 1.forma']);
   assert.deepEqual(undo, []);
   assert.equal(h.state.restarts, 2);
+
+  // A note put on the page meanwhile floats here again, and not on top of what floats here (placed by the screen's layout).
+  await doors.moveOut('ra');
+  const pageFile = doorOf(ra())!.file;
+  const withNote = await stores.open(pageFile);
+  withNote.edit((d) => {
+    const r = d.sheets[0].rootTopic;
+    r.children!.detached = [...detachedOf(r), { id: 'memo', title: 'Memo', formaNote: true, position: { x: 0, y: 300 }, notes: { plain: { content: 'memo' } } }];
+    return true;
+  });
+  await withNote.idle();
+  stores.release(withNote);
+  const drawn: string[] = [];
+  h.deps.layout = (r) => { drawn.push('layout'); return detachedOf(r).map((t) => ({ id: t.id, x: (t.position as { x: number }).x - 50, y: (t.position as { y: number }).y - 20, w: 100, h: 40, parentId: null })) as never; };
+  await doors.bringBack('ra');
+  assert.deepEqual(kids(ra()), ['j', 'y'], 'the Nodes of the page are branches again');
+  const memo = findTopic(root(), 'memo')!;
+  assert.ok(detachedOf(root()).includes(memo), 'the note floats here');
+  assert.ok(drawn.length > 0, 'placed with the screen\'s layout');
+  assert.ok((memo.position as { y: number }).y >= 300 + 40, `not on top of the note that is here: ${JSON.stringify(memo.position)}`);
+  detachedOf(root()).splice(detachedOf(root()).indexOf(memo), 1);
+  delete h.deps.layout;
+  assert.equal(text(doc.sheets), original, 'then as it was');
 
   // Changed in the other file, then brought back: the newer branch comes here.
   await doors.moveOut('ra');
@@ -339,7 +453,7 @@ void (async () => {
 
   // Remove door: the file keeps the branches. Two doors in this map to one file: bringing one back is refused.
   doors.remove('pub');
-  assert.deepEqual(kids(sheetOf(map.get(open)?.bytes)?.rootTopic), ['old', 'p1'], 'the file keeps them');
+  assert.deepEqual(stood(sheetOf(map.get(open)?.bytes)?.rootTopic), ['old', 'p1'], 'the file keeps them');
   const twinRoot = sheetOf(map.get(open)!.bytes)!.rootTopic.id;
   findTopic(root(), 'pub')![DOOR_KEY] = { file: open, id: twinRoot };
   findTopic(root(), 'y')![DOOR_KEY] = { file: open, id: twinRoot };

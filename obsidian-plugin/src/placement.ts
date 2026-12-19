@@ -109,3 +109,28 @@ export function belowPage(root: RawTopic, boxes?: readonly Pick<Box, 'x' | 'y' |
   const bottom = maxOf(placed.map(({ t, p }) => p.y + guessHeight(t) / 2));
   return { x: minOf(placed.map(({ p }) => p.x)), y: bottom + BELOW_GAP + NEW_NODE.h / 2 };
 }
+
+/** About how wide floating Node [t] is drawn when nothing is measured: wide letters, never past a Node's longest line (300 plus its padding); the width is only used to keep it inside the page's left edge. */
+function guessWidth(t: RawTopic): number {
+  const line = (t.title ?? '').split('\n').reduce((a, b) => (b.length > a.length ? b : a), '');
+  let w = 40;
+  for (const ch of line) w += /[\u2e80-\u9fff\uff00-\uffef]/.test(ch) ? 17 : 9;
+  return Math.min(340, Math.max(80, w));
+}
+
+/**
+ * Puts [topics] (floating Nodes with no place yet) on page [root] in one column, the first under the page's title and what
+ * is on the page, each under the one before, all with their left edge on the page's (guessed sizes, as for belowPage: the
+ * file is not open, so nothing is drawn to measure). Positions are the middle of each Node, to a tenth. Only sets positions;
+ * the caller adds the Nodes to the page.
+ */
+export function placeColumn(root: RawTopic, topics: readonly RawTopic[]): void {
+  const start = belowPage(root);
+  let top = start.y - NEW_NODE.h / 2;
+  const tenth = (v: number): number => Math.round(v * 10) / 10;
+  for (const t of topics) {
+    const h = guessHeight(t), w = guessWidth(t);
+    t.position = { x: tenth(w / 2), y: tenth(top + h / 2) };
+    top += h + BELOW_GAP;
+  }
+}

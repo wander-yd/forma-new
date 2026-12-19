@@ -108,7 +108,7 @@ Academic 里的 "RA" 和 RA 这个文件是**同一样东西**。今天它们是
   - 门 Node 自己的 `title` 留着最后一次读到的标题（给 XMind 导出、旧版本、搜索副本看）；画的时候读目标文件现在的标题。标题不同时，下次存 Academic 时顺便写新的，不单独存一次。
   - 文件被改名、搬家：照 8b 的修复，用 `id` 在所有 Forma 文件里找那个 root（`FormaIndex`，按修改时间和大小缓存），找到就改 `file`。找不到：门变灰，右键"Find the file…"或"Remove door"（删门不删文件）。
   - 门 Node 自己万一有子项（旧版本在另一台设备上加的）：照常画在门下面，不丢、不藏。
-  - "Move to its own file"：新文件是导图（被拆的 Node 当中心 Node，像 MindManager 的"作为新中心主题"），不是页面；搬过去的 Node 保留原来的 id（cut 已经保留 id），所以指向 Dr J 的链接靠 8b 的修复找得到；门 Node 保留原来 RA Node 的 id，指向 RA 的链接打开 Academic 并选中门。
+  - "Move to its own file"：新文件原来是导图（被拆的 Node 当中心 Node，像 MindManager 的"作为新中心主题"）；**2026-12-19 起是页面**（Node 的标题 = 页面标题，每个分支是页面上的一个 Node）；搬过去的 Node 保留原来的 id（cut 已经保留 id），所以指向 Dr J 的链接靠 8b 的修复找得到；门 Node 保留原来 RA Node 的 id，指向 RA 的链接打开 Academic 并选中门。
   - 旧版本 Forma：门显示成一个普通的 RA Node（没有子项）。数据不丢，两台设备用 BRAT 更新就对了。
 - **C：** `formaMirror: { file, id }`，主文件里不存镜像的子项（只有一份）。只在选 C 时再细化。
 
@@ -165,7 +165,7 @@ Academic 里的 "RA" 和 RA 这个文件是**同一样东西**。今天它们是
 ## Deviations
 
 - 原来的 O1 菜单字 "Show this branch only" 不改；⤢ 和手机菜单的"进入"只是另一个入口，不加新的 UI 词（规则 9）。手机菜单的英文字在 LV1 里定，用最短的（例如 "Go into"）。
-- B 里拆出来的新文件做成导图，不做成页面：拆的是一个分支，保留分支的样子最不意外。
+- ~~B 里拆出来的新文件做成导图，不做成页面~~ **2026-12-19 改了（负责人）：新文件做成页面**，见 decisions.md 同日"Move to its own file makes a page"。
 - B 里门的标题读目标文件，但不单独为它存一次 Academic（避免两台设备来回写），下次你改 Academic 时顺便更新。
 - LV2：没有做"把 Obsidian 文件列表里的 `.forma` 拖进来做门"（拖进来的数据在真 Obsidian 里是什么样子，smoke 测不到）；先用菜单 "Make it a door to a file…"，拖放以后再加。
 - LV2：已经有子项的 Node 做成门时，子项留在门下面照常画，不搬进那个文件（搬是 LV3 "Move to its own file" 的事，写两个文件要合并卡）。
