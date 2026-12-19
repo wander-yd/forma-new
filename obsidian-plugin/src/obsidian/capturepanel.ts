@@ -212,7 +212,7 @@ export class CapturePanel extends Modal {
       this.draftBranch = null;
       if (this.branch && this.chip) this.drawChip();
     }
-    if (this.editor && !this.closed && this.rows.length > 0) this.suggest();
+    if (this.editor && !this.closed) this.suggest();
   }
 
   /** The #word being typed before the caret (in its line), where it is in the document, or null. */
