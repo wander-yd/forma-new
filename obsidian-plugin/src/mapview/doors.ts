@@ -52,7 +52,8 @@ export interface DoorsDeps {
 }
 
 /** Added to the notice of a move: the move is no undo step. */
-const UNDO_NOTE = '. Undo starts again here; Bring back into this map undoes it';
+const RESTART_NOTE = '. Undo starts again here';
+const UNDO_NOTE = `${RESTART_NOTE}; Bring back into this map undoes it`;
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 /** [v] as text with its keys in order: the same Node read and written another way is the same text. */
@@ -337,7 +338,8 @@ export class Doors {
     if (parts) {
       // Nodes went to another file: no undo step (Bring back is the way back).
       this.d.restartUndo();
-      this.d.notice(added ? `Forma: its branches went to the end of ${fileLabel(path)}${this.sprintNote(parts)}${UNDO_NOTE}` : `Forma: ${fileLabel(path)} has these branches already; the copies here went${UNDO_NOTE}`);
+      // (Bring back would bring that whole file, not only these branches: the notice does not offer it.)
+      this.d.notice(added ? `Forma: its branches went to the end of ${fileLabel(path)}${this.sprintNote(parts)}${RESTART_NOTE}` : `Forma: ${fileLabel(path)} has these branches already; the copies here went${RESTART_NOTE}`);
     }
     // The file just got the branches: its look is read again (a door drawn with no look has its file read).
     if (parts) this.looks.delete(id);
@@ -398,10 +400,18 @@ export class Doors {
       ok = sameMap(await this.d.files.readBytes(path), bytes);
     } catch { /* told below */ }
     if (ok) return;
-    // Nothing half written stays behind (its Nodes would be in two files): no file was there just before, so what is
-    // there now is what this wrote, also when the write threw after making it.
-    if (this.d.exists(path)) await this.trash(path).catch(() => {});
+    // Nothing half written stays behind (its Nodes would be in two files). No file was there just before, but one can
+    // come meanwhile (Syncthing, another tab; then the write throws): only what is no map, or is what this wrote, goes.
+    if (this.d.exists(path) && (await this.mineOrBroken(path, bytes))) await this.trash(path).catch(() => {});
     throw new Error(`could not write ${fileLabel(path)}`);
+  }
+
+  /** Is the file at [path] what [bytes] hold, or no map that can be read (a write that stopped half way)? */
+  private async mineOrBroken(path: string, bytes: Uint8Array): Promise<boolean> {
+    let there: Uint8Array;
+    try { there = await this.d.files.readBytes(path); } catch { return false; }
+    try { readMap(there); } catch { return true; }
+    return sameMap(there, bytes);
   }
 
   /** Moves the file [path] to the trash (where it can be found again). */
@@ -521,6 +531,7 @@ export class Doors {
     try { await this.writeNew(path, bytes); } catch (e) { this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}; nothing was moved`); return; }
     const peek = peekOf(root);
     const wanted = JSON.stringify(parts);
+    const saves = this.d.saves(), failedBefore = saves?.failures ?? 0;
     // Only now do the branches leave this map; changed meanwhile (typed, another tab): nothing moves.
     const ok = this.d.path() === here && this.d.doc() === doc && this.d.change(() => {
       const sh = doc.sheets[0]; // (an undo meanwhile puts in other sheets)
@@ -535,6 +546,8 @@ export class Doors {
     this.peeks.set(path, peek);
     this.looks.set(id, lookOf(path, peek));
     this.d.render();
+    // The move is done once this map is on disk without them: until then both files have them there.
+    if (!(await savedOf(saves, failedBefore))) { this.d.notice(`Forma: this map could not be saved; its file still has the branches moved to ${fileLabel(path)}`); return; }
     this.d.notice(`Forma: moved to ${fileLabel(path)}${this.sprintNote(parts)}${UNDO_NOTE}`);
   }
 
@@ -557,6 +570,9 @@ export class Doors {
     const store = await this.d.stores.open(path);
     try {
       if (store.viewCount > 0) { this.d.notice(`Forma: ${fileLabel(path)} is open in a tab; close it first`); return; }
+      // A read-only copy is no file to take apart; a file with more sheets would lose them to the trash.
+      if (store.readOnly) { this.d.notice(`Forma: ${fileLabel(path)} is a read-only copy; nothing was brought back`); return; }
+      if (store.doc.sheets.length > 1) { this.d.notice(`Forma: ${fileLabel(path)} has more than one sheet; nothing was brought back`); return; }
       const failed = store.saver.failures;
       await store.idle();
       const bytes = await this.d.files.readBytes(path);

@@ -183,14 +183,15 @@ function harness(vault: ReturnType<typeof memoryVault>, here: string) {
   const doc: XmindDoc = readMap(map.get(here)!.bytes);
   const undo: string[] = [];
   const log: string[] = [];
-  const state = { readOnly: false, restarts: 0, picker: null as { items: BranchItem[]; onPick: (i: BranchItem) => void } | null };
+  const state = { readOnly: false, restarts: 0, failNextSave: false, failures: 0, picker: null as { items: BranchItem[]; onPick: (i: BranchItem) => void } | null };
   const deps: DoorsDeps = {
     doc: () => doc, path: () => here, index: () => index,
     exists: (p) => { if (racy.delete(p)) return false; return map.has(p); },
     open: () => {}, render: () => {}, drawnDoors: () => [],
     change: (edit) => { const before = text(doc.sheets); const r = edit(); if (r === null || text(doc.sheets) === before) return false; undo.push(before); return true; },
     notice: (m) => log.push(m), pick: (items, onPick) => { state.picker = { items, onPick }; },
-    files, stores, saves: () => ({ failures: 0, readOnly: state.readOnly, idle: async () => {} }),
+    files, stores,
+    saves: () => ({ get failures() { return state.failures; }, readOnly: state.readOnly, idle: async () => { if (state.failNextSave) { state.failNextSave = false; state.failures++; } } }),
     restartUndo: () => { undo.length = 0; state.restarts++; },
   };
   const doors = new Doors(deps);
@@ -276,6 +277,7 @@ void (async () => {
   assert.deepEqual(kids(findTopic(root(), 'pub')), [], 'its branches left this map');
   assert.deepEqual(kids(sheetOf(map.get('Pubs.forma')?.bytes)?.rootTopic), ['old', 'p1'], 'they are at the end of that file');
   assert.deepEqual(undo, [], 'no undo step');
+  assert.ok(!h.last().includes('Bring back'), `Bring back would bring the whole file: not offered (${h.last()})`);
   const pubs = await stores.open('Pubs.forma');
   assert.equal(pubs.history.canUndo, false, 'no undo step in the other file');
   stores.release(pubs);
@@ -391,5 +393,39 @@ void (async () => {
   assert.deepEqual(kids(findTopic(root(), 'pub')), [], 'the copies here went');
   assert.deepEqual(kids(sheetOf(map.get('Same.forma')?.bytes)?.rootTopic), ['p1'], 'once in that file');
   assert.deepEqual(h.undo, [], 'no undo step');
+
+  // A file that comes at the name while it is written (the write throws) is not trashed: only a half-written one is.
+  const synced = withFile('syncedRoot', 'Synced', []);
+  files.writeBytes = async (p, b) => { if (p === 'Areas/RA.forma') { map.set(p, { bytes: synced, mtime: 70 }); throw new Error('File already exists'); } await write(p, b); };
+  await doors.moveOut('ra');
+  assert.equal(map.get('Areas/RA.forma')?.bytes, synced, 'the other file stays');
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y']);
+  files.writeBytes = write;
+  map.delete('Areas/RA.forma');
+
+  // This map not saved after a move: the message says its file still has the branches.
+  h.state.failNextSave = true;
+  await doors.moveOut('ra');
+  assert.ok(h.last().includes('could not be saved'), h.last());
+  await doors.bringBack('ra');
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y']);
+
+  // Bring back refuses a read-only copy and a file with more than one sheet (nothing goes to the trash).
+  const copy2 = 'Areas/Y.sync-conflict-20261215-131300-ABCDEFG.forma';
+  map.set(copy2, { bytes: withFile('yRoot', 'Y', [{ id: 'y1', title: 'Y1' }]), mtime: 80 });
+  await h.pick('y', copy2);
+  assert.equal(doorOf(findTopic(root(), 'y'))?.file, copy2, 'a childless Node is a door to it');
+  await doors.bringBack('y');
+  assert.ok(h.last().includes('read-only copy'), h.last());
+  assert.ok(map.has(copy2));
+  doors.remove('y');
+  const two = readMap(withFile('twoRoot', 'Two', [{ id: 't1', title: 'T1' }]));
+  two.sheets.push({ ...two.sheets[0], id: 'sheet2', rootTopic: { id: 'other', title: 'Other' } });
+  map.set('Two.forma', { bytes: writeMap(two, 'forma'), mtime: 90 });
+  await h.pick('y', 'Two.forma');
+  await doors.bringBack('y');
+  assert.ok(h.last().includes('more than one sheet'), h.last());
+  assert.ok(map.has('Two.forma'));
+  assert.deepEqual(kids(findTopic(root(), 'y')), []);
   console.log('ok - edge cases of moving to a file');
 })().catch((e) => { console.error(e); process.exitCode = 1; });
