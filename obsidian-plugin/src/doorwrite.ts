@@ -16,6 +16,8 @@ import { isNoteAt } from './note/model';
 import { fileLabel } from './door';
 import type { MapStore } from './store/mapstore';
 import { reading } from './store/livesnap';
+import { type EndInput, type EndResult, endSprint } from './sprint/end';
+import { SPRINTS_KEY } from './sprint/model';
 
 /** What writing to the files behind doors needs from the plugin. */
 export interface DoorWriteDeps {
@@ -30,10 +32,18 @@ export interface DoorWriteDeps {
   wrote(path: string, sheet: RawSheet): void;
   /** Today, YYYY-MM-DD. */
   day(): string;
+  /** The master map's undo starts again from here (End Sprint touched other files: no undo step, owner 2026-12-19). */
+  restartUndo(): void;
 }
+
+/** What asking for End Sprint across files answers: refused with nothing changed, or started (the promise: whether it was done). */
+export type EndAcross = { error: 'notcurrent' | 'next' | 'files' } | { run: Promise<boolean> };
 
 /** A change made in another file: what to take back there. */
 interface Written { path: string; changes: NodeChange[] }
+
+/** A file other than the master map that a change writes to: its steps, and its open document. */
+interface Other { path: string; steps: Step[]; store: MapStore }
 
 interface Last {
   message: string;
@@ -96,18 +106,9 @@ export class DoorWrites {
       return false;
     }
     // Every file is looked at first: when one of them is not as it was read (or cannot be written), nothing is written anywhere.
-    const others: { path: string; steps: Step[]; store: MapStore }[] = [];
+    const others: Other[] = [];
     try {
-      for (const [path, steps] of split.files) {
-        if (path === master) continue;
-        const name = fileLabel(path);
-        let store: MapStore;
-        try { store = await this.d.stores.open(path); } catch { this.d.notice(`Forma: cannot open ${name}; nothing was changed.`); return false; }
-        others.push({ path, steps, store });
-        if (store.readOnly) { this.d.notice(`Forma: ${name} is a read-only copy; nothing was changed.`); return false; }
-        store.settle(null); // what a tab of it is typing goes in first
-        if (!canApply(store.doc.sheets[0].rootTopic, steps)) { this.d.notice(`Forma: ${name} changed since it was read; nothing was changed. Try again.`); return false; }
-      }
+      if (!(await this.lookAt(split.files, master, others))) return false;
       const own = split.files.get(master);
       const h = this.d.host;
       if (own && (!h.doc || !canApply(h.doc.sheets[0].rootTopic, own))) { this.d.notice('Forma: the map changed meanwhile; nothing was changed. Try again.'); return false; }
@@ -115,7 +116,7 @@ export class DoorWrites {
       const written: Written[] = [];
       for (const o of others) {
         const w = await this.inFile(o.path, o.store, o.steps);
-        if (w) written.push(w);
+        if (w && w !== 'failed') written.push(w);
       }
       if (written.length === 0) return !!own;
       this.last = { message: `${what} (in ${written.map((w) => fileLabel(w.path)).join(', ')})`, files: written, revision: this.d.host.revision, keyed: false };
@@ -128,9 +129,10 @@ export class DoorWrites {
 
   /**
    * Makes [steps] in map file [path] (its open [store]) as one undo step there and waits for the save; what it changed,
-   * or null (told why). A save that fails takes the change back in that file (the other files keep theirs).
+   * or null (told why; 'failed' when the save did not reach the file). A save that fails takes the change back in that
+   * file (the other files keep theirs).
    */
-  private async inFile(path: string, store: MapStore, steps: Step[]): Promise<Written | null> {
+  private async inFile(path: string, store: MapStore, steps: Step[]): Promise<Written | null | 'failed'> {
     const name = fileLabel(path);
     const prev = store.snapshot();
     const failed = store.saver.failures;
@@ -148,10 +150,98 @@ export class DoorWrites {
       // Not on disk: taken back here too, so the file and what the map shows agree.
       store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(changes)));
       this.d.notice(`Forma: could not save ${name}; nothing was changed there.`);
-      return null;
+      return 'failed';
     }
     this.d.wrote(path, store.doc.sheets[0]);
     return { path, changes };
+  }
+
+  /**
+   * Opens each file of [files] but the master map's ([master]) into [others] and checks it can take its steps now: not
+   * read-only, what a tab of it types goes in first, the steps still fit. False (told why) when one does not; the stores
+   * opened stay in [others] for the caller to release.
+   */
+  private async lookAt(files: ReadonlyMap<string, Step[]>, master: string, others: Other[]): Promise<boolean> {
+    for (const [path, steps] of files) {
+      if (path === master) continue;
+      const name = fileLabel(path);
+      let store: MapStore;
+      try { store = await this.d.stores.open(path); } catch { this.d.notice(`Forma: cannot open ${name}; nothing was changed.`); return false; }
+      others.push({ path, steps, store });
+      if (store.readOnly) { this.d.notice(`Forma: ${name} is a read-only copy; nothing was changed.`); return false; }
+      store.settle(null); // what a tab of it is typing goes in first
+      if (!canApply(store.doc.sheets[0].rootTopic, steps)) { this.d.notice(`Forma: ${name} changed since it was read; nothing was changed. Try again.`); return false; }
+    }
+    return true;
+  }
+
+  /**
+   * End Sprint [id] (src/sprint/end.ts) on a copy of the joined read [j]: the Sprint's record and a Sprint made for the
+   * next one are the master map's; each card that is not done goes where [input] says in the file it lives in. Nothing is
+   * written when anything cannot be (a file changed since it was read, read-only, a save that fails: the files already
+   * written are put back). The files behind doors are written first and the master map last. Touching another file is
+   * no undo step (owner, 2026-12-19, design §4.3): the undo of every file written starts again, and the notice says so;
+   * a change in the master map alone is one undo step of it as any change there.
+   */
+  endSprint(j: Joined, id: string, input: EndInput, day: string = this.d.day()): EndAcross {
+    const before = thaw(j.sheet), after = thaw(j.sheet);
+    const result: EndResult = endSprint(after, id, input, day);
+    if ('error' in result) return result;
+    const changes = diffNodes(before.rootTopic, after.rootTopic);
+    const split = splitChanges(changes, j);
+    if ('cross' in split) { this.d.notice('Forma: this Sprint cannot be ended from here; a card would have to go from one file to another.'); return { error: 'files' }; }
+    const list = JSON.stringify(before[SPRINTS_KEY] ?? null);
+    const run = this.queue.then(() => this.endNow(j, split.files, list, JSON.parse(JSON.stringify(after[SPRINTS_KEY] ?? [])) as unknown[], result.ended.name));
+    this.queue = run.catch(() => {});
+    return { run };
+  }
+
+  private async endNow(j: Joined, files: ReadonlyMap<string, Step[]>, list: string, sprints: unknown[], name: string): Promise<boolean> {
+    const master = j.files[0];
+    const h = this.d.host;
+    const own = files.get(master);
+    const others: Other[] = [];
+    const written: Written[] = [];
+    // A file written already is put back as it was (what each change took back is exactly what it made).
+    const putBack = async (): Promise<void> => {
+      for (const w of written) {
+        const o = others.find((x) => x.path === w.path);
+        if (!o) continue;
+        o.store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(w.changes)));
+        await o.store.idle();
+        this.d.wrote(o.path, o.store.doc.sheets[0]);
+      }
+    };
+    try {
+      if (!(await this.lookAt(files, master, others))) return false;
+      const sheet = h.doc?.sheets[0];
+      if (!sheet || JSON.stringify(sheet[SPRINTS_KEY] ?? null) !== list || (own && !canApply(sheet.rootTopic, own))) {
+        this.d.notice('Forma: the map changed meanwhile; the Sprint was not ended. Try again.');
+        return false;
+      }
+      for (const o of others) {
+        const w = await this.inFile(o.path, o.store, o.steps);
+        if (w === 'failed') { await putBack(); this.d.notice(`Forma: the Sprint was not ended: ${fileLabel(o.path)} could not be saved. Nothing was changed.`); return false; }
+        if (w) written.push(w);
+      }
+      const made = h.change(() => {
+        const s = h.doc!.sheets[0];
+        if (own && !applySteps(s.rootTopic, own)) return null;
+        s[SPRINTS_KEY] = sprints;
+        return '';
+      }, false, true);
+      if (!made) { await putBack(); this.d.notice('Forma: the map changed meanwhile; the Sprint was not ended. Try again.'); return false; }
+      this.last = null;
+      if (written.length > 0) {
+        // What was written in other files and here is one Sprint ending: no Ctrl+Z reaches into only a part of it.
+        for (const o of others) o.store.restartUndo();
+        this.d.restartUndo();
+        this.d.notice(`Forma: ${name} ended; cards in ${written.map((w) => fileLabel(w.path)).join(', ')} moved too. Ctrl+Z cannot take this back.`);
+      }
+      return true;
+    } finally {
+      for (const o of others) this.d.stores.release(o.store);
+    }
   }
 
   /** The notice of change [l], with Undo. */

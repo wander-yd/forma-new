@@ -13,7 +13,7 @@ import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/car
 import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
 import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
-import { pinMap, sprintsOf } from '../sprint/model';
+import { type Sprint, pinMap, sprintsOf } from '../sprint/model';
 import { type Built, BuiltCache, nameOf, pictureTail } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
 import type { ObjectKey } from '../space/objects/object';
@@ -36,6 +36,8 @@ import { type GhostSpec, readGhost } from '../space/ghostread';
 export type { LaneStyle };
 
 export interface LocalBoardEffects extends CardEditorEffects {
+  /** The Sprints of the master map while this file is behind one of its doors (sprint/outside.ts): their pins show on the cards. */
+  outsideSprints?(): readonly Sprint[] | null;
   /** The Nodes, notes and panels as drawn now. */
   drawn(): Box[];
   /** Nothing waits to be brought on screen (an edit, a tap) any more. */
@@ -722,7 +724,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const id = scope.id;
     const selected = new Set(this.host.selectedIds);
     if (!this.fx.desktop) return this.buildPhone(scope, selected, cards);
-    const pins = this.pins ??= pinMap(this.host.doc!.sheets[0]);
+    const pins = this.pins ??= pinMap(this.host.doc!.sheets[0], this.fx.outsideSprints?.() ?? undefined);
     if (!this.preferences.has(id)) this.preferences.set(id, { expanded: new Map(), references: new Map(), displayOpen: false });
     const root = buildBoard(this.fx.container.ownerDocument, scope, this.preferences.get(id)!, displayOf(scope), {
       show: change => this.show(id, change),

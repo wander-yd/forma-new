@@ -52,6 +52,7 @@ import { doorsIn, fileLabel } from '../door';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
 import { masterMapPath } from '../sprint/master';
+import { cardsBehindDoors, goneNotice } from '../sprint/doorgone';
 import { openSprintDialog } from '../sprint/sprintdialog';
 import { openEndSprintDialog } from '../sprint/endsprintdialog';
 
@@ -93,6 +94,8 @@ export interface SprintBoxEffects extends CardEditorEffects {
   openMap(id: string): void;
   /** The files behind the doors of the master map, read for the joined read (LV4b); null when none are read (a shell without them). */
   doors: DoorSheets | null;
+  /** The master map's Sprints while this file is behind one of its doors (sprint/outside.ts): the menus' Add to Sprint puts a Node in them. */
+  outsideSprints?: () => readonly Sprint[] | null;
   /** Writes a change on the joined read to the files its Nodes live in (LV4c); null in a shell without other files. */
   writes: DoorWrites | null;
   /** Opens map file [path] at its Node [id] (a card behind a door opened in its own file). */
@@ -497,10 +500,15 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     }
   }
 
-  /** The Sprints open in this file for the menus' Add to Sprint, or null when this file is not the master map. */
+  /**
+   * The Sprints for the menus' Add to Sprint: the ones open in this file (the master map's), or the master map's while
+   * this file is behind one of its doors (LV4d); null for any other file.
+   */
   forMenu(): Sprint[] | null {
     const doc = this.host.doc;
-    return doc && this.fx.master() ? openSprints(doc.sheets[0]) : null;
+    if (doc && this.fx.master()) return openSprints(doc.sheets[0]);
+    const outside = this.fx.outsideSprints?.();
+    return outside ? [...outside] : null;
   }
 
   /** Is there a Sprint box to show: the master map, a Sprint that runs. A phone shows it too (a list, M5). */
@@ -606,15 +614,27 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     return { x: right + 2 * gap, y: root?.y ?? 0 };
   }
 
-  /** The End Sprint window: what was done, and where each card that is not done goes (src/sprint/end.ts). */
+  /**
+   * The End Sprint window: what was done, and where each card that is not done goes (src/sprint/end.ts). Cards behind
+   * doors are in it (the joined read); ending writes each file its part (doorwrite.ts endSprint), the files behind
+   * doors first and this map last, and is no undo step then (design §4.3).
+   */
   private askEnd(id: string): void {
     const doc = this.host.doc;
-    const plan = doc ? endPlan(doc.sheets[0], id, today()) : null;
+    const joined = this.through;
+    const plan = doc ? endPlan(joined?.sheet ?? doc.sheets[0], id, today()) : null;
     if (!plan) return;
     openEndSprintDialog(this.fx.dialogs(), {
       plan,
       onSubmit: (input) => {
         if (this.host.doc !== doc) return 'The file changed. Close this window and try again.';
+        const writes = this.fx.writes;
+        const now = this.through;
+        if (now && writes) {
+          const r = writes.endSprint(now, id, input, today());
+          if ('run' in r) return null;
+          return r.error === 'next' ? 'The next Sprint could not be made.' : r.error === 'files' ? 'A card would have to go from one file to another.' : 'This Sprint is not the one that runs.';
+        }
         const r = this.host.endSprint(id, input);
         if ('ended' in r) return null;
         return r.error === 'next' ? 'The next Sprint could not be made.' : 'This Sprint is not the one that runs.';
@@ -1204,6 +1224,17 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (joined.files.length < 2) return file;
     this.through = joined;
     return joined.sheet;
+  }
+
+  /**
+   * Nodes [ids] are about to go, or a door among them stops being one: tells how many Sprint cards behind doors this takes
+   * out of the boxes (the pins stay in their files, LV4d). Only while files are joined through doors.
+   */
+  doorsGoing(ids: readonly string[]): void {
+    const j = this.through;
+    if (!j) return;
+    const text = goneNotice(cardsBehindDoors(j, ids));
+    if (text) this.fx.notice(text);
   }
 
   /** Other files changed (the vault told): the files behind the doors of the master map are looked at again; the map is drawn again when one changed. */

@@ -52,6 +52,8 @@ export interface DoorsDeps {
    * file is no undo step (owner, 2026-12-19); Bring back into this map is the way back.
    */
   restartUndo(): void;
+  /** Node [id] stops being a door: told first, so the Sprint cards behind it that stop showing can be said (sprintboxes.ts doorsGoing). */
+  removing?(id: string): void;
 }
 
 /** Added to the notice of a move: the move is no undo step. */
@@ -349,6 +351,7 @@ export class Doors {
   remove(id: string): void {
     const doc = this.d.doc();
     if (!doc) return;
+    this.d.removing?.(id);
     this.d.change(() => {
       const t: RawTopic | null = findTopic(doc.sheets[0].rootTopic, id);
       if (!t || !doorOf(t)) return null;
