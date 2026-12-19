@@ -189,7 +189,7 @@ export class DoorWrites {
     if ('error' in result) return result;
     const changes = diffNodes(before.rootTopic, after.rootTopic);
     const split = splitChanges(changes, j);
-    if ('cross' in split) { this.d.notice('Forma: this Sprint cannot be ended from here; a card would have to go from one file to another.'); return { error: 'files' }; }
+    if ('cross' in split) return { error: 'files' };
     const list = JSON.stringify(before[SPRINTS_KEY] ?? null);
     const run = this.queue.then(() => this.endNow(j, split.files, list, JSON.parse(JSON.stringify(after[SPRINTS_KEY] ?? [])) as unknown[], result.ended.name));
     this.queue = run.catch(() => {});
@@ -202,16 +202,21 @@ export class DoorWrites {
     const own = files.get(master);
     const others: Other[] = [];
     const written: Written[] = [];
-    // A file written already is put back as it was (what each change took back is exactly what it made).
-    const putBack = async (): Promise<void> => {
+    // A file written already is put back as it was (what each change took back is exactly what it made). The files that could not be put back.
+    const putBack = async (): Promise<string[]> => {
+      const stuck: string[] = [];
       for (const w of written) {
         const o = others.find((x) => x.path === w.path);
         if (!o) continue;
-        o.store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(w.changes)));
+        const failed = o.store.saver.failures;
+        const back = !o.store.readOnly && o.store.edit((doc) => applySteps(doc.sheets[0].rootTopic, undoSteps(w.changes)));
         await o.store.idle();
+        if (!back || o.store.saver.failures > failed) stuck.push(fileLabel(o.path));
         this.d.wrote(o.path, o.store.doc.sheets[0]);
       }
+      return stuck;
     };
+    const stuckNote = (stuck: string[]): string => (stuck.length ? ` ${stuck.join(', ')} could not be put back: its cards are still in the next Sprint.` : ' Nothing was changed.');
     try {
       if (!(await this.lookAt(files, master, others))) return false;
       const sheet = h.doc?.sheets[0];
@@ -221,7 +226,7 @@ export class DoorWrites {
       }
       for (const o of others) {
         const w = await this.inFile(o.path, o.store, o.steps);
-        if (w === 'failed') { await putBack(); this.d.notice(`Forma: the Sprint was not ended: ${fileLabel(o.path)} could not be saved. Nothing was changed.`); return false; }
+        if (w === 'failed') { const stuck = await putBack(); this.d.notice(`Forma: the Sprint was not ended: ${fileLabel(o.path)} could not be saved.${stuckNote(stuck)}`); return false; }
         if (w) written.push(w);
       }
       const made = h.change(() => {
@@ -230,7 +235,7 @@ export class DoorWrites {
         s[SPRINTS_KEY] = sprints;
         return '';
       }, false, true);
-      if (!made) { await putBack(); this.d.notice('Forma: the map changed meanwhile; the Sprint was not ended. Try again.'); return false; }
+      if (!made) { const stuck = await putBack(); this.d.notice(`Forma: the map changed meanwhile; the Sprint was not ended.${stuck.length ? stuckNote(stuck) : ' Try again.'}`); return false; }
       this.last = null;
       if (written.length > 0) {
         // What was written in other files and here is one Sprint ending: no Ctrl+Z reaches into only a part of it.

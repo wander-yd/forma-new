@@ -1227,14 +1227,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /**
-   * Nodes [ids] are about to go, or a door among them stops being one: tells how many Sprint cards behind doors this takes
-   * out of the boxes (the pins stay in their files, LV4d). Only while files are joined through doors.
+   * Nodes [ids] are about to go, or a door among them stops being one: the notice that says how many Sprint cards behind
+   * doors this takes out of the boxes (the pins stay in their files, LV4d), for the caller to show once it happened; null
+   * when none, or when no files are joined through doors.
    */
-  doorsGoing(ids: readonly string[]): void {
+  doorsGoing(ids: readonly string[]): string | null {
     const j = this.through;
-    if (!j) return;
-    const text = goneNotice(cardsBehindDoors(j, ids));
-    if (text) this.fx.notice(text);
+    return j ? goneNotice(cardsBehindDoors(j, ids)) : null;
   }
 
   /** Other files changed (the vault told): the files behind the doors of the master map are looked at again; the map is drawn again when one changed. */

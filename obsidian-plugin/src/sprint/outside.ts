@@ -31,15 +31,20 @@ export class OutsideSprints {
   /** The Sprints open in the master map, current first, while this tab's file is behind a door of it; else null (no Sprint to put a Node in from here). */
   get open(): readonly Sprint[] | null { return this.list; }
 
+  /** Another file is shown in the tab: what was known about the one before is not true of it. Nothing is redrawn (the load draws). */
+  reset(): void { this.asked++; this.list = null; }
+
   /** Reads the master map again and works out whether this tab's file is behind one of its doors. The latest ask wins. Never throws. */
   async refresh(): Promise<void> {
     const ask = ++this.asked;
+    const own0 = this.d.own();
     let next: Sprint[] | null = null;
     try {
       const master = this.d.master(), own = this.d.own();
+      const stale = (): boolean => ask !== this.asked || this.d.own() !== own;
       if (master !== '' && own && own.toLowerCase() !== master.toLowerCase()) {
         const sheet = await this.d.readMaster(master);
-        if (sheet) {
+        if (sheet && !stale()) {
           await this.d.sheets.refresh({ path: master, sheet });
           const j = joinDoors({ path: master, sheet }, this.d.sheets.read);
           const open = openSprints(sheet);
@@ -47,7 +52,7 @@ export class OutsideSprints {
         }
       }
     } catch { next = null; }
-    if (ask !== this.asked) return;
+    if (ask !== this.asked || (own0 !== this.d.own())) return;
     const was = JSON.stringify(this.list), now = JSON.stringify(next);
     this.list = next;
     if (was !== now) this.d.changed();

@@ -74,6 +74,24 @@ void (async () => {
   await outside.refresh();
   assert.equal(outside.open, null, 'no master map picked');
 
+  // The tab shows another file while the master map is read: the answer is not kept for it. And a load forgets the last file's answer.
+  own = 'RA.forma';
+  masterPath = 'Master.forma';
+  sheet = master(true);
+  await outside.refresh();
+  assert.ok(outside.open, 'behind a door again');
+  outside.reset();
+  assert.equal(outside.open, null, 'a new file loaded: nothing known');
+  const slow = new OutsideSprints({
+    master: () => masterPath, own: () => own,
+    readMaster: async () => { own = 'Other.forma'; return sheet; },
+    sheets: new DoorSheets(src, () => {}),
+    changed: () => { told++; },
+  });
+  await slow.refresh();
+  assert.equal(slow.open, null, 'the tab changed file during the read: the answer is dropped');
+  own = 'RA.forma';
+
   // The pin goes on the Node, in its own file, with the master map's Sprint list.
   const raSheet = readMap(bytesOf('raRoot', [{ id: 'drj', title: 'Dr J' }, { id: 'x', title: 'X' }])).sheets[0];
   const open = sprintsOf();

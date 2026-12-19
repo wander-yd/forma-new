@@ -1727,6 +1727,7 @@ export class MapScreen {
     this.closeBacklinks();
     this.links.opened();
     this.doors.loaded(file.path);
+    this.outside.reset();
     this.measuredBecause('open', () => this.render());
     this.links.settle();
     this.refreshBacklinks();

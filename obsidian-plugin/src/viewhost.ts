@@ -152,8 +152,8 @@ export interface ViewEffects {
   undoElsewhere?(): boolean;
   /** The Sprints of the master map while this file is behind a door of it (sprint/outside.ts); null otherwise. A Node here can be put in them. */
   outsideSprints?(): readonly Sprint[] | null;
-  /** Nodes [ids] (the top ones of the selection) are about to be deleted: told first so a door among them can say what it takes with it. */
-  deleting?(ids: readonly string[]): void;
+  /** Nodes [ids] (the top ones of the selection) are about to be deleted: what a door among them takes with it, as a notice to show once they are gone (null: nothing). */
+  deleting?(ids: readonly string[]): string | null;
 }
 
 /** A note made by a double tap that nothing was typed in yet: its id, and the map and the selection from before it. */
@@ -529,8 +529,8 @@ export class ViewHost implements StoreView {
     // Deleting only notes keeps the surviving selection, as in 0.4.1.
     const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
     const notesOnly = ids.every((id) => isNoteAt(root, id, index));
-    this.effects.deleting?.(ids);
-    this.change(() => deleteTopics(root, ids), false, notesOnly);
+    const said = this.effects.deleting?.(ids);
+    if (this.change(() => deleteTopics(root, ids), false, notesOnly) && said) this.effects.notice(said);
   }
 
   /** Like paste and resize, a text commit keeps the corner in change(). */
