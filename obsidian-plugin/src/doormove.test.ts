@@ -6,6 +6,7 @@ import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
 import { DOOR_KEY, doorOf } from './door';
 import { addBranches, branchesOf, bringIn, canMoveOut, fileWith, isEmptyFile, sharedIds, takeBranches, takeByIds } from './doormove';
+import { KANBAN_KEY } from './board/display';
 import { newForma, readMap, writeMap } from './forma';
 import { FormaIndex } from './note/linkindex';
 import { MapStores } from './store/registry';
@@ -28,7 +29,7 @@ const academic = (): RawSheet => ({
           ] },
         },
         { id: 'pub', title: 'Publication', children: { attached: [{ id: 'p1', title: 'Paper 1' }] } },
-        { id: 'kb', title: 'Board', formaKanban: {}, children: { attached: [{ id: 'lane', title: 'Lane', children: { attached: [{ id: 'card', title: 'Card' }] } }] } },
+        { id: 'kb', title: 'Board', formaKanban: { open: true }, children: { attached: [{ id: 'lane', title: 'Lane', children: { attached: [{ id: 'card', title: 'Card' }] } }] } },
       ],
       detached: [{ id: 'note', title: 'A note', position: { x: 0, y: 300 }, notes: { plain: { content: 'A note' } }, formaNote: true }],
     },
@@ -46,6 +47,11 @@ const text = (v: unknown): string => JSON.stringify(v);
   assert.equal(canMoveOut(root, 'y'), false, 'nothing to move');
   assert.equal(canMoveOut(root, 'kb'), false, 'a board keeps its lanes');
   assert.equal(canMoveOut(root, 'lane'), false, 'a lane stays with its board');
+  // A board that was closed (Back to note, Turn into Mind Map) keeps its settings but is no board now.
+  findTopic(root, 'kb')![KANBAN_KEY] = { grouping: 'all' };
+  assert.equal(canMoveOut(root, 'kb'), true, 'a closed board with leftover settings is a plain Node');
+  assert.equal(canMoveOut(root, 'lane'), true, 'and so is a Node under it');
+  findTopic(root, 'kb')![KANBAN_KEY] = { open: true };
   findTopic(root, 'pub')![DOOR_KEY] = { file: 'Pub.forma', id: 'x' };
   assert.equal(canMoveOut(root, 'pub'), false, 'a door already');
   assert.equal(canMoveOut(root, 'nope'), false);
