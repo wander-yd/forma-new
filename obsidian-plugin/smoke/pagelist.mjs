@@ -18,16 +18,31 @@ export async function pageListChecks({ part, open, ok, same }) {
     page('Notes/N.forma', 'a');
     map.putTree('Notes/Map.forma', [{ id: 'k1', title: 'Left branch', kids: [{ id: 'k1a', title: 'Far right child of the left branch' }] }, { id: 'k2', title: 'Right branch', kids: [{ id: 'k2a', title: 'Another far right child of the right branch' }] }]);
   }, [LONG]);
+  // The list is the whole vault; most checks look at one folder of it (its lines, one level up), as the list used to show.
+  const scoped = async (m, folder) => {
+    await m(([F]) => {
+      map.pageListRaw = map.pageListRaw || map.pageList;
+      map.pageList = () => {
+        const l = map.pageListRaw();
+        if (!l) return l;
+        const i = l.rows.findIndex((r) => r.name === F && r.level === 0);
+        const rows = [];
+        for (let k = i + 1; i >= 0 && k < l.rows.length && l.rows[k].level > 0; k++) rows.push({ ...l.rows[k], level: l.rows[k].level - 1 });
+        return { ...l, head: F, up: null, rows };
+      };
+    }, [folder]);
+  };
   const shape = (l) => l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ');
 
   await part('page list: pages, subpages, folders, open and fold (desktop)', async () => {
     const { page, m } = await open(false, OPEN);
+    await scoped(m, 'Plans');
     const settle = () => page.waitForTimeout(450);
     await put(m);
     await m(() => map.openPath('Plans/Todo.forma')); await settle();
     let l = await m(() => map.pageList());
     ok(!!l, 'a space wide enough starts with the list open');
-    same(l.head, 'Plans', 'the head is the folder');
+    same((await m(() => map.pageListRaw())).head, '', 'the head has no folder title, the list is the whole vault');
     same(shape(l), `Trip | -Hotel | -Flights | Todo | ${LONG} | 2026`, 'the pages by hand order with the subpages under theirs, the folder after them, no conflict copy');
     same(l.rows.map((r) => r.cur), [false, false, false, true, false, false], 'the open page is marked');
     ok(l.rows[3].bold && !l.rows[0].bold, 'the open page is bold');
@@ -35,7 +50,7 @@ export async function pageListChecks({ part, open, ok, same }) {
     const long = l.rows[4];
     ok(long.ellipsed, 'a long name is cut');
     same(long.title, LONG, 'and its whole name is the hover text');
-    ok(l.up !== null && l.hide !== null, 'the way up and the way to hide it are there');
+    ok(l.hide !== null, 'the way to hide it is there');
     ok(l.box.left + l.box.width <= 1200 && l.box.top >= 48, 'it stands at the right edge, under the bars');
     same(l.room, `${l.box.width}px`, 'the rest of the space is told its width');
 
@@ -58,6 +73,7 @@ export async function pageListChecks({ part, open, ok, same }) {
 
   await part('page list: a click opens a page, the list follows (desktop)', async () => {
     const { page, m } = await open(false, OPEN);
+    await scoped(m, 'Plans');
     const settle = () => page.waitForTimeout(450);
     await put(m);
     await m(() => map.openPath('Plans/Todo.forma')); await settle();
@@ -81,17 +97,14 @@ export async function pageListChecks({ part, open, ok, same }) {
     l = await m(() => map.pageList());
     await page.mouse.click(l.rows[1].x, l.rows[1].y); await settle();
     same((await m(() => map.openedFiles())).length, n, 'a click on the open page opens nothing');
-    // Another folder: its list, and the page shown unfolded to, with the folder above reached by ↑.
+    // Another folder: the list stays the whole vault; the page shown is bold and unfolded to, no way up.
     await m(() => map.openPath('Plans/2026/Ideas.forma')); await settle();
-    l = await m(() => map.pageList());
-    same([l.head, shape(l)], ['2026', 'Ideas'], 'another file lists its own folder');
-    await page.mouse.click(l.up.x, l.up.y); await settle();
-    l = await m(() => map.pageList());
-    same([l.head, shape(l)], ['Plans', `Trip | -Hotel | -Flights | Todo | ${LONG} | 2026 | -Ideas`], '↑ lists the folder above, the open page shown');
-    await page.mouse.click(l.up.x, l.up.y); await settle();
-    l = await m(() => map.pageList());
-    same([l.head, l.up], ['Pages', null], 'the top of the vault has nothing above it');
+    l = await m(() => map.pageListRaw());
+    same(l.head, '', 'opening a page in another folder keeps the whole vault as the list');
+    same(l.up, null, 'there is no way up, and no folder title');
     same(l.rows.filter((r) => r.level === 0).map((r) => r.name), ['Map', 'Notes', 'Plans'], 'its own pages, then its folders by name');
+    same(l.rows.filter((r) => r.cur).map((r) => r.name), ['Ideas'], 'the open page is marked');
+    ok(l.rows.some((r) => r.name === 'Ideas'), 'and unfolded to');
     // A page named by hand, a file renamed: the list follows.
     await m(() => map.openPath('Plans/Todo.forma')); await settle();
     await m(() => { map.moveFile('Plans/Flights.forma', 'Plans/Flights home.forma'); map.vaultEmit('rename', 'Plans/Flights home.forma', 'Plans/Flights.forma'); });
@@ -105,6 +118,7 @@ export async function pageListChecks({ part, open, ok, same }) {
 
   await part('page list: hide, show, width, and the space around it (desktop)', async () => {
     const { page, m } = await open(false, OPEN);
+    await scoped(m, 'Notes');
     const settle = () => page.waitForTimeout(450);
     await put(m);
     // A mind map fits into the rest of the space: nothing is under the list.
@@ -151,6 +165,7 @@ export async function pageListChecks({ part, open, ok, same }) {
 
   await part('page list: keys and the map (desktop)', async () => {
     const { page, m } = await open(false, OPEN);
+    await scoped(m, 'Notes');
     const settle = () => page.waitForTimeout(450);
     await put(m);
     await m(() => map.openPath('Notes/Map.forma')); await settle();
@@ -176,6 +191,7 @@ export async function pageListChecks({ part, open, ok, same }) {
 
   await part('page list: the menu moves pages, written into them (desktop)', async () => {
     const { page, m } = await open(false, OPEN);
+    await scoped(m, 'Plans');
     const settle = () => page.waitForTimeout(150);
     const until = (want) => page.waitForFunction((w) => { const l = map.pageList(); return !!l && l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ') === w; }, want, { timeout: 3000 }).catch(() => {});
     await put(m);
@@ -228,6 +244,7 @@ export async function pageListChecks({ part, open, ok, same }) {
 
   await part('page list: a page is dragged to a place and a level, Esc cancels (desktop)', async () => {
     const { page, m } = await open(false, OPEN);
+    await scoped(m, 'Plans');
     const settle = () => page.waitForTimeout(150);
     const until = (want) => page.waitForFunction((w) => { const l = map.pageList(); return !!l && l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ') === w; }, want, { timeout: 3000 }).catch(() => {});
     await put(m);
@@ -270,7 +287,7 @@ export async function pageListChecks({ part, open, ok, same }) {
     await page.mouse.move(row(LONG).x, row(LONG).y + 10, { steps: 3 });
     await page.mouse.move(row('2026').x - 30, row('2026').y - 8, { steps: 8 });
     l = await m(() => map.pageList());
-    ok(l.bar && l.bar.x < row('Flights').x - 90 + 10, 'the bar is drawn at the level it asks for');
+    ok(l.bar && l.bar.x < row('Flights').x - 90 + 26 && l.bar.x > row('Flights').x - 90 + 14, 'the bar is drawn at the level it asks for (the pages of Plans are one level in)');
     await page.mouse.up();
     await until(`Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`);
     same(shape(await m(() => map.pageList())), `Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`, 'a step to the left: a page again, after the subpages');
@@ -305,6 +322,7 @@ export async function pageListChecks({ part, open, ok, same }) {
 
   await part('page list: new page, rename and delete from the list (desktop)', async () => {
     const { page, m } = await open(false, OPEN);
+    await scoped(m, 'Plans');
     const settle = () => page.waitForTimeout(150);
     const until = (want) => page.waitForFunction((w) => { const l = map.pageList(); return !!l && l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ') === w; }, want, { timeout: 3000 }).catch(() => {});
     await put(m);
