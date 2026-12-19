@@ -13,7 +13,8 @@ import { joinDoors } from '../joined';
 import { DoorWrites } from '../doorwrite';
 import { autoThrough, statusOn, statusThrough } from '../cardedits';
 import { hoverChange } from '../hoverkeys';
-import { statusMenu } from '../viewmenu';
+import { statusAsShown, statusMenu } from '../viewmenu';
+import { contextItems } from '../mapview/menus';
 import { badgeMap, progressOf, rolledStatus, statusOf, taskOf } from './model';
 import { objectBoard } from './projection';
 import { moveObjectCard } from './objectcards';
@@ -182,6 +183,12 @@ const tests: [string, () => Promise<void> | void][] = [
     assert.deepEqual(hoverChange(j.sheet.rootTopic, { do: 'status', status: 'toggle-done' }, ['d2']), { do: 'status', status: 'backlog', ids: ['d2'] });
     const menu = statusMenu(j.sheet.rootTopic, ['d']) as { sub: { title: string; checked?: boolean }[] };
     assert.deepEqual(menu.sub.filter((e) => typeof e === 'object' && e.checked).map((e) => e.title), ['WIP', 'Auto']);
+    // Every menu that lists Status reads it so: the right-click menu (made again), the top bar and the phone's ⋮.
+    const plain = statusMenu(host(w), ['d'])!;
+    const again = statusAsShown(['-', plain], j.sheet.rootTopic, ['d'])[1] as { sub: { title: string }[] };
+    assert.ok(again.sub.some((e) => typeof e === 'object' && e.title === 'Auto'), 'the menu made again has Auto');
+    const bar = contextItems(host(w), [], ['d'], null, () => false, () => false, j.sheet.rootTopic).find((i) => i.id === 'status')!;
+    assert.ok(bar.entries!.some((e) => typeof e === 'object' && 'title' in e && e.title === 'Auto'), 'the top bar too');
   }],
 
   ['the joined read of the open file is made once per change, read in the background, null without doors', async () => {

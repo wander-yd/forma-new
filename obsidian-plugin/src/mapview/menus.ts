@@ -72,7 +72,7 @@ function branchItems(root: RawTopic, t: RawTopic, focused: string | null): MenuE
  * [sprintBox]: is that id drawn as a Sprint box (no topic: the bar offers nothing and stays the format bar, grey); [freeFile]:
  * is it a free picture or file (it takes no sibling and no child, as Enter and Tab do not).
  */
-export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, sprintBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false): ContextItem[] {
+export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, sprintBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false, shown: RawTopic | null = null): ContextItem[] {
   if (selectedIds.length === 0) {
     return [
       { id: 'new-note', group: 'new', label: 'New note', icon: 'sticky-note' },
@@ -95,7 +95,8 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
     }
     out.push({ id: 'edit', group: 'add', label: 'Edit', icon: 'pencil', cmd: { do: 'edit' } });
   }
-  const st = statusMenu(root, selectedIds);
+  // [shown]: this file's joined read, where a door's status comes from its file's tasks (LV4e part 2), as the map shows it.
+  const st = statusMenu(shown ?? root, selectedIds);
   if (st && st !== '-' && 'sub' in st) out.push({ id: 'status', group: 'mark', label: 'Status', icon: 'circle-dot', entries: st.sub });
   const pr = isRoot ? null : priorityMenu(root, selectedIds);
   if (pr && pr !== '-' && 'sub' in pr) out.push({ id: 'priority', group: 'mark', label: 'Priority', icon: 'flag', entries: pr.sub });

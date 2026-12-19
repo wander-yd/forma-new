@@ -1002,7 +1002,7 @@ export class MapScreen {
         changed: () => this.updateChrome(),
         context: () => {
           const doc = this.host.doc;
-          return doc ? contextItems(doc.sheets[0].rootTopic, this.boxes, this.host.selectedIds, this.where.id, (id) => this.sprintBoxes.has(id), (id) => this.freeFiles.has(id)) : [];
+          return doc ? contextItems(doc.sheets[0].rootTopic, this.boxes, this.host.selectedIds, this.where.id, (id) => this.sprintBoxes.has(id), (id) => this.freeFiles.has(id), this.shownRoot()) : [];
         },
         newNote: () => {
           const size = this.viewSize();
@@ -1664,7 +1664,9 @@ export class MapScreen {
     // A space object's own list (a free picture's), else the map's.
     const entries = this.objects.moreMenu(t.id, this.host.multiMode) ?? moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id), this.host.multiMode ? null : this.firstPictureItem(t), this.where.id);
     this.menuOpen = true;
-    this.shell.menu(menuItems(entries, this.host.send), e, () => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
+    // Status ▸ shows the Node as the map does (a door's status from its file's tasks, LV4e part 2).
+    const shown = this.shownRoot();
+    this.shell.menu(menuItems(shown ? statusAsShown(entries, shown, [t.id]) : entries, this.host.send), e, () => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
   }
 
   /** Shows, hides, places and enables the bars for the current state. */

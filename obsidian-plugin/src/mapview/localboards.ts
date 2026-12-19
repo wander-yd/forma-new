@@ -870,9 +870,11 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private inFiles(j: Joined, scope: string | undefined, edit: (sheet: RawSheet) => unknown, what: string): void {
     const writes = this.fx.writes?.();
     if (!writes) return;
+    // What is being typed goes in first; the joined read is then taken as the map is now (the one of the last layout may be older).
     this.host.finishEditing?.(true);
+    const now = this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? j;
     const was = scope ? this.fx.corner(scope) : null;
-    void writes.write(j, edit, what).then((ok) => { if (ok && scope && was) this.fx.pin(scope, was.x, was.y); });
+    void writes.write(now, edit, what).then((ok) => { if (ok && scope && was) this.fx.pin(scope, was.x, was.y); });
   }
 
   /** "Dr J" (its first line), as a notice names a Node. */
