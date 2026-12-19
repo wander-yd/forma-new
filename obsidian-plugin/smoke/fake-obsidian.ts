@@ -54,6 +54,10 @@ export class Modal {
   onClose(): void {}
 }
 
+/** What the "Delete file?" question answers in the smoke page, and the files it was asked for. */
+export const deleteAnswer = { yes: true };
+export const deletePrompts: string[] = [];
+
 export interface ShownMenu { menu: Menu; at: { x: number; y: number } }
 /** Every menu shown, oldest first; the open one is last until it hides. */
 export const menus: ShownMenu[] = [];
@@ -206,6 +210,13 @@ export class WorkspaceLeaf {
           vault.emit('rename', new TFile(to), old);
         },
         trashFile: (f: TFile): Promise<void> => vault.trash(f),
+        // Obsidian's "Delete file?" question: answered as the test says (deleteAnswer), the file trashed on yes.
+        promptForDeletion: async (f: TFile): Promise<boolean> => {
+          deletePrompts.push(f.path);
+          if (!deleteAnswer.yes) return false;
+          await vault.trash(f);
+          return true;
+        },
         getAvailablePathForAttachment: async (name: string): Promise<string> => {
           const dot = name.lastIndexOf('.');
           let path = `Attachments/${name}`;

@@ -4,6 +4,10 @@
 // checks that every icon name the map screen asks for is in this list.
 
 export const ICON_PATHS: Record<string, string> = {
+  'arrow-down': '<path d="M12 5v14" /><path d="m19 12-7 7-7-7" />',
+  'chevrons-left': '<path d="m11 17-5-5 5-5" /><path d="m18 17-5-5 5-5" />',
+  'chevrons-right': '<path d="m6 17 5-5-5-5" /><path d="m13 17 5-5-5-5" />',
+  'file-plus': '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M9 15h6" /><path d="M12 18v-6" />',
   'arrow-down-right': '<path d="m7 7 10 10" /><path d="M17 7v10H7" />',
   'arrow-up': '<path d="m5 12 7-7 7 7" /><path d="M12 19V5" />',
   'arrow-up-to-line': '<path d="M5 3h14" /><path d="m18 13-6-6-6 6" /><path d="M12 7v14" />',

@@ -25,7 +25,7 @@ import { NOTE_ACTIONS, NoteAction } from './note/actions';
 import { allLineIds } from './note/lines';
 import { Backlink, RefScan, backlinksFor, refsIn, type Others } from './note/backlinks';
 import { backlinkList, backlinkPopover, isolate } from './ui/backlinklist';
-import { MAP_EXTENSIONS } from './forma';
+import { MAP_EXTENSIONS, newFormaPage } from './forma';
 import { belowPage, placeClear } from './placement';
 import { zoomInLevel, zoomOutLevel } from './zoom';
 import { fitKeyOf, selectionRect } from './space/fitkeys';
@@ -71,6 +71,9 @@ import { PlayerLayer } from './mapview/playerlayer';
 import { pickBranch } from './mapview/branchpicker';
 import { Doors } from './mapview/doors';
 import { DoorFiles } from './store/doorfiles';
+import type { Files } from './core/files';
+import { PageMarks } from './store/pagemarks';
+import { TREE_KEY } from './pagetree';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Edge, Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
@@ -138,6 +141,8 @@ export interface ScreenShell {
   };
   /** The app's one index of the vault's Forma files (links, who links here, search), the same for every screen, so a file is read once for all of them. Left out: this screen makes its own. */
   readonly index?: FormaIndex;
+  /** Renaming and deleting a file the app's own way (the page list, page-tree.md §6). Left out: the list cannot rename or delete. */
+  readonly fileOps?: Pick<Files, 'rename' | 'remove'>;
   /** The file shown now, or null. The same object while one file is shown (a load compares it). */
   file(): ShownFile | null;
   /** Shows menu [items] at a point of the page, or where mouse event [at] happened; [hidden] runs when it closes. */
@@ -252,6 +257,8 @@ export class MapScreen {
   private scrollbars: Scrollbars | null = null;
   /** The page list on the right of the space (a desktop only, mapview/pagelist.ts). */
   private pageList: PageList | null = null;
+  /** The open file's place in the page list as last told to the list (its own saves tell it again only when this changed). */
+  private listPlace: string | undefined;
   /** The canvas the plain Nodes are painted on when zoomed far out (V4c, space/farcanvas.ts). */
   private farCanvas: FarCanvas | null = null;
   /** Where this tab is (space/where.ts): one branch or all, the floating objects together, the files above through doors. */
@@ -350,6 +357,13 @@ export class MapScreen {
     stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
     exists: (path) => !!this.vaultPlatform.vault.get(path),
     known: () => this.linkFiles.index.knownFiles().map((f) => f.path),
+    notice: (message) => { this.shell.platform.notice(message); },
+  });
+
+  /** What the page list writes (store/pagemarks.ts, page-tree.md PT3): pages' places, a page deleted. */
+  private readonly pageMarks = new PageMarks({
+    stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
+    files: this.shell.fileOps,
     notice: (message) => { this.shell.platform.notice(message); },
   });
 
@@ -884,6 +898,10 @@ export class MapScreen {
     for (const mods of [['Mod'], ['Ctrl']] as ScreenKey['mods'][]) {
       this.keys.push({ mods, key: 'Enter', run: (e) => this.editing.enterKey(e) });
     }
+    // The page list's keys that write (PT3), while one of its lines has the focus: Obsidian's keymap would give Ctrl+N to
+    // its own New note first. The list runs a key once, whichever of the two hears it first.
+    const listKeys: [ScreenKey['mods'], string][] = [[['Mod'], 'N'], [['Alt', 'Shift'], 'ArrowUp'], [['Alt', 'Shift'], 'ArrowDown'], [['Alt', 'Shift'], 'ArrowRight'], [['Alt', 'Shift'], 'ArrowLeft']];
+    for (const [mods, key] of listKeys) this.keys.push({ mods, key, run: (e) => !(this.pageList?.writeKey(e) ?? false) });
     // Tab / Shift+Tab while a box is open indent its text. Another plugin's Tab hotkey (Notebook Navigator's search
     // bar) would otherwise take the key; the view scope is offered it first, like Ctrl+Enter above.
     for (const mods of [[], ['Shift']] as ScreenKey['mods'][]) {
@@ -1094,15 +1112,41 @@ export class MapScreen {
         this.host.finishEditing?.(true);
         this.vaultPlatform.links.open({ path }, newTab);
       },
-      // A file coming, going or renamed, or another file saved (a sync, another window): not this file's own saves, which change no place in the list.
+      // A file coming, going or renamed, or another file saved (a sync, another window). This file's own saves only when
+      // its place in the list changed (another tab's list, or a sync, wrote it: PT3); the saves of what is typed change none.
       watch: (on) => this.vaultPlatform.vault.watch((event, f) => {
         if (event === 'index') return;
-        if (event === 'modify' && (!f || f.path === this.shell.file()?.path || !MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) return;
+        if (event === 'modify' && (!f || !MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) return;
+        if (event === 'modify' && f!.path === this.shell.file()?.path) {
+          const place = JSON.stringify(this.store?.doc.sheets[0]?.rootTopic?.[TREE_KEY] ?? null);
+          if (place === this.listPlace) return;
+          this.listPlace = place;
+        }
         on();
       }),
       memory: this.kept,
       top: () => this.topCover,
       changed: () => this.resized(),
+      menu: (items, at) => this.shell.menu(items, at),
+      write: (writes) => this.pageMarks.write(writes),
+      create: async (path, mark) => {
+        try {
+          await this.doorFiles.create(path, newFormaPage(new Date(), mark));
+          return true;
+        } catch (e) {
+          this.shell.platform.notice(`Forma: could not make the page: ${(e as Error).message}`);
+          return false;
+        }
+      },
+      ...(this.shell.fileOps?.rename ? {
+        rename: async (from: string, to: string) => {
+          try { await this.shell.fileOps!.rename!(from, to); return true; } catch (e) { this.shell.platform.notice(`Forma: could not rename: ${(e as Error).message}`); return false; }
+        },
+      } : {}),
+      ...(this.shell.fileOps?.remove ? { remove: (path: string) => this.pageMarks.remove(path) } : {}),
+      taken: (path) => this.doorFiles.taken(path),
+      copy: async (text) => { try { await navigator.clipboard.writeText(text); } catch { /* no clipboard here */ } },
+      notice: (message) => { this.shell.platform.notice(message); },
     });
     this.register(() => this.pageList?.destroy());
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {

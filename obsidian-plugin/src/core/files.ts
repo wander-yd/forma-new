@@ -21,6 +21,11 @@ export interface Files extends TextFiles {
   trash?(path: string): Promise<void>;
   /** Renames (moves) the file; links to it follow where the app can do that. Throws when it cannot (the name is taken, the path is too long). */
   rename?(from: string, to: string): Promise<void>;
+  /**
+   * The app's own delete of a file: asks first when the person's setting says so, then moves it to the trash as that
+   * setting says. Whether it went (false: the person said no).
+   */
+  remove?(path: string): Promise<boolean>;
 }
 
 /** Runs saves one after another, in order. A failed save is reported and the next one still runs. */

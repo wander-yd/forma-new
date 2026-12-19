@@ -3,7 +3,7 @@
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
 import { savesOf, setSaves } from '../src/store/saves';
-import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, menus, noticeButtons, notices, openModals } from './fake-obsidian';
+import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals } from './fake-obsidian';
 import type { ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { OutlinePanel } from '../src/outline/panel';
@@ -1681,6 +1681,18 @@ const map = {
     doc.sheets[0].rootTopic[TREE_KEY] = mark;
     vault.files.set(path, writeMap(doc, 'forma'));
   },
+  /** The tree mark (upper page and place) on the root of the file at [path] as saved; undefined when it has none, null when there is no file. */
+  treeMarkIn(path: string): unknown {
+    const b = vault.files.get(path);
+    return b ? readMap(b).sheets[0].rootTopic[TREE_KEY] : null;
+  },
+  /** Does the vault have a file at [path]? */
+  hasFile: (path: string): boolean => vault.files.has(path),
+  /** What Obsidian's "Delete file?" question answers, and the files it was asked for. */
+  answerDelete(yes: boolean): void { deleteAnswer.yes = yes; },
+  deletePrompts: (): string[] => [...deletePrompts],
+  /** What is typed in the page list's name box (Rename), null when none is open. */
+  pageListTyping: (): string | null => v.contentEl.querySelector<HTMLInputElement>('.fn-pgl-input')?.value ?? null,
   /** Tells the map view what Obsidian tells it when a file came, went or was renamed ([old]: where a renamed file was). */
   vaultEmit(name: 'create' | 'delete' | 'rename' | 'modify', path: string, old?: string): void {
     vault.emit(name, new TFile(path), ...(old === undefined ? [] : [old]));
@@ -1694,7 +1706,7 @@ const map = {
     const box = el.getBoundingClientRect();
     const body = el.querySelector<HTMLElement>('.fn-pgl-body')!;
     const rows = [...el.querySelectorAll<HTMLElement>('.fn-pgl-row')].map((r) => {
-      const name = r.querySelector<HTMLElement>('.fn-pgl-name')!;
+      const name = r.querySelector<HTMLElement>('.fn-pgl-name') ?? r.querySelector<HTMLElement>('.fn-pgl-input')!; // (a name being typed is a box)
       const rect = r.getBoundingClientRect();
       return {
         key: r.dataset.key ?? '', name: name.textContent ?? '', title: r.title, kind: r.dataset.kind ?? '', level: Number(r.getAttribute('aria-level')) - 1,
