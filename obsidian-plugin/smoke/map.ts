@@ -285,6 +285,17 @@ const map = {
     t.position = { x: p.x + dx, y: p.y + dy };
     (sc.render as () => void)();
   },
+  /** Changes Node [id] of the Forma file [path] as another tab or device saving it would ([patch] is merged into the Node); the vault says it changed (LV4b). */
+  editFile(path: string, id: string, patch: Record<string, unknown>): void {
+    const doc = readMap(vault.files.get(path)!);
+    Object.assign(findTopic(doc.sheets[0].rootTopic, id)!, patch);
+    vault.files.set(path, writeMap(doc, 'forma'));
+    vault.emit('modify', new TFile(path));
+  },
+  /** Pins Node [id] of the Forma file [path] to the first Sprint of this map, in [status] (what Add to Sprint does there, once a card behind a door can be changed). */
+  pinInFile(path: string, id: string, status: 'backlog' | 'wip' | 'done' = 'backlog'): void {
+    map.editFile(path, id, { formaTask: { sprint: map.sprintIds()[0], status } });
+  },
   /** Makes Node [id] a door to Forma file [file] whose central Node is [rootId] (map-levels.md, LV2), as one undo step. */
   makeDoor(id: string, file: string, rootId: string): void {
     host.change(() => { const t = findTopic(root(), id); if (!t) return null; setDoor(t, { file, id: rootId }); return id; });

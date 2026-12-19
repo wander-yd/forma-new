@@ -1,6 +1,6 @@
 # 门后面的文件算主图：Sprint、看板、快速记录读写门后面的卡片（LV4）
 
-**状态：已决定 2026-12-19（§6 你选了 A：通知里的 Undo，Ctrl+Z 指过去）。还没有代码。** 每个 PR 要你说 go 才开始。
+**状态：已决定 2026-12-19（§6 你选了 A：通知里的 Undo，Ctrl+Z 指过去）。LV4a（接上的读）、LV4b（Sprint 框读穿门，只读）已做；下一步 LV4c。** 每个 PR 要你说 go 才开始。
 
 > 仓库里的这份是正本。相关：[map-levels.md](map-levels.md)（门 LV2、搬到自己的文件 LV3）、[sprint-module.md](sprint-module.md)（Sprint 框）、[kanban-per-object.md](kanban-per-object.md)（就地看板）、[research/2026-12-19-review.md](../research/2026-12-19-review.md)（跨文件改动和撤销）、[decisions.md](../decisions.md)。
 
@@ -153,3 +153,4 @@
 ## Deviations
 
 - LV4a（2026-12-19，`src/joined.ts`）：门自己的子项在前，门后面文件的第一层在后；文件里浮动的东西照普通子项挂上（照文件里从上到下的顺序）；笔记框不挂在门下面，浮在接上的 sheet 上（记在 `notes`），所以它照样是笔记框：不进 Add cards、不当子任务，它留着的卡片照算；同一个 id 在第二个文件里出现时那一份不显示，记在 `dupes`，它下面只有那个文件有的东西往上挂到最近显示的 Node 下（不丢卡片，也不出现两次；根子的修是 X3）；只读主图的 Sprint 列表；门的字段从 `doorkey.ts` 读（X3 #274 建的）；怎么读文件（缓存、手机先画再读）由 LV4b 给。详细见 [decisions.md](../decisions.md) 2026-12-19 LV4a 一行。
+- LV4b（2026-12-19，`src/doorsheets.ts`、`mapview/sprintboxes.ts`）：门后面的文件由 `DoorSheets` 在后台读（按文件版本缓存，读新版本时旧的先顶着），读到了重画；Sprint 框和 Add cards 从接上的 sheet 画，所有写还是写这张图自己的文档，门后面的卡片现在点不了（提示它在哪个文件）。读的是磁盘上存好的文件，不是另一个标签页里还没存的字；在这张图里打字时（门已接上）所有框按现在的图画，不按存好的字；手机先画再补卡片。详细见 [decisions.md](../decisions.md) 2026-12-19 LV4b 一行。

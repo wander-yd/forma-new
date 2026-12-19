@@ -44,6 +44,9 @@ import { type GhostSpec, readGhost } from '../space/ghostread';
 import { sprintBelow, sprintMayShow } from '../space/panelfind';
 import { hashKey } from '../store/devicesizes';
 import { sprintReads } from '../sprint/reads';
+import { type Joined, joinDoors } from '../joined';
+import type { DoorSheets } from '../doorsheets';
+import { doorsIn, fileLabel } from '../door';
 import type { MenuEntry } from '../viewhost';
 import { sprintCardMenu } from '../sprint/menu';
 import { masterMapPath } from '../sprint/master';
@@ -86,6 +89,8 @@ export interface SprintBoxEffects extends CardEditorEffects {
   jumpTo(pan: Pan): void;
   /** Select Node [id] on the map and bring it on screen. */
   openMap(id: string): void;
+  /** The files behind the doors of the master map, read for the joined read (LV4b); null when none are read (a shell without them). */
+  doors: DoorSheets | null;
   /** Puts [text] on the clipboard. */
   copy(text: string): void;
   /** A phone tapped the text of card [id]: its note opens as a page, else the Node is selected. */
@@ -191,6 +196,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   /** The boxes the last layout drew, by their Node's id. */
   private boxes = new Map<string, SprintBox>();
+  /** The master map's joined read as last made (LV4b), kept while neither the map nor the files behind its doors changed. */
+  private join: { key: string; joined: Joined } | null = null;
+  /** The joined read the boxes draw from now: set when a file is joined through a door, else null (they draw from the file itself). */
+  private through: Joined | null = null;
+  /** Grey words under each box about the files behind doors (cannot be read, still being read, Nodes in two files). */
+  private notes: string[] = [];
   private readonly elements = new Map<string, HTMLElement>();
   /** The marks of what is selected in each box in [elements] (Drawn.marks): set again by every draw (I4). */
   private readonly marked = new Map<string, Drawn['marks']>();
@@ -385,7 +396,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       foldedCards: box.info.foldedCards,
       allShown: this.subAll,
       hooks: {
-        tick: (id, status) => { this.host.setStatusOf([id], tickedStatus(status)); },
+        tick: (id, status) => { if (!this.behindDoor(id)) this.host.setStatusOf([id], tickedStatus(status)); else this.readOnly(id); },
         // The "N done" line of a list: open or closed, kept in the file like the board's.
         fold: (parent) => {
           // Read at the click, not when the box was drawn: two clicks before a redraw both count.
@@ -585,12 +596,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.host.finishEditing?.(true);
     // A subtask: its own menu, for it alone (Status, Priority, Add subtask, Open in map).
     const sub = this.subAt(x, y);
+    if (sub && this.behindDoor(sub)) { this.readOnly(sub); return []; }
     if (sub) {
       this.host.selected = sub;
       this.picked = sub;
       return sprintCardMenu(root, [sub], { add: this.takesSubtask(sub), subtask: true });
     }
     const at = this.cardAt(x, y);
+    if (at && this.behindDoor(at.card)) { this.readOnly(at.card); return []; }
     if (at) {
       if (!this.host.selectedIds.includes(at.card)) this.host.selected = at.card;
       this.host.selectedIds = this.host.selectedIds.filter((id) => this.boxOfCard(id) === at.box);
@@ -912,7 +925,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   tapAt(target: EventTarget | null): (() => void) | null {
     if (this.fx.desktop || !(target instanceof Element) || !boxOf(target) || target.closest('button')) return null;
     const id = target.closest<HTMLElement>('.fsp-card')?.dataset.scard;
-    return id && this.cards.get(id) === boxOf(target) ? () => this.fx.openCard(id) : null;
+    if (!id || this.cards.get(id) !== boxOf(target)) return null;
+    return () => { if (this.behindDoor(id)) this.readOnly(id); else this.fx.openCard(id); };
   }
 
   /** Escape during a drag puts the card back. */
@@ -1101,6 +1115,53 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 
   // ------------------------------------------------------------- layout
 
+  /**
+   * What the boxes read: [file], the open master map, with the files behind its doors hung under the doors (src/joined.ts,
+   * LV4b), when any is; else [file] itself. The joined read is a frozen copy that is never saved: the boxes only draw from it,
+   * and everything they change they change in [file] (this.host.doc), where a Node behind a door is not (it is read only).
+   */
+  private readSheet(file: RawSheet): RawSheet {
+    this.through = null;
+    this.notes = [];
+    const doors = this.fx.doors;
+    if (!doors || doorsIn(file.rootTopic).length === 0) { this.join = null; return file; }
+    const master = { path: masterMapPath(), sheet: file };
+    // The same joined read while the map and the files behind its doors are the same (the boxes keep what they built from it).
+    const key = `${doors.generation}\n${JSON.stringify(file)}`;
+    if (this.join?.key !== key) this.join = { key, joined: joinDoors(master, doors.read) };
+    const joined = this.join.joined;
+    // A file not read yet is read in the background; the map is drawn again when it comes.
+    if (!doors.busy && joined.doors.some((d) => d.state === 'unread')) void doors.refresh(master);
+    this.notes = notesOf(joined);
+    if (joined.files.length < 2) return file;
+    this.through = joined;
+    return joined.sheet;
+  }
+
+  /** Other files changed (the vault told): the files behind the doors of the master map are looked at again; the map is drawn again when one changed. */
+  refreshDoors(): void {
+    const file = this.host.doc?.sheets[0];
+    if (!file || !this.fx.master() || this.boxes.size === 0 || !this.fx.doors) return;
+    void this.fx.doors.refresh({ path: masterMapPath(), sheet: file });
+  }
+
+  /** Does Node [id] live in a file behind a door (not in the master map)? Cards there are read here, not changed (LV4b). */
+  private behindDoor(id: string): boolean {
+    const j = this.through;
+    const at = j?.home.get(id);
+    return !!j && at !== undefined && at !== j.files[0];
+  }
+
+  /** Says that Node [id] is in another file and cannot be changed from here yet. Returns true (the press was taken). */
+  private readOnly(id: string): true {
+    const j = this.through;
+    const t = j ? findTopic(j.sheet.rootTopic, id) : null;
+    const title = (t?.title ?? '').split('\n')[0].trim();
+    const file = fileLabel(j?.home.get(id) ?? '');
+    this.fx.notice(`Forma: ${title ? `"${title}"` : 'This card'} is in ${file || 'another file'}. It is shown here but cannot be changed from here yet; change it in ${file || 'its file'}.`);
+    return true;
+  }
+
   /** The boxes to draw, measured, for layoutTree. Undefined when none (a phone, a file that is not the master map). */
   panels(): BranchPanels | undefined {
     this.elements.clear();
@@ -1111,8 +1172,9 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.laneTasks.clear();
     this.laneHome.clear();
     this.boxes.clear();
-    const sheet = this.host.doc?.sheets[0];
-    if (!sheet || !this.fx.master()) return;
+    const file = this.host.doc?.sheets[0];
+    if (!file || !this.fx.master()) { this.through = null; return; }
+    const sheet = this.readSheet(file);
     for (const b of sprintBoxes(sheet)) this.boxes.set(b.topic.id, b);
     // A box that is gone (deleted, or its file changed) keeps no session state.
     for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); }
@@ -1161,7 +1223,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
    * as saved while a Node is typed in, as the caller says); without it the walk is for this box alone.
    */
   private readsOf(sheet: RawSheet, box: SprintBox, found?: Map<string, string>): string {
-    if (this.adds(box)) return JSON.stringify(sheet);
+    // (A joined read is never turned into text: the map and the files behind its doors, as they were read, stand for it.)
+    if (this.adds(box)) return this.through && this.join ? this.join.key : JSON.stringify(sheet);
     const text = (found ?? sprintReads(sheet, [box.sprint.id])).get(box.sprint.id) ?? sprintReads(sheet, [box.sprint.id]).get(box.sprint.id)!;
     return text + '\n' + JSON.stringify(box.info);
   }
@@ -1184,7 +1247,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const typed = typing ? (index ??= indexTopics(sheet.rootTopic)).topics.get(typing.id) ?? null : null;
     // The saved words go back in their places; a field the typing took out (the last tag, an emptied note) would come back
     // at the end of the Node and the file would not read as saved: then every box is drawn from the file as it is now.
-    const asSavedOk = !!typed && inPlace(typed, typing!.saved);
+    // (Not from a joined read: its copy of the Node cannot be changed, so while a Node is typed in with files joined every box is drawn from the file as it is now.)
+    const asSavedOk = !!typed && !this.through && inPlace(typed, typing!.saved);
     this.savedFor = asSavedOk ? { typed: typed!, saved: typing!.saved, ids: new Set() } : null;
     // What the boxes read, found in one walk of the map: as it is now, and (while typing) as saved.
     const sprintIds = [...this.boxes.values()].filter((b) => !this.adds(b)).map((b) => b.sprint.id);
@@ -1278,7 +1342,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const id = box.topic.id;
     return JSON.stringify([
       this.fx.desktop, this.adds(box), this.filters.get(id) ?? null, this.displayOpen.has(id), this.doneOpen.has(id),
-      [...this.subOpen], [...this.subAll], open[0]?.id ?? null, today(),
+      [...this.subOpen], [...this.subAll], open[0]?.id ?? null, today(), this.notes,
     ]);
   }
 
@@ -1416,6 +1480,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const corner = part(el, 'fsb-resize');
       corner.title = 'Drag to resize. Double-click: automatic size.';
     }
+    this.drawNotes(el);
     el.addEventListener('pointerdown', (e) => this.press(e, id, el));
     el.addEventListener('click', (e) => this.click(e, id));
     return el;
@@ -1477,8 +1542,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         }
       }
     }
+    this.drawNotes(el);
     el.addEventListener('click', (e) => this.phoneClick(e));
     return el;
+  }
+
+  /** Grey words at the foot of a box about the files behind doors: ones that cannot be read, ones still being read (LV4b). */
+  private drawNotes(el: HTMLElement): void {
+    for (const note of this.notes) part(el, 'fsb-notes', note);
   }
 
   private toggleDone(id: string): void {
@@ -1490,7 +1561,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private phoneClick(e: MouseEvent): void {
     const tick = (e.target as Element).closest<HTMLElement>('.fsp-tick');
     const id = tick?.dataset.tick, status = tick?.closest<HTMLElement>('.fsp-card')?.dataset.status as Status | undefined;
-    if (id && status) this.host.setStatusOf([id], tickedStatus(status));
+    if (id && status) { if (this.behindDoor(id)) this.readOnly(id); else this.host.setStatusOf([id], tickedStatus(status)); }
   }
 
   private toggleDisplay(id: string): void {
@@ -1514,7 +1585,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         this.fx.redraw();
       },
       add: (ids) => {
-        this.host.pinNodes(ids, box.sprint.id);
+        // A Node in a file behind a door can be read here and not pinned yet (LV4b): the others are.
+        const behind = ids.filter((x) => this.behindDoor(x));
+        if (behind.length > 0) this.readOnly(behind[0]);
+        const mine = ids.filter((x) => !behind.includes(x));
+        if (mine.length > 0) this.host.pinNodes(mine, box.sprint.id);
       },
     });
     body.insertBefore(side, body.firstChild);
@@ -1650,6 +1725,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const item = target.closest<HTMLElement>(ITEM);
     const id = idOf(item);
     if (!item || !id || boxOf(item) !== box) return;
+    // A card or subtask in a file behind a door is read here, not changed (LV4b): no selection, no drag.
+    if (this.behindDoor(id)) { this.readOnly(id); return; }
     this.pressed = id;
     this.picked = id;
     const mine = this.selectedIn(box);
@@ -1731,6 +1808,20 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
 /** Can [saved] go back into [t] with every field in its place (none of them was taken out by the typing)? */
 function inPlace(t: RawTopic, saved: Readonly<Record<string, unknown>>): boolean {
   return Object.keys(saved).every((k) => k in t || saved[k] === undefined);
+}
+
+/**
+ * What a box says about the files behind the doors of the master map (docs/design/master-behind-doors.md §4.2, §7): a file
+ * that cannot be read is not silently left out, one still being read is told, and a Node that lives in two files is shown once.
+ */
+function notesOf(j: Joined): string[] {
+  const names = (state: 'lost' | 'unread'): string => [...new Set(j.doors.filter((d) => d.state === state).map((d) => fileLabel(d.file)))].join(', ');
+  const out: string[] = [];
+  const lost = names('lost'), unread = names('unread');
+  if (lost) out.push(`${lost} cannot be read: the cards in it are not shown.`);
+  if (unread) out.push(`Reading ${unread}…`);
+  if (j.dupes.length > 0) out.push(`${j.dupes.length === 1 ? 'A Node is' : j.dupes.length + ' Nodes are'} in two files: each is shown once.`);
+  return out;
 }
 
 /**

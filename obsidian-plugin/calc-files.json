@@ -23,6 +23,7 @@
     "src/clipboard-format.ts",
     "src/commands.ts",
     "src/doorkey.ts",
+    "src/doorsheets.ts",
     "src/drag.ts",
     "src/edit.ts",
     "src/filekey.ts",

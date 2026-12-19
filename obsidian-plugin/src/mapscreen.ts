@@ -12,6 +12,7 @@ import type { CardEditorEffects } from './space/cardeditor';
 import { RawTopic, RawSheet, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
+import { DoorSheets } from './doorsheets';
 import type { DeviceSizes } from './store/devicesizes';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
@@ -427,6 +428,9 @@ export class MapScreen {
     keptWrong: () => this.drawSoon(),
   });
 
+  /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */
+  private readonly doorSheets = new DoorSheets(this.linkFiles.index, () => this.render());
+
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
   private readonly sprintBoxes = new SprintBoxes(this.host, {
     ...this.cardEditing, desktop: !this.shell.platform.isPhone, colours: BRANCH_COLOURS,
@@ -448,6 +452,7 @@ export class MapScreen {
     viewWidth: () => this.contentEl.clientWidth,
     jumpTo: pan => this.viewport.jumpTo(pan),
     openMap: id => { this.showTopic(id); },
+    doors: this.doorSheets,
     // A phone tapped a card of a Sprint box: a note opens as a page (it is selected and brought up above the sheet), else the Node is selected.
     openCard: id => {
       if (this.host.multiMode) {
@@ -1328,6 +1333,7 @@ export class MapScreen {
       const at = this.shell.file()?.path;
       if (!at) return;
       void this.doors.refresh();
+      this.sprintBoxes.refreshDoors();
       void this.linkFiles.backlinkSources().then((o) => {
         if (this.shell.file()?.path !== at) return; // another file was opened while it read
         const before = this.backlinkKey();
