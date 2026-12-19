@@ -261,7 +261,9 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       if (!seen.has(x)) { seen.add(x); continue; }
       for (const y of seen) {
         const lp = placeOf(L.get(y));
-        if (lp && lp !== place.get(y) && !away.has(parentOfPlace(lp).parent ?? '')) { place.set(y, lp); note(y, 'place'); }
+        // A later place under a Node in a door's file is no place here: the Node floats, so the loop is still broken.
+        const to = lp && away.has(parentOfPlace(lp).parent ?? '') ? `${rootId}\u0000detached` : lp;
+        if (to && to !== place.get(y)) { place.set(y, to); note(y, 'place'); }
       }
       break;
     }

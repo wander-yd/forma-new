@@ -193,4 +193,25 @@ for (const later of ['mine', 'theirs'] as const) {
   assert.deepEqual(r.keep, ['theirs'], 'the other map is kept in a copy');
 }
 
+// Moves on both sides that make a loop, with the later side's place under a moved Node: the loop is still broken and
+// no Node goes missing (review of X3). Mine moves RA's branches out and drags B under X; theirs drags X under B and B
+// under Dr J.
+{
+  const start = edit((d) => { root(d).children!.attached!.push({ id: 'x', title: 'X' }); });
+  const mine = copy(start);
+  const ra = t(mine, 'ra');
+  ra.children!.attached = [];
+  ra.formaDoor = { file: 'Work/RA.forma', id: 'raroot' };
+  mine.sheets[0].relationships = [];
+  root(mine).children!.attached = attached(root(mine)).filter((n) => n.id !== 'b');
+  t(mine, 'x').children = { attached: [{ id: 'b', title: 'B' }] };
+  const theirs = copy(start);
+  root(theirs).children!.attached = attached(root(theirs)).filter((n) => n.id !== 'b' && n.id !== 'x');
+  t(theirs, 'j').children!.attached!.push({ id: 'b', title: 'B', children: { attached: [{ id: 'x', title: 'X' }] } });
+  const r = mergeMaps(start, mine, theirs, 'theirs');
+  noneOf(r.doc, ['j', 'th', 'y'], 'loop');
+  const have = ids(r.doc);
+  assert.ok(have.includes('b') && have.includes('x'), `B and X are both still in the map: ${have.join(',')}`);
+}
+
 console.log('mergedoor tests passed');
