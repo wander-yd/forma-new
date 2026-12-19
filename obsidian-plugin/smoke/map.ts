@@ -1699,7 +1699,7 @@ const map = {
   },
   /** The page list (docs/design/page-tree.md, PT2) as it is on screen: null when it is not shown; its place, head, lines (with where to click) and the tab that opens it. */
   pageList(): { box: { left: number; top: number; width: number; height: number }; head: string; up: { x: number; y: number } | null; hide: { x: number; y: number } | null; grip: { x: number; y: number };
-    rows: { key: string; name: string; title: string; kind: string; level: number; cur: boolean; open: boolean | null; ellipsed: boolean; bold: boolean; x: number; y: number; arrow: { x: number; y: number }; tab: number; lifted: boolean }[]; empty: { x: number; y: number }; focus: string | null; room: string;
+    rows: { key: string; name: string; title: string; kind: string; level: number; cur: boolean; open: boolean | null; ellipsed: boolean; bold: boolean; x: number; y: number; arrow: { x: number; y: number }; tab: number; lifted: boolean; more: { x: number; y: number } | null; h: number }[]; empty: { x: number; y: number }; focus: string | null; room: string;
     bar: { y: number; x: number; width: number } | null } | null {
     const el = v.contentEl.querySelector<HTMLElement>('.fn-pgl');
     if (!el || el.style.display === 'none') return null;
@@ -1714,6 +1714,7 @@ const map = {
         cur: r.classList.contains('fn-pgl-cur'), open: r.hasAttribute('aria-expanded') ? r.getAttribute('aria-expanded') === 'true' : null,
         ellipsed: name.scrollWidth > name.clientWidth, bold: Number(getComputedStyle(name).fontWeight) >= 600,
         x: rect.left + 90, y: rect.top + rect.height / 2, arrow: mid(r.querySelector('[data-fn-arrow]')!), tab: r.tabIndex, lifted: r.classList.contains('fn-pgl-lifted'),
+        more: r.querySelector('[data-fn-more]') ? mid(r.querySelector('[data-fn-more]')!) : null, h: rect.height,
       };
     });
     const last = rows.length ? body.querySelector<HTMLElement>('.fn-pgl-row:last-child')!.getBoundingClientRect().bottom : body.getBoundingClientRect().top;
@@ -1731,6 +1732,20 @@ const map = {
   },
   /** How wide the map's drawing is on screen (px). */
   mapWidth: (): number => Math.round(v.contentEl.querySelector(':scope > svg')!.getBoundingClientRect().width),
+  /** A phone's page list (PT6): the 📑 button at the top right (null: not there), the dark back left of the sheet (null: no sheet), the sheet's scroll. */
+  pageSheet(): { button: { x: number; y: number } | null; back: { x: number; y: number } | null; scroll: number; scrollable: boolean; width: number } {
+    const b = v.contentEl.querySelector<HTMLElement>('[data-fn-pages]');
+    const shown = (e: HTMLElement | null): e is HTMLElement => !!e && e.getClientRects().length > 0;
+    const br = shown(b) ? b.getBoundingClientRect() : null;
+    const back = v.contentEl.querySelector<HTMLElement>('.fn-pgl-back');
+    const body = v.contentEl.querySelector<HTMLElement>('.fn-pgl-body');
+    const root = v.contentEl.querySelector<HTMLElement>('.fn-pgl');
+    return {
+      button: br ? { x: br.left + br.width / 2, y: br.top + br.height / 2 } : null,
+      back: back && back.style.display !== 'none' ? { x: 10, y: 300 } : null,
+      scroll: body?.scrollTop ?? 0, scrollable: !!body && body.scrollHeight > body.clientHeight, width: root && root.style.display !== 'none' ? Math.round(root.getBoundingClientRect().width) : 0,
+    };
+  },
   /** The tab that opens the page list when it is closed: where to click, null when it is not there. */
   pageListTab(): { x: number; y: number } | null {
     const t = v.contentEl.querySelector<HTMLElement>('.fn-pgl-tab');

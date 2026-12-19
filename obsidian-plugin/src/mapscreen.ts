@@ -1151,7 +1151,7 @@ export class MapScreen {
     this.register(() => this.pageList?.destroy());
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
-    });
+    }, () => this.pageList?.toggleSheet(true));
   }
 
   /** A file is open on a desktop: the commands that plan (New Sprint) can run. A phone only captures and views. */
