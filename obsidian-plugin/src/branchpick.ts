@@ -15,6 +15,8 @@ export interface BranchItem {
   title: string;
   /** Every title from the top down to this one: "Life › Health › Mental health". */
   path: string;
+  /** The vault path of the file the branch lives in, when that is not the map the list was made for (a file behind a door, LV4e). */
+  file?: string;
 }
 
 /** How many recently used branches are kept. */

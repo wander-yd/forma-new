@@ -2,7 +2,7 @@
 // Plain functions (the map, the text, the map file's shared document), so tests can check them; the panel is
 // src/obsidian/capture.ts. The branch list and its order are src/branchpick.ts, shared with Move to….
 
-import { RawTopic, attached, detachedOf, findTopic } from './xmind';
+import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isPage } from './page';
 import { hubOf } from './centre';
 import { floatKind } from './floating';
@@ -10,6 +10,8 @@ import { belowPage } from './placement';
 import { newId } from './edit';
 import { setNote } from './note';
 import { BranchItem, branchList, unfoldTo } from './branchpick';
+import { type DoorFile, type ReadDoor, joinDoors } from './joined';
+import { type DoorSource, DoorSheets } from './doorsheets';
 import { parseEmbedLine } from './note/syntax/embed';
 import { baseName } from './attach/embed';
 import type { MapStores } from './store/registry';
@@ -156,6 +158,35 @@ export function readBranches(stores: MapStores, path: string): Promise<BranchIte
   return withStore(stores, path, (s) => branchList(s.doc.sheets[0].rootTopic, []));
 }
 
+/**
+ * The branches quick capture offers for the master map [master]: its own and, hung under each door, those of the file the door
+ * leads to (doors behind doors too), with the path from the master map ("Academic › RA › Dr J"), as the Sprint box reads
+ * them (docs/design/master-behind-doors.md §4.5, LV4e). [file] on an item says which file it lives in; the master map's own
+ * have none. A file not read yet, or lost, gives nothing. The master sheet is not changed.
+ */
+export function doorBranches(master: DoorFile, read: ReadDoor): BranchItem[] {
+  const j = joinDoors(master, read);
+  return branchList(j.sheet.rootTopic, []).map((i) => {
+    const home = j.home.get(i.id);
+    return home !== undefined && home !== master.path ? { ...i, file: home } : i;
+  });
+}
+
+/**
+ * The # list of the master map file [path] with the branches of the files behind its doors (doorBranches): the files are read
+ * as saved ([src], the vault's Forma files), then joined. The master map is read from its one document. Nothing is written.
+ */
+export async function readDoorBranches(stores: MapStores, path: string, src: DoorSource): Promise<BranchItem[]> {
+  const sheet = await withStore(stores, path, (s) => JSON.parse(JSON.stringify(s.doc.sheets[0])) as RawSheet);
+  const sheets = new DoorSheets(src, () => undefined);
+  try {
+    await sheets.refresh({ path, sheet });
+    return doorBranches({ path, sheet }, sheets.read);
+  } finally {
+    sheets.close();
+  }
+}
+
 /** What a capture into a map that is not open did, to say where it went and to undo it. */
 export interface Captured {
   id: string;
@@ -166,12 +197,15 @@ export interface Captured {
 
 /**
  * Captures [text] into the map file [path] when no view shows it, through its one document (docs/design/file-sync.md
- * FS4), and waits for the save. Null when nothing was typed.
+ * FS4), and waits for the save. Null when nothing was typed. [mustFind]: a branch that is gone is an error, not the Inbox.
  */
-export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null): Promise<Captured | null> {
+export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null, mustFind = false): Promise<Captured | null> {
   let r: MapCapture | null = null;
   const store = await stores.open(path);
   try {
+    if (store.readOnly) throw new Error(`${baseName(path)} is a read-only copy`);
+    // A branch of a file behind a door that is not there any more: not into that file's Inbox, which the person did not pick.
+    if (mustFind && branchId !== null && !findTopic(store.doc.sheets[0].rootTopic, branchId)) throw new Error(`that branch is not in ${baseName(path)} any more`);
     const failed = store.saver.failures;
     store.edit((doc) => (r = capture(doc.sheets[0].rootTopic, text, branchId)) !== null);
     const done = r as MapCapture | null;
