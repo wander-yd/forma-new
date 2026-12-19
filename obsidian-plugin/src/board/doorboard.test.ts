@@ -9,7 +9,10 @@ import { newForma, readMap, writeMap } from '../forma';
 import { type RawTopic, type XmindDoc, attached, findTopic } from '../xmind';
 import { MapStores } from '../store/registry';
 import { ViewHost } from '../viewhost';
-import { joinDoors } from '../joined';
+import { doorsHung, joinDoors } from '../joined';
+import { statusMenu } from '../viewmenu';
+import { dropOnSprint } from '../sprint/drop';
+import { SPRINTS_KEY } from '../sprint/model';
 import { DoorWrites } from '../doorwrite';
 import { autoOn, statusOn } from '../cardedits';
 import { badgeMap, manualOf, progressOf, rolledStatus, setManual, statusOf, taskOf } from './model';
@@ -248,6 +251,47 @@ const tests: [string, () => Promise<void> | void][] = [
     assert.equal(await w.writes.write(w.join(), (sh) => statusOn(sh.rootTopic, ['d'], 'done', DAY), 'done'), true);
     assert.deepEqual([statusOf(findTopic(host(w), 'd')!), manualOf(findTopic(host(w), 'd')!)], ['done', null]);
     assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'done');
+  }],
+
+  ['Status ▸ Auto on the map offers and takes off a leaf door\'s status by hand; a drop on a Sprint column gives one', async () => {
+    const w = await world();
+    statusOn(host(w), ['d'], 'done', DAY);
+    assert.ok(JSON.stringify(statusMenu(host(w), ['d'])).includes('"title":"Auto"'), 'Auto is in the Status menu of a leaf door');
+    w.host.selected = 'd';
+    w.host.send({ do: 'auto' });
+    assert.equal(manualOf(findTopic(host(w), 'd')!), null);
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'wip', 'it follows RA');
+    // A Sprint box's Done column: Done by hand, so it stays there once RA is read.
+    w.host.change(() => { w.host.doc!.sheets[0][SPRINTS_KEY] = [{ id: 'sp', name: 'Sprint 1', start: DAY, end: DAY }]; return 'd'; });
+    assert.equal(dropOnSprint(w.host.doc!.sheets[0], ['d'], 'sp', 'done', DAY), true);
+    assert.equal(manualOf(findTopic(host(w), 'd')!), 'done');
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'done');
+  }],
+
+  ['the map\'s marks through doors are read in place, as the joined read shows them', async () => {
+    const w = await world();
+    const read = (d: { file: string }) => (w.map.has(d.file) ? { path: d.file, sheet: readMap(w.map.get(d.file)!).sheets[0] } : null);
+    const { hung, unread } = doorsHung({ path: 'Master.forma', sheet: w.host.doc!.sheets[0] }, read);
+    assert.equal(unread, false);
+    assert.deepEqual([...hung.keys()].sort(), ['d', 'd2']);
+    const through = badgeMap(host(w), (t) => hung.get(t.id));
+    const joined = badgeMap(w.join().sheet.rootTopic);
+    for (const id of ['d', 'd2', 'plan', 'area', 'a1', 'other']) assert.equal(through.get(id), joined.get(id), id);
+    assert.equal(through.get('d'), 'wip');
+    // The DoorJoin of the open file: nothing copied (the hung Nodes are the read file's own), made once per change.
+    let rev = 0;
+    const sheets = new DoorSheets({
+      fileOf: async (file) => (w.map.has(file) ? file : null), versionOf: (p) => (w.map.has(p) ? 'v1' : null), bytesOf: async (p) => w.map.get(p)!,
+    }, () => {});
+    const join = new DoorJoin(sheets, () => 'Master.forma', () => rev);
+    const sheet = w.host.doc!.sheets[0];
+    assert.equal(join.hungOf(sheet), null, 'nothing read yet');
+    await sheets.refresh({ path: 'Master.forma', sheet });
+    const h = join.hungOf(sheet)!;
+    assert.ok(h, 'read in the background');
+    assert.equal(join.hungOf(sheet), h, 'kept while the map is the same');
+    const ra = sheets.read({ file: 'RA.forma', id: 'raRoot' })!;
+    assert.equal(h(findTopic(sheet.rootTopic, 'd')!)![0], attached(ra.sheet.rootTopic)[0], 'the file\'s own Node, not a copy');
   }],
 
   ['two quick writes: the second is made on the read as the first left it', async () => {

@@ -234,3 +234,35 @@ export function keepDoorStatus(before: RawTopic, after: RawTopic, joined: Pick<J
     setStatus(now, m ?? rolledStatus(now), day);
   }
 }
+
+/**
+ * What each door of [master] hangs under it, read in place (nothing copied, nothing frozen): the same doors as
+ * joinDoors joins (not under Reference, a Sprint box or a picture; a file reached again or lost hangs nothing; doors in
+ * the files behind followed too), each with its file's first level (note boxes left out), for the map's status marks
+ * (board/model.ts HungOf). Ids met in two files are not sorted out here (joinDoors does): a mark may count such a Node
+ * twice. [unread]: some door's file is not read yet.
+ */
+export function doorsHung(master: DoorFile, read: ReadDoor): { hung: Map<string, readonly RawTopic[]>; unread: boolean } {
+  const out = new Map<string, readonly RawTopic[]>();
+  const key = (path: string): string => path.toLowerCase();
+  const on = new Set([key(master.path)]);
+  let unread = false;
+  const walk = (t: RawTopic, follow: boolean): void => {
+    const goes = follow && !isReference(t) && !isSprintBox(t) && !hasFileKey(t);
+    for (const c of attached(t)) walk(c, goes);
+    for (const c of detachedOf(t)) walk(c, goes);
+    const d = goes ? doorOf(t) : null;
+    if (!d) return;
+    const got = read(d);
+    if (got === undefined) { unread = true; return; }
+    if (!got || got.sheet.rootTopic?.id !== d.id || on.has(key(got.path))) return;
+    on.add(key(got.path));
+    const root = got.sheet.rootTopic;
+    const floating = new Set(detachedOf(root));
+    const kids = firstLevel(root).filter((k) => !(floating.has(k) && isNoteBox(k, true)));
+    out.set(t.id, kids);
+    for (const k of kids) walk(k, true);
+  };
+  walk(master.sheet.rootTopic, true);
+  return { hung: out, unread };
+}

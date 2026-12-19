@@ -1937,7 +1937,7 @@ export class MapScreen {
     linkCounts: () => this.linkCounts(),
     doorLooks: () => this.doors.lookMap(),
     outsideSprints: () => this.outside.open,
-    joinedRoot: () => this.doorJoin.of(this.host.doc?.sheets[0])?.sheet.rootTopic ?? null,
+    hungThrough: () => this.doorJoin.hungOf(this.host.doc?.sheets[0]),
     pins: this.pins,
     editing: () => this.editing,
     page: this.contentEl.ownerDocument,

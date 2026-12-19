@@ -7,7 +7,8 @@
 
 import type { RawSheet, RawTopic } from './xmind';
 import { attached, detachedOf } from './xmind';
-import { type Joined, joinDoors } from './joined';
+import { type Joined, doorsHung, joinDoors } from './joined';
+import type { HungOf } from './board/model';
 import type { DoorSheets } from './doorsheets';
 import { doorOf } from './doorkey';
 
@@ -17,6 +18,7 @@ function hasDoor(t: RawTopic): boolean {
 
 export class DoorJoin {
   private last: { sheet: RawSheet; revision: number; generation: number; path: string; joined: Joined | null } | null = null;
+  private lastHung: { sheet: RawSheet; revision: number; generation: number; path: string; hung: HungOf | null } | null = null;
 
   /**
    * [path]: the vault path of the file open here (null: none). [revision]: moves with every change of its document
@@ -43,6 +45,27 @@ export class DoorJoin {
     }
     this.last = { sheet: file, revision, generation, path, joined };
     return joined;
+  }
+
+  /**
+   * What the doors of [file] hang under them, for the map's status marks (board/model.ts badgeMap): read in place, so
+   * a change of the map copies nothing (joinDoors copies the whole map, for the boards that are drawn through a door).
+   * Null when no door hangs anything.
+   */
+  hungOf(file: RawSheet | null | undefined): HungOf | null {
+    const path = this.path();
+    if (!file || !path) { this.lastHung = null; return null; }
+    const l = this.lastHung, revision = this.revision(), generation = this.doors.generation;
+    if (l && l.sheet === file && l.revision === revision && l.generation === generation && l.path === path) return l.hung;
+    let hung: HungOf | null = null;
+    if (hasDoor(file.rootTopic)) {
+      const master = { path, sheet: file };
+      const h = doorsHung(master, this.doors.read);
+      if (h.unread) void this.doors.refresh(master);
+      if (h.hung.size > 0) hung = (t) => h.hung.get(t.id);
+    }
+    this.lastHung = { sheet: file, revision, generation, path, hung };
+    return hung;
   }
 
   /** Other files changed (the vault told): the files behind the doors of [file] are looked at again. */

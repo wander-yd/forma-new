@@ -35,7 +35,7 @@ import { type GhostSpec, readGhost } from '../space/ghostread';
 import type { Joined } from '../joined';
 import type { DoorJoin } from '../doorjoin';
 import type { DoorWrites } from '../doorwrite';
-import { behindDoor, boardScope, homeBehind, rollsThroughDoor } from '../board/doorboard';
+import { behindDoor, boardScope, holdsDoor, homeBehind, rollsThroughDoor } from '../board/doorboard';
 import { fileLabel } from '../door';
 
 export type { LaneStyle };
@@ -583,7 +583,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     }
     this.active = open;
     this.pins = null;
-    this.join = open.size && root ? this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? null : null;
+    // The joined read (a copy of the whole map) only when an open board holds a door.
+    const doors = !!root && [...open].some((id) => { const t = findTopic(root, id); return !!t && holdsDoor(t); });
+    this.join = doors ? this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? null : null;
     this.built.keepOnly(open);
     this.kept.keepOnly(open);
     if (!this.active.size || !root) {

@@ -9,7 +9,7 @@ import { speed } from './core/speedlog';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
 import { foldedIds, isNoteAt, setNote, setNoteText, type NoteAction } from './note';
 import { topLevel } from './selection';
-import { type Status, isLeafTask, setLane, setManual, setReference, settleTasks, today } from './board/model';
+import { type Status, isLeafDoor, isLeafTask, setDoorStatus, setLane, setManual, setReference, settleTasks, today } from './board/model';
 import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesStatus } from './viewmenu';
 import type { Priority } from './board/priority';
 import { type NewSprint, type AddResult, type Sprint, addSprint, canPin, setSprint } from './sprint/model';
@@ -265,7 +265,8 @@ export class ViewHost implements StoreView {
         this.effects.render();
         break;
       case 'status': this.setStatusSelected(c.status); break;
-      case 'auto': this.editSelected(t => (isLeafTask(t) ? false : setManual(t, null))); break;
+      // (A door that is a leaf here: its status by hand goes too, it follows its file's tasks; LV4e part 2.)
+      case 'auto': this.editSelected(t => (isLeafDoor(t) ? setDoorStatus(t, null, today()) : isLeafTask(t) ? false : setManual(t, null))); break;
       case 'lane': this.editSelected(t => setLane(t, c.on, laneRuleAll(this.doc!.sheets[0].rootTopic, t)), canSetLane); break;
       case 'reference': this.editSelected(t => setReference(t, c.on), canMarkReference); break;
       case 'priority': this.setPrioritySelected(c.priority); break;

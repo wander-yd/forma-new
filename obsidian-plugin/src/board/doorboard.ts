@@ -15,6 +15,11 @@ function holdsJoinedDoor(t: RawTopic, joined: ReadonlySet<string>): boolean {
   return [...attached(t), ...detachedOf(t)].some((k) => holdsJoinedDoor(k, joined));
 }
 
+/** Is there a door in the tree under [t] (itself too)? A board with none is drawn from the file, with no joined read made. */
+export function holdsDoor(t: RawTopic): boolean {
+  return !!doorOf(t) || [...attached(t), ...detachedOf(t)].some(holdsDoor);
+}
+
 /**
  * Board Node [scope] (of this file) as a board draws it: its copy in the joined read [j] when a door under it (or it,
  * itself a door) has its file joined, so the tasks of that file show under the door; else [scope] itself.
