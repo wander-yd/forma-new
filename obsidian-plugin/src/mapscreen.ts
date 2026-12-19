@@ -5,6 +5,7 @@
 // icons, menus, and when the app's look changes or the screen comes to the front. src/view.ts is Obsidian's thin shell
 // around it (a FileView); a browser or desktop app gives it another.
 import { LocalBoards } from './mapview/localboards';
+import { setBalanced } from './sides';
 import { speed } from './core/speedlog';
 import { SprintBoxes } from './mapview/sprintboxes';
 import type { CardEditorEffects } from './space/cardeditor';
@@ -1103,6 +1104,15 @@ export class MapScreen {
     }, false, true);
   }
 
+  /** Balance both sides of floating Node [id], or stop (one undo step; the selection stays). */
+  private balance(id: string, on: boolean): void {
+    this.host.finishEditing?.(true);
+    this.host.change(() => {
+      const t = findTopic(this.host.doc!.sheets[0].rootTopic, id);
+      return t && setBalanced(t, on) ? id : null;
+    }, false, true);
+  }
+
   private mapLayout(root: RawTopic, measureNote?: MeasureNote): Box[] {
     return this.drawing.layout(root, measureNote);
   }
@@ -1132,6 +1142,7 @@ export class MapScreen {
       case 'focus-branch': this.setFocus(c.id); break;
       case 'fold-level': this.foldBranch(c.id, c.level); break;
       case 'unfold-all': this.foldBranch(c.id, null); break;
+      case 'balance': this.balance(c.id, c.on); break;
       case 'reset-width': this.resetWidthSelected(); break;
       case 'move-to': this.moveTo(); break;
       case 'tags': this.openTags(); break;

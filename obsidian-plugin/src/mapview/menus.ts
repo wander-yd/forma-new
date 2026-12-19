@@ -18,6 +18,7 @@ import { canFocusHere } from '../space/focus';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteConversions, noteExtras, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 import { canBeDoor, doorOf } from '../door';
 import { canMoveOut } from '../doormove';
+import { isBalanced } from '../sides';
 
 /** A door leads to the file picked instead (its file was lost, or another one is meant). */
 const FIND_FILE = (id: string): MenuEntry => ({ title: 'Find the file…', icon: 'search', cmd: { do: 'door', act: 'make', id } });
@@ -58,6 +59,8 @@ function branchItems(root: RawTopic, t: RawTopic, focused: string | null): MenuE
   if (hasChildren(t)) {
     m.push({ title: 'Fold to level', icon: 'list-tree', sub: ([1, 2, 3] as const).map((level): MenuEntry => ({ title: `Level ${level}`, cmd: { do: 'fold-level', id: t.id, level } })) });
     m.push({ title: 'Unfold all', icon: 'chevrons-up-down', cmd: { do: 'unfold-all', id: t.id } });
+    // A Node standing on the space by itself: its children split on both sides by themselves, or each where it was put.
+    if (detachedOf(root).includes(t)) m.push({ title: 'Balance both sides', icon: 'move-horizontal', checked: isBalanced(t), cmd: { do: 'balance', id: t.id, on: !isBalanced(t) } });
   }
   return m;
 }

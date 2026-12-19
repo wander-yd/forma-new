@@ -136,15 +136,24 @@ export function dropTarget(root: RawTopic, boxes: Box[], dragged: string | strin
     // A picture child takes no children (F3); a page's title takes none either (it is no Node: let go there, it floats).
     if (inside.has(p.id) || p.leaf || p.page) continue;
     const kids = kidsOf.get(p.id) ?? [];
-    if (p.depth > 0 || p.floating) {
-      // A floating topic with no children yet (a note, say) has no side until it gets one: let go
-      // on either side of it, and the child grows on the side you dropped on.
-      if (p.floating && p.hiddenChildren === 0 && kids.length === 0) consider(p, kids, p.side === 1 ? -1 : 1, (i) => i);
+    if (p.floating && !p.balanced && !p.panel && !p.noteLines && p.hiddenChildren === 0) {
+      // A floating Node has two sides (src/sides.ts): with no children yet (a note, say) the side you let go on becomes
+      // its own; with children, one let go on the other side stays there. Each side is in the children's order, top to
+      // bottom; a slot counts among all of them.
+      const slotIn = (group: Box[]) => (i: number): number =>
+        i < group.length ? kids.indexOf(group[i]) : group.length ? kids.indexOf(group[group.length - 1]) + 1 : kids.length;
+      for (const side of [p.side, -p.side as 1 | -1]) {
+        const group = kids.filter((k) => k.side === side);
+        consider(p, group, side, slotIn(group));
+      }
+      continue;
+    }
+    if (!p.balanced && (p.depth > 0 || p.floating)) {
       // Its children all grow on its own side, in order, top to bottom.
       consider(p, kids, p.side, (i) => i);
       continue;
     }
-    // The root: the right side top-down, then the left side bottom-up
+    // The root (or a balanced floating Node): the right side top-down, then the left side bottom-up
     // (Xmind's two halves). An empty left side still takes a new last child.
     const rightKids = kids.filter((k) => k.side > 0);
     const leftKids = kids.filter((k) => k.side < 0).sort((a, b) => a.y - b.y);

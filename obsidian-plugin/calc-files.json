@@ -70,6 +70,7 @@
     "src/prefs.ts",
     "src/search/chips.ts",
     "src/search/match.ts",
+    "src/sides.ts",
     "src/space/arrange.ts",
     "src/space/builtcache.ts",
     "src/space/centre.ts",

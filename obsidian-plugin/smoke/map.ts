@@ -1634,12 +1634,12 @@ const map = {
    * A page (docs/design/page-space.md) at [path], made on 18 December 2026 at 21:15 UTC: its title [title] ('' shows the
    * file's name in grey) and floating Nodes [items] (with the Nodes [kids] under them) at their places (centres, from the title's top-left corner).
    */
-  putPage(path: string, title: string, items: { id: string; title?: string; x: number; y: number; kids?: unknown[] }[]): void {
+  putPage(path: string, title: string, items: { id: string; title?: string; x: number; y: number; kids?: unknown[]; extra?: Record<string, unknown> }[]): void {
     const doc = readMap(newFormaPage(new Date('2026-12-18T21:15:00Z')));
     const r = doc.sheets[0].rootTopic;
     r.id = `page-${path}`;
     r.title = title;
-    const make = (k: { id: string; title?: string; kids?: unknown[] }): RawTopic => ({ id: k.id, title: k.title ?? k.id, ...(k.kids?.length ? { children: { attached: (k.kids as typeof items).map(make) } } : {}) });
+    const make = (k: { id: string; title?: string; kids?: unknown[]; extra?: Record<string, unknown> }): RawTopic => ({ id: k.id, title: k.title ?? k.id, ...k.extra, ...(k.kids?.length ? { children: { attached: (k.kids as typeof items).map(make) } } : {}) });
     r.children = { detached: items.map((it) => ({ ...make(it), position: { x: it.x, y: it.y } })) };
     vault.files.set(path, writeMap(doc, 'forma'));
   },
@@ -1655,6 +1655,8 @@ const map = {
       box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
     };
   },
+  /** Field [key] of the Node titled [title], as stored (both sides of a floating Node: formaAway, formaBalanced). */
+  field: (title: string, key: string): unknown => findTopic(root(), idOf(title))?.[key] ?? null,
   /** The page's title as stored. */
   rootTitle: (): string => root().title ?? '',
   /** The open map's root (on a page: the page) and its floating Nodes, as stored: id, title, attached children. */

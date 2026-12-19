@@ -368,3 +368,20 @@ console.log('ok - map view modules');
   assert.ok(shape(blankMenu()).includes('Recentre'), 'a mind map keeps Recentre');
   console.log('ok - menus on a page');
 }
+
+// Branches on both sides (PG4a): a floating Node with children can balance them; a Node on a branch and the central Node cannot.
+{
+  const r: RawTopic = { id: 'root', title: 'Root', children: { attached: [{ id: 'm', title: 'M', children: { attached: [{ id: 'm1', title: 'M1' }] } }], detached: [
+    { id: 'f', title: 'Trip', position: { x: 400, y: 300 }, children: { attached: [{ id: 'f1', title: 'F1' }] } },
+  ] } };
+  const laid = layoutTree(r, (t) => ({ w: 20 + t.length * 8, h: 30 }));
+  const menu = (id: string): MenuEntry[] => topicMenu(r, laid, [id], laid.find((b) => b.id === id)!);
+  assert.deepEqual(item(menu('f'), 'Balance both sides'), { do: 'balance', id: 'f', on: true });
+  assert.ok(!JSON.stringify(shape(menu('m'))).includes('Balance'), 'not on a main branch');
+  assert.ok(!JSON.stringify(shape(menu('root'))).includes('Balance'), 'not on the central Node (it always balances)');
+  (r.children!.detached as RawTopic[])[0].formaBalanced = 1;
+  assert.deepEqual(item(menu('f'), 'Balance both sides'), { do: 'balance', id: 'f', on: false }, 'on: the item turns it off');
+  const bar = contextItems(r, laid, ['f'], null, () => false).find((x) => x.id === 'branch');
+  assert.ok(JSON.stringify(bar).includes('Balance both sides'), 'the top bar and the phone have it too');
+  console.log('ok - the Balance both sides item');
+}

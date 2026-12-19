@@ -16,6 +16,7 @@
 // - Duplicate puts a copy right after each selected topic, as its sibling.
 
 import { RawSheet, RawTopic, attached, findTopic } from './xmind';
+import { SIDE_KEY } from './sides';
 import { clone } from './core/ids';
 import { newId, parentOf, siblingsOf } from './edit';
 import { SRC_KEY, isNoteAt, isNoteBox, noteText, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
@@ -132,8 +133,9 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
   clip.keepIds = false;
   const topics = clip.topics.map((j) => {
     const t = clone(j);
-    // Like Xmind: a pasted branch takes the layout of where it lands.
+    // Like Xmind: a pasted branch takes the layout of where it lands (and the side, src/sides.ts).
     delete t.structureClass;
+    delete t[SIDE_KEY];
     for (const d of walk(t)) {
       const fresh = keep ? d.id : newId();
       ids.set(d.id, fresh);
@@ -274,6 +276,8 @@ export function duplicate(sheet: RawSheet, ids: string[]): string[] {
       const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
       for (const c of fresh.topics) c.position = { x: p.x, y: p.y + DUPLICATE_FLOATING_OFFSET };
     }
+    // A copy goes next to its original, on its side of a floating Node (src/sides.ts).
+    else if (t[SIDE_KEY] !== undefined) for (const c of fresh.topics) c[SIDE_KEY] = t[SIDE_KEY];
     siblingsOf(at).splice(at.index + 1, 0, ...fresh.topics);
     addRelationships(sheet, fresh.relationships);
     out.push(...fresh.topics.map((x) => x.id));
