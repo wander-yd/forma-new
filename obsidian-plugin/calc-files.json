@@ -29,6 +29,7 @@
     "src/floating.ts",
     "src/forma.ts",
     "src/indent.ts",
+    "src/joined.ts",
     "src/labels.ts",
     "src/menu.ts",
     "src/note.samples.ts",
