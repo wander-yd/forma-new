@@ -124,7 +124,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   /** Extra space past a page's last item: kept on this device (Obsidian's per-vault local storage), not in data.json or a file. */
   get pagePad(): PagePad {
     const app = this.app as { loadLocalStorage?: (key: string) => unknown };
-    return parsePad(app.loadLocalStorage ? app.loadLocalStorage(PAD_KEY) : window.localStorage.getItem(PAD_KEY));
+    try { return parsePad(app.loadLocalStorage ? app.loadLocalStorage(PAD_KEY) : window.localStorage.getItem(PAD_KEY)); } catch { return parsePad(null); } // storage blocked: the default
   }
   savePagePad(pad: PagePad): void {
     const app = this.app as { saveLocalStorage?: (key: string, data: unknown) => void };

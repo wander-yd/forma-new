@@ -77,6 +77,9 @@ const visibleAt = (x: number, y: number, scale = 1) => ({ x, y, w: 1000 / scale,
   const t = scrollThumbs(held, visibleAt(-48, -32), 1, track);
   const toEnd = (track.h - t.h!.len) * t.h!.k;
   near(-48 + toEnd, 3000 - 900, 'the end of the track is the held end');
+  const tiny = scrollThumbs({ ...held, far: { x: 500, y: 400 } }, visibleAt(-48, -32), 1, track);
+  assert.equal(tiny.h, null, 'a page smaller than the held space: no bar, no NaN');
+  assert.equal(tiny.v, null);
   const t2 = scrollThumbs(held, visibleAt(3000 - 900, 0), 1, track);
   near(t2.h!.pos, track.h - t2.h!.len, 'a view at the held end: the thumb is at the end of the track');
 }
