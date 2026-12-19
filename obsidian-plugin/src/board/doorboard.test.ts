@@ -201,6 +201,23 @@ const tests: [string, () => Promise<void> | void][] = [
     assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'done');
   }],
 
+  ['a status by hand left on a door that is a leaf here counts for nothing, read or written', async () => {
+    const w = await world();
+    assert.equal(w.host.change(() => { const t = findTopic(host(w), 'd')!; t.formaTask = { status: 'done', done: DAY, manual: 'wip' }; return 'd'; }) !== false, true);
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'done', 'its own status shows');
+    assert.equal(await w.writes.write(w.join(), (sh) => statusOn(sh.rootTopic, ['dry'], 'done', DAY), 'tick'), true);
+    assert.equal(await w.writes.write(w.join(), (sh) => { const t = findTopic(sh.rootTopic, 'd')!; t.formaTask = { ...taskOf(t), sprint: 's1' }; }, 'pin'), true);
+    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY, sprint: 's1' }, 'the old `manual` is gone once the door is written');
+  }],
+
+  ['a write asked for through a read that is gone when it runs: nothing written, said so', async () => {
+    const w = await world();
+    const before = [w.map.get('Master.forma'), w.map.get('RA.forma')];
+    assert.equal(await w.writes.write(() => null, (sh) => statusOn(sh.rootTopic, ['dry'], 'done', DAY), 'tick'), false);
+    assert.deepEqual([w.map.get('Master.forma'), w.map.get('RA.forma')], before);
+    assert.ok(w.told.some((t) => t.includes('changed meanwhile')), w.told.join(' | '));
+  }],
+
   ['two quick writes: the second is made on the read as the first left it', async () => {
     const w = await world();
     const flip = (sh: { rootTopic: RawTopic }) => {

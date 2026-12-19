@@ -2114,6 +2114,43 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.waitForTimeout(450);
     same((await topic('door2')).formaTask, undefined, 'Back to Auto takes the door\'s own status off');
     same(await card('door2').locator('xpath=ancestor::*[@data-column][1]').getAttribute('data-column'), 'wip', 'it follows its file\'s task');
+    // Two more files: RC behind a door that is a board itself; RD behind a door card that has a card of its own here.
+    await m(([rc, rd]) => {
+      map.putForma(rc, [{ id: 'rc1', title: 'RC task' }]);
+      map.putForma(rd, [{ id: 'rd1', title: 'RD one' }, { id: 'rd2', title: 'RD two' }]);
+      map.editFile(rd, 'rd1', { formaTask: { status: 'done', done: '2026-12-01' } });
+      map.editFile(rd, 'rd2', { formaTask: { status: 'done', done: '2026-12-01' } });
+      map.addFloating([
+        { id: 'rcdoor', title: 'RC', position: { x: 1500, y: 2100 }, formaDoor: { file: rc, id: 'root-' + rc }, formaKanban: { open: true, grouping: 'none' } },
+        { id: 'plan3', title: 'Plan 3', position: { x: 1500, y: 2700 }, formaKanban: { open: true, grouping: 'none' }, children: { attached: [
+          { id: 'door3', title: 'RD', formaDoor: { file: rd, id: 'root-' + rd }, children: { attached: [{ id: 'c3', title: 'Mine 3' }] } },
+        ] } },
+      ]);
+    }, ['Areas/RC.forma', 'Areas/RD.forma']);
+    const onScreen = async (id) => {
+      await m(([x, y]) => map.look(x, y, 1), [1500, id === 'rcdoor' ? 2100 : 2700]);
+      await page.waitForTimeout(450); await page.waitForTimeout(450);
+      const bb = await board(id).boundingBox(), v = await m(() => map.viewport());
+      await m(([tx, ty, sc]) => map.look(-tx / sc, -ty / sc, sc), [v.tx + 40 - bb.x, v.ty + 60 - bb.y, v.scale]);
+      await page.waitForTimeout(450);
+    };
+    // + on a board that is itself a door: the new card would sit under the door here, among RC's tasks; refused.
+    await onScreen('rcdoor');
+    same(await card('rc1').count(), 1, 'a door that is a board lists its file\'s tasks');
+    const before3 = await m(() => map.mapText());
+    await board('rcdoor').locator('[data-column="backlog"] .fk-add').first().click();
+    await page.waitForTimeout(450);
+    same(await m(() => map.mapText()), before3, 'no card is added under the door here');
+    ok((await m(() => map.notices().join(' | '))).includes('"RC" is a door'), 'and it says so');
+    await page.keyboard.press('Escape');
+    // The door card RD (Mine 3 Backlog here, RD's two tasks Done: WIP) dragged to Backlog: Backlog by hand, as shown.
+    await onScreen('plan3');
+    same(await card('door3').locator('xpath=ancestor::*[@data-column][1]').getAttribute('data-column'), 'wip', 'the door card shows its tasks and its own card');
+    await drag(card('door3').locator('.fk-text').first(), cell('plan3', 'direct', 'backlog'));
+    await m(() => map.doorWritesIdle());
+    await page.waitForTimeout(450);
+    same((await topic('door3')).formaTask?.manual, 'backlog', 'Backlog by hand on the door, here');
+    same(await card('door3').locator('xpath=ancestor::*[@data-column][1]').getAttribute('data-column'), 'backlog', 'and the card stays there');
   });
 
   await part('phone: a door on a board lists its file\'s tasks, and a tick is written there', async () => {

@@ -858,13 +858,13 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   }
 
   /**
-   * The joined read when card [id] of board [scope] (drawn from it) has a door with its file joined somewhere under it:
-   * its status rolls up through that door, and a move that sets its status by hand must compare with what the board shows,
+   * The joined read when card [id] of board [scope] (drawn from it) is a door with its file joined, or has one somewhere
+   * under it: its status rolls up through that door, and a move that sets its status by hand must compare with what the board shows,
    * so the move is made on the joined read too. Else null: this file's own move, at once, as before.
    */
   private drawnThrough(scope: string, id: string): Joined | null {
     const j = this.join, real = this.host.doc ? findTopic(this.host.doc.sheets[0].rootTopic, id) : null;
-    return j && real && this.fx.writes?.() && this.throughBoards.has(scope) && rollsThroughDoor(j, real) ? j : null;
+    return j && real && this.fx.writes?.() && this.throughBoards.has(scope) && (this.joinedDoor(id) || rollsThroughDoor(j, real)) ? j : null;
   }
 
   /**
@@ -879,7 +879,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // then (the one of the last layout may be older, and a write before it may still be waiting).
     this.host.finishEditing?.(true);
     const was = scope ? this.fx.corner(scope) : null;
-    void writes.write(() => this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? j, edit, what).then((ok) => { if (ok && scope && was) this.fx.pin(scope, was.x, was.y); });
+    void writes.write(() => this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? null, edit, what).then((ok) => { if (ok && scope && was) this.fx.pin(scope, was.x, was.y); });
   }
 
   /** "Dr J" (its first line), as a notice names a Node. */
@@ -892,12 +892,15 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    * Is Node [id] a door of this file whose file is joined (its lane or card lists that file's tasks)? What is put there
    * from here would sit under the door in this file among that file's tasks: it is refused (doorIn says so).
    */
-  private joinedDoor(id: string | null | undefined): boolean {
-    return !!id && !!this.join?.doors.some((d) => d.door === id && d.state === 'joined');
+  private joinedDoor(id: string | null | undefined, scope?: string): boolean {
+    // A board's own row (DIRECT) is the board's Node: on a board that is itself a door, it is that door.
+    const node = id === DIRECT ? scope : id;
+    return !!node && !!this.join?.doors.some((d) => d.door === node && d.state === 'joined');
   }
 
   /** Refuses putting something into door [id]: its tasks are changed in its own file. Always true (refused). */
-  private doorIn(id: string): true {
+  private doorIn(id: string, scope?: string): true {
+    if (id === DIRECT && scope) id = scope;
     const path = this.join?.doors.find((d) => d.door === id)?.path;
     this.fx.notice?.(`Forma: ${this.named(id)} is a door: add or move its tasks in ${path ? fileLabel(path) : 'its file'} itself.`);
     return true;
@@ -1123,7 +1126,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // A card of a row changes column, order or row; a subtask let go in a cell leaves its card and is a card there (B1).
     const sub = this.dragSub;
     // A card of this file into a door's lane would sit under the door here, among its file's tasks.
-    if (!behindDoor(this.join, id) && this.joinedDoor(to.lane) && parentOf(root, id)?.parent.id !== to.lane) { this.doorIn(to.lane); return; }
+    const lane = to.lane === DIRECT ? scope : to.lane;
+    if (!behindDoor(this.join, id) && this.joinedDoor(lane) && parentOf(root, id)?.parent.id !== lane) { this.doorIn(lane); return; }
     // A card behind a door (or a row or place there): written to the files the Nodes live in (LV4e part 2).
     const j = this.through(id, to.lane, to.before) ?? this.drawnThrough(scope, id);
     if (j) {
@@ -1318,7 +1322,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const row = cell?.closest<HTMLElement>('[data-row]')?.dataset.row;
     if (!root || !t || !cell || row === undefined || !this.active.has(scope) || scopeOf(cell) !== scope) return null;
     // Not into a door's lane, nor a lane behind a door: that would move them from one file into another (LV4e part 2).
-    if (this.joinedDoor(row) || behindDoor(this.join, row)) return null;
+    if (this.joinedDoor(row, scope) || behindDoor(this.join, row)) return null;
     const display = displayOf(t);
     // A Note Box comes in too, as the one card its text makes. The answer is kept for the rest of this drag: judging
     // a note means converting a copy of the file.
@@ -1460,7 +1464,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     }
     const cell = hit.closest<HTMLElement>('[data-column]');
     const row = cell?.closest<HTMLElement>('[data-row]')?.dataset.row;
-    if (!cell || row === undefined || scopeOf(cell) !== scope || this.joinedDoor(row) || behindDoor(this.join, row) || !canDropIntoBoard(root, scope, display.grouping, ids, row, display.subtasks)) return null;
+    if (!cell || row === undefined || scopeOf(cell) !== scope || this.joinedDoor(row, scope) || behindDoor(this.join, row) || !canDropIntoBoard(root, scope, display.grouping, ids, row, display.subtasks)) return null;
     const before = markCell(cell, y, MARKS);
     return { scope, row, status: cell.dataset.column as Status, before };
   }
@@ -1568,7 +1572,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   }
 
   private add(place: { scope: string; row: string; status: Status }): void {
-    if (this.joinedDoor(place.row)) { this.doorIn(place.row); return; }
+    if (this.joinedDoor(place.row, place.scope)) { this.doorIn(place.row, place.scope); return; }
     // Committing the previous draft rebuilds the cells. The new card is placed again by its ids.
     this.host.finishEditing?.(true);
     this.write(place);

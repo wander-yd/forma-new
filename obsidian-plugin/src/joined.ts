@@ -169,9 +169,14 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
     if (behind.length > 0) {
       // A door that has a status of its own here (it is a leaf in its own file: Status, a hover key, a board drag set it)
       // keeps it, as a status set by hand: with its file's tasks under it, its own status would no longer count (LV4e part 2).
+      // A `manual` left on a leaf (from when it had tasks here) counts for nothing, as anywhere a leaf shows its own status.
       const own = statusOf(t);
-      if (isLeafTask(t) && manualOf(t) === null) {
-        if (own !== 'backlog') t[TASK_KEY] = { ...taskOf(t), manual: own };
+      if (isLeafTask(t)) {
+        const info = { ...taskOf(t) };
+        if (own !== 'backlog') info.manual = own;
+        else delete info.manual;
+        if (Object.keys(info).length === 0) delete t[TASK_KEY];
+        else t[TASK_KEY] = info;
         stamped.set(t.id, own);
       }
       attachedList(t).push(...behind);

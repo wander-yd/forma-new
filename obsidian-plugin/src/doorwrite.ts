@@ -71,7 +71,10 @@ export class DoorWrites {
   write(j: Joined | (() => Joined | null), edit: (sheet: RawSheet) => unknown, what: string | (() => string)): Promise<boolean> {
     const run = this.queue.then(() => {
       const now = typeof j === 'function' ? j() : j;
-      return now ? this.writeNow(now, edit, what) : false;
+      if (now) return this.writeNow(now, edit, what);
+      // The doors it was asked through are gone meanwhile (removed, or their file lost): nothing is written from an old read.
+      this.d.notice('Forma: the map changed meanwhile; nothing was changed. Try again.');
+      return false;
     });
     this.queue = run.catch(() => {});
     return run;
