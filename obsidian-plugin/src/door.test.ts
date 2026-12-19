@@ -249,7 +249,7 @@ asyncTests.push((async () => {
     pick: (items, onPick) => { picker = { items, onPick }; },
     files: { readBytes: async (p) => store.get(p)!.bytes, writeBytes: async (p, b) => { store.set(p, { bytes: b, mtime: 2 }); } },
     stores: { open: async () => { throw new Error('no other file is opened here'); }, release: () => {} },
-    saves: () => ({ failures: 0, idle: async () => {} }),
+    saves: () => ({ failures: 0, idle: async () => {} }), restartUndo: () => {},
   };
   const doors = new Doors(deps);
   doors.loaded(open);

@@ -319,6 +319,7 @@ export class MapScreen {
       const store = this.store;
       return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle() } : null;
     },
+    restartUndo: () => this.store?.history.clear(),
   });
 
   /**
@@ -1964,8 +1965,6 @@ export class MapScreen {
   private render(onlySelection = false): void {
     if (!this.host.doc) return;
     this.checkFocus();
-    // A branch moved to its own file (LV3) whose move was undone or done again: the other file follows.
-    this.doors.check();
     speed.time('draw', () => this.drawing.draw(onlySelection), this.notes.reason);
     // Back at all branches the view went where they were seen: that was used by this draw.
     if (this.focusId === null) this.allPan = null;

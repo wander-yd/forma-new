@@ -98,7 +98,7 @@ export async function doorChecks({ part, open, ok, same }) {
     await page.close();
   });
 
-  await part('doors: move a branch to its own file, undo, redo, bring back (desktop)', async () => {
+  await part('doors: move a branch to its own file, Ctrl+Z leaves it, bring back (desktop)', async () => {
     const { page, m, at } = await open(false);
     const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(120); };
     const original = await m(() => map.mapText());
@@ -110,14 +110,12 @@ export async function doorChecks({ part, open, ok, same }) {
     same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'its branches are in the new file, with their ids');
     same(await m(() => map.kidsOf('a')), [], 'and no longer here');
     ok((await m(() => map.doorMark('a')))?.label === '↘2', 'the door counts them');
-    // Ctrl+Z: back here, the new file goes to the trash; Ctrl+Y: out again.
+    // The move is no undo step (Bring back is the way back): Ctrl+Z changes nothing.
+    ok((await m(() => map.notices())).some((t) => t.includes('Bring back into this map undoes it')), 'the message names Bring back');
     await m(() => map.focus());
     await page.keyboard.press('Control+z'); await settle();
-    same(await m(() => map.mapText()), original, 'undo: the map as it was');
-    same(await m(() => map.fileKids('A.forma')), null, 'and the new file is gone');
-    await page.keyboard.press('Control+y'); await settle();
-    same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'redo: the file again');
-    same(await m(() => map.kidsOf('a')), []);
+    same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'Ctrl+Z: the file keeps them');
+    same(await m(() => map.kidsOf('a')), [], 'and they do not come back here');
     // Bring back: the same map as before, the file goes to the trash.
     const d = await at('A');
     await m(([x, y]) => map.contextMenu(x, y), [d.x, d.y]);
