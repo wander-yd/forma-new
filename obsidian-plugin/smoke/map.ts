@@ -289,6 +289,14 @@ const map = {
   makeDoor(id: string, file: string, rootId: string): void {
     host.change(() => { const t = findTopic(root(), id); if (!t) return null; setDoor(t, { file, id: rootId }); return id; });
   },
+  /** The ids of Node [id]'s branches in this map. */
+  kidsOf: (id: string): string[] => attached(findTopic(root(), id) ?? { id: '' }).map((t) => t.id),
+  /** The ids of the central Node's branches in the Forma file [p] as saved, null when there is no such file. */
+  fileKids: (p: string): string[] | null => { const b = vault.files.get(p); return b ? attached(readMap(b).sheets[0].rootTopic).map((t) => t.id) : null; },
+  /** The open map as stored (to compare a round trip). */
+  mapText: (): string => JSON.stringify(host.doc!.sheets),
+  /** Waits for the file work of doors (a move to a file, a bring-back, an undo of one: map-levels.md LV3). */
+  doorsIdle: (): Promise<void> => (sc.doors as { idle(): Promise<void> }).idle(),
   /** Where Node [id] of this map leads, null when it is no door. */
   doorOf: (id: string): { file: string; id: string } | null => { const d = doorOf(findTopic(root(), id)); return d && { file: d.file, id: d.id }; },
   /** The mark of door [id] on screen: its middle, size, words and hover text; null when none is drawn. */

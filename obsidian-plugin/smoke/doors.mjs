@@ -97,4 +97,45 @@ export async function doorChecks({ part, open, ok, same }) {
     ok((await m(() => map.notices())).some((t) => t.includes('cannot find Nowhere')), 'a message says so');
     await page.close();
   });
+
+  await part('doors: move a branch to its own file, Ctrl+Z leaves it, bring back (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(120); };
+    const original = await m(() => map.mapText());
+    const a = await at('A');
+    await m(([x, y]) => map.contextMenu(x, y), [a.x, a.y]);
+    await m(() => map.pick(['More', 'Move to its own file']));
+    await settle();
+    same(await m(() => map.doorOf('a')), { file: 'A.forma', id: (await m(() => map.doorOf('a')))?.id }, 'A is a door to a new file beside this one');
+    same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'its branches are in the new file, with their ids');
+    same(await m(() => map.kidsOf('a')), [], 'and no longer here');
+    ok((await m(() => map.doorMark('a')))?.label === '↘2', 'the door counts them');
+    // The move is no undo step (Bring back is the way back): Ctrl+Z changes nothing.
+    ok((await m(() => map.notices())).some((t) => t.includes('Bring back into this map undoes it')), 'the message names Bring back');
+    await m(() => map.focus());
+    await page.keyboard.press('Control+z'); await settle();
+    same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'Ctrl+Z: the file keeps them');
+    same(await m(() => map.kidsOf('a')), [], 'and they do not come back here');
+    // Bring back: the same map as before, the file goes to the trash.
+    const d = await at('A');
+    await m(([x, y]) => map.contextMenu(x, y), [d.x, d.y]);
+    await m(() => map.pick(['More', 'Bring back into this map']));
+    await settle();
+    same(await m(() => map.mapText()), original, 'out and back: the same map');
+    same(await m(() => map.fileKids('A.forma')), null, 'the file went to the trash');
+    await page.close();
+  });
+
+  await part('doors: move a branch to its own file (phone)', async () => {
+    const { page, m, at } = await open(true);
+    const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(120); };
+    const a = await at('A');
+    await page.touchscreen.tap(a.x, a.y); await settle();
+    await m((l) => map.clickButton(l), '⋮'); await page.waitForTimeout(50);
+    await m(() => map.pick(['Move to its own file']));
+    await settle();
+    same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'phone: the branches went to their own file');
+    same(await m(() => map.kidsOf('a')), []);
+    await page.close();
+  });
 }

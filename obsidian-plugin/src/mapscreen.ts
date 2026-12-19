@@ -315,6 +315,13 @@ export class MapScreen {
     drawnDoors: () => this.boxes.filter((b) => b.doorMark).map((b) => b.id),
     notice: (message) => { this.shell.platform.notice(message); },
     pick: (items, onPick, placeholder) => { void pickBranch(this.dialogs, 'forma-doors', items, onPick, placeholder); },
+    files: this.vaultPlatform.files,
+    stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
+    saves: () => {
+      const store = this.store;
+      return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle() } : null;
+    },
+    restartUndo: () => this.store?.history.clear(),
   });
 
   /**
@@ -2292,11 +2299,13 @@ export class MapScreen {
   }
 
   /** A door command (menus, keys): open door [id], make Node [id] one, make it a plain Node again, or go up a file. */
-  private runDoor(act: 'open' | 'make' | 'remove' | 'up', id: string | null): void {
+  private runDoor(act: 'open' | 'make' | 'remove' | 'up' | 'out' | 'back', id: string | null): void {
     if (act === 'up') { this.levelUp(); return; }
     if (!id) return;
     if (act === 'open') void this.doors.open(id);
     else if (act === 'make') void this.doors.make(id);
+    else if (act === 'out') void this.doors.moveOut(id);
+    else if (act === 'back') void this.doors.bringBack(id);
     else this.doors.remove(id);
   }
 
