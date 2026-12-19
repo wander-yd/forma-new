@@ -174,21 +174,41 @@ console.log('ok - a picture child takes no children');
   console.log('ok - a page title takes no drop');
 }
 
-// A mind-map centre on a page (docs/design/page-space.md §5b, PG4a) takes drops on both sides, as the central Node does.
+// Branches on both sides of a floating Node (PG4a): a Node with children takes a drop on its other side too.
 {
-  const page: RawTopic = { id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [
-    { id: 'hub', title: 'Hub', formaCentre: 1, position: { x: 600, y: 400 }, children: { attached: [
-      { id: 'r1', title: 'R1' }, { id: 'r2', title: 'R2' }, { id: 'l1', title: 'L1' },
+  const space = (extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [
+    { id: 'f', title: 'Trip', position: { x: 600, y: 400 }, ...extra, children: { attached: [
+      { id: 'r1', title: 'R1' }, { id: 'l1', title: 'L1', formaSide: 'left' }, { id: 'r2', title: 'R2' }, { id: 'l2', title: 'L2', formaSide: 'left' },
     ] } },
     { id: 'free', title: 'Free', position: { x: 100, y: 900 } },
-  ] } };
-  const out = layoutTree(page, measure);
+  ] } });
+  const p = space();
+  const out = layoutTree(p, measure);
   const b = (id: string): Box => out.find((x) => x.id === id)!;
-  assert.equal(b('l1').side, -1, 'one branch is on the left');
-  const hub = b('hub');
-  const left = dropTarget(page, out, 'free', hub.x - H_GAP - 10, b('l1').y + b('l1').h + 10);
-  assert.ok(left?.kind === 'into' && left.parentId === 'hub' && left.side === -1, `left of the centre: a branch on its left (${JSON.stringify(left)})`);
-  const right = dropTarget(page, out, 'free', hub.x + hub.w + H_GAP / 2, b('r2').y + b('r2').h + 10);
-  assert.ok(right?.kind === 'into' && right.parentId === 'hub' && right.side === 1 && right.slot === 2, `right of the centre, below R2: after it (${JSON.stringify(right)})`);
-  console.log('ok - a mind-map centre takes drops on both sides');
+  const f = b('f');
+  const leftX = f.x - H_GAP / 2;
+  const below = (id: string): number => b(id).y + b(id).h + 10;
+  const above = (id: string): number => b(id).y - 10;
+  const d = (x: number, y: number): unknown => { const t = dropTarget(p, out, 'free', x, y); return t?.kind === 'into' ? [t.parentId, t.slot, t.side] : t?.kind; };
+  // Slots count among all the children, in their order: on the left, before L1 is slot 1, after L2 is slot 4.
+  assert.deepEqual(d(leftX, above('l1')), ['f', 1, -1], 'left side, above L1: before it');
+  assert.deepEqual(d(leftX, below('l2')), ['f', 4, -1], 'left side, below L2: after it');
+  assert.deepEqual(d(f.x + f.w + H_GAP / 2, below('r2')), ['f', 3, 1], 'right side, below R2: after it (before L2)');
+  // A Node with every child on its home side takes a drop on the other side: it starts that side.
+  const one: RawTopic = { id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [
+    { id: 'f', title: 'Trip', position: { x: 600, y: 400 }, children: { attached: [{ id: 'r1', title: 'R1' }] } },
+    { id: 'free', title: 'Free', position: { x: 100, y: 900 } },
+  ] } };
+  const o = layoutTree(one, measure);
+  const of = o.find((x) => x.id === 'f')!;
+  const t = dropTarget(one, o, 'free', of.x - H_GAP / 2, of.y + of.h / 2);
+  assert.ok(t?.kind === 'into' && t.parentId === 'f' && t.side === -1 && t.slot === 1, `left of a Node growing right: a first child on the left (${JSON.stringify(t)})`);
+  // Balanced: as on the central Node (the right side first, the left side bottom-up).
+  const bal = space({ formaBalanced: 1 });
+  const bo = layoutTree(bal, measure);
+  const kidsLeft = bo.filter((x) => x.parentId === 'f' && x.side === -1).sort((a, c) => a.y - c.y);
+  const top = kidsLeft[0];
+  const bt = dropTarget(bal, bo, 'free', top.x + top.w / 2, top.y - 10);
+  assert.ok(bt?.kind === 'into' && bt.parentId === 'f' && bt.side === -1 && bt.slot === 4, `balanced, above the top left one: the last child (${JSON.stringify(bt)})`);
+  console.log('ok - a floating Node takes drops on both sides');
 }

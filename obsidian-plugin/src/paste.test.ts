@@ -297,11 +297,9 @@ console.log('ok - copies drop line ids of notes only');
 }
 console.log('ok - a pasted picture line becomes a picture Node');
 
-// A copy of a mind-map centre (PG4a) lands as a plain Node: a second centre would change the page's tabs and Sprint rows.
+// A child kept on the left of a floating Node (PG4a), copied: it lands on the side of where it is pasted.
 {
-  const s: RawSheet = { id: 's', rootTopic: { id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [{ id: 'hub', title: 'Hub', formaCentre: 1, position: { x: 1, y: 1 }, children: { attached: [{ id: 'h1', title: 'H1' }] } }] } } };
-  const m = materialize(copyTopics(s, ['hub']));
-  assert.equal(m.topics[0].formaCentre, undefined);
-  assert.equal(findTopic(s.rootTopic, 'hub')!.formaCentre, 1, 'the original keeps its mark');
-  console.log('ok - a copied centre is a plain Node');
+  const s: RawSheet = { id: 's', rootTopic: { id: 'r', title: 'R', children: { detached: [{ id: 'f', title: 'F', position: { x: 1, y: 1 }, children: { attached: [{ id: 'l', title: 'L', formaSide: 'left' }] } }] } } };
+  assert.equal(materialize(copyTopics(s, ['l'])).topics[0].formaSide, undefined);
+  console.log('ok - a pasted branch takes the side of where it lands');
 }

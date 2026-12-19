@@ -369,18 +369,19 @@ console.log('ok - map view modules');
   console.log('ok - menus on a page');
 }
 
-// A mind-map centre on a page (PG4a): its menu is the central Node's (no priority, Sprint, Reference, Fold), but it can be
-// cut, duplicated, deleted and moved like any Node standing on the page.
+// Branches on both sides (PG4a): a floating Node with children can balance them; a Node on a branch and the central Node cannot.
 {
-  const page: RawTopic = { id: 'page', title: 'Life', formaPage: { created: '' }, children: { detached: [
-    { id: 'hub', title: 'Life', formaCentre: 1, position: { x: 400, y: 300 }, children: { attached: [{ id: 'h1', title: 'Health', children: { attached: [{ id: 'gym', title: 'Gym' }] } }] } },
+  const r: RawTopic = { id: 'root', title: 'Root', children: { attached: [{ id: 'm', title: 'M', children: { attached: [{ id: 'm1', title: 'M1' }] } }], detached: [
+    { id: 'f', title: 'Trip', position: { x: 400, y: 300 }, children: { attached: [{ id: 'f1', title: 'F1' }] } },
   ] } };
-  const laid = layoutTree(page, (t) => ({ w: 20 + t.length * 8, h: 30 }));
-  const hubBox = laid.find((b) => b.id === 'hub')!;
-  const words = JSON.stringify(shape(topicMenu(page, laid, ['hub'], hubBox, [{ id: 's', name: 'Sprint 1', start: '2026-12-14', end: '2026-12-20' }])));
-  for (const no of ['"Priority"', 'Sprint', 'Reference', '"Fold"']) assert.ok(!words.includes(no), `no ${no} on a centre: ${words}`);
-  for (const yes of ['Cut', 'Delete', 'Duplicate', 'Move to']) assert.ok(words.includes(yes), `${yes} on a centre: ${words}`);
-  const onBranch = JSON.stringify(shape(topicMenu(page, laid, ['h1'], laid.find((b) => b.id === 'h1')!)));
-  assert.ok(onBranch.includes('Priority') && onBranch.includes('"Fold"'), `a main branch keeps its menu: ${onBranch}`);
-  console.log('ok - the menu of a mind-map centre');
+  const laid = layoutTree(r, (t) => ({ w: 20 + t.length * 8, h: 30 }));
+  const menu = (id: string): MenuEntry[] => topicMenu(r, laid, [id], laid.find((b) => b.id === id)!);
+  assert.deepEqual(item(menu('f'), 'Balance both sides'), { do: 'balance', id: 'f', on: true });
+  assert.ok(!JSON.stringify(shape(menu('m'))).includes('Balance'), 'not on a main branch');
+  assert.ok(!JSON.stringify(shape(menu('root'))).includes('Balance'), 'not on the central Node (it always balances)');
+  (r.children!.detached as RawTopic[])[0].formaBalanced = 1;
+  assert.deepEqual(item(menu('f'), 'Balance both sides'), { do: 'balance', id: 'f', on: false }, 'on: the item turns it off');
+  const bar = contextItems(r, laid, ['f'], null, () => false).find((x) => x.id === 'branch');
+  assert.ok(JSON.stringify(bar).includes('Balance both sides'), 'the top bar and the phone have it too');
+  console.log('ok - the Balance both sides item');
 }

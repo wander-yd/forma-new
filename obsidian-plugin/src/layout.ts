@@ -17,7 +17,7 @@ import type { TagRowBox } from './tagrow';
 import { doorOf } from './door';
 import { pageOf } from './page';
 import { positionOf } from './floating';
-import { hasCentreMark } from './mapcentre';
+import { homeSide, isBalanced, sideOfChild } from './sides';
 
 /** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
 export interface TitleSpan {
@@ -103,11 +103,8 @@ export interface Box {
    * made, with no box ([depth] is PAGE_DEPTH). [textH]: how tall its words are; the line and the date are below them.
    */
   page?: { created: string; textH: number };
-  /**
-   * A mind-map centre on a page (src/mapcentre.ts): drawn as a central Node ([depth] 0) though it stands on the page by
-   * itself ([floating]); its branches split on both sides.
-   */
-  centre?: true;
+  /** A floating Node whose branches are split on both sides by themselves (src/sides.ts): a drop reorders, as on the central Node. */
+  balanced?: true;
 }
 
 /** The depth a page's title is measured and drawn at (space/font.ts): not a Node of the map, so below the central Node's 0. */
@@ -405,8 +402,8 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
 }
 
 /**
- * The box of a central Node [t] (a mind map's root, or a mind-map centre on a page: src/mapcentre.ts), centred on the
- * origin. [panel]: it is drawn as something of its own (a board), with no branches.
+ * The box of the central Node [t] of a mind map, centred on the origin. [panel]: it is drawn as something of its own (a
+ * board), with no branches.
  */
 function hubBox(t: RawTopic, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags): { box: Box; panel: boolean } {
   const rootTitle = t.title ?? '';
@@ -433,13 +430,14 @@ function hubBox(t: RawTopic, measure: Measure, panels?: BranchPanels, tagBlock?:
 }
 
 /**
- * The branches of central Node [hub] around its box [hubBox]: split on both sides as Xmind does (the left side bottom to
- * top), or all on the right for [allRight] (a page's title, a right-only structure). [right]: how many go right when it
- * was set (a saved right-number, or the session's own while boards are open), else worked out from their heights.
+ * The branches of [hub] around its box [hubBox] (the central Node, a page's title, a balanced floating Node): split on
+ * both sides as Xmind does (the left side bottom to top), or all on the right for [allRight] (a page's title, a
+ * right-only structure). [right]: how many go right when it was set (a saved right-number, or the session's own while
+ * boards are open), else worked out from their heights. [level]: centred on the box's middle, not on y 0.
  */
 function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boolean, right: number | null, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
   const kids = panel || isFolded(hub) ? [] : attached(hub);
-  const branches = kids.map((k) => layoutBranch(k, 1, hub.id, measure, panels, tagBlock));
+  const branches = kids.map((k) => layoutBranch(k, hubBox.depth + 1, hub.id, measure, panels, tagBlock));
   const heights = branches.map((br) => { const v = vertical(br); return v.bottom - v.top; });
   const nRight = allRight || (typeof hub.structureClass === 'string' && RIGHT_ONLY.test(hub.structureClass))
     ? kids.length
@@ -467,8 +465,8 @@ function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boole
 /**
  * Everything of [root] around its box [rootBox]: the central Node's branches on both sides and the floating things; on a
  * page ([page]), the title's branches (only an older Forma makes them) all on its right, level with it, and a floating
- * Node grows right wherever it is (there is no centre to grow away from), unless a drop saved its side. A mind-map centre
- * on a page (src/mapcentre.ts) is laid out as a central Node with its middle at its position.
+ * Node grows right wherever it is (there is no centre to grow away from), unless a drop saved its side. A floating Node
+ * can have branches on its other side too (src/sides.ts): see floatingBranch.
  */
 function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
   const boxes: Box[] = [rootBox];
@@ -491,30 +489,63 @@ function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measur
       });
       return;
     }
-    if (page && hasCentreMark(f)) {
-      // A mind-map centre: the central Node's layout, moved so that its middle is at its position.
-      const hub = hubBox(f, measure, panels, tagBlock);
-      const all = [hub.box, ...hubBranches(f, hub.box, false, false, savedRightNumber(f), measure, panels, tagBlock, hub.panel)];
-      hub.box.floating = true;
-      hub.box.centre = true;
-      const p = positionOf(f) ?? floatingFallback(i);
-      shift(all, p.x, p.y);
-      for (const b of all) boxes.push(b);
-      return;
-    }
-    const branch = layoutBranch(f, 1, null, measure, panels, tagBlock);
+    const p = positionOf(f) ?? floatingFallback(i);
+    const branch = floatingBranch(f, homeSide(root, f, p), measure, panels, tagBlock);
     const top = branch[0];
     top.floating = true;
-    const p = positionOf(f) ?? floatingFallback(i);
-    // Left of the root grows left (Xmind), unless a drop saved a side (growSide). A panel with its own anchor has
-    // no branch to grow: it sits where its anchor says.
-    if (!top.anchor && (f.growSide === 'left' || (f.growSide !== 'right' && !page && p.x < 0))) mirror(branch);
     const a = top.anchor ?? top;
     shift(branch, p.x - (top.x + a.w / 2), p.y - (top.y + a.h / 2));
     for (const b of branch) boxes.push(b);
   });
   if (panels) clearPanelOverlaps(boxes);
   return boxes;
+}
+
+/**
+ * The branch of floating Node [f], its top box first and the others in the order of its children, at any place (the
+ * caller moves it to the Node's position). [home]: the side it grows on (src/sides.ts homeSide). Its children are on
+ * that side unless one was put on the other (by hand: each side is laid out as a branch of its own, so the home side
+ * looks as if the others were not there), or the Node is balanced (split as the central Node splits its branches). A
+ * board, a Sprint box, a picture (anything drawn as a panel), a folded Node or one with every child at home: as always.
+ */
+function floatingBranch(f: RawTopic, home: 1 | -1, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
+  const kids = isFolded(f) ? [] : attached(f);
+  const balanced = kids.length > 0 && isBalanced(f);
+  const away = balanced ? [] : kids.filter((k) => sideOfChild(k, home) !== home);
+  const oneSide = (branch: Box[]): Box[] => {
+    if (home < 0 && !branch[0].anchor) mirror(branch);
+    return branch;
+  };
+  if (!balanced && away.length === 0) return oneSide(layoutBranch(f, 1, null, measure, panels, tagBlock));
+  // The Node alone (its own size, chips and marks), then its children around it. A panel takes no children: as always.
+  const alone = (list: RawTopic[]): RawTopic => ({ ...f, children: { ...f.children, attached: list } });
+  const fix = (top: Box): void => { top.foldable = true; top.hiddenChildren = 0; top.side = home; };
+  if (balanced) {
+    const top = layoutBranch(alone([]), 1, null, measure, panels, tagBlock)[0];
+    if (top.panel) return oneSide([top]);
+    top.x = -top.w / 2; top.y = -top.h / 2;
+    fix(top);
+    top.balanced = true;
+    return [top, ...hubBranches(f, top, false, false, null, measure, panels, tagBlock)];
+  }
+  const homeKids = kids.filter((k) => !away.includes(k));
+  const near = layoutBranch(alone(homeKids), 1, null, measure, panels, tagBlock);
+  if (near[0].panel) return oneSide(near);
+  const far = layoutBranch(alone(away), 1, null, measure, panels, tagBlock);
+  if (home < 0) mirror(near); else mirror(far);
+  const top = near[0], other = far[0];
+  shift(far, top.x - other.x, top.y - other.y);
+  fix(top);
+  // Each child with everything under it, in the order of the children (a branch's boxes come parent first).
+  const runs = new Map<string, Box[]>();
+  for (const part of [near, far]) {
+    let run: Box[] | null = null;
+    for (const b of part.slice(1)) {
+      if (b.parentId === f.id) runs.set(b.id, run = []);
+      run!.push(b);
+    }
+  }
+  return [top, ...kids.flatMap((k) => runs.get(k.id) ?? [])];
 }
 
 // The branch stack already separates siblings. Detached objects have fixed anchors

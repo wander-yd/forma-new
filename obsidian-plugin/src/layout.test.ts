@@ -337,47 +337,53 @@ console.log('ok - a branch of 300,000 Nodes is laid out');
   console.log('ok - a page lays its title out at the top left');
 }
 
-// A mind-map centre on a page (docs/design/page-space.md §5b, PG4a): a Node standing on the page with `formaCentre: 1` is
-// laid out exactly as the central Node of a mind map, only moved so that its middle is at its position.
+// Branches on both sides of a floating Node (docs/design/page-space.md §5c, PG4a).
 {
-  const tall = (id: string, n: number): RawTopic => ({ id, title: id.toUpperCase(), children: { attached: Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, title: `${id} ${i}` })) } });
-  const map = (extra: Partial<RawTopic> = {}): RawTopic => ({
-    id: 'life', title: 'Life', structureClass: 'org.xmind.ui.map.unbalanced', ...extra,
-    children: { attached: [tall('a', 3), tall('b', 1), { ...tall('c', 5), formaColour: 4 }, tall('d', 2), { ...tall('e', 2), branch: 'folded' }] },
-  });
-  // The same map as a page holds it after "Turn into page": the central Node's words, fields and branches on a Node with the mark.
-  const onPage = (m: RawTopic, at: { x: number; y: number }, others: RawTopic[] = []): RawTopic => ({
-    id: 'page', title: 'Life', formaPage: { created: '' },
-    children: { detached: [{ ...m, id: 'hub', formaCentre: 1, position: at }, ...others] },
-  });
-  const pick = (b: Box): unknown => ({ id: b.id, depth: b.depth, x: b.x, y: b.y, w: b.w, h: b.h, side: b.side, folded: b.folded, hiddenChildren: b.hiddenChildren, foldable: b.foldable, lines: b.lines });
-  for (const [label, m] of [
-    ['balanced', map()],
-    ['all on the right (logic.right)', map({ structureClass: 'org.xmind.logic.right' })],
-    ['a saved right-number', map({ extensions: [{ provider: 'org.xmind.ui.map.unbalanced', content: [{ name: 'right-number', content: '1' }] }] })],
-  ] as const) {
-    const plain = layoutTree(m, measure);
-    const at = { x: 812.5, y: 433 };
-    const out = layoutTree(onPage(m, at, [{ id: 'free', title: 'Free', position: { x: 0, y: 900 } }]), measure);
-    const mine = new Map(out.map((b) => [b.id, b]));
-    const want = plain.map((b) => pick({ ...b, id: b.id === 'life' ? 'hub' : b.id, x: b.x + at.x, y: b.y + at.y }));
-    const got = plain.map((b) => pick(mine.get(b.id === 'life' ? 'hub' : b.id)!));
-    assert.deepEqual(got, want, `${label}: the same layout as the mind map, moved to its position`);
-    const hub = mine.get('hub')!;
-    assert.deepEqual([hub.depth, hub.floating, hub.centre, hub.parentId], [0, true, true, null], `${label}: drawn as a central Node, standing on the page by itself`);
-    assert.ok(plain.filter((b) => b.parentId === 'life').every((b) => mine.get(b.id)!.parentId === 'hub'), `${label}: its branches hang from it`);
-    assert.ok(!mine.get('free')!.centre && mine.get('free')!.depth === 1, `${label}: another Node on the page is laid out as before`);
+  const kid = (id: string, n = 0, extra: Partial<RawTopic> = {}): RawTopic => ({ id, title: id.toUpperCase(), ...extra, ...(n ? { children: { attached: Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, title: `${id} ${i}` })) } } : {}) });
+  const space = (f: RawTopic, page = true): RawTopic => ({ id: 'root', title: page ? '' : 'Root', ...(page ? { formaPage: { created: '' } } : {}), children: { detached: [f] } });
+  const node = (kids: RawTopic[], extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'f', title: 'Trip', position: { x: 500, y: 300 }, ...extra, children: { attached: kids } });
+  const at = (out: Box[]): Map<string, Box> => new Map(out.map((b) => [b.id, b]));
+  const mid = (b: Box): { x: number; y: number } => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+
+  // By hand: a child put on the left is drawn left with all under it; the rest stay where they were, as if it were not there.
+  const kids = (): RawTopic[] => [kid('a', 2), kid('b', 3, { formaSide: 'left' }), kid('c', 1), kid('d', 0, { formaSide: 'left' })];
+  const out = layoutTree(space(node(kids())), measure);
+  const m = at(out);
+  const f = m.get('f')!;
+  assert.deepEqual(mid(f), { x: 500, y: 300 }, 'the Node stays at its place');
+  assert.equal(f.side, 1, 'its home side is still right');
+  for (const id of ['b', 'b0', 'b1', 'b2', 'd']) assert.ok(m.get(id)!.side === -1 && m.get(id)!.x + m.get(id)!.w <= f.x, `${id} is on the left`);
+  for (const id of ['a', 'a0', 'c', 'c0']) assert.ok(m.get(id)!.side === 1 && m.get(id)!.x >= f.x + f.w, `${id} is on the right`);
+  assert.ok(m.get('b')!.y < m.get('d')!.y, 'on the left too the children read top to bottom in their order');
+  assert.deepEqual(out.filter((b) => b.parentId === 'f').map((b) => b.id), ['a', 'b', 'c', 'd'], 'the boxes come in the order of the children');
+  const rightOnly = at(layoutTree(space(node([kid('a', 2), kid('c', 1)])), measure));
+  const rel = (mm: Map<string, Box>, id: string): unknown => { const b = mm.get(id)!, top = mid(mm.get('f')!); return [b.x - top.x, b.y - top.y, b.w, b.h]; };
+  for (const id of ['a', 'a0', 'a1', 'c', 'c0']) assert.deepEqual(rel(m, id), rel(rightOnly, id), `${id}: the right side is laid out as if the left ones were not there`);
+  // Nothing put on the other side: exactly as before (the same boxes as with no such field at all).
+  const plain = [kid('a', 2), kid('c', 1)];
+  assert.deepEqual(layoutTree(space(node(plain)), measure), layoutTree(space(node([kid('a', 2), kid('c', 1, { formaSide: 'right' })])), measure), 'a side that is the home side changes nothing');
+  // A Node growing left (a mind map, left of the central Node): a child kept on the right goes right.
+  const leftHome = at(layoutTree(space(node([kid('a'), kid('b', 0, { formaSide: 'right' })], { position: { x: -500, y: 0 } }), false), measure));
+  assert.equal(leftHome.get('f')!.side, -1);
+  assert.ok(leftHome.get('a')!.side === -1 && leftHome.get('b')!.side === 1, 'home left, the kept one right');
+
+  // Balanced: split as the central Node splits its main branches (XMind), whatever sides were kept; the Node stays put.
+  const five = (): RawTopic[] => [kid('a', 3), kid('b', 1, { formaSide: 'left' }), kid('c', 5), kid('d', 2), kid('e', 2)];
+  const bal = at(layoutTree(space(node(five(), { formaBalanced: 1 })), measure));
+  const asMap = layoutTree({ id: 'r', title: 'Trip', children: { attached: five() } }, measure);
+  const r = asMap[0];
+  for (const b of asMap.slice(1)) {
+    const mine = bal.get(b.id)!;
+    assert.deepEqual([mine.x - bal.get('f')!.x, mine.y - bal.get('f')!.y, mine.side], [b.x - r.x, b.y - r.y, b.side], `${b.id}: placed as around a central Node`);
   }
-  const both = layoutTree(onPage(map(), { x: 600, y: 400 }), measure);
-  assert.ok(both.some((b) => b.parentId === 'hub' && b.side === -1) && both.some((b) => b.parentId === 'hub' && b.side === 1), 'its branches go on both sides');
-  // The mark counts only on a page: on a mind map the same Node floats as before (no change to an old file's drawing).
-  const mindMap: RawTopic = { id: 'r', title: 'R', children: { detached: [{ id: 'x', title: 'X', formaCentre: 1, position: { x: 300, y: 0 }, children: { attached: [{ id: 'x1', title: 'X1' }] } }] } };
-  const asBefore: RawTopic = JSON.parse(JSON.stringify(mindMap));
-  delete (asBefore.children!.detached as RawTopic[])[0].formaCentre;
-  assert.deepEqual(layoutTree(mindMap, measure), layoutTree(asBefore, measure), 'on a mind map the mark changes nothing');
-  // A centre with no position (a damaged file) sits where any floating Node without one does.
-  const lost = layoutTree({ id: 'page', title: '', formaPage: { created: '' }, children: { detached: [{ id: 'hub', title: 'Hub', formaCentre: 1 }] } }, measure);
-  const h = lost.find((b) => b.id === 'hub')!;
-  assert.deepEqual({ x: h.x + h.w / 2, y: h.y + h.h / 2 }, { x: 0, y: 200 });
-  console.log('ok - a mind-map centre on a page is laid out as a central Node');
+  assert.deepEqual(mid(bal.get('f')!), { x: 500, y: 300 }, 'the Node stays at its place');
+  assert.equal(bal.get('f')!.balanced, true);
+  assert.equal(bal.get('a0')!.depth, 3, 'levels are the floating Node\'s own (its children at 2)');
+  // Turning it off puts each child back where it was put: the layout is the by-hand one again.
+  assert.deepEqual(layoutTree(space(node(five(), { formaBalanced: 0 })), measure), layoutTree(space(node(five())), measure));
+  // A folded Node, a board or a note box: nothing on either side, as before.
+  const folded = layoutTree(space(node(kids(), { branch: 'folded' })), measure);
+  assert.deepEqual(folded.map((b) => b.id), ['root', 'f']);
+  assert.equal(folded[1].hiddenChildren, 10);
+  console.log('ok - a floating Node has branches on both sides');
 }

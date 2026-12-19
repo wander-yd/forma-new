@@ -17,7 +17,6 @@ import { hasFileKey } from '../filekey';
 import { keptOf } from '../note/keep';
 import { SPRINTS_KEY, sprintOf } from './model';
 import { areasOf } from '../areas';
-import { soleCentre } from '../mapcentre';
 import { isPage } from '../page';
 
 /**
@@ -59,11 +58,8 @@ export function sprintReads(sheet: RawSheet, ids: readonly string[]): Map<string
     above.pop();
   };
   attached(root).forEach((c, i) => walk(c, i, false, new Set()));
-  // A page's one mind-map centre is read as the central Node is (cards.ts visits): its branches are the areas.
-  const hub = soleCentre(root);
-  if (hub) attached(hub).forEach((c, i) => walk(c, i, false, new Set()));
   // On a page a Node standing on it is an area, at its place among them (rows and colours follow it).
   const areas = isPage(root) ? areasOf(root) : [];
-  for (const f of detachedOf(root)) if (f !== hub) walk(f, areas.indexOf(f), true, new Set());
+  for (const f of detachedOf(root)) walk(f, areas.indexOf(f), true, new Set());
   return new Map(ids.map((id) => [id, parts.get(id)!.join('\n')]));
 }

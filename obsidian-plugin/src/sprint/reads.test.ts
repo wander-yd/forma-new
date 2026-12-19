@@ -125,18 +125,3 @@ assert.equal(reads(sheet()).get('s1'), reads(sheet()).get('s1'));
   assert.equal(edited((s) => { at(s, 'free').title = 'Elsewhere 2'; }).get('s1'), base.get('s1'), 'a Node that is no card is retitled');
   console.log('ok - Sprint reads on a page');
 }
-
-// ---- a page with one mind-map centre (PG4a): a box reads the same as on the mind map it came from
-{
-  const asPage = (s: RawSheet): RawSheet => {
-    const r = s.rootTopic;
-    const { children, ...fields } = r;
-    s.rootTopic = { id: r.id, title: 'Page', formaPage: { created: '' }, children: { detached: [
-      { ...fields, id: 'hub', formaCentre: 1, position: { x: 400, y: 300 }, children: { attached: attached(r) } },
-      ...detachedOf(r),
-    ] } };
-    return s;
-  };
-  assert.deepEqual([...sprintReads(asPage(sheet()), ['s1', 's2'])], [...sprintReads(sheet(), ['s1', 's2'])], 'the same read');
-  console.log('ok - Sprint reads on a page with a mind-map centre');
-}
