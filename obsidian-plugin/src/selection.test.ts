@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { RawTopic } from './xmind';
-import { toggle, addRange, extend, topLevel, overlaps, spanned, boxHits, boxMode, boxSelection, entersMultiSelect } from './selection';
+import { toggle, addRange, extend, topLevel, overlaps, spanned, boxHits, boxMode, boxSelection, entersMultiSelect, selectAll } from './selection';
 
 const root = (): RawTopic => ({
   id: 'root',
@@ -114,3 +114,9 @@ console.log('ok - extend on the left side');
   assert.equal(entersMultiSelect(5, true), false, 'already on');
 }
 console.log('ok - box selection');
+
+// Select all: on a page the page itself (its root) is not one of the things on it (X6, review F4).
+const drawn = (id: string, depth: number): never => ({ id, depth }) as never;
+const all = [drawn('root', 0), drawn('a', 1), drawn('b', 1)];
+assert.deepEqual(selectAll(all, 'root', true), ['a', 'b'], 'a page: not the page itself');
+assert.deepEqual(selectAll(all, 'root', false), ['root', 'a', 'b'], 'a mind map: the central Node counts');
