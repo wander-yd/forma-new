@@ -49,6 +49,10 @@ export class FarCanvas implements FarPainter {
     this.el.className = 'fn-far';
     this.el.setAttribute('aria-hidden', 'true');
     // The theme's colours are read from the canvas's own style: its text colour, and its (never drawn) outline colour.
+    // Names of its own, from Forma's: a theme that styles canvases or outlines cannot change them, and one that is not there
+    // (styles.css not applied yet) reads as empty, not as the text colour.
+    this.el.style.setProperty('--fn-ink', 'var(--forma-text-normal)');
+    this.el.style.setProperty('--fn-paper', 'var(--forma-background-primary)');
     Object.assign(this.el.style, { position: 'absolute', left: '0', top: '0', display: 'none', pointerEvents: 'none', color: 'var(--forma-text-normal)', outlineColor: 'var(--forma-background-primary)' });
     d.parent.insertBefore(this.el, d.under);
   }
@@ -62,8 +66,19 @@ export class FarCanvas implements FarPainter {
     else if (this.painted) this.clear();
   }
 
+  /** Colours read before Forma's own were there are read again a little later, a few times. */
+  private retries = 0;
+  private retry(src: FarSource): void {
+    this.ink = null;
+    this.paper = null;
+    if (this.retries >= 20) return;
+    this.retries++;
+    this.win?.setTimeout(() => { if (this.src === src) this.paint(); }, 100);
+  }
+
   /** The theme or font changed: the colours are read again. */
   restyle(): void {
+    this.retries = 0;
     this.ink = null;
     this.paper = null;
     this.last = null;
@@ -102,15 +117,20 @@ export class FarCanvas implements FarPainter {
     el.style.display = 'block';
     const g = el.getContext('2d');
     if (!g) return;
+    let guessed = false;
     if (this.ink === null || this.paper === null) {
       const cs = this.el.ownerDocument.defaultView?.getComputedStyle(el);
-      this.ink = cs?.color || '#222222';
-      this.paper = cs?.outlineColor || '#ffffff';
+      const ink = cs?.getPropertyValue('--fn-ink').trim(), paper = cs?.getPropertyValue('--fn-paper').trim();
+      this.ink = ink || cs?.color || '#222222';
+      this.paper = paper || cs?.outlineColor || '#ffffff';
+      // Forma's colours are not there yet (a plugin just updated, its styles still coming): what was read is a guess, a
+      // board painted in it can turn white on a dark page. Read again soon, and do not keep it.
+      if (!ink || !paper) { guessed = true; this.retry(src); }
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, w, h);
     this.painted = true;
-    this.last = { src, key };
+    this.last = guessed ? null : { src, key };
     g.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * tx, ratio * ty);
     if (this.items?.src !== src) this.items = { src, items: farItems(src.boxes, src.ids, src.colourOf, src.widthOf, FOLD_DISTANCE, src.ghostOf) };
     const scene = farScene(this.items.items, this.d.viewport.visible(size));
