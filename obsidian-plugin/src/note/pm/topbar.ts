@@ -5,22 +5,18 @@
 
 import { Command, EditorState } from 'prosemirror-state';
 import { keys, setHeading, toggleList } from './commands';
-import { FormatAt, MARK_BUTTONS, formatAt, markAt, toggleStrike, toggleTodo } from './format';
+import { FormatAt, MARK_BUTTONS, formatAt, toggleStrike, toggleTodo } from './format';
 import { CellSelection } from 'prosemirror-tables';
-import { marks } from './schema';
 import { clearFormat, highlightLast } from './selection-tools';
 import { inCell } from './table-tools';
 
 export { setHeading };
 
 /** What is on at the caret: the phone's list, plus the two marks the bar has that the phone's does not. */
-export interface TopFormat extends FormatAt {
-  underline: boolean;
-  strike: boolean;
-}
+export type TopFormat = FormatAt;
 
 export function topFormatAt(state: EditorState): TopFormat {
-  return { ...formatAt(state), underline: markAt(state, marks.underline), strike: markAt(state, marks.strike) };
+  return formatAt(state);
 }
 
 export { toggleStrike };
