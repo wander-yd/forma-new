@@ -26,6 +26,8 @@ interface Entry {
   version: string | null;
   /** The file as read: null when it cannot be found or read. */
   file: { path: string; sheet: RawSheet } | null;
+  /** The read failed (it is tried again at the next refresh). */
+  failed: boolean;
 }
 
 const keyOf = (d: DoorRef): string => `${d.file}\n${d.id}`;
@@ -38,6 +40,7 @@ export class DoorSheets {
   generation = 0;
   private running: Promise<void> | null = null;
   private again: DoorFile | null = null;
+  private closed = false;
 
   /** [changed]: what [read] answers changed (a file came, changed or went). */
   constructor(private readonly src: DoorSource, private readonly changed: () => void) {}
@@ -57,21 +60,28 @@ export class DoorSheets {
    */
   refresh(master: DoorFile): Promise<void> {
     if (this.running) { this.again = master; return this.running; }
+    this.again = null;
     this.running = (async () => {
+      await Promise.resolve(); // (this.running is set before anything below runs)
+      let any = false;
       try {
         let next: DoorFile | null = master;
-        let any = false;
         while (next) {
-          const now: DoorFile = next;
-          this.again = null;
-          if (await this.round(now)) any = true;
+          if (await this.round(next)) any = true;
+          // A call made while this ran (a door made meanwhile) is run next.
           next = this.again;
+          this.again = null;
         }
-        if (any) { this.generation++; this.changed(); }
-      } catch { /* a file that cannot be read is a lost door, not an error */ } finally { this.running = null; }
+      } catch { /* a door that cannot be read is a lost door, not an error (round says so per door) */ }
+      // No longer running when the draw that follows asks again (a door made while this ran is read by that call).
+      this.running = null;
+      if (any && !this.closed) { this.generation++; this.changed(); }
     })();
     return this.running;
   }
+
+  /** The screen is gone: nothing is told any more. */
+  close(): void { this.closed = true; }
 
   private async round(master: DoorFile): Promise<boolean> {
     let any = false;
@@ -81,16 +91,21 @@ export class DoorSheets {
       joinDoors(master, (d) => { seen.set(keyOf(d), d); return this.read(d); });
       let changed = false;
       for (const [k, d] of seen) {
-        const path = await this.src.fileOf(d.file, d.id, master.path);
-        const version = path === null ? null : this.src.versionOf(path);
+        let path: string | null = null, version: string | null = null, file: Entry['file'] = null, failed = false;
+        try {
+          path = await this.src.fileOf(d.file, d.id, master.path);
+          version = path === null ? null : this.src.versionOf(path);
+          const had = this.entries.get(k);
+          // Not read again: the same file, the same version (a read that failed is tried again).
+          if (had && !had.failed && had.path === path && had.version === version) continue;
+          if (path !== null && version !== null) {
+            try { file = { path, sheet: readMap(await this.src.bytesOf(path)).sheets[0] }; } catch { failed = true; }
+          }
+        } catch { failed = true; }
         const had = this.entries.get(k);
-        if (had && had.path === path && had.version === version) continue;
-        let file: Entry['file'] = null;
-        if (path !== null && version !== null) {
-          try { file = { path, sheet: readMap(await this.src.bytesOf(path)).sheets[0] }; } catch { file = null; }
-        }
-        this.entries.set(k, { path, version, file });
-        changed = true;
+        this.entries.set(k, { path, version, file, failed });
+        // Told only when what [read] answers differs (a file that still cannot be read is no change).
+        if (!had || had.path !== path || had.version !== version || (had.file === null) !== (file === null)) changed = true;
       }
       if (!changed) break;
       any = true;

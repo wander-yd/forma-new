@@ -873,6 +873,7 @@ export class MapScreen {
       if (event === 'index' || (f && !(own && event === 'modify') && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.refreshBacklinks();
     }));
     this.register(() => window.clearTimeout(this.othersTimer));
+    this.register(() => this.doorSheets.close());
   }
 
   private drawFrame = 0;

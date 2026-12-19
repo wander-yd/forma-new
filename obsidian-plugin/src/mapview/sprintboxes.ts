@@ -1131,7 +1131,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (this.join?.key !== key) this.join = { key, joined: joinDoors(master, doors.read) };
     const joined = this.join.joined;
     // A file not read yet is read in the background; the map is drawn again when it comes.
-    if (!doors.busy && joined.doors.some((d) => d.state === 'unread')) void doors.refresh(master);
+    if (joined.doors.some((d) => d.state === 'unread')) void doors.refresh(master);
     this.notes = notesOf(joined);
     if (joined.files.length < 2) return file;
     this.through = joined;

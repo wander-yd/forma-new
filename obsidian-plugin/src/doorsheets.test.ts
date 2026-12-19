@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { writeMap, newForma, readMap } from './forma';
-import { joinDoors } from './joined';
+import { type DoorFile, joinDoors } from './joined';
 import { DoorSheets, type DoorSource } from './doorsheets';
 
 const door = (id: string, title: string, file: string, fileId: string): RawTopic => ({ id, title, formaDoor: { file, id: fileId } });
@@ -21,7 +21,7 @@ class Fake implements DoorSource {
   files = new Map<string, { id: string; version: string; bytes: Uint8Array }>();
   reads: string[] = [];
   put(path: string, id: string, version: string, kids: RawTopic[]): void { this.files.set(path, { id, version, bytes: bytesOf(id, kids) }); }
-  async fileOf(file: string, id: string): Promise<string | null> {
+  async fileOf(file: string, id: string, _here?: string): Promise<string | null> {
     if (this.files.get(file)?.id === id) return file;
     for (const [p, f] of this.files) if (f.id === id) return p;
     return null;
@@ -88,6 +88,46 @@ class Fake implements DoorSource {
   assert.deepEqual(once.reads, ['A.forma']);
   assert.equal(both.busy, false);
 
+  // A source that throws for one door: that door is lost, the others are read and told (review of LV4b).
+  {
+    const bad = new Fake();
+    bad.put('A.forma', 'aRoot', '1:1', [{ id: 'leaf', title: 'Leaf' }]);
+    const real = bad.fileOf.bind(bad);
+    bad.fileOf = async (file: string, id: string, here?: string) => { if (file === 'Broken.forma') throw new Error('index failed'); return real(file, id, here); };
+    let n = 0;
+    const s = new DoorSheets(bad, () => { n++; });
+    const mm = { path: 'Master.forma', sheet: { id: 's', rootTopic: { id: 'r', title: 'M', children: { attached: [door('o1', 'Broken', 'Broken.forma', 'x'), door('o2', 'A', 'A.forma', 'aRoot')] } } } as RawSheet };
+    await s.refresh(mm);
+    assert.equal(n, 1);
+    assert.deepEqual(joinDoors(mm, s.read).doors.map((d) => d.state), ['lost', 'joined'], 'the failing door is lost, the other is read');
+  }
+  // A file that cannot be parsed is lost, and read again at the next refresh (it may have been half written).
+  {
+    const half = new Fake();
+    half.files.set('A.forma', { id: 'aRoot', version: '1:1', bytes: new Uint8Array([1, 2, 3]) });
+    const s = new DoorSheets(half, () => {});
+    const mm = { path: 'Master.forma', sheet: { id: 's', rootTopic: { id: 'r', title: 'M', children: { attached: [door('o', 'A', 'A.forma', 'aRoot')] } } } as RawSheet };
+    await s.refresh(mm);
+    assert.equal(joinDoors(mm, s.read).doors[0].state, 'lost');
+    half.put('A.forma', 'aRoot', '1:1', [{ id: 'leaf', title: 'Leaf' }]); // the same version text, now whole
+    await s.refresh(mm);
+    assert.equal(joinDoors(mm, s.read).doors[0].state, 'joined', 'tried again, though the version is the same');
+  }
+  // A refresh asked for while one runs (a door made meanwhile) is done after it, and the draw it makes can ask again.
+  {
+    const slow = new Fake();
+    slow.put('A.forma', 'aRoot', '1:1', []);
+    slow.put('B.forma', 'bRoot', '1:1', []);
+    let asked: DoorFile | null = null;
+    const s = new DoorSheets(slow, () => { assert.equal(s.busy, false, 'not busy when it tells'); asked = null; });
+    const one = { path: 'Master.forma', sheet: { id: 's', rootTopic: { id: 'r', title: 'M', children: { attached: [door('o1', 'A', 'A.forma', 'aRoot')] } } } as RawSheet };
+    const two = { path: 'Master.forma', sheet: { id: 's', rootTopic: { id: 'r', title: 'M', children: { attached: [door('o1', 'A', 'A.forma', 'aRoot'), door('o2', 'B', 'B.forma', 'bRoot')] } } } as RawSheet };
+    const first = s.refresh(one);
+    const second = s.refresh(two);
+    await Promise.all([first, second]);
+    assert.deepEqual(joinDoors(two, s.read).doors.map((d) => d.state), ['joined', 'joined'], 'the door made meanwhile was read too');
+    void asked;
+  }
   // A door taken out of the master map is forgotten (no memory for files nothing asks for).
   await sheets.refresh({ path: 'Master.forma', sheet: { id: 's', rootTopic: { id: 'r', title: 'M' } } as RawSheet });
   assert.equal(sheets.read({ file: 'RA.forma', id: 'raRoot' }), undefined);
