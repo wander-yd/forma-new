@@ -3,7 +3,7 @@
 // on the middle of everything. Only calculates.
 
 import type { Box } from '../layout';
-import type { Pan, Rect } from './viewport';
+import type { Edge, Pan, Rect } from './viewport';
 
 /** The bounds of the central Node and its first branches, or null when there is no central Node drawn. */
 export function centreRect(boxes: readonly Box[]): Rect | null {
@@ -29,8 +29,30 @@ const NARROW = 600;
  * (the format bar, the branch tabs).
  */
 export function topPan(title: Pick<Box, 'x' | 'y'>, view: { w: number; h: number }, inset = 0): Pan {
+  const m = pageMargins(view, inset);
+  return { tx: m.left - title.x, ty: m.top - title.y, scale: 1 };
+}
+
+/** How far (px) a page's top left corner sits from the left and top of the view when the view is at the top (see topPan). */
+function pageMargins(view: { w: number; h: number }, inset: number): { left: number; top: number } {
   const narrow = view.w < NARROW;
-  return { tx: (narrow ? 16 : 48) - title.x, ty: inset + (narrow ? 16 : 32) - title.y, scale: 1 };
+  return { left: narrow ? 16 : 48, top: inset + (narrow ? 16 : 32) };
+}
+
+/**
+ * The hard edge of a page (OneNote's): the view may not go further up or left than the top-left corner of everything on
+ * the page, with the margin Back to top leaves. The corner is the leftmost and the topmost of ALL the boxes, not the
+ * title's: a file made before the edge may hold things left of or above the title, and they stay reachable. Null for a
+ * mind map (no page title), where the view is free.
+ */
+export function pageEdge(boxes: readonly Box[], view: { w: number; h: number }, inset = 0): Edge | null {
+  if (!pageTitleOf(boxes)) return null;
+  let x = Infinity, y = Infinity;
+  for (const b of boxes) {
+    if (b.x < x) x = b.x;
+    if (b.y < y) y = b.y;
+  }
+  return { x, y, ...pageMargins(view, inset) };
 }
 
 /**

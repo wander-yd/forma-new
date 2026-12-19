@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import type { Box } from '../layout';
-import { centreRect, firstOnPage, pageTitleOf, topPan } from './centre';
+import { centreRect, firstOnPage, pageEdge, pageTitleOf, topPan } from './centre';
 
 const box = (id: string, x: number, y: number, w: number, h: number, over: Partial<Box> = {}): Box =>
   ({ id, title: id, depth: 1, x, y, w, h, parentId: 'root', folded: false, hiddenChildren: 0, foldable: false, lines: [id], side: 1, ...over });
@@ -39,5 +39,16 @@ console.log('centre ok');
   const kid = box('k', 0, 0, 80, 30, { depth: 2, parentId: 'n1' });
   assert.equal(firstOnPage([title, n3, n1, kid, n2]), 'n2', 'the topmost, then the leftmost');
   assert.equal(firstOnPage([title]), null, 'an empty page: nothing');
+  // The edge of a page: its top-left corner (the leftmost and topmost of everything on it) and the margin Back to top leaves.
+  const stray = box('stray', -300, -90, 80, 30, { parentId: null, floating: true });
+  assert.deepEqual(pageEdge([title, far, stray], { w: 1200, h: 800 }), { x: -300, y: -90, left: 48, top: 32 }, 'old files: a thing left of and above the title moves the edge out to it');
+  assert.deepEqual(pageEdge([title, far], { w: 400, h: 800 }, 40), { x: 0, y: 0, left: 16, top: 56 }, 'phone margin; below the bar floating over the top');
+  assert.equal(pageEdge([root, far], { w: 1200, h: 800 }), null, 'a mind map has no edge');
+  assert.equal(pageEdge([], { w: 1200, h: 800 }), null, 'nothing drawn: none');
+  // Back to top is on the edge: no jump is stopped short of it.
+  const e = pageEdge([title, far], { w: 1200, h: 800 }, 40)!;
+  const top = topPan(title, { w: 1200, h: 800 }, 40);
+  assert.equal(top.tx, e.left - e.x * top.scale, 'Back to top sits on the edge, left');
+  assert.equal(top.ty, e.top - e.y * top.scale, 'and top');
   console.log('page top ok');
 }
