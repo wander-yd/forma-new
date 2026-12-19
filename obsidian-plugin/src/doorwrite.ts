@@ -99,7 +99,7 @@ export class DoorWrites {
     const before = thaw(j.sheet), after = thaw(j.sheet);
     edit(after);
     // A door's status by hand is its own status too (LV4e part 2).
-    keepDoorStatus(after.rootTopic, j, this.d.day());
+    keepDoorStatus(before.rootTopic, after.rootTopic, j, this.d.day());
     const changes = diffNodes(before.rootTopic, after.rootTopic);
     if (changes.length === 0) return false;
     const split = splitChanges(changes, j);
@@ -197,7 +197,7 @@ export class DoorWrites {
     const before = thaw(j.sheet), after = thaw(j.sheet);
     const result: EndResult = endSprint(after, id, input, day);
     if ('error' in result) return result;
-    keepDoorStatus(after.rootTopic, j, day);
+    keepDoorStatus(before.rootTopic, after.rootTopic, j, day);
     const changes = diffNodes(before.rootTopic, after.rootTopic);
     const split = splitChanges(changes, j);
     if ('cross' in split) return { error: 'files' };

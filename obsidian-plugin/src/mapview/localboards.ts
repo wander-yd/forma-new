@@ -12,7 +12,7 @@ import { isSprintBox } from '../sprintboxkey';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
-import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
+import { type Status, canBeBoard, isLane, isLeafDoor, isLeafTask, isReference, setDoorStatus, setManual, setStatus, setStatusFollowingTasks, statusOf, today } from '../board/model';
 import { type Sprint, pinMap, sprintsOf } from '../sprint/model';
 import { type Built, BuiltCache, nameOf, pictureTail } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
@@ -814,6 +814,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.host.change(() => {
       const root = this.host.doc?.sheets[0].rootTopic;
       const t = root ? findTopic(root, id) : null;
+      if (t && isLeafDoor(t)) return setDoorStatus(t, null, today()) ? id : null;
       return t && setManual(t, null) ? id : null;
     });
   }
@@ -934,7 +935,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       const root = this.host.doc?.sheets[0].rootTopic;
       const t = root ? findTopic(root, id) : null;
       if (!t || !isLeafTask(t)) return null;
-      return setStatus(t, statusOf(t) === 'done' ? 'backlog' : 'done', today()) ? id : null;
+      // (A door that is a leaf here takes it by hand too: setStatusFollowingTasks, LV4e part 2.)
+      return setStatusFollowingTasks(t, statusOf(t) === 'done' ? 'backlog' : 'done', today()) ? id : null;
     }, false, true));
   }
 

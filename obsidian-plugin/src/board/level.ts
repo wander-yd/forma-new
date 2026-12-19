@@ -5,7 +5,7 @@
 // The caller wraps each call in one ViewHost.change (one undo step) and checks its own source first.
 import { type RawTopic, attached, findTopic } from '../xmind';
 import { contains, floatTopic, moveTopic, parentOf } from '../edit';
-import { type Status, isLane, isLeafTask, isReference, laneByRule, laneFlagOf, rolledStatus, setLane, setManual, setStatus, taskOf, today } from './model';
+import { type Status, isLane, isLeafDoor, isLeafTask, setDoorStatus, isReference, laneByRule, laneFlagOf, rolledStatus, setLane, setManual, setStatus, taskOf, today } from './model';
 import { KANBAN_KEY, displayOf } from './display';
 import { type Card, type Columns, type Grouping, type Subtasks, objectBoard } from './projection';
 import { insertAt } from './cards';
@@ -58,7 +58,8 @@ export function wouldBeLane(t: RawTopic, rowId: string, grouping: Grouping): boo
  * unless it lands in another column: then the status is set by hand.
  */
 export function takeStatus(t: RawTopic, status: Status): void {
-  if (isLeafTask(t)) setStatus(t, status, today());
+  if (isLeafDoor(t)) setDoorStatus(t, status === 'backlog' ? null : status, today());
+  else if (isLeafTask(t)) setStatus(t, status, today());
   else if (status !== rolledStatus(t)) setManual(t, status);
 }
 

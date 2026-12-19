@@ -7,6 +7,7 @@
 import { RawTopic, TopicIndex, attached, detachedOf } from '../xmind';
 import { isSprintBox } from '../sprintboxkey';
 import { hasFileKey } from '../filekey';
+import { doorOf } from '../doorkey';
 
 /** The topic field that holds a topic's task data. */
 export const TASK_KEY = 'formaTask';
@@ -188,6 +189,7 @@ export function setTaskStatus(t: RawTopic, status: Status, day: string): boolean
  * Done on a branch and everything under it at once does not freeze the parents. Backlog or WIP chosen on purpose stays.
  */
 export function setStatusFollowingTasks(t: RawTopic, status: Status, day: string): boolean {
+  if (isLeafDoor(t)) return setDoorStatus(t, status === 'backlog' ? null : status, day);
   if (isLeafTask(t)) return setStatus(t, status, day);
   return setManual(t, status === 'done' && autoStatus(t) === 'done' ? null : status);
 }
@@ -337,4 +339,18 @@ function between(a: string, b: string | null): string {
   // Neighbouring digits: b's first digit alone sorts between them when b goes on after it; else go deeper after a's.
   if (b !== null && b.length > 1) return b[0];
   return DIGITS[da] + between(a.slice(1), null);
+}
+
+/**
+ * A door that is a leaf in this file (LV4e part 2): once its file's tasks hang under it (src/joined.ts) its status comes
+ * from them, so a status given to it by hand is kept as its status by hand (`manual`) as well as its own status.
+ */
+export function isLeafDoor(t: RawTopic): boolean {
+  return doorOf(t) !== null && isLeafTask(t);
+}
+
+/** Gives leaf door [t] [status] by hand (null: none, it follows its file's tasks; its own status is then Backlog). */
+export function setDoorStatus(t: RawTopic, status: Status | null, day: string): boolean {
+  const hand = setManual(t, status);
+  return setStatus(t, status ?? 'backlog', day) || hand;
 }

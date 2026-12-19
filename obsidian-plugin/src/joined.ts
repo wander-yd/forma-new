@@ -11,7 +11,7 @@
 // Reference material, in a Sprint box or on a picture (Sprint does not read those places). A Node whose id was already
 // met in another file (a sync merge, a copied file) is shown once, where it was met first, and listed in [dupes].
 
-import { type RawSheet, type RawTopic, attached, detachedOf } from './xmind';
+import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { type DoorRef, doorOf } from './doorkey';
 import { isLeafTask, isReference, manualOf, setStatus } from './board/model';
 import { isSprintBox } from './sprintboxkey';
@@ -218,17 +218,15 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
 }
 
 /**
- * After [root] (a thawed copy of [joined]'s sheet) was changed: a door that is a leaf in its own file and was given a
- * status by hand there (a board drag compares with what it shows) takes it as its own status too, so it shows before its
- * file is read as well (LV4e part 2; see Joined.leafDoors).
+ * After [after] (a thawed copy of [joined]'s sheet, [before] as it was) was changed: a door that is a leaf in its own
+ * file whose status by hand the change set or took off (a board drag on it compares with what it shows) takes it as its
+ * own status too (none: Backlog), as setDoorStatus does in its own file (LV4e part 2; see Joined.leafDoors).
  */
-export function keepDoorStatus(root: RawTopic, joined: Pick<Joined, 'leafDoors'>, day: string): void {
-  if (joined.leafDoors.size === 0) return;
-  const walk = (t: RawTopic): void => {
-    const m = joined.leafDoors.has(t.id) ? manualOf(t) : null;
-    if (m !== null) setStatus(t, m, day);
-    for (const c of attached(t)) walk(c);
-    for (const c of detachedOf(t)) walk(c);
-  };
-  walk(root);
+export function keepDoorStatus(before: RawTopic, after: RawTopic, joined: Pick<Joined, 'leafDoors'>, day: string): void {
+  for (const id of joined.leafDoors) {
+    const was = findTopic(before, id), now = findTopic(after, id);
+    if (!was || !now) continue;
+    const m = manualOf(now);
+    if (m !== manualOf(was)) setStatus(now, m ?? 'backlog', day);
+  }
 }
