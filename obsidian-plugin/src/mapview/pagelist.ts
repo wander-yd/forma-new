@@ -138,7 +138,6 @@ export class PageList {
     for (const el of [this.root, this.tab]) {
       for (const t of ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'wheel', 'copy', 'cut', 'paste']) el.addEventListener(t, (e) => e.stopPropagation());
     }
-    this.up.addEventListener('click', () => this.goUp());
     close.addEventListener('click', () => this.setOpen(false));
     add.addEventListener('click', () => this.act(() => this.newPage(null)));
     this.body.addEventListener('contextmenu', (e) => this.menuAt(e));
@@ -259,7 +258,7 @@ export class PageList {
   private draw(files: PageFile[]): void {
     this.files = files;
     const path = this.deps.path();
-    if (this.at !== path) { this.at = path; this.dir = path === null ? '' : dirOf(path); }
+    if (this.at !== path) { this.at = path; this.reveal = true; this.scrollToCurrent = true; } // (the list is the whole vault whatever page is open: an opened page only switches the page, and is shown unfolded to)
     const shown = shownRows(files, this.dir, this.kept.fold, this.reveal ? path : null);
     if (this.reveal && files.length > 0) {
       this.reveal = false;
@@ -271,7 +270,7 @@ export class PageList {
 
   private paint(path: string | null): void {
     const doc = this.host.contentEl.ownerDocument;
-    this.title.textContent = dirName(this.dir);
+    this.title.textContent = this.dir === '' ? '' : dirName(this.dir); // (no folder title while the list is the whole vault)
     this.title.title = this.dir === '' ? '' : this.dir;
     this.up.style.visibility = parentDir(this.dir) === null ? 'hidden' : 'visible';
     let focused = this.has(doc.activeElement) ? (doc.activeElement as HTMLElement).dataset.key : undefined;
@@ -367,15 +366,6 @@ export class PageList {
     if (shown.fold !== this.kept.fold) { this.kept = { ...this.kept, fold: shown.fold }; this.save('fold'); }
     this.rows = shown.rows;
     if (this.renaming === null) this.paint(this.deps.path());
-  }
-
-  private goUp(): void {
-    const above = parentDir(this.dir);
-    if (above === null) return;
-    this.dir = above;
-    this.reveal = true;
-    this.scrollToCurrent = true;
-    if (this.files) this.draw(this.files);
   }
 
   // ------------------------------------------------------------ the keys of the list
@@ -527,10 +517,11 @@ export class PageList {
     this.focusKey(r.key);
   }
 
-  /** New Page: a page right after the page of line [after] on its level (null: last in this folder), made and opened. */
+  /** New Page: a page right after the page of line [after] on its level (null: last in the folder of the open page), made and opened. */
   private async newPage(after: Row | null): Promise<void> {
     const files = this.now();
-    const dir = after ? dirOf(after.path) : this.dir;
+    const here = this.deps.path();
+    const dir = after ? dirOf(after.path) : here === null ? this.dir : dirOf(here); // (the head button: last in the folder of the open page)
     const path = freePagePath(dir, (p) => this.deps.taken(p) || files.some((f) => f.path.toLowerCase() === p.toLowerCase()));
     const place = newPagePlace(files, path, after && after.kind !== 'xmind' ? after.path : null);
     if (!place) return;
