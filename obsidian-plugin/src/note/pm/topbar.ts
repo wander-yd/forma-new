@@ -5,9 +5,8 @@
 
 import { Command, EditorState } from 'prosemirror-state';
 import { keys, setHeading, toggleList } from './commands';
-import { FormatAt, MARK_BUTTONS, formatAt, markAt, toggleStrike, toggleTodo } from './format';
+import { FormatAt, MARK_BUTTONS, formatAt, toggleStrike, toggleTodo } from './format';
 import { CellSelection } from 'prosemirror-tables';
-import { marks } from './schema';
 import { clearFormat, highlightLast } from './selection-tools';
 import { inCell } from './table-tools';
 

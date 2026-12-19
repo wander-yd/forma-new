@@ -127,6 +127,8 @@ const PAGE_CSS = `
 .fn-page.fn-kb .fn-page-fmt { padding-bottom: 2px; }
 .fn-page-fmt .fn-fmt { font-weight: 600; border-radius: 6px; }
 .fn-page-fmt .fn-fmt[data-format="italic"] { font-style: italic; }
+.fn-page-fmt .fn-fmt[data-format="underline"] { text-decoration: underline; }
+.fn-page-fmt .fn-fmt[data-format="strike"] { text-decoration: line-through; }
 .fn-page-fmt .fn-fmt.fn-on { background: var(--forma-interactive-accent); color: var(--forma-text-on-accent); }
 .fn-page .fn-editor .fn-resize-right { display: none; }
 .fn-page .fn-editor .fn-resize-corner { width: 16px; height: 16px; margin: -3px 0 0 -3px; border-radius: 8px; touch-action: none; }

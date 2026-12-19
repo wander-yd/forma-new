@@ -386,6 +386,8 @@ body {
 .forma-capture-bar .fn-page-fmt { display: flex; gap: 2px; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; }
 .forma-capture-bar .fn-page-btn { flex: none; min-width: 44px; height: 44px; padding: 0 8px; background: transparent; box-shadow: none; border: none; font-size: 16px; color: var(--forma-text-normal); font-weight: 600; border-radius: 6px; }
 .forma-capture-bar .fn-fmt[data-format="italic"] { font-style: italic; }
+.forma-capture-bar .fn-fmt[data-format="underline"] { text-decoration: underline; }
+.forma-capture-bar .fn-fmt[data-format="strike"] { text-decoration: line-through; }
 .forma-capture-bar .fn-fmt.fn-on { background: var(--forma-interactive-accent); color: var(--forma-text-on-accent); }
 .forma-capture-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .forma-capture-buttons button { min-height: 40px; }
