@@ -276,6 +276,8 @@ export function duplicate(sheet: RawSheet, ids: string[]): string[] {
       const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
       for (const c of fresh.topics) c.position = { x: p.x, y: p.y + DUPLICATE_FLOATING_OFFSET };
     }
+    // A copy goes next to its original, on its side of a floating Node (src/sides.ts).
+    else if (t[SIDE_KEY] !== undefined) for (const c of fresh.topics) c[SIDE_KEY] = t[SIDE_KEY];
     siblingsOf(at).splice(at.index + 1, 0, ...fresh.topics);
     addRelationships(sheet, fresh.relationships);
     out.push(...fresh.topics.map((x) => x.id));

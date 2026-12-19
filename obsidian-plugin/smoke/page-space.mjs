@@ -309,7 +309,7 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     trip = await m(() => map.laidOut('Trip'));
     const hotel = await m(() => map.laidOut('Hotel'));
     ok(hotel.right <= trip.left, `let go left of Trip: Hotel hangs on its left (${JSON.stringify([hotel, trip])})`);
-    same(await m(() => map.field('Hotel', 'formaSide')), 'left', 'the file keeps its side');
+    same(await m(() => map.field('Hotel', 'formaAway')), 1, 'the file keeps that it is on the other side');
     ok((await m(() => map.laidOut('Pack'))).left >= trip.right, 'the others stay on the right');
     // Balance both sides from the menu: split by themselves (three on the right with one on the left is not balanced).
     await m(() => map.select(['Trip']));
@@ -332,7 +332,7 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     const { page, m } = await open(true);
     const settle = () => page.waitForTimeout(450);
     await m(() => map.putPage('Sides.forma', 'Sides', [
-      { id: 'trip', title: 'Trip', x: 200, y: 200, kids: [{ id: 'k1', title: 'Pack' }, { id: 'k2', title: 'Visa', extra: { formaSide: 'left' } }] },
+      { id: 'trip', title: 'Trip', x: 200, y: 200, kids: [{ id: 'k1', title: 'Pack' }, { id: 'k2', title: 'Visa', extra: { formaAway: 1 } }] },
     ]));
     await m(() => map.openPath('Sides.forma'));
     await settle();

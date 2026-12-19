@@ -178,7 +178,7 @@ console.log('ok - a picture child takes no children');
 {
   const space = (extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [
     { id: 'f', title: 'Trip', position: { x: 600, y: 400 }, ...extra, children: { attached: [
-      { id: 'r1', title: 'R1' }, { id: 'l1', title: 'L1', formaSide: 'left' }, { id: 'r2', title: 'R2' }, { id: 'l2', title: 'L2', formaSide: 'left' },
+      { id: 'r1', title: 'R1' }, { id: 'l1', title: 'L1', formaAway: 1 }, { id: 'r2', title: 'R2' }, { id: 'l2', title: 'L2', formaAway: 1 },
     ] } },
     { id: 'free', title: 'Free', position: { x: 100, y: 900 } },
   ] } });

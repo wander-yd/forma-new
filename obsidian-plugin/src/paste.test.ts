@@ -299,7 +299,17 @@ console.log('ok - a pasted picture line becomes a picture Node');
 
 // A child kept on the left of a floating Node (PG4a), copied: it lands on the side of where it is pasted.
 {
-  const s: RawSheet = { id: 's', rootTopic: { id: 'r', title: 'R', children: { detached: [{ id: 'f', title: 'F', position: { x: 1, y: 1 }, children: { attached: [{ id: 'l', title: 'L', formaSide: 'left' }] } }] } } };
-  assert.equal(materialize(copyTopics(s, ['l'])).topics[0].formaSide, undefined);
+  const s: RawSheet = { id: 's', rootTopic: { id: 'r', title: 'R', children: { detached: [{ id: 'f', title: 'F', position: { x: 1, y: 1 }, children: { attached: [{ id: 'l', title: 'L', formaAway: 1 }] } }] } } };
+  assert.equal(materialize(copyTopics(s, ['l'])).topics[0].formaAway, undefined);
   console.log('ok - a pasted branch takes the side of where it lands');
+}
+
+// Duplicate of a child on the other side of a floating Node (PG4a): the copy is next to it, on its side.
+{
+  const s: RawSheet = { id: 's', rootTopic: { id: 'r', title: 'R', children: { detached: [{ id: 'f', title: 'F', position: { x: 1, y: 1 }, children: { attached: [{ id: 'l', title: 'L', formaAway: 1 }, { id: 'h', title: 'H' }] } }] } } };
+  const [copy] = duplicate(s, ['l']);
+  assert.equal(findTopic(s.rootTopic, copy)!.formaAway, 1);
+  const [plain] = duplicate(s, ['h']);
+  assert.equal(findTopic(s.rootTopic, plain)!.formaAway, undefined);
+  console.log('ok - a duplicate keeps its side');
 }

@@ -433,11 +433,12 @@ function hubBox(t: RawTopic, measure: Measure, panels?: BranchPanels, tagBlock?:
  * The branches of [hub] around its box [hubBox] (the central Node, a page's title, a balanced floating Node): split on
  * both sides as Xmind does (the left side bottom to top), or all on the right for [allRight] (a page's title, a
  * right-only structure). [right]: how many go right when it was set (a saved right-number, or the session's own while
- * boards are open), else worked out from their heights. [level]: centred on the box's middle, not on y 0.
+ * boards are open), else worked out from their heights. [level]: centred on the box's middle, not on y 0. [kidDepth]: the
+ * level of its children (1 under the central Node and a page's title).
  */
-function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boolean, right: number | null, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
+function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boolean, right: number | null, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false, kidDepth = 1): Box[] {
   const kids = panel || isFolded(hub) ? [] : attached(hub);
-  const branches = kids.map((k) => layoutBranch(k, hubBox.depth + 1, hub.id, measure, panels, tagBlock));
+  const branches = kids.map((k) => layoutBranch(k, kidDepth, hub.id, measure, panels, tagBlock));
   const heights = branches.map((br) => { const v = vertical(br); return v.bottom - v.top; });
   const nRight = allRight || (typeof hub.structureClass === 'string' && RIGHT_ONLY.test(hub.structureClass))
     ? kids.length
@@ -526,7 +527,8 @@ function floatingBranch(f: RawTopic, home: 1 | -1, measure: Measure, panels?: Br
     top.x = -top.w / 2; top.y = -top.h / 2;
     fix(top);
     top.balanced = true;
-    return [top, ...hubBranches(f, top, false, false, null, measure, panels, tagBlock)];
+    // Balanced means both sides: a right-only structure written on it (XMind's, on a floating topic) is not read here.
+    return [top, ...hubBranches({ ...f, structureClass: undefined }, top, false, false, null, measure, panels, tagBlock, false, 2)];
   }
   const homeKids = kids.filter((k) => !away.includes(k));
   const near = layoutBranch(alone(homeKids), 1, null, measure, panels, tagBlock);

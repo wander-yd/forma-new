@@ -1647,7 +1647,7 @@ const map = {
       box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
     };
   },
-  /** Field [key] of the Node titled [title], as stored (both sides of a floating Node: formaSide, formaBalanced). */
+  /** Field [key] of the Node titled [title], as stored (both sides of a floating Node: formaAway, formaBalanced). */
   field: (title: string, key: string): unknown => findTopic(root(), idOf(title))?.[key] ?? null,
   /** The page's title as stored. */
   rootTitle: (): string => root().title ?? '',

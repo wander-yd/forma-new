@@ -346,7 +346,7 @@ console.log('ok - a branch of 300,000 Nodes is laid out');
   const mid = (b: Box): { x: number; y: number } => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 
   // By hand: a child put on the left is drawn left with all under it; the rest stay where they were, as if it were not there.
-  const kids = (): RawTopic[] => [kid('a', 2), kid('b', 3, { formaSide: 'left' }), kid('c', 1), kid('d', 0, { formaSide: 'left' })];
+  const kids = (): RawTopic[] => [kid('a', 2), kid('b', 3, { formaAway: 1 }), kid('c', 1), kid('d', 0, { formaAway: 1 })];
   const out = layoutTree(space(node(kids())), measure);
   const m = at(out);
   const f = m.get('f')!;
@@ -361,14 +361,14 @@ console.log('ok - a branch of 300,000 Nodes is laid out');
   for (const id of ['a', 'a0', 'a1', 'c', 'c0']) assert.deepEqual(rel(m, id), rel(rightOnly, id), `${id}: the right side is laid out as if the left ones were not there`);
   // Nothing put on the other side: exactly as before (the same boxes as with no such field at all).
   const plain = [kid('a', 2), kid('c', 1)];
-  assert.deepEqual(layoutTree(space(node(plain)), measure), layoutTree(space(node([kid('a', 2), kid('c', 1, { formaSide: 'right' })])), measure), 'a side that is the home side changes nothing');
+  assert.deepEqual(layoutTree(space(node(plain)), measure), layoutTree(space(node([kid('a', 2), kid('c', 1, { formaAway: 0 })])), measure), 'a field that is not set changes nothing');
   // A Node growing left (a mind map, left of the central Node): a child kept on the right goes right.
-  const leftHome = at(layoutTree(space(node([kid('a'), kid('b', 0, { formaSide: 'right' })], { position: { x: -500, y: 0 } }), false), measure));
+  const leftHome = at(layoutTree(space(node([kid('a'), kid('b', 0, { formaAway: 1 })], { position: { x: -500, y: 0 } }), false), measure));
   assert.equal(leftHome.get('f')!.side, -1);
   assert.ok(leftHome.get('a')!.side === -1 && leftHome.get('b')!.side === 1, 'home left, the kept one right');
 
   // Balanced: split as the central Node splits its main branches (XMind), whatever sides were kept; the Node stays put.
-  const five = (): RawTopic[] => [kid('a', 3), kid('b', 1, { formaSide: 'left' }), kid('c', 5), kid('d', 2), kid('e', 2)];
+  const five = (): RawTopic[] => [kid('a', 3), kid('b', 1, { formaAway: 1 }), kid('c', 5), kid('d', 2), kid('e', 2)];
   const bal = at(layoutTree(space(node(five(), { formaBalanced: 1 })), measure));
   const asMap = layoutTree({ id: 'r', title: 'Trip', children: { attached: five() } }, measure);
   const r = asMap[0];
@@ -386,4 +386,23 @@ console.log('ok - a branch of 300,000 Nodes is laid out');
   assert.deepEqual(folded.map((b) => b.id), ['root', 'f']);
   assert.equal(folded[1].hiddenChildren, 10);
   console.log('ok - a floating Node has branches on both sides');
+}
+
+// Both sides, review findings: a page title's own branches stay at level 1; a Node moved across the central Node mirrors
+// with its split; a right-only structure from XMind does not stop Balance.
+{
+  const page: RawTopic = { id: 'page', title: 'P', formaPage: { created: '' }, children: { attached: [{ id: 'k', title: 'K', children: { attached: [{ id: 'k1', title: 'K1' }] } }] } };
+  const out = layoutTree(page, measure);
+  assert.deepEqual(out.filter((b) => b.id !== 'page').map((b) => [b.id, b.depth]), [['k', 1], ['k1', 2]]);
+  const map = (x: number): Map<string, Box> => new Map(layoutTree({ id: 'r', title: 'R', children: { detached: [
+    { id: 'f', title: 'F', position: { x, y: 0 }, children: { attached: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B', formaAway: 1 }] } },
+  ] } }, measure).map((b) => [b.id, b]));
+  const right = map(300), left = map(-300);
+  assert.deepEqual([right.get('a')!.side, right.get('b')!.side], [1, -1]);
+  assert.deepEqual([left.get('a')!.side, left.get('b')!.side], [-1, 1], 'moved left of the central Node: the whole Node mirrors, still one on each side');
+  const xm = new Map(layoutTree({ id: 'p', title: '', formaPage: { created: '' }, children: { detached: [
+    { id: 'f', title: 'F', structureClass: 'org.xmind.ui.logic.right', formaBalanced: 1, position: { x: 0, y: 0 }, children: { attached: ['a', 'b', 'c', 'd'].map((id) => ({ id, title: id })) } },
+  ] } }, measure).map((b) => [b.id, b]));
+  assert.ok(['a', 'b', 'c', 'd'].some((id) => xm.get(id)!.side === -1), 'balanced splits even with a right-only structure on it');
+  console.log('ok - both sides: review findings');
 }
