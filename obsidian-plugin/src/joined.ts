@@ -1,0 +1,139 @@
+// The joined read of the master map (docs/design/master-behind-doors.md §4-§5, LV4a): files reached from the master map
+// through doors count as part of it (owner, 2026-12-18). Sprint, boards and capture read a copy of the master sheet in
+// which each door has its file's first level hung under it (the central Node's branches, then what floats on it; on a
+// page, what stands on the page), doors behind doors too, and a table saying which file each Node lives in. Changes are
+// never made in that copy: each goes to the Node's own file through its own MapStore (LV4c). The copy is frozen and
+// cannot be turned into text, so no save can write it: saving it would put every Node behind a door into the master
+// map as a second copy, which is what the owner does not want. Only calculates.
+//
+// What is followed (§4.2): from the master map, every door in drawing order (branches, then floating), depth first; a
+// file already on the way (the master map, a loop, a second door to one file) is not followed again; nor a door under
+// Reference material, in a Sprint box or on a picture (Sprint does not read those places). A Node whose id was already
+// met in another file (a sync merge, a copied file) is shown once, where it was met first, and listed in [dupes].
+
+import { type RawSheet, type RawTopic, attached, detachedOf } from './xmind';
+import { type DoorRef, doorOf } from './doorkey';
+import { isReference } from './board/model';
+import { isSprintBox } from './sprintboxkey';
+import { hasFileKey } from './filekey';
+import { isPage } from './page';
+import { isCentre } from './centre';
+import { isNoteBox } from './note/model';
+
+/** A file a door leads to, as read: its vault path (where it is now) and its sheet (the first). */
+export interface DoorFile { path: string; sheet: RawSheet }
+
+/** Reads the file door [d] leads to: null when it cannot be found or read, undefined when it is not read yet. */
+export type ReadDoor = (d: DoorRef) => DoorFile | null | undefined;
+
+/**
+ * What became of a door: its file hung under it ('joined'); its file already on the way, so hung elsewhere or nowhere
+ * ('again': the master map, a loop, a second door to one file); its file lost ('lost'); not read yet ('unread').
+ */
+export interface DoorState { door: string; file: string; path?: string; state: 'joined' | 'again' | 'lost' | 'unread' }
+
+export interface Joined {
+  /** The master sheet with the doors' files hung under them. Frozen; never saved (JSON.stringify of it throws). */
+  sheet: RawSheet;
+  /** Every Node of [sheet] (the central Node too) to the vault path of the file it lives in. */
+  home: ReadonlyMap<string, string>;
+  /** The files joined: the master map first, then in the order reached. */
+  files: readonly string[];
+  /** Each door met where doors are followed, in the order met. */
+  doors: readonly DoorState[];
+  /** An id met in two files: shown where it was met [first], left out where it was met again ([also]) with all under it. */
+  dupes: readonly { id: string; first: string; also: string }[];
+  /** The Nodes behind a door that are note boxes in their own file (hung under a door, they no longer float there). */
+  notes: ReadonlySet<string>;
+}
+
+/** The first level of a file whose central Node is [root]: its branches, then what floats; on a page, what stands on it (a central Node kept there gives its branches). */
+export function firstLevel(root: RawTopic): RawTopic[] {
+  if (isPage(root)) return detachedOf(root).flatMap((f) => (isCentre(f) ? attached(f) : [f]));
+  return [...attached(root), ...detachedOf(root)];
+}
+
+const joinedSheets = new WeakSet<object>();
+
+/** Is [sheet] a joined read (never to be saved)? */
+export function isJoined(sheet: unknown): boolean {
+  return typeof sheet === 'object' && sheet !== null && joinedSheets.has(sheet);
+}
+
+const NEVER_SAVED = 'The joined read of the master map is never saved: change the Node in its own file (docs/design/master-behind-doors.md §5)';
+
+/** A plain copy of a value read from a file (JSON data only). */
+const copyOf = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+function freeze(v: unknown): void {
+  if (typeof v !== 'object' || v === null || Object.isFrozen(v)) return;
+  Object.freeze(v);
+  for (const k of Object.keys(v)) freeze((v as Record<string, unknown>)[k]);
+}
+
+/** Gives [t] its attached list (a copy has none when it had no children). */
+function attachedList(t: RawTopic): RawTopic[] {
+  t.children ??= {};
+  t.children.attached ??= [];
+  return t.children.attached;
+}
+
+/**
+ * The joined read of [master] (the master map's path and sheet), reading the files behind its doors with [read]. The
+ * sheets given are not changed: the result is a copy.
+ */
+export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
+  const sheet = copyOf(master.sheet);
+  const home = new Map<string, string>();
+  const files = [master.path];
+  const on = new Set([master.path]);
+  const doors: DoorState[] = [];
+  const dupes: { id: string; first: string; also: string }[] = [];
+  const notes = new Set<string>();
+
+  /** Walks the copied Node [t] of file [path]; false when it is left out (its id lives in another file already). */
+  const visit = (t: RawTopic, path: string, follow: boolean): boolean => {
+    const first = home.get(t.id);
+    if (first !== undefined && first !== path) { dupes.push({ id: t.id, first, also: path }); return false; }
+    if (first === undefined) home.set(t.id, path);
+    const goes = follow && !isReference(t) && !isSprintBox(t) && !hasFileKey(t);
+    const d = goes ? doorOf(t) : null;
+    let hung: { path: string; kids: RawTopic[] } | null = null;
+    if (d) {
+      const f = read(d);
+      const state: DoorState = { door: t.id, file: d.file, state: f === undefined ? 'unread' : f === null ? 'lost' : on.has(f.path) ? 'again' : 'joined' };
+      if (f) state.path = f.path;
+      doors.push(state);
+      if (f && state.state === 'joined') {
+        on.add(f.path);
+        files.push(f.path);
+        const root = copyOf(f.sheet.rootTopic);
+        const floating = new Set(detachedOf(root));
+        const kids = firstLevel(root);
+        for (const k of kids) if (floating.has(k) && isNoteBox(k, true)) notes.add(k.id);
+        hung = { path: f.path, kids };
+      }
+    }
+    // Its own children first (they live here), then what the door's file hangs under it.
+    if (t.children) {
+      for (const list of ['attached', 'detached'] as const) {
+        const kids = t.children[list] as RawTopic[] | undefined;
+        if (Array.isArray(kids)) t.children[list] = kids.filter((k) => visit(k, path, goes));
+      }
+    }
+    if (hung) {
+      const mine = attachedList(t);
+      for (const k of hung.kids) if (visit(k, hung.path, true)) mine.push(k);
+    }
+    return true;
+  };
+  visit(sheet.rootTopic, master.path, true);
+
+  // Never saved: every save turns the sheets into text first (writeXmind, snapshotMap, MapStore), and that throws here.
+  const never = { value: () => { throw new Error(NEVER_SAVED); }, enumerable: false };
+  Object.defineProperty(sheet, 'toJSON', never);
+  Object.defineProperty(sheet.rootTopic, 'toJSON', never);
+  freeze(sheet);
+  joinedSheets.add(sheet);
+  return { sheet, home, files, doors, dupes, notes };
+}
