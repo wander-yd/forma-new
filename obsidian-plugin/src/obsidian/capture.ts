@@ -8,7 +8,8 @@ import { Notice, SuggestModal, TFile } from 'obsidian';
 import type { App } from 'obsidian';
 import { MAP_EXTENSIONS } from '../forma';
 import { BranchItem } from '../branchpick';
-import { Captured, captureToFile, readBranches, undoCapture } from '../capture';
+import { Captured, captureToFile, readBranches, readDoorBranches, undoCapture } from '../capture';
+import { restAWhile, sharedVaultIndex } from '../vault/linkfiles';
 import { ObsidianFiles } from './files';
 import type { MapStores } from '../store/registry';
 import { attachHost } from '../vault/attachhost';
@@ -101,27 +102,33 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     new Notice(`Forma: could not read ${path}: ${(e as Error).message}`);
     return;
   }
+  // A branch behind a door lives in its own file (LV4e, docs/design/master-behind-doors.md §4.5): the text goes there, the notice says the path from the master map.
   const save = async (t: string, branch: BranchItem | null): Promise<boolean> => {
-    const view = openView(app, path);
+    const target = branch?.file ?? path;
+    const view = openView(app, target);
+    if (branch?.file && view?.branchItems() && !view.branchItems()?.some((i) => i.id === branch.id)) {
+      new Notice(`Forma: ${branch.path} is not in ${target} any more. Pick the branch again.`);
+      return false;
+    }
     const r = view?.captureHere(t, branch?.id ?? null);
     if (view && r) {
       if (branch) rememberBranch(path, branch.id);
-      savedNotice(r.path, async () => view.uncaptureHere(r.capture), () => void openAt(app, path, r.capture.id));
+      savedNotice(branch?.file ? branch.path : r.path, async () => view.uncaptureHere(r.capture), () => void openAt(app, target, r.capture.id));
       return true;
     }
     // The map is open but has not loaded yet, or is closed: write the file.
     if (view?.branchItems() !== null && view) return false;
     let c: Captured | null;
     try {
-      c = await captureToFile(host.stores, path, t, branch?.id ?? null);
+      c = await captureToFile(host.stores, target, t, branch?.id ?? null, !!branch?.file);
     } catch (e) {
-      new Notice(`Forma: could not save to ${path}: ${(e as Error).message}`);
+      new Notice(`Forma: could not save to ${target}: ${(e as Error).message}`);
       return false;
     }
     if (!c) return false;
     if (branch) rememberBranch(path, branch.id);
     const done = c;
-    savedNotice(done.path, () => undoCapture(host.stores, path, done), () => void openAt(app, path, done.id));
+    savedNotice(branch?.file ? branch.path : done.path, () => undoCapture(host.stores, target, done), () => void openAt(app, target, done.id));
     return true;
   };
   // Pictures and files in the text (📷 🖼 📎, a pasted screenshot): saved in the attachment folder, next to the master map's own place.
@@ -138,8 +145,13 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     },
     askLarge: (fs) => askLargeFiles(plainDialogs(activeDocument), fs),
   };
-  new CapturePanel(app, {
+  const panel = new CapturePanel(app, {
     items, recent: recentBranches(path), onSave: save, initial: text, key: path,
     pictures, notice: say, pastePictures: (fs) => linesFor(svc, incomingFiles(fs, new Date()), say),
-  }).open();
+  });
+  panel.open();
+  // The branches of the files behind the master map's doors come a moment later (they are read from the vault), not before the panel.
+  void readDoorBranches(host.stores, path, sharedVaultIndex(app.vault, files, obsidianVault(app), restAWhile)).then((all) => {
+    if (all.some((i) => i.file)) panel.setItems(all);
+  }, () => undefined);
 }

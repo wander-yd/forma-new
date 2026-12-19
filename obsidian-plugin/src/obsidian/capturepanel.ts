@@ -57,6 +57,8 @@ export class CapturePanel extends Modal {
   private rows: BranchItem[] = [];
   private busy = false;
   private items: BranchItem[];
+  /** The branch the saved draft had, while it is not in the list yet (branches behind doors come a moment after the panel opens). */
+  private draftBranch: string | null = null;
   private recent: string[];
   private onSave: CaptureOptions['onSave'];
 
@@ -88,7 +90,9 @@ export class CapturePanel extends Modal {
     this.barHolder.className = 'forma-capture-bar';
     const draft = this.opts.key !== undefined ? drafts.get(this.opts.key) : undefined;
     if (this.opts.key !== undefined) drafts.delete(this.opts.key);
+    this.draftBranch = draft?.branchId ?? null;
     this.branch = this.items.find((i) => i.id === draft?.branchId) ?? null;
+    if (this.branch) this.draftBranch = null;
     // Keys go to the # list and to Ctrl+Enter before the editor sees them.
     this.holder.addEventListener('keydown', (e) => this.key(e), true);
     this.mount([draft?.text ?? '', this.opts.initial ?? ''].filter((t) => t !== '').join('\n'));
@@ -118,7 +122,7 @@ export class CapturePanel extends Modal {
     if (this.closed) return; // closed already
     this.closed = true;
     const text = this.editor?.text ?? '';
-    if (this.opts.key !== undefined && text.trim() !== '') drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? null });
+    if (this.opts.key !== undefined && text.trim() !== '') drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? this.draftBranch });
     this.unmount();
     this.contentEl.empty?.();
   }
@@ -198,6 +202,17 @@ export class CapturePanel extends Modal {
     }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); void this.save(false); return; }
     if (e.key === 'Enter' && !e.shiftKey && this.rows.length > 0) { e.preventDefault(); e.stopPropagation(); this.pick(this.rows[0]); }
+  }
+
+  /** The list changed (the branches of the files behind doors were read): the # list and a draft's branch follow. */
+  setItems(items: BranchItem[]): void {
+    this.items = items;
+    if (!this.branch && this.draftBranch !== null) {
+      this.branch = items.find((i) => i.id === this.draftBranch) ?? null;
+      this.draftBranch = null;
+      if (this.branch && this.chip) this.drawChip();
+    }
+    if (this.editor && !this.closed && this.rows.length > 0) this.suggest();
   }
 
   /** The #word being typed before the caret (in its line), where it is in the document, or null. */
