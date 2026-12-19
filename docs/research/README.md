@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 页面列表：子页嵌套、手动排序（OneNote 右边那一栏） | 2026-12-19 | OneNote（Create a subpage、Organize your notes）、Notion（侧栏、子页）、Notebook Navigator 3.6.2（读源码：文件夹笔记、手动排序、菜单 API） | OneNote 的子页是页上的层次，不是容器，升级降级不改位置；Notion 是真容器，删上级子页一起进 Trash；Notebook Navigator 的文件夹笔记和手动排序只给 Markdown，`.forma` 拿不到，所以 Forma 自己做列表，层次和顺序存在每页文件里 | [../design/page-tree.md](../design/page-tree.md) |
 | 一个视图里显示几个文件的任务，改了写回原文件（Sprint、看板读门后面的文件） | 2026-12-19 | Obsidian Tasks（贡献者文档、源码 `File.ts`、issue #1016）、Dataview（官方 Query Types、论坛两帖）、MindManager（Map Roll-up 社区问答和提议）、Jira（Atlassian 知识库、社区）；Logseq 查询里直接改：没查到 | 写回大家都做，难在找到原来那一个：Tasks、Dataview 按文字和行号找，文字一变就找不到；查询里点的勾不能撤销（Tasks #1016）；MindManager 的 roll-up 是复制，不写回、刷新丢改动；Jira 一个 Sprint 跨几个项目是常态。Forma 按 id 写回，不复制 | [../design/master-behind-doors.md](../design/master-behind-doors.md) 第 3 节 |
 | 跨两个文件的操作（把内容搬到另一个文件）怎么撤销 | 2026-12-19 | VS Code（维护者的测试计划和 issue）、Obsidian（Note composer 帮助页；论坛上的文件移动撤销请求）、Dynalist（官方论坛回答）、MindManager（官方博客：Send To New Linked Map）、XMind（New Sheet from Topic、Merge Xmind Files）、Logseq（issue）；Notion、Roam、Workflowy 没查到一手资料 | 用文件的工具没有一家把"搬到另一个文件"做成可靠的撤销（Dynalist 明说太复杂，撤销后变两份）；VS Code 只在所有文件都开着而且没再变过时才跨文件撤销，否则放弃；Forma 的搬动不进撤销，用明确的"搬回来"（主人 12-19 选定） | [2026-12-19-review.md](2026-12-19-review.md) 第 3 节 |
 | 层次的路径栏：一行路径、下拉、往上一层、手机上怎么放 | 2026-12-18 | Windows 文件管理器、Finder（Path Bar、Apple 设计指南）、VS Code（breadcrumbs）、Notion（同一层下拉）、Workflowy、Notebook Navigator、iPhone 长按返回；XMind、Logseq、Heptabase 用已有的 | 大家都是一行路径、点段就去、一个固定的“往上”；“这一层里有什么”放在段旁边的下拉里，没有一家做第二排标签；手机用长按返回出清单 | [../design/path-bar.md](../design/path-bar.md) |
@@ -61,11 +62,11 @@
 | Dynalist | 跨文档搬动的撤销（每个文档自己的撤销，不撤另一个文档） | [2026-12-19-review.md](2026-12-19-review.md) |
 | VS Code | 跨文件撤销的条件（文件都开着、没再变过，否则只撤当前文件）；路径栏在 path-bar | [2026-12-19-review.md](2026-12-19-review.md) |
 | XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字、Drill Down | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review、map-levels |
-| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing |
+| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器、子页和页面顺序 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing、page-tree |
 | Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签、Canvas 的缩放键和快捷键帮助、嵌入 `![[...]]` | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view、ui-ux-review、map-levels |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
-| Notebook Navigator | 许可证、大小、缓存、启动代价、没有路径栏（树 + 清单，手机一次一栏） | [architecture-routes.md](architecture-routes.md)、path-bar |
+| Notebook Navigator | 许可证、大小、缓存、启动代价、没有路径栏（树 + 清单，手机一次一栏）；文件夹笔记和手动排序只给 `.md`、菜单 API、文件夹颜色 API | [architecture-routes.md](architecture-routes.md)、path-bar、page-tree |
 | Chrome（电脑和 Android）、Android 文件夹选择器 | 网页打开本机文件夹、允许、变化通知、写入是否完整、哪些文件夹选不到 | [../design/web-shell.md](../design/web-shell.md) |
 | tldraw | 代码分层、裁剪、工具栏、只画看得见的形状、只重画改了的形状、撤销存记录的差 | [mature-apps-review.md](mature-apps-review.md)、free-attachments、top-toolbar、[language-and-gpui.md](language-and-gpui.md)、[../design/draw-visible.md](../design/draw-visible.md)、[../design/incremental-redraw.md](../design/incremental-redraw.md)、[../design/undo-save-shared.md](../design/undo-save-shared.md) |
 | Excalidraw（本体） | 形状缓存；Store 留快照、只克隆变了的元素、撤销存差 | [../design/incremental-redraw.md](../design/incremental-redraw.md)、[../design/undo-save-shared.md](../design/undo-save-shared.md) |
@@ -77,7 +78,7 @@
 | Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels |
 | Todoist | 快速添加的符号、筛选、标签 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings |
 | Linear、Jira | Sprint、泳道、快捷键、卡片、一个 Sprint 跨几个项目（Jira） | sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display、master-behind-doors |
-| Notion | Sprint、看板、筛选、标签、手机、Synced block、路径上的同一层下拉 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels、path-bar |
+| Notion | Sprint、看板、筛选、标签、手机、Synced block、路径上的同一层下拉、侧栏子页 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels、path-bar、page-tree |
 | Trello | 看板、标签、悬停按键 | kanban、tags、typing-tags-priority、kanban-branch-to-card |
 | Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board、Workflowy 的放大和 Mirror、Workflowy 的路径 | phone-experience、tags、outline-view、map-levels、path-bar |
 | MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠、MindManager 的 Send To New Linked Map 和 Map Roll-up（只复制、不写回） | outline-view、map-levels、master-behind-doors |
