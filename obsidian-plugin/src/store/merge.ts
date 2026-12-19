@@ -2,8 +2,14 @@
 // The owner's choice (2026-12-15): both sides' changes are kept in one map; where both changed the same thing, the side
 // changed later wins and the other side's whole map stays in a copy. A pure calculation: three documents in, one
 // document and the list of clashes out. No page, no Obsidian, no time.
+//
+// Doors (X3, review 2026-12-19 F2): when one side moved a Node's branches to their own file ("Move to its own file",
+// LV3), those Nodes live in the door's file now. The merge never puts them back in this map, even when the other side
+// changed them (the usual rule would keep a Node deleted on one side and changed on the other): that would hold the same
+// Node in two files. What the other side changed there is left out and that side's whole map is kept in a copy.
 
 import { isTagList, mergeTagLists } from '../tags';
+import { doorOf } from '../doorkey';
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -12,13 +18,27 @@ export interface Clash {
   id: string;
   /** Its title as merged, to name it in a message. */
   title: string;
-  /** What clashed: a field name, 'place' (moved on both sides), 'deleted' (deleted on one side, changed on the other). */
+  /**
+   * What clashed: a field name, 'place' (moved on both sides), 'deleted' (deleted on one side, changed on the other),
+   * 'moved' (changed on one side, taken to a door's file on the other: the change is left out, see [file]).
+   */
   what: string;
+  /** For 'moved': the vault path of the door's file that holds the Node now. */
+  file?: string;
+  /** For 'moved': the side whose change was left out. */
+  side?: Side;
 }
+
+export type Side = 'mine' | 'theirs';
 
 export interface Merged {
   doc: XmindDoc;
   clashes: Clash[];
+  /**
+   * The sides whose whole map must be kept in a copy, so that nothing either side typed is lost: the side that lost a
+   * clash (the earlier one), and the side whose change to a Node moved to a door's file was left out.
+   */
+  keep: Side[];
 }
 
 /** JSON with keys sorted, so two equal values compare equal whatever order their keys were written in. */
@@ -28,8 +48,6 @@ export function canon(v: unknown): string {
     ? Object.fromEntries(Object.keys(x as object).sort().map((k) => [k, (x as Record<string, unknown>)[k]]))
     : x));
 }
-
-type Side = 'mine' | 'theirs';
 
 /** Three-way choice for one value: [clash] is called when both sides changed it differently (the later side wins). */
 function pick<T>(base: T | undefined, mine: T | undefined, theirs: T | undefined, later: Side, clash: () => void): T | undefined {
@@ -102,7 +120,29 @@ function subtree(tree: Tree, id: string): string[] {
 const listIn = (tree: Tree, parent: string, list: string, keep: Set<string>): string[] =>
   (tree.get(parent)?.kids[list] ?? []).filter((id) => keep.has(id));
 
-function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, later: Side, clashes: Clash[]): RawTopic {
+/**
+ * The Nodes one side took to a door's file since the base: under a Node that is a door on that side and was none in
+ * the base ("Move to its own file", or a door made to a file that exists: the Node's branches go there), and gone from
+ * that side. Each with the door's file and the side that took it. A door both versions already had takes nothing: its
+ * children are its own (LV2).
+ */
+function movedOut(B: Tree, M: Tree, T: Tree): Map<string, { file: string; by: Side }> {
+  const out = new Map<string, { file: string; by: Side }>();
+  const doorIn = (f: Flat | undefined, id: string) => (f ? doorOf({ ...f.fields, id } as RawTopic) : null);
+  for (const [by, S] of [['mine', M], ['theirs', T]] as const) {
+    for (const [id, f] of S) {
+      const door = doorIn(f, id);
+      if (!door || !B.has(id) || doorIn(B.get(id), id)) continue;
+      for (const x of subtree(B, id)) if (x !== id && !S.has(x)) out.set(x, { file: door.file, by });
+    }
+  }
+  return out;
+}
+
+/** What a merge left out because it is in a door's file now: the ids, and the sides whose changes there were left out. */
+interface Left { ids: Set<string>; sides: Set<Side> }
+
+function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, later: Side, clashes: Clash[], left: Left): RawTopic {
   const B = base ? flatten(base) : new Map<string, Flat>();
   const M = flatten(mine), T = flatten(theirs);
   const L = later === 'mine' ? M : T;
@@ -110,12 +150,27 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
   const ids = new Set<string>([...M.keys(), ...T.keys()]);
   const clashed = new Map<string, string>();
   const note = (id: string, what: string): void => { if (!clashed.has(id)) clashed.set(id, what); };
+  const moved = movedOut(B, M, T);
+  for (const id of moved.keys()) left.ids.add(id);
+  // A change on [side] left out of the merged map because the Node it is in (or under) is in the door's [file] now.
+  const leaveOut = (id: string, side: Side, file: string): void => {
+    left.sides.add(side);
+    const f = (side === 'mine' ? M : T).get(id);
+    clashes.push({ id, title: String(f?.fields.title ?? ''), what: 'moved', file, side });
+  };
 
-  // Which Nodes stay: one deleted on one side stays when the other side changed it or anything under it.
+  // Which Nodes stay: one deleted on one side stays when the other side changed it or anything under it. One taken to a
+  // door's file never stays (its change on the other side is left out).
   const kept = new Set<string>();
   const revived = new Set<string>();
   for (const id of ids) {
     const inB = B.has(id), inM = M.has(id), inT = T.has(id);
+    const gone = moved.get(id);
+    if (gone) {
+      const other: Side = gone.by === 'mine' ? 'theirs' : 'mine';
+      if (changed(B, other === 'mine' ? M : T, id)) leaveOut(id, other, gone.file);
+      continue;
+    }
     if (inM && inT) kept.add(id);
     else if (!inB) kept.add(id); // new on one side
     else {
@@ -124,7 +179,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
     }
   }
   // A revived Node comes back whole, as the side that kept it has it, and only the top one is a clash.
-  for (const id of [...revived]) for (const x of subtree(M.has(id) ? M : T, id)) { kept.add(x); revived.add(x); }
+  for (const id of [...revived]) for (const x of subtree(M.has(id) ? M : T, id)) if (!moved.has(x)) { kept.add(x); revived.add(x); }
   for (const id of revived) {
     const p = B.get(id)?.parent;
     if (p === undefined || p === null || !revived.has(p)) note(id, 'deleted');
@@ -160,13 +215,33 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
     other.set(id, win.other);
   }
 
+  // A kept Node placed under a Node that is in a door's file now (the other side added it there, or dragged it there):
+  // one the door's side has elsewhere stays where that side has it; one only the other side has is left out, with what
+  // is under it. Either way that side's change is left out (named once, at the top).
+  const away = new Map<string, string>(); // id -> the door's file it is in, or is left out with
+  for (const [id, m] of moved) away.set(id, m.file);
+  for (let again = true; again;) {
+    again = false;
+    for (const id of [...kept]) {
+      const { parent } = parentOfPlace(place.get(id)!);
+      const file = parent === null ? undefined : away.get(parent);
+      if (file === undefined) continue;
+      const side: Side = placeOf(M.get(id)) === place.get(id) ? 'mine' : 'theirs';
+      const there = (side === 'mine' ? T : M).get(id);
+      if (there && !away.has(there.parent ?? '')) place.set(id, placeOf(there)!);
+      else { kept.delete(id); away.set(id, file); left.ids.add(id); again = true; }
+      if (moved.has(parent!) || there) leaveOut(id, side, file);
+      else left.sides.add(side); // under a Node left out itself: named with it
+    }
+  }
+
   // A kept Node whose parent is gone (deleted on one side): the parent stays too, so nothing is lost.
   const keepParents = (): void => { for (let again = true; again;) {
     again = false;
     for (const id of [...kept]) {
       const { parent } = parentOfPlace(place.get(id)!);
       if (parent === null || kept.has(parent)) continue;
-      const src = T.get(parent) ?? M.get(parent) ?? B.get(parent);
+      const src = away.has(parent) ? undefined : T.get(parent) ?? M.get(parent) ?? B.get(parent);
       if (!src) { place.set(id, `${rootId}\u0000detached`); note(id, 'place'); continue; }
       kept.add(parent);
       fields.set(parent, { ...src.fields });
@@ -186,7 +261,7 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       if (!seen.has(x)) { seen.add(x); continue; }
       for (const y of seen) {
         const lp = placeOf(L.get(y));
-        if (lp && lp !== place.get(y)) { place.set(y, lp); note(y, 'place'); }
+        if (lp && lp !== place.get(y) && !away.has(parentOfPlace(lp).parent ?? '')) { place.set(y, lp); note(y, 'place'); }
       }
       break;
     }
@@ -275,7 +350,7 @@ function mergeById(base: unknown[] | undefined, mine: unknown[], theirs: unknown
 
 const keyed = (v: unknown): v is unknown[] => Array.isArray(v) && v.length > 0 && v.every((x) => x && typeof x === 'object' && 'id' in (x as object));
 
-function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet, later: Side, clashes: Clash[]): RawSheet {
+function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet, later: Side, clashes: Clash[], left: Left): RawSheet {
   const out: Record<string, unknown> = {};
   const keys = new Set([...Object.keys(later === 'mine' ? mine : theirs), ...Object.keys(later === 'mine' ? theirs : mine)]);
   for (const k of keys) {
@@ -290,7 +365,7 @@ function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet
         continue;
       }
       const sameRoot = base && base.rootTopic.id === mine.rootTopic.id;
-      out[k] = mergeTree(sameRoot ? base!.rootTopic : null, mine.rootTopic, theirs.rootTopic, later, clashes);
+      out[k] = mergeTree(sameRoot ? base!.rootTopic : null, mine.rootTopic, theirs.rootTopic, later, clashes, left);
       continue;
     }
     const b = base?.[k], m = mine[k], t = theirs[k];
@@ -305,10 +380,29 @@ function mergeSheet(base: RawSheet | undefined, mine: RawSheet, theirs: RawSheet
       if (v !== undefined) out[k] = v;
     }
   }
+  // A relationship between two Nodes in a door's file went there with them (doormove.ts takes the same ones): one that
+  // is here only because the other side changed it is left out, and that side is kept in a copy.
+  if (Array.isArray(out.relationships) && left.ids.size > 0) {
+    type Rel = { id?: unknown; end1Id?: unknown; end2Id?: unknown; title?: unknown };
+    const has = (s: RawSheet, id: unknown): boolean => Array.isArray(s.relationships) && (s.relationships as Rel[]).some((r) => r.id === id);
+    out.relationships = (out.relationships as Rel[]).filter((r) => {
+      if (!left.ids.has(String(r.end1Id)) || !left.ids.has(String(r.end2Id))) return true;
+      const inM = has(mine, r.id), inT = has(theirs, r.id);
+      if (inM !== inT) {
+        const side: Side = inM ? 'mine' : 'theirs';
+        left.sides.add(side);
+        clashes.push({ id: '', title: typeof r.title === 'string' ? r.title : '', what: 'moved', side });
+      }
+      return false;
+    });
+  }
   return out as RawSheet;
 }
 
-/** Puts into [into] every Node of [from] it does not have (with what is under it); true if any was added. */
+/**
+ * Puts into [into] every Node of [from] it does not have (with what is under it); true if any was added. Nothing is put
+ * under a Node that is a door in [into] and none in [from]: what [from] has under it went to the door's file (X3).
+ */
 function addMissing(into: RawTopic, from: RawTopic): boolean {
   const byId = new Map<string, RawTopic>();
   const index = (t: RawTopic): void => {
@@ -328,6 +422,7 @@ function addMissing(into: RawTopic, from: RawTopic): boolean {
       byId.set(t.id, here);
       added = true;
     }
+    if (here && doorOf(here) && !doorOf(t)) return;
     for (const [k, v] of Object.entries(t.children ?? {})) if (Array.isArray(v)) for (const c of v as RawTopic[]) walk(c, here ?? into, here ? k : 'detached');
   };
   walk(from, null, '');
@@ -357,15 +452,16 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
     }
     // Any difference may be an edit on the other side that the later map does not have: the other map goes into a copy.
     if (added || canon(L.sheets) !== canon(O.sheets)) clashes.push({ id: '', title: '', what: 'no shared version' });
-    return { doc: { sheets, entries: { ...O.entries, ...L.entries } }, clashes };
+    return { doc: { sheets, entries: { ...O.entries, ...L.entries } }, clashes, keep: clashes.length ? [later === 'mine' ? 'theirs' : 'mine'] : [] };
   }
+  const left: Left = { ids: new Set(), sides: new Set() };
   const first = later === 'mine' ? mine : theirs, second = later === 'mine' ? theirs : mine;
   const sheets: RawSheet[] = [];
   for (const s of [...first.sheets, ...second.sheets]) {
     if (sheets.some((x) => x.id === s.id)) continue;
     const m = mine.sheets.find((x) => x.id === s.id), t = theirs.sheets.find((x) => x.id === s.id);
     const b = base.sheets.find((x) => x.id === s.id);
-    if (m && t) sheets.push(mergeSheet(b, m, t, later, clashes));
+    if (m && t) sheets.push(mergeSheet(b, m, t, later, clashes, left));
     else if (!b || canon(b) !== canon(m ?? t)) sheets.push((m ?? t)!); // new on one side, or deleted on one and changed on the other
   }
   // The other files in the zip (pictures Xmind kept inside, metadata): by name, three ways. forma.json is the saver's.
@@ -383,5 +479,8 @@ export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDo
     }
     if (v) entries[n] = v;
   }
-  return { doc: { sheets, entries }, clashes };
+  // Kept in a copy: the side that lost a clash, and each side whose change to a Node now in a door's file was left out.
+  const keep = new Set<Side>(left.sides);
+  if (clashes.some((c) => c.what !== 'moved')) keep.add(later === 'mine' ? 'theirs' : 'mine');
+  return { doc: { sheets, entries }, clashes, keep: [...keep] };
 }

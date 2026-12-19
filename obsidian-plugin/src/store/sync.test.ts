@@ -153,6 +153,38 @@ async function run(): Promise<void> {
     assert.equal(fileTitle(files, 'Life (conflict 2026-12-15 1312) 2.forma', 'a'), 'phone again', 'a copy never replaces an older copy');
   }
 
+  // X3 (review 2026-12-19 F2): the phone moved A's branches to their own file (A is a door now) while A1 was changed
+  // here. A1 is not put back under the door (it would be in two files); the change made here is kept in a copy and the
+  // message says where A1 is now. Here is the later side, so before X3 the copy was the phone's map and the edit was lost.
+  {
+    const files = new MemFiles();
+    const start = readMap(newForma());
+    start.sheets[0].rootTopic = { id: 'root', title: 'Life', children: { attached: [{ id: 'a', title: 'A', children: { attached: [{ id: 'a1', title: 'A1' }] } }, { id: 'b', title: 'B' }] } };
+    files.data.set('Life.forma', writeMap(start, 'forma'));
+    const told: string[] = [];
+    const stores = new MapStores(files, (_p, m) => told.push(m), { now: () => new Date(2026, 11, 15, 13, 12) });
+    const store = await stores.open('Life.forma');
+    const A = view();
+    A.host.attach(store);
+    const a1 = 'a1';
+    files.at = new Date(2026, 11, 15, 13, 0).getTime(); // the phone's move came before the edit here
+    files.replace('Life.forma', (doc) => {
+      const a = findTopic(doc.sheets[0].rootTopic, 'a')!;
+      a.children!.attached = [];
+      a.formaDoor = { file: 'Work/A.forma', id: 'aroot' };
+    });
+    files.at = new Date(2026, 11, 15, 13, 20).getTime();
+    A.host.setTitle(a1, 'A1 (email sent)');
+    await store.idle();
+    const map = readMap(files.data.get('Life.forma')!);
+    assert.equal(findTopic(map.sheets[0].rootTopic, a1), null, 'X3: A1 is not back in this map');
+    assert.ok(findTopic(map.sheets[0].rootTopic, 'a')!.formaDoor, 'A is still a door');
+    const copy = 'Life (conflict 2026-12-15 1312).forma';
+    assert.equal(fileTitle(files, copy, a1), 'A1 (email sent)', 'X3: the edit made here is kept in a copy');
+    assert.equal(told.length, 1);
+    assert.ok(told[0].includes('"A1 (email sent)" is now in A.forma') && told[0].includes(copy), `X3: the message says where A1 is and names the copy: ${told[0]}`);
+  }
+
   // Saves already waiting when the newer file was found do not write their older map over the merged one.
   {
     const { files, store, A } = await opened();

@@ -9,7 +9,7 @@ import { History } from '../edit';
 import { otherFiles, packMap, readMap, snapshotMap, writeMap } from '../forma';
 import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
-import { type Clash, canon, mergeMaps } from './merge';
+import { type Clash, type Side, canon, mergeMaps } from './merge';
 import { type Kept, LiveSnapshot, type Sheets, type SnapshotTools, roomOfSteps } from './livesnap';
 import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
 import type { Draft, Drafts } from './drafts';
@@ -739,7 +739,7 @@ export class FileSaver implements Saver {
     const base = await this.baseOf(other, store.doc, null);
     const mine = copyDoc(store.doc);
     const r = mergeMaps(base, mine, other, later);
-    const lost = r.clashes.length ? (later === 'theirs' ? await this.copyOf(writeMap(mine, extOf(this.path))) : await this.copyOf(draft.bytes)) : null;
+    const lost = await this.keepCopies(r.keep, mine, draft.bytes);
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));
@@ -748,6 +748,9 @@ export class FileSaver implements Saver {
       this.sawTitle(r.doc);
       await this.putNow(store.doc);
       this.tell(this.path, `${name}: your last edit was not saved when the page closed. It is back now.${clashNote(r.clashes, lost, later)}`);
+    } else if (lost.theirs) {
+      // All the draft changed was left out (it is in a door's file now, X3): it is in a copy, and that is said.
+      this.tell(this.path, `${name}: your last edit was not saved when the page closed.${clashNote(r.clashes, lost, later)}`);
     } // else the file has everything the draft had (the write ended, under another save id)
     return true;
   }
@@ -892,8 +895,9 @@ export class FileSaver implements Saver {
     this.keep(next, disk, true);
     const mine = copyDoc(store.doc);
     const r = mergeMaps(base, mine, next, later);
-    // Where both changed the same thing, the side that lost keeps its whole map in a copy.
-    const copy = r.clashes.length ? await this.copyOf(later === 'mine' ? disk : writeMap(mine, extOf(this.path))) : null;
+    // Where both changed the same thing, the side that lost keeps its whole map in a copy (and so does a side whose change
+    // to a Node now in a door's file was left out).
+    const copy = await this.keepCopies(r.keep, mine, disk);
     setSaves(r.doc, joinChains(savesOf(mine), savesOf(next)));
     setNames(r.doc, joinNames(namesOf(mine), namesOf(next)));
     this.generation++;
@@ -945,7 +949,7 @@ export class FileSaver implements Saver {
     const r = mergeMaps(base, mine, other, later);
     // Where both changed the same thing: Syncthing's copy stays (FS13); when it won, the map's own version goes into a
     // copy of Forma's, so the side that lost is always kept.
-    const lost = r.clashes.length ? (later === 'theirs' ? await this.copyOf(writeMap(mine, extOf(this.path))) : path) : null;
+    const lost = await this.keepCopies(r.keep, mine, path);
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));
@@ -961,7 +965,7 @@ export class FileSaver implements Saver {
     const what = free
       ? `${nameOf(path)} (this map under an earlier name, brought back by sync) is merged into ${name}`
       : `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in`;
-    if (r.clashes.length && !(free && later === 'theirs')) {
+    if (r.clashes.length && (!free || lost.theirs)) {
       this.tell(this.path, `${what}.${clashNote(r.clashes, lost, later)}`);
       return;
     }
@@ -1003,6 +1007,17 @@ export class FileSaver implements Saver {
   }
 
   /** Writes [bytes] as a conflict copy beside the file; its path. */
+  /**
+   * Keeps the whole map of each side in [keep] (mergeMaps says which) in a copy: [mine] is written to a new copy;
+   * [theirs] is written to one when it is bytes, and is that file when it is a path (a Syncthing copy stays as it is).
+   */
+  private async keepCopies(keep: readonly Side[], mine: XmindDoc, theirs: Uint8Array | string): Promise<Copies> {
+    const out: Copies = {};
+    if (keep.includes('theirs')) out.theirs = typeof theirs === 'string' ? theirs : await this.copyOf(theirs);
+    if (keep.includes('mine')) out.mine = await this.copyOf(writeMap(mine, extOf(this.path)));
+    return out;
+  }
+
   private async copyOf(bytes: Uint8Array): Promise<string> {
     const at = this.now();
     for (let n = 1; ; n++) {
@@ -1074,10 +1089,35 @@ const rootIdOf = (doc: XmindDoc): string | null => doc.sheets[0]?.rootTopic?.id 
 /** A copy of [doc] that edits to the map do not reach. */
 const copyDoc = (doc: XmindDoc): XmindDoc => ({ sheets: JSON.parse(JSON.stringify(doc.sheets)) as RawSheet[], entries: { ...doc.entries } });
 
-/** The end of a merge message: which Nodes both sides changed, which side was kept there, where the other one is. */
-function clashNote(clashes: Clash[], copy: string | null, later: 'mine' | 'theirs'): string {
-  if (!clashes.length || copy === null) return '';
-  const named = [...new Set(clashes.map((c) => c.title).filter((t) => t))];
-  const what = named.length ? `Both changed ${named.slice(0, 3).map((t) => `"${t}"`).join(', ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''}` : 'Some things were changed on both';
-  return ` ${what}: the ${later === 'mine' ? 'version from here' : 'other version'} is kept (it was changed last); the other is in ${nameOf(copy)}.`;
+/** The copies a merge kept, by side: the vault path of each. */
+type Copies = { mine?: string; theirs?: string };
+
+/** Up to three titles in quotes ("A", "B", "C" and 2 more). */
+const someTitles = (named: string[]): string =>
+  `${named.slice(0, 3).map((t) => `"${t}"`).join(', ')}${named.length > 3 ? ` and ${named.length - 3} more` : ''}`;
+
+/**
+ * The end of a merge message: which Nodes both sides changed, which side was kept there, where the other one is; and
+ * which changes were left out because their Nodes are in a door's file now (X3), and where that side is kept.
+ */
+function clashNote(clashes: Clash[], copies: Copies, later: Side): string {
+  let out = '';
+  const both = clashes.filter((c) => c.what !== 'moved');
+  const loser = copies[later === 'mine' ? 'theirs' : 'mine'];
+  if (both.length && loser) {
+    const named = [...new Set(both.map((c) => c.title).filter((t) => t))];
+    const what = named.length ? `Both changed ${someTitles(named)}` : 'Some things were changed on both';
+    out += ` ${what}: the ${later === 'mine' ? 'version from here' : 'other version'} is kept (it was changed last); the other is in ${nameOf(loser)}.`;
+  }
+  for (const side of ['mine', 'theirs'] as const) {
+    const moved = clashes.filter((c) => c.what === 'moved' && c.side === side);
+    const copy = copies[side];
+    if (!moved.length || !copy) continue;
+    const named = [...new Set(moved.map((c) => c.title).filter((t) => t))];
+    const files = [...new Set(moved.map((c) => c.file).filter((f): f is string => !!f))];
+    const where = files.length === 1 ? ` now in ${nameOf(files[0])}` : ' now in their own files';
+    const what = named.length ? `${someTitles(named)} ${named.length === 1 ? 'is' : 'are'}${where}` : `Some Nodes are${where}`;
+    out += ` ${what} (moved out of this map), so the change ${side === 'mine' ? 'made here' : 'from the other version'} is not merged in; that version is in ${nameOf(copy)}.`;
+  }
+  return out;
 }
