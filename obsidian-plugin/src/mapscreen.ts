@@ -189,9 +189,9 @@ function sessionStore(): KeyValue {
 export class MapScreen {
   /** Maps shifted on screen so a board keeps its corner when its height changes (src/space/pins.ts). This session only. */
   private readonly pins = new CornerPins();
-  /** Where each file was last seen on screen, on this device (space/viewmemory.ts). */
   /** What this device keeps (where each file was seen, the page list's width and folds): the app's, else only for as long as the screen lives. */
   private readonly kept: KeyValue = this.shell.memory ?? sessionStore();
+  /** Where each file was last seen on screen, on this device (space/viewmemory.ts). */
   private readonly seen = new ViewMemory(this.kept);
   /** The file whose position is kept as the view moves: the one shown, once it has loaded. */
   private seenPath: string | null = null;
@@ -206,7 +206,7 @@ export class MapScreen {
    * scale and asks the viewport for every pan, zoom, fit, jump and reveal.
    */
   private readonly viewport = new Viewport({
-    size: () => ({ w: this.contentEl.clientWidth, h: this.contentEl.clientHeight }),
+    size: () => this.mapSpace(),
     apply: () => this.applyTransform(),
     edge: () => this.pageEdge(),
     timers: { later: (f, ms) => window.setTimeout(f, ms), cancel: (id) => window.clearTimeout(id) },
@@ -216,7 +216,7 @@ export class MapScreen {
    * the boxes as they are then (one pass over them, no cache: a cache would go stale when a box moves in place).
    */
   private pageEdge(): Edge | null {
-    return pageEdge(this.boxes, { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight }, this.topCover);
+    return pageEdge(this.boxes, this.mapSpace(), this.topCover);
   }
   private get tx(): number { return this.viewport.tx; }
   private get ty(): number { return this.viewport.ty; }
@@ -319,7 +319,7 @@ export class MapScreen {
     boxes: () => this.boxes,
     world: () => this.world,
     // The part of the view a followed link brings its note into: not what the note page covers.
-    viewSize: () => ({ w: this.contentEl.clientWidth, h: Math.max(1, this.contentEl.clientHeight - (this.notePage.size === 'half' ? this.notePage.cover : 0)) }),
+    viewSize: () => ({ w: this.mapSpace().w, h: Math.max(1, this.contentEl.clientHeight - (this.notePage.size === 'half' ? this.notePage.cover : 0)) }),
     scale: () => this.scale,
     pan: () => this.viewport.pan,
     jumpTo: (pan) => this.viewport.jumpTo(pan),
@@ -519,7 +519,7 @@ export class MapScreen {
       this.cancelReveal();
       this.gestures.blankTapAt = null;
     },
-    viewWidth: () => this.contentEl.clientWidth,
+    viewWidth: () => this.mapSpace().w,
     jumpTo: pan => this.viewport.jumpTo(pan),
     openMap: id => { this.showTopic(id); },
     doors: this.doorSheets,
@@ -942,8 +942,7 @@ export class MapScreen {
   /** The space changed its size, or the page list opened, closed or changed its width: what is on screen is worked out again. */
   private resized(): void {
     this.pageList?.place(); // its width keeps to the window's
-    this.viewW = this.contentEl.clientWidth - (this.pageList?.width ?? 0); // the page list stands over the right of the space: the map is shown in the rest
-    this.viewH = this.contentEl.clientHeight;
+    ({ w: this.viewW, h: this.viewH } = this.mapSpace());
     this.setNoteView(); // notes the new size brings into view show, whatever happens next
     this.drawing.refill(); // and so do the Nodes and lines
     this.readBranchSoon(); // a tab that had no size when it opened (in the background) learns its branch now
@@ -1786,6 +1785,7 @@ export class MapScreen {
     } catch (e) {
       this.host.open(null);
       this.contentEl.textContent = `Cannot open ${file.name}: ${(e as Error).message}`;
+      this.pageList?.fileChanged(); // (it has no page to stand by now: it goes)
       return;
     }
     this.viewport.unfit();
@@ -2189,11 +2189,15 @@ export class MapScreen {
     this.notes.setView(this.viewport.visible(size));
   }
 
+  /** The room the map has (px): the space less the page list that stands at its right edge. Fits, centres, zooms and reveals work in this. */
+  private mapSpace(): { w: number; h: number } {
+    return { w: Math.max(0, this.contentEl.clientWidth - (this.pageList?.width ?? 0)), h: this.contentEl.clientHeight };
+  }
+
   /** The view's size on screen (px), or null while it has none (not laid out yet: nothing is hidden or left out). */
   private viewSize(): { w: number; h: number } | null {
     if (this.viewW === 0 || this.viewH === 0) {
-      this.viewW = Math.max(0, this.contentEl.clientWidth - (this.pageList?.width ?? 0));
-      this.viewH = this.contentEl.clientHeight;
+      ({ w: this.viewW, h: this.viewH } = this.mapSpace());
     }
     return this.viewW === 0 || this.viewH === 0 ? null : { w: this.viewW, h: this.viewH };
   }
@@ -2220,7 +2224,7 @@ export class MapScreen {
   private readBranch(): void {
     if (this.branchTimer) this.win.clearTimeout(this.branchTimer);
     this.branchTimer = 0;
-    const size = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
+    const size = this.mapSpace();
     const b = this.host.doc && size.w > 0 && size.h > 0 ? branchInView(this.boxes, this.viewport.visible(size)) : null;
     const label = this.where.tabWord(b ? branchLabel(plainTitle(b.title)) || null : null);
     if (label === this.branchShown) return;
@@ -2292,7 +2296,7 @@ export class MapScreen {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
     this.cancelReveal();
-    const view = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
+    const view = this.mapSpace();
     const title = pageTitleOf(this.boxes);
     if (title) {
       if (!view.w || !view.h) return;
@@ -2357,7 +2361,7 @@ export class MapScreen {
     if (!this.host.doc) return;
     this.host.finishEditing?.(true);
     this.cancelReveal();
-    const view = { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight };
+    const view = this.mapSpace();
     if (this.viewport.recentre(target, view)) this.render();
   }
 
@@ -2366,7 +2370,8 @@ export class MapScreen {
 
   private zoomCentre(newScale: number): void {
     this.cancelReveal();
-    this.viewport.zoomAt({ x: this.contentEl.clientWidth / 2, y: this.contentEl.clientHeight / 2 }, newScale);
+    const room = this.mapSpace();
+    this.viewport.zoomAt({ x: room.w / 2, y: room.h / 2 }, newScale);
     this.render();
   }
 

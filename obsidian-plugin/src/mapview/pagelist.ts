@@ -51,6 +51,8 @@ export class PageList {
   private files: PageFile[] | null = null;
   private rows: Row[] = [];
   private w = 0;
+  /** The line above each line as last drawn (where the focus goes when its line goes). */
+  private above = new Map<string, string | null>();
   private seq = 0;
   private timer = 0;
   private reveal = true;
@@ -175,13 +177,23 @@ export class PageList {
   private setOpen(open: boolean): void {
     this.opened = open;
     this.kept = { ...this.kept, open };
-    this.save();
+    this.save('open');
     if (this.place()) this.deps.changed();
     if (open) this.reloadSoon(0);
   }
 
-  private save(): void {
-    try { this.deps.memory.set(KEPT_KEY, keptText(this.kept)); } catch { /* not kept */ }
+  /** Keeps what changed ([fields]) on this device: another tab's other choices are read again and kept, not written over. */
+  private save(...fields: ('open' | 'width' | 'fold')[]): void {
+    try {
+      const stored = readKept(this.deps.memory.get(KEPT_KEY));
+      const mine = this.kept;
+      const next: Kept = { ...stored };
+      for (const f of fields) {
+        if (f === 'fold') next.fold = mine.fold;
+        else if (mine[f] !== undefined) next[f] = mine[f] as never;
+      }
+      this.deps.memory.set(KEPT_KEY, keptText(next));
+    } catch { /* not kept */ }
   }
 
   // ------------------------------------------------------------ what is listed
@@ -200,7 +212,7 @@ export class PageList {
     const now = this.deps.filesNow();
     if (this.files !== null || now.every((f) => f.id !== '' || !/\.forma$/i.test(f.path))) this.draw(now);
     let all: PageFile[];
-    try { all = await this.deps.files(); } catch { return; }
+    try { all = await this.deps.files(); } catch { if (seq === this.seq) this.draw(this.deps.filesNow()); return; } // (what is known by name, not nothing)
     if (seq === this.seq) this.draw(all);
   }
 
@@ -211,7 +223,7 @@ export class PageList {
     const shown = shownRows(files, this.dir, this.kept.fold, this.reveal ? path : null);
     if (this.reveal && files.length > 0) {
       this.reveal = false;
-      if (shown.fold !== this.kept.fold) { this.kept = { ...this.kept, fold: shown.fold }; this.save(); }
+      if (shown.fold !== this.kept.fold) { this.kept = { ...this.kept, fold: shown.fold }; this.save('fold'); }
     }
     this.rows = shown.rows;
     this.paint(path);
@@ -222,7 +234,14 @@ export class PageList {
     this.title.textContent = dirName(this.dir);
     this.title.title = this.dir === '' ? '' : this.dir;
     this.up.style.visibility = parentDir(this.dir) === null ? 'hidden' : 'visible';
-    const focused = this.has(doc.activeElement) ? (doc.activeElement as HTMLElement).dataset.key : undefined;
+    let focused = this.has(doc.activeElement) ? (doc.activeElement as HTMLElement).dataset.key : undefined;
+    // The line that had the focus is gone (its page was folded away or renamed): the nearest line above it keeps the focus, so a key typed next stays in the list.
+    if (focused !== undefined && !this.rows.some((r) => r.key === focused)) {
+      let up: string | null | undefined = this.above.get(focused);
+      while (up && !this.rows.some((r) => r.key === up)) up = this.above.get(up);
+      focused = up ?? this.rows[0]?.key;
+    }
+    this.above = new Map(this.rows.map((r) => [r.key, r.parentKey]));
     const tabStop = (this.rows.find((x) => x.kind !== 'folder' && x.path === path) ?? this.rows[0])?.key;
     this.body.textContent = '';
     for (const r of this.rows) {
@@ -297,7 +316,7 @@ export class PageList {
 
   private fold(r: Row): void {
     this.kept = { ...this.kept, fold: toggled(this.kept.fold, r) };
-    this.save();
+    this.save('fold');
     this.dirty();
   }
 
@@ -369,7 +388,7 @@ export class PageList {
     const end = (e: PointerEvent): void => {
       if (!drag || drag.id !== e.pointerId) return;
       drag = null;
-      this.save();
+      this.save('width');
     };
     grip.addEventListener('pointerup', end);
     grip.addEventListener('pointercancel', end);
