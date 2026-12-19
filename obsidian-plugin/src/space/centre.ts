@@ -42,17 +42,20 @@ function pageMargins(view: { w: number; h: number }, inset: number): { left: num
 /**
  * The hard edge of a page (OneNote's): the view may not go further up or left than the top-left corner of everything on
  * the page, with the margin Back to top leaves. The corner is the leftmost and the topmost of ALL the boxes, not the
- * title's: a file made before the edge may hold things left of or above the title, and they stay reachable. Null for a
- * mind map (no page title), where the view is free.
+ * title's: a file made before the edge may hold things left of or above the title, and they stay reachable. The far
+ * corner is the rightmost and the bottommost of all of them: the view may go one screen past it (viewport.ts Edge), and
+ * it moves out as something is put near it. Null for a mind map (no page title), where the view is free.
  */
 export function pageEdge(boxes: readonly Box[], view: { w: number; h: number }, inset = 0): Edge | null {
   if (!pageTitleOf(boxes)) return null;
-  let x = Infinity, y = Infinity;
+  let x = Infinity, y = Infinity, fx = -Infinity, fy = -Infinity;
   for (const b of boxes) {
     if (b.x < x) x = b.x;
     if (b.y < y) y = b.y;
+    if (b.x + b.w > fx) fx = b.x + b.w;
+    if (b.y + b.h > fy) fy = b.y + b.h;
   }
-  return { x, y, ...pageMargins(view, inset) };
+  return { x, y, ...pageMargins(view, inset), far: { x: fx, y: fy } };
 }
 
 /**

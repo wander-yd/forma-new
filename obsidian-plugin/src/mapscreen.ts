@@ -1070,7 +1070,6 @@ export class MapScreen {
     this.register(() => this.minimap?.destroy());
     this.scrollbars = new Scrollbars(host, {
       edge: () => this.pageEdge(),
-      boxes: () => this.boxes,
       view: () => {
         const size = this.viewSize();
         return size ? { visible: this.viewport.visible(size), scale: this.scale, size } : null;
