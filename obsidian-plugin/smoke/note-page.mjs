@@ -197,7 +197,7 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     same(await m(() => map.editing()), alpha, 'typing: …with the whole note in it, and the focus');
     same(t.textareas, 0, 'typing: no plain text box');
     ok(!t.text.includes('[[') && !t.text.includes('|') && t.text.includes('Beta'), `typing: no symbols or hidden markers show (${JSON.stringify(t.text.slice(0, 50))})`);
-    same(t.bar, ['B', 'I', '🖍', '▾', 'H', '•', '1.', '☐', '⇤', '⇥', '🔗', '📷', '🖼', '📎', '▦'], 'typing: the format bar shows');
+    same(t.bar, ['B', 'I', 'U', 'S', '🖍', '▾', 'Tx', 'H', '•', '1.', '☐', '⇤', '⇥', '🔗', '📷', '🖼', '📎', '▦'], 'typing: the format bar shows');
     ok(t.done && t.undo && !t.x && !t.nav, 'typing: ✓ and ↶ at the top; no ✕, no ‹ ›');
     same((await m(() => map.pills())).topic, null, 'typing: no dark menu');
     same(await m(() => map.addBar()), null, 'typing: no add buttons');
@@ -241,6 +241,7 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     await page.keyboard.type('two');
     ok((await m(() => map.editing())).startsWith('Alpha one**two**\n'), 'typing: B makes what is typed next bold');
     // ☐ makes the line a to-do; ↶ takes that back.
+    await m(() => [...document.querySelectorAll('[data-note-page] .fn-fmt')].find((b) => b.textContent === '☐').scrollIntoView({ inline: 'center' })); // (the bar swipes sideways: U, S and Tx pushed it off the screen)
     await tap(await pt('.fn-fmt', 0, '☐'));
     ok((await m(() => map.editing())).startsWith('- [ ] Alpha one**two**\n'), 'typing: ☐ makes the line a to-do');
     ok((await typing()).lit.includes('todo'), 'typing: ☐ lights up');
@@ -248,6 +249,7 @@ export async function notePageChecks({ part, open, ok, same, makePng }) {
     await tap(await pt('.fn-page-undo', 0));
     ok((await m(() => map.editing())).startsWith('Alpha one**two**\n'), 'typing: ↶ undoes the last change');
     // H3: ▾ opens the colours above the bar; a colour is used for what is typed next, and 🖍 then uses it too.
+    await m(() => [...document.querySelectorAll('[data-note-page] .fn-fmt')].find((b) => b.textContent === '▾').scrollIntoView({ inline: 'center' }));
     await tap(await pt('.fn-fmt', 0, '▾'));
     ok(await m(() => { const r = document.querySelector('[data-note-page] .fn-hl-row'); return !!r && r.offsetParent !== null && r.querySelectorAll('.fn-hl-sw').length === 8 && r.textContent.includes('No colour'); }), 'typing: ▾ opens eight colours and No colour');
     ok(await m(() => [...document.querySelectorAll('[data-note-page] .fn-hl-row button')].every((b) => b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44)), 'typing: …each at least 44 px');
