@@ -1,6 +1,6 @@
 # 大图的层次和跳转（同一样东西不维护两份）
 
-**状态：已选 B（2026-12-18）：各自一个文件，用门连。LV2（门）做好了（2026-12-18，§10，合并卡）。LV3（Move to its own file / Bring back）做好了（2026-12-18，§11，合并卡；2026-12-19 改成不进撤销）。** 问题 2 已选"要"：门后面的文件算主图的一部分（LV4 另写设计）。
+**状态：已选 B（2026-12-18）：各自一个文件，用门连。LV2（门）做好了（2026-12-18，§10，合并卡）。LV3（Move to its own file / Bring back）做好了（2026-12-18，§11，合并卡；2026-12-19 改成不进撤销）。** 问题 2 已选"要"：门后面的文件算主图的一部分（LV4 设计：[master-behind-doors.md](master-behind-doors.md)）。
 
 > 仓库里的这份是正本。相关：[outline-view.md](outline-view.md)（O1 只看一个分支和路径栏、O2 大纲、O6 小地图，都已做好），[internal-links.md](internal-links.md)（Node 和笔记框之间的链接、跨文件、反向链接），[node-title-editing.md](node-title-editing.md)（A3：Node 标题里的链接能点），[page-space.md](page-space.md)（页面式 Forma space），[decisions.md](../decisions.md)。
 
@@ -134,7 +134,7 @@ Academic 里的 "RA" 和 RA 这个文件是**同一样东西**。今天它们是
 | LV1（A） | 进入任何一层：有子项的 Node 旁边的 ⤢（桌面停在上面时出现）、进入后还能再进一层、路径前的 ↑ 和 Alt+↑ 回上一层、手机 ⋮ 第一行"进入"和 44 px 的 ↑、标签页名显示最深一层。先写失败的测试：`focus.test.ts`（上一层、再进一层）；smoke "go into a level and back (desktop, phone)" | 是 | 自己合并（不碰保存和格式；按 12-15 的规则） | Sonnet 5.5 high |
 | LV2（B） | 门：`formaDoor`、↘N 标记、同一个标签页打开、跨文件路径、悬停预览两层、找不到时变灰和修复、把 `.forma` 文件拖进来做门、不能指向自己。测试 `door.test.ts`（找 root、改名修复、旧版本读法）；smoke "open a door and come back (desktop, phone)" | 是 | **合并卡**（`.forma` 加字段） | Opus 5.5 high |
 | LV3（B） | "Move to its own file" 和 "Bring back into this map"（写两个文件，不进撤销（2026-12-19 定）；id 保留规则见 §7）。测试：拆出去再合回来，文件内容和原来一样 | 是 | **合并卡**（写文件） | Opus 5.5 high |
-| LV4（B，另设计） | Sprint、主看板、快速记录读门后面的文件 | 是 | 先设计 | Opus 5.5 high（设计） |
+| LV4（B，另设计） | Sprint、主看板、快速记录读门后面的文件：设计在 [master-behind-doors.md](master-behind-doors.md)（2026-12-19，步骤 LV4a 到 LV4e） | 是 | 先设计 | Opus 5.5 high（设计） |
 | C | 只在选 C 时另写设计 | — | 每步合并卡 | Opus 5.5 high 或 Fable 5.2 high |
 
 建议顺序：LV1，然后等你用一阵子再决定要不要 LV2-LV4。
