@@ -172,6 +172,13 @@ export class MapStore {
     this.history.record(this.live.keep(before), selected);
   }
 
+  /**
+   * The document changed by following something elsewhere (a door's title, X4): no undo step, and the redo steps stay.
+   * Call changed() after it, as after record(). An undo that goes back before it brings the old words back; the next
+   * read of the other file takes them again.
+   */
+  derived(): void { this.revision++; }
+
   /** [from] changed the document (null: no view did): the other views draw it again, and the file is saved (FS4). */
   changed(from: StoreView | null): void {
     this.revision++;

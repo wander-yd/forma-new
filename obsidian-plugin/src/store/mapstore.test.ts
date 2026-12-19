@@ -268,6 +268,30 @@ async function run(): Promise<void> {
     assert.equal(s.revision, still, 'Q7: selecting changes nothing');
     stores.release(s, A.host);
   }
+  // X4: a derived edit (a door's title following its file) is saved and drawn, makes no undo step, and keeps redo.
+  {
+    const files = new MemFiles();
+    files.data.set('Life.forma', mapBytes());
+    const stores = new MapStores(files, (_p, m) => { throw new Error(m); });
+    const s = await stores.open('Life.forma');
+    const A = view();
+    A.host.attach(s);
+    A.host.setTitle('a', 'first');
+    A.host.setTitle('b', 'second');
+    A.host.undo();
+    assert.ok(A.host.canRedo);
+    assert.ok(A.host.change(() => { findTopic(A.host.doc!.sheets[0].rootTopic, 'a')!.title = 'followed'; return 'a'; }, false, true, true, true));
+    assert.ok(A.host.canRedo, 'X4: a derived edit keeps the redo steps');
+    await s.idle();
+    assert.equal(title(files.data.get('Life.forma'), 'a'), 'followed', 'X4: and is saved');
+    let stepped = 0;
+    A.host.bus.on('stepped', () => stepped++);
+    A.host.undo(); // takes back "first" only: the derived edit was no step of its own
+    assert.equal(titleIn(A.host, 'a'), 'A', 'X4: one undo takes back the one real step');
+    assert.equal(stepped, 1, 'X4: undo says it stepped');
+    assert.ok(!A.host.canUndo, 'X4: no step left over from the derived edit');
+    stores.release(s, A.host);
+  }
   console.log('ok - one document per map file (FS1-FS4)');
 }
 

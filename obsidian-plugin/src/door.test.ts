@@ -236,7 +236,7 @@ asyncTests.push((async () => {
   let open = 'Academic.forma';
   const log: string[] = [];
   let picker: { items: BranchItem[]; onPick: (i: BranchItem) => void } | null = null;
-  let undo = 0;
+  let undo = 0, derived = 0;
   const deps: DoorsDeps = {
     doc: () => docOf(open),
     path: () => open,
@@ -244,6 +244,7 @@ asyncTests.push((async () => {
     exists: (p) => store.has(p),
     open: (p, anchor) => { log.push(`open ${p}#${anchor}`); open = p; doors.loaded(p); },
     change: (edit) => { const r = edit(); if (r !== null) undo++; return r !== null; },
+    derive: (edit) => { const r = edit(); if (r !== null) derived++; return r !== null; },
     render: () => log.push('render'),
     drawnDoors: () => [],
     notice: (m) => log.push(`notice ${m}`),
@@ -262,6 +263,8 @@ asyncTests.push((async () => {
   assert.equal(doors.lookMap().get('ra')?.count, 3, 'the door to RA counts its first level');
   assert.equal(doors.lookMap().get('f')?.lost, true, 'Teach.forma is not there');
   assert.equal(doorOf(findTopic(docOf(open).sheets[0].rootTopic, 'ra'))?.seen, 'RA', 'it took its file\'s title');
+  assert.equal(undo, 0, 'following a title is no undo step (X4)');
+  assert.ok(derived > 0, 'it is a derived edit');
   assert.deepEqual(doors.crumbs(), [], 'Academic is the top');
   // Down through the door, and the way back up is known at once.
   await doors.open('ra');
@@ -278,11 +281,12 @@ asyncTests.push((async () => {
   // A moved file is found by its central Node's id, and the door is mended (one undo step).
   store.set('Areas/RA.forma', store.get('RA.forma')!);
   store.delete('RA.forma');
-  const before = undo;
+  const before = undo, derivedBefore = derived;
   await doors.open('ra');
   assert.equal(open, 'Areas/RA.forma');
   assert.equal(doorOf(findTopic(docOf('Academic.forma').sheets[0].rootTopic, 'ra'))?.file, 'Areas/RA.forma');
-  assert.equal(undo, before + 1);
+  assert.equal(undo, before, 'mending a door is no undo step (X4)');
+  assert.equal(derived, derivedBefore + 1);
   // Up with nothing come by (another tab, a link): the one file with a door here.
   doors.loaded('Other.forma');
   doors.loaded('Areas/RA.forma');
