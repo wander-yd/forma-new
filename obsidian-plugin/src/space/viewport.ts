@@ -207,7 +207,11 @@ export class Viewport {
     this.host.apply();
   }
 
-  /** Holds the view at the host's edge: the top-left corner of the content no further in than its margin. */
+  /**
+   * Holds the view at the host's edge: the top-left corner of the content no further in than its margin. A zoom or a
+   * pinch is held the same way after it is made, so at the edge the content under the cursor may slide a little (as in
+   * OneNote); the view never leaves the page.
+   */
   private keep(): void {
     const e = this.host.edge?.();
     if (!e) return;
@@ -308,9 +312,12 @@ export class Viewport {
     if (!MOVES[reason] || !target) return false;
     const d = revealShift(target.rect, this.host.size(), target.typing, target.below ?? 0, target.above ?? 0);
     if (d.x === 0 && d.y === 0) return false;
+    const was = { tx: this.at.tx, ty: this.at.ty };
     this.at.tx += d.x;
     this.at.ty += d.y;
     this.keep();
+    // A page's edge may stop all of the move: then nothing moved and nothing is drawn again.
+    if (this.at.tx === was.tx && this.at.ty === was.ty) return false;
     this.host.apply();
     return true;
   }

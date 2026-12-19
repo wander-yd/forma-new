@@ -207,16 +207,12 @@ export class MapScreen {
     edge: () => this.pageEdge(),
     timers: { later: (f, ms) => window.setTimeout(f, ms), cancel: (id) => window.clearTimeout(id) },
   });
-  /** The page edge for the boxes drawn last, with what it was made from (a pan asks at every move, so it is made once per layout). */
-  private edgeOf: { boxes: Box[]; w: number; inset: number; edge: Edge | null } | null = null;
-  /** A page stops the view at its top left (space/centre.ts pageEdge); a mind map is free. */
+  /**
+   * A page stops the view at its top left (space/centre.ts pageEdge); a mind map is free. Asked at every move and made from
+   * the boxes as they are then (one pass over them, no cache: a cache would go stale when a box moves in place).
+   */
   private pageEdge(): Edge | null {
-    const w = this.contentEl.clientWidth, inset = this.topCover;
-    const k = this.edgeOf;
-    if (k && k.boxes === this.boxes && k.w === w && k.inset === inset) return k.edge;
-    const edge = pageEdge(this.boxes, { w, h: this.contentEl.clientHeight }, inset);
-    this.edgeOf = { boxes: this.boxes, w, inset, edge };
-    return edge;
+    return pageEdge(this.boxes, { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight }, this.topCover);
   }
   private get tx(): number { return this.viewport.tx; }
   private get ty(): number { return this.viewport.ty; }

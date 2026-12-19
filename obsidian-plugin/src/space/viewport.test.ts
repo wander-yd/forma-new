@@ -392,8 +392,16 @@ for (const bad of [NaN, Infinity, -Infinity]) {
   assert.ok(vp.tx <= 48 - 100 * 2 + 1e-9 && vp.ty <= 32 - 50 * 2 + 1e-9, 'zoomed in about the middle: the corner is not pulled right of its margin');
   vp.zoomAt({ x: 900, y: 500 }, 0.5);
   assert.ok(vp.tx <= 48 - 100 * 0.5 + 1e-9 && vp.ty <= 32 - 50 * 0.5 + 1e-9, 'zoomed out: the corner stays within its margin');
-  vp.zoomAt({ x: 0, y: 0 }, 1);
-  near(vp.tx, Math.min(vp.tx, 48 - 100), 'tx at the edge');
+  // At the edge, zooming out about a point inside the page keeps the corner exactly on its margin (not pulled in).
+  vp = mk();
+  vp.zoomAt({ x: 500, y: 300 }, 0.5);
+  near(vp.tx, 48 - 100 * 0.5, 'zoomed out at the edge: tx on the margin');
+  near(vp.ty, 32 - 50 * 0.5, 'zoomed out at the edge: ty on the margin');
+  vp.zoomAt({ x: 500, y: 300 }, 2);
+  assert.ok(vp.tx <= 48 - 100 * 2 + 1e-9, 'zoomed in again: still not past the margin');
+  // A reveal that the edge stops completely does not claim to have moved the view.
+  vp = mk();
+  assert.equal(vp.reveal('navigate', { rect: { x: -300, y: 100, w: 50, h: 20 }, typing: false }), false, 'the edge stopped the whole move: nothing moved');
 
   // Pinch: two fingers moving the content right drag it only as far as the edge.
   vp = mk();
