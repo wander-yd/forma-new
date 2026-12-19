@@ -4,7 +4,7 @@ import { canBeBoard } from '../board/model';
 import { canSplitBoard, canTurnIntoBoard, isNoteAt } from '../note';
 import { displayOf } from '../board/display';
 import { type Box, hasNote } from '../layout';
-import { selectFloating, selectSameLevel, selectSiblings, selectSubtopics } from '../selection';
+import { selectAll, selectFloating, selectSameLevel, selectSiblings, selectSubtopics } from '../selection';
 import type { MenuEntry } from '../viewhost';
 import type { ContextItem } from './host';
 import { type Sprint } from '../sprint/model';
@@ -161,7 +161,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     picks.push(['All Same Level Nodes', selectSameLevel(boxes, selectedIds)]);
   }
   const select: MenuEntry[] = picks.map(([title, ids]) => ({ title, cmd: { do: 'select', ids } }));
-  select.push('-', { title: 'Select All', cmd: { do: 'select', ids: boxes.map((b) => b.id) } });
+  select.push('-', { title: 'Select All', cmd: { do: 'select', ids: selectAll(boxes, root.id, isPage(root)) } });
   const levels = one && t && !box.panel ? branchItems(root, t, focused) : [];
   const selectItem: MenuEntry = { title: 'Select', icon: 'mouse-pointer-2', sub: select };
   // Branch only when it holds more than Select (a leaf Node or a note box has no levels: Select sits in the group itself).

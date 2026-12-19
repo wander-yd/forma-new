@@ -95,6 +95,11 @@ export function selectSameLevel(boxes: Drawn[], ids: string[]): string[] {
   return boxes.filter((b) => depths.has(b.depth)).map((b) => b.id);
 }
 
+/** Select All: every box; on a page, not the page itself (its root is the page, not one of the things on it). */
+export function selectAll(boxes: Drawn[], rootId: string, onPage: boolean): string[] {
+  return boxes.filter((b) => !(onPage && b.id === rootId)).map((b) => b.id);
+}
+
 /** Every floating topic. */
 export function selectFloating(boxes: Drawn[]): string[] {
   return boxes.filter((b) => b.floating).map((b) => b.id);
