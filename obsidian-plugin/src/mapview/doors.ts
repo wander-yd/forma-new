@@ -486,7 +486,7 @@ export class Doors {
         const at = findTopic(sh.rootTopic, id);
         if (!at || !doorOf(at)) return null;
         followTitle(at, doorTitle(peek, path));
-        if (!bringIn(sh, id, theirs)) return null;
+        if (!bringIn(sh, id, clone(theirs))) return null;
         // A page's notes, boards and pictures float here: not on top of what is already here.
         const layout = this.d.layout;
         if (floats.length > 0 && layout) placeClear(sh, floats.map((f) => [f]), () => layout.call(this.d, sh.rootTopic));

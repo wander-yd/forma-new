@@ -16,6 +16,7 @@ import { hasFileKey } from './filekey';
 import { SPRINTS_KEY } from './sprint/model';
 import { isPage } from './page';
 import { floatKind, floatingInOrder } from './floating';
+import { isCentre } from './centre';
 import { placeColumn } from './placement';
 
 type Json = Record<string, unknown>;
@@ -168,9 +169,9 @@ export function sharedIds(sheet: RawSheet, file: RawSheet): string[] {
   return [...idsIn([...attached(file.rootTopic), ...detachedOf(file.rootTopic)])].filter((id) => here.has(id));
 }
 
-/** Does floating [t] of a page come back as a branch (marked, or a plain Node)? Notes, boards, pictures and files do not unless marked. */
+/** Does floating [t] of a page come back as a branch (marked, or a plain Node)? Notes, boards, pictures, files and a kept central Node (Turn into page) do not unless marked. */
 function isBranch(t: RawTopic): boolean {
-  return t[MOVED_KEY] === 1 || floatKind(t) === 'node';
+  return t[MOVED_KEY] === 1 || (floatKind(t) === 'node' && !isCentre(t));
 }
 
 /** The ids of what floats on file [file] (a page) and would float here when it is brought back, not stand under the Node: place them clear of what is there. [] for a mind map. */

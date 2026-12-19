@@ -127,10 +127,13 @@ function guessWidth(t: RawTopic): number {
 export function placeColumn(root: RawTopic, topics: readonly RawTopic[]): void {
   const start = belowPage(root);
   let top = start.y - NEW_NODE.h / 2;
+  // The left edge of what is on the page (the page's own edge when nothing is): the column lines up with it.
+  const there = detachedOf(root).map((t) => ({ t, p: positionOf(t) })).filter((x): x is { t: RawTopic; p: { x: number; y: number } } => x.p !== null);
+  const left = there.length > 0 ? Math.max(0, minOf(there.map(({ t, p }) => p.x - guessWidth(t) / 2))) : 0;
   const tenth = (v: number): number => Math.round(v * 10) / 10;
   for (const t of topics) {
     const h = guessHeight(t), w = guessWidth(t);
-    t.position = { x: tenth(w / 2), y: tenth(top + h / 2) };
+    t.position = { x: tenth(left + w / 2), y: tenth(top + h / 2) };
     top += h + BELOW_GAP;
   }
 }

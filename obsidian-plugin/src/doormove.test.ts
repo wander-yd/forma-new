@@ -5,12 +5,11 @@ import assert from 'node:assert/strict';
 import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
 import { DOOR_KEY, doorOf } from './door';
-import { addBranches, branchesOf, bringIn, canMoveOut, fileWith, isEmptyFile, sharedIds, takeBranches, takeByIds } from './doormove';
+import { MOVED_KEY, addBranches, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, isEmptyFile, sharedIds, takeBranches, takeByIds } from './doormove';
 import { KANBAN_KEY } from './board/display';
 import { newForma, newFormaPage, readMap, writeMap } from './forma';
 import { isPage } from './page';
 import { positionOf } from './floating';
-import { MOVED_KEY, floatsOf } from './doormove';
 import { FormaIndex } from './note/linkindex';
 import { MapStores } from './store/registry';
 import type { Files } from './core/files';
@@ -257,8 +256,20 @@ console.log('ok - into a file that exists, and out again');
   const [, pj] = detachedOf(target.rootTopic).map((t) => positionOf(t)!);
   assert.ok(pj.y > 160 + 20, 'under what was on the page: ' + pj.y);
   assert.ok(detachedOf(target.rootTopic).slice(1).every((t) => t[MOVED_KEY] === 1));
+  const farLeft = Math.min(...detachedOf(target.rootTopic).slice(1).map((t) => positionOf(t)!.x - 40));
+  assert.ok(farLeft >= 0, 'inside the left edge');
   const back = takeByIds(target, ['j', 'y']);
   assert.ok(back.topics.every((t) => t[MOVED_KEY] === undefined), 'taken out again: no mark');
+}
+{
+  // Existing content far right: the new column lines up with its left edge, not the page's. A kept central Node (Turn into page) floats, it is not a branch.
+  const target: RawSheet = { id: 't', rootTopic: { id: 'pageRoot', title: 'RA', formaPage: { created: '' }, children: { detached: [{ id: 'old', title: 'Old', position: { x: 340, y: 160 } }] } } };
+  addBranches(target, branchesOf(academic(), 'ra')!);
+  const [, j, y] = detachedOf(target.rootTopic).map((t) => positionOf(t)!);
+  assert.ok(j.x > 200 && y.x > 200, 'in line with what is there: ' + JSON.stringify([j, y]));
+  const file = readMap(newFormaPage()).sheets[0];
+  file.rootTopic.children = { detached: [{ id: 'hub', title: 'Hub', formaCentre: 1, position: { x: 100, y: 200 } }] };
+  assert.deepEqual(floatsOf(file), ['hub']);
 }
 console.log('ok - a branch moved to its own file is a page, and comes back');
 
