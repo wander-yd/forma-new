@@ -2173,6 +2173,7 @@ export async function localCardChecks({ part, open, same, ok }) {
   await part('phone: a door on a board lists its file\'s tasks, and a tick is written there', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2500);
+    await page.context().newCDPSession(page); // real Chromium touch (a tap on WebKit gives no click here): WebKit skips this part
     try {
       await doorFiles(m);
       await m((b) => { map.addFloating([b]); map.look(1500, 900, 1); map.select([]); }, doorBoard);
