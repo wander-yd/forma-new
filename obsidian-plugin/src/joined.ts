@@ -114,7 +114,8 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   /**
    * Walks the copied Node [t] of file [path] and gives what stands in its place: [t] itself; or, when its id lives in
    * another file already (met there first), only what is under it, walked the same way, so a Node only this file has is
-   * not lost with it (it moves up to the nearest Node shown).
+   * not lost with it (it moves up to the nearest Node shown; under a copy that floats on the space it floats there,
+   * where a leaf with a note reads as a note box: rare, ids in two files only, X3 is the root fix).
    */
   const visit = (t: RawTopic, path: string, follow: boolean): RawTopic[] => {
     const first = nodes.get(t.id);
