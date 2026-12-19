@@ -5,6 +5,7 @@
 import { RawTopic, attached, detachedOf, findTopic, isFolded } from '../xmind';
 import { isPage } from '../page';
 import { tabAreas } from '../areas';
+import { isCentre } from '../centre';
 
 /** The Nodes from the central Node down to [id], through attached children only; null when [id] is not on a branch (a floating note, or not there). */
 export function chainTo(root: RawTopic, id: string): RawTopic[] | null {
@@ -178,7 +179,7 @@ export function focusBar(root: RawTopic, focusId: string | null, label: (title: 
     // The tab it is under: the Node on the page, or (the central Node of a turned map, src/centre.ts) its main branch.
     const areas = tabAreas(root);
     const chain = focusId === null || focusId === FLOATING_FOCUS ? null : floatChain(root, focusId);
-    const top = chain ? (chain.find((n) => areas.includes(n)) ?? chain[0]).id : null;
+    const top = chain ? (chain.find((n) => areas.includes(n)) ?? (isCentre(chain[0]) ? null : chain[0]))?.id ?? null : null;
     return { tabs: [{ id: null, label: '', active: top === null }, ...areas.map((b) => ({ id: b.id, label: label(b.title ?? ''), active: b.id === top }))] };
   }
   const chain = focusId === null ? null : chainTo(root, focusId);

@@ -17,7 +17,7 @@ import type { TagRowBox } from './tagrow';
 import { doorOf } from './door';
 import { pageOf } from './page';
 import { floatingFallback, positionOf } from './floating';
-import { homeSide, isBalanced, sideOfChild } from './sides';
+import { RIGHT_ONLY, homeSide, isBalanced, sideOfChild } from './sides';
 
 /** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
 export interface TitleSpan {
@@ -328,8 +328,6 @@ function vertical(branch: Box[]): { top: number; bottom: number } {
   }
   return { top, bottom };
 }
-
-const RIGHT_ONLY = /logic\.right|tree\.right/;
 
 /** Xmind's saved "right-number" (a map whose sides were set by hand), or null. */
 export function savedRightNumber(root: RawTopic): number | null {

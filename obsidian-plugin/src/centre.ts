@@ -10,7 +10,7 @@ import { RawTopic, attached, detachedOf } from './xmind';
 import { PAGE_KEY, isPage, newPageMark } from './page';
 import { floatKind, floatingFallback, positionOf } from './floating';
 import type { Box } from './layout';
-import { BALANCE_KEY } from './sides';
+import { BALANCE_KEY, RIGHT_ONLY } from './sides';
 import { newId } from './edit';
 
 /** The field on a floating Node of a page: it was the central Node of a mind map (kept so the map can be turned back). */
@@ -72,7 +72,10 @@ export function turnIntoPage(root: RawTopic, boxes: readonly Pick<Box, 'x' | 'y'
     t.position = { x: tenth(p.x + dx), y: tenth(p.y + dy) };
   });
   const { id, children, ...own } = root;
-  const centre: RawTopic = { ...own, id: newId(), position: { x: dx, y: dy }, [CENTRE_KEY]: 1, [BALANCE_KEY]: 1 };
+  const centre: RawTopic = { ...own, id: newId(), position: { x: dx, y: dy }, [CENTRE_KEY]: 1 };
+  // A map that keeps every branch on the right (XMind's right-only structure) stays that way: on the page the centre is
+  // right of nothing, so its branches grow right by themselves; a balanced Node would split them.
+  if (!(typeof own.structureClass === 'string' && RIGHT_ONLY.test(own.structureClass))) centre[BALANCE_KEY] = 1;
   const kids = { ...children };
   delete kids.detached;
   if (Object.keys(kids).length > 0) centre.children = kids;

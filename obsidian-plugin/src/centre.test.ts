@@ -66,6 +66,21 @@ const sheetOf = (root: RawTopic): RawSheet => ({ id: 's', [SPRINTS_KEY]: [{ id: 
   console.log('ok - a mind map turns into a page');
 }
 
+// ---- a map that keeps every branch on the right stays that way (no balanced split)
+{
+  const root = life();
+  root.structureClass = 'org.xmind.ui.logic.right';
+  turnIntoPage(root, layoutTree(root, measure), NOW);
+  const c = centreOf(root)!;
+  assert.equal(isBalanced(c), false, 'not balanced');
+  const sides = layoutTree(root, measure).filter((b) => b.parentId === c.id).map((b) => b.side);
+  assert.deepEqual(sides, [1, 1, 1, 1], 'all on the right');
+  const back = clone(root);
+  turnBack(back);
+  assert.equal(back.structureClass, 'org.xmind.ui.logic.right', 'turned back, the structure is as it was');
+  console.log('ok - a right-only map stays right-only');
+}
+
 // ---- it looks the same: every box is where it was, all moved by one amount, the top-left corner under the title
 {
   const root = life();

@@ -2220,13 +2220,14 @@ export class MapScreen {
   /** Can the open mind map be turned into a page (src/centre.ts)? */
   get canTurnIntoPage(): boolean {
     const root = this.host.doc?.sheets[0].rootTopic;
-    return !!root && canTurnIntoPage(root);
+    // Only a .forma file: an .xmind is always a mind map (src/page.ts).
+    return !!root && this.shell.file()?.extension === 'forma' && canTurnIntoPage(root);
   }
 
   /** Can the open page be turned back into a mind map: it has exactly one central Node (src/centre.ts)? */
   get canTurnBack(): boolean {
     const root = this.host.doc?.sheets[0].rootTopic;
-    return !!root && canTurnBack(root);
+    return !!root && this.shell.file()?.extension === 'forma' && canTurnBack(root);
   }
 
   /**

@@ -14,6 +14,9 @@ import { RawTopic, detachedOf } from './xmind';
 import { isPage } from './page';
 import { positionOf } from './floating';
 
+/** A structure that keeps every branch on the right (XMind's logic.right and tree.right). */
+export const RIGHT_ONLY = /logic\.right|tree\.right/;
+
 /** The field on a child of a floating Node: it was put on the side away from its parent's home side. */
 export const SIDE_KEY = 'formaAway';
 /** The field on a floating Node: its children are split on both sides by themselves. */
