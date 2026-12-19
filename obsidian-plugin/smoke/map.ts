@@ -1699,7 +1699,8 @@ const map = {
   },
   /** The page list (docs/design/page-tree.md, PT2) as it is on screen: null when it is not shown; its place, head, lines (with where to click) and the tab that opens it. */
   pageList(): { box: { left: number; top: number; width: number; height: number }; head: string; up: { x: number; y: number } | null; hide: { x: number; y: number } | null; grip: { x: number; y: number };
-    rows: { key: string; name: string; title: string; kind: string; level: number; cur: boolean; open: boolean | null; ellipsed: boolean; bold: boolean; x: number; y: number; arrow: { x: number; y: number }; tab: number }[]; empty: { x: number; y: number }; focus: string | null; room: string } | null {
+    rows: { key: string; name: string; title: string; kind: string; level: number; cur: boolean; open: boolean | null; ellipsed: boolean; bold: boolean; x: number; y: number; arrow: { x: number; y: number }; tab: number; lifted: boolean }[]; empty: { x: number; y: number }; focus: string | null; room: string;
+    bar: { y: number; x: number; width: number } | null } | null {
     const el = v.contentEl.querySelector<HTMLElement>('.fn-pgl');
     if (!el || el.style.display === 'none') return null;
     const mid = (e: Element): { x: number; y: number } => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
@@ -1712,10 +1713,12 @@ const map = {
         key: r.dataset.key ?? '', name: name.textContent ?? '', title: r.title, kind: r.dataset.kind ?? '', level: Number(r.getAttribute('aria-level')) - 1,
         cur: r.classList.contains('fn-pgl-cur'), open: r.hasAttribute('aria-expanded') ? r.getAttribute('aria-expanded') === 'true' : null,
         ellipsed: name.scrollWidth > name.clientWidth, bold: Number(getComputedStyle(name).fontWeight) >= 600,
-        x: rect.left + 90, y: rect.top + rect.height / 2, arrow: mid(r.querySelector('[data-fn-arrow]')!), tab: r.tabIndex,
+        x: rect.left + 90, y: rect.top + rect.height / 2, arrow: mid(r.querySelector('[data-fn-arrow]')!), tab: r.tabIndex, lifted: r.classList.contains('fn-pgl-lifted'),
       };
     });
     const last = rows.length ? body.querySelector<HTMLElement>('.fn-pgl-row:last-child')!.getBoundingClientRect().bottom : body.getBoundingClientRect().top;
+    const barEl = el.querySelector<HTMLElement>('.fn-pgl-bar');
+    const barBox = barEl && barEl.style.display !== 'none' ? barEl.getBoundingClientRect() : null; // the drop bar of a page being dragged (PT4)
     const up = el.querySelector<HTMLElement>('.fn-pgl-head button');
     const hide = el.querySelector<HTMLElement>('[data-fn-pgl="hide"]');
     return {
@@ -1723,6 +1726,7 @@ const map = {
       up: up && up.style.visibility !== 'hidden' ? mid(up) : null, hide: hide ? mid(hide) : null,
       grip: { x: box.left + 1, y: box.top + box.height / 2 }, rows, empty: { x: box.left + box.width / 2, y: Math.min(last + 40, box.bottom - 10) },
       focus: (document.activeElement as HTMLElement | null)?.dataset?.key ?? null, room: v.contentEl.style.getPropertyValue('--fn-list-w'),
+      bar: barBox ? { y: barBox.top + barBox.height / 2, x: barBox.left, width: barBox.width } : null,
     };
   },
   /** How wide the map's drawing is on screen (px). */

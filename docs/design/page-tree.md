@@ -1,6 +1,6 @@
 # 页面列表：子页一眼看到，顺序自己排（像 OneNote 右边那一栏）
 
-**状态：做到 PT3（2026-12-19）。** PT1（计算）、PT2（电脑上只看的列表）已合并；PT3（右键菜单和快捷键写字段）PR 开着，要合并卡。 范围按主人 12-19 说的定：Notebook Navigator 继续管文件夹，Forma 不做笔记本 / 分区横带，只加 OneNote 右边那一栏页面列表（子页缩进、可折叠、当前页加粗、手动排序）。主人 2026-12-19 选了：做子页时文件**不搬，只标记**（第 12 节）。下一步 PT1，每一步 PR 要它自己的 go。
+**状态：做到 PT4（2026-12-19）。** PT1（计算）、PT2（电脑上只看的列表）、PT3（右键菜单和快捷键写字段）已合并；PT4（电脑上拖动）PR 开着，要合并卡。 范围按主人 12-19 说的定：Notebook Navigator 继续管文件夹，Forma 不做笔记本 / 分区横带，只加 OneNote 右边那一栏页面列表（子页缩进、可折叠、当前页加粗、手动排序）。主人 2026-12-19 选了：做子页时文件**不搬，只标记**（第 12 节）。下一步 PT1，每一步 PR 要它自己的 go。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（页面：左上标题 = 文件名）、[map-levels.md](map-levels.md)（门）、[path-bar.md](path-bar.md)（路径栏）、[outline-view.md](outline-view.md)（大纲面板）、[../research/architecture-routes.md](../research/architecture-routes.md) 第 6 节（导航栏、Notebook Navigator）、[file-sync.md](file-sync.md)（Syncthing 合并）。
 
@@ -189,3 +189,4 @@
 - c. 删除一页不连子页一起删（Notion 会一起删）：不小心删掉一串页更难找回。
 - d. “加宽 / 减窄这一栏”不做成菜单项，拖边就行。
 - e. 拖有子页的页，子页总是一起走（OneNote 只在折起时）。
+- f. （PT4）拖动先不做“放在子文件夹行上 = 搬文件”：那是搬文件，放到 PT5（Move or Copy）。也没有另外的“放到一行上 = 子页”：向右一步就是子页，上下拖不会不小心做出子页。
