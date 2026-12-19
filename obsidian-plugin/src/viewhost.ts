@@ -120,6 +120,8 @@ export interface ViewEvents {
   press: [];
   /** An edit is about to be made (one undo step). */
   change: [];
+  /** Undo or redo took a step: what was derived from other files (a door's title, X4) may be old again. */
+  stepped: [];
   /** The presentation moved or was drawn again. */
   moved: [];
 }
@@ -704,6 +706,7 @@ export class ViewHost implements StoreView {
     else this.selected = r.selected;
     this.effects.render();
     this.store.changed(this);
+    this.bus.emit('stepped');
     speed.add(redo ? 'redo' : 'undo', performance.now() - started);
   }
 }
