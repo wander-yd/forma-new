@@ -230,9 +230,10 @@ const tests: [string, () => Promise<void> | void][] = [
     assert.equal(moveObjectCard(host(w), 'plan', 'none', 'd', 'direct', 'done', null), 'd');
     assert.equal(manualOf(findTopic(host(w), 'd')!), 'done', 'Done by hand');
     assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'done', 'so it stays Done once RA is read');
-    // Auto: neither by hand nor its own.
+    // Auto: nothing by hand; its own status stays (what shows while its file is not read). Auto again: nothing to do.
     assert.equal(autoOn(host(w), ['d']), true);
-    assert.deepEqual([statusOf(findTopic(host(w), 'd')!), manualOf(findTopic(host(w), 'd')!)], ['backlog', null]);
+    assert.deepEqual([statusOf(findTopic(host(w), 'd')!), manualOf(findTopic(host(w), 'd')!)], ['done', null]);
+    assert.equal(autoOn(host(w), ['d']), false);
     // A door whose own status and status by hand differ is left as it is by a write that does not touch it.
     w.host.change(() => { findTopic(host(w), 'd')!.formaTask = { status: 'done', done: DAY, manual: 'wip' }; return 'd'; });
     assert.equal(await w.writes.write(w.join(), (sh) => statusOn(sh.rootTopic, ['dry'], 'done', DAY), 'tick'), true);
