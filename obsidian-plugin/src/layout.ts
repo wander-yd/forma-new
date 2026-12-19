@@ -16,8 +16,8 @@ import { tagsOf } from './tags';
 import type { TagRowBox } from './tagrow';
 import { doorOf } from './door';
 import { pageOf } from './page';
-import { positionOf } from './floating';
-import { homeSide, isBalanced, sideOfChild } from './sides';
+import { floatingFallback, positionOf } from './floating';
+import { RIGHT_ONLY, homeSide, isBalanced, sideOfChild } from './sides';
 
 /** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
 export interface TitleSpan {
@@ -329,8 +329,6 @@ function vertical(branch: Box[]): { top: number; bottom: number } {
   return { top, bottom };
 }
 
-const RIGHT_ONLY = /logic\.right|tree\.right/;
-
 /** Xmind's saved "right-number" (a map whose sides were set by hand), or null. */
 export function savedRightNumber(root: RawTopic): number | null {
   const exts = root.extensions;
@@ -528,7 +526,7 @@ function floatingBranch(f: RawTopic, home: 1 | -1, measure: Measure, panels?: Br
     fix(top);
     top.balanced = true;
     // Balanced means both sides: a right-only structure written on it (XMind's, on a floating topic) is not read here.
-    return [top, ...hubBranches({ ...f, structureClass: undefined }, top, false, false, null, measure, panels, tagBlock, false, 2)];
+    return [top, ...hubBranches({ ...f, structureClass: undefined }, top, false, false, savedRightNumber(f), measure, panels, tagBlock, false, 2)];
   }
   const homeKids = kids.filter((k) => !away.includes(k));
   const near = layoutBranch(alone(homeKids), 1, null, measure, panels, tagBlock);
@@ -575,10 +573,7 @@ function clearPanelOverlaps(boxes: Box[]): void {
   }
 }
 
-/** A floating topic saved without a position: stack them below the map. */
-export function floatingFallback(index: number): Point {
-  return { x: 0, y: 200 + 60 * index };
-}
+export { floatingFallback };
 
 /**
  * Reconcile existing floating objects once per committed edit, using the undo snapshot.

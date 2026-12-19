@@ -15,6 +15,8 @@ import { hasFileKey } from '../filekey';
 import { type KeptLine, keptOf } from '../note/keep';
 import { tagsOf } from '../tags';
 import { areasOf } from '../areas';
+import { isCentre } from '../centre';
+import { isPage } from '../page';
 
 export interface SprintCard {
   topic: RawTopic;
@@ -72,7 +74,8 @@ function visits(root: RawTopic): Visit[] {
     for (const c of attached(t)) walk(c, [...above, t]);
   };
   for (const c of attached(root)) walk(c, []);
-  for (const f of detachedOf(root)) walk(f, []);
+  // The central Node of a map turned into a page (src/centre.ts) is the central Node still: its branches are the main branches.
+  for (const f of detachedOf(root)) { if (isCentre(f) && isPage(root)) { for (const c of attached(f)) walk(c, []); } else walk(f, []); }
   return out;
 }
 

@@ -344,4 +344,93 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     same(await m(() => map.selected()), ['Visa'], 'a tap on the one on the left selects it');
     await page.close();
   });
+
+  // A mind map turned into a page and back (PG4b): the map stays as it looks, under the title; the right-click menu on
+  // empty space and the command do it; one undo step each; nothing of the file's name changes.
+  await part('page: turn a map into a page and back (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putTree('Life.forma', [{ id: 'a', title: 'Health', kids: [{ id: 'a1', title: 'Run' }] }, { id: 'b', title: 'Work' }, { id: 'c', title: 'Money' }, { id: 'd', title: 'Home' }]));
+    await m(() => map.openPath('Life.forma'));
+    await settle();
+    await m(() => map.settled());
+    const rootId = await m(() => map.rootId());
+    const was = ['Top', 'Health', 'Work', 'Money', 'Home'];
+    // Where each Node is in map units relative to the central Node: the view changes (fit, then 100%), so screen pixels are not compared.
+    const gap = async () => {
+      const vp = await m(() => map.viewport());
+      const top = await m(() => map.laidOut('Top'));
+      const r = {};
+      for (const t of was) { const b = await m((x) => map.laidOut(x), t); r[t] = [(b.left - top.left) / vp.scale, (b.top - top.top) / vp.scale]; }
+      return r;
+    };
+    const before = await gap();
+    // right-click empty space: Turn into page
+    const blank = { x: 1000, y: 300 };
+    await m(([x, y]) => map.contextMenu(x, y), [blank.x, blank.y]);
+    await settle();
+    ok((await m(() => map.menu())).some((e) => e.title === 'Turn into page'), 'the menu on empty space offers Turn into page');
+    await m(() => map.pick(['Turn into page']));
+    await settle();
+    await m(() => map.settled());
+    const t = await m(() => map.pageTitle());
+    ok(!!t, 'a page title is drawn');
+    same(t.grey, true, 'the title is empty: the file name shows in grey (the file is not renamed)');
+    same(await m(() => map.recentreLabel()), 'Back to top', 'it is a page: Recentre is Back to top');
+    same(await m(() => map.rootId()), rootId, 'the page keeps the old root id');
+    const after = await gap();
+    // (The central Node is one level deeper on a page, so its words and the gaps are a little smaller: same sides, same order, not the same pixels.)
+    const sameSides = (a, b) => was.slice(1).every((k) => Math.sign(a[k][0]) === Math.sign(b[k][0]) && Math.sign(a[k][1]) === Math.sign(b[k][1]));
+    ok(sameSides(after, before), `every branch is on the side of the central Node it was on, in the same order (${JSON.stringify([before, after])})`);
+    const top = await m(() => map.laidOut('Top'));
+    const health = await m(() => map.laidOut('Health'));
+    ok(Math.min(top.top, health.top) >= t.box.bottom - 1, 'the map is under the title, not on it');
+    same(await m(() => map.field('Top', 'formaCentre')), 1, 'the central Node knows it was one');
+    // Back to top still goes to the title; the menu offers the way back (and not Turn into page)
+    await m(([x, y]) => map.contextMenu(x, y), [blank.x, blank.y]);
+    await settle();
+    const titles = (await m(() => map.menu())).map((e) => e.title);
+    ok(titles.includes('Turn back into mind map') && !titles.includes('Turn into page'), `the menu offers the way back (${titles})`);
+    await m(() => map.closeMenu());
+    // one undo step: back to the mind map exactly
+    await m(() => map.undo());
+    await settle();
+    same(await m(() => map.pageTitle()), null, 'undo: a mind map again');
+    await m(() => map.redo());
+    await settle();
+    ok(!!(await m(() => map.pageTitle())), 'redo: a page again');
+    // Turn back into mind map from the menu
+    await m(([x, y]) => map.contextMenu(x, y), [blank.x, blank.y]);
+    await settle();
+    await m(() => map.pick(['Turn back into mind map']));
+    await settle();
+    await m(() => map.settled());
+    same(await m(() => map.pageTitle()), null, 'a mind map again');
+    same(await m(() => map.recentreLabel()), 'Recentre', 'Recentre is back');
+    same(await m(() => map.rootId()), rootId);
+    same(await m(() => map.field('Top', 'formaCentre')), null, 'the mark is gone');
+    const back = await gap();
+    for (const k of was) ok(near(back[k][0], before[k][0], 1.5) && near(back[k][1], before[k][1], 1.5), `${k} is where it was, relative to the central Node (${JSON.stringify([before[k], back[k]])})`);
+    await page.close();
+  });
+
+  await part('page: turn a map into a page and back (phone)', async () => {
+    const { page, m } = await open(true);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putTree('Life.forma', [{ id: 'a', title: 'Health' }, { id: 'b', title: 'Work' }]));
+    await m(() => map.openPath('Life.forma'));
+    await settle();
+    await m(() => map.settled());
+    await m(() => map.command('turn-into-page'));
+    await settle();
+    ok(!!(await m(() => map.pageTitle())), 'the command makes it a page');
+    const work = await m(() => map.laidOut('Work'));
+    await page.touchscreen.tap((work.left + work.right) / 2, (work.top + work.bottom) / 2);
+    await settle();
+    same(await m(() => map.selected()), ['Work'], 'a tap on a branch selects it');
+    await m(() => map.command('turn-back-into-map'));
+    await settle();
+    same(await m(() => map.pageTitle()), null, 'the command turns it back');
+    await page.close();
+  });
 }
