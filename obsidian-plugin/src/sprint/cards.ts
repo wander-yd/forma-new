@@ -15,6 +15,7 @@ import { hasFileKey } from '../filekey';
 import { type KeptLine, keptOf } from '../note/keep';
 import { tagsOf } from '../tags';
 import { areasOf } from '../areas';
+import { soleCentre } from '../mapcentre';
 
 export interface SprintCard {
   topic: RawTopic;
@@ -71,8 +72,10 @@ function visits(root: RawTopic): Visit[] {
     out.push({ topic: t, above, order: out.length });
     for (const c of attached(t)) walk(c, [...above, t]);
   };
-  for (const c of attached(root)) walk(c, []);
-  for (const f of detachedOf(root)) walk(f, []);
+  // A page's one mind-map centre is walked as the central Node is: not a card itself, its branches first, with no Node above.
+  const hub = soleCentre(root);
+  for (const c of [...attached(root), ...(hub ? attached(hub) : [])]) walk(c, []);
+  for (const f of detachedOf(root)) if (f !== hub) walk(f, []);
   return out;
 }
 

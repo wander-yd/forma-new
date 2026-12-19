@@ -17,6 +17,7 @@ import { goesInNote } from '../attach/intonote';
 import { canFocusHere } from '../space/focus';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteConversions, noteExtras, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 import { canBeDoor, doorOf } from '../door';
+import { isCentreOn } from '../mapcentre';
 
 /** A door leads to the file picked instead (its file was lost, or another one is meant). */
 const FIND_FILE = (id: string): MenuEntry => ({ title: 'Find the file…', icon: 'search', cmd: { do: 'door', act: 'make', id } });
@@ -77,6 +78,8 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
   const t = one ? findTopic(root, one) : null;
   const box = one ? boxes.find((b) => b.id === one) : undefined;
   const isRoot = selectedIds.includes(root.id);
+  // A mind-map centre on a page (src/mapcentre.ts) is a central Node too: no priority, Sprint, Reference or Fold item.
+  const isHubSel = isRoot || selectedIds.some((id) => isCentreOn(root, id));
   const out: ContextItem[] = [];
   if (one) {
     if (!freeFile(one)) {
@@ -89,12 +92,12 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
   }
   const st = statusMenu(root, selectedIds);
   if (st && st !== '-' && 'sub' in st) out.push({ id: 'status', group: 'mark', label: 'Status', icon: 'circle-dot', entries: st.sub });
-  const pr = isRoot ? null : priorityMenu(root, selectedIds);
+  const pr = isHubSel ? null : priorityMenu(root, selectedIds);
   if (pr && pr !== '-' && 'sub' in pr) out.push({ id: 'priority', group: 'mark', label: 'Priority', icon: 'flag', entries: pr.sub });
   if (tagsItem(root, selectedIds)) out.push({ id: 'tags', group: 'mark', label: 'Tags', icon: 'tag', cmd: { do: 'tags' } });
   // Fold, one branch alone, fold to a level: for one Node at a time (a board is drawn as a whole, it has no levels).
   if (one && t && !box?.panel) {
-    const entries = [...(!isRoot && hasChildren(t) ? [foldItem(t)] : []), ...branchItems(root, t, focused)];
+    const entries = [...(!isHubSel && hasChildren(t) ? [foldItem(t)] : []), ...branchItems(root, t, focused)];
     if (entries.length) out.push({ id: 'branch', group: 'branch', label: 'Branch', icon: 'list-tree', entries });
   }
   // The whole right-click menu, for what is drawn on the map (a card of a board is not: its own menu opens on the card).
@@ -112,6 +115,8 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   if (sprintBox && own && isSprintBox(own)) return sprintBoxMenu(own, sprints);
   if (box.page && onPageTitle(root, selectedIds)) return pageTitleMenu();
   const isRoot = selectedIds.includes(root.id);
+  // A mind-map centre on a page (src/mapcentre.ts) is a central Node too: no priority, Sprint, Reference or Fold item.
+  const isHubSel = isRoot || selectedIds.some((id) => isCentreOn(root, id));
   const one = selectedIds.length === 1;
   const t = findTopic(root, box.id);
   // Groups, in the order of the owner's choice 6 (2026-12-16): what is done most, the clipboard, marks, structure, then the
@@ -137,10 +142,10 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   groups.push(clip);
   const st = statusMenu(root, selectedIds);
   // Not when the central topic is selected too: this is its menu, and it takes no priority.
-  const pr = isRoot ? null : priorityMenu(root, selectedIds);
+  const pr = isHubSel ? null : priorityMenu(root, selectedIds);
   const tags = tagsItem(root, selectedIds);
   // Sprints: only on the master map, and not for the central Node.
-  const pins = isRoot ? [] : sprintItems(root, selectedIds, sprints);
+  const pins = isHubSel ? [] : sprintItems(root, selectedIds, sprints);
   groups.push([st, pr, tags, ...pins].filter((x): x is MenuEntry => !!x));
   // Fold, then Branch: one branch alone and folding to a level (for one Node at a time; a board is drawn as a whole, it
   // has no levels), then Xmind's Select submenu, whose items depend on the right-clicked topic's kind.
@@ -158,7 +163,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   const selectItem: MenuEntry = { title: 'Select', icon: 'mouse-pointer-2', sub: select };
   // Branch only when it holds more than Select (a leaf Node or a note box has no levels: Select sits in the group itself).
   groups.push([
-    ...(!isRoot && !box.panel && t && hasChildren(t) ? [keyed(foldItem(t), '/')] : []),
+    ...(!isHubSel && !box.panel && t && hasChildren(t) ? [keyed(foldItem(t), '/')] : []),
     levels.length ? { title: 'Branch', icon: 'list-tree', sub: [...levels, '-' as const, selectItem] } : selectItem,
   ]);
   // Turn into: another form of this note, board or Node. Reference material is no task, so it is no board either; a board
@@ -178,7 +183,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   // More: the rest, one row each, out of the way.
   const more: MenuEntry[] = [];
   if (!isRoot) more.push(MOVE_TO);
-  const ref = isRoot ? null : referenceItem(root, selectedIds);
+  const ref = isHubSel ? null : referenceItem(root, selectedIds);
   if (ref) more.push(ref);
   more.push(...noteTakeOut(root, box.id), ...noteExtras(one && takesLink(root, findTopic(root, box.id), box)));
   // Right-click on a line of a note box: a link to that line (the plain Copy link is to the whole box).

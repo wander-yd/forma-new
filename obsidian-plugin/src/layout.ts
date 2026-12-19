@@ -17,6 +17,7 @@ import type { TagRowBox } from './tagrow';
 import { doorOf } from './door';
 import { pageOf } from './page';
 import { positionOf } from './floating';
+import { hasCentreMark } from './mapcentre';
 
 /** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
 export interface TitleSpan {
@@ -102,6 +103,11 @@ export interface Box {
    * made, with no box ([depth] is PAGE_DEPTH). [textH]: how tall its words are; the line and the date are below them.
    */
   page?: { created: string; textH: number };
+  /**
+   * A mind-map centre on a page (src/mapcentre.ts): drawn as a central Node ([depth] 0) though it stands on the page by
+   * itself ([floating]); its branches split on both sides.
+   */
+  centre?: true;
 }
 
 /** The depth a page's title is measured and drawn at (space/font.ts): not a Node of the map, so below the central Node's 0. */
@@ -394,15 +400,24 @@ function pageTitle(root: RawTopic, created: string, measure: Measure): Box {
 export function layoutTree(root: RawTopic, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
   const page = pageOf(root);
   if (page) return layoutWith(root, pageTitle(root, page.created, measure), true, measure, measureNote, panels, tagBlock);
-  const rootTitle = root.title ?? '';
-  const rcw = customWidthOf(root);
-  const panel = panels?.measure(root);
-  const rawSize: ReturnType<Measure> = sizedTopic(root, rootTitle, 0, rcw, panel, measure);
-  const rootTags = panel || !tagBlock || rawSize.tableTitle ? null : tagBlock(tagsOf(root), 0, rawSize, rcw);
+  const { box, panel } = hubBox(root, measure, panels, tagBlock);
+  return layoutWith(root, box, false, measure, measureNote, panels, tagBlock, panel);
+}
+
+/**
+ * The box of a central Node [t] (a mind map's root, or a mind-map centre on a page: src/mapcentre.ts), centred on the
+ * origin. [panel]: it is drawn as something of its own (a board), with no branches.
+ */
+function hubBox(t: RawTopic, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags): { box: Box; panel: boolean } {
+  const rootTitle = t.title ?? '';
+  const rcw = customWidthOf(t);
+  const panel = panels?.measure(t);
+  const rawSize: ReturnType<Measure> = sizedTopic(t, rootTitle, 0, rcw, panel, measure);
+  const rootTags = panel || !tagBlock || rawSize.tableTitle ? null : tagBlock(tagsOf(t), 0, rawSize, rcw);
   const rm: ReturnType<Measure> = rootTags ? { ...rawSize, w: rootTags.w, h: rootTags.h } : rawSize;
   const rootBox: Box = {
-    id: root.id, title: rootTitle, depth: 0, x: -rm.w / 2, y: -rm.h / 2, w: rm.w, h: rm.h,
-    parentId: null, folded: isFolded(root), hiddenChildren: isFolded(root) ? descendants(root) : 0, foldable: attached(root).length > 0,
+    id: t.id, title: rootTitle, depth: 0, x: -rm.w / 2, y: -rm.h / 2, w: rm.w, h: rm.h,
+    parentId: null, folded: isFolded(t), hiddenChildren: isFolded(t) ? descendants(t) : 0, foldable: attached(t).length > 0,
     lines: rm.lines ?? rootTitle.split('\n'), side: 1,
   };
   if (panel) markPanel(rootBox);
@@ -414,41 +429,50 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
   if (rm.noteMark) rootBox.noteMark = true;
   if (rm.doorMark) rootBox.doorMark = true;
   if (rcw !== undefined) rootBox.customWidth = rcw;
-  return layoutWith(root, rootBox, false, measure, measureNote, panels, tagBlock, panel !== undefined);
+  return { box: rootBox, panel: panel !== undefined };
 }
 
 /**
- * Everything of [root] around its box [rootBox]: the central Node's branches on both sides and the floating things; on a
- * page ([page]), the title's branches (only an older Forma makes them) all on its right, level with it, and a floating
- * Node grows right wherever it is (there is no centre to grow away from), unless a drop saved its side.
+ * The branches of central Node [hub] around its box [hubBox]: split on both sides as Xmind does (the left side bottom to
+ * top), or all on the right for [allRight] (a page's title, a right-only structure). [right]: how many go right when it
+ * was set (a saved right-number, or the session's own while boards are open), else worked out from their heights.
  */
-function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
-  const boxes: Box[] = [rootBox];
-
-  const kids = panel || isFolded(root) ? [] : attached(root);
-  const branches = kids.map((k) => layoutBranch(k, 1, root.id, measure, panels, tagBlock));
+function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boolean, right: number | null, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
+  const kids = panel || isFolded(hub) ? [] : attached(hub);
+  const branches = kids.map((k) => layoutBranch(k, 1, hub.id, measure, panels, tagBlock));
   const heights = branches.map((br) => { const v = vertical(br); return v.bottom - v.top; });
-  const nRight = page || (typeof root.structureClass === 'string' && RIGHT_ONLY.test(root.structureClass))
+  const nRight = allRight || (typeof hub.structureClass === 'string' && RIGHT_ONLY.test(hub.structureClass))
     ? kids.length
-    : rightCount(heights, panels?.right ?? savedRightNumber(root));
+    : rightCount(heights, right);
 
   // Right side top-to-bottom; left side bottom-to-top (clockwise, like Xmind).
   const stack = (idx: number[], side: 1 | -1): void => {
     if (idx.length === 0) return;
     const total = idx.reduce((s, i) => s + heights[i], 0) + V_GAP * (idx.length - 1);
-    let y = (page ? rootBox.y + rootBox.h / 2 : 0) - total / 2;
+    let y = (level ? hubBox.y + hubBox.h / 2 : 0) - total / 2;
     for (const i of idx) {
       const br = branches[i];
       if (side < 0) mirror(br);
       const v = vertical(br);
-      shift(br, side > 0 ? rootBox.x + rootBox.w + H_GAP : rootBox.x - H_GAP, y - v.top);
+      shift(br, side > 0 ? hubBox.x + hubBox.w + H_GAP : hubBox.x - H_GAP, y - v.top);
       y += heights[i] + V_GAP;
     }
   };
   const all = kids.map((_, i) => i);
   stack(all.slice(0, nRight), 1);
   stack(all.slice(nRight).reverse(), -1);
-  for (const br of branches) for (const b of br) boxes.push(b);
+  return branches.flat();
+}
+
+/**
+ * Everything of [root] around its box [rootBox]: the central Node's branches on both sides and the floating things; on a
+ * page ([page]), the title's branches (only an older Forma makes them) all on its right, level with it, and a floating
+ * Node grows right wherever it is (there is no centre to grow away from), unless a drop saved its side. A mind-map centre
+ * on a page (src/mapcentre.ts) is laid out as a central Node with its middle at its position.
+ */
+function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
+  const boxes: Box[] = [rootBox];
+  for (const b of hubBranches(root, rootBox, page, page, panels?.right ?? savedRightNumber(root), measure, panels, tagBlock, panel)) boxes.push(b);
 
   detached(root).forEach((f, i) => {
     if (measureNote && isNoteBox(f, true)) {
@@ -465,6 +489,17 @@ function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measur
         ...(tagged ? { tags: tagged.row } : {}),
         ...(customWidthOf(f) !== undefined ? { customWidth: customWidthOf(f) } : {}),
       });
+      return;
+    }
+    if (page && hasCentreMark(f)) {
+      // A mind-map centre: the central Node's layout, moved so that its middle is at its position.
+      const hub = hubBox(f, measure, panels, tagBlock);
+      const all = [hub.box, ...hubBranches(f, hub.box, false, false, savedRightNumber(f), measure, panels, tagBlock, hub.panel)];
+      hub.box.floating = true;
+      hub.box.centre = true;
+      const p = positionOf(f) ?? floatingFallback(i);
+      shift(all, p.x, p.y);
+      for (const b of all) boxes.push(b);
       return;
     }
     const branch = layoutBranch(f, 1, null, measure, panels, tagBlock);

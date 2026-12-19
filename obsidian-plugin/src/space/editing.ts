@@ -859,7 +859,7 @@ export class Editing {
         const now = centreFor(b, at);
         // Left of the central Node a floating Node's branches grow left: its centre crossing over to the other side must
         // not flip them, so the side it had is kept (the same field a drop sets).
-        if (t.growSide === undefined && attached(t).length > 0 && (was.x < 0) !== (now.x < 0)) t.growSide = was.x < 0 ? 'left' : 'right';
+        if (t.growSide === undefined && !box.centre && attached(t).length > 0 && (was.x < 0) !== (now.x < 0)) t.growSide = was.x < 0 ? 'left' : 'right';
         t.position = now;
         this.view.unpin(t.id); // the corner was taken as drawn, with that shift in it: it must not be added again
       } : undefined;

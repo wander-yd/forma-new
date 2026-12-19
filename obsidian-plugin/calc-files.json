@@ -28,6 +28,7 @@
     "src/forma.ts",
     "src/indent.ts",
     "src/labels.ts",
+    "src/mapcentre.ts",
     "src/menu.ts",
     "src/note.samples.ts",
     "src/note/barplace.ts",

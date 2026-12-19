@@ -136,7 +136,8 @@ export function dropTarget(root: RawTopic, boxes: Box[], dragged: string | strin
     // A picture child takes no children (F3); a page's title takes none either (it is no Node: let go there, it floats).
     if (inside.has(p.id) || p.leaf || p.page) continue;
     const kids = kidsOf.get(p.id) ?? [];
-    if (p.depth > 0 || p.floating) {
+    // A mind-map centre on a page (src/mapcentre.ts) is a central Node: both sides, as below.
+    if (p.depth > 0 || (p.floating && !p.centre)) {
       // A floating topic with no children yet (a note, say) has no side until it gets one: let go
       // on either side of it, and the child grows on the side you dropped on.
       if (p.floating && p.hiddenChildren === 0 && kids.length === 0) consider(p, kids, p.side === 1 ? -1 : 1, (i) => i);
@@ -144,7 +145,7 @@ export function dropTarget(root: RawTopic, boxes: Box[], dragged: string | strin
       consider(p, kids, p.side, (i) => i);
       continue;
     }
-    // The root: the right side top-down, then the left side bottom-up
+    // The root (or a mind-map centre): the right side top-down, then the left side bottom-up
     // (Xmind's two halves). An empty left side still takes a new last child.
     const rightKids = kids.filter((k) => k.side > 0);
     const leftKids = kids.filter((k) => k.side < 0).sort((a, b) => a.y - b.y);

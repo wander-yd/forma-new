@@ -296,3 +296,12 @@ console.log('ok - copies drop line ids of notes only');
   assert.ok(hasFileKey(floating), 'a picture Node pasted on empty space is marked too');
 }
 console.log('ok - a pasted picture line becomes a picture Node');
+
+// A copy of a mind-map centre (PG4a) lands as a plain Node: a second centre would change the page's tabs and Sprint rows.
+{
+  const s: RawSheet = { id: 's', rootTopic: { id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [{ id: 'hub', title: 'Hub', formaCentre: 1, position: { x: 1, y: 1 }, children: { attached: [{ id: 'h1', title: 'H1' }] } }] } } };
+  const m = materialize(copyTopics(s, ['hub']));
+  assert.equal(m.topics[0].formaCentre, undefined);
+  assert.equal(findTopic(s.rootTopic, 'hub')!.formaCentre, 1, 'the original keeps its mark');
+  console.log('ok - a copied centre is a plain Node');
+}

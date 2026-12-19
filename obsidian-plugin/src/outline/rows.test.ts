@@ -220,3 +220,16 @@ assert.equal(scrollFor(0, 100, 20, 2), 0);
   assert.equal(outlineRows(build(), {}, '')[0].id, FLOATING_ID);
   console.log('ok - outline of a page');
 }
+
+// A mind-map centre on a page (PG4a): its branches take the colours of main branches, each its own, as on the map.
+{
+  const page: RawTopic = { id: 'page', title: 'Life', formaPage: { created: '' }, children: { detached: [
+    { id: 'hub', title: 'Life', formaCentre: 1, position: { x: 400, y: 300 }, children: { attached: [
+      { id: 'h1', title: 'Health', children: { attached: [{ id: 'gym', title: 'Gym' }] } }, { id: 'h2', title: 'Work', formaColour: 3 }, { id: 'h3', title: 'Home' },
+    ] } },
+  ] } };
+  const rows = outlineRows(page, { hub: true, h1: true } as never, '');
+  const colour = (id: string): number => rows.find((r) => r.id === id)!.branch;
+  assert.deepEqual(['h1', 'gym', 'h2', 'h3'].map(colour), [0, 0, 3, 1], 'the branches of the centre are coloured as main branches');
+  console.log('ok - outline colours under a mind-map centre');
+}

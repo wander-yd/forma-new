@@ -173,3 +173,22 @@ console.log('ok - a picture child takes no children');
   assert.deepEqual(into(dropTarget(page, pb, 'n', m.x + m.w + H_GAP / 2, m.y + m.h / 2)), ['m', 0], 'a Node on the page still takes children');
   console.log('ok - a page title takes no drop');
 }
+
+// A mind-map centre on a page (docs/design/page-space.md §5b, PG4a) takes drops on both sides, as the central Node does.
+{
+  const page: RawTopic = { id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [
+    { id: 'hub', title: 'Hub', formaCentre: 1, position: { x: 600, y: 400 }, children: { attached: [
+      { id: 'r1', title: 'R1' }, { id: 'r2', title: 'R2' }, { id: 'l1', title: 'L1' },
+    ] } },
+    { id: 'free', title: 'Free', position: { x: 100, y: 900 } },
+  ] } };
+  const out = layoutTree(page, measure);
+  const b = (id: string): Box => out.find((x) => x.id === id)!;
+  assert.equal(b('l1').side, -1, 'one branch is on the left');
+  const hub = b('hub');
+  const left = dropTarget(page, out, 'free', hub.x - H_GAP - 10, b('l1').y + b('l1').h + 10);
+  assert.ok(left?.kind === 'into' && left.parentId === 'hub' && left.side === -1, `left of the centre: a branch on its left (${JSON.stringify(left)})`);
+  const right = dropTarget(page, out, 'free', hub.x + hub.w + H_GAP / 2, b('r2').y + b('r2').h + 10);
+  assert.ok(right?.kind === 'into' && right.parentId === 'hub' && right.side === 1 && right.slot === 2, `right of the centre, below R2: after it (${JSON.stringify(right)})`);
+  console.log('ok - a mind-map centre takes drops on both sides');
+}

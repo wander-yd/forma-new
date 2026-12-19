@@ -5,6 +5,7 @@
 import { RawTopic, attached, detachedOf, findTopic, isFolded } from '../xmind';
 import { isPage } from '../page';
 import { tabAreas } from '../areas';
+import { soleCentre } from '../mapcentre';
 
 /** The Nodes from the central Node down to [id], through attached children only; null when [id] is not on a branch (a floating note, or not there). */
 export function chainTo(root: RawTopic, id: string): RawTopic[] | null {
@@ -174,8 +175,11 @@ export function barShown(root: RawTopic, focusId: string | null): boolean {
  */
 export function focusBar(root: RawTopic, focusId: string | null, label: (title: string) => string): FocusBar {
   if (isPage(root)) {
-    // No central Node, no Floating tab: All, then each Node on the page that has branches of its own, top first.
-    const top = focusId === null || focusId === FLOATING_FOCUS ? null : floatChain(root, focusId)?.[0].id ?? null;
+    // No central Node, no Floating tab: All, then each Node on the page that has branches of its own, top first (or the
+    // main branches of the page's one mind-map centre).
+    // With one mind-map centre its main branches are the tabs: the one the look is in is chain[1] (the centre has no tab).
+    const chain = focusId === null || focusId === FLOATING_FOCUS ? null : floatChain(root, focusId);
+    const top = !chain ? null : chain[0] === soleCentre(root) ? chain[1]?.id ?? null : chain[0].id;
     return { tabs: [{ id: null, label: '', active: top === null }, ...tabAreas(root).map((b) => ({ id: b.id, label: label(b.title ?? ''), active: b.id === top }))] };
   }
   const chain = focusId === null ? null : chainTo(root, focusId);

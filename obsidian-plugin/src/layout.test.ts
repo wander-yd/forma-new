@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { RawTopic } from './xmind';
-import { layoutTree, preserveFloatingPositions, detached, NOTE_MARK, PAGE, PAGE_DEPTH } from './layout';
+import { type Box, layoutTree, preserveFloatingPositions, detached, NOTE_MARK, PAGE, PAGE_DEPTH } from './layout';
 
 const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 30 });
 const root: RawTopic = {
@@ -335,4 +335,49 @@ console.log('ok - a branch of 300,000 Nodes is laid out');
   assert.equal(plain.page, undefined);
   assert.deepEqual({ x: plain.x, y: plain.y }, { x: -plain.w / 2, y: -plain.h / 2 });
   console.log('ok - a page lays its title out at the top left');
+}
+
+// A mind-map centre on a page (docs/design/page-space.md §5b, PG4a): a Node standing on the page with `formaCentre: 1` is
+// laid out exactly as the central Node of a mind map, only moved so that its middle is at its position.
+{
+  const tall = (id: string, n: number): RawTopic => ({ id, title: id.toUpperCase(), children: { attached: Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, title: `${id} ${i}` })) } });
+  const map = (extra: Partial<RawTopic> = {}): RawTopic => ({
+    id: 'life', title: 'Life', structureClass: 'org.xmind.ui.map.unbalanced', ...extra,
+    children: { attached: [tall('a', 3), tall('b', 1), { ...tall('c', 5), formaColour: 4 }, tall('d', 2), { ...tall('e', 2), branch: 'folded' }] },
+  });
+  // The same map as a page holds it after "Turn into page": the central Node's words, fields and branches on a Node with the mark.
+  const onPage = (m: RawTopic, at: { x: number; y: number }, others: RawTopic[] = []): RawTopic => ({
+    id: 'page', title: 'Life', formaPage: { created: '' },
+    children: { detached: [{ ...m, id: 'hub', formaCentre: 1, position: at }, ...others] },
+  });
+  const pick = (b: Box): unknown => ({ id: b.id, depth: b.depth, x: b.x, y: b.y, w: b.w, h: b.h, side: b.side, folded: b.folded, hiddenChildren: b.hiddenChildren, foldable: b.foldable, lines: b.lines });
+  for (const [label, m] of [
+    ['balanced', map()],
+    ['all on the right (logic.right)', map({ structureClass: 'org.xmind.logic.right' })],
+    ['a saved right-number', map({ extensions: [{ provider: 'org.xmind.ui.map.unbalanced', content: [{ name: 'right-number', content: '1' }] }] })],
+  ] as const) {
+    const plain = layoutTree(m, measure);
+    const at = { x: 812.5, y: 433 };
+    const out = layoutTree(onPage(m, at, [{ id: 'free', title: 'Free', position: { x: 0, y: 900 } }]), measure);
+    const mine = new Map(out.map((b) => [b.id, b]));
+    const want = plain.map((b) => pick({ ...b, id: b.id === 'life' ? 'hub' : b.id, x: b.x + at.x, y: b.y + at.y }));
+    const got = plain.map((b) => pick(mine.get(b.id === 'life' ? 'hub' : b.id)!));
+    assert.deepEqual(got, want, `${label}: the same layout as the mind map, moved to its position`);
+    const hub = mine.get('hub')!;
+    assert.deepEqual([hub.depth, hub.floating, hub.centre, hub.parentId], [0, true, true, null], `${label}: drawn as a central Node, standing on the page by itself`);
+    assert.ok(plain.filter((b) => b.parentId === 'life').every((b) => mine.get(b.id)!.parentId === 'hub'), `${label}: its branches hang from it`);
+    assert.ok(!mine.get('free')!.centre && mine.get('free')!.depth === 1, `${label}: another Node on the page is laid out as before`);
+  }
+  const both = layoutTree(onPage(map(), { x: 600, y: 400 }), measure);
+  assert.ok(both.some((b) => b.parentId === 'hub' && b.side === -1) && both.some((b) => b.parentId === 'hub' && b.side === 1), 'its branches go on both sides');
+  // The mark counts only on a page: on a mind map the same Node floats as before (no change to an old file's drawing).
+  const mindMap: RawTopic = { id: 'r', title: 'R', children: { detached: [{ id: 'x', title: 'X', formaCentre: 1, position: { x: 300, y: 0 }, children: { attached: [{ id: 'x1', title: 'X1' }] } }] } };
+  const asBefore: RawTopic = JSON.parse(JSON.stringify(mindMap));
+  delete (asBefore.children!.detached as RawTopic[])[0].formaCentre;
+  assert.deepEqual(layoutTree(mindMap, measure), layoutTree(asBefore, measure), 'on a mind map the mark changes nothing');
+  // A centre with no position (a damaged file) sits where any floating Node without one does.
+  const lost = layoutTree({ id: 'page', title: '', formaPage: { created: '' }, children: { detached: [{ id: 'hub', title: 'Hub', formaCentre: 1 }] } }, measure);
+  const h = lost.find((b) => b.id === 'hub')!;
+  assert.deepEqual({ x: h.x + h.w / 2, y: h.y + h.h / 2 }, { x: 0, y: 200 });
+  console.log('ok - a mind-map centre on a page is laid out as a central Node');
 }

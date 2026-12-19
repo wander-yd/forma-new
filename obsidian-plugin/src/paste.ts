@@ -16,6 +16,7 @@
 // - Duplicate puts a copy right after each selected topic, as its sibling.
 
 import { RawSheet, RawTopic, attached, findTopic } from './xmind';
+import { CENTRE_KEY } from './mapcentre';
 import { clone } from './core/ids';
 import { newId, parentOf, siblingsOf } from './edit';
 import { SRC_KEY, isNoteAt, isNoteBox, noteText, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
@@ -132,8 +133,10 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
   clip.keepIds = false;
   const topics = clip.topics.map((j) => {
     const t = clone(j);
-    // Like Xmind: a pasted branch takes the layout of where it lands.
+    // Like Xmind: a pasted branch takes the layout of where it lands. So a mind-map centre (src/mapcentre.ts) lands as a
+    // plain Node: a second centre would change what the page's tabs and Sprint rows read.
     delete t.structureClass;
+    delete t[CENTRE_KEY];
     for (const d of walk(t)) {
       const fresh = keep ? d.id : newId();
       ids.set(d.id, fresh);

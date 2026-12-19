@@ -3,6 +3,7 @@
 // kept per device (never in the `.forma` file, and the map's own folds are not read here). Only calculates.
 
 import { RawTopic, attached, detachedOf } from '../xmind';
+import { isCentreOn } from '../mapcentre';
 import { colourIndexes } from '../core/colours';
 import { isNoteBox } from '../note/model';
 import { linkTitle } from '../note/linkcopy';
@@ -80,7 +81,10 @@ export function outlineRows(root: RawTopic, folds: Folds, filter: string, pageNa
     const at = hit ? hit.index : -1;
     const mine = rows.length;
     rows.push({ id: t.id, label, depth, kind, hasChildren: kids.length > 0, open: false, branch, marks: hit ? [[hit.index, hit.index + hit[0].length]] : [] });
-    const below = depth === 0 && !floating ? (k: RawTopic) => indexOf.get(k.id) ?? -1 : () => branch;
+    // A mind-map centre on a page (src/mapcentre.ts) colours its branches as the central Node does.
+    const ownColours = top && isCentreOn(root, t) ? colourIndexes(kids) : null;
+    const own = ownColours ? new Map(kids.map((b, i) => [b.id, ownColours[i]])) : null;
+    const below = depth === 0 && !floating ? (k: RawTopic) => indexOf.get(k.id) ?? -1 : own ? (k: RawTopic) => own.get(k.id) ?? -1 : () => branch;
     let any = false;
     if (q === '' ? isOpen(folds, t.id, depth) : true) for (const k of kids) any = visit(k, depth + 1, false, below(k)) || any;
     if (q === '' ? false : at < 0 && !any) { rows.length = mine; return false; }

@@ -368,3 +368,19 @@ console.log('ok - map view modules');
   assert.ok(shape(blankMenu()).includes('Recentre'), 'a mind map keeps Recentre');
   console.log('ok - menus on a page');
 }
+
+// A mind-map centre on a page (PG4a): its menu is the central Node's (no priority, Sprint, Reference, Fold), but it can be
+// cut, duplicated, deleted and moved like any Node standing on the page.
+{
+  const page: RawTopic = { id: 'page', title: 'Life', formaPage: { created: '' }, children: { detached: [
+    { id: 'hub', title: 'Life', formaCentre: 1, position: { x: 400, y: 300 }, children: { attached: [{ id: 'h1', title: 'Health', children: { attached: [{ id: 'gym', title: 'Gym' }] } }] } },
+  ] } };
+  const laid = layoutTree(page, (t) => ({ w: 20 + t.length * 8, h: 30 }));
+  const hubBox = laid.find((b) => b.id === 'hub')!;
+  const words = JSON.stringify(shape(topicMenu(page, laid, ['hub'], hubBox, [{ id: 's', name: 'Sprint 1', start: '2026-12-14', end: '2026-12-20' }])));
+  for (const no of ['"Priority"', 'Sprint', 'Reference', '"Fold"']) assert.ok(!words.includes(no), `no ${no} on a centre: ${words}`);
+  for (const yes of ['Cut', 'Delete', 'Duplicate', 'Move to']) assert.ok(words.includes(yes), `${yes} on a centre: ${words}`);
+  const onBranch = JSON.stringify(shape(topicMenu(page, laid, ['h1'], laid.find((b) => b.id === 'h1')!)));
+  assert.ok(onBranch.includes('Priority') && onBranch.includes('"Fold"'), `a main branch keeps its menu: ${onBranch}`);
+  console.log('ok - the menu of a mind-map centre');
+}

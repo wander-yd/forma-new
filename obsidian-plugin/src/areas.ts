@@ -6,18 +6,25 @@
 import { RawTopic, attached } from './xmind';
 import { isPage } from './page';
 import { floatKind, floatingInOrder } from './floating';
+import { soleCentre } from './mapcentre';
 
 /** The Nodes standing on page [root] by themselves, in map order (top to bottom, then left to right). A mind map has none. */
 export function topNodes(root: RawTopic): RawTopic[] {
   return isPage(root) ? floatingInOrder(root).filter((t) => floatKind(t) === 'node') : [];
 }
 
-/** What the tabs, rows and capture call a branch: a mind map's main branches, a page's top-level Nodes. */
+/**
+ * What the tabs, rows and capture call a branch: a mind map's main branches; a page's top-level Nodes, or, while the page
+ * has exactly one mind-map centre (src/mapcentre.ts, PG4a), that centre's main branches, as on the mind map it came from.
+ */
 export function areasOf(root: RawTopic): RawTopic[] {
-  return isPage(root) ? topNodes(root) : attached(root);
+  if (!isPage(root)) return attached(root);
+  const hub = soleCentre(root);
+  return hub ? attached(hub) : topNodes(root);
 }
 
-/** The areas that have branches of their own (a Node with something under it): what a tab can show alone. */
+/** The areas that a tab can show alone: every main branch (of a mind map, or of a page's one centre); on a page without one, its Nodes with branches. */
 export function tabAreas(root: RawTopic): RawTopic[] {
-  return areasOf(root).filter((t) => isPage(root) ? attached(t).length > 0 : true);
+  if (!isPage(root) || soleCentre(root)) return areasOf(root);
+  return topNodes(root).filter((t) => attached(t).length > 0);
 }

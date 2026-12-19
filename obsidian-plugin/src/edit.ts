@@ -8,6 +8,7 @@ import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
 import { RawTopic, TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import { isPage } from './page';
+import { CENTRE_KEY, isHub } from './mapcentre';
 import type { Kept } from './store/livesnap';
 
 /** Random 32-hex id, the same shape Xmind uses. */
@@ -53,7 +54,7 @@ export function pinBranchColours(root: RawTopic, parent: RawTopic, list: 'attach
 }
 
 function newTopic(parent: RawTopic, root: RawTopic): RawTopic {
-  return { id: newId(), title: parent === root ? 'Main Node' : 'Child Node' };
+  return { id: newId(), title: parent === root || isHub(root, parent) ? 'Main Node' : 'Child Node' };
 }
 
 function insert(parent: RawTopic, index: number, t: RawTopic): void {
@@ -150,6 +151,7 @@ export function moveTopic(root: RawTopic, id: string, parentId: string, slot: nu
   pinBranchColours(root, parent);
   siblingsOf(at).splice(at.index, 1);
   delete t.position; // only floating topics have one
+  delete t[CENTRE_KEY]; // and only a Node standing on a page is a mind-map centre
   const kids = attached(parent);
   insert(parent, Math.max(0, Math.min(slot, kids.length)), t);
   return id;
@@ -181,11 +183,12 @@ export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot
     const t = siblingsOf(at).splice(at.index, 1)[0];
     delete t.position; // only floating topics have one
     delete t.growSide;
+    delete t[CENTRE_KEY]; // and only a Node standing on a page is a mind-map centre
     return t;
   });
   const parent = findTopic(root, parentId)!;
   // A childless floating topic grows its first child on the side it was dropped on.
-  if (side && attached(parent).length === 0 && detachedOf(root).includes(parent)) parent.growSide = side < 0 ? 'left' : 'right';
+  if (side && attached(parent).length === 0 && detachedOf(root).includes(parent) && !isHub(root, parent)) parent.growSide = side < 0 ? 'left' : 'right';
   const start = Math.max(0, Math.min(slot, attached(parent).length));
   moving.forEach((t, i) => insert(parent, start + i, t));
   return ids[ids.length - 1];
@@ -283,7 +286,8 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
   const t = findTopic(root, id);
   if (!t) return root.id;
   const kids = t.branch !== 'folded' ? attached(t) : [];
-  if (id === root.id) {
+  // The central Node, or a mind-map centre on a page (src/mapcentre.ts): its branches are on both sides.
+  if (id === root.id || isHub(root, t)) {
     if (dir === 'right') return kids.length > 0 && sideOf(kids[0].id) > 0 ? kids[0].id : id;
     if (dir === 'left') {
       const last = kids[kids.length - 1];
@@ -300,11 +304,13 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
   }
   if (!at) return id;
   const sibs = siblingsOf(at);
-  const bottomUp = side < 0 && at.parent.id === root.id;
+  // Under a mind-map centre on a page (src/mapcentre.ts) as under the central Node.
+  const underCentre = at.list === 'attached' && isHub(root, at.parent);
+  const bottomUp = side < 0 && (at.parent.id === root.id || underCentre);
   const step = (dir === 'up' ? -1 : 1) * (bottomUp ? -1 : 1);
   const s = sibs[at.index + step];
   // Root children: only move along the same side.
-  if (!s || (at.parent.id === root.id && at.list === 'attached' && sideOf(s.id) !== side)) return id;
+  if (!s || (((at.parent.id === root.id && at.list === 'attached') || underCentre) && sideOf(s.id) !== side)) return id;
   return s.id;
 }
 

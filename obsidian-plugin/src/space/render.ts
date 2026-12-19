@@ -346,7 +346,9 @@ export class MapRender {
       let group = groups.get(key);
       if (!group) {
         // With one branch shown, the main branches (or the floating Nodes) are all of them (not just the one in sight), so each keeps its colour.
-        const all = key === '/main' ? s.mainBranches?.(root) ?? null : key === '/floating' ? s.floatingTops?.(root) ?? null : null;
+        // A mind-map centre's branches are its main branches: all of them count, also while one is shown alone.
+        const hub = underFloating && byId.get(p.parentId!)?.centre ? topics.get(p.parentId!) : undefined;
+        const all = key === '/main' ? s.mainBranches?.(root) ?? null : key === '/floating' ? s.floatingTops?.(root) ?? null : hub ? attached(hub) : null;
         const siblings = all ? all.map((x) => ({ id: x.id })) : underFloating ? this.boxes.filter((x) => x.parentId === p.parentId)
           : this.boxes.filter((x) => x.depth === 1 && !!x.floating === !!p.floating);
         groups.set(key, group = { ids: siblings.map((x) => x.id), colours: colourIndexes(all ?? siblings.map((x) => topics.get(x.id) ?? {})) });
@@ -975,7 +977,7 @@ export class MapRender {
       t.setAttribute('font-size', `${TAG.size}`);
       t.setAttribute('font-weight', '500');
       t.setAttribute('font-family', 'sans-serif');
-      t.setAttribute('fill', b.depth === 0 && !b.floating ? '#fff' : 'var(--forma-text-normal)');
+      t.setAttribute('fill', b.depth === 0 ? '#fff' : 'var(--forma-text-normal)');
       t.setAttribute('pointer-events', 'none');
       t.textContent = c.text;
       g.appendChild(t);
@@ -1045,7 +1047,7 @@ export class MapRender {
     icon.dataset.forma = 'note-mark';
     icon.setAttribute('transform', `translate(${r.x} ${r.y}) scale(${r.w / 24})`);
     icon.setAttribute('fill', 'none');
-    icon.setAttribute('stroke', b.depth === 0 && !b.floating ? '#fff' : 'var(--forma-text-normal)');
+    icon.setAttribute('stroke', b.depth === 0 ? '#fff' : 'var(--forma-text-normal)');
     icon.setAttribute('stroke-width', '2');
     icon.setAttribute('stroke-linecap', 'round');
     icon.setAttribute('stroke-linejoin', 'round');
@@ -1069,7 +1071,7 @@ export class MapRender {
     const page = this.s.page;
     const look = c.doors.get(b.id) ?? null;
     const lost = !!look?.lost;
-    const ink = lost ? 'var(--forma-text-faint, #999)' : b.depth === 0 && !b.floating ? '#fff' : 'var(--forma-text-normal)';
+    const ink = lost ? 'var(--forma-text-faint, #999)' : b.depth === 0 ? '#fff' : 'var(--forma-text-normal)';
     const mark = page.createElementNS(SVG_NS, 'g');
     mark.dataset.forma = 'door-mark';
     mark.dataset.door = b.id;

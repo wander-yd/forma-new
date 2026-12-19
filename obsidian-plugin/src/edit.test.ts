@@ -343,3 +343,45 @@ console.log('ok - move into with a side');
   assert.equal(deleteTopics(map, ['f']), 'root');
   console.log('ok - delete on a page selects nothing');
 }
+
+// A mind-map centre on a page (docs/design/page-space.md §5b, PG4a) is edited as the central Node of a mind map.
+{
+  const page = (): RawTopic => ({ id: 'page', title: 'Life', formaPage: { created: '' }, children: { detached: [
+    { id: 'r', title: 'R', formaCentre: 1, position: { x: 400, y: 300 }, children: { attached: [
+      { id: 'a', title: 'A' }, { id: 'b', title: 'B' },
+      { id: 'c', title: 'C', children: { attached: [{ id: 'c1', title: 'C1' }, { id: 'c2', title: 'C2' }] } },
+      { id: 'd', title: 'D' },
+    ] } },
+    { id: 'f', title: 'Free', position: { x: 0, y: 900 } },
+  ] } });
+  const side = (id: string): 1 | -1 => (['c', 'd', 'c1', 'c2'].includes(id) ? -1 : 1);
+  const p = page();
+  // Arrows: as on the central Node (both sides, the left half bottom-up, never across).
+  assert.equal(navigate(p, 'r', 'right', side), 'a');
+  assert.equal(navigate(p, 'r', 'left', side), 'd', 'last child: top of the left side');
+  assert.equal(navigate(p, 'd', 'down', side), 'c', 'left half reads bottom-up');
+  assert.equal(navigate(p, 'c', 'down', side), 'c', 'does not cross to the right side');
+  assert.equal(navigate(p, 'b', 'down', side), 'b', 'nor from right to left');
+  assert.equal(navigate(p, 'd', 'right', side), 'r', 'back to the centre');
+  // Tab and Enter on it add a main branch, named as one.
+  const tab = addChild(p, 'r')!;
+  assert.equal(findTopic(p, tab)!.title, 'Main Node');
+  const enter = addSibling(p, 'r')!;
+  assert.equal(findTopic(p, enter)!.title, 'Main Node');
+  assert.equal(attached(findTopic(p, 'r')!).length, 6);
+  // A Node dropped on it from either side: no side is written on the centre (its branches split by themselves).
+  const q = page();
+  q.children!.detached = [{ id: 'r', title: 'R', formaCentre: 1, position: { x: 400, y: 300 } }, { id: 'f', title: 'Free', position: { x: 0, y: 900 } }];
+  assert.equal(moveTopics(q, ['f'], 'r', 0, -1), 'f');
+  assert.equal(findTopic(q, 'r')!.growSide, undefined, 'no side saved on a centre');
+  // The centre dropped under another Node is an ordinary Node there.
+  const s = page();
+  assert.equal(moveTopics(s, ['r'], 'f', 0), 'r');
+  assert.equal(findTopic(s, 'r')!.formaCentre, undefined, 'the mark goes with its place on the page');
+  // Deleting it is allowed (it is a Node on the page); nothing is selected after (the page's title is no Node).
+  assert.equal(deleteTopic(page(), 'r'), '');
+  // On a mind map a floating Node's mark is not read: Enter still adds a child named as a child.
+  const m: RawTopic = { id: 'm', title: 'M', children: { detached: [{ id: 'x', title: 'X', formaCentre: 1, position: { x: 1, y: 1 } }] } };
+  assert.equal(findTopic(m, addChild(m, 'x')!)!.title, 'Child Node');
+  console.log('ok - a mind-map centre is edited as a central Node');
+}

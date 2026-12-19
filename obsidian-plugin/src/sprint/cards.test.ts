@@ -297,3 +297,24 @@ console.log('sprint cards ok');
   assert.deepEqual(areaChoices(make()).map((a) => a.id), ['health', 'research', 'admin']);
   console.log('ok - Sprint areas on a page');
 }
+
+// ---- a page with one mind-map centre (docs/design/page-space.md §5b point 5, PG4a): the Sprint rows are those of the mind map it came from
+{
+  const asPage = (s: RawSheet): RawSheet => {
+    const r = s.rootTopic;
+    const { children, ...fields } = r;
+    s.rootTopic = { id: r.id, title: 'Life', formaPage: { created: '' }, children: { detached: [
+      { ...fields, id: 'hub', formaCentre: 1, position: { x: 400, y: 300 }, children: { attached: children?.attached ?? [] } },
+      ...((children?.detached ?? []) as RawTopic[]),
+    ] } };
+    return s;
+  };
+  const pinned = (s: RawSheet): RawSheet => { setSprint(topic(s, 'trial'), 'now'); setSprint(topic(s, 'rent'), 'now'); setSprint(topic(s, 'note'), 'now'); return s; };
+  const map = pinned(make()), page = pinned(asPage(make()));
+  const shape = (s: RawSheet): unknown => sprintRows(s, 'now').map((r) => [r.areaId, r.title, r.area, ids(r.columns.backlog), ids(r.columns.wip), ids(r.columns.done), [...r.columns.backlog, ...r.columns.wip, ...r.columns.done].map((c) => c.path)]);
+  assert.deepEqual(shape(page), shape(map), 'the same rows, colours and paths as on the mind map');
+  assert.deepEqual(areaChoices(page), areaChoices(map), 'the same area picker');
+  setSprint(topic(page, 'hub'), 'now');
+  assert.ok(!sprintRows(page, 'now').some((r) => r.columns.backlog.some((c) => c.topic.id === 'hub')), 'a pin on the centre makes no card (as on the central Node)');
+  console.log('ok - Sprint areas on a page with a mind-map centre');
+}

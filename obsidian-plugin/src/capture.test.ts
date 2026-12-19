@@ -242,3 +242,26 @@ export const captureDone = fileTests();
   assert.deepEqual(attached(m).map((b) => b.title), ['Health', 'Work', 'Inbox']);
   console.log('ok - quick capture on a page');
 }
+
+// ---- a page with one mind-map centre (docs/design/page-space.md §5b, PG4a): Inbox is a main branch of the centre, as on the mind map it came from
+{
+  const page = (): RawTopic => ({
+    id: 'page', title: 'Life', formaPage: { created: '' },
+    children: { detached: [
+      { id: 'hub', title: 'Life', formaCentre: 1, position: { x: 400, y: 300 }, children: { attached: [{ id: 'health', title: 'Health' }, { id: 'work', title: 'Work' }] } },
+      { id: 'memo', title: 'Memo', position: { x: 0, y: 900 } },
+    ] },
+  });
+  const p = page();
+  const c = capture(p, 'Buy milk', null, { x: 80, y: 1500 })!;
+  assert.deepEqual(attached(findTopic(p, 'hub')!).map((x) => x.title), ['Health', 'Work', 'Inbox'], 'Inbox: the last main branch of the centre');
+  assert.equal(c.made, c.branchId, 'this capture made it');
+  assert.deepEqual(detachedOf(p).map((x) => x.id), ['hub', 'memo'], 'nothing new stands on the page');
+  assert.equal(capture(p, 'Call Ana', null)!.branchId, c.branchId, 'the next capture finds it');
+  const q = page();
+  const first = capture(q, 'One', null)!;
+  assert.equal(uncapture(q, first), true);
+  assert.deepEqual(attached(findTopic(q, 'hub')!).map((x) => x.id), ['health', 'work'], 'undo takes the Inbox it made away again');
+  assert.equal(capture(page(), 'Pack', 'hub')!.branchId, 'hub', 'a capture into the centre goes into it');
+  console.log('ok - quick capture on a page with a mind-map centre');
+}
