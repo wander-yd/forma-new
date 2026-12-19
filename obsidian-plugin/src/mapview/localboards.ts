@@ -188,6 +188,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   // This file's joined read as the last layout found it (LV4e part 2): the boards with a door whose file is joined are
   // drawn from it, and a change to a Node behind a door is written to that Node's file. Null when none is joined.
   private join: Joined | null = null;
+  // The boards last built from the joined read (a door in them has its file joined).
+  private readonly throughBoards = new Set<string>();
   // Every card and subtask a visible board draws, with the board that draws it. A board laid out with a size kept on the
   // device and not drawn yet draws none: the boards that hold what is selected are always built (panels).
   private readonly shown = new Map<string, string>();
@@ -272,6 +274,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.elements.clear();
     this.marked.clear();
     this.shown.clear();
+    this.throughBoards.clear();
     this.right = null;
   }
 
@@ -756,6 +759,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // A door on the board lists the tasks of its file: drawn from the joined read (LV4e part 2).
     const scope = boardScope(this.join, real);
     const id = scope.id;
+    if (scope === real) this.throughBoards.delete(id);
+    else this.throughBoards.add(id);
     const selected = new Set(this.host.selectedIds);
     if (!this.fx.desktop) return this.buildPhone(scope, selected, cards);
     const pins = this.pins ??= pinMap(this.join?.sheet ?? this.host.doc!.sheets[0], this.fx.outsideSprints?.() ?? undefined);
@@ -847,6 +852,14 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private through(...ids: (string | null | undefined)[]): Joined | null {
     const j = this.join;
     return j && this.fx.writes?.() && ids.some((id) => behindDoor(j, id)) ? j : null;
+  }
+
+  /**
+   * The joined read when board [scope] is drawn from it: a card moved there takes its status from what the board shows
+   * (a door's from its file's tasks), so the move is made on the joined read too, even when all of it is in this file.
+   */
+  private drawnThrough(scope: string): Joined | null {
+    return this.join && this.fx.writes?.() && this.throughBoards.has(scope) ? this.join : null;
   }
 
   /**
@@ -1101,7 +1114,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // A card of this file into a door's lane would sit under the door here, among its file's tasks.
     if (!behindDoor(this.join, id) && this.joinedDoor(to.lane)) { this.doorIn(to.lane); return; }
     // A card behind a door (or a row or place there): written to the files the Nodes live in (LV4e part 2).
-    const j = this.through(id, to.lane, to.before);
+    const j = this.through(id, to.lane, to.before) ?? this.drawnThrough(scope);
     if (j) {
       return this.inFiles(j, scope, (sh) => sub ? subtaskToCard(sh.rootTopic, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks)
         : moveObjectCard(sh.rootTopic, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks), `${this.named(id)} moved`);
@@ -1160,7 +1173,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const t = root ? findTopic(root, scope) : null;
     if (!root || !t) return;
     if (this.joinedDoor(onto)) { this.doorIn(onto); return; }
-    const j = this.through(id, onto);
+    const j = this.through(id, onto) ?? this.drawnThrough(scope);
     if (j) {
       // The card it goes into is drawn open, so the new subtask shows.
       this.preferences.get(scope)?.expanded.set(onto, true);

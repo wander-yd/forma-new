@@ -35,7 +35,7 @@ import { extend, selectAll, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
 import { font } from './space/font';
-import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
+import { copyLineLinkItem, copyPictureItem, menuItems, statusAsShown } from './viewmenu';
 import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
@@ -931,6 +931,8 @@ export class MapScreen {
     this.register(() => window.clearTimeout(this.othersTimer));
     this.register(() => this.doorSheets.close());
     this.register(() => this.joinSheets.close());
+    // A status given on the map is decided as the map shows the Nodes (a door's from its file's tasks, LV4e part 2).
+    this.host.shownRoot = () => this.shownRoot();
   }
 
   private drawFrame = 0;
@@ -1475,7 +1477,14 @@ export class MapScreen {
 
   /** Draws the menu [entries] at [at]; a picked item goes on the bus. */
   private showMenu(entries: MenuEntry[], at: { x: number; y: number }): void {
-    this.shell.menu(menuItems(entries, this.host.send), at);
+    // The ticks of Status ▸ show a Node as the map does: a door's status from its file's tasks (LV4e part 2).
+    const shown = this.shownRoot();
+    this.shell.menu(menuItems(shown ? statusAsShown(entries, shown, this.host.selectedIds) : entries, this.host.send), at);
+  }
+
+  /** This file's joined read (its doors' files hung under them) as the map shows it, or null when none is joined. */
+  private shownRoot(): RawTopic | null {
+    return this.doorJoin.of(this.host.doc?.sheets[0])?.sheet.rootTopic ?? null;
   }
 
   /**
@@ -1937,7 +1946,7 @@ export class MapScreen {
     linkCounts: () => this.linkCounts(),
     doorLooks: () => this.doors.lookMap(),
     outsideSprints: () => this.outside.open,
-    joinedRoot: () => this.doorJoin.of(this.host.doc?.sheets[0])?.sheet.rootTopic ?? null,
+    joinedRoot: () => this.shownRoot(),
     pins: this.pins,
     editing: () => this.editing,
     page: this.contentEl.ownerDocument,
@@ -2461,7 +2470,9 @@ export class MapScreen {
     // The mouse must be over the map: a phone or a tablet's finger has no hover, and a keyboard alone never changes Nodes.
     if (!key || !root || this.shell.platform.isPhone || !this.mouseAt) return null;
     if (this.menuOpen || this.host.typing || this.gestures.pressing || this.nodeDrag.active || this.widthDrag.active || this.notePage.isOpen) return null;
-    const change = hoverChange(root, key, targetIds(this.hoveredId(), this.host.selectedIds));
+    // A status key reads a Node as the map shows it: a door's status from its file's tasks (LV4e part 2).
+    const shown = key.do === 'status' ? this.shownRoot() : null;
+    const change = hoverChange(shown ?? root, key, targetIds(this.hoveredId(), this.host.selectedIds));
     if (!change) return null;
     switch (change.do) {
       case 'priority': return () => this.host.setPriorityOf(change.ids, change.priority);

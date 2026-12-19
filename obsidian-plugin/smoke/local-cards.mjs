@@ -2029,7 +2029,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     map.editFile(rb, 'rb1', { formaTask: { status: 'wip' } });
   }, [RA, RB]);
 
-  await scenario('a door on a board lists its file\'s tasks', async ({ m, page, board, card, cell, cards, drag }) => {
+  await scenario('a door on a board lists its file\'s tasks', async ({ m, page, at, board, card, cell, cards, drag }) => {
     await doorFiles(m);
     await m(([b, rb]) => {
       map.addFloating([b, { id: 'rbdoor', title: 'RB', position: { x: 1500, y: 600 }, formaDoor: { file: rb, id: 'root-' + rb } }]);
@@ -2039,6 +2039,12 @@ export async function localCardChecks({ part, open, same, ok }) {
     same([await cards('plan', 'door', 'backlog'), await cards('plan', 'door', 'done')], [['dry'], ['drj']], 'the door\'s lane holds the tasks of RA by status');
     same(await cards('plan', 'here', 'backlog'), ['h1'], 'the board\'s own lane as before');
     same((await m(() => map.badges())).RB, 'wip', 'a door on the map shows the status of its file\'s tasks');
+    // Status ▸ Done on that door: its mark shows Done (a status by hand on the door, here), not nothing.
+    const rb = await at('RB');
+    await page.mouse.click(rb.x, rb.y, { button: 'right' });
+    await m(() => map.pick(['Status', 'Done']));
+    await page.waitForTimeout(450);
+    same((await m(() => map.badges())).RB, 'done', 'Done given on the map shows on the door');
     const text = await m(() => map.mapText());
     const told = () => m(() => map.notices().join(' | '));
     // Dragged to WIP in its lane: written to RA; this map is not touched.

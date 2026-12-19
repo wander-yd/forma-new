@@ -18,7 +18,7 @@ import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { canBeLane } from './sprint/cards';
 import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
-import { pinOn, priorityOn, statusOn, tagOn } from './cardedits';
+import { autoThrough, pinOn, priorityOn, statusOn, statusThrough, tagOn } from './cardedits';
 import { ViewClipboard } from './viewclipboard';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
@@ -265,7 +265,7 @@ export class ViewHost implements StoreView {
         this.effects.render();
         break;
       case 'status': this.setStatusSelected(c.status); break;
-      case 'auto': this.editSelected(t => (isLeafTask(t) ? false : setManual(t, null))); break;
+      case 'auto': this.autoSelected(); break;
       case 'lane': this.editSelected(t => setLane(t, c.on, laneRuleAll(this.doc!.sheets[0].rootTopic, t)), canSetLane); break;
       case 'reference': this.editSelected(t => setReference(t, c.on), canMarkReference); break;
       case 'priority': this.setPrioritySelected(c.priority); break;
@@ -300,6 +300,20 @@ export class ViewHost implements StoreView {
     }, false, true);
   }
 
+  /**
+   * This file's joined read as the map shows it (its doors' files hung under them; src/doorjoin.ts), or null when none is
+   * joined: a status given on the map is decided as the Nodes show (LV4e part 2). Set by the map screen.
+   */
+  shownRoot: (() => RawTopic | null) | null = null;
+
+  /** Status ▸ Auto on the selection: the selected Nodes with child tasks (as the map shows them) follow them again. */
+  private autoSelected(): void {
+    const shown = this.shownRoot?.() ?? null;
+    if (!shown) { this.editSelected(t => (isLeafTask(t) ? false : setManual(t, null))); return; }
+    const ids = this.selectedIds;
+    this.change(() => (autoThrough(this.doc!.sheets[0].rootTopic, shown, ids) ? this.selected ?? '' : null), false, true);
+  }
+
   /** Status ▸ on the selection: every selected Node that can take one gets [status], as one undo step. */
   private setStatusSelected(status: Status): void {
     this.setStatusOf(this.selectedIds, status);
@@ -313,8 +327,11 @@ export class ViewHost implements StoreView {
   setStatusOf(ids: string[], status: Status): boolean {
     if (!this.doc) return false;
     let any = false;
+    // Through a door the map shows a door's status from its file's tasks: decided as shown (LV4e part 2).
+    const shown = this.shownRoot?.() ?? null;
     this.change(() => {
-      any = statusOn(this.doc!.sheets[0].rootTopic, ids, status, today());
+      const root = this.doc!.sheets[0].rootTopic;
+      any = shown ? statusThrough(root, shown, ids, status, today()) : statusOn(root, ids, status, today());
       return any ? this.selected ?? '' : null;
     }, false, true);
     return any;
