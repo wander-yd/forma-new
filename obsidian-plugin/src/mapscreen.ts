@@ -71,11 +71,11 @@ import { Doors } from './mapview/doors';
 import { DoorFiles } from './store/doorfiles';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
-import { Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
+import { Edge, Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
 import { ViewMemory, type KeyValue } from './space/viewmemory';
 import { TAB_NAME_MAX, branchInView, branchLabel, cleanTabName } from './space/tabname';
 import { askTabName } from './ui/nametab';
-import { centreRect, firstOnPage, pageTitleOf, topPan } from './space/centre';
+import { centreRect, firstOnPage, pageEdge, pageTitleOf, topPan } from './space/centre';
 import { randomId } from './core/ids';
 import { Links, linkUnder, ownerUnder } from './space/links';
 import { Measuring } from './space/measure';
@@ -204,8 +204,20 @@ export class MapScreen {
   private readonly viewport = new Viewport({
     size: () => ({ w: this.contentEl.clientWidth, h: this.contentEl.clientHeight }),
     apply: () => this.applyTransform(),
+    edge: () => this.pageEdge(),
     timers: { later: (f, ms) => window.setTimeout(f, ms), cancel: (id) => window.clearTimeout(id) },
   });
+  /** The page edge for the boxes drawn last, with what it was made from (a pan asks at every move, so it is made once per layout). */
+  private edgeOf: { boxes: Box[]; w: number; inset: number; edge: Edge | null } | null = null;
+  /** A page stops the view at its top left (space/centre.ts pageEdge); a mind map is free. */
+  private pageEdge(): Edge | null {
+    const w = this.contentEl.clientWidth, inset = this.topCover;
+    const k = this.edgeOf;
+    if (k && k.boxes === this.boxes && k.w === w && k.inset === inset) return k.edge;
+    const edge = pageEdge(this.boxes, { w, h: this.contentEl.clientHeight }, inset);
+    this.edgeOf = { boxes: this.boxes, w, inset, edge };
+    return edge;
+  }
   private get tx(): number { return this.viewport.tx; }
   private get ty(): number { return this.viewport.ty; }
   private get scale(): number { return this.viewport.scale; }

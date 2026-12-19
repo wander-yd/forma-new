@@ -58,12 +58,21 @@ export interface RevealRequest {
 /** How long a reveal waits (ms): the layout and the keyboard settle first, and a newer request replaces it. */
 export const REVEAL_DELAY = 200;
 
+/**
+ * A hard stop at the top and left of the content (a page, docs/design/page-space.md): the content point ([x], [y]) -
+ * its top-left corner - may come no further from the view's left and top than [left] and [top] px, at any zoom. The
+ * right and the bottom are free.
+ */
+export interface Edge { x: number; y: number; left: number; top: number }
+
 /** What the viewport needs of its owner. */
 export interface ViewportHost {
   /** The size of the view now, in px. */
   size(): Size;
   /** Draws the content at the new position. Called after every move but a fit and a jump (see fit, jumpTo). */
   apply(): void;
+  /** The edge a page stops the view at, asked at every move; null (or absent): none, as on a mind map. */
+  edge?(): Edge | null;
   /** The clock a reveal waits on: the page's own timers (view.ts), or a fake one in the tests. Without one, a reveal never fires. */
   timers?: { later(f: () => void, ms: number): number; cancel(id: number): void };
 }
@@ -172,6 +181,7 @@ export class Viewport {
   panBy(dx: number, dy: number): void {
     this.at.tx += dx;
     this.at.ty += dy;
+    this.keep();
     this.wasTouched = true;
     this.host.apply();
   }
@@ -179,6 +189,7 @@ export class Viewport {
   /** Zooms to [scale] (kept within the limits); the content under screen point [p] stays there. */
   zoomAt(p: Point, scale: number): void {
     this.zoomAbout(p, scale);
+    this.keep();
     this.wasTouched = true;
     this.host.apply();
   }
@@ -191,8 +202,18 @@ export class Viewport {
     this.zoomAbout(from, scale);
     this.at.tx += to.x - from.x;
     this.at.ty += to.y - from.y;
+    this.keep();
     this.wasTouched = true;
     this.host.apply();
+  }
+
+  /** Holds the view at the host's edge: the top-left corner of the content no further in than its margin. */
+  private keep(): void {
+    const e = this.host.edge?.();
+    if (!e) return;
+    const s = this.at.scale;
+    if (this.at.tx > e.left - e.x * s) this.at.tx = e.left - e.x * s;
+    if (this.at.ty > e.top - e.y * s) this.at.ty = e.top - e.y * s;
   }
 
   private zoomAbout(p: Point, scale: number): void {
@@ -211,7 +232,8 @@ export class Viewport {
 
   // A jump and a fit set the whole position, zoom included, and what is drawn depends on the zoom: the owner draws
   // everything again after a jump, and asks for a fit in the middle of a draw. So neither calls apply. Both take the
-  // numbers as they are given: the zoom limits are for the user's own zooming (a very wide map fits below them).
+  // numbers as they are given: the zoom limits are for the user's own zooming (a very wide map fits below them). Only
+  // a page's edge (host.edge) holds them.
 
   /** Goes to [pan] as it is: where a followed link lands, and the way back. The owner then draws again. */
   jumpTo(pan: Pan): void {
@@ -219,6 +241,7 @@ export class Viewport {
     this.at.ty = pan.ty;
     this.at.scale = pan.scale;
     this.floor = Math.min(this.limits.min, pan.scale);
+    this.keep();
     this.wasTouched = true;
   }
 
@@ -233,6 +256,7 @@ export class Viewport {
     this.at.ty = to.ty;
     this.at.scale = to.scale;
     this.floor = Math.min(this.limits.min, to.scale);
+    this.keep();
     this.wasFitted = true;
     return true;
   }
@@ -251,6 +275,7 @@ export class Viewport {
       this.at.ty = at.ty;
       this.at.scale = at.scale;
       this.floor = Math.min(this.limits.min, at.scale);
+      this.keep();
       this.wasFitted = true;
       return true;
     }
@@ -285,6 +310,7 @@ export class Viewport {
     if (d.x === 0 && d.y === 0) return false;
     this.at.tx += d.x;
     this.at.ty += d.y;
+    this.keep();
     this.host.apply();
     return true;
   }

@@ -363,4 +363,81 @@ for (const bad of [NaN, Infinity, -Infinity]) {
   }
 }
 
+// ---------------------------------------------------------------- a page's top and left edge (a hard stop)
+{
+  // The top-left corner of a page is at content (100, 50); the view keeps it at least 48 px / 32 px from its own left / top
+  // (where Back to top puts it). Right and down are free.
+  const edge = { x: 100, y: 50, left: 48, top: 32 };
+  let applied = 0;
+  const mk = () => {
+    const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => { applied++; }, edge: () => edge });
+    vp.jumpTo({ tx: 48 - 100, ty: 32 - 50, scale: 1 }); // Back to top
+    return vp;
+  };
+  let vp = mk();
+  vp.panBy(500, 400);
+  assert.deepEqual([vp.tx, vp.ty], [-52, -18], 'dragging right and down (the content going further right and down) stops at the edge');
+  vp.panBy(-300, -200);
+  assert.deepEqual([vp.tx, vp.ty], [-352, -218], 'dragging the other way (towards the right and down of the page) is free');
+  vp.panBy(100000, 0);
+  assert.equal(vp.tx, -52, 'a huge drag left stops at the edge');
+  vp.panBy(0, 100000);
+  assert.equal(vp.ty, -18, 'a huge drag up stops at the edge');
+  vp.panBy(-30, 0);
+  assert.equal(vp.tx, -82, 'then it moves away again at once, no sticking');
+
+  // Zoom: the edge keeps its margin in screen px, at any zoom.
+  vp = mk();
+  vp.zoomAt({ x: 500, y: 300 }, 2);
+  assert.ok(vp.tx <= 48 - 100 * 2 + 1e-9 && vp.ty <= 32 - 50 * 2 + 1e-9, 'zoomed in about the middle: the corner is not pulled right of its margin');
+  vp.zoomAt({ x: 900, y: 500 }, 0.5);
+  assert.ok(vp.tx <= 48 - 100 * 0.5 + 1e-9 && vp.ty <= 32 - 50 * 0.5 + 1e-9, 'zoomed out: the corner stays within its margin');
+  vp.zoomAt({ x: 0, y: 0 }, 1);
+  near(vp.tx, Math.min(vp.tx, 48 - 100), 'tx at the edge');
+
+  // Pinch: two fingers moving the content right drag it only as far as the edge.
+  vp = mk();
+  vp.pinch({ x: 300, y: 300 }, { x: 700, y: 500 }, 1.2);
+  assert.ok(vp.tx <= 48 - 100 * vp.scale + 1e-9 && vp.ty <= 32 - 50 * vp.scale + 1e-9, 'a pinch that drags the page right and down stops at the edge');
+
+  // A jump (a followed link) and a fit go no further either.
+  vp = mk();
+  vp.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-52, -18], 'a jump to a place left of the edge lands on the edge');
+  vp.jumpTo({ tx: -900, ty: -700, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-900, -700], 'a jump to the right and below is as given');
+
+  // Opening: a remembered view left of the edge (made before the edge existed) opens on the edge.
+  vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => {}, edge: () => edge });
+  vp.open({ x: 100, y: 50, w: 500, h: 300 }, { w: 1000, h: 600 }, { tx: 300, ty: 200, scale: 1 }, null);
+  assert.deepEqual([vp.tx, vp.ty], [-52, -18], 'a remembered view beyond the edge is brought back to it');
+  vp.open({ x: 100, y: 50, w: 500, h: 300 }, { w: 1000, h: 600 }, null, { tx: -52, ty: -18, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-52, -18], 'a page opens at its top: exactly on the edge, so Back to top is the edge');
+
+  // A reveal (the caret) goes where it must, and the edge holds there too.
+  vp = mk();
+  vp.panBy(-600, -400);
+  assert.ok(vp.reveal('navigate', { rect: { x: -400, y: -200, w: 50, h: 20 }, typing: false }), 'a reveal still moves the view');
+  assert.ok(vp.tx <= -52 && vp.ty <= -18, 'and not past the edge');
+
+  // The edge may change (a Node dragged out beyond it): the next move uses the new one.
+  let e: typeof edge | null = { ...edge };
+  vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => {}, edge: () => e });
+  vp.panBy(1000, 0);
+  assert.equal(vp.tx, 48 - 100, 'edge 100');
+  e = { ...edge, x: -200 };
+  vp.panBy(1000, 0);
+  assert.equal(vp.tx, 48 + 200, 'a Node further left moved the edge with it');
+  // A mind map has no edge: nothing is stopped.
+  e = null;
+  vp.panBy(5000, 5000);
+  assert.ok(vp.tx > 5000 && vp.ty > 4900, 'no edge, no limit (a mind map)');
+
+  // The pan applies once per move and a stopped move still draws (the owner's view may need the same frame).
+  const before = applied;
+  vp = mk();
+  vp.panBy(1, 1);
+  assert.equal(applied, before + 1, 'one apply for one move');
+}
+
 console.log('space viewport ok');
