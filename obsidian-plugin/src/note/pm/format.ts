@@ -1,4 +1,4 @@
-// The phone's format bar (P2, docs/design/phone-notes.md section 2): one row above the keyboard, B, I, highlight (in the colour used last) with ▾ for the colours,
+// The phone's format bar (P2, docs/design/phone-notes.md section 2): one row above the keyboard, B, I, U, S, highlight (in the colour used last) with ▾ for the colours,
 // H, •, 1., ☐, ⇤, ⇥, 🔗, 📷, 🖼, 📎, ▦. A phone keyboard often sends no key the editor can read (Gboard), so every format is a
 // button. The buttons run the same commands as the desktop's keys (commands.ts); this file adds the two the keys do
 // not have (☐ and H turning round) and says which buttons light up where the caret is. No DOM: the bar itself is
@@ -11,7 +11,7 @@ import { keys, toggleHeading, toggleList, toggleTodo } from './commands';
 export { toggleTodo };
 import { inCell } from './table-tools';
 import { marks, nodes } from './schema';
-import { highlightLast } from './selection-tools';
+import { clearFormat, highlightLast } from './selection-tools';
 import type { PickKind } from '../../ui/pick-files';
 
 /** What is on at the caret: the buttons that light up. */
@@ -19,6 +19,8 @@ export interface FormatAt {
   bold: boolean;
   italic: boolean;
   highlight: boolean;
+  underline: boolean;
+  strike: boolean;
   /** The line's heading level, 0 for body text. */
   heading: number;
   /** The line's list: a to-do (whatever its marker), bullets, or numbers (1., a), i. ...). */
@@ -42,6 +44,8 @@ export function formatAt(state: EditorState): FormatAt {
     bold: has(marks.bold),
     italic: has(marks.italic),
     highlight: has(marks.highlight),
+    underline: has(marks.underline),
+    strike: has(marks.strike),
     heading: line?.type === nodes.heading ? (line.attrs.level as number) : 0,
     list,
     table: inCell(state),
@@ -55,7 +59,7 @@ export const nextHeading: Command = (state, dispatch, view) => {
   return toggleHeading(level === 0 ? 1 : level >= 3 ? level : level + 1)(state, dispatch, view);
 };
 
-/** B, I, U and S: the four marks every bar offers. The top bar and the small bar beside selected words are built from this one list, so a mark added here shows on both; the phone's bar takes only B and I from it for now (its row is short). */
+/** B, I, U and S: the four marks every bar offers. The top bar and the small bar beside selected words are built from this one list, so a mark added here shows on both; the phone's bar takes all four (it swipes sideways). */
 export interface MarkButton {
   id: 'bold' | 'italic' | 'underline' | 'strike';
   /** What the button shows on a bar with letters. */
@@ -83,8 +87,6 @@ export const MARK_BUTTONS: readonly MarkButton[] = [
 /** S: the words are struck through, or not. No key yet (design: the first version has the button only). */
 export const toggleStrike: Command = toggleMark(marks.strike);
 
-const markOf = (id: MarkButton['id']): MarkButton => MARK_BUTTONS.find((b) => b.id === id)!;
-
 export interface FormatButton {
   id: string;
   /** What the button shows. */
@@ -100,11 +102,11 @@ export interface FormatButton {
 }
 
 export const FORMAT_BUTTONS: readonly FormatButton[] = [
-  { id: 'bold', text: markOf('bold').text, label: markOf('bold').name, run: markOf('bold').run, on: (f) => f.bold },
-  { id: 'italic', text: markOf('italic').text, label: markOf('italic').name, run: markOf('italic').run, on: (f) => f.italic },
+  ...MARK_BUTTONS.map((m): FormatButton => ({ id: m.id, text: m.text, label: m.name, run: m.run, on: (f) => f[m.id] })),
   { id: 'highlight', text: '🖍', label: 'Highlight', run: highlightLast, on: (f) => f.highlight },
   // ▾: the colours (a row the bar opens above itself, note/format-bar.ts).
   { id: 'colours', text: '▾', label: 'Highlight colours' },
+  { id: 'clear', text: 'Tx', label: 'Clear formatting', run: clearFormat },
   { id: 'heading', text: 'H', label: 'Heading', run: nextHeading, on: (f) => f.heading > 0 },
   { id: 'bullet', text: '•', label: 'Bullets', run: toggleList('bullet'), on: (f) => f.list === 'bullet' },
   { id: 'num', text: '1.', label: 'Numbering', run: toggleList('num'), on: (f) => f.list === 'num' },
