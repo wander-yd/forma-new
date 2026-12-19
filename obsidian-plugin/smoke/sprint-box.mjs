@@ -1424,6 +1424,54 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await box().locator('.fsb-notes').allTextContents(), ['Gone cannot be read: the cards in it are not shown.'], 'a lost file is said');
   });
 
+  // ---- LV4d: End Sprint writes the cards behind doors too, and is no undo step then
+  await scenario('End Sprint moves a card behind a door in its own file', async ({ page, m, box }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await m(([p, r]) => {
+      map.putForma(p, [{ id: 'drj', title: 'Dr J' }, { id: 'dry', title: 'Dr Y' }]);
+      map.makeSprint(['A1']); map.makeNextSprint(); map.makeDoor('b', p, r);
+      map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]);
+      map.pinInFile(p, 'drj', 'wip');
+      map.pinInFile(p, 'dry', 'done');
+    }, [RA, RA_ROOT]);
+    await settle(page); await settle(page);
+    const ids = await m(() => map.sprintIds());
+    await box().first().locator('.fs-end').click();
+    const dialog = page.locator('.forma-endsprint');
+    same(await dialog.locator('.fe-row').evaluateAll((es) => es.map((e) => e.dataset.card).sort()), ['a1', 'drj'], 'the window asks about the cards behind the door too');
+    await page.locator('.fe-end').click();
+    await m(() => map.doorWritesIdle());
+    await settle(page);
+    same((await m(([p]) => map.taskInFile(p, 'drj'), [RA])).sprint, ids[1], 'Dr J is in the next Sprint, in RA');
+    same((await m(([p]) => map.taskInFile(p, 'dry'), [RA])).sprint, ids[0], 'Dr Y, done, stays in the ended Sprint');
+    same(await m(() => map.canUndo()), false, 'this map has no undo step for it');
+    ok((await m(() => map.notices().join(' | '))).includes('Ctrl+Z cannot take this back'), 'the notice says so');
+    same((await m(() => map.sprints()))[0].done, ['Dr Y'], 'the record has the done card behind the door');
+  });
+
+  // ---- LV4d: a file behind a door of the master map offers Add to Sprint (the master map's Sprints), the pin goes in its own file
+  await scenario('a file behind a door offers Add to Sprint', async ({ page, m, at }) => {
+    await m(([p, r]) => {
+      map.putForma(p, [{ id: 'drj', title: 'Dr J' }, { id: 'dry', title: 'Dr Y' }]);
+      map.makeSprint(['A1']); map.makeDoor('b', p, r);
+      map.select(['B']);
+    }, [RA, RA_ROOT]);
+    await settle(page); await settle(page);
+    const ids = await m(() => map.sprintIds());
+    await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowDown'); await settle(page); await settle(page);
+    same(await m(() => map.currentPath()), RA, 'RA is open in the tab');
+    const dr = await at('Dr J');
+    const menu = titles(await rightClick(page, m, dr.x, dr.y));
+    ok(menu.includes('Add to Sprint'), 'the Node menu offers Add to Sprint: ' + JSON.stringify(menu));
+    await m(() => map.pick(['Add to Sprint']));
+    await settle(page);
+    same((await m(([p]) => map.taskInFile(p, 'drj'), [RA])).sprint, ids[0], 'the pin is on Dr J in RA, with the master map\'s Sprint');
+    await settle(page);
+    const menu2 = titles(await rightClick(page, m, dr.x, dr.y));
+    ok(menu2.includes('Remove from Sprint'), 'and the menu now offers Remove from Sprint');
+  });
+
   await part('phone sprint box ticks a card behind a door', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2800);

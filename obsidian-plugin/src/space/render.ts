@@ -34,7 +34,7 @@ import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { badgeMap, today } from '../board/model';
 import { priorityMap, type Priority } from '../board/priority';
 import { setTags } from '../tags';
-import { pinMap, sprintOf } from '../sprint/model';
+import { type Sprint, pinMap, sprintOf } from '../sprint/model';
 import { foldButton, foldCount, FOLD_DISTANCE } from '../fold';
 import { typedNoteMeasure } from '../typing';
 import { entersMultiSelect } from '../selection';
@@ -132,6 +132,8 @@ export interface RenderSurface {
   linkCounts: () => ReadonlyMap<string, number>;
   /** How each door looks now (door.ts, mapview/doors.ts), by its Node's id; absent: every door looks not read yet. */
   doorLooks?: () => ReadonlyMap<string, DoorLook>;
+  /** The Sprints of the master map while this file is behind one of its doors (sprint/outside.ts): their pins show here. */
+  outsideSprints?: () => readonly Sprint[] | null;
   /** The note boxes, in-place boards and Sprint boxes: what the layout leaves room for, and what they draw. */
   objects: SpaceObjects;
   /** A note being typed in, or a Node's width being dragged, keeps its top-left corner: where. */
@@ -365,7 +367,7 @@ export class MapRender {
     const range = this.range();
     const priorities = priorityMap(root);
     if (ed?.priority !== undefined && !ed.note) priorities.set(ed.id, ed.priority as Exclude<Priority, 0>); // picked from "!1" while typing
-    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0]), links: s.linkCounts(), doors: s.doorLooks?.() ?? NO_DOORS, scale: s.viewport.scale };
+    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0], s.outsideSprints?.() ?? undefined), links: s.linkCounts(), doors: s.doorLooks?.() ?? NO_DOORS, scale: s.viewport.scale };
     // Zoomed far out, the plain Nodes whose words cannot be read are painted on the canvas (no element). A redraw while a
     // finger or button is down (a picture loaded during a pinch) keeps the look the gesture began with; refill(true) on
     // letting go changes it.

@@ -7,7 +7,7 @@ import { type Status, isLeafTask, setManual, setStatusFollowingTasks } from './b
 import { takesPriority, takesStatus, takesTags } from './viewmenu';
 import { type Priority, setPriority } from './board/priority';
 import { addTag, removeTag } from './tags';
-import { canPin, openSprints, setSprint } from './sprint/model';
+import { type Sprint, canPin, openSprints, setSprint } from './sprint/model';
 
 /**
  * Gives [status] to the Nodes [ids] that can take one (a leaf takes it as its own, a Node with child tasks by hand; not
@@ -65,10 +65,11 @@ export function tagOn(root: RawTopic, ids: readonly string[], name: string, on: 
 
 /**
  * Pins the Nodes [ids] that can be pinned to Sprint [id], or takes their pin off (null). The Sprint must be open in
- * [sheet] (the master map, or its joined read, which has the master map's Sprints).
+ * [sheet] (the master map, or its joined read, which has the master map's Sprints), or in [open]: a file behind a door
+ * of the master map has none, and puts its Nodes in the master map's (sprint/outside.ts).
  */
-export function pinOn(sheet: RawSheet, ids: readonly string[], id: string | null): boolean {
-  if (id !== null && !openSprints(sheet).some((s) => s.id === id)) return false;
+export function pinOn(sheet: RawSheet, ids: readonly string[], id: string | null, open: readonly Sprint[] = openSprints(sheet)): boolean {
+  if (id !== null && !open.some((s) => s.id === id)) return false;
   let any = false;
   for (const topicId of ids) {
     const t = findTopic(sheet.rootTopic, topicId);

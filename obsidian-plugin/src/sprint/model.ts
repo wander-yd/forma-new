@@ -161,8 +161,8 @@ export function setSprint(t: RawTopic, id: string | null): boolean {
  * this file does not have shows no pin, and neither does Reference material or anything under it (a pin there, from
  * before the branch became Reference, waits quietly and shows again if it becomes a task again).
  */
-export function pinMap(sheet: RawSheet): Map<string, string> {
-  const open = new Set(openSprints(sheet).map((s) => s.id));
+export function pinMap(sheet: RawSheet, sprints: readonly Sprint[] = openSprints(sheet)): Map<string, string> {
+  const open = new Set(sprints.map((s) => s.id));
   const out = new Map<string, string>();
   if (open.size === 0) return out;
   const walk = (t: RawTopic): void => {

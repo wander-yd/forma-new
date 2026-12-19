@@ -102,7 +102,9 @@ import { takesTags } from './viewmenu';
 import { hoverChange, hoverKeyOf, targetIds } from './hoverkeys';
 import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
-import { isMasterMap } from './sprint/master';
+import { isMasterMap, masterMapPath } from './sprint/master';
+import { OutsideSprints } from './sprint/outside';
+import { readMap } from './forma';
 import { isPage, pageHint } from './page';
 import { canTurnBack, canTurnIntoPage, turnBack, turnIntoPage } from './centre';
 import { MAX_OPEN, openSprints } from './sprint/model';
@@ -270,6 +272,8 @@ export class MapScreen {
     pictureFile: (target) => this.pictureFile(target),
     newSprint: (pin, here) => this.sprintBoxes.askNew(pin, here),
     undoElsewhere: () => this.doorWrites.undoKey(),
+    outsideSprints: () => this.outside.open,
+    deleting: (ids) => this.sprintBoxes.doorsGoing(ids),
     cancelReveal: () => this.cancelReveal(),
     render: (onlySelection) => this.render(onlySelection),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
@@ -352,6 +356,7 @@ export class MapScreen {
       return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle() } : null;
     },
     restartUndo: () => this.store?.restartUndo(),
+    removing: (id) => this.sprintBoxes.doorsGoing([id]),
   });
 
   /**
@@ -402,6 +407,7 @@ export class MapScreen {
 
   private readonly localBoards = new LocalBoards(this.host, {
     ...this.cardEditing,
+    outsideSprints: () => this.outside.open,
     show: (src, alt) => this.viewer.open(src, alt),
     desktop: !this.shell.platform.isPhone,
     corner: id => { const b = this.boxes.find(x => x.id === id); return b ? { x: b.x, y: b.y } : null; },
@@ -438,6 +444,17 @@ export class MapScreen {
   /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */
   private readonly doorSheets = new DoorSheets(this.linkFiles.index, () => this.render());
 
+  /** The master map's Sprints while this file is behind one of its doors, so its Nodes can be put in them from here (LV4d). */
+  private readonly outside = new OutsideSprints({
+    master: () => masterMapPath(),
+    own: () => this.shell.file()?.path ?? null,
+    readMaster: async (path) => {
+      try { return readMap(await this.linkFiles.index.bytesOf(path)).sheets[0]; } catch { return null; }
+    },
+    sheets: this.doorSheets,
+    changed: () => this.render(),
+  });
+
   /** A Sprint box's changes to cards behind doors, written to the files they live in (LV4c, src/doorwrite.ts). */
   readonly doorWrites = new DoorWrites({
     stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
@@ -450,12 +467,14 @@ export class MapScreen {
     },
     wrote: (path, sheet) => this.doorSheets.wrote(path, sheet),
     day: () => todayDay(),
+    restartUndo: () => this.store?.restartUndo(),
   });
 
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
   private readonly sprintBoxes = new SprintBoxes(this.host, {
     ...this.cardEditing, desktop: !this.shell.platform.isPhone, colours: BRANCH_COLOURS,
     master: () => isMasterMap(this.shell.file()?.path),
+    outsideSprints: () => this.outside.open,
     redraw: () => { this.render(); this.contentEl.focus({ preventScroll: true }); },
     render: () => this.render(),
     dialogs: () => this.dialogs,
@@ -1368,6 +1387,7 @@ export class MapScreen {
       if (!at) return;
       void this.doors.refresh();
       this.sprintBoxes.refreshDoors();
+      void this.outside.refresh();
       void this.linkFiles.backlinkSources().then((o) => {
         if (this.shell.file()?.path !== at) return; // another file was opened while it read
         const before = this.backlinkKey();
@@ -1707,6 +1727,7 @@ export class MapScreen {
     this.closeBacklinks();
     this.links.opened();
     this.doors.loaded(file.path);
+    this.outside.reset();
     this.measuredBecause('open', () => this.render());
     this.links.settle();
     this.refreshBacklinks();
@@ -1900,6 +1921,7 @@ export class MapScreen {
     parts: { statusBadge, refBadge, priorityBadge, pinBadge, linkBadge },
     linkCounts: () => this.linkCounts(),
     doorLooks: () => this.doors.lookMap(),
+    outsideSprints: () => this.outside.open,
     pins: this.pins,
     editing: () => this.editing,
     page: this.contentEl.ownerDocument,

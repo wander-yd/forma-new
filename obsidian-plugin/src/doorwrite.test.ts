@@ -80,6 +80,7 @@ async function world(): Promise<World> {
     notice: (m) => told.push(m),
     undoNotice: (m, undo) => { told.push(m); undos.push(undo); },
     wrote: (p) => wrote.push(p),
+    restartUndo: () => master.restartUndo(),
   });
   // The joined read as the Sprint box makes it: the master map as it is, the file behind the door as saved.
   const join = () => joinDoors({ path: 'Master.forma', sheet: host.doc!.sheets[0] }, (d) => (v.map.has(d.file) ? { path: d.file, sheet: readMap(v.map.get(d.file)!).sheets[0] } : null));

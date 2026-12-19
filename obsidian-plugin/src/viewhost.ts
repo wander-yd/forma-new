@@ -12,7 +12,7 @@ import { topLevel } from './selection';
 import { type Status, isLeafTask, setLane, setManual, setReference, settleTasks, today } from './board/model';
 import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesStatus } from './viewmenu';
 import type { Priority } from './board/priority';
-import { type NewSprint, type AddResult, addSprint, canPin, setSprint } from './sprint/model';
+import { type NewSprint, type AddResult, type Sprint, addSprint, canPin, setSprint } from './sprint/model';
 import { type BoxDisplayChange, type LaneStyle, addSprintBox, boxInfo, setBoxDisplay, setBoxFoldedRows, setBoxLaneCards, setBoxLanes, setBoxOpen, setBoxSize, setBoxStyle } from './sprint/box';
 import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { canBeLane } from './sprint/cards';
@@ -150,6 +150,10 @@ export interface ViewEffects {
    * (it showed that change's notice, with its Undo), so nothing here is undone this time.
    */
   undoElsewhere?(): boolean;
+  /** The Sprints of the master map while this file is behind a door of it (sprint/outside.ts); null otherwise. A Node here can be put in them. */
+  outsideSprints?(): readonly Sprint[] | null;
+  /** Nodes [ids] (the top ones of the selection) are about to be deleted: what a door among them takes with it, as a notice to show once they are gone (null: nothing). */
+  deleting?(ids: readonly string[]): string | null;
 }
 
 /** A note made by a double tap that nothing was typed in yet: its id, and the map and the selection from before it. */
@@ -359,7 +363,8 @@ export class ViewHost implements StoreView {
     if (!this.doc) return false;
     let any = false;
     this.change(() => {
-      any = pinOn(this.doc!.sheets[0], ids, id);
+      const outside = this.effects.outsideSprints?.();
+      any = pinOn(this.doc!.sheets[0], ids, id, outside ?? undefined);
       return any ? this.selected ?? '' : null;
     }, false, true);
     return any;
@@ -524,7 +529,8 @@ export class ViewHost implements StoreView {
     // Deleting only notes keeps the surviving selection, as in 0.4.1.
     const index = ids.length > MANY_IDS ? indexTopics(root) : undefined;
     const notesOnly = ids.every((id) => isNoteAt(root, id, index));
-    this.change(() => deleteTopics(root, ids), false, notesOnly);
+    const said = this.effects.deleting?.(ids);
+    if (this.change(() => deleteTopics(root, ids), false, notesOnly) && said) this.effects.notice(said);
   }
 
   /** Like paste and resize, a text commit keeps the corner in change(). */
