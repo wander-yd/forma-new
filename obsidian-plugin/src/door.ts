@@ -11,18 +11,9 @@ import { isNoteBox } from './note/model';
 import { linkTitle } from './note/linkcopy';
 import { inlineText, readInline } from './note/markdown';
 import { DEFAULT_ROOT } from './store/filename';
+import { DOOR_KEY, type DoorRef, doorOf } from './doorkey';
 
-export const DOOR_KEY = 'formaDoor';
-
-/** Where a door leads: the file, and the id of its central Node. [seen]: the file's title last copied into the door's. */
-export interface DoorRef { file: string; id: string; seen?: string }
-
-/** The door of Node [t], or null when it is none (or what is stored there is not a door). */
-export function doorOf(t: RawTopic | null | undefined): DoorRef | null {
-  const d = t?.[DOOR_KEY] as Partial<DoorRef> | undefined;
-  if (!d || typeof d !== 'object' || typeof d.file !== 'string' || d.file === '' || typeof d.id !== 'string' || d.id === '') return null;
-  return typeof d.seen === 'string' ? { file: d.file, id: d.id, seen: d.seen } : { file: d.file, id: d.id };
-}
+export { DOOR_KEY, type DoorRef, doorOf };
 
 /** Makes Node [t] a door to [ref] (its own children, if any, stay where they are). */
 export function setDoor(t: RawTopic, ref: DoorRef): void {
