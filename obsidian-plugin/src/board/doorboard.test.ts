@@ -11,7 +11,7 @@ import { MapStores } from '../store/registry';
 import { ViewHost } from '../viewhost';
 import { joinDoors } from '../joined';
 import { DoorWrites } from '../doorwrite';
-import { statusOn } from '../cardedits';
+import { autoOn, statusOn } from '../cardedits';
 import { badgeMap, progressOf, rolledStatus, setManual, statusOf, taskOf } from './model';
 import { objectBoard } from './projection';
 import { moveObjectCard } from './objectcards';
@@ -172,7 +172,7 @@ const tests: [string, () => Promise<void> | void][] = [
     assert.equal(badgeMap(rejoin().sheet.rootTopic).get('d'), 'wip');
   }],
 
-  ['a write through the joined read never saves the door\'s status by hand: it is its own status in this map', async () => {
+  ['a door\'s status by hand and its own status are kept together through the joined read', async () => {
     const w = await world();
     assert.equal(statusOn(host(w), ['d'], 'wip', DAY), true);
     // Something else on the door changes (as End Sprint moves its pin), with a task behind it: no made-up `manual` here.
@@ -182,32 +182,35 @@ const tests: [string, () => Promise<void> | void][] = [
       statusOn(sh.rootTopic, ['dry'], 'done', DAY);
     }, 'changed'), true);
     await w.stores.settled();
-    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'wip', sprint: 's1' });
+    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'wip', manual: 'wip', sprint: 's1' });
     assert.equal(statusOf(w.inFile('RA.forma', 'dry')!), 'done');
     // A status by hand given on the joined read (a board drag on the door) is written as its own status.
     assert.equal(await w.writes.write(w.join(), (sh) => setManual(findTopic(sh.rootTopic, 'd')!, 'done'), 'done'), true);
-    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY, sprint: 's1' });
-    // Back to Auto there: no status of its own, it follows its file's tasks again.
+    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY, manual: 'done', sprint: 's1' });
+    // Back to Auto there: no status by hand, it follows its file's tasks again.
     assert.equal(await w.writes.write(w.join(), (sh) => setManual(findTopic(sh.rootTopic, 'd')!, null), 'auto'), true);
-    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { sprint: 's1' });
+    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY, sprint: 's1' });
     assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'wip', 'two of three done in RA');
   }],
 
-  ['a door with no status of its own given one through the joined read: written as its own status, no `manual`', async () => {
+  ['a door with no status of its own given one through the joined read: by hand, and its own status too', async () => {
     const w = await world();
     // As a Sprint box or End Sprint does on a Node with tasks: a status by hand on the door.
     assert.equal(await w.writes.write(w.join(), (sh) => setManual(findTopic(sh.rootTopic, 'd')!, 'done'), 'done'), true);
-    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY });
+    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY, manual: 'done' });
     assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'done');
   }],
 
-  ['a status by hand left on a door that is a leaf here counts for nothing, read or written', async () => {
+  ['a door made by Move to its own file (the status its tasks showed is its own, none by hand) follows its file\'s tasks', async () => {
     const w = await world();
-    assert.equal(w.host.change(() => { const t = findTopic(host(w), 'd')!; t.formaTask = { status: 'done', done: DAY, manual: 'wip' }; return 'd'; }) !== false, true);
-    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'done', 'its own status shows');
-    assert.equal(await w.writes.write(w.join(), (sh) => statusOn(sh.rootTopic, ['dry'], 'done', DAY), 'tick'), true);
-    assert.equal(await w.writes.write(w.join(), (sh) => { const t = findTopic(sh.rootTopic, 'd')!; t.formaTask = { ...taskOf(t), sprint: 's1' }; }, 'pin'), true);
-    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY, sprint: 's1' }, 'the old `manual` is gone once the door is written');
+    w.host.change(() => { const t = findTopic(host(w), 'd')!; t.formaTask = { status: 'done', done: DAY }; return 'd'; });
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'wip', 'RA: one of three done');
+    // Status ▸ Auto on it: nothing by hand to take off. Done by hand, then Auto: it follows RA again.
+    assert.equal(autoOn(host(w), ['d']), false);
+    assert.equal(statusOn(host(w), ['d'], 'done', DAY), true, 'Done by hand, though it was Done already');
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'done');
+    assert.equal(autoOn(host(w), ['d']), true);
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'wip');
   }],
 
   ['a write asked for through a read that is gone when it runs: nothing written, said so', async () => {

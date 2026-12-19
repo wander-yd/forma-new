@@ -4,6 +4,7 @@
 
 import { type RawSheet, type RawTopic, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import { type Status, isLeafTask, setManual, setStatusFollowingTasks } from './board/model';
+import { doorOf } from './doorkey';
 import { takesPriority, takesStatus, takesTags } from './viewmenu';
 import { type Priority, setPriority } from './board/priority';
 import { addTag, removeTag } from './tags';
@@ -26,7 +27,11 @@ export function statusOn(root: RawTopic, ids: readonly string[], status: Status,
   let any = false;
   for (const id of order) {
     const t = index ? index.topics.get(id) : findTopic(root, id);
-    if (t && takesStatus(root, t, index) && setStatusFollowingTasks(t, status, day)) any = true;
+    if (!t || !takesStatus(root, t, index)) continue;
+    if (setStatusFollowingTasks(t, status, day)) any = true;
+    // A door that is a leaf here keeps a status given by hand as its manual status too: once its file's tasks hang under
+    // it (joined.ts), it wins over them; Backlog takes it off, and it follows them (LV4e part 2).
+    if (isLeafTask(t) && doorOf(t) && setManual(t, status === 'backlog' ? null : status)) any = true;
   }
   return any;
 }
@@ -36,7 +41,8 @@ export function autoOn(root: RawTopic, ids: readonly string[]): boolean {
   let any = false;
   for (const id of ids) {
     const t = findTopic(root, id);
-    if (takesStatus(root, t ?? null) && !isLeafTask(t!) && setManual(t!, null)) any = true;
+    // (A door that is a leaf here too: its status by hand goes, it follows its file's tasks; LV4e part 2.)
+    if (takesStatus(root, t ?? null) && (!isLeafTask(t!) || doorOf(t!)) && setManual(t!, null)) any = true;
   }
   return any;
 }

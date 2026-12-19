@@ -2085,7 +2085,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     // Plan: the door's lane holds a card of this map (Mine 2) and RA's tasks. Plan 2 (no lanes): a door card to RB, Done by hand.
     const own = { ...doorBoard, children: { attached: [doorBoard.children.attached[0], { ...doorBoard.children.attached[1], children: { attached: [{ id: 'mine2', title: 'Mine 2' }] } }] } };
     const plan2 = { id: 'plan2', title: 'Plan 2', position: { x: 1500, y: 1500 }, formaKanban: { open: true, grouping: 'none' }, children: { attached: [
-      { id: 'door2', title: 'RB', formaDoor: { file: RB, id: 'root-' + RB }, formaTask: { status: 'done', done: '2026-12-01' } },
+      { id: 'door2', title: 'RB', formaDoor: { file: RB, id: 'root-' + RB }, formaTask: { status: 'done', done: '2026-12-01', manual: 'done' } },
     ] } };
     await m(([b, b2]) => { map.addFloating([b, b2]); map.look(1300, 500, 1); map.select([]); }, [own, plan2]);
     await page.waitForTimeout(450); await page.waitForTimeout(450);
@@ -2112,7 +2112,7 @@ export async function localCardChecks({ part, open, same, ok }) {
     same(await mark.count(), 1, 'the door\'s own Done shows as its status by hand');
     await mark.click();
     await page.waitForTimeout(450);
-    same((await topic('door2')).formaTask, undefined, 'Back to Auto takes the door\'s own status off');
+    same((await topic('door2')).formaTask?.manual, undefined, 'Back to Auto takes the door\'s status by hand off');
     same(await card('door2').locator('xpath=ancestor::*[@data-column][1]').getAttribute('data-column'), 'wip', 'it follows its file\'s task');
     // Two more files: RC behind a door that is a board itself; RD behind a door card that has a card of its own here.
     await m(([rc, rd]) => {

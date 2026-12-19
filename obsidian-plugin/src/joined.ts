@@ -13,7 +13,7 @@
 
 import { type RawSheet, type RawTopic, attached, detachedOf } from './xmind';
 import { type DoorRef, doorOf } from './doorkey';
-import { type Status, TASK_KEY, isLeafTask, isReference, manualOf, setStatus, statusOf, taskOf } from './board/model';
+import { isLeafTask, isReference, manualOf, setStatus } from './board/model';
 import { isSprintBox } from './sprintboxkey';
 import { hasFileKey } from './filekey';
 import { isPage } from './page';
@@ -61,12 +61,12 @@ export interface Joined {
    */
   hung: ReadonlyMap<string, Hung>;
   /**
-   * The doors that are leaves in this file (no status by hand of their own) with their own status, which is shown as
-   * their status by hand once their file's tasks hang under them (LV4e part 2; Backlog: none, they follow the tasks).
-   * Such a `manual` is the joined read's only: a write through it is first put back as the door's own status (unstamp),
-   * so no `manual` reaches a door in the file, whether made up here or set by the edit.
+   * The doors that are leaves in this file, with their file's tasks hung under them here. A status set on such a door by
+   * hand (Status, a hover key, a board drag) is kept as its `manual` as well as its own status (cardedits statusOn), so
+   * it wins over its file's tasks once they hang under it; with none, it follows them (LV4e part 2). keepDoorStatus
+   * keeps the two together on a write through this read.
    */
-  stamped: ReadonlyMap<string, Status>;
+  leafDoors: ReadonlySet<string>;
 }
 
 /**
@@ -122,7 +122,7 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   const dupes: { id: string; first: string; also: string }[] = [];
   const notes = new Set<string>();
   const hung = new Map<string, Hung>();
-  const stamped = new Map<string, Status>();
+  const leafDoors = new Set<string>();
 
   /** The Nodes walked so far, by id, with their file: what tells a Node met again in another file. */
   const nodes = new Map<string, string>();
@@ -167,18 +167,8 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
       if (Array.isArray(t.children.detached)) t.children.detached = own.detached;
     }
     if (behind.length > 0) {
-      // A door that has a status of its own here (it is a leaf in its own file: Status, a hover key, a board drag set it)
-      // keeps it, as a status set by hand: with its file's tasks under it, its own status would no longer count (LV4e part 2).
-      // A `manual` left on a leaf (from when it had tasks here) counts for nothing, as anywhere a leaf shows its own status.
-      const own = statusOf(t);
-      if (isLeafTask(t)) {
-        const info = { ...taskOf(t) };
-        if (own !== 'backlog') info.manual = own;
-        else delete info.manual;
-        if (Object.keys(info).length === 0) delete t[TASK_KEY];
-        else t[TASK_KEY] = info;
-        stamped.set(t.id, own);
-      }
+      // With its file's tasks under it, a door that is a leaf here shows them, or its status by hand (LV4e part 2).
+      if (isLeafTask(t)) leafDoors.add(t.id);
       attachedList(t).push(...behind);
     }
     return [t];
@@ -224,26 +214,19 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   Object.defineProperty(sheet.rootTopic, 'toJSON', never);
   freeze(sheet);
   joinedSheets.add(sheet);
-  return { sheet, home, files, doors, dupes, notes, hung, stamped };
+  return { sheet, home, files, doors, dupes, notes, hung, leafDoors };
 }
 
 /**
- * Puts each stamped door of [root] (a thawed copy of [joined]'s sheet) back as its own file has it: the status by hand
- * it shows becomes its own status again (none: Backlog), and the made-up `manual` goes (LV4e part 2). Run on both
- * copies a write compares, so a change of anything else on the door (a Sprint, a pin) writes no `manual`, and a change
- * of its status by hand is written as its own status.
+ * After [root] (a thawed copy of [joined]'s sheet) was changed: a door that is a leaf in its own file and was given a
+ * status by hand there (a board drag compares with what it shows) takes it as its own status too, so it shows before its
+ * file is read as well (LV4e part 2; see Joined.leafDoors).
  */
-export function unstamp(root: RawTopic, joined: Pick<Joined, 'stamped'>, day: string): void {
-  if (joined.stamped.size === 0) return;
+export function keepDoorStatus(root: RawTopic, joined: Pick<Joined, 'leafDoors'>, day: string): void {
+  if (joined.leafDoors.size === 0) return;
   const walk = (t: RawTopic): void => {
-    if (joined.stamped.has(t.id)) {
-      const shown = manualOf(t) ?? 'backlog';
-      const info = { ...taskOf(t) };
-      delete info.manual;
-      if (Object.keys(info).length === 0) delete t[TASK_KEY];
-      else t[TASK_KEY] = info;
-      setStatus(t, shown, day);
-    }
+    const m = joined.leafDoors.has(t.id) ? manualOf(t) : null;
+    if (m !== null) setStatus(t, m, day);
     for (const c of attached(t)) walk(c);
     for (const c of detachedOf(t)) walk(c);
   };

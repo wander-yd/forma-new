@@ -12,7 +12,7 @@ import { isSprintBox } from '../sprintboxkey';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
-import { type Status, canBeBoard, isLane, isLeafTask, isReference, manualOf, setManual, setStatus, statusOf, today } from '../board/model';
+import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
 import { type Sprint, pinMap, sprintsOf } from '../sprint/model';
 import { type Built, BuiltCache, nameOf, pictureTail } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
@@ -810,13 +810,10 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private auto(id: string): void {
     const j = this.through(id);
     if (j) return this.inFiles(j, this.boardOf(id), (sh) => { const t = findTopic(sh.rootTopic, id); if (t) setManual(t, null); }, `${this.named(id)} → Auto`);
-    // A door whose status by hand is its own status here (joined.ts): Auto takes that status off.
-    const door = this.joinedDoor(id);
     this.host.finishEditing?.(true);
     this.host.change(() => {
       const root = this.host.doc?.sheets[0].rootTopic;
       const t = root ? findTopic(root, id) : null;
-      if (t && door && manualOf(t) === null) return setStatus(t, 'backlog', today()) ? id : null;
       return t && setManual(t, null) ? id : null;
     });
   }
