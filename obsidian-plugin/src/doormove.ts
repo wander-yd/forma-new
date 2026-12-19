@@ -1,8 +1,8 @@
 // Moving a branch to its own Forma file and back (design docs/design/map-levels.md, LV3; option B, owner's choice
-// 2026-12-18). "Move to its own file": the branches of a Node (its attached children) go into a new file whose central
-// Node has the Node's title, and the Node stays where it is as a door to that file (map-levels.md §7: the moved Nodes
-// keep their ids, so links to them find them in the new file; the door keeps the Node's own id, note and task).
-// "Bring back into this map" does the reverse. Making a door to a file that exists puts the Node's own branches at the
+// 2026-12-18). "Move to its own file": the branches of a Node (its attached children) go into a new file, a page (owner,
+// 2026-12-19) whose title is the Node's title and whose content is the branches, each standing on the page; the Node stays
+// where it is as a door to that file (map-levels.md §7: the moved Nodes keep their ids, so links to them find them in the
+// new file; the door keeps the Node's own id, note and task). "Bring back into this map" does the reverse. Making a door to a file that exists puts the Node's own branches at the
 // end of that file first (§4 B, the RA case), so nothing is dropped. Only calculates: the files are written by
 // mapview/doors.ts.
 
@@ -14,8 +14,18 @@ import { displayOf } from './board/display';
 import { isSprintBox } from './sprintboxkey';
 import { hasFileKey } from './filekey';
 import { SPRINTS_KEY } from './sprint/model';
+import { isPage } from './page';
+import { floatKind, floatingInOrder } from './floating';
+import { isCentre } from './centre';
+import { placeColumn } from './placement';
 
 type Json = Record<string, unknown>;
+
+/**
+ * The field on a Node that stands on a page because it was a branch of a door's Node (Move to its own file): Bring back
+ * puts it under the Node again, whatever it looks like on the page (a leaf with a note is a note box there).
+ */
+export const MOVED_KEY = 'formaOut';
 
 /** What goes to another file with a Node's branches: the branches, and the relationships between Nodes inside them. */
 export interface Branches { topics: RawTopic[]; relationships: Json[] }
@@ -91,16 +101,25 @@ export function takeBranches(sheet: RawSheet, id: string): Branches | null {
   return { topics, relationships };
 }
 
-/** Adds [b]'s branches at the end of Node [t]'s branches, and its relationships to [sheet]. */
+/**
+ * Adds [b]'s branches to [sheet]: at the end of Node [t]'s branches, or, when [t] is a page's own Node, as Nodes standing
+ * on the page, in a column under what is there and marked as branches (MOVED_KEY). Its relationships come to [sheet] too.
+ */
 function addTo(sheet: RawSheet, t: RawTopic, b: Branches): void {
   t.children ??= {};
-  t.children.attached = [...(t.children.attached ?? []), ...b.topics];
+  if (t === sheet.rootTopic && isPage(t)) {
+    placeColumn(t, b.topics);
+    for (const k of b.topics) k[MOVED_KEY] = 1;
+    t.children.detached = [...detachedOf(t), ...b.topics];
+  } else {
+    t.children.attached = [...(t.children.attached ?? []), ...b.topics];
+  }
   if (b.relationships.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...b.relationships];
 }
 
 /**
- * The new file for "Move to its own file": [base] (a new, empty Forma mind map) with its central Node called [title]
- * and holding the branches [b].
+ * The new file for "Move to its own file": [base] (a new, empty Forma page) with its title [title] and the branches [b]
+ * standing on it. (On a mind map as [base]: its central Node is called [title] and holds the branches.)
  */
 export function fileWith(base: XmindDoc, title: string, b: Branches): XmindDoc {
   const sheet = base.sheets[0];
@@ -124,6 +143,7 @@ export function takeByIds(sheet: RawSheet, ids: readonly string[]): Branches {
     const p = pathTo(sheet.rootTopic, id);
     if (!p || p.length < 2) continue;
     const parent = p[p.length - 2], t = p[p.length - 1];
+    delete t[MOVED_KEY];
     for (const list of Object.values(parent.children ?? {})) {
       if (!Array.isArray(list)) continue;
       const i = (list as RawTopic[]).indexOf(t);
@@ -149,6 +169,16 @@ export function sharedIds(sheet: RawSheet, file: RawSheet): string[] {
   return [...idsIn([...attached(file.rootTopic), ...detachedOf(file.rootTopic)])].filter((id) => here.has(id));
 }
 
+/** Does floating [t] of a page come back as a branch (marked, or a plain Node)? Notes, boards, pictures, files and a kept central Node (Turn into page) do not unless marked. */
+function isBranch(t: RawTopic): boolean {
+  return t[MOVED_KEY] === 1 || (floatKind(t) === 'node' && !isCentre(t));
+}
+
+/** The ids of what floats on file [file] (a page) and would float here when it is brought back, not stand under the Node: place them clear of what is there. [] for a mind map. */
+export function floatsOf(file: RawSheet): string[] {
+  return isPage(file.rootTopic) ? detachedOf(file.rootTopic).filter((k) => !isBranch(k)).map((k) => k.id) : [];
+}
+
 /**
  * "Bring back into this map": what the file [file] holds goes into door [id] of [sheet], and the door is a plain Node
  * again. The central Node's branches go under the Node (after any it has of its own), what floats on that file floats
@@ -163,8 +193,12 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
   // Only relationships whose two ends come too (one to the file's central Node would point at nothing here).
   const come = idsIn([...attached(fr), ...detachedOf(fr)]);
   const rels = ((file.relationships as Json[] | undefined) ?? []).filter((r) => come.has(r.end1Id as string) && come.has(r.end2Id as string));
-  addTo(sheet, t, { topics: attached(fr), relationships: rels });
-  const floating = detachedOf(fr);
+  // On a page, the Nodes standing on it (the ones Move to its own file put there, and Nodes made there since) are
+  // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.
+  const standing = isPage(fr) ? floatingInOrder(fr).filter(isBranch) : [];
+  for (const k of standing) { delete k.position; delete k.growSide; delete k[MOVED_KEY]; }
+  addTo(sheet, t, { topics: [...attached(fr), ...standing], relationships: rels });
+  const floating = detachedOf(fr).filter((k) => !standing.includes(k));
   if (floating.length > 0) {
     sheet.rootTopic.children ??= {};
     sheet.rootTopic.children.detached = [...detachedOf(sheet.rootTopic), ...floating];

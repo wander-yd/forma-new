@@ -9,7 +9,7 @@ import { XmindView } from '../src/view';
 import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
 import { newForma, newFormaPage, readMap, writeMap } from '../src/forma';
-import { RawTopic, attached, findTopic } from '../src/xmind';
+import { RawTopic, attached, detachedOf, findTopic } from '../src/xmind';
 import { doorOf, setDoor } from '../src/door';
 import { isNoteAt, noteOf, noteText, setNote, textToNote } from '../src/note';
 import { incomingFiles, linesFor } from '../src/attach/lines';
@@ -302,8 +302,10 @@ const map = {
   },
   /** The ids of Node [id]'s branches in this map. */
   kidsOf: (id: string): string[] => attached(findTopic(root(), id) ?? { id: '' }).map((t) => t.id),
-  /** The ids of the central Node's branches in the Forma file [p] as saved, null when there is no such file. */
-  fileKids: (p: string): string[] | null => { const b = vault.files.get(p); return b ? attached(readMap(b).sheets[0].rootTopic).map((t) => t.id) : null; },
+  /** The ids of the central Node's branches in the Forma file [p] as saved, then of what stands on its page, null when there is no such file. */
+  fileKids: (p: string): string[] | null => { const b = vault.files.get(p); if (!b) return null; const r = readMap(b).sheets[0].rootTopic; return [...attached(r), ...detachedOf(r)].map((t) => t.id); },
+  /** The title of the Forma file [p] when it is a page (as saved), null for a mind map, no such file or no title. */
+  filePageTitle: (p: string): string | null => { const b = vault.files.get(p); if (!b) return null; const r = readMap(b).sheets[0].rootTopic; return r['formaPage'] ? (r.title ?? '') : null; },
   /** The open map as stored (to compare a round trip). */
   mapText: (): string => JSON.stringify(host.doc!.sheets),
   /** Waits for the file work of doors (a move to a file, a bring-back, an undo of one: map-levels.md LV3). */
@@ -557,6 +559,8 @@ const map = {
     }
     return [...out];
   },
+  /** The left edge and top of Node [id]'s drawn box (map units), null when it is not drawn. */
+  boxCorner: (id: string): { x: number; y: number } | null => { const b = (sc.boxes as { id: string; x: number; y: number }[]).find((x) => x.id === id); return b ? { x: b.x, y: b.y } : null; },
   /** The map's pan and zoom, to see whether a drag moved it. */
   viewport: (): { tx: number; ty: number; scale: number } => ({ tx: sc.tx as number, ty: sc.ty as number, scale: sc.scale as number }),
   /**

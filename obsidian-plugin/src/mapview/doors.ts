@@ -8,18 +8,20 @@
 import type { RawTopic, XmindDoc } from '../xmind';
 import { findTopic } from '../xmind';
 import type { BranchItem } from '../branchpick';
+import type { Box } from '../layout';
+import { placeClear } from '../placement';
 import type { FormaIndex } from '../note/linkindex';
 import type { DoorFiles } from '../store/doorfiles';
 import { sameMap } from '../store/doorfiles';
 import type { MapStore } from '../store/mapstore';
-import { newForma, readMap, writeMap } from '../forma';
+import { newFormaPage, readMap, writeMap } from '../forma';
 import { fileNameFor } from '../store/filename';
 import { taskOf } from '../board/model';
 import {
   DoorLook, DoorPeek, UpStep, canBeDoor, clearDoor, doorOf, doorTitle, doorsIn, fileLabel, followTitle, lookOf, peekOf, plainLine, setDoor, wayUp,
 } from '../door';
 import {
-  Branches, branchesOf, bringIn, canMoveOut, fileWith, sharedIds, takeBranches,
+  Branches, branchesOf, bringIn, canMoveOut, fileWith, floatsOf, sharedIds, takeBranches,
 } from '../doormove';
 
 export interface DoorsDeps {
@@ -52,6 +54,8 @@ export interface DoorsDeps {
    * file is no undo step (owner, 2026-12-19); Bring back into this map is the way back.
    */
   restartUndo(): void;
+  /** Where everything of [root] is drawn now (the screen's layout): what a page brings back that floats is put clear of what is here. Left out: it stays where the page had it. */
+  layout?(root: RawTopic): Box[];
   /** Node [id] is about to stop being a door: what that takes out of the Sprint box, as a notice to show once it did (sprintboxes.ts doorsGoing); null: nothing. */
   removing?(id: string): string | null;
 }
@@ -384,7 +388,7 @@ export class Doors {
   private freePath(near: string, words: string): string {
     const dir = folderOf(near);
     const taken = (name: string): boolean => this.d.files.taken(`${dir}${name}.forma`);
-    const name = fileNameFor(words, taken) || fileNameFor('Untitled', taken);
+    const name = fileNameFor(words, taken, true) || fileNameFor('Untitled', taken, true);
     return `${dir}${name}.forma`;
   }
 
@@ -413,7 +417,7 @@ export class Doors {
     const parts = branchesOf(sheet, id)!;
     const title = t.title ?? '';
     const path = this.freePath(here, plainLine(title));
-    const file = fileWith(readMap(newForma()), title, clone(parts));
+    const file = fileWith(readMap(newFormaPage()), title, clone(parts));
     const root = file.sheets[0].rootTopic;
     const bytes = writeMap(file, 'forma');
     try { await this.d.files.create(path, bytes); } catch (e) { this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}; nothing was moved`); return; }
@@ -475,13 +479,18 @@ export class Doors {
       if (doorsIn(theirs.rootTopic).some((x) => x.door.file === here || x.door.id === doc.sheets[0].rootTopic.id)) { this.d.notice(`Forma: ${fileLabel(path)} has a door to this map; remove it there first`); return; }
       if (sharedIds(doc.sheets[0], theirs).length > 0) { this.d.notice(`Forma: some Nodes of ${fileLabel(path)} are in this map already; nothing was brought back`); return; }
       const peek = peekOf(theirs.rootTopic);
+      const floats = floatsOf(theirs);
       const saves = this.d.saves(), failedBefore = saves?.failures ?? 0;
       const ok = this.d.change(() => {
         const sh = doc.sheets[0];
         const at = findTopic(sh.rootTopic, id);
         if (!at || !doorOf(at)) return null;
         followTitle(at, doorTitle(peek, path));
-        return bringIn(sh, id, theirs) ? id : null;
+        if (!bringIn(sh, id, clone(theirs))) return null;
+        // A page's notes, boards and pictures float here: not on top of what is already here.
+        const layout = this.d.layout;
+        if (floats.length > 0 && layout) placeClear(sh, floats.map((f) => [f]), () => layout.call(this.d, sh.rootTopic));
+        return id;
       });
       if (!ok) return;
       this.d.restartUndo();

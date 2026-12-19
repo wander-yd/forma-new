@@ -369,6 +369,7 @@ export class MapScreen {
     },
     restartUndo: () => this.store?.restartUndo(),
     removing: (id) => this.sprintBoxes.doorsGoing([id]),
+    layout: (root) => this.mapLayout(root),
   });
 
   /**
