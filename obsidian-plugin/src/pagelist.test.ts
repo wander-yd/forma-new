@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import type { PageFile } from './pagetree';
-import { LIST_WIDTH, KEPT_MAX, clampWidth, dirName, foldersOf, keptText, parentDir, readKept, shownRows, startsOpen } from './pagelist';
+import { LIST_WIDTH, KEPT_MAX, clampWidth, deleteWrites, dirName, foldersOf, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget, shownRows, startsOpen, withWrites } from './pagelist';
+import { treeOfFolder } from './pagetree';
 import { NO_FOLD, listRows } from './pagetree';
 
 const f = (path: string, id = path, parent?: string, rank = ''): PageFile => ({ path, id, kind: 'page', created: '', tree: parent || rank ? { parent, rank } : null });
@@ -73,4 +74,70 @@ const f = (path: string, id = path, parent?: string, rank = ''): PageFile => ({ 
   assert.equal(startsOpen(699), false, 'a window narrower than 700 px starts closed');
   assert.equal(startsOpen(700), true);
   console.log('ok - the width');
+}
+
+// What the menu writes (PT3): each action among the pages of the page's own folder, greyed (null) where it cannot be done.
+{
+  const files = [
+    f('P/A.forma', 'a', undefined, 'a'), f('P/A1.forma', 'a1', 'a', 'a'), f('P/A2.forma', 'a2', 'a', 'b'), f('P/B.forma', 'b', undefined, 'b'),
+    f('P/C.forma', 'c', undefined, 'c'), f('Q/A.forma', 'qa', undefined, 'a'),
+  ];
+  const shape = (fs: PageFile[]): string => shownRows(fs, 'P', { closed: [], open: [] }, null).rows.map((r) => `${'-'.repeat(r.depth)}${r.name}`).join(' ');
+  assert.equal(shape(files), 'A -A1 -A2 B C');
+  const apply = (fs: PageFile[], w: ReturnType<typeof deleteWrites> | null): PageFile[] => withWrites(fs, w!);
+  let a = placeActions(files, 'P/B.forma');
+  assert.equal(shape(apply(files, a.up)), 'B A -A1 -A2 C', 'Move Up: before the page above on its level, its subpages go with it');
+  assert.equal(shape(apply(files, a.down)), 'A -A1 -A2 C B', 'Move Down');
+  assert.equal(shape(apply(files, a.sub)), 'A -A1 -A2 -B C', 'Make Subpage: the last subpage of the page above');
+  assert.equal(a.promote, null, 'a page at the top cannot go higher');
+  assert.equal(a.up!.length, 1, 'one page written');
+  a = placeActions(files, 'P/A1.forma');
+  assert.equal(a.up, null, 'the first of its level cannot go up');
+  assert.equal(a.sub, null, 'nothing above it on its level to go under');
+  assert.equal(shape(apply(files, a.promote)), 'A A1 -A2 B C', 'Promote Subpage: one level up, the pages below it on its level go under it');
+  a = placeActions(files, 'P/C.forma');
+  assert.equal(a.down, null, 'the last of its level cannot go down');
+  assert.equal(placeActions(files, 'Q/A.forma').up, null, 'another folder is its own list');
+  // Delete: its subpages take its place, one level up.
+  assert.equal(shape(apply(files.filter((x) => x.path !== 'P/A.forma'), deleteWrites(files, 'P/A.forma'))), 'A1 A2 B C');
+  assert.deepEqual(deleteWrites(files, 'P/B.forma'), [], 'a page with no subpages writes nothing');
+  // An .xmind can be neither moved nor put under another.
+  const x = [...files, { path: 'P/Old.xmind', id: '', kind: 'xmind' as const, created: '', tree: null }];
+  assert.deepEqual(placeActions(x, 'P/Old.xmind'), { up: null, down: null, sub: null, promote: null });
+  console.log('ok - what the page list menu writes');
+}
+
+// A new page: a free name, its place right after the page it was made from (same level), or last at the top.
+{
+  const files = [f('P/A.forma', 'a', undefined, 'a'), f('P/A1.forma', 'a1', 'a', 'a'), f('P/B.forma', 'b', undefined, 'b')];
+  const taken = new Set(['P/Untitled.forma', 'P/Untitled 1.forma']);
+  assert.equal(freePagePath('P', (p) => taken.has(p)), 'P/Untitled 2.forma');
+  assert.equal(freePagePath('', () => false), 'Untitled.forma');
+  const shapeWith = (path: string, place: NonNullable<ReturnType<typeof newPagePlace>>): string => {
+    const all = [...withWrites(files, place.others), f(path, 'new', place.mark.parent, place.mark.rank)];
+    return shownRows(all, 'P', { closed: [], open: [] }, null).rows.map((r) => `${'-'.repeat(r.depth)}${r.name}`).join(' ');
+  };
+  const after1 = newPagePlace(files, 'P/N.forma', 'P/A1.forma')!;
+  assert.deepEqual(after1.mark.parent, 'a', 'made from a subpage: a subpage of the same page');
+  assert.equal(shapeWith('P/N.forma', after1), 'A -A1 -N B');
+  const afterA = newPagePlace(files, 'P/N.forma', 'P/A.forma')!;
+  assert.equal(shapeWith('P/N.forma', afterA), 'A -A1 N B', 'made from a page: after it and its subpages, on its level');
+  assert.deepEqual(afterA.others, [], 'no other page is written');
+  assert.equal(shapeWith('P/N.forma', newPagePlace(files, 'P/N.forma', null)!), 'A -A1 B N', 'from the head of the list: last');
+  console.log('ok - a new page from the list');
+}
+
+// Rename: the typed name in the same folder, cleaned as a page title becomes a file name.
+{
+  const there = new Set(['P/Trip.forma', 'P/Hotel.forma']);
+  const taken = (p: string): boolean => [...there].some((x) => x.toLowerCase() === p.toLowerCase());
+  assert.deepEqual(renameTarget('P/Trip.forma', 'Trip 2027', taken), { to: 'P/Trip 2027.forma' });
+  assert.equal(renameTarget('P/Trip.forma', ' Trip ', taken), 'same');
+  assert.equal(renameTarget('P/Trip.forma', 'hotel', taken), 'taken', 'another page has it (case does not count)');
+  assert.deepEqual(renameTarget('P/Trip.forma', 'trip', taken), { to: 'P/trip.forma' }, 'a change of case alone is a rename');
+  assert.equal(renameTarget('P/Trip.forma', '///', taken), 'empty');
+  assert.deepEqual(renameTarget('P/Trip.forma', 'A/B: C', taken), { to: 'P/A B C.forma' }, 'what a file name cannot hold becomes a space');
+  assert.deepEqual(renameTarget('Old.xmind', 'New', () => false), { to: 'New.xmind' }, 'the extension stays');
+  assert.equal(treeOfFolder([], 'P').roots.length, 0);
+  console.log('ok - renaming a page from the list');
 }

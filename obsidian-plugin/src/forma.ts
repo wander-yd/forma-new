@@ -4,6 +4,7 @@
 
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { Files } from './core/files';
+import { TREE_KEY, type TreeMark } from './pagetree';
 import { MapSnapshot, XmindDoc, XmindError, newXmind, readXmind, writePacked } from './xmind';
 
 /** The format version this build writes and reads. Raise it when a change would break older Forma builds. */
@@ -77,9 +78,15 @@ export function newForma(): Uint8Array {
   return newFormaOf();
 }
 
-/** A new, empty .forma page (src/page.ts), made at [now]: what a new Forma space is (docs/design/page-space.md). */
-export function newFormaPage(now: Date = new Date()): Uint8Array {
-  return newFormaOf(now);
+/**
+ * A new, empty .forma page (src/page.ts), made at [now]: what a new Forma space is (docs/design/page-space.md). [place]:
+ * its place in the page list (a new page made from the list, page-tree.md §6), on its root from the start.
+ */
+export function newFormaPage(now: Date = new Date(), place?: TreeMark): Uint8Array {
+  if (!place) return newFormaOf(now);
+  const doc = readMap(newFormaOf(now));
+  doc.sheets[0].rootTopic[TREE_KEY] = { ...(place.parent ? { parent: place.parent } : {}), rank: place.rank };
+  return writeMap(doc, 'forma');
 }
 
 function newFormaOf(page?: Date): Uint8Array {

@@ -4,7 +4,11 @@
 // Kept on this device, never in a file (two devices keep their own): whether the list is open, how wide it is, what is
 // folded. A folder is listed only where it holds a Forma file (the vault's empty folders have nothing to show).
 
-import { type Fold, type PageFile, type Row, NO_FOLD, isListed, listRows, revealed, visibleRows } from './pagetree';
+import {
+  type Fold, type PageFile, type Row, type TreeMark, type TreeWrite, NO_FOLD, insertAfter, isListed, listRows, makeSubpage, moveDown, moveUp,
+  nameOf, promote, removePage, revealed, treeOfFolder, visibleRows,
+} from './pagetree';
+import { cleanName } from './store/filename';
 
 /** The folder of [path] ('' for the top of the vault). */
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
@@ -78,4 +82,73 @@ export function readKept(text: string | null): Kept {
 /** [kept] as the text that is stored. */
 export function keptText(kept: Kept): string {
   return JSON.stringify({ ...kept, fold: { closed: kept.fold.closed.slice(-KEPT_MAX), open: kept.fold.open.slice(-KEPT_MAX) } });
+}
+
+// ---------------------------------------------------------------- what the menu and keys write (PT3)
+
+/** What each action of the list's menu would write for the page [path] (null: it cannot be done there, so it is greyed). */
+export interface PlaceActions {
+  /** Move Up, Move Down: swap with the page above / below on its level. */
+  up: TreeWrite[] | null;
+  down: TreeWrite[] | null;
+  /** Make Subpage: the last subpage of the page above it on its level. */
+  sub: TreeWrite[] | null;
+  /** Promote Subpage: one level up, staying where it is in the list. */
+  promote: TreeWrite[] | null;
+}
+
+/** What Move Up, Move Down, Make Subpage and Promote Subpage would write for [path], among the pages of its folder. */
+export function placeActions(files: readonly PageFile[], path: string): PlaceActions {
+  const tree = treeOfFolder([...files], dirOf(path));
+  const some = (w: TreeWrite[] | null): TreeWrite[] | null => (w && w.length > 0 ? w : null);
+  return { up: some(moveUp(tree, path)), down: some(moveDown(tree, path)), sub: some(makeSubpage(tree, path)), promote: some(promote(tree, path)) };
+}
+
+/** What deleting the page [path] writes: its subpages take its place, one level up (page-tree.md §6, deviation c). */
+export function deleteWrites(files: readonly PageFile[], path: string): TreeWrite[] {
+  return removePage(treeOfFolder([...files], dirOf(path)), path) ?? [];
+}
+
+/** A free path for a new page in [dir]: "Untitled.forma", then "Untitled 1.forma", … ([taken] compares as the disk does). */
+export function freePagePath(dir: string, taken: (path: string) => boolean): string {
+  const base = dir === '' ? '' : `${dir}/`;
+  for (let i = 0; ; i++) {
+    const path = `${base}Untitled${i === 0 ? '' : ` ${i}`}.forma`;
+    if (!taken(path)) return path;
+  }
+}
+
+/**
+ * A new page [path] in its folder, right after the page [after] on its level (null: last at the top): its own place,
+ * and what the other pages must write first (usually nothing). null when it cannot go there.
+ */
+export function newPagePlace(files: readonly PageFile[], path: string, after: string | null): { mark: TreeMark; others: TreeWrite[] } | null {
+  const tree = treeOfFolder([...files], dirOf(path));
+  const file: PageFile = { path, id: '', kind: 'page', created: '', tree: null };
+  const writes = insertAfter(tree, file, after !== null && dirOf(after) === dirOf(path) ? after : null);
+  const own = writes?.find((w) => w.path === path);
+  if (!writes || !own?.mark) return null;
+  return { mark: own.mark, others: writes.filter((w) => w.path !== path) };
+}
+
+/**
+ * Where page [path] goes when the person types [typed] as its name: the same folder and extension. 'same' when nothing
+ * changes; 'empty' when the name gives none (only symbols a file name cannot hold, a name the system keeps for itself);
+ * 'taken' when another file has it ([taken] compares as the disk does: a change of case alone is not taken).
+ */
+export function renameTarget(path: string, typed: string, taken: (path: string) => boolean): { to: string } | 'same' | 'empty' | 'taken' {
+  const name = cleanName(typed, true);
+  if (name === '') return 'empty';
+  if (name === nameOf(path)) return 'same';
+  const ext = path.slice(path.lastIndexOf('.'));
+  const dir = dirOf(path);
+  const to = `${dir === '' ? '' : `${dir}/`}${name}${ext}`;
+  if (to.toLowerCase() !== path.toLowerCase() && taken(to)) return 'taken';
+  return { to };
+}
+
+/** [files] with the marks of [writes] put on them (what the list shows while the files are written). */
+export function withWrites(files: readonly PageFile[], writes: readonly TreeWrite[]): PageFile[] {
+  const by = new Map(writes.map((w) => [w.path, w.mark]));
+  return files.map((f) => (by.has(f.path) ? { ...f, tree: by.get(f.path) ?? null } : f));
 }

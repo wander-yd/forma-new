@@ -15,6 +15,7 @@ import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves
 import type { Draft, Drafts } from './drafts';
 import { cleanName, fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
 import { isPage } from '../page';
+import { TREE_KEY } from '../pagetree';
 
 /** A view showing the file (a ViewHost). */
 export interface StoreView {
@@ -193,9 +194,12 @@ export class MapStore {
     const now = this.live.keep(this.snapshot());
     const r = redo ? this.history.redo(now, selected) : this.history.undo(now, selected);
     if (!r) return undefined;
+    // The page's place in the page list is no undo step (page-tree.md §5): it stays as it is now whatever is taken back.
+    const place = this.doc.sheets[0]?.rootTopic?.[TREE_KEY];
     // The step's snapshot stays as it is (it may be put back again); the map is a copy of it that can be changed.
     this.doc.sheets = this.live.thaw(r.snap);
     this.live.put(r.snap);
+    keepPlace(this.doc, place);
     this.revision++;
     return { selected: r.selected };
   }
@@ -227,6 +231,30 @@ export class MapStore {
 
   /** Writes what waits for the next frame now. */
   flush(): void { this.saver.flush?.(); }
+}
+
+/** Puts the page-list place [place] (as the map had it before an undo or redo; undefined: none) back on the root of [doc]. */
+function keepPlace(doc: XmindDoc, place: unknown): void {
+  const root = doc.sheets[0]?.rootTopic;
+  if (!root || canon(root[TREE_KEY]) === canon(place)) return;
+  if (place === undefined) delete root[TREE_KEY];
+  else root[TREE_KEY] = JSON.parse(JSON.stringify(place));
+}
+
+/**
+ * Sets the page-list place of the map [store] holds ([mark] null: none) as a change that follows from elsewhere (the
+ * page list, page-tree.md §5): no undo step, and an undo or redo keeps it. The views draw it and the file is saved.
+ * Whether anything changed.
+ */
+export function setPlace(store: MapStore, mark: Record<string, unknown> | null): boolean {
+  store.settle(null);
+  const root = store.doc.sheets[0]?.rootTopic;
+  if (!root || canon(root[TREE_KEY] ?? null) === canon(mark)) return false;
+  if (mark === null) delete root[TREE_KEY];
+  else root[TREE_KEY] = JSON.parse(JSON.stringify(mark));
+  store.derived();
+  store.changed(null);
+  return true;
 }
 
 const extOf = (path: string): string => path.slice(path.lastIndexOf('.') + 1).toLowerCase();

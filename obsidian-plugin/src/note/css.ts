@@ -247,6 +247,7 @@ ${fillCss()}
 .fn-pgl-arrow.fn-pgl-open { transform: rotate(90deg); }
 .fn-pgl-icon { flex: none; display: inline-flex; width: 16px; color: var(--forma-text-muted, #5f6068); }
 .fn-pgl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-pgl-input { flex: 1; min-width: 0; height: 22px; box-sizing: border-box; padding: 0 4px; font: inherit; user-select: text; -webkit-user-select: text; }
 .fn-pgl-grip { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: ew-resize; touch-action: none; }
 .fn-pgl-tab { position: absolute; right: 0; top: 50%; z-index: 19; width: 20px; height: 44px; border-radius: 6px 0 0 6px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-right: none; background: var(--forma-background-primary, #ffffff); }
 @media (pointer: coarse) { .fn-pgl-row { height: 44px; } .fn-pgl-btn { width: 44px; height: 44px; } .fn-pgl-head { height: 52px; } .fn-pgl-tab { width: 28px; height: 56px; } .fn-pgl-grip { left: -12px; width: 20px; } }

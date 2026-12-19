@@ -56,6 +56,8 @@ export class XmindView extends FileView {
         out: obsidianFileOut(this.app, files, Platform.isMobile),
       },
       sizes,
+      // The page list's rename and delete: Obsidian's own (links follow a rename; a delete asks and trashes as the person set).
+      fileOps: new ObsidianFiles(this.app.vault, this.app.fileManager),
       file: () => this.file,
       menu: (items, at, hidden) => {
         const m = new Menu();

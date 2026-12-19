@@ -2,13 +2,21 @@
 // indented under their page, folders folded, the open page bold, long names cut with "…". Read only: a click opens a page,
 // nothing is written to a file. A desktop only (the phone's list is PT6). What is shown and kept is src/pagelist.ts; the
 // tree itself is src/pagetree.ts.
+// PT3: the right-click menu and its keys write: New Page (Ctrl+N), Make Subpage and Promote Subpage (Alt+Shift+→ / ←),
+// Move Up and Down (Alt+Shift+↑ / ↓), Rename (F2), Delete, Copy Link to Page, and fold (kept on the device). A page's
+// place is written into the page itself (store/pagemarks.ts), never as an undo step there.
 //
 // The list stands at the right edge of the space and the map lies beside it: the map's drawing is as wide as what the list leaves
 // (the svg), and the minimap, the scroll bar and the add buttons keep clear of it through the CSS length --fn-list-w on the space.
 
 import { ensureNoteStyles } from '../note/css';
-import { KEPT_KEY, LIST_WIDTH, clampWidth, dirName, keptText, parentDir, readKept, shownRows, startsOpen, type Kept } from '../pagelist';
-import { toggled, type PageFile, type Row } from '../pagetree';
+import {
+  KEPT_KEY, LIST_WIDTH, clampWidth, deleteWrites, dirName, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget,
+  shownRows, startsOpen, withWrites, type Kept,
+} from '../pagelist';
+import { allFolded, listRows, toggled, type PageFile, type Row, type TreeMark, type TreeWrite } from '../pagetree';
+import type { MenuItem, MenuPoint } from '../core/platform';
+import { copyLinkText } from '../note/wikilink';
 import type { KeyValue } from '../space/viewmemory';
 import type { MapHost } from './host';
 
@@ -29,6 +37,21 @@ export interface PageListDeps {
   top(): number;
   /** The list opened or closed, or its width changed by the person (the map is shown in the rest of the space). */
   changed(): void;
+  /** Shows the menu [items] where [at] happened. */
+  menu(items: MenuItem[], at: MouseEvent | MenuPoint): void;
+  /** Writes the places [writes] into their pages, all or none (a notice says why not). Whether they were written. */
+  write(writes: TreeWrite[]): Promise<boolean>;
+  /** Makes the new page [path] with its place [mark]. Whether it was made (a notice says why not). */
+  create(path: string, mark: TreeMark): Promise<boolean>;
+  /** Renames the file [from] to [to] the app's way (links follow). Whether it was. Left out: no Rename. */
+  rename?(from: string, to: string): Promise<boolean>;
+  /** Deletes the file [path] the app's way (it may ask first). Whether it went. Left out: no Delete. */
+  remove?(path: string): Promise<boolean>;
+  /** Is a file at [path], or one whose name differs only in case? */
+  taken(path: string): boolean;
+  /** Puts [text] on the clipboard. */
+  copy(text: string): Promise<void>;
+  notice(message: string): void;
 }
 
 /** The dir a path is in. */
@@ -58,6 +81,12 @@ export class PageList {
   private reveal = true;
   /** The next drawing scrolls the list to the open page. */
   private scrollToCurrent = true;
+  /** The actions of the menu and keys, one after another (each reads the list as the one before left it). */
+  private acting: Promise<void> = Promise.resolve();
+  /** The line whose name is being typed (Rename), null when none: the list is not drawn again under it. */
+  private renaming: string | null = null;
+  /** Actions asked for and not done yet. */
+  private busy = 0;
   private readonly stop: () => void;
 
   constructor(private readonly host: MapHost, private readonly deps: PageListDeps) {
@@ -79,6 +108,12 @@ export class PageList {
     this.up.setAttribute('aria-label', 'Up one folder');
     host.platform.icon(this.up, 'arrow-up');
     this.title = make('div', 'fn-pgl-title', this.head);
+    const add = make('button', 'fn-pgl-btn', this.head);
+    add.type = 'button';
+    add.title = 'New page';
+    add.setAttribute('aria-label', 'New page');
+    add.dataset.fnPgl = 'new';
+    host.platform.icon(add, 'file-plus');
     const close = make('button', 'fn-pgl-btn', this.head);
     close.type = 'button';
     close.title = 'Hide pages';
@@ -105,6 +140,8 @@ export class PageList {
     }
     this.up.addEventListener('click', () => this.goUp());
     close.addEventListener('click', () => this.setOpen(false));
+    add.addEventListener('click', () => this.act(() => this.newPage(null)));
+    this.body.addEventListener('contextmenu', (e) => this.menuAt(e));
     this.tab.addEventListener('click', () => this.setOpen(true));
     this.body.addEventListener('click', (e) => this.click(e, false));
     this.body.addEventListener('auxclick', (e) => { if (e.button === 1) this.click(e, true); });
@@ -210,10 +247,13 @@ export class PageList {
     if (!this.shown) return;
     const seq = ++this.seq;
     const now = this.deps.filesNow();
-    if (this.files !== null || now.every((f) => f.id !== '' || !/\.forma$/i.test(f.path))) this.draw(now);
+    // What was read before draws at once the first time; after that the list waits for the files read now (what was
+    // read before may not have this list's own last change yet: a page would jump back for a moment).
+    if (this.files === null && now.every((f) => f.id !== '' || !/\.forma$/i.test(f.path))) this.draw(now);
     let all: PageFile[];
-    try { all = await this.deps.files(); } catch { if (seq === this.seq) this.draw(this.deps.filesNow()); return; } // (what is known by name, not nothing)
-    if (seq === this.seq) this.draw(all);
+    try { all = await this.deps.files(); } catch { if (seq === this.seq && this.busy === 0) this.draw(this.deps.filesNow()); return; } // (what is known by name, not nothing)
+    // While the menu or a key is writing, the list shows what it writes; the files are read again when it is done.
+    if (seq === this.seq && this.busy === 0) this.draw(all);
   }
 
   private draw(files: PageFile[]): void {
@@ -226,7 +266,7 @@ export class PageList {
       if (shown.fold !== this.kept.fold) { this.kept = { ...this.kept, fold: shown.fold }; this.save('fold'); }
     }
     this.rows = shown.rows;
-    this.paint(path);
+    if (this.renaming === null) this.paint(path);
   }
 
   private paint(path: string | null): void {
@@ -320,12 +360,13 @@ export class PageList {
     this.dirty();
   }
 
-  /** Draws again from the files already read (a fold changed). */
-  private dirty(): void {
+  /** Draws again from the files already read (a fold changed, a page moved), with what holds [reveal] unfolded. */
+  private dirty(reveal: string | null = null): void {
     if (this.files === null) return;
-    const shown = shownRows(this.files, this.dir, this.kept.fold, null);
+    const shown = shownRows(this.files, this.dir, this.kept.fold, reveal);
+    if (shown.fold !== this.kept.fold) { this.kept = { ...this.kept, fold: shown.fold }; this.save('fold'); }
     this.rows = shown.rows;
-    this.paint(this.deps.path());
+    if (this.renaming === null) this.paint(this.deps.path());
   }
 
   private goUp(): void {
@@ -346,7 +387,16 @@ export class PageList {
     if (row) this.scrollIn(row);
   }
 
+  /** The line that has the focus, if any. */
+  private focusedRow(): Row | undefined {
+    const rows = [...this.body.querySelectorAll<HTMLElement>('.fn-pgl-row')];
+    const at = rows.indexOf(this.host.contentEl.ownerDocument.activeElement as HTMLElement);
+    return at >= 0 ? this.rows[at] : undefined;
+  }
+
   private key(e: KeyboardEvent): void {
+    if (this.renaming !== null || e.isComposing) return;
+    if (this.writeKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const rows = [...this.body.querySelectorAll<HTMLElement>('.fn-pgl-row')];
     const at = rows.indexOf(this.host.contentEl.ownerDocument.activeElement as HTMLElement);
@@ -363,10 +413,194 @@ export class PageList {
     if (done) { e.preventDefault(); e.stopPropagation(); }
   }
 
+  /**
+   * The keys that write (PT3), while a line of the list has the focus: Ctrl/Cmd+N, Alt+Shift+arrows, F2, Delete. Whether
+   * [e] was one of them (it is then done). The app's own keymap may hear Ctrl+N first (mapscreen.ts keys): whichever hears
+   * it first runs it, the other sees it done (defaultPrevented).
+   */
+  writeKey(e: KeyboardEvent): boolean {
+    if (e.defaultPrevented || this.renaming !== null || !this.shown) return false;
+    const doc = this.host.contentEl.ownerDocument;
+    if (!this.body.contains(doc.activeElement)) return false;
+    const r = this.focusedRow();
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key;
+    let run: (() => Promise<void> | void) | null = null;
+    if (mod && !e.altKey && !e.shiftKey && (k.toLowerCase() === 'n' || e.code === 'KeyN')) run = () => this.newPage(r && r.kind !== 'folder' ? r : null);
+    else if (r && r.kind !== 'folder' && !mod && e.altKey && e.shiftKey) {
+      const which = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowRight: 'sub', ArrowLeft: 'promote' } as const)[k as 'ArrowUp'];
+      if (which) run = () => this.placePage(r, which);
+    } else if (r && r.kind !== 'folder' && !mod && !e.altKey && !e.shiftKey) {
+      if (k === 'F2') run = () => this.startRename(r);
+      else if (k === 'Delete') run = () => this.deletePage(r);
+    }
+    if (!run) return false;
+    e.preventDefault();
+    const go = run;
+    this.act(() => go());
+    return true;
+  }
+
   /** Folds or unfolds [r] by a key: the row keeps the focus. */
   private foldKeep(r: Row): void {
     this.fold(r);
     this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(r.key)}"]`)?.focus({ preventScroll: true });
+  }
+
+  // ------------------------------------------------------------ the menu and what it writes (PT3)
+
+  /** Runs [f] after the actions before it (each reads the list as the one before left it); a failure is told, not thrown. */
+  private act(f: () => Promise<void> | void): void {
+    this.busy++;
+    this.acting = this.acting.then(async () => {
+      try { await f(); } catch (e) { this.deps.notice(`Forma: ${(e as Error).message}`); } finally { this.busy--; }
+      if (this.busy === 0) this.reloadSoon(0);
+    });
+  }
+
+  /** The files as last read, with what this list wrote since (a read under way is not drawn over them). */
+  private now(): PageFile[] { return this.files ?? this.deps.filesNow(); }
+
+  /** What the list shows now is [files] (written, or being written): a read under way is dropped, the list drawn. */
+  private shows(files: PageFile[], reveal: string | null = null): void {
+    this.seq++;
+    this.files = files;
+    this.dirty(reveal);
+  }
+
+  /** Puts the focus on the line [key] (after a change the line may be another element). */
+  private focusKey(key: string): void {
+    const row = this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+    if (row) { row.focus({ preventScroll: true }); this.scrollIn(row); }
+  }
+
+  private menuAt(e: MouseEvent): void {
+    const el = this.rowOf(e);
+    const r = el ? this.rows.find((x) => x.key === el.dataset.key) : undefined;
+    e.preventDefault();
+    if (!r || r.kind === 'folder') return; // folders are Notebook Navigator's (page-tree.md, deviation b)
+    el?.focus({ preventScroll: true });
+    this.deps.menu(this.menuItems(r), e);
+  }
+
+  /** The menu of the page on line [r] (OneNote's, page-tree.md §6); what cannot be done there is greyed. */
+  menuItems(r: Row): MenuItem[] {
+    const placed = r.kind !== 'xmind';
+    const can = placed ? placeActions(this.now(), r.path) : { up: null, down: null, sub: null, promote: null };
+    const id = this.now().find((f) => f.path === r.path)?.id ?? '';
+    const open = r.hasKids && this.isOpen(r);
+    const run = (f: () => Promise<void> | void) => () => this.act(f);
+    return [
+      { title: 'New Page', icon: 'file-plus', hint: 'Mod+N', onClick: run(() => this.newPage(r)) },
+      { separator: true },
+      { title: 'Make Subpage', icon: 'chevrons-right', hint: 'Alt+Shift+→', disabled: !can.sub, onClick: run(() => this.placePage(r, 'sub')) },
+      { title: 'Promote Subpage', icon: 'chevrons-left', hint: 'Alt+Shift+←', disabled: !can.promote, onClick: run(() => this.placePage(r, 'promote')) },
+      { title: open || !r.hasKids ? 'Collapse Subpages' : 'Expand Subpages', icon: open || !r.hasKids ? 'chevrons-down-up' : 'chevrons-up-down', disabled: !r.hasKids, onClick: () => this.foldKeep(r) },
+      { title: 'Collapse All Subpages', icon: 'chevrons-down-up', onClick: () => this.foldAll() },
+      { separator: true },
+      { title: 'Move Up', icon: 'arrow-up', hint: 'Alt+Shift+↑', disabled: !can.up, onClick: run(() => this.placePage(r, 'up')) },
+      { title: 'Move Down', icon: 'arrow-down', hint: 'Alt+Shift+↓', disabled: !can.down, onClick: run(() => this.placePage(r, 'down')) },
+      { separator: true },
+      { title: 'Rename', icon: 'pencil', hint: 'F2', disabled: !this.deps.rename, onClick: run(() => this.startRename(r)) },
+      { title: 'Copy Link to Page', icon: 'link', disabled: !placed || id === '', onClick: run(() => this.copyLink(r, id)) },
+      { title: 'Delete', icon: 'trash-2', hint: 'Delete', disabled: !this.deps.remove, onClick: run(() => this.deletePage(r)) },
+    ];
+  }
+
+  /** Every page's subpages folded (and the folders): the whole list at its top level. */
+  private foldAll(): void {
+    if (this.files === null) return;
+    const all = listRows(this.files, [...new Set(this.rows.filter((x) => x.kind === 'folder').map((x) => x.path))], this.dir);
+    this.kept = { ...this.kept, fold: allFolded(all) };
+    this.save('fold');
+    this.dirty();
+  }
+
+  /** Move Up, Move Down, Make Subpage, Promote Subpage on the page of line [r]: its place (and the others it moves) written. */
+  private async placePage(r: Row, which: 'up' | 'down' | 'sub' | 'promote'): Promise<void> {
+    const before = this.now();
+    const writes = placeActions(before, r.path)[which];
+    if (!writes) return;
+    this.shows(withWrites(before, writes), r.path); // at once; put back below when it cannot be written
+    this.focusKey(r.key);
+    if (!(await this.deps.write(writes))) this.shows(before, r.path);
+    this.focusKey(r.key);
+  }
+
+  /** New Page: a page right after the page of line [after] on its level (null: last in this folder), made and opened. */
+  private async newPage(after: Row | null): Promise<void> {
+    const files = this.now();
+    const dir = after ? dirOf(after.path) : this.dir;
+    const path = freePagePath(dir, (p) => this.deps.taken(p) || files.some((f) => f.path.toLowerCase() === p.toLowerCase()));
+    const place = newPagePlace(files, path, after && after.kind !== 'xmind' ? after.path : null);
+    if (!place) return;
+    if (place.others.length > 0 && !(await this.deps.write(place.others))) return;
+    if (!(await this.deps.create(path, place.mark))) return;
+    this.shows([...withWrites(files, place.others), { path, id: '', kind: 'page', created: new Date().toISOString(), tree: place.mark }], path);
+    this.deps.open(path, false);
+  }
+
+  /** Rename: the name of line [r] becomes a box to type in; Enter (or leaving it) renames the file, Esc does not. */
+  private startRename(r: Row): void {
+    if (!this.deps.rename) return;
+    const row = this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(r.key)}"]`);
+    const name = row?.querySelector<HTMLElement>('.fn-pgl-name');
+    if (!row || !name) return;
+    const doc = this.host.contentEl.ownerDocument;
+    const input = doc.createElement('input');
+    input.type = 'text';
+    input.className = 'fn-pgl-input';
+    input.value = r.name;
+    input.setAttribute('aria-label', 'Page name');
+    name.replaceWith(input);
+    this.renaming = r.key;
+    input.focus();
+    input.select();
+    let ended = false;
+    const end = (keep: boolean): void => {
+      if (ended) return;
+      ended = true;
+      const typed = input.value;
+      this.renaming = null;
+      this.dirty();
+      this.focusKey(r.key);
+      if (keep) this.act(() => this.rename(r, typed));
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // the list's keys and the map's keys leave the typing alone
+      if (e.isComposing) return;
+      if (e.key === 'Enter') { e.preventDefault(); end(true); } else if (e.key === 'Escape') { e.preventDefault(); end(false); }
+    });
+    input.addEventListener('blur', () => end(true));
+    for (const t of ['click', 'dblclick', 'pointerdown']) input.addEventListener(t, (e) => e.stopPropagation()); // a click in the box opens no page
+  }
+
+  private async rename(r: Row, typed: string): Promise<void> {
+    if (!this.deps.rename) return;
+    const files = this.now();
+    const target = renameTarget(r.path, typed, (p) => this.deps.taken(p));
+    if (target === 'same') return;
+    if (target === 'empty') { this.deps.notice('Forma: that name cannot be a file name'); return; }
+    if (target === 'taken') { this.deps.notice(`Forma: there is already a file named ${typed.trim()} here`); return; }
+    this.shows(files.map((f) => (f.path === r.path ? { ...f, path: target.to } : f)));
+    if (!(await this.deps.rename(r.path, target.to))) this.shows(files);
+  }
+
+  /** Delete: the page of line [r] goes the app's way (it may ask); its subpages take its place, one level up. */
+  private async deletePage(r: Row): Promise<void> {
+    if (!this.deps.remove) return;
+    const before = this.now();
+    const writes = r.kind === 'xmind' ? [] : deleteWrites(before, r.path);
+    if (!(await this.deps.remove(r.path))) return;
+    this.shows(withWrites(before.filter((f) => f.path !== r.path), writes));
+    // The page is gone; its subpages are written now (if that fails they show at the top, the place they had kept: no loss).
+    if (writes.length > 0) await this.deps.write(writes);
+  }
+
+  private async copyLink(r: Row, id: string): Promise<void> {
+    if (id === '') return;
+    await this.deps.copy(copyLinkText(r.path, id, r.name));
+    this.deps.notice('Link copied');
   }
 
   // ------------------------------------------------------------ the width

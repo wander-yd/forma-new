@@ -160,13 +160,134 @@ export async function pageListChecks({ part, open, ok, same }) {
     await page.mouse.click(l.rows[1].x, l.rows[1].y); await settle(); // the open page: nothing opens, the line has the focus
     same((await m(() => map.pageList())).focus, l.rows[1].key, 'a click gives the line the focus');
     const kids = await m(() => map.pageTree());
+    await m(() => map.answerDelete(false)); // (Delete in the list deletes the page, PT3: the question is answered no)
     await page.keyboard.press('Delete'); await settle();
     same(await m(() => map.pageTree()), kids, 'Delete in the list deletes nothing in the map');
+    same(await m(() => map.deletePrompts()), ['Notes/Map.forma'], 'it asks to delete the page instead');
+    ok(await m(() => map.hasFile('Notes/Map.forma')), 'and keeps it when the answer is no');
+    await m(() => map.answerDelete(true));
     await page.keyboard.press('ArrowUp'); await settle();
     l = await m(() => map.pageList());
     same(l.focus, l.rows[0].key, 'the arrow keys go up and down the lines');
     await page.keyboard.press('Enter'); await settle();
     same(await m(() => map.currentPath()), 'Notes/N.forma', 'Enter opens the page');
+    await page.close();
+  });
+
+  await part('page list: the menu moves pages, written into them (desktop)', async () => {
+    const { page, m } = await open(false, OPEN);
+    const settle = () => page.waitForTimeout(150);
+    const until = (want) => page.waitForFunction((w) => { const l = map.pageList(); return !!l && l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ') === w; }, want, { timeout: 3000 }).catch(() => {});
+    await put(m);
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    let l = await m(() => map.pageList());
+    const row = (name) => l.rows.find((r) => r.name === name);
+    // The menu of Todo: what can be done there, greyed where it cannot.
+    await m(([x, y]) => map.contextMenu(x, y), [row('Todo').x, row('Todo').y]);
+    const menu = await m(() => map.menu());
+    same(menu.filter((i) => i !== '---').map((i) => `${i.title}${i.disabled ? ' (grey)' : ''}`),
+      ['New Page', 'Make Subpage', 'Promote Subpage (grey)', 'Collapse Subpages (grey)', 'Collapse All Subpages', 'Move Up', 'Move Down', 'Rename', 'Copy Link to Page', 'Delete'],
+      'the OneNote menu, a page at the top cannot be promoted');
+    // Make Subpage: Todo under Trip (the page above on its level), written into Todo only.
+    const trip = await m(() => map.treeMarkIn('Plans/Trip.forma'));
+    await m(() => map.pick(['Make Subpage']));
+    await until(`Trip | -Hotel | -Flights | -Todo | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Flights | -Todo | ${LONG} | 2026`, 'Make Subpage puts it last under the page above');
+    await page.waitForFunction(() => map.treeMarkIn('Plans/Todo.forma')?.parent === 'page-Plans/Trip.forma', null, { timeout: 3000 }).catch(() => {});
+    same((await m(() => map.treeMarkIn('Plans/Todo.forma'))).parent, 'page-Plans/Trip.forma', 'its upper page is written into the page itself');
+    same(await m(() => map.treeMarkIn('Plans/Trip.forma')), trip, 'no other page is written');
+    // The keys, on the focused line: Alt+Shift+← promotes, Alt+Shift+↑ moves up.
+    l = await m(() => map.pageList());
+    await page.mouse.click(row('Todo').x, row('Todo').y); // the open page: the line takes the focus
+    await page.keyboard.press('Alt+Shift+ArrowLeft');
+    await until(`Trip | -Hotel | -Flights | Todo | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Flights | Todo | ${LONG} | 2026`, 'Alt+Shift+← promotes it back');
+    await page.keyboard.press('Alt+Shift+ArrowUp');
+    await until(`Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`);
+    l = await m(() => map.pageList());
+    same(shape(l), `Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`, 'Alt+Shift+↑ moves it above Trip, Trip keeps its subpages');
+    same(l.focus, row('Todo').key, 'the line keeps the focus');
+    await page.keyboard.press('Alt+Shift+ArrowDown');
+    await until(`Trip | -Hotel | -Flights | Todo | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Flights | Todo | ${LONG} | 2026`, 'Alt+Shift+↓ moves it back below');
+    // Collapse Subpages from the menu: kept on the device, nothing written.
+    l = await m(() => map.pageList());
+    await m(([x, y]) => map.contextMenu(x, y), [row('Trip').x, row('Trip').y]);
+    await m(() => map.pick(['Collapse Subpages'])); await settle();
+    same(shape(await m(() => map.pageList())), `Trip | Todo | ${LONG} | 2026`, 'Collapse Subpages folds them');
+    // Copy Link to Page: the link to the page itself.
+    l = await m(() => map.pageList());
+    await m(([x, y]) => map.contextMenu(x, y), [row('Trip').x, row('Trip').y]);
+    await m(() => map.pick(['Expand Subpages'])); await settle();
+    l = await m(() => map.pageList());
+    await m(([x, y]) => map.contextMenu(x, y), [row('Trip').x, row('Trip').y]);
+    await m(() => map.pick(['Copy Link to Page'])); await settle();
+    same(await m(() => map.clipboard()), '[[Plans/Trip.forma#^page-Plans/Trip.forma|Trip]]', 'Copy Link to Page');
+    await page.close();
+  });
+
+  await part('page list: new page, rename and delete from the list (desktop)', async () => {
+    const { page, m } = await open(false, OPEN);
+    const settle = () => page.waitForTimeout(150);
+    const until = (want) => page.waitForFunction((w) => { const l = map.pageList(); return !!l && l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ') === w; }, want, { timeout: 3000 }).catch(() => {});
+    await put(m);
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    let l = await m(() => map.pageList());
+    const row = (name) => l.rows.find((r) => r.name === name);
+    // New Page from Hotel's menu: a page right after Hotel, under Trip, opened.
+    await m(([x, y]) => map.contextMenu(x, y), [row('Hotel').x, row('Hotel').y]);
+    await m(() => map.pick(['New Page']));
+    await page.waitForFunction(() => map.currentPath() === 'Plans/Untitled.forma', null, { timeout: 3000 }).catch(() => {});
+    same(await m(() => map.currentPath()), 'Plans/Untitled.forma', 'the new page is made and opened');
+    await until(`Trip | -Hotel | -Untitled | -Flights | Todo | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Untitled | -Flights | Todo | ${LONG} | 2026`, 'right after the page it was made from');
+    same((await m(() => map.treeMarkIn('Plans/Untitled.forma'))).parent, 'page-Plans/Trip.forma', 'made with its place');
+    // Ctrl+N on a focused line: another one after it.
+    l = await m(() => map.pageList());
+    await page.mouse.click(row('Untitled').x, row('Untitled').y);
+    await page.keyboard.press('Control+N');
+    await page.waitForFunction(() => map.currentPath() === 'Plans/Untitled 1.forma', null, { timeout: 3000 }).catch(() => {});
+    await until(`Trip | -Hotel | -Untitled | -Untitled 1 | -Flights | Todo | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Untitled | -Untitled 1 | -Flights | Todo | ${LONG} | 2026`, 'Ctrl+N in the list makes a page after the line');
+    // Rename with F2: the name becomes a box; Enter renames the file (Obsidian's rename), the place kept.
+    l = await m(() => map.pageList());
+    await page.mouse.click(row('Flights').x, row('Flights').y); await settle(); // (opens Flights, the line keeps the focus)
+    await page.keyboard.press('F2'); await settle();
+    same(await m(() => map.pageListTyping()), 'Flights', 'F2: the name to type over');
+    await page.keyboard.type('Flights home');
+    await page.keyboard.press('Enter');
+    await until(`Trip | -Hotel | -Untitled | -Untitled 1 | -Flights home | Todo | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Untitled | -Untitled 1 | -Flights home | Todo | ${LONG} | 2026`, 'renamed in its place');
+    ok(await m(() => map.hasFile('Plans/Flights home.forma')) && !(await m(() => map.hasFile('Plans/Flights.forma'))), 'the file is renamed');
+    // Escape leaves the name as it was.
+    l = await m(() => map.pageList());
+    await m(([x, y]) => map.contextMenu(x, y), [row('Todo').x, row('Todo').y]);
+    await m(() => map.pick(['Rename'])); await settle();
+    await page.keyboard.type('Nope');
+    await page.keyboard.press('Escape'); await settle();
+    ok(await m(() => map.hasFile('Plans/Todo.forma')), 'Esc renames nothing');
+    // Delete Trip: Obsidian asks; no keeps it; yes trashes it and its subpages take its place, one level up.
+    l = await m(() => map.pageList());
+    await m(() => map.answerDelete(false));
+    await m(([x, y]) => map.contextMenu(x, y), [row('Trip').x, row('Trip').y]);
+    await m(() => map.pick(['Delete'])); await settle();
+    ok(await m(() => map.hasFile('Plans/Trip.forma')), 'no: the page stays');
+    await m(() => map.answerDelete(true));
+    l = await m(() => map.pageList());
+    await m(([x, y]) => map.contextMenu(x, y), [row('Trip').x, row('Trip').y]);
+    await m(() => map.pick(['Delete']));
+    await until(`Hotel | Untitled | Untitled 1 | Flights home | Todo | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Hotel | Untitled | Untitled 1 | Flights home | Todo | ${LONG} | 2026`, 'its subpages take its place');
+    ok(!(await m(() => map.hasFile('Plans/Trip.forma'))), 'the page is gone');
+    await page.waitForFunction(() => map.treeMarkIn('Plans/Hotel.forma')?.parent === undefined, null, { timeout: 3000 }).catch(() => {});
+    same((await m(() => map.treeMarkIn('Plans/Hotel.forma'))).parent, undefined, 'they name no upper page now');
+    // The head's New page button: last at the top.
+    l = await m(() => map.pageList());
+    const add = await m(() => { const b = document.querySelector('[data-fn-pgl="new"]').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+    await page.mouse.click(add.x, add.y);
+    await page.waitForFunction(() => map.currentPath() === 'Plans/Untitled 2.forma', null, { timeout: 3000 }).catch(() => {});
+    await until(`Hotel | Untitled | Untitled 1 | Flights home | Todo | ${LONG} | Untitled 2 | 2026`);
+    same(shape(await m(() => map.pageList())), `Hotel | Untitled | Untitled 1 | Flights home | Todo | ${LONG} | Untitled 2 | 2026`, 'the head button makes a page last');
     await page.close();
   });
 

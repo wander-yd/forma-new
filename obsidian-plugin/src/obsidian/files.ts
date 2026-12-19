@@ -45,6 +45,17 @@ export class ObsidianFiles implements Files {
     await this.fileManager.renameFile(file, to);
   }
 
+  /** Obsidian's own delete: its "Confirm file deletion" question when the person keeps it on, then its trash setting. */
+  async remove(path: string): Promise<boolean> {
+    const file = this.vault.getFileByPath(path);
+    if (!file) return true;
+    if (!this.fileManager) throw new Error('no file manager');
+    if (!(await this.fileManager.promptForDeletion(file))) return false;
+    // (Obsidian deletes the file once the question is answered yes; where it did not, it goes here.)
+    if (this.vault.getFileByPath(path)) await this.trash(path);
+    return true;
+  }
+
   async trash(path: string): Promise<void> {
     const file = this.vault.getFileByPath(path);
     if (!file) return;
