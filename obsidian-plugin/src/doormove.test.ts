@@ -212,6 +212,7 @@ function harness(vault: ReturnType<typeof memoryVault>, here: string) {
     doc: () => doc, path: () => here, index: () => index,
     exists: (p) => !unseen(p) && map.has(p),
     open: () => {}, render: () => {}, drawnDoors: () => [],
+    derive: (edit) => edit() !== null,
     change: (edit) => { const before = text(doc.sheets); const r = edit(); if (r === null || text(doc.sheets) === before) return false; undo.push(before); return true; },
     notice: (m) => log.push(m), pick: (items, onPick) => { state.picker = { items, onPick }; },
     files: new DoorFiles({ files, stores, exists: (p) => !unseen(p) && map.has(p), known: () => index.knownFiles().map((f) => f.path), notice: (m) => log.push(m) }),

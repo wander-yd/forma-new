@@ -321,6 +321,7 @@ export class MapScreen {
     exists: (path) => !!this.vaultPlatform.vault.get(path),
     open: (path, anchor) => this.openForma(path, anchor, false),
     change: (edit) => this.host.change(edit, false, true),
+    derive: (edit) => this.host.change(edit, false, true, true, true),
     render: () => this.render(),
     drawnDoors: () => this.boxes.filter((b) => b.doorMark).map((b) => b.id),
     notice: (message) => { this.shell.platform.notice(message); },
@@ -904,6 +905,8 @@ export class MapScreen {
     };
     this.register(() => this.host.bus.clear());
     this.host.bus.on('command', (c) => this.run(c));
+    // A step back or forward may bring an old door title or path back: the doors read their files again (X4).
+    this.host.bus.on('stepped', () => { void this.doors.refresh(); });
     this.pasteTool = new PasteTool(host);
     const attachTarget = attachHost(this.vaultPlatform);
     this.attachTool = new AttachTool(host, {
