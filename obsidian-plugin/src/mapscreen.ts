@@ -71,11 +71,11 @@ import { Doors } from './mapview/doors';
 import { DoorFiles } from './store/doorfiles';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
-import { Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
+import { Edge, Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
 import { ViewMemory, type KeyValue } from './space/viewmemory';
 import { TAB_NAME_MAX, branchInView, branchLabel, cleanTabName } from './space/tabname';
 import { askTabName } from './ui/nametab';
-import { centreRect, firstOnPage, pageTitleOf, topPan } from './space/centre';
+import { centreRect, firstOnPage, pageEdge, pageTitleOf, topPan } from './space/centre';
 import { randomId } from './core/ids';
 import { Links, linkUnder, ownerUnder } from './space/links';
 import { Measuring } from './space/measure';
@@ -204,8 +204,16 @@ export class MapScreen {
   private readonly viewport = new Viewport({
     size: () => ({ w: this.contentEl.clientWidth, h: this.contentEl.clientHeight }),
     apply: () => this.applyTransform(),
+    edge: () => this.pageEdge(),
     timers: { later: (f, ms) => window.setTimeout(f, ms), cancel: (id) => window.clearTimeout(id) },
   });
+  /**
+   * A page stops the view at its top left (space/centre.ts pageEdge); a mind map is free. Asked at every move and made from
+   * the boxes as they are then (one pass over them, no cache: a cache would go stale when a box moves in place).
+   */
+  private pageEdge(): Edge | null {
+    return pageEdge(this.boxes, { w: this.contentEl.clientWidth, h: this.contentEl.clientHeight }, this.topCover);
+  }
   private get tx(): number { return this.viewport.tx; }
   private get ty(): number { return this.viewport.ty; }
   private get scale(): number { return this.viewport.scale; }

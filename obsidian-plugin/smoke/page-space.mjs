@@ -269,6 +269,51 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // A page stops at its top and left like OneNote's (the view cannot go further up or left than its top-left corner); right and
+  // down are free, and a mind map is as free as before.
+  await part('page: the view stops at the top and left edge (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putPage('Edge.forma', 'Edge', [{ id: 'n1', title: 'N1', x: 120, y: 200 }, { id: 'n3', title: 'N3', x: 2400, y: 2600 }]));
+    await m(() => map.openPath('Edge.forma'));
+    await settle();
+    const top = await m(() => map.viewport());
+    const size = await m(() => ({ w: innerWidth, h: innerHeight }));
+    await page.mouse.move(size.w / 2, size.h / 2);
+    await page.mouse.wheel(-4000, -4000); // the view goes up and left: the page would slide right and down
+    await settle();
+    same(await m(() => map.viewport()), top, 'a wheel up and left past the top left stays on the edge');
+    await page.mouse.wheel(600, 500);
+    await settle();
+    let vp = await m(() => map.viewport());
+    ok(vp.tx === top.tx - 600 && vp.ty === top.ty - 500, `right and down are free (${JSON.stringify(vp)})`);
+    await page.mouse.wheel(-5000, -5000);
+    await settle();
+    same(await m(() => map.viewport()), top, 'and back up and left it stops at the edge again, no sticking');
+    // Zoomed out, the corner still stops at its margin.
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, 600);
+    await page.keyboard.up('Control');
+    await settle();
+    await page.mouse.wheel(-5000, -5000);
+    await settle();
+    vp = await m(() => map.viewport());
+    ok(vp.scale < 1 && near(vp.tx, top.tx, 1) && near(vp.ty, top.ty, 1), `zoomed out, the page's corner is still at its margin (${JSON.stringify(vp)})`);
+    await page.close();
+
+    const mm = await open(false);
+    await mm.m(() => map.putTree('Free.forma', [{ id: 'a', title: 'A', kids: [{ id: 'a1' }] }, { id: 'b', title: 'B' }]));
+    await mm.m(() => map.openPath('Free.forma'));
+    await mm.page.waitForTimeout(450);
+    const before = await mm.m(() => map.viewport());
+    await mm.page.mouse.move(size.w / 2, size.h / 2);
+    await mm.page.mouse.wheel(-4000, -4000);
+    await mm.page.waitForTimeout(450);
+    const after = await mm.m(() => map.viewport());
+    ok(after.tx > before.tx + 1000 && after.ty > before.ty + 1000, `a mind map still goes anywhere (${JSON.stringify(before)} -> ${JSON.stringify(after)})`);
+    await mm.page.close();
+  });
+
   await part('page: an old map opens as before (desktop)', async () => {
     const { page, m } = await open(false);
     const settle = () => page.waitForTimeout(450);
