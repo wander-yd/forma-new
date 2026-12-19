@@ -44,6 +44,7 @@ import { dropItems, insideCount, sameLevel } from './space/pathbar';
 import { PathMenu } from './mapview/pathmenu';
 import { PathSheet } from './mapview/pathsheet';
 import { Minimap } from './mapview/minimap';
+import { Scrollbars } from './mapview/scrollbars';
 import { FarCanvas } from './space/farcanvas';
 import type { OutlineSource } from './outline/panel';
 import { foldToLevel, unfoldAll } from './space/focus';
@@ -244,6 +245,8 @@ export class MapScreen {
   private branchTabs: BranchTabs | null = null;
   /** The small picture of the whole map at the bottom right (desktop, mapview/minimap.ts). */
   private minimap: Minimap | null = null;
+  /** The thin scroll bars of a page, right and bottom (mapview/scrollbars.ts). */
+  private scrollbars: Scrollbars | null = null;
   /** The canvas the plain Nodes are painted on when zoomed far out (V4c, space/farcanvas.ts). */
   private farCanvas: FarCanvas | null = null;
   /** Where this tab is (space/where.ts): one branch or all, the floating objects together, the files above through doors. */
@@ -1065,6 +1068,17 @@ export class MapScreen {
       changed: () => this.updateChrome(),
     });
     this.register(() => this.minimap?.destroy());
+    this.scrollbars = new Scrollbars(host, {
+      edge: () => this.pageEdge(),
+      boxes: () => this.boxes,
+      view: () => {
+        const size = this.viewSize();
+        return size ? { visible: this.viewport.visible(size), scale: this.scale, size } : null;
+      },
+      topInset: () => this.topCover,
+      moveBy: (dx, dy) => this.gestures.moveMap(dx, dy),
+    });
+    this.register(() => this.scrollbars?.destroy());
     this.toolbar = new Toolbar(host, (f) => this.register(f), () => {
       if (this.editing.input) this.revealSoon('keyboard');
     });
@@ -2210,6 +2224,7 @@ export class MapScreen {
     this.players.follow(); // a playing video stays over its card
     this.host.bus.emit('moved'); // the paste chip follows its note
     this.updateChrome(); // the menu follows the selected topic
+    this.scrollbars?.moved(); // a page's scroll bars show where the view is
   }
 
   private resetWidthSelected(): void {
