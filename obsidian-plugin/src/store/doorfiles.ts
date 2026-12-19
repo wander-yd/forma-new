@@ -1,7 +1,9 @@
 // The files a door's move touches (docs/design/map-levels.md, LV3; docs/research/2026-12-19-review.md F7, X2): making the
 // new map file, taking it to the trash, and putting Nodes into, reading Nodes from and taking Nodes out of ANOTHER map
-// file. Every map file is written and removed here in store/, nowhere else (src/boundaries.test.ts keeps it so): the
-// other file's changes go through its MapStore and so through its FileSaver, which looks at the disk before it writes.
+// file. Every map file is written and removed in store/, nowhere else (src/boundaries.test.ts keeps it so). Changes to
+// another file that exists go through its MapStore and so through its FileSaver, which looks at the disk before it
+// writes; the two exceptions are here, kept small: a NEW file (written, read back, never over one that is there) and a
+// file moved to the trash.
 // mapview/doors.ts decides what moves; this says how a file takes it. No page, no Obsidian (FS14).
 
 import type { Files } from '../core/files';
