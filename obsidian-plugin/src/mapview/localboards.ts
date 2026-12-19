@@ -12,7 +12,7 @@ import { isSprintBox } from '../sprintboxkey';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
-import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
+import { type Status, STATUS_TITLES, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
 import { type Sprint, pinMap, sprintsOf } from '../sprint/model';
 import { type Built, BuiltCache, nameOf, pictureTail } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
@@ -36,6 +36,7 @@ import type { Joined } from '../joined';
 import type { DoorJoin } from '../doorjoin';
 import type { DoorWrites } from '../doorwrite';
 import { behindDoor, boardScope, homeBehind } from '../board/doorboard';
+import { autoOn, statusOn } from '../cardedits';
 import { fileLabel } from '../door';
 
 export type { LaneStyle };
@@ -384,7 +385,24 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (c.do === 'toggle-kanban') this.act(c.id, true);
     else if (c.do === 'split-lines') this.splitLines(c.id, c.on);
     else if (c.do === 'board-open' && this.openBehind(c.id)) return true;
+    else if (c.do === 'status' || c.do === 'auto') return this.statusBehind(this.host.selectedIds, c.do === 'status' ? c.status : null);
     else return false;
+    return true;
+  }
+
+  /**
+   * Status (or Auto, [status] null) on Nodes [ids] (the selection, or what the mouse is over) that live behind a door: the
+   * map's own view has done its part (the Nodes of this file); these are written to the files they live in. False when
+   * none of them lives behind a door.
+   */
+  statusBehind(ids: readonly string[], status: Status | null): boolean {
+    const behind = ids.filter((id) => behindDoor(this.join, id));
+    const j = this.through(...behind);
+    if (!j || behind.length === 0) return false;
+    const named = behind.length === 1 ? this.named(behind[0]) : `${behind.length} cards`;
+    const day = today();
+    this.inFiles(j, undefined, (sh) => (status ? statusOn(sh.rootTopic, behind, status, day) : autoOn(sh.rootTopic, behind)),
+      `${named} → ${status ? STATUS_TITLES[status] : 'Auto'}`);
     return true;
   }
 
@@ -867,7 +885,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    * each file, Undo on the notice; a move from one file to another is refused, with a notice). [what] names it for the
    * notice. Board [scope] keeps its top-left corner.
    */
-  private inFiles(j: Joined, scope: string | undefined, edit: (sheet: RawSheet) => unknown, what: string): void {
+  private inFiles(j: Joined, scope: string | undefined, edit: (sheet: RawSheet) => unknown, what: string | (() => string)): void {
     const writes = this.fx.writes?.();
     if (!writes) return;
     // What is being typed goes in first; the joined read is then taken as the map is now (the one of the last layout may be older).
@@ -914,11 +932,15 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (shown && !isLeafTask(shown)) return;
     const j = this.through(id);
     if (j) {
-      const to = shown && statusOf(shown) === 'done' ? 'backlog' : 'done';
+      // Done or back to Backlog as the card is when the write runs (a second quick tick undoes the first).
+      let to: Status = 'done';
+      const named = this.named(id);
       return this.inFiles(j, this.boardOf(id), (sh) => {
         const t = findTopic(sh.rootTopic, id);
-        if (t && isLeafTask(t)) setStatus(t, to, today());
-      }, `${this.named(id)} → ${to === 'done' ? 'Done' : 'Backlog'}`);
+        if (!t || !isLeafTask(t)) return;
+        to = statusOf(t) === 'done' ? 'backlog' : 'done';
+        setStatus(t, to, today());
+      }, () => `${named} → ${to === 'done' ? 'Done' : 'Backlog'}`);
     }
     this.host.finishEditing?.(true);
     this.keeping(this.boardOf(id), () => this.host.change(() => {

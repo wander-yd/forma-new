@@ -67,7 +67,7 @@ export class DoorWrites {
    * Runs [edit] on a copy of the joined read [j] and writes what changed to the files the Nodes live in. [what] says what
    * was done ('"Dr J" → Done'); the notice adds where. Resolves to whether anything was written.
    */
-  write(j: Joined, edit: (sheet: RawSheet) => unknown, what: string): Promise<boolean> {
+  write(j: Joined, edit: (sheet: RawSheet) => unknown, what: string | (() => string)): Promise<boolean> {
     const run = this.queue.then(() => this.writeNow(j, edit, what));
     this.queue = run.catch(() => {});
     return run;
@@ -88,7 +88,7 @@ export class DoorWrites {
     return true;
   }
 
-  private async writeNow(j: Joined, edit: (sheet: RawSheet) => unknown, what: string): Promise<boolean> {
+  private async writeNow(j: Joined, edit: (sheet: RawSheet) => unknown, what: string | (() => string)): Promise<boolean> {
     const before = thaw(j.sheet), after = thaw(j.sheet);
     edit(after);
     const changes = diffNodes(before.rootTopic, after.rootTopic);
@@ -119,7 +119,8 @@ export class DoorWrites {
         if (w && w !== 'failed') written.push(w);
       }
       if (written.length === 0) return !!own;
-      this.last = { message: `${what} (in ${written.map((w) => fileLabel(w.path)).join(', ')})`, files: written, revision: this.d.host.revision, keyed: false };
+      // ([what] may be told by [edit]: it is asked for after it ran.)
+      this.last = { message: `${typeof what === 'function' ? what() : what} (in ${written.map((w) => fileLabel(w.path)).join(', ')})`, files: written, revision: this.d.host.revision, keyed: false };
       this.tell(this.last);
       return true;
     } finally {

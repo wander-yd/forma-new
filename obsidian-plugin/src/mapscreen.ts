@@ -2478,7 +2478,8 @@ export class MapScreen {
     if (!change) return null;
     switch (change.do) {
       case 'priority': return () => this.host.setPriorityOf(change.ids, change.priority);
-      case 'status': return () => this.host.setStatusOf(change.ids, change.status);
+      // (A card behind a door on a board is written to its own file: LV4e part 2.)
+      case 'status': return () => { this.host.setStatusOf(change.ids, change.status); this.localBoards.statusBehind(change.ids, change.status); };
       case 'tags': return () => this.openTags(change.ids);
     }
   }

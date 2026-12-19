@@ -18,7 +18,7 @@ import { type EndInput, type EndResult, endSprint } from './sprint/end';
 import { canBeLane } from './sprint/cards';
 import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
-import { autoThrough, pinOn, priorityOn, statusOn, statusThrough, tagOn } from './cardedits';
+import { autoOn, autoThrough, pinOn, priorityOn, statusOn, statusThrough, tagOn } from './cardedits';
 import { ViewClipboard } from './viewclipboard';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
@@ -308,10 +308,13 @@ export class ViewHost implements StoreView {
 
   /** Status ▸ Auto on the selection: the selected Nodes with child tasks (as the map shows them) follow them again. */
   private autoSelected(): void {
-    const shown = this.shownRoot?.() ?? null;
-    if (!shown) { this.editSelected(t => (isLeafTask(t) ? false : setManual(t, null))); return; }
+    if (!this.shownRoot?.()) { this.editSelected(t => (isLeafTask(t) ? false : setManual(t, null))); return; }
     const ids = this.selectedIds;
-    this.change(() => (autoThrough(this.doc!.sheets[0].rootTopic, shown, ids) ? this.selected ?? '' : null), false, true);
+    this.change(() => {
+      const shown = this.shownRoot?.() ?? null; // (read after the change settled what other views type)
+      const root = this.doc!.sheets[0].rootTopic;
+      return (shown ? autoThrough(root, shown, ids) : autoOn(root, ids)) ? this.selected ?? '' : null;
+    }, false, true);
   }
 
   /** Status ▸ on the selection: every selected Node that can take one gets [status], as one undo step. */
@@ -327,10 +330,11 @@ export class ViewHost implements StoreView {
   setStatusOf(ids: string[], status: Status): boolean {
     if (!this.doc) return false;
     let any = false;
-    // Through a door the map shows a door's status from its file's tasks: decided as shown (LV4e part 2).
-    const shown = this.shownRoot?.() ?? null;
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
+      // Through a door the map shows a door's status from its file's tasks: decided as shown (LV4e part 2), read once
+      // what other views type is in (the change settled it).
+      const shown = this.shownRoot?.() ?? null;
       any = shown ? statusThrough(root, shown, ids, status, today()) : statusOn(root, ids, status, today());
       return any ? this.selected ?? '' : null;
     }, false, true);
