@@ -18,6 +18,11 @@ export function positionOf(t: RawTopic): Point | null {
   return { x: p.x, y: p.y };
 }
 
+/** A floating topic saved without a position: stack them below the map. */
+export function floatingFallback(index: number): Point {
+  return { x: 0, y: 200 + 60 * index };
+}
+
 /** What a floating top-level object is. A free picture or file first (its title is an embed), then a Sprint box, a note box, an open board. */
 export function floatKind(t: RawTopic): FloatKind {
   if (freeFile(t, true)) return 'picture';

@@ -18,6 +18,7 @@ import { canFocusHere } from '../space/focus';
 import { CUT, COPY, COPY_LINK, DUPLICATE, DELETE, laneItem, noteConversions, noteExtras, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 import { canBeDoor, doorOf } from '../door';
 import { isBalanced } from '../sides';
+import { TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from '../labels';
 
 /** A door leads to the file picked instead (its file was lost, or another one is meant). */
 const FIND_FILE = (id: string): MenuEntry => ({ title: 'Find the file…', icon: 'search', cmd: { do: 'door', act: 'make', id } });
@@ -231,7 +232,8 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
  * Desktop right-click on empty space: paste there. On the master map ([boxes]): New Sprint here… (while fewer than two
  * Sprints are open), and Show Sprint ▸ with the Sprints that have no box, to put one there.
  */
-export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null = null, page = false): MenuEntry[] {
+/** [turn]: the space can be turned into a page (a mind map), or back into a mind map (a page made from one): src/centre.ts. */
+export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null = null, page = false, turn: 'page' | 'map' | null = null): MenuEntry[] {
   const here: MenuEntry[] = [];
   if (boxes?.canNew) here.push({ title: 'New Sprint here…', icon: 'pin', cmd: { do: 'sprint-new', pin: false, here: true } });
   if (boxes && boxes.without.length > 0) {
@@ -244,6 +246,8 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[] } | null =
     '-',
     // A page has no centre: the same move goes to its title at the top left (docs/design/page-space.md).
     page ? { title: 'Back to top', icon: 'arrow-up-to-line', cmd: { do: 'recentre' } } : { title: 'Recentre', icon: 'locate-fixed', cmd: { do: 'recentre' } },
+    ...(turn === 'page' ? [{ title: TURN_INTO_PAGE_LABEL, icon: 'file-text', cmd: { do: 'turn', to: 'page' } } as MenuEntry]
+      : turn === 'map' ? [{ title: TURN_BACK_LABEL, icon: 'network', cmd: { do: 'turn', to: 'map' } } as MenuEntry] : []),
   ];
 }
 

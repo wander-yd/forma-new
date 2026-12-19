@@ -175,8 +175,11 @@ export function barShown(root: RawTopic, focusId: string | null): boolean {
 export function focusBar(root: RawTopic, focusId: string | null, label: (title: string) => string): FocusBar {
   if (isPage(root)) {
     // No central Node, no Floating tab: All, then each Node on the page that has branches of its own, top first.
-    const top = focusId === null || focusId === FLOATING_FOCUS ? null : floatChain(root, focusId)?.[0].id ?? null;
-    return { tabs: [{ id: null, label: '', active: top === null }, ...tabAreas(root).map((b) => ({ id: b.id, label: label(b.title ?? ''), active: b.id === top }))] };
+    // The tab it is under: the Node on the page, or (the central Node of a turned map, src/centre.ts) its main branch.
+    const areas = tabAreas(root);
+    const chain = focusId === null || focusId === FLOATING_FOCUS ? null : floatChain(root, focusId);
+    const top = chain ? (chain.find((n) => areas.includes(n)) ?? chain[0]).id : null;
+    return { tabs: [{ id: null, label: '', active: top === null }, ...areas.map((b) => ({ id: b.id, label: label(b.title ?? ''), active: b.id === top }))] };
   }
   const chain = focusId === null ? null : chainTo(root, focusId);
   const main = chain && chain.length > 1 ? chain[1].id : null;

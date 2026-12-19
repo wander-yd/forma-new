@@ -19,6 +19,7 @@
     "src/board/priority.ts",
     "src/board/projection.ts",
     "src/board/rest.ts",
+    "src/centre.ts",
     "src/clipboard-format.ts",
     "src/commands.ts",
     "src/drag.ts",

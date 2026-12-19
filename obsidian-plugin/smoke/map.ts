@@ -1279,6 +1279,8 @@ const map = {
   /** A plugin command on the view: show-sprint (Show Sprint). */
   command(id: string, sprint?: string): void {
     if (id === 'show-sprint') (v as unknown as { showSprint(id?: string): void }).showSprint(sprint);
+    else if (id === 'turn-into-page') v.turnIntoPage();
+    else if (id === 'turn-back-into-map') v.turnBack();
     else throw new Error('no command ' + id);
   },
   /** Draws the map again, as a file change would. */

@@ -98,6 +98,7 @@ import { drawNote, noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
 import { isMasterMap } from './sprint/master';
 import { isPage, pageHint } from './page';
+import { canTurnBack, canTurnIntoPage, turnBack, turnIntoPage } from './centre';
 import { MAX_OPEN, openSprints } from './sprint/model';
 import { sprintsWithoutBox } from './sprint/box';
 
@@ -1126,6 +1127,7 @@ export class MapScreen {
       case 'title-link': this.editing.linkTitle(); break;
       case 'search': this.searchSpace(); break;
       case 'recentre': this.recentre(); break;
+      case 'turn': if (c.to === 'page') this.turnIntoPage(); else this.turnBack(); break;
       case 'backlinks': this.showBacklinks(c.id); break;
       case 'door': this.runDoor(c.act, c.id ?? this.host.selected); break;
       case 'add-child': this.addChildTopic(); break;
@@ -1517,7 +1519,7 @@ export class MapScreen {
       this.render();
       const sheet = this.host.doc.sheets[0];
       entries = blankMenu(isMasterMap(this.shell.file()?.path) && !this.shell.platform.isPhone
-        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet) } : null, isPage(sheet.rootTopic));
+        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet) } : null, isPage(sheet.rootTopic), this.canTurnIntoPage ? 'page' : this.canTurnBack ? 'map' : null);
     }
     this.showMenu(entries, { x: e.clientX + 2, y: e.clientY + 2 });
   }
@@ -2213,6 +2215,48 @@ export class MapScreen {
       this.viewport.jumpTo(topPan(title, view, this.topCover));
       this.render();
     } else if (this.viewport.recentre(centreRect(this.boxes), view)) this.render();
+  }
+
+  /** Can the open mind map be turned into a page (src/centre.ts)? */
+  get canTurnIntoPage(): boolean {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    return !!root && canTurnIntoPage(root);
+  }
+
+  /** Can the open page be turned back into a mind map: it has exactly one central Node (src/centre.ts)? */
+  get canTurnBack(): boolean {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    return !!root && canTurnBack(root);
+  }
+
+  /**
+   * "Turn into page": the whole mind map stays as it is, the central Node standing on a page with its branches on both
+   * sides, all of it moved under the new title. One undo step. The view goes to the top of the page.
+   */
+  turnIntoPage(): void {
+    const doc = this.host.doc;
+    if (!doc || !this.canTurnIntoPage) return;
+    this.host.finishEditing?.(true);
+    // The whole map is measured (not the one branch a tab shows), so every Node moves by the same amount.
+    if (this.focusId !== null) this.setFocus(null);
+    const root = doc.sheets[0].rootTopic;
+    const boxes = this.mapLayout(root);
+    this.host.change(() => turnIntoPage(root, boxes, new Date()), false, false);
+    this.viewport.unfit();
+    this.recentre();
+  }
+
+  /** "Turn back into mind map": the page's one central Node is the root again, the rest of the page placed round it. One undo step. */
+  turnBack(): void {
+    const doc = this.host.doc;
+    if (!doc || !this.canTurnBack) return;
+    this.host.finishEditing?.(true);
+    if (this.focusId !== null) this.setFocus(null);
+    const root = doc.sheets[0].rootTopic;
+    this.host.change(() => turnBack(root), false, false);
+    this.viewport.unfit();
+    this.render();
+    this.recentre();
   }
 
   /** Shift+1 and the command "Fit whole map": every Node and object, never zoomed in past 150%; kept like any move. */

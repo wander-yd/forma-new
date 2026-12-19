@@ -3,7 +3,7 @@
 // (main.ts for Obsidian) only registers the list: `register()` in src/obsidian/commands.ts.
 
 import { isMasterMap, masterMapPath } from './sprint/master';
-import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './labels';
+import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL, TURN_BACK_LABEL, TURN_INTO_PAGE_LABEL } from './labels';
 
 /** The Forma map that has the focus, as the commands see it. */
 export interface MapTarget {
@@ -23,6 +23,11 @@ export interface MapTarget {
   recentre(): void;
   /** The space is a page (src/page.ts): Recentre is "Back to top" there. */
   readonly isPage: boolean;
+  /** A mind map can become a page (src/centre.ts), and a page made from one can become the mind map again. */
+  readonly canTurnIntoPage: boolean;
+  readonly canTurnBack: boolean;
+  turnIntoPage(): void;
+  turnBack(): void;
   fitAll(): void;
   fitSelection(): void;
   /** Names the file after the central Node once, and it follows from then on (docs/design/file-name-follows-root.md, FN13). */
@@ -127,6 +132,8 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     // stays on a page too, so a hotkey set on it keeps working; Back to top is the name a page shows.
     { id: 'recentre', name: 'Recentre', available: onMap, run: () => map()?.recentre() },
     { id: 'back-to-top', name: 'Back to top', available: () => !!map()?.isPage, run: () => map()?.recentre() },
+    { id: 'turn-into-page', name: TURN_INTO_PAGE_LABEL, available: () => !!map()?.canTurnIntoPage, run: () => map()?.turnIntoPage() },
+    { id: 'turn-back-into-map', name: TURN_BACK_LABEL, available: () => !!map()?.canTurnBack, run: () => map()?.turnBack() },
     { id: 'fit-all', name: 'Fit whole map', available: onMap, run: () => map()?.fitAll() },
     { id: 'fit-selection', name: 'Fit selection', available: onMap, run: () => map()?.fitSelection() },
     { id: 'name-file-after-root', name: 'Name file after central Node', available: () => map()?.file?.extension === 'forma' && !map()?.isPage, run: () => map()?.nameFileAfterRoot() },

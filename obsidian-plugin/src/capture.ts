@@ -4,6 +4,7 @@
 
 import { RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isPage } from './page';
+import { hubOf } from './centre';
 import { floatKind } from './floating';
 import { belowPage } from './placement';
 import { newId } from './edit';
@@ -57,17 +58,19 @@ export function captureTopic(text: string): RawTopic | null {
  */
 export function inboxOf(root: RawTopic, at?: { x: number; y: number }): string {
   const named = (t: RawTopic): boolean => (t.title ?? '').trim().toLowerCase() === INBOX.toLowerCase();
-  if (isPage(root)) {
+  // The Node whose branches are the main branches: a mind map's root, a page's central Node (src/centre.ts: a map turned into a page).
+  const hub = hubOf(root);
+  if (!hub) {
     const found = detachedOf(root).find((t) => named(t) && floatKind(t) === 'node');
     if (found) return found.id;
     const inbox: RawTopic = { id: newId(), title: INBOX, position: at ?? belowPage(root) };
     root.children = { ...root.children, detached: [...detachedOf(root), inbox] };
     return inbox.id;
   }
-  const found = attached(root).find(named);
+  const found = attached(hub).find(named);
   if (found) return found.id;
   const inbox: RawTopic = { id: newId(), title: INBOX };
-  root.children = { ...root.children, attached: [...attached(root), inbox] };
+  hub.children = { ...hub.children, attached: [...attached(hub), inbox] };
   return inbox.id;
 }
 
@@ -91,9 +94,10 @@ export function capture(root: RawTopic, text: string, branchId: string | null, a
   let target = branchId !== null && !(isPage(root) && branchId === root.id) ? findTopic(root, branchId) : null;
   let made: string | null = null;
   if (!target) {
-    const had = attached(root).length + detachedOf(root).length;
+    const hub = hubOf(root) ?? root;
+    const had = attached(hub).length + detachedOf(root).length;
     target = findTopic(root, inboxOf(root, at))!;
-    if (attached(root).length + detachedOf(root).length > had) made = target.id;
+    if (attached(hub).length + detachedOf(root).length > had) made = target.id;
   }
   target.children = { ...target.children, attached: [...attached(target), t] };
   unfoldTo(root, target.id);
@@ -114,7 +118,8 @@ export function uncapture(root: RawTopic, c: MapCapture): boolean {
   if (!parent || !attached(parent).some((x) => x.id === c.id)) return false;
   drop(parent, c.id);
   if (c.made === parent.id && attached(parent).length === 0) {
-    if (attached(root).some((x) => x.id === parent.id)) drop(root, parent.id);
+    const hub = hubOf(root) ?? root;
+    if (attached(hub).some((x) => x.id === parent.id)) drop(hub, parent.id);
     else if (isPage(root) && detachedOf(root).some((x) => x.id === parent.id)) root.children = { ...root.children, detached: detachedOf(root).filter((x) => x.id !== parent.id) };
   }
   return true;

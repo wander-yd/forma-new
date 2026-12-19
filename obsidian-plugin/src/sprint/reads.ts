@@ -18,6 +18,7 @@ import { keptOf } from '../note/keep';
 import { SPRINTS_KEY, sprintOf } from './model';
 import { areasOf } from '../areas';
 import { isPage } from '../page';
+import { isCentre } from '../centre';
 
 /**
  * For each of [ids] (Sprint ids), what a box of that Sprint reads from [sheet], as text: equal texts mean the box draws
@@ -60,6 +61,10 @@ export function sprintReads(sheet: RawSheet, ids: readonly string[]): Map<string
   attached(root).forEach((c, i) => walk(c, i, false, new Set()));
   // On a page a Node standing on it is an area, at its place among them (rows and colours follow it).
   const areas = isPage(root) ? areasOf(root) : [];
-  for (const f of detachedOf(root)) walk(f, areas.indexOf(f), true, new Set());
+  // The central Node of a map turned into a page (src/centre.ts) is the central Node still: its main branches are the areas.
+  for (const f of detachedOf(root)) {
+    if (isPage(root) && isCentre(f)) attached(f).forEach((c) => walk(c, areas.indexOf(c), false, new Set()));
+    else walk(f, areas.indexOf(f), true, new Set());
+  }
   return new Map(ids.map((id) => [id, parts.get(id)!.join('\n')]));
 }

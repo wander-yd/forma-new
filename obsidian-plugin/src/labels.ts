@@ -5,3 +5,7 @@
 
 export const NEW_SPACE_LABEL = 'New Forma space';
 export const NEW_MIND_MAP_LABEL = 'New mind map';
+
+/** The two commands (and right-click entries on empty space) that turn a mind map into a page and a page made from one back (src/centre.ts). */
+export const TURN_INTO_PAGE_LABEL = 'Turn into page';
+export const TURN_BACK_LABEL = 'Turn back into mind map';

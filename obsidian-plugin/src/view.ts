@@ -182,6 +182,10 @@ export class XmindView extends FileView {
   searchSpace(): void { this.screen.searchSpace(); }
   recentre(): void { this.screen.recentre(); }
   get isPage(): boolean { return this.screen.isPage; }
+  get canTurnIntoPage(): boolean { return this.screen.canTurnIntoPage; }
+  get canTurnBack(): boolean { return this.screen.canTurnBack; }
+  turnIntoPage(): void { this.screen.turnIntoPage(); }
+  turnBack(): void { this.screen.turnBack(); }
   fitAll(): void { this.screen.fitAll(); }
   fitSelection(): void { this.screen.fitSelection(); }
   nameTab(): void { this.screen.nameTab(); }
