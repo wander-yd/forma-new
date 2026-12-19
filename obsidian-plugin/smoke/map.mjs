@@ -795,6 +795,8 @@ await part('quick capture formatting and files (phone)', async () => {
   await settle();
   await page.keyboard.type('Two');
   await choose('🖼', [{ name: 'a.png', mimeType: 'image/png', buffer: png }, { name: 'b.png', mimeType: 'image/png', buffer: png }]);
+  // Two files are read and saved one after the other: on a busy machine that can outlast settle(), so wait for both (up to 5 s).
+  await page.waitForFunction(() => window.map.capturePanel().pictures >= 2, null, { timeout: 5000 }).catch(() => {});
   same((await panel()).pictures, 2, 'capture editor: 🖼 takes several pictures');
   await page.touchscreen.tap(...(await page.locator('.forma-capture-buttons button:not(.mod-cta)').first().boundingBox().then((r) => [r.x + r.width / 2, r.y + r.height / 2])));
   await settle();

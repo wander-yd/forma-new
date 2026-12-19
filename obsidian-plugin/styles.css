@@ -753,6 +753,7 @@ body {
 .fsb-resize:hover { opacity: 1; }
 /* What a box says about the files behind doors: one that cannot be read, one being read (LV4b). */
 .fsb-notes { padding: 6px 4px 0; font-size: 12px; color: var(--forma-text-faint); }
+.forma-notice-undo { margin-left: 8px; }
 
 /* The Sprint box on a phone (M5, src/mapview/sprintboxes.ts buildPhone, src/cards/phonecard.ts): one list, a tick on each card. */
 .fsb-phone { width: 360px; padding: 10px 12px 12px; }

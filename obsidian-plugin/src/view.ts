@@ -42,6 +42,15 @@ export class XmindView extends FileView {
         vault,
         links: obsidianLinks(this.app, () => this.leaf),
         notice: (message, ms) => { new Notice(message, ms); },
+        undoNotice: (message, undo) => {
+          const frag = document.createDocumentFragment();
+          frag.appendChild(document.createElement('span')).textContent = message;
+          const b = frag.appendChild(document.createElement('button'));
+          b.textContent = 'Undo';
+          b.className = 'forma-notice-undo';
+          const n = new Notice(frag, 8000);
+          b.addEventListener('click', (e) => { e.stopPropagation(); n.hide(); undo(); });
+        },
         icon: setIcon,
         isPhone: Platform.isMobile,
         out: obsidianFileOut(this.app, files, Platform.isMobile),

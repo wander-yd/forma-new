@@ -4,7 +4,8 @@
 // draws what is there now and again when a file arrives or changes. A file is read again only when its version (modified
 // time and size) changed; until then the old copy stands (a file being read again is not drawn as gone). What is read is
 // the file as saved: a tab that has the file open writes it to disk within a moment, and the vault's change then brings
-// it here (deviation, decisions.md). Nothing is written. No page, no Obsidian.
+// it here (deviation, decisions.md); a file written from here (LV4c, doorwrite.ts) is taken at once. Nothing is
+// written. No page, no Obsidian.
 
 import type { RawSheet } from './xmind';
 import type { DoorRef } from './doorkey';
@@ -78,6 +79,22 @@ export class DoorSheets {
       if (any && !this.closed) { this.generation++; this.changed(); }
     })();
     return this.running;
+  }
+
+  /**
+   * File [path] was just written from here (a card behind a door changed, LV4c): what it holds now is [sheet], taken at
+   * once instead of waiting for the vault to say so. Its version is the vault's now (a later one is read again).
+   */
+  wrote(path: string, sheet: RawSheet): void {
+    let any = false;
+    for (const e of this.entries.values()) {
+      if (e.path !== path) continue;
+      e.file = { path, sheet: JSON.parse(JSON.stringify(sheet)) as RawSheet };
+      e.version = this.src.versionOf(path);
+      e.failed = false;
+      any = true;
+    }
+    if (any && !this.closed) { this.generation++; this.changed(); }
   }
 
   /** The screen is gone: nothing is told any more. */

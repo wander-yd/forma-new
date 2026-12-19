@@ -13,6 +13,8 @@ import { RawTopic, RawSheet, MANY_IDS, attached, detachedOf, findTopic, indexTop
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { DoorSheets } from './doorsheets';
+import { DoorWrites } from './doorwrite';
+import { today as todayDay } from './board/model';
 import type { DeviceSizes } from './store/devicesizes';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
@@ -124,7 +126,11 @@ export interface ScreenKey {
 /** What the map screen needs from the app it runs in (Obsidian: src/view.ts). */
 export interface ScreenShell {
   /** The files, the vault, links, notices, icons, phone or not (core/platform.ts). The dialogs are the screen's own (plain page, ui/dialogs.ts). */
-  readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone'> & { out?: FileOut };
+  readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone'> & {
+    out?: FileOut;
+    /** A notice with an Undo button that runs [undo] (a change to a card behind a door, LV4c); a plain notice when not given. */
+    undoNotice?(message: string, undo: () => void): void;
+  };
   /** The app's one index of the vault's Forma files (links, who links here, search), the same for every screen, so a file is read once for all of them. Left out: this screen makes its own. */
   readonly index?: FormaIndex;
   /** The file shown now, or null. The same object while one file is shown (a load compares it). */
@@ -263,6 +269,7 @@ export class MapScreen {
     filePath: () => this.shell.file()?.path ?? null,
     pictureFile: (target) => this.pictureFile(target),
     newSprint: (pin, here) => this.sprintBoxes.askNew(pin, here),
+    undoElsewhere: () => this.doorWrites.undoKey(),
     cancelReveal: () => this.cancelReveal(),
     render: (onlySelection) => this.render(onlySelection),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
@@ -431,6 +438,20 @@ export class MapScreen {
   /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */
   private readonly doorSheets = new DoorSheets(this.linkFiles.index, () => this.render());
 
+  /** A Sprint box's changes to cards behind doors, written to the files they live in (LV4c, src/doorwrite.ts). */
+  readonly doorWrites = new DoorWrites({
+    stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
+    host: this.host,
+    notice: (message) => { this.shell.platform.notice(message); },
+    undoNotice: (message, undo) => {
+      const p = this.shell.platform;
+      if (p.undoNotice) p.undoNotice(message, undo);
+      else p.notice(message);
+    },
+    wrote: (path, sheet) => this.doorSheets.wrote(path, sheet),
+    day: () => todayDay(),
+  });
+
   /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
   private readonly sprintBoxes = new SprintBoxes(this.host, {
     ...this.cardEditing, desktop: !this.shell.platform.isPhone, colours: BRANCH_COLOURS,
@@ -453,6 +474,9 @@ export class MapScreen {
     jumpTo: pan => this.viewport.jumpTo(pan),
     openMap: id => { this.showTopic(id); },
     doors: this.doorSheets,
+    writes: this.doorWrites,
+    openIn: (path, id) => this.links.open(wikiHref(`${path}#^${id}`)),
+    tagBox: (root, ids, toggle) => this.tagBox(root, ids, toggle),
     // A phone tapped a card of a Sprint box: a note opens as a page (it is selected and brought up above the sheet), else the Node is selected.
     openCard: id => {
       if (this.host.multiMode) {
@@ -1170,17 +1194,26 @@ export class MapScreen {
    */
   openTags(from: readonly string[] = this.host.selectedIds): void {
     if (!this.host.doc) return;
+    // (setTagOn gives it only to the Nodes that take tags, as the box lists them.)
+    this.tagBox(() => this.host.doc?.sheets[0].rootTopic ?? null, from, (name, on) => { this.host.setTagOn([...from], name, on); });
+  }
+
+  /**
+   * The tag box over the Nodes [from] of the tree [read] gives now (this map, or a Sprint box's joined read for cards behind
+   * doors, LV4c) that take tags; [toggle] gives a tag to all of them or takes it from all.
+   */
+  private tagBox(read: () => RawTopic | null, from: readonly string[], toggle: (name: string, on: boolean) => void): void {
     this.host.finishEditing?.(true);
-    const root0 = this.host.doc.sheets[0].rootTopic;
-    const ids = from.filter((x) => takesTags(root0, findTopic(root0, x) ?? null));
+    const root0 = read();
+    const ids = root0 ? from.filter((x) => takesTags(root0, findTopic(root0, x) ?? null)) : [];
     if (ids.length === 0) { this.shell.platform.notice('Select a node or note to tag'); return; }
     let others: string[] = [];
     openTagBox(this.contentEl.ownerDocument, {
       rows: (query) => {
-        const root = this.host.doc!.sheets[0].rootTopic;
-        return tagRows(root, ids.map((x) => findTopic(root, x)).filter((t): t is RawTopic => !!t), others, query);
+        const root = read();
+        return root ? tagRows(root, ids.map((x) => findTopic(root, x)).filter((t): t is RawTopic => !!t), others, query) : [];
       },
-      toggle: (name, on) => { this.host.setTagOn(ids, name, on); },
+      toggle,
       loaded: (refresh) => {
         void this.otherTags().then((names) => { others = names; refresh(); });
       },
@@ -2329,7 +2362,7 @@ export class MapScreen {
     const objectKey = this.host.selected && !['Delete', 'Backspace'].includes(k) ? this.objects.keyOn(this.host.selected, k) : undefined;
     const fit = fitKeyOf(e);
     if (fit) run = this.menuOpen || this.host.typing || this.gestures.pressing || this.nodeDrag.active || this.widthDrag.active || this.notePage.isOpen ? () => {} : fit === 'all' ? () => this.fitAll() : () => this.fitSelection();
-    else if (ctrl && k.toLowerCase() === 'z') run = e.shiftKey ? () => this.host.redo() : () => this.host.undo();
+    else if (ctrl && k.toLowerCase() === 'z') run = e.shiftKey ? () => this.host.redo() : () => this.host.undoByHand();
     else if (ctrl && k.toLowerCase() === 'y') run = () => this.host.redo();
     else if (ctrl && k === '/') run = () => this.toggleFoldSelected();
     // XMind's Show Branch Only: the selected Node's branch alone, and the same key again for all.
