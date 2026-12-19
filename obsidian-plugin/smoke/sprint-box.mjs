@@ -1333,6 +1333,90 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(titles(await rightClick(page, m, 1100, 60)), ['Paste', 'Paste as separate notes', 'Recentre', 'Turn into page'], 'and offers no Sprint items');
   });
 
+  // ---- LV4b: the box reads cards behind doors (docs/design/master-behind-doors.md); read only until LV4c
+  const RA = 'Areas/RA.forma';
+  const RA_ROOT = `root-${RA}`;
+  await scenario('reads a card behind a door (read only)', async ({ page, m, box, card, col }) => {
+    await page.setViewportSize({ width: 2000, height: 900 });
+    await m(([p, r]) => {
+      map.putForma(p, [{ id: 'drj', title: 'Dr J' }, { id: 'dry', title: 'Dr Y' }]);
+      map.makeSprint(['A1']); map.makeDoor('b', p, r);
+      map.look(-300, -250, 1); map.command('show-sprint'); map.look(-300, -250, 1); map.select([]);
+      map.pinInFile(p, 'drj', 'wip');
+    }, [RA, RA_ROOT]);
+    await settle(page); await settle(page);
+    same(await col('wip').locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard)), ['drj'], 'the card in the file behind the door is in WIP');
+    same(await box().locator('.fs-tally').textContent(), '0 of 2 done', 'the tally counts it');
+    same(await card('drj').locator('.fs-title').textContent(), 'Dr J', 'with its title');
+    ok((await card('drj').textContent()).includes('RA'), `and the path from this map (${await card('drj').textContent()})`);
+    same(await box().locator('.fsb-notes').count(), 0, 'nothing is said about files that read');
+    const text = await m(() => map.mapText());
+    const files = await m(() => [map.fileKids('Areas/RA.forma')]);
+    // Read only: a click, a right-click and a tick change nothing and select nothing; a notice says why.
+    const before = await m(() => map.notices().length);
+    await card('drj').click();
+    await settle(page);
+    same(await m(() => map.selectedIds()), [], 'a click selects nothing');
+    ok((await m(() => map.notices())).slice(before).some((n) => n.includes('"Dr J" is in RA') && n.includes('cannot be changed')), 'a notice says it is in RA');
+    const c = await card('drj').boundingBox();
+    const menu = await rightClick(page, m, c.x + 20, c.y + 14);
+    same(titles(menu), [], 'the right-click offers nothing');
+    same(await m(() => map.mapText()), text, 'this map is the same');
+    same(await m(() => [map.fileKids('Areas/RA.forma')]), files, 'and so is the file behind the door');
+    same(await m(() => map.canUndo()), true, 'nothing was added to undo (the Sprint is its own step)');
+    // Typing in a Node of this map while files are joined: the box goes on showing the card (it is drawn from the file as it is).
+    await m(() => { map.select(['A2']); map.focus(); });
+    await page.keyboard.press('F2');
+    await page.keyboard.type('more');
+    await settle(page);
+    same(await col('wip').locator('[data-scard]').count(), 1, 'typing in a Node of this map: the card behind the door stays');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    // What is read is the file now: a change there (another tab, another device) shows after the vault says so.
+    await m(([p]) => map.editFile(p, 'drj', { title: 'Dr J, PhD' }), [RA]);
+    await settle(page); await settle(page); await settle(page);
+    same(await card('drj').locator('.fs-title').textContent(), 'Dr J, PhD', 'a change in the file behind the door shows');
+    // Add cards lists what is behind the door; it cannot be added from here yet, the others can.
+    await box().locator('.fsb-add').click();
+    await settle(page);
+    const side = box().locator('.fsb-side');
+    ok((await side.locator('[data-cand] .fs-title').allTextContents()).includes('Dr Y'), 'Add cards lists a Node behind the door');
+    await side.getByRole('button', { name: 'Add Dr Y' }).click();
+    await settle(page);
+    same(await col('backlog').locator('[data-scard="dry"]').count(), 0, 'it is not added from here');
+    same(await m(() => [map.fileKids('Areas/RA.forma')]), files, 'the file behind the door is the same');
+    // A door whose file cannot be found is said, not silently left out.
+    await m(() => map.makeDoor('a2', 'Gone.forma', 'root-Gone.forma'));
+    await settle(page); await settle(page);
+    same(await box().locator('.fsb-notes').allTextContents(), ['Gone cannot be read: the cards in it are not shown.'], 'a lost file is said');
+  });
+
+  await part('phone sprint box reads a card behind a door', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2800);
+    await page.context().newCDPSession(page); // real Chromium touch (a tap on WebKit gives no click here): WebKit skips this part
+    const box = () => page.locator('.fsb');
+    try {
+      await m(() => map.setMaster(true));
+      await m(([p, r]) => {
+        map.putForma(p, [{ id: 'drj', title: 'Dr J' }]);
+        map.makeSprint(['A1']); map.makeDoor('b', p, r);
+        map.select([]); map.command('show-sprint'); map.pinInFile(p, 'drj', 'wip');
+      }, [RA, RA_ROOT]);
+      await settle(page); await settle(page);
+      same(await box().locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard).sort()), ['a1', 'drj'], 'the list has the card behind the door');
+      const text = await m(() => map.mapText());
+      const before = await m(() => map.notices().length);
+      await page.touchscreen.tap(...(await (async () => { const b = await box().locator('[data-scard="drj"] .fsp-tick').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; })()));
+      await settle(page);
+      same(await m(() => map.mapText()), text, 'a tick on it changes nothing here');
+      ok((await m(() => map.notices())).slice(before).some((n) => n.includes('Dr J') && n.includes('cannot be changed')), 'a notice says why');
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
+  });
+
   // ---- M5: on a phone the box is one list: the cards by status, a tick on each, no planning (real touch, 411 x 917)
   await part('phone sprint box', async () => {
     const { page, m } = await open(true);

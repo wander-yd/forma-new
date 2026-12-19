@@ -350,6 +350,26 @@ export class FormaIndex {
   }
 
   /**
+   * Where the file of a door is now (a door's file and the id of its central Node): the path it names when the file there
+   * has that central Node; else the file that has it (renamed or moved); null when none (lost: a file now at the old path
+   * is another file, and so is [here], the open file).
+   */
+  async fileOf(file: string, id: string, here: string): Promise<string | null> {
+    if ((await this.peekOf(file))?.id === id) return file;
+    const found = await this.rootFile(id, here, file);
+    return found === here ? null : found;
+  }
+
+  /** The version of file [path] as the vault has it now (its modified time and size), null when it is not there. */
+  versionOf(path: string): string | null {
+    const f = this.src.files().find((x) => x.path === path);
+    return f ? `${f.mtime}:${f.size}` : null;
+  }
+
+  /** What file [path] holds now (the joined read of the master map reads the sheets of the files behind doors with this). */
+  bytesOf(path: string): Promise<Uint8Array> { return this.src.read(path); }
+
+  /**
    * The file whose central Node is [id] (not [except]): a door finds its file again by it after a rename or a move.
    * A copy of a file has the same id: then the one named like [named] (the path the door had) wins, else none (which
    * of them was meant cannot be told).
