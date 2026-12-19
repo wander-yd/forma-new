@@ -11,10 +11,7 @@ import { MapStores } from '../store/registry';
 import { ViewHost } from '../viewhost';
 import { joinDoors } from '../joined';
 import { DoorWrites } from '../doorwrite';
-import { autoThrough, statusOn, statusThrough } from '../cardedits';
-import { hoverChange } from '../hoverkeys';
-import { statusAsShown, statusMenu } from '../viewmenu';
-import { contextItems } from '../mapview/menus';
+import { statusOn } from '../cardedits';
 import { badgeMap, progressOf, rolledStatus, statusOf, taskOf } from './model';
 import { objectBoard } from './projection';
 import { moveObjectCard } from './objectcards';
@@ -157,38 +154,22 @@ const tests: [string, () => Promise<void> | void][] = [
     assert.ok(w.told.some((t) => t.includes('Move to its own file')), w.told.join(' | '));
   }],
 
-  ['a status given on the map to a door follows what its mark shows (its file\'s tasks), and is written here', async () => {
+  ['a status set on a door by hand (its own, as a Node of this map) wins over its file\'s tasks; none: it follows them', async () => {
     const w = await world();
-    const j = w.join();
-    const real = host(w);
-    // The door shows WIP (one of RA's three done). Done on it: a status by hand on the door (it has tasks, as shown).
-    assert.equal(statusThrough(real, j.sheet.rootTopic, ['d'], 'done', DAY), true);
-    assert.deepEqual(taskOf(findTopic(real, 'd')!), { manual: 'done' });
-    const again = joinDoors({ path: 'Master.forma', sheet: w.host.doc!.sheets[0] }, (d) => (w.map.has(d.file) ? { path: d.file, sheet: readMap(w.map.get(d.file)!).sheets[0] } : null));
-    assert.equal(badgeMap(again.sheet.rootTopic).get('d'), 'done', 'its mark shows Done now');
-    // Back to Auto: it follows RA's tasks again.
-    assert.equal(autoThrough(real, again.sheet.rootTopic, ['d']), true);
-    assert.deepEqual(taskOf(findTopic(real, 'd')!), {});
-    // A Node with no door under it takes the status as before.
-    assert.equal(statusThrough(real, j.sheet.rootTopic, ['other'], 'wip', DAY), true);
-    assert.equal(statusOf(findTopic(real, 'other')!), 'wip');
-    // Nothing behind the door is touched from here (its file's part is the Sprint box's or the board's).
-    assert.equal(statusThrough(real, j.sheet.rootTopic, ['dry'], 'done', DAY), false);
-  }],
-
-  ['the hover keys and the Status menu read the door as its mark shows it', async () => {
-    const w = await world();
-    const j = w.join();
-    // RB is all done: D on it is Backlog (a toggle), as for any Done Node.
-    assert.deepEqual(hoverChange(j.sheet.rootTopic, { do: 'status', status: 'toggle-done' }, ['d2']), { do: 'status', status: 'backlog', ids: ['d2'] });
-    const menu = statusMenu(j.sheet.rootTopic, ['d']) as { sub: { title: string; checked?: boolean }[] };
-    assert.deepEqual(menu.sub.filter((e) => typeof e === 'object' && e.checked).map((e) => e.title), ['WIP', 'Auto']);
-    // Every menu that lists Status reads it so: the right-click menu (made again), the top bar and the phone's ⋮.
-    const plain = statusMenu(host(w), ['d'])!;
-    const again = statusAsShown(['-', plain], j.sheet.rootTopic, ['d'])[1] as { sub: { title: string }[] };
-    assert.ok(again.sub.some((e) => typeof e === 'object' && e.title === 'Auto'), 'the menu made again has Auto');
-    const bar = contextItems(host(w), [], ['d'], null, () => false, () => false, j.sheet.rootTopic).find((i) => i.id === 'status')!;
-    assert.ok(bar.entries!.some((e) => typeof e === 'object' && 'title' in e && e.title === 'Auto'), 'the top bar too');
+    const rejoin = () => w.join();
+    assert.equal(badgeMap(rejoin().sheet.rootTopic).get('d'), 'wip', 'no status of its own: it follows RA (one of three done)');
+    // Status ▸ Done (or D) on the door, as on any Node of this map: the door is a leaf here, it takes it as its own.
+    assert.equal(statusOn(host(w), ['d'], 'done', DAY), true);
+    assert.equal(statusOf(findTopic(host(w), 'd')!), 'done', 'written on the door, in this map');
+    const j = rejoin();
+    const door = findTopic(j.sheet.rootTopic, 'd')!;
+    assert.equal(rolledStatus(door), 'done', 'shown as its status by hand');
+    assert.equal(badgeMap(j.sheet.rootTopic).get('d'), 'done', 'and so is its mark');
+    assert.deepEqual(progressOf(door), { done: 1, total: 3 }, 'its Progress still counts RA\'s tasks');
+    assert.equal(statusOf(findTopic(readMap(w.map.get('RA.forma')!).sheets[0].rootTopic, 'drj')!), 'wip', 'RA is not touched');
+    // Backlog: no status of its own again, it follows RA.
+    assert.equal(statusOn(host(w), ['d'], 'backlog', DAY), true);
+    assert.equal(badgeMap(rejoin().sheet.rootTopic).get('d'), 'wip');
   }],
 
   ['the joined read of the open file is made once per change, read in the background, null without doors', async () => {

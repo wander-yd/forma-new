@@ -111,14 +111,6 @@ export function laneItem(root: RawTopic, ids: string[]): MenuEntry | null {
   return { title: lane ? 'Show as card' : 'Make lane', icon: lane ? 'square' : 'rows-3', cmd: { do: 'lane', on: !lane } };
 }
 
-/**
- * [entries] with their Status ▸ made again from [shown], this file's joined read (a door's status comes from its file's
- * tasks there, LV4e part 2), for the Nodes [ids] it acts on: its ticks then agree with the marks on the map. Only read.
- */
-export function statusAsShown(entries: MenuEntry[], shown: RawTopic, ids: string[]): MenuEntry[] {
-  return entries.map((e) => (typeof e === 'object' && 'sub' in e && e.title === 'Status' && e.icon === 'circle-dot' ? statusMenu(shown, ids) ?? e : e));
-}
-
 /** Right-click on a lane title of a board: the lane Node's own status (with Auto), Reference mark and Show as card. */
 export function laneMenu(root: RawTopic, ids: string[]): MenuEntry[] {
   return [statusMenu(root, ids), referenceItem(root, ids), laneItem(root, ids)].filter((x): x is MenuEntry => !!x);

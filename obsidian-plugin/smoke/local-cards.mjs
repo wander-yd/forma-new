@@ -2067,13 +2067,13 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.waitForTimeout(450);
     same(await m(() => map.mapText()), text, 'a card of this map is not put under the door');
     ok((await told()).includes('"RA" is a door'), await told());
-    // A status key with the mouse on a card behind the door: written to RA.
+    // A status key with the mouse on a card behind the door: the keys stay with this map's Nodes, so nothing changes.
     const dj = await card('drj').boundingBox();
     await page.mouse.move(dj.x + dj.width / 2, dj.y + dj.height / 2, { steps: 2 });
     await m(() => map.focus()); await page.keyboard.press('w');
     await m(() => map.doorWritesIdle());
     await page.waitForTimeout(450);
-    same((await m(([p]) => map.taskInFile(p, 'drj'), [RA])).status, 'wip', 'W on Dr J: WIP in RA');
+    same((await m(([p]) => map.taskInFile(p, 'drj'), [RA])).status, 'done', 'W on Dr J: RA unchanged');
     same(await m(() => map.mapText()), text, 'this map is the same');
     // Its menu opens it in its own file.
     await card('drj').click({ button: 'right' });

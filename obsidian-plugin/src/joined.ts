@@ -13,7 +13,7 @@
 
 import { type RawSheet, type RawTopic, attached, detachedOf } from './xmind';
 import { type DoorRef, doorOf } from './doorkey';
-import { isReference } from './board/model';
+import { TASK_KEY, isLeafTask, isReference, manualOf, statusOf, taskOf } from './board/model';
 import { isSprintBox } from './sprintboxkey';
 import { hasFileKey } from './filekey';
 import { isPage } from './page';
@@ -158,7 +158,13 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
       if (Array.isArray(t.children.attached)) t.children.attached = own.attached;
       if (Array.isArray(t.children.detached)) t.children.detached = own.detached;
     }
-    if (behind.length > 0) attachedList(t).push(...behind);
+    if (behind.length > 0) {
+      // A door that has a status of its own here (it is a leaf in its own file: Status, a hover key, a board drag set it)
+      // keeps it, as a status set by hand: with its file's tasks under it, its own status would no longer count (LV4e part 2).
+      const own = statusOf(t);
+      if (isLeafTask(t) && own !== 'backlog' && manualOf(t) === null) t[TASK_KEY] = { ...taskOf(t), manual: own };
+      attachedList(t).push(...behind);
+    }
     return [t];
   };
 

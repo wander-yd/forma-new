@@ -3,8 +3,7 @@
 // file behind a door (docs/design/master-behind-doors.md §5, LV4c). Each says whether it changed anything. Only calculates.
 
 import { type RawSheet, type RawTopic, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
-import { type Status, TASK_KEY, isLeafTask, setManual, setStatusFollowingTasks } from './board/model';
-import { thaw } from './doorpatch';
+import { type Status, isLeafTask, setManual, setStatusFollowingTasks } from './board/model';
 import { takesPriority, takesStatus, takesTags } from './viewmenu';
 import { type Priority, setPriority } from './board/priority';
 import { addTag, removeTag } from './tags';
@@ -28,35 +27,6 @@ export function statusOn(root: RawTopic, ids: readonly string[], status: Status,
   for (const id of order) {
     const t = index ? index.topics.get(id) : findTopic(root, id);
     if (t && takesStatus(root, t, index) && setStatusFollowingTasks(t, status, day)) any = true;
-  }
-  return any;
-}
-
-/**
- * [statusOn] as the map shows the Nodes: decided on [shown], this file's joined read (a door has its file's tasks under
- * it there, so its status comes from them, LV4e part 2), and written to the Nodes of [root], this file's own tree: each
- * of [ids] that lives here gets the task fields it got on a copy of [shown]. Nodes behind doors are not touched.
- */
-export function statusThrough(root: RawTopic, shown: RawTopic, ids: readonly string[], status: Status, day: string): boolean {
-  const copy = thaw(shown);
-  return statusOn(copy, ids, status, day) && taskFieldsBack(root, copy, ids);
-}
-
-/** [autoOn] as the map shows the Nodes (see statusThrough). */
-export function autoThrough(root: RawTopic, shown: RawTopic, ids: readonly string[]): boolean {
-  const copy = thaw(shown);
-  return autoOn(copy, ids) && taskFieldsBack(root, copy, ids);
-}
-
-/** The task fields of [ids] in [copy] put on the same Nodes of [root] (those that are there). Whether any changed. */
-function taskFieldsBack(root: RawTopic, copy: RawTopic, ids: readonly string[]): boolean {
-  let any = false;
-  for (const id of ids) {
-    const t = findTopic(root, id), c = findTopic(copy, id);
-    if (!t || !c || JSON.stringify(t[TASK_KEY]) === JSON.stringify(c[TASK_KEY])) continue;
-    if (c[TASK_KEY] === undefined) delete t[TASK_KEY];
-    else t[TASK_KEY] = JSON.parse(JSON.stringify(c[TASK_KEY])) as unknown;
-    any = true;
   }
   return any;
 }

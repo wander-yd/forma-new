@@ -12,7 +12,7 @@ import { isSprintBox } from '../sprintboxkey';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
-import { type Status, STATUS_TITLES, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
+import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
 import { type Sprint, pinMap, sprintsOf } from '../sprint/model';
 import { type Built, BuiltCache, nameOf, pictureTail } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
@@ -35,8 +35,7 @@ import { type GhostSpec, readGhost } from '../space/ghostread';
 import type { Joined } from '../joined';
 import type { DoorJoin } from '../doorjoin';
 import type { DoorWrites } from '../doorwrite';
-import { behindDoor, boardScope, homeBehind } from '../board/doorboard';
-import { autoOn, statusOn } from '../cardedits';
+import { behindDoor, boardScope, homeBehind, rollsThroughDoor } from '../board/doorboard';
 import { fileLabel } from '../door';
 
 export type { LaneStyle };
@@ -385,24 +384,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (c.do === 'toggle-kanban') this.act(c.id, true);
     else if (c.do === 'split-lines') this.splitLines(c.id, c.on);
     else if (c.do === 'board-open' && this.openBehind(c.id)) return true;
-    else if (c.do === 'status' || c.do === 'auto') return this.statusBehind(this.host.selectedIds, c.do === 'status' ? c.status : null);
     else return false;
-    return true;
-  }
-
-  /**
-   * Status (or Auto, [status] null) on Nodes [ids] (the selection, or what the mouse is over) that live behind a door: the
-   * map's own view has done its part (the Nodes of this file); these are written to the files they live in. False when
-   * none of them lives behind a door.
-   */
-  statusBehind(ids: readonly string[], status: Status | null): boolean {
-    const behind = ids.filter((id) => behindDoor(this.join, id));
-    const j = this.through(...behind);
-    if (!j || behind.length === 0) return false;
-    const named = behind.length === 1 ? this.named(behind[0]) : `${behind.length} cards`;
-    const day = today();
-    this.inFiles(j, undefined, (sh) => (status ? statusOn(sh.rootTopic, behind, status, day) : autoOn(sh.rootTopic, behind)),
-      `${named} → ${status ? STATUS_TITLES[status] : 'Auto'}`);
     return true;
   }
 
@@ -873,11 +855,13 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   }
 
   /**
-   * The joined read when board [scope] is drawn from it: a card moved there takes its status from what the board shows
-   * (a door's from its file's tasks), so the move is made on the joined read too, even when all of it is in this file.
+   * The joined read when card [id] of board [scope] (drawn from it) has a door with its file joined somewhere under it:
+   * its status rolls up through that door, and a move that sets its status by hand must compare with what the board shows,
+   * so the move is made on the joined read too. Else null: this file's own move, at once, as before.
    */
-  private drawnThrough(scope: string): Joined | null {
-    return this.join && this.fx.writes?.() && this.throughBoards.has(scope) ? this.join : null;
+  private drawnThrough(scope: string, id: string): Joined | null {
+    const j = this.join, real = this.host.doc ? findTopic(this.host.doc.sheets[0].rootTopic, id) : null;
+    return j && real && this.fx.writes?.() && this.throughBoards.has(scope) && rollsThroughDoor(j, real) ? j : null;
   }
 
   /**
@@ -1138,7 +1122,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // A card of this file into a door's lane would sit under the door here, among its file's tasks.
     if (!behindDoor(this.join, id) && this.joinedDoor(to.lane)) { this.doorIn(to.lane); return; }
     // A card behind a door (or a row or place there): written to the files the Nodes live in (LV4e part 2).
-    const j = this.through(id, to.lane, to.before) ?? this.drawnThrough(scope);
+    const j = this.through(id, to.lane, to.before) ?? this.drawnThrough(scope, id);
     if (j) {
       return this.inFiles(j, scope, (sh) => sub ? subtaskToCard(sh.rootTopic, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks)
         : moveObjectCard(sh.rootTopic, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks), `${this.named(id)} moved`);
@@ -1197,7 +1181,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const t = root ? findTopic(root, scope) : null;
     if (!root || !t) return;
     if (this.joinedDoor(onto)) { this.doorIn(onto); return; }
-    const j = this.through(id, onto) ?? this.drawnThrough(scope);
+    const j = this.through(id, onto) ?? this.drawnThrough(scope, onto);
     if (j) {
       // The card it goes into is drawn open, so the new subtask shows.
       this.preferences.get(scope)?.expanded.set(onto, true);

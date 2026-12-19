@@ -26,6 +26,13 @@ export function boardScope(j: Joined | null, scope: RawTopic): RawTopic {
   return findTopic(j.sheet.rootTopic, scope.id) ?? scope;
 }
 
+/** Has [t] (a Node of this file) a door with its file joined under it (not [t] itself): its status rolls up through it. */
+export function rollsThroughDoor(j: Joined | null, t: RawTopic): boolean {
+  if (!j) return false;
+  const joined = new Set(j.doors.filter((d) => d.state === 'joined').map((d) => d.door));
+  return [...attached(t), ...detachedOf(t)].some((k) => holdsJoinedDoor(k, joined));
+}
+
 /** Does Node [id] live in a file behind a door of the joined read [j] (not in the file it was made from)? */
 export function behindDoor(j: Joined | null, id: string | null | undefined): boolean {
   if (!j || !id) return false;

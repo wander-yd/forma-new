@@ -35,7 +35,7 @@ import { extend, selectAll, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
 import { font } from './space/font';
-import { copyLineLinkItem, copyPictureItem, menuItems, statusAsShown } from './viewmenu';
+import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
 import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
@@ -931,8 +931,6 @@ export class MapScreen {
     this.register(() => window.clearTimeout(this.othersTimer));
     this.register(() => this.doorSheets.close());
     this.register(() => this.joinSheets.close());
-    // A status given on the map is decided as the map shows the Nodes (a door's from its file's tasks, LV4e part 2).
-    this.host.shownRoot = () => this.shownRoot();
   }
 
   private drawFrame = 0;
@@ -1002,7 +1000,7 @@ export class MapScreen {
         changed: () => this.updateChrome(),
         context: () => {
           const doc = this.host.doc;
-          return doc ? contextItems(doc.sheets[0].rootTopic, this.boxes, this.host.selectedIds, this.where.id, (id) => this.sprintBoxes.has(id), (id) => this.freeFiles.has(id), this.shownRoot()) : [];
+          return doc ? contextItems(doc.sheets[0].rootTopic, this.boxes, this.host.selectedIds, this.where.id, (id) => this.sprintBoxes.has(id), (id) => this.freeFiles.has(id)) : [];
         },
         newNote: () => {
           const size = this.viewSize();
@@ -1477,14 +1475,7 @@ export class MapScreen {
 
   /** Draws the menu [entries] at [at]; a picked item goes on the bus. */
   private showMenu(entries: MenuEntry[], at: { x: number; y: number }): void {
-    // The ticks of Status ▸ show a Node as the map does: a door's status from its file's tasks (LV4e part 2).
-    const shown = this.shownRoot();
-    this.shell.menu(menuItems(shown ? statusAsShown(entries, shown, this.host.selectedIds) : entries, this.host.send), at);
-  }
-
-  /** This file's joined read (its doors' files hung under them) as the map shows it, or null when none is joined. */
-  private shownRoot(): RawTopic | null {
-    return this.doorJoin.of(this.host.doc?.sheets[0])?.sheet.rootTopic ?? null;
+    this.shell.menu(menuItems(entries, this.host.send), at);
   }
 
   /**
@@ -1664,9 +1655,7 @@ export class MapScreen {
     // A space object's own list (a free picture's), else the map's.
     const entries = this.objects.moreMenu(t.id, this.host.multiMode) ?? moreMenu(root, t, this.host.multiMode, this.boxes.find((b) => b.id === t.id), this.linkedItem(t.id), this.host.multiMode ? null : this.firstPictureItem(t), this.where.id);
     this.menuOpen = true;
-    // Status ▸ shows the Node as the map does (a door's status from its file's tasks, LV4e part 2).
-    const shown = this.shownRoot();
-    this.shell.menu(menuItems(shown ? statusAsShown(entries, shown, [t.id]) : entries, this.host.send), e, () => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
+    this.shell.menu(menuItems(entries, this.host.send), e, () => { this.menuOpen = false; this.menuHiddenAt = Date.now(); });
   }
 
   /** Shows, hides, places and enables the bars for the current state. */
@@ -1948,7 +1937,7 @@ export class MapScreen {
     linkCounts: () => this.linkCounts(),
     doorLooks: () => this.doors.lookMap(),
     outsideSprints: () => this.outside.open,
-    joinedRoot: () => this.shownRoot(),
+    joinedRoot: () => this.doorJoin.of(this.host.doc?.sheets[0])?.sheet.rootTopic ?? null,
     pins: this.pins,
     editing: () => this.editing,
     page: this.contentEl.ownerDocument,
@@ -2472,14 +2461,11 @@ export class MapScreen {
     // The mouse must be over the map: a phone or a tablet's finger has no hover, and a keyboard alone never changes Nodes.
     if (!key || !root || this.shell.platform.isPhone || !this.mouseAt) return null;
     if (this.menuOpen || this.host.typing || this.gestures.pressing || this.nodeDrag.active || this.widthDrag.active || this.notePage.isOpen) return null;
-    // A status key reads a Node as the map shows it: a door's status from its file's tasks (LV4e part 2).
-    const shown = key.do === 'status' ? this.shownRoot() : null;
-    const change = hoverChange(shown ?? root, key, targetIds(this.hoveredId(), this.host.selectedIds));
+    const change = hoverChange(root, key, targetIds(this.hoveredId(), this.host.selectedIds));
     if (!change) return null;
     switch (change.do) {
       case 'priority': return () => this.host.setPriorityOf(change.ids, change.priority);
-      // (A card behind a door on a board is written to its own file: LV4e part 2.)
-      case 'status': return () => { this.host.setStatusOf(change.ids, change.status); this.localBoards.statusBehind(change.ids, change.status); };
+      case 'status': return () => this.host.setStatusOf(change.ids, change.status);
       case 'tags': return () => this.openTags(change.ids);
     }
   }
