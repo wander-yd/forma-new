@@ -158,6 +158,24 @@ console.log('ok - loops and a second door to one file');
   const k = joinDoors({ path: 'Master.forma', sheet: m2 }, files({ 'Areas/RA.forma': r }));
   assert.deepEqual(k.dupes, []);
   assert.equal(k.home.get('drY'), 'Areas/RA.forma', 'the Node wins over a kept card');
+  // A door met again (its id met first in another file) still leads to its file; what it hangs moves up with the rest.
+  const m3 = master();
+  const r3 = ra();
+  r3.rootTopic.children!.attached!.push({ id: 'teaching', title: 'Teaching (copy)' });
+  m3.rootTopic.children!.attached![1].formaDoor = { file: 'Sub.forma', id: 'subRoot' };
+  const sub: RawSheet = { id: 'sheetSub', rootTopic: { id: 'subRoot', title: 'Sub', children: { attached: [{ id: 'deep', title: 'Deep' }] } } };
+  const q = joinDoors({ path: 'Master.forma', sheet: m3 }, files({ 'Areas/RA.forma': r3, 'Sub.forma': sub }));
+  assert.deepEqual(q.dupes, [{ id: 'teaching', first: 'Areas/RA.forma', also: 'Master.forma' }]);
+  assert.deepEqual(q.doors.map((d) => [d.door, d.state]), [['raDoor', 'joined'], ['teaching', 'joined']]);
+  assert.ok(ids(q.sheet.rootTopic).includes('deep'), 'Sub\'s Node stands where the left-out door stood');
+  assert.equal(q.home.get('deep'), 'Sub.forma');
+  // A Sprint box met again does not start following doors inside it.
+  const m4 = master();
+  const r4 = ra();
+  r4.rootTopic.children!.attached!.push({ id: 'box', title: 'Copy of box' });
+  (m4.rootTopic.children!.detached as RawTopic[]).push({ id: 'box', title: 'Sprint 1', formaSprintBox: { sprint: 's1' }, children: { attached: [door('boxDoor', 'Sub', 'Sub.forma', 'subRoot')] } });
+  const b = joinDoors({ path: 'Master.forma', sheet: m4 }, files({ 'Areas/RA.forma': r4, 'Sub.forma': sub }));
+  assert.deepEqual(b.doors.map((d) => d.door), ['raDoor'], 'the door in the box is not followed');
 }
 console.log('ok - one id in two files is shown once');
 

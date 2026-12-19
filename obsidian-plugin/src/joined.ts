@@ -118,50 +118,57 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
    */
   const visit = (t: RawTopic, path: string, follow: boolean): RawTopic[] => {
     const first = nodes.get(t.id);
-    if (first !== undefined && first !== path) {
-      dupes.push({ id: t.id, first, also: path });
-      return [...attached(t), ...detachedOf(t)].flatMap((k) => visit(k, path, follow && !isReference(t)));
+    const again = first !== undefined && first !== path;
+    if (again) dupes.push({ id: t.id, first, also: path });
+    else {
+      if (first === undefined) nodes.set(t.id, path);
+      // A card folded into a note box (its formaKeep record) is a card of the Sprint too: it lives in the note's file.
+      for (const line of keptOf(t)?.lines ?? []) if (!kept.has(line.id)) kept.set(line.id, path);
     }
-    if (first === undefined) nodes.set(t.id, path);
-    // A card folded into a note box (its formaKeep record) is a card of the Sprint too: it lives in the note's file.
-    for (const line of keptOf(t)?.lines ?? []) if (!kept.has(line.id)) kept.set(line.id, path);
     const goes = follow && !isReference(t) && !isSprintBox(t) && !hasFileKey(t);
-    const d = goes ? doorOf(t) : null;
-    let hung: { path: string; kids: RawTopic[]; boxes: RawTopic[] } | null = null;
-    if (d) {
-      // A file whose central Node is not the door's is another file now at that path: the door is lost (as mapview/doors.ts whereIs).
-      const read1 = read(d);
-      const f = read1 && read1.sheet.rootTopic?.id !== d.id ? null : read1;
-      const state: DoorState = { door: t.id, file: d.file, state: f === undefined ? 'unread' : f === null ? 'lost' : on.has(key(f.path)) ? 'again' : 'joined' };
-      if (f) state.path = f.path;
-      doors.push(state);
-      if (f && state.state === 'joined') {
-        on.add(key(f.path));
-        files.push(f.path);
-        const root = copyOf(f.sheet.rootTopic);
-        const floating = new Set(detachedOf(root));
-        const kids: RawTopic[] = [], boxes: RawTopic[] = [];
-        for (const k of firstLevel(root)) (floating.has(k) && isNoteBox(k, true) ? boxes : kids).push(k);
-        hung = { path: f.path, kids, boxes };
-      }
-    }
+    const hung = goes ? hang(t) : null;
     // Its own children first (they live here), then what the door's file hangs under it.
-    if (t.children) {
-      for (const list of ['attached', 'detached'] as const) {
-        const kids = t.children[list] as RawTopic[] | undefined;
-        if (Array.isArray(kids)) t.children[list] = kids.flatMap((k) => visit(k, path, goes));
-      }
+    const own = { attached: [] as RawTopic[], detached: [] as RawTopic[] };
+    for (const list of ['attached', 'detached'] as const) {
+      const kids = t.children?.[list] as RawTopic[] | undefined;
+      if (Array.isArray(kids)) own[list] = kids.flatMap((k) => visit(k, path, goes));
     }
+    const behind: RawTopic[] = [];
     if (hung) {
-      const mine = attachedList(t);
-      for (const k of hung.kids) mine.push(...visit(k, hung.path, true));
+      for (const k of hung.kids) behind.push(...visit(k, hung.path, true));
       for (const k of hung.boxes) {
         const shown = visit(k, hung.path, true);
         if (shown[0] === k) notes.add(k.id);
         lifted.push(...shown);
       }
     }
+    if (again) return [...own.attached, ...own.detached, ...behind];
+    if (t.children) {
+      if (Array.isArray(t.children.attached)) t.children.attached = own.attached;
+      if (Array.isArray(t.children.detached)) t.children.detached = own.detached;
+    }
+    if (behind.length > 0) attachedList(t).push(...behind);
     return [t];
+  };
+
+  /** The file behind door Node [t] (null when it is no door or its file is not joined here), with what it hangs under it; the door's state is recorded. */
+  const hang = (t: RawTopic): { path: string; kids: RawTopic[]; boxes: RawTopic[] } | null => {
+    const d = doorOf(t);
+    if (!d) return null;
+    // A file whose central Node is not the door's is another file now at that path: the door is lost (as mapview/doors.ts whereIs).
+    const got = read(d);
+    const f = got && got.sheet.rootTopic?.id !== d.id ? null : got;
+    const state: DoorState = { door: t.id, file: d.file, state: f === undefined ? 'unread' : f === null ? 'lost' : on.has(key(f.path)) ? 'again' : 'joined' };
+    if (f) state.path = f.path;
+    doors.push(state);
+    if (!f || state.state !== 'joined') return null;
+    on.add(key(f.path));
+    files.push(f.path);
+    const root = copyOf(f.sheet.rootTopic);
+    const floating = new Set(detachedOf(root));
+    const kids: RawTopic[] = [], boxes: RawTopic[] = [];
+    for (const k of firstLevel(root)) (floating.has(k) && isNoteBox(k, true) ? boxes : kids).push(k);
+    return { path: f.path, kids, boxes };
   };
   visit(sheet.rootTopic, master.path, true);
   const home = new Map(nodes);
