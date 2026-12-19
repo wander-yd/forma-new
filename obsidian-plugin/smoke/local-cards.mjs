@@ -2080,6 +2080,42 @@ export async function localCardChecks({ part, open, same, ok }) {
     same((await m(() => map.menu())).map((i) => i.title), ['Open in RA'], 'a card behind a door has its file\'s place in its menu');
   });
 
+  await scenario('a door\'s own cards, its lane and its status by hand', async ({ m, page, board, card, cell, cards, drag, topic }) => {
+    await doorFiles(m);
+    // Plan: the door's lane holds a card of this map (Mine 2) and RA's tasks. Plan 2 (no lanes): a door card to RB, Done by hand.
+    const own = { ...doorBoard, children: { attached: [doorBoard.children.attached[0], { ...doorBoard.children.attached[1], children: { attached: [{ id: 'mine2', title: 'Mine 2' }] } }] } };
+    const plan2 = { id: 'plan2', title: 'Plan 2', position: { x: 1500, y: 1500 }, formaKanban: { open: true, grouping: 'none' }, children: { attached: [
+      { id: 'door2', title: 'RB', formaDoor: { file: RB, id: 'root-' + RB }, formaTask: { status: 'done', done: '2026-12-01' } },
+    ] } };
+    await m(([b, b2]) => { map.addFloating([b, b2]); map.look(1300, 500, 1); map.select([]); }, [own, plan2]);
+    await page.waitForTimeout(450); await page.waitForTimeout(450);
+    same(await cards('plan', 'door', 'backlog'), ['mine2', 'dry'], 'the door\'s own card and its file\'s tasks');
+    // The door's own card changes column in its lane, here.
+    await drag(card('mine2'), cell('plan', 'door', 'wip'));
+    await page.waitForTimeout(450);
+    same((await topic('mine2')).formaTask?.status, 'wip', 'Mine 2 is WIP in this map');
+    // The door's lane dragged out to the map: its tasks would leave RA; refused.
+    const text = await m(() => map.mapText());
+    // The board's top-left corner brought on screen.
+    const bb = await board('plan').boundingBox(), v = await m(() => map.viewport());
+    await m(([tx, ty, sc]) => map.look(-tx / sc, -ty / sc, sc), [v.tx + 40 - bb.x, v.ty + 60 - bb.y, v.scale]);
+    await page.waitForTimeout(450);
+    const b0 = await board('plan').boundingBox();
+    await drag(board('plan').locator('[data-lane-title="door"]'), { x: Math.max(b0.x, 0) + 60, y: Math.min(b0.y + b0.height + 60, 760) });
+    await page.waitForTimeout(450);
+    same(await m(() => map.mapText()), text, 'the door\'s lane stays on its board');
+    ok((await m(() => map.notices().join(' | '))).includes('"RA" is a door'), 'and says so');
+    // Back to Auto on the door card's Manual mark: its own status goes, it follows RB's task (WIP) again.
+    await m(() => map.look(1300, 1300, 1));
+    await page.waitForTimeout(450);
+    const mark = card('door2').locator('.fk-manual');
+    same(await mark.count(), 1, 'the door\'s own Done shows as its status by hand');
+    await mark.click();
+    await page.waitForTimeout(450);
+    same((await topic('door2')).formaTask, undefined, 'Back to Auto takes the door\'s own status off');
+    same(await card('door2').locator('xpath=ancestor::*[@data-column][1]').getAttribute('data-column'), 'wip', 'it follows its file\'s task');
+  });
+
   await part('phone: a door on a board lists its file\'s tasks, and a tick is written there', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2500);

@@ -9,7 +9,7 @@
 
 import type { RawSheet, XmindDoc } from './xmind';
 import { findTopic } from './xmind';
-import type { Joined } from './joined';
+import { type Joined, unstamp } from './joined';
 import { type NodeChange, type Step, applySteps, canApply, diffNodes, splitChanges, thaw, undoSteps } from './doorpatch';
 import { settleTasks } from './board/model';
 import { isNoteAt } from './note/model';
@@ -91,6 +91,9 @@ export class DoorWrites {
   private async writeNow(j: Joined, edit: (sheet: RawSheet) => unknown, what: string | (() => string)): Promise<boolean> {
     const before = thaw(j.sheet), after = thaw(j.sheet);
     edit(after);
+    // A door's status shown as set by hand is its own status in its file (LV4e part 2).
+    const day = this.d.day();
+    unstamp(before.rootTopic, j, day); unstamp(after.rootTopic, j, day);
     const changes = diffNodes(before.rootTopic, after.rootTopic);
     if (changes.length === 0) return false;
     const split = splitChanges(changes, j);
@@ -188,6 +191,7 @@ export class DoorWrites {
     const before = thaw(j.sheet), after = thaw(j.sheet);
     const result: EndResult = endSprint(after, id, input, day);
     if ('error' in result) return result;
+    unstamp(before.rootTopic, j, day); unstamp(after.rootTopic, j, day);
     const changes = diffNodes(before.rootTopic, after.rootTopic);
     const split = splitChanges(changes, j);
     if ('cross' in split) return { error: 'files' };

@@ -12,7 +12,7 @@ import { isSprintBox } from '../sprintboxkey';
 import { cardTokens, openCardEditor, type CardEditorEffects } from '../space/cardeditor';
 import { applyPicked } from '../viewmenu';
 import { type Display, type LaneStyle, KANBAN_KEY, clampBoardWidth, closeBoard, displayOf, fieldShown, openBoard, setDisplay } from '../board/display';
-import { type Status, canBeBoard, isLane, isLeafTask, isReference, setManual, setStatus, statusOf, today } from '../board/model';
+import { type Status, canBeBoard, isLane, isLeafTask, isReference, manualOf, setManual, setStatus, statusOf, today } from '../board/model';
 import { type Sprint, pinMap, sprintsOf } from '../sprint/model';
 import { type Built, BuiltCache, nameOf, pictureTail } from '../space/builtcache';
 import type { MenuEntry } from '../viewhost';
@@ -810,10 +810,13 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private auto(id: string): void {
     const j = this.through(id);
     if (j) return this.inFiles(j, this.boardOf(id), (sh) => { const t = findTopic(sh.rootTopic, id); if (t) setManual(t, null); }, `${this.named(id)} → Auto`);
+    // A door whose status by hand is its own status here (joined.ts): Auto takes that status off.
+    const door = this.joinedDoor(id);
     this.host.finishEditing?.(true);
     this.host.change(() => {
       const root = this.host.doc?.sheets[0].rootTopic;
       const t = root ? findTopic(root, id) : null;
+      if (t && door && manualOf(t) === null) return setStatus(t, 'backlog', today()) ? id : null;
       return t && setManual(t, null) ? id : null;
     });
   }
@@ -1120,7 +1123,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // A card of a row changes column, order or row; a subtask let go in a cell leaves its card and is a card there (B1).
     const sub = this.dragSub;
     // A card of this file into a door's lane would sit under the door here, among its file's tasks.
-    if (!behindDoor(this.join, id) && this.joinedDoor(to.lane)) { this.doorIn(to.lane); return; }
+    if (!behindDoor(this.join, id) && this.joinedDoor(to.lane) && parentOf(root, id)?.parent.id !== to.lane) { this.doorIn(to.lane); return; }
     // A card behind a door (or a row or place there): written to the files the Nodes live in (LV4e part 2).
     const j = this.through(id, to.lane, to.before) ?? this.drawnThrough(scope, id);
     if (j) {
@@ -1259,6 +1262,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const hit = this.fx.container.ownerDocument.elementFromPoint(x, y);
     const land = hit ? this.landing(hit, scope) : undefined;
     if (!root || !this.active.has(scope) || land === undefined) return;
+    // A door's lane holds its file's tasks: taken out, they would leave that file (refused, as a move between files is).
+    if (this.joinedDoor(lane)) { this.doorIn(lane); return; }
     const at = this.fx.world(x, y);
     const j = this.through(lane);
     if (j) return this.inFiles(j, scope, (sh) => dragOutLane(sh.rootTopic, scope, lane, at, land), `${this.named(lane)} moved`);

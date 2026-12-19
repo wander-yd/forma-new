@@ -12,7 +12,7 @@ import { ViewHost } from '../viewhost';
 import { joinDoors } from '../joined';
 import { DoorWrites } from '../doorwrite';
 import { statusOn } from '../cardedits';
-import { badgeMap, progressOf, rolledStatus, statusOf, taskOf } from './model';
+import { badgeMap, progressOf, rolledStatus, setManual, statusOf, taskOf } from './model';
 import { objectBoard } from './projection';
 import { moveObjectCard } from './objectcards';
 import { behindDoor, boardScope } from './doorboard';
@@ -170,6 +170,27 @@ const tests: [string, () => Promise<void> | void][] = [
     // Backlog: no status of its own again, it follows RA.
     assert.equal(statusOn(host(w), ['d'], 'backlog', DAY), true);
     assert.equal(badgeMap(rejoin().sheet.rootTopic).get('d'), 'wip');
+  }],
+
+  ['a write through the joined read never saves the door\'s status by hand: it is its own status in this map', async () => {
+    const w = await world();
+    assert.equal(statusOn(host(w), ['d'], 'wip', DAY), true);
+    // Something else on the door changes (as End Sprint moves its pin), with a task behind it: no made-up `manual` here.
+    assert.equal(await w.writes.write(w.join(), (sh) => {
+      const t = findTopic(sh.rootTopic, 'd')!;
+      t.formaTask = { ...taskOf(t), sprint: 's1' };
+      statusOn(sh.rootTopic, ['dry'], 'done', DAY);
+    }, 'changed'), true);
+    await w.stores.settled();
+    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'wip', sprint: 's1' });
+    assert.equal(statusOf(w.inFile('RA.forma', 'dry')!), 'done');
+    // A status by hand given on the joined read (a board drag on the door) is written as its own status.
+    assert.equal(await w.writes.write(w.join(), (sh) => setManual(findTopic(sh.rootTopic, 'd')!, 'done'), 'done'), true);
+    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY, sprint: 's1' });
+    // Back to Auto there: no status of its own, it follows its file's tasks again.
+    assert.equal(await w.writes.write(w.join(), (sh) => setManual(findTopic(sh.rootTopic, 'd')!, null), 'auto'), true);
+    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { sprint: 's1' });
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'wip', 'two of three done in RA');
   }],
 
   ['the joined read of the open file is made once per change, read in the background, null without doors', async () => {
