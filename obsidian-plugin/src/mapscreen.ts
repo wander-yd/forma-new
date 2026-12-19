@@ -14,6 +14,7 @@ import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
 import { DoorSheets } from './doorsheets';
 import { DoorWrites } from './doorwrite';
+import { DoorJoin } from './doorjoin';
 import { today as todayDay } from './board/model';
 import type { DeviceSizes } from './store/devicesizes';
 import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
@@ -439,10 +440,17 @@ export class MapScreen {
     cardMenu: ids => cardMenu(this.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu()),
     kept: () => this.notes.keptLook(),
     keptWrong: () => this.drawSoon(),
+    // A door on a board lists its file's tasks; a change to one is written to that file (LV4e part 2).
+    doors: () => this.doorJoin,
+    writes: () => this.doorWrites,
+    openIn: (path, id) => this.links.open(wikiHref(`${path}#^${id}`)),
   });
 
   /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */
   private readonly doorSheets = new DoorSheets(this.linkFiles.index, () => this.render());
+
+  /** This file's joined read, for the boards and the status marks (LV4e part 2): its doors' files hung under them. */
+  private readonly doorJoin = new DoorJoin(this.doorSheets, () => this.shell.file()?.path ?? null, () => this.host.revision);
 
   /** The master map's Sprints while this file is behind one of its doors, so its Nodes can be put in them from here (LV4d). */
   private readonly outside = new OutsideSprints({
@@ -1387,6 +1395,7 @@ export class MapScreen {
       if (!at) return;
       void this.doors.refresh();
       this.sprintBoxes.refreshDoors();
+      this.doorJoin.refresh(this.host.doc?.sheets[0]);
       void this.outside.refresh();
       void this.linkFiles.backlinkSources().then((o) => {
         if (this.shell.file()?.path !== at) return; // another file was opened while it read
@@ -1922,6 +1931,7 @@ export class MapScreen {
     linkCounts: () => this.linkCounts(),
     doorLooks: () => this.doors.lookMap(),
     outsideSprints: () => this.outside.open,
+    joinedRoot: () => this.doorJoin.of(this.host.doc?.sheets[0])?.sheet.rootTopic ?? null,
     pins: this.pins,
     editing: () => this.editing,
     page: this.contentEl.ownerDocument,

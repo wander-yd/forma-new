@@ -32,6 +32,11 @@ import { type KeptLook, KeptPanels } from '../space/keptpanels';
 import { holdsAny, panelsToMeasure } from '../space/panelfind';
 import type { Ghost } from '../space/ghost';
 import { type GhostSpec, readGhost } from '../space/ghostread';
+import type { Joined } from '../joined';
+import type { DoorJoin } from '../doorjoin';
+import type { DoorWrites } from '../doorwrite';
+import { behindDoor, boardScope, homeBehind } from '../board/doorboard';
+import { fileLabel } from '../door';
 
 export type { LaneStyle };
 
@@ -76,6 +81,12 @@ export interface LocalBoardEffects extends CardEditorEffects {
   kept(): KeptLook | null;
   /** A kept size was wrong: lay the map out again soon (not during this draw). */
   keptWrong(): void;
+  /** This file's joined read (LV4e part 2): a door on a board lists its file's tasks. Absent: boards draw this file only. */
+  doors?(): DoorJoin | null;
+  /** Writes a change made on the joined read to the files its Nodes live in (src/doorwrite.ts). */
+  writes?(): DoorWrites | null;
+  /** Opens file [path] at its Node [id] (a card behind a door opened). */
+  openIn?(path: string, id: string): void;
 }
 
 /** A small board drawn the same way on every device of a kind: its size is part of the device's look for kept sizes (G2). */
@@ -172,6 +183,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private readonly built = new BuiltCache<BuiltBoard>();
   // The Sprint pins of the file, found once for a layout (the boards that are built need them; one that is reused does not).
   private pins: Map<string, string> | null = null;
+  // This file's joined read as the last layout found it (LV4e part 2): the boards with a door whose file is joined are
+  // drawn from it, and a change to a Node behind a door is written to that Node's file. Null when none is joined.
+  private join: Joined | null = null;
   // Every card and subtask a visible board draws, with the board that draws it. A board laid out with a size kept on the
   // device and not drawn yet draws none: the boards that hold what is selected are always built (panels).
   private readonly shown = new Map<string, string>();
@@ -345,6 +359,12 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!at) return null;
     this.host.finishEditing?.(true);
     if (!this.host.selectedIds.includes(at)) this.host.selected = at;
+    // A card or lane behind a door is changed in its own file: its menu opens it there (LV4e part 2).
+    const home = homeBehind(this.join, at);
+    if (home) {
+      this.host.selected = at;
+      return [{ title: `Open in ${fileLabel(home)}`, icon: 'map', cmd: { do: 'board-open', id: at } }];
+    }
     return card ? this.fx.cardMenu(this.host.selectedIds) : laneMenu(root, this.host.selectedIds);
   }
 
@@ -357,6 +377,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   run(c: Command): boolean {
     if (c.do === 'toggle-kanban') this.act(c.id, true);
     else if (c.do === 'split-lines') this.splitLines(c.id, c.on);
+    else if (c.do === 'board-open' && this.openBehind(c.id)) return true;
     else return false;
     return true;
   }
@@ -522,7 +543,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private becomesLane(card: HTMLElement): boolean {
     const grouping = this.groupingOf(this.dragScope);
     if (grouping === 'none') return false;
-    const root = this.host.doc?.sheets[0].rootTopic;
+    const root = this.drawnRoot();
     const id = idOf(card);
     const t = root && id ? findTopic(root, id) : null;
     return !t || isLane(t, grouping === 'all');
@@ -556,6 +577,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     }
     this.active = open;
     this.pins = null;
+    this.join = open.size && root ? this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? null : null;
     this.built.keepOnly(open);
     this.kept.keepOnly(open);
     if (!this.active.size || !root) {
@@ -594,9 +616,11 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       keysOf.set(t.id, keys);
       if (this.built.holds(t.id, keys, e => e.scope === t)) continue;
       const holds = selected.length > 0 && holdsAny(index ??= indexTopics(root), t.id, selected);
-      const size = holds ? undefined : this.kept.size(t.id, keys, t, (was) => was === t, () => keys.join('\u0000'));
+      // A board drawn through a door shows what other files hold: its size is not kept on the device.
+      const through = boardScope(this.join, t) !== t;
+      const size = holds || through ? undefined : this.kept.size(t.id, keys, t, (was) => was === t, () => keys.join('\u0000'));
       if (size) kept.set(t.id, size);
-      else todo.push({ t, keys, cards: [], plain: this.untouched(t.id) });
+      else todo.push({ t, keys, cards: [], plain: this.untouched(t.id) && !through });
     }
     for (const { item, el, size, ghost } of this.kept.measureAll(todo, (x) => this.build(x.t, x.cards))) {
       this.built.put(item.t.id, { keys: item.keys, size, el, scope: item.t, cards: item.cards, ghost });
@@ -663,6 +687,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // The small picture of a picture card opens full screen; the rest of the row is its menu (F3b).
     const thumb = target.closest<HTMLImageElement>('.fsp-thumb');
     if (thumb && id && this.shown.has(id)) return () => this.view(id);
+    // A card behind a door opens its own file at it (as in the Sprint box).
+    if (id && this.shown.has(id) && homeBehind(this.join, id)) return () => { this.openBehind(id); };
     return row && id && this.shown.has(id) ? () => this.fx.openCard(id) : null;
   }
 
@@ -709,22 +735,27 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       ? ((p) => [[...(p?.expanded ?? [])], [...(p?.references ?? [])], p?.displayOpen ?? false])(this.preferences.get(scope.id))
       : ((p) => [[...(p?.folded ?? [])], [...(p?.doneOpen ?? [])]])(this.phones.get(scope.id));
     const sheet = this.host.doc?.sheets[0];
-    const json = JSON.stringify([desktop, scope, state, sheet ? sprintsOf(sheet) : null]);
+    // A board drawn through a door is built again when a file behind its doors changed.
+    const drawn = boardScope(this.join, scope);
+    const through = drawn === scope ? null : this.fx.doors?.()?.generation ?? 0;
+    const json = JSON.stringify([desktop, scope, state, sheet ? sprintsOf(sheet) : null, through]);
     const targets: string[] = [];
     const walk = (t: RawTopic): void => {
       const picture = childPicture(t);
       if (picture) targets.push(picture.target);
       for (const c of attached(t)) walk(c);
     };
-    walk(scope);
+    walk(drawn);
     return [json, pictureTail(targets, this.fx.pictures)];
   }
 
-  private build(scope: RawTopic, cards: [HTMLElement, string][]): HTMLElement {
+  private build(real: RawTopic, cards: [HTMLElement, string][]): HTMLElement {
+    // A door on the board lists the tasks of its file: drawn from the joined read (LV4e part 2).
+    const scope = boardScope(this.join, real);
     const id = scope.id;
     const selected = new Set(this.host.selectedIds);
     if (!this.fx.desktop) return this.buildPhone(scope, selected, cards);
-    const pins = this.pins ??= pinMap(this.host.doc!.sheets[0], this.fx.outsideSprints?.() ?? undefined);
+    const pins = this.pins ??= pinMap(this.join?.sheet ?? this.host.doc!.sheets[0], this.fx.outsideSprints?.() ?? undefined);
     if (!this.preferences.has(id)) this.preferences.set(id, { expanded: new Map(), references: new Map(), displayOpen: false });
     const root = buildBoard(this.fx.container.ownerDocument, scope, this.preferences.get(id)!, displayOf(scope), {
       show: change => this.show(id, change),
@@ -769,6 +800,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
 
   // Back to Auto from a card's Manual mark: the status comes from the card's tasks again, as one undo step.
   private auto(id: string): void {
+    const j = this.through(id);
+    if (j) return this.inFiles(j, this.boardOf(id), (sh) => { const t = findTopic(sh.rootTopic, id); if (t) setManual(t, null); }, `${this.named(id)} → Auto`);
     this.host.finishEditing?.(true);
     this.host.change(() => {
       const root = this.host.doc?.sheets[0].rootTopic;
@@ -799,8 +832,61 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return el ? scopeOf(el) : undefined;
   }
 
+  /** What the boards show: this file's joined read when one is (a door's tasks hang under it), else the file. Only read. */
+  private drawnRoot(): RawTopic | undefined {
+    return this.join?.sheet.rootTopic ?? this.host.doc?.sheets[0].rootTopic;
+  }
+
+  /**
+   * The joined read when a change that reaches Nodes [ids] (a card, the row or card it goes to) touches one that lives in
+   * a file behind a door: that change is written to the files its Nodes live in. Null: this file's own change, as before.
+   */
+  private through(...ids: (string | null | undefined)[]): Joined | null {
+    const j = this.join;
+    return j && this.fx.writes?.() && ids.some((id) => behindDoor(j, id)) ? j : null;
+  }
+
+  /**
+   * [edit] on a copy of the joined read [j], written to the files its Nodes live in (src/doorwrite.ts: one undo step in
+   * each file, Undo on the notice; a move from one file to another is refused, with a notice). [what] names it for the
+   * notice. Board [scope] keeps its top-left corner.
+   */
+  private inFiles(j: Joined, scope: string | undefined, edit: (sheet: RawSheet) => unknown, what: string): void {
+    const writes = this.fx.writes?.();
+    if (!writes) return;
+    this.host.finishEditing?.(true);
+    const was = scope ? this.fx.corner(scope) : null;
+    void writes.write(j, edit, what).then((ok) => { if (ok && scope && was) this.fx.pin(scope, was.x, was.y); });
+  }
+
+  /** "Dr J" (its first line), as a notice names a Node. */
+  private named(id: string): string {
+    const t = findTopic(this.drawnRoot() ?? { id: '', title: '' }, id);
+    return `"${(t?.title ?? '').split('\n')[0].trim() || 'Untitled'}"`;
+  }
+
+  /** Node [id] lives in a file behind a door: that file opens at it. False when it lives here. */
+  private openBehind(id: string): boolean {
+    const path = homeBehind(this.join, id);
+    if (!path) return false;
+    this.host.finishEditing?.(true);
+    this.fx.openIn?.(path, id);
+    return true;
+  }
+
   // A click on a subtask's dot: Done, or back to Backlog. One undo step, and the selection stays as it is.
   private tick(id: string): void {
+    // A Node with tasks behind a door (a door on the board) shows their status: it has no dot of its own to tick.
+    const shown = this.join ? findTopic(this.join.sheet.rootTopic, id) : null;
+    if (shown && !isLeafTask(shown)) return;
+    const j = this.through(id);
+    if (j) {
+      const to = shown && statusOf(shown) === 'done' ? 'backlog' : 'done';
+      return this.inFiles(j, this.boardOf(id), (sh) => {
+        const t = findTopic(sh.rootTopic, id);
+        if (t && isLeafTask(t)) setStatus(t, to, today());
+      }, `${this.named(id)} → ${to === 'done' ? 'Done' : 'Backlog'}`);
+    }
     this.host.finishEditing?.(true);
     this.keeping(this.boardOf(id), () => this.host.change(() => {
       const root = this.host.doc?.sheets[0].rootTopic;
@@ -939,6 +1025,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       const hit = over, leaving = out;
       if (leaving) return this.laneOut(scope, lane, leaving.x, leaving.y);
       if (hit) {
+        const j = this.through(lane, hit.id);
+        if (j) return this.inFiles(j, scope, (sh) => reorderLane(sh.rootTopic, scope, lane, hit.id, hit.after), `${this.named(lane)} moved`);
         this.host.finishEditing?.(true);
         this.host.change(() => {
           const root = this.host.doc?.sheets[0].rootTopic;
@@ -979,7 +1067,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (this.pressed && id !== this.pressed) return this.fx.redraw();
     const typed = this.host.typing;
     this.host.finishEditing?.(true);
-    if (!id || !findTopic(this.host.doc!.sheets[0].rootTopic, id)) return this.act(scope, false);
+    if (!id || !(findTopic(this.host.doc!.sheets[0].rootTopic, id) || behindDoor(this.join, id))) return this.act(scope, false);
     if (typed) this.host.selected = id;
     this.fx.redraw();
     if (e.detail > 1 && this.host.selectedIds.length === 1) this.edit(id);
@@ -990,11 +1078,17 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const root = this.host.doc?.sheets[0].rootTopic;
     const display = root ? displayOf(findTopic(root, scope) ?? { id: '', title: '' }) : undefined;
     if (!root || !display || !this.active.has(scope)) return;
+    // A card of a row changes column, order or row; a subtask let go in a cell leaves its card and is a card there (B1).
+    const sub = this.dragSub;
+    // A card behind a door (or a row or place there): written to the files the Nodes live in (LV4e part 2).
+    const j = this.through(id, to.lane, to.before);
+    if (j) {
+      return this.inFiles(j, scope, (sh) => sub ? subtaskToCard(sh.rootTopic, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks)
+        : moveObjectCard(sh.rootTopic, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks), `${this.named(id)} moved`);
+    }
     // A move that makes the board taller or shorter keeps its top-left corner, like a display choice does.
     const was = this.fx.corner(scope);
     let moved = false;
-    // A card of a row changes column, order or row; a subtask let go in a cell leaves its card and is a card there (B1).
-    const sub = this.dragSub;
     this.host.change(() => {
       const next = sub ? subtaskToCard(root, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks)
         : moveObjectCard(root, scope, display.grouping, id, to.lane, to.status, to.before, display.subtasks);
@@ -1010,7 +1104,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
    * after it).
    */
   private nestTarget(source: HTMLElement, at: Element, y: number): HTMLElement | null {
-    const root = this.host.doc?.sheets[0].rootTopic;
+    // Judged on what the board shows (a card behind a door too); the drop itself is checked where it is written.
+    const root = this.drawnRoot();
     const from = idOf(source);
     const t = root ? findTopic(root, this.dragScope) : null;
     const display = t ? displayOf(t) : null;
@@ -1044,6 +1139,12 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const root = this.host.doc?.sheets[0].rootTopic;
     const t = root ? findTopic(root, scope) : null;
     if (!root || !t) return;
+    const j = this.through(id, onto);
+    if (j) {
+      // The card it goes into is drawn open, so the new subtask shows.
+      this.preferences.get(scope)?.expanded.set(onto, true);
+      return this.inFiles(j, scope, (sh) => nestCard(sh.rootTopic, scope, id, onto, displayOf(t).grouping), `${this.named(id)} moved into ${this.named(onto)}`);
+    }
     this.intoCard(scope, onto, () => nestCard(root, scope, id, onto, displayOf(t).grouping));
   }
 
@@ -1096,6 +1197,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const land = hit ? this.landing(hit) : undefined;
     if (!root || !this.active.has(scope) || land === undefined) return;
     const at = this.fx.world(x, y);
+    // A card behind a door cannot leave its file this way: the write refuses it and says so (Move to its own file, Bring back).
+    const j = this.through(id);
+    if (j) return this.inFiles(j, scope, (sh) => dragOutCard(sh.rootTopic, scope, id, at, land), `${this.named(id)} moved`);
     const was = this.fx.corner(scope);
     let moved = false;
     // The change selects the new Node (only it: other selected cards stay where they are) and draws the map.
@@ -1114,6 +1218,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const land = hit ? this.landing(hit, scope) : undefined;
     if (!root || !this.active.has(scope) || land === undefined) return;
     const at = this.fx.world(x, y);
+    const j = this.through(lane);
+    if (j) return this.inFiles(j, scope, (sh) => dragOutLane(sh.rootTopic, scope, lane, at, land), `${this.named(lane)} moved`);
     const was = this.fx.corner(scope);
     let moved = false;
     this.host.finishEditing?.(true);
@@ -1375,6 +1481,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   edit(id: string): boolean {
     // A phone's list has no card editor: a card is changed through its menu.
     if (!this.fx.desktop || !this.shown.has(id)) return false;
+    // A card behind a door is written in its own file: it opens there (as in the Sprint box).
+    if (this.openBehind(id)) return true;
     // A picture card has no text to write: it opens full screen (F3b).
     if (this.view(id)) return true;
     this.host.finishEditing?.(true);
@@ -1389,7 +1497,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   }
 
   private addSubtask(id: string): boolean {
-    const root = this.host.doc?.sheets[0].rootTopic;
+    const root = this.drawnRoot();
     if (!this.shown.has(id) || childPicture(root ? findTopic(root, id) : null)) return false; // a picture has no subtasks
     this.host.finishEditing?.(true);
     if (this.shown.has(id)) this.write({ parent: id });
@@ -1442,6 +1550,17 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
           if (t) applyPicked(now, t, picked);
           return id;
         };
+        // A new subtask of a card behind a door, or a new card in a row there, is made in that file (LV4e part 2).
+        const j = 'parent' in place ? this.through(place.parent) : 'scope' in place ? this.through(place.row) : null;
+        if (j && 'parent' in place) {
+          return this.inFiles(j, this.boardOf(place.parent), (sh) => { const r = sh.rootTopic; const id = addSubtask(r, place.parent, text); if (id) applyPicked(r, findTopic(r, id)!, picked); }, `Subtask added to ${this.named(place.parent)}`);
+        }
+        if (j && 'scope' in place) {
+          const owner = findTopic(now, place.scope);
+          const display = owner ? displayOf(owner) : undefined;
+          if (!display || !this.active.has(place.scope)) return;
+          return this.inFiles(j, place.scope, (sh) => { const r = sh.rootTopic; const id = addObjectCard(r, place.scope, display.grouping, place.row, place.status, text, display.subtasks); if (id) applyPicked(r, findTopic(r, id)!, picked); }, `Card added to ${this.named(place.row)}`);
+        }
         // A card that gets longer, or a new one, makes the board taller: it keeps its top-left corner.
         if ('id' in place) return this.keeping(this.boardOf(place.id), () => this.host.change(() => tagged(writeCard(now, place.id, text))));
         if ('parent' in place) return this.keeping(this.boardOf(place.parent), () => this.host.change(() => tagged(addSubtask(now, place.parent, text))));

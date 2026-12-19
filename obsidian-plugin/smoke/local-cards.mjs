@@ -2013,4 +2013,74 @@ export async function localCardChecks({ part, open, same, ok }) {
     await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2); await page.waitForTimeout(450);
     ok(!((await m(() => map.menu())) ?? []).some(i => i.title === 'Show note'), 'a card with no note has no Show note');
   });
+  // ---- LV4e part 2 (docs/design/master-behind-doors.md §4.4): a door on a board lists the tasks of the file behind it;
+  // a change to one is written to that file, and a move from one file to another is refused.
+  const RA = 'Areas/RA.forma', RB = 'Areas/RB.forma';
+  const doorBoard = {
+    id: 'plan', title: 'Plan', position: { x: 1500, y: 900 }, formaKanban: { open: true, grouping: 'all' }, children: { attached: [
+      { id: 'here', title: 'Here', children: { attached: [{ id: 'h1', title: 'Mine' }] } },
+      { id: 'door', title: 'RA', formaDoor: { file: RA, id: 'root-' + RA } },
+    ] },
+  };
+  const doorFiles = (m) => m(([ra, rb]) => {
+    map.putForma(ra, [{ id: 'drj', title: 'Dr J' }, { id: 'dry', title: 'Dr Y' }]);
+    map.editFile(ra, 'drj', { formaTask: { status: 'done', done: '2026-12-01' } });
+    map.putForma(rb, [{ id: 'rb1', title: 'RB task' }]);
+    map.editFile(rb, 'rb1', { formaTask: { status: 'wip' } });
+  }, [RA, RB]);
+
+  await scenario('a door on a board lists its file\'s tasks', async ({ m, page, board, card, cell, cards, drag }) => {
+    await doorFiles(m);
+    await m(([b, rb]) => {
+      map.addFloating([b, { id: 'rbdoor', title: 'RB', position: { x: 1500, y: 600 }, formaDoor: { file: rb, id: 'root-' + rb } }]);
+      map.look(1300, 500, 1); map.select([]);
+    }, [doorBoard, RB]);
+    await page.waitForTimeout(450); await page.waitForTimeout(450);
+    same([await cards('plan', 'door', 'backlog'), await cards('plan', 'door', 'done')], [['dry'], ['drj']], 'the door\'s lane holds the tasks of RA by status');
+    same(await cards('plan', 'here', 'backlog'), ['h1'], 'the board\'s own lane as before');
+    same((await m(() => map.badges())).RB, 'wip', 'a door on the map shows the status of its file\'s tasks');
+    const text = await m(() => map.mapText());
+    const told = () => m(() => map.notices().join(' | '));
+    // Dragged to WIP in its lane: written to RA; this map is not touched.
+    await drag(card('dry'), cell('plan', 'door', 'wip'));
+    await m(() => map.doorWritesIdle());
+    await page.waitForTimeout(450);
+    same((await m(([p]) => map.taskInFile(p, 'dry'), [RA])).status, 'wip', 'RA has Dr Y in WIP');
+    same(await m(() => map.mapText()), text, 'this map is the same');
+    same(await cards('plan', 'door', 'wip'), ['dry'], 'the board shows it there');
+    ok((await told()).includes('"Dr Y" moved (in RA)'), await told());
+    // To a lane of this map: a move between files, refused.
+    await drag(card('dry'), cell('plan', 'here', 'backlog'));
+    await m(() => map.doorWritesIdle());
+    await page.waitForTimeout(450);
+    same(await m(([p]) => map.kidsInFile(p, 'root-' + p), [RA]), ['drj', 'dry'], 'Dr Y stays in RA');
+    same(await m(() => map.mapText()), text, 'and this map is the same');
+    ok((await told()).includes('Move to its own file'), await told());
+    // Its menu opens it in its own file.
+    await card('drj').click({ button: 'right' });
+    same((await m(() => map.menu())).map((i) => i.title), ['Open in RA'], 'a card behind a door has its file\'s place in its menu');
+  });
+
+  await part('phone: a door on a board lists its file\'s tasks, and a tick is written there', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2500);
+    try {
+      await doorFiles(m);
+      await m((b) => { map.addFloating([b]); map.look(1500, 900, 1); map.select([]); }, doorBoard);
+      await page.waitForTimeout(450); await page.waitForTimeout(450);
+      const tick = page.locator('[data-local-board="plan"] .fsp-tick[data-tick="dry"]');
+      same(await tick.count(), 1, 'the task behind the door is in the list, with its tick');
+      const text = await m(() => map.mapText());
+      // The board's top-left corner brought on screen.
+      const b = await page.locator('[data-local-board="plan"]').boundingBox(), v = await m(() => map.viewport());
+      await m(([tx, ty, sc]) => map.look(-tx / sc, -ty / sc, sc), [v.tx + 8 - b.x, v.ty + 60 - b.y, v.scale]);
+      await page.waitForTimeout(450);
+      const r = await tick.boundingBox();
+      await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+      await m(() => map.doorWritesIdle());
+      await page.waitForTimeout(450);
+      same((await m(([p]) => map.taskInFile(p, 'dry'), [RA])).status, 'done', 'the tick is written to RA');
+      same(await m(() => map.mapText()), text, 'this map is the same');
+    } finally { await page.close(); }
+  });
 }

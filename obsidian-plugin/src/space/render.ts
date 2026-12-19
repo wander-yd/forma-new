@@ -134,6 +134,11 @@ export interface RenderSurface {
   doorLooks?: () => ReadonlyMap<string, DoorLook>;
   /** The Sprints of the master map while this file is behind one of its doors (sprint/outside.ts): their pins show here. */
   outsideSprints?: () => readonly Sprint[] | null;
+  /**
+   * The central Node of this file's joined read (src/doorjoin.ts: its doors' files hung under them), or null when none
+   * is joined: the status marks roll up through doors, so a door shows the status of its file's tasks (LV4e part 2).
+   */
+  joinedRoot?: () => RawTopic | null;
   /** The note boxes, in-place boards and Sprint boxes: what the layout leaves room for, and what they draw. */
   objects: SpaceObjects;
   /** A note being typed in, or a Node's width being dragged, keeps its top-left corner: where. */
@@ -367,7 +372,7 @@ export class MapRender {
     const range = this.range();
     const priorities = priorityMap(root);
     if (ed?.priority !== undefined && !ed.note) priorities.set(ed.id, ed.priority as Exclude<Priority, 0>); // picked from "!1" while typing
-    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(root), priorities, pins: pinMap(host.doc.sheets[0], s.outsideSprints?.() ?? undefined), links: s.linkCounts(), doors: s.doorLooks?.() ?? NO_DOORS, scale: s.viewport.scale };
+    const ctx: DrawContext = { byId, colourOf, ed, badges: badgeMap(s.joinedRoot?.() ?? root), priorities, pins: pinMap(host.doc.sheets[0], s.outsideSprints?.() ?? undefined), links: s.linkCounts(), doors: s.doorLooks?.() ?? NO_DOORS, scale: s.viewport.scale };
     // Zoomed far out, the plain Nodes whose words cannot be read are painted on the canvas (no element). A redraw while a
     // finger or button is down (a picture loaded during a pinch) keeps the look the gesture began with; refill(true) on
     // letting go changes it.
