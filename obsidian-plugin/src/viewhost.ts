@@ -53,6 +53,8 @@ export type Command =
   /** Fold every Node under [id] at [level] (1 = its children) and open the ones above; Unfold all opens the whole branch. */
   | { do: 'fold-level'; id: string; level: 1 | 2 | 3 }
   | { do: 'unfold-all'; id: string }
+  /** Split the children of floating Node [id] on both sides by themselves, or put each back on the side it was put (src/sides.ts). */
+  | { do: 'balance'; id: string; on: boolean }
   /** Go to the central Node and its first branches and fit them to the view (the button beside Search, the right-click menu, the command). */
   | { do: 'recentre' }
   /** Copy a link to block [index] of note [id] (its line gets an id the first time; note/lines.ts). */

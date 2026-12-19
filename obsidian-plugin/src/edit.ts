@@ -8,6 +8,7 @@ import { History as CoreHistory, MAX_STEPS } from './core/history';
 import { pinColours } from './core/colours';
 import { RawTopic, TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import { isPage } from './page';
+import { SIDE_KEY, homeSide, isBalanced, putOnSide } from './sides';
 import type { Kept } from './store/livesnap';
 
 /** Random 32-hex id, the same shape Xmind uses. */
@@ -82,6 +83,9 @@ export function addSibling(root: RawTopic, id: string, before = false): string |
   if (at.list === 'detached') return addChild(root, id);
   pinBranchColours(root, at.parent);
   const t = newTopic(at.parent, root);
+  // Next to a child kept on the other side of a floating Node (src/sides.ts): on that side too.
+  const side = detachedOf(root).includes(at.parent) ? siblingsOf(at)[at.index][SIDE_KEY] : undefined;
+  if (side !== undefined) t[SIDE_KEY] = side;
   insert(at.parent, before ? at.index : at.index + 1, t);
   return t.id;
 }
@@ -150,6 +154,7 @@ export function moveTopic(root: RawTopic, id: string, parentId: string, slot: nu
   pinBranchColours(root, parent);
   siblingsOf(at).splice(at.index, 1);
   delete t.position; // only floating topics have one
+  delete t[SIDE_KEY]; // it lands on its new parent's own side
   const kids = attached(parent);
   insert(parent, Math.max(0, Math.min(slot, kids.length)), t);
   return id;
@@ -181,11 +186,15 @@ export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot
     const t = siblingsOf(at).splice(at.index, 1)[0];
     delete t.position; // only floating topics have one
     delete t.growSide;
+    delete t[SIDE_KEY];
     return t;
   });
   const parent = findTopic(root, parentId)!;
   // A childless floating topic grows its first child on the side it was dropped on.
-  if (side && attached(parent).length === 0 && detachedOf(root).includes(parent)) parent.growSide = side < 0 ? 'left' : 'right';
+  const floating = detachedOf(root).includes(parent);
+  if (side && attached(parent).length === 0 && floating) parent.growSide = side < 0 ? 'left' : 'right';
+  // Let go on the other side of a floating Node, by hand: they stay there (src/sides.ts). A balanced one splits by itself.
+  else if (side && floating && !isBalanced(parent)) { const home = homeSide(root, parent); for (const t of moving) putOnSide(t, side, home); }
   const start = Math.max(0, Math.min(slot, attached(parent).length));
   moving.forEach((t, i) => insert(parent, start + i, t));
   return ids[ids.length - 1];
@@ -283,13 +292,20 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
   const t = findTopic(root, id);
   if (!t) return root.id;
   const kids = t.branch !== 'folded' ? attached(t) : [];
-  if (id === root.id) {
+  // The central Node, and a balanced floating Node (src/sides.ts): the right side first, the left side bottom-up.
+  const floatingTop = at?.list === 'detached' && at.parent === root;
+  if (id === root.id || (floatingTop && isBalanced(t) && kids.length > 0)) {
     if (dir === 'right') return kids.length > 0 && sideOf(kids[0].id) > 0 ? kids[0].id : id;
     if (dir === 'left') {
       const last = kids[kids.length - 1];
       return last && sideOf(last.id) < 0 ? last.id : id;
     }
     return id;
+  }
+  // A floating Node by hand: each way goes to the first child on that side.
+  if (floatingTop && (dir === 'left' || dir === 'right')) {
+    const first = kids.find((k) => (sideOf(k.id) > 0) === (dir === 'right'));
+    return first ? first.id : id;
   }
   const side = sideOf(id);
   const outward = side > 0 ? 'right' : 'left';
@@ -300,11 +316,15 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
   }
   if (!at) return id;
   const sibs = siblingsOf(at);
-  const bottomUp = side < 0 && at.parent.id === root.id;
+  // Under the central Node or a floating Node, the children are on two sides: only move along the same side.
+  const twoSided = at.list === 'attached' && (at.parent.id === root.id || detachedOf(root).includes(at.parent));
+  const bottomUp = side < 0 && (at.parent.id === root.id ? true : twoSided && isBalanced(at.parent));
   const step = (dir === 'up' ? -1 : 1) * (bottomUp ? -1 : 1);
-  const s = sibs[at.index + step];
-  // Root children: only move along the same side.
-  if (!s || (at.parent.id === root.id && at.list === 'attached' && sideOf(s.id) !== side)) return id;
+  // Skip the ones on the other side (by hand they are mixed in the children's order).
+  let i = at.index + step;
+  if (twoSided && at.parent.id !== root.id && !isBalanced(at.parent)) while (sibs[i] && sideOf(sibs[i].id) !== side) i += step;
+  const s = sibs[i];
+  if (!s || (twoSided && sideOf(s.id) !== side)) return id;
   return s.id;
 }
 

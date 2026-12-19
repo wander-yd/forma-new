@@ -286,4 +286,62 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     ok((await m(() => map.fileText('Old.forma'))) === before, 'the file is byte for byte the same');
     await page.close();
   });
+
+  // Branches on both sides of a floating Node (PG4a): a child let go on the left of its Node stays there; Balance both
+  // sides splits them by themselves, and turning it off puts each back where it was put.
+  await part('page: a floating Node has branches on both sides (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putPage('Sides.forma', 'Sides', [
+      { id: 'trip', title: 'Trip', x: 520, y: 260, kids: [{ id: 'k1', title: 'Pack' }, { id: 'k2', title: 'Book' }, { id: 'k3', title: 'Visa' }] },
+      { id: 'free', title: 'Hotel', x: 120, y: 520 },
+    ]));
+    await m(() => map.openPath('Sides.forma'));
+    await settle();
+    let trip = await m(() => map.laidOut('Trip'));
+    const from = await m(() => map.point('Hotel'));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 20, from.y - 30, { steps: 4 });
+    await page.mouse.move(trip.left - 18, (trip.top + trip.bottom) / 2, { steps: 8 });
+    await page.mouse.up();
+    await settle();
+    trip = await m(() => map.laidOut('Trip'));
+    const hotel = await m(() => map.laidOut('Hotel'));
+    ok(hotel.right <= trip.left, `let go left of Trip: Hotel hangs on its left (${JSON.stringify([hotel, trip])})`);
+    same(await m(() => map.field('Hotel', 'formaAway')), 1, 'the file keeps that it is on the other side');
+    ok((await m(() => map.laidOut('Pack'))).left >= trip.right, 'the others stay on the right');
+    // Balance both sides from the menu: split by themselves (three on the right with one on the left is not balanced).
+    await m(() => map.select(['Trip']));
+    await m(([x, y]) => map.contextMenu(x, y), [trip.left + 10, trip.top + 5]);
+    await m(() => map.pick(['Branch', 'Balance both sides']));
+    await settle();
+    same(await m(() => map.field('Trip', 'formaBalanced')), 1, 'the Node is balanced');
+    const left = [];
+    for (const t of ['Pack', 'Book', 'Visa', 'Hotel']) if ((await m((x) => map.laidOut(x), t)).right <= trip.left) left.push(t);
+    same(left.length, 2, `two on each side (${left})`);
+    // Off again: each back where it was put.
+    await m(() => map.undo());
+    await settle();
+    same(await m(() => map.field('Trip', 'formaBalanced')), null, 'undo: not balanced');
+    ok((await m(() => map.laidOut('Hotel'))).right <= trip.left && (await m(() => map.laidOut('Visa'))).left >= trip.right, 'Hotel back on the left, Visa on the right');
+    await page.close();
+  });
+
+  await part('page: a floating Node has branches on both sides (phone)', async () => {
+    const { page, m } = await open(true);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putPage('Sides.forma', 'Sides', [
+      { id: 'trip', title: 'Trip', x: 200, y: 200, kids: [{ id: 'k1', title: 'Pack' }, { id: 'k2', title: 'Visa', extra: { formaAway: 1 } }] },
+    ]));
+    await m(() => map.openPath('Sides.forma'));
+    await settle();
+    const trip = await m(() => map.laidOut('Trip'));
+    const visa = await m(() => map.laidOut('Visa'));
+    ok(visa.right <= trip.left && (await m(() => map.laidOut('Pack'))).left >= trip.right, 'one on each side');
+    await page.touchscreen.tap((visa.left + visa.right) / 2, (visa.top + visa.bottom) / 2);
+    await settle();
+    same(await m(() => map.selected()), ['Visa'], 'a tap on the one on the left selects it');
+    await page.close();
+  });
 }

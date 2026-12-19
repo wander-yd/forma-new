@@ -343,3 +343,49 @@ console.log('ok - move into with a side');
   assert.equal(deleteTopics(map, ['f']), 'root');
   console.log('ok - delete on a page selects nothing');
 }
+
+// Branches on both sides of a floating Node (PG4a): arrows, Enter, drops and the balance switch.
+{
+  const page = (extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [
+    { id: 'f', title: 'Trip', position: { x: 400, y: 300 }, ...extra, children: { attached: [
+      { id: 'a', title: 'A' }, { id: 'b', title: 'B', formaAway: 1 },
+      { id: 'c', title: 'C', formaAway: 1, children: { attached: [{ id: 'c1', title: 'C1' }] } }, { id: 'd', title: 'D' },
+    ] } },
+    { id: 'free', title: 'Free', position: { x: 0, y: 900 } },
+  ] } });
+  const side = (id: string): 1 | -1 => (['b', 'c', 'c1'].includes(id) ? -1 : 1);
+  const p = page();
+  assert.equal(navigate(p, 'f', 'right', side), 'a', 'right: the first one on the right');
+  assert.equal(navigate(p, 'f', 'left', side), 'b', 'left: the first one on the left (by hand: top to bottom)');
+  assert.equal(navigate(p, 'b', 'down', side), 'c', 'down on the left: the next one there');
+  assert.equal(navigate(p, 'a', 'down', side), 'd', 'down on the right skips the left ones');
+  assert.equal(navigate(p, 'c', 'down', side), 'c', 'the last one on the left: stays');
+  assert.equal(navigate(p, 'c', 'left', side), 'c1', 'outward: its child');
+  assert.equal(navigate(p, 'b', 'right', side), 'f', 'back to the Node');
+  // Balanced: the left side reads bottom-up, as on the central Node.
+  const q = page({ formaBalanced: 1 });
+  const bside = (id: string): 1 | -1 => (['c', 'd'].includes(id) ? -1 : 1);
+  assert.equal(navigate(q, 'f', 'left', bside), 'd', 'balanced: left goes to the top of the left side (the last child)');
+  assert.equal(navigate(q, 'd', 'down', bside), 'c', 'and down reads bottom-up');
+  // Enter on a child on the left: the new one is on the left too. Tab on the Node: home side.
+  const e = addSibling(p, 'b')!;
+  assert.equal(findTopic(p, e)!.formaAway, 1);
+  assert.equal(findTopic(p, addChild(p, 'f')!)!.formaAway, undefined);
+  assert.equal(findTopic(p, addSibling(p, 'a')!)!.formaAway, undefined, 'next to one on the home side: nothing kept');
+  // A drop on the left keeps that side; a drop back home forgets it.
+  const r = page();
+  moveTopics(r, ['free'], 'f', 4, -1);
+  assert.equal(findTopic(r, 'free')!.formaAway, 1);
+  moveTopics(r, ['b'], 'f', 0, 1);
+  assert.equal(findTopic(r, 'b')!.formaAway, undefined, 'moved to the home side: nothing kept');
+  // Into a balanced Node: no side is kept (it splits by itself); deeper than a floating Node's children: none either.
+  const s = page({ formaBalanced: 1 });
+  moveTopics(s, ['free'], 'f', 0, -1);
+  assert.equal(findTopic(s, 'free')!.formaAway, undefined);
+  const u = page();
+  moveTopics(u, ['b'], 'a', 0, -1);
+  assert.equal(findTopic(u, 'b')!.formaAway, undefined, 'under another Node: its parent\'s side');
+  moveTopic(u, 'c', 'a', 0);
+  assert.equal(findTopic(u, 'c')!.formaAway, undefined);
+  console.log('ok - both sides of a floating Node: keys, Enter and drops');
+}
