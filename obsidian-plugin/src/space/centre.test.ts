@@ -41,13 +41,16 @@ console.log('centre ok');
   assert.equal(firstOnPage([title]), null, 'an empty page: nothing');
   // The edge of a page: its top-left corner (the leftmost and topmost of everything on it) and the margin Back to top leaves.
   const stray = box('stray', -300, -90, 80, 30, { parentId: null, floating: true });
-  assert.deepEqual(pageEdge([title, far, stray], { w: 1200, h: 800 }), { x: -300, y: -90, left: 48, top: 32, far: { x: 980, y: 930 } }, 'old files: a thing left of and above the title moves the edge out to it');
-  assert.deepEqual(pageEdge([title, far], { w: 400, h: 800 }, 40), { x: 0, y: 0, left: 16, top: 56, far: { x: 980, y: 930 } }, 'phone margin; below the bar floating over the top');
+  assert.deepEqual(pageEdge([title, far, stray], { w: 1200, h: 800 }), { x: -300, y: -90, left: 48, top: 32, far: { x: 980, y: 930 }, hold: { x: 900, y: 560 } }, 'old files: a thing left of and above the title moves the edge out to it');
+  assert.deepEqual(pageEdge([title, far], { w: 400, h: 800 }, 40), { x: 0, y: 0, left: 16, top: 56, far: { x: 980, y: 930 }, hold: { x: 160, y: 560 } }, 'phone margin; below the bar floating over the top');
   assert.equal(pageEdge([root, far], { w: 1200, h: 800 }), null, 'a mind map has no edge');
   assert.equal(pageEdge([], { w: 1200, h: 800 }), null, 'nothing drawn: none');
   // The far corner is the rightmost and the bottommost of everything: a Node put further out moves it.
   const out = box('out', 2000, 1500, 100, 50, { parentId: null, floating: true });
   assert.deepEqual(pageEdge([title, far, out], { w: 1200, h: 800 })!.far, { x: 2100, y: 1550 }, 'the page grows with what is put near its end');
+  // The extra space past the last item (the setting): Medium by default; Large keeps a whole view; Small an eighth.
+  assert.deepEqual(pageEdge([title, far], { w: 1200, h: 800 }, 0, 'large')!.hold, { x: 0, y: 0 }, 'Large: today');
+  assert.deepEqual(pageEdge([title, far], { w: 1200, h: 800 }, 0, 'small')!.hold, { x: 1050, y: 700 }, 'Small');
   // Back to top is on the edge: no jump is stopped short of it.
   const e = pageEdge([title, far], { w: 1200, h: 800 }, 40)!;
   const top = topPan(title, { w: 1200, h: 800 }, 40);

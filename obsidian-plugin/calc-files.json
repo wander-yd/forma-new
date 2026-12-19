@@ -95,6 +95,7 @@
     "src/space/objects/notegeometry.ts",
     "src/space/objects/object.ts",
     "src/space/objects/registry.ts",
+    "src/space/pagepad.ts",
     "src/space/pins.ts",
     "src/space/previewplace.ts",
     "src/space/scrollbars.ts",

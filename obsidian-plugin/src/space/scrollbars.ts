@@ -40,7 +40,7 @@ export function scrollThumbs(edge: Edge, visible: Rect, scale: number, track: { 
   if (!(scale > 0) || !edge.far) return { h: null, v: null };
   const mx = edge.left / scale, my = edge.top / scale;
   return {
-    h: axis(edge.x - mx, edge.far.x, visible.x, visible.w, scale, track.h),
-    v: axis(edge.y - my, edge.far.y, visible.y, visible.h, scale, track.v),
+    h: axis(edge.x - mx, edge.far.x - (edge.hold?.x ?? 0) / scale, visible.x, visible.w, scale, track.h),
+    v: axis(edge.y - my, edge.far.y - (edge.hold?.y ?? 0) / scale, visible.y, visible.h, scale, track.v),
   };
 }

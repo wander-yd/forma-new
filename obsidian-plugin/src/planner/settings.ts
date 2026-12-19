@@ -1,6 +1,7 @@
 // Daywheel Settings tab: rules line, category names and colours, the AM/PM vs Sun/Moon split, and the
 // templates grouped into week plans (drag to reorder or move between plans).
 
+import { parsePad, type PagePad } from '../space/pagepad';
 import { App, Menu, Plugin, PluginSettingTab, Setting, setIcon } from 'obsidian';
 import { Brush, palette, paintBox } from './editors';
 import { CATEGORY_COLOR, CATEGORY_NAME, CategoryStyle, emptyStroke, GOOGLE_COLOURS, PALETTE, SHORT_PALETTE, colourOf, shown } from './colours';
@@ -22,6 +23,9 @@ export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'planne
   /** Write a search copy of every space for Obsidian's search (src/search/copies.ts), and saving it. */
   searchCopy: boolean;
   saveSearchCopy(on: boolean): Promise<void>;
+  /** Extra space past a page's last item (this device only), and saving it. */
+  pagePad: PagePad;
+  savePagePad(pad: PagePad): void;
   plannerWeeks: Weeks;
   savePlannerTemplates(ts: NamedTemplate[], weeks?: Weeks, folder?: string): Promise<void>;
   savePlannerCategory(c: Category, style: CategoryStyle): Promise<void>;
@@ -129,6 +133,11 @@ export class PlannerSettings extends PluginSettingTab {
     new Setting(el).setName('Search copies')
       .setDesc('Every time a Forma file is saved, also write a read-only Markdown outline of it into the folder "Forma search copies", so Obsidian\'s search and tag pane find the words and tags inside it. A line there links back to the Node. Words changed in a copy are lost. Turning this off keeps the folder: delete it to remove the copies. The command "Rebuild all search copies" writes them all again.')
       .addToggle((t) => t.setValue(p.searchCopy).onChange(async (v) => { await p.saveSearchCopy(v); }));
+    new Setting(el).setName('Pages').setHeading();
+    new Setting(el).setName('Extra space past the last item')
+      .setDesc('How much empty space a page keeps to its right and bottom. Small is about 1/8 of the view, Medium about 1/4, Large a whole view. Kept on this device, not in the file. A mind map is not affected.')
+      .addDropdown((d) => d.addOption('small', 'Small').addOption('medium', 'Medium').addOption('large', 'Large')
+        .setValue(p.pagePad).onChange((v) => { p.savePagePad(parsePad(v)); }));
     new Setting(el).setName('Daywheel').setHeading();
 
     new Setting(el).setName('Rules').setClass('pl-rules')

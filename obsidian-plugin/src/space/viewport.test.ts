@@ -474,6 +474,13 @@ for (const bad of [NaN, Infinity, -Infinity]) {
   e = { ...edge, far: { x: 2500, y: 750 } };
   vp.panBy(-100000, 0);
   assert.equal(vp.tx, -2500, 'the page grew');
+  // The setting's extra space: [hold] px of the page stay in view at the end, at any zoom (Medium: a quarter of the view empty).
+  e = { ...edge, hold: { x: 750, y: 450 } };
+  vp.jumpTo({ tx: -90000, ty: -90000, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-350, -300], 'the view stops sooner: only a quarter of it is empty past the last thing');
+  vp.zoomAt({ x: 500, y: 300 }, 2);
+  vp.panBy(-100000, -100000);
+  assert.deepEqual([vp.tx, vp.ty], [-2200 + 750, -1500 + 450], 'zoomed in: the page end moves with the zoom, the held px do not');
   // No far end given (older callers) or no edge at all: free.
   e = { x: 100, y: 50, left: 48, top: 32 };
   vp.panBy(-100000, -100000);
