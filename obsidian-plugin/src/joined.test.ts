@@ -161,6 +161,10 @@ console.log('ok - one id in two files is shown once');
   assert.deepEqual(j.doors.map((d) => [d.door, d.state]), [['raDoor', 'unread'], ['gone', 'lost']]);
   assert.deepEqual(ids(findTopic(j.sheet.rootTopic, 'raDoor')), ['own'], 'a door not read keeps its own children only');
   assert.deepEqual(j.files, ['Master.forma']);
+  // Another map now at the door's path (its central Node is not the door's): lost, nothing of it hung.
+  const k = joinDoors({ path: 'Master.forma', sheet: master() }, files({ 'Areas/RA.forma': { id: 'other', rootTopic: { id: 'otherRoot', title: 'Other', children: { attached: [{ id: 'o1', title: 'Not RA' }] } } } }));
+  assert.deepEqual(k.doors.map((d) => d.state), ['lost']);
+  assert.equal(k.home.has('o1'), false);
 }
 console.log('ok - a lost file and one not read yet');
 
@@ -197,7 +201,7 @@ console.log('ok - doors under Reference, in a Sprint box, on a picture');
   (r.rootTopic.children!.detached as RawTopic[]).push({ id: 'raHigh', title: 'Higher up', position: { x: 0, y: -50 } });
   assert.deepEqual(firstLevel(r.rootTopic).map((t) => t.id), ['drJ', 'drY', 'raHigh', 'raFloat'], 'what floats, top to bottom');
   const m = master();
-  (m.rootTopic.children!.attached![0].children!.attached![0].formaDoor as DoorRef).file = 'Page.forma';
+  Object.assign(m.rootTopic.children!.attached![0].children!.attached![0].formaDoor as DoorRef, { file: 'Page.forma', id: 'pRoot' });
   const j = joinDoors({ path: 'Master.forma', sheet: m }, files({ 'Page.forma': page }));
   assert.deepEqual(ids(findTopic(j.sheet.rootTopic, 'raDoor')), ['own', 'pt', 'p1', 'pb1', 'pb2']);
   assert.equal(j.home.has('pc'), false, 'the page\'s old central Node gives its place to its branches');
@@ -220,6 +224,7 @@ console.log('ok - a page behind a door');
   assert.equal(j.home.get('raNote'), 'Areas/RA.forma');
   assert.ok(!candidates(j.sheet, 's1', NO_FILTER).some((c) => c.topic.id === 'raNote'), 'not offered in Add cards');
   assert.ok(pinnedCards(j.sheet, 's1').some((c) => c.topic.id === 'folded' && c.folded), 'the card it keeps for the Sprint counts');
+  assert.equal(j.home.get('folded'), 'Areas/RA.forma', 'and lives in the note\'s file');
   // The door's own children still come first: a note box with the id of one of them is the one left out.
   const m = master();
   m.rootTopic.children!.attached![0].children!.attached![0].children!.attached!.push({ id: 'raNote', title: 'Mine' });

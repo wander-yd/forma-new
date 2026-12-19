@@ -20,6 +20,7 @@ import { isPage } from './page';
 import { isCentre } from './centre';
 import { isNoteBox } from './note/model';
 import { floatingInOrder } from './floating';
+import { keptOf } from './note/keep';
 
 /** A file a door leads to, as read: its vault path (where it is now) and its sheet (the first). */
 export interface DoorFile { path: string; sheet: RawSheet }
@@ -36,13 +37,13 @@ export interface DoorState { door: string; file: string; path?: string; state: '
 export interface Joined {
   /** The master sheet with the doors' files hung under them. Frozen; never saved (JSON.stringify of it throws). */
   sheet: RawSheet;
-  /** Every Node of [sheet] (the central Node too) to the vault path of the file it lives in. */
+  /** Every Node of [sheet] (the central Node too), and every card a note box keeps (formaKeep), to the vault path of the file it lives in. */
   home: ReadonlyMap<string, string>;
   /** The files joined: the master map first, then in the order reached. */
   files: readonly string[];
   /** Each door met where doors are followed, in the order met. */
   doors: readonly DoorState[];
-  /** An id met in two files: shown where it was met [first], left out where it was met again ([also]) with all under it. */
+  /** An id met in two files: shown where it was met [first] (the first reached in drawing order, design §7; X3 is the root fix), left out where it was met again ([also]) with all under it. */
   dupes: readonly { id: string; first: string; also: string }[];
   /**
    * The note boxes of the files behind doors. They are not hung under the door but float on the joined sheet's central
@@ -111,11 +112,15 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
     const first = home.get(t.id);
     if (first !== undefined && first !== path) { dupes.push({ id: t.id, first, also: path }); return false; }
     if (first === undefined) home.set(t.id, path);
+    // A card folded into a note box (its formaKeep record) is a card of the Sprint too: it lives in the note's file.
+    for (const line of keptOf(t)?.lines ?? []) if (!home.has(line.id)) home.set(line.id, path);
     const goes = follow && !isReference(t) && !isSprintBox(t) && !hasFileKey(t);
     const d = goes ? doorOf(t) : null;
     let hung: { path: string; kids: RawTopic[]; boxes: RawTopic[] } | null = null;
     if (d) {
-      const f = read(d);
+      // A file whose central Node is not the door's is another file now at that path: the door is lost (as mapview/doors.ts whereIs).
+      const read1 = read(d);
+      const f = read1 && read1.sheet.rootTopic?.id !== d.id ? null : read1;
       const state: DoorState = { door: t.id, file: d.file, state: f === undefined ? 'unread' : f === null ? 'lost' : on.has(key(f.path)) ? 'again' : 'joined' };
       if (f) state.path = f.path;
       doors.push(state);
