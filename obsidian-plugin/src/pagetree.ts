@@ -17,12 +17,15 @@ export const TREE_KEY = 'formaTree';
 /** What the field holds: the root id of the upper page (none: top level) and the place among the pages of that level. */
 export interface TreeMark { parent?: string; rank: string }
 
-/** The tree mark of [root], or null when it has none (no field, or one that is not an object). A bad rank is no rank (''). */
+/** A rank this module can put another between: lower-case letters and digits, not ending in "0". */
+const valid = (r: string): boolean => r !== '' && /^[0-9a-z]+$/.test(r) && !r.endsWith('0');
+
+/** The tree mark of [root], or null when it has none (no field, or one that is not an object). A rank that cannot be put between others (a hand-edited or foreign one) is no rank (''). */
 export function treeOf(root: RawTopic | null | undefined): TreeMark | null {
   const t = root?.[TREE_KEY];
   if (!t || typeof t !== 'object' || Array.isArray(t)) return null;
   const { parent, rank } = t as { parent?: unknown; rank?: unknown };
-  const out: TreeMark = { rank: typeof rank === 'string' ? rank : '' };
+  const out: TreeMark = { rank: typeof rank === 'string' && valid(rank) ? rank : '' };
   if (typeof parent === 'string' && parent !== '') out.parent = parent;
   return out;
 }
@@ -43,7 +46,7 @@ export function pageInfoOf(root: RawTopic): PageInfo {
   const mark = root.formaPage;
   const page = !!mark && typeof mark === 'object' && !Array.isArray(mark);
   const c = page ? (mark as { created?: unknown }).created : undefined;
-  return { id: root.id, kind: page ? 'page' : 'map', created: typeof c === 'string' ? c : '', tree: treeOf(root) };
+  return { id: typeof root.id === 'string' ? root.id : '', kind: page ? 'page' : 'map', created: typeof c === 'string' ? c : '', tree: treeOf(root) };
 }
 
 /** A Forma file as the list sees it. An .xmind has no tree mark and can be neither upper nor lower page. */
@@ -90,8 +93,6 @@ function middle(a: string, b: string | null): string {
   if (b !== null && b.length > 1) return b.slice(0, 1);
   return digit(da) + middle(a.slice(1), null);
 }
-
-const valid = (r: string): boolean => r !== '' && /^[0-9a-z]+$/.test(r) && !r.endsWith('0');
 
 /**
  * A rank that sorts after [before] and before [after] ('' / '' or null for no neighbour): moving a page between two
@@ -198,7 +199,8 @@ export interface Row {
   hasKids: boolean;
 }
 
-const pageKey = (f: PageFile): string => (f.id !== '' ? `p:${f.id}` : `p:${f.path}`);
+/** A page is kept by its central Node's id (it survives a rename); by its path when the id is none or shared (a copy). */
+const pageKey = (f: PageFile, shared: Set<string>): string => (f.id !== '' && !shared.has(f.id) ? `p:${f.id}` : `p:${f.path}`);
 const folderKey = (path: string): string => `f:${path}`;
 
 /**
@@ -208,13 +210,16 @@ const folderKey = (path: string): string => `f:${path}`;
  */
 export function listRows(files: PageFile[], folders: string[], dir: string): Row[] {
   const out: Row[] = [];
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const f of files) if (f.id !== '' && isListed(f.path)) { if (seen.has(f.id)) shared.add(f.id); seen.add(f.id); }
   const below = (d: string): string[] => folders
     .filter((p) => dirOf(p) === d && !inFolder(COPY_FOLDER, p) && !baseOf(p).startsWith('.'))
     .sort((a, b) => cmp(baseOf(a).toLowerCase(), baseOf(b).toLowerCase()) || cmp(a, b));
   const emit = (d: string, depth: number, parentKey: string | null): void => {
     const tree = treeOfFolder(files, d);
     const visit = (n: PageNode, level: number, up: string | null): void => {
-      const key = pageKey(n.file);
+      const key = pageKey(n.file, shared);
       out.push({ kind: n.file.kind, key, path: n.file.path, name: nameOf(n.file.path), depth: level, parentKey: up, hasKids: n.kids.length > 0 });
       for (const k of n.kids) visit(k, level + 1, key);
     };
@@ -382,6 +387,7 @@ const canHold = (tree: FolderTree, path: string): boolean => placeable(tree, pat
  */
 export function moveTo(tree: FolderTree, path: string, parent: string | null, before: string | null): TreeWrite[] | null {
   if (!placeable(tree, path) || (parent !== null && !canHold(tree, parent))) return null;
+  if (before === path) return [];
   const s = shapeOf(tree);
   if (parent !== null && subtree(s, path).includes(parent)) return null;
   const from = parentOfPath(s, path);

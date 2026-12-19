@@ -29,6 +29,8 @@ const applied = (files: PageFile[], writes: TreeWrite[] | null): PageFile[] => {
   assert.deepEqual(treeOf({ id: 'r', [TREE_KEY]: { rank: 'm' } }), { rank: 'm' }, 'no upper page');
   assert.deepEqual(treeOf({ id: 'r', [TREE_KEY]: { parent: '', rank: 'm' } }), { rank: 'm' }, 'an empty upper page is none');
   assert.deepEqual(treeOf({ id: 'r', [TREE_KEY]: { parent: 'p' } }), { parent: 'p', rank: '' }, 'a bad rank is no rank');
+  for (const bad of ['A1', 'a0', 'a b', 'é', 5]) assert.deepEqual(treeOf({ id: 'r', [TREE_KEY]: { rank: bad } }), { rank: '' }, `a rank that cannot be put between others is no rank: ${bad}`);
+  assert.equal(pageInfoOf({ id: undefined as never }).id, '', 'a file whose root has no id');
   assert.equal(treeOf({ id: 'r' }), null);
   assert.equal(treeOf({ id: 'r', [TREE_KEY]: 'x' }), null);
   assert.equal(treeOf({ id: 'r', [TREE_KEY]: [1] }), null);
@@ -169,6 +171,12 @@ const applied = (files: PageFile[], writes: TreeWrite[] | null): PageFile[] => {
   assert.deepEqual(allFolded(rows), { closed: ['p:p', 'p:c'], open: [] });
   assert.equal(text(visibleRows(rows, allFolded(rows))), 'P+|Q|[Areas]+|[Empty]');
   assert.deepEqual(pagesUnfolded({ closed: ['p:p'], open: ['f:Areas'] }), { closed: [], open: ['f:Areas'] });
+  // Two files with the same central Node id (a copy) are two lines, folded apart.
+  const copies = [file('P1.forma', 'p', mark('a')), file('P2.forma', 'p', mark('b')), file('C.forma', 'c', mark('a', 'p')), file('D.forma', 'd')];
+  const dup = listRows(copies, [], '');
+  assert.deepEqual(dup.map((r) => r.key), ['p:P1.forma', 'p:c', 'p:P2.forma', 'p:d'], 'a shared id: kept by path; the others by id');
+  assert.equal(text(visibleRows(dup, toggled(NO_FOLD, dup[2]))).includes('C'), true, 'folding the copy that has no subpage changes nothing');
+  assert.equal(toggled(NO_FOLD, dup[0]).closed[0], 'p:P1.forma');
   // The list of a deeper folder: its own pages at depth 0.
   assert.equal(text(listRows(files, folders, 'Areas')), 'RA|[Sub]+| Deep');
   const state: Fold = { closed: [], open: [] };
@@ -194,6 +202,10 @@ const applied = (files: PageFile[], writes: TreeWrite[] | null): PageFile[] => {
   assert.equal(shape(applied(base(), w)), 'D A B C');
   assert.deepEqual(moveTo(tree(base()), 'B.forma', null, 'C.forma'), [], 'where it is: nothing');
   assert.deepEqual(moveTo(tree(base()), 'D.forma', null, null), []);
+  assert.deepEqual(moveTo(tree(base()), 'B.forma', null, 'B.forma'), [], 'dropped on itself: nothing');
+  // A foreign rank next to the page being moved does not stop the move.
+  const odd = [file('A.forma', 'a', treeOf({ id: 'x', [TREE_KEY]: { rank: 'A1' } })), file('B.forma', 'b', mark('g')), file('C.forma', 'c', mark('k'))];
+  assert.equal(shape(applied(odd, moveUp(treeOfFolder(odd, ''), 'C.forma'))), 'C B A', 'A has no usable rank: it is last, and the move still works');
   // Up and down swap with the neighbour; the first cannot go up.
   assert.equal(shape(applied(base(), moveUp(tree(base()), 'C.forma'))), 'A C B D');
   assert.equal(shape(applied(base(), moveDown(tree(base()), 'B.forma'))), 'A C B D');
