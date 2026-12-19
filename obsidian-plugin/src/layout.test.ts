@@ -388,6 +388,18 @@ console.log('ok - a branch of 300,000 Nodes is laid out');
   console.log('ok - a floating Node has branches on both sides');
 }
 
+// A balanced floating Node reads the saved right-number a central Node had (PG4b: a map turned into a page splits as before).
+{
+  const kidsOf = (extensions?: unknown): RawTopic => ({ id: 'p', title: '', formaPage: { created: '' }, children: { detached: [
+    { id: 'f', title: 'F', formaBalanced: 1, position: { x: 0, y: 0 }, ...(extensions ? { extensions } : {}), children: { attached: ['a', 'b', 'c', 'd'].map((id) => ({ id, title: id })) } },
+  ] } });
+  const rightOf = (root: RawTopic): string[] => layoutTree(root, measure).filter((b) => b.parentId === 'f' && b.side === 1).map((b) => b.id);
+  const three = [{ provider: 'org.xmind.ui.map.unbalanced', content: [{ name: 'right-number', content: '3' }] }];
+  assert.deepEqual(rightOf(kidsOf(three)), ['a', 'b', 'c'], 'three on the right, as the map had them');
+  assert.notDeepEqual(rightOf(kidsOf()), ['a', 'b', 'c'], 'with none saved the heights decide');
+  console.log('ok - a balanced floating Node reads the saved right-number');
+}
+
 // Both sides, review findings: a page title's own branches stay at level 1; a Node moved across the central Node mirrors
 // with its split; a right-only structure from XMind does not stop Balance.
 {
