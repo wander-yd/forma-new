@@ -290,6 +290,13 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await page.mouse.wheel(-5000, -5000);
     await settle();
     same(await m(() => map.viewport()), top, 'and back up and left it stops at the edge again, no sticking');
+    // The right and the bottom end one screen past the last thing: the farthest Node stops at the view's left and top edge.
+    await page.mouse.wheel(30000, 30000);
+    await settle();
+    const n3 = await m(() => map.laidOut('N3'));
+    ok(n3.right > -2 && n3.right < 8 && n3.bottom > -2 && n3.bottom < 8, `the last Node can go to the left and top of the view, and no further (${JSON.stringify(n3)})`);
+    await page.mouse.wheel(-30000, -30000);
+    await settle();
     // Zoomed out, the corner still stops at its margin.
     await page.keyboard.down('Control');
     await page.mouse.wheel(0, 600);
