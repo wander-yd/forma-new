@@ -13,7 +13,8 @@ import { type Clash, canon, mergeMaps } from './merge';
 import { type Kept, LiveSnapshot, type Sheets, type SnapshotTools, roomOfSteps } from './livesnap';
 import { MemoryVersions, type Versions, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
 import type { Draft, Drafts } from './drafts';
-import { fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
+import { cleanName, fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
+import { isPage } from '../page';
 
 /** A view showing the file (a ViewHost). */
 export interface StoreView {
@@ -256,6 +257,11 @@ export interface SaverOptions {
   follow?: () => boolean;
   /** The file was renamed here from [from] to [to] (FN14): whoever keeps files by path moves it too. */
   moved?: (from: string, to: string) => void;
+  /**
+   * Forma starts ([on]) or ends renaming the file from [from] to [to]: the vault's rename event that comes meanwhile is
+   * Forma's own, not one made by hand (a page's title takes a name given by hand, PG2).
+   */
+  renaming?: (from: string, to: string, on: boolean) => void;
   /** Where the map is kept when the page goes with a save not finished (the web version). Left out: nothing is kept. */
   drafts?: Drafts;
 }
@@ -302,6 +308,7 @@ export class FileSaver implements Saver {
   private readonly rootTitle?: (doc: XmindDoc) => string;
   private readonly follow: () => boolean;
   private readonly moved?: (from: string, to: string) => void;
+  private readonly renaming?: (from: string, to: string, on: boolean) => void;
   private readonly frame: FrameGate;
   private readonly drafts?: Drafts;
   /** How many times the map was kept for a page that may go (a draft is forgotten only if no newer one was kept). */
@@ -319,6 +326,11 @@ export class FileSaver implements Saver {
    * original's. The next save starts its own list, so it never looks like the original renamed (FN11).
    */
   private copied = false;
+  /**
+   * The path a page was renamed to by hand while text was being typed in it (FS11): its title takes that name when the
+   * typing ends (PG2). Null: none waits.
+   */
+  private nameWaits: string | null = null;
 
   /** [path] changes when the file is renamed; a save writes to where the file is when it runs. */
   constructor(private readonly files: Files, public path: string, options: SaverOptions) {
@@ -329,6 +341,7 @@ export class FileSaver implements Saver {
     this.rootTitle = options.rootTitle;
     this.follow = options.follow ?? (() => true);
     this.moved = options.moved;
+    this.renaming = options.renaming;
     this.frame = options.frame ?? noFrame;
     this.drafts = options.drafts;
     this.queue = new SaveQueue((e) => { this.failed++; this.tell(this.path, `save failed: ${e.message}`); });
@@ -455,10 +468,13 @@ export class FileSaver implements Saver {
     const base = path.slice(slash, dot);
     const asked = before === null;
     if (extOf(path) !== 'forma' || this.closed || this.broken || this.unsaved || !this.files.rename) return true;
-    if (!asked && (!this.follow() || !follows(base, before))) return true;
+    // A page's file name is always its title (page-space.md §5, PG2): whatever the setting, whatever it is called now.
+    const page = isPage(this.store?.doc.sheets[0]?.rootTopic);
+    if (!asked && !page && (!this.follow() || !follows(base, before))) return true;
+    if (page && title === base) return true; // the same already (a name given by hand that the cleaning would cut)
     const dir = path.slice(0, slash);
     const taken = new Set((await this.files.list?.(dir.replace(/\/$/, '')).catch(() => [] as string[]) ?? []).filter((p) => p !== path).map((p) => nameOf(p).toLowerCase()));
-    const name = fileNameFor(title, (n) => taken.has(`${n}${ext}`.toLowerCase()));
+    const name = fileNameFor(title, (n) => taken.has(`${n}${ext}`.toLowerCase()), page);
     if (name === '') {
       if (asked) this.tell(path, `${nameOf(path)} was not renamed: the central Node has no words to make a file name from.`);
       return false;
@@ -469,23 +485,30 @@ export class FileSaver implements Saver {
     }
     if (this.path !== path) return true; // moved meanwhile (by hand)
     const to = `${dir}${name}${ext}`;
+    this.renaming?.(path, to, true);
     try {
-      await this.files.rename(path, to);
-    } catch (e) {
-      this.tell(path, `${nameOf(path)} could not be renamed to ${name}${ext} (${(e as Error).message}).`);
-      return false;
+      try {
+        await this.files.rename(path, to);
+      } catch (e) {
+        this.tell(path, `${nameOf(path)} could not be renamed to ${name}${ext} (${(e as Error).message}).`);
+        return false;
+      }
+      this.moveTo(to);
+      this.moved?.(path, to);
+    } finally {
+      this.renaming?.(path, to, false);
     }
-    this.moveTo(to);
-    this.moved?.(path, to);
     return true;
   }
 
   /**
    * The file is at [to] now (renamed here by Forma or by hand, or its folder moved): saves go there, the versions this
    * device keeps follow it, and a new name is written into the file at once (FN11), so the other device can tell the
-   * renamed map from a copy made on purpose and merge an old name that comes back.
+   * renamed map from a copy made on purpose and merge an old name that comes back. [byHand]: the vault's rename was not
+   * Forma's own (made in the file list, by a command or another plugin, or reported for a file Syncthing moved): a page
+   * then takes the new name as its title (PG2).
    */
-  moveTo(to: string): void {
+  moveTo(to: string, byHand = false): void {
     const from = this.path;
     if (from === to) return;
     this.path = to;
@@ -494,6 +517,7 @@ export class FileSaver implements Saver {
     this.checks++;
     this.queue.add(async () => {
       try {
+        if (byHand && this.path === to) await this.titleAfterName();
         const store = this.store;
         if (!store || this.closed || this.broken || this.unsaved || extOf(this.path) !== 'forma') return;
         if (namesOf(store.doc)[0] === nameOf(this.path) && !this.copied) return; // written already (a save came first)
@@ -501,6 +525,66 @@ export class FileSaver implements Saver {
       } finally {
         this.checks--;
       }
+    });
+  }
+
+  /**
+   * A page renamed here while it was closed (the registry opened it for this): its title takes the file's name (PG2).
+   * Resolves once that is done (the save it asks for is queued by then).
+   */
+  titleFromName(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    this.checks++;
+    return new Promise((done) => {
+      this.queue.add(async () => {
+        try {
+          await this.titleAfterName();
+        } finally {
+          this.checks--;
+          done();
+        }
+      });
+    });
+  }
+
+  /**
+   * The file was given its name by hand (page-space.md §5, PG2): a page's title becomes the file's name, as one undo
+   * step, saved like any edit (one save). Not when the name is what the title already cleans to (a title with a `/`
+   * keeps it), nor for a mind map (its central Node never follows the file), nor when the file already says it was
+   * saved under this name: then the rename came from the other device, which wrote its title itself, and writing one
+   * here would start the two devices renaming back and forth. While text is typed in the page nothing is written under
+   * it (FS11): the title follows when the typing ends ([waited]: that is now, and the rename was found to be one made
+   * here; saves since then carry the new name, so the file's names no longer tell).
+   */
+  private async titleAfterName(waited = false): Promise<void> {
+    const store = this.store;
+    if (!store || !this.rootTitle || this.closed || this.broken || extOf(this.path) !== 'forma') return;
+    if (!isPage(store.doc.sheets[0]?.rootTopic)) return;
+    const own = nameOf(this.path);
+    if (!waited) {
+      const disk = await this.disk();
+      let there: string[] = [];
+      try {
+        if (disk) there = namesOf(readMap(disk));
+      } catch {
+        return; // cannot be read: nothing is written over it (FS10)
+      }
+      await this.look(); // the map first shows what the file has now
+      if (there[0] === own) return;
+    }
+    if (store.typing) {
+      this.nameWaits = this.path;
+      return;
+    }
+    const root = store.doc.sheets[0]?.rootTopic;
+    if (!isPage(root) || this.closed || this.broken || this.unsaved) return;
+    const name = own.slice(0, own.lastIndexOf('.'));
+    if (cleanName(this.rootTitle(store.doc), true) === name) return;
+    store.edit((doc) => {
+      const r = doc.sheets[0]?.rootTopic;
+      if (!r || r.title === name) return false;
+      r.title = name;
+      return true;
     });
   }
 
@@ -559,6 +643,18 @@ export class FileSaver implements Saver {
   }
 
   typingEnded(): void {
+    const named = this.nameWaits;
+    if (named !== null && !this.closed) {
+      this.nameWaits = null;
+      this.checks++;
+      this.queue.add(async () => {
+        try {
+          if (this.path === named) await this.titleAfterName(true);
+        } finally {
+          this.checks--;
+        }
+      });
+    }
     if (!this.waiting) return;
     this.waiting = false;
     this.check();

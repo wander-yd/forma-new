@@ -1257,7 +1257,7 @@ const map = {
   /** How many times the vault wrote a file. */
   writes: (): number => vault.writes,
   /** Makes the open file the master map (Sprints live there), or not. */
-  setMaster(on: boolean): void { setMasterMap(() => (on ? 'Map.forma' : '')); },
+  setMaster(on: boolean, path = 'Map.forma'): void { setMasterMap(() => (on ? path : '')); },
   /** Sets the priority (1-3) of the Nodes with these titles, as the menu does. */
   setPriority(titles: string[], priority: 1 | 2 | 3): void { map.select(titles); host.send({ do: 'priority', priority }); map.select([]); },
   /** Gives the Nodes with these titles a status, as Status ▸ does. */
@@ -1632,14 +1632,15 @@ const map = {
   },
   /**
    * A page (docs/design/page-space.md) at [path], made on 18 December 2026 at 21:15 UTC: its title [title] ('' shows the
-   * file's name in grey) and floating Nodes [items] at their places (centres, from the title's top-left corner).
+   * file's name in grey) and floating Nodes [items] (with the Nodes [kids] under them) at their places (centres, from the title's top-left corner).
    */
-  putPage(path: string, title: string, items: { id: string; title?: string; x: number; y: number }[]): void {
+  putPage(path: string, title: string, items: { id: string; title?: string; x: number; y: number; kids?: unknown[] }[]): void {
     const doc = readMap(newFormaPage(new Date('2026-12-18T21:15:00Z')));
     const r = doc.sheets[0].rootTopic;
     r.id = `page-${path}`;
     r.title = title;
-    r.children = { detached: items.map((it) => ({ id: it.id, title: it.title ?? it.id, position: { x: it.x, y: it.y } })) };
+    const make = (k: { id: string; title?: string; kids?: unknown[] }): RawTopic => ({ id: k.id, title: k.title ?? k.id, ...(k.kids?.length ? { children: { attached: (k.kids as typeof items).map(make) } } : {}) });
+    r.children = { detached: items.map((it) => ({ ...make(it), position: { x: it.x, y: it.y } })) };
     vault.files.set(path, writeMap(doc, 'forma'));
   },
   /** The page's title as drawn (null: none drawn): its words (or the grey name), their colour, the date, the line, and its box on screen. */
@@ -1742,6 +1743,46 @@ const map = {
     const b = [...v.contentEl.querySelectorAll(kind === 'tab' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;
     const r = b.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  },
+  /** The path bar's buttons (docs/design/path-bar.md): the ↑ button, each step with its › (null: none), "…", each with the screen pixel to click. */
+  pathUi(): { up: { x: number; y: number } | null; steps: { label: string; file: boolean; last: boolean; h: number; x: number; y: number; drop: { x: number; y: number } | null }[]; dots: { x: number; y: number } | null; width: number } {
+    const c = (b: Element | null): { x: number; y: number } | null => { if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+    const path = v.contentEl.querySelector('.fn-fpath') as HTMLElement | null;
+    const steps = [...(path?.querySelectorAll('.fn-fstep:not(.fn-fdots)') ?? [])].map((b) => {
+      const next = b.nextElementSibling;
+      return { label: b.textContent ?? '', file: b.classList.contains('fn-fup'), last: (b as HTMLButtonElement).disabled || b.hasAttribute('aria-current'), h: b.getBoundingClientRect().height, ...c(b)!, drop: next && next.classList.contains('fn-fdrop') ? c(next) : null };
+    });
+    return { up: c(path?.querySelector('.fn-fgoup') ?? null), steps, dots: c(path?.querySelector('.fn-fdots') ?? null), width: Math.round(path?.getBoundingClientRect().width ?? 0) };
+  },
+  /** The list a › opened: its lines (with where to click) and whether it has a filter box; null when none is open. */
+  pathMenu(): { items: { label: string; detail: string; current: boolean; on: boolean; x: number; y: number }[]; filter: boolean } | null {
+    const menu = v.contentEl.querySelector('.fn-pmenu');
+    if (!menu) return null;
+    const items = [...menu.querySelectorAll('.fn-pitem')].map((b) => {
+      const r = b.getBoundingClientRect();
+      return { label: b.querySelector('.fn-pwords')?.textContent ?? '', detail: b.querySelector('.fn-pdetail')?.textContent ?? '', current: b.hasAttribute('aria-current'), on: b.classList.contains('fn-on'), x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    return { items, filter: !!menu.querySelector('.fn-pfilter') };
+  },
+  /** The phone's sheet for the path bar (docs/design/path-bar.md, PB2): each heading with its lines (with where to tap and how tall they are); null when none is open. */
+  pathSheet(): { heads: string[]; items: { head: string; label: string; detail: string; current: boolean; x: number; y: number; h: number }[]; top: number } | null {
+    const sheet = v.contentEl.querySelector('.fn-psheet');
+    if (!sheet) return null;
+    const heads: string[] = [];
+    const items: { head: string; label: string; detail: string; current: boolean; x: number; y: number; h: number }[] = [];
+    for (const e of [...sheet.children]) {
+      if (e.classList.contains('fn-pshead')) { heads.push(e.textContent ?? ''); continue; }
+      const r = e.getBoundingClientRect();
+      items.push({ head: heads[heads.length - 1] ?? '', label: e.querySelector('.fn-pwords')?.textContent ?? '', detail: e.querySelector('.fn-pdetail')?.textContent ?? '', current: e.hasAttribute('aria-current'), x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height });
+    }
+    return { heads, items, top: Math.round(sheet.getBoundingClientRect().top) };
+  },
+  /** Where the path bar sits (screen px) and where the space's round buttons and the note page are, to check they do not overlap. */
+  barBox(): { bar: { left: number; top: number; right: number; bottom: number } | null; others: { name: string; left: number; top: number; right: number; bottom: number }[] } {
+    const box = (e: Element | null) => { if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+    const bar = v.contentEl.querySelector('.fn-ftabs') as HTMLElement | null;
+    const others = [...v.contentEl.querySelectorAll('[data-fn-back], [data-fn-search], [data-fn-recentre], .fn-page, .fn-top')].map((e) => ({ name: e.getAttribute('aria-label') || e.className.toString(), ...box(e)! })).filter((o) => o.right > o.left);
+    return { bar: bar && bar.style.display !== 'none' ? box(bar) : null, others };
   },
   /** Brings Node [title] into view as a link or the capture notice's Open does. */
   showTopic: (title: string): boolean => view.showTopic(idOf(title)),

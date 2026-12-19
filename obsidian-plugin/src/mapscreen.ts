@@ -21,7 +21,7 @@ import { allLineIds } from './note/lines';
 import { Backlink, RefScan, backlinksFor, refsIn, type Others } from './note/backlinks';
 import { backlinkList, backlinkPopover, isolate } from './ui/backlinklist';
 import { MAP_EXTENSIONS } from './forma';
-import { placeClear } from './placement';
+import { belowPage, placeClear } from './placement';
 import { zoomInLevel, zoomOutLevel } from './zoom';
 import { fitKeyOf, selectionRect } from './space/fitkeys';
 import { contentBounds } from './space/minimap';
@@ -34,7 +34,10 @@ import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
 import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
-import { BranchTabs, tabsOff } from './mapview/branchtabs';
+import { BranchTabs, PathBar, tabsOff } from './mapview/branchtabs';
+import { PathStep, dropItems, insideCount, levelUp, pathSteps, sameLevel } from './space/pathbar';
+import { PathMenu } from './mapview/pathmenu';
+import { PathSheet } from './mapview/pathsheet';
 import { Minimap } from './mapview/minimap';
 import { FarCanvas } from './space/farcanvas';
 import type { OutlineSource } from './outline/panel';
@@ -919,18 +922,35 @@ export class MapScreen {
     }
     // The main-branch tabs: on a phone too (the format bar is not there, the round buttons are: the tabs sit between them).
     this.branchTabs = new BranchTabs(host, {
-      bar: () => {
+      bar: (): PathBar | null => {
         const root = this.host.doc?.sheets[0].rootTopic;
         if (!root) return null;
         const label = (title: string): string => branchLabel(plainTitle(title));
-        const bar = barShown(root, this.focusId) && (this.focusId !== null || !tabsOff()) ? focusBar(root, this.focusId, label) : null;
+        const tabs = barShown(root, this.focusId) && (this.focusId !== null || !tabsOff()) ? focusBar(root, this.focusId, label).tabs : null;
         // The files above this one through doors (map-levels.md, LV2) lead the path; the bar shows for them alone too.
-        const above = this.doors.crumbs().map((c) => ({ label: branchLabel(c.label) }));
-        if (above.length === 0) return bar;
-        return { tabs: bar?.tabs ?? [], path: bar?.path.length ? bar.path : [{ id: null, label: label(root.title ?? '') }], above };
+        const path = this.pathNow(root, tabs !== null).map((s) => ({ ...s, inside: insideCount(root, s) }));
+        if (path.length > 0 && this.shell.platform.isPhone) path[path.length - 1].beside = sameLevel(root, path, label).length; // (the phone's sheet lists them)
+        return tabs || path.length > 0 ? { tabs: tabs ?? [], path } : null;
       },
       go: (id) => this.setFocus(id),
+      menu: new PathMenu(host.contentEl),
+      sheet: this.shell.platform.isPhone ? new PathSheet(host.contentEl) : undefined,
+      beside: () => {
+        const root = this.host.doc?.sheets[0].rootTopic;
+        if (!root) return [];
+        const label = (t: string): string => branchLabel(plainTitle(t));
+        return sameLevel(root, this.pathNow(root, barShown(root, this.focusId) && (this.focusId !== null || !tabsOff())), label);
+      },
       up: (i) => this.doors.goUp(i),
+      levelUp: () => this.levelUp(),
+      inside: (step) => {
+        const root = this.host.doc?.sheets[0].rootTopic;
+        if (!root) return [];
+        const next = pathSteps(root, this.focusId, (t) => branchLabel(plainTitle(t)), []);
+        const at = next.findIndex((x) => x.kind === step.kind && x.id === step.id);
+        const through = at >= 0 ? next[at + 1]?.id : undefined;
+        return dropItems(root, step, (t) => branchLabel(plainTitle(t))).map((x) => ({ ...x, current: x.id === through }));
+      },
       changed: () => this.updateChrome(),
       place: () => (this.topBar?.shown ? { top: this.topBar.height, left: 0 } : { top: 52, left: 60 }),
     });
@@ -1221,7 +1241,9 @@ export class MapScreen {
     this.host.finishEditing?.(true);
     const root = this.host.doc.sheets[0].rootTopic;
     let r: MapCapture | null = null;
-    this.host.change(() => { r = capture(root, text, branchId); return r ? (r as MapCapture).id : null; }, false, true);
+    // A new Inbox on a page goes under what is drawn, at its left (with one branch shown only part is drawn: it is guessed then).
+    const at = isPage(root) ? belowPage(root, this.focusId === null ? this.boxes : undefined) : undefined;
+    this.host.change(() => { r = capture(root, text, branchId, at); return r ? (r as MapCapture).id : null; }, false, true);
     const done = r as MapCapture | null;
     if (!done) return null;
     return { capture: done, path: branchList(root, []).find((i) => i.id === done.branchId)?.path ?? '' };
@@ -1588,6 +1610,25 @@ export class MapScreen {
 
   /** Is Node [id] drawn (with one branch shown, an arrow key must not land on one that is out of sight)? */
   private drawn(id: string): boolean { return this.focusId === null || this.boxes.some((b) => b.id === id); }
+
+  /** The steps of the path bar now ([looked]: the branch looked at counts; else the whole file, with the files above through doors). */
+  private pathNow(root: RawTopic, looked: boolean): PathStep[] {
+    const label = (t: string): string => branchLabel(plainTitle(t));
+    const above = this.doors.crumbs().map((c) => ({ label: branchLabel(c.label) }));
+    const file = this.shell.file()?.path;
+    return pathSteps(root, looked ? this.focusId : null, label, above, file ? pageHint(file) : '');
+  }
+
+  /**
+   * ↑ and Alt+↑: one level up (docs/design/path-bar.md): a Node to its parent, a floating object to Floating, a main
+   * branch or Floating to the whole file; from the whole file up to the file with a door to it.
+   */
+  levelUp(): void {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    if (!root) return;
+    const up = levelUp(root, this.focusId);
+    if ('file' in up) void this.doors.up(); else this.setFocus(up.to);
+  }
 
   /** Ctrl+;: back to all branches while one is shown, else the selected Node's branch alone (a Node with no children has none). */
   private toggleFocusSelected(): void {
@@ -2204,7 +2245,7 @@ export class MapScreen {
 
   /** A door command (menus, keys): open door [id], make Node [id] one, make it a plain Node again, or go up a file. */
   private runDoor(act: 'open' | 'make' | 'remove' | 'up' | 'out' | 'back', id: string | null): void {
-    if (act === 'up') { void this.doors.up(); return; }
+    if (act === 'up') { this.levelUp(); return; }
     if (!id) return;
     if (act === 'open') void this.doors.open(id);
     else if (act === 'make') void this.doors.make(id);
@@ -2294,8 +2335,8 @@ export class MapScreen {
     else if (ctrl) return;
     else if (hover) run = hover;
     else if (e.altKey && k === 'ArrowLeft') run = () => this.links.goBack();
-    // Levels of files (map-levels.md, LV2): up to the file with a door to this one; down through the selected door.
-    else if (e.altKey && !e.shiftKey && k === 'ArrowUp') run = () => { void this.doors.up(); };
+    // Levels (path-bar.md): up one level, and from the top of a file up to the file with a door to it; down through the selected door.
+    else if (e.altKey && !e.shiftKey && k === 'ArrowUp') run = () => this.levelUp();
     else if (e.altKey && !e.shiftKey && k === 'ArrowDown' && this.host.selected && this.doors.isDoor(this.host.selected)) run = () => { void this.doors.open(this.host.selected!); };
     else if (k === 'Escape' && [this.gestures.escape(), this.objects.cancelDrag()].includes(true)) run = () => {}; // both: a Node lifted over a board ends in each
     else if (k === 'Escape') {

@@ -170,7 +170,7 @@ export async function focusChecks({ part, open, ok, same }) {
     await click('Floating');
     same((await drawn()).sort(), ['Central', 'note:Shopping'], 'the floating note and the central Node, no branch');
     const b = await bar();
-    same([b.on, b.path], ['Floating', []], 'Floating is the chosen tab; no path');
+    same([b.on, b.path], ['Floating', ['Central', 'Floating']], 'Floating is the chosen tab; the path is Central › Floating');
     same((await state()).formaFocus, '/floating', 'the tab keeps it in its own state');
     same(await m(() => map.tabTitle(1)), 'Map · Floating', 'the tab title says Floating');
     same(await m(() => map.tree()), TREE, 'the file is not changed');

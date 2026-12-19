@@ -7,6 +7,7 @@ import { isNoteBox } from './note';
 import { moveTopics, parentOf } from './edit';
 import { topLevel } from './selection';
 import { hasFileKey } from './filekey';
+import { isPage } from './page';
 
 export interface BranchItem {
   id: string;
@@ -35,7 +36,8 @@ export function branchList(root: RawTopic, exclude: string[]): BranchItem[] {
     out.push({ id: t.id, title, path });
     for (const c of attached(t)) walk(c, path);
   };
-  walk(root, '');
+  // A page's title is the file's name, not a branch: what stands on the page is listed, with no title in front of its path.
+  if (isPage(root)) { for (const c of attached(root)) walk(c, ''); } else walk(root, '');
   for (const f of detachedOf(root)) if (!isNoteBox(f, true)) walk(f, '');
   return out;
 }

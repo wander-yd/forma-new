@@ -59,10 +59,13 @@ export function miniToWorld(m: MiniMap, p: Pt): Pt {
   return { x: (p.x - m.ox) / m.scale, y: (p.y - m.oy) / m.scale };
 }
 
-/** One rectangle per box, in the order of [boxes] (picture px). */
-export function dotRects(boxes: readonly Rect[], m: MiniMap): Rect[] {
+/**
+ * One rectangle per box, in the order of [boxes] (picture px). A page's title (a box with `page`) is a line: as thin as a
+ * dot, at the foot of the title where the line under it is drawn.
+ */
+export function dotRects(boxes: readonly (Rect & { page?: unknown })[], m: MiniMap): Rect[] {
   return boxes.map((b) => {
-    const r = miniRect(m, b);
+    const r = miniRect(m, b.page ? { x: b.x, y: b.y + b.h, w: b.w, h: 0 } : b);
     const w = Math.max(r.w, MIN_DOT), h = Math.max(r.h, MIN_DOT);
     return { x: r.x - (w - r.w) / 2, y: r.y - (h - r.h) / 2, w, h };
   });

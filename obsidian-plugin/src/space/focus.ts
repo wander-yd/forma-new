@@ -3,6 +3,8 @@
 // copy of the tree. Folds are the file's own (`branch: "folded"`). Only calculates.
 
 import { RawTopic, attached, detachedOf, findTopic, isFolded } from '../xmind';
+import { isPage } from '../page';
+import { tabAreas } from '../areas';
 
 /** The Nodes from the central Node down to [id], through attached children only; null when [id] is not on a branch (a floating note, or not there). */
 export function chainTo(root: RawTopic, id: string): RawTopic[] | null {
@@ -34,7 +36,8 @@ export function floatChain(root: RawTopic, id: string): RawTopic[] | null {
 
 /** Can Node [id] be looked at alone: anything on a branch or in a floating tree except the central Node itself; or all the floating objects together, when there are any. */
 export function canFocus(root: RawTopic, id: string): boolean {
-  if (id === FLOATING_FOCUS) return detachedOf(root).length > 0;
+  // A page has no Floating look: everything on it is floating (docs/design/page-space.md section 3, row 11).
+  if (id === FLOATING_FOCUS) return !isPage(root) && detachedOf(root).length > 0;
   return id !== root.id && (chainTo(root, id) !== null || floatChain(root, id) !== null);
 }
 
@@ -150,37 +153,39 @@ export function unfoldAll(root: RawTopic, id: string, skip: (t: RawTopic) => boo
   return changed;
 }
 
-/** One tab or step of the path: the Node it goes to (null: all branches), its words, and whether it is the chosen one. */
+/** One tab: the Node it goes to (null: all branches), its words, and whether it is the chosen one. */
 export interface BarItem { id: string | null; label: string; active: boolean }
+/** The row of tabs. The path under it is src/space/pathbar.ts (docs/design/path-bar.md). */
 export interface FocusBar {
   tabs: BarItem[];
-  path: { id: string | null; label: string }[];
-  /** The files above this one through doors (map-levels.md, LV2), the top first: they lead the path, each goes up there. */
-  above?: { label: string }[];
 }
 
 /** Does the bar of tabs show: when there is something to choose between (two or more main branches, or any floating object, which gets the Floating tab), and always while a look is chosen (the way back). */
 export function barShown(root: RawTopic, focusId: string | null): boolean {
+  // A page: its Nodes with branches are the tabs, so there is something to choose between from two of them.
+  if (isPage(root)) return focusId !== null || tabAreas(root).length >= 2;
   return focusId !== null || mainBranches(root).length >= 2 || detachedOf(root).length > 0;
 }
 
 /**
  * The tabs (All, then each main branch, then Floating when the space has floating objects; the one [focusId] is in is
- * active) and the path to [focusId] (empty with no focus; it starts at the central Node, which stands for all). [label]: a
- * Node's title as a few words. One floating Node looked at alone (F1) turns no tab on: Floating is all of them together.
+ * active). [label]: a Node's title as a few words. One floating Node looked at alone (F1) turns no tab on: Floating is
+ * all of them together.
  */
 export function focusBar(root: RawTopic, focusId: string | null, label: (title: string) => string): FocusBar {
+  if (isPage(root)) {
+    // No central Node, no Floating tab: All, then each Node on the page that has branches of its own, top first.
+    const top = focusId === null || focusId === FLOATING_FOCUS ? null : floatChain(root, focusId)?.[0].id ?? null;
+    return { tabs: [{ id: null, label: '', active: top === null }, ...tabAreas(root).map((b) => ({ id: b.id, label: label(b.title ?? ''), active: b.id === top }))] };
+  }
   const chain = focusId === null ? null : chainTo(root, focusId);
   const main = chain && chain.length > 1 ? chain[1].id : null;
-  // A floating Node (or all of them) is no main branch: no tab is the chosen one, and the path starts at the central Node (back to all).
+  // A floating Node (or all of them) is no main branch: no tab is the chosen one.
   const floating = focusId === null || chain ? null : focusId === FLOATING_FOCUS ? [] : floatChain(root, focusId);
   const tabs: BarItem[] = [{ id: null, label: '', active: main === null && floating === null }];
   for (const b of mainBranches(root)) tabs.push({ id: b.id, label: label(b.title ?? ''), active: b.id === main });
   if (detachedOf(root).length > 0) tabs.push({ id: FLOATING_FOCUS, label: FLOATING_LABEL, active: focusId === FLOATING_FOCUS });
-  const path = chain && chain.length > 1
-    ? chain.map((t, i) => ({ id: i === 0 ? null : t.id, label: label(t.title ?? '') }))
-    : floating && floating.length > 0 ? [{ id: null, label: label(root.title ?? '') }, ...floating.map((t) => ({ id: t.id, label: label(t.title ?? '') }))] : [];
-  return { tabs, path };
+  return { tabs };
 }
 
 /** The key the Node whose branch a tab shows alone is kept under in the tab's state (Obsidian saves that with the layout, as it does the tab's name). */

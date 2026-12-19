@@ -183,3 +183,40 @@ assert.equal(scrollFor(200, 100, 20, 11), 200, 'in sight: no move');
 assert.equal(scrollFor(200, 100, 20, 4), 80, 'above: its top at the top');
 assert.equal(scrollFor(200, 100, 20, 30), 520, 'below: its bottom at the bottom');
 assert.equal(scrollFor(0, 100, 20, 2), 0);
+
+// PG3 (docs/design/page-space.md section 3, row 12): on a page the outline starts with the page's title, and what is on the
+// page comes straight under it, top to bottom, with no Floating group and no central Node.
+{
+  const page = t('page', [], { title: 'Trip', formaPage: { created: '' } });
+  const note = t('note', [], { position: { x: 400, y: 50 } });
+  setNoteText(note, '# Packing list\nsocks');
+  page.children = {
+    detached: [
+      t('plan', [t('p1', [t('p1x')]), t('p2')], { position: { x: 0, y: 300 } }),
+      note,
+      t('days', [t('d1')], { position: { x: 0, y: 100 } }),
+    ],
+  };
+  const rows = outlineRows(page, {}, '');
+  assert.deepEqual(ids(rows), ['page', 'note', 'days', 'd1', 'plan', 'p1', 'p2'], 'the title, then the things on the page top to bottom; no Floating group');
+  const by = (id: string) => rows.find((r) => r.id === id)!;
+  assert.deepEqual([by('page').kind, by('page').depth, by('page').label, by('page').hasChildren], ['page', 0, 'Trip', false], 'the title is a heading with nothing under it');
+  assert.deepEqual([by('days').depth, by('d1').depth, by('note').kind, by('note').label], [1, 2, 'note', 'Packing list'], 'things on the page are one level under the title');
+  assert.equal(by('p1').open, false, 'deeper ones are folded as before');
+  assert.equal(rows.some((r) => r.kind === 'group'), false);
+  // An empty title shows the file's name (what the page draws in grey).
+  const blank = t('page', [], { title: '', formaPage: { created: '' }, children: page.children });
+  assert.equal(outlineRows(blank, {}, '', 'Untitled 3')[0].label, 'Untitled 3');
+  assert.equal(outlineRows(blank, {}, '')[0].label, '');
+  // A filter keeps the title only when something under it matches (or it matches itself).
+  assert.deepEqual(ids(outlineRows(page, {}, 'p1x')), ['page', 'plan', 'p1', 'p1x']);
+  assert.deepEqual(ids(outlineRows(page, {}, 'trip')), ['page'], 'the title matches');
+  assert.deepEqual(ids(outlineRows(page, {}, 'nothing')), []);
+  // A row of the page is opened by showRow without the Floating group, and pruneFolds does not keep a group fold.
+  const shown = showRow(page, {}, 'p1x');
+  assert.deepEqual(shown, { p1: true }, 'what is above p1x opens; there is no Floating group to open');
+  assert.deepEqual(pruneFolds(page, { [FLOATING_ID]: false, p1: true }), { p1: true }, 'a fold of the old Floating group is dropped');
+  // A mind map still has its group and its central Node.
+  assert.equal(outlineRows(build(), {}, '')[0].id, FLOATING_ID);
+  console.log('ok - outline of a page');
+}

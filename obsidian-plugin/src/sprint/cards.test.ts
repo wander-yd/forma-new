@@ -257,3 +257,43 @@ assert.equal(rangeText({ start: '2026-12-30', end: '2027-01-05' }), 'Wed 30 Dec 
   assert.ok(candidates(s, 'next', ANY).every((c) => c.subs.length === 0), 'candidates draw no subtasks');
 }
 console.log('sprint cards ok');
+
+// ---- a page (docs/design/page-space.md section 3, rows 15-16): no main branches, so an area is a Node standing on the page
+{
+  const page = (): RawSheet => {
+    const s = make();
+    const r = s.rootTopic;
+    r.formaPage = { created: '' };
+    r.title = 'Trip';
+    const lone = T('lone', 'Lone task', {}, []);
+    r.children = {
+      detached: [
+        { ...T('admin', 'Admin', {}, [T('rent', 'Pay rent', { formaTask: { status: 'done' } }), T('tax', 'Tax form', { formaTask: { status: 'wip' } })]), position: { x: 0, y: 500 } },
+        { ...T('health', 'Health', {}, [T('gym', 'Gym plan', {}, [T('trial', 'Book trial class')])]), position: { x: 0, y: 100 } },
+        { ...note, position: { x: 400, y: 300 } },
+        { ...lone, position: { x: 400, y: 900 } },
+        { ...T('refs', 'Notes', { formaTask: { kind: 'reference' } }, [T('r1', 'A paper')]), position: { x: 0, y: 1200 } },
+      ],
+    };
+    return s;
+  };
+  delete note.formaTask;
+  const s = page();
+  setSprint(topic(s, 'trial'), 'now');
+  setSprint(topic(s, 'tax'), 'now');
+  setSprint(topic(s, 'note'), 'now');
+  setSprint(topic(s, 'lone'), 'now');
+  const rows = sprintRows(s, 'now');
+  assert.deepEqual(rows.map((r) => [r.areaId, r.title]), [['health', 'Health'], ['admin', 'Admin'], ['lone', 'Lone task'], [null, 'Other']], 'a row for each Node on the page that has cards, top first; a note box is in Other');
+  assert.deepEqual(rows.map((r) => r.area), [0, 1, 2, -1], 'and the colour place is the Node\'s place among them');
+  assert.deepEqual(ids(rows[0].columns.backlog), ['trial'], 'a task under a top-level Node is in its row');
+  assert.deepEqual(ids(rows[2].columns.backlog), ['lone'], 'a top-level Node that is itself a card is its own area');
+  assert.deepEqual(areaChoices(s), [
+    { id: 'health', title: 'Health' }, { id: 'admin', title: 'Admin' }, { id: 'lone', title: 'Lone task' },
+  ], 'the area picker: the Nodes on the page, no note box, no Reference');
+  assert.ok(ids(candidates(s, 'next', { ...ANY, area: 'admin' })).includes('rent'), 'the filter by area finds what is under a top-level Node');
+  assert.ok(!ids(candidates(s, 'next', { ...ANY, area: 'health' })).includes('rent'));
+  // A mind map is as before (the first test above reads the same make()).
+  assert.deepEqual(areaChoices(make()).map((a) => a.id), ['health', 'research', 'admin']);
+  console.log('ok - Sprint areas on a page');
+}

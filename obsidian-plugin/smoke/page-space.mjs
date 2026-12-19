@@ -107,6 +107,168 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // The page title and the file name are the same, both ways (PG2): typing the title renames the file (even one named by
+  // hand), with the characters a file cannot take cleaned out of the name only; renaming the file in the file list
+  // changes the title.
+  await part('page: title and file name stay the same (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putPage('Mine.forma', 'Trip', [{ id: 'n1', title: 'Pack', x: 100, y: 160 }]));
+    await m(() => map.openPath('Mine.forma'));
+    await settle();
+    const t = await m(() => map.pageTitle());
+    await page.mouse.click(t.box.left + 20, (t.box.top + t.box.bottom) / 2);
+    await settle();
+    await m(() => map.focus());
+    await page.keyboard.press('F2');
+    await settle();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Rome/Plan');
+    await page.keyboard.press('Enter');
+    await settle();
+    await m(() => map.settled());
+    same([...await m(() => map.filesNamed('Rome')), ...await m(() => map.filesNamed('Mine'))], ['Rome Plan.forma'], 'the file takes the title, cleaned');
+    same(await m(() => map.rootTitle()), 'Rome/Plan', 'the title keeps what was typed');
+    await m(() => map.renameFileTo('Rome Plan.forma', 'Holiday.forma'));
+    await m(() => map.settled());
+    await settle();
+    same(await m(() => map.rootTitle()), 'Holiday', 'renaming the file changes the title');
+    same((await m(() => map.pageTitle())).words, 'Holiday', 'and it is drawn');
+    same((await m(() => map.fileTitles('Holiday.forma')))[0], 'Holiday', 'and saved');
+    same([...await m(() => map.filesNamed('Holiday')), ...await m(() => map.filesNamed('Rome'))], ['Holiday.forma'], 'no rename back');
+    await page.close();
+  });
+
+  // PG3 (design section 3, rows 6, 11-13): the tabs, the path bar, the outline, the minimap and the tab's name know the page:
+  // no central Node, no Floating tab, the page's title is the first step and the first row.
+  await part('page: tabs, path bar, outline and minimap know the page (desktop)', async () => {
+    const ON = () => { try { localStorage.setItem('forma-branch-tabs', 'on'); localStorage.setItem('forma-minimap', 'on'); } catch { /* none */ } };
+    const { page, m } = await open(false, ON);
+    const settle = () => page.waitForTimeout(450);
+    const click = async (p) => { await page.mouse.click(p.x, p.y); await settle(); };
+    await m(() => map.putPage('Trip.forma', 'Trip', [
+      { id: 'plan', title: 'plan', x: 100, y: 500, kids: [{ id: 'p1', title: 'p1' }] },
+      { id: 'days', title: 'days', x: 100, y: 200, kids: [{ id: 'd1', title: 'd1', kids: [{ id: 'd1x', title: 'd1x' }] }, { id: 'd2', title: 'd2' }] },
+      { id: 'memo', title: 'memo', x: 100, y: 800 },
+      { id: 'far', title: 'far', x: 3000, y: 2600 },
+    ]));
+    await m(() => map.openPath('Trip.forma'));
+    await settle();
+    let bar = await m(() => map.branchBar());
+    same(bar.tabs, ['All', 'days', 'plan'], 'the tabs are All and the Nodes that have branches, top first: no Floating tab, no lone Node');
+    same(bar.on, 'All', 'All is on');
+    same(await m(() => map.tabTitle(1)), 'Trip', 'the tab is the file name');
+
+    // A tab shows that Node alone, and the path starts with the page.
+    await click(await m(() => map.barPoint('plan', 'tab')));
+    same((await m(() => map.drawnNames())).sort(), ['Trip', 'p1', 'plan'], 'plan is shown alone, under the page title');
+    let ui = await m(() => map.pathUi());
+    same(ui.steps.map((s) => s.label), ['Trip', 'plan'], 'the path: the page, then plan (no Floating step)');
+    same(await m(() => map.tabTitle(1)), 'Trip', 'the tab name takes no branch');
+    // The › after the page lists what is on it, top first.
+    await click(ui.steps[0].drop);
+    const list = await m(() => map.pathMenu());
+    same(list.items.map((i) => [i.label, i.detail, i.current]), [['days', '2', false], ['plan', '1', true], ['memo', '', false], ['far', '', false]], 'after the page: what is on it');
+    await click(list.items[0]);
+    same((await m(() => map.drawnNames())).sort(), ['Trip', 'd1', 'd1x', 'd2', 'days'].sort(), 'a choice shows that Node');
+    // Up goes to all, not to a Floating look.
+    await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowUp'); await settle();
+    const all = await m(() => map.drawnNames());
+    ok(all.includes('days') && all.includes('plan') && all.includes('memo'), 'up from a Node on the page shows the whole page');
+    same((await m(() => map.branchBar())).on, 'All', 'All is on again');
+
+    // The outline: the title, then the things on the page, no Floating group.
+    await m(() => map.outlineOpen()); await settle();
+    const rows = await m(() => map.outlineRows());
+    same(rows.map((r) => [r.text, r.level, r.kind]), [['Trip', 1, 'page'], ['days', 2, 'node'], ['d1', 3, 'node'], ['d2', 3, 'node'], ['plan', 2, 'node'], ['p1', 3, 'node'], ['memo', 2, 'node'], ['far', 2, 'node']], 'the outline starts with the page, what is on it follows, top to bottom');
+    // A click on the title goes to the top of the page.
+    await m(() => map.centreAt(2800, 2500, 0.6));
+    await settle();
+    // The minimap draws the page (its title is a line, the Nodes are boxes) while the view is away from most of it.
+    const mini = await m(() => map.minimap());
+    ok(mini && mini.shown && mini.inked, 'the minimap shows the page');
+    await click(await m(() => map.outlinePoint('Trip')));
+    const top = await m(() => map.viewport());
+    ok(top.tx > 0 && top.ty > 0, `the title row goes to the title (${JSON.stringify(top)})`);
+    await m(() => map.outlineClose());
+
+    // Shift+1 shows the whole page, the title included.
+    await m(() => map.focus());
+    await page.keyboard.press('Shift+Digit1'); await settle();
+    const fit = await m(() => map.viewport());
+    ok(fit.scale < 1, `Shift+1 fits the whole page (${JSON.stringify(fit)})`);
+    const t = await m(() => map.pageTitle());
+    ok(t && t.box.left >= 0 && t.box.top >= 0, 'the title is in view');
+    await page.close();
+  });
+
+  // PG3b (design section 3, rows 14, 18): quick capture and Move to… know the page: its title is no branch, and Inbox is a
+  // Node standing on the page, under what is there.
+  await part('page: quick capture and the branch list know the page (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(300);
+    await m(() => map.putPage('Trip.forma', 'Trip', [
+      { id: 'days', title: 'Days', x: 200, y: 200, kids: [{ id: 'd1', title: 'Airport' }, { id: 'd2', title: 'Hotel' }] },
+      { id: 'memo', title: 'Memo', x: 600, y: 320 },
+    ]));
+    await m(() => map.openPath('Trip.forma'));
+    await settle();
+    const panel = () => m(() => map.capturePanel());
+    await m(() => map.openCapture());
+    await settle();
+    same((await panel()).chip, 'Inbox', 'it starts on Inbox');
+    await page.keyboard.type('Milk #tr');
+    same((await panel()).rows, [], 'the page\'s title is no branch to pick');
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.type('ho');
+    same((await panel()).rows, ['HotelDays › Hotel'], 'a branch\'s path has no title in front');
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
+    await page.keyboard.press('Control+Enter');
+    await settle();
+    same((await panel()).open, false, 'Save closes the panel');
+    const tree = JSON.parse(await m(() => map.pageTree()));
+    same(tree.attached, [], 'nothing hangs on the title');
+    same(tree.detached.map(([name]) => name), ['Days', 'Memo', 'Inbox'], 'Inbox stands on the page');
+    same(tree.detached[2][1], ['Milk'], 'with the capture in it');
+    const inbox = await m(() => map.laidOut('Inbox'));
+    const days = await m(() => map.laidOut('Days')), memo = await m(() => map.laidOut('Memo'));
+    ok(inbox.top >= Math.max(days.bottom, memo.bottom) - 1, `Inbox is under what is there (${JSON.stringify({ inbox, days, memo })})`);
+    ok(inbox.left <= Math.min(days.left, memo.left) + 60, 'at its left');
+    // The notice's Undo takes the capture and the Inbox it made away.
+    ok(await m(() => map.undoCapture()), 'Undo takes it out');
+    same(JSON.parse(await m(() => map.pageTree())).detached.map(([name]) => name), ['Days', 'Memo'], 'and the Inbox with it');
+    await page.close();
+  });
+
+  // PG3b (design section 3, row 15): a Sprint box's rows by area are the Nodes standing on a page, top first; a note box is Other.
+  await part('page: a Sprint box has its rows by Node on the page (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putPage('Trip.forma', 'Trip', [
+      { id: 'plan', title: 'Plan', x: 200, y: 500, kids: [{ id: 'p1', title: 'Book flights' }] },
+      { id: 'days', title: 'Days', x: 200, y: 200, kids: [{ id: 'd1', title: 'Airport' }, { id: 'd2', title: 'Hotel' }] },
+    ]));
+    await m(() => map.openPath('Trip.forma'));
+    await settle();
+    await m(() => map.setMaster(true, 'Trip.forma'));
+    try {
+      await m(() => { map.makeSprint(['Airport', 'Book flights']); map.command('show-sprint'); });
+      await settle();
+      const box = page.locator('.fsb');
+      same(await box.count(), 1, 'the Sprint is a box on the page');
+      same(await box.locator('[data-scard]').count(), 2, 'with its two cards');
+      await box.locator('.fsb-display').click(); await settle();
+      await box.locator('.fk-display .fk-choice').filter({ has: page.locator('.fk-choicename', { hasText: /^Lanes$/ }) }).getByRole('button', { name: 'By area', exact: true }).click();
+      await settle();
+      same(await box.locator('.fsb-row').evaluateAll((r) => r.map((x) => x.dataset.area)), ['days', 'plan'], 'a row for each Node on the page that has cards, top first');
+      same(await box.locator('.fsb-lanename').allTextContents(), ['Days', 'Plan'], 'named by them, not by a main branch');
+      same(await box.locator('.fsb-row[data-area=days] [data-column=backlog] [data-scard]').count(), 1, 'the card is in its Node\'s row');
+    } finally {
+      await m(() => map.setMaster(false));
+    }
+    await page.close();
+  });
+
   await part('page: an old map opens as before (desktop)', async () => {
     const { page, m } = await open(false);
     const settle = () => page.waitForTimeout(450);

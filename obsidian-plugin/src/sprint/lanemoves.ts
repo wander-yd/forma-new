@@ -8,7 +8,8 @@
 // move a whole area (sprint-lanes.md, blind spots). As a plain card it nests as S-3 shipped it. No view in here; the
 // caller wraps each call in one change (one undo step), so the list and the tree go back together.
 
-import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
+import { type RawSheet, type RawTopic, findTopic } from '../xmind';
+import { areasOf } from '../areas';
 import { type Status, rolledStatus } from '../board/model';
 import { takeStatus } from '../board/level';
 import { boxInfo, placeBoxLane, setBoxLaneCards } from './box';
@@ -25,8 +26,8 @@ function boxOf(sheet: RawSheet, boxId: string): { box: RawTopic; sprint: string;
   return { box, sprint: info.sprint, lanes: info.laneCards, gone: new Set(info.laneCards.filter((x) => !findTopic(root, x))) };
 }
 
-/** Is [id] a main branch (an area)? */
-const isArea = (sheet: RawSheet, id: string): boolean => attached(sheet.rootTopic).some((t) => t.id === id);
+/** Is [id] a main branch (an area), or on a page a Node standing on it? */
+const isArea = (sheet: RawSheet, id: string): boolean => areasOf(sheet.rootTopic).some((t) => t.id === id);
 
 /** Is [id] a lane of box [boxId] now: in its list and still a card of its Sprint? */
 export function isBoxLane(sheet: RawSheet, boxId: string, id: string): boolean {

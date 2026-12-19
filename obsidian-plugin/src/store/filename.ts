@@ -18,9 +18,10 @@ const BAD = /[\\/:*?"<>|#^[\]\u0000-\u001f\u007f]/g;
 
 /**
  * The file name a central Node title [plain] (plain text, first line) becomes, without the extension (FN6-FN8); '' when
- * it gives none (nothing left, the untouched default, a name Windows keeps for itself).
+ * it gives none (nothing left, the untouched default, a name Windows keeps for itself). [page]: the title of a page
+ * (docs/design/page-space.md), whose untouched default is an empty title, so "Central Node" is a name like any other.
  */
-export function cleanName(plain: string): string {
+export function cleanName(plain: string, page = false): string {
   let name = plain.normalize('NFC').replace(BAD, ' ').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '');
   const chars = Array.from(name);
   if (chars.length > NAME_MAX) {
@@ -29,16 +30,16 @@ export function cleanName(plain: string): string {
     // Cut at the last space before the limit when there is one, never in the middle of a character (FN7).
     name = (chars[NAME_MAX] === ' ' || space <= 0 ? head : head.slice(0, space)).replace(/[\s.]+$/, '');
   }
-  if (name === '' || name === DEFAULT_ROOT || RESERVED.test(name) || RESERVED.test(name.split('.')[0])) return '';
+  if (name === '' || (name === DEFAULT_ROOT && !page) || RESERVED.test(name) || RESERVED.test(name.split('.')[0])) return '';
   return name;
 }
 
 /**
  * The name for [plain]: the cleaned name, with " 1", " 2", … added while [taken] says it is used (FN9; the caller
- * compares ignoring case and leaves the file itself out). '' when the title gives no name.
+ * compares ignoring case and leaves the file itself out). '' when the title gives no name. [page]: as for cleanName.
  */
-export function fileNameFor(plain: string, taken: (name: string) => boolean): string {
-  const name = cleanName(plain);
+export function fileNameFor(plain: string, taken: (name: string) => boolean, page = false): string {
+  const name = cleanName(plain, page);
   if (name === '') return '';
   for (let n = 0; ; n++) {
     const candidate = n === 0 ? name : `${name} ${n}`;
