@@ -11,6 +11,7 @@ import { FormaIndex } from './note/linkindex';
 import { MapStores } from './store/registry';
 import type { Files } from './core/files';
 import { Doors, DoorsDeps } from './mapview/doors';
+import { DoorFiles } from './store/doorfiles';
 import type { BranchItem } from './branchpick';
 
 const academic = (): RawSheet => ({
@@ -213,7 +214,8 @@ function harness(vault: ReturnType<typeof memoryVault>, here: string) {
     open: () => {}, render: () => {}, drawnDoors: () => [],
     change: (edit) => { const before = text(doc.sheets); const r = edit(); if (r === null || text(doc.sheets) === before) return false; undo.push(before); return true; },
     notice: (m) => log.push(m), pick: (items, onPick) => { state.picker = { items, onPick }; },
-    files, stores,
+    files: new DoorFiles({ files, stores, exists: (p) => !unseen(p) && map.has(p), known: () => index.knownFiles().map((f) => f.path), notice: (m) => log.push(m) }),
+    stores,
     saves: () => ({ get failures() { return state.failures; }, readOnly: state.readOnly, idle: async () => { if (state.failNextSave) { state.failNextSave = false; state.failures++; } } }),
     restartUndo: () => { undo.length = 0; state.restarts++; },
   };

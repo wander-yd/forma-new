@@ -62,6 +62,7 @@ import { VaultPictures } from './vault/pictures';
 import { PlayerLayer } from './mapview/playerlayer';
 import { pickBranch } from './mapview/branchpicker';
 import { Doors } from './mapview/doors';
+import { DoorFiles } from './store/doorfiles';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
 import { Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
@@ -303,6 +304,15 @@ export class MapScreen {
     now: () => Date.now(),
   });
 
+  /** The files a door's move touches (store/doorfiles.ts): the new map file, the trash, the Nodes in another file. */
+  private readonly doorFiles = new DoorFiles({
+    files: this.vaultPlatform.files,
+    stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
+    exists: (path) => !!this.vaultPlatform.vault.get(path),
+    known: () => this.linkFiles.index.knownFiles().map((f) => f.path),
+    notice: (message) => { this.shell.platform.notice(message); },
+  });
+
   /** Doors to other Forma files (map-levels.md, LV2): how they look, opening one in this tab, the way back up. */
   private readonly doors = new Doors({
     doc: () => this.host.doc,
@@ -315,13 +325,13 @@ export class MapScreen {
     drawnDoors: () => this.boxes.filter((b) => b.doorMark).map((b) => b.id),
     notice: (message) => { this.shell.platform.notice(message); },
     pick: (items, onPick, placeholder) => { void pickBranch(this.dialogs, 'forma-doors', items, onPick, placeholder); },
-    files: this.vaultPlatform.files,
+    files: this.doorFiles,
     stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
     saves: () => {
       const store = this.store;
       return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle() } : null;
     },
-    restartUndo: () => this.store?.history.clear(),
+    restartUndo: () => this.store?.restartUndo(),
   });
 
   /**
