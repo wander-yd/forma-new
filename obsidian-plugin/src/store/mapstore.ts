@@ -206,6 +206,12 @@ export class MapStore {
     return true;
   }
 
+  /**
+   * The undo and redo of this map start again from the map as it is (as after a newer file is read from disk). For what
+   * changed in the file from outside the undo: Nodes moved to or from another file (mapview/doors.ts).
+   */
+  restartUndo(): void { this.history.clear(); }
+
   /** Names the file after the central Node once, and from then on it follows (FN13). */
   nameFileAfterRoot(): void { this.saver.nameAfterRoot?.(); }
 

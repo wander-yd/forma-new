@@ -13,6 +13,7 @@ import { markRect } from './space/notemark';
 import { FormaIndex } from './note/linkindex';
 import { newForma, readMap, writeMap } from './forma';
 import { Doors, DoorsDeps } from './mapview/doors';
+import { DoorFiles } from './store/doorfiles';
 import type { BranchItem } from './branchpick';
 
 // What a door keeps, and nothing else counts as one.
@@ -247,7 +248,11 @@ asyncTests.push((async () => {
     drawnDoors: () => [],
     notice: (m) => log.push(`notice ${m}`),
     pick: (items, onPick) => { picker = { items, onPick }; },
-    files: { readBytes: async (p) => store.get(p)!.bytes, writeBytes: async (p, b) => { store.set(p, { bytes: b, mtime: 2 }); } },
+    files: new DoorFiles({
+      files: { readBytes: async (p) => store.get(p)!.bytes, writeBytes: async (p, b) => { store.set(p, { bytes: b, mtime: 2 }); } },
+      stores: { open: async () => { throw new Error('no other file is opened here'); }, release: () => {} },
+      exists: (p) => store.has(p), known: () => index.knownFiles().map((f) => f.path), notice: (m) => log.push(`notice ${m}`),
+    }),
     stores: { open: async () => { throw new Error('no other file is opened here'); }, release: () => {} },
     saves: () => ({ failures: 0, idle: async () => {} }), restartUndo: () => {},
   };

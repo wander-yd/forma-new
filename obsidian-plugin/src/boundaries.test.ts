@@ -205,4 +205,27 @@ const OBSIDIAN_RUNTIME = [
   }
 }
 
+// ---------------------------------------------------------------- map files are written and removed only by store/ (X2)
+// Saving goes through FileSaver, which looks at the disk before it writes (docs/design/file-sync.md); a module that
+// writes or trashes a map file itself, or clears another file's undo, skips that. So outside src/store/ nobody calls
+// `.writeBytes(`, `.trash(` or `.history.clear(`, except the files named here, each for a file that is not a map file
+// (or a new one). Moving a branch to its own file and back (mapview/doors.ts) asks store/doorfiles.ts instead.
+{
+  const OTHER_FILES: Record<string, string> = {
+    'src/obsidian/files.ts': 'the vault side of the Files interface: it is what store/ writes through',
+    'src/forma.ts': 'convertToForma: a new .forma file beside the .xmind, never over one that is there',
+    'src/attach/store.ts': 'pictures and files put beside the map: not a map file',
+    'src/search/copies.ts': 'the search copies (.md files made from maps): not a map file',
+  };
+  const WRITES = /\.(?:writeBytes|trash)\s*\(|\.history\.clear\s*\(/;
+  const outside = all.filter((f) => !inDir(f, 'src/store'));
+  assert.ok(outside.length > 100 && under('store').length >= 5, 'the sources were found (the rule would check nothing)');
+  for (const f of outside) {
+    const m = WRITES.exec(comments(readFileSync(f, 'utf8')));
+    if (m) assert.ok(f in OTHER_FILES, `${f} calls ${m[0].trim()}: map files are written, removed and have their undo cleared only in src/store/ (use store/doorfiles.ts, or MapStore.restartUndo), or name the file in OTHER_FILES with why`);
+  }
+  // The list may only shrink: a file that no longer does this comes off it.
+  for (const f of Object.keys(OTHER_FILES)) assert.ok(WRITES.test(comments(readFileSync(f, 'utf8'))), `${f} no longer writes or trashes files: delete it from OTHER_FILES in src/boundaries.test.ts`);
+}
+
 console.log('module boundaries ok');
