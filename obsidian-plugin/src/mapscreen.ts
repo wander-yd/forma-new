@@ -780,7 +780,7 @@ export class MapScreen {
       ['V', () => this.host.send({ do: 'paste' })],
       ['D', () => this.host.duplicateSelected()],
       // Xmind's select-all and zoom keys; Obsidian would otherwise zoom the whole app.
-      ['A', () => { this.host.selectedIds = this.boxes.map((b) => b.id); this.render(); }],
+      ['A', () => { this.selectEverything(); this.render(); }],
       ['=', () => this.zoomCentre(zoomInLevel(this.scale))],
       ['-', () => this.zoomCentre(zoomOutLevel(this.scale))],
       ['0', () => this.zoomCentre(1)],
@@ -1450,6 +1450,13 @@ export class MapScreen {
   }
 
   /** Is the open space a page (src/page.ts): a title at the top left, no central Node? */
+  /** Select All (both Ctrl+A paths): every box, on a page not the page itself; when that leaves nothing (an empty page) the selection stays. */
+  private selectEverything(): void {
+    const r = this.host.doc?.sheets[0].rootTopic;
+    const ids = selectAll(this.boxes, r?.id ?? '', isPage(r));
+    if (ids.length > 0) this.host.selectedIds = ids;
+  }
+
   get isPage(): boolean {
     return isPage(this.host.doc?.sheets[0].rootTopic);
   }
@@ -2321,7 +2328,7 @@ export class MapScreen {
     // XMind's Show Branch Only: the selected Node's branch alone, and the same key again for all.
     else if (ctrl && k === ';' && !e.shiftKey && !e.altKey) run = () => this.where.toggle();
     // Xmind: Ctrl+A selects every topic; Ctrl+= / - / 0 zoom about the view's centre.
-    else if (ctrl && k.toLowerCase() === 'a') run = () => { const r = this.host.doc?.sheets[0].rootTopic; this.host.selectedIds = selectAll(this.boxes, r?.id ?? '', isPage(r)); this.render(true); };
+    else if (ctrl && k.toLowerCase() === 'a') run = () => { this.selectEverything(); this.render(true); };
     else if (ctrl && (k === '=' || k === '+')) run = () => this.zoomCentre(zoomInLevel(this.scale));
     else if (ctrl && k === '-') run = () => this.zoomCentre(zoomOutLevel(this.scale));
     else if (ctrl && k === '0') run = () => this.zoomCentre(1);
