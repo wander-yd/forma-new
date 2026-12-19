@@ -13,7 +13,7 @@ import { inlineText, readInline } from './note/markdown';
 import { DEFAULT_ROOT } from './store/filename';
 import { DOOR_KEY, type DoorRef, doorOf } from './doorkey';
 
-export { DOOR_KEY, type DoorRef, doorOf } from './doorkey';
+export { DOOR_KEY, type DoorRef, doorOf };
 
 /** Makes Node [t] a door to [ref] (its own children, if any, stay where they are). */
 export function setDoor(t: RawTopic, ref: DoorRef): void {

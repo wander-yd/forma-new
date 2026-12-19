@@ -1,6 +1,5 @@
-// The field that makes a Node a door to another Forma file (src/door.ts; design docs/design/map-levels.md, LV2), on its
-// own so that files which only calculate can read it (src/joined.ts): door.ts itself reaches the Markdown code. Only calculates.
-
+// The one field that makes a Node a door to another Forma file (door.ts, design docs/design/map-levels.md). Kept apart
+// from door.ts, with no imports but the map types, so files that only calculate (store/merge.ts) can read a door.
 import type { RawTopic } from './xmind';
 
 export const DOOR_KEY = 'formaDoor';

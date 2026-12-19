@@ -7,7 +7,8 @@ import { setNoteText } from '../note/model';
 import { KANBAN_KEY } from '../board/display';
 import { SPRINT_BOX_KEY } from '../sprintboxkey';
 import { FILE_KEY } from '../filekey';
-import { DEFAULT_OPEN_DEPTH, FLOATING_ID, ancestorsOf, outlineRows, parseFolds, pruneFolds, rowIndex, scrollFor, setOpen, showRow, serializeFolds, windowOf } from './rows';
+import { FLOATING_ID } from '../floating';
+import { DEFAULT_OPEN_DEPTH, ancestorsOf, outlineRows, parseFolds, pruneFolds, rowIndex, scrollFor, setOpen, showRow, serializeFolds, windowOf } from './rows';
 
 const t = (id: string, kids: RawTopic[] = [], over: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}), ...over });
 const build = (): RawTopic => {
@@ -219,4 +220,11 @@ assert.equal(scrollFor(0, 100, 20, 2), 0);
   // A mind map still has its group and its central Node.
   assert.equal(outlineRows(build(), {}, '')[0].id, FLOATING_ID);
   console.log('ok - outline of a page');
+}
+
+// One id for the floating objects together (X5): the outline's group row is the look the tabs and the path go to.
+{
+  assert.equal(outlineRows(build(), {}, '')[0].id, '/floating', 'the group row is the look at all floating objects (tab state keeps this id)');
+  assert.deepEqual(parseFolds(JSON.stringify({ '\u0000floating': false, a: true })), { [FLOATING_ID]: false, a: true }, 'a group fold kept under the old id stays closed');
+  console.log('ok - one floating id');
 }

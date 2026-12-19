@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import type { RawTopic } from '../xmind';
-import { FLOATING_FOCUS } from './focus';
+import { FLOATING_ID } from '../floating';
 import { collapseCount, dropItems, insideCount, levelUp, pathSteps, PathStep, sameLevel, wayUp } from './pathbar';
 
 const t = (id: string, kids: RawTopic[] = [], over: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}), ...over });
@@ -31,15 +31,15 @@ assert.equal(view(pathSteps(root, null, label, [{ label: 'ACADEMIC' }])), 'file:
 assert.equal(view(pathSteps(root, 'a1', label, [])), 'root:null:ROOT > node:work:WORK > node:a:A > node:a1:A1', 'a branch: from the central Node down');
 assert.equal(view(pathSteps(root, 'work', label, [{ label: 'X' }, { label: 'Y' }])), 'file:null:X > file:null:Y > root:null:ROOT > node:work:WORK', 'files above lead, the top first');
 assert.deepEqual(pathSteps(root, 'work', label, [{ label: 'X' }, { label: 'Y' }]).filter((s) => s.kind === 'file').map((s) => s.file), [0, 1], 'a file step knows which file above it is');
-assert.equal(view(pathSteps(root, FLOATING_FOCUS, label, [])), `root:null:ROOT > floating:${FLOATING_FOCUS}:Floating`, 'all the floating objects: central Node, Floating');
-assert.equal(view(pathSteps(root, 'fl1x', label, [])), `root:null:ROOT > floating:${FLOATING_FOCUS}:Floating > node:fl:FL > node:fl1:FL1 > node:fl1x:FL1X`, 'inside a floating Node: central Node, Floating, then down');
-assert.equal(view(pathSteps(root, 'note', label, [])), `root:null:ROOT > floating:${FLOATING_FOCUS}:Floating > node:note:NOTE`, 'a floating note is one step under Floating');
+assert.equal(view(pathSteps(root, FLOATING_ID, label, [])), `root:null:ROOT > floating:${FLOATING_ID}:Floating`, 'all the floating objects: central Node, Floating');
+assert.equal(view(pathSteps(root, 'fl1x', label, [])), `root:null:ROOT > floating:${FLOATING_ID}:Floating > node:fl:FL > node:fl1:FL1 > node:fl1x:FL1X`, 'inside a floating Node: central Node, Floating, then down');
+assert.equal(view(pathSteps(root, 'note', label, [])), `root:null:ROOT > floating:${FLOATING_ID}:Floating > node:note:NOTE`, 'a floating note is one step under Floating');
 assert.deepEqual(pathSteps(root, 'gone', label, []), [], 'a Node that is not there: no path');
 
 // ------------------------------------------------ what a › lists
 const steps = (id: string | null): PathStep[] => pathSteps(root, id, label, []);
 const last = (id: string): PathStep => steps(id)[steps(id).length - 1];
-assert.deepEqual(dropItems(root, steps('a')[0], label).map((x) => [x.id, x.label]), [['work', 'WORK'], ['home', 'HOME'], ['lone', 'LONE'], [FLOATING_FOCUS, 'Floating']], 'after the central Node: the main branches, then Floating');
+assert.deepEqual(dropItems(root, steps('a')[0], label).map((x) => [x.id, x.label]), [['work', 'WORK'], ['home', 'HOME'], ['lone', 'LONE'], [FLOATING_ID, 'Floating']], 'after the central Node: the main branches, then Floating');
 assert.deepEqual(dropItems(t('r', [t('only')]), { kind: 'root', id: null, label: 'R' }, label).map((x) => x.id), ['only'], 'no floating object: no Floating in the list');
 assert.deepEqual(dropItems(root, steps('a')[1], label).map((x) => x.id), ['a', 'b', 'c'], 'after a Node: its children');
 assert.deepEqual(dropItems(root, last('a2'), label), [], 'a Node with no children lists nothing');
@@ -52,7 +52,7 @@ assert.equal(dropItems(root, steps('a')[1], label).find((x) => x.id === 'a')!.de
 assert.equal(dropItems(root, steps('a')[1], label).find((x) => x.id === 'b')!.detail, '', 'a leaf says nothing');
 
 // The count the bar asks at every draw is the length of the list.
-for (const focus of [null, 'a1x', 'fl1x', FLOATING_FOCUS, 'note']) for (const step of pathSteps(root, focus, label, [{ label: 'F' }])) assert.equal(insideCount(root, step), dropItems(root, step, label).length, `${step.kind} ${step.id}: the count is the list's length`);
+for (const focus of [null, 'a1x', 'fl1x', FLOATING_ID, 'note']) for (const step of pathSteps(root, focus, label, [{ label: 'F' }])) assert.equal(insideCount(root, step), dropItems(root, step, label).length, `${step.kind} ${step.id}: the count is the list's length`);
 
 // ------------------------------------------------ ↑ goes one level only
 assert.deepEqual(levelUp(root, 'a1x'), { to: 'a1' }, 'up from a deep Node: its parent');
@@ -60,9 +60,9 @@ assert.deepEqual(levelUp(root, 'a1'), { to: 'a' });
 assert.deepEqual(levelUp(root, 'a'), { to: 'work' });
 assert.deepEqual(levelUp(root, 'work'), { to: null }, 'a main branch: the whole file');
 assert.deepEqual(levelUp(root, 'fl1x'), { to: 'fl1' }, 'inside a floating Node: its parent');
-assert.deepEqual(levelUp(root, 'fl'), { to: FLOATING_FOCUS }, 'a floating object: Floating');
-assert.deepEqual(levelUp(root, 'note'), { to: FLOATING_FOCUS });
-assert.deepEqual(levelUp(root, FLOATING_FOCUS), { to: null }, 'Floating: the whole file');
+assert.deepEqual(levelUp(root, 'fl'), { to: FLOATING_ID }, 'a floating object: Floating');
+assert.deepEqual(levelUp(root, 'note'), { to: FLOATING_ID });
+assert.deepEqual(levelUp(root, FLOATING_ID), { to: null }, 'Floating: the whole file');
 assert.deepEqual(levelUp(root, null), { file: true }, 'the whole file: only here does it leave the file');
 assert.deepEqual(levelUp(root, 'gone'), { to: null }, 'a Node that is gone: the whole file');
 // Reading the way up one key at a time (a floating Node three deep) ends at the file, in exactly this many steps.
@@ -70,7 +70,7 @@ assert.deepEqual(levelUp(root, 'gone'), { to: null }, 'a Node that is gone: the 
   let at: string | null = 'fl1x';
   const way: (string | null)[] = [];
   for (let i = 0; i < 10; i++) { const up = levelUp(root, at); if ('file' in up) break; at = up.to; way.push(at); }
-  assert.deepEqual(way, ['fl1', 'fl', FLOATING_FOCUS, null], 'fl1x > fl1 > fl > Floating > whole file');
+  assert.deepEqual(way, ['fl1', 'fl', FLOATING_ID, null], 'fl1x > fl1 > fl > Floating > whole file');
 }
 
 
@@ -84,8 +84,8 @@ assert.deepEqual(wayUp(steps(null)), [], 'no path: nothing above');
 assert.deepEqual(wayUp(pathSteps(root, null, label, [{ label: 'X' }])).map((x) => x.label), ['X'], 'from a door, whole file: the file above');
 assert.deepEqual(wayUp(steps('fl1x')).map((x) => x.label), ['FL1', 'FL', 'Floating', 'ROOT'], 'inside a floating Node: its parents, Floating, the central Node');
 assert.deepEqual(sameLevel(root, steps('a2'), label).map((x) => [x.id, x.current]), [['a1', false], ['a2', true]], 'a Node: its parent\'s children, its own marked');
-assert.deepEqual(sameLevel(root, steps('work'), label).map((x) => [x.id, x.current]), [['work', true], ['home', false], ['lone', false], [FLOATING_FOCUS, false]], 'a main branch: the other main branches and Floating');
-assert.deepEqual(sameLevel(root, steps(FLOATING_FOCUS), label).map((x) => x.id), ['work', 'home', 'lone', FLOATING_FOCUS], 'Floating: next to the main branches');
+assert.deepEqual(sameLevel(root, steps('work'), label).map((x) => [x.id, x.current]), [['work', true], ['home', false], ['lone', false], [FLOATING_ID, false]], 'a main branch: the other main branches and Floating');
+assert.deepEqual(sameLevel(root, steps(FLOATING_ID), label).map((x) => x.id), ['work', 'home', 'lone', FLOATING_ID], 'Floating: next to the main branches');
 assert.deepEqual(sameLevel(root, steps('fl'), label).map((x) => [x.id, x.current]).filter((x) => x[1]), [['fl', true]], 'a floating object: the other floating objects, its own marked');
 assert.deepEqual(sameLevel(root, pathSteps(root, null, label, [{ label: 'X' }]), label), [], 'the central Node under a file: nothing next to it');
 assert.deepEqual(sameLevel(root, steps(null), label), [], 'no path: nothing');
