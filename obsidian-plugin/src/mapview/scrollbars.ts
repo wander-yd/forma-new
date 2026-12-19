@@ -34,10 +34,17 @@ export class Scrollbars {
   private readonly bars: Record<Axis, { track: HTMLElement; thumb: HTMLElement }>;
   private timer = 0;
   private hovered = false;
-  private drag: { id: number; axis: Axis; last: number } | null = null;
+  /** [grab]: px from the start of the thumb to the pointer when it was taken. */
+  private drag: { id: number; axis: Axis; grab: number } | null = null;
   /** Where the view was when the bars were last drawn: a redraw that did not move it (typing) does not show them. */
   private seen = '';
-  private readonly onMouse = (e: PointerEvent): void => { if (e.pointerType === 'mouse') this.show(); };
+  /** The bounds of the page's boxes, found again only for another set of boxes (a pan or a mouse move must not scan them all). */
+  private bounds: { boxes: readonly Box[]; count: number; rect: Rect | null } | null = null;
+  private readonly onMouse = (e: PointerEvent): void => {
+    if (e.pointerType !== 'mouse') return;
+    if (this.shown) this.arm(); // already there: only stay a little longer (no new numbers for a mouse move)
+    else this.show();
+  };
 
   constructor(private readonly host: MapHost, private readonly deps: ScrollbarDeps) {
     const doc = host.contentEl.ownerDocument;
@@ -74,8 +81,13 @@ export class Scrollbars {
   /** Draws the thumbs for the view now and shows them for a moment (until the mouse leaves one, or a drag ends). */
   show(): void {
     const b = this.place();
-    const win = this.host.contentEl.ownerDocument.defaultView;
     for (const axis of ['h', 'v'] as const) this.bars[axis].track.classList.toggle('fn-scroll-on', !!b[axis]);
+    this.arm();
+  }
+
+  /** The bars stay for another moment. */
+  private arm(): void {
+    const win = this.host.contentEl.ownerDocument.defaultView;
     if (!win) return;
     if (this.timer) win.clearTimeout(this.timer);
     this.timer = win.setTimeout(() => {
@@ -89,9 +101,10 @@ export class Scrollbars {
   private place(): Bars {
     const none: Bars = { h: null, v: null };
     const edge = this.deps.edge(), view = this.deps.view();
-    const hide = (): Bars => { for (const a of ['h', 'v'] as const) this.bars[a].track.style.display = 'none'; return none; };
+    // Hidden while the pointer is on a thumb, no leave event may come: nothing is hovered or held then.
+    const hide = (): Bars => { for (const a of ['h', 'v'] as const) this.bars[a].track.style.display = 'none'; this.hovered = false; this.drag = null; return none; };
     if (!edge || !view || view.size.w <= 0 || view.size.h <= 0) return hide();
-    const content = contentBounds(this.deps.boxes());
+    const content = this.content();
     if (!content) return hide();
     const top = this.deps.topInset() + START;
     const track = { h: view.size.w - START - END, v: view.size.h - top - END };
@@ -99,6 +112,7 @@ export class Scrollbars {
     const h = this.bars.h, v = this.bars.v;
     h.track.style.display = b.h ? 'block' : 'none';
     v.track.style.display = b.v ? 'block' : 'none';
+    if (!b.h && !b.v) { this.hovered = false; this.drag = null; }
     Object.assign(h.track.style, { left: `${START}px`, bottom: `${GAP}px`, width: `${track.h}px` });
     Object.assign(v.track.style, { right: `${GAP}px`, top: `${top}px`, height: `${track.v}px` });
     if (b.h) Object.assign(h.thumb.style, { width: `${b.h.len}px`, transform: `translateX(${b.h.pos}px)` });
@@ -115,7 +129,8 @@ export class Scrollbars {
       e.stopPropagation();
       if (e.button !== 0) return;
       e.preventDefault(); // the title editor keeps its focus, and nothing is selected as text
-      this.drag = { id: e.pointerId, axis, last: axis === 'h' ? e.clientX : e.clientY };
+      const at = axis === 'h' ? e.clientX : e.clientY, r = thumb.getBoundingClientRect();
+      this.drag = { id: e.pointerId, axis, grab: at - (axis === 'h' ? r.left : r.top) };
       try { thumb.setPointerCapture(e.pointerId); } catch { /* no capture: the move events stop at the edge */ }
       thumb.classList.add('fn-scroll-drag');
     });
@@ -123,12 +138,14 @@ export class Scrollbars {
       const d = this.drag;
       if (!d || d.axis !== axis || e.pointerId !== d.id) return;
       e.stopPropagation();
-      const now = axis === 'h' ? e.clientX : e.clientY;
       const t: Thumb | null = this.currentThumbs()[axis];
-      const dpx = now - d.last;
-      d.last = now;
-      if (!t || Math.abs(dpx) < 0.01) return;
-      // The thumb goes one way, the content the other, by the thumb's own ratio.
+      if (!t) return;
+      // The thumb goes where the pointer holds it (the same spot of it under the pointer), the content the other way, by
+      // the thumb's own ratio. A move the page's edge stopped is made up when the pointer comes back: no drift.
+      const r = this.bars[axis].track.getBoundingClientRect();
+      const want = (axis === 'h' ? e.clientX - r.left : e.clientY - r.top) - d.grab;
+      const dpx = want - t.pos;
+      if (Math.abs(dpx) < 0.01) return;
       if (axis === 'h') this.deps.moveBy(-dpx * t.k, 0); else this.deps.moveBy(0, -dpx * t.k);
     });
     const end = (e: PointerEvent): void => {
@@ -144,9 +161,16 @@ export class Scrollbars {
     thumb.addEventListener('pointercancel', end);
   }
 
+  /** The bounds of the boxes, kept for the same boxes. */
+  private content(): Rect | null {
+    const boxes = this.deps.boxes();
+    if (!this.bounds || this.bounds.boxes !== boxes || this.bounds.count !== boxes.length) this.bounds = { boxes, count: boxes.length, rect: contentBounds(boxes) };
+    return this.bounds.rect;
+  }
+
   private currentThumbs(): Bars {
     const edge = this.deps.edge(), view = this.deps.view();
-    const content = contentBounds(this.deps.boxes());
+    const content = this.content();
     if (!edge || !view || !content) return { h: null, v: null };
     const top = this.deps.topInset() + START;
     return scrollThumbs(content, edge, view.visible, view.scale, { h: view.size.w - START - END, v: view.size.h - top - END });

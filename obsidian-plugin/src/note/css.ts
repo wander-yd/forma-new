@@ -222,8 +222,9 @@ ${fillCss()}
 .fn-scrollbar.fn-scroll-on { opacity: 1; }
 .fn-scroll-h { height: 10px; }
 .fn-scroll-v { width: 10px; }
-.fn-scroll-thumb { position: absolute; border-radius: 5px; background: var(--forma-text-faint, rgba(128, 128, 128, 0.6)); opacity: .75; pointer-events: auto; touch-action: none; }
-.fn-scroll-touch .fn-scroll-thumb { pointer-events: none; }
+.fn-scroll-thumb { position: absolute; border-radius: 5px; background: var(--forma-text-faint, rgba(128, 128, 128, 0.6)); opacity: .75; pointer-events: none; touch-action: none; }
+/* Only while shown: a faded bar must not take a click meant for the page at the edge. */
+.fn-scrollbar.fn-scroll-on:not(.fn-scroll-touch) .fn-scroll-thumb { pointer-events: auto; }
 .fn-scroll-h .fn-scroll-thumb { bottom: 2px; height: 5px; left: 0; }
 .fn-scroll-v .fn-scroll-thumb { right: 2px; width: 5px; top: 0; }
 .fn-scroll-thumb:hover, .fn-scroll-thumb.fn-scroll-drag { opacity: 1; background: var(--forma-text-muted, rgba(100, 100, 110, 0.85)); }

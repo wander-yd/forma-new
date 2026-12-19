@@ -348,8 +348,9 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     // Idle: they fade; the mouse moving brings them back.
     ok((await bars()).v.on, 'a thumb under the mouse stays');
     await page.mouse.move(size.w / 2, size.h / 2, { steps: 3 });
-    await page.waitForTimeout(1300);
-    ok(!(await bars()).v.on, 'idle, the mouse off the thumb: the bars have faded');
+    await page.waitForFunction(() => !document.querySelector('.fn-scroll-v').classList.contains('fn-scroll-on'), null, { timeout: 4000 });
+    b = await bars();
+    ok(!b.v.on && b.v.events === 'none', 'idle, the mouse off the thumb: the bars have faded and take no click');
     await page.mouse.move(size.w / 3, size.h / 3, { steps: 2 });
     ok((await bars()).v.on, 'a moving mouse shows the bars again');
     // A mind map has none.
