@@ -114,7 +114,7 @@ export class Scrollbars {
     v.track.style.display = b.v ? 'block' : 'none';
     if (!b.h && !b.v) { this.hovered = false; this.drag = null; }
     Object.assign(h.track.style, { left: `${START}px`, bottom: `${GAP}px`, width: `${track.h}px` });
-    Object.assign(v.track.style, { right: `${GAP}px`, top: `${top}px`, height: `${track.v}px` });
+    Object.assign(v.track.style, { right: `calc(${GAP}px + var(--fn-list-w, 0px))`, top: `${top}px`, height: `${track.v}px` }); // clear of the page list
     if (b.h) Object.assign(h.thumb.style, { width: `${b.h.len}px`, transform: `translateX(${b.h.pos}px)` });
     if (b.v) Object.assign(v.thumb.style, { height: `${b.v.len}px`, transform: `translateY(${b.v.pos}px)` });
     return b;

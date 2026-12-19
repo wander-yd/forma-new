@@ -1,0 +1,182 @@
+// The page list on the right of a space (docs/design/page-tree.md, PT2; src/mapview/pagelist.ts, src/pagelist.ts), driven with
+// the real mouse and keys: this folder's pages with the subpages indented, the open page bold, a long name cut with "…", fold
+// and unfold (kept on the device), a folder folded until opened, a click opening a page (Ctrl+click in a new tab), ↑ to the
+// folder above, hide and show, the width dragged, the map shown in the rest of the space, and the map not hearing the list.
+// A phone has no list yet (PT6).
+export async function pageListChecks({ part, open, ok, same }) {
+  const OPEN = () => { try { localStorage.removeItem('forma-page-list'); } catch { /* none */ } };
+  const LONG = 'A very long page name that goes on and on and on and on and on';
+  const put = (m) => m(([long]) => {
+    const page = (path, rank, parent) => { map.putPage(path, '', []); map.treeMark(path, parent ? { parent: `page-${parent}`, rank } : { rank }); };
+    page('Plans/Trip.forma', 'a');
+    page('Plans/Hotel.forma', 'a', 'Plans/Trip.forma');
+    page('Plans/Flights.forma', 'b', 'Plans/Trip.forma');
+    page('Plans/Todo.forma', 'b');
+    page(`Plans/${long}.forma`, 'c');
+    page('Plans/2026/Ideas.forma', 'a');
+    page('Plans/Trip.sync-conflict-20261215-131200-ABC1234.forma', 'a'); // (a page of this folder that is never opened: opening one merges its copies)
+    page('Notes/N.forma', 'a');
+    map.putTree('Notes/Map.forma', [{ id: 'k1', title: 'Left branch', kids: [{ id: 'k1a', title: 'Far right child of the left branch' }] }, { id: 'k2', title: 'Right branch', kids: [{ id: 'k2a', title: 'Another far right child of the right branch' }] }]);
+  }, [LONG]);
+  const shape = (l) => l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ');
+
+  await part('page list: pages, subpages, folders, open and fold (desktop)', async () => {
+    const { page, m } = await open(false, OPEN);
+    const settle = () => page.waitForTimeout(450);
+    await put(m);
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    let l = await m(() => map.pageList());
+    ok(!!l, 'a space wide enough starts with the list open');
+    same(l.head, 'Plans', 'the head is the folder');
+    same(shape(l), `Trip | -Hotel | -Flights | Todo | ${LONG} | 2026`, 'the pages by hand order with the subpages under theirs, the folder after them, no conflict copy');
+    same(l.rows.map((r) => r.cur), [false, false, false, true, false, false], 'the open page is marked');
+    ok(l.rows[3].bold && !l.rows[0].bold, 'the open page is bold');
+    same(l.rows.map((r) => r.open), [true, null, null, null, null, false], 'a page with subpages is unfolded, a folder starts folded');
+    const long = l.rows[4];
+    ok(long.ellipsed, 'a long name is cut');
+    same(long.title, LONG, 'and its whole name is the hover text');
+    ok(l.up !== null && l.hide !== null, 'the way up and the way to hide it are there');
+    ok(l.box.left + l.box.width <= 1200 && l.box.top >= 48, 'it stands at the right edge, under the bars');
+    same(l.room, `${l.box.width}px`, 'the rest of the space is told its width');
+
+    // Fold the page with subpages: its subpages go; the fold is kept on this device.
+    await page.mouse.click(l.rows[0].arrow.x, l.rows[0].arrow.y); await settle();
+    l = await m(() => map.pageList());
+    same(shape(l), `Trip | Todo | ${LONG} | 2026`, 'a click on › folds the subpages away');
+    ok(/p:page-Plans\/Trip\.forma/.test(await m(() => localStorage.getItem('forma-page-list'))), 'the fold is kept on the device');
+    await page.mouse.click(l.rows[0].arrow.x, l.rows[0].arrow.y); await settle();
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Flights | Todo | ${LONG} | 2026`, 'and unfolds them');
+    // The folder: a click opens it and shows its pages, nested, no folder opened anywhere else.
+    l = await m(() => map.pageList());
+    await page.mouse.click(l.rows[5].x, l.rows[5].y); await settle();
+    l = await m(() => map.pageList());
+    same(shape(l), `Trip | -Hotel | -Flights | Todo | ${LONG} | 2026 | -Ideas`, 'a click on a folder shows what is in it');
+    await page.mouse.click(l.rows[5].x, l.rows[5].y); await settle();
+    same((await m(() => map.pageList())).rows.length, 6, 'and folds it again');
+    await page.close();
+  });
+
+  await part('page list: a click opens a page, the list follows (desktop)', async () => {
+    const { page, m } = await open(false, OPEN);
+    const settle = () => page.waitForTimeout(450);
+    await put(m);
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    let l = await m(() => map.pageList());
+    await page.mouse.click(l.rows[1].x, l.rows[1].y); await settle();
+    same(await m(() => map.currentPath()), 'Plans/Hotel.forma', 'a click opens the page here');
+    l = await m(() => map.pageList());
+    same(l.rows.map((r) => r.cur), [false, true, false, false, false, false], 'the open page is the marked one now');
+    same(l.head, 'Plans', 'the same folder');
+    // Ctrl+click: another tab, the first stays.
+    const before = (await m(() => map.openedFiles())).length;
+    await page.keyboard.down('Control');
+    await page.mouse.click(l.rows[2].x, l.rows[2].y);
+    await page.keyboard.up('Control');
+    await settle();
+    const opened = await m(() => map.openedFiles());
+    same(opened.slice(before).map((o) => [o.path, o.newTab]), [['Plans/Flights.forma', true]], 'Ctrl+click opens a new tab');
+    // The open page is shown again: a click on it does nothing more.
+    await m(() => map.openPath('Plans/Hotel.forma')); await settle();
+    const n = (await m(() => map.openedFiles())).length;
+    l = await m(() => map.pageList());
+    await page.mouse.click(l.rows[1].x, l.rows[1].y); await settle();
+    same((await m(() => map.openedFiles())).length, n, 'a click on the open page opens nothing');
+    // Another folder: its list, and the page shown unfolded to, with the folder above reached by ↑.
+    await m(() => map.openPath('Plans/2026/Ideas.forma')); await settle();
+    l = await m(() => map.pageList());
+    same([l.head, shape(l)], ['2026', 'Ideas'], 'another file lists its own folder');
+    await page.mouse.click(l.up.x, l.up.y); await settle();
+    l = await m(() => map.pageList());
+    same([l.head, shape(l)], ['Plans', `Trip | -Hotel | -Flights | Todo | ${LONG} | 2026 | -Ideas`], '↑ lists the folder above, the open page shown');
+    await page.mouse.click(l.up.x, l.up.y); await settle();
+    l = await m(() => map.pageList());
+    same([l.head, l.up], ['Pages', null], 'the top of the vault has nothing above it');
+    same(l.rows.filter((r) => r.level === 0).map((r) => r.name), ['Map', 'Notes', 'Plans'], 'its own pages, then its folders by name');
+    // A page named by hand, a file renamed: the list follows.
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    await m(() => { map.moveFile('Plans/Flights.forma', 'Plans/Flights home.forma'); map.vaultEmit('rename', 'Plans/Flights home.forma', 'Plans/Flights.forma'); });
+    await settle();
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Flights home | Todo | ${LONG} | 2026 | -Ideas`, 'a file renamed in Obsidian is renamed in the list, its place kept');
+    await m(() => { map.putPage('Plans/Fresh.forma', '', []); map.vaultEmit('create', 'Plans/Fresh.forma'); });
+    await settle();
+    ok(shape(await m(() => map.pageList())).includes('Fresh'), 'a file that comes is listed');
+    await page.close();
+  });
+
+  await part('page list: hide, show, width, and the space around it (desktop)', async () => {
+    const { page, m } = await open(false, OPEN);
+    const settle = () => page.waitForTimeout(450);
+    await put(m);
+    // A mind map fits into the rest of the space: nothing is under the list.
+    await m(() => map.openPath('Notes/Map.forma')); await settle();
+    let l = await m(() => map.pageList());
+    same(shape(l), 'N | Map', 'the pages of this folder: the one placed by hand first, the other after');
+    const far = await m(() => map.laidOut('Another far right child of the right branch'));
+    ok(far.right <= l.box.left, `the map fits into what the list leaves (${far.right} against ${l.box.left})`);
+    same(await m(() => map.mapWidth()), Math.round(1200 - l.box.width), 'the map is drawn beside the list');
+    // Hide it with its button: the whole space again, a tab at the edge to bring it back; kept on the device.
+    await page.mouse.click(l.hide.x, l.hide.y); await settle();
+    same(await m(() => map.pageList()), null, 'the hide button closes it');
+    const tab = await m(() => map.pageListTab());
+    ok(!!tab, 'a tab at the right edge brings it back');
+    same(await m(() => document.querySelector('.fn-pgl') && getComputedStyle(document.querySelector('.fn-pgl').parentElement).getPropertyValue('--fn-list-w')), '', 'nothing is reserved any more');
+    same(JSON.parse(await m(() => localStorage.getItem('forma-page-list'))).open, false, 'closed is kept on the device');
+    const drawn = () => m(() => map.mapWidth());
+    same(await drawn(), 1200, 'the map has the whole space');
+    await page.mouse.click(tab.x, tab.y); await settle();
+    l = await m(() => map.pageList());
+    ok(!!l, 'the tab brings it back');
+    // Its width: drag the left edge.
+    const w0 = l.box.width;
+    await page.mouse.move(l.grip.x, l.grip.y);
+    await page.mouse.down();
+    await page.mouse.move(l.grip.x - 50, l.grip.y, { steps: 5 });
+    await page.mouse.up();
+    await settle();
+    l = await m(() => map.pageList());
+    ok(Math.abs(l.box.width - (w0 + 50)) <= 2, `dragging the edge widens it (${w0} to ${l.box.width})`);
+    same(JSON.parse(await m(() => localStorage.getItem('forma-page-list'))).width, Math.round(l.box.width), 'the width is kept on the device');
+    // The map does not hear the list: a double-click on the empty part makes no note; a wheel is no zoom; Delete deletes no Node.
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    const tree = await m(() => map.pageTree());
+    l = await m(() => map.pageList());
+    await page.mouse.dblclick(l.empty.x, l.empty.y); await settle();
+    same(await m(() => map.pageTree()), tree, 'a double-click on the list makes no note');
+    const vp = await m(() => map.viewport());
+    await page.mouse.move(l.empty.x, l.empty.y);
+    await page.mouse.wheel(0, -300); await settle();
+    same((await m(() => map.viewport())).scale, vp.scale, 'the wheel over the list is no zoom of the map');
+    await page.close();
+  });
+
+  await part('page list: keys and the map (desktop)', async () => {
+    const { page, m } = await open(false, OPEN);
+    const settle = () => page.waitForTimeout(450);
+    await put(m);
+    await m(() => map.openPath('Notes/Map.forma')); await settle();
+    // A Node is selected in the map; Delete in the list must not delete it.
+    await m(() => map.select(['Left branch'])); await settle();
+    let l = await m(() => map.pageList());
+    await page.mouse.click(l.rows[1].x, l.rows[1].y); await settle(); // the open page: nothing opens, the line has the focus
+    same((await m(() => map.pageList())).focus, l.rows[1].key, 'a click gives the line the focus');
+    const kids = await m(() => map.pageTree());
+    await page.keyboard.press('Delete'); await settle();
+    same(await m(() => map.pageTree()), kids, 'Delete in the list deletes nothing in the map');
+    await page.keyboard.press('ArrowUp'); await settle();
+    l = await m(() => map.pageList());
+    same(l.focus, l.rows[0].key, 'the arrow keys go up and down the lines');
+    await page.keyboard.press('Enter'); await settle();
+    same(await m(() => map.currentPath()), 'Notes/N.forma', 'Enter opens the page');
+    await page.close();
+  });
+
+  await part('page list: a phone has none yet (phone)', async () => {
+    const { page, m } = await open(true, OPEN);
+    const settle = () => page.waitForTimeout(450);
+    await put(m);
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    same(await m(() => map.pageList()), null, 'no list on a phone');
+    same(await m(() => map.pageListTab()), null, 'and no tab');
+    await page.close();
+  });
+}

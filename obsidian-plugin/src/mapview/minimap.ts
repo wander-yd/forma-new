@@ -64,7 +64,7 @@ export class Minimap {
     this.dom.style.display = 'none';
     this.dom.style.width = `${MINIMAP.w}px`;
     this.dom.style.height = `${MINIMAP.h}px`;
-    this.dom.style.right = `${MINIMAP.gap}px`;
+    this.dom.style.right = `calc(${MINIMAP.gap}px + var(--fn-list-w, 0px))`; // clear of the page list
     this.dom.style.bottom = `calc(${host.liftBottom} + 64px)`; // over the add buttons (the bottom bar)
     this.canvas = doc.createElement('canvas');
     this.canvas.width = MINIMAP.w;
