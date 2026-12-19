@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 一个视图里显示几个文件的任务，改了写回原文件（Sprint、看板读门后面的文件） | 2026-12-19 | Obsidian Tasks（贡献者文档、源码 `File.ts`、issue #1016）、Dataview（官方 Query Types、论坛两帖）、MindManager（Map Roll-up 社区问答和提议）、Jira（Atlassian 知识库、社区）；Logseq 查询里直接改：没查到 | 写回大家都做，难在找到原来那一个：Tasks、Dataview 按文字和行号找，文字一变就找不到；查询里点的勾不能撤销（Tasks #1016）；MindManager 的 roll-up 是复制，不写回、刷新丢改动；Jira 一个 Sprint 跨几个项目是常态。Forma 按 id 写回，不复制 | [../design/master-behind-doors.md](../design/master-behind-doors.md) 第 3 节 |
 | 跨两个文件的操作（把内容搬到另一个文件）怎么撤销 | 2026-12-19 | VS Code（维护者的测试计划和 issue）、Obsidian（Note composer 帮助页；论坛上的文件移动撤销请求）、Dynalist（官方论坛回答）、MindManager（官方博客：Send To New Linked Map）、XMind（New Sheet from Topic、Merge Xmind Files）、Logseq（issue）；Notion、Roam、Workflowy 没查到一手资料 | 用文件的工具没有一家把"搬到另一个文件"做成可靠的撤销（Dynalist 明说太复杂，撤销后变两份）；VS Code 只在所有文件都开着而且没再变过时才跨文件撤销，否则放弃；Forma 的搬动不进撤销，用明确的"搬回来"（主人 12-19 选定） | [2026-12-19-review.md](2026-12-19-review.md) 第 3 节 |
 | 层次的路径栏：一行路径、下拉、往上一层、手机上怎么放 | 2026-12-18 | Windows 文件管理器、Finder（Path Bar、Apple 设计指南）、VS Code（breadcrumbs）、Notion（同一层下拉）、Workflowy、Notebook Navigator、iPhone 长按返回；XMind、Logseq、Heptabase 用已有的 | 大家都是一行路径、点段就去、一个固定的“往上”；“这一层里有什么”放在段旁边的下拉里，没有一家做第二排标签；手机用长按返回出清单 | [../design/path-bar.md](../design/path-bar.md) |
 | 大图的层次和跳转，一样东西不维护两份（进入一层、门、镜像） | 2026-12-18 | Workflowy（放大、路径、Mirror）、Logseq（block embed 和 reference）、Roam、Obsidian（嵌入）、Notion（Synced block）、XMind（Drill Down）、MindManager（Send To New Linked Map、Map Roll-up）、Heptabase（子白板、同一张卡在几个白板） | 层之间走大家都是"进入一项 + 路径"；一份内容放几处分两派：门或链接（以文件为单位的 MindManager、XMind）和活的副本（一个数据库的 Workflowy、Logseq、Notion）；MindManager 没有内置副本，Roll-up 会重复计算 | [../design/map-levels.md](../design/map-levels.md) |
@@ -56,6 +57,7 @@
 
 | App | 看过的方面 | 文档 |
 |---|---|---|
+| Obsidian Tasks、Dataview 插件 | 查询结果里打勾写回原文件、按文字找行、不能撤销 | [../design/master-behind-doors.md](../design/master-behind-doors.md) |
 | Dynalist | 跨文档搬动的撤销（每个文档自己的撤销，不撤另一个文档） | [2026-12-19-review.md](2026-12-19-review.md) |
 | VS Code | 跨文件撤销的条件（文件都开着、没再变过，否则只撤当前文件）；路径栏在 path-bar | [2026-12-19-review.md](2026-12-19-review.md) |
 | XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字、Drill Down | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review、map-levels |
@@ -74,11 +76,11 @@
 | AFFiNE、Figma、AppFlowy、JSON Canvas | 文档模型和文件格式 | [mature-apps-review.md](mature-apps-review.md) |
 | Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels |
 | Todoist | 快速添加的符号、筛选、标签 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings |
-| Linear、Jira | Sprint、泳道、快捷键、卡片 | sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display |
+| Linear、Jira | Sprint、泳道、快捷键、卡片、一个 Sprint 跨几个项目（Jira） | sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display、master-behind-doors |
 | Notion | Sprint、看板、筛选、标签、手机、Synced block、路径上的同一层下拉 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels、path-bar |
 | Trello | 看板、标签、悬停按键 | kanban、tags、typing-tags-priority、kanban-branch-to-card |
 | Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board、Workflowy 的放大和 Mirror、Workflowy 的路径 | phone-experience、tags、outline-view、map-levels、path-bar |
-| MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠、MindManager 的 Send To New Linked Map 和 Map Roll-up | outline-view、map-levels |
+| MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠、MindManager 的 Send To New Linked Map 和 Map Roll-up（只复制、不写回） | outline-view、map-levels、master-behind-doors |
 | Miro | 快捷键：看全图、看选中的、快捷键表 | ui-ux-review |
 | Syncthing | 怎么换文件、冲突副本、Android App 的现状 | file-sync、[architecture-routes.md](architecture-routes.md) |
 | Tauri、Capacitor、Electron、网页版 | 外壳对比 | [standalone-assessment.md](standalone-assessment.md)、[architecture-routes.md](architecture-routes.md) |
