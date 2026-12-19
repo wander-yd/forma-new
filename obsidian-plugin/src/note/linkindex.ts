@@ -18,6 +18,7 @@ import { isLineId } from './syntax/lineid';
 import { namesOf } from '../store/filename';
 import { SearchEntry, entriesIn } from '../search/entries';
 import { DoorPeek, DoorRef, UpStep, doorsIn, peekOf } from '../door';
+import { PageFile, PageInfo, pageFileOf, pageInfoOf } from '../pagetree';
 
 /**
  * A note box or node a link can point to. [trail]: the titles above it, "Trip › Day 1". [line]: it is a line of a note
@@ -174,10 +175,11 @@ export interface IndexSource {
  * [old]: the names the file had before (FN11), only when it is settled under its own name (its list starts with it).
  * [entries]: what the search finds in it; undefined until a search asked (a read for links does not make them).
  * [peek]: what a door to the file shows of it (null when it cannot be read); [doors]: the doors in it (map-levels.md).
+ * [info]: what the page list needs of it (its central Node's id, when it was made, its place; null when it cannot be read).
  */
 interface Cached {
   version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null;
-  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[];
+  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null;
 }
 
 /**
@@ -237,13 +239,13 @@ export class FormaIndex {
       } else {
         const names = namesOf(doc);
         c = {
-          version, places: placesIn(root), refs: refsIn(root), peek: peekOf(root), doors: doorsIn(root),
+          version, places: placesIn(root), refs: refsIn(root), peek: peekOf(root), doors: doorsIn(root), info: pageInfoOf(root),
           // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
           old: names[0] === baseName(path) ? names.slice(1) : [],
         };
         if (entries) c.entries = entriesIn(root);
       }
-    } catch { c = { version, places: null, refs: [], old: [], peek: null, doors: [], ...(entries ? { entries: null } : {}) }; }
+    } catch { c = { version, places: null, refs: [], old: [], peek: null, doors: [], info: null, ...(entries ? { entries: null } : {}) }; }
     // A read for links and a read for the entries of the same version can finish in either order: neither takes away what the other made.
     const now = this.cache.get(path);
     if (now?.version === version && c.entries === undefined && now.entries !== undefined) c = { ...c, entries: now.entries };
@@ -358,6 +360,24 @@ export class FormaIndex {
     if ((await this.peekOf(file))?.id === id) return file;
     const found = await this.rootFile(id, here, file);
     return found === here ? null : found;
+  }
+
+  /** What the page list needs of file [path] (read now if it changed); null when it is not there or cannot be read. */
+  async pageInfo(path: string): Promise<PageInfo | null> {
+    const f = this.src.files().find((x) => x.path === path);
+    if (!f) { this.cache.delete(path); return null; }
+    return (await this.load(f, false)).info;
+  }
+
+  /** Every Forma file as the page list sees it (changed files are read first, resting between reads). */
+  async pageFiles(): Promise<PageFile[]> {
+    await this.readAll();
+    return this.pageFilesNow();
+  }
+
+  /** The Forma files as last read, no read now (a file never read is listed by its name only). */
+  pageFilesNow(): PageFile[] {
+    return this.src.files().map((f) => pageFileOf(f.path, this.cache.get(f.path)?.info ?? null));
   }
 
   /** The version of file [path] as the vault has it now (its modified time and size), null when it is not there. */
