@@ -66,14 +66,16 @@ export class FarCanvas implements FarPainter {
     else if (this.painted) this.clear();
   }
 
-  /** Colours read before Forma's own were there are read again a little later, a few times. */
+  /** Colours read before Forma's own were there are read again a little later, a few times (then the guess stays). */
   private retries = 0;
-  private retry(src: FarSource): void {
+  private timer: ReturnType<Window['setTimeout']> | null = null;
+  private retry(): boolean {
+    if (this.retries >= 20) return false;
+    this.retries++;
     this.ink = null;
     this.paper = null;
-    if (this.retries >= 20) return;
-    this.retries++;
-    this.win?.setTimeout(() => { if (this.src === src) this.paint(); }, 100);
+    if (this.timer === null) this.timer = this.win?.setTimeout(() => { this.timer = null; if (this.src) this.paint(); }, 100) ?? null;
+    return true;
   }
 
   /** The theme or font changed: the colours are read again. */
@@ -86,6 +88,8 @@ export class FarCanvas implements FarPainter {
   }
 
   destroy(): void {
+    if (this.timer !== null) this.win?.clearTimeout(this.timer);
+    this.timer = null;
     this.src = null;
     this.el.remove();
   }
@@ -118,14 +122,16 @@ export class FarCanvas implements FarPainter {
     const g = el.getContext('2d');
     if (!g) return;
     let guessed = false;
-    if (this.ink === null || this.paper === null) {
+    let ink = this.ink, paper = this.paper;
+    if (ink === null || paper === null) {
       const cs = this.el.ownerDocument.defaultView?.getComputedStyle(el);
-      const ink = cs?.getPropertyValue('--fn-ink').trim(), paper = cs?.getPropertyValue('--fn-paper').trim();
-      this.ink = ink || cs?.color || '#222222';
-      this.paper = paper || cs?.outlineColor || '#ffffff';
-      // Forma's colours are not there yet (a plugin just updated, its styles still coming): what was read is a guess, a
-      // board painted in it can turn white on a dark page. Read again soon, and do not keep it.
-      if (!ink || !paper) { guessed = true; this.retry(src); }
+      const readInk = cs?.getPropertyValue('--fn-ink').trim(), readPaper = cs?.getPropertyValue('--fn-paper').trim();
+      ink = this.ink = readInk || '#222222';
+      paper = this.paper = readPaper || '#ffffff';
+      // Forma's colours are not there yet (a plugin just updated, its styles still coming): what is used now is a guess, a
+      // board painted in the text colour can turn white on a dark page. Read again soon (the fields are cleared, [ink] and
+      // [paper] are this frame's); after a few tries the guess stays.
+      if (!readInk || !readPaper) guessed = this.retry();
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, w, h);
@@ -157,7 +163,7 @@ export class FarCanvas implements FarPainter {
       g.lineWidth = thick(1.5);
       g.stroke();
     }
-    for (const p of scene.panels) panel(g, p, this.ink, this.paper, thick);
+    for (const p of scene.panels) panel(g, p, ink, paper, thick);
     for (const [key, s] of scene.strokes) {
       if (s.segs.length === 0) continue;
       g.strokeStyle = key.slice(0, key.lastIndexOf('|'));
@@ -167,7 +173,7 @@ export class FarCanvas implements FarPainter {
       g.stroke();
     }
     for (const t of scene.tags) { g.fillStyle = t.fill; g.beginPath(); rounded(g, t.rect, t.rect.h / 2); g.fill(); }
-    bars(g, scene.bars, this.ink, BAR_ALPHA);
+    bars(g, scene.bars, ink, BAR_ALPHA);
     bars(g, scene.rootBars, ROOT_BAR, 1);
   }
 }
