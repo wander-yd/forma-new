@@ -43,7 +43,7 @@ export interface Joined {
   files: readonly string[];
   /** Each door met where doors are followed, in the order met. */
   doors: readonly DoorState[];
-  /** An id met in two files: shown where it was met [first] (the first reached in drawing order, design §7; X3 is the root fix), left out where it was met again ([also]) with all under it. */
+  /** An id met in two files: shown where it was met [first] (the first reached in drawing order, design §7; X3 is the root fix), left out where it was met again ([also]); what is under that copy stays, moved up to the nearest Node shown. */
   dupes: readonly { id: string; first: string; also: string }[];
   /**
    * The note boxes of the files behind doors. They are not hung under the door but float on the joined sheet's central
@@ -96,7 +96,6 @@ function attachedList(t: RawTopic): RawTopic[] {
  */
 export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   const sheet = copyOf(master.sheet);
-  const home = new Map<string, string>();
   const files = [master.path];
   // A vault's paths are compared without case (a file differs from another by more than case: store/doorfiles.ts).
   const key = (path: string): string => path.toLowerCase();
@@ -107,13 +106,25 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
   const dupes: { id: string; first: string; also: string }[] = [];
   const notes = new Set<string>();
 
-  /** Walks the copied Node [t] of file [path]; false when it is left out (its id lives in another file already). */
-  const visit = (t: RawTopic, path: string, follow: boolean): boolean => {
-    const first = home.get(t.id);
-    if (first !== undefined && first !== path) { dupes.push({ id: t.id, first, also: path }); return false; }
-    if (first === undefined) home.set(t.id, path);
+  /** The Nodes walked so far, by id, with their file: what tells a Node met again in another file. */
+  const nodes = new Map<string, string>();
+  /** The cards note boxes keep (formaKeep), by id, with the note's file: in the home table, but never what drops a Node. */
+  const kept = new Map<string, string>();
+
+  /**
+   * Walks the copied Node [t] of file [path] and gives what stands in its place: [t] itself; or, when its id lives in
+   * another file already (met there first), only what is under it, walked the same way, so a Node only this file has is
+   * not lost with it (it moves up to the nearest Node shown).
+   */
+  const visit = (t: RawTopic, path: string, follow: boolean): RawTopic[] => {
+    const first = nodes.get(t.id);
+    if (first !== undefined && first !== path) {
+      dupes.push({ id: t.id, first, also: path });
+      return [...attached(t), ...detachedOf(t)].flatMap((k) => visit(k, path, follow && !isReference(t)));
+    }
+    if (first === undefined) nodes.set(t.id, path);
     // A card folded into a note box (its formaKeep record) is a card of the Sprint too: it lives in the note's file.
-    for (const line of keptOf(t)?.lines ?? []) if (!home.has(line.id)) home.set(line.id, path);
+    for (const line of keptOf(t)?.lines ?? []) if (!kept.has(line.id)) kept.set(line.id, path);
     const goes = follow && !isReference(t) && !isSprintBox(t) && !hasFileKey(t);
     const d = goes ? doorOf(t) : null;
     let hung: { path: string; kids: RawTopic[]; boxes: RawTopic[] } | null = null;
@@ -138,17 +149,23 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
     if (t.children) {
       for (const list of ['attached', 'detached'] as const) {
         const kids = t.children[list] as RawTopic[] | undefined;
-        if (Array.isArray(kids)) t.children[list] = kids.filter((k) => visit(k, path, goes));
+        if (Array.isArray(kids)) t.children[list] = kids.flatMap((k) => visit(k, path, goes));
       }
     }
     if (hung) {
       const mine = attachedList(t);
-      for (const k of hung.kids) if (visit(k, hung.path, true)) mine.push(k);
-      for (const k of hung.boxes) if (visit(k, hung.path, true)) { notes.add(k.id); lifted.push(k); }
+      for (const k of hung.kids) mine.push(...visit(k, hung.path, true));
+      for (const k of hung.boxes) {
+        const shown = visit(k, hung.path, true);
+        if (shown[0] === k) notes.add(k.id);
+        lifted.push(...shown);
+      }
     }
-    return true;
+    return [t];
   };
   visit(sheet.rootTopic, master.path, true);
+  const home = new Map(nodes);
+  for (const [id, path] of kept) if (!home.has(id)) home.set(id, path);
   if (lifted.length > 0) {
     const root = sheet.rootTopic;
     root.children ??= {};

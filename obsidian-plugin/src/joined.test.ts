@@ -145,11 +145,19 @@ console.log('ok - loops and a second door to one file');
   const walk = (t: RawTopic): void => { all.push(t.id); attached(t).forEach(walk); };
   walk(j.sheet.rootTopic);
   assert.equal(all.filter((id) => id === 'drJ').length, 1, 'one Dr J');
-  assert.deepEqual(ids(findTopic(j.sheet.rootTopic, 'raDoor')), ['own', 'drJ', 'drY', 'raFloat'], 'RA\'s Dr J is left out, the rest of RA is there');
-  assert.ok(all.includes('oldKid') && !all.includes('drJ1'), 'with only what is under the one shown');
+  assert.ok(all.includes('oldKid'), 'with what is under the one shown');
   assert.equal(j.home.get('drJ'), 'Master.forma', 'the first reached');
-  assert.equal(j.home.has('drJ1'), false, 'what is under the one left out is not in the joined sheet');
   assert.deepEqual(j.dupes, [{ id: 'drJ', first: 'Master.forma', also: 'Areas/RA.forma' }]);
+  // What only the second copy has is not lost: it moves up to the nearest Node shown, and still lives in its own file.
+  assert.deepEqual(ids(findTopic(j.sheet.rootTopic, 'raDoor')), ['own', 'drJ', 'drJ1', 'drY', 'raFloat']);
+  assert.equal(j.home.get('drJ1'), 'Areas/RA.forma');
+  // An id a note box keeps for a card never drops a Node with that id.
+  const r = ra();
+  const m2 = master();
+  (m2.rootTopic.children!.detached as RawTopic[]).push({ id: 'note', title: '', notes: { plain: { content: 'x' } }, formaKeep: { v: 1, lines: [{ n: 0, h: 'x', id: 'drY', title: 'Dr Y' }] } });
+  const k = joinDoors({ path: 'Master.forma', sheet: m2 }, files({ 'Areas/RA.forma': r }));
+  assert.deepEqual(k.dupes, []);
+  assert.equal(k.home.get('drY'), 'Areas/RA.forma', 'the Node wins over a kept card');
 }
 console.log('ok - one id in two files is shown once');
 
