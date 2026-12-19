@@ -498,6 +498,25 @@ void (async () => {
   assert.equal([...map.keys()].join(), files0, 'no file written');
   assert.ok(log[log.length - 1].includes('read-only copy'), log[log.length - 1]);
   readOnly = false;
+  // A write that makes the file and then fails leaves nothing behind.
+  files.writeBytes = async (p, b) => { if (broken.has(p)) { await write(p, b.slice(0, 3)); throw new Error('short write'); } await write(p, b); };
+  broken.add('Areas/RA.forma');
+  await doors.moveOut('ra');
+  assert.equal(map.has('Areas/RA.forma'), false, 'the half-written file went to the trash');
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y']);
+  broken.clear();
+  // A door to a read-only conflict copy takes no branches into it (it would never save them).
+  const copy = 'Areas/Old.sync-conflict-20261215-131300-ABCDEFG.forma';
+  const old = readMap(newForma());
+  old.sheets[0].rootTopic.id = 'oldRoot';
+  map.set(copy, { bytes: writeMap(old, 'forma'), mtime: 60 });
+  const copyBytes = map.get(copy)!.bytes;
+  await pick('ra', copy);
+  assert.deepEqual(kids(findTopic(root(), 'ra')), ['j', 'y'], 'the branches stay here');
+  assert.equal(doorOf(findTopic(root(), 'ra')), null);
+  assert.equal(map.get(copy)!.bytes, copyBytes);
+  assert.ok(log[log.length - 1].includes('read-only copy'), log[log.length - 1]);
+  map.delete(copy);
 
   // This map's file renamed after a move (its name follows the central Node): an undo still takes the file back.
   await doors.moveOut('ra');

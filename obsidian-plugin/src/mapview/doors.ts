@@ -432,15 +432,15 @@ export class Doors {
    */
   private async writeNew(path: string, bytes: Uint8Array): Promise<void> {
     if (this.d.exists(path)) throw new Error(`${fileLabel(path)} is there already; try again`);
-    let ok = false, wrote = false;
+    let ok = false;
     try {
       await this.d.files.writeBytes(path, bytes);
-      wrote = true;
       ok = sameMap(await this.d.files.readBytes(path), bytes);
     } catch { /* told below */ }
     if (ok) return;
-    // Nothing half written stays behind (its Nodes would be in two files); only what this wrote goes.
-    if (wrote && this.d.exists(path)) await this.trash(path).catch(() => {});
+    // Nothing half written stays behind (its Nodes would be in two files): no file was there just before, so what is
+    // there now is what this wrote, also when the write threw after making it.
+    if (this.d.exists(path)) await this.trash(path).catch(() => {});
     throw new Error(`could not write ${fileLabel(path)}`);
   }
 
@@ -468,6 +468,8 @@ export class Doors {
     let store: MapStore;
     try { store = await this.d.stores.open(path); } catch { this.d.notice(`Forma: cannot open ${fileLabel(path)}; nothing was moved`); return 'failed'; }
     try {
+      // A read-only copy saves nothing: what went into it would be on no disk.
+      if (store.readOnly) { this.d.notice(`Forma: ${fileLabel(path)} is a read-only copy; nothing was moved`); return 'failed'; }
       const have = idsIn([store.doc.sheets[0].rootTopic]);
       // [onlyMissing]: only branches none of whose Nodes the file has (what it has, changed or not, stays as it is there).
       const b = onlyMissing ? missingFrom(all, have) : all;
