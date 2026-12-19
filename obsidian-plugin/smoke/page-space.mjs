@@ -314,6 +314,72 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await mm.page.close();
   });
 
+  // Thin scroll bars, right and bottom, show where the view is on a page: shown while it moves, faded when idle, the thumb
+  // dragged with the mouse. A mind map has none; a phone's never take a touch.
+  await part('page: scroll bars show where the view is (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putPage('Bars.forma', 'Bars', [{ id: 'n1', title: 'N1', x: 120, y: 200 }, { id: 'n3', title: 'N3', x: 2400, y: 2600 }]));
+    await m(() => map.putTree('Plain.forma', [{ id: 'a', title: 'A', kids: [{ id: 'a1' }] }, { id: 'b', title: 'B' }]));
+    await m(() => map.openPath('Bars.forma'));
+    await settle();
+    const bars = () => m(() => {
+      const rect = (sel) => { const e = document.querySelector(sel); if (!e || getComputedStyle(e.parentElement).display === 'none') return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, on: e.parentElement.classList.contains('fn-scroll-on'), events: getComputedStyle(e).pointerEvents }; };
+      return { h: rect('.fn-scroll-h .fn-scroll-thumb'), v: rect('.fn-scroll-v .fn-scroll-thumb') };
+    });
+    const size = await m(() => ({ w: innerWidth, h: innerHeight }));
+    await page.mouse.move(size.w / 2, size.h / 2);
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(100);
+    let b = await bars();
+    ok(b.v && b.v.on && b.h && b.h.on, `both bars show while the view moves (${JSON.stringify(b)})`);
+    ok(b.v.h < size.h * 0.6 && b.v.events === 'auto', 'the thumb is a part of its track, and a mouse can take it');
+    // Drag the thumb down with the real mouse: the page goes up by more (the page is longer than the track).
+    const vp0 = await m(() => map.viewport());
+    const grab = { x: b.v.x + b.v.w / 2, y: b.v.y + b.v.h / 2 };
+    await page.mouse.move(grab.x, grab.y);
+    await page.mouse.down();
+    await page.mouse.move(grab.x, grab.y + 60, { steps: 6 });
+    await page.mouse.up();
+    const vp1 = await m(() => map.viewport());
+    ok(vp1.ty < vp0.ty - 100, `dragging the thumb down 60 px moves the page up (${vp0.ty} -> ${vp1.ty})`);
+    const after = await bars();
+    ok(after.v.y > b.v.y + 40, 'and the thumb follows the pointer');
+    // Idle: they fade; the mouse moving brings them back.
+    ok((await bars()).v.on, 'a thumb under the mouse stays');
+    await page.mouse.move(size.w / 2, size.h / 2, { steps: 3 });
+    await page.waitForTimeout(1300);
+    ok(!(await bars()).v.on, 'idle, the mouse off the thumb: the bars have faded');
+    await page.mouse.move(size.w / 3, size.h / 3, { steps: 2 });
+    ok((await bars()).v.on, 'a moving mouse shows the bars again');
+    // A mind map has none.
+    await m(() => map.openPath('Plain.forma'));
+    await settle();
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(100);
+    b = await bars();
+    ok(!b.v && !b.h, `a mind map has no scroll bars (${JSON.stringify(b)})`);
+    await page.close();
+  });
+
+  await part('page: scroll bars never take a touch (phone)', async () => {
+    const { page, m } = await open(true);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putPage('Bars.forma', 'Bars', [{ id: 'n1', title: 'N1', x: 120, y: 200 }, { id: 'n3', title: 'N3', x: 1400, y: 2600 }]));
+    await m(() => map.openPath('Bars.forma'));
+    await settle();
+    const size = await m(() => ({ w: innerWidth, h: innerHeight }));
+    await page.mouse.move(size.w / 2, size.h / 2);
+    await page.mouse.wheel(0, 200);
+    await page.waitForTimeout(100);
+    const b = await m(() => {
+      const e = document.querySelector('.fn-scroll-v .fn-scroll-thumb');
+      return { on: e.parentElement.classList.contains('fn-scroll-on'), events: getComputedStyle(e).pointerEvents };
+    });
+    same(b, { on: true, events: 'none' }, 'the bar shows while the view moves, and a finger goes through it');
+    await page.close();
+  });
+
   await part('page: an old map opens as before (desktop)', async () => {
     const { page, m } = await open(false);
     const settle = () => page.waitForTimeout(450);

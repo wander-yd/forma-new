@@ -95,6 +95,7 @@
     "src/space/objects/registry.ts",
     "src/space/pins.ts",
     "src/space/previewplace.ts",
+    "src/space/scrollbars.ts",
     "src/space/tabname.ts",
     "src/space/titlescale.ts",
     "src/space/viewmemory.ts",

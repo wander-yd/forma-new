@@ -217,6 +217,18 @@ ${fillCss()}
 .fn-minimap canvas { position: absolute; left: 0; top: 0; display: block; pointer-events: none; }
 .fn-minimap-view { position: absolute; box-sizing: border-box; border: 2px solid #f0a030; background: rgba(240, 160, 48, 0.14); border-radius: 2px; cursor: grab; pointer-events: none; }
 .fn-minimap.fn-minimap-drag, .fn-minimap.fn-minimap-drag .fn-minimap-view { cursor: grabbing; }
+/* The thin scroll bars of a page (mapview/scrollbars.ts): right and bottom, shown while the view moves, then faded. A phone's never take a touch. */
+.fn-scrollbar { position: absolute; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .25s ease; }
+.fn-scrollbar.fn-scroll-on { opacity: 1; }
+.fn-scroll-h { height: 10px; }
+.fn-scroll-v { width: 10px; }
+.fn-scroll-thumb { position: absolute; border-radius: 5px; background: var(--forma-text-faint, rgba(128, 128, 128, 0.6)); opacity: .75; pointer-events: auto; touch-action: none; }
+.fn-scroll-touch .fn-scroll-thumb { pointer-events: none; }
+.fn-scroll-h .fn-scroll-thumb { bottom: 2px; height: 5px; left: 0; }
+.fn-scroll-v .fn-scroll-thumb { right: 2px; width: 5px; top: 0; }
+.fn-scroll-thumb:hover, .fn-scroll-thumb.fn-scroll-drag { opacity: 1; background: var(--forma-text-muted, rgba(100, 100, 110, 0.85)); }
+.fn-scroll-h .fn-scroll-thumb:hover, .fn-scroll-h .fn-scroll-thumb.fn-scroll-drag { height: 8px; }
+.fn-scroll-v .fn-scroll-thumb:hover, .fn-scroll-v .fn-scroll-thumb.fn-scroll-drag { width: 8px; }
 /* The Forma outline in the side panel (outline/panel.ts): a filter over a list with only the rows in sight drawn. */
 .fn-outline { display: flex; flex-direction: column; height: 100%; min-height: 0; font: var(--forma-font-ui-small, 13px) var(--forma-font-interface, sans-serif); color: var(--forma-text-normal, #222222); }
 .fn-outline-bar { flex: none; padding: 6px 8px; }
