@@ -61,6 +61,17 @@ export async function greyBoardChecks({ part, open, ok, same }) {
     await m(() => map.theme(false));
     await m(() => map.frames());
 
+    // Forma's own colour names (--forma-*) not there yet (a plugin just updated, its styles still coming): the board must not
+    // stay painted in the text colour (a board that turned white on a dark page); when they come it is the page colour.
+    // A theme styling canvases' outlines changes nothing either.
+    await m(() => { document.head.insertAdjacentHTML('beforeend', '<style id="smoke-theme-outline">canvas { outline-color: currentcolor !important; }</style>'); for (const k of ['--forma-text-normal', '--forma-background-primary']) document.body.style.setProperty(k, 'initial'); map.cssChange(); });
+    await m(() => map.frames());
+    await m(() => { for (const k of ['--forma-text-normal', '--forma-background-primary']) document.body.style.removeProperty(k); });
+    await settle(page);
+    const late = await m(() => map.grey('board0'));
+    ok(late.painted && late.paper.length === 4 && late.paper[0] < 80 && differ(late.bar, late.paper), `${who}: colours that came late are read again, the board is the page colour (${late.paper}, bars ${late.bar})`);
+    await m(() => document.getElementById('smoke-theme-outline')?.remove());
+
     // A click (desktop) or a tap (phone) selects the board: it is built and drawn as itself; the others stay grey.
     const r = await m(() => map.laidOut('Board 0'));
     const p = { x: r.left + (r.right - r.left) * 0.5, y: r.top + 12 };

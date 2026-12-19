@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { REVEAL_DELAY, RevealReason, Viewport, fitPan, mayReveal, revealShift } from './viewport';
+import { Edge, REVEAL_DELAY, RevealReason, Viewport, fitPan, mayReveal, revealShift } from './viewport';
 
 /** A viewport over a 1000 x 600 view, with a clock that is moved by hand. */
 function make(size = { w: 1000, h: 600 }) {
@@ -446,6 +446,48 @@ for (const bad of [NaN, Infinity, -Infinity]) {
   vp = mk();
   vp.panBy(1, 1);
   assert.equal(applied, before + 1, 'one apply for one move');
+}
+
+// ---------------------------------------------------------------- a page's right and bottom limit (one screen past its last thing)
+{
+  // The page ends at content (1100, 750); the view may show up to one screen beyond: its left edge goes no further right than
+  // that end (so the last thing can sit at the view's left edge, and no more), at any zoom.
+  const edge: Edge = { x: 100, y: 50, left: 48, top: 32, far: { x: 1100, y: 750 } };
+  let e: Edge | null = edge;
+  const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => {}, edge: () => e });
+  vp.jumpTo({ tx: 48 - 100, ty: 32 - 50, scale: 1 });
+  vp.panBy(-100000, 0);
+  assert.equal(vp.tx, -1100, 'far to the right: the end of the page is at the left edge of the view');
+  vp.panBy(0, -100000);
+  assert.equal(vp.ty, -750, 'far down: the same');
+  assert.equal(vp.visible({ w: 1000, h: 600 }).x + 1000, 2100, 'so the view shows one screen of nothing past the last thing');
+  vp.panBy(30, 0);
+  assert.equal(vp.tx, -1070, 'it moves back at once, no sticking');
+  vp.zoomAt({ x: 500, y: 300 }, 0.5);
+  assert.ok(vp.tx >= -1100 * 0.5 - 1e-9 && vp.ty >= -750 * 0.5 - 1e-9, 'zoomed out, the limit holds at the new zoom');
+  vp.zoomAt({ x: 500, y: 300 }, 2);
+  vp.panBy(-100000, -100000);
+  assert.deepEqual([vp.tx, vp.ty], [-2200, -1500], 'zoomed in, the end is further away in px');
+  vp.jumpTo({ tx: -90000, ty: -90000, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-1100, -750], 'a jump or a remembered view beyond the end comes back to it');
+  // Something put near the end moves it: the limit follows at the next move.
+  e = { ...edge, far: { x: 2500, y: 750 } };
+  vp.panBy(-100000, 0);
+  assert.equal(vp.tx, -2500, 'the page grew');
+  // The setting's extra space: [hold] px of the page stay in view at the end, at any zoom (Medium: a quarter of the view empty).
+  e = { ...edge, hold: { x: 750, y: 450 } };
+  vp.jumpTo({ tx: -90000, ty: -90000, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-350, -300], 'the view stops sooner: only a quarter of it is empty past the last thing');
+  vp.zoomAt({ x: 500, y: 300 }, 2);
+  vp.panBy(-100000, -100000);
+  assert.deepEqual([vp.tx, vp.ty], [-2200 + 750, -1500 + 450], 'zoomed in: the page end moves with the zoom, the held px do not');
+  // No far end given (older callers) or no edge at all: free.
+  e = { x: 100, y: 50, left: 48, top: 32 };
+  vp.panBy(-100000, -100000);
+  assert.ok(vp.tx < -90000, 'no far end: free to the right');
+  e = null;
+  vp.panBy(-100000, 0);
+  assert.ok(vp.tx < -190000, 'no edge: a mind map');
 }
 
 console.log('space viewport ok');

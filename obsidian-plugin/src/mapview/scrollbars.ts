@@ -3,9 +3,7 @@
 // computer the thumb can be dragged; on a phone the bars only show for a moment while the view moves and never take a touch.
 // A mind map has none. The numbers are space/scrollbars.ts's.
 
-import type { Box } from '../layout';
 import { ensureNoteStyles } from '../note/css';
-import { contentBounds } from '../space/minimap';
 import { scrollThumbs, type Bars, type Thumb } from '../space/scrollbars';
 import type { Edge, Rect, Size } from '../space/viewport';
 import type { MapHost } from './host';
@@ -18,8 +16,6 @@ const GAP = 3, END = 14, START = 6;
 export interface ScrollbarDeps {
   /** The page's edge; null on a mind map (no bars). */
   edge(): Edge | null;
-  /** The boxes as laid out. */
-  boxes(): readonly Box[];
   /** The part of the page on screen (content units) with the zoom and the view's size; null while the view has no size. */
   view(): { visible: Rect; scale: number; size: Size } | null;
   /** Px at the top of the space that the bar over it covers. */
@@ -38,8 +34,6 @@ export class Scrollbars {
   private drag: { id: number; axis: Axis; grab: number } | null = null;
   /** Where the view was when the bars were last drawn: a redraw that did not move it (typing) does not show them. */
   private seen = '';
-  /** The bounds of the page's boxes, found again only for another set of boxes (a pan or a mouse move must not scan them all). */
-  private bounds: { boxes: readonly Box[]; count: number; rect: Rect | null } | null = null;
   private readonly onMouse = (e: PointerEvent): void => {
     if (e.pointerType !== 'mouse') return;
     if (this.shown) this.arm(); // already there: only stay a little longer (no new numbers for a mouse move)
@@ -104,11 +98,9 @@ export class Scrollbars {
     // Hidden while the pointer is on a thumb, no leave event may come: nothing is hovered or held then.
     const hide = (): Bars => { for (const a of ['h', 'v'] as const) this.bars[a].track.style.display = 'none'; this.hovered = false; this.drag = null; return none; };
     if (!edge || !view || view.size.w <= 0 || view.size.h <= 0) return hide();
-    const content = this.content();
-    if (!content) return hide();
     const top = this.deps.topInset() + START;
     const track = { h: view.size.w - START - END, v: view.size.h - top - END };
-    const b = scrollThumbs(content, edge, view.visible, view.scale, track);
+    const b = scrollThumbs(edge, view.visible, view.scale, track);
     const h = this.bars.h, v = this.bars.v;
     h.track.style.display = b.h ? 'block' : 'none';
     v.track.style.display = b.v ? 'block' : 'none';
@@ -161,19 +153,11 @@ export class Scrollbars {
     thumb.addEventListener('pointercancel', end);
   }
 
-  /** The bounds of the boxes, kept for the same boxes. */
-  private content(): Rect | null {
-    const boxes = this.deps.boxes();
-    if (!this.bounds || this.bounds.boxes !== boxes || this.bounds.count !== boxes.length) this.bounds = { boxes, count: boxes.length, rect: contentBounds(boxes) };
-    return this.bounds.rect;
-  }
-
   private currentThumbs(): Bars {
     const edge = this.deps.edge(), view = this.deps.view();
-    const content = this.content();
-    if (!edge || !view || !content) return { h: null, v: null };
+    if (!edge || !view) return { h: null, v: null };
     const top = this.deps.topInset() + START;
-    return scrollThumbs(content, edge, view.visible, view.scale, { h: view.size.w - START - END, v: view.size.h - top - END });
+    return scrollThumbs(edge, view.visible, view.scale, { h: view.size.w - START - END, v: view.size.h - top - END });
   }
 
   destroy(): void {

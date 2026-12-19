@@ -290,6 +290,16 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await page.mouse.wheel(-5000, -5000);
     await settle();
     same(await m(() => map.viewport()), top, 'and back up and left it stops at the edge again, no sticking');
+    // The right and the bottom end past the last thing by the setting's extra space (Medium by default: a quarter of the view,
+    // one Node width at least): the farthest Node stops that far in from the view's left and top edge.
+    await page.mouse.wheel(30000, 30000);
+    await settle();
+    const n3 = await m(() => map.laidOut('N3'));
+    const sz = await m(() => ({ w: document.querySelector('.fn-top').parentElement.clientWidth, h: document.querySelector('.fn-top').parentElement.clientHeight }));
+    const keep = (len) => len - Math.min(len, Math.max(len / 4, 240));
+    ok(near(n3.right, keep(sz.w), 8) && near(n3.bottom, keep(sz.h), 8), `the last Node goes in to a quarter of the view from the left and top, and no further (${JSON.stringify(n3)} of ${JSON.stringify(sz)})`);
+    await page.mouse.wheel(-30000, -30000);
+    await settle();
     // Zoomed out, the corner still stops at its margin.
     await page.keyboard.down('Control');
     await page.mouse.wheel(0, 600);

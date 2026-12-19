@@ -61,9 +61,18 @@ export const REVEAL_DELAY = 200;
 /**
  * A hard stop at the top and left of the content (a page, docs/design/page-space.md): the content point ([x], [y]) -
  * its top-left corner - may come no further from the view's left and top than [left] and [top] px, at any zoom. The
- * right and the bottom are free.
+ * right and the bottom end one screen past the last thing: [far] is the bottom-right corner of everything on the page
+ * (content), and the view's left and top edges may go no further than it, so the last thing can be at the view's left
+ * or top edge and no more. No [far]: the right and the bottom are free.
  */
-export interface Edge { x: number; y: number; left: number; top: number }
+export interface Edge {
+  x: number; y: number; left: number; top: number; far?: { x: number; y: number };
+  /**
+   * With [far]: px of the page that stay in view when the view is at its far end (pagepad.ts: the setting's extra space), so
+   * the view's left (top) edge may go to [far] less this much (px, at any zoom). None: 0, a whole view of nothing past it.
+   */
+  hold?: { x: number; y: number };
+}
 
 /** What the viewport needs of its owner. */
 export interface ViewportHost {
@@ -208,7 +217,8 @@ export class Viewport {
   }
 
   /**
-   * Holds the view at the host's edge: the top-left corner of the content no further in than its margin. A zoom or a
+   * Holds the view at the host's edge: the top-left corner of the content no further in than its margin, and the view's
+   * left and top edges no further out than the far end. A zoom or a
    * pinch is held the same way after it is made, so at the edge the content under the cursor may slide a little (as in
    * OneNote); the view never leaves the page.
    */
@@ -216,6 +226,11 @@ export class Viewport {
     const e = this.host.edge?.();
     if (!e) return;
     const s = this.at.scale;
+    if (e.far) { // the far end first: the near edge wins if a page is so small that both cannot hold
+      const minX = -e.far.x * s + (e.hold?.x ?? 0), minY = -e.far.y * s + (e.hold?.y ?? 0);
+      if (this.at.tx < minX) this.at.tx = minX;
+      if (this.at.ty < minY) this.at.ty = minY;
+    }
     if (this.at.tx > e.left - e.x * s) this.at.tx = e.left - e.x * s;
     if (this.at.ty > e.top - e.y * s) this.at.ty = e.top - e.y * s;
   }

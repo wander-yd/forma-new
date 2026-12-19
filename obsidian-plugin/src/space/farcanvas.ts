@@ -49,6 +49,10 @@ export class FarCanvas implements FarPainter {
     this.el.className = 'fn-far';
     this.el.setAttribute('aria-hidden', 'true');
     // The theme's colours are read from the canvas's own style: its text colour, and its (never drawn) outline colour.
+    // Names of its own, from Forma's: a theme that styles canvases or outlines cannot change them, and one that is not there
+    // (styles.css not applied yet) reads as empty, not as the text colour.
+    this.el.style.setProperty('--fn-ink', 'var(--forma-text-normal)');
+    this.el.style.setProperty('--fn-paper', 'var(--forma-background-primary)');
     Object.assign(this.el.style, { position: 'absolute', left: '0', top: '0', display: 'none', pointerEvents: 'none', color: 'var(--forma-text-normal)', outlineColor: 'var(--forma-background-primary)' });
     d.parent.insertBefore(this.el, d.under);
   }
@@ -62,8 +66,21 @@ export class FarCanvas implements FarPainter {
     else if (this.painted) this.clear();
   }
 
+  /** Colours read before Forma's own were there are read again a little later, a few times (then the guess stays). */
+  private retries = 0;
+  private timer: ReturnType<Window['setTimeout']> | null = null;
+  private retry(): boolean {
+    if (this.retries >= 20) return false;
+    this.retries++;
+    this.ink = null;
+    this.paper = null;
+    if (this.timer === null) this.timer = this.win?.setTimeout(() => { this.timer = null; if (this.src) this.paint(); }, 100) ?? null;
+    return true;
+  }
+
   /** The theme or font changed: the colours are read again. */
   restyle(): void {
+    this.retries = 0;
     this.ink = null;
     this.paper = null;
     this.last = null;
@@ -71,6 +88,8 @@ export class FarCanvas implements FarPainter {
   }
 
   destroy(): void {
+    if (this.timer !== null) this.win?.clearTimeout(this.timer);
+    this.timer = null;
     this.src = null;
     this.el.remove();
   }
@@ -102,15 +121,22 @@ export class FarCanvas implements FarPainter {
     el.style.display = 'block';
     const g = el.getContext('2d');
     if (!g) return;
-    if (this.ink === null || this.paper === null) {
+    let guessed = false;
+    let ink = this.ink, paper = this.paper;
+    if (ink === null || paper === null) {
       const cs = this.el.ownerDocument.defaultView?.getComputedStyle(el);
-      this.ink = cs?.color || '#222222';
-      this.paper = cs?.outlineColor || '#ffffff';
+      const readInk = cs?.getPropertyValue('--fn-ink').trim(), readPaper = cs?.getPropertyValue('--fn-paper').trim();
+      ink = this.ink = readInk || '#222222';
+      paper = this.paper = readPaper || '#ffffff';
+      // Forma's colours are not there yet (a plugin just updated, its styles still coming): what is used now is a guess, a
+      // board painted in the text colour can turn white on a dark page. Read again soon (the fields are cleared, [ink] and
+      // [paper] are this frame's); after a few tries the guess stays.
+      if (!readInk || !readPaper) guessed = this.retry();
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, w, h);
     this.painted = true;
-    this.last = { src, key };
+    this.last = guessed ? null : { src, key };
     g.setTransform(ratio * scale, 0, 0, ratio * scale, ratio * tx, ratio * ty);
     if (this.items?.src !== src) this.items = { src, items: farItems(src.boxes, src.ids, src.colourOf, src.widthOf, FOLD_DISTANCE, src.ghostOf) };
     const scene = farScene(this.items.items, this.d.viewport.visible(size));
@@ -137,7 +163,7 @@ export class FarCanvas implements FarPainter {
       g.lineWidth = thick(1.5);
       g.stroke();
     }
-    for (const p of scene.panels) panel(g, p, this.ink, this.paper, thick);
+    for (const p of scene.panels) panel(g, p, ink, paper, thick);
     for (const [key, s] of scene.strokes) {
       if (s.segs.length === 0) continue;
       g.strokeStyle = key.slice(0, key.lastIndexOf('|'));
@@ -147,7 +173,7 @@ export class FarCanvas implements FarPainter {
       g.stroke();
     }
     for (const t of scene.tags) { g.fillStyle = t.fill; g.beginPath(); rounded(g, t.rect, t.rect.h / 2); g.fill(); }
-    bars(g, scene.bars, this.ink, BAR_ALPHA);
+    bars(g, scene.bars, ink, BAR_ALPHA);
     bars(g, scene.rootBars, ROOT_BAR, 1);
   }
 }

@@ -1,6 +1,7 @@
 // Trial plugin: opens .xmind files in Obsidian (see src/view.ts), plus the Day Planner (src/planner/).
 
 import { normalizePath, Notice, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from 'obsidian';
+import { parsePad, setPagePad, type PagePad } from './src/space/pagepad';
 import { MAP_EXTENSIONS, convertToForma, newForma, newFormaPage } from './src/forma';
 import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
@@ -27,6 +28,8 @@ import { followCapture, parsePrefs } from './src/prefs';
 import { rootTitle } from './src/store/rootname';
 import { SearchCopies } from './src/search/copies';
 import { obsidianCopyHost } from './src/obsidian/searchcopy';
+
+const PAD_KEY = 'forma-page-pad';
 
 export default class FormaPlugin extends Plugin implements PlannerHost, SettingsHost, CaptureHost {
   /** The master map quick capture puts things in (vault path; '' = not picked yet). */
@@ -118,6 +121,17 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     await this.store({ fileFollowsRoot: on });
   }
 
+  /** Extra space past a page's last item: kept on this device (Obsidian's per-vault local storage), not in data.json or a file. */
+  get pagePad(): PagePad {
+    const app = this.app as { loadLocalStorage?: (key: string) => unknown };
+    try { return parsePad(app.loadLocalStorage ? app.loadLocalStorage(PAD_KEY) : window.localStorage.getItem(PAD_KEY)); } catch { return parsePad(null); } // storage blocked: the default
+  }
+  savePagePad(pad: PagePad): void {
+    const app = this.app as { saveLocalStorage?: (key: string, data: unknown) => void };
+    if (app.saveLocalStorage) app.saveLocalStorage(PAD_KEY, pad); else window.localStorage.setItem(PAD_KEY, pad);
+    setPagePad(pad);
+  }
+
   async saveSearchCopy(on: boolean): Promise<void> {
     this.searchCopy = on;
     await this.store({ searchCopy: on });
@@ -164,6 +178,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   onunload(): void { this.flushSaves(); }
 
   async onload(): Promise<void> {
+    setPagePad(this.pagePad);
     // A save waits for the screen to be drawn (Q2); whenever the page may be taken away, what waits is written at once.
     const flushOn = (win: Window): void => {
       this.registerDomEvent(win, 'pagehide', this.flushSaves);
