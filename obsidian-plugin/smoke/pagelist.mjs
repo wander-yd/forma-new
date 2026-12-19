@@ -242,6 +242,84 @@ export async function pageListChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('page list: a page is dragged to a place and a level, Esc cancels (desktop)', async () => {
+    const { page, m } = await open(false, OPEN);
+    await scoped(m, 'Plans');
+    const settle = () => page.waitForTimeout(150);
+    const until = (want) => page.waitForFunction((w) => { const l = map.pageList(); return !!l && l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ') === w; }, want, { timeout: 3000 }).catch(() => {});
+    await put(m);
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    let l = await m(() => map.pageList());
+    const row = (name) => l.rows.find((r) => r.name === name);
+    const marks = () => m(() => ['Trip', 'Hotel', 'Flights', 'Todo'].map((n) => JSON.stringify(map.treeMarkIn(`Plans/${n}.forma`))).join(' '));
+    // Begin a drag on [name]: the mouse goes down and a little way (a press that does not move is a click).
+    const lift = async (name, dy) => {
+      l = await m(() => map.pageList());
+      await page.mouse.move(row(name).x, row(name).y);
+      await page.mouse.down();
+      await page.mouse.move(row(name).x, row(name).y + dy, { steps: 3 });
+    };
+    // 1. Todo (the open page) dragged above Trip: the bar shows above Trip at level 0; the drop writes Todo's place, no page opens.
+    await lift('Todo', -10);
+    await page.mouse.move(row('Trip').x, row('Trip').y - 8, { steps: 8 });
+    l = await m(() => map.pageList());
+    ok(!!l.bar, 'a bar shows where it lands');
+    ok(Math.abs(l.bar.y - (row('Trip').y - 14)) <= 3, 'above Trip');
+    ok(row('Todo').lifted, 'the dragged line is dimmed');
+    await page.mouse.up();
+    await until(`Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`);
+    l = await m(() => map.pageList());
+    same(shape(l), `Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`, 'dropped above Trip: first');
+    same(await m(() => map.currentPath()), 'Plans/Todo.forma', 'the drop opened no page');
+    same(l.bar, null, 'the bar is gone');
+    await page.waitForFunction(() => { const t = map.treeMarkIn('Plans/Todo.forma'); return t && t.parent === undefined && map.treeMarkIn('Plans/Trip.forma'); }, null, { timeout: 3000 }).catch(() => {});
+    // 2. The long page dragged up between Hotel and Flights: a page there is a subpage of Trip (the level fits what is around it).
+    await lift('A very long page name that goes on and on and on and on and on', -10);
+    await page.mouse.move(row('Flights').x, row('Flights').y - 8, { steps: 8 });
+    await page.mouse.up();
+    await until(`Todo | Trip | -Hotel | -${LONG} | -Flights | 2026`);
+    same(shape(await m(() => map.pageList())), `Todo | Trip | -Hotel | -${LONG} | -Flights | 2026`, 'between two subpages: a subpage, before Flights');
+    same((await m(([p]) => map.treeMarkIn(p), [`Plans/${LONG}.forma`])).parent, 'page-Plans/Trip.forma', 'its upper page is written into the page itself');
+    // 3. A step to the left at the bottom promotes it: below Flights at level 0.
+    l = await m(() => map.pageList());
+    await page.mouse.move(row(LONG).x, row(LONG).y);
+    await page.mouse.down();
+    await page.mouse.move(row(LONG).x, row(LONG).y + 10, { steps: 3 });
+    await page.mouse.move(row('2026').x - 30, row('2026').y - 8, { steps: 8 });
+    l = await m(() => map.pageList());
+    ok(l.bar && l.bar.x < row('Flights').x - 90 + 26 && l.bar.x > row('Flights').x - 90 + 14, 'the bar is drawn at the level it asks for (the pages of Plans are one level in)');
+    await page.mouse.up();
+    await until(`Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`, 'a step to the left: a page again, after the subpages');
+    // 4. Esc cancels: nothing moves, nothing is written.
+    const before = await marks();
+    await lift('Todo', 10);
+    await page.mouse.move(row('Flights').x, row('Flights').y + 8, { steps: 6 });
+    ok(!!(await m(() => map.pageList())).bar, 'the bar shows');
+    await page.keyboard.press('Escape');
+    l = await m(() => map.pageList());
+    same(l.bar, null, 'Esc takes the bar away');
+    await page.mouse.up(); await settle();
+    same(shape(await m(() => map.pageList())), `Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`, 'Esc: no change');
+    same(await marks(), before, 'nothing written');
+    // 5. Dropped outside the list (over the map): cancelled. Over its own subpage: stays as it is, never inside itself.
+    await lift('Trip', 10);
+    await page.mouse.move(300, 300, { steps: 8 });
+    same((await m(() => map.pageList())).bar, null, 'outside the list there is no place');
+    await page.mouse.up(); await settle();
+    same(await marks(), before, 'a drop outside writes nothing');
+    await lift('Trip', 10);
+    await page.mouse.move(row('Hotel').x, row('Hotel').y, { steps: 6 });
+    await page.mouse.up(); await settle();
+    same(shape(await m(() => map.pageList())), `Todo | Trip | -Hotel | -Flights | ${LONG} | 2026`, 'dropped on its own subpage: it stays');
+    same(await marks(), before, 'nothing written');
+    // 6. A click still opens a page (a press that does not move is no drag).
+    await page.mouse.click(row(LONG).x, row(LONG).y);
+    await page.waitForFunction((p) => map.currentPath() === p, `Plans/${LONG}.forma`, { timeout: 3000 }).catch(() => {});
+    same(await m(() => map.currentPath()), `Plans/${LONG}.forma`, 'a click opens the page');
+    await page.close();
+  });
+
   await part('page list: new page, rename and delete from the list (desktop)', async () => {
     const { page, m } = await open(false, OPEN);
     await scoped(m, 'Plans');

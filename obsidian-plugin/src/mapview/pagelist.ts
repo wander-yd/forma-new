@@ -5,14 +5,16 @@
 // PT3: the right-click menu and its keys write: New Page (Ctrl+N), Make Subpage and Promote Subpage (Alt+Shift+→ / ←),
 // Move Up and Down (Alt+Shift+↑ / ↓), Rename (F2), Delete, Copy Link to Page, and fold (kept on the device). A page's
 // place is written into the page itself (store/pagemarks.ts), never as an undo step there.
+// PT4: a page is dragged by the mouse: up and down chooses the gap, left and right the level (one step of 16 px, a level's indent, each), a bar
+// shows where it lands, Esc or leaving the list cancels, and the drop writes what the menu's Move and Make Subpage write.
 //
 // The list stands at the right edge of the space and the map lies beside it: the map's drawing is as wide as what the list leaves
 // (the svg), and the minimap, the scroll bar and the add buttons keep clear of it through the CSS length --fn-list-w on the space.
 
 import { ensureNoteStyles } from '../note/css';
 import {
-  KEPT_KEY, LIST_WIDTH, clampWidth, deleteWrites, dirName, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget,
-  shownRows, startsOpen, withWrites, type Kept,
+  KEPT_KEY, LIST_WIDTH, clampWidth, deleteWrites, dirName, dropSpot, dropWrites, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget,
+  shownRows, startsOpen, withWrites, type DropSpot, type Kept,
 } from '../pagelist';
 import { allFolded, listRows, toggled, type PageFile, type Row, type TreeMark, type TreeWrite } from '../pagetree';
 import type { MenuItem, MenuPoint } from '../core/platform';
@@ -54,6 +56,17 @@ export interface PageListDeps {
   notice(message: string): void;
 }
 
+/** A page being dragged (PT4): where the pointer went down, what it is over now. [started]: it moved enough to be a drag, not a click. */
+interface Drag {
+  row: Row; id: number; x: number; y: number; started: boolean; spot: DropSpot | null; at: { x: number; y: number };
+  /** The lines on screen and the files they come from when it started: the list is not drawn again under the pointer, so these are what the pointer is over. */
+  rows: Row[]; files: PageFile[];
+}
+
+/** How far the pointer must go (px) before a press on a page is a drag, and how far a step to the side is (one level). */
+const DRAG_FROM = 5;
+const LEVEL_PX = 16; // as far as a level is indented in the list
+
 /** The dir a path is in. */
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
@@ -85,6 +98,16 @@ export class PageList {
   private acting: Promise<void> = Promise.resolve();
   /** The line whose name is being typed (Rename), null when none: the list is not drawn again under it. */
   private renaming: string | null = null;
+  /** The page being dragged, null when none. */
+  private drag: Drag | null = null;
+  /** The bar that shows where a dragged page lands. */
+  private readonly bar: HTMLElement;
+  private scrollTimer = 0;
+  /** When the last drag ended (ms): the click that follows it is not a click. */
+  private dragEnded = 0;
+  /** The list was to be drawn while a page was dragged. */
+  private late = false;
+  private onKeyDrag: ((e: KeyboardEvent) => void) | null = null;
   /** Actions asked for and not done yet. */
   private busy = 0;
   private readonly stop: () => void;
@@ -123,6 +146,8 @@ export class PageList {
     this.body = make('div', 'fn-pgl-body', this.root);
     this.body.setAttribute('role', 'tree');
     const grip = make('div', 'fn-pgl-grip', this.root);
+    this.bar = make('div', 'fn-pgl-bar', this.root);
+    this.bar.style.display = 'none';
     host.contentEl.appendChild(this.root);
 
     this.tab = make('button', 'fn-pgl-tab');
@@ -145,12 +170,17 @@ export class PageList {
     this.body.addEventListener('click', (e) => this.click(e, false));
     this.body.addEventListener('auxclick', (e) => { if (e.button === 1) this.click(e, true); });
     this.body.addEventListener('keydown', (e) => this.key(e));
+    this.body.addEventListener('pointerdown', (e) => this.dragDown(e));
+    this.body.addEventListener('pointermove', (e) => this.dragMove(e));
+    this.body.addEventListener('pointerup', (e) => this.dragUp(e));
+    this.body.addEventListener('pointercancel', () => this.endDrag());
     this.grip(grip);
     this.stop = deps.watch(() => this.reloadSoon());
   }
 
   /** The list and its tab go for good. */
   destroy(): void {
+    this.endDrag(false);
     this.stop();
     this.host.contentEl.ownerDocument.defaultView?.clearTimeout(this.timer);
     this.host.contentEl.style.removeProperty('--fn-list-w');
@@ -265,7 +295,12 @@ export class PageList {
       if (shown.fold !== this.kept.fold) { this.kept = { ...this.kept, fold: shown.fold }; this.save('fold'); }
     }
     this.rows = shown.rows;
-    if (this.renaming === null) this.paint(path);
+    if (this.renaming === null) this.paintUnlessDragging(path);
+  }
+
+  /** Draws the list, unless a page is being dragged (the lines under the pointer stay as they are; the list is drawn when the drag is over). */
+  private paintUnlessDragging(path: string | null): void {
+    if (this.drag?.started) this.late = true; else this.paint(path);
   }
 
   private paint(path: string | null): void {
@@ -339,6 +374,7 @@ export class PageList {
   }
 
   private click(e: MouseEvent, aux: boolean): void {
+    if (Date.now() - this.dragEnded < 150) return; // the press that ended a drag opens nothing
     const el = this.rowOf(e);
     const r = el ? this.rows.find((x) => x.key === el.dataset.key) : undefined;
     if (!r) return;
@@ -365,7 +401,7 @@ export class PageList {
     const shown = shownRows(this.files, this.dir, this.kept.fold, reveal);
     if (shown.fold !== this.kept.fold) { this.kept = { ...this.kept, fold: shown.fold }; this.save('fold'); }
     this.rows = shown.rows;
-    if (this.renaming === null) this.paint(this.deps.path());
+    if (this.renaming === null) this.paintUnlessDragging(this.deps.path());
   }
 
   // ------------------------------------------------------------ the keys of the list
@@ -508,10 +544,14 @@ export class PageList {
 
   /** Move Up, Move Down, Make Subpage, Promote Subpage on the page of line [r]: its place (and the others it moves) written. */
   private async placePage(r: Row, which: 'up' | 'down' | 'sub' | 'promote'): Promise<void> {
+    const writes = placeActions(this.now(), r.path)[which];
+    if (writes) await this.writePlace(r, writes);
+  }
+
+  /** The places [writes] written for the page of line [r]: shown at once, put back when they cannot be written. */
+  private async writePlace(r: Row, writes: TreeWrite[]): Promise<void> {
     const before = this.now();
-    const writes = placeActions(before, r.path)[which];
-    if (!writes) return;
-    this.shows(withWrites(before, writes), r.path); // at once; put back below when it cannot be written
+    this.shows(withWrites(before, writes), r.path);
     this.focusKey(r.key);
     if (!(await this.deps.write(writes))) this.shows(before, r.path);
     this.focusKey(r.key);
@@ -592,6 +632,126 @@ export class PageList {
     if (id === '') return;
     await this.deps.copy(copyLinkText(r.path, id, r.name));
     this.deps.notice('Link copied');
+  }
+
+  // ------------------------------------------------------------ dragging a page (PT4)
+
+  /** The press on a line: a page or a mind map (not an .xmind, not a folder, not the › or a name being typed) may become a drag. */
+  private dragDown(e: PointerEvent): void {
+    if (e.button !== 0 || e.pointerType === 'touch' || this.renaming !== null || this.drag) return; // (a touch scrolls the list: the phone's drag is PT6)
+    const el = this.rowOf(e);
+    const r = el ? this.rows.find((x) => x.key === el.dataset.key) : undefined;
+    if (!r || r.kind === 'folder' || r.kind === 'xmind') return;
+    const t = e.target as Node;
+    if (t.instanceOf(Element) && (t.closest('[data-fn-arrow]') || t.closest('input'))) return;
+    this.drag = { row: r, id: e.pointerId, x: e.clientX, y: e.clientY, started: false, spot: null, at: { x: e.clientX, y: e.clientY }, rows: this.rows, files: this.now() };
+  }
+
+  private dragMove(e: PointerEvent): void {
+    const d = this.drag;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.started) {
+      if (e.buttons === 0) { this.drag = null; return; }
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < DRAG_FROM) return;
+      d.started = true;
+      d.rows = this.rows; // what is on screen now (it may have been drawn again since the press)
+      d.files = this.now();
+      try { this.body.setPointerCapture(e.pointerId); } catch { /* the pointer is gone */ }
+      this.root.classList.add('fn-pgl-dragging');
+      this.body.querySelector(`[data-key="${CSS.escape(d.row.key)}"]`)?.classList.add('fn-pgl-lifted');
+      const win = this.host.contentEl.ownerDocument.defaultView;
+      this.onKeyDrag = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); this.endDrag(); } };
+      this.host.contentEl.ownerDocument.addEventListener('keydown', this.onKeyDrag, true);
+      if (win) this.scrollTimer = win.setInterval(() => this.dragScroll(), 30);
+    }
+    d.at = { x: e.clientX, y: e.clientY };
+    e.preventDefault();
+    this.dragSpot();
+  }
+
+  /** The list scrolls while the pointer stays near its top or bottom edge. */
+  private dragScroll(): void {
+    const d = this.drag;
+    if (!d?.started) return;
+    const box = this.body.getBoundingClientRect();
+    const near = 24;
+    const by = d.at.y < box.top + near ? -(box.top + near - d.at.y) : d.at.y > box.bottom - near ? d.at.y - (box.bottom - near) : 0;
+    if (by === 0 || d.at.x < box.left || d.at.x > box.right) return;
+    const before = this.body.scrollTop;
+    this.body.scrollTop += Math.max(-16, Math.min(16, by / 2));
+    if (this.body.scrollTop !== before) this.dragSpot();
+  }
+
+  /** Works out where the dragged page would land with the pointer where it is, and puts the bar there. */
+  private dragSpot(): void {
+    const d = this.drag;
+    if (!d?.started) return;
+    const { x, y } = d.at;
+    const box = this.root.getBoundingClientRect();
+    let spot: DropSpot | null = null;
+    if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
+      const els = [...this.body.querySelectorAll<HTMLElement>('.fn-pgl-row')];
+      let gap = els.length;
+      for (let i = 0; i < els.length; i++) {
+        const rect = els[i].getBoundingClientRect();
+        if (y < rect.top + rect.height / 2) { gap = i; break; }
+      }
+      spot = dropSpot(d.rows, d.files, d.row.path, gap, d.row.depth + Math.round((x - d.x) / LEVEL_PX));
+    }
+    d.spot = spot;
+    this.showBar(spot);
+  }
+
+  private showBar(spot: DropSpot | null): void {
+    if (!spot) { this.bar.style.display = 'none'; return; }
+    const els = this.body.querySelectorAll<HTMLElement>('.fn-pgl-row');
+    const last = els.length - 1;
+    const rect = spot.gap <= last ? els[spot.gap]?.getBoundingClientRect() : els[last]?.getBoundingClientRect();
+    const root = this.root.getBoundingClientRect();
+    const box = this.body.getBoundingClientRect();
+    if (!rect) { this.bar.style.display = 'none'; return; }
+    const y = spot.gap <= last ? rect.top : rect.bottom;
+    const left = 4 + spot.depth * 16;
+    Object.assign(this.bar.style, {
+      display: 'block', left: `${left}px`, width: `${Math.max(12, root.width - left - 8)}px`,
+      top: `${Math.max(box.top, Math.min(box.bottom, y)) - root.top - 1}px`,
+    });
+  }
+
+  private dragUp(e: PointerEvent): void {
+    const d = this.drag;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.started) { this.drag = null; return; }
+    d.at = { x: e.clientX, y: e.clientY };
+    this.dragSpot();
+    const spot = d.spot;
+    const r = d.row;
+    this.endDrag();
+    this.dragEnded = Date.now();
+    // The drop is written against the files as they are now (another device may have moved a page since the drag began).
+    if (spot && spot.writes.length > 0) {
+      this.act(async () => {
+        const writes = dropWrites(this.now(), r.path, spot);
+        if (writes && writes.length > 0) await this.writePlace(r, writes);
+      });
+    }
+  }
+
+  /** The drag is over (dropped, cancelled by Esc, or the list was drawn again): nothing is written. */
+  private endDrag(repaint = true): void {
+    const d = this.drag;
+    if (!d) return;
+    this.drag = null;
+    const doc = this.host.contentEl.ownerDocument;
+    if (this.onKeyDrag) doc.removeEventListener('keydown', this.onKeyDrag, true);
+    this.onKeyDrag = null;
+    doc.defaultView?.clearInterval(this.scrollTimer);
+    this.root.classList.remove('fn-pgl-dragging');
+    this.body.querySelector('.fn-pgl-lifted')?.classList.remove('fn-pgl-lifted');
+    this.bar.style.display = 'none';
+    if (d.started) { try { this.body.releasePointerCapture(d.id); } catch { /* it was let go */ } }
+    if (this.late && repaint && this.renaming === null) this.paint(this.deps.path());
+    this.late = false;
   }
 
   // ------------------------------------------------------------ the width

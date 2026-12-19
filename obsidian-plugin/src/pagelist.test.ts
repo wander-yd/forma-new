@@ -1,8 +1,8 @@
 // What the page list on the right of a space keeps and shows (src/pagelist.ts, docs/design/page-tree.md PT2). Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import type { PageFile } from './pagetree';
-import { LIST_WIDTH, KEPT_MAX, clampWidth, deleteWrites, dirName, foldersOf, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget, shownRows, startsOpen, withWrites } from './pagelist';
+import type { PageFile, TreeWrite } from './pagetree';
+import { LIST_WIDTH, KEPT_MAX, clampWidth, deleteWrites, dirName, dropSpot, dropWrites, foldersOf, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget, shownRows, startsOpen, withWrites } from './pagelist';
 import { treeOfFolder } from './pagetree';
 import { NO_FOLD, listRows } from './pagetree';
 
@@ -140,4 +140,86 @@ const f = (path: string, id = path, parent?: string, rank = ''): PageFile => ({ 
   assert.deepEqual(renameTarget('Old.xmind', 'New', () => false), { to: 'New.xmind' }, 'the extension stays');
   assert.equal(treeOfFolder([], 'P').roots.length, 0);
   console.log('ok - renaming a page from the list');
+}
+
+// PT4: where a dragged page lands. The pointer's gap between two lines and the level it asks for give the page's place;
+// the writes are moveTo's (pagetree.ts), so the rules are the menu's.
+{
+  const x = (path: string, id: string, kind: 'page' | 'xmind' = 'page', parent?: string, rank = ''): PageFile => ({ path, id: kind === 'xmind' ? '' : id, kind, created: '', tree: parent || rank ? { parent, rank } : null });
+  const files = [
+    x('P/Trip.forma', 't', 'page', undefined, 'a'), x('P/Hotel.forma', 'h', 'page', 't', 'a'), x('P/Flights.forma', 'fl', 'page', 't', 'b'),
+    x('P/Todo.forma', 'd', 'page', undefined, 'b'), x('P/Long.forma', 'l', 'page', undefined, 'c'), x('P/Old.xmind', '', 'xmind'), x('P/2026/Ideas.forma', 'i'),
+  ];
+  const open = (fold = NO_FOLD) => shownRows(files, 'P', { ...fold, open: ['f:P/2026'] }, null).rows;
+  const shape = (writes: TreeWrite[] | null): string => listRows(withWrites(files, writes ?? []), foldersOf(files), 'P').filter((r) => r.kind !== 'folder' && dirOf(r.path) === 'P').map((r) => `${'-'.repeat(r.depth)}${r.name}`).join(' ');
+  const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+  const rows = open();
+  assert.equal(rows.map((r) => `${'-'.repeat(r.depth)}${r.name}`).join(' '), 'Trip -Hotel -Flights Todo Long Old 2026 -Ideas', 'the lines the cases below point at');
+  const spot = (drag: string, gap: number, depth: number, list = rows) => dropSpot(list, files, `P/${drag}.forma`, gap, depth);
+
+  // Between two pages of one level: the level is the page's own while it fits.
+  let d = spot('Todo', 0, 0)!;
+  assert.deepEqual([d.parent, d.before, d.gap, d.depth], [null, 'P/Trip.forma', 0, 0], 'above the first line: first');
+  assert.equal(shape(d.writes), 'Todo Trip -Hotel -Flights Long Old');
+  assert.equal(d.writes.length, 1, 'one page written (the least that gives the order)');
+  d = spot('Todo', 4, 0)!; // between Todo and Long: where it is now
+  assert.deepEqual(d.writes, [], 'dropped where it is: nothing to write');
+  // A gap inside a subtree of pages: the level asked for chooses which upper page.
+  d = spot('Todo', 2, 1)!; // between Hotel and Flights
+  assert.deepEqual([d.parent, d.before, d.depth], ['P/Trip.forma', 'P/Flights.forma', 1], 'between two subpages: a subpage of that page, before the lower');
+  assert.equal(shape(d.writes), 'Trip -Hotel -Todo -Flights Long Old');
+  d = spot('Todo', 2, 2)!;
+  assert.deepEqual([d.parent, d.before, d.depth], ['P/Hotel.forma', null, 2], 'one level deeper than the line above: its subpage, last');
+  d = spot('Todo', 2, 9)!;
+  assert.equal(d.depth, 2, 'a level that is too deep is the deepest there can be');
+  d = spot('Todo', 3, 0)!; // after the last subpage of Trip, before Todo itself
+  assert.deepEqual([d.parent, d.before], [null, 'P/Long.forma'], 'level 0 after a subtree: after the whole page');
+  d = spot('Todo', 3, 1)!;
+  assert.deepEqual([d.parent, d.before], ['P/Trip.forma', null], 'level 1 after the last subpage: last subpage of the same page');
+  assert.equal(shape(d.writes), 'Trip -Hotel -Flights -Todo Long Old');
+  // Promote: a subpage dragged left past its page, staying between the same two lines.
+  d = spot('Hotel', 3, 0)!; // between Flights and Todo
+  assert.deepEqual([d.parent, d.before, d.depth], [null, 'P/Todo.forma', 0], 'a subpage dropped at level 0 is a page');
+  assert.equal(shape(d.writes), 'Trip -Flights Hotel Todo Long Old');
+  assert.equal(d.writes.length, 1, 'one page written');
+  d = spot('Hotel', 3, 1)!;
+  assert.deepEqual([d.parent, d.before], ['P/Trip.forma', null], 'level 1 there: last subpage of Trip');
+  // The page with its subpages moves as one, and never lands in itself.
+  d = spot('Trip', 5, 0)!; // between Long and the Old.xmind
+  assert.deepEqual([d.parent, d.before], [null, null], 'a page with subpages dropped last');
+  assert.equal(shape(d.writes), 'Todo Long Trip -Hotel -Flights Old');
+  d = spot('Trip', 5, 1)!;
+  assert.deepEqual([d.parent, d.before, d.depth], ['P/Long.forma', null, 1], 'a subpage of another page, subpages with it');
+  assert.equal(shape(d.writes), 'Todo Long -Trip --Hotel --Flights Old');
+  for (const g of [1, 2]) { // over its own subpages: the place it has
+    d = spot('Trip', g, 3)!;
+    assert.deepEqual([d.parent, d.depth, d.gap], [null, 0, 0], 'over its own subpages it stays a page of its own level (never in itself)');
+    assert.deepEqual(d.writes, [], 'nothing is written');
+  }
+  d = spot('Trip', 0, 1)!;
+  assert.equal(d.depth, 0, 'nothing above the first line to go under');
+  // A page at the end is not put after the mind map file that cannot be placed.
+  d = spot('Todo', 6, 0)!; // between Old.xmind and the folder
+  assert.equal(d, null, 'below an .xmind: no place');
+  d = spot('Todo', 5, 0)!;
+  assert.deepEqual([d.parent, d.before], [null, null], 'before an .xmind: last page');
+  // An .xmind cannot be dragged; nothing outside the folder of the page is a place.
+  assert.equal(spot('Old', 0, 0), null, 'an .xmind has no place');
+  assert.equal(spot('Todo', 8, 0), null, 'a gap among the lines of another folder is no place');
+  assert.equal(dropSpot(rows, files, 'P/Nope.forma', 0, 0), null, 'a page that is not in the list');
+  assert.equal(spot('Todo', -4, 0)!.gap, 0, 'a gap above the list is the first');
+  // Folded: the lines under a folded page are hidden, dropping on its level at its depth + 1 appends after them.
+  const folded = open({ closed: ['p:t'], open: [] });
+  assert.equal(folded.map((r) => r.name).join(' '), 'Trip Todo Long Old 2026 Ideas');
+  d = spot('Todo', 1, 1, folded)!;
+  assert.deepEqual([d.parent, d.before], ['P/Trip.forma', null], 'under a folded page: after its hidden subpages');
+  assert.equal(shape(d.writes), 'Trip -Hotel -Flights -Todo Long Old');
+  // A page that cannot hold subpages (not read yet: no id) is not made an upper page.
+  const unread = [...files.filter((f) => f.path !== 'P/Long.forma'), x('P/Long.forma', '', 'page', undefined, 'c')];
+  assert.equal(dropSpot(shownRows(unread, 'P', NO_FOLD, null).rows, unread, 'P/Todo.forma', 5, 1), null, 'no id: no subpages yet');
+  // The drop is written against the files as they are when it lands: the page it was to land before may be gone by then.
+  d = spot('Todo', 0, 0)!;
+  assert.equal(shape(dropWrites(files, 'P/Todo.forma', d)), shape(d.writes), 'the same files: the same writes');
+  assert.equal(dropWrites(files.filter((g) => g.path !== 'P/Trip.forma'), 'P/Todo.forma', d), null, 'the page it was to land before is gone: nothing is written');
+  console.log('ok - where a dragged page lands');
 }

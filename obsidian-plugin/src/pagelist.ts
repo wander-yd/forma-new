@@ -6,7 +6,7 @@
 
 import {
   type Fold, type PageFile, type Row, type TreeMark, type TreeWrite, NO_FOLD, insertAfter, isListed, listRows, makeSubpage, moveDown, moveUp,
-  nameOf, promote, removePage, revealed, treeOfFolder, visibleRows,
+  moveTo, nameOf, promote, removePage, revealed, treeOfFolder, visibleRows,
 } from './pagetree';
 import { cleanName } from './store/filename';
 
@@ -151,4 +151,65 @@ export function renameTarget(path: string, typed: string, taken: (path: string) 
 export function withWrites(files: readonly PageFile[], writes: readonly TreeWrite[]): PageFile[] {
   const by = new Map(writes.map((w) => [w.path, w.mark]));
   return files.map((f) => (by.has(f.path) ? { ...f, tree: by.get(f.path) ?? null } : f));
+}
+
+// ---------------------------------------------------------------- dragging a page (PT4)
+
+/** Where a dragged page would land: the line the blue bar is drawn at, and what writing the drop writes. */
+export interface DropSpot {
+  /** The bar is drawn between line [gap] - 1 and line [gap] of the lines on screen (0: above the first). */
+  gap: number;
+  /** The level of the bar (the page's level once it is there). */
+  depth: number;
+  /** The upper page it would land under (null: at the top of its folder), and the page of that level it would land before (null: last). */
+  parent: string | null;
+  before: string | null;
+  /** The files to write; [] when the page lands where it is. */
+  writes: TreeWrite[];
+}
+
+/**
+ * Where the page [dragged] lands when it is dropped in the gap [gap] between two lines of [rows] (what is on screen: 0 is above the
+ * first line, rows.length below the last), asking for the level [wanted] (the page's own level when the pointer goes straight
+ * up and down, one more or less for each step to the right or left). The level is kept to what fits there: the level of the
+ * line below the gap up to one deeper than the line above it. The gap over the dragged page or its own subpages is the place
+ * it has (it is never put under itself or its own subpage). null when no page of this folder can land there: an .xmind
+ * (it has no place), a gap among the lines of another folder or below an .xmind, a page that cannot have subpages yet.
+ */
+export function dropSpot(rows: readonly Row[], files: readonly PageFile[], dragged: string, gap: number, wanted: number): DropSpot | null {
+  const s = rows.findIndex((r) => r.kind !== 'folder' && r.path === dragged);
+  if (s < 0 || rows[s].kind === 'xmind') return null;
+  let e = s + 1; // the page and its subpages (the lines below it that are deeper)
+  while (e < rows.length && rows[e].depth > rows[s].depth) e++;
+  const dir = dirOf(dragged);
+  const there = (r: Row | undefined): r is Row => !!r && r.kind !== 'folder' && dirOf(r.path) === dir;
+  const block = rows.filter(there);
+  const base = block.reduce((m, r) => Math.min(m, r.depth), Infinity);
+  const rest = [...rows.slice(0, s), ...rows.slice(e)];
+  const g = Math.max(0, Math.min(rows.length, Math.round(gap)));
+  const at = g <= s ? g : g >= e ? g - (e - s) : s;
+  const above = rest[at - 1];
+  const below = rest[at];
+  const aboveOk = there(above) && above.kind !== 'xmind';
+  const belowOk = there(below) && below.kind !== 'xmind';
+  if (!aboveOk && !belowOk) return null;
+  const least = belowOk ? below.depth : base;
+  const most = aboveOk ? above.depth + 1 : base;
+  const depth = Math.max(least, Math.min(most, Math.round(wanted)));
+  let parent: string | null = null;
+  if (depth > base) { // the line above or the page of it that is one level up from [depth]
+    let up: Row | undefined = above;
+    while (up && up.depth > depth - 1) up = rest.find((r) => r.key === up!.parentKey);
+    if (!up) return null;
+    parent = up.path;
+  }
+  const before = belowOk && below.depth === depth ? below.path : null;
+  const writes = moveTo(treeOfFolder([...files], dir), dragged, parent, before);
+  if (!writes) return null;
+  return { gap: at <= s ? at : at + (e - s), depth, parent, before, writes };
+}
+
+/** What dropping the page [dragged] at [spot] writes with [files] as they are now (the spot's upper page and the page it lands before are looked up again); null when they are gone. */
+export function dropWrites(files: readonly PageFile[], dragged: string, spot: Pick<DropSpot, 'parent' | 'before'>): TreeWrite[] | null {
+  return moveTo(treeOfFolder([...files], dirOf(dragged)), dragged, spot.parent, spot.before);
 }
