@@ -65,10 +65,14 @@ export class DoorWrites {
 
   /**
    * Runs [edit] on a copy of the joined read [j] and writes what changed to the files the Nodes live in. [what] says what
-   * was done ('"Dr J" → Done'); the notice adds where. Resolves to whether anything was written.
+   * was done ('"Dr J" → Done'); the notice adds where. Resolves to whether anything was written. [j] may be asked for
+   * when the write runs, so a write asked for while another waits is made on the read as that one left it.
    */
-  write(j: Joined, edit: (sheet: RawSheet) => unknown, what: string | (() => string)): Promise<boolean> {
-    const run = this.queue.then(() => this.writeNow(j, edit, what));
+  write(j: Joined | (() => Joined | null), edit: (sheet: RawSheet) => unknown, what: string | (() => string)): Promise<boolean> {
+    const run = this.queue.then(() => {
+      const now = typeof j === 'function' ? j() : j;
+      return now ? this.writeNow(now, edit, what) : false;
+    });
     this.queue = run.catch(() => {});
     return run;
   }

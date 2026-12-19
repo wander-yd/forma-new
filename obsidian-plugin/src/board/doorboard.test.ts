@@ -193,6 +193,27 @@ const tests: [string, () => Promise<void> | void][] = [
     assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'wip', 'two of three done in RA');
   }],
 
+  ['a door with no status of its own given one through the joined read: written as its own status, no `manual`', async () => {
+    const w = await world();
+    // As a Sprint box or End Sprint does on a Node with tasks: a status by hand on the door.
+    assert.equal(await w.writes.write(w.join(), (sh) => setManual(findTopic(sh.rootTopic, 'd')!, 'done'), 'done'), true);
+    assert.deepEqual(taskOf(findTopic(host(w), 'd')!), { status: 'done', done: DAY });
+    assert.equal(badgeMap(w.join().sheet.rootTopic).get('d'), 'done');
+  }],
+
+  ['two quick writes: the second is made on the read as the first left it', async () => {
+    const w = await world();
+    const flip = (sh: { rootTopic: RawTopic }) => {
+      const t = findTopic(sh.rootTopic, 'dry')!;
+      statusOn(sh.rootTopic, ['dry'], statusOf(t) === 'done' ? 'backlog' : 'done', DAY);
+    };
+    const first = w.writes.write(() => w.join(), flip, 'tick');
+    const second = w.writes.write(() => w.join(), flip, 'tick');
+    assert.deepEqual([await first, await second], [true, true]);
+    await w.stores.settled();
+    assert.equal(statusOf(w.inFile('RA.forma', 'dry')!), 'backlog', 'ticked twice: as it was');
+  }],
+
   ['the joined read of the open file is made once per change, read in the background, null without doors', async () => {
     const w = await world();
     let drawn = 0, rev = 0;

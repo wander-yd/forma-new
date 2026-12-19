@@ -61,9 +61,10 @@ export interface Joined {
    */
   hung: ReadonlyMap<string, Hung>;
   /**
-   * The doors whose own status here (they are leaves in this file) is shown as their status by hand once their file's
-   * tasks hang under them (LV4e part 2), with that status. The made-up `manual` is the joined read's only: a write
-   * through it is first put back to the door's own status (unstamp), so it never reaches the file.
+   * The doors that are leaves in this file (no status by hand of their own) with their own status, which is shown as
+   * their status by hand once their file's tasks hang under them (LV4e part 2; Backlog: none, they follow the tasks).
+   * Such a `manual` is the joined read's only: a write through it is first put back as the door's own status (unstamp),
+   * so no `manual` reaches a door in the file, whether made up here or set by the edit.
    */
   stamped: ReadonlyMap<string, Status>;
 }
@@ -169,8 +170,8 @@ export function joinDoors(master: DoorFile, read: ReadDoor): Joined {
       // A door that has a status of its own here (it is a leaf in its own file: Status, a hover key, a board drag set it)
       // keeps it, as a status set by hand: with its file's tasks under it, its own status would no longer count (LV4e part 2).
       const own = statusOf(t);
-      if (isLeafTask(t) && own !== 'backlog' && manualOf(t) === null) {
-        t[TASK_KEY] = { ...taskOf(t), manual: own };
+      if (isLeafTask(t) && manualOf(t) === null) {
+        if (own !== 'backlog') t[TASK_KEY] = { ...taskOf(t), manual: own };
         stamped.set(t.id, own);
       }
       attachedList(t).push(...behind);
