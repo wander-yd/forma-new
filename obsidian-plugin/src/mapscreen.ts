@@ -444,13 +444,18 @@ export class MapScreen {
     doors: () => this.doorJoin,
     writes: () => this.doorWrites,
     openIn: (path, id) => this.links.open(wikiHref(`${path}#^${id}`)),
+    notice: (message) => { this.shell.platform.notice(message); },
   });
 
   /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */
   private readonly doorSheets = new DoorSheets(this.linkFiles.index, () => this.render());
 
-  /** This file's joined read, for the boards and the status marks (LV4e part 2): its doors' files hung under them. */
-  private readonly doorJoin = new DoorJoin(this.doorSheets, () => this.shell.file()?.path ?? null, () => this.host.revision);
+  /**
+   * This file's joined read, for the boards and the status marks (LV4e part 2): its doors' files hung under them. Its own
+   * reads: the ones above follow the master map, and a read forgets what its map's doors do not reach.
+   */
+  private readonly joinSheets = new DoorSheets(this.linkFiles.index, () => this.render());
+  private readonly doorJoin = new DoorJoin(this.joinSheets, () => this.shell.file()?.path ?? null, () => this.host.revision);
 
   /** The master map's Sprints while this file is behind one of its doors, so its Nodes can be put in them from here (LV4d). */
   private readonly outside = new OutsideSprints({
@@ -473,7 +478,7 @@ export class MapScreen {
       if (p.undoNotice) p.undoNotice(message, undo);
       else p.notice(message);
     },
-    wrote: (path, sheet) => this.doorSheets.wrote(path, sheet),
+    wrote: (path, sheet) => { this.doorSheets.wrote(path, sheet); this.joinSheets.wrote(path, sheet); },
     day: () => todayDay(),
     restartUndo: () => this.store?.restartUndo(),
   });
@@ -925,6 +930,7 @@ export class MapScreen {
     }));
     this.register(() => window.clearTimeout(this.othersTimer));
     this.register(() => this.doorSheets.close());
+    this.register(() => this.joinSheets.close());
   }
 
   private drawFrame = 0;

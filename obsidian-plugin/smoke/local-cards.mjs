@@ -2056,6 +2056,11 @@ export async function localCardChecks({ part, open, same, ok }) {
     same(await m(([p]) => map.kidsInFile(p, 'root-' + p), [RA]), ['drj', 'dry'], 'Dr Y stays in RA');
     same(await m(() => map.mapText()), text, 'and this map is the same');
     ok((await told()).includes('Move to its own file'), await told());
+    // A card of this map into the door's lane: it would sit under the door here, among RA's tasks; refused.
+    await drag(card('h1'), cell('plan', 'door', 'backlog'));
+    await page.waitForTimeout(450);
+    same(await m(() => map.mapText()), text, 'a card of this map is not put under the door');
+    ok((await told()).includes('"RA" is a door'), await told());
     // Its menu opens it in its own file.
     await card('drj').click({ button: 'right' });
     same((await m(() => map.menu())).map((i) => i.title), ['Open in RA'], 'a card behind a door has its file\'s place in its menu');

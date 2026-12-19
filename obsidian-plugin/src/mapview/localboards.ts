@@ -87,6 +87,8 @@ export interface LocalBoardEffects extends CardEditorEffects {
   writes?(): DoorWrites | null;
   /** Opens file [path] at its Node [id] (a card behind a door opened). */
   openIn?(path: string, id: string): void;
+  /** Says [message] (a change refused). */
+  notice?(message: string): void;
 }
 
 /** A small board drawn the same way on every device of a kind: its size is part of the device's look for kept sizes (G2). */
@@ -243,8 +245,9 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       outside: hit => this.landing(hit) !== undefined,
       out: (id, x, y) => this.dragOut(id, x, y),
       // Let go on a Sprint box: pinned to its Sprint with the column's status; the card stays on its board.
-      takes: (id, x, y) => this.fx.sprint(id, x, y, false),
-      take: (id, x, y) => this.toSprint(id, x, y),
+      // (Not a card behind a door: a Sprint box pins Nodes of this file; it is put in a Sprint from its own file or the box.)
+      takes: (id, x, y) => !behindDoor(this.join, id) && this.fx.sprint(id, x, y, false),
+      take: (id, x, y) => { if (!behindDoor(this.join, id)) this.toSprint(id, x, y); },
       // The press already moved the selection. Show it on the map too, whether or not the drop changes anything.
       ended: () => {
         this.dragged = true;
@@ -865,6 +868,21 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     return `"${(t?.title ?? '').split('\n')[0].trim() || 'Untitled'}"`;
   }
 
+  /**
+   * Is Node [id] a door of this file whose file is joined (its lane or card lists that file's tasks)? What is put there
+   * from here would sit under the door in this file among that file's tasks: it is refused (doorIn says so).
+   */
+  private joinedDoor(id: string | null | undefined): boolean {
+    return !!id && !!this.join?.doors.some((d) => d.door === id && d.state === 'joined');
+  }
+
+  /** Refuses putting something into door [id]: its tasks are changed in its own file. Always true (refused). */
+  private doorIn(id: string): true {
+    const path = this.join?.doors.find((d) => d.door === id)?.path;
+    this.fx.notice?.(`Forma: ${this.named(id)} is a door: add or move its tasks in ${path ? fileLabel(path) : 'its file'} itself.`);
+    return true;
+  }
+
   /** Node [id] lives in a file behind a door: that file opens at it. False when it lives here. */
   private openBehind(id: string): boolean {
     const path = homeBehind(this.join, id);
@@ -1080,6 +1098,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     if (!root || !display || !this.active.has(scope)) return;
     // A card of a row changes column, order or row; a subtask let go in a cell leaves its card and is a card there (B1).
     const sub = this.dragSub;
+    // A card of this file into a door's lane would sit under the door here, among its file's tasks.
+    if (!behindDoor(this.join, id) && this.joinedDoor(to.lane)) { this.doorIn(to.lane); return; }
     // A card behind a door (or a row or place there): written to the files the Nodes live in (LV4e part 2).
     const j = this.through(id, to.lane, to.before);
     if (j) {
@@ -1139,6 +1159,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const root = this.host.doc?.sheets[0].rootTopic;
     const t = root ? findTopic(root, scope) : null;
     if (!root || !t) return;
+    if (this.joinedDoor(onto)) { this.doorIn(onto); return; }
     const j = this.through(id, onto);
     if (j) {
       // The card it goes into is drawn open, so the new subtask shows.
@@ -1270,6 +1291,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const cell = hit.closest<HTMLElement>('[data-column]');
     const row = cell?.closest<HTMLElement>('[data-row]')?.dataset.row;
     if (!root || !t || !cell || row === undefined || !this.active.has(scope) || scopeOf(cell) !== scope) return null;
+    // Not into a door's lane, nor a lane behind a door: that would move them from one file into another (LV4e part 2).
+    if (this.joinedDoor(row) || behindDoor(this.join, row)) return null;
     const display = displayOf(t);
     // A Note Box comes in too, as the one card its text makes. The answer is kept for the rest of this drag: judging
     // a note means converting a copy of the file.
@@ -1303,6 +1326,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       const r = card.getBoundingClientRect();
       const edge = Math.min(r.height / 4, 10);
       if (y < r.top + edge || y > r.bottom - edge) continue;
+      // Not onto a door, nor a card behind one (LV4e part 2).
+      if (this.joinedDoor(id) || behindDoor(this.join, id)) return null;
       // Asked on every move: the answer is kept for the rest of this drag.
       const key = ids.join(',') + '|' + scope + '|onto|' + id;
       const fits = this.dropFits.get(key) ?? canDropOnCard(root, scope, display.grouping, ids, id, true);
@@ -1400,6 +1425,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     for (let card = hit.closest<HTMLElement>(CARD); card; card = card.parentElement?.closest<HTMLElement>(CARD) ?? null) {
       const cardId = idOf(card);
       if (!cardId || scopeOf(card) !== scope) break;
+      if (this.joinedDoor(cardId) || behindDoor(this.join, cardId)) return null;
       const r = card.getBoundingClientRect();
       if (y > r.top + r.height / 4 && y < r.bottom - r.height / 4 && canDropPicturesOnCard(root, scope, ids, cardId)) {
         card.classList.add(MARKS.prefix + '-onto');
@@ -1408,7 +1434,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     }
     const cell = hit.closest<HTMLElement>('[data-column]');
     const row = cell?.closest<HTMLElement>('[data-row]')?.dataset.row;
-    if (!cell || row === undefined || scopeOf(cell) !== scope || !canDropIntoBoard(root, scope, display.grouping, ids, row, display.subtasks)) return null;
+    if (!cell || row === undefined || scopeOf(cell) !== scope || this.joinedDoor(row) || behindDoor(this.join, row) || !canDropIntoBoard(root, scope, display.grouping, ids, row, display.subtasks)) return null;
     const before = markCell(cell, y, MARKS);
     return { scope, row, status: cell.dataset.column as Status, before };
   }
@@ -1499,6 +1525,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private addSubtask(id: string): boolean {
     const root = this.drawnRoot();
     if (!this.shown.has(id) || childPicture(root ? findTopic(root, id) : null)) return false; // a picture has no subtasks
+    if (this.joinedDoor(id)) return this.doorIn(id);
     this.host.finishEditing?.(true);
     if (this.shown.has(id)) this.write({ parent: id });
     return true;
@@ -1515,6 +1542,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   }
 
   private add(place: { scope: string; row: string; status: Status }): void {
+    if (this.joinedDoor(place.row)) { this.doorIn(place.row); return; }
     // Committing the previous draft rebuilds the cells. The new card is placed again by its ids.
     this.host.finishEditing?.(true);
     this.write(place);
