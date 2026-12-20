@@ -335,7 +335,6 @@ const map = {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, label: g.querySelector('text')?.textContent ?? '', tip: g.querySelector('title')?.textContent ?? '', lost: g.dataset.lost === '1' };
   },
   /** The steps of the path bar that go up to a file above (doors), with their middle and height on screen. */
-  upSteps: (): { label: string; x: number; y: number; h: number }[] => [...v.contentEl.querySelectorAll('.fn-fup')].map((b) => { const r = b.getBoundingClientRect(); return { label: b.textContent ?? '', x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; }),
   /** Marks the Node [id] as one whose board was saved before Lanes All, so turning it into a board keeps it Auto. */
   legacyBoard(id: string): void {
     const t = findTopic(root(), id);
@@ -1813,16 +1812,18 @@ const map = {
   },
   /** The titles of the Nodes the map draws now. */
   drawnNames: (): string[] => [...v.contentEl.querySelectorAll('g[data-id]')].map((g) => titleOf((g as SVGGElement).dataset.id!)),
-  /** The branch tabs and the path above the space: the words of each, which tab is chosen, and the bar's box (null: no bar). */
-  branchBar(): { tabs: string[]; on: string | null; path: string[]; box: { left: number; top: number; width: number; height: number }; tabHeight: number } | null {
+  /** The top bar: the words of the level row and of the path steps, the Display button, and the bar's box (null: no bar). */
+  branchBar(): { levels: string[]; path: string[]; display: { text: string; off: boolean } | null; box: { left: number; top: number; width: number; height: number }; levelHeight: number } | null {
     const bar = v.contentEl.querySelector('.fn-ftabs') as HTMLElement | null;
     if (!bar || bar.style.display === 'none') return null;
     const r = bar.getBoundingClientRect();
-    const tabs = [...bar.querySelectorAll('.fn-ftab')] as HTMLElement[];
+    const levels = [...bar.querySelectorAll('.fn-ftab')] as HTMLElement[];
+    const display = bar.querySelector('.fn-fdisplay') as HTMLButtonElement | null;
     return {
-      tabs: tabs.map((b) => b.textContent ?? ''), on: tabs.find((b) => b.classList.contains('fn-on'))?.textContent ?? null,
-      path: [...bar.querySelectorAll('.fn-fstep')].map((b) => b.textContent ?? ''),
-      box: { left: r.left, top: r.top, width: r.width, height: r.height }, tabHeight: Math.round(tabs[0]?.getBoundingClientRect().height ?? 0),
+      levels: levels.map((b) => b.textContent ?? ''),
+      path: [...bar.querySelectorAll('.fn-fstep:not(.fn-fdots)')].map((b) => b.textContent ?? ''),
+      display: display ? { text: display.textContent ?? '', off: display.disabled } : null,
+      box: { left: r.left, top: r.top, width: r.width, height: r.height }, levelHeight: Math.round(levels[0]?.getBoundingClientRect().height ?? 0),
     };
   },
   /** The outline panel (O2) at the right edge, following this map; folds are kept in the page's own memory, as Obsidian's local storage keeps them. */
@@ -1869,28 +1870,21 @@ const map = {
   },
   /** The command "Show / hide minimap". */
   toggleMinimap(): void { (sc.toggleMinimap as () => void)(); },
-  /** The tab row's scroll: how wide it is, how far it is scrolled, whether it overflows, and where the chosen tab is in it (px from the row's left edge). */
-  barScroll(): { width: number; scroll: number; overflow: boolean; on: { left: number; right: number } | null } {
-    const row = v.contentEl.querySelector('.fn-ftabs-row') as HTMLElement;
-    const on = row.querySelector('.fn-on') as HTMLElement | null;
-    const rr = row.getBoundingClientRect(), r = on?.getBoundingClientRect();
-    return { width: Math.round(rr.width), scroll: Math.round(row.scrollLeft), overflow: row.scrollWidth > row.clientWidth, on: r ? { left: Math.round(r.left - rr.left), right: Math.round(r.right - rr.left) } : null };
-  },
-  /** The centre of a tab or a path step of the bar, in screen pixels. */
-  barPoint(words: string, kind: 'tab' | 'step' = 'tab'): { x: number; y: number } {
-    const b = [...v.contentEl.querySelectorAll(kind === 'tab' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;
+  /** The centre of a level button or a path step of the bar, in screen pixels. */
+  barPoint(words: string, kind: 'level' | 'step' = 'level'): { x: number; y: number } {
+    const b = [...v.contentEl.querySelectorAll(kind === 'level' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;
     const r = b.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   },
-  /** The path bar's buttons (docs/design/path-bar.md): the ↑ button, each step with its › (null: none), "…", each with the screen pixel to click. */
-  pathUi(): { up: { x: number; y: number } | null; steps: { label: string; file: boolean; last: boolean; h: number; x: number; y: number; drop: { x: number; y: number } | null }[]; dots: { x: number; y: number } | null; width: number } {
+  /** The path's buttons (docs/design/top-bar-display.md): each step with its › (null: none), "…", each with the screen pixel to click; [last] marks the level you are in, [pull] one with a ▾. */
+  pathUi(): { steps: { label: string; last: boolean; pull: boolean; h: number; x: number; y: number; drop: { x: number; y: number } | null }[]; dots: { x: number; y: number } | null; width: number; display: { x: number; y: number } | null } {
     const c = (b: Element | null): { x: number; y: number } | null => { if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
     const path = v.contentEl.querySelector('.fn-fpath') as HTMLElement | null;
     const steps = [...(path?.querySelectorAll('.fn-fstep:not(.fn-fdots)') ?? [])].map((b) => {
       const next = b.nextElementSibling;
-      return { label: b.textContent ?? '', file: b.classList.contains('fn-fup'), last: (b as HTMLButtonElement).disabled || b.hasAttribute('aria-current'), h: b.getBoundingClientRect().height, ...c(b)!, drop: next && next.classList.contains('fn-fdrop') ? c(next) : null };
+      return { label: b.textContent ?? '', last: b.hasAttribute('aria-current'), pull: b.classList.contains('fn-fpull'), h: b.getBoundingClientRect().height, ...c(b)!, drop: next && next.classList.contains('fn-fdrop') ? c(next) : null };
     });
-    return { up: c(path?.querySelector('.fn-fgoup') ?? null), steps, dots: c(path?.querySelector('.fn-fdots') ?? null), width: Math.round(path?.getBoundingClientRect().width ?? 0) };
+    return { steps, dots: c(path?.querySelector('.fn-fdots') ?? null), width: Math.round(path?.getBoundingClientRect().width ?? 0), display: c(v.contentEl.querySelector('.fn-fdisplay')) };
   },
   /** The list a › opened: its lines (with where to click) and whether it has a filter box; null when none is open. */
   pathMenu(): { items: { label: string; detail: string; current: boolean; on: boolean; x: number; y: number }[]; filter: boolean } | null {

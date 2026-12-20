@@ -1,5 +1,5 @@
 // Where this tab is (X5 of docs/research/2026-12-19-review.md): one branch looked at alone or all of them, the floating
-// objects together, and the files above this one through doors. The tabs, the path bar, the outline, the tab's title,
+// objects together, and the files above this one through doors. The level row, the path bar, the outline, the tab's title,
 // the doors and ↑ / Alt+↑ read it here; the screen (mapscreen.ts) only wires it up. The look is kept for this tab (the
 // app saves it with the tab, space/focus.ts FOCUS_KEY), never in the file, so two tabs and two devices each look as they
 // like. What a look shows is worked out in space/focus.ts and space/pathbar.ts; the way down through doors is kept by
@@ -8,8 +8,8 @@
 import { RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { FLOATING_ID } from '../floating';
 import type { Pan } from './viewport';
-import { BarItem, barShown, canFocus, canFocusHere, focusBar, focusView, inFocus } from './focus';
-import { PathStep, levelUp, pathSteps } from './pathbar';
+import { canFocus, canFocusHere, focusView, inFocus } from './focus';
+import { DropItem, PathStep, barShown, levelRow, levelUp, pathSteps } from './pathbar';
 import { tabBranch } from './tabname';
 
 export interface WhereDeps {
@@ -29,17 +29,13 @@ export interface WhereDeps {
   titleSoon(): void;
   /** The view goes to what was chosen once it is drawn. */
   revealSoon(): void;
-  /** The files above this one (the top first), with the words of the path as the path shows them. */
-  above(): { label: string }[];
   /** Up to the file with a door to this one. */
   fileUp(): void;
   /** Is Node [id] drawn as one piece (a board): it has no branch to look at alone. */
   panel(id: string): boolean;
   /** A Node's title as a few words (for the tabs and the path). */
   label(title: string): string;
-  /** The file's name, for a page with no title. */
-  pageName(): string;
-  /** The tabs were turned off (they still show while a look is chosen: the way back). */
+  /** The top bar was turned off (it still shows while a look is chosen: the way back). */
   tabsOff(): boolean;
 }
 
@@ -184,23 +180,19 @@ export class Where {
 
   // ---------------------------------------------------------------- the tabs, the path, the tab's title
 
-  /** The tabs to show (null: none): when there is something to choose between and the tabs are on, and always while a look is chosen. */
-  tabs(root: RawTopic): BarItem[] | null {
-    return this.tabsShown(root) ? focusBar(root, this.focusId, this.d.label).tabs : null;
+  /** The buttons of the level row (null: no bar): what is inside the last step of the path; the bar shows when there is something in the file, and always while a look is chosen. */
+  levels(root: RawTopic): DropItem[] | null {
+    return this.barOn(root) ? levelRow(root, this.path(root), this.d.label) : null;
   }
 
-  private tabsShown(root: RawTopic): boolean {
+  /** Does the top bar show now (docs/design/top-bar-display.md; turned off by the command, it shows only while a look is chosen: the way back). */
+  barOn(root: RawTopic): boolean {
     return barShown(root, this.focusId) && (this.focusId !== null || !this.d.tabsOff());
   }
 
-  /** The steps of the path bar now: the files above through doors, then this file down to what is looked at (with the tabs hidden, the whole file). */
+  /** The steps of the path now: ⌂ (the whole file), then the Nodes down to what is looked at. */
   path(root: RawTopic): PathStep[] {
-    return pathSteps(root, this.tabsShown(root) ? this.focusId : null, this.d.label, this.d.above(), this.d.pageName());
-  }
-
-  /** The steps in this file alone down to what is looked at (what a › marks as the way through). */
-  steps(root: RawTopic): PathStep[] {
-    return pathSteps(root, this.focusId, this.d.label, []);
+    return pathSteps(root, this.focusId, this.d.label);
   }
 
   /** The branch word in the tab's title: Floating for all the floating objects, else the branch in view ([inView], read by the screen). */

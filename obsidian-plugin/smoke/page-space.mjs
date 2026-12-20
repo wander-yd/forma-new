@@ -140,7 +140,7 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
   });
 
   // PG3 (design section 3, rows 6, 11-13): the tabs, the path bar, the outline, the minimap and the tab's name know the page:
-  // no central Node, no Floating tab, the page's title is the first step and the first row.
+  // no central Node, no Floating tab, ⌂ is the first step and the page's title the first row.
   await part('page: tabs, path bar, outline and minimap know the page (desktop)', async () => {
     const ON = () => { try { localStorage.setItem('forma-branch-tabs', 'on'); localStorage.setItem('forma-minimap', 'on'); } catch { /* none */ } };
     const { page, m } = await open(false, ON);
@@ -155,15 +155,15 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await m(() => map.openPath('Trip.forma'));
     await settle();
     let bar = await m(() => map.branchBar());
-    same(bar.tabs, ['All', 'days', 'plan'], 'the tabs are All and the Nodes that have branches, top first: no Floating tab, no lone Node');
-    same(bar.on, 'All', 'All is on');
+    same(bar.levels, ['days', 'plan', 'memo', 'far'], 'the level row lists the Nodes on the page, top first: no Floating, no All');
+    same(bar.path, ['⌂'], '⌂ is the page: the path starts there');
     same(await m(() => map.tabTitle(1)), 'Trip', 'the tab is the file name');
 
     // A tab shows that Node alone, and the path starts with the page.
-    await click(await m(() => map.barPoint('plan', 'tab')));
+    await click(await m(() => map.barPoint('plan', 'level')));
     same((await m(() => map.drawnNames())).sort(), ['Trip', 'p1', 'plan'], 'plan is shown alone, under the page title');
     let ui = await m(() => map.pathUi());
-    same(ui.steps.map((s) => s.label), ['Trip', 'plan'], 'the path: the page, then plan (no Floating step)');
+    same(ui.steps.map((s) => s.label), ['⌂', 'plan'], 'the path: ⌂, then plan (no Floating step)');
     same(await m(() => map.tabTitle(1)), 'Trip', 'the tab name takes no branch');
     // The › after the page lists what is on it, top first.
     await click(ui.steps[0].drop);
@@ -176,7 +176,7 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await page.keyboard.press('Alt+ArrowUp'); await settle();
     const all = await m(() => map.drawnNames());
     ok(all.includes('days') && all.includes('plan') && all.includes('memo'), 'up from a Node on the page shows the whole page');
-    same((await m(() => map.branchBar())).on, 'All', 'All is on again');
+    same((await m(() => map.branchBar())).path, ['⌂'], '⌂ alone again');
 
     // The outline: the title, then the things on the page, no Floating group.
     await m(() => map.outlineOpen()); await settle();

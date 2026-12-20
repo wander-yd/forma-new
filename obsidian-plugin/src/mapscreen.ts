@@ -279,11 +279,9 @@ export class MapScreen {
     told: (id) => this.shell.tab?.focusChanged?.(id),
     titleSoon: () => this.readBranchSoon(),
     revealSoon: () => this.revealSoon('navigate'),
-    above: () => this.doors.crumbs().map((c) => ({ label: branchLabel(c.label) })),
     fileUp: () => { void this.doors.up(); },
     panel: (id) => this.boxes.some((b) => b.id === id && b.panel),
     label: (title) => branchLabel(plainTitle(title)),
-    pageName: () => { const file = this.shell.file()?.path; return file ? pageHint(file) : ''; },
     tabsOff: () => tabsOff(),
   });
   private pasteTool: PasteTool | null = null;
@@ -972,6 +970,7 @@ export class MapScreen {
   private resized(): void {
     this.pageList?.place(); // its width keeps to the window's
     ({ w: this.viewW, h: this.viewH } = this.mapSpace());
+    this.branchTabs?.update(); // the level row and the path fold to the new width
     this.setNoteView(); // notes the new size brings into view show, whatever happens next
     this.drawing.refill(); // and so do the Nodes and lines
     this.readBranchSoon(); // a tab that had no size when it opened (in the background) learns its branch now
@@ -1059,17 +1058,17 @@ export class MapScreen {
       });
       this.register(() => this.topBar?.destroy());
     }
-    // The main-branch tabs: on a phone too (the format bar is not there, the round buttons are: the tabs sit between them).
+    // The top bar (⌂ › path, the level row, Display): on a phone too (the format bar is not there, the round buttons are: it sits between them).
     this.branchTabs = new BranchTabs(host, {
       bar: (): PathBar | null => {
         const root = this.host.doc?.sheets[0].rootTopic;
         if (!root) return null;
+        const levels = this.where.levels(root);
+        if (!levels) return null;
         const label = (title: string): string => branchLabel(plainTitle(title));
-        const tabs = this.where.tabs(root);
-        // The files above this one through doors (map-levels.md, LV2) lead the path; the bar shows for them alone too.
         const path = this.where.path(root).map((s) => ({ ...s, inside: insideCount(root, s) }));
-        if (path.length > 0 && this.shell.platform.isPhone) path[path.length - 1].beside = sameLevel(root, path, label).length; // (the phone's sheet lists them)
-        return tabs || path.length > 0 ? { tabs: tabs ?? [], path } : null;
+        path[path.length - 1].beside = sameLevel(root, path, label).length; // (its ▾, and the phone's sheet, list them)
+        return { levels, path };
       },
       go: (id) => this.where.go(id),
       menu: new PathMenu(host.contentEl),
@@ -1080,14 +1079,12 @@ export class MapScreen {
         const label = (t: string): string => branchLabel(plainTitle(t));
         return sameLevel(root, this.where.path(root), label);
       },
-      up: (i) => this.doors.goUp(i),
-      levelUp: () => this.where.up(),
       inside: (step) => {
         const root = this.host.doc?.sheets[0].rootTopic;
         if (!root) return [];
-        const next = this.where.steps(root);
-        const at = next.findIndex((x) => x.kind === step.kind && x.id === step.id);
-        const through = at >= 0 ? next[at + 1]?.id : undefined;
+        const path = this.where.path(root);
+        const at = path.findIndex((x) => x.kind === step.kind && x.id === step.id);
+        const through = at >= 0 ? path[at + 1]?.id : undefined;
         return dropItems(root, step, (t) => branchLabel(plainTitle(t))).map((x) => ({ ...x, current: x.id === through }));
       },
       changed: () => this.updateChrome(),
