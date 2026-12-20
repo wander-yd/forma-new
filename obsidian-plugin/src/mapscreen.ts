@@ -17,7 +17,7 @@ import { DoorWrites } from './doorwrite';
 import { DoorJoin } from './doorjoin';
 import { today as todayDay } from './board/model';
 import type { DeviceSizes } from './store/devicesizes';
-import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
+import { Box, centreFor, hasNote, layoutTree, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
 import { plainTitle, wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
@@ -415,7 +415,7 @@ export class MapScreen {
     otherTags: () => this.otherTags(),
     unpin: (id) => this.pins.drop(id),
     boxes: () => this.boxes,
-    layout: (root) => this.mapLayout(root),
+    layout: (root) => this.mapLayout(root, true), // where an edited Node is drawn: Hide Done and the filters count
     plainNote: (text, width, id) => this.plainNote(text, width, id),
     render: () => this.render(),
     typedKeepsSize: () => this.drawing.typedKeepsSize(),
@@ -1286,8 +1286,13 @@ export class MapScreen {
     }, false, true);
   }
 
-  private mapLayout(root: RawTopic, measureNote?: MeasureNote): Box[] {
-    return this.drawing.layout(root, measureNote);
+  /**
+   * The map laid out (with the branch looked at alone). [drawn]: as drawn, with what Hide Done and the filters hide left
+   * out; else with every Node of the file, so that something new is placed clear of a hidden Node too, and a page made from
+   * the map has every Node.
+   */
+  private mapLayout(root: RawTopic, drawn = false): Box[] {
+    return this.drawing.layout(root, undefined, drawn);
   }
 
   private run(c: Command): void {
@@ -1437,7 +1442,7 @@ export class MapScreen {
     const root = this.host.doc.sheets[0].rootTopic;
     let r: MapCapture | null = null;
     // A new Inbox on a page goes under what is drawn, at its left (with one branch shown only part is drawn: it is guessed then).
-    const at = isPage(root) ? belowPage(root, this.where.id === null ? this.boxes : undefined) : undefined;
+    const at = isPage(root) ? belowPage(root, this.where.id === null && !this.display.on ? this.boxes : undefined) : undefined;
     this.host.change(() => { r = capture(root, text, branchId, at); return r ? (r as MapCapture).id : null; }, false, true);
     const done = r as MapCapture | null;
     if (!done) return null;
@@ -1814,8 +1819,8 @@ export class MapScreen {
     await this.pasteTool?.pasteSeparateNotes();
   }
 
-  /** Is Node [id] drawn (with one branch shown, an arrow key must not land on one that is out of sight)? */
-  private drawn(id: string): boolean { return this.where.id === null || this.boxes.some((b) => b.id === id); }
+  /** Is Node [id] drawn (with one branch shown, or Nodes hidden by Hide Done or a filter, an arrow key must not land on one that is out of sight)? */
+  private drawn(id: string): boolean { return (this.where.id === null && !this.display.on) || this.boxes.some((b) => b.id === id); }
 
   private toggleFoldSelected(): void {
     const ids = this.host.selectedIds;
@@ -2593,9 +2598,11 @@ export class MapScreen {
       if (box) run = () => this.editing.start(box);
     } else if (k.startsWith('Arrow')) {
       const dir = k.slice(5).toLowerCase() as Direction;
+      // With Nodes hidden by Hide Done or a filter, the keys walk the tree as laid out, so they step over what is hidden.
+      const tree = this.display.on ? this.display.result?.tree ?? root : root;
       run = e.shiftKey
-        ? () => { const to = this.objects.owners(extend(root, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)).filter((x) => this.drawn(x)); if (to.length > 0) this.host.selectedIds = to; this.render(true); this.revealSoon('navigate'); }
-        : () => { const to = navigate(root, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1); this.host.selectedIds = this.objects.owners([this.drawn(to) ? to : this.host.selected!]); this.render(true); this.revealSoon('navigate'); };
+        ? () => { const to = this.objects.owners(extend(tree, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)).filter((x) => this.drawn(x)); if (to.length > 0) this.host.selectedIds = to; this.render(true); this.revealSoon('navigate'); }
+        : () => { const to = navigate(tree, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1); this.host.selectedIds = this.objects.owners([this.drawn(to) ? to : this.host.selected!]); this.render(true); this.revealSoon('navigate'); };
     }
     if (!run) return;
     e.preventDefault();

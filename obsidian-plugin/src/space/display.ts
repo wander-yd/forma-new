@@ -71,12 +71,15 @@ export class SpaceDisplay {
     return true;
   }
 
-  /** A jump (search, a link, the capture notice) to Node [id]: it shows if hidden. True when it was hidden (draw again). */
+  /**
+   * A jump (search, a link, the capture notice) to Node [id]: it shows if hidden (until the options change). True when it
+   * was hidden (draw again). A Node already shown is not kept: marked Done later, it hides as any other.
+   */
   reveal(id: string): boolean {
     if (!this.on || this.revealed.has(id)) return false;
-    const was = this.last?.hidden.has(id) ?? false;
+    if (this.last && !this.last.hidden.has(id)) return false;
     this.revealed.add(id);
-    return was;
+    return true;
   }
 
   /** The "✓ N" of Node [id] was clicked: what is hidden right under it shows. True when it had any. */

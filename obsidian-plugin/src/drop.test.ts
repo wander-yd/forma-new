@@ -232,4 +232,9 @@ console.log('ok - a picture child takes no children');
   assert.deepEqual(into(dropTarget(file, laid, 'm', x, at('y').y + 35)), ['p', 3], 'below Y: right after Y in the file, not before it');
   // A dragged sibling is no slot: the others count.
   assert.deepEqual(into(dropTarget(file, laid, 'x', x, at('y').y + 25)), ['p', 2], 'X dragged below Y: after Y among the others');
+  // Nothing left out: the slot is the layout's own, as before (the layout and the file agree).
+  const all = layoutTree(file, measure);
+  const atAll = (id: string): Box => all.find((b) => b.id === id)!;
+  assert.deepEqual(into(dropTarget(file, all, 'm', x, atAll('y').y + 5)), ['p', 2], 'nothing hidden: before Y');
+  assert.deepEqual(into(dropTarget(file, all, 'm', x, atAll('done2').y + 35)), ['p', 4], 'nothing hidden: after the last');
 }

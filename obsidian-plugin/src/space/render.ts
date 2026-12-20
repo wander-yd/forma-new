@@ -288,11 +288,15 @@ export class MapRender {
   }
 
   /** The tree laid out for the map, with the boards and Sprint boxes in it (a layout for a draw, or asked by an edit). */
-  layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note): Box[] {
+  layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note, hide = true): Box[] {
     const shown = this.s.shown?.(root) ?? root;
-    // Hide Done and the filters close up what they hide, like Fold: the layout gets a pruned copy (space/hide.ts).
-    const hid = this.s.hide?.(shown, root) ?? null;
-    const boxes = layoutTree(hid?.tree ?? shown, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
+    // Hide Done and the filters close up what they hide, like Fold: the layout gets a pruned copy (space/hide.ts). [hide]
+    // false: everything the file has (where to put something new so that it does not land on a hidden Node).
+    const hid = hide ? this.s.hide?.(shown, root) ?? null : null;
+    let panels = this.s.objects.panels();
+    // How many main branches go right is counted among all of them: the ones that stay keep their side.
+    if (hid && panels && panels.right !== null) panels = { ...panels, right: hid.right(panels.right) };
+    const boxes = layoutTree(hid?.tree ?? shown, this.s.measuring.title, measureNote, panels, this.s.measuring.tags);
     if (hid && (hid.grey.size > 0 || hid.marks.size > 0)) {
       for (const b of boxes) {
         if (hid.grey.has(b.id)) b.dim = true;

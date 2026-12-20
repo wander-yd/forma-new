@@ -175,7 +175,8 @@ function fileSlot(root: RawTopic, parentId: string, shown: readonly Box[], dragg
   const parent = findTopic(root, parentId);
   if (!parent) return slot;
   const others = attached(parent).map((t) => t.id).filter((id) => !dragged.has(id));
-  if (others.length === shown.length) return slot;
+  // Only a layout that left children out is turned: one with as many, or with a box the file does not have there, is not.
+  if (others.length <= shown.length || shown.some((b) => !others.includes(b.id))) return slot;
   const after = slot >= shown.length;
   const i = others.indexOf(shown[after ? shown.length - 1 : slot].id);
   return i < 0 ? slot : after ? i + 1 : i;

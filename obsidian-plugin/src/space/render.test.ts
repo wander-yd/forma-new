@@ -1537,6 +1537,10 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   s.host.selectedIds = ['a1'];
   s.render.draw(true);
   assert.equal(s.render.layouts, n, 'a click lays nothing out while Hide Done is on');
+  s.host.selectedIds = ['a'];
+  s.render.draw(true);
+  assert.equal(s.render.layouts, n, 'a click on the greyed A: nothing laid out');
+  assert.equal(box('a').dim, true, 'and A stays greyed (the draw check finds any difference with a full draw)');
   // A Done Node selected (a jump to it) shows; it hides once the selection moves away, by a click.
   s.host.selectedIds = ['b'];
   s.render.draw(true);

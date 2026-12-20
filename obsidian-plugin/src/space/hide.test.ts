@@ -4,13 +4,13 @@
 import assert from 'node:assert/strict';
 import { layoutTree } from '../layout';
 import type { RawTopic } from '../xmind';
-import { setManual, setStatus, TASK_KEY } from '../board/model';
+import { rolledStatus, setManual, setStatus, TASK_KEY } from '../board/model';
 import { setPriority } from '../board/priority';
 import { setTags } from '../tags';
 import { NOTE_FLAG } from '../note/model';
 import { KANBAN_KEY } from '../board/display';
 import { FILE_KEY } from '../filekey';
-import { NO_LOOK, hideView, lookCount, lookOn, type LookOptions } from './hide';
+import { NO_LOOK, hideView, lookCount, lookOn, rolledStatuses, type LookOptions } from './hide';
 import { focusView } from './focus';
 
 const t = (id: string, kids: RawTopic[] = [], over: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}), ...over });
@@ -185,4 +185,32 @@ const kanban = (): RawTopic => {
   const r = hideView(root, root, HIDE, { hung: (x) => (x === door ? [done(t('far'))] : undefined) });
   assert.deepEqual([...r.hidden], ['door']);
 }
+// Main branches keep their side when others hide, where the sides were set by hand (XMind's right-number) or by boards:
+// A, B and C are on the right, D, E and F on the left; A and B are Done. With Hide Done on, C stays the only one on the
+// right and D stays on the left.
+{
+  const kids = ['A', 'B', 'C', 'D', 'E', 'F'].map((x) => t(x));
+  done(kids[0]); done(kids[1]);
+  const root = t('root', kids, { extensions: [{ provider: 'org.xmind.ui.map.unbalanced', content: [{ name: 'right-number', content: '3' }] }] });
+  const sides = (tree: RawTopic): Record<string, number> => Object.fromEntries(layoutTree(tree, measure).filter((b) => b.depth === 1).map((b) => [b.id, b.side]));
+  assert.deepEqual(sides(root), { A: 1, B: 1, C: 1, D: -1, E: -1, F: -1 });
+  const r = hideView(root, root, HIDE);
+  assert.deepEqual(sides(r.tree), { C: 1, D: -1, E: -1, F: -1 }, 'D does not jump to the right');
+  assert.equal(JSON.stringify(root.extensions), JSON.stringify([{ provider: 'org.xmind.ui.map.unbalanced', content: [{ name: 'right-number', content: '3' }] }]), 'the file keeps its number');
+  assert.equal(r.right(3), 1, 'a boards\' right-number of 3 is 1 among the shown');
+  assert.equal(r.right(null), null);
+  assert.equal(hideView(root, root, NO_LOOK).right(3), 3);
+}
+
+// The statuses worked out bottom up are the ones the marks show (board/model.ts rolledStatus).
+{
+  const root = kanban();
+  const door = t('door');
+  root.children!.attached!.push(door);
+  const hung = (x: RawTopic): RawTopic[] | undefined => (x === door ? [done(t('far')), t('near')] : undefined);
+  const rolled = rolledStatuses(hung);
+  const walk = (x: RawTopic): void => { assert.equal(rolled(x), rolledStatus(x, hung), x.id); for (const c of x.children?.attached ?? []) walk(c as RawTopic); };
+  walk(root);
+}
+
 console.log('space hide ok');

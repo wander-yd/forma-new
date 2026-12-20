@@ -17,6 +17,11 @@ export async function hideChecks({ part, open, ok, same }) {
     ok((await m(() => map.rect('A2'))).top !== yA2, 'A2 moved: the space closed up where A1 was');
     same(await m(() => map.tree()), tree, 'the file is not changed');
     same((await m(() => map.tabState(1))).formaDisplay, { hideDone: true, filter: {} }, 'the tab keeps it in its own state');
+    // The arrow keys skip what is hidden: Right from A goes to A2 (A1 is hidden), and nothing comes back.
+    await m(() => map.select(['A'])); await m(() => map.focus());
+    await page.keyboard.press('ArrowRight'); await settle();
+    same(await m(() => map.selected()), ['A2'], 'Right from A: A2, not the hidden A1');
+    same(await drawn(), ['A', 'A2', 'Central', 'note:Shopping'], 'A1 stays hidden');
     // A real click on a shown Node draws the same, and a jump to a hidden one shows it.
     const a2 = await at('A2'); await page.mouse.click(a2.x, a2.y); await settle();
     same(await m(() => map.selected()), ['A2'], 'a click selects A2');
