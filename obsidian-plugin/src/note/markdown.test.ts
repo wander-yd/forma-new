@@ -399,3 +399,21 @@ assert.equal(plainText(readMarkdown('# Plan\n1. **Call** Sam\n\t- ==today==\n| a
 }
 
 console.log('note markdown ok');
+
+// [[Name]](https://url) is one link to the address, text Name; a bare address is a link and is written back bare.
+{
+  assert.deepEqual(readInline('[[Learning in Public]](https://swyx.io/learn-in-public)（公开学习）'),
+    [{ text: 'Learning in Public', href: 'https://swyx.io/learn-in-public' }, { text: '（公开学习）' }]);
+  assert.deepEqual(readInline('[[Name|shown]](https://a.b/c)'), [{ text: 'shown', href: 'https://a.b/c' }]);
+  assert.deepEqual(readInline('[[Daily note]] (not an address)'), [{ text: 'Daily note', href: 'wiki:Daily note' }, { text: ' (not an address)' }]);
+  assert.deepEqual(readInline('see https://a.b/c_d_e, ok'), [{ text: 'see ' }, { text: 'https://a.b/c_d_e', href: 'https://a.b/c_d_e' }, { text: ', ok' }]);
+  assert.deepEqual(readInline('(https://a.b/x)'), [{ text: '(' }, { text: 'https://a.b/x', href: 'https://a.b/x' }, { text: ')' }]);
+  for (const t of ['see https://a.b/c_d_e, ok', '3. x', '[[Name]](https://a.b/c)', 'a [t](https://a.b) b']) {
+    const again = readInline(writeInline(readInline(t)));
+    assert.deepEqual(again, readInline(t), 'round trip ' + t);
+  }
+}
+{
+  assert.deepEqual(readInline('https://a.b/x'), [{ text: 'https://a.b/x', href: 'https://a.b/x' }]);
+  assert.deepEqual(readInline('https://a.b/?q=_'), [{ text: 'https://a.b/?q=_', href: 'https://a.b/?q=_' }]);
+}

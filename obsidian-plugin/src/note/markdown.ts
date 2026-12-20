@@ -419,8 +419,15 @@ function linkAt(s: string, i: number): { end: number; inner: string; href: strin
     if (s[j] === '[') depth++;
     else if (s[j] === ']') { if (depth === 0) break; depth--; }
   }
-  if (j >= s.length || s[j + 1] !== '(') return null;
-  let k = j + 2;
+  if (j >= s.length) return null;
+  const dest = destAt(s, j + 1);
+  return dest && { end: dest.end, inner: s.slice(i + 1, j), href: dest.href };
+}
+
+/** The address "(url)" or "(<url>)" that starts at [at] ("("): where it ends (after the ")") and the address; else null. */
+function destAt(s: string, at: number): { end: number; href: string } | null {
+  if (s[at] !== '(') return null;
+  let k = at + 1;
   let href: string;
   if (s[k] === '<') {
     let close = k + 1;
@@ -441,7 +448,24 @@ function linkAt(s: string, i: number): { end: number; inner: string; href: strin
     if (k >= s.length) return null;
     href = s.slice(start, k).replace(/\\(.)/g, '$1');
   }
-  return { end: k + 1, inner: s.slice(i + 1, j), href };
+  return { end: k + 1, href };
+}
+
+/** May a bare address start after [c] (the character before it; none: the start of the text)? */
+const bareStart = (c: string | undefined): boolean => isSpace(c) || /[(（\u3000-\u303f\uff00-\uffef]/.test(c!);
+
+/** A bare web address that starts at [i] ("http://" or "https://"), without the punctuation that ends a sentence; else null. */
+export function bareUrlAt(s: string, i: number): string | null {
+  const m = /^https?:\/\/[^\s<>\u3000-\u303f\uff00-\uffef]+/i.exec(s.slice(i));
+  if (!m) return null;
+  let u = m[0];
+  for (;;) {
+    const last = u[u.length - 1];
+    const open = last === ')' && (u.match(/\(/g) ?? []).length >= (u.match(/\)/g) ?? []).length;
+    if (/[.,;:!?'"]/.test(last) || (last === ')' && !open)) u = u.slice(0, -1);
+    else break;
+  }
+  return /^https?:\/\/[^/?#\s]+/i.test(u) ? u : null;
 }
 
 function tokenize(s: string): Tok[] {
@@ -484,12 +508,24 @@ function tokenize(s: string): Tok[] {
         continue;
       }
     }
+    if ((c === 'h' || c === 'H') && bareStart(s[i - 1])) {
+      const url = bareUrlAt(s, i);
+      if (url) {
+        flush();
+        toks.push({ k: 'span', href: url, kids: [{ k: 'text', s: url }] });
+        i += url.length;
+        continue;
+      }
+    }
     if (c === '[' && s[i - 1] !== '!') {
       const wiki = wikiAt(s, i);
       if (wiki) {
         flush();
-        toks.push({ k: 'span', href: wikiHref(wiki.target), kids: [{ k: 'text', s: wiki.text || wiki.target }] });
-        i = wiki.end;
+        // [[Name]](https://url): the address wins, as one link with the name as its text.
+        const dest = destAt(s, wiki.end);
+        const web = dest && /^(https?|mailto|obsidian):/i.test(dest.href) ? dest : null;
+        toks.push({ k: 'span', href: web ? web.href : wikiHref(wiki.target), kids: [{ k: 'text', s: wiki.text || wiki.target }] });
+        i = web ? web.end : wiki.end;
         continue;
       }
     }
