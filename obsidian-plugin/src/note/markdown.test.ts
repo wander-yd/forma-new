@@ -417,3 +417,17 @@ console.log('note markdown ok');
   assert.deepEqual(readInline('https://a.b/x'), [{ text: 'https://a.b/x', href: 'https://a.b/x' }]);
   assert.deepEqual(readInline('https://a.b/?q=_'), [{ text: 'https://a.b/?q=_', href: 'https://a.b/?q=_' }]);
 }
+
+// A line an earlier version saved with the words of [[Name]](url) as plain text around a link reads as one link again.
+{
+  const want = [{ text: 'Learning in Public', href: 'https://swyx.io/learn-in-public' }, { text: '（公开学习）' }];
+  assert.deepEqual(readInline('\\[\\[Learning in Public\\]\\]([https://swyx.io/learn-in-public](https://swyx.io/learn-in-public))（公开学习）'), want);
+  assert.deepEqual(readInline('[[Learning in Public]]([https://swyx.io/learn-in-public](https://swyx.io/learn-in-public))（公开学习）'), want);
+  assert.deepEqual(readInline('\\[\\[Learning in Public\\]\\](https://swyx.io/learn-in-public)（公开学习）'), want);
+  assert.deepEqual(readInline('\\[\\[a\\]\\] (not a link)'), [{ text: '[[a]] (not a link)' }]);
+}
+{
+  const plain = readInline('[[Docs]]([read more](https://example.com))');
+  assert.equal(plain[0].href, 'wiki:Docs', 'other words in the link: not an old paste, the words stay');
+  assert.ok(!readInline('[[ ]](https://u)').some((r) => r.href !== undefined && r.text.trim() === ''), 'no invisible link');
+}

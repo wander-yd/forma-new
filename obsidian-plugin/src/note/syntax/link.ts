@@ -54,3 +54,12 @@ export function retarget(text: string, to: (target: string) => string | null): s
   }
   return from === 0 ? text : out + text.slice(from);
 }
+
+/**
+ * "[[Name]](" or its brackets escaped ("\\[\\[Name\\]\\](") at [i]: the name and where the "(" ends. What an earlier paste left of a
+ * [[Name]](url) written as plain words; markdown.ts reads it with the address after it.
+ */
+export function plainWikiHead(s: string, i: number): { name: string; end: number } | null {
+  const m = /^(?:\[\[|\\\[\\\[)([^[\]\\\n|]+)(?:\]\]|\\\]\\\])\(/.exec(s.slice(i, i + 400));
+  return m && m[1].trim() !== '' ? { name: m[1].trim(), end: i + m[0].length } : null;
+}

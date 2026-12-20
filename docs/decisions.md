@@ -394,3 +394,5 @@ Settled by the owner (Andrew Low). One line each, dated. Add a line when he deci
 ## Links in note text
 
 - 2026-12-20: `[[Name]](https://url)` reads as one link to the address (text = Name); plain `[[Name]]` still opens the Obsidian note. A bare `http(s)://` address is a link; when that line is next saved it is written `[address](address)` (an existing test fixes that form for typed and pasted addresses). Deviation (small): the address wins only for http, https, mailto and obsidian; trailing `.,;:!?` and an unmatched `)` are not part of a bare address. Nodes use the same reader, so they get it too. Known: when a note with `[[Name]](url)` is next edited and saved, that line is written `[Name](url)` (runs have no room for the wiki form).
+
+- 2026-12-20: A line an earlier version had saved as plain words around a link (`\[\[Name\]\]([https://u](https://u))`, from pasting `[[Name]](url)`) reads as one link to the address with the text Name, like `[[Name]](url)`. Nothing is rewritten until that note is edited and saved (then it is `[Name](url)`). Small deviation: only http, https, mailto and obsidian addresses count.
