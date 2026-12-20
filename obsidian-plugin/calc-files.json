@@ -95,6 +95,7 @@
     "src/space/hide.ts",
     "src/space/hidemark.ts",
     "src/space/linkjump.ts",
+    "src/space/lookedit.ts",
     "src/space/minimap.ts",
     "src/space/objects/notegeometry.ts",
     "src/space/objects/object.ts",

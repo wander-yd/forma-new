@@ -1877,7 +1877,7 @@ const map = {
    */
   displayUi(): {
     button: { text: string; on: string; expanded: boolean; x: number; y: number; w: number; h: number } | null;
-    panel: { rows: { option: string; checked: boolean; detail: string; x: number; y: number; h: number }[]; reset: { off: boolean; x: number; y: number } | null; scope: string; sheet: boolean } | null;
+    panel: { rows: { option: string; checked: boolean; detail: string; x: number; y: number; h: number }[]; sections: { option: string; said: string; open: boolean; x: number; y: number; h: number }[]; choices: { option: string; label: string; checked: boolean; x: number; y: number; h: number }[]; reset: { off: boolean; x: number; y: number } | null; scope: string; sheet: boolean } | null;
     hint: { text: string; x: number; y: number; w: number; h: number } | null;
     marks: { title: string; text: string; x: number; y: number }[];
   } {
@@ -1889,6 +1889,8 @@ const map = {
       button: btn && btn.offsetParent !== null ? { text: btn.textContent ?? '', on: btn.dataset.on ?? '', expanded: btn.hasAttribute('aria-expanded'), ...c(btn) } : null,
       panel: panel ? {
         rows: [...panel.querySelectorAll<HTMLElement>('.fn-drow')].map((r) => ({ option: r.dataset.option ?? '', checked: r.getAttribute('aria-checked') === 'true', detail: r.querySelector('.fn-ddetail')?.textContent ?? '', ...c(r) })),
+        sections: [...panel.querySelectorAll<HTMLElement>('.fn-dsec')].map((r) => ({ option: r.dataset.option ?? '', said: r.querySelector('.fn-dsaid')?.textContent ?? '', open: r.getAttribute('aria-expanded') === 'true', ...c(r) })),
+        choices: [...panel.querySelectorAll<HTMLElement>('.fn-dopt')].map((r) => ({ option: r.dataset.option ?? '', label: r.querySelector('.fn-dwords')?.textContent ?? '', checked: r.getAttribute('aria-checked') === 'true', ...c(r) })),
         reset: ((r) => (r ? { off: r.disabled, ...c(r) } : null))(panel.querySelector<HTMLButtonElement>('.fn-dreset')),
         scope: panel.querySelector('.fn-dscope')?.textContent ?? '',
         sheet: panel.classList.contains('fn-dpanel-sheet'),

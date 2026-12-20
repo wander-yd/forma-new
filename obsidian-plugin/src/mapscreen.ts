@@ -105,7 +105,7 @@ import { openSearch } from './mapview/searchbox';
 import { EntriesCache } from './search/cache';
 import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
-import { tagsOf, vaultNames } from './tags';
+import { allTags, tagsOf, vaultNames } from './tags';
 import { takesTags } from './viewmenu';
 import { hoverChange, hoverKeyOf, targetIds } from './hoverkeys';
 import { drawNote, noteMeasurer } from './mapview/notebox';
@@ -1108,6 +1108,7 @@ export class MapScreen {
       look: () => this.display.options,
       set: (o) => this.setLook(o),
       hidden: () => this.hiddenCount,
+      tags: () => { const root = this.host.doc?.sheets[0].rootTopic; return root ? allTags(root) : []; },
     });
     this.register(() => this.displayPanel?.close());
     this.hiddenHint = new HiddenHint(host, { text: () => hintText(this.display.options, this.hiddenCount), show: () => this.setLook(NO_LOOK) });

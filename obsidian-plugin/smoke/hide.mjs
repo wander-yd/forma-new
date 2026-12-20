@@ -163,4 +163,100 @@ export async function hideChecks({ part, open, ok, same }) {
     same(await drawn(), ['A', 'A1', 'A2', 'B', 'Central', 'note:Shopping'], 'a tap on the hint shows all');
     await page.close();
   });
+
+  // The filters of the panel (HD3): Status, Priority and Tag, ticked in the panel; what does not fit hides and closes up.
+  const SEED = () => { map.setPriority(['A1'], 1); map.setStatus(['A2'], 'wip'); map.tagNodes(['B'], 'home'); };
+
+  await part('Display filters: status, priority and tag hide what does not fit, Reset all (desktop)', async () => {
+    const { page, m } = await open(false, ON);
+    const settle = () => page.waitForTimeout(300);
+    const ui = () => m(() => map.displayUi());
+    const click = async (p) => { await page.mouse.click(p.x, p.y); await settle(); };
+    const drawn = async () => (await m(() => map.drawnNames())).sort();
+    const section = async (kind) => (await ui()).panel.sections.find((x) => x.option === kind);
+    const choice = async (id) => (await ui()).panel.choices.find((x) => x.option === id);
+    await m(SEED); await settle();
+    let u = await ui();
+    await click(u.button);
+    u = await ui();
+    same(u.panel.sections.map((x) => [x.option, x.said, x.open]), [['status', 'All', false], ['priority', 'All', false], ['tag', 'All', false]], 'three filters, none chosen, none open');
+    same(u.panel.choices, [], 'no choices listed until a filter is opened');
+    // Priority !1: A1 fits; A is kept greyed for the way to it; A2 and B hide and the rest closes up.
+    await click(await section('priority'));
+    u = await ui();
+    same(u.panel.choices.map((x) => x.label), ['!1', '!2', '!3', 'None'], 'the priorities: !1 to !3 and none');
+    await click(await choice('priority:1'));
+    same(await drawn(), ['A', 'A1', 'Central', 'note:Shopping'], 'only !1 and the way to it');
+    same(await m(() => map.dimOf('A')), '0.5', 'the way to it is greyed');
+    same(await m(() => map.dimOf('A1')), null, 'what fits is drawn as usual');
+    u = await ui();
+    same([u.button.text, u.button.on], ['Display1', '1'], 'the button says 1');
+    same(u.hint.text, '2 hidden · Show', 'the corner hint says how many, no "Done"');
+    same((await section('priority')).said, '!1', 'the row says what is chosen');
+    same((await choice('priority:1')).checked, true, 'and the choice is ticked');
+    same((await m(() => map.tabState(1))).formaDisplay, { hideDone: false, filter: { priorities: [1] } }, 'the tab keeps it, the file does not');
+    // Another filter: one list is open at a time; status WIP as well: a Node needs both, so nothing fits.
+    await click(await section('status'));
+    u = await ui();
+    same(u.panel.sections.map((x) => x.open), [true, false, false], 'opening Status closes Priority\'s list');
+    same(u.panel.choices.map((x) => x.label), ['Backlog', 'WIP', 'Done']);
+    await click(await choice('status:wip'));
+    same(await drawn(), ['Central', 'note:Shopping'], '!1 and WIP: nothing fits both');
+    same((await ui()).button.on, '2', 'the button says 2');
+    // Untick !1 (open it again): WIP alone shows A2.
+    await click(await section('priority'));
+    await click(await choice('priority:1'));
+    same(await drawn(), ['A', 'A2', 'Central', 'note:Shopping'], 'WIP alone: A2 and the way to it');
+    // Tags come from the file, with how many Nodes have them.
+    await click(await section('tag'));
+    u = await ui();
+    same(u.panel.choices.map((x) => x.label), ['#home'], 'the file\'s tags are listed');
+    // A tag with Hide Done: both count.
+    await click(await choice('tag:home'));
+    same(await drawn(), ['Central', 'note:Shopping'], 'WIP and #home: nothing fits both');
+    await click(await section('status')); await click(await choice('status:wip'));
+    same(await drawn(), ['B', 'Central', 'note:Shopping'], '#home alone: B');
+    // Esc closes the panel; the options stay; opening it again shows the lists shut and the words on the rows.
+    await page.keyboard.press('Escape'); await settle();
+    same(await drawn(), ['B', 'Central', 'note:Shopping'], 'still filtered');
+    await click((await ui()).button);
+    u = await ui();
+    same(u.panel.sections.map((x) => [x.option, x.said, x.open]), [['status', 'All', false], ['priority', 'All', false], ['tag', '#home', false]], 'lists are shut, the Tag row says #home');
+    // Reset all turns every filter off.
+    await click(u.panel.reset);
+    same(await drawn(), ['A', 'A1', 'A2', 'B', 'Central', 'note:Shopping'], 'Reset all: everything is back');
+    ok(!('formaDisplay' in (await m(() => map.tabState(1)))), 'nothing kept for the tab');
+    // The corner hint turns a filter off too.
+    await page.keyboard.press('Escape'); await settle();
+    await m(() => map.command('toggle-hide-done')); await settle();
+    await click((await ui()).button);
+    await click(await section('status')); await click(await choice('status:done'));
+    u = await ui();
+    same(u.hint.text, '4 hidden · Show', 'Hide Done and Done only: everything that is not Done hides, so "hidden", not "Done hidden"');
+    await click(u.hint);
+    same(await drawn(), ['A', 'A1', 'A2', 'B', 'Central', 'note:Shopping'], 'a click on the hint shows them all');
+    await page.close();
+  });
+
+  await part('Display filters: rows of 48 px, ticks a finger can hit (phone)', async () => {
+    const { page, m } = await open(true, ON);
+    const settle = () => page.waitForTimeout(300);
+    const ui = () => m(() => map.displayUi());
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const drawn = async () => (await m(() => map.drawnNames())).sort();
+    await m(SEED); await settle();
+    await tap((await ui()).button);
+    let u = await ui();
+    ok(u.panel.sections.length === 3 && u.panel.sections.every((r) => r.h >= 48), `the filter rows are 48 px (${u.panel.sections.map((r) => r.h)})`);
+    await tap(u.panel.sections.find((x) => x.option === 'status'));
+    u = await ui();
+    ok(u.panel.choices.length === 3 && u.panel.choices.every((r) => r.h >= 48), `the choices are 48 px (${u.panel.choices.map((r) => r.h)})`);
+    await tap(u.panel.choices.find((x) => x.option === 'status:wip'));
+    same(await drawn(), ['A', 'A2', 'Central', 'note:Shopping'], 'a tap on WIP hides what is not WIP');
+    u = await ui();
+    ok(u.panel && u.panel.choices.find((x) => x.option === 'status:wip').checked, 'the sheet stays open with WIP ticked');
+    await tap(u.panel.reset);
+    same(await drawn(), ['A', 'A1', 'A2', 'B', 'Central', 'note:Shopping'], 'Reset all');
+    await page.close();
+  });
 }

@@ -1,6 +1,6 @@
 # 顶栏跟着层走 + Display 面板（Hide Done、筛选）
 
-**状态：已决定 2026-12-20。TB1（顶栏一行、层级行、没有 ↑）、HD1（藏的计算）、HD2（Display 面板、“✓ N”小标、角落提示）已经做了，见 decisions.md；HD3（筛选）还没做。** 主人定了：Hide Done 的规则（第 5 节）、第一层 = 文件最上面的东西、层级行跟着层走、路径从 ⌂ 开始不画上面的文件、电脑和手机都没有 ↑、筛选和 Hide Done 一样藏起来（第 9 节）。下一步 HD3，要 go（或主人给整串的 go）。
+**状态：已决定 2026-12-20。TB1（顶栏一行、层级行、没有 ↑）、HD1（藏的计算）、HD2（Display 面板、“✓ N”小标、角落提示）已经做了，见 decisions.md；HD3（筛选）也做了。** 主人定了：Hide Done 的规则（第 5 节）、第一层 = 文件最上面的东西、层级行跟着层走、路径从 ⌂ 开始不画上面的文件、电脑和手机都没有 ↑、筛选和 Hide Done 一样藏起来（第 9 节）。
 
 **词：层级行**（英文 Level row，代码里还叫 tabs）= 路径后面那一排 Node 按钮。主人说叫“标签”会和 Tag（标签）、筛选搞混，所以这份文档和以后的界面都不叫它“标签”。“标签页”只指 Obsidian 的标签页（tab）。每一步做之前照常要 go（或主人给整串的 go）。
 
@@ -172,3 +172,10 @@ TB1 和 HD1 互不依赖，可以同时做；HD2 等 HD1；HD3 等 HD2。
 - `space/hidemark.ts` works out the "✓ N" mark (under the box at its outer end, from 40 % zoom, a finger's 44 px of room where no box is) and the hint's words; `space/render.ts` draws the mark in the Node's own group (its key holds it, so a kept draw equals a full one); `space/gestures.ts` turns a tap on it into `MapScreen.showHidden(id)` (`SpaceDisplay.open`).
 - `mapview/hiddenhint.ts` is the corner hint at the bottom left; a click turns every option off.
 - The level row leaves out hidden Nodes. Not built: the outline's "✓ N hidden" line, the "›" lists greyed for hidden Nodes, the bottom notice for a selected Node. Deviations: [decisions.md](../decisions.md), 2026-12-20 HD2.
+
+## 13. HD3 as built (2026-12-20)
+
+- The Display panel has a **Filter** group under Hide Done: three rows, Status, Priority and Tag (`mapview/displaypanel.ts`). A row says what is chosen ("All", "WIP, Done", "!1, !2 +1", "#home") and opens, under it, a list of ticks (a phone: rows of 48 px); one list is open at a time and all are shut when the panel closes. Status lists Backlog, WIP, Done; Priority !1, !2, !3, None; Tag the file's own tags, most used first with how many Nodes have each (a chosen tag the file no longer has stays listed, count 0, so it can be turned off).
+- `space/lookedit.ts` works out what a tick does to the options (a field with nothing chosen leaves no key, so nothing extra is saved with the tab), the words on a row and the tags offered. The check is the search's (`fitsFilter`, through `hideView` from HD1); several statuses or priorities: any of them, several tags: all of them, different filters: all of them.
+- The button counts each filter kind as 1 (with Hide Done, up to 4); Reset all and the corner hint's Show turn every option off. The hint says "N hidden" once a filter is on ("N Done hidden" only for Hide Done alone).
+- Deviations: [decisions.md](../decisions.md), 2026-12-20 HD3.
