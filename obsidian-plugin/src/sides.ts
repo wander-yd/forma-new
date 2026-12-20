@@ -70,3 +70,21 @@ export function setBalanced(t: RawTopic, on: boolean): boolean {
   else delete t[BALANCE_KEY];
   return true;
 }
+
+/** The provider of XMind's saved right-number (how many of a Node's branches go right, set by hand). */
+export const UNBALANCED = 'org.xmind.ui.map.unbalanced';
+
+/** Xmind's saved "right-number" (a map whose sides were set by hand), or null. */
+export function savedRightNumber(root: RawTopic): number | null {
+  const exts = root.extensions;
+  if (!Array.isArray(exts)) return null;
+  for (const e of exts as { provider?: unknown; content?: unknown }[]) {
+    if (e?.provider !== UNBALANCED || !Array.isArray(e.content)) continue;
+    const c = (e.content as { name?: unknown; content?: unknown }[])[0];
+    if (c && typeof c.content === 'string') {
+      const n = parseInt(c.content, 10);
+      if (!isNaN(n)) return n;
+    }
+  }
+  return null;
+}

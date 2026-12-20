@@ -17,7 +17,7 @@ import { DoorWrites } from './doorwrite';
 import { DoorJoin } from './doorjoin';
 import { today as todayDay } from './board/model';
 import type { DeviceSizes } from './store/devicesizes';
-import { Box, centreFor, hasNote, layoutTree, MeasureNote, NOTE } from './layout';
+import { Box, centreFor, hasNote, layoutTree, NOTE } from './layout';
 import { keptProgress, lineStatuses, noteOf } from './note';
 import { plainTitle, wikiHref } from './note/wikilink';
 import type { Status } from './board/model';
@@ -115,6 +115,8 @@ import { isPage, pageHint } from './page';
 import { canTurnBack, canTurnIntoPage, turnBack, turnIntoPage } from './centre';
 import { MAX_OPEN, openSprints } from './sprint/model';
 import { sprintsWithoutBox } from './sprint/box';
+import { SpaceDisplay } from './space/display';
+import { type LookOptions, lookOn } from './space/hide';
 
 /** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
 export interface ShownFile {
@@ -172,6 +174,8 @@ export interface ScreenShell {
     changed(): void;
     /** The Node whose branch alone this tab shows changed (null: all). The app keeps it with the tab, never in the file. */
     focusChanged?(id: string | null): void;
+    /** The Display options of this tab changed (Hide Done, filters). The app keeps them with the tab, never in the file. */
+    lookChanged?(o: LookOptions): void;
   };
 }
 
@@ -262,6 +266,9 @@ export class MapScreen {
   /** The canvas the plain Nodes are painted on when zoomed far out (V4c, space/farcanvas.ts). */
   private farCanvas: FarCanvas | null = null;
   /** Where this tab is (space/where.ts): one branch or all, the floating objects together, the files above through doors. */
+  /** Hide Done and the Display filters of this tab (space/display.ts, docs/design/top-bar-display.md). */
+  private readonly display = new SpaceDisplay();
+
   private readonly where: Where = new Where({
     root: () => this.host.doc?.sheets[0].rootTopic ?? null,
     view: this.viewportView(),
@@ -341,7 +348,7 @@ export class MapScreen {
     setNoteBody: (id, text) => this.host.setNoteBody(id, text),
     lineRect: (b, index) => this.lineRect(b, index),
     showLine: (id, index) => this.showLine(id, index),
-    revealLocal: (root, id) => { const left = this.where.leaveFor(id); return this.objects.reveal(root, id) || left; },
+    revealLocal: (root, id) => { const left = this.where.leaveFor(id), shown = this.display.reveal(id); return this.objects.reveal(root, id) || left || shown; },
     openInVault: (link, newTab) => this.openInVault(link, newTab),
     openExternal: (href) => { window.open(href, '_blank'); },
     openFile: (path, id, newTab) => this.openForma(path, id, newTab),
@@ -406,7 +413,7 @@ export class MapScreen {
     otherTags: () => this.otherTags(),
     unpin: (id) => this.pins.drop(id),
     boxes: () => this.boxes,
-    layout: (root) => this.mapLayout(root),
+    layout: (root) => this.mapLayout(root, true), // where an edited Node is drawn: Hide Done and the filters count
     plainNote: (text, width, id) => this.plainNote(text, width, id),
     render: () => this.render(),
     typedKeepsSize: () => this.drawing.typedKeepsSize(),
@@ -1214,6 +1221,40 @@ export class MapScreen {
   /** Shows only the branch of Node [id] (the tabs, the menu, Ctrl+;), or all branches with null. The view goes to what is shown. */
   setFocus(id: string | null): void { this.where.go(id); }
 
+  // ------------------------------------------------------------ Hide Done and filters (docs/design/top-bar-display.md, HD1)
+
+  /** What Hide Done and the filters of this tab have on. */
+  get look(): LookOptions { return this.display.options; }
+
+  /** Sets Hide Done and the filters of this tab (the Display panel, the command); the map is drawn again. */
+  setLook(o: LookOptions): void {
+    if (!this.display.set(o)) return;
+    this.shell.tab?.lookChanged?.(this.display.options);
+    if (this.host.doc) this.render();
+  }
+
+  /** The tab was saved with these options: they are on again. [now]: the file is already shown (else its load draws). */
+  restoreLook(o: LookOptions, now: boolean): void {
+    if (this.display.set(o) && now && this.host.doc) this.render();
+  }
+
+  /** The command "Hide Done in this tab": on or off; says how many it hid. */
+  toggleHideDone(): void {
+    const on = !this.display.options.hideDone;
+    this.setLook({ ...this.display.options, hideDone: on });
+    const n = this.display.result?.hidden.size ?? 0;
+    this.shell.platform.notice(on ? `Hide Done: ${n} hidden in this tab` : 'Hide Done off');
+  }
+
+  /** How many Nodes Hide Done and the filters hide now (the corner's "N hidden"); 0 with nothing on. */
+  get hiddenCount(): number { return lookOn(this.display.options) ? this.display.result?.hidden.size ?? 0 : 0; }
+
+  /** What stays in sight whatever Hide Done and the filters say: the selection (rule 8) and the branch looked at alone. */
+  private keptInSight(): string[] {
+    const focus = this.where.id;
+    return focus === null || focus === FLOATING_ID ? this.host.selectedIds : [...this.host.selectedIds, focus];
+  }
+
   /** The viewport as the look reads it (space/where.ts): read when asked, so it can be made before the viewport is. */
   private viewportView(): { readonly fitted: boolean; readonly pan: Pan; unfit(): void } {
     const vp = (): Viewport => this.viewport;
@@ -1242,8 +1283,13 @@ export class MapScreen {
     }, false, true);
   }
 
-  private mapLayout(root: RawTopic, measureNote?: MeasureNote): Box[] {
-    return this.drawing.layout(root, measureNote);
+  /**
+   * The map laid out (with the branch looked at alone). [drawn]: as drawn, with what Hide Done and the filters hide left
+   * out; else with every Node of the file, so that something new is placed clear of a hidden Node too, and a page made from
+   * the map has every Node.
+   */
+  private mapLayout(root: RawTopic, drawn = false): Box[] {
+    return this.drawing.layout(root, undefined, drawn);
   }
 
   private run(c: Command): void {
@@ -1393,7 +1439,7 @@ export class MapScreen {
     const root = this.host.doc.sheets[0].rootTopic;
     let r: MapCapture | null = null;
     // A new Inbox on a page goes under what is drawn, at its left (with one branch shown only part is drawn: it is guessed then).
-    const at = isPage(root) ? belowPage(root, this.where.id === null ? this.boxes : undefined) : undefined;
+    const at = isPage(root) ? belowPage(root, this.where.id === null && !this.display.on ? this.boxes : undefined) : undefined;
     this.host.change(() => { r = capture(root, text, branchId, at); return r ? (r as MapCapture).id : null; }, false, true);
     const done = r as MapCapture | null;
     if (!done) return null;
@@ -1413,8 +1459,8 @@ export class MapScreen {
   /** Selects topic [id] and brings it on screen (the capture notice's Open). */
   showTopic(id: string): boolean {
     if (!this.host.doc || !findTopic(this.host.doc.sheets[0].rootTopic, id)) return false;
-    const left = this.where.leaveFor(id);
-    if (this.objects.reveal(this.host.doc.sheets[0].rootTopic, id) || left) this.render();
+    const left = this.where.leaveFor(id), shown = this.display.reveal(id);
+    if (this.objects.reveal(this.host.doc.sheets[0].rootTopic, id) || left || shown) this.render();
     this.host.selected = id;
     this.render();
     this.revealSoon('navigate');
@@ -1770,8 +1816,8 @@ export class MapScreen {
     await this.pasteTool?.pasteSeparateNotes();
   }
 
-  /** Is Node [id] drawn (with one branch shown, an arrow key must not land on one that is out of sight)? */
-  private drawn(id: string): boolean { return this.where.id === null || this.boxes.some((b) => b.id === id); }
+  /** Is Node [id] drawn (with one branch shown, or Nodes hidden by Hide Done or a filter, an arrow key must not land on one that is out of sight)? */
+  private drawn(id: string): boolean { return (this.where.id === null && !this.display.on) || this.boxes.some((b) => b.id === id); }
 
   private toggleFoldSelected(): void {
     const ids = this.host.selectedIds;
@@ -1806,6 +1852,7 @@ export class MapScreen {
     this.keepView();
     this.seenPath = null;
     this.where.forget();
+    this.display.forget();
     this.cancelReveal();
     this.sprintReturn = null;
     this.gestures.reset();
@@ -2046,6 +2093,8 @@ export class MapScreen {
     remembered: () => (this.where.id !== null || this.seenPath === null ? null : this.where.back ?? this.seen.get(this.seenPath)),
     topInset: () => this.topCover,
     shown: (root) => this.where.shown(root),
+    hide: (shown, root) => this.display.hide(shown, root, this.keptInSight(), this.doorJoin.hungOf(this.host.doc?.sheets[0]) ?? undefined),
+    hideKey: () => this.display.key(this.host.selectedIds),
     mainBranches: (root) => this.where.mainBranches(root),
     floatingTops: (root) => this.where.floatingTops(root),
     mobile: () => this.shell.platform.isPhone,
@@ -2546,9 +2595,11 @@ export class MapScreen {
       if (box) run = () => this.editing.start(box);
     } else if (k.startsWith('Arrow')) {
       const dir = k.slice(5).toLowerCase() as Direction;
+      // With Nodes hidden by Hide Done or a filter, the keys walk the tree as laid out, so they step over what is hidden.
+      const tree = this.display.on ? this.display.result?.tree ?? root : root;
       run = e.shiftKey
-        ? () => { const to = this.objects.owners(extend(root, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)).filter((x) => this.drawn(x)); if (to.length > 0) this.host.selectedIds = to; this.render(true); this.revealSoon('navigate'); }
-        : () => { const to = navigate(root, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1); this.host.selectedIds = this.objects.owners([this.drawn(to) ? to : this.host.selected!]); this.render(true); this.revealSoon('navigate'); };
+        ? () => { const to = this.objects.owners(extend(tree, this.host.selectedIds, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1)).filter((x) => this.drawn(x)); if (to.length > 0) this.host.selectedIds = to; this.render(true); this.revealSoon('navigate'); }
+        : () => { const to = navigate(tree, this.host.selected!, dir, (id) => this.boxes.find((b) => b.id === id)?.side ?? 1); this.host.selectedIds = this.objects.owners([this.drawn(to) ? to : this.host.selected!]); this.render(true); this.revealSoon('navigate'); };
     }
     if (!run) return;
     e.preventDefault();

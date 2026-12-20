@@ -128,6 +128,28 @@ export interface SearchFilter {
   notStatuses?: Status[];
 }
 
+/** Is [filter] narrowing anything (any field with a value)? */
+export function filtering(filter: SearchFilter): boolean {
+  return [filter.tags, filter.notTags, filter.priorities, filter.notPriorities, filter.statuses, filter.notStatuses].some((v) => (v?.length ?? 0) > 0);
+}
+
+/** What a filter is checked against: the lower-case keys of the tags (tagKey), the priority and the status (null: none). */
+export interface Fields { keys: ReadonlySet<string>; priority: Priority; status: Status | null }
+
+/**
+ * Does [f] fit [filter] (the rules of SearchFilter)? The one check the search box and the Display filters
+ * (docs/design/top-bar-display.md section 6) share. A tag name that is no tag matches nothing.
+ */
+export function fitsFilter(f: Fields, filter: SearchFilter): boolean {
+  for (const raw of filter.tags ?? []) { const k = tagKey(raw); if (k === null || !f.keys.has(k)) return false; }
+  for (const raw of filter.notTags ?? []) { const k = tagKey(raw); if (k !== null && f.keys.has(k)) return false; }
+  const priorities = filter.priorities ?? [], statuses = filter.statuses ?? [];
+  if (priorities.length > 0 && !priorities.includes(f.priority)) return false;
+  if (filter.notPriorities?.includes(f.priority)) return false;
+  if (statuses.length > 0 && (f.status === null || !statuses.includes(f.status))) return false;
+  return !(f.status !== null && filter.notStatuses?.includes(f.status));
+}
+
 /**
  * The entries that have every word of [query] in their title, text, tags or trail and fit [filter], best first (document
  * order within the same fit), at most [limit]. Nothing typed and no filter: nothing found; a filter alone lists every
@@ -135,21 +157,13 @@ export interface SearchFilter {
  */
 export function search(entries: SearchEntry[], query: string, limit = 50, filter: SearchFilter = {}): SearchHit[] {
   const terms = termsOf(query);
-  const wanted = (filter.tags ?? []).map(tagKey);
-  const unwanted = (filter.notTags ?? []).map(tagKey).filter((k): k is string => k !== null);
-  const priorities = filter.priorities ?? [], notPriorities = filter.notPriorities ?? [];
-  const statuses = filter.statuses ?? [], notStatuses = filter.notStatuses ?? [];
-  const filtered = wanted.length > 0 || unwanted.length > 0 || priorities.length > 0 || notPriorities.length > 0 || statuses.length > 0 || notStatuses.length > 0;
+  const filtered = filtering(filter);
   if (terms.length === 0 && !filtered) return [];
-  if (wanted.includes(null)) return [];
+  if ((filter.tags ?? []).some((x) => tagKey(x) === null)) return [];
   const ranked: { e: SearchEntry; score: number; i: number }[] = [];
   const low = loweredOf(entries);
   entries.forEach((e, i) => {
-    if (!wanted.every((k) => low[i].keys.has(k!)) || unwanted.some((k) => low[i].keys.has(k))) return;
-    if (priorities.length > 0 && !priorities.includes(e.priority)) return;
-    if (notPriorities.includes(e.priority)) return;
-    if (statuses.length > 0 && (e.status === null || !statuses.includes(e.status))) return;
-    if (e.status !== null && notStatuses.includes(e.status)) return;
+    if (filtered && !fitsFilter({ keys: low[i].keys, priority: e.priority, status: e.status }, filter)) return;
     let score = 0;
     for (const w of terms) {
       const r = rankOf(w, low[i]);

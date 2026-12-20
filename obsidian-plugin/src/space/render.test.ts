@@ -23,6 +23,8 @@ import { Viewport } from './viewport';
 import { font } from './font';
 import { drawRange, plan } from './cull';
 import { FOLD_DISTANCE } from '../fold';
+import { SpaceDisplay } from './display';
+import { setManual, setStatus } from '../board/model';
 
 // ---------------------------------------------------------------- a stand-in page: SVG elements that keep what was set
 class Node {
@@ -1497,6 +1499,62 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   s.render.draw(true);
   assert.ok(problems.join('\n').includes('the last layout was used again'), `the stale layout is found (${problems.join('; ')})`);
   assert.equal(s.render.layouts, 1, 'the check does not count as a layout');
+}
+
+// ---------------------------------------------------------------- Hide Done (docs/design/top-bar-display.md, HD1)
+
+// Hide Done closes up what it hides (the layout gets a pruned copy), greys a Done parent with work under it, counts what
+// is hidden under each Node, keeps a selected Done Node until the selection moves (rule 8), and a click that only moves the
+// selection among shown Nodes still draws the last layout again (I4). Every draw equals a full one (the draw check).
+{
+  const display = new SpaceDisplay();
+  let selected: () => readonly string[] = () => [];
+  const s = stand({
+    hide: (shown, root) => display.hide(shown, root, selected()),
+    hideKey: () => display.key(selected()),
+  });
+  selected = () => s.host.selectedIds;
+  s.render.check = (p) => { assert.fail(p); };
+  const root = s.doc.sheets[0].rootTopic;
+  const [a, b] = attached(root);
+  setManual(a, 'done'); // A is Done by hand, A1 under it is not
+  setStatus(b, 'done', '2026-12-20');
+  s.render.draw();
+  const ids = (): string[] => s.render.boxes.map((x) => x.id).sort();
+  assert.deepEqual(ids(), ['a', 'a1', 'b', 'n', 'root'], 'nothing on: everything');
+  display.set({ hideDone: true, filter: {} });
+  s.render.draw();
+  assert.deepEqual(ids(), ['a', 'a1', 'n', 'root'], 'B (Done) is hidden');
+  const box = (id: string): Box => s.render.boxes.find((x) => x.id === id)!;
+  assert.equal(box('a').dim, true, 'A (Done, A1 open under it) is greyed');
+  assert.equal(box('root').hiddenHere, 1, 'one hidden under the central Node');
+  const group = (id: string): Node => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === id)!;
+  assert.equal(group('a').attrs.opacity, '0.5');
+  assert.equal(group('a1').attrs.opacity, undefined);
+  assert.equal(display.result?.hidden.size, 1);
+  // A click among shown Nodes: the last layout is drawn again.
+  const n = s.render.layouts;
+  s.host.selectedIds = ['a1'];
+  s.render.draw(true);
+  assert.equal(s.render.layouts, n, 'a click lays nothing out while Hide Done is on');
+  s.host.selectedIds = ['a'];
+  s.render.draw(true);
+  assert.equal(s.render.layouts, n, 'a click on the greyed A: nothing laid out');
+  assert.equal(box('a').dim, true, 'and A stays greyed (the draw check finds any difference with a full draw)');
+  // A Done Node selected (a jump to it) shows; it hides once the selection moves away, by a click.
+  s.host.selectedIds = ['b'];
+  s.render.draw(true);
+  assert.deepEqual(ids(), ['a', 'a1', 'b', 'n', 'root'], 'the selected Done Node shows');
+  assert.equal(box('b').dim, undefined, 'drawn as usual');
+  s.host.selectedIds = ['a1'];
+  s.render.draw(true);
+  assert.deepEqual(ids(), ['a', 'a1', 'n', 'root'], 'the selection moved: it hides');
+  // Off again: everything comes back.
+  display.set({ hideDone: false, filter: {} });
+  s.render.draw(true);
+  assert.deepEqual(ids(), ['a', 'a1', 'b', 'n', 'root']);
+  assert.equal(box('a').dim, undefined);
+  assert.equal(group('a').attrs.opacity, undefined);
 }
 
 // ---------------------------------------------------------------- the rules of the module

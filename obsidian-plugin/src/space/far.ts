@@ -56,6 +56,8 @@ export function onCanvas(b: Box, look: FarLook | null, always: ReadonlySet<strin
   if (b.panel) return look[2] && !!hasGhost?.(b);
   if (!look[kindOf(b.depth)]) return false;
   if (b.leaf || b.noteLines || b.noteText !== undefined || b.tableTitle || b.pictures) return false;
+  // Greyed by Hide Done or a filter: it stays SVG, so it is greyed at any zoom (the canvas paints at full strength).
+  if (b.dim) return false;
   return !objectDraws(b);
 }
 

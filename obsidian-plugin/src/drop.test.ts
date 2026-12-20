@@ -212,3 +212,29 @@ console.log('ok - a picture child takes no children');
   assert.ok(bt?.kind === 'into' && bt.parentId === 'f' && bt.side === -1 && bt.slot === 4, `balanced, above the top left one: the last child (${JSON.stringify(bt)})`);
   console.log('ok - a floating Node takes drops on both sides');
 }
+
+// Hide Done (docs/design/top-bar-display.md, HD1): the layout leaves hidden Nodes out, but the file still has them. A slot
+// is among the children the file has, so a drop between or after the shown ones lands there in the file too.
+{
+  const file: RawTopic = {
+    id: 'root', title: 'Root',
+    children: { attached: [{ id: 'p', title: 'P', children: { attached: [
+      { id: 'x', title: 'X' }, { id: 'done1', title: 'Done 1' }, { id: 'y', title: 'Y' }, { id: 'done2', title: 'Done 2' },
+    ] } }, { id: 'm', title: 'Moved' }] },
+  };
+  // What a tab with Hide Done on lays out: P shows X and Y only.
+  const shown: RawTopic = { id: 'root', title: 'Root', children: { attached: [{ id: 'p', title: 'P', children: { attached: [{ id: 'x', title: 'X' }, { id: 'y', title: 'Y' }] } }, { id: 'm', title: 'Moved' }] } };
+  const laid = layoutTree(shown, measure);
+  const at = (id: string): Box => laid.find((b) => b.id === id)!;
+  const x = at('x').x + at('x').w / 2;
+  assert.deepEqual(into(dropTarget(file, laid, 'm', x, at('x').y + 5)), ['p', 0], 'above X: first');
+  assert.deepEqual(into(dropTarget(file, laid, 'm', x, at('y').y + 5)), ['p', 2], 'between X and Y: before Y in the file (after Done 1)');
+  assert.deepEqual(into(dropTarget(file, laid, 'm', x, at('y').y + 35)), ['p', 3], 'below Y: right after Y in the file, not before it');
+  // A dragged sibling is no slot: the others count.
+  assert.deepEqual(into(dropTarget(file, laid, 'x', x, at('y').y + 25)), ['p', 2], 'X dragged below Y: after Y among the others');
+  // Nothing left out: the slot is the layout's own, as before (the layout and the file agree).
+  const all = layoutTree(file, measure);
+  const atAll = (id: string): Box => all.find((b) => b.id === id)!;
+  assert.deepEqual(into(dropTarget(file, all, 'm', x, atAll('y').y + 5)), ['p', 2], 'nothing hidden: before Y');
+  assert.deepEqual(into(dropTarget(file, all, 'm', x, atAll('done2').y + 35)), ['p', 4], 'nothing hidden: after the last');
+}

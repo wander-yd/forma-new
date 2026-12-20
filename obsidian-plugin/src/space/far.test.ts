@@ -42,6 +42,7 @@ const box = (over: Partial<Box> & { id: string }): Box => ({
   const far = lookFor(0.1, null), mid = lookFor(0.3, null);
   const none = (): boolean => false;
   assert.equal(onCanvas(box({ id: 'a' }), far, new Set(), none), true, 'a plain Node, its words too small: painted');
+  assert.equal(onCanvas(box({ id: 'a', dim: true }), far, new Set(), none), false, 'greyed by Hide Done: SVG, so it stays greyed far out');
   assert.equal(onCanvas(box({ id: 'a' }), null, new Set(), none), false, 'no look (the view has no size): everything is SVG');
   assert.equal(onCanvas(box({ id: 'a' }), lookFor(1, null), new Set(), none), false, 'words readable: SVG, as before');
   assert.equal(onCanvas(box({ id: 'm', depth: 1 }), mid, new Set(), none), false, 'a main branch whose words are still readable stays SVG');

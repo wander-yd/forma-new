@@ -17,7 +17,9 @@ import type { TagRowBox } from './tagrow';
 import { doorOf } from './door';
 import { pageOf } from './page';
 import { floatingFallback, positionOf } from './floating';
-import { RIGHT_ONLY, homeSide, isBalanced, sideOfChild } from './sides';
+import { RIGHT_ONLY, homeSide, isBalanced, savedRightNumber, sideOfChild } from './sides';
+
+export { savedRightNumber };
 
 /** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
 export interface TitleSpan {
@@ -51,6 +53,13 @@ export interface Box {
   h: number;
   parentId: string | null;
   folded: boolean;
+  /**
+   * Greyed by Hide Done or a Display filter (space/hide.ts): shown only for what is below it, or shown in a spot opened by
+   * hand. Set on the layout by the drawing (space/render.ts layout), never by layoutTree.
+   */
+  dim?: true;
+  /** How many Nodes Hide Done or a filter hid right under it, counting what is under them (its "✓ N"); set like [dim]. */
+  hiddenHere?: number;
   /** Hidden topics under a folded topic: all descendants (Xmind's count). */
   hiddenChildren: number;
   /** Has children, so it can fold. */
@@ -329,20 +338,6 @@ function vertical(branch: Box[]): { top: number; bottom: number } {
   return { top, bottom };
 }
 
-/** Xmind's saved "right-number" (a map whose sides were set by hand), or null. */
-export function savedRightNumber(root: RawTopic): number | null {
-  const exts = root.extensions;
-  if (!Array.isArray(exts)) return null;
-  for (const e of exts as { provider?: unknown; content?: unknown }[]) {
-    if (e?.provider !== 'org.xmind.ui.map.unbalanced' || !Array.isArray(e.content)) continue;
-    const c = (e.content as { name?: unknown; content?: unknown }[])[0];
-    if (c && typeof c.content === 'string') {
-      const n = parseInt(c.content, 10);
-      if (!isNaN(n)) return n;
-    }
-  }
-  return null;
-}
 
 /**
  * How many of the root's branches (with these heights) go on the right; the

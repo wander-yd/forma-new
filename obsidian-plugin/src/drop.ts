@@ -14,7 +14,7 @@
 // blue line from the parent, like a placeholder child topic.
 
 import { Box, H_GAP } from './layout';
-import { RawTopic } from './xmind';
+import { RawTopic, attached, findTopic } from './xmind';
 import { minOf, maxOf } from './core/extent';
 
 /** Xmind's indicator block: 50×18, radius 4, rgb(46,189,255). */
@@ -160,5 +160,24 @@ export function dropTarget(root: RawTopic, boxes: Box[], dragged: string | strin
     consider(p, rightKids, 1, (i) => i);
     consider(p, leftKids, -1, (i) => kids.length - i);
   }
-  return (best as { drop: Drop } | null)?.drop ?? { kind: 'float' };
+  const drop = (best as { drop: Drop } | null)?.drop ?? { kind: 'float' };
+  return drop.kind === 'into' ? { ...drop, slot: fileSlot(root, drop.parentId, kidsOf.get(drop.parentId) ?? [], inside, drop.slot) } : drop;
+}
+
+/**
+ * Slot [slot] among the children of [parentId] that are laid out ([shown], top-level order) as a slot among the children
+ * the file has, the dragged ones ([dragged]) left out: Hide Done and the filters (space/hide.ts) and a branch looked at
+ * alone lay out fewer than the file has. Before a shown child is before it in the file too; after the last shown one is
+ * right after it (not after the hidden ones behind it). With none shown, or nothing left out, the slot stays.
+ */
+function fileSlot(root: RawTopic, parentId: string, shown: readonly Box[], dragged: ReadonlySet<string>, slot: number): number {
+  if (shown.length === 0) return slot;
+  const parent = findTopic(root, parentId);
+  if (!parent) return slot;
+  const others = attached(parent).map((t) => t.id).filter((id) => !dragged.has(id));
+  // Only a layout that left children out is turned: one with as many, or with a box the file does not have there, is not.
+  if (others.length <= shown.length || shown.some((b) => !others.includes(b.id))) return slot;
+  const after = slot >= shown.length;
+  const i = others.indexOf(shown[after ? shown.length - 1 : slot].id);
+  return i < 0 ? slot : after ? i + 1 : i;
 }

@@ -59,6 +59,7 @@ import { tagTint } from '../tags';
 import { TAG } from '../tagrow';
 import { minOf, maxOf } from '../core/extent';
 import { canon, firstDifference } from './drawcheck';
+import type { HideResult } from './hide';
 import { arrange } from './arrange';
 import { pageTitleOf, topPan } from './centre';
 import { createdLabel, pageHint } from '../page';
@@ -165,6 +166,13 @@ export interface RenderSurface {
    * when all is shown. Absent where nothing can be looked at alone.
    */
   shown?: (root: RawTopic) => RawTopic;
+  /**
+   * Hide Done and the Display filters (space/display.ts): what to lay out of [shown] (what `shown` gave) for the file
+   * [root], with which Nodes greyed and how many hidden under each; null when nothing is hidden. Absent: never.
+   */
+  hide?: (shown: RawTopic, root: RawTopic) => HideResult | null;
+  /** What `hide` depends on besides the file, as text: a draw for a click uses the last layout only while it is the same (I4). */
+  hideKey?: () => string;
   /** With one branch shown, the main branches of the whole map: a branch keeps the colour it has among all of them. */
   mainBranches?: (root: RawTopic) => RawTopic[] | null;
   /** With a look at some of the floating objects, all of the floating Nodes of the whole map: one keeps the colour it has among them. */
@@ -187,6 +195,8 @@ export interface RenderSurface {
 const LINK_BADGE_MIN_SCALE = 0.4;
 /** The opacity of the Nodes being dragged and their branches (Xmind: the originals fade to 30 %). */
 const FADED = '0.3';
+/** The opacity of a Node greyed by Hide Done or a filter (docs/design/top-bar-display.md section 5, rule 3: faded by half). */
+const DIM = '0.5';
 
 /** What the last draw keeps, so that a move of the view can draw more of the map without a new layout. */
 interface Kept {
@@ -218,7 +228,7 @@ export interface Typing { id: string; saved: Readonly<Record<string, unknown>> }
  * for a layout that nothing moved after it (no text typed in, no box pinned to a corner or a place), so the boxes are
  * what the layout made and can be drawn again as they are.
  */
-interface Laid { root: RawTopic; revision: number; day: string; boxes: Box[]; ids: Set<string> | null; asked: number }
+interface Laid { root: RawTopic; revision: number; day: string; boxes: Box[]; ids: Set<string> | null; asked: number; hide: string }
 
 /** What the last layout measured for the note being typed in (MapRender.typedNote). */
 type TypedNote = { id: string; customWidth: number | undefined; picks: string; w: number; h: number };
@@ -278,8 +288,24 @@ export class MapRender {
   }
 
   /** The tree laid out for the map, with the boards and Sprint boxes in it (a layout for a draw, or asked by an edit). */
-  layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note): Box[] {
-    return layoutTree(this.s.shown?.(root) ?? root, this.s.measuring.title, measureNote, this.s.objects.panels(), this.s.measuring.tags);
+  layout(root: RawTopic, measureNote: MeasureNote = this.s.measuring.note, hide = true): Box[] {
+    const shown = this.s.shown?.(root) ?? root;
+    // Hide Done and the filters close up what they hide, like Fold: the layout gets a pruned copy (space/hide.ts). [hide]
+    // false: everything the file has (where to put something new so that it does not land on a hidden Node).
+    const hid = hide ? this.s.hide?.(shown, root) ?? null : null;
+    let panels = this.s.objects.panels();
+    // How many main branches go right is counted among all of them: the ones that stay keep their side.
+    // (Only for the whole map: with one branch looked at alone the central Node has that branch only.)
+    if (hid && shown === root && panels && panels.right !== null) panels = { ...panels, right: hid.right(panels.right) };
+    const boxes = layoutTree(hid?.tree ?? shown, this.s.measuring.title, measureNote, panels, this.s.measuring.tags);
+    if (hid && (hid.grey.size > 0 || hid.marks.size > 0)) {
+      for (const b of boxes) {
+        if (hid.grey.has(b.id)) b.dim = true;
+        const n = hid.marks.get(b.id);
+        if (n) b.hiddenHere = n;
+      }
+    }
+    return boxes;
   }
 
   /** The first draw of a file with a usable size shows where it was last seen, else a page's top or the whole map (never above 150%). */
@@ -436,6 +462,8 @@ export class MapRender {
     if (!l || ed || l.root !== root || l.revision !== s.host.revision || l.day !== today()) return null;
     // The objects were asked about another layout since (an edit that measured, Fold to level): they hold what that one built.
     if (l.asked !== s.objects.asked) return null;
+    // Hide Done or a filter changed, or the selection moved off a Node shown only because it was selected (it hides now).
+    if (l.hide !== (s.hideKey?.() ?? '')) return null;
     if (s.pinned() || s.dragged().length > 0 || !s.pins.empty || s.objects.busy()) return null;
     const ids = s.host.selectedIds;
     if (ids.length > 0) {
@@ -675,7 +703,7 @@ export class MapRender {
       this.layouts++;
       s.pins.apply(this.boxes, s.host.doc?.sheets);
       // Kept for a click (I4) when nothing moves the boxes after the layout: they are drawn again as the layout made them.
-      this.laid = !ed && s.pins.empty && !s.pinned() ? { root, revision: s.host.revision, day: today(), boxes: this.boxes, ids: null, asked: s.objects.asked } : null;
+      this.laid = !ed && s.pins.empty && !s.pinned() ? { root, revision: s.host.revision, day: today(), boxes: this.boxes, ids: null, asked: s.objects.asked, hide: s.hideKey?.() ?? '' } : null;
     });
   }
 
@@ -1136,6 +1164,8 @@ export class MapRender {
     const colour = c.colourOf(b);
     const g = page.createElementNS(SVG_NS, 'g');
     g.dataset.id = b.id;
+    // Kept by Hide Done or a filter for what is below it (a Done parent with work still open, the way to a match): greyed.
+    if (b.dim) g.setAttribute('opacity', DIM);
     const rect = page.createElementNS(SVG_NS, 'rect');
     rect.setAttribute('x', `${b.x}`);
     rect.setAttribute('y', `${b.y}`);
