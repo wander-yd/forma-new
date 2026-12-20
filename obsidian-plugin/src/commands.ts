@@ -139,7 +139,7 @@ export function formaCommands(host: CommandHost): FormaCommand[] {
     { id: 'name-file-after-root', name: 'Name file after central Node', available: () => map()?.file?.extension === 'forma' && !map()?.isPage, run: () => map()?.nameFileAfterRoot() },
     { id: 'name-tab', name: 'Name this tab…', available: onMap, run: () => map()?.nameTab() },
     { id: 'toggle-top-bar', name: 'Show / hide format toolbar', available: onMap, run: () => map()?.toggleTopBar() },
-    { id: 'toggle-branch-tabs', name: 'Show / hide branch tabs', available: onMap, run: () => map()?.toggleBranchTabs() },
+    { id: 'toggle-branch-tabs', name: 'Show / hide top bar', available: onMap, run: () => map()?.toggleBranchTabs() },
     { id: 'toggle-minimap', name: 'Show / hide minimap', available: onMap, run: () => map()?.toggleMinimap() },
     { id: 'quick-capture', name: 'Quick capture', run: () => host.quickCapture() },
     { id: 'open-day-planner', name: 'Open Daywheel', run: () => void host.openDaywheel() },

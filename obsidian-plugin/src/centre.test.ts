@@ -8,7 +8,6 @@ import { CENTRE_KEY, UNDER_TITLE, canTurnBack, canTurnIntoPage, centreOf, hubOf,
 import { areasOf, tabAreas } from './areas';
 import { capture, inboxOf, uncapture } from './capture';
 import { isBalanced } from './sides';
-import { focusBar } from './space/focus';
 import { sprintColumns, sprintRows } from './sprint/cards';
 import { sprintReads } from './sprint/reads';
 import { SPRINTS_KEY } from './sprint/model';
@@ -187,8 +186,6 @@ const sheetOf = (root: RawTopic): RawSheet => ({ id: 's', [SPRINTS_KEY]: [{ id: 
   assert.ok(!ids.includes(centreOf(root)!.id));
   assert.ok(ids.includes('loose') && ids.includes('right') && ids.includes('left'), 'so are the other Nodes on the page');
   assert.ok(tabAreas(root).some((t) => t.id === 'health'), 'a main branch with branches has its tab');
-  const bar = focusBar(root, 'run', (s) => s);
-  assert.equal(bar.tabs.find((t) => t.active)?.id, 'health', 'looking at a card lights the tab of its main branch');
   console.log('ok - main branches are the areas of the page');
 }
 

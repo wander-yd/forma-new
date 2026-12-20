@@ -170,20 +170,24 @@ ${fillCss()}
 .fn-top-menu .fn-palette button.fn-sw { width: 26px; height: 26px; margin: 0; padding: 0; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 5px; cursor: pointer; }
 .fn-top-menu .fn-palette button.fn-sw.fn-on { outline: 2px solid var(--forma-interactive-accent, #7b6cd9); outline-offset: 1px; }
 .fn-top-menu .fn-palette button.fn-none { grid-column: 1 / -1; width: auto; padding: 4px 9px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-/* The main-branch tabs and the path (mapview/branchtabs.ts): over the space, under the format bar (21). */
+/* The top bar (mapview/branchtabs.ts): ⌂ › path, the level row, Display; over the space, under the format bar (21). */
 .fn-ftabs { position: absolute; z-index: 20; right: 0; box-sizing: border-box; display: flex; align-items: center; gap: 4px 10px; padding: 4px 8px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border-bottom: 1px solid var(--forma-background-modifier-border, #d8d8de); }
-.fn-ftabs-row { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; overflow-x: auto; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; }
-.fn-fpath { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; color: var(--forma-text-muted, #5f6068); }
+.fn-flevels { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 0; overflow: hidden; padding-left: 10px; border-left: 1px solid var(--forma-background-modifier-border, #d8d8de); }
+.fn-fpath { display: flex; align-items: center; gap: 2px; min-width: 0; max-width: 55%; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; white-space: nowrap; color: var(--forma-text-muted, #5f6068); }
 .fn-ftab, .fn-fstep { flex: none; box-sizing: border-box; min-height: 28px; padding: 0 12px; border: none; border-radius: 14px; box-shadow: none; background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
-.fn-ftab.fn-on { background: var(--forma-interactive-accent, #7b6cd9); color: var(--forma-text-on-accent, #ffffff); }
+.fn-ftab[data-kind="note"]::before { content: '¶ '; opacity: .7; }
+.fn-ftab[data-kind="board"]::before { content: '▦ '; opacity: .7; }
+.fn-ftab[data-kind="sprint"]::before { content: '◷ '; opacity: .7; }
 .fn-fstep { padding: 0 6px; background: transparent; border-radius: 4px; color: inherit; }
 .fn-fstep:disabled { color: var(--forma-text-normal, #222222); cursor: default; }
 .fn-fstep:not(:disabled):hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
 .fn-fsep { flex: none; opacity: .6; }
-.fn-fgoup, .fn-fdrop { flex: none; box-sizing: border-box; min-width: 28px; min-height: 28px; padding: 0 6px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.fn-fgoup:hover, .fn-fdrop:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
-.fn-fgoup { margin-right: 4px; border-right: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 4px 0 0 4px; }
+.fn-fdrop, .fn-fdisplay { flex: none; box-sizing: border-box; min-width: 28px; min-height: 28px; padding: 0 6px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.fn-fdrop:hover, .fn-fdisplay:enabled:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
 .fn-fdrop { padding: 0 4px; opacity: .75; }
+.fn-fdisplay { margin-left: auto; padding: 0 10px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); }
+.fn-fdisplay:disabled { opacity: .55; cursor: default; }
+.fn-fhome { font-size: 15px; color: var(--forma-text-normal, #222222); }
 /* The list a › opens (mapview/pathmenu.ts). */
 .fn-pmenu { position: absolute; z-index: 30; box-sizing: border-box; min-width: 180px; max-width: 320px; display: flex; flex-direction: column; padding: 4px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
 .fn-pfilter { box-sizing: border-box; width: 100%; margin: 0 0 4px; }
@@ -194,13 +198,11 @@ ${fillCss()}
 .fn-pwords { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fn-pdetail { flex: none; color: var(--forma-text-muted, #5f6068); font-size: 12px; }
 .fn-pnone { padding: 4px 8px; }
-.fn-ftabs-phone { flex-wrap: wrap; padding: 0 8px; }
-.fn-ftabs-phone .fn-ftabs-row { flex: 1 1 100%; }
-.fn-ftabs-phone .fn-fpath { flex: 1 1 100%; }
+.fn-ftabs-phone { flex-wrap: nowrap; gap: 0; padding: 0 4px; }
+.fn-ftabs-phone .fn-fpath { flex: 1 1 0; max-width: none; gap: 0; touch-action: pan-x; overscroll-behavior: contain; }
 .fn-ftabs-phone .fn-ftab, .fn-ftabs-phone .fn-fstep { min-height: 44px; }
-.fn-ftabs-phone .fn-fpath { gap: 0; touch-action: pan-x; overscroll-behavior: contain; }
-.fn-ftabs-phone .fn-fgoup { position: sticky; left: 0; z-index: 1; min-width: 44px; min-height: 44px; margin-right: 2px; border-radius: 0; background: var(--forma-background-primary, #ffffff); font-size: 18px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
-.fn-ftabs-phone .fn-fgoup.fn-held { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-ftabs-phone .fn-fhome { position: sticky; left: 0; z-index: 1; min-width: 44px; margin-right: 2px; border-radius: 0; background: var(--forma-background-primary, #ffffff); font-size: 18px; }
+.fn-ftabs-phone .fn-fdisplay { flex: none; min-width: 44px; min-height: 44px; margin-left: 0; border: none; font-size: 18px; }
 .fn-ftabs-phone .fn-fsep { padding: 0 2px; }
 .fn-fpull::after { content: ' ▾'; opacity: .7; }
 .fn-fpull { color: var(--forma-text-normal, #222222); }

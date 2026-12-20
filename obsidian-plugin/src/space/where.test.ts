@@ -16,11 +16,11 @@ const build = (): RawTopic => {
 };
 
 /** A screen that records what the look asked of it. */
-function screen(root: RawTopic | null = build(), above: string[] = []) {
+function screen(root: RawTopic | null = build()) {
   const log: string[] = [];
   const s = {
     root, selected: [] as string[], fitted: true, pan: { tx: 1, ty: 2, scale: 1 } as Pan, panels: new Set<string>(), tabsOff: false,
-    log, above,
+    log,
   };
   const deps: WhereDeps = {
     root: () => s.root,
@@ -32,11 +32,9 @@ function screen(root: RawTopic | null = build(), above: string[] = []) {
     told: (id) => { log.push(`told ${id}`); },
     titleSoon: () => { log.push('title'); },
     revealSoon: () => { log.push('reveal'); },
-    above: () => s.above.map((label) => ({ label })),
     fileUp: () => { log.push('file up'); },
     panel: (id) => s.panels.has(id),
     label: (title) => title.toUpperCase(),
-    pageName: () => '',
     tabsOff: () => s.tabsOff,
   };
   return { s, where: new Where(deps) };
@@ -161,7 +159,7 @@ function screen(root: RawTopic | null = build(), above: string[] = []) {
   assert.deepEqual(s.log, ['file up'], 'the whole file: up through the door');
   where.go('fl1');
   where.up(); where.up();
-  assert.equal(where.id, FLOATING_ID, 'a floating object goes to Floating');
+  assert.equal(where.id, null, 'a floating object is at the level of the file: up goes to ⌂');
 }
 
 // ------------------------------------------------ Ctrl+;
@@ -184,23 +182,22 @@ function screen(root: RawTopic | null = build(), above: string[] = []) {
   assert.equal(where.id, null, 'a Node drawn as a board is one piece');
 }
 
-// ------------------------------------------------ the tabs and the path
+// ------------------------------------------------ the level row and the path
 {
-  const { s, where } = screen(build(), ['Academic']);
+  const { s, where } = screen();
   const root = s.root!;
-  assert.deepEqual(where.tabs(root)!.map((x) => x.label), ['', 'WORK', 'HOME', 'Floating']);
+  assert.deepEqual(where.levels(root)!.map((x) => x.label), ['WORK', 'HOME', 'FL', 'NOTE'], 'all shown: the main branches, then the floating objects in map order');
   s.tabsOff = true;
-  assert.equal(where.tabs(root), null, 'tabs turned off and all shown: none');
-  assert.deepEqual(where.path(root).map((x) => x.label), ['Academic', 'ROOT'], 'the file above through a door, then this file');
+  assert.equal(where.levels(root), null, 'turned off and all shown: no bar');
+  assert.deepEqual(where.path(root).map((x) => x.label), ['⌂'], 'all shown: ⌂ alone, no file above and no central Node step');
   where.go('a');
-  assert.deepEqual(where.tabs(root)!.map((x) => x.active), [false, true, false, false], 'a look shows the tabs anyway: the way back');
-  assert.deepEqual(where.path(root).map((x) => x.label), ['Academic', 'ROOT', 'WORK', 'A']);
-  assert.deepEqual(where.steps(root).map((x) => x.label), ['ROOT', 'WORK', 'A'], 'the steps of this file alone (what a › lists)');
+  assert.deepEqual(where.levels(root)!.map((x) => x.label), ['A1'], 'a look shows the bar anyway (the way back), and lists what is inside the last step');
+  assert.deepEqual(where.path(root).map((x) => x.label), ['⌂', 'WORK', 'A']);
   assert.equal(where.tabWord('Home'), 'Home', 'a branch look: the tab names the branch in view (the screen reads it)');
 }
 {
   const { s, where } = screen();
-  assert.deepEqual(where.path(s.root!), [], 'all shown, no door above: no path');
+  assert.deepEqual(where.path(s.root!).map((x) => x.label), ['⌂']);
   assert.equal(where.tabWord('Work'), 'Work');
   where.go(FLOATING_ID);
   assert.equal(where.tabWord('Work'), 'Floating', 'all floating: the tab says Floating');
