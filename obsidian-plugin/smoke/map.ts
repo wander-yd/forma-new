@@ -1686,6 +1686,24 @@ const map = {
     const b = vault.files.get(path);
     return b ? readMap(b).sheets[0].rootTopic[TREE_KEY] : null;
   },
+  /** The id of the central Node of the file at [path], null when there is no file. */
+  rootIdIn(path: string): string | null {
+    const b = vault.files.get(path);
+    return b ? readMap(b).sheets[0].rootTopic.id : null;
+  },
+  /** A folder with no file in it (the Move or Copy box lists it). */
+  emptyFolder(path: string): void { vault.emptyFolders.add(path); },
+  /** The Move or Copy box (PT5): its folders as listed, which of Move / Copy is chosen; null when it is not open. */
+  moveBox(): { rows: string[]; mode: string | null; move: { x: number; y: number }; copy: { x: number; y: number } } | null {
+    const box = document.querySelector<HTMLElement>('.fn-pgl-move');
+    if (!box) return null;
+    const mid = (e: Element): { x: number; y: number } => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+    return {
+      rows: [...box.querySelectorAll('.forma-picker-row')].map((r) => r.textContent ?? ''),
+      mode: box.querySelector<HTMLElement>('[aria-pressed="true"]')?.dataset.fnMode ?? null,
+      move: mid(box.querySelector('[data-fn-mode="cut"]')!), copy: mid(box.querySelector('[data-fn-mode="copy"]')!),
+    };
+  },
   /** Does the vault have a file at [path]? */
   hasFile: (path: string): boolean => vault.files.has(path),
   /** What Obsidian's "Delete file?" question answers, and the files it was asked for. */
@@ -1699,7 +1717,7 @@ const map = {
   },
   /** The page list (docs/design/page-tree.md, PT2) as it is on screen: null when it is not shown; its place, head, lines (with where to click) and the tab that opens it. */
   pageList(): { box: { left: number; top: number; width: number; height: number }; head: string; up: { x: number; y: number } | null; hide: { x: number; y: number } | null; grip: { x: number; y: number };
-    rows: { key: string; name: string; title: string; kind: string; level: number; cur: boolean; open: boolean | null; ellipsed: boolean; bold: boolean; x: number; y: number; arrow: { x: number; y: number }; tab: number; lifted: boolean; more: { x: number; y: number } | null; h: number }[]; empty: { x: number; y: number }; focus: string | null; room: string;
+    rows: { key: string; name: string; title: string; kind: string; level: number; cur: boolean; open: boolean | null; ellipsed: boolean; bold: boolean; x: number; y: number; arrow: { x: number; y: number }; tab: number; lifted: boolean; cut: boolean; target: boolean; more: { x: number; y: number } | null; h: number }[]; empty: { x: number; y: number }; focus: string | null; room: string;
     bar: { y: number; x: number; width: number } | null } | null {
     const el = v.contentEl.querySelector<HTMLElement>('.fn-pgl');
     if (!el || el.style.display === 'none') return null;
@@ -1713,7 +1731,7 @@ const map = {
         key: r.dataset.key ?? '', name: name.textContent ?? '', title: r.title, kind: r.dataset.kind ?? '', level: Number(r.getAttribute('aria-level')) - 1,
         cur: r.classList.contains('fn-pgl-cur'), open: r.hasAttribute('aria-expanded') ? r.getAttribute('aria-expanded') === 'true' : null,
         ellipsed: name.scrollWidth > name.clientWidth, bold: Number(getComputedStyle(name).fontWeight) >= 600,
-        x: rect.left + 90, y: rect.top + rect.height / 2, arrow: mid(r.querySelector('[data-fn-arrow]')!), tab: r.tabIndex, lifted: r.classList.contains('fn-pgl-lifted'),
+        x: rect.left + 90, y: rect.top + rect.height / 2, arrow: mid(r.querySelector('[data-fn-arrow]')!), tab: r.tabIndex, lifted: r.classList.contains('fn-pgl-lifted'), cut: r.classList.contains('fn-pgl-cut'), target: r.classList.contains('fn-pgl-target'),
         more: r.querySelector('[data-fn-more]') ? mid(r.querySelector('[data-fn-more]')!) : null, h: rect.height,
       };
     });

@@ -202,8 +202,8 @@ export async function pageListChecks({ part, open, ok, same }) {
     await m(([x, y]) => map.contextMenu(x, y), [row('Todo').x, row('Todo').y]);
     const menu = await m(() => map.menu());
     same(menu.filter((i) => i !== '---').map((i) => `${i.title}${i.disabled ? ' (grey)' : ''}`),
-      ['New Page', 'Make Subpage', 'Promote Subpage (grey)', 'Collapse Subpages (grey)', 'Collapse All Subpages', 'Move Up', 'Move Down', 'Rename', 'Copy Link to Page', 'Delete'],
-      'the OneNote menu, a page at the top cannot be promoted');
+      ['New Page', 'Make Subpage', 'Promote Subpage (grey)', 'Collapse Subpages (grey)', 'Collapse All Subpages', 'Move Up', 'Move Down', 'Cut', 'Copy', 'Paste (grey)', 'Move or Copy…', 'Rename', 'Copy Link to Page', 'Delete'],
+      'the OneNote menu, a page at the top cannot be promoted, nothing to paste yet');
     // Make Subpage: Todo under Trip (the page above on its level), written into Todo only.
     const trip = await m(() => map.treeMarkIn('Plans/Trip.forma'));
     await m(() => map.pick(['Make Subpage']));
@@ -386,6 +386,121 @@ export async function pageListChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  // ---------------------------------------------------------------- cut, copy, paste, Move or Copy, a page dropped on a folder (PT5)
+
+  await part('page list: cut, copy and paste pages, into another folder too (desktop)', async () => {
+    const { page, m } = await open(false, OPEN);
+    await scoped(m, 'Plans');
+    const settle = () => page.waitForTimeout(150);
+    const until = (want) => page.waitForFunction((w) => { const l = map.pageList(); return !!l && l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ') === w; }, want, { timeout: 4000 }).catch(() => {});
+    const has = (path) => page.waitForFunction((p) => map.hasFile(p), path, { timeout: 4000 }).catch(() => {});
+    await put(m);
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    let l = await m(() => map.pageList());
+    const row = (name) => l.rows.find((r) => r.name === name);
+    // Cut Trip (it has two subpages): drawn faded; Paste on the folder 2026: the three files move there, the page last.
+    await m(([x, y]) => map.contextMenu(x, y), [row('Trip').x, row('Trip').y]);
+    await m(() => map.pick(['Cut'])); await settle();
+    l = await m(() => map.pageList());
+    ok(row('Trip').cut && !row('Hotel').cut, 'the cut page is drawn faded');
+    await m(([x, y]) => map.contextMenu(x, y), [row('2026').x, row('2026').y]);
+    same((await m(() => map.menu())).map((i) => i.title), ['Paste'], 'a folder\'s menu: Paste only');
+    await m(() => map.pick(['Paste']));
+    await has('Plans/2026/Flights.forma');
+    await until(`Todo | ${LONG} | 2026 | -Ideas | -Trip | --Hotel | --Flights`);
+    same(shape(await m(() => map.pageList())), `Todo | ${LONG} | 2026 | -Ideas | -Trip | --Hotel | --Flights`, 'the page and its subpages are in 2026 now, the page last');
+    same(await m(() => ['Plans/Trip.forma', 'Plans/Hotel.forma', 'Plans/2026/Trip.forma', 'Plans/2026/Hotel.forma'].map((p) => map.hasFile(p))), [false, false, true, true], 'the files moved');
+    same(await m(() => map.rootIdIn('Plans/2026/Trip.forma')), 'page-Plans/Trip.forma', 'a moved page keeps its central Node');
+    same((await m(() => map.treeMarkIn('Plans/2026/Hotel.forma'))).parent, 'page-Plans/Trip.forma', 'its subpage is still under it');
+    await page.waitForFunction(() => { const t = map.treeMarkIn('Plans/2026/Trip.forma'); return t && t.rank > 'a'; }, null, { timeout: 3000 }).catch(() => {});
+    ok((await m(() => map.treeMarkIn('Plans/2026/Trip.forma'))).rank > 'a', 'its place there: after Ideas');
+    ok(!(await m(() => map.pageList())).rows.some((r) => r.cut), 'a cut page is pasted once');
+    // Copy Todo with the keys (its line has the focus), Paste with Ctrl+V on its own line: "Todo 1" right after it, a new page.
+    l = await m(() => map.pageList());
+    await page.mouse.click(row('Todo').x, row('Todo').y); // the open page: the line takes the focus
+    await page.keyboard.press('Control+C');
+    await page.keyboard.press('Control+V');
+    await has('Plans/Todo 1.forma');
+    await until(`Todo | Todo 1 | ${LONG} | 2026 | -Ideas | -Trip | --Hotel | --Flights`);
+    same(shape(await m(() => map.pageList())), `Todo | Todo 1 | ${LONG} | 2026 | -Ideas | -Trip | --Hotel | --Flights`, 'Ctrl+C, Ctrl+V: a copy right after it');
+    const copyId = await m(() => map.rootIdIn('Plans/Todo 1.forma'));
+    ok(copyId && copyId !== 'page-Plans/Todo.forma', 'the copy has a central Node of its own');
+    ok(await m(() => map.hasFile('Plans/Todo.forma')), 'the page itself stays');
+    // Copy the page with subpages into another folder's page: the copied subpages are under the copy.
+    l = await m(() => map.pageList());
+    await m(([x, y]) => map.contextMenu(x, y), [row('Trip').x, row('Trip').y]);
+    await m(() => map.pick(['Copy'])); await settle();
+    await m(([x, y]) => map.contextMenu(x, y), [row('Todo').x, row('Todo').y]);
+    await m(() => map.pick(['Paste']));
+    await has('Plans/Flights.forma');
+    await until(`Todo | Trip | -Hotel | -Flights | Todo 1 | ${LONG} | 2026 | -Ideas | -Trip | --Hotel | --Flights`);
+    same(shape(await m(() => map.pageList())), `Todo | Trip | -Hotel | -Flights | Todo 1 | ${LONG} | 2026 | -Ideas | -Trip | --Hotel | --Flights`, 'copied back to Plans with its subpages, after Todo');
+    const tripCopy = await m(() => map.rootIdIn('Plans/Trip.forma'));
+    ok(tripCopy !== 'page-Plans/Trip.forma', 'a new central Node');
+    same((await m(() => map.treeMarkIn('Plans/Hotel.forma'))).parent, tripCopy, 'the copied subpage is under the copy, not under the page');
+    // Obsidian offers Ctrl+X / C / V to the view's own keys first (the map's Cut, Copy, Paste of Nodes): with a line of the
+    // list focused they are the list's.
+    l = await m(() => map.pageList());
+    await page.mouse.click(row('Todo').x, row('Todo').y);
+    same(await m(() => map.scopeKey(['Mod'], 'X')), true, 'the view takes Ctrl+X');
+    l = await m(() => map.pageList());
+    ok(row('Todo').cut, 'and the list cuts the page of the focused line (not the map\'s Nodes)');
+    await page.close();
+  });
+
+  await part('page list: Move or Copy… and a page dropped on a folder (desktop)', async () => {
+    const { page, m } = await open(false, OPEN);
+    await scoped(m, 'Plans');
+    const settle = () => page.waitForTimeout(150);
+    const until = (want) => page.waitForFunction((w) => { const l = map.pageList(); return !!l && l.rows.map((r) => `${'-'.repeat(r.level)}${r.name}`).join(' | ') === w; }, want, { timeout: 4000 }).catch(() => {});
+    const has = (path) => page.waitForFunction((p) => map.hasFile(p), path, { timeout: 4000 }).catch(() => {});
+    await put(m);
+    await m(() => map.emptyFolder('Archive'));
+    await m(() => map.openPath('Plans/Todo.forma')); await settle();
+    let l = await m(() => map.pageList());
+    const row = (name) => l.rows.find((r) => r.name === name);
+    // Ctrl+Alt+M on Todo: the box lists every folder (an empty one too), Move chosen; picking Archive moves the file there.
+    await page.mouse.click(row('Todo').x, row('Todo').y);
+    await page.keyboard.press('Control+Alt+KeyM'); await settle();
+    let box = await m(() => map.moveBox());
+    ok(!!box, 'Ctrl+Alt+M opens the Move or Copy box');
+    same(box.rows, ['Vault (top)', 'Archive', 'Notes', 'Plans  (here)', 'Plans/2026'], 'every folder, the one it is in marked');
+    same(box.mode, 'cut', 'Move is chosen');
+    await page.keyboard.type('Arch');
+    await page.keyboard.press('Enter');
+    await has('Archive/Todo.forma');
+    ok(await m(() => map.hasFile('Archive/Todo.forma')) && !(await m(() => map.hasFile('Plans/Todo.forma'))), 'moved to the folder picked');
+    await until(`Trip | -Hotel | -Flights | ${LONG} | 2026`);
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Flights | ${LONG} | 2026`, 'gone from this folder');
+    // From the menu, Copy chosen in the box: Hotel copied to Notes; it stays a subpage of Trip here.
+    l = await m(() => map.pageList());
+    await m(([x, y]) => map.contextMenu(x, y), [row('Hotel').x, row('Hotel').y]);
+    await m(() => map.pick(['Move or Copy…'])); await settle();
+    box = await m(() => map.moveBox());
+    await page.mouse.click(box.copy.x, box.copy.y);
+    same((await m(() => map.moveBox())).mode, 'copy', 'the Copy button chooses Copy');
+    await page.keyboard.type('Notes');
+    await page.keyboard.press('Enter');
+    await has('Notes/Hotel.forma');
+    ok(await m(() => map.hasFile('Plans/Hotel.forma')), 'a copy leaves the page');
+    same((await m(() => map.treeMarkIn('Notes/Hotel.forma'))).parent, undefined, 'the copy is at the top of its folder (its upper page is not there)');
+    // Drag the long page onto the folder 2026: the folder's line lights up, no bar; dropped, the file moves into it.
+    l = await m(() => map.pageList());
+    await page.mouse.move(row(LONG).x, row(LONG).y);
+    await page.mouse.down();
+    await page.mouse.move(row(LONG).x, row(LONG).y + 10, { steps: 3 });
+    await page.mouse.move(row('2026').x, row('2026').y, { steps: 8 });
+    l = await m(() => map.pageList());
+    ok(row('2026').target, 'the folder lights up');
+    same(l.bar, null, 'no bar: it goes into the folder');
+    await page.mouse.up();
+    await has(`Plans/2026/${LONG}.forma`);
+    ok(await m(([p]) => map.hasFile(p), [`Plans/2026/${LONG}.forma`]), 'dropped on a folder: the file moved there');
+    await until(`Trip | -Hotel | -Flights | 2026 | -Ideas | -${LONG}`);
+    same(shape(await m(() => map.pageList())), `Trip | -Hotel | -Flights | 2026 | -Ideas | -${LONG}`, 'last in that folder, shown');
+    await page.close();
+  });
+
   // ---------------------------------------------------------------- the phone's sheet (PT6)
 
   await part('page list: a phone opens it from the 📑 button, a tap opens a page, the ⋮ menu moves pages (phone)', async () => {
@@ -446,7 +561,7 @@ export async function pageListChecks({ part, open, ok, same }) {
     await tap(row('Todo').more);
     const menu = await m(() => map.menu());
     same(menu.filter((i) => i !== '---').map((i) => `${i.title}${i.disabled ? ' (grey)' : ''}`),
-      ['Todo (grey)', 'New Page', 'Make Subpage', 'Promote Subpage (grey)', 'Collapse Subpages (grey)', 'Collapse All Subpages', 'Move Up', 'Move Down', 'Rename', 'Copy Link to Page', 'Delete'],
+      ['Todo (grey)', 'New Page', 'Make Subpage', 'Promote Subpage (grey)', 'Collapse Subpages (grey)', 'Collapse All Subpages', 'Move Up', 'Move Down', 'Cut', 'Copy', 'Paste (grey)', 'Move or Copy…', 'Rename', 'Copy Link to Page', 'Delete'],
       'the menu of the page, its name on top');
     const trip = await m(() => map.treeMarkIn('Plans/Trip.forma'));
     await m(() => map.pick(['Make Subpage']));
@@ -553,6 +668,17 @@ export async function pageListChecks({ part, open, ok, same }) {
     await page.waitForFunction(() => map.treeMarkIn('Plans/Todo.forma')?.parent === 'page-Plans/Trip.forma', null, { timeout: 3000 }).catch(() => {});
     same((await m(() => map.treeMarkIn('Plans/Todo.forma'))).parent, 'page-Plans/Trip.forma', 'its upper page is written into the page itself');
     same(await m(() => map.currentPath()), 'Plans/Todo.forma', 'no page was opened by the drop');
+
+    // Held and dropped on a folder's line (PT5): the page moves into that folder.
+    await m(() => { const b = document.querySelector('.fn-pgl-body'); if (b) b.scrollTop = b.scrollHeight; });
+    await settle();
+    l = await m(() => map.pageList());
+    const ex = row('Extra 16'), dir = row('2026');
+    up = await finger(ex, 400, lerp(ex, { x: dir.x, y: dir.y }, 10));
+    ok(row('2026') && (await m(() => map.pageList())).rows.find((r) => r.name === '2026').target, 'over a folder, the folder lights up');
+    await up();
+    await page.waitForFunction(() => map.hasFile('Plans/2026/Extra 16.forma'), null, { timeout: 4000 }).catch(() => {});
+    ok(await m(() => map.hasFile('Plans/2026/Extra 16.forma')) && !(await m(() => map.hasFile('Plans/Extra 16.forma'))), 'dropped there: the file moved into the folder');
     await page.close();
   });
 }

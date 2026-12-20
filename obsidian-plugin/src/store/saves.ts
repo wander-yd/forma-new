@@ -160,6 +160,17 @@ export function isConflictCopy(path: string): boolean {
 const SYNC_COPY = /^(.*)\.sync-conflict-\d{8}-\d{6}-[A-Za-z0-9]+(\.[^./]+)$/;
 const FORMA_COPY = / \(conflict \d{4}-\d{2}-\d{2} \d{4}\)( \d+)?\.[^./]+$/;
 
+/**
+ * The map a conflict copy belongs to: a Syncthing one ("Life.sync-conflict-….forma") or one Forma made when a merge
+ * clashed ("Life (conflict 2026-12-19 1031).forma"); null for a file that is no conflict copy.
+ */
+export function conflictOriginal(path: string): string | null {
+  const s = syncOriginal(path);
+  if (s !== null) return s;
+  const m = FORMA_COPY.exec(path);
+  return m ? path.slice(0, m.index) + path.slice(path.lastIndexOf('.')) : null;
+}
+
 /** The map a Syncthing conflict copy belongs to ("Life.sync-conflict-20261215-131200-ABC1234.forma" -> "Life.forma"). */
 export function syncOriginal(path: string): string | null {
   const m = SYNC_COPY.exec(path);

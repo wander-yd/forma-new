@@ -72,7 +72,7 @@ import { pickBranch } from './mapview/branchpicker';
 import { Doors } from './mapview/doors';
 import { DoorFiles } from './store/doorfiles';
 import type { Files } from './core/files';
-import { PageMarks } from './store/pagemarks';
+import { PageMarks, type PagesMove } from './store/pagemarks';
 import { TREE_KEY } from './pagetree';
 import { BranchItem, branchList, moveToBranch } from './branchpick';
 import { hasFileKey } from './filekey';
@@ -141,8 +141,8 @@ export interface ScreenShell {
   };
   /** The app's one index of the vault's Forma files (links, who links here, search), the same for every screen, so a file is read once for all of them. Left out: this screen makes its own. */
   readonly index?: FormaIndex;
-  /** Renaming and deleting a file the app's own way (the page list, page-tree.md §6). Left out: the list cannot rename or delete. */
-  readonly fileOps?: Pick<Files, 'rename' | 'remove'>;
+  /** Renaming (and moving), deleting a file the app's own way, and the vault's folders (the page list, page-tree.md §6, PT5). Left out: the list cannot rename, move or delete. */
+  readonly fileOps?: Pick<Files, 'rename' | 'remove' | 'folders'>;
   /** The file shown now, or null. The same object while one file is shown (a load compares it). */
   file(): ShownFile | null;
   /** Shows menu [items] at a point of the page, or where mouse event [at] happened; [hidden] runs when it closes. */
@@ -364,6 +364,8 @@ export class MapScreen {
   private readonly pageMarks = new PageMarks({
     stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
     files: this.shell.fileOps,
+    made: { create: (path, bytes) => this.doorFiles.create(path, bytes), discard: (path) => this.doorFiles.discard(path) },
+    settled: () => this.stores.settled(),
     notice: (message) => { this.shell.platform.notice(message); },
   });
 
@@ -878,7 +880,9 @@ export class MapScreen {
       ['0', () => this.zoomCentre(1)],
     ];
     for (const [key, run] of topicKeys) {
-      this.keys.push({ mods: ['Mod'], key, run: () => {
+      this.keys.push({ mods: ['Mod'], key, run: (e) => {
+        // A line of the page list has the focus: Cut, Copy and Paste are the list's (PT5), never the map's Nodes.
+        if (['C', 'X', 'V'].includes(key) && this.pageList?.has(this.contentEl.ownerDocument.activeElement)) return !this.pageList.writeKey(e);
         if (this.host.finishEditing || !this.host.doc || typingIn(this.contentEl.ownerDocument.activeElement)) return true;
         if (key === 'C' && this.preview.selecting()) return true; // words selected in the note window: the browser copies them
         // An object that stays out (a Sprint box: one box per Sprint) is not copied, cut, duplicated or pasted into: the
@@ -900,7 +904,7 @@ export class MapScreen {
     }
     // The page list's keys that write (PT3), while one of its lines has the focus: Obsidian's keymap would give Ctrl+N to
     // its own New note first. The list runs a key once, whichever of the two hears it first.
-    const listKeys: [ScreenKey['mods'], string][] = [[['Mod'], 'N'], [['Alt', 'Shift'], 'ArrowUp'], [['Alt', 'Shift'], 'ArrowDown'], [['Alt', 'Shift'], 'ArrowRight'], [['Alt', 'Shift'], 'ArrowLeft']];
+    const listKeys: [ScreenKey['mods'], string][] = [[['Mod'], 'N'], [['Alt', 'Shift'], 'ArrowUp'], [['Alt', 'Shift'], 'ArrowDown'], [['Alt', 'Shift'], 'ArrowRight'], [['Alt', 'Shift'], 'ArrowLeft'], [['Mod', 'Alt'], 'M']];
     for (const [mods, key] of listKeys) this.keys.push({ mods, key, run: (e) => !(this.pageList?.writeKey(e) ?? false) });
     // Tab / Shift+Tab while a box is open indent its text. Another plugin's Tab hotkey (Notebook Navigator's search
     // bar) would otherwise take the key; the view scope is offered it first, like Ctrl+Enter above.
@@ -1144,6 +1148,9 @@ export class MapScreen {
         },
       } : {}),
       ...(this.shell.fileOps?.remove ? { remove: (path: string) => this.pageMarks.remove(path) } : {}),
+      ...(this.shell.fileOps?.rename ? { movePages: (plan: PagesMove) => this.pageMarks.move(plan) } : {}),
+      copyPages: (plan) => this.pageMarks.copy(plan),
+      ...(this.shell.fileOps?.folders ? { folders: () => this.shell.fileOps!.folders!() } : {}),
       taken: (path) => this.doorFiles.taken(path),
       copy: async (text) => { try { await navigator.clipboard.writeText(text); } catch { /* no clipboard here */ } },
       notice: (message) => { this.shell.platform.notice(message); },

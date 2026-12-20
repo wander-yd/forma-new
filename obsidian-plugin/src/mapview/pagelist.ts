@@ -7,6 +7,10 @@
 // PT4: a page is dragged by the mouse: up and down chooses the gap, left and right the level (one step of 16 px, a level's indent, each), a bar
 // shows where it lands, Esc or leaving the list cancels, and the drop writes what the menu's Move and Make Subpage write.
 //
+// PT5: Cut, Copy and Paste (Ctrl+X / C / V on a line, and the menu), Move or Copy… (Ctrl+Alt+M: a box to pick a folder), and a page
+// dragged onto a folder's line: the page and its subpages go to that folder (the files, the app's own rename, so links follow), or are
+// copied there (new files, each with a new central Node id). A file operation, no undo step (docs/decisions.md 2026-12-19).
+//
 // PT6: on a phone (portrait) the same list is a sheet that slides in from the right edge (the 📑 button at the top right of
 // the space opens it): rows of 48 px, a › of 44 px, and a ⋮ of 44 px on each page that opens the same menu. A tap on a page opens
 // it and the sheet goes; a tap outside, a swipe to the right, Esc or the ✕ close it. The sheet takes no room from the map (it covers it).
@@ -17,9 +21,11 @@
 import { ensureNoteStyles } from '../note/css';
 import { longPress, type LongPress } from '../ui/long-press';
 import {
-  KEPT_KEY, LIST_WIDTH, clampWidth, deleteWrites, dirName, dropSpot, dropWrites, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget,
-  shownRows, startsOpen, withWrites, type DropSpot, type Kept,
+  KEPT_KEY, LIST_WIDTH, clampWidth, deleteWrites, dirName, dropSpot, dropWrites, folderLabel, freePagePath, keptText, moveFolders, newPagePlace, parentDir, pastePlan,
+  placeActions, readKept, renameTarget, shownRows, startsOpen, withWrites, type DropSpot, type Kept, type PageClip, type PasteRefusal, type PasteSpot,
 } from '../pagelist';
+import type { PagesMove } from '../store/pagemarks';
+import { openPicker } from '../ui/picker';
 import { allFolded, listRows, toggled, type PageFile, type Row, type TreeMark, type TreeWrite } from '../pagetree';
 import type { MenuItem, MenuPoint } from '../core/platform';
 import { copyLinkText } from '../note/wikilink';
@@ -53,6 +59,12 @@ export interface PageListDeps {
   rename?(from: string, to: string): Promise<boolean>;
   /** Deletes the file [path] the app's way (it may ask first). Whether it went. Left out: no Delete. */
   remove?(path: string): Promise<boolean>;
+  /** Moves pages to another folder (the files, the app's rename), all or none. Whether they went. Left out: a page is not cut into another folder. */
+  movePages?(plan: PagesMove): Promise<boolean>;
+  /** Copies pages (new files); what the list shows of the copies, null when none was made. Left out: no Copy. */
+  copyPages?(plan: PagesMove): Promise<PageFile[] | null>;
+  /** Every folder of the vault, for the Move or Copy box. Left out: the folders that hold Forma files. */
+  folders?(): string[];
   /** Is a file at [path], or one whose name differs only in case? */
   taken(path: string): boolean;
   /** Puts [text] on the clipboard. */
@@ -67,7 +79,20 @@ interface Drag {
   rows: Row[]; files: PageFile[];
   /** How far the pointer goes to the side for one level (px): a finger needs more than a mouse. */
   step: number;
+  /** The folder whose line it is over (dropped there, the page moves into it, PT5), null when none. */
+  folder: string | null;
 }
+
+/** What Cut or Copy holds: one for the app (another tab's list pastes it too), like the system's clipboard. */
+let clip: PageClip | null = null;
+
+/** What a paste that cannot be done says. */
+const REFUSED: Record<PasteRefusal, string> = {
+  gone: 'Forma: the page that was cut or copied is not there any more',
+  xmind: 'Forma: an .xmind file has no place in the list; convert it to .forma first',
+  itself: 'Forma: a page cannot go under its own subpage',
+  spot: 'Forma: there is no page to paste it after',
+};
 
 /** How far the pointer must go (px) before a press on a page is a drag, and how far a step to the side is (one level). */
 const DRAG_FROM = 5;
@@ -413,7 +438,8 @@ export class PageList {
     this.body.textContent = '';
     for (const r of this.rows) {
       const row = doc.createElement('div');
-      row.className = 'fn-pgl-row' + (r.kind === 'folder' ? ' fn-pgl-folder' : '') + (r.kind === 'xmind' ? ' fn-pgl-xmind' : '') + (r.kind !== 'folder' && r.path === path ? ' fn-pgl-cur' : '');
+      row.className = 'fn-pgl-row' + (r.kind === 'folder' ? ' fn-pgl-folder' : '') + (r.kind === 'xmind' ? ' fn-pgl-xmind' : '') + (r.kind !== 'folder' && r.path === path ? ' fn-pgl-cur' : '')
+        + (clip?.mode === 'cut' && r.kind !== 'folder' && r.path === clip.path ? ' fn-pgl-cut' : '');
       row.setAttribute('role', 'treeitem');
       row.setAttribute('aria-level', String(r.depth + 1));
       if (r.kind !== 'folder' && r.path === path) row.setAttribute('aria-current', 'page');
@@ -557,7 +583,11 @@ export class PageList {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key;
     let run: (() => Promise<void> | void) | null = null;
-    if (mod && !e.altKey && !e.shiftKey && (k.toLowerCase() === 'n' || e.code === 'KeyN')) run = () => this.newPage(r && r.kind !== 'folder' ? r : null);
+    const letter = (c: string): boolean => k.toLowerCase() === c || e.code === `Key${c.toUpperCase()}`;
+    if (mod && !e.altKey && !e.shiftKey && letter('n')) run = () => this.newPage(r && r.kind !== 'folder' ? r : null);
+    else if (r && mod && !e.altKey && !e.shiftKey && (letter('x') || letter('c'))) { if (r.kind === 'folder' || r.kind === 'xmind') return false; run = () => this.take(r, letter('x') ? 'cut' : 'copy'); }
+    else if (r && mod && !e.altKey && !e.shiftKey && letter('v')) { if (r.kind === 'xmind' || !clip) return false; run = () => this.paste(r.kind === 'folder' ? { dir: r.path } : { after: r.path }); }
+    else if (r && r.kind !== 'folder' && r.kind !== 'xmind' && mod && e.altKey && !e.shiftKey && letter('m')) run = () => this.moveOrCopy(r);
     else if (r && r.kind !== 'folder' && !mod && e.altKey && e.shiftKey) {
       const which = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowRight: 'sub', ArrowLeft: 'promote' } as const)[k as 'ArrowUp'];
       if (which) run = () => this.placePage(r, which);
@@ -610,8 +640,10 @@ export class PageList {
     const r = el ? this.rows.find((x) => x.key === el.dataset.key) : undefined;
     e.preventDefault();
     if (this.phone || this.drag?.started || this.hold) return; // a long press lifts the page (a phone's menu is the ⋮)
-    if (!r || r.kind === 'folder') return; // folders are Notebook Navigator's (page-tree.md, deviation b)
+    if (!r) return;
     el?.focus({ preventScroll: true });
+    // A folder: only Paste (folders themselves are Notebook Navigator's, page-tree.md deviation b).
+    if (r.kind === 'folder') { this.deps.menu([{ title: 'Paste', icon: 'clipboard-paste', hint: 'Mod+V', disabled: !clip, onClick: () => this.act(() => this.paste({ dir: r.path })) }], e); return; }
     this.deps.menu(this.menuItems(r), e);
   }
 
@@ -640,6 +672,11 @@ export class PageList {
       { title: 'Move Up', icon: 'arrow-up', hint: 'Alt+Shift+↑', disabled: !can.up, onClick: run(() => this.placePage(r, 'up')) },
       { title: 'Move Down', icon: 'arrow-down', hint: 'Alt+Shift+↓', disabled: !can.down, onClick: run(() => this.placePage(r, 'down')) },
       { separator: true },
+      { title: 'Cut', icon: 'scissors', hint: 'Mod+X', disabled: !placed || id === '', onClick: () => this.take(r, 'cut') },
+      { title: 'Copy', icon: 'copy', hint: 'Mod+C', disabled: !placed || id === '' || !this.deps.copyPages, onClick: () => this.take(r, 'copy') },
+      { title: 'Paste', icon: 'clipboard-paste', hint: 'Mod+V', disabled: !placed || !clip, onClick: run(() => this.paste({ after: r.path })) },
+      { title: 'Move or Copy…', icon: 'folder-input', hint: 'Mod+Alt+M', disabled: !placed || id === '' || (!this.deps.movePages && !this.deps.copyPages), onClick: () => this.moveOrCopy(r) },
+      { separator: true },
       { title: 'Rename', icon: 'pencil', hint: 'F2', disabled: !this.deps.rename, onClick: run(() => this.startRename(r)) },
       { title: 'Copy Link to Page', icon: 'link', disabled: !placed || id === '', onClick: run(() => this.copyLink(r, id)) },
       { title: 'Delete', icon: 'trash-2', hint: 'Delete', disabled: !this.deps.remove, onClick: run(() => this.deletePage(r)) },
@@ -662,12 +699,106 @@ export class PageList {
   }
 
   /** The places [writes] written for the page of line [r]: shown at once, put back when they cannot be written. */
-  private async writePlace(r: Row, writes: TreeWrite[]): Promise<void> {
+  private async writePlace(r: Pick<Row, 'path' | 'key'>, writes: TreeWrite[]): Promise<void> {
     const before = this.now();
     this.shows(withWrites(before, writes), r.path);
     this.focusKey(r.key);
     if (!(await this.deps.write(writes))) this.shows(before, r.path);
     this.focusKey(r.key);
+  }
+
+  // ------------------------------------------------------------ cut, copy, paste, Move or Copy (PT5)
+
+  /** Cut or Copy: the page of line [r] is held for a Paste (a cut one is drawn faded until it is pasted). */
+  private take(r: Row, mode: 'cut' | 'copy'): void {
+    const id = this.now().find((f) => f.path === r.path)?.id ?? '';
+    if (r.kind === 'folder' || r.kind === 'xmind' || id === '') return;
+    clip = { mode, path: r.path, id };
+    this.dirty();
+    this.focusKey(r.key);
+  }
+
+  /** Paste: what Cut or Copy holds goes to [spot]; a cut page is pasted once. */
+  private async paste(spot: PasteSpot): Promise<void> {
+    const c = clip;
+    if (!c) return;
+    if ((await this.transfer(c, spot)) && c.mode === 'cut' && clip === c) { clip = null; this.dirty(); }
+  }
+
+  /**
+   * The page [c] (and its subpages) to [spot]: in its own folder a cut only writes places; into another folder the files
+   * move; a copy makes new files. Shown once done. Whether it was done (a notice says why not).
+   */
+  private async transfer(c: PageClip, spot: PasteSpot): Promise<boolean> {
+    const files = this.now();
+    const plan = pastePlan(files, c, spot, (p) => this.deps.taken(p));
+    if (typeof plan === 'string') { this.deps.notice(REFUSED[plan]); return false; }
+    if (plan.kind === 'place') {
+      if (plan.writes.length > 0) await this.writePlace({ path: plan.path, key: this.rows.find((x) => x.path === plan.path)?.key ?? '' }, plan.writes);
+      return true;
+    }
+    const lands = plan.files[0].to;
+    if (plan.kind === 'move') {
+      if (!this.deps.movePages) { this.deps.notice('Forma: pages cannot be moved here'); return false; }
+      if (!(await this.deps.movePages(plan))) return false;
+      const to = new Map([...plan.files, ...plan.along].map((m) => [m.from, m.to]));
+      this.shows(withWrites(files.map((f) => (to.has(f.path) ? { ...f, path: to.get(f.path)! } : f)), [...plan.others, { path: lands, mark: plan.top }]), lands);
+    } else {
+      if (!this.deps.copyPages) { this.deps.notice('Forma: pages cannot be copied here'); return false; }
+      const made = await this.deps.copyPages(plan);
+      if (!made) return false;
+      this.shows([...withWrites(files, plan.others), ...made], lands);
+    }
+    const row = this.rows.find((x) => x.path === lands);
+    if (row) this.focusKey(row.key);
+    return true;
+  }
+
+  /**
+   * Move or Copy… (OneNote's): a box lists the folders; Move takes the page and its subpages there (last at the top of that
+   * folder), Copy copies them there. Move is chosen first; the two buttons switch.
+   */
+  private moveOrCopy(r: Row): void {
+    const id = this.now().find((f) => f.path === r.path)?.id ?? '';
+    if (r.kind === 'folder' || r.kind === 'xmind' || id === '') return;
+    const doc = this.host.contentEl.ownerDocument;
+    const here = dirOf(r.path);
+    const all = moveFolders(this.deps.folders?.() ?? this.foldersKnown());
+    let mode: 'cut' | 'copy' = this.deps.movePages ? 'cut' : 'copy';
+    openPicker<string>(doc, {
+      placeholder: `Move or copy “${r.name}” to…`,
+      className: 'fn-pgl-move',
+      extras: (el, _refresh, input) => {
+        const make = (m: 'cut' | 'copy', label: string): HTMLButtonElement => {
+          const b = el.appendChild(doc.createElement('button'));
+          b.type = 'button';
+          b.textContent = label;
+          b.dataset.fnMode = m;
+          b.disabled = m === 'cut' ? !this.deps.movePages : !this.deps.copyPages;
+          b.addEventListener('click', () => { mode = m; paint(); input.focus(); }); // (the typing goes on in the search box)
+          return b;
+        };
+        const buttons = [make('cut', 'Move'), make('copy', 'Copy')];
+        const paint = (): void => { for (const b of buttons) { const on = b.dataset.fnMode === mode; b.classList.toggle('mod-cta', on); b.setAttribute('aria-pressed', String(on)); } };
+        paint();
+      },
+      suggest: (q) => { const s = q.trim().toLowerCase(); return all.filter((d) => folderLabel(d).toLowerCase().includes(s)); },
+      render: (d, el) => {
+        el.textContent = folderLabel(d);
+        if (d === here) el.appendChild(doc.createElement('span')).textContent = '  (here)';
+      },
+      onPick: (d) => {
+        if (mode === 'cut' && d === here) { this.deps.notice(`Forma: ${r.name} is in that folder already`); return; }
+        this.act(() => this.transfer({ mode, path: r.path, id }, { dir: d }).then(() => {}));
+      },
+    });
+  }
+
+  /** The folders that hold Forma files (and those above them): what the Move or Copy box lists when the app cannot list every folder. */
+  private foldersKnown(): string[] {
+    const out = new Set<string>();
+    for (const f of this.now()) for (let d = dirOf(f.path); d !== '' && !out.has(d); d = dirOf(d)) out.add(d);
+    return [...out];
   }
 
   /** New Page: a page right after the page of line [after] on its level (null: last in the folder of the open page), made and opened. */
@@ -760,7 +891,7 @@ export class PageList {
     const t = e.target as Node;
     if (t.instanceOf(Element) && (t.closest('[data-fn-arrow]') || t.closest('[data-fn-more]') || t.closest('input'))) return;
     const touch = e.pointerType === 'touch';
-    const d: Drag = { row: r, id: e.pointerId, x: e.clientX, y: e.clientY, started: false, spot: null, at: { x: e.clientX, y: e.clientY }, rows: this.rows, files: this.now(), step: touch ? TOUCH_LEVEL_PX : LEVEL_PX };
+    const d: Drag = { row: r, id: e.pointerId, x: e.clientX, y: e.clientY, started: false, spot: null, at: { x: e.clientX, y: e.clientY }, rows: this.rows, files: this.now(), step: touch ? TOUCH_LEVEL_PX : LEVEL_PX, folder: null };
     if (!touch) { this.drag = d; return; }
     // A finger: it scrolls the list, unless it is held still for 300 ms first (the one long-press rule, ui/long-press.ts): then the page is lifted.
     const win = this.host.contentEl.ownerDocument.defaultView;
@@ -822,17 +953,26 @@ export class PageList {
     const { x, y } = d.at;
     const box = this.root.getBoundingClientRect();
     let spot: DropSpot | null = null;
+    d.folder = null;
     if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
       const els = [...this.body.querySelectorAll<HTMLElement>('.fn-pgl-row')];
+      // Over the middle of a folder's line (not its own folder): dropped, the page moves into that folder, last (PT5).
+      const over = this.deps.movePages ? els.find((el) => {
+        if (el.dataset.kind !== 'folder') return false;
+        const rect = el.getBoundingClientRect();
+        return y >= rect.top + rect.height / 4 && y <= rect.bottom - rect.height / 4;
+      }) : undefined;
+      if (over && over.dataset.path !== undefined && over.dataset.path !== dirOf(d.row.path)) d.folder = over.dataset.path;
       let gap = els.length;
       for (let i = 0; i < els.length; i++) {
         const rect = els[i].getBoundingClientRect();
         if (y < rect.top + rect.height / 2) { gap = i; break; }
       }
-      spot = dropSpot(d.rows, d.files, d.row.path, gap, d.row.depth + Math.round((x - d.x) / d.step));
+      if (d.folder === null) spot = dropSpot(d.rows, d.files, d.row.path, gap, d.row.depth + Math.round((x - d.x) / d.step));
     }
     d.spot = spot;
     this.showBar(spot);
+    for (const el of this.body.querySelectorAll<HTMLElement>('.fn-pgl-row[data-kind="folder"]')) el.classList.toggle('fn-pgl-target', d.folder !== null && el.dataset.path === d.folder);
   }
 
   private showBar(spot: DropSpot | null): void {
@@ -860,8 +1000,11 @@ export class PageList {
     this.dragSpot();
     const spot = d.spot;
     const r = d.row;
+    const folder = d.folder;
+    const id = d.files.find((f) => f.path === r.path)?.id ?? '';
     this.endDrag();
     this.dragEnded = Date.now();
+    if (folder !== null) { this.act(() => this.transfer({ mode: 'cut', path: r.path, id }, { dir: folder }).then(() => {})); return; }
     // The drop is written against the files as they are now (another device may have moved a page since the drag began).
     if (spot && spot.writes.length > 0) {
       this.act(async () => {
@@ -884,6 +1027,7 @@ export class PageList {
     doc.defaultView?.clearInterval(this.scrollTimer);
     this.root.classList.remove('fn-pgl-dragging');
     this.body.querySelector('.fn-pgl-lifted')?.classList.remove('fn-pgl-lifted');
+    for (const el of this.body.querySelectorAll('.fn-pgl-target')) el.classList.remove('fn-pgl-target');
     this.bar.style.display = 'none';
     if (d.started) { try { this.body.releasePointerCapture(d.id); } catch { /* it was let go */ } }
     if (this.late && repaint && this.renaming === null) this.paint(this.deps.path());
