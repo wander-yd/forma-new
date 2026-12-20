@@ -72,21 +72,23 @@ const PLACES: { which: Place; title: string; icon: string }[] = [
 export class NavigatorLink {
   private api: NavigatorApi | undefined;
   private drops: (() => void)[] = [];
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly d: NavigatorDeps) {}
 
   check(): void {
     let api: NavigatorApi | undefined;
     try { api = this.d.api(); } catch { api = undefined; }
-    if (api === this.api) return;
+    if (api && api === this.api) return; // already registered with this one
     this.stop();
-    this.api = api;
     if (!api) return;
+    // Remembered only once it took them: a Navigator still starting up (no Menus API yet) is looked at again.
     try {
       if (!usable(api)) return;
       const menus = api.menus!;
       this.drops.push(menus.registerFileMenu!((c) => this.fileMenu(c)));
       this.drops.push(menus.registerFolderMenu!((c) => this.folderMenu(c)));
+      this.api = api;
     } catch { this.stop(); } // a Navigator that does not take them: Forma goes on without
   }
 
@@ -116,6 +118,13 @@ export class NavigatorLink {
 
   /** What the page list's menu does for this page, worked out when it is chosen (the files are read then, not when the menu opened). */
   private async place(path: string, which: Place): Promise<void> {
+    // One at a time: a second click waits for the first one's write (both work from the files as they are then).
+    const turn = this.queue.then(() => this.run(path, which));
+    this.queue = turn.catch(() => undefined);
+    await turn;
+  }
+
+  private async run(path: string, which: Place): Promise<void> {
     try {
       const writes = placeActions(await this.d.files(), path)[which];
       if (!writes) { this.d.notice('Forma: that cannot be done for this page here'); return; }

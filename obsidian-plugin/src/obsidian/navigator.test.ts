@@ -146,6 +146,33 @@ assert.equal(parseApiVersion('x'), null);
   for (const cb of nav.fileCbs) cb({ addItem: () => { throw new Error('menu gone'); }, file: { path: 'P/B.forma', extension: 'forma' }, selection: { mode: 'single' } });
 }
 
+// A Navigator whose Menus API comes a little later (same api object): looked at again until it takes the items.
+{
+  const late: NavigatorApi = {};
+  const { state, link } = setup(undefined);
+  state.nav = { api: late } as never;
+  link.check();
+  const nav = fakeNavigator();
+  late.menus = nav.api.menus;
+  link.check();
+  assert.equal(nav.fileCbs.size, 1);
+}
+
+// Two quick clicks are done one after the other.
+{
+  const nav = fakeNavigator();
+  const order: string[] = [];
+  const link = new NavigatorLink({
+    api: () => nav.api, files: async () => { order.push('read'); return FILES; },
+    write: async () => { order.push('write-start'); await flush(); order.push('write-end'); return true; },
+    newMap: () => {}, notice: () => {},
+  });
+  link.check();
+  nav.fileMenu('P/B.forma')[3].click(); nav.fileMenu('P/B.forma')[2].click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(order, ['read', 'write-start', 'write-end', 'read', 'write-start', 'write-end']);
+}
+
 // A write that fails is not told twice (the page marks already said why).
 {
   const nav = fakeNavigator();
