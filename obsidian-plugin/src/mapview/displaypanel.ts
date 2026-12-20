@@ -28,6 +28,8 @@ export class DisplayPanel {
   private drawn = '';
   /** The filter whose choices are listed under its row (one at a time; shut when the panel closes). */
   private expanded: FilterKind | null = null;
+  /** The filter row last pressed (focus goes back to it when the choice that had it is gone). */
+  private lastHead: FilterKind | null = null;
 
   constructor(private readonly parent: HTMLElement, private readonly phone: boolean, private readonly deps: DisplayPanelDeps) {}
 
@@ -133,7 +135,7 @@ export class DisplayPanel {
     // A redraw keeps what the user is on: the focused row (a keyboard) and how far the tag list is scrolled.
     const active = doc.activeElement as HTMLElement | null;
     const focused = active && panel.contains(active) ? active.dataset?.option : undefined;
-    const scrolled = panel.querySelector<HTMLElement>('.fn-dlist')?.scrollTop ?? 0;
+    const scrolled = panel.querySelector<HTMLElement>('.fn-dlist')?.scrollTop ?? 0, panelAt = panel.scrollTop;
     const head = doc.createElement('div');
     head.className = 'fn-dhead';
     const title = doc.createElement('span');
@@ -172,9 +174,13 @@ export class DisplayPanel {
     filter.className = 'fn-dfilter';
     filter.textContent = 'Filter';
     panel.replaceChildren(head, row, filter, ...FILTER_KINDS.flatMap((k) => this.section(k, look, tags)), reset);
-    if (focused) panel.querySelector<HTMLElement>(`[data-option="${focused}"]`)?.focus({ preventScroll: true });
+    // (compared, not put in a selector: a tag's name may hold any character)
+    const rows = [...panel.querySelectorAll<HTMLElement>('[data-option]')];
+    // A row that went with its list (the list was shut from the keyboard): focus goes to the row that shut it.
+    if (focused) (rows.find((r) => r.dataset.option === focused) ?? rows.find((r) => r.dataset.option === this.lastHead))?.focus({ preventScroll: true });
     const list = panel.querySelector<HTMLElement>('.fn-dlist');
     if (list) list.scrollTop = scrolled;
+    panel.scrollTop = panelAt;
   }
 
   /** A filter's row (its name, the choices it has now, ▾) and, while it is open, the choices as ticks. */
@@ -197,7 +203,7 @@ export class DisplayPanel {
     arrow.setAttribute('aria-hidden', 'true');
     arrow.textContent = open ? '▴' : '▾';
     head.append(name, said, arrow);
-    head.addEventListener('click', () => { this.expanded = open ? null : kind; this.refresh(); });
+    head.addEventListener('click', () => { this.expanded = open ? null : kind; this.lastHead = kind; this.refresh(); });
     if (!open) return [head];
     const list = doc.createElement('div');
     list.className = 'fn-dlist';
