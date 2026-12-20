@@ -168,10 +168,12 @@ export class BranchTabs {
         } else step.disabled = true;
       }
       els.push(step);
-      if (!last && desktop && this.deps.inside && (p.inside ?? 0) > 0) {
+      // The › after ⌂ also lists what the level row leaves out (pictures and files), so it shows when ⌂ is the last step too.
+      const hiddenAtHome = i === 0 && last && (p.inside ?? 0) > bar.levels.length;
+      if ((!last || hiddenAtHome) && desktop && this.deps.inside && (p.inside ?? 0) > 0) {
         const more = el('button', 'fn-fdrop', '›');
         more.type = 'button';
-        more.title = `Inside ${p.label === bar.path[0].label ? 'All' : p.label || 'this'}`;
+        more.title = `Inside ${i === 0 ? 'All' : p.label || 'this'}`;
         more.setAttribute('aria-label', `List what is inside ${i === 0 ? 'All' : p.label || 'this'}`);
         more.setAttribute('aria-haspopup', 'menu');
         more.addEventListener('click', () => this.dropdown(more, p));
@@ -269,7 +271,7 @@ export class BranchTabs {
     this.menu.open(anchor, this.deps.inside?.(step) ?? [], (id) => this.deps.go(id));
   }
 
-  /** The command "Show / hide level row". */
+  /** The command "Show / hide top bar". */
   toggle(): void {
     try { localStorage.setItem(KEY, tabsOff() ? 'on' : 'off'); } catch { /* no storage: it lasts until the view closes */ }
     this.deps.changed();

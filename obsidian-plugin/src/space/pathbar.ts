@@ -7,7 +7,7 @@
 import { RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { chainTo, floatChain } from './focus';
 import { fileLabel, labelOf } from '../outline/rows';
-import { FLOATING_ID, FloatKind, floatKind, floatingInOrder } from '../floating';
+import { FLOATING_ID, FLOATING_LABEL, FloatKind, floatKind, floatingInOrder } from '../floating';
 import { isPage } from '../page';
 
 /** The first step: the whole file (a page, or a map with its central Node). */
@@ -33,13 +33,16 @@ export interface SheetSection { title: string; items: DropItem[]; pick(id: strin
 
 /**
  * The steps of the path while [focusId] is looked at (null: all): ⌂, then the Nodes down to what is looked at. No central
- * Node step (⌂ is the whole map) and no Floating step (a floating Node is at the same level as the rest of the file).
+ * Node step (⌂ is the whole map) and no Floating step for a floating Node (it is at the level of the rest of the file); only the look at
+ * all the floating objects together has one, so that a look which is on shows in the bar.
  * [label]: a Node's title as a few words.
  */
 export function pathSteps(root: RawTopic, focusId: string | null, label: (title: string) => string): PathStep[] {
   const here: PathStep = { kind: 'root', id: null, label: HOME };
   const node = (t: RawTopic): PathStep => ({ kind: 'node', id: t.id, label: label(t.title ?? '') });
-  if (focusId === null || focusId === FLOATING_ID) return [here];
+  if (focusId === null) return [here];
+  // The look at all the floating objects (the outline's Floating group, or a tab saved by an older version): a step says a look is on, and ⌂ is the way back.
+  if (focusId === FLOATING_ID) return [here, { kind: 'node', id: FLOATING_ID, label: FLOATING_LABEL }];
   const chain = chainTo(root, focusId);
   if (chain && chain.length > 1) return [here, ...chain.slice(1).map(node)];
   const up = chain ? null : floatChain(root, focusId);
@@ -66,6 +69,7 @@ export function dropItems(root: RawTopic, step: PathStep, label: (title: string)
     const branches: DropItem[] = isPage(root) ? [] : attached(root).map((t) => ({ id: t.id, label: words(t, false), detail: count(t) }));
     return [...branches, ...floats()];
   }
+  if (step.id === FLOATING_ID) return floats();
   const t = step.id === null ? null : findTopic(root, step.id);
   return t ? attached(t).map((c) => ({ id: c.id, label: words(c, false), detail: count(c) })) : [];
 }
@@ -73,6 +77,7 @@ export function dropItems(root: RawTopic, step: PathStep, label: (title: string)
 /** How many lines the › after [step] lists (dropItems without their words: the bar asks at every draw). */
 export function insideCount(root: RawTopic, step: PathStep): number {
   if (step.kind === 'root') return (isPage(root) ? 0 : attached(root).length) + detachedOf(root).length;
+  if (step.id === FLOATING_ID) return detachedOf(root).length;
   const t = step.id === null ? null : findTopic(root, step.id);
   return t ? attached(t).length : 0;
 }

@@ -29,7 +29,9 @@ const view = (s: PathStep[]): string => s.map((x) => `${x.kind}:${x.id}:${x.labe
 // ------------------------------------------------ the steps: ⌂, then the Nodes down to what is looked at
 assert.equal(view(pathSteps(root, null, label)), 'root:null:⌂', 'all shown: ⌂ alone (no central Node step, no file above)');
 assert.equal(view(pathSteps(root, 'a1', label)), 'root:null:⌂ > node:work:WORK > node:a:A > node:a1:A1', 'a branch: ⌂, then down from the main branch (the central Node is ⌂)');
-assert.equal(view(pathSteps(root, FLOATING_ID, label)), 'root:null:⌂', 'the old look at all floating objects: ⌂');
+assert.equal(view(pathSteps(root, FLOATING_ID, label)), `root:null:⌂ > node:${FLOATING_ID}:Floating`, 'the look at all floating objects (outline group, old saved tab): a step, so a look that is on shows and ⌂ is the way back');
+assert.deepEqual(levelRow(root, pathSteps(root, FLOATING_ID, label), label).map((x) => x.id), ['fl', 'pic', 'note'], 'its level row: the floating objects');
+assert.equal(insideCount(root, pathSteps(root, FLOATING_ID, label)[1]), 3);
 assert.equal(view(pathSteps(root, 'fl1x', label)), 'root:null:⌂ > node:fl:FL > node:fl1:FL1 > node:fl1x:FL1X', 'inside a floating Node: no Floating step, it is at the level of the main branches');
 assert.equal(view(pathSteps(root, 'note', label)), 'root:null:⌂ > node:note:NOTE', 'a floating note is one step');
 assert.equal(view(pathSteps(root, 'gone', label)), 'root:null:⌂', 'a Node that is not there: ⌂');

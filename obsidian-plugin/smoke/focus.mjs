@@ -190,7 +190,7 @@ export async function focusChecks({ part, open, ok, same }) {
     // A saved tab with the old look at all floating objects (a Floating tab of an older version) still opens.
     await m(() => map.restoreTab(1, { file: 'Map.forma', formaFocus: '/floating' }));
     same((await drawn()).sort(), ['Central', 'note:Shopping'], 'a saved Floating look shows the floating objects');
-    same((await bar()).path, ['⌂'], 'with ⌂ alone for its path');
+    same((await bar()).path, ['⌂', 'Floating'], 'with ⌂ › Floating for its path: a look that is on shows, and ⌂ goes back');
     await page.close();
   });
 
