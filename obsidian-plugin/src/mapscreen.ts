@@ -44,6 +44,8 @@ import { dropItems, insideCount, sameLevel } from './space/pathbar';
 import { PathMenu } from './mapview/pathmenu';
 import { PathSheet } from './mapview/pathsheet';
 import { Minimap } from './mapview/minimap';
+import { DisplayPanel } from './mapview/displaypanel';
+import { HiddenHint } from './mapview/hiddenhint';
 import { Scrollbars } from './mapview/scrollbars';
 import { PageList } from './mapview/pagelist';
 import { FarCanvas } from './space/farcanvas';
@@ -116,7 +118,8 @@ import { canTurnBack, canTurnIntoPage, turnBack, turnIntoPage } from './centre';
 import { MAX_OPEN, openSprints } from './sprint/model';
 import { sprintsWithoutBox } from './sprint/box';
 import { SpaceDisplay } from './space/display';
-import { type LookOptions, lookOn } from './space/hide';
+import { type LookOptions, NO_LOOK, lookCount, lookOn } from './space/hide';
+import { hintText } from './space/hidemark';
 
 /** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
 export interface ShownFile {
@@ -255,6 +258,10 @@ export class MapScreen {
   private topBar: TopBar | null = null;
   /** The main-branch tabs and the path at the top of the space (mapview/branchtabs.ts). */
   private branchTabs: BranchTabs | null = null;
+  /** The Display panel under the top bar's Display button (mapview/displaypanel.ts). */
+  private displayPanel: DisplayPanel | null = null;
+  /** The hint at the bottom left while Hide Done or a filter hides something (mapview/hiddenhint.ts). */
+  private hiddenHint: HiddenHint | null = null;
   /** The small picture of the whole map at the bottom right (desktop, mapview/minimap.ts). */
   private minimap: Minimap | null = null;
   /** The thin scroll bars of a page, right and bottom (mapview/scrollbars.ts). */
@@ -282,7 +289,7 @@ export class MapScreen {
     fileUp: () => { void this.doors.up(); },
     panel: (id) => this.boxes.some((b) => b.id === id && b.panel),
     label: (title) => branchLabel(plainTitle(title)),
-    tabsOff: () => tabsOff(),
+    tabsOff: () => tabsOff() && !this.display.on, // an option that is on keeps the bar, so that its way back is in sight
   });
   private pasteTool: PasteTool | null = null;
   private attachTool: AttachTool | null = null;
@@ -699,6 +706,7 @@ export class MapScreen {
     menuBusy: () => this.menuOpen || Date.now() - this.menuHiddenAt < 400,
     showMenu: (e) => this.showDesktopMenu(e),
     toggleFold: () => this.toggleFoldSelected(),
+    showHidden: (id) => this.showHidden(id),
     openLink: (href, newTab, from) => this.links.open(href, newTab, from),
     play: (card) => this.players.open(card),
     notePage: this.notePage,
@@ -1063,8 +1071,11 @@ export class MapScreen {
       bar: (): PathBar | null => {
         const root = this.host.doc?.sheets[0].rootTopic;
         if (!root) return null;
-        const levels = this.where.levels(root);
-        if (!levels) return null;
+        const all = this.where.levels(root);
+        if (!all) return null;
+        // What Hide Done or a filter hides is not a button (the › lists still name it, so a jump to it works).
+        const hidden = this.display.on ? this.display.result?.hidden : undefined;
+        const levels = hidden ? all.filter((x) => !hidden.has(x.id)) : all;
         const label = (title: string): string => branchLabel(plainTitle(title));
         const path = this.where.path(root).map((s) => ({ ...s, inside: insideCount(root, s) }));
         path[path.length - 1].beside = sameLevel(root, path, label).length; // (its ▾, and the phone's sheet, list them)
@@ -1087,10 +1098,20 @@ export class MapScreen {
         const through = at >= 0 ? path[at + 1]?.id : undefined;
         return dropItems(root, step, (t) => branchLabel(plainTitle(t))).map((x) => ({ ...x, current: x.id === through }));
       },
+      display: (anchor, keyboard) => this.displayPanel?.toggle(anchor, keyboard),
+      options: () => lookCount(this.display.options),
       changed: () => this.updateChrome(),
       place: () => (this.topBar?.shown ? { top: this.topBar.height, left: 0 } : { top: 52, left: 60 }),
     });
     this.register(() => this.branchTabs?.destroy());
+    this.displayPanel = new DisplayPanel(host.contentEl, this.shell.platform.isPhone, {
+      look: () => this.display.options,
+      set: (o) => this.setLook(o),
+      hidden: () => this.hiddenCount,
+    });
+    this.register(() => this.displayPanel?.close());
+    this.hiddenHint = new HiddenHint(host, { text: () => hintText(this.display.options, this.hiddenCount), show: () => this.setLook(NO_LOOK) });
+    this.register(() => this.hiddenHint?.destroy());
     this.minimap = new Minimap(host, {
       boxes: () => this.boxes,
       colour: (b) => this.drawing.colourOf(b),
@@ -1248,6 +1269,11 @@ export class MapScreen {
 
   /** How many Nodes Hide Done and the filters hide now (the corner's "N hidden"); 0 with nothing on. */
   get hiddenCount(): number { return lookOn(this.display.options) ? this.display.result?.hidden.size ?? 0 : 0; }
+
+  /** The "✓ N" under Node [id] was clicked: what is hidden right there shows (until the options change). */
+  showHidden(id: string): void {
+    if (this.display.open(id) && this.host.doc) this.render();
+  }
 
   /** What stays in sight whatever Hide Done and the filters say: the selection (rule 8) and the branch looked at alone. */
   private keptInSight(): string[] {
@@ -1805,6 +1831,8 @@ export class MapScreen {
   private updateChrome(): void {
     this.topBar?.update(); // first: the round buttons step aside when it shows
     this.branchTabs?.update(); // under it
+    this.displayPanel?.refresh(); // (a command or a click on the hint may have changed the options)
+    this.hiddenHint?.update();
     this.minimap?.update();
     if (this.pageList?.place()) this.resized(); // it came or went, or its width changed: the map is shown in the rest
     this.toolbar?.update();
@@ -1853,6 +1881,7 @@ export class MapScreen {
     this.seenPath = null;
     this.where.forget();
     this.display.forget();
+    this.displayPanel?.close(); // (another file: its rows belong to the last one)
     this.cancelReveal();
     this.sprintReturn = null;
     this.gestures.reset();

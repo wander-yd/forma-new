@@ -60,6 +60,7 @@ import { TAG } from '../tagrow';
 import { minOf, maxOf } from '../core/extent';
 import { canon, firstDifference } from './drawcheck';
 import type { HideResult } from './hide';
+import { hiddenRect, hiddenShown, hiddenText } from './hidemark';
 import { arrange } from './arrange';
 import { pageTitleOf, topPan } from './centre';
 import { createdLabel, pageHint } from '../page';
@@ -893,7 +894,7 @@ export class MapRender {
     }
     // A plain Node is drawn from its own corner, put in place by its group (I3): where it is, is not part of how it looks.
     const at = this.movable(b) ? { ...b, x: 0, y: 0 } : b;
-    return JSON.stringify([at, ...common, typed, inside, c.badges.get(b.id) ?? null, c.priorities.get(b.id) ?? null, c.pins.has(b.id), foldButton(at, sel, c.scale), b.doorMark ? c.doors.get(b.id) ?? null : null]);
+    return JSON.stringify([at, ...common, typed, inside, c.badges.get(b.id) ?? null, c.priorities.get(b.id) ?? null, c.pins.has(b.id), foldButton(at, sel, c.scale), hiddenShown(b, c.scale), b.doorMark ? c.doors.get(b.id) ?? null : null]);
   }
 
   /**
@@ -1271,7 +1272,42 @@ export class MapRender {
         g.appendChild(t);
       }
     }
+    // Nodes hidden right under this one by Hide Done or a filter: its "✓ N" (a click shows them: space/gestures.ts).
+    if (hiddenShown(b, c.scale)) g.appendChild(this.hiddenMark(b, colour));
     return g;
+  }
+
+  /** The small "✓ N" under a Node that has Nodes hidden under it (docs/design/top-bar-display.md section 5). */
+  private hiddenMark(b: Box, colour: string): SVGGElement {
+    const page = this.s.page, n = b.hiddenHere ?? 0, r = hiddenRect(b, n);
+    const m = page.createElementNS(SVG_NS, 'g');
+    m.setAttribute('class', 'fn-hidmark');
+    m.dataset.hidden = String(n);
+    m.style.cursor = 'pointer';
+    const tip = page.createElementNS(SVG_NS, 'title');
+    tip.textContent = `${n} hidden here · click to show`;
+    m.appendChild(tip);
+    const rect = page.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('x', `${r.x}`);
+    rect.setAttribute('y', `${r.y}`);
+    rect.setAttribute('width', `${r.w}`);
+    rect.setAttribute('height', `${r.h}`);
+    rect.setAttribute('rx', `${r.h / 2}`);
+    rect.setAttribute('fill', 'var(--forma-background-primary)');
+    rect.setAttribute('stroke', colour);
+    rect.setAttribute('stroke-width', '1');
+    m.appendChild(rect);
+    const t = page.createElementNS(SVG_NS, 'text');
+    t.setAttribute('x', `${r.x + r.w / 2}`);
+    t.setAttribute('y', `${r.y + r.h / 2}`);
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('dominant-baseline', 'central');
+    t.setAttribute('font-size', '10');
+    t.setAttribute('font-family', 'Helvetica, Arial, sans-serif');
+    t.setAttribute('fill', colour);
+    t.textContent = hiddenText(n);
+    m.appendChild(t);
+    return m;
   }
 }
 
