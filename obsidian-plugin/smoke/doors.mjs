@@ -27,10 +27,10 @@ export async function doorChecks({ part, open, ok, same }) {
     await page.mouse.click(mark.x, mark.y); await settle();
     same((await m(() => map.openedFiles())).at(-1), { path: RA, sub: `#^${RA_ROOT}`, newTab: false }, 'the file opens in this tab');
     same(await m(() => map.currentPath()), RA);
-    const up = await m(() => map.upSteps());
-    same(up.map((s) => s.label), ['Central'], 'the path above the space starts with the file it came from');
-    // The path's step goes back, to the door it came by.
-    await page.mouse.click(up[0].x, up[0].y); await settle();
+    same((await m(() => map.pathUi())).steps.map((s) => s.label), [], 'the bar is off here, and no file above is a step of the path (Obsidian shows the file)');
+    // Alt+↑ at the top of the file goes back, to the door it came by.
+    await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowUp'); await settle();
     same(await m(() => map.currentPath()), 'Map.forma', 'up again');
     same(await m(() => map.selectedIds()), ['b'], 'the door is selected');
     // Keys: Alt+↓ opens the selected door, Alt+↑ goes up.
@@ -66,11 +66,7 @@ export async function doorChecks({ part, open, ok, same }) {
     const mark2 = await m(() => map.doorMark('a'));
     await page.touchscreen.tap(mark2.x - mark2.w / 2 + 2, mark2.y + mark2.h / 2 + 3); await settle(); // (a finger at the edge of the small pill still counts)
     same(await m(() => map.currentPath()), RA, 'a tap on the mark of the selected Node opens the file');
-    const up = await m(() => map.upSteps());
-    same(up.map((s) => s.label), ['Central']);
-    ok(up[0].h >= 44, `the step up is 44 px high (${up[0].h})`);
-    await page.touchscreen.tap(up[0].x, up[0].y); await settle();
-    same(await m(() => map.currentPath()), 'Map.forma', 'a tap on it goes back up');
+    same((await m(() => map.pathUi())).steps.map((s) => s.label), [], 'no file above is a step of the path (the way back is Obsidian\'s ←)');
     await page.close();
   });
 

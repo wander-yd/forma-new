@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { layoutTree } from '../layout';
 import type { RawTopic } from '../xmind';
 import { FLOATING_ID } from '../floating';
-import { FOCUS_KEY, barShown, canFocus, canFocusHere, chainTo, floatChain, focusBar, focusView, foldToLevel, inFocus, mainBranches, readFocus, unfoldAll } from './focus';
+import { FOCUS_KEY, canFocus, canFocusHere, chainTo, floatChain, focusView, foldToLevel, inFocus, mainBranches, readFocus, unfoldAll } from './focus';
 
 const t = (id: string, kids: RawTopic[] = [], over: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, ...(kids.length ? { children: { attached: kids } } : {}), ...over });
 const measure = (): { w: number; h: number } => ({ w: 50, h: 20 });
@@ -100,15 +100,8 @@ assert.equal(JSON.stringify(u.children!.attached![0]).includes('folded'), false)
 assert.equal(u.children!.attached![1].branch, 'folded', 'home stays folded');
 assert.equal(unfoldAll(u, 'work'), false, 'nothing left to open');
 
-// The tabs and the path above the space.
 const label = (s: string): string => s.toUpperCase();
 assert.deepEqual(mainBranches(root).map((x) => x.id), ['work', 'home', 'lone']);
-assert.equal(barShown(root, null), true, 'three branches: the tabs show');
-assert.equal(barShown(t('r', [t('only')]), null), false, 'one branch: nothing to choose, no bar');
-assert.equal(barShown(t('r', [t('only')]), 'only'), true, 'but a bar that is on stays, to go back');
-assert.deepEqual(focusBar(root, null, label), { tabs: [{ id: null, label: '', active: true }, { id: 'work', label: 'WORK', active: false }, { id: 'home', label: 'HOME', active: false }, { id: 'lone', label: 'LONE', active: false }, { id: FLOATING_ID, label: 'Floating', active: false }] }, 'build() has one floating note: the last tab is Floating (F2)');
-const bar = focusBar(root, 'a1', label);
-assert.deepEqual(bar.tabs.map((x) => [x.id, x.active]), [[null, false], ['work', true], ['home', false], ['lone', false], [FLOATING_ID, false]], 'the branch the Node is in is the active tab');
 
 // What is in sight while one Node's branch is shown: it, what is under it, and the Nodes above it; nothing else.
 assert.equal(inFocus(root, 'a', 'a1x'), true);
@@ -208,27 +201,8 @@ assert.equal(inFocus(wf, FLOATING_ID, 'a'), false);
 assert.equal(inFocus(wf, 'gone', 'fl'), false, 'a look at a Node that is not there shows nothing');
 
 // The tabs and path for a floating Node: no main-branch tab is the chosen one; the path starts at the central Node (back to all).
-const fbar = focusBar(wf, 'fl1', label);
-assert.deepEqual(fbar.tabs.map((x) => x.active), [false, false, false, false, false], 'no branch tab is on, nor Floating: one floating Node is not the Floating tab (F2)');
-assert.equal(barShown(t('r', [t('only')]), 'fl'), true, 'a bar that is on stays, to go back');
-assert.deepEqual(focusBar(wf, FLOATING_ID, label).tabs.map((x) => x.active), [false, false, false, false, true], 'all floating objects: the Floating tab is the chosen one (F2)');
 
 // F2: one Floating tab (last) when the space has floating objects; none when it has none. Its words are not run through [label].
-assert.deepEqual(focusBar(wf, null, label).tabs[focusBar(wf, null, label).tabs.length - 1], { id: FLOATING_ID, label: 'Floating', active: false });
-assert.equal(focusBar(t('r', [t('a'), t('b')]), null, label).tabs.some((x) => x.id === FLOATING_ID), false, 'no floating object: no Floating tab');
-assert.equal(focusBar(wf, 'work', label).tabs.slice(-1)[0].active, false, 'a branch chosen: Floating is not on');
-// The bar shows when there are floating objects even with fewer than two main branches; with neither it stays hidden.
-const floatOnly = (n: number, f: number): RawTopic => {
-  const r = t('r', Array.from({ length: n }, (_, i) => t(`m${i}`)));
-  r.children = { ...(r.children ?? {}), detached: Array.from({ length: f }, (_, i) => t(`f${i}`, [], { position: { x: i * 100, y: 300 } })) };
-  return r;
-};
-assert.equal(barShown(floatOnly(0, 1), null), true, 'no branch, one floating object: All and Floating');
-assert.equal(barShown(floatOnly(1, 1), null), true, 'one branch and a floating object');
-assert.equal(barShown(floatOnly(1, 0), null), false, 'one branch, nothing floating: nothing to choose');
-assert.equal(barShown(floatOnly(0, 0), null), false, 'an empty space: no bar');
-assert.deepEqual(focusBar(floatOnly(0, 2), null, label).tabs.map((x) => x.label), ['', 'Floating'], 'no central branches: All and Floating');
-
 // The central Node folded in the file must not hide the floating objects: it is drawn open for these looks (as the Nodes above a chosen one are).
 const foldedRoot = withFloats();
 foldedRoot.branch = 'folded';
@@ -241,7 +215,7 @@ const nested = withFloats();
 assert.deepEqual(ids(focusView(nested, 'fl1')!).sort(), ['fl', 'fl1', 'fl1x', 'root'], 'a floating object inside the floating Node above is left out');
 
 // PG3 (docs/design/page-space.md section 3, row 11): on a page there is no central Node and no main branch. The tabs are All and
-// each Node on the page that has branches of its own, top to bottom as the map shows them; no Floating tab (everything is floating).
+// each Node on the page can be looked at alone (the level row is checked in pathbar.test.ts).
 {
   const pageRoot = (): RawTopic => {
     const r = t('page', [], { formaPage: { created: '' }, title: 'Trip' });
@@ -256,23 +230,9 @@ assert.deepEqual(ids(focusView(nested, 'fl1')!).sort(), ['fl', 'fl1', 'fl1x', 'r
     return r;
   };
   const p = pageRoot();
-  const lab = (s: string): string => s.toUpperCase();
-  assert.deepEqual(focusBar(p, null, lab).tabs.map((x) => [x.id, x.label, x.active]), [[null, '', true], ['days', 'DAYS', false], ['plan', 'PLAN', false]], 'All, then the Nodes with branches, top first; no Floating tab, no lone Node');
-  assert.equal(barShown(p, null), true, 'two Nodes with branches: something to choose');
-  const one = pageRoot(); one.children!.detached = (one.children!.detached as RawTopic[]).filter((x) => x.id !== 'days');
-  assert.equal(barShown(one, null), false, 'one Node with branches: nothing to choose, no bar');
-  assert.equal(barShown(one, 'plan'), true, 'a look that is on keeps the bar, the way back');
-  const none = pageRoot(); none.children!.detached = [t('memo', [], { position: { x: 0, y: 0 } })];
-  assert.equal(barShown(none, null), false, 'only lone Nodes: no bar (the old Floating tab is gone)');
-  assert.deepEqual(focusBar(p, 'p1x', lab).tabs.map((x) => x.active), [false, false, true], 'inside a Node of the page: its tab is on');
-  assert.deepEqual(focusBar(p, 'days', lab).tabs.map((x) => x.active), [false, true, false]);
-  assert.deepEqual(focusBar(p, 'memo', lab).tabs.map((x) => x.active), [false, false, false], 'a lone Node or a note looked at alone turns no tab on (as on a mind map, F1); the path says where it is');
   // The old look at all floating objects does not exist on a page: it is dropped (checkFocus), the tab opens all.
   assert.equal(canFocus(p, FLOATING_ID), false);
   assert.equal(canFocus(p, 'plan'), true, 'a Node on the page can be looked at alone');
   assert.equal(canFocus(p, 'page'), false, 'the title cannot');
-  assert.deepEqual(focusBar(p, FLOATING_ID, lab).tabs.map((x) => x.active), [true, false, false], 'a stale Floating look turns nothing on');
-  // A mind map is unchanged (the central Node, main branches and Floating as before).
-  assert.equal(focusBar(wf, null, label).tabs.slice(-1)[0].label, 'Floating');
-  console.log('ok - tabs on a page');
+  console.log('ok - looking at a Node on a page');
 }
