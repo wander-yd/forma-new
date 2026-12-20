@@ -1,6 +1,6 @@
 # 页面列表：子页一眼看到，顺序自己排（像 OneNote 右边那一栏）
 
-**状态：做到 PT5（2026-12-20）。** PT5（剪切 / 复制 / 粘贴、Move or Copy…、拖到文件夹行搬文件）PR 开着，要合并卡；和这里写的不同的小地方在 decisions.md 的 PT5 条目里。 PT1（计算）、PT2（电脑上只看的列表）、PT3（右键菜单和快捷键写字段）、PT4（电脑上拖动）、PT6（手机：📑 滑出的列表、⋮ 菜单、长按拖动）已做。 范围按主人 12-19 说的定：Notebook Navigator 继续管文件夹，Forma 不做笔记本 / 分区横带，只加 OneNote 右边那一栏页面列表（子页缩进、可折叠、当前页加粗、手动排序）。主人 2026-12-19 选了：做子页时文件**不搬，只标记**（第 12 节）。下一步 PT7（Notebook Navigator 菜单里的 Forma 项目）。
+**状态：做到 PT7（2026-12-20）。** PT5（剪切 / 复制 / 粘贴、Move or Copy…、拖到文件夹行搬文件）已合并；和这里写的不同的小地方在 decisions.md 的 PT5 条目里。 PT1（计算）、PT2（电脑上只看的列表）、PT3（右键菜单和快捷键写字段）、PT4（电脑上拖动）、PT6（手机：📑 滑出的列表、⋮ 菜单、长按拖动）已做。 范围按主人 12-19 说的定：Notebook Navigator 继续管文件夹，Forma 不做笔记本 / 分区横带，只加 OneNote 右边那一栏页面列表（子页缩进、可折叠、当前页加粗、手动排序）。主人 2026-12-19 选了：做子页时文件**不搬，只标记**（第 12 节）。PT7（Notebook Navigator 自己的菜单里的 Forma 项目：文件夹有 New Forma space / New mind map，.forma 文件有 Make Subpage / Promote Subpage / Move Up / Move Down）已做。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（页面：左上标题 = 文件名）、[map-levels.md](map-levels.md)（门）、[path-bar.md](path-bar.md)（路径栏）、[outline-view.md](outline-view.md)（大纲面板）、[../research/architecture-routes.md](../research/architecture-routes.md) 第 6 节（导航栏、Notebook Navigator）、[file-sync.md](file-sync.md)（Syncthing 合并）。
 
