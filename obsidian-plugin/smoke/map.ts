@@ -786,6 +786,13 @@ const map = {
   drawnCount(): { drawn: number; boxes: number } {
     return { drawn: [...(sc.world as SVGGElement).children].filter((c) => c.tagName === 'g' && (c as SVGElement).dataset.id).length, boxes: (sc.boxes as unknown[]).length };
   },
+  /** The opacity attribute of the group of the Node titled [title] (Hide Done greys with it); null when none or no element. */
+  dimOf(title: string): string | null {
+    const g = v.contentEl.querySelector(`g[data-id="${CSS.escape(idOf(title))}"]`);
+    return g ? g.getAttribute('opacity') : null;
+  },
+  /** How many Nodes Hide Done and the filters hide now in the first tab. */
+  hiddenCount: (): number => (sc as unknown as { hiddenCount: number }).hiddenCount,
   /** The opacity of Node [id]'s group and line ('' when not set; null when it has no element). */
   opacityOf(id: string): { group: string | null; line: string | null } {
     const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
@@ -1319,6 +1326,7 @@ const map = {
     if (id === 'show-sprint') (v as unknown as { showSprint(id?: string): void }).showSprint(sprint);
     else if (id === 'turn-into-page') v.turnIntoPage();
     else if (id === 'turn-back-into-map') v.turnBack();
+    else if (id === 'toggle-hide-done') v.toggleHideDone();
     else throw new Error('no command ' + id);
   },
   /** Draws the map again, as a file change would. */

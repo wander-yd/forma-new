@@ -115,6 +115,8 @@ import { isPage, pageHint } from './page';
 import { canTurnBack, canTurnIntoPage, turnBack, turnIntoPage } from './centre';
 import { MAX_OPEN, openSprints } from './sprint/model';
 import { sprintsWithoutBox } from './sprint/box';
+import { SpaceDisplay } from './space/display';
+import { type LookOptions, lookOn } from './space/hide';
 
 /** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
 export interface ShownFile {
@@ -172,6 +174,8 @@ export interface ScreenShell {
     changed(): void;
     /** The Node whose branch alone this tab shows changed (null: all). The app keeps it with the tab, never in the file. */
     focusChanged?(id: string | null): void;
+    /** The Display options of this tab changed (Hide Done, filters). The app keeps them with the tab, never in the file. */
+    lookChanged?(o: LookOptions): void;
   };
 }
 
@@ -262,6 +266,9 @@ export class MapScreen {
   /** The canvas the plain Nodes are painted on when zoomed far out (V4c, space/farcanvas.ts). */
   private farCanvas: FarCanvas | null = null;
   /** Where this tab is (space/where.ts): one branch or all, the floating objects together, the files above through doors. */
+  /** Hide Done and the Display filters of this tab (space/display.ts, docs/design/top-bar-display.md). */
+  private readonly display = new SpaceDisplay();
+
   private readonly where: Where = new Where({
     root: () => this.host.doc?.sheets[0].rootTopic ?? null,
     view: this.viewportView(),
@@ -343,7 +350,7 @@ export class MapScreen {
     setNoteBody: (id, text) => this.host.setNoteBody(id, text),
     lineRect: (b, index) => this.lineRect(b, index),
     showLine: (id, index) => this.showLine(id, index),
-    revealLocal: (root, id) => { const left = this.where.leaveFor(id); return this.objects.reveal(root, id) || left; },
+    revealLocal: (root, id) => { const left = this.where.leaveFor(id), shown = this.display.reveal(id); return this.objects.reveal(root, id) || left || shown; },
     openInVault: (link, newTab) => this.openInVault(link, newTab),
     openExternal: (href) => { window.open(href, '_blank'); },
     openFile: (path, id, newTab) => this.openForma(path, id, newTab),
@@ -1217,6 +1224,40 @@ export class MapScreen {
   /** Shows only the branch of Node [id] (the tabs, the menu, Ctrl+;), or all branches with null. The view goes to what is shown. */
   setFocus(id: string | null): void { this.where.go(id); }
 
+  // ------------------------------------------------------------ Hide Done and filters (docs/design/top-bar-display.md, HD1)
+
+  /** What Hide Done and the filters of this tab have on. */
+  get look(): LookOptions { return this.display.options; }
+
+  /** Sets Hide Done and the filters of this tab (the Display panel, the command); the map is drawn again. */
+  setLook(o: LookOptions): void {
+    if (!this.display.set(o)) return;
+    this.shell.tab?.lookChanged?.(this.display.options);
+    if (this.host.doc) this.render();
+  }
+
+  /** The tab was saved with these options: they are on again. [now]: the file is already shown (else its load draws). */
+  restoreLook(o: LookOptions, now: boolean): void {
+    if (this.display.set(o) && now && this.host.doc) this.render();
+  }
+
+  /** The command "Hide Done in this tab": on or off; says how many it hid. */
+  toggleHideDone(): void {
+    const on = !this.display.options.hideDone;
+    this.setLook({ ...this.display.options, hideDone: on });
+    const n = this.display.result?.hidden.size ?? 0;
+    this.shell.platform.notice(on ? `Hide Done: ${n} hidden in this tab` : 'Hide Done off');
+  }
+
+  /** How many Nodes Hide Done and the filters hide now (the corner's "N hidden"); 0 with nothing on. */
+  get hiddenCount(): number { return lookOn(this.display.options) ? this.display.result?.hidden.size ?? 0 : 0; }
+
+  /** What stays in sight whatever Hide Done and the filters say: the selection (rule 8) and the branch looked at alone. */
+  private keptInSight(): string[] {
+    const focus = this.where.id;
+    return focus === null || focus === FLOATING_ID ? this.host.selectedIds : [...this.host.selectedIds, focus];
+  }
+
   /** The viewport as the look reads it (space/where.ts): read when asked, so it can be made before the viewport is. */
   private viewportView(): { readonly fitted: boolean; readonly pan: Pan; unfit(): void } {
     const vp = (): Viewport => this.viewport;
@@ -1416,8 +1457,8 @@ export class MapScreen {
   /** Selects topic [id] and brings it on screen (the capture notice's Open). */
   showTopic(id: string): boolean {
     if (!this.host.doc || !findTopic(this.host.doc.sheets[0].rootTopic, id)) return false;
-    const left = this.where.leaveFor(id);
-    if (this.objects.reveal(this.host.doc.sheets[0].rootTopic, id) || left) this.render();
+    const left = this.where.leaveFor(id), shown = this.display.reveal(id);
+    if (this.objects.reveal(this.host.doc.sheets[0].rootTopic, id) || left || shown) this.render();
     this.host.selected = id;
     this.render();
     this.revealSoon('navigate');
@@ -1809,6 +1850,7 @@ export class MapScreen {
     this.keepView();
     this.seenPath = null;
     this.where.forget();
+    this.display.forget();
     this.cancelReveal();
     this.sprintReturn = null;
     this.gestures.reset();
@@ -2049,6 +2091,8 @@ export class MapScreen {
     remembered: () => (this.where.id !== null || this.seenPath === null ? null : this.where.back ?? this.seen.get(this.seenPath)),
     topInset: () => this.topCover,
     shown: (root) => this.where.shown(root),
+    hide: (shown, root) => this.display.hide(shown, root, this.keptInSight(), this.doorJoin.hungOf(this.host.doc?.sheets[0]) ?? undefined),
+    hideKey: () => this.display.key(this.host.selectedIds),
     mainBranches: (root) => this.where.mainBranches(root),
     floatingTops: (root) => this.where.floatingTops(root),
     mobile: () => this.shell.platform.isPhone,

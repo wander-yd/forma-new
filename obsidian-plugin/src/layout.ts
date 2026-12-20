@@ -51,6 +51,13 @@ export interface Box {
   h: number;
   parentId: string | null;
   folded: boolean;
+  /**
+   * Greyed by Hide Done or a Display filter (space/hide.ts): shown only for what is below it, or shown in a spot opened by
+   * hand. Set on the layout by the drawing (space/render.ts layout), never by layoutTree.
+   */
+  dim?: true;
+  /** How many Nodes Hide Done or a filter hid right under it, counting what is under them (its "✓ N"); set like [dim]. */
+  hiddenHere?: number;
   /** Hidden topics under a folded topic: all descendants (Xmind's count). */
   hiddenChildren: number;
   /** Has children, so it can fold. */

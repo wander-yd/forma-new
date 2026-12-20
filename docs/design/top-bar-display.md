@@ -157,3 +157,11 @@ TB1 和 HD1 互不依赖，可以同时做；HD2 等 HD1；HD3 等 HD2。
 - 第一层的按钮里放笔记框、看板、Sprint 框（带小图标），不放图片和文件（它们在 ⌂ 的 › 清单里）：图片多了会把这一行挤满。
 - 手机的 ⌂ 不随路径滑走（今天 ↑ 的位置）：主人去掉了 ↑，但路径滑开以后还要有一个随时回整页的地方。
 - 主人确认的是“角落显示 N 个 Done 已隐藏，点一下恢复”。父 Node 旁边的 “✓ N” 小标是这份设计加的（主人说“你这里说的也不错”），两样都做：角落的恢复全部，小标只摊开那一处。
+
+## 11. HD1 as built (2026-12-20)
+
+- `src/space/hide.ts` `hideView`: every Node gets a say of its own (Hide Done: Done hides, other tasks stay; a filter: fits stays, does not fit hides; both: stays only when neither hides it). A Node that hides with nothing below it that stays goes with its branch; one with something below that stays is kept, greyed. Reference material and a picture or file hung on a Node follow the Node above; note boxes, boards and Sprint boxes are not touched and keep the way to them. Filters use the search's own check (`fitsFilter` in `search/match.ts`).
+- `src/space/display.ts` `SpaceDisplay`: the options of one tab, the Nodes a jump showed (until the options change), the spots opened by "✓ N", and the key a click's draw compares (I4). The tab saves the options as `formaDisplay` (view.ts), never the file.
+- The drawing (`space/render.ts` `layout`) lays out the pruned copy and sets `Box.dim` (opacity 0.5) and `Box.hiddenHere` (the "✓ N" count, drawn by HD2). Kept in sight whatever the options say: the selection (rule 8), the branch looked at alone.
+- `drop.ts`: a slot among the shown children is turned into a slot among the file's children, so a drop between shown Nodes lands between them in the file.
+- HD2 reads `MapScreen.look`, `setLook`, `hiddenCount` and `SpaceDisplay.open(id)`. Deviations: [decisions.md](../decisions.md), 2026-12-20 HD1.

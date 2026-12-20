@@ -14,6 +14,8 @@ import { obsidianFileOut } from './obsidian/fileout';
 import { MapScreen, type ScreenShell } from './mapscreen';
 import { TAB_NAME_KEY, cleanTabName, readTabName, tabTitle } from './space/tabname';
 import { FOCUS_KEY, readFocus } from './space/focus';
+import { LOOK_KEY, lookState, readLook } from './space/display';
+import { type LookOptions, NO_LOOK } from './space/hide';
 import type { BranchItem } from './branchpick';
 import type { MapCapture } from './capture';
 import { OutlinePanel, type OutlineSource } from './outline/panel';
@@ -28,6 +30,8 @@ export class XmindView extends FileView {
   private tabName = '';
   /** The Node whose branch this tab shows alone (null: all). Kept in the tab's state, never in the file. */
   private focus: string | null = null;
+  /** Hide Done and the Display filters of this tab (space/display.ts): kept with the tab, never in the file. */
+  private look: LookOptions = NO_LOOK;
 
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
   constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes) {
@@ -97,6 +101,10 @@ export class XmindView extends FileView {
           this.app.workspace.requestSaveLayout();
         },
         changed: () => this.titleChanged(),
+        lookChanged: (o) => {
+          this.look = o;
+          this.app.workspace.requestSaveLayout();
+        },
         focusChanged: (id) => {
           this.focus = id;
           this.titleChanged();
@@ -130,7 +138,7 @@ export class XmindView extends FileView {
   /** The name given to the tab is part of the tab's own state: it is saved with the layout and comes back after a restart. */
   getState(): Record<string, unknown> {
     const state = super.getState();
-    return { ...state, ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}) };
+    return { ...state, ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}), ...(lookState(this.look) ? { [LOOK_KEY]: lookState(this.look) } : {}) };
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
@@ -144,6 +152,12 @@ export class XmindView extends FileView {
     if (alone || (typeof file === 'string' && file !== this.file?.path)) {
       this.focus = alone;
       this.screen.restoreFocus(alone, typeof file !== 'string' || file === this.file?.path);
+    }
+    // Hide Done and the filters the same way: kept while the file is the same, off for another file.
+    const look = readLook(state);
+    if (lookState(look) || (typeof file === 'string' && file !== this.file?.path)) {
+      this.look = look;
+      this.screen.restoreLook(look, typeof file !== 'string' || file === this.file?.path);
     }
     await super.setState(state, result);
     this.titleChanged();
@@ -203,6 +217,7 @@ export class XmindView extends FileView {
   nameFileAfterRoot(): void { this.screen.nameFileAfterRoot(); }
   toggleTopBar(): void { this.screen.toggleTopBar(); }
   toggleBranchTabs(): void { this.screen.toggleBranchTabs(); }
+  toggleHideDone(): void { this.screen.toggleHideDone(); }
   toggleMinimap(): void { this.screen.toggleMinimap(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
   noteSizeReport(): string { return this.screen.noteSizeReport(); }
