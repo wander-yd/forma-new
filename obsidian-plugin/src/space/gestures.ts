@@ -10,6 +10,7 @@
 
 import type { Box } from '../layout';
 import { foldButton, hitFoldButton, FOLD_R, UNFOLD_R } from '../fold';
+import { hiddenMarkAt } from './hidemark';
 import { DragGesture, MAP_LONG_PRESS_MS, edgeScroll, wheelAction, RESIZE_TOLERANCE_MOUSE, RESIZE_TOLERANCE_TOUCH } from '../drag';
 import { BlankTap, DOUBLE_TAP_MS, isDoubleBlankTap } from '../newnote';
 import { toggle, addRange, boxHits, boxMode, boxSelection, spanned, BoxMode } from '../selection';
@@ -91,6 +92,8 @@ export interface GesturesSurface {
   showMenu(e: MouseEvent): void;
   /** Folds or unfolds what is selected (a tap on a fold button). */
   toggleFold(): void;
+  /** The "✓ N" under Node [id] was tapped: what Hide Done or a filter hides right under it shows (space/hidemark.ts). */
+  showHidden?(id: string): void;
   /** A link in a note was tapped; [from]: that note. */
   openLink(href: string, newTab: boolean, from: string): void;
   /** A video or audio card in a note was tapped: it plays over the card. */
@@ -449,6 +452,17 @@ export class Gestures {
   private tap(e: PointerEvent): void {
     const v = this.view, host = v.host;
     const { tx, ty, scale } = v.viewport;
+    // A tap on the "✓ N" under a Node (Hide Done, a filter): what is hidden right there shows.
+    if (host.doc && v.showHidden) {
+      const q = this.local(e);
+      const hid = hiddenMarkAt(v.boxes(), (q.x - tx) / scale, (q.y - ty) / scale, scale);
+      if (hid) {
+        this.lastTap = null;
+        this.blankTapAt = null;
+        v.showHidden(hid);
+        return;
+      }
+    }
     // A tap on a fold / unfold button: select that topic and toggle it (Xmind).
     if (host.doc && !host.multiMode) {
       const p = this.local(e);

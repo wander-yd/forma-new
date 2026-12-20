@@ -1,6 +1,6 @@
 // Hide Done (docs/design/top-bar-display.md, HD1; src/space/hide.ts, src/space/display.ts): Done Nodes leave the layout and
 // the rest closes up, a Done parent with work under it stays greyed, a jump shows a hidden Node, and the tab keeps it (never
-// the file). The Display panel is HD2: this drives the command. Real mouse in the real view (desktop).
+// the file); the Display panel, its number, the "✓ N" mark and the corner hint (HD2). Real mouse and touch in the real view.
 export async function hideChecks({ part, open, ok, same }) {
   await part('Hide Done: Done Nodes hide and close up, the file and other tabs untouched (desktop)', async () => {
     const { page, m, at } = await open(false);
@@ -40,6 +40,120 @@ export async function hideChecks({ part, open, ok, same }) {
     same(await drawn(), ['A', 'A2', 'Central', 'note:Shopping'], 'a click elsewhere: B hides');
     await m(() => map.restoreTab(1, { file: 'Other.forma' }));
     ok(!('formaDisplay' in (await m(() => map.tabState(1)))), 'another file: nothing hidden');
+    await page.close();
+  });
+
+  const ON = () => { try { localStorage.setItem('forma-branch-tabs', 'on'); } catch { /* none */ } };
+
+  await part('Display panel: Hide Done switch, number on the button, "✓ N" mark, corner hint (desktop)', async () => {
+    const { page, m, at } = await open(false, ON);
+    const settle = () => page.waitForTimeout(300);
+    const ui = () => m(() => map.displayUi());
+    const click = async (p) => { await page.mouse.click(p.x, p.y); await settle(); };
+    const drawn = async () => (await m(() => map.drawnNames())).sort();
+    await m(() => { map.setStatus(['A1', 'B'], 'done'); map.setStatus(['A'], 'done'); }); await settle();
+    let u = await ui();
+    ok(u.button && u.button.text === 'Display' && u.button.on === '0', `a Display button with no number (${JSON.stringify(u.button)})`);
+    same([u.panel, u.hint, u.marks], [null, null, []], 'no panel, no hint, no mark');
+    // Open the panel with a real click: Hide Done is the first row, off.
+    await click(u.button);
+    u = await ui();
+    ok(u.panel && !u.panel.sheet, 'a popover opens under the button');
+    same(u.panel.scope, 'this tab only', 'it says it is for this tab only');
+    same(u.panel.rows.map((r) => [r.option, r.checked]), [['hide-done', false]], 'Hide Done is the first item, off');
+    same(u.panel.reset.off, true, 'Reset all is off while nothing is on');
+    ok(u.button.expanded, 'the button says the panel is open');
+    // The switch: A1 and B hide, the rest closes up, the button says 1.
+    await click(u.panel.rows[0]);
+    u = await ui();
+    same(await drawn(), ['A', 'A2', 'Central', 'note:Shopping'], 'A1 and B (Done) are hidden');
+    same(u.panel.rows[0].checked, true, 'the switch is on');
+    same(u.panel.rows[0].detail, '2 hidden', 'and says how many it hid');
+    same([u.button.text, u.button.on], ['Display1', '1'], 'the button shows how many options are on');
+    same(u.hint.text, '2 Done hidden · Show', 'the corner hint says how many');
+    ok(!(await m(() => map.branchBar())).levels.includes('B'), 'B (hidden) is not a button of the level row');
+    ok(u.hint.x < 200 && u.hint.y > 500, `at the bottom left (${Math.round(u.hint.x)}, ${Math.round(u.hint.y)})`);
+    same(u.marks.map((x) => [x.title, x.text]).sort(), [['A', '✓ 1'], ['Central', '✓ 1']], 'A (A1 under it) and the central Node (B) carry a mark');
+    same((await m(() => map.tabState(1))).formaDisplay, { hideDone: true, filter: {} }, 'the tab keeps it');
+    // Esc closes the panel, nothing else changes.
+    await page.keyboard.press('Escape'); await settle();
+    u = await ui();
+    same(u.panel, null, 'Esc closes the panel');
+    same(u.button.expanded, false);
+    same(await drawn(), ['A', 'A2', 'Central', 'note:Shopping'], 'still hidden');
+    // A click on a mark shows what is hidden under that Node only.
+    const mark = u.marks.find((x) => x.title === 'A');
+    await click(mark);
+    u = await ui();
+    same(await drawn(), ['A', 'A1', 'A2', 'Central', 'note:Shopping'], 'the click on A\'s mark shows A1 (B stays hidden)');
+    same(u.hint.text, '1 Done hidden · Show', 'the hint counts one less');
+    same(u.marks.map((x) => x.title), ['Central'], 'A has no mark now');
+    same(await m(() => map.dimOf('A1')), '0.5', 'A1 is shown greyed, as the file has it (docs section 5)');
+    // The panel again; a press outside closes it; Reset all turns everything off.
+    await click(u.button);
+    await page.mouse.click(600, 600); await settle();
+    same((await ui()).panel, null, 'a press outside closes the panel');
+    await click(u.button);
+    u = await ui();
+    same(u.panel.reset.off, false, 'Reset all works while an option is on');
+    await click(u.panel.reset);
+    u = await ui();
+    same(await drawn(), ['A', 'A1', 'A2', 'B', 'Central', 'note:Shopping'], 'Reset all: everything is back');
+    ok((await m(() => map.branchBar())).levels.includes('B'), 'and B is a button again');
+    same([u.button.text, u.hint, u.marks], ['Display', null, []], 'no number, no hint, no mark');
+    ok(!('formaDisplay' in (await m(() => map.tabState(1)))), 'nothing kept for the tab');
+    await page.keyboard.press('Escape'); await settle();
+    // The corner hint: a click shows everything again.
+    await m(() => map.command('toggle-hide-done')); await settle();
+    u = await ui();
+    same(u.hint.text, '2 Done hidden · Show', 'the command turns it on too, and the hint comes');
+    await click(u.hint);
+    u = await ui();
+    same(await drawn(), ['A', 'A1', 'A2', 'B', 'Central', 'note:Shopping'], 'a click on the hint shows them all');
+    same(u.hint, null, 'and it goes');
+    await page.close();
+  });
+
+  await part('Display panel: an option that is on keeps the top bar in sight (desktop)', async () => {
+    const { page, m } = await open(false); // the smoke pages start with the bar off, as a user may leave it
+    const settle = () => page.waitForTimeout(300);
+    await m(() => map.setStatus(['B'], 'done')); await settle();
+    same(await m(() => map.branchBar()), null, 'the bar is off');
+    await m(() => map.command('toggle-hide-done')); await settle();
+    const on = await m(() => map.branchBar());
+    ok(on && on.display?.text === 'Display1', `Hide Done on: the bar shows, with its Display button saying 1 (${JSON.stringify(on?.display)})`);
+    await m(() => map.command('toggle-hide-done')); await settle();
+    same(await m(() => map.branchBar()), null, 'off again: the bar is off again');
+    await page.close();
+  });
+
+  await part('Display panel: a sheet, a corner hint and a mark a finger can hit (phone)', async () => {
+    const { page, m } = await open(true, ON);
+    const settle = () => page.waitForTimeout(300);
+    const ui = () => m(() => map.displayUi());
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    const drawn = async () => (await m(() => map.drawnNames())).sort();
+    await m(() => { map.setStatus(['A1', 'B'], 'done'); map.setStatus(['A'], 'done'); }); await settle();
+    let u = await ui();
+    ok(u.button && u.button.text === '☰' && u.button.w >= 44 && u.button.h >= 44, `a ☰ Display button, 44 px (${JSON.stringify(u.button)})`);
+    await tap(u.button);
+    u = await ui();
+    ok(u.panel && u.panel.sheet, 'a sheet from the bottom');
+    ok(u.panel.rows.every((r) => r.h >= 48), `its rows are 48 px (${u.panel.rows.map((r) => r.h)})`);
+    await tap(u.panel.rows[0]);
+    u = await ui();
+    same(await drawn(), ['A', 'A2', 'Central', 'note:Shopping'], 'a tap on Hide Done hides the Done Nodes');
+    same(u.button.on, '1', 'the button carries a dot');
+    await tap({ x: 20, y: 100 }); // the dark part above the sheet
+    u = await ui();
+    same(u.panel, null, 'a tap on the dark part closes the sheet');
+    ok(u.hint && u.hint.h >= 44, `the hint is a 44 px target (${JSON.stringify(u.hint)})`);
+    same(u.hint.text, '2 Done hidden · Show');
+    // A finger on the mark of A shows A1.
+    await tap(u.marks.find((x) => x.title === 'A'));
+    same(await drawn(), ['A', 'A1', 'A2', 'Central', 'note:Shopping'], 'a tap on A\'s mark shows A1');
+    await tap((await ui()).hint);
+    same(await drawn(), ['A', 'A1', 'A2', 'B', 'Central', 'note:Shopping'], 'a tap on the hint shows all');
     await page.close();
   });
 }

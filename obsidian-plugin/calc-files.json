@@ -93,6 +93,7 @@
     "src/space/font.ts",
     "src/space/ghost.ts",
     "src/space/hide.ts",
+    "src/space/hidemark.ts",
     "src/space/linkjump.ts",
     "src/space/minimap.ts",
     "src/space/objects/notegeometry.ts",

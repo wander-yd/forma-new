@@ -1,6 +1,6 @@
 # 顶栏跟着层走 + Display 面板（Hide Done、筛选）
 
-**状态：已决定 2026-12-20。TB1（顶栏一行、层级行、没有 ↑）已经做了，见 decisions.md 的 TB1；HD1-HD3 还没做。** 主人定了：Hide Done 的规则（第 5 节）、第一层 = 文件最上面的东西、层级行跟着层走、路径从 ⌂ 开始不画上面的文件、电脑和手机都没有 ↑、筛选和 Hide Done 一样藏起来（第 9 节）。下一步 TB1、HD1-HD3，每一步要 go（或主人给整串的 go）。
+**状态：已决定 2026-12-20。TB1（顶栏一行、层级行、没有 ↑）、HD1（藏的计算）、HD2（Display 面板、“✓ N”小标、角落提示）已经做了，见 decisions.md；HD3（筛选）还没做。** 主人定了：Hide Done 的规则（第 5 节）、第一层 = 文件最上面的东西、层级行跟着层走、路径从 ⌂ 开始不画上面的文件、电脑和手机都没有 ↑、筛选和 Hide Done 一样藏起来（第 9 节）。下一步 TB1、HD1-HD3，每一步要 go（或主人给整串的 go）。
 
 **词：层级行**（英文 Level row，代码里还叫 tabs）= 路径后面那一排 Node 按钮。主人说叫“标签”会和 Tag（标签）、筛选搞混，所以这份文档和以后的界面都不叫它“标签”。“标签页”只指 Obsidian 的标签页（tab）。每一步做之前照常要 go（或主人给整串的 go）。
 
@@ -165,3 +165,10 @@ TB1 和 HD1 互不依赖，可以同时做；HD2 等 HD1；HD3 等 HD2。
 - The drawing (`space/render.ts` `layout`) lays out the pruned copy and sets `Box.dim` (opacity 0.5) and `Box.hiddenHere` (the "✓ N" count, drawn by HD2). Kept in sight whatever the options say: the selection (rule 8), the branch looked at alone.
 - `drop.ts`: a slot among the shown children is turned into a slot among the file's children, so a drop between shown Nodes lands between them in the file.
 - HD2 reads `MapScreen.look`, `setLook`, `hiddenCount` and `SpaceDisplay.open(id)`. Deviations: [decisions.md](../decisions.md), 2026-12-20 HD1.
+
+## 12. HD2 as built (2026-12-20)
+
+- The Display button (`mapview/branchtabs.ts`) opens `mapview/displaypanel.ts`: a popover under the button (a phone: a sheet from the bottom, rows of 48 px) with "this tab only", the Hide Done switch (it says how many it hid), and Reset all. The button shows a number for the options on (a dot on a phone) and `aria-expanded` while open. An option that is on keeps the bar in sight (`tabsOff() && !display.on`).
+- `space/hidemark.ts` works out the "✓ N" mark (under the box at its outer end, from 40 % zoom, a finger's 44 px of room where no box is) and the hint's words; `space/render.ts` draws the mark in the Node's own group (its key holds it, so a kept draw equals a full one); `space/gestures.ts` turns a tap on it into `MapScreen.showHidden(id)` (`SpaceDisplay.open`).
+- `mapview/hiddenhint.ts` is the corner hint at the bottom left; a click turns every option off.
+- The level row leaves out hidden Nodes. Not built: the outline's "✓ N hidden" line, the "›" lists greyed for hidden Nodes, the bottom notice for a selected Node. Deviations: [decisions.md](../decisions.md), 2026-12-20 HD2.

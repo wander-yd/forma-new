@@ -1557,6 +1557,32 @@ function counted(): { page: Pick<Document, 'createElementNS'>; made: () => numbe
   assert.equal(group('a').attrs.opacity, undefined);
 }
 
+// The "✓ N" mark (HD2): a Node with Nodes hidden right under it carries it, drawn from its own box so the draw check
+// finds no difference between a kept draw and a full one; it goes when Hide Done goes, and not at far-out zoom.
+{
+  const display = new SpaceDisplay();
+  const s = stand({ hide: (shown, root) => display.hide(shown, root, []), hideKey: () => display.key([]) });
+  s.render.check = (p) => { assert.fail(p); };
+  const root = s.doc.sheets[0].rootTopic;
+  const [a, b] = attached(root);
+  setStatus(a, 'done', '2026-12-20');
+  setStatus(b, 'done', '2026-12-20');
+  display.set({ hideDone: true, filter: {} });
+  s.render.draw();
+  const group = (id: string): Node | undefined => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === id);
+  const markOf = (id: string): Node | undefined => group(id)?.children.find((c) => c.tag === 'g' && c.attrs.class === 'fn-hidmark');
+  const rootBox = s.render.boxes.find((x) => x.id === 'root')!;
+  assert.ok(rootBox.hiddenHere && rootBox.hiddenHere >= 1, 'something is hidden under the central Node');
+  const mark = markOf('root');
+  assert.ok(mark, 'the central Node has its mark');
+  assert.equal(mark!.dataset.hidden, String(rootBox.hiddenHere));
+  assert.ok(mark!.children.some((c) => c.tag === 'text' && c.textContent === `✓ ${rootBox.hiddenHere}`), 'it says how many');
+  assert.equal(markOf('n'), undefined, 'a Node with nothing hidden has none');
+  display.set({ hideDone: false, filter: {} });
+  s.render.draw(true);
+  assert.equal(markOf('root'), undefined, 'off: no mark');
+}
+
 // ---------------------------------------------------------------- the rules of the module
 {
   assert.ok(existsSync(join('src', 'space', 'render.ts')), 'run from obsidian-plugin/');

@@ -1870,6 +1870,33 @@ const map = {
   },
   /** The command "Show / hide minimap". */
   toggleMinimap(): void { (sc.toggleMinimap as () => void)(); },
+  /**
+   * The Display panel of the top bar and what Hide Done puts on the map (docs/design/top-bar-display.md, HD2): the button (its
+   * words, the number on it, where it is), the panel's rows and Reset all (null: no panel open), the corner hint, and every
+   * "✓ N" mark with the Node it is under; each with the screen pixel to click.
+   */
+  displayUi(): {
+    button: { text: string; on: string; expanded: boolean; x: number; y: number; w: number; h: number } | null;
+    panel: { rows: { option: string; checked: boolean; detail: string; x: number; y: number; h: number }[]; reset: { off: boolean; x: number; y: number } | null; scope: string; sheet: boolean } | null;
+    hint: { text: string; x: number; y: number; w: number; h: number } | null;
+    marks: { title: string; text: string; x: number; y: number }[];
+  } {
+    const c = (e: Element): { x: number; y: number; w: number; h: number } => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; };
+    const btn = v.contentEl.querySelector('.fn-fdisplay') as HTMLButtonElement | null;
+    const panel = v.contentEl.querySelector('.fn-dpanel, .fn-dpanel-sheet') as HTMLElement | null;
+    const hint = v.contentEl.querySelector('.fn-hidhint') as HTMLElement | null;
+    return {
+      button: btn && btn.offsetParent !== null ? { text: btn.textContent ?? '', on: btn.dataset.on ?? '', expanded: btn.hasAttribute('aria-expanded'), ...c(btn) } : null,
+      panel: panel ? {
+        rows: [...panel.querySelectorAll<HTMLElement>('.fn-drow')].map((r) => ({ option: r.dataset.option ?? '', checked: r.getAttribute('aria-checked') === 'true', detail: r.querySelector('.fn-ddetail')?.textContent ?? '', ...c(r) })),
+        reset: ((r) => (r ? { off: r.disabled, ...c(r) } : null))(panel.querySelector<HTMLButtonElement>('.fn-dreset')),
+        scope: panel.querySelector('.fn-dscope')?.textContent ?? '',
+        sheet: panel.classList.contains('fn-dpanel-sheet'),
+      } : null,
+      hint: hint && hint.style.display !== 'none' ? { text: hint.textContent ?? '', ...c(hint) } : null,
+      marks: [...v.contentEl.querySelectorAll<SVGGElement>('.fn-hidmark')].map((m) => ({ title: titleOf((m.parentElement as unknown as SVGElement).dataset.id!), text: m.querySelector('text')!.textContent ?? '', ...c(m.querySelector('rect')!) })),
+    };
+  },
   /** The centre of a level button or a path step of the bar, in screen pixels. */
   barPoint(words: string, kind: 'level' | 'step' = 'level'): { x: number; y: number } {
     const b = [...v.contentEl.querySelectorAll(kind === 'level' ? '.fn-ftab' : '.fn-fstep')].find((x) => x.textContent === words) as HTMLElement;

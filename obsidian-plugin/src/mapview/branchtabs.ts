@@ -52,8 +52,10 @@ export interface BranchTabsDeps {
   sheet?: PathSheetPort;
   /** Who else is at the level of the path's last step (its ▾ and the phone's sheet list them). */
   beside?(): DropItem[];
-  /** The Display button (HD2 builds the panel; until then there is none and the button is off). */
-  display?(): void;
+  /** The Display button was pressed: opens or closes the panel under [anchor]. */
+  display?(anchor: HTMLElement): void;
+  /** How many Display options are on (the number on the button; 0: none). */
+  options?(): number;
   /** The bar was shown or hidden by the user. */
   changed(): void;
   /** Where the bar goes: px from the top and left of the space (below the format bar, or the round buttons). */
@@ -66,6 +68,8 @@ export class BranchTabs {
   private readonly path: HTMLElement;
   private readonly display: HTMLButtonElement;
   private key = '';
+  /** The number shown on the Display button. */
+  private count = -1;
   private pathShape = '';
   private readonly menu: PathListPort;
 
@@ -92,7 +96,7 @@ export class BranchTabs {
     this.display.textContent = host.platform.isPhone ? '☰' : 'Display';
     this.display.title = 'Display';
     this.display.setAttribute('aria-label', 'Display');
-    if (deps.display) this.display.addEventListener('click', () => deps.display?.()); else this.display.disabled = true;
+    if (deps.display) this.display.addEventListener('click', () => deps.display?.(this.display)); else this.display.disabled = true;
     this.dom.append(this.path, this.levels, this.display);
     host.contentEl.appendChild(this.dom);
     this.menu = deps.menu;
@@ -115,10 +119,30 @@ export class BranchTabs {
     this.dom.style.display = 'flex';
     this.dom.style.top = `${at.top}px`;
     this.dom.style.left = `${at.left}px`;
+    this.paintDisplay(this.deps.options?.() ?? 0);
     const key = `${JSON.stringify(bar)}|${this.dom.clientWidth}`; // the width folds a long path
     if (key === this.key) return;
     this.key = key;
     this.build(bar);
+  }
+
+  /** The Display button says how many options are on (Todoist's way): a number, or on a phone a dot. */
+  private paintDisplay(n: number): void {
+    if (n === this.count) return;
+    this.count = n;
+    const phone = this.host.platform.isPhone;
+    const b = this.display;
+    b.textContent = phone ? '☰' : 'Display';
+    if (n > 0) {
+      const c = this.dom.ownerDocument.createElement('span');
+      c.className = 'fn-fcount';
+      c.textContent = phone ? '' : String(n);
+      b.appendChild(c);
+    }
+    const label = n > 0 ? `Display, ${n} on` : 'Display';
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.dataset.on = String(n);
   }
 
   private chip(item: DropItem): HTMLButtonElement {

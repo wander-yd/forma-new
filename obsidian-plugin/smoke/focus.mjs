@@ -30,7 +30,7 @@ export async function focusChecks({ part, open, ok, same }) {
     const b0 = await bar();
     same(b0.levels, ['A', 'B', 'Shopping'], 'level row: the main branches, then the floating note (no All, no Floating)');
     same(b0.path, ['⌂'], 'all shown: the path is ⌂ alone (no central Node step, no file above)');
-    same(b0.display, { text: 'Display', off: true }, 'a Display button at the right (a placeholder until HD2)');
+    same(b0.display, { text: 'Display', off: false }, 'a Display button at the right (HD2 opens its panel)');
     ok(b0.box.width > 800, 'the bar runs across the space');
     ok((await drawn()).includes('B') && (await drawn()).includes('A1'), 'everything is drawn');
     const whole = await file();
@@ -218,7 +218,7 @@ export async function focusChecks({ part, open, ok, same }) {
     const settle = () => page.waitForTimeout(450);
     const b0 = await m(() => map.branchBar());
     same(b0?.path, ['⌂'], 'the phone path is ⌂ alone to start with');
-    same(b0.display, { text: '☰', off: true }, 'a ☰ Display button at the right');
+    same(b0.display, { text: '☰', off: false }, 'a ☰ Display button at the right');
     same(b0.levels.length > 0 && b0.levelHeight, 0, 'the level row is not drawn on a phone (its last step opens the same list)');
     ok(b0.box.top >= 44 && b0.box.left + b0.box.width <= 1000, 'under the round buttons, not over them');
     ok(b0.box.height <= 56, `one row, no second row for the level row (${b0.box.height})`);
