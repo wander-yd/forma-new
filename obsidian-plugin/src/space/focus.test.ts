@@ -100,7 +100,6 @@ assert.equal(JSON.stringify(u.children!.attached![0]).includes('folded'), false)
 assert.equal(u.children!.attached![1].branch, 'folded', 'home stays folded');
 assert.equal(unfoldAll(u, 'work'), false, 'nothing left to open');
 
-const label = (s: string): string => s.toUpperCase();
 assert.deepEqual(mainBranches(root).map((x) => x.id), ['work', 'home', 'lone']);
 
 // What is in sight while one Node's branch is shown: it, what is under it, and the Nodes above it; nothing else.
@@ -202,7 +201,6 @@ assert.equal(inFocus(wf, 'gone', 'fl'), false, 'a look at a Node that is not the
 
 // The tabs and path for a floating Node: no main-branch tab is the chosen one; the path starts at the central Node (back to all).
 
-// F2: one Floating tab (last) when the space has floating objects; none when it has none. Its words are not run through [label].
 // The central Node folded in the file must not hide the floating objects: it is drawn open for these looks (as the Nodes above a chosen one are).
 const foldedRoot = withFloats();
 foldedRoot.branch = 'folded';
