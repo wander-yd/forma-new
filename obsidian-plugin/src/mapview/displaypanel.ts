@@ -3,6 +3,9 @@
 // (a phone: rows of 48 px). The options are the tab's, never the file's. Plain DOM over the space; the map hears none of it.
 
 import { type LookOptions, NO_LOOK, lookCount } from '../space/hide';
+import { FILTER_KINDS, FILTER_TITLES, type FilterKind, PRIORITY_CHOICES, chosen, filterSummary, priorityTitle, tagChoices, togglePriority, toggleStatus, toggleTag } from '../space/lookedit';
+import { STATUSES, STATUS_TITLES } from '../board/model';
+import type { TagUse } from '../tags';
 import { stopMapEvents } from './ui';
 
 export interface DisplayPanelDeps {
@@ -12,6 +15,8 @@ export interface DisplayPanelDeps {
   set(o: LookOptions): void;
   /** How many Nodes the options hide now. */
   hidden(): number;
+  /** The tags this file has (the Tag filter lists them). */
+  tags(): TagUse[];
 }
 
 export class DisplayPanel {
@@ -21,6 +26,10 @@ export class DisplayPanel {
   private off: (() => void) | null = null;
   /** What the rows were drawn from: they are drawn again only when it changes (a hover or a press on a row is not lost). */
   private drawn = '';
+  /** The filter whose choices are listed under its row (one at a time; shut when the panel closes). */
+  private expanded: FilterKind | null = null;
+  /** The filter row last pressed (focus goes back to it when the choice that had it is gone). */
+  private lastHead: FilterKind | null = null;
 
   constructor(private readonly parent: HTMLElement, private readonly phone: boolean, private readonly deps: DisplayPanelDeps) {}
 
@@ -42,6 +51,7 @@ export class DisplayPanel {
     for (const t of ['keydown', 'keyup', 'keypress', 'contextmenu', 'wheel', 'touchstart', 'touchmove']) panel.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
     this.body = panel;
     this.drawn = '';
+    this.expanded = null;
     this.fill();
     anchor.setAttribute('aria-expanded', 'true');
     this.anchor = anchor;
@@ -118,10 +128,14 @@ export class DisplayPanel {
     const panel = this.body;
     if (!panel) return;
     const doc = this.parent.ownerDocument;
-    const look = this.deps.look(), n = this.deps.hidden();
-    const key = JSON.stringify([look, n]);
+    const look = this.deps.look(), n = this.deps.hidden(), tags = this.deps.tags();
+    const key = JSON.stringify([look, n, tags, this.expanded]);
     if (key === this.drawn && panel.firstChild) return;
     this.drawn = key;
+    // A redraw keeps what the user is on: the focused row (a keyboard) and how far the tag list is scrolled.
+    const active = doc.activeElement as HTMLElement | null;
+    const focused = active && panel.contains(active) ? active.dataset?.option : undefined;
+    const scrolled = panel.querySelector<HTMLElement>('.fn-dlist')?.scrollTop ?? 0, panelAt = panel.scrollTop;
     const head = doc.createElement('div');
     head.className = 'fn-dhead';
     const title = doc.createElement('span');
@@ -142,7 +156,8 @@ export class DisplayPanel {
     words.textContent = 'Hide Done';
     const detail = doc.createElement('span');
     detail.className = 'fn-ddetail';
-    detail.textContent = look.hideDone ? `${n} hidden` : '';
+    // With a filter on too, the corner hint has the total: a count here would not say which option hid them.
+    detail.textContent = look.hideDone && lookCount(look) === 1 ? `${n} hidden` : '';
     const sw = doc.createElement('span');
     sw.className = 'fn-dswitch' + (look.hideDone ? ' fn-on' : '');
     sw.setAttribute('aria-hidden', 'true');
@@ -155,6 +170,81 @@ export class DisplayPanel {
     reset.dataset.option = 'reset';
     reset.disabled = lookCount(look) === 0;
     reset.addEventListener('click', () => { this.deps.set(NO_LOOK); this.refresh(); });
-    panel.replaceChildren(head, row, reset);
+    const filter = doc.createElement('div');
+    filter.className = 'fn-dfilter';
+    filter.textContent = 'Filter';
+    panel.replaceChildren(head, row, filter, ...FILTER_KINDS.flatMap((k) => this.section(k, look, tags)), reset);
+    // (compared, not put in a selector: a tag's name may hold any character)
+    const rows = [...panel.querySelectorAll<HTMLElement>('[data-option]')];
+    // A row that went with its list (the list was shut from the keyboard): focus goes to the row that shut it.
+    if (focused) (rows.find((r) => r.dataset.option === focused) ?? rows.find((r) => r.dataset.option === this.lastHead))?.focus({ preventScroll: true });
+    const list = panel.querySelector<HTMLElement>('.fn-dlist');
+    if (list) list.scrollTop = scrolled;
+    panel.scrollTop = panelAt;
+  }
+
+  /** A filter's row (its name, the choices it has now, ▾) and, while it is open, the choices as ticks. */
+  private section(kind: FilterKind, look: LookOptions, tags: TagUse[]): HTMLElement[] {
+    const doc = this.parent.ownerDocument;
+    const open = this.expanded === kind;
+    const head = doc.createElement('button');
+    head.type = 'button';
+    head.className = 'fn-dsec';
+    head.dataset.option = kind;
+    head.setAttribute('aria-expanded', String(open));
+    const name = doc.createElement('span');
+    name.className = 'fn-dwords';
+    name.textContent = FILTER_TITLES[kind];
+    const said = doc.createElement('span');
+    said.className = 'fn-dsaid' + (filterSummary(look, kind) === 'All' ? '' : ' fn-on');
+    said.textContent = filterSummary(look, kind);
+    const arrow = doc.createElement('span');
+    arrow.className = 'fn-darrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = open ? '▴' : '▾';
+    head.append(name, said, arrow);
+    head.addEventListener('click', () => { this.expanded = open ? null : kind; this.lastHead = kind; this.refresh(); });
+    if (!open) return [head];
+    const list = doc.createElement('div');
+    list.className = 'fn-dlist';
+    list.setAttribute('role', 'group');
+    list.setAttribute('aria-label', FILTER_TITLES[kind]);
+    const choice = (value: string | number, label: string, count: number | null, flip: (o: LookOptions) => LookOptions): void => {
+      const on = chosen(look, kind, value as never);
+      const r = doc.createElement('button');
+      r.type = 'button';
+      r.className = 'fn-dopt';
+      r.dataset.option = `${kind}:${value}`;
+      r.setAttribute('role', 'checkbox');
+      r.setAttribute('aria-checked', String(on));
+      const box = doc.createElement('span');
+      box.className = 'fn-dtick' + (on ? ' fn-on' : '');
+      box.setAttribute('aria-hidden', 'true');
+      box.textContent = on ? '✓' : '';
+      const words = doc.createElement('span');
+      words.className = 'fn-dwords';
+      words.textContent = label;
+      r.append(box, words);
+      if (count !== null) {
+        const c = doc.createElement('span');
+        c.className = 'fn-ddetail';
+        c.textContent = String(count);
+        r.appendChild(c);
+      }
+      r.addEventListener('click', () => { this.deps.set(flip(this.deps.look())); this.refresh(); });
+      list.appendChild(r);
+    };
+    if (kind === 'status') for (const s of STATUSES) choice(s, STATUS_TITLES[s], null, (o) => toggleStatus(o, s));
+    else if (kind === 'priority') for (const p of PRIORITY_CHOICES) choice(p, priorityTitle(p), null, (o) => togglePriority(o, p));
+    else {
+      for (const t of tagChoices(tags, look)) choice(t.name, `#${t.name}`, t.count, (o) => toggleTag(o, t.name));
+      if (!list.firstChild) {
+        const none = doc.createElement('div');
+        none.className = 'fn-dnone';
+        none.textContent = 'No tags in this file';
+        list.appendChild(none);
+      }
+    }
+    return [head, list];
   }
 }

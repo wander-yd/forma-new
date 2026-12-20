@@ -209,11 +209,11 @@ ${fillCss()}
 .fn-ftabs-phone .fn-fcount { position: absolute; top: 9px; right: 8px; margin: 0; min-width: 8px; height: 8px; padding: 0; border-radius: 4px; font-size: 0; line-height: 0; }
 .fn-ftabs-phone .fn-fdisplay { position: relative; }
 /* The Display panel (mapview/displaypanel.ts): under the Display button on a desktop, a sheet from the bottom on a phone. */
-.fn-dpanel { position: absolute; z-index: 30; box-sizing: border-box; width: 260px; display: flex; flex-direction: column; padding: 6px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
-.fn-dhead { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 6px 6px; }
+.fn-dpanel { position: absolute; z-index: 30; box-sizing: border-box; width: 260px; display: flex; flex-direction: column; padding: 6px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); max-height: calc(100% - 64px); overflow-y: auto; }
+.fn-dhead { flex: none; display: flex; align-items: baseline; justify-content: space-between; padding: 2px 6px 6px; }
 .fn-dtitle { font-weight: 600; }
 .fn-dscope { color: var(--forma-text-muted, #5f6068); font-size: 11px; }
-.fn-drow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; box-sizing: border-box; padding: 3px 6px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fn-drow { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; box-sizing: border-box; padding: 3px 6px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .fn-drow:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
 .fn-dwords { flex: 1 1 auto; }
 .fn-ddetail { flex: none; color: var(--forma-text-muted, #5f6068); font-size: 12px; }
@@ -221,9 +221,25 @@ ${fillCss()}
 .fn-dswitch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 7px; background: #ffffff; transition: left .12s; }
 .fn-dswitch.fn-on { background: var(--forma-interactive-accent, #7b6cd9); }
 .fn-dswitch.fn-on::after { left: 16px; }
-.fn-dreset { align-self: flex-end; min-height: 28px; margin-top: 4px; padding: 0 10px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: var(--forma-text-muted, #5f6068); font: inherit; cursor: pointer; }
+.fn-dreset { flex: none; align-self: flex-end; min-height: 28px; margin-top: 4px; padding: 0 10px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: var(--forma-text-muted, #5f6068); font: inherit; cursor: pointer; }
 .fn-dreset:enabled:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); color: var(--forma-text-normal, #222222); }
 .fn-dreset:disabled { opacity: .4; cursor: default; }
+.fn-dfilter { flex: none; padding: 8px 6px 2px; font-weight: 600; }
+.fn-dsec { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; box-sizing: border-box; padding: 3px 6px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fn-dsec:hover, .fn-dopt:hover { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
+.fn-dsaid { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--forma-text-muted, #5f6068); font-size: 12px; }
+.fn-dsaid.fn-on { color: var(--forma-interactive-accent, #7b6cd9); font-weight: 600; }
+.fn-darrow { flex: none; width: 12px; color: var(--forma-text-muted, #5f6068); font-size: 10px; text-align: center; }
+.fn-dlist { flex: none; display: flex; flex-direction: column; max-height: 190px; overflow-y: auto; margin: 0 0 2px 10px; padding-left: 4px; border-left: 2px solid var(--forma-background-modifier-border, #d8d8de); }
+.fn-dopt { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; box-sizing: border-box; padding: 2px 6px; border: none; border-radius: 4px; box-shadow: none; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fn-dtick { flex: none; width: 16px; height: 16px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); border-radius: 3px; font-size: 11px; line-height: 1; color: #ffffff; }
+.fn-dtick.fn-on { background: var(--forma-interactive-accent, #7b6cd9); border-color: var(--forma-interactive-accent, #7b6cd9); }
+.fn-dnone { padding: 6px; color: var(--forma-text-muted, #5f6068); font-size: 12px; }
+.fn-dpanel-sheet .fn-dsec { min-height: 48px; padding: 4px 8px; font-size: 15px; }
+.fn-dpanel-sheet .fn-dopt { min-height: 48px; padding: 4px 8px; font-size: 15px; }
+.fn-dpanel-sheet .fn-dtick { width: 22px; height: 22px; font-size: 14px; }
+.fn-dpanel-sheet .fn-dlist { max-height: 240px; }
+.fn-dpanel-sheet .fn-dfilter { flex: none; padding: 10px 8px 2px; }
 .fn-dpanel-sheet .fn-dhead { padding: 10px 8px 4px; }
 .fn-dpanel-sheet .fn-drow { min-height: 48px; padding: 4px 8px; font-size: 15px; }
 .fn-dpanel-sheet .fn-dreset { align-self: stretch; min-height: 48px; font-size: 15px; text-align: left; padding: 0 8px; }
