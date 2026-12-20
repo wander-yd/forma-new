@@ -1602,7 +1602,7 @@ await part('note editor (desktop)', async () => {
   await page.keyboard.press('End');
   await page.keyboard.type(' ');
   await m(() => map.pasteText('https://a.example/x'));
-  ok((await typedText()).endsWith('[day](https://example.com/day) [https://a.example/x](https://a.example/x)'), 'a pasted address becomes a link');
+  ok((await typedText()).endsWith('[day](https://example.com/day) https://a.example/x'), 'a pasted address becomes a link');
   await page.keyboard.press('Enter');
   await m(() => map.pasteText('- one\n- **two**'));
   ok((await typedText()).endsWith('\n- one\n- **two**'), 'pasted Markdown keeps its lines and formatting');

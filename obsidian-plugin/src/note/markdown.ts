@@ -439,6 +439,11 @@ function destAt(s: string, at: number): { end: number; href: string } | null {
   return { end: k + 1, href };
 }
 
+/** May a bare address start after [c] (the character before it; none: the start of the text)? */
+const bareStart = (c: string | undefined): boolean => isSpace(c) || /[(（\u3000-\u303f\uff00-\uffef]/.test(c!);
+/** May a bare address end before [c] (the character after it)? A letter, digit or "/" would join it. */
+const bareEnd = (c: string | undefined): boolean => c === undefined || !/[^\s<>)\]\u3000-\u303f\uff00-\uffef.,;:!?'"]/.test(c);
+
 /** A bare web address that starts at [i] ("http://" or "https://"), without the punctuation that ends a sentence; else null. */
 export function bareUrlAt(s: string, i: number): string | null {
   const m = /^https?:\/\/[^\s<>\u3000-\u303f\uff00-\uffef]+/i.exec(s.slice(i));
@@ -447,7 +452,7 @@ export function bareUrlAt(s: string, i: number): string | null {
   for (;;) {
     const last = u[u.length - 1];
     const open = last === ')' && (u.match(/\(/g) ?? []).length >= (u.match(/\)/g) ?? []).length;
-    if (/[.,;:!?'"*_~=\]]/.test(last) || (last === ')' && !open)) u = u.slice(0, -1);
+    if (/[.,;:!?'"]/.test(last) || (last === ')' && !open)) u = u.slice(0, -1);
     else break;
   }
   return /^https?:\/\/[^/?#\s]+/i.test(u) ? u : null;
@@ -483,7 +488,7 @@ function tokenize(s: string): Tok[] {
         continue;
       }
     }
-    if ((c === 'h' || c === 'H') && isSpace(s[i - 1]) || ((c === 'h' || c === 'H') && /[(（\u3000-\u303f\uff00-\uffef]/.test(s[i - 1] ?? ''))) {
+    if ((c === 'h' || c === 'H') && bareStart(s[i - 1])) {
       const url = bareUrlAt(s, i);
       if (url) {
         flush();
@@ -660,7 +665,7 @@ function build(runs: Run[], escape: boolean, tags: boolean): string {
       out += writeLink(wiki, text);
       continue;
     }
-    if (!escape && r.href !== undefined && r.text === r.href && !r.marks?.length && bareUrlAt(r.text, 0) === r.text && (i === 0 || /[\s(]$/.test(runs[i - 1].text))) {
+    if (!escape && r.href !== undefined && r.text === r.href && !r.marks?.length && bareUrlAt(r.text, 0) === r.text && (i === 0 ? true : bareStart(runs[i - 1].text.slice(-1))) && bareEnd(runs[i + 1]?.text[0])) {
       // A link whose text is its address is written bare, as it was read.
       while (stack.length) out += close(stack.pop()!);
       out += r.text;
