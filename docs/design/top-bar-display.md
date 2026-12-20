@@ -50,6 +50,18 @@
 
 ![电脑：顶栏跟着层走](top-bar-display/desktop-bar.png)
 
+### 用你的文件走一遍
+
+**Modules 页**（页上只有一个 Node “Modules”）：
+
+1. 打开 Modules：栏里是 `⌂ │ Modules │ … Display`。层级行只有一个按钮 Modules。
+2. 点 Modules：栏变成 `⌂ › Modules │ READ ME · Forma Space · Onenote · Mindmap · Daywheel · Kanban · +5 │ Display`，图只显示 Modules 这一枝。
+3. 点 Kanban：栏变成 `⌂ › Modules › Kanban ▾ │ sprint view · add a search function · … │ Display`。点 “Kanban ▾” 列出同一层的 READ ME、Forma Space…，点一个就换过去。
+4. 点 Display，开 Hide Done：Done 的 Node 藏起来，其他靠拢；左下角 “6 Done hidden · Show”，点 Show 全部回来。
+5. 回去：点路径里的 “Modules” 回上一层，点 ⌂ 回整页；电脑上 Alt+↑ 也一样。
+
+**Bug-Archieved 页**：打开时层级行是 sync bug、paste bug、notebox only one turn…；点 sync bug，层级行换成 phone、laptop，路径 `⌂ › sync bug`。
+
 规则（1-4 主人 2026-12-20 定的）：
 
 1. **路径只从这个文件开始**：Obsidian 顶上已经显示文件路径，右边的页面列表也看得到，所以门上面的文件**不再占段**。第一段是 **⌂**（这个文件的整页；文件名不再写一次），后面是点进去的 Node。
@@ -74,7 +86,7 @@
 
 ## 5. Display 面板：Hide Done
 
-![电脑：Hide Done 前后，Display 面板](top-bar-display/desktop-display.png)
+![电脑：Modules › Kanban，Hide Done 前后](top-bar-display/desktop-display.png)
 
 面板里（从上到下）：**Hide Done** 开关；**Filter**：Status、Priority、Tag；**Reset all**。右上角小字 “this tab only”。
 
@@ -100,6 +112,8 @@ Hide Done 的规则（**主人 2026-12-20 确认了 1-7**：Done 的父 Node 下
 3. **不符合的 Node 怎么显示**（主人 2026-12-20 选的）：和 Hide Done 一样，藏起来、合拢；符合的 Node 上面的路留着、变灰；角落的提示和 “✓ N” 小标照旧。
 4. Display 上的数字 = 开着的项目数（Hide Done 算 1，每类筛选各算 1）。**Reset all** 全关。
 5. 和 Hide Done 一样只管这个标签页、不写进文件。
+
+![电脑：Modules 页只看 !1](top-bar-display/desktop-filter.png)
 
 **先不做：** Sort 和 Grouping。思维导图的顺序是手排的，排了就是改文件，和“只是看”不合；看板已经有自己的分组。以后要的话放在大纲面板里做。Layout（List / Board / Calendar）也不放：Forma 的看板是图上的一个东西，日历是 Daywheel。
 
