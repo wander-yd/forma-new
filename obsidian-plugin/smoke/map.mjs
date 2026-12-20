@@ -4,7 +4,7 @@
 // the view into modules cannot change them unnoticed. Run with `npm run smoke` (CI and the release run it; smoke/run-all.mjs runs it in two halves at once).
 // PLAYWRIGHT_CHROMIUM=<path> uses a Chromium already on the machine.
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,26 +13,54 @@ import { tableChecks } from './tables.mjs';
 import { localBoardChecks } from './local-board.mjs';
 import { localCardChecks } from './local-cards.mjs';
 import { sprintBoxChecks } from './sprint-box.mjs';
+import { phoneBoardChecks } from './phone-board.mjs';
 import { hostChecks } from './view-host.mjs';
 import { viewportChecks } from './viewport.mjs';
+import { tabNameChecks } from './tabname.mjs';
+import { pageSpaceChecks } from './page-space.mjs';
+import { pageListChecks } from './pagelist.mjs';
+import { focusChecks } from './focus.mjs';
+import { doorChecks } from './doors.mjs';
+import { pathBarChecks } from './pathbar.mjs';
+import { outlineChecks } from './outline.mjs';
+import { minimapChecks } from './minimap.mjs';
 import { linkChecks } from './links.mjs';
+import { searchChecks } from './search.mjs';
+import { tagChecks } from './tags.mjs';
+import { hoverKeyChecks } from './hoverkeys.mjs';
+import { lineLinkChecks } from './line-links.mjs';
+import { backlinkChecks } from './backlinks.mjs';
 import { pictureChecks } from './pictures.mjs';
+import { freePictureChecks } from './free-pictures.mjs';
 import { notePageChecks } from './note-page.mjs';
-import { chromium } from 'playwright';
+import { topBarChecks } from './top-bar.mjs';
+import { notePreviewChecks } from './note-preview.mjs';
+import { titleEditorChecks } from './title-editor.mjs';
+import { titleLinkChecks } from './title-links.mjs';
+import { drawVisibleChecks } from './draw-visible.mjs';
+import { farLookChecks } from './far-look.mjs';
+import { greyBoardChecks } from './grey-boards.mjs';
+import { NeedsChromium, WEBKIT_KNOWN, isWebkit, launch, limitPage, phoneOptions } from './engine.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // SHARD=<i>/<n> (i from 1): run every n-th part, starting with the i-th; npm run smoke runs all n at once (smoke/run-all.mjs).
 const shard = process.env.SHARD ? process.env.SHARD.match(/^(\d+)\/(\d+)$/) : null;
 if (process.env.SHARD && (!shard || +shard[1] < 1 || +shard[1] > +shard[2])) throw new Error(`SHARD must be <i>/<n> with 1 <= i <= n, got ${process.env.SHARD}`);
 const out = join(here, '..', 'build', shard ? `smoke-${shard[1]}of${shard[2]}` : 'smoke'); // one folder per shard: they run side by side
-mkdirSync(out, { recursive: true });
-await build({
-  entryPoints: [join(here, 'map.ts')], bundle: true, format: 'iife', target: 'es2020', outfile: join(out, 'map.js'),
-  alias: { obsidian: join(here, 'fake-obsidian.ts') }, logLevel: 'warning',
-});
-copyFileSync(join(here, 'map.html'), join(out, 'map.html'));
+// SMOKE_COUNT=1: only count the parts (no build, no browser) and print `SMOKE_COUNT total=<all parts> timed=<the timed ones> ran=<parts this run, with its SHARD and SMOKE_PERF, would run> work=<their seconds by smoke/part-times.json> unlisted=<parts not in that file>`;
+// smoke/plan.mjs (the CI planning job) uses it to size the matrix of slices.
+const countOnly = !!process.env.SMOKE_COUNT;
+let timedSeen = 0;
+if (!countOnly) {
+  mkdirSync(out, { recursive: true });
+  await build({
+    entryPoints: [join(here, 'map.ts')], bundle: true, format: 'iife', target: 'es2020', outfile: join(out, 'map.js'),
+    alias: { obsidian: join(here, 'fake-obsidian.ts') }, logLevel: 'warning',
+  });
+  copyFileSync(join(here, 'map.html'), join(out, 'map.html'));
+}
 
-const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {});
+const browser = countOnly ? { close: async () => {} } : await launch();
 const fails = [];
 let checks = 0;
 const same = (got, want, what) => {
@@ -42,13 +70,17 @@ const same = (got, want, what) => {
 };
 const ok = (cond, what) => { checks++; if (!cond) fails.push(what); };
 
-async function open(mobile) {
-  const page = await browser.newPage(mobile
-    ? { viewport: { width: 411, height: 917 }, isMobile: true, hasTouch: true }
-    : { viewport: { width: 1200, height: 800 } });
+const openPages = []; // every page a part opened, so a part that skips itself can close them
+/** The part running now (parts run one after the other): open() reads it. */
+let partNow = { name: '', timed: false };
+async function open(mobile, init) {
+  const page = limitPage(await browser.newPage(mobile
+    ? phoneOptions()
+    : { viewport: { width: 1200, height: 800 } }));
+  openPages.push(page);
   page.on('pageerror', (e) => fails.push(`${mobile ? 'phone' : 'desktop'} page error: ${e}`));
   // The timed parts (SMOKE_PERF=only) read the page's clock, so they sleep for real.
-  if (!process.env.SMOKE_REAL_TIME && process.env.SMOKE_PERF !== 'only') {
+  if (!process.env.SMOKE_REAL_TIME && process.env.SMOKE_PERF !== 'only' && !isWebkit) { // (WebKit sleeps for real: its rendering does not keep step with a page clock that jumps)
     // The plugin's own waits (double-click time, menu tap guard, 200 ms reveal...) run on a page clock that a wait moves ahead
     // instead of sleeping through: every timer due in that time fires in order, so the same events happen in the same order, in a fraction of the time.
     // SMOKE_REAL_TIME=1 sleeps for real (to debug).
@@ -56,6 +88,26 @@ async function open(mobile) {
     // the real pause lets the browser deliver what the jump set off (resize and layout work); it is real time, so a slow machine needs more
     page.waitForTimeout = async (ms) => { await page.clock.runFor(ms); await new Promise((r) => setTimeout(r, 40)); };
   }
+  // The branch tabs (O1) float over the top of the space: the parts that are not about them leave them off, as a user may (smoke/focus.mjs turns them on).
+  await page.addInitScript(() => { try { localStorage.setItem('forma-branch-tabs', 'off'); } catch { /* none */ } });
+  // The minimap (O6) sits at the bottom right over the add buttons: the parts that are not about it leave it off, as a user may (smoke/minimap.mjs turns it on).
+  await page.addInitScript(() => { try { localStorage.setItem('forma-minimap', 'off'); } catch { /* none */ } });
+  // The page list (PT2) stands over the right of the space on a desktop: the parts that are not about it leave it closed, as a user may (smoke/pagelist.mjs opens it).
+  await page.addInitScript(() => { try { localStorage.setItem('forma-page-list', JSON.stringify({ open: false, fold: { closed: [], open: [] } })); } catch { /* none */ } });
+  // The draw check (I1, docs/design/incremental-redraw.md) compares the page with a full draw after each draw; it costs time, so the timed parts go without.
+  if (partNow.timed) await page.addInitScript(() => { window.formaNoDrawCheck = true; });
+  const where = `${partNow.name} (${mobile ? 'phone' : 'desktop'})`;
+  /** What the check found on this page since the last look, as failures of the part. */
+  page.drawCheck = async () => {
+    const found = await page.evaluate(() => (typeof map === 'undefined' ? [] : map.drawProblems())).catch(() => []);
+    for (const p of found) fails.push(`${where}: the page differs from a full draw: ${p}`);
+    // The fuse of the map snapshots (src/store/livesnap.ts): a snapshot that was not what the map is.
+    const trips = await page.evaluate(() => (typeof map === 'undefined' ? 0 : map.fuseTrips())).catch(() => 0);
+    if (trips) fails.push(`${where}: a snapshot of the map differed from the map ${trips} time(s) (the fuse went)`);
+  };
+  const close = page.close.bind(page);
+  page.close = async (...a) => { if (!page.isClosed()) await page.drawCheck(); return close(...a); };
+  if (init) await page.addInitScript(init); // (runs before the plugin starts: for what the page has when Obsidian starts, like Electron's require)
   await page.goto(pathToFileURL(join(out, 'map.html')).href + (mobile ? '?mobile' : ''));
   await page.waitForFunction(() => 'map' in window);
   await page.evaluate(() => map.ready());
@@ -88,19 +140,57 @@ const SELECT_ALL = ['---', 'Select All'];
 // Each part runs to the end or reports where it stopped; the other part still runs.
 // PART=<words>: run only the parts whose name has them (while fixing one).
 // SHARD=<i>/<n>: run only the parts whose place in the list is i, i+n, i+2n... (every shard counts all the parts, so each part runs in exactly one).
-let seen = 0, ran = 0;
+const partsTook = []; // [name, seconds] of the parts this run ran
+let seen = 0, phoneSeen = 0, ran = 0, work = 0, unlisted = 0, skipped = 0, knownFailed = 0;
+const partTimes = JSON.parse(readFileSync(join(here, 'part-times.json'), 'utf8')); // seconds per part (smoke/weigh.mjs writes it from CI logs)
+const typical = Object.values(partTimes).sort((a, b) => a - b)[Math.floor(Object.keys(partTimes).length / 2)] ?? 1; // a part not listed (a new one) counts as the median
+const sliceLoad = shard ? Array(+shard[2]).fill(0) : [];
+/** The slice (0-based) with the least work so far gets this part; the first one when equal. */
+const lightestSlice = (name) => {
+  let best = 0;
+  for (let i = 1; i < sliceLoad.length; i++) if (sliceLoad[i] < sliceLoad[best]) best = i;
+  sliceLoad[best] += partTimes[name] ?? typical;
+  return best;
+};
 const part = async (name, run) => {
   const place = seen++;
+  if (countOnly && !isWebkit && !(name in partTimes)) unlisted++;
   // Parts that time the page ("speed", "performance") must not share the machine with the other slices, so they have their own run:
   // SMOKE_PERF=skip leaves them out (the slices), SMOKE_PERF=only runs just them (run-all.mjs does that once the slices are done).
   const timed = /speed|performance/.test(name);
+  if (countOnly && timed) timedSeen++;
+  if (isWebkit && !/phone|\(P\d\)/i.test(name)) return; // WebKit runs the phone parts only (SMOKE_BROWSER=webkit, see engine.mjs)
+  // the slices of a WebKit run are cut among the phone parts only (so they hold equal numbers of them); the others' by place in the whole list
+  const slot = isWebkit ? phoneSeen++ : place;
+  // Chromium's slices are cut by how long each part takes (smoke/part-times.json): a part goes to the slice with the least work so far, so the slices
+  // end together (cut by place they differed by 40 s). Every slice makes the same choices, so each part still runs in exactly one. The timed parts are
+  // cut by place: they are not in the slices in CI.
+  const slice = shard && !isWebkit && !timed ? lightestSlice(name) : shard ? slot % +shard[2] : 0;
   if (process.env.SMOKE_PERF === 'skip' && timed) return;
-  if (process.env.SMOKE_PERF === 'only' ? !timed : shard && place % +shard[2] !== +shard[1] - 1) return;
+  if (process.env.SMOKE_PERF === 'only' ? !timed : shard && slice !== +shard[1] - 1) return;
   if (process.env.PART && !name.includes(process.env.PART)) return;
+  if (countOnly) { ran++; work += partTimes[name] ?? typical; return; } // (only counting: this is a part this run would run)
   ran++;
   const t0 = Date.now();
-  try { await run(); } catch (e) { fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`); }
-  console.log(`  part ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`); // so the slow parts show in CI logs
+  const known = isWebkit ? WEBKIT_KNOWN[name] : undefined, failsBefore = fails.length, pagesBefore = openPages.length;
+  partNow = { name, timed };
+  try { await run(); } catch (e) {
+    if (e instanceof NeedsChromium) { // not run on this browser: nothing it did counts, and its pages go
+      for (const p of openPages.splice(pagesBefore)) await p.close().catch(() => {});
+      fails.splice(failsBefore); // (after the close: closing reads the draw check)
+      skipped++; console.log(`  part ${name}: skipped, ${e.message}`); return;
+    }
+    fails.push(`${name} stopped: ${(process.env.SMOKE_FULL_ERRORS ? e.message : e.message.split('\n')[0])}`);
+  }
+  for (const p of openPages.slice(pagesBefore)) if (!p.isClosed()) await p.drawCheck(); // (a page the part left open)
+  const took = (Date.now() - t0) / 1000;
+  partsTook.push([name, took]); // (a part that failed or is a known WebKit failure took its time too)
+  if (known) { // a part that is known to fail on WebKit: its failures are printed, not counted; passing is news
+    const got = fails.splice(failsBefore);
+    if (got.length) { knownFailed++; console.log(`  part ${name}: known WebKit failure (${got.length} checks), ${known}`); return; }
+    fails.push(`${name}: now passes on WebKit, take it off WEBKIT_KNOWN in smoke/engine.mjs`);
+  }
+  console.log(`  part ${name}: ${took.toFixed(1)} s`); // so the slow parts show in CI logs
 };
 
 // ================================================================ desktop
@@ -131,22 +221,33 @@ await part('desktop', async () => {
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'desktop: the map loads');
 
   // ---- what the right-click menu offers, by kind of topic ----
-  same(titles(await menuOn('Central')), ['Copy', 'Paste', '---', ['Select', ['All Descendants', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'],
+  same(titles(await menuOn('Central')), ['Edit', 'Add child', 'Add sibling', '---', 'Copy', 'Paste', '---', 'Tags…', '---',
+    ['Branch', [['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---', ['Select', ['All Descendants', ...SELECT_ALL]]]],
+    ['Turn into', ['Turn into Kanban']], ['More', ['Copy as outline', 'Add link…', 'Copy link']]],
     'right-click the central topic: no Cut, Duplicate or Delete');
   same(await m(() => map.selected()), ['Central'], 'right-click selects the topic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '---',
-    ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Fold', '---', 'Turn into Kanban', 'Back to note', 'Copy as outline', 'Copy link'],
+  same(titles(await menuOn('A')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
+    ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
+    'Fold', ['Branch', ['Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', '---',
+      ['Select', ['All Descendants', 'All Siblings', 'All Same Level Nodes', ...SELECT_ALL]]]],
+    ['Turn into', ['Turn into Kanban', 'Back to note']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…']]],
   'right-click a main topic with subtopics');
   const icons = (await m(() => map.menu())).filter((i) => i !== '---').map((i) => i.icon);
-  same(icons, ['scissors', 'copy', 'clipboard-paste', 'copy-plus', 'folder-input', 'trash-2', 'circle-dot', 'flag', 'bookmark', 'mouse-pointer-2', 'chevrons-down-up', 'kanban', 'sticky-note', 'list-ordered', 'link'], 'right-click menu icons');
+  same(icons, ['pencil', 'corner-down-right', 'plus', 'scissors', 'copy', 'clipboard-paste', 'copy-plus', 'trash-2', 'circle-dot', 'flag', 'tag', 'chevrons-down-up', 'list-tree', 'refresh-cw', 'more-horizontal'], 'right-click menu icons');
+  // The keys that do the same are written at the right of the rows (Ctrl here; Cmd on a Mac).
+  same(Object.fromEntries((await m(() => map.menu())).filter((i) => i.key).map((i) => [i.title, i.key])),
+    { Edit: 'Space', 'Add child': 'Tab', 'Add sibling': 'Enter', Cut: 'Ctrl+X', Copy: 'Ctrl+C', Paste: 'Ctrl+V', Duplicate: 'Ctrl+D', Delete: 'Del', Fold: '/' }, 'right-click menu key hints');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('A1')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---',
-    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', '---', ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]], '---', 'Turn into Kanban', 'Copy as outline', 'Copy link'], 'right-click a subtopic');
+  same(titles(await menuOn('A1')), ['Edit', 'Add child', 'Add sibling', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---',
+    ['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Tags…', '---',
+    ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
+    ['Turn into', ['Turn into Kanban']], ['More', ['Move to…', 'Reference', 'Copy as outline', 'Add link…', 'Copy link', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
-  same(titles(await menuOn('note:Shopping')), ['Cut', 'Copy', 'Paste', 'Duplicate', 'Move to…', '---', 'Delete', '---',
-    ['Select', ['All Floating Nodes', ...SELECT_ALL]], '---',
-    'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'right-click a note (by its grip)');
+  same(titles(await menuOn('note:Shopping')), ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…', '---',
+    ['Branch', ['Show this only', '---', ['Select', ['All Floating Nodes', ...SELECT_ALL]]]],
+    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node']],
+    ['More', ['Move to…', 'Copy as outline', 'Copy link']]], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');
   await m(() => map.closeMenu()); await settle();
   // Mac: Ctrl+click opens the menu on the press (Ctrl held, left button); the button-up is not a click.
@@ -165,13 +266,13 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['Paste', 'Paste as separate notes', '---', 'Recentre', 'Turn into page'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
   // ---- menu items do what they say ----
   await menuOn('A');
-  await pick('Select', 'All Siblings');
+  await pick('Branch', 'Select', 'All Siblings');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'Select ▸ All Siblings');
   await menuOn('A');
   await pick('Fold');
@@ -180,7 +281,7 @@ await part('desktop', async () => {
   await pick('Unfold');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Unfold');
   await menuOn('A');
-  await pick('Copy as outline');
+  await pick('More', 'Copy as outline');
   same(await m(() => map.clipboard()), '1. A\n\ta. A1\n\tb. A2', 'Copy as outline puts the branch on the clipboard');
 
   // ---- status: Status ▸ sets it, the badge shows it, a parent rolls up, undo and the saved file agree ----
@@ -215,7 +316,7 @@ await part('desktop', async () => {
   await m(() => map.closeMenu()); await settle();
   // Several selected: one pick sets them all.
   await menuOn('A');
-  await pick('Select', 'All Descendants');
+  await pick('Branch', 'Select', 'All Descendants');
   await menuOn('A1');
   await pick('Status', 'WIP');
   same(await m(() => map.badges()), { A: 'wip', A1: 'wip', A2: 'wip' }, 'Status ▸ applies to every selected topic');
@@ -330,7 +431,10 @@ await part('desktop', async () => {
   same(await m(() => map.pasteRow()), null, 'Escape closes the row');
   ok((await m(() => map.chip())) !== null, 'but keeps the chip');
   same(await m(() => map.selected()), ['Plan'], 'and does not deselect the paste');
+  // A real Ctrl+V in this page would also paste (the browser's own paste event; the fake Obsidian has no keymap in front of it): stopped here.
+  await m(() => { (window).__noV = (e) => { if (e.key === 'v') e.preventDefault(); }; window.addEventListener('keydown', (window).__noV, true); });
   await page.keyboard.down('Control'); await page.keyboard.press('v'); await page.keyboard.up('Control');
+  await m(() => window.removeEventListener('keydown', (window).__noV, true));
   same(await m(() => map.pasteRow()), null, 'Ctrl+V (Ctrl with another key) does not open the row');
   await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control');
   same(await m(() => map.pasteRow()), null, 'Ctrl held to zoom with the wheel does not open the row');
@@ -345,6 +449,22 @@ await part('desktop', async () => {
   await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
   same(await m(() => map.current()), before, 'one Ctrl+Z takes the paste away, however many times it was re-pasted');
   same(await m(() => map.chip()), null, 'undo hides the chip');
+
+  // Packed view: a second paste beside the first, near the bottom, has no clear place in view, so it stays on the
+  // paste spot and overlaps the first, instead of being pushed below the view.
+  await m(() => map.setClipboard('Packed one\n- a\n- b\n- c\n- d\n- e\n- f\n- g'));
+  await rightClick({ x: 500, y: 700 });
+  await pick('Paste');
+  const q1 = await at('note:Packed one');
+  const low = { x: q1.x + 120, y: 700 };
+  await m(() => map.setClipboard('Packed two\n- a\n- b\n- c\n- d'));
+  await rightClick(low);
+  await pick('Paste');
+  const q2 = await at('note:Packed two');
+  ok(Math.abs(q2.x - low.x) < 4 && Math.abs(q2.y - low.y) < 4, `a paste with no room in view stays on the paste spot (${JSON.stringify(q2)} vs ${JSON.stringify(low)})`);
+  await m(() => map.focus());
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
+  same(await m(() => map.current()), before, 'two Ctrl+Z take both pastes away');
 
   await m(() => map.setClipboard('First\n\n\nSecond line'));
   await rightClick(spot);
@@ -424,10 +544,10 @@ await part('desktop', async () => {
 
   // ---- note actions from the menu, and back ----
   await menuOn('note:Shopping');
-  await pick('Turn into mind map');
+  await pick('Turn into', 'Turn into mind map');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [Shopping(eggs,milk)]', 'Turn into mind map');
-  same(titles(await menuOn('Shopping')).includes('Back to note'), true, 'a map made from a note offers Back to note');
-  await pick('Back to note');
+  same(JSON.stringify(titles(await menuOn('Shopping'))).includes('Back to note'), true, 'a map made from a note offers Back to note');
+  await pick('Turn into', 'Back to note');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'Back to note gives the same text');
   await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
 
@@ -436,6 +556,12 @@ await part('desktop', async () => {
   await page.keyboard.press('Escape');
   same(await m(() => map.addBar()), [false, false], 'Escape clears the selection; the add buttons go grey');
   same(await m(() => map.pills()), { topic: null, blank: null }, 'desktop has no dark selection menu');
+  // The phone's round buttons (+ ↳ ✓) are not drawn while typing on a desktop: Enter, Tab and Esc do it (UI review, owner choice 2).
+  await m(() => map.select(['A']));
+  await page.keyboard.press('Space'); await page.waitForTimeout(150);
+  same(await m(() => map.editing() !== null), true, 'desktop: Space opens the title');
+  same(await m(() => map.typingRound()), false, 'desktop: no round + ↳ ✓ buttons while typing');
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.waitForTimeout(100);
   await page.keyboard.press('ArrowRight');
   same(await m(() => map.selected()), ['Central'], 'an arrow with nothing selected picks the central topic');
   ok(await m(() => map.key('Mod', 'A')), 'Ctrl+A is taken by the map');
@@ -468,7 +594,7 @@ await part('phone', async () => {
   // ⋮ menus
   await tapTopic('A');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Fold', 'Multi-select', 'Back to note', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a main topic');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', ['Status', ['Backlog', 'WIP', 'Done', '---', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'Reference', 'Tags…', 'Fold', 'Show this branch only', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Back to note', 'Copy as outline', 'Add link…', 'Copy link', 'Move to its own file', 'Make it a door to a file…'], 'phone: ⋮ on a main topic');
   await pick('Multi-select');
   await tapTopic('B');
   same((await m(() => map.selected())).sort(), ['A', 'B'], 'phone: in multi-select a tap adds a topic');
@@ -478,13 +604,13 @@ await part('phone', async () => {
   await tap(await at('Central', 'left'));
   same(await m(() => map.selected()), ['Central'], 'phone: after Done selecting a tap selects one topic');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Fold', 'Multi-select', 'Copy as outline', 'Copy link'], 'phone: ⋮ on the central topic');
+  same(titles(await m(() => map.menu())), ['Tags…', 'Fold', ['Fold to level', ['Level 1', 'Level 2', 'Level 3']], 'Unfold all', 'Multi-select', 'Copy as outline', 'Add link…', 'Copy link'], 'phone: ⋮ on the central topic');
   await m(() => map.closeMenu()); await settle();
   await tap(await at('note:Shopping'));
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');
   same(await m(() => map.editing()), null, 'phone: …without editing it');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Multi-select', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
+  same(titles(await m(() => map.menu())), ['Duplicate', 'Move to…', 'Tags…', 'Show this only', 'Multi-select', 'Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Copy as outline', 'Copy link'], 'phone: ⋮ on a note');
   await m(() => map.closeMenu()); await settle();
 
   // dark menu actions, and undo / redo buttons
@@ -672,6 +798,8 @@ await part('quick capture formatting and files (phone)', async () => {
   await settle();
   await page.keyboard.type('Two');
   await choose('🖼', [{ name: 'a.png', mimeType: 'image/png', buffer: png }, { name: 'b.png', mimeType: 'image/png', buffer: png }]);
+  // Two files are read and saved one after the other: on a busy machine that can outlast settle(), so wait for both (up to 5 s).
+  await page.waitForFunction(() => window.map.capturePanel().pictures >= 2, null, { timeout: 5000 }).catch(() => {});
   same((await panel()).pictures, 2, 'capture editor: 🖼 takes several pictures');
   await page.touchscreen.tap(...(await page.locator('.forma-capture-buttons button:not(.mod-cta)').first().boundingBox().then((r) => [r.x + r.width / 2, r.y + r.height / 2])));
   await settle();
@@ -704,6 +832,10 @@ await part('move to (phone)', async () => {
   ok(box !== null, 'move to: ⋮ › Move to… opens a search box');
   same(box?.rows, ['CentralCentral', 'ACentral › A', 'A2Central › A › A2', 'BCentral › B'], 'move to: it lists every branch but A1 itself, title then path');
   same((await m(() => map.suggest('b')))?.rows, ['BCentral › B'], 'move to: typing narrows the list');
+  ok(!(await m(() => map.tapBackdrop())) && !(await m(() => map.searchOpen())), 'move to: a tap outside closes the search box');
+  await tapPill('⋮');
+  await pick('Move to…');
+  ok(await m(() => map.searchOpen()), 'move to: it opens again');
   await m(() => map.choose('b', 0)); await settle();
   same(await m(() => map.tree()), 'Central(A(A2),B(A1)) [note:Shopping/- eggs/- milk]', 'move to: A1 is now under B');
   same(await m(() => map.selected()), ['A1'], 'move to: it stays selected');
@@ -775,7 +907,7 @@ await part('note gestures (phone)', async () => {
 
   // Its edge no longer changes the width; the round handle does. (Lifting it selected it: clear that first, or the
   // tap would edit it.)
-  await tap({ x: 380, y: 60 });
+  await tap({ x: 380, y: 120 }); // empty space (not near the search button at the top right: a finger there would press it)
   await tap(await at(N));
   same(await m(() => map.selected()), [N], 'phone note: selected again');
   same(await m(() => map.editing()), null, 'phone note: …not editing, so its edges are live');
@@ -808,7 +940,7 @@ await part('note gestures (phone)', async () => {
     near(r5.left, r4.left, 'phone note: …its left edge stays');
     near(r5.top, r4.top, 'phone note: …and its top stays');
   }
-  await tap({ x: 380, y: 60 });
+  await tap({ x: 380, y: 120 }); // empty space (not near the search button at the top right: a finger there would press it)
   same(await m(() => map.handle()), null, 'phone note: no handle once it is not selected');
 
   // Held and dropped on a topic, it attaches there.
@@ -901,13 +1033,13 @@ await part('new note by double-tap (phone)', async () => {
   await m(() => map.clickButton('Undo (Ctrl+Z)')); await settle();
   same(await m(() => map.tree()), TREE, 'phone: the undo button removes the new note in one step');
 
-  await dtap({ x: 330, y: 820 });
+  await dtap({ x: 380, y: 700 });
   await m(() => map.clickButton('Done')); await settle();
   same(await m(() => map.tree()), TREE, 'phone: an empty new note is deleted by Done');
   same(await m(() => map.pills()), { topic: null, blank: null }, 'phone: …and no dark menu is left for it');
 
   // Undo reached some other way while the new note is still open: what was typed is kept first, then undone as one step.
-  await dtap({ x: 330, y: 820 });
+  await dtap({ x: 380, y: 700 });
   await page.keyboard.type('x');
   await m(() => map.undo()); await settle();
   same(await m(() => map.tree()), TREE, 'phone: Undo while a new note is open keeps nothing half-made');
@@ -1217,8 +1349,29 @@ await part('note box: Tab indents', async () => {
   const a = await m(() => map.point('A'));
   await page.mouse.dblclick(a.x, a.y); await page.waitForTimeout(60);
   await page.keyboard.press('Tab');
-  same(await m(() => document.activeElement instanceof HTMLTextAreaElement), true, 'a topic title keeps the caret on Tab');
+  same(await m(() => !!document.activeElement?.closest('.fn-title-editor')), true, 'a topic title keeps the caret on Tab');
+  same(await m(() => map.editing()), 'A', '…and Tab does not change it');
   await page.keyboard.press('Escape'); await settle();
+  await page.close();
+});
+
+// A space typed at the end of the first of two lines in a Node title widens the Node, like one at the very end.
+await part('Node title: a space in the first of two lines widens it', async () => {
+  const { page, m } = await open(false);
+  const a = await m(() => map.point('A'));
+  await page.mouse.dblclick(a.x, a.y); await page.waitForTimeout(60);
+  await page.keyboard.type('A longer first line');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('short');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('End');
+  const width = () => m(() => document.querySelector('.fn-title-editor').getBoundingClientRect().width);
+  const before = await width();
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Space');
+  await page.waitForTimeout(60);
+  const after = await width();
+  ok(after > before, `spaces at the end of the first line widen the Node (${before} -> ${after})`);
+  await page.keyboard.press('Escape');
   await page.close();
 });
 
@@ -1239,6 +1392,7 @@ await part('placement', async () => {
   // A note with several top-level parts turned into a map: the parts do not lie on each other.
   await m(() => map.setClipboard('Alpha\n- a1\n- a2\n- a3\n- a4\n- a5\n- a6\n- a7\n- a8\nBeta\n- b1\n- b2\nGamma\n- c1'));
   await page.keyboard.press('Escape'); // the pasted note is selected; paste again on empty space
+  await m(() => map.look(-400, -300, 0.5)); await settle(); // zoomed out: there is room in view to keep clear (without room it overlaps, see 'desktop')
   await m(() => map.key('Mod', 'V')); await settle();
   same(await m(() => map.overlaps()), [], 'a second note pasted the same way also keeps clear');
   const note = await m(() => map.point('note:Alpha', 'grip'));
@@ -1246,14 +1400,14 @@ await part('placement', async () => {
   const grip = await m(() => map.point('note:Alpha', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes('Alpha(a1') && t.includes('Beta(b1') && t.includes('Gamma(c1')), true, 'placement: the note became three maps');
   same(await m(() => map.overlaps()), [], 'a note turned into several maps: the maps keep clear of each other and of the notes');
 
   // Back to note on one of those maps folds back only that one; the others stay maps.
   const rc = async (title) => { const p = await m(([t]) => map.point(t), [title]); await page.mouse.move(p.x, p.y, { steps: 2 }); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle(); };
   await rc('Beta');
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   const after = await m(() => map.tree());
   ok(after.includes('Alpha(a1') && after.includes('Gamma(c1'), 'Back to note on one map leaves the other maps alone');
   ok(after.includes('note:Beta'), 'and the selected one is a note again');
@@ -1263,7 +1417,7 @@ await part('placement', async () => {
   await m(() => map.select(['Alpha', 'Gamma']));
   await rc('Alpha');
   same((await m(() => map.selected())).sort(), ['Alpha', 'Gamma'], 'right-click on a selected map keeps the other selected map');
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   const both = await m(() => map.tree());
   ok(!both.includes('Alpha(a1') && !both.includes('Gamma(c1') && /note:[^\]]*Alpha[^\]]*/.test(both) && /note:Gamma|- c1/.test(both) && both.includes('note:Beta'),
     `Back to note takes every selected map into one note (${both})`);
@@ -1284,7 +1438,7 @@ await part('note to map: formatting (desktop)', async () => {
   const grip = await m(() => map.point('note:# Plan', 'grip'));
   await page.mouse.click(grip.x, grip.y); await settle();
   await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
-  await m(() => map.pick(['Turn into mind map'])); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
 
   const buy = await m(() => map.drawn('**Buy** milk'));
   same(buy.pieces.map((p) => p.text), ['☑', 'Buy', 'milk'], 'the done item shows its ticked box and its words, no symbols');
@@ -1303,7 +1457,7 @@ await part('note to map: formatting (desktop)', async () => {
   const root = await m(() => map.point('Plan'));
   await page.mouse.move(root.x, root.y, { steps: 2 }); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
   await m(([x, y]) => map.contextMenu(x, y), [root.x, root.y]); await settle();
-  await m(() => map.pick(['Back to note'])); await settle();
+  await m(() => map.pick(['Turn into', 'Back to note'])); await settle();
   same(await m(() => map.tree()).then((t) => t.includes(`note:${TEXT.replace(/\n/g, '/')}`)), true, 'Back to note gives the text back as it was');
   await page.close();
 });
@@ -1401,16 +1555,17 @@ await part('notes: formatting (desktop)', async () => {
   ok(/\| css-change \| First para \| \d+x\d+$/m.test(report), 'debug report: says a note was measured again after a style change');
   ok(report.includes('# Trip plan'), 'debug report: names the notes');
 
-  // Off screen notes are hidden, and come back when scrolled to.
+  // Off screen notes are hidden (or not drawn at all, docs/design/draw-visible.md), and come back when scrolled to.
   await m(() => map.look(5000, 5000, 1));
-  same((await m(([i]) => map.note(i), [id])).shown, false, 'a note far off screen is hidden');
+  same((await m(([i]) => map.note(i), [id])).shown, false, 'a note far off screen is hidden (selected, so drawn but not shown)');
   await m(() => map.look(400, -300, 1));
   same((await m(([i]) => map.note(i), [id])).shown, true, 'it shows again when scrolled to');
   // A note added off screen is not built until it is seen.
   const before = await m(() => map.noteCounts());
-  await m(() => map.addNotes([{ text: '**far**', x: 9000, y: 9000 }]));
+  const [farId] = await m(() => map.addNotes([{ text: '**far**', x: 9000, y: 9000 }]));
   const later = await m(() => map.noteCounts());
-  same([later.drawn - before.drawn, later.built - before.built], [1, 0], 'a note off screen is measured but its HTML is not built');
+  const far = await m(([i]) => map.note(i), [farId]);
+  same([far.box.w > 0, far.drawn, later.built - before.built], [true, false, 0], 'a note off screen is measured (laid out) but not drawn, and its HTML is not built');
   // After a pan, a wider window shows the notes it brings into view.
   const [wide] = await m(() => map.addNotes([{ text: 'Wide **one**', x: 2400, y: -300 }]));
   await m(() => map.look(400, -300, 1));
@@ -1490,6 +1645,28 @@ await part('paste from other apps (desktop)', async () => {
   ok(/B\(Table 1/.test(tree) && !/\*\*|\||<!--/.test(tree.split(' [')[0]), `Nodes pasted under B have plain titles (${tree})`);
 });
 
+await part('paste keeps highlight colours (desktop)', async () => {
+  const { page, m } = await open(false);
+  const notesNow = () => m(() => map.noteIds());
+  // OneNote's copy with a white and an aqua highlight (design highlight-colours.md: a highlight keeps its own colour).
+  const before = await notesNow();
+  await m(() => map.focus());
+  await m(() => map.setClipboardHtml(
+    '<html><head><meta name=ProgId content=OneNote.File><meta name=Generator content="Microsoft OneNote 15"></head><body><ol><li><span style="background:white;mso-highlight:white">Scope</span> first</li><li><span style="background:aqua;mso-highlight:aqua">Budget</span> next</li></ol></body></html>',
+    'Scope first\nBudget next'));
+  await m(() => map.scopeKey(['Mod'], 'V'));
+  let id = null;
+  for (let i = 0; i < 40 && !id; i++) { await page.waitForTimeout(50); id = (await notesNow()).find((x) => !before.includes(x)); }
+  ok(id, 'Ctrl+V on the map made a note');
+  same(await m(([i]) => map.noteTextOf(i), [id]),
+    '1. <mark style="background: #ffffff">Scope</mark> first\n2. <mark style="background: #00ffff">Budget</mark> next',
+    'the white and the aqua highlight keep their colours (not yellow)');
+  // Drawn on the Forma space with those colours, see-through.
+  const drawn = await page.evaluate(() => [...document.querySelectorAll('mark[data-hl]')].map((e) => [e.textContent, getComputedStyle(e).backgroundColor]));
+  same(drawn, [['Scope', 'rgba(255, 255, 255, 0.35)'], ['Budget', 'rgba(0, 255, 255, 0.35)']], 'the note box draws each highlight in its colour');
+  await page.close();
+});
+
 // ================================================================ the note editor (desktop)
 await part('deleting a note away from the root (desktop)', async () => {
   const { page, m } = await open(false);
@@ -1535,6 +1712,36 @@ await part('note editor keeps the first line in place', async () => {
     await page.waitForTimeout(450);
     same(await m(() => map.viewport()), beforeClose, 'closing a tall note keeps the view in place');
   }
+  await page.close();
+});
+
+// Lines made with Shift+Enter are one block with soft breaks: Ctrl+. and Ctrl+/ go on every line of a selection.
+await part('note list keys on soft lines (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const typedText = async () => (await m(() => map.editing())) ?? '(no editor)';
+  const [id] = await m(() => map.addNotes([{ text: 'Ask:', x: 600, y: -200 }]));
+  await m(() => map.look(400, -300, 1.5));
+  const at = await m(([i]) => { const g = document.querySelector(`g[data-id="${i}"] .fn-note p`).getBoundingClientRect(); return { x: g.left + 3, y: g.top + g.height / 2 }; }, [id]);
+  await page.mouse.click(at.x, at.y); await settle();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('milk');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('eggs');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('bread');
+  // The three lines selected with the keyboard.
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.keyboard.press('Shift+ArrowUp');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('Control+.');
+  same(await typedText(), 'Ask:\n- milk\n- eggs\n- bread', 'Ctrl+. puts a bullet on every selected line');
+  await page.keyboard.press('Control+.');
+  same(await typedText(), 'Ask:\nmilk\neggs\nbread', 'Ctrl+. again takes them off');
+  await page.keyboard.press('Control+/');
+  same(await typedText(), 'Ask:\n1. milk\n2. eggs\n3. bread', 'Ctrl+/ numbers every selected line');
+  await page.keyboard.press('Escape'); await settle();
   await page.close();
 });
 
@@ -1666,6 +1873,107 @@ await part('note editor (desktop)', async () => {
   await page.close();
 });
 
+// The small bar beside selected words (design highlight-colours.md, H2): real mouse and keys.
+await part('note editor: bar beside selected words (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const typedText = async () => (await m(() => map.editing())) ?? '(no editor)';
+  const bar = () => page.evaluate(() => {
+    const b = document.querySelector('.fn-sel-bar');
+    if (!b || b.hidden) return null;
+    const r = b.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+  });
+  const word = (w) => page.evaluate((w) => {
+    const walker = document.createTreeWalker(document.querySelector('.fn-editor'), NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = n.textContent.indexOf(w);
+      if (i < 0) continue;
+      const r = document.createRange();
+      r.setStart(n, i); r.setEnd(n, i + w.length);
+      const b = r.getBoundingClientRect();
+      return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2, left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+    }
+    return null;
+  }, w);
+  const press = (sel) => page.click(`.fn-sel-bar ${sel}`);
+  const [id] = await m(() => map.addNotes([{ text: 'alpha beta gamma\n\n\n\n\nsecond line here', x: 600, y: -200 }]));
+  await m(() => map.look(400, -300, 1.5));
+  const at = await m(([i]) => { const g = document.querySelector(`g[data-id="${i}"] .fn-note p`).getBoundingClientRect(); return { x: g.left + 3, y: g.top + g.height / 2 }; }, [id]);
+  await page.mouse.click(at.x, at.y); await settle();
+  same(await bar(), null, 'no bar while only the caret is in the note');
+
+  // A double-click on a word selects it: the bar shows over it (under it when the Table button is in the way, on the first line).
+  let w = await word('beta');
+  await page.mouse.dblclick(w.x, w.y); await settle();
+  let b = await bar();
+  ok(b !== null && (b.bottom <= w.top || b.top >= w.bottom), `selecting a word shows the bar, clear of the word (${JSON.stringify(b)} vs ${JSON.stringify(w)})`);
+  w = await word('line');
+  await page.mouse.dblclick(w.x, w.y); await settle();
+  b = await bar();
+  ok(b !== null && b.bottom <= w.top, `the bar is over the word (${JSON.stringify(b)} vs ${JSON.stringify(w)})`);
+  ok(w.x >= b.left && w.x <= b.right, 'and over the middle of it');
+  w = await word('beta');
+  await page.mouse.dblclick(w.x, w.y); await settle();
+
+  // The colours: ▾ opens the eight and No colour; blue is written by its name, the bar stays, the choice is remembered.
+  await press('[data-sel="colours"]');
+  same(await page.evaluate(() => document.querySelectorAll('.fn-sel-palette:not([hidden]) button.fn-sw').length), 8, 'the arrow opens the eight colours');
+  await press('.fn-sel-palette [data-fill="blue"]');
+  ok((await typedText()).includes('alpha <mark class="hl-blue">beta</mark> gamma'), `blue is applied to the word (${await typedText()})`);
+  ok((await bar()) !== null, 'the bar stays for more changes');
+  same(await page.evaluate(() => document.querySelector('.fn-sel-palette').hidden), true, 'the colours close after a pick');
+  same(await page.evaluate(() => document.activeElement?.closest?.('.fn-editor') !== null), true, 'the note keeps the focus');
+  // 🖍 on highlighted words takes the highlight off; again, the last colour is back.
+  await press('[data-sel="highlight"]');
+  ok((await typedText()).includes('alpha beta gamma'), 'the highlight button takes the colour off');
+  await press('[data-sel="highlight"]');
+  ok((await typedText()).includes('<mark class="hl-blue">beta</mark>'), 'and puts the last colour (blue) back');
+  await press('[data-sel="colours"]');
+  await press('.fn-sel-palette .fn-none');
+  ok((await typedText()).includes('alpha beta gamma'), 'No colour takes it off');
+
+  // B, I, U and S (the same four as the top bar); the buttons light for the words; clear formatting takes them all off.
+  same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button')].map((x) => x.dataset.sel).slice(0, 4)), ['bold', 'italic', 'underline', 'strike'], 'the bar starts with B I U S');
+  // One source of truth: every button of this bar draws the same icon as the top bar's button with the same id.
+  same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button[data-sel]')].filter((b) => b.dataset.sel !== 'colours')
+    .map((b) => [b.dataset.sel, b.dataset.icon, document.querySelector(`.fn-top [data-top="${b.dataset.sel}"]`)?.dataset.icon])
+    .filter(([, mine, top]) => !mine || mine !== top)), [], 'the bar draws the top bar\'s icons');
+  await press('[data-sel="bold"]');
+  await press('[data-sel="italic"]');
+  await press('[data-sel="underline"]');
+  await press('[data-sel="strike"]');
+  ok((await typedText()).includes('~~') && /<u>.*beta.*<\/u>/.test(await typedText()), `bold, italic, underline and strikethrough on the word (${await typedText()})`);
+  same(await page.evaluate(() => [...document.querySelectorAll('.fn-sel-bar > button.fn-on')].map((x) => x.dataset.sel)), ['bold', 'italic', 'underline', 'strike'], 'those four light up');
+  await press('[data-sel="clear"]');
+  ok((await typedText()).includes('alpha beta gamma'), 'clear formatting takes them all off');
+
+  // Dragging with the mouse: no bar until the button is let go; a click elsewhere takes it away.
+  const a = await word('alpha'), g = await word('gamma');
+  await page.mouse.move(a.left + 1, a.y); await page.mouse.down(); await page.mouse.move(g.right - 1, g.y, { steps: 6 });
+  same(await bar(), null, 'no bar while the mouse button is still down');
+  await page.mouse.up(); await settle();
+  b = await bar();
+  ok(b !== null, 'the bar shows when the button is let go');
+  await page.mouse.click(g.left + 2, g.y); await settle();
+  same(await bar(), null, 'a click on the text takes the bar away');
+
+  // The keyboard: Shift+arrows show it at once; Ctrl+Alt+H uses the colour used last (blue), and again takes it off.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+Control+ArrowRight'); await settle();
+  ok((await bar()) !== null, 'Shift+Ctrl+Right selects a word and shows the bar');
+  await page.keyboard.press('Control+Alt+h');
+  ok((await typedText()).startsWith('<mark class="hl-blue">alpha</mark> beta'), `Ctrl+Alt+H uses the colour used last (${await typedText()})`);
+  await page.keyboard.press('Control+Alt+h');
+  ok((await typedText()).startsWith('alpha beta'), 'again: off');
+  // Typing over the selection closes the bar; so does Escape (the note closes).
+  await page.keyboard.type('x'); await settle();
+  same(await bar(), null, 'typing replaces the words and the bar goes');
+  await page.keyboard.press('Escape'); await settle();
+  same(await page.evaluate(() => document.querySelector('.fn-sel-bar')), null, 'closing the note removes the bar');
+  await page.close();
+});
+
 // The box of a note being typed in is as tall as the editor really is, even when the editor lays its text out a little
 // differently from the drawn note (a theme's rules for lists, a font that loaded later): the last lines must not fall
 // outside the grey box (reported 2026-12-14, not seen with the stock styles).
@@ -1698,6 +2006,65 @@ await part('note editor: the box fits what is typed (desktop)', async () => {
   await page.close();
 });
 
+// A letter typed in a note box that leaves the box its size moves nothing on the map: the map is not laid out and drawn again
+// (on a big map with note boxes and Sprint boxes around, that redraw made each key 30-90 ms). A letter that does grow it still does.
+await part('note editor: a letter that keeps the box size does not redraw the map (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const [id] = await m(() => map.addNotes([{ text: 'Plan\nshort line\nsecond line', x: 100, y: 0 }]));
+  await m(() => map.look(0, -100, 1));
+  const at = await m(([i]) => { const g = document.querySelectorAll(`g[data-id="${i}"] .fn-note p`)[0].getBoundingClientRect(); return { x: g.left + 3, y: g.top + g.height / 2 }; }, [id]);
+  await page.mouse.click(at.x, at.y); await settle();
+  if (!(await m(() => map.noteEditorOpen()))) { await page.mouse.click(at.x, at.y); await settle(); } // the first click may only select the note
+  same((await m(() => map.noteEditor()))?.focused, true, 'a click on the note opens it for typing');
+  await page.keyboard.press('End');
+  const boxRect = () => m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; }, [id]);
+  const below = () => m(([i]) => document.querySelector('.fn-editor').getBoundingClientRect().bottom - document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect().bottom, [id]);
+  const before = await boxRect();
+  await m(() => map.startTiming());
+  await page.keyboard.type(' ab', { delay: 20 });
+  await page.waitForTimeout(60);
+  const quiet = (await m(() => map.stopTiming())).render.length;
+  same(quiet, 0, 'three letters that leave the box its size draw the map no more');
+  same(await boxRect(), before, '…and the box keeps its size');
+  // Words enough for a line more: the box grows, the map is drawn again, and the text stays inside.
+  await m(() => map.startTiming());
+  await page.keyboard.type(' and enough words here to wrap onto one more line of the note', { delay: 5 });
+  await settle();
+  const grew = (await m(() => map.stopTiming())).render.length;
+  const after = await boxRect();
+  ok(grew > 0 && after.h > before.h, `a line more draws the map again and the box grows (${grew} draws, ${before.h} -> ${after.h} px)`);
+  ok((await below()) <= 1.5, 'the text stays inside the box');
+  // The letters typed while the map was not drawn are all saved when the note closes.
+  await page.keyboard.press('Escape'); await settle();
+  const tree = await m(() => map.tree());
+  ok(tree.includes('Plan ab and enough words here to wrap onto one more line of the note'), `every letter is saved when the note closes (${tree})`);
+  // A note box that is a card of an open Sprint box: its card's title (the note's first line) follows every letter, as before.
+  const [task] = await m(() => map.addNotes([{ text: 'Task\nsome longer second line', x: 100, y: 200, width: 360 }]));
+  await m(([i]) => { map.setMaster(true); map.makeSprint([]); map.pinTo([i], map.sprintIds()[0]); map.command('show-sprint'); }, [task]);
+  await settle();
+  const cardText = () => m(([i]) => document.querySelector(`.fsb [data-scard="${i}"]`)?.textContent ?? null, [task]);
+  // Where the Sprint box is (selected, so it is drawn wherever it is): the view takes in it and the note.
+  const sb = await m(() => { const b = map.sprintBoxIds()[0]; map.selectIds([b]); const r = document.querySelector(`g[data-id="${b}"]`).getBBox(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+  const left = Math.min(100, sb.x) - 40, top = Math.min(200, sb.y) - 60;
+  const zoom = Math.min(1, 1100 / (Math.max(460, sb.x + sb.width) - left), 700 / (Math.max(320, sb.y + sb.height) - top));
+  await m(([x, y, z]) => { map.select([]); map.look(x, y, z); }, [left, top, zoom]); await settle();
+  if (process.env.DBG) console.log('card', JSON.stringify(sb), zoom, await cardText());
+  // (F2 on the selected note opens it for typing, as a click on its words does)
+  await m(([i]) => map.selectIds([i]), [task]); await page.keyboard.press('F2'); await settle();
+  same(await m(() => map.noteEditorOpen()), true, 'the note opens again for typing');
+  await page.keyboard.press('Control+Home'); await page.keyboard.press('End');
+  await m(() => map.startTiming());
+  await page.keyboard.type('Q', { delay: 20 });
+  await page.waitForTimeout(60);
+  const sprintDraws = (await m(() => map.stopTiming())).render.length;
+  ok(sprintDraws > 0, `a letter in a note box that is a Sprint card still draws the map (${sprintDraws})`);
+  const card = await cardText();
+  ok(card?.includes('TaskQ'), `its Sprint card shows the letter at once (${card})`);
+  await page.keyboard.press('Escape'); await settle();
+  await page.close();
+});
+
 // ================================================================ notes: speed
 // 200 different notes (each measured, none cached by sharing text): opening, moving the map and redrawing stay fast.
 // The limits are a few times what a laptop takes, so a slow CI machine passes and a real slowdown does not.
@@ -1725,49 +2092,45 @@ await part('attachments (desktop)', async () => {
   const blank = { x: 1000, y: 120 };
   const notesNow = () => m(() => map.noteIds());
 
-  // ---- a picture dropped on empty space: a new note holding just the picture, shown at its stored size ----
+  // ---- a picture dropped on empty space: a free picture (no note box), its top-left corner at the drop, at its stored size ----
+  const frees = () => m(() => map.freePictures());
   const cat = file('cat.png', makePng(600, 400, [200, 70, 70]));
   const before = await notesNow();
+  const freeBefore = await frees();
   await drop([cat], blank.x, blank.y);
-  const after = await notesNow();
-  same(after.length, before.length + 1, 'a dropped picture makes one new note');
-  const id1 = after.find((i) => !before.includes(i));
-  same(await m(([i]) => map.noteTextOf(i), [id1]), '![[cat.png|300x200]]', 'the note holds one line, with the picture stored at 300 wide');
+  same(await notesNow(), before, 'a dropped picture makes no note');
+  const freeAfter = await frees();
+  same(freeAfter.length, freeBefore.length + 1, 'a dropped picture makes one free picture');
+  const free1 = freeAfter.find((f) => !freeBefore.some((o) => o.id === f.id));
+  same(free1.title, '![[cat.png|300x200]]', 'it holds one line, with the picture stored at 300 wide');
   const files = await m(() => map.vaultFiles());
   ok(files['Attachments/cat.png'] > 0, `the file was saved in the attachment folder (${JSON.stringify(Object.keys(files))})`);
   same(await m(() => map.vaultBytes('Attachments/cat.png')), [...makePng(600, 400, [200, 70, 70]).subarray(0, 16)], 'the saved file is the dropped one, byte for byte');
   await settle();
   const scale = await m(() => map.scale());
-  const pic = (await m(([i]) => map.pictures(i), [id1]))[0];
-  ok(pic && pic.loaded, 'the picture loaded in the note');
-  ok(Math.abs(pic.w / scale - 300) < 1.5 && Math.abs(pic.h / scale - 200) < 1.5, `the picture is drawn 300 x 200 (${pic.w / scale} x ${pic.h / scale})`);
-  const n1 = await m(([i]) => map.note(i), [id1]);
-  ok(!/!\[\[/.test(n1.text ?? ''), 'no ![[ ]] shows');
-  ok(n1.fits, 'the note box fits the picture');
-  same(await m(() => map.overlaps()), [], 'the new note is clear of the others');
+  const drawn = (await frees()).find((f) => f.id === free1.id);
+  ok(drawn.image, 'the picture is drawn');
+  ok(Math.abs(drawn.rect.w / scale - 300) < 1.5 && Math.abs(drawn.rect.h / scale - 200) < 1.5, `the picture is drawn 300 x 200 (${drawn.rect.w / scale} x ${drawn.rect.h / scale})`);
+  ok(Math.abs(drawn.rect.x - blank.x) < 2 && drawn.rect.y >= blank.y - 2, `its top-left corner is at the drop (${drawn.rect.x},${drawn.rect.y})`);
+  same(await m(() => map.overlaps()), [], 'the new picture is clear of the others');
 
-  // ---- one undo takes the note away; the file stays (like Obsidian) ----
+  // ---- one undo takes the picture away; the file stays (like Obsidian) ----
   await m(() => map.undo()); await settle();
-  same((await notesNow()).length, before.length, 'one undo removes the note');
+  same((await frees()).length, freeBefore.length, 'one undo removes the picture');
   ok('Attachments/cat.png' in (await m(() => map.vaultFiles())), 'the file stays in the vault');
 
-  // ---- two files dropped together: one note, one line each ----
+  // ---- two files dropped together: one free picture each, in a row from the drop ----
   const dog = file('dog.png', makePng(120, 80, [60, 90, 200]));
   const bird = file('bird.png', makePng(1200, 300, [60, 200, 90]));
   await drop([dog, bird], blank.x, blank.y);
-  const two = (await notesNow()).find((i) => !before.includes(i));
-  same(await m(([i]) => map.noteTextOf(i), [two]), '![[dog.png|120x80]]\n![[bird.png|300x75]]', 'several files: one line each, in one note');
+  const two = (await frees()).filter((f) => !freeBefore.some((o) => o.id === f.id));
+  same(two.map((f) => f.title), ['![[dog.png|120x80]]', '![[bird.png|300x75]]'], 'several files: one picture each, in order');
   await settle();
-  same((await m(([i]) => map.pictures(i), [two])).map((p) => [Math.round(p.w / scale), Math.round(p.h / scale), p.loaded]), [[120, 80, true], [300, 75, true]], 'both pictures are drawn at their stored sizes');
-  // Opened in the note editor, the pictures show there too, at the same size, and the note does not change size.
-  const drawnTwo = await m(([i]) => map.drawnRect(i), [two]);
-  const inTwo = await m(([i]) => { const r = document.querySelector(`g[data-id="${i}"] .fn-img`).getBoundingClientRect(); return { x: r.left + 10, y: r.top + 10 }; }, [two]);
-  await page.mouse.click(inTwo.x, inTwo.y); await settle();
-  const edTwo = await m(() => map.noteEditor());
-  same(edTwo?.tags.filter((t) => t === 'img'), ['img'], 'the note editor shows the pictures');
-  ok(edTwo && Math.abs(edTwo.rect.w - drawnTwo.w) < 1.5 && Math.abs(edTwo.rect.h - drawnTwo.h) < 1.5, `…at the size the note has on the map (${JSON.stringify(edTwo?.rect)} vs ${JSON.stringify(drawnTwo)})`);
-  await page.keyboard.press('Escape'); await settle();
-  same(await m(([i]) => map.noteTextOf(i), [two]), '![[dog.png|120x80]]\n![[bird.png|300x75]]', 'closed with nothing typed, the picture lines are as they were');
+  const row = (await frees()).filter((f) => two.some((t) => t.id === f.id));
+  same(row.map((f) => [Math.round(f.rect.w / scale), Math.round(f.rect.h / scale), f.image]), [[120, 80, true], [300, 75, true]], 'both pictures are drawn at their stored sizes');
+  ok(Math.abs((row[1].rect.x - row[0].rect.x) / scale - (120 + 16)) < 1.5 && Math.abs(row[1].rect.y - row[0].rect.y) < 1.5, 'the second is 16 to the right of the first, level with it');
+  await m(() => map.undo()); await settle();
+  same((await frees()).length, freeBefore.length, 'one undo takes the whole row away');
 
   // ---- dropped on a note: added at its end ----
   const noteP = await m(() => map.point('note:Shopping', 'middle'));
@@ -1776,13 +2139,15 @@ await part('attachments (desktop)', async () => {
   same(await m(() => map.noteTextOf('note')), 'Shopping\n- eggs\n- milk\n![[eggs.png|50x50]]', 'dropped on a note, the picture goes at its end');
   await m(() => map.undo()); await settle();
 
-  // ---- dropped on a node of the map: a new note beside it (a picture on the node itself comes later) ----
+  // ---- dropped on a node of the map: a free picture beside it (a picture on the node itself comes later, F3) ----
   const aP = await m(() => map.point('A'));
-  const notesBeforeA = (await notesNow()).length;
+  const notesBeforeA = (await notesNow()).length, freesBeforeA = (await frees()).length;
   await drop([eggs], aP.x, aP.y);
-  same((await notesNow()).length, notesBeforeA + 1, 'dropped on a node: a new note, the node keeps its title');
+  same((await notesNow()).length, notesBeforeA, 'dropped on a node: no note');
+  same((await frees()).length, freesBeforeA + 1, '…a free picture');
   same(await m(() => map.tree().split(' [')[0]), 'Central(A(A1,A2),B)', 'the map itself is not changed');
   same(await m(() => map.overlaps()), [], '…and it is clear of the others');
+  await m(() => map.undo()); await settle();
 
   // ---- a screenshot on the clipboard: Ctrl+V on a selected note adds it; on empty space it makes a note ----
   const shot = makePng(800, 450, [90, 90, 90]);
@@ -1792,6 +2157,36 @@ await part('attachments (desktop)', async () => {
   await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
   const shopping = await m(() => map.noteTextOf('note'));
   ok(/^Shopping\n- eggs\n- milk\n!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test(shopping), `Ctrl+V with a screenshot adds it to the selected note (${JSON.stringify(shopping)})`);
+  await m(() => map.undo()); await settle();
+  // on empty space a screenshot makes a free picture
+  await m(() => map.select([])); await m(() => map.focus());
+  const freesShot = (await frees()).length;
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
+  same((await frees()).length, freesShot + 1, 'Ctrl+V with a screenshot on empty space makes a free picture');
+  ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test((await frees()).at(-1).title), 'it is stored at 300 wide');
+  await m(() => map.undo()); await settle();
+  // with a Node selected a screenshot becomes its picture child (like a free picture dragged onto it); no note, no free picture
+  const childrenBefore = (await m(() => map.childPictures())).length, freesNode = (await frees()).length, notesNode = (await notesNow()).length;
+  await m(() => map.select(['A'])); await m(() => map.focus());
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
+  const kids = await m(() => map.childPictures());
+  same(kids.length, childrenBefore + 1, 'Ctrl+V with a screenshot and a Node selected makes a picture child');
+  same(kids.at(-1)?.parent, 'a', '…of that Node');
+  ok(/^!\[\[Pasted image \d{14}\.png\|300x169\]\]$/.test(kids.at(-1)?.title ?? ''), '…stored at 300 wide');
+  same(kids.at(-1)?.hasPosition, false, '…placed by the tree');
+  same([(await frees()).length, (await notesNow()).length], [freesNode, notesNode], '…no free picture and no note');
+  same(await m(() => map.selected()), [kids.at(-1)?.title], '…and it is selected');
+  await m(() => map.undo()); await settle();
+  same((await m(() => map.childPictures())).length, childrenBefore, 'one undo takes it away');
+  // while the Node's title is typed in: the picture's line goes into the title in place of the selected words
+  await m(() => map.select(['A'])); await m(() => map.focus());
+  await page.keyboard.press('F2'); await settle();
+  same(await m(() => map.editing()), 'A', 'the title is open for typing');
+  await m(([b]) => map.pastePicture(b), [[...makePng(30, 20, [9, 9, 9])]]);
+  for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
+  ok(/^!\[\[Pasted image [^\]]+\.png\|30x20\]\]$/.test(await m(() => map.editing()) ?? ''), `a pasted screenshot goes into the title (${await m(() => map.editing())})`);
+  await page.keyboard.press('Enter'); await settle();
+  ok((await m(() => map.tree())).includes('Pasted image'), 'the title keeps it');
   await m(() => map.undo()); await settle();
   // text on the clipboard still pastes as text
   await m(() => map.setClipboard('plain words'));
@@ -1816,11 +2211,11 @@ await part('attachments (desktop)', async () => {
   for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
   ok(/^Trip \(new\)\n!\[\[fish\.png\|80x40\]\]\n!\[\[Pasted image [^\]]+\.png\|30x20\]\]\nday one$/.test(await m(() => map.editing()) ?? ''), `a pasted screenshot goes in at the caret (${await m(() => map.editing())})`);
   // A file dropped elsewhere while typing: what was typed is saved first, and the file gets its own note.
-  const countT = (await notesNow()).length;
+  const countT = (await frees()).length;
   await drop([fish], 1000, 650); await settle();
   same(await m(() => map.noteEditor()), null, 'a file dropped elsewhere closes the editor');
   ok(/^Trip \(new\)\n!\[\[fish\.png/.test(await m(([i]) => map.noteTextOf(i), [typing])), 'what was typed is saved');
-  same((await notesNow()).length, countT + 1, '…and the file gets a note of its own');
+  same((await frees()).length, countT + 1, '…and the picture is a free picture of its own');
 
   // ---- a file the vault does not have: a gray card at its stored size ----
   const [gone] = await m(() => map.addNotes([{ text: 'Lost\n![[nope.png|120x80]]', x: 600, y: 500 }]));
@@ -1834,26 +2229,53 @@ await part('attachments (desktop)', async () => {
 
   // ---- a big file asks first: Leave out drops it, Copy into vault saves it ----
   const big = join(dir, 'big.bin'); writeFileSync(big, ''); truncateSync(big, 51 * 1024 * 1024);
-  const countAsk = (await notesNow()).length;
+  const countAsk = (await frees()).length;
   await drop([big], blank.x, blank.y);
   const ask = await m(() => map.dialogs());
   ok(ask.length === 1 && /big.bin \(51 MB\)/.test(ask[0].text) && ask[0].actions.includes('copy') && ask[0].actions.includes('skip'), `a file over 50 MB asks first (${JSON.stringify(ask)})`);
   await m(() => map.pressDialog('skip')); await page.waitForTimeout(300);
-  same((await notesNow()).length, countAsk, 'Leave out: nothing is added');
+  same((await frees()).length, countAsk, 'Leave out: nothing is added');
   ok(!('Attachments/big.bin' in (await m(() => map.vaultFiles()))), '…and nothing is copied');
   await drop([big], blank.x, blank.y);
+  ok((await m(() => map.dialogs())).length === 1, 'the big-file question opens again…');
+  await page.keyboard.press('Escape');
+  ok((await m(() => map.dialogs())).length === 0, '…and a real Escape key press closes it');
+  await page.waitForTimeout(300);
+  same((await frees()).length, countAsk, '…as Leave out: nothing is added');
+  await drop([big], blank.x, blank.y);
   await m(() => map.pressDialog('copy'));
-  for (let i = 0; i < 50 && (await notesNow()).length === countAsk; i++) await page.waitForTimeout(100); // 51 MB takes a moment to read
+  for (let i = 0; i < 50 && (await frees()).length === countAsk; i++) await page.waitForTimeout(100); // 51 MB takes a moment to read
   await settle();
   ok('Attachments/big.bin' in (await m(() => map.vaultFiles())), 'Copy into vault: the file is saved');
-  same((await notesNow()).length, countAsk + 1, '…and its line goes in a new note');
+  same((await frees()).length, countAsk + 1, '…and it becomes a free file card');
+
+  // ---- a picture dropped on a Node whose title is being typed (desktop: the note editor, A2): not into the title ----
+  await m(() => { map.select(['A1']); map.focus(); });
+  await page.keyboard.press('F2'); await settle();
+  ok(await m(() => map.noteEditorOpen()), 'the title of A1 is being typed');
+  const a1 = await m(() => map.point('A1'));
+  const freesTyping = (await frees()).length;
+  await drop([cat], a1.x, a1.y);
+  const typedNow = await m(() => map.editing());
+  ok(typedNow === null || typedNow === 'A1', `the dropped picture did not go into the title (${JSON.stringify(typedNow)})`);
+  await page.keyboard.press('Escape'); await settle();
+  ok((await m(() => map.tree())).includes('A(A1,A2)'), `…and the title is as it was (${await m(() => map.tree())})`);
+  same((await frees()).length, freesTyping + 1, '…it is placed as a drop on a Node always is (a free picture)');
+  // A screenshot pasted into a title being typed goes in, as it did in the text box.
+  await m(() => { map.select(['A2']); map.focus(); });
+  await page.keyboard.press('F2'); await settle();
+  await page.keyboard.press('End');
+  await m(([b]) => map.pastePicture(b), [[...makePng(30, 20, [9, 9, 9])]]);
+  for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
+  ok(/^A2\n!\[\[Pasted image [^\]]+\.png\|30x20\]\]$/.test(await m(() => map.editing()) ?? ''), `a screenshot pasted into a title goes in (${JSON.stringify(await m(() => map.editing()))})`);
+  await page.keyboard.press('Escape'); await settle();
 
   // ---- an .xmind map takes no attachments yet (it asks to be converted first) ----
   await m(() => map.setExtension('xmind'));
   const noticesBefore = (await m(() => map.notices())).length;
-  const countX = (await notesNow()).length;
+  const countX = (await notesNow()).length, freesX = (await frees()).length;
   await drop([cat], blank.x, blank.y);
-  same((await notesNow()).length, countX, 'an .xmind map takes nothing');
+  same([(await notesNow()).length, (await frees()).length], [countX, freesX], 'an .xmind map takes nothing');
   ok((await m(() => map.notices())).slice(noticesBefore).some((t) => /Convert to \.forma/.test(t)), '…and says to convert it first');
   await m(() => map.setExtension('forma'));
   await page.close();
@@ -1888,14 +2310,17 @@ await part('attachments cards (desktop)', async () => {
   const song = file('song.wav', wav);
   const report = file('Report.pdf', Buffer.alloc(1.5 * 1024 * 1024, 1));
   const sheet = file('budget.xlsx', Buffer.alloc(900, 2));
+  // A note to drop on: files dropped on empty space become free file cards (F4, smoke/free-pictures.mjs), not a note.
   const blank = { x: 1000, y: 120 };
+  const [id] = await m(() => map.addNotes([{ text: 'Files', x: 700, y: 60, width: 300 }]));
+  await m(() => map.look(500, 0, 1)); await settle();
   const before = await m(() => map.noteIds());
   const view0 = await m(() => map.viewport());
 
-  // ---- four files dropped together: one note, a card each, with icon, name, type and size ----
-  await drop([clip, song, report, sheet], blank.x, blank.y);
-  const id = (await m(() => map.noteIds())).find((i) => !before.includes(i));
-  same(await m(([i]) => map.noteTextOf(i), [id]), '![[clip.mp4]]\n![[song.wav]]\n![[Report.pdf]]\n![[budget.xlsx]]', 'the note holds one plain line per file');
+  // ---- four files dropped together on a note: a card each, with icon, name, type and size ----
+  const onFiles = await m(() => map.point('note:Files'));
+  await drop([clip, song, report, sheet], onFiles.x, onFiles.y);
+  same(await m(([i]) => map.noteTextOf(i), [id]), 'Files\n![[clip.mp4]]\n![[song.wav]]\n![[Report.pdf]]\n![[budget.xlsx]]', 'the note holds one plain line per file');
   const saved = await m(() => map.vaultFiles());
   ok(['Attachments/clip.mp4', 'Attachments/song.wav', 'Attachments/Report.pdf', 'Attachments/budget.xlsx'].every((p) => p in saved), 'the files are in the attachment folder');
   await settle();
@@ -1908,11 +2333,16 @@ await part('attachments cards (desktop)', async () => {
   same(await m(() => map.overlaps()), [], 'the new note is clear of the others');
   same(await m(() => map.viewport()), view0, 'adding files does not move the view');
 
-  // One undo takes a note of cards away; the file stays in the vault (like Obsidian).
+  // A PDF dropped on empty space is a free file card, not a note; one undo takes it away and the file stays in the vault (like Obsidian).
+  const freeBefore = (await m(() => map.freePictures())).length;
   await drop([report], 1000, 740);
-  same((await m(() => map.noteIds())).length, before.length + 2, 'a PDF dropped on its own makes a second note');
+  same((await m(() => map.noteIds())).length, before.length, 'a PDF dropped on empty space makes no note');
+  same((await m(() => map.freePictures())).length, freeBefore + 1, '…a free file card');
+  await settle();
+  const dropped = (await m(() => map.freePictures())).find((f) => f.card);
+  same([dropped?.card?.icon, dropped?.card?.name, dropped?.card?.detail, dropped?.title], ['📄', 'Report 1.pdf', 'PDF · 1.5 MB', '![[Report 1.pdf]]'], '…drawn as the card of a note, its line without a size');
   await m(() => map.undo()); await settle();
-  same((await m(() => map.noteIds())).length, before.length + 1, 'one undo removes that note');
+  same((await m(() => map.freePictures())).length, freeBefore, 'one undo removes that card');
   ok('Attachments/Report 1.pdf' in (await m(() => map.vaultFiles())), '…and the file stays in the vault');
 
   // ---- a PDF card opens the file in Obsidian; the note is not edited and nothing moves ----
@@ -1943,6 +2373,7 @@ await part('attachments cards (desktop)', async () => {
   await m(() => map.select(['Central'])); // (a click on a card selects nothing; the selection is the map's)
   await page.mouse.click(movedCard.x, movedCard.y); await settle();
   const selBefore = await m(() => map.selected());
+  await m(() => map.focus()); // (the click may have landed on the player's own controls, which keep the key to themselves in this headless browser)
   await page.keyboard.press('Escape'); await settle();
   same(await m(() => map.player()), null, 'Escape closes the player');
   same(await m(() => map.selected()), selBefore, '…and that Escape does nothing else: the selection stays');
@@ -2031,6 +2462,465 @@ await part('notes: speed', async () => {
   await page.close();
 });
 
+// G1: note sizes kept on this device. Opening the same map again uses them (no measuring, same layout, no extra redraw);
+// a kept size that is wrong is replaced by the measured one and the map laid out again.
+await part('notes: sizes kept on the device', async () => {
+  const { page, m } = await open(false);
+  const notes = Array.from({ length: 30 }, (_, i) => ({
+    x: (i % 6) * 420, y: 600 + Math.floor(i / 6) * 320,
+    text: i % 3 === 0 ? `# Note ${i}\n**bold ${i}** and ==mark ${i}==\n1. one ${i}\n2. two ${i}`
+      : i % 3 === 1 ? `Table ${i}\n| a${i} | b${i} |\n|---|---|\n| ${i} | ${i * 2} |` : `Long note ${i} ${'word '.repeat(30 + (i % 9))}`,
+  }));
+  await m(([ns]) => map.addNotes(ns), [notes]);
+  await m(() => map.timeOpen()); // a first open: measured, and kept
+  const first = await m(() => map.keptStats());
+  ok(first.measured >= 30, `a first open measures the notes and keeps their sizes (${JSON.stringify(first)})`);
+  const layout1 = await m(() => map.layoutKey());
+  await m(() => map.timeOpen());
+  await page.waitForTimeout(300);
+  const second = await m(() => map.keptStats());
+  same(second.measured, first.measured, `opening the map again measures no note (${JSON.stringify(first)} then ${JSON.stringify(second)})`);
+  ok(second.used >= 30, `the second open used the kept sizes (${second.used})`);
+  ok(second.verified >= 1 && second.wrong === 0, `the notes drawn were compared with them and none was wrong (${JSON.stringify(second)})`);
+  same(await m(() => map.layoutKey()), layout1, 'the layout is the same as the first open, box for box');
+  console.log(`kept sizes: the device look took ${second.fingerprintMs.toFixed(1)} ms to measure`);
+  const c = await m(() => map.noteCounts());
+  ok(c.built >= 1, `the notes in view are drawn (${c.built} built)`);
+  // The device's storage has the sizes about 2 s after the page is idle.
+  await page.waitForTimeout(2300);
+  ok((await m(() => map.keptRecord())) !== null, 'the sizes were written to the device after the page was idle');
+  // A stale record: every kept size is 40 px too wide. Opening finds it, uses the measured sizes and lays the map out again.
+  await m(() => map.keptLie(40));
+  await m(() => map.timeOpen());
+  await page.waitForTimeout(700);
+  same(await m(() => map.layoutKey()), layout1, 'a stale kept size is replaced: the layout is the right one again');
+  const lied = await m(() => map.keptStats());
+  ok(lied.wrong >= 1, `the wrong sizes were noticed (${JSON.stringify(lied)})`);
+  await page.close();
+});
+
+// G2: board and Sprint box sizes kept on this device. Opening the same map again at 100 % lays every board out with its kept size
+// and builds only the boards drawn (near the screen); the layout is the same, box for box, as one where every board was built.
+// A card selected in a board that is not built (a search jump) builds that board; a board that comes into view is built then;
+// a kept size that is wrong is replaced and the map laid out again.
+// The boxes whose place or size differ between two layouts (layoutKey), the first few: [] when they are the same.
+const layoutDiff = (a, b) => {
+  const at = new Map(JSON.parse(b).map((x) => [x[0], JSON.stringify(x)]));
+  const out = JSON.parse(a).filter((x) => at.get(x[0]) !== JSON.stringify(x)).map((x) => `${JSON.stringify(x)} was ${at.get(x[0])}`);
+  return out.length > 3 ? [...out.slice(0, 3), `and ${out.length - 3} more`] : out;
+};
+const keptBoards = async (mobile) => {
+  const { page, m } = await open(mobile);
+  const who = mobile ? 'phone' : 'desktop';
+  const nb = mobile ? 6 : 13;
+  await m(() => map.seedMixed());
+  await m(([k]) => map.seedBoards(k), [nb]);
+  if (!mobile) {
+    const [first] = await m(() => map.seedSprints(20));
+    await m(([id]) => map.pinTo(['b19s9l0', 'b19s9l1', 'b19s9l2', 'b19s9l3', 'b19s9l4', 'b19s9l5'], id), [first]); // so the two boxes differ in size
+  }
+  await m(() => map.timeOpen()); // a first open: all built and measured (fitted, all on screen), and kept
+  const first = await m(() => map.panelStats());
+  ok(first.boards.measured >= nb, `${who}: the boards were measured (${JSON.stringify(first.boards)})`);
+  const layout1 = await m(() => map.layoutKey());
+  const boxes = new Map(JSON.parse(layout1).map(([id, x, y, w, h]) => [id, { x, y, w, h }]));
+  const b0 = boxes.get('board0');
+  // At 100 % on the first board: the others are well off screen.
+  await m(([x, y]) => map.look(x, y, 1), [b0.x - 40, b0.y - 40]);
+  await page.waitForTimeout(2300); // the sizes are written to the device once the page is idle
+  const ms = await m(() => map.reopenHere());
+  const second = await m(() => map.panelStats());
+  console.log(`kept boards, ${who}: open again at 100 % took ${ms.toFixed(0)} ms; ${JSON.stringify(second)}`);
+  same(second.boards.measured, first.boards.measured, `${who}: opening again measures no board for the layout (${JSON.stringify(first.boards)} then ${JSON.stringify(second.boards)})`);
+  ok(second.boards.kept >= nb - 1, `${who}: the boards are laid out with their kept sizes (${second.boards.kept})`);
+  ok(second.onPage >= 1 && second.onPage < nb / 2, `${who}: only the boards near the screen are built (${second.onPage} of ${nb})`);
+  ok(second.boards.compared >= 1 && second.boards.wrong === 0, `${who}: the boards drawn were compared with their kept sizes and none was wrong (${JSON.stringify(second.boards)})`);
+  same(layoutDiff(await m(() => map.layoutKey()), layout1), [], `${who}: the layout is the same as with every board built, box for box`);
+  if (!mobile) {
+    ok(second.sprints.kept >= 2 && second.sprintsOnPage === 0, `${who}: the Sprint boxes, off screen, are laid out with kept sizes and not built (${JSON.stringify(second.sprints)}, ${second.sprintsOnPage} on the page)`);
+    same(second.sprints.measured, first.sprints.measured, `${who}: no Sprint box measured for the layout`);
+    // The two Sprint boxes are drawn from the same file and the same choices, and differ in size: each keeps its own.
+    const [s0, s1] = (await m(() => map.sprintBoxIds())).map((id) => boxes.get(id));
+    ok(s0.h !== s1.h, `${who}: the two Sprint boxes differ in size (${s0.h}, ${s1.h})`);
+    await m(([x, y]) => map.look(x, y, 1), [s0.x - 40, s0.y - 40]);
+    await m(() => map.frames());
+    const shown = await m(() => map.panelStats());
+    ok(shown.sprintsOnPage === 2 && shown.sprints.compared >= 2 && shown.sprints.wrong === 0, `${who}: both Sprint boxes, drawn, have their own kept size (${JSON.stringify(shown.sprints)})`);
+    same(layoutDiff(await m(() => map.layoutKey()), layout1), [], `${who}: and the layout did not move`);
+    await m(([x, y]) => map.look(x, y, 1), [b0.x - 40, b0.y - 40]);
+    // With one branch shown the Sprint boxes are not laid out: a Node pinned to a Sprint is a Node there, not a card of a box.
+    await m(() => map.showBranch('b0'));
+    await m(() => map.selectIds(['b0s0l0']));
+    ok(!(await m(() => map.sprintShows('b0s0l0'))), `${who}: one branch shown, a pinned Node is no card of a Sprint box`);
+    same((await m(() => map.panelStats())).sprintsOnPage, 0, `${who}: and no Sprint box is drawn`);
+    await m(() => map.showBranch(null));
+    ok(await m(() => map.sprintShows('b0s0l0')), `${who}: all branches shown again, the selected Node is a card of its Sprint box again (the box is built)`);
+    await m(() => map.select([]));
+  }
+  // A card selected in a board that is not built (undo, a link, arrow keys select it without opening it as a map branch): the
+  // board is built (what it draws must be known) and drawn wherever it is, with the card selected.
+  const far = `board${nb - 1}`;
+  ok(!(await page.locator(`[data-local-board="${far}"]`).count()), `${who}: the last board is not built yet`);
+  await m(([id]) => map.selectIds([id]), [`${far}l1c3`]);
+  await m(() => map.frames());
+  same(await page.locator(`[data-local-board="${far}"]`).count(), 1, `${who}: selecting the card builds the board that holds it`);
+  same((await m(() => map.panelStats())).selectedCards, [`${far}l1c3`], `${who}: the card is shown selected`);
+  same(layoutDiff(await m(() => map.layoutKey()), layout1), [], `${who}: and the layout did not move`);
+  // A board that comes into view is built then, and checked.
+  await m(() => map.select([]));
+  const mid = boxes.get(`board${Math.floor(nb / 2)}`);
+  await m(([x, y]) => map.look(x, y, 1), [mid.x - 40, mid.y - 40]);
+  await m(() => map.frames());
+  same(await page.locator(`[data-local-board="board${Math.floor(nb / 2)}"]`).count(), 1, `${who}: a board scrolled into view is built`);
+  const third = await m(() => map.panelStats());
+  ok(third.boards.wrong === 0 && third.boards.compared > second.boards.compared, `${who}: and compared (${JSON.stringify(third.boards)})`);
+  // A stale record: every kept size is 40 px too wide. The boards drawn find it, and the map is laid out with the measured sizes.
+  await m(() => map.keptLie(40));
+  await m(() => map.reopenHere());
+  await page.waitForTimeout(700);
+  const lied = await m(() => map.panelStats());
+  ok(lied.boards.wrong >= 1, `${who}: the wrong board sizes were noticed (${JSON.stringify(lied.boards)})`);
+  const now = new Map(JSON.parse(await m(() => map.layoutKey())).map(([id, x, y, w, h]) => [id, { x, y, w, h }]));
+  const built = await page.evaluate(() => [...document.querySelectorAll('[data-local-board]')].map((el) => el.dataset.localBoard));
+  for (const id of built) same(now.get(id)?.w, boxes.get(id)?.w, `${who}: board ${id}, drawn, has its measured width again`);
+  await page.close();
+};
+await part('boards: sizes kept on the device (desktop)', () => keptBoards(false));
+await part('boards: sizes kept on the device (phone)', () => keptBoards(true));
+
+// V4b: the map breaks a title into lines by adding up the widths of its words; the lines must be the ones the exact way (the line
+// so far measured at every word) gives, on the page's real fonts. Not timed. `drift` is how far the words' widths added up are from
+// the line measured whole, the most seen (src/wrap.ts counts a line close to the edge as unknown and measures it whole).
+await part('wrap: each word measured once breaks like measuring the line', async () => {
+  const { page, m } = await open(false);
+  const r = await m(() => map.wrapCompare());
+  console.log(`wrap compare: ${r.checked} wraps, ${r.differing} differ, words added up differ from the line by at most ${r.drift.toFixed(2)} px`);
+  ok(r.checked > 10000, `${r.checked} wraps compared`);
+  same([r.differing, r.examples], [0, []], 'every wrap breaks where the exact way breaks it');
+  ok(r.drift < 2, `the words added up are within ${r.drift.toFixed(2)} px of the line measured whole (src/wrap.ts takes 2 px and 2 % as close to the edge)`);
+  await page.close();
+});
+
+// Big maps: how fast one with 2,000 Nodes and one with a 1,000-row branch open, redraw after one edit and pan (research: docs/research/language-and-gpui.md on main).
+// Red lines are about 4-5x the numbers on a CI core (desktop; the phone runs the same page with the CPU 4x slower), so only a real slowdown trips them.
+// Opened, a big map fits the view: it is all on screen, so all of it is drawn (`redraw`, as before V3b). At 100 % only what is near the screen
+// is drawn (docs/design/draw-visible.md): `near` is that redraw (V3b: desktop about 20 ms, phone about 70 for 2,000 Nodes; the target was
+// faster than a 500-Node map before, 36 / 131 ms), and fewer than 300 groups are on the page whatever the size of the map.
+const BIG = {
+  desktop: { open: 700, redraw: 700, near: 100, move: 8, reads: 12000, farFrame: 100 },
+  phone: { open: 3000, redraw: 3000, near: 400, move: 40, reads: 12000, farFrame: 250 },
+};
+// The mixed map (docs/design/speed-review.md, Q0) is like a real one: Chinese and English titles, a note on every tenth Node, 50 note boxes. `edit` is one whole change,
+// as a person makes it (redraw and the compression of the save included), not only the redraw. The red lines are about 5x what a core here measured (desktop open 330, redraw 216, near 41, edit 53 ms; phone 1,600 / 1,040 / 200 / 245).
+const MIXED = {
+  desktop: { open: 1600, redraw: 1100, near: 250, edit: 300, move: 8, reads: 6000, farFrame: 100 },
+  phone: { open: 8000, redraw: 5000, near: 1000, edit: 1200, move: 40, reads: 6000, farFrame: 250 },
+};
+const bigChecks = async (mobile, shape, what, titles = 'short') => {
+  const { page, m } = await open(mobile);
+  const cdp = await page.context().newCDPSession(page);
+  const n = shape === 'mixed' ? await m(() => map.seedMixed()) : await m(([s, t]) => map.seedBig(s, t), [shape, titles]);
+  const lim = (shape === 'mixed' ? MIXED : BIG)[mobile ? 'phone' : 'desktop'];
+  const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, ${what} (${n} Nodes)`;
+  if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await m(() => map.startCounting());
+  let openMs;
+  let openReads;
+  try { openMs = await m(() => map.timeOpen()); } finally { openReads = await m(() => map.stopCounting()); }
+  // Opened, the map is fitted whole and too small to read: its plain Nodes are painted on one canvas (V4c), not one element each.
+  const opened = await m(() => map.drawnCount());
+  // A held pan of the whole map: the usual (middle) frame, from one to the next, the browser's drawing included.
+  const farFrames = (await m(() => map.panFrames(21))).sort((a, b) => a - b);
+  const farFrame = farFrames[Math.floor(farFrames.length / 2)];
+  // One edit, its redraws timed (the longest).
+  const edit = async (k) => {
+    await m(() => map.startTiming());
+    await m(() => map.startCounting());
+    try {
+      await m(([x]) => map.addLeaf('root', `edited${x}`), [k]);
+      await m(() => map.frames());
+    } finally { reads = await m(() => map.stopCounting()); }
+    return Math.max(0, ...(await m(() => map.stopTiming())).render);
+  };
+  let reads = 0; // the text widths the page read for the last edit's redraws
+  const redraw = await edit(0);
+  // At 100 % around the central Node: the middle of three edits.
+  await m(() => map.lookAt('Central', 1));
+  const nears = [await edit(1), await edit(2), await edit(3)].sort((a, b) => a - b);
+  const near = nears[1];
+  const widthReads = reads;
+  const count = await m(() => map.drawnCount());
+  // One whole change at 100 %: the middle of three (mixed map only; the others time the redraw).
+  let editMs = 0;
+  if (shape === 'mixed') {
+    const edits = [];
+    for (const k of [4, 5, 6]) { edits.push(await m(([x]) => map.timeEdit('root', `whole${x}`), [k])); await m(() => map.frames()); }
+    editMs = edits.sort((a, b) => a - b)[1];
+  }
+  await m(() => map.startTiming());
+  await m(() => map.look(0, 0, 1));
+  for (let i = 0; i < 20; i++) await m(([k]) => map.look(k * 30, k * 20, 1), [i]);
+  const pan = await m(() => map.stopTiming());
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  const move = avg(pan.move);
+  console.log(`big map speed, ${who}: open ${Math.round(openMs)} ms (${opened.drawn} of ${opened.boxes} boxes have an element), ${openReads} text widths read to open, pan frame zoomed out ${farFrame.toFixed(1)} ms, redraw after one edit ${redraw.toFixed(0)} ms (whole map on screen), ${near.toFixed(0)} ms at 100 % (${count.drawn} of ${count.boxes} drawn, ${widthReads} text widths read), pan step ${move.toFixed(2)} ms`);
+  ok(openMs < lim.open, `${who}: opening takes ${Math.round(openMs)} ms (limit ${lim.open})`);
+  // Not timed (V4c): fitted whole, the Nodes too small to read have no element (before, every one of them had a group).
+  ok(opened.drawn < 300, `${who}: opened and fitted whole, ${opened.drawn} of ${opened.boxes} boxes have an element (fewer than 300: the rest are painted, V4c)`);
+  ok(farFrame < lim.farFrame, `${who}: a frame of a pan of the whole map takes ${farFrame.toFixed(1)} ms (limit ${lim.farFrame})`);
+  // Not timed (V4b): opening measures each word once; before, the 2,000 Chinese titles read 58,606 widths and the mixed map 21,719.
+  ok(openReads < lim.reads, `${who}: opening reads ${openReads} text widths (limit ${lim.reads}: each word of a title or note is measured once, V4b)`);
+  ok(redraw > 0 && redraw < lim.redraw, `${who}: a redraw after one edit, the whole map on screen, takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
+  ok(near > 0 && near < lim.near, `${who}: a redraw after one edit at 100 % takes ${near.toFixed(0)} ms (limit ${lim.near})`);
+  // Not timed, so no machine is too slow for it: only what is near the screen has an element.
+  ok(count.drawn < 300, `${who}: at 100 % ${count.drawn} of ${count.boxes} boxes have an element (fewer than 300)`);
+  ok(widthReads < 20, `${who}: a redraw after one edit reads ${widthReads} text widths (limit 20: only the Node that changed is measured again, V4a)`);
+  ok(pan.move.length > 0 && move < lim.move, `${who}: a pan step takes ${move.toFixed(2)} ms (limit ${lim.move})`);
+  if (shape === 'mixed') {
+    console.log(`  whole change at 100 %: ${editMs.toFixed(0)} ms`);
+    ok(editMs > 0 && editMs < lim.edit, `${who}: one whole change takes ${editMs.toFixed(0)} ms (limit ${lim.edit})`);
+    // The speed report command: sizes, and the steps just timed (docs/design/speed-review.md, Q0).
+    await m(() => map.saveNow()); // the save of the last change has run (and been timed)
+    const report = await m(() => map.speedReport());
+    const [, nodes, boxes] = (report.match(/^(\d+) Nodes, (\d+) note boxes/m) ?? []).map(Number);
+    ok(nodes >= n && nodes <= n + 20, `${who}: the speed report counts ${nodes} Nodes (the map had ${n}, a few leaves were added since)`);
+    ok(boxes >= 50, `${who}: the speed report counts ${boxes} note boxes (at least the 50 seeded)`);
+    ok(/undo \d+ steps \(about \d+ KB\)/.test(report), `${who}: the speed report says how many undo steps there are and about how much room they take (${(report.match(/undo [^\n]*/) ?? ['?'])[0]})`);
+    for (const kind of ['open read', 'open parse', 'open total', 'draw', 'edit', 'snapshot', 'save text', 'compress', 'write']) ok(new RegExp(`^${kind} \\| \\d+ \\|`, 'm').test(report), `${who}: the speed report has timings for "${kind}"`);
+    console.log(report.split('\n').slice(0, 20).join('\n'));
+  }
+  await page.close();
+};
+await part('big map: speed (2,000 Nodes, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes'));
+await part('big map: speed (2,000 Nodes, phone)', () => bigChecks(true, 'wide', '2,000 Nodes'));
+await part('big map: speed (mixed map, desktop)', () => bigChecks(false, 'mixed', 'mixed map'));
+await part('big map: speed (mixed map, phone)', () => bigChecks(true, 'mixed', 'mixed map'));
+// The search box on the mixed map (docs/design/speed-review.md, Q7): opening it (first, and again with the map unchanged), then each letter of a word typed.
+// The second opening reuses what the first made; an edit in between makes it again (src/search/cache.test.ts checks that). The times are only printed.
+const searchSpeed = async (mobile) => {
+  const { page, m } = await open(mobile);
+  const cdp = await page.context().newCDPSession(page);
+  const n = await m(() => map.seedMixed());
+  const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, mixed map (${n} Nodes)`;
+  await m(() => map.lookAt('Central', 1));
+  await m(() => map.focus());
+  if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await m(() => { window.__q7 = { t0: 0, t1: 0 }; document.addEventListener('keydown', () => { window.__q7.t0 = performance.now(); }, true); });
+  const open1 = async () => {
+    await m(() => { document.querySelector('.forma-picker-input')?.remove(); window.__q7.t1 = 0; });
+    await page.keyboard.press('Control+f');
+    await page.waitForSelector('.forma-picker-input');
+    return m(() => window.__q7.t1 - window.__q7.t0);
+  };
+  // The box has focus at the end of opening: that is when the time is taken.
+  await m(() => { document.addEventListener('focusin', (e) => { if (e.target.classList?.contains('forma-picker-input')) window.__q7.t1 = performance.now(); }, true); });
+  const first = await open1();
+  const typing = async () => m(() => {
+    const input = document.querySelector('.forma-picker-input');
+    const list = document.querySelector('.forma-picker-list');
+    const times = [];
+    for (const word of ['plan review', '计划会议']) {
+      for (let i = 1; i <= word.length; i++) {
+        const s = performance.now();
+        input.value = word.slice(0, i);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        void list.offsetHeight; // what the next frame would lay out
+        times.push(performance.now() - s);
+      }
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return times;
+  });
+  const keys = await typing();
+  await page.keyboard.press('Escape');
+  const again = await open1();
+  const keys2 = await typing();
+  await page.keyboard.press('Escape');
+  await m(() => map.addLeaf('root', 'edited'));
+  const afterEdit = await open1();
+  await page.keyboard.press('Escape');
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  console.log(`search box speed, ${who}: first open ${first.toFixed(0)} ms, open again ${again.toFixed(0)} ms, open after an edit ${afterEdit.toFixed(0)} ms, a letter typed avg ${avg(keys).toFixed(1)} ms / max ${Math.max(...keys).toFixed(1)} ms (${keys.length} letters), second round avg ${avg(keys2).toFixed(1)} ms`);
+  ok(first > 0 && again >= 0, `${who}: the box opened and focused (${first.toFixed(1)} ms)`); // times are printed, not judged: reuse is checked by cache.test.ts
+};
+await part('big map: speed (search box, desktop)', () => searchSpeed(false));
+await part('big map: speed (search box, phone)', () => searchSpeed(true));
+// Open boards and Sprint boxes (docs/design/speed-review.md, Q4): 5 boards of a hundred cards and the 2 Sprint boxes on the mixed map. A redraw that changes
+// nothing inside them (an edit elsewhere, a click on a Node outside them) used to build and measure them all again.
+const BOARDS = {
+  desktop: { redraw: 150, pick: 120 },
+  phone: { redraw: 600, pick: 450 },
+};
+const boardsChecks = async (mobile) => {
+  const { page, m } = await open(mobile);
+  const cdp = await page.context().newCDPSession(page);
+  const n = await m(() => map.seedMixed());
+  const nb = +(process.env.NB ?? 5), withSprints = !mobile && !process.env.NOSPRINT;
+  const cards = await m(([k]) => map.seedBoards(k), [nb]);
+  if (withSprints) await m(() => map.seedSprints(60));
+  const who = `${mobile ? 'phone (CPU 4x slower)' : 'desktop'}, mixed map with 5 boards (${cards} cards)${mobile ? '' : ' and 2 Sprint boxes'}`;
+  if (mobile) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await m(() => map.timeOpen());
+  await m(() => map.lookAt('Central', 1));
+  if (process.env.DBG) console.log(await page.evaluate(() => `boards ${document.querySelectorAll('[data-local-board]').length}, sprint boxes ${document.querySelectorAll('.fsb').length}, fsb cards ${document.querySelectorAll('.fsb [data-scard]').length}`));
+  const times = [];
+  for (let i = 0; i < 6; i++) {
+    await m(() => map.startTiming());
+    await m(([x]) => map.addLeaf('root', `edited${x}`), [i]);
+    await m(() => map.frames());
+    times.push(Math.max(0, ...(await m(() => map.stopTiming())).render));
+  }
+  const redraw = times.slice(1).sort((a, b) => a - b)[2];
+  // A click on a Node outside the boards: nothing in them changes.
+  const picks = [];
+  for (let i = 0; i < 6; i++) {
+    await m(() => map.startTiming());
+    await m(([x]) => map.selectIds([x]), [`b${i}s0l0`]);
+    picks.push(Math.max(0, ...(await m(() => map.stopTiming())).render));
+  }
+  const pick = picks.slice(1).sort((a, b) => a - b)[2];
+  const lim = BOARDS[mobile ? 'phone' : 'desktop'];
+  console.log(`boards speed, ${who} (${n} Nodes): redraw after one edit ${redraw.toFixed(0)} ms (${times.map((t) => t.toFixed(0)).join(', ')}), after a click on a Node ${pick.toFixed(0)} ms (${picks.map((t) => t.toFixed(0)).join(', ')})`);
+  ok(redraw > 0 && redraw < lim.redraw, `${who}: a redraw after one edit takes ${redraw.toFixed(0)} ms (limit ${lim.redraw})`);
+  ok(pick > 0 && pick < lim.pick, `${who}: a redraw after a click on a Node takes ${pick.toFixed(0)} ms (limit ${lim.pick})`);
+  await page.close();
+};
+// What a layout builds for a board or a Sprint box is used again while nothing it is drawn from has changed (Q4): the same page element
+// stays through a redraw that does not touch it, and is built again (not reused) the moment its cards, its Display choices or the file change.
+const reuseChecks = async (mobile) => {
+  const { page, m } = await open(mobile);
+  const who = mobile ? 'phone' : 'desktop';
+  await m(() => map.seedMixed());
+  await m(() => map.seedBoards(2));
+  if (!mobile) await m(() => map.seedSprints(20, -1100));
+  await m(() => map.timeOpen());
+  // Zoomed in so far that the cards can be read (the whole map fitted is far out, where boards are grey outlines, G3), with
+  // the boards (and on desktop the Sprint boxes, placed beside them) on screen or near it.
+  await m(([x]) => map.centreAt(x, -1800, 0.5), [mobile ? -2150 : -1100]);
+  await m(() => map.frames());
+  const grey = await m(([ids]) => ids.map((id) => map.grey(id).painted), [['board0', 'board1']]);
+  same(grey, [false, false], `${who}: zoomed in, the boards are not grey`);
+  // Marks the elements as drawn now; a mark that is still there after a redraw says the element was used again.
+  const mark = () => page.evaluate(() => document.querySelectorAll('[data-local-board], .fsb').forEach((el) => { el.__kept = true; }));
+  const kept = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-local-board], .fsb')].map((el) => [el.dataset.localBoard ?? 'sprint' + el.dataset.sprint, !!el.__kept])));
+  const sprints = mobile ? [] : await m(() => map.sprintIds());
+  const sprintKey = (i) => 'sprint' + sprints[i];
+  await mark();
+  const before = await kept();
+  ok(Object.keys(before).length === (mobile ? 2 : 4), `${who}: the boards${mobile ? '' : ' and the two Sprint boxes'} are on the page (${Object.keys(before).length})`);
+  // A click on a Node outside them redraws: nothing inside the boards or the Sprint boxes changed, so all are used again.
+  await m(() => map.selectIds(['b0s0l0']));
+  let now = await kept();
+  ok(Object.values(now).every(Boolean), `${who}: a click on a Node outside them draws the boards${mobile ? '' : ' and Sprint boxes'} again from what they had (${JSON.stringify(now)})`);
+  // A card selected inside a board shows it, and only that card; an unselect shows that too.
+  await m(() => map.selectIds(['board0l0c1']));
+  now = await kept();
+  ok(Object.values(now).every(Boolean), `${who}: selecting a card inside a board reuses the boards`);
+  const selected = () => page.evaluate(() => [...document.querySelectorAll('[data-local-board] [data-selected="true"]')].map((el) => el.dataset.task ?? el.dataset.sub));
+  same(await selected(), ['board0l0c1'], `${who}: the card that is selected shows it`);
+  await m(() => map.selectIds(['board1l1c2']));
+  same(await selected(), ['board1l1c2'], `${who}: another card takes the selection`);
+  await m(() => map.select([]));
+  same(await selected(), [], `${who}: nothing is selected any more`);
+  // A card added to board 0: that board is built again, and the other is not. (A Sprint box is drawn from the whole file, so it is built again too.)
+  await m(() => map.graft('board0lane0', { id: 'fresh', title: 'Fresh card' }));
+  now = await kept();
+  ok(now.board0 === false && now.board1 === true, `${who}: a card added to board 0 builds it again and leaves board 1 (${JSON.stringify({ board0: now.board0, board1: now.board1 })})`);
+  same(await page.locator('[data-local-board="board0"] [data-task="fresh"]').count(), 1, `${who}: the new card is in board 0`);
+  same(await page.locator('[data-local-board="board1"] [data-task="fresh"]').count(), 0, `${who}: and not in board 1`);
+  if (!mobile) {
+    // Marks again: a change to a Node on the map that no card is made from leaves the boards and the Sprint boxes (a box is built again
+    // only when what it reads changes, I5); a task added under a card of one Sprint builds that box only.
+    await mark();
+    await m(() => map.addLeaf('root', 'elsewhere'));
+    now = await kept();
+    ok(now.board0 && now.board1, `${who}: an edit elsewhere on the map leaves both boards`);
+    ok(sprints.every((_, i) => now[sprintKey(i)] === true), `${who}: and leaves the Sprint boxes, which read only their own cards (${JSON.stringify(now)})`);
+    await mark();
+    await m(() => map.graft('b0s0l0', { id: 'subtask-new', title: 'A new task' }));
+    now = await kept();
+    ok(now[sprintKey(0)] === false && now[sprintKey(1)] === true, `${who}: a task added under a card builds the box of its Sprint and not the other (${JSON.stringify(now)})`);
+    ok((await page.locator(`.fsb[data-sprint="${sprints[0]}"] [data-sub="subtask-new"]`).count()) === 1, `${who}: the new task is in the box that was built again`);
+    await mark();
+    await m(() => map.selectIds(['b0s0l1']));
+    now = await kept();
+    ok(Object.values(now).every(Boolean), `${who}: a click on a Node reuses the Sprint boxes again`);
+  }
+  await page.close();
+};
+// Typing in a Node title or a note box puts the typed text in the file for the layout only. A Sprint box that does not show that Node
+// (not a card, nor under one, nor the branch of one) is not built again at each letter (N2, docs/design/speed-review.md section 11);
+// one that does show it follows the letters.
+await part('Sprint boxes are not built again while a Node or note is typed in (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  await m(() => { map.setMaster(true); map.makeSprint(['A1']); map.command('show-sprint'); });
+  await settle();
+  const box = await m(() => map.sprintBoxIds()[0]);
+  const mark = () => m(([b]) => { document.querySelector(`g[data-id="${b}"] .fsb`).__kept = true; }, [box]);
+  const kept = () => m(([b]) => !!document.querySelector(`g[data-id="${b}"] .fsb`)?.__kept, [box]);
+  const card = () => m(() => document.querySelector('.fsb [data-scard]')?.textContent ?? null);
+  // The Sprint box stays drawn wherever it is while it is selected; the map is laid out at every letter typed in a Node title.
+  const typeIn = async (title, text) => {
+    await m(([t]) => { map.select([t]); map.focus(); }, [title]); await settle();
+    await mark(); // before the typing starts: starting it does not build the box again either
+    await page.keyboard.press('F2'); await settle();
+    await page.keyboard.press('End');
+    await page.keyboard.type(text, { delay: 20 }); await page.waitForTimeout(60);
+    const k = await kept();
+    await page.keyboard.press('Enter'); await settle();
+    return k;
+  };
+  await m(([b]) => map.selectIds([b]), [box]); await settle(); // built once
+  ok(await m(([b]) => !!document.querySelector(`g[data-id="${b}"] .fsb`), [box]), 'the Sprint box is drawn');
+  // B is not in the Sprint: the box is used again through every letter.
+  ok(await typeIn('B', 'xy'), 'letters typed in a Node the Sprint box does not show leave the box as it was built');
+  same((await m(() => map.tree())).includes('Bxy'), true, 'the title is saved');
+  // A new line in a note box grows it (the map is laid out again): the Sprint box is used again too.
+  const [note] = await m(() => map.addNotes([{ text: 'Plan\nsecond line', x: 100, y: 300, width: 360 }]));
+  await m(([i]) => { map.selectIds([i]); map.focus(); }, [note]); await page.keyboard.press('F2'); await settle();
+  await page.keyboard.press('Control+End');
+  await m(([b]) => map.selectIds([b]), [box]).catch(() => {}); // (no: the note's editor holds the selection; the box is drawn while near)
+  await mark();
+  await page.keyboard.press('Enter'); await page.keyboard.type('third', { delay: 20 }); await page.waitForTimeout(60);
+  const keptNote = await kept();
+  await page.keyboard.press('Escape'); await settle();
+  ok(keptNote, 'a new line typed in a note box leaves the Sprint box as it was built');
+  ok((await m(() => map.tree())).includes('second line/third'), 'the note is saved');
+  // A1 is a card: the box is built again and shows the letters, also when the file was opened with the box's size kept on
+  // the device (laid out with that size, not built yet).
+  await m(() => map.reopenHere()); await settle();
+  await m(() => { map.select(['A1']); map.focus(); }); await page.keyboard.press('F2'); await settle();
+  await page.keyboard.press('End');
+  await page.keyboard.type('q', { delay: 20 }); await page.waitForTimeout(60);
+  const shown = await card();
+  ok(shown?.includes('A1q'), `a card's title typed in shows in the Sprint box at once (${shown})`);
+  await page.keyboard.press('Enter'); await settle();
+  // With its Add cards column open the box lists Nodes that are not cards yet (B): their titles follow the letters too.
+  const sb = await m(([b]) => { map.selectIds([b]); const r = document.querySelector(`g[data-id="${b}"]`).getBBox(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }, [box]);
+  const left = Math.min(-300, sb.x) - 20, zoom = Math.min(1, 1150 / (Math.max(sb.x + sb.w, 300) + 600 - left));
+  await m(([x, z]) => { map.look(x, -400, z); }, [left, zoom]); await settle();
+  await page.locator(`g[data-id="${box}"] .fsb-add`).click(); await settle();
+  const listed = () => m(([b]) => document.querySelector(`g[data-id="${b}"] .fsb`)?.textContent ?? '', [box]);
+  ok((await listed()).includes('Bxy'), 'the Add cards column lists B');
+  await m(() => { map.select(['Bxy']); map.focus(); }); await page.keyboard.press('F2'); await settle();
+  await page.keyboard.press('End');
+  await page.keyboard.type('k', { delay: 20 }); await page.waitForTimeout(60);
+  const list = await listed();
+  ok(list.includes('Bxyk'), `with Add cards open, a Node typed in shows its letters there at once (${list.slice(0, 80)})`);
+  await page.keyboard.press('Enter'); await settle();
+  await page.close();
+});
+await part('boards and Sprint boxes are used again (desktop)', () => reuseChecks(false));
+await part('boards and Sprint boxes are used again (phone)', () => reuseChecks(true));
+await part('big map: speed (mixed map with boards, desktop)', () => boardsChecks(false));
+await part('big map: speed (mixed map with boards, phone)', () => boardsChecks(true));
+await part('big map: speed (2,000 Chinese titles, desktop)', () => bigChecks(false, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
+await part('big map: speed (2,000 Chinese titles, phone)', () => bigChecks(true, 'wide', '2,000 Nodes with Chinese titles', 'chinese'));
+await part('big map: speed (1,000-row branch, desktop)', () => bigChecks(false, 'tall', '1,000-row branch'));
+await part('big map: speed (1,000-row branch, phone)', () => bigChecks(true, 'tall', '1,000-row branch'));
+
 // ================================================================ Sprint pin (S1)
 await part('sprint pin (desktop)', async () => {
   const { page, m, at } = await open(false);
@@ -2083,17 +2973,82 @@ await part('sprint pin (desktop)', async () => {
   await page.close();
 });
 
+// ================================================================ a note with two headings becomes two maps
+await part('note to map: two headings (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const TEXT = '# Final Deliverable\n1. Toolkit Prototype\n2. Module Draft\n3. Manual\n4. Documented shared decision log\n\n# Milestones\n1. an initial prototype\n   a. Mood board\n   b. Material board\n2. a revised working prototype\n   a. Revised working prototype\n   b. Module draft\n3. a final handover\n   a. Toolkit Prototype';
+  await m(([t]) => map.addNotes([{ text: t, x: 600, y: -200 }]), [TEXT]);
+  await m(() => map.look(400, -300, 1));
+  const note = await m(() => map.point('note:# Final Deliverable', 'grip'));
+  await page.mouse.move(note.x, note.y + 20, { steps: 2 });
+  const grip = await m(() => map.point('note:# Final Deliverable', 'grip'));
+  await page.mouse.click(grip.x, grip.y); await settle();
+  await m(([x, y]) => map.contextMenu(x, y), [grip.x, grip.y]); await settle();
+  await m(() => map.pick(['Turn into', 'Turn into mind map'])); await settle();
+  same(await m(() => map.tree()).then((t) => t.includes('[Final Deliverable(Toolkit Prototype') && t.includes('[Milestones(an initial prototype')), true, 'two headings: the note became two maps, each with its branches');
+  const top = await m(() => map.point('Final Deliverable')), low = await m(() => map.point('Milestones'));
+  ok(top.y < low.y, `two headings: the first heading's map stays above the second's, as in the note (${top.y} / ${low.y})`);
+  same(await m(() => map.overlaps()), [], 'two headings: the two maps keep clear of each other and of the notes');
+  await page.close();
+});
+
 await localBoardChecks({ part, open, same, ok });
 await localCardChecks({ part, open, same, ok });
 await sprintBoxChecks({ part, open, same, ok });
+await phoneBoardChecks({ part, open, same, ok, makePng });
 await hostChecks({ part, open, same, ok });
 await tableChecks({ part, open, ok, same });
 await viewportChecks({ part, open, ok, same, makePng });
+await tabNameChecks({ part, open, ok, same });
+await pageSpaceChecks({ part, open, ok, same });
+await pageListChecks({ part, open, ok, same });
+await focusChecks({ part, open, ok, same });
+await doorChecks({ part, open, ok, same });
+await pathBarChecks({ part, open, ok, same });
+await outlineChecks({ part, open, ok, same });
+await minimapChecks({ part, open, ok, same });
 await linkChecks({ part, open, ok, same });
+await searchChecks({ part, open, ok, same });
+await tagChecks({ part, open, ok, same });
+await hoverKeyChecks({ part, open, ok, same });
+await lineLinkChecks({ part, open, ok, same });
+await backlinkChecks({ part, open, ok, same });
 await pictureChecks({ part, open, ok, same, makePng });
+await freePictureChecks({ part, open, ok, same, makePng });
 await notePageChecks({ part, open, ok, same, makePng });
+await topBarChecks({ part, open, ok, same });
+await notePreviewChecks({ part, open, ok, same });
+await titleEditorChecks({ part, open, ok, same });
+await titleLinkChecks({ part, open, ok, same });
+await drawVisibleChecks({ part, open, ok, same });
+await farLookChecks({ part, open, ok, same });
+await greyBoardChecks({ part, open, ok, same });
 await browser.close();
+// SMOKE_EXPECT_TOTAL: the part count the planning job saw; a different count here means the planned slices and this run disagree (a part added or removed between them)
+if (process.env.SMOKE_EXPECT_TOTAL && +process.env.SMOKE_EXPECT_TOTAL !== seen) fails.push(`this run counted ${seen} parts, the plan counted ${process.env.SMOKE_EXPECT_TOTAL}: the slices would not cover every part`);
+if (countOnly) { console.log(`SMOKE_COUNT total=${seen} timed=${timedSeen} ran=${ran} work=${work.toFixed(1)} unlisted=${unlisted}`); if (fails.length) console.error(fails.join('\n')); process.exit(fails.length ? 1 : 0); }
+if (process.env.SMOKE_RAN_FILE) mkdirSync(dirname(process.env.SMOKE_RAN_FILE), { recursive: true }), writeFileSync(process.env.SMOKE_RAN_FILE, JSON.stringify({ ran, total: seen })); // CI: the gate adds the slices up (a part no slice ran fails it)
+// CI budget (maintenance/budgets.json ci.smoke.partSecondsMax): a part that takes more than twice the limit is named in the log and in the job summary, a warning
+// for now (nothing fails); `partSecondsMax` is what a new part should stay under (ci-speed-2.md D1, and the rule in CLAUDE.md on where a check goes).
+if (partsTook.length && !countOnly) {
+  const limit = JSON.parse(readFileSync(join(here, '..', '..', 'maintenance', 'budgets.json'), 'utf8')).ci?.smoke?.partSecondsMax;
+  const slow = limit ? partsTook.filter(([, t]) => t > 2 * limit).sort((a, b) => b[1] - a[1]) : [];
+  for (const [name, t] of slow) console.log(`::warning title=Slow smoke part::${name} took ${t.toFixed(1)} s (limit ${limit} s, warned over ${2 * limit} s)`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const top = [...partsTook].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const total = partsTook.reduce((n, [, t]) => n + t, 0);
+    writeFileSync(process.env.GITHUB_STEP_SUMMARY, `### Smoke slice ${shard ? `${shard[1]}/${shard[2]}` : 'all'}: ${partsTook.length} parts, ${total.toFixed(0)} s\n\n| slowest parts | s |\n|---|---|\n${top.map(([n, t]) => `| ${n.replace(/\|/g, '/')} | ${t.toFixed(1)} |`).join('\n')}\n${slow.length ? `\n${slow.length} part(s) over ${2 * limit} s (limit ${limit} s).\n` : ''}`, { flag: 'a' });
+  }
+}
 console.log(`SMOKE_PARTS ran=${ran} total=${seen}`); // run-all.mjs adds the shards up, so a part that no shard ran is noticed
+if (isWebkit) {
+  // WebKit: the parts that need Chrome's touch events skip themselves, so make sure enough of the phone parts really ran
+  const passed = ran - skipped - knownFailed;
+  console.log(`WebKit: ${passed} phone parts passed, ${knownFailed} fail as known (WEBKIT_KNOWN), ${skipped} skipped (they need Chromium's touch events)`);
+  const need = Math.ceil(6 / (shard ? +shard[2] : 1)); // (6 phone parts over all the slices)
+  if (!process.env.PART && passed < need) fails.push(`WebKit passed only ${passed} phone parts: too few to mean anything`);
+}
 if (fails.length) {
   console.error(`Map smoke test: ${fails.length} of ${checks} checks failed:\n- ${fails.join('\n- ')}`);
   process.exit(1);

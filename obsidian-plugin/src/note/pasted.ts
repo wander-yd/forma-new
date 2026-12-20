@@ -14,6 +14,7 @@
 import { HChild, HEl, parseHtml, textContent } from './htmltree';
 import { Align, Block, Mark, Run, keyOf, numberItems, readInline, readMarkdown, tidyRuns, writeInline, writeMarkdown } from './markdown';
 import { BASE, FILLS, Fill } from './fill';
+import { hlOf } from './syntax/highlight';
 import { ORDERED, Style, markFor, ordinalOf } from './source';
 import { ROMAN } from './markers';
 import { safeHref } from './html';
@@ -25,16 +26,68 @@ export const MAX_HTML = 2_000_000;
 const OWN = /data-pm-slice|data-forma=/;
 
 /**
+ * The text a Forma copy with pictures kept in its HTML (attach/richcopy.ts), exactly as written (the plain text of such a
+ * copy has no picture lines), or null when [html] has none.
+ */
+export function ownText(html: string | null | undefined): string | null {
+  if (!html || html.length > MAX_HTML) return null;
+  const m = /<div data-forma="1" data-forma-text="([^"]*)"/.exec(html);
+  return m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&') : null;
+}
+
+/**
  * The note text to paste for clipboard [html] (with its [plain] text), or null when the plain text should be pasted as
  * it is: no HTML, Forma's own, or HTML that adds nothing to the text (plain paragraphs, or the same Markdown).
  */
 export function pastedMarkdown(html: string | null | undefined, plain: string): string | null {
   if (!html || html.length > MAX_HTML || OWN.test(html.slice(0, 4000))) return null;
+  // OneNote with several note containers selected: one note each, told apart by a gap of two blank lines.
+  const boxes = oneNoteContainers(html);
+  if (boxes) return boxes;
   const blocks = htmlToBlocks(html);
   if (blocks.every(isPlainBlock)) return null;
   // Already Markdown that says the same (ChatGPT's copy): keep the text as typed.
   if (plain.trim() !== '' && plain.length < MAX_HTML && keyOf(readMarkdown(plain.replace(/\r\n?/g, '\n').trim()).blocks) === keyOf(blocks)) return null;
   return writeMarkdown({ blocks }, { fresh: true });
+}
+
+/**
+ * OneNote writes each note container it copies as a div with its place on the page (margin-left, width) inside one outer
+ * div. Copy several and paste them as separate notes: their text, a gap of two blank lines between (the gap "Paste as
+ * separate notes" splits at, so a container's own empty line must not make one: three blank lines in a row close up).
+ * Null for anything else: not OneNote's HTML, or fewer than two containers (nothing to tell apart).
+ */
+export function oneNoteContainers(html: string): string | null {
+  if (!isOneNote(html)) return null;
+  const found: HEl[] = [];
+  let stray = false; // words outside every container: something this reading would drop
+  const find = (el: HEl): void => {
+    for (const k of el.kids) {
+      if (typeof k === 'string') { if (k.trim() !== '') stray = true; continue; }
+      if (SKIP.has(k.tag)) continue;
+      const css = cssOf(k);
+      if (k.tag === 'div' && css['margin-left'] !== undefined && css.width !== undefined) found.push(k); // (the first such div down each branch is a container: what is inside it is its content)
+      else find(k);
+    }
+  };
+  find(parseHtml(html));
+  if (found.length < 2 || stray) return null;
+  const texts: string[] = [];
+  for (const el of found) {
+    const r = new Reader();
+    r.kids(el, { ...ROOT, onenote: true });
+    // (a gap of 3 newlines or more inside would split it: closed up to one blank line, except inside a code block)
+    let fenced = false, blanks = 0;
+    const lines: string[] = [];
+    for (const line of writeMarkdown({ blocks: r.finish() }, { fresh: true }).trim().split('\n')) {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      blanks = !fenced && line.trim() === '' ? blanks + 1 : 0;
+      if (blanks <= 1) lines.push(line);
+    }
+    const text = lines.join('\n');
+    if (text !== '') texts.push(text);
+  }
+  return texts.length < 2 ? null : texts.join('\n\n\n');
 }
 
 /** HTML as note text (Markdown). */
@@ -45,7 +98,7 @@ export function htmlToMarkdown(html: string): string {
 /** HTML as note blocks (no src: they are new). */
 export function htmlToBlocks(html: string): Block[] {
   const r = new Reader();
-  r.kids(parseHtml(html), ROOT);
+  r.kids(parseHtml(html), isOneNote(html) ? { ...ROOT, onenote: true } : ROOT);
   return r.finish();
 }
 
@@ -123,7 +176,13 @@ export function nearestFill(c: [number, number, number] | null): Fill | null {
   return best;
 }
 
-/** A background on words that reads as a highlighter: a clear colour, not white, grey or a faint wash. */
+/** OneNote's clipboard HTML names it in its head (ProgId OneNote.File, Generator Microsoft OneNote). */
+const isOneNote = (html: string): boolean => /<meta\b[^>]*\b(?:OneNote\.File|Microsoft OneNote)\b/i.test(html.slice(0, 20000));
+
+/** A colour as a highlight keeps it ("#rrggbb", syntax/highlight.ts). */
+const hexOf = (c: [number, number, number]): string => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+
+/** A background on words that reads as a highlighter on a web page: a clear colour, not white, grey or a faint wash. */
 function isHighlight(c: [number, number, number] | null): boolean {
   if (!c) return false;
   const { s, l } = hsl(c);
@@ -148,6 +207,10 @@ const NOT_INLINE = new Set([...BLOCK, 'table', 'tbody', 'thead', 'tfoot', 'tr', 
 interface Ctx {
   marks: Mark[];
   href?: string;
+  /** The highlight's colour, when the words are highlighted with one ("#rrggbb"); none is the plain highlight. */
+  hl?: string;
+  /** The HTML is OneNote's: a background on words is always its highlighter, white too. */
+  onenote?: boolean;
   /** Inside a link: its underline is the link's, not the words'. */
   link: boolean;
 }
@@ -174,7 +237,15 @@ function inside(ctx: Ctx, el: HEl, css: Css): Ctx {
   else if (tag === 'i' || tag === 'em' || tag === 'cite' || tag === 'dfn' || tag === 'var') marks.add('italic');
   else if ((tag === 'u' || tag === 'ins') && !ctx.link) marks.add('underline');
   else if (tag === 's' || tag === 'strike' || tag === 'del') marks.add('strike');
-  else if (tag === 'mark') marks.add('highlight');
+  let hl = ctx.hl;
+  if (tag === 'mark') {
+    // <mark> (Obsidian's ==, Forma's own copy, Highlightr's <mark style="background: ...">): its colour if it says one.
+    marks.add('highlight');
+    // A palette name first (Forma's own copy, back from another app), then the colour it shows.
+    const name = /(?:^|\s)hl-([a-z]+)(?:\s|$)/.exec(el.attrs.class ?? '')?.[1];
+    const bg = parseColour(css['background-color'] ?? css.background);
+    hl = name !== undefined ? hlOf(name) : bg ? hexOf(bg) : undefined;
+  }
   else if (tag === 'code' || tag === 'tt' || tag === 'kbd' || tag === 'samp') marks.add('code');
   const weight = css['font-weight'];
   if (weight !== undefined) {
@@ -188,14 +259,22 @@ function inside(ctx: Ctx, el: HEl, css: Css): Ctx {
   if (deco.includes('line-through')) marks.add('strike');
   const link = ctx.link || tag === 'a';
   if (deco.includes('underline') && !link) marks.add('underline');
-  if (!NOT_INLINE.has(tag)) {
+  if (!NOT_INLINE.has(tag) && tag !== 'mark') {
+    // A highlight keeps its own colour, white too (owner, 2026-12-15). OneNote and Word say it in mso-highlight
+    // (a name or #rrggbb); OneNote may give only a background. On web pages, white and grey are page backgrounds.
     const mso = css['mso-highlight'];
-    if ((mso && mso !== 'none' && mso !== 'white') || isHighlight(bgOf(el, css))) marks.add('highlight');
+    const bg = bgOf(el, css);
+    if (mso === 'none') { marks.delete('highlight'); hl = undefined; } else if (mso) {
+      // A colour name Forma does not know is still a highlight: the plain one (or the background's colour).
+      const c = parseColour(mso) ?? bg;
+      marks.add('highlight');
+      hl = c ? hexOf(c) : undefined;
+    } else if (bg && (ctx.onenote || isHighlight(bg))) { marks.add('highlight'); hl = hexOf(bg); }
   }
   if (tag === 'th') marks.delete('bold'); // a header cell is bold already
   let href = ctx.href;
   if (tag === 'a') href = linkOf(el.attrs.href);
-  return { marks: [...marks], href, link };
+  return { ...ctx, marks: [...marks], href, link, hl: marks.has('highlight') ? hl : undefined };
 }
 
 /** A line being gathered: a paragraph (at a depth), a heading, or a list item. */
@@ -344,6 +423,7 @@ class Reader {
     const r: Run = { text: s };
     if (ctx.marks.length) r.marks = ctx.marks;
     if (ctx.href !== undefined) r.href = ctx.href;
+    if (ctx.hl !== undefined && ctx.marks.includes('highlight')) r.hl = ctx.hl;
     this.open.runs.push(r);
   }
 

@@ -5,12 +5,12 @@
 // back out of the Markdown writer and reads the same (every sample is round-tripped).
 
 import assert from 'node:assert/strict';
-import { ONENOTE, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE } from './pasted.samples';
-import { htmlToBlocks, htmlToMarkdown, pastedMarkdown } from './pasted';
+import { ONENOTE, ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE } from './pasted.samples';
+import { htmlToBlocks, htmlToMarkdown, oneNoteContainers, pastedMarkdown } from './pasted';
 import { blocksToHtml } from './tohtml';
 import { parseHtml } from './htmltree';
 import { Block, keyOf, readMarkdown, writeMarkdown } from './markdown';
-import { clipToText, clipHtml } from '../paste';
+import { clipToText, clipHtml, textToClipAs } from '../paste';
 import { textToNote } from './model';
 
 const md = (html: string): string => htmlToMarkdown(html);
@@ -109,14 +109,15 @@ assert.equal(md(ARTICLE), [
 {
   assert.equal(
     md('<p><span style="font-weight:700">b</span> <span style="font-style:italic">i</span> <span style="text-decoration:underline">u</span> <span style="text-decoration:line-through">s</span> <span style="background:yellow">h</span> <code>c</code></p>'),
-    '**b** *i* <u>u</u> ~~s~~ ==h== `c`',
+    // A highlight keeps its own colour (decided 2026-12-15, highlight.test.ts).
+    '**b** *i* <u>u</u> ~~s~~ <mark style="background: #ffff00">h</mark> `c`',
   );
   assert.equal(md('<b style="font-weight:normal" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:700">Bold</span><span> plain</span></p></b>'), '**Bold** plain');
   assert.equal(md('<a href="https://a.b/c" style="color:blue;text-decoration:underline">t</a>'), '[t](https://a.b/c)');
   // Only words are highlighted: a paragraph's background, white and grey are not highlights.
   assert.equal(md('<p style="background:yellow">x</p>'), 'x');
   assert.equal(md('<p><span style="background-color:#f5f5f5">x</span><span style="background:white">y</span></p>'), 'xy');
-  assert.equal(md('<p><span style="mso-highlight:yellow">m</span></p>'), '==m==');
+  assert.equal(md('<p><span style="mso-highlight:yellow">m</span></p>'), '<mark style="background: #ffff00">m</mark>');
 }
 
 // 8. Lists: items with paragraphs inside, nesting inside an item, start numbers, list types.
@@ -249,3 +250,25 @@ for (const [name, html] of Object.entries({ ONENOTE, WORD, WORD_LISTS, CHATGPT, 
 }
 
 console.log('ok - pasted HTML');
+
+// 12. OneNote desktop, several note containers selected: each container is a note of its own. The text keeps them apart
+// with a gap of two blank lines, so "Paste as separate notes" (a block per gap) makes one note box per container; an
+// empty line inside a container does not split it. A copy of one container is read as before.
+{
+  const text = pastedMarkdown(ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT);
+  assert.equal(text, 'Buy milk\n\n- eggs\n- bread\n\n\nCall Sam\nabout the lease\n\n\n# Ideas');
+  const clip = textToClipAs(text!, 'separate');
+  assert.equal(clip.topics.length, 3, 'three containers, three notes');
+  assert.equal(textToClipAs(text!, 'note').topics.length, 1);
+  // Plain paragraphs only (no formatting to read): the containers still decide the notes.
+  const plainOnly = ONENOTE_CONTAINERS.replace(/<ul[\s\S]*?<\/ul>/, '').replace(/<h1[\s\S]*?<\/h1>/, '<p>Ideas</p>');
+  assert.equal(textToClipAs(pastedMarkdown(plainOnly, 'x')!, 'separate').topics.length, 3);
+  // Words outside the containers would be lost by reading only the containers: then the paste is read as one flow.
+  const stray = ONENOTE_CONTAINERS.replace('</div>\n\n</div>\n<!--EndFragment-->', '</div>\n\n<p>Loose line</p></div>\n<!--EndFragment-->');
+  assert.notEqual(stray, ONENOTE_CONTAINERS);
+  assert.equal(oneNoteContainers(stray), null);
+  assert.match(htmlToMarkdown(stray), /Loose line/);
+  // One container: nothing to tell apart.
+  assert.notEqual(pastedMarkdown(ONENOTE, ''), null);
+  assert.doesNotMatch(pastedMarkdown(ONENOTE, '')!, /\n\n\n[^\n]/);
+}

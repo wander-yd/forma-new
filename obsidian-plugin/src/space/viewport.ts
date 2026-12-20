@@ -8,6 +8,7 @@
 // Obsidian: the owner says how big the view is and draws the new position when told.
 
 import { MAX_ZOOM, MIN_ZOOM } from '../zoom';
+import { usable } from './viewmemory';
 
 export interface Point { x: number; y: number }
 export interface Size { w: number; h: number }
@@ -42,6 +43,8 @@ export interface RevealTarget {
   typing: boolean;
   /** Px at the bottom of the view that something covers (the buttons while typing). */
   below?: number;
+  /** Px at the top of the view that something covers (the format bar fixed there while typing). */
+  above?: number;
 }
 
 /** A reveal that happens in a moment, if it is still wanted then. */
@@ -55,20 +58,36 @@ export interface RevealRequest {
 /** How long a reveal waits (ms): the layout and the keyboard settle first, and a newer request replaces it. */
 export const REVEAL_DELAY = 200;
 
+/**
+ * A hard stop at the top and left of the content (a page, docs/design/page-space.md): the content point ([x], [y]) -
+ * its top-left corner - may come no further from the view's left and top than [left] and [top] px, at any zoom. The
+ * right and the bottom end one screen past the last thing: [far] is the bottom-right corner of everything on the page
+ * (content), and the view's left and top edges may go no further than it, so the last thing can be at the view's left
+ * or top edge and no more. No [far]: the right and the bottom are free.
+ */
+export interface Edge {
+  x: number; y: number; left: number; top: number; far?: { x: number; y: number };
+  /**
+   * With [far]: px of the page that stay in view when the view is at its far end (pagepad.ts: the setting's extra space), so
+   * the view's left (top) edge may go to [far] less this much (px, at any zoom). None: 0, a whole view of nothing past it.
+   */
+  hold?: { x: number; y: number };
+}
+
 /** What the viewport needs of its owner. */
 export interface ViewportHost {
   /** The size of the view now, in px. */
   size(): Size;
   /** Draws the content at the new position. Called after every move but a fit and a jump (see fit, jumpTo). */
   apply(): void;
-  /** The clock a reveal waits on, for the tests. The page's own timers by default. */
+  /** The edge a page stops the view at, asked at every move; null (or absent): none, as on a mind map. */
+  edge?(): Edge | null;
+  /** The clock a reveal waits on: the page's own timers (view.ts), or a fake one in the tests. Without one, a reveal never fires. */
   timers?: { later(f: () => void, ms: number): number; cancel(id: number): void };
 }
 
-const CLOCK: NonNullable<ViewportHost['timers']> = {
-  later: (f, ms) => setTimeout(f, ms) as unknown as number,
-  cancel: (id) => clearTimeout(id),
-};
+/** No clock: a file that only calculates cannot reach the page's timers, so the page passes its own (see ViewportHost.timers). */
+const CLOCK: NonNullable<ViewportHost['timers']> = { later: () => 0, cancel: () => {} };
 
 /**
  * The pan and zoom that show all of [content] in a view of [view] px with [pad] px clear all round, never zoomed in
@@ -89,17 +108,18 @@ export function fitPan(content: Rect | null, view: Size, pad = 24, max = 1.5): P
  * area is the view minus a margin of max(20 px, 5%); the least move that fits the rectangle inside, or its middle to
  * the middle when it does not fit. While [typing], [below] px at the bottom are covered, and the margin applies only
  * on an axis the rectangle is cut off on: a keyboard covering the bottom must not pull a visible first column
- * sideways. Less than a pixel is no move.
+ * sideways. [above] px at the top are covered the same way (the bar fixed there): the margin there is at least that.
+ * Less than a pixel is no move.
  */
-export function revealShift(r: Rect, view: Size, typing: boolean, below = 0): Point {
+export function revealShift(r: Rect, view: Size, typing: boolean, below = 0, above = 0): Point {
   const none = { x: 0, y: 0 };
   const W = view.w, H = view.h;
   if (!W || !H) return none;
   const usableH = H - below;
   if (usableH <= 0) return none;
   const mx = typing && r.x >= 0 && r.x + r.w <= W ? 0 : Math.max(20, 0.05 * W);
-  const my = typing && r.y >= 0 && r.y + r.h <= usableH ? 0 : Math.max(20, 0.05 * H);
-  const top = my, left = mx, right = W - mx, bottom = usableH - my;
+  const my = typing && r.y >= above && r.y + r.h <= usableH ? 0 : Math.max(20, 0.05 * H);
+  const top = Math.max(my, above), left = mx, right = W - mx, bottom = usableH - my;
   let dx = 0, dy = 0;
   if (r.w <= right - left && r.h <= bottom - top) {
     if (r.x < left) dx = left - r.x;
@@ -118,6 +138,7 @@ export class Viewport {
   /** The numbers. Written in this file only (src/space/viewport.test.ts checks). */
   private readonly at: Pan = { tx: 40, ty: 40, scale: 1 };
   private wasFitted = false;
+  private wasTouched = false;
   /** The lowest zoom now: the limit, or lower where a fit or a jump put the view (a very wide space). */
   private floor: number;
   private timer = 0;
@@ -134,6 +155,12 @@ export class Viewport {
   get pan(): Pan { return { ...this.at }; }
   /** Was the content fitted to the view since the last unfit? */
   get fitted(): boolean { return this.wasFitted; }
+  /**
+   * Did the user (a drag, a zoom, a pinch), a followed link or Recentre put the view somewhere since the last unfit? Only
+   * then is the position worth keeping. A reveal (the view following the caret, a new Node or a keyboard) is the program's
+   * move, not a place the user chose, so it does not count.
+   */
+  get touched(): boolean { return this.wasTouched; }
 
   // ---------------------------------------------------------------- content <-> screen
 
@@ -163,12 +190,16 @@ export class Viewport {
   panBy(dx: number, dy: number): void {
     this.at.tx += dx;
     this.at.ty += dy;
+    this.keep();
+    this.wasTouched = true;
     this.host.apply();
   }
 
   /** Zooms to [scale] (kept within the limits); the content under screen point [p] stays there. */
   zoomAt(p: Point, scale: number): void {
     this.zoomAbout(p, scale);
+    this.keep();
+    this.wasTouched = true;
     this.host.apply();
   }
 
@@ -180,7 +211,28 @@ export class Viewport {
     this.zoomAbout(from, scale);
     this.at.tx += to.x - from.x;
     this.at.ty += to.y - from.y;
+    this.keep();
+    this.wasTouched = true;
     this.host.apply();
+  }
+
+  /**
+   * Holds the view at the host's edge: the top-left corner of the content no further in than its margin, and the view's
+   * left and top edges no further out than the far end. A zoom or a
+   * pinch is held the same way after it is made, so at the edge the content under the cursor may slide a little (as in
+   * OneNote); the view never leaves the page.
+   */
+  private keep(): void {
+    const e = this.host.edge?.();
+    if (!e) return;
+    const s = this.at.scale;
+    if (e.far) { // the far end first: the near edge wins if a page is so small that both cannot hold
+      const minX = -e.far.x * s + (e.hold?.x ?? 0), minY = -e.far.y * s + (e.hold?.y ?? 0);
+      if (this.at.tx < minX) this.at.tx = minX;
+      if (this.at.ty < minY) this.at.ty = minY;
+    }
+    if (this.at.tx > e.left - e.x * s) this.at.tx = e.left - e.x * s;
+    if (this.at.ty > e.top - e.y * s) this.at.ty = e.top - e.y * s;
   }
 
   private zoomAbout(p: Point, scale: number): void {
@@ -199,7 +251,8 @@ export class Viewport {
 
   // A jump and a fit set the whole position, zoom included, and what is drawn depends on the zoom: the owner draws
   // everything again after a jump, and asks for a fit in the middle of a draw. So neither calls apply. Both take the
-  // numbers as they are given: the zoom limits are for the user's own zooming (a very wide map fits below them).
+  // numbers as they are given: the zoom limits are for the user's own zooming (a very wide map fits below them). Only
+  // a page's edge (host.edge) holds them.
 
   /** Goes to [pan] as it is: where a followed link lands, and the way back. The owner then draws again. */
   jumpTo(pan: Pan): void {
@@ -207,6 +260,8 @@ export class Viewport {
     this.at.ty = pan.ty;
     this.at.scale = pan.scale;
     this.floor = Math.min(this.limits.min, pan.scale);
+    this.keep();
+    this.wasTouched = true;
   }
 
   /**
@@ -220,12 +275,48 @@ export class Viewport {
     this.at.ty = to.ty;
     this.at.scale = to.scale;
     this.floor = Math.min(this.limits.min, to.scale);
+    this.keep();
     this.wasFitted = true;
     return true;
   }
 
-  /** The next draw fits the content again (a file was opened). */
-  unfit(): void { this.wasFitted = false; }
+  /**
+   * Opens a file's view: where it was last seen ([remembered]) if that still shows some of [content], else at [start]
+   * (a page's top left), else fitted (see fit). False when it cannot yet (no size, nothing drawn), and then the view stays unfitted. Like a fit, it does not
+   * apply: the draw that asks for it shows it. A remembered position does not count as touched until the user moves.
+   */
+  open(content: Rect | null, view: Size, remembered: Pan | null, start: Pan | null = null): boolean {
+    if (!fitPan(content, view)) return false;
+    // A page (docs/design/page-space.md) starts at [start], its top left, instead of fitted.
+    const at = remembered && usable(remembered, content, view) ? remembered : start;
+    if (at) {
+      this.at.tx = at.tx;
+      this.at.ty = at.ty;
+      this.at.scale = at.scale;
+      this.floor = Math.min(this.limits.min, at.scale);
+      this.keep();
+      this.wasFitted = true;
+      return true;
+    }
+    return this.fit(content, view);
+  }
+
+  /**
+   * Recentre: fits [target] (the central Node and its first branches) into the view, never zoomed in past 150%. Like a
+   * fit it does not apply (the owner draws again), but it is the user's own move, so it is kept. False when there is
+   * nothing to go to or no room.
+   */
+  recentre(target: Rect | null, view: Size): boolean {
+    if (!this.fit(target, view)) return false;
+    this.wasTouched = true;
+    return true;
+  }
+
+  /** The next draw opens the view again (a file was opened). */
+  unfit(): void {
+    this.wasFitted = false;
+    this.wasTouched = false;
+  }
 
   // ---------------------------------------------------------------- reveal
 
@@ -234,10 +325,14 @@ export class Viewport {
    */
   reveal(reason: RevealReason, target: RevealTarget | null): boolean {
     if (!MOVES[reason] || !target) return false;
-    const d = revealShift(target.rect, this.host.size(), target.typing, target.below ?? 0);
+    const d = revealShift(target.rect, this.host.size(), target.typing, target.below ?? 0, target.above ?? 0);
     if (d.x === 0 && d.y === 0) return false;
+    const was = { tx: this.at.tx, ty: this.at.ty };
     this.at.tx += d.x;
     this.at.ty += d.y;
+    this.keep();
+    // A page's edge may stop all of the move: then nothing moved and nothing is drawn again.
+    if (this.at.tx === was.tx && this.at.ty === was.ty) return false;
     this.host.apply();
     return true;
   }

@@ -10,6 +10,7 @@ import { randomId } from '../core/ids';
 import { RawSheet, RawTopic, attached, detachedOf } from '../xmind';
 import { TASK_KEY, TaskInfo, isReference, taskOf, underReference } from '../board/model';
 import { isSprintBox } from '../sprintboxkey';
+import { hasFileKey } from '../filekey';
 
 /** The sheet field that holds the Sprint list. forma.json stays at version 1: the field is only ever added. */
 export const SPRINTS_KEY = 'formaSprints';
@@ -140,7 +141,7 @@ export function sprintOf(t: RawTopic): string | null {
  * not Reference material (or anything under it) and not a Sprint box: those are no tasks.
  */
 export function canPin(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && t.id !== root.id && !isReference(t) && !isSprintBox(t) && !underReference(root, t.id);
+  return !!t && t.id !== root.id && !isReference(t) && !isSprintBox(t) && !hasFileKey(t) && !underReference(root, t.id);
 }
 
 /** Pins [t] to Sprint [id], or takes the pin off with null. A Node is in one Sprint, so a new pin replaces the old. Returns whether anything changed. */
@@ -160,8 +161,8 @@ export function setSprint(t: RawTopic, id: string | null): boolean {
  * this file does not have shows no pin, and neither does Reference material or anything under it (a pin there, from
  * before the branch became Reference, waits quietly and shows again if it becomes a task again).
  */
-export function pinMap(sheet: RawSheet): Map<string, string> {
-  const open = new Set(openSprints(sheet).map((s) => s.id));
+export function pinMap(sheet: RawSheet, sprints: readonly Sprint[] = openSprints(sheet)): Map<string, string> {
+  const open = new Set(sprints.map((s) => s.id));
   const out = new Map<string, string>();
   if (open.size === 0) return out;
   const walk = (t: RawTopic): void => {

@@ -1,0 +1,152 @@
+// Doors (design docs/design/map-levels.md, LV2; src/door.ts, src/mapview/doors.ts): a Node that stands for another Forma
+// file. Made from the menu, its mark shows what is inside; a click (or a tap on a selected one) opens the file in the same tab, and the path
+// above the space (or Alt+↑) leads back up, to the door it came by. Real mouse, keys and touch in the real view.
+export async function doorChecks({ part, open, ok, same }) {
+  const RA = 'Areas/RA.forma';
+  const RA_ROOT = `root-${RA}`;
+
+  await part('doors: make one, open its file and come back (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(([p]) => map.putForma(p, [{ id: 'drj', title: 'Dr J' }, { id: 'dry', title: 'Dr Y' }]), [RA]);
+    // Right-click on B, More, Make it a door to a file…, then the file from the list (typed, Enter).
+    const b = await at('B');
+    await m(([x, y]) => map.contextMenu(x, y), [b.x, b.y]);
+    await m(() => map.pick(['More', 'Make it a door to a file…']));
+    await settle();
+    await page.keyboard.type('RA');
+    await page.keyboard.press('Enter');
+    await settle();
+    same(await m(() => map.doorOf('b')), { file: RA, id: RA_ROOT }, 'B leads to the RA file');
+    same(await m(() => map.selected()), ['RA'], 'the Node takes the file\'s title');
+    const mark = await m(() => map.doorMark('b'));
+    ok(mark && mark.label === '↘2', `its mark counts what is inside (${JSON.stringify(mark)})`);
+    ok(mark.tip.includes('Dr J') && mark.tip.includes('Dr Y'), `the hover shows the first level (${mark.tip})`);
+
+    // A click on the mark opens the file in this tab, at its central Node.
+    await page.mouse.click(mark.x, mark.y); await settle();
+    same((await m(() => map.openedFiles())).at(-1), { path: RA, sub: `#^${RA_ROOT}`, newTab: false }, 'the file opens in this tab');
+    same(await m(() => map.currentPath()), RA);
+    const up = await m(() => map.upSteps());
+    same(up.map((s) => s.label), ['Central'], 'the path above the space starts with the file it came from');
+    // The path's step goes back, to the door it came by.
+    await page.mouse.click(up[0].x, up[0].y); await settle();
+    same(await m(() => map.currentPath()), 'Map.forma', 'up again');
+    same(await m(() => map.selectedIds()), ['b'], 'the door is selected');
+    // Keys: Alt+↓ opens the selected door, Alt+↑ goes up.
+    await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowDown'); await settle();
+    same(await m(() => map.currentPath()), RA, 'Alt+↓ goes in');
+    await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowUp'); await settle();
+    same(await m(() => map.currentPath()), 'Map.forma', 'Alt+↑ goes up');
+    // Remove door: a plain Node again, with its title.
+    const b2 = await at('RA');
+    await m(([x, y]) => map.contextMenu(x, y), [b2.x, b2.y]);
+    await m(() => map.pick(['More', 'Remove door']));
+    await settle();
+    same(await m(() => map.doorOf('b')), null, 'no door any more');
+    same(await m(() => map.doorMark('b')), null, 'no mark');
+    same(await m(() => map.selected()), ['RA'], 'the title stays');
+    await page.close();
+  });
+
+  await part('doors: tap a door, tap back (phone)', async () => {
+    const { page, m } = await open(true);
+    const settle = () => page.waitForTimeout(450);
+    await m(([p]) => map.putForma(p, [{ id: 'drj', title: 'Dr J' }]), [RA]);
+    await m(([p, r]) => { map.makeDoor('a', p, r); map.selectIds([]); }, [RA, RA_ROOT]);
+    await settle(); await settle(); // the other files are read a moment after a change
+    const mark = await m(() => map.doorMark('a'));
+    ok(mark && mark.label === '↘1', `the mark shows (${JSON.stringify(mark)})`);
+    // As with the page icon: the first tap selects the Node, a tap on the mark of the selected Node opens it.
+    await page.touchscreen.tap(mark.x, mark.y); await settle();
+    same(await m(() => map.currentPath()), 'Map.forma', 'the first tap only selects');
+    same(await m(() => map.selectedIds()), ['a']);
+    const mark2 = await m(() => map.doorMark('a'));
+    await page.touchscreen.tap(mark2.x - mark2.w / 2 + 2, mark2.y + mark2.h / 2 + 3); await settle(); // (a finger at the edge of the small pill still counts)
+    same(await m(() => map.currentPath()), RA, 'a tap on the mark of the selected Node opens the file');
+    const up = await m(() => map.upSteps());
+    same(up.map((s) => s.label), ['Central']);
+    ok(up[0].h >= 44, `the step up is 44 px high (${up[0].h})`);
+    await page.touchscreen.tap(up[0].x, up[0].y); await settle();
+    same(await m(() => map.currentPath()), 'Map.forma', 'a tap on it goes back up');
+    await page.close();
+  });
+
+  await part('doors: a lost file, found again by its central Node (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(([p]) => map.putForma(p, [{ id: 'drj', title: 'Dr J' }]), ['Moved/RA.forma']);
+    // The door names where the file was; the file is elsewhere now (its central Node's id is the old one's).
+    await m(([r]) => { map.putForma('Moved/RA.forma', [{ id: 'drj', title: 'Dr J' }]); map.makeDoor('b', 'Gone/RA.forma', r); }, ['root-Moved/RA.forma']);
+    await settle(); await settle();
+    const mark = await m(() => map.doorMark('b'));
+    ok(mark && !mark.lost && mark.label === '↘1', `found by the id: not lost (${JSON.stringify(mark)})`);
+    await page.mouse.click(mark.x, mark.y); await settle();
+    same(await m(() => map.currentPath()), 'Moved/RA.forma', 'the file where it is now opens');
+    await m(() => map.openPath('Map.forma')); await settle();
+    same(await m(() => map.doorOf('b')), { file: 'Moved/RA.forma', id: 'root-Moved/RA.forma' }, 'and the door is mended');
+    // No file has it: grey, and a click only says so.
+    await m(() => map.makeDoor('a', 'Nowhere.forma', 'no-such-root'));
+    await settle(); await settle();
+    const lost = await m(() => map.doorMark('a'));
+    ok(lost && lost.lost && lost.label === '↘?', `a lost door is marked (${JSON.stringify(lost)})`);
+    await page.mouse.click(lost.x, lost.y); await settle();
+    same(await m(() => map.currentPath()), 'Map.forma', 'nothing opens');
+    ok((await m(() => map.notices())).some((t) => t.includes('cannot find Nowhere')), 'a message says so');
+    await page.close();
+  });
+
+  await part('doors: move a branch to its own file, Ctrl+Z leaves it, bring back (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(120); };
+    const original = await m(() => map.mapText());
+    const a = await at('A');
+    await m(([x, y]) => map.contextMenu(x, y), [a.x, a.y]);
+    await m(() => map.pick(['More', 'Move to its own file']));
+    await settle();
+    same(await m(() => map.doorOf('a')), { file: 'A.forma', id: (await m(() => map.doorOf('a')))?.id }, 'A is a door to a new file beside this one');
+    same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'its branches are in the new file, with their ids');
+    same(await m(() => map.kidsOf('a')), [], 'and no longer here');
+    same(await m(() => map.filePageTitle('A.forma')), 'A', 'the new file is a page, its title is the Node\'s');
+    ok((await m(() => map.doorMark('a')))?.label === '↘2', 'the door counts them');
+    // The move is no undo step (Bring back is the way back): Ctrl+Z changes nothing.
+    ok((await m(() => map.notices())).some((t) => t.includes('Bring back into this map undoes it')), 'the message names Bring back');
+    await m(() => map.focus());
+    await page.keyboard.press('Control+z'); await settle();
+    same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'Ctrl+Z: the file keeps them');
+    same(await m(() => map.kidsOf('a')), [], 'and they do not come back here');
+    // Its file opens as a page: the branches stand under the title, inside the page's left edge, none on another.
+    await m(() => map.selectIds(['a'])); await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowDown'); await settle();
+    same(await m(() => map.currentPath()), 'A.forma', 'the door opens the new file');
+    const c1 = await m(() => map.boxCorner('a1')), c2 = await m(() => map.boxCorner('a2'));
+    ok(c1 && c2 && c1.x >= 0 && c2.x >= 0 && c1.y > 0 && c2.y > c1.y, `the branches stand under the title, one under the other (${JSON.stringify([c1, c2])})`);
+    same(await m(() => map.overlaps()), [], 'and none is on another');
+    await m(() => map.focus());
+    await page.keyboard.press('Alt+ArrowUp'); await settle();
+    same(await m(() => map.currentPath()), 'Map.forma', 'up again');
+    // Bring back: the same map as before, the file goes to the trash.
+    const d = await at('A');
+    await m(([x, y]) => map.contextMenu(x, y), [d.x, d.y]);
+    await m(() => map.pick(['More', 'Bring back into this map']));
+    await settle();
+    same(await m(() => map.mapText()), original, 'out and back: the same map');
+    same(await m(() => map.fileKids('A.forma')), null, 'the file went to the trash');
+    await page.close();
+  });
+
+  await part('doors: move a branch to its own file (phone)', async () => {
+    const { page, m, at } = await open(true);
+    const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(120); };
+    const a = await at('A');
+    await page.touchscreen.tap(a.x, a.y); await settle();
+    await m((l) => map.clickButton(l), '⋮'); await page.waitForTimeout(50);
+    await m(() => map.pick(['Move to its own file']));
+    await settle();
+    same(await m(() => map.fileKids('A.forma')), ['a1', 'a2'], 'phone: the branches went to their own file');
+    same(await m(() => map.kidsOf('a')), []);
+    await page.close();
+  });
+}

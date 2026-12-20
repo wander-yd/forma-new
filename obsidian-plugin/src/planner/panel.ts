@@ -11,7 +11,7 @@
 // Quarter's hours is a coloured rail and its row has a round stop where the rail ends. With "Time labels"
 // (••• View panel) the hours also show their end ("00–01") and the Quarter row its deadline ("by 03:00").
 
-import { Day, SlotKind, Template, checkpointAt, hourAt, hourCategory, moveSlot, quarterCategory, setCheckpoint, setHourDone, setLabel, setNextNote, setNote } from './model';
+import { Day, SlotKind, Template, checkpointAt, hourAt, hourCategory, moveSlot, setCheckpoint, setHourDone, setLabel, setNextNote, setNote } from './model';
 import { hourPieceLen } from './circle';
 import { NONE_COLOUR, colourOf, quarterTint } from './colours';
 import { halfIcon } from './icons';
@@ -92,7 +92,7 @@ export class ActivityPanel {
     const quarters = fresh ? false : this.quarters, filter = fresh ? null : this.filter;
     const shape = `${h.date}|${h.clock}|${quarters ? 'q' : filter ?? 'all'}`;
     if (shape !== this.shape) {
-      const typing = document.activeElement;
+      const typing = activeDocument.activeElement;
       if (this.el.contains(typing) && (typing as HTMLInputElement).type === 'text') return; // typing in a row or the note: rebuild once it is left
       if (fresh) { this.shownFor = h.date; this.filter = null; this.mark = null; this.centre = false; this.quarters = false; }
       this.build();
@@ -230,7 +230,7 @@ export class ActivityPanel {
   /** Bring every kept row up to date: text, colour, done tick, outline, the now line, the Today and Next Day fields. */
   private update(): void {
     const h = this.host, day = h.day, tpl = h.template();
-    const typing = document.activeElement;
+    const typing = activeDocument.activeElement;
     const setValue = (input: HTMLInputElement, v: string) => { if (input !== typing && input.value !== v) input.value = v; }; // never under the finger
     const rules = h.rules().trim();
     if (this.rulesEl) { this.rulesEl.toggle(rules !== ''); if (this.rulesEl.textContent !== rules) this.rulesEl.setText(rules); }
@@ -325,7 +325,7 @@ export class ActivityPanel {
   /** Where the list's red line is on screen; null if there is none or (unless `any`) it is scrolled out of sight. */
   /** Let go of the row being typed in (it saves as it blurs), so what a tap marks is the only place keys can go. */
   releaseTyping(): void {
-    const a = document.activeElement as HTMLElement | null;
+    const a = activeDocument.activeElement as HTMLElement | null;
     if (a && a.tagName.toLowerCase() === 'input' && this.el.contains(a)) a.blur();
   }
 
@@ -362,7 +362,7 @@ export class ActivityPanel {
     const d = this.ldrag;
     if (!d) return;
     d.active = true;
-    (document.activeElement as HTMLElement | null)?.blur?.();
+    (activeDocument.activeElement as HTMLElement | null)?.blur?.();
     d.row.addClass('is-lifted');
     this.el.addClass('is-dragging');
     navigator.vibrate?.(15);

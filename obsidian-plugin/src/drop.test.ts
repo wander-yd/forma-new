@@ -143,3 +143,72 @@ console.log('ok - left-side drop regions');
   }
 }
 console.log('ok - drop side on a childless floating topic');
+
+// F3: a picture child takes no children: nothing is dropped beside it, only into the Node it hangs from.
+{
+  const tree: RawTopic = { id: 'r', title: 'R', children: { attached: [{ id: 'n', title: 'N', children: { attached: [{ id: 'pic', title: '![[a.png|100x50]]', formaFile: {} }] } }, { id: 'z', title: 'Z' }] } };
+  const lay = layoutTree(tree, () => ({ w: 60, h: 20, lines: ['x'] }), () => ({ w: 60, h: 20, lines: ['x'] }),
+    { right: null, measure: (t) => (t.id === 'pic' ? { w: 100, h: 50, anchor: { w: 0, h: 0 }, leaf: true } : undefined) });
+  const pb = lay.find((b) => b.id === 'pic')!;
+  assert.equal(pb.leaf, true);
+  // Just right of the picture would be its first child, but a picture takes none.
+  const d = dropTarget(tree, lay, 'z', pb.x + pb.w + H_GAP / 2, pb.y + pb.h / 2);
+  assert.ok(!(d?.kind === 'into' && d.parentId === 'pic'), 'nothing goes into a picture child');
+}
+console.log('ok - a picture child takes no children');
+
+// A page (docs/design/page-space.md): its title takes nothing; let go over it, a Node floats there.
+{
+  const page: RawTopic = {
+    id: 'page', title: 'Design', formaPage: { created: '' },
+    children: { detached: [{ id: 'n', title: 'N', position: { x: 300, y: 300 } }, { id: 'm', title: 'M', position: { x: 300, y: 500 } }] },
+  };
+  const pb = layoutTree(page, measure);
+  const title = pb.find((b) => b.id === 'page')!;
+  for (const [x, y] of [[title.x + title.w / 2, title.y + title.h / 2], [title.x + title.w + H_GAP / 2, title.y + title.h / 2], [title.x - H_GAP / 2, title.y + 20]]) {
+    assert.deepEqual(dropTarget(page, pb, 'n', x, y), { kind: 'float' }, `over or beside the title (${x}, ${y}): floats`);
+  }
+  assert.equal(dropTarget(page, pb, 'page', 500, 500), null, 'the title is not dragged');
+  const m = pb.find((b) => b.id === 'm')!;
+  assert.deepEqual(into(dropTarget(page, pb, 'n', m.x + m.w + H_GAP / 2, m.y + m.h / 2)), ['m', 0], 'a Node on the page still takes children');
+  console.log('ok - a page title takes no drop');
+}
+
+// Branches on both sides of a floating Node (PG4a): a Node with children takes a drop on its other side too.
+{
+  const space = (extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [
+    { id: 'f', title: 'Trip', position: { x: 600, y: 400 }, ...extra, children: { attached: [
+      { id: 'r1', title: 'R1' }, { id: 'l1', title: 'L1', formaAway: 1 }, { id: 'r2', title: 'R2' }, { id: 'l2', title: 'L2', formaAway: 1 },
+    ] } },
+    { id: 'free', title: 'Free', position: { x: 100, y: 900 } },
+  ] } });
+  const p = space();
+  const out = layoutTree(p, measure);
+  const b = (id: string): Box => out.find((x) => x.id === id)!;
+  const f = b('f');
+  const leftX = f.x - H_GAP / 2;
+  const below = (id: string): number => b(id).y + b(id).h + 10;
+  const above = (id: string): number => b(id).y - 10;
+  const d = (x: number, y: number): unknown => { const t = dropTarget(p, out, 'free', x, y); return t?.kind === 'into' ? [t.parentId, t.slot, t.side] : t?.kind; };
+  // Slots count among all the children, in their order: on the left, before L1 is slot 1, after L2 is slot 4.
+  assert.deepEqual(d(leftX, above('l1')), ['f', 1, -1], 'left side, above L1: before it');
+  assert.deepEqual(d(leftX, below('l2')), ['f', 4, -1], 'left side, below L2: after it');
+  assert.deepEqual(d(f.x + f.w + H_GAP / 2, below('r2')), ['f', 3, 1], 'right side, below R2: after it (before L2)');
+  // A Node with every child on its home side takes a drop on the other side: it starts that side.
+  const one: RawTopic = { id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [
+    { id: 'f', title: 'Trip', position: { x: 600, y: 400 }, children: { attached: [{ id: 'r1', title: 'R1' }] } },
+    { id: 'free', title: 'Free', position: { x: 100, y: 900 } },
+  ] } };
+  const o = layoutTree(one, measure);
+  const of = o.find((x) => x.id === 'f')!;
+  const t = dropTarget(one, o, 'free', of.x - H_GAP / 2, of.y + of.h / 2);
+  assert.ok(t?.kind === 'into' && t.parentId === 'f' && t.side === -1 && t.slot === 1, `left of a Node growing right: a first child on the left (${JSON.stringify(t)})`);
+  // Balanced: as on the central Node (the right side first, the left side bottom-up).
+  const bal = space({ formaBalanced: 1 });
+  const bo = layoutTree(bal, measure);
+  const kidsLeft = bo.filter((x) => x.parentId === 'f' && x.side === -1).sort((a, c) => a.y - c.y);
+  const top = kidsLeft[0];
+  const bt = dropTarget(bal, bo, 'free', top.x + top.w / 2, top.y - 10);
+  assert.ok(bt?.kind === 'into' && bt.parentId === 'f' && bt.side === -1 && bt.slot === 4, `balanced, above the top left one: the last child (${JSON.stringify(bt)})`);
+  console.log('ok - a floating Node takes drops on both sides');
+}

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { REVEAL_DELAY, RevealReason, Viewport, fitPan, mayReveal, revealShift } from './viewport';
+import { Edge, REVEAL_DELAY, RevealReason, Viewport, fitPan, mayReveal, revealShift } from './viewport';
 
 /** A viewport over a 1000 x 600 view, with a clock that is moved by hand. */
 function make(size = { w: 1000, h: 600 }) {
@@ -200,6 +200,12 @@ for (const bad of [NaN, Infinity, -Infinity]) {
   assert.deepEqual(shift(5, 300, 100, 40, true, 64), { x: 0, y: 0 });
   assert.deepEqual(shift(5, 520, 100, 40, true, 64), { x: 0, y: 506 - 560 });
   assert.deepEqual(shift(5, 520, 100, 40, false, 0), { x: 45, y: 0 }, 'not typing: the margin applies on both axes');
+  // The bar fixed at the top (40 px, T1) covers the top of the view the way the buttons cover the bottom: a caret under it
+  // is brought down below it; a caret clear of it does not move the view (opening or closing the bar moves nothing).
+  assert.deepEqual(revealShift({ x: 5, y: 10, w: 100, h: 20 }, view, true, 64, 40), { x: 0, y: 30 }, 'a caret under the bar is brought under its edge');
+  assert.deepEqual(revealShift({ x: 5, y: 41, w: 100, h: 20 }, view, true, 64, 40), { x: 0, y: 0 }, 'a caret just below the bar stays');
+  assert.deepEqual(revealShift({ x: 5, y: 100, w: 100, h: 20 }, view, true, 64, 40), { x: 0, y: 0 }, 'a caret in the open space stays');
+  assert.deepEqual(revealShift({ x: 5, y: 10, w: 100, h: 20 }, view, true, 64, 0), { x: 0, y: 0 }, 'without a bar the same caret is in view');
   // No view, or the buttons cover all of it: nothing to do.
   assert.deepEqual(revealShift({ x: 5000, y: 0, w: 10, h: 10 }, { w: 0, h: 600 }, false), { x: 0, y: 0 });
   assert.deepEqual(revealShift({ x: 5000, y: 0, w: 10, h: 10 }, { w: 300, h: 60 }, true, 64), { x: 0, y: 0 });
@@ -312,7 +318,7 @@ for (const bad of [NaN, Infinity, -Infinity]) {
 // With no clock given, the page's own timers are used (Node's here), and a reveal that waits can be dropped.
 {
   let applied = 0;
-  const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => { applied++; } });
+  const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => { applied++; }, timers: { later: () => 1, cancel: () => {} } });
   vp.cancelReveal();
   vp.revealSoon('navigate', { current: () => true, target: () => ({ rect: { x: 1500, y: 300, w: 100, h: 40 }, typing: false }) });
   assert.equal(vp.revealPending, true);
@@ -355,6 +361,133 @@ for (const bad of [NaN, Infinity, -Infinity]) {
     const line = code(readFileSync(p, 'utf8')).split('\n').find((l) => WRITE.test(l) || FIELD.test(l));
     assert.equal(line, undefined, `${p} moves the view itself (${line?.trim()}): ask src/space/viewport.ts`);
   }
+}
+
+// ---------------------------------------------------------------- a page's top and left edge (a hard stop)
+{
+  // The top-left corner of a page is at content (100, 50); the view keeps it at least 48 px / 32 px from its own left / top
+  // (where Back to top puts it). Right and down are free.
+  const edge = { x: 100, y: 50, left: 48, top: 32 };
+  let applied = 0;
+  const mk = () => {
+    const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => { applied++; }, edge: () => edge });
+    vp.jumpTo({ tx: 48 - 100, ty: 32 - 50, scale: 1 }); // Back to top
+    return vp;
+  };
+  let vp = mk();
+  vp.panBy(500, 400);
+  assert.deepEqual([vp.tx, vp.ty], [-52, -18], 'dragging right and down (the content going further right and down) stops at the edge');
+  vp.panBy(-300, -200);
+  assert.deepEqual([vp.tx, vp.ty], [-352, -218], 'dragging the other way (towards the right and down of the page) is free');
+  vp.panBy(100000, 0);
+  assert.equal(vp.tx, -52, 'a huge drag left stops at the edge');
+  vp.panBy(0, 100000);
+  assert.equal(vp.ty, -18, 'a huge drag up stops at the edge');
+  vp.panBy(-30, 0);
+  assert.equal(vp.tx, -82, 'then it moves away again at once, no sticking');
+
+  // Zoom: the edge keeps its margin in screen px, at any zoom.
+  vp = mk();
+  vp.zoomAt({ x: 500, y: 300 }, 2);
+  assert.ok(vp.tx <= 48 - 100 * 2 + 1e-9 && vp.ty <= 32 - 50 * 2 + 1e-9, 'zoomed in about the middle: the corner is not pulled right of its margin');
+  vp.zoomAt({ x: 900, y: 500 }, 0.5);
+  assert.ok(vp.tx <= 48 - 100 * 0.5 + 1e-9 && vp.ty <= 32 - 50 * 0.5 + 1e-9, 'zoomed out: the corner stays within its margin');
+  // At the edge, zooming out about a point inside the page keeps the corner exactly on its margin (not pulled in).
+  vp = mk();
+  vp.zoomAt({ x: 500, y: 300 }, 0.5);
+  near(vp.tx, 48 - 100 * 0.5, 'zoomed out at the edge: tx on the margin');
+  near(vp.ty, 32 - 50 * 0.5, 'zoomed out at the edge: ty on the margin');
+  vp.zoomAt({ x: 500, y: 300 }, 2);
+  assert.ok(vp.tx <= 48 - 100 * 2 + 1e-9, 'zoomed in again: still not past the margin');
+  // A reveal that the edge stops completely does not claim to have moved the view.
+  vp = mk();
+  assert.equal(vp.reveal('navigate', { rect: { x: -300, y: 100, w: 50, h: 20 }, typing: false }), false, 'the edge stopped the whole move: nothing moved');
+
+  // Pinch: two fingers moving the content right drag it only as far as the edge.
+  vp = mk();
+  vp.pinch({ x: 300, y: 300 }, { x: 700, y: 500 }, 1.2);
+  assert.ok(vp.tx <= 48 - 100 * vp.scale + 1e-9 && vp.ty <= 32 - 50 * vp.scale + 1e-9, 'a pinch that drags the page right and down stops at the edge');
+
+  // A jump (a followed link) and a fit go no further either.
+  vp = mk();
+  vp.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-52, -18], 'a jump to a place left of the edge lands on the edge');
+  vp.jumpTo({ tx: -900, ty: -700, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-900, -700], 'a jump to the right and below is as given');
+
+  // Opening: a remembered view left of the edge (made before the edge existed) opens on the edge.
+  vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => {}, edge: () => edge });
+  vp.open({ x: 100, y: 50, w: 500, h: 300 }, { w: 1000, h: 600 }, { tx: 300, ty: 200, scale: 1 }, null);
+  assert.deepEqual([vp.tx, vp.ty], [-52, -18], 'a remembered view beyond the edge is brought back to it');
+  vp.open({ x: 100, y: 50, w: 500, h: 300 }, { w: 1000, h: 600 }, null, { tx: -52, ty: -18, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-52, -18], 'a page opens at its top: exactly on the edge, so Back to top is the edge');
+
+  // A reveal (the caret) goes where it must, and the edge holds there too.
+  vp = mk();
+  vp.panBy(-600, -400);
+  assert.ok(vp.reveal('navigate', { rect: { x: -400, y: -200, w: 50, h: 20 }, typing: false }), 'a reveal still moves the view');
+  assert.ok(vp.tx <= -52 && vp.ty <= -18, 'and not past the edge');
+
+  // The edge may change (a Node dragged out beyond it): the next move uses the new one.
+  let e: typeof edge | null = { ...edge };
+  vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => {}, edge: () => e });
+  vp.panBy(1000, 0);
+  assert.equal(vp.tx, 48 - 100, 'edge 100');
+  e = { ...edge, x: -200 };
+  vp.panBy(1000, 0);
+  assert.equal(vp.tx, 48 + 200, 'a Node further left moved the edge with it');
+  // A mind map has no edge: nothing is stopped.
+  e = null;
+  vp.panBy(5000, 5000);
+  assert.ok(vp.tx > 5000 && vp.ty > 4900, 'no edge, no limit (a mind map)');
+
+  // The pan applies once per move and a stopped move still draws (the owner's view may need the same frame).
+  const before = applied;
+  vp = mk();
+  vp.panBy(1, 1);
+  assert.equal(applied, before + 1, 'one apply for one move');
+}
+
+// ---------------------------------------------------------------- a page's right and bottom limit (one screen past its last thing)
+{
+  // The page ends at content (1100, 750); the view may show up to one screen beyond: its left edge goes no further right than
+  // that end (so the last thing can sit at the view's left edge, and no more), at any zoom.
+  const edge: Edge = { x: 100, y: 50, left: 48, top: 32, far: { x: 1100, y: 750 } };
+  let e: Edge | null = edge;
+  const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => {}, edge: () => e });
+  vp.jumpTo({ tx: 48 - 100, ty: 32 - 50, scale: 1 });
+  vp.panBy(-100000, 0);
+  assert.equal(vp.tx, -1100, 'far to the right: the end of the page is at the left edge of the view');
+  vp.panBy(0, -100000);
+  assert.equal(vp.ty, -750, 'far down: the same');
+  assert.equal(vp.visible({ w: 1000, h: 600 }).x + 1000, 2100, 'so the view shows one screen of nothing past the last thing');
+  vp.panBy(30, 0);
+  assert.equal(vp.tx, -1070, 'it moves back at once, no sticking');
+  vp.zoomAt({ x: 500, y: 300 }, 0.5);
+  assert.ok(vp.tx >= -1100 * 0.5 - 1e-9 && vp.ty >= -750 * 0.5 - 1e-9, 'zoomed out, the limit holds at the new zoom');
+  vp.zoomAt({ x: 500, y: 300 }, 2);
+  vp.panBy(-100000, -100000);
+  assert.deepEqual([vp.tx, vp.ty], [-2200, -1500], 'zoomed in, the end is further away in px');
+  vp.jumpTo({ tx: -90000, ty: -90000, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-1100, -750], 'a jump or a remembered view beyond the end comes back to it');
+  // Something put near the end moves it: the limit follows at the next move.
+  e = { ...edge, far: { x: 2500, y: 750 } };
+  vp.panBy(-100000, 0);
+  assert.equal(vp.tx, -2500, 'the page grew');
+  // The setting's extra space: [hold] px of the page stay in view at the end, at any zoom (Medium: a quarter of the view empty).
+  e = { ...edge, hold: { x: 750, y: 450 } };
+  vp.jumpTo({ tx: -90000, ty: -90000, scale: 1 });
+  assert.deepEqual([vp.tx, vp.ty], [-350, -300], 'the view stops sooner: only a quarter of it is empty past the last thing');
+  vp.zoomAt({ x: 500, y: 300 }, 2);
+  vp.panBy(-100000, -100000);
+  assert.deepEqual([vp.tx, vp.ty], [-2200 + 750, -1500 + 450], 'zoomed in: the page end moves with the zoom, the held px do not');
+  // No far end given (older callers) or no edge at all: free.
+  e = { x: 100, y: 50, left: 48, top: 32 };
+  vp.panBy(-100000, -100000);
+  assert.ok(vp.tx < -90000, 'no far end: free to the right');
+  e = null;
+  vp.panBy(-100000, 0);
+  assert.ok(vp.tx < -190000, 'no edge: a mind map');
 }
 
 console.log('space viewport ok');

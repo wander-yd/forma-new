@@ -20,15 +20,21 @@ const page = {
 
 const root: RawTopic = {
   id: 'root',
-  children: { attached: [{ id: 'a', title: 'A' }, { id: 'f', title: 'F', branch: 'folded', children: { attached: [{ id: 'deep', title: 'Deep' }] } }] },
+  children: {
+    attached: [{ id: 'a', title: 'A' }, { id: 'card', title: 'Pack the bag', formaSrc: { n: 2, up: -1, k: 1, line: '2. Pack the bag ^pp22qq', title: 'Pack the bag', indent: '', head: '2. ', lid: 'pp22qq' } }, { id: 'f', title: 'F', branch: 'folded', children: { attached: [{ id: 'deep', title: 'Deep' }] } }],
+    // A note box with a line that has an id (the third block).
+    detached: [{ id: 'n1', title: 'Trip', formaNote: true, notes: { plain: { content: 'one\nBook the flight ^k3x9ab' } } }],
+  },
 };
 const box = (id: string): Box => ({ id, x: 100, y: 50, w: 200, h: 100 } as unknown as Box);
+/** A note's blocks are 20 px high from 30 px under the top. */
+const lineAt = (_b: Box, index: number) => ({ x: 100, y: 50 + 30 + index * 20, w: 200, h: 20 });
 
 function make(over: Partial<LinksSurface> = {}, opts: { fitted?: boolean; drawn?: string[] } = {}) {
   const log: string[] = [];
   let pan: Pan = { tx: 5, ty: 6, scale: 0.5 };
   let selected: string[] = ['a'];
-  let drawn = opts.drawn ?? ['root', 'a', 'f'];
+  let drawn = opts.drawn ?? ['root', 'a', 'f', 'n1'];
   let time = 10_000;
   const surface: LinksSurface = {
     files: {
@@ -53,6 +59,8 @@ function make(over: Partial<LinksSurface> = {}, opts: { fitted?: boolean; drawn?
     select: (id) => { selected = [id]; log.push(`select ${id}`); },
     change: (f) => { log.push(`change ${f()}`); drawn = [...drawn, 'deep']; },
     setNoteBody: () => {},
+    lineRect: lineAt,
+    showLine: (id, index) => { log.push(`showLine ${id} ${index}`); },
     revealLocal: () => false,
     openInVault: (l, t) => { log.push(`vault ${l} ${t}`); },
     openExternal: (h) => { log.push(`external ${h}`); },
@@ -90,6 +98,31 @@ void (async () => {
   assert.equal(t.links.canGoBack, false);
   assert.equal(t.links.goTo('nope'), false, 'no such note');
   assert.equal(t.links.canGoBack, false);
+}
+
+// A link to a line of a note: the note's box, the line in the middle of the view, the line flashes, the page shows it.
+{
+  const t = make();
+  flashes.length = 0;
+  assert.equal(t.links.goTo('k3x9ab'), true);
+  assert.deepEqual(t.selected(), ['n1'], 'the note is selected');
+  // The line (block 2: the title, 'one', then it) is at y 50+30+40 = 120, 20 high: its middle (130) is the middle of the view (300), at 100%.
+  assert.deepEqual(t.pan(), { tx: 500 - 200, ty: 300 - 130, scale: 1 });
+  assert.equal(flashes.length, 1);
+  assert.equal(flashes[0].y, `${120 - 4}`, 'the flash is around the line, not the note');
+  assert.equal(flashes[0].height, `${20 + 8}`);
+  assert.ok(t.log.includes('showLine n1 2'));
+  assert.equal(t.links.canGoBack, true);
+  // A line that is not there (deleted).
+  assert.equal(t.links.goTo('zzzzzz'), false);
+}
+
+// A link to a line that is a node now (its note was turned into a map): the node, as for a link to the node.
+{
+  const t = make({}, { drawn: ['root', 'a', 'card', 'f', 'n1'] });
+  assert.equal(t.links.goTo('pp22qq'), true);
+  assert.deepEqual(t.selected(), ['card']);
+  assert.ok(!t.log.some((l) => l.startsWith('showLine')), 'no line to show in a note');
 }
 
 // A note under a folded branch: the branch opens first; one that is not drawn even then only asks the map to move.
@@ -142,8 +175,11 @@ void (async () => {
   late.links.askFor('#^a');
   assert.equal(late.links.canGoBack, true, 'a link followed in a file that was open already keeps the way back');
   const bad = make({}, { fitted: true });
-  bad.links.askFor('#^missing');
+  bad.links.askFor(`#^${'m'.repeat(26)}`);
   assert.ok(bad.log.includes('notice Forma: cannot find that note'));
+  const lost = make({}, { fitted: true });
+  lost.links.askFor('#^lost11');
+  assert.ok(lost.log.includes('notice Forma: that line was deleted'), 'a line id nothing has: the line was deleted');
   const gone = make({}, { fitted: false });
   gone.links.askFor('#^a');
   gone.links.closed();

@@ -7,13 +7,16 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Box, BranchPanels } from '../../layout';
-import type { RawTopic } from '../../xmind';
+import type { RawTopic, XmindDoc } from '../../xmind';
+import { NOTE } from '../../layout';
 import { KANBAN_KEY } from '../../board/display';
 import { SPRINT_BOX_KEY } from '../../sprintboxkey';
 import { NOTE_FLAG } from '../../note/model';
+import { FILE_KEY } from '../../filekey';
 import type { SpaceObject } from './object';
 import { SpaceObjects } from './registry';
 import { NoteBoxes, type NoteLook } from './notes';
+import { FreeFiles, type FreeFileSurface } from './files';
 
 assert.ok(existsSync(join('src', 'space', 'objects', 'registry.ts')), 'run from obsidian-plugin/');
 
@@ -72,6 +75,15 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   assert.equal(asked, 2);
 }
 
+// A Node that lands free (a free picture) is asked of every kind; no kind says so by default.
+{
+  const log: string[] = [];
+  const objects = new SpaceObjects([kind('a', log), kind('b', log, { landsFree: (id) => id === 'p' })]);
+  assert.equal(objects.landsFree('p'), true);
+  assert.equal(objects.landsFree('q'), false);
+  assert.equal(new SpaceObjects([kind('a', log)]).landsFree('p'), false);
+}
+
 // Presses, Nodes that move alone, Escape, a new file, navigation and editing.
 {
   const log: string[] = [];
@@ -112,6 +124,61 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   assert.deepEqual(none.visibleSelection(topic('r'), ['x'], new Map()), ['x']);
 }
 
+// N7: menus and keys. The first kind with a menu at the point shows it (none: the map's own menu); a Node is left out
+// of cut, copy, duplicate and paste when any kind keeps it out; the first kind that draws a Node inside says what a key
+// does; arrow navigation lands on what shows a Node, each kind in turn.
+{
+  const log: string[] = [];
+  const objects = new SpaceObjects([
+    kind('a', log, {
+      menuAt: (b) => (b?.id === 'a-card' ? [{ title: 'A card', cmd: { do: 'edit' } }] : null),
+      keyOn: (id, key) => (id === 'a-card' ? (key === 'Enter' ? 'edit' : key.startsWith('Arrow') ? 'stop' : 'pass') : undefined),
+      owners: (ids) => ids.map((id) => (id === 'a-card' ? 'a-board' : id)),
+    }),
+    kind('b', log, {
+      menuAt: (b) => (b ? [{ title: `B ${b.id}`, cmd: { do: 'edit' } }] : null),
+      staysOut: (id) => id === 'b-box',
+      owners: (ids) => [...new Set(ids)],
+    }),
+    kind('c', log),
+  ]);
+  const titles = (m: ReturnType<SpaceObjects['menuAt']>): string[] | null => m?.map((e) => (typeof e === 'string' ? e : e.title)) ?? null;
+  assert.deepEqual(titles(objects.menuAt(box('a-card'), 0, 0)), ['A card'], 'the first kind with a menu there');
+  assert.deepEqual(titles(objects.menuAt(box('node'), 0, 0)), ['B node'], 'a kind without a menu there lets the next one answer');
+  assert.equal(objects.menuAt(null, 0, 0), null, 'on blank space no kind has one: the map\'s menu shows');
+  assert.deepEqual(objects.leaveOut(['x', 'b-box', 'y']), ['x', 'y']);
+  assert.deepEqual(['Enter', 'ArrowUp', 'a'].map((k) => objects.keyOn('a-card', k)), ['edit', 'stop', 'pass']);
+  assert.equal(objects.keyOn('node', 'Enter'), undefined, 'a Node no kind draws inside keeps the map\'s keys');
+  assert.deepEqual(objects.owners(['a-card', 'x', 'a-board']), ['a-board', 'x'], 'each kind in turn');
+  const none = new SpaceObjects([kind('a', log)]);
+  assert.deepEqual([none.menuAt(box('x'), 0, 0), none.leaveOut(['x']), none.keyOn('x', 'Enter'), none.owners(['x'])], [null, ['x'], undefined, ['x']]);
+}
+
+// S5: commands and the phone's ⋮ menu. The first kind that takes a command runs it and the kinds after it never hear
+// it; a command no kind takes is the map's (false). The first kind with its own ⋮ list for a Node shows it.
+{
+  const log: string[] = [];
+  const objects = new SpaceObjects([
+    kind('a', log, {
+      run: (c) => { log.push(`a ${c.do}`); return c.do === 'toggle-kanban'; },
+      moreMenu: (id) => (id === 'pic' ? [{ title: 'Crop', cmd: { do: 'file', key: 'crop', id } }] : null),
+    }),
+    kind('b', log, {
+      run: (c) => { log.push(`b ${c.do}`); return c.do === 'toggle-kanban' || c.do === 'sprint-end'; },
+      moreMenu: (id, multi) => (multi ? [{ title: `B ${id}`, cmd: { do: 'edit' } }] : null),
+    }),
+    kind('c', log),
+  ]);
+  assert.equal(objects.run({ do: 'toggle-kanban', id: 'x' }), true);
+  assert.equal(objects.run({ do: 'sprint-end', id: 'x' }), true);
+  assert.equal(objects.run({ do: 'cut' }), false, 'a command no kind takes is the map\'s');
+  assert.deepEqual(log, ['a toggle-kanban', 'a sprint-end', 'b sprint-end', 'a cut', 'b cut'], 'the first kind that takes it is the last asked');
+  const titles = (m: ReturnType<SpaceObjects['moreMenu']>): string[] | null => m?.map((e) => (typeof e === 'string' ? e : e.title)) ?? null;
+  assert.deepEqual(titles(objects.moreMenu('pic', true)), ['Crop'], 'the first kind with its own list');
+  assert.deepEqual(titles(objects.moreMenu('node', true)), ['B node']);
+  assert.equal(objects.moreMenu('node', false), null, 'no kind has a list: the map\'s ⋮ menu');
+}
+
 // K3: Nodes dragged onto an object. Every kind that takes Nodes is asked (so the ones not under the pointer take their
 // marks away), the first answer wins, the drop goes to the kind that answered.
 {
@@ -138,6 +205,70 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   objects.dropIn(['n', 'm'], into!);
   assert.deepEqual(log.splice(0), ['a in n+m {"cell":"a1"}'], 'only the kind that answered writes the drop');
   assert.equal(new SpaceObjects([kind('plain', log)]).dropAt(['n'], 1, 0), undefined, 'no kind takes Nodes');
+}
+
+// Free pictures (F2): a drag of pictures only asks pictureDropAt, in the same way; the drop goes to the kind that answered.
+{
+  const log: string[] = [];
+  const taker = (name: string, at: (x: number) => object | null | undefined): SpaceObject => kind(name, log, {
+    pictureDropAt: (ids, x) => { log.push(`${name} pictures ${ids.join('+')} ${x}`); return at(x); },
+    endDrop: () => { log.push(`${name} end`); },
+    pictureDropIn: (ids, to) => { log.push(`${name} pin ${ids.join('+')} ${JSON.stringify(to)}`); },
+  });
+  const objects = new SpaceObjects([taker('a', (x) => (x === 1 ? { line: 2 } : x === 2 ? null : undefined)), kind('plain', log), taker('b', (x) => (x === 3 ? { line: 0 } : undefined))]);
+  const into = objects.pictureDropAt(['p', 'q'], 1, 0);
+  assert.deepEqual(log.splice(0), ['a pictures p+q 1', 'b pictures p+q 1'], 'every kind that takes pictures is asked');
+  assert.equal(objects.pictureDropAt(['p'], 2, 0), null);
+  assert.equal(objects.pictureDropAt(['p'], 3, 0)?.object.kind, 'b');
+  assert.equal(objects.pictureDropAt(['p'], 9, 0), undefined);
+  log.length = 0;
+  objects.pictureDropIn(['p', 'q'], into!);
+  assert.deepEqual(log, ['a pin p+q {"line":2}']);
+  assert.equal(new SpaceObjects([kind('plain', [])]).pictureDropAt(['p'], 1, 0), undefined, 'no kind takes pictures');
+}
+
+// The note box takes free pictures between its lines (F2): the line it would go on, and one undo step to write it.
+{
+  const text = 'Hello\nthere\nfriend';
+  const note = { ...box('n', { noteLines: ['x'], noteText: text, x: 100, y: 200, w: 120, h: 3 * 18 + 2 * NOTE.padY }) };
+  const marks: ({ x: number; y: number; w: number } | null)[] = [];
+  const topics: RawTopic[] = [{ id: 'n', title: 'Hello', [NOTE_FLAG]: true, notes: { plain: { content: 'there\nfriend' } }, position: { x: 0, y: 0 } }, { id: 'p', title: '![[a.png|10x10]]', position: { x: 5, y: 5 }, [FILE_KEY]: {} }];
+  const doc = { entries: {}, sheets: [{ id: 's', rootTopic: { id: 'root', title: 'R', children: { attached: [], detached: topics } } }] } as unknown as XmindDoc;
+  let changes = 0;
+  const surface = {
+    drawNote: () => {}, content: () => ({} as SVGElement), editing: (): string | undefined => undefined, selectedIds: () => [], hovered: () => null, gripShown: () => false,
+    mobile: () => false, scale: () => 1, pageTyping: () => false, progress: () => null,
+  };
+  let point: { box: Box; y: number } | null = { box: note, y: 20 };
+  const notes = new NoteBoxes(surface, {
+    host: { doc, change: (edit: () => string | null) => { changes++; edit(); return true; } },
+    noteAt: () => point,
+    spans: () => [{ line: 0, y: 0, h: 18 }, { line: 1, y: 18, h: 18 }, { line: 2, y: 36, h: 18 }],
+    mark: (at) => { marks.push(at); },
+  });
+  const drop = notes.pictureDropAt(['p'], 0, 0) as { note: string; line: number };
+  assert.deepEqual(drop, { note: 'n', line: 1 }, 'the gap nearest the point');
+  assert.deepEqual(marks.pop(), { x: 100, y: 200 + NOTE.padY + 18, w: 120 }, 'the line shows there');
+  point = { box: note, y: 500 };
+  assert.equal((notes.pictureDropAt(['p'], 0, 0) as { line: number }).line, 3, 'below the text: at the end');
+  point = null;
+  assert.equal(notes.pictureDropAt(['p'], 0, 0), undefined, 'over no note');
+  assert.equal(marks.pop(), null, 'and the line goes');
+  notes.pictureDropIn(['p'], drop);
+  assert.equal(changes, 1, 'one undo step');
+  assert.equal(topics.length, 1, 'the picture Node is gone');
+  assert.equal(topics[0].title + '|' + (topics[0].notes as { plain: { content: string } }).plain.content, 'Hello|![[a.png|10x10]]\nthere\nfriend');
+  // A note typed in takes none from here; one with no surface asks nothing.
+  const typing = new NoteBoxes({ ...surface, editing: () => 'n' }, { host: { doc, change: () => false }, noteAt: () => ({ box: note, y: 0 }), spans: () => [], mark: () => {} });
+  assert.equal(typing.pictureDropAt(['p'], 0, 0), null);
+  assert.equal(new NoteBoxes(surface).pictureDropAt(['p'], 0, 0), undefined);
+  // A cropped picture cannot go into a note: over a note it only moves (null), elsewhere it is like any picture (undefined),
+  // so it may be let go on a Node (F3).
+  topics.push({ id: 'c', title: '![[a.png|10x10]]', position: { x: 5, y: 5 }, [FILE_KEY]: { crop: { l: 0.2, t: 0, r: 0, b: 0 } } });
+  point = { box: note, y: 20 };
+  assert.equal(notes.pictureDropAt(['c'], 0, 0), null, 'over a note: refused');
+  point = null;
+  assert.equal(notes.pictureDropAt(['c'], 0, 0), undefined, 'not over a note: the map\'s own rules');
 }
 
 // The note box: what it is told about its surroundings becomes its look.
@@ -187,6 +318,7 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
     LocalBoards: { file: 'src/mapview/localboards.ts', constant: 'KANBAN_KEY', value: KANBAN_KEY },
     SprintBoxes: { file: 'src/mapview/sprintboxes.ts', constant: 'SPRINT_BOX_KEY', value: SPRINT_BOX_KEY },
     NoteBoxes: { file: 'src/space/objects/notes.ts', constant: 'NOTE_FLAG', value: NOTE_FLAG },
+    FreeFiles: { file: 'src/space/objects/files.ts', constant: 'FILE_KEY', value: FILE_KEY },
   };
   const kinds = files.flatMap((p) => [...code(p).matchAll(/\bclass\s+(\w+)(?:<[^>]*>)?\s+implements\s+SpaceObject\b/g)].map((m) => ({ name: m[1], file: p })));
   assert.deepEqual(kinds.map((k) => k.name).sort(), Object.keys(fields).sort(), 'the kinds of space object (a new one gets a line here)');
@@ -196,20 +328,37 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
     assert.match(code(k.file), new RegExp(`readonly field = ${f.constant};`), `${k.name} is registered by ${f.constant}`);
     assert.match(code(k.file), /readonly placement = '(?:in-place|floating)';/, `${k.name} says where it sits (K2)`);
   }
-  assert.equal(new Set(Object.values(fields).map((f) => f.value)).size, 3, 'one field per kind');
+  assert.equal(new Set(Object.values(fields).map((f) => f.value)).size, 4, 'one field per kind');
 
-  // The view registers every kind once, in one registry, and asks the registry, not a kind, what every kind is asked.
-  const view = code('src/view.ts');
+  // The map screen (src/mapscreen.ts; src/view.ts is only Obsidian's shell around it, S5) registers every kind once, in
+  // one registry, and asks the registry, not a kind, what every kind is asked.
+  const view = code('src/mapscreen.ts');
   const made = files.filter((p) => /\bnew SpaceObjects\(/.test(code(p)));
-  assert.deepEqual(made, ['src/view.ts'], 'one registry, made by the view');
+  assert.deepEqual(made, ['src/mapscreen.ts'], 'one registry, made by the map screen');
   const list = view.slice(view.indexOf('new SpaceObjects(['), view.indexOf(']);', view.indexOf('new SpaceObjects([')));
   assert.ok(list.length > 0);
   for (const k of kinds) {
     const field = view.match(new RegExp(`private readonly (\\w+) = new ${k.name}\\(`))?.[1];
-    assert.ok(list.includes(`new ${k.name}(`) || (field !== undefined && list.includes(`this.${field},`)), `${k.name} is registered in the view's SpaceObjects`);
+    assert.ok(list.includes(`new ${k.name}(`) || (field !== undefined && list.includes(`this.${field},`)), `${k.name} is registered in the screen's SpaceObjects`);
   }
-  assert.ok(!/\b(?:localBoards|sprintBoxes)\.(?:panels|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone)\(/.test(view),
-    'src/view.ts asks a kind what the registry answers for all of them');
+  assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone|menuAt|staysOut|keyOn|owners|shows|cardAt|laneAt|boxOfCard|run|moreMenu|toggle|startCrop|resetSize|targetOf|canCrop|resizable)\(/.test(view),
+    'src/mapscreen.ts asks a kind what the registry answers for all of them');
+  assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|run|moreMenu|menuAt|keyOn)\(|\bnew (?:LocalBoards|SprintBoxes|FreeFiles|SpaceObjects)\(/.test(code('src/view.ts')), 'src/view.ts is the shell only: no kind and no registry');
+  // N7: the right-click menu builds no kind's menu itself (each kind builds its own, objects.menuAt).
+  const menuStart = view.indexOf('private showDesktopMenu('), menuEnd = view.indexOf('\n  }\n', menuStart);
+  assert.ok(menuStart >= 0 && menuEnd > menuStart, 'the right-click menu is found in src/mapscreen.ts');
+  assert.ok(!/\b(?:sprintCardMenu|laneMenu|cardMenu|pictureMenu)\(/.test(view.slice(menuStart, menuEnd)),
+    'src/mapscreen.ts builds an object\'s menu in the right-click menu: the kind builds it (menuAt)');
+  // S5: a kind's own commands are the kind's (objects.run): the screen's command switch names none of them, and the
+  // phone's ⋮ menu builds no kind's list (objects.moreMenu).
+  const runStart = view.indexOf('private run(c: Command)'), runEnd = view.indexOf('\n  }\n', runStart);
+  assert.ok(runStart >= 0 && runEnd > runStart, 'the command switch is found in src/mapscreen.ts');
+  const run = view.slice(runStart, runEnd);
+  assert.ok(run.includes('this.objects.run(c)'), 'the screen offers every command to the space objects first');
+  for (const own of ['toggle-kanban', 'split-lines', 'sprint-show', 'sprint-end', 'file']) {
+    assert.ok(!run.includes(`case '${own}'`), `src/mapscreen.ts runs the space object command '${own}' itself: the kind runs it (SpaceObject.run)`);
+  }
+  assert.ok(!/\b(?:pictureMoreMenu|pictureMenu)\(/.test(view), 'src/mapscreen.ts builds a free picture\'s menu: FreeFiles builds it (moreMenu, menuAt)');
 
   // The drawing, the pointers, the editing and the Node drag never ask which kind a Node is (the note box's own input
   // rules, read from its box's noteLines, stay where they are).
@@ -217,6 +366,29 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   for (const p of ['src/space/render.ts', 'src/space/gestures.ts', 'src/space/editing.ts', 'src/space/nodedrag.ts', 'src/space/objects/registry.ts', 'src/space/objects/object.ts']) {
     assert.ok(!KIND.test(code(p)), `${p} names a kind of space object (${code(p).match(KIND)?.[0]}): ask src/space/objects/registry.ts`);
   }
+}
+
+// F3: a free picture is measured at its corner and lands free; a picture child (a Node under a Node that is only a
+// picture) is measured as a leaf in the tree, moves like any Node, and a card of another file never becomes a child.
+{
+  const doc = { entries: {}, sheets: [{ id: 's', rootTopic: { id: 'root', title: 'R', children: {
+    attached: [{ id: 'n', title: 'N', children: { attached: [{ id: 'kid', title: '![[a.png|120x60]]', formaFile: {} }, { id: 'words', title: 'plain', formaFile: {} }] } }],
+    detached: [
+      { id: 'free', title: '![[b.png|80x40]]', position: { x: 1, y: 2 }, formaFile: {} },
+      { id: 'card', title: '![[c.pdf]]', position: { x: 3, y: 4 }, formaFile: {} },
+      { id: 'under', title: 'F', position: { x: 5, y: 6 }, children: { attached: [{ id: 'deep', title: '![[d.png|30x30]]', formaFile: {} }] } },
+    ],
+  } } }] } as unknown as XmindDoc;
+  const files = new FreeFiles({ host: { doc }, pictures: { natural: () => null, url: () => null } } as unknown as FreeFileSurface);
+  const p = files.panels()!;
+  const at = (id: string): ReturnType<BranchPanels['measure']> => p.measure({ id } as RawTopic);
+  assert.deepEqual([at('kid')?.w, at('kid')?.h, at('kid')?.leaf], [120, 60, true], 'a picture child is a leaf of its size');
+  assert.equal(at('words'), undefined, 'a title that is not a picture is a plain Node');
+  assert.deepEqual([at('free')?.w, at('free')?.leaf], [80, undefined], 'a free picture is not a leaf');
+  assert.equal(at('deep')?.leaf, true, 'a picture under a floating Node too');
+  assert.deepEqual(['kid', 'free', 'card', 'n'].map((id) => files.landsFree(id)), [false, true, true, false], 'only floating files land free');
+  assert.deepEqual(['kid', 'free', 'card', 'n'].map((id) => files.canBeChild(id)), [false, true, false, false], 'only a floating picture becomes a child');
+  assert.equal(files.has('kid'), true);
 }
 
 console.log('space objects ok');

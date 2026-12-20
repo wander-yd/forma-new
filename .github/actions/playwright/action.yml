@@ -1,0 +1,44 @@
+# Playwright's browser for a smoke job: restored from the cache (keyed on the Playwright version), downloaded only on a miss; the system
+# libraries are installed every time. Both apt steps have a short limit and one retry: a slow mirror once held a job for 5 to 10 minutes (ci-speed-2.md 2.6).
+name: Playwright browser
+description: Cache and install Playwright's chromium or webkit and its system libraries.
+inputs:
+  browser:
+    description: chromium or webkit
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Playwright version
+      id: pw
+      shell: bash
+      working-directory: obsidian-plugin
+      run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+    - name: Cache Playwright browser
+      id: pwcache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ inputs.browser == 'webkit' && 'webkit-' || '' }}${{ runner.os }}-${{ steps.pw.outputs.version }}
+    # The system libraries come first and alone, so a slow apt mirror can be given up on and tried again (a timed-out `playwright install --with-deps`
+    # leaves its apt-get running as root, and the retry then fails on the dpkg lock: the leftovers are stopped before the next try).
+    - name: System libraries
+      shell: bash
+      working-directory: obsidian-plugin
+      run: |
+        # The runner image lists packages.microsoft.com among its apt sources and `apt-get update` fails on it when that host answers 403 (seen 12-17:
+        # a whole job lost). Nothing Playwright needs comes from there, so its own source file is taken off first.
+        grep -l 'packages\.microsoft\.com' /etc/apt/sources.list.d/*microsoft* 2>/dev/null | xargs -r sudo rm -f || true # (only a file of its own, named for it; nothing found is not an error)
+        for try in 1 2 3; do
+          if timeout 120 npx playwright install-deps ${{ inputs.browser }}; then exit 0; fi
+          echo "::warning::install-deps ${{ inputs.browser }} did not finish in 120 s (try $try of 3)"
+          sudo pkill -x apt-get || true; sudo pkill -x dpkg || true; sudo pkill -f /usr/lib/apt/methods || true
+          sleep 3
+          sudo dpkg --configure -a || true
+        done
+        exit 1
+    - if: steps.pwcache.outputs.cache-hit != 'true'
+      name: Browser (cache miss)
+      shell: bash
+      working-directory: obsidian-plugin
+      run: timeout 180 npx playwright install ${{ inputs.browser }} || timeout 180 npx playwright install ${{ inputs.browser }}

@@ -26,9 +26,10 @@ export function addRange(root: RawTopic, ids: string[], id: string): string[] {
   const uniq = (xs: string[]): string[] => [...new Set(xs)];
   if (!at || at.list !== 'attached') return uniq([...ids, id]);
   const sibs = at.parent.branch === 'folded' ? [] : attached(at.parent).map((c) => c.id);
-  const anchor = ids.find((x) => x !== id && sibs.includes(x));
+  const place = new Map(sibs.map((x, i) => [x, i])); // [...].includes / indexOf for every selected id is slow when everything is selected
+  const anchor = ids.find((x) => x !== id && place.has(x));
   if (anchor === undefined) return uniq([...ids, id]);
-  const [a, b] = [sibs.indexOf(anchor), sibs.indexOf(id)].sort((x, y) => x - y);
+  const [a, b] = [place.get(anchor)!, place.get(id) ?? -1].sort((x, y) => x - y);
   return uniq([...ids, ...sibs.slice(a, b + 1)]);
 }
 
@@ -89,8 +90,14 @@ export function selectSiblings(boxes: Drawn[], ids: string[]): string[] {
 
 /** Every visible topic at the same depth as any selected one, whole map. */
 export function selectSameLevel(boxes: Drawn[], ids: string[]): string[] {
-  const depths = new Set(boxes.filter((b) => ids.includes(b.id)).map((b) => b.depth));
+  const chosen = new Set(ids);
+  const depths = new Set(boxes.filter((b) => chosen.has(b.id)).map((b) => b.depth));
   return boxes.filter((b) => depths.has(b.depth)).map((b) => b.id);
+}
+
+/** Select All: every box; on a page, not the page itself (its root is the page, not one of the things on it). */
+export function selectAll(boxes: Drawn[], rootId: string, onPage: boolean): string[] {
+  return boxes.filter((b) => !(onPage && b.id === rootId)).map((b) => b.id);
 }
 
 /** Every floating topic. */
@@ -133,8 +140,10 @@ export function boxMode(keys: { ctrl?: boolean; meta?: boolean; shift?: boolean 
 /** The selection while the box is at [hits]: [original] is what was selected when the box began. */
 export function boxSelection(original: string[], hits: string[], mode: BoxMode): string[] {
   if (mode === 'replace') return [...hits];
-  if (mode === 'add') return [...original, ...hits.filter((id) => !original.includes(id))];
-  return [...original.filter((id) => !hits.includes(id)), ...hits.filter((id) => !original.includes(id))];
+  const had = new Set(original);
+  if (mode === 'add') return [...original, ...hits.filter((id) => !had.has(id))];
+  const hit = new Set(hits);
+  return [...original.filter((id) => !hit.has(id)), ...hits.filter((id) => !had.has(id))];
 }
 
 /**

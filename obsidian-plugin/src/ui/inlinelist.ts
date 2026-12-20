@@ -1,0 +1,90 @@
+// A short list of rows that hangs at a caret while something is typed (the tags after "@", the priority after "!1"). It
+// never takes the focus: a press on a row is kept from the text box, and a click picks. Moving and picking by key is the
+// caller's (the text box keeps the keys). Plain DOM, no Obsidian; the rows are drawn by the caller.
+
+export interface InlineListOptions<T> {
+  /** Fills the row element for [item]. */
+  render(item: T, el: HTMLElement): void;
+  /** A row was clicked or tapped. */
+  pick(item: T): void;
+}
+
+/** Where the caret is, px of the element the list hangs in: the list sits under it, or above it. */
+export interface InlineAt { x: number; y: number; h: number; above: boolean }
+
+export class InlineList<T> {
+  private el: HTMLElement | null = null;
+  private rows: T[] = [];
+  private at = 0;
+  constructor(private readonly doc: Document, private readonly parent: HTMLElement, private readonly opts: InlineListOptions<T>) {}
+
+  get open(): boolean { return this.el !== null; }
+  /** The row the keys are on, if the list is open. */
+  get current(): T | undefined { return this.el ? this.rows[this.at] : undefined; }
+
+  /** Shows [items] at [where] (an empty list closes it). The first row is the one the keys are on. */
+  show(items: T[], where: InlineAt): void {
+    if (items.length === 0) { this.hide(); return; }
+    const el = this.el ?? this.parent.appendChild(this.doc.createElement('div'));
+    if (!this.el) {
+      this.el = el;
+      el.className = 'forma-inline-list';
+      el.setAttribute('role', 'listbox');
+      // A press keeps the focus in the text box (a blur would close the title).
+      el.addEventListener('mousedown', (e) => e.preventDefault());
+    }
+    this.rows = items;
+    this.at = 0;
+    el.textContent = '';
+    items.forEach((item, i) => {
+      const row = el.appendChild(this.doc.createElement('div'));
+      row.className = 'forma-inline-row';
+      row.setAttribute('role', 'option');
+      this.opts.render(item, row);
+      row.addEventListener('mousedown', (e) => e.preventDefault());
+      row.addEventListener('click', () => this.opts.pick(items[i]));
+    });
+    this.mark();
+    this.place(where);
+  }
+
+  /** Moves the list to [where] (the map moved or the text grew), kept inside the element it hangs in. */
+  place(where: InlineAt): void {
+    const el = this.el;
+    if (!el) return;
+    // Under the caret, or above it; the other side when this one has no room (a phone's list that would go off the top).
+    Object.assign(el.style, { position: 'absolute', left: '0px', top: '0px', transform: '' } as Partial<CSSStyleDeclaration>);
+    const w = el.offsetWidth || 0, h = el.offsetHeight || 0;
+    const room = { w: this.parent.clientWidth || 0, h: this.parent.clientHeight || 0 };
+    let above = where.above;
+    if (h > 0 && room.h > 0) {
+      if (above && where.y - 4 - h < 0 && where.y + where.h + 4 + h <= room.h) above = false;
+      else if (!above && where.y + where.h + 4 + h > room.h && where.y - 4 - h >= 0) above = true;
+    }
+    const left = room.w > 0 && w > 0 ? Math.min(where.x, room.w - w - 4) : where.x;
+    Object.assign(el.style, {
+      left: `${Math.max(0, left)}px`,
+      top: `${above ? where.y - 4 : where.y + where.h + 4}px`,
+      transform: above ? 'translateY(-100%)' : '',
+    } as Partial<CSSStyleDeclaration>);
+  }
+
+  /** The keys' row moves by [by] rows (it stops at the ends). */
+  move(by: number): void {
+    if (!this.el) return;
+    this.at = Math.max(0, Math.min(this.rows.length - 1, this.at + by));
+    this.mark();
+  }
+
+  hide(): void {
+    this.el?.remove();
+    this.el = null;
+    this.rows = [];
+  }
+
+  private mark(): void {
+    const kids = this.el ? Array.from(this.el.children) : [];
+    kids.forEach((r, i) => { (r as HTMLElement).classList?.toggle('is-selected', i === this.at); });
+    (kids[this.at] as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
+  }
+}

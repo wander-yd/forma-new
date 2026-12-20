@@ -23,7 +23,7 @@ export class PlannerView extends ItemView {
     const show = () => shown.forEach((f) => f());
     // back to this tab, or Obsidian back in front with this tab showing (a day file may have synced in meanwhile)
     this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) show(); }));
-    this.registerDomEvent(document, 'visibilitychange', () => { if (document.visibilityState === 'visible' && this.containerEl.isShown()) show(); });
+    this.registerDomEvent(activeDocument, 'visibilitychange', () => { if (activeDocument.visibilityState === 'visible' && this.containerEl.isShown()) show(); });
     this.daywheel = new DaywheelApp(this.contentEl, this.host, {
       files: new ObsidianFiles(this.app.vault),
       notice: (message, ms) => { new Notice(message, ms); },

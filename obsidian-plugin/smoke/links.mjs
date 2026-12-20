@@ -98,8 +98,8 @@ export async function linkChecks({ part, open, ok, same }) {
     await page.mouse.down({ button: 'right' });
     await page.mouse.up({ button: 'right' });
     await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]); await settle(page);
-    ok((await m(() => map.menu())).some((i) => i.title === 'Copy link'), 'the note\'s menu has Copy link');
-    await m(() => map.pick(['Copy link'])); await settle(page);
+    ok((await m(() => map.menu())).some((i) => i.title === 'More' && i.sub.some((s) => s.title === 'Copy link')), 'the note\'s menu has Copy link');
+    await m(() => map.pick(['More', 'Copy link'])); await settle(page);
     const copied = await m(() => map.clipboard());
     ok(new RegExp(`^\\[\\[[^#\\]|]+\\.forma#\\^${tid}\\|Target note\\]\\]$`).test(copied), `Copy link puts the link on the clipboard (${copied})`);
 
@@ -156,7 +156,7 @@ export async function linkChecks({ part, open, ok, same }) {
       map.putForma('Archive/Spain.forma', [{ id: 'sp1', text: 'Madrid trip\nbody' }]);
     });
     const [sid] = await m(() => map.addNotes([{
-      text: 'Tokyo [[Trips/Japan.forma#^jp2|tokyo link]], hotels [[Japan.forma#^jp1|hotel link]], moved [[Old/Spain.forma#^sp1|spain link]], copied [[#^sp1|copied link]], gone [[Trips/Japan.forma#^nowhere|gone link]]',
+      text: 'Tokyo [[Trips/Japan.forma#^jp2|tokyo link]], hotels [[Japan.forma#^jp1|hotel link]], moved [[Old/Spain.forma#^sp1|spain link]], copied [[#^sp1|copied link]], gone [[Trips/Japan.forma#^nnnnnnnnnnnnnnnnnnnnnnnnnn|gone link]]',
       x: 100, y: 300, width: 900,
     }]));
     await m(() => map.look(0, 100, 1));

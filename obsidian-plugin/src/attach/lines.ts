@@ -45,3 +45,15 @@ export async function linesFor(svc: AttachServices, files: Incoming[], say: (mes
 export function incomingFiles(files: File[], now: Date): Incoming[] {
   return files.map((f) => ({ name: pasteName(f, now, extensionOfMime), size: f.size, bytes: async () => new Uint8Array(await f.arrayBuffer()) }));
 }
+
+/**
+ * The files of a paste event that the map adds. A folder copied in a file manager is an empty file: none. A picture
+ * with words beside it is the picture that Word or a web page carries of what it copied: the words win. Any other
+ * file (a screen recording copied in Snipping Tool, a PDF from Explorer or Finder, which also puts the name there
+ * as text) is added whatever else is on the clipboard.
+ */
+export function pastedFiles<T extends { type: string; size: number }>(files: T[], text: string): T[] {
+  const real = files.filter((f) => f.size > 0);
+  if (real.some((f) => !f.type.startsWith('image/'))) return real;
+  return text.trim() === '' ? real : [];
+}

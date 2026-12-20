@@ -21,6 +21,93 @@ export async function viewportChecks({ part, open, ok, same, makePng }) {
     map.focus();
   }, zoom);
 
+  await part('fit keys: Shift+1 whole map, Shift+2 selection (desktop)', async () => {
+    const { page, m } = await open(false);
+    const inView = (title) => m((t) => { const r = map.rect(t); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }, title);
+    // Far away on a tall map: only a corner is in view.
+    await m(() => { map.look(3000, 2000, 2); map.select(['A1']); map.focus(); });
+    await page.waitForTimeout(100);
+    const before = await m(() => map.viewport());
+    // Real keys. Digit1 with Shift types "!" on this layout; the key is read by its place, so the character does not matter.
+    await page.keyboard.press('Shift+Digit1');
+    await page.waitForTimeout(100);
+    const all = await m(() => map.viewport());
+    ok(all.scale < before.scale && all.scale <= 1.5 + 1e-9, `Shift+1 zooms out to the whole map, never past 150%: ${JSON.stringify(all)}`);
+    for (const t of ['Central', 'A', 'A1', 'B']) ok(await inView(t), `Shift+1 shows ${t}`);
+    same(await m(() => map.selected()), ['A1'], 'Shift+1 keeps the selection');
+    // Shift+2: the selected Node alone, zoomed to fill (up to 150%).
+    await m(() => map.look(-900, -700, 0.5));
+    await page.keyboard.press('Shift+Digit2');
+    await page.waitForTimeout(100);
+    const sel = await m(() => map.viewport());
+    ok(sel.scale > 0.5 && sel.scale <= 1.5 + 1e-9, `Shift+2 goes to the selected Node: ${JSON.stringify(sel)}`);
+    ok(await inView('A1'), 'Shift+2 shows the selected Node');
+    // A plain 1 is the hover key for priority and Shift+1 never touches it: the view moved, the Node did not change.
+    same(await m(() => map.priorities()), {}, 'no priority was set');
+    // The Ctrl and Alt forms are Obsidian's: nothing moves.
+    const kept = await m(() => map.viewport());
+    await page.keyboard.press('Control+Shift+Digit1');
+    await page.keyboard.press('Alt+Shift+Digit2');
+    same(await m(() => map.viewport()), kept, 'Ctrl+Shift+1 and Alt+Shift+2 are left alone');
+    // While a title is typed, Shift+1 types "!" and the view stays.
+    await page.keyboard.press('F2');
+    await page.waitForTimeout(100);
+    const typing = await m(() => map.viewport());
+    await page.keyboard.type('!');
+    await page.keyboard.press('Shift+Digit1');
+    await page.waitForTimeout(100);
+    same(await m(() => map.viewport()), typing, 'Shift+1 while typing does not move the view');
+    ok(await m(() => map.editing() !== null), 'still typing');
+    await page.keyboard.press('Escape');
+    await page.close();
+  });
+
+  await part('viewport remembered between opens and Recentre (desktop)', async () => {
+    const { page, m } = await open(false);
+    const view = () => m(() => map.viewport());
+    const near = (a, b, what) => ok(Math.abs(a.tx - b.tx) < 0.01 && Math.abs(a.ty - b.ty) < 0.01 && Math.abs(a.scale - b.scale) < 1e-6, `${what}: ${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
+    const fitted = await view();
+    // Untouched: another open fits again (a fit is not the user's position).
+    await page.waitForTimeout(700);
+    await m(() => map.unload());
+    await m(() => map.openPath('Map.forma'));
+    near(await view(), fitted, 'an untouched map fits again');
+    // Moved: the next open of the same file is where it was left.
+    await m(() => map.look(-250, 90, 0.8));
+    await page.waitForTimeout(700); // kept half a second after the move
+    const left = await view();
+    await m(() => map.unload());
+    await m(() => map.openPath('Map.forma'));
+    near(await view(), left, 'reopening shows the last position and zoom');
+    // A move made just before the tab closes is kept too (no wait).
+    await m(() => map.look(-120, 60, 1.2));
+    const last = await view();
+    await m(() => map.unload());
+    await m(() => map.openPath('Map.forma'));
+    near(await view(), last, 'a move just before closing is kept');
+    // Another file has its own position.
+    await m(() => map.putForma('Other.forma', [{ id: 'o1', title: 'One' }]));
+    await m(() => map.openPath('Other.forma'));
+    ok(Math.abs((await view()).scale - last.scale) > 1e-6 || (await view()).tx !== last.tx, 'another file does not take the position');
+    await m(() => map.openPath('Map.forma'));
+    near(await view(), last, 'and the first one still has its own');
+
+    // Recentre, from far away: the central Node and its first branches fill the view.
+    await m(() => map.look(3000, 2000, 1));
+    await m(() => map.clickButton('Recentre'));
+    await page.waitForTimeout(100);
+    const cen = await m(() => { const r = map.rect('Central'); return { ...r, W: innerWidth, H: innerHeight, scale: map.viewport().scale }; });
+    ok(cen.left >= 0 && cen.top >= 0 && cen.right <= cen.W && cen.bottom <= cen.H, `the central Node is in view: ${JSON.stringify(cen)}`);
+    ok(cen.scale <= 1.5 + 1e-9, 'never zoomed in past 150%');
+    // It is kept like any move.
+    await page.waitForTimeout(700);
+    const home = await view();
+    await m(() => map.unload());
+    await m(() => map.openPath('Map.forma'));
+    near(await view(), home, 'Recentre is remembered');
+    await page.close();
+  });
+
   await part('viewport drift desktop removal and history', async () => {
     for (const [label, selected, cut, zoom] of [
       ['whole note cut', ['note:Cut me'], true, 1],

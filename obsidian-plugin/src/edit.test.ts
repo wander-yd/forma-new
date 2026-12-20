@@ -3,6 +3,9 @@
 import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { addChild, addSibling, deleteTopic, navigate, toggleFold, History, newId, moveTopic, floatTopic, setWidth, resetWidth, moveTopics, floatTopics, deleteTopics } from './edit';
+import { colourIndexes } from './core/colours';
+import { Hints, share, thaw } from './store/snapshot';
+import type { Sheets } from './store/livesnap';
 
 function map(): RawSheet[] {
   // root
@@ -101,36 +104,43 @@ console.log('ok - toggleFold');
 }
 console.log('ok - navigate');
 
-// History
+// History: a step is a snapshot of the map from before an edit (src/store/snapshot.ts), swapped with what is on screen.
 {
   let sheets = map();
   let sel: string | null = 'b';
+  const hints = new Hints();
+  let last: Sheets | null = null;
+  /** The map as it is now, sharing what did not change with the snapshot before (what MapStore.snapshot does). */
+  const snap = (): Sheets => (last = share<RawSheet[]>(last, sheets, hints));
   const h = new History();
   assert.equal(h.canUndo, false);
-  h.record(sheets, sel);
+  h.record(snap(), sel);
   sel = deleteTopic(sheets[0].rootTopic, 'b');
-  h.record(sheets, sel);
+  h.record(snap(), sel);
   sel = addChild(sheets[0].rootTopic, 'a');
   const afterBoth = JSON.stringify(sheets);
+  assert.equal(h.undoCount, 2);
+  assert.equal(h.snapshots.length, 2);
 
-  let r = h.undo(sheets, sel)!;
-  sheets = r.sheets; sel = r.selected;
+  let r = h.undo(snap(), sel)!;
+  sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
   assert.equal(sel, 'c', 'selection from before the add (set by the delete)');
   assert.deepEqual(ids(findTopic(sheets[0].rootTopic, 'a')!), ['a1', 'a2']);
-  r = h.undo(sheets, sel)!;
-  sheets = r.sheets; sel = r.selected;
+  r = h.undo(snap(), sel)!;
+  sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
   assert.equal(sel, 'b');
   assert.equal(JSON.stringify(sheets), JSON.stringify(map()));
-  assert.equal(h.undo(sheets, sel), null);
+  assert.equal(h.undo(snap(), sel), null);
+  assert.equal(h.snapshots.length, 2, 'the steps wait in redo');
 
-  r = h.redo(sheets, sel)!; sheets = r.sheets; sel = r.selected;
-  r = h.redo(sheets, sel)!; sheets = r.sheets; sel = r.selected;
+  r = h.redo(snap(), sel)!; sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
+  r = h.redo(snap(), sel)!; sheets = thaw(r.snap as Sheets) as RawSheet[]; sel = r.selected; last = r.snap as Sheets;
   assert.equal(JSON.stringify(sheets), afterBoth);
-  assert.equal(h.redo(sheets, sel), null);
+  assert.equal(h.redo(snap(), sel), null);
 
   // A new change drops the redo list.
-  h.undo(sheets, sel);
-  h.record(sheets, sel);
+  h.undo(snap(), sel);
+  h.record(snap(), sel);
   assert.equal(h.canRedo, false);
 
   // Kept to History.LIMIT steps; the oldest go first.
@@ -138,12 +148,13 @@ console.log('ok - navigate');
   for (let i = 0; i < History.LIMIT + 5; i++) {
     const s = map();
     s[0].rootTopic.title = `v${i}`;
-    capped.record(s, null);
+    capped.record(share<RawSheet[]>(null, s), null);
   }
-  let cur = map(), n = 0, last = '';
-  for (let r2; (r2 = capped.undo(cur, null)); n++) { cur = r2.sheets; last = cur[0].rootTopic.title!; }
+  const top = share<RawSheet[]>(null, map());
+  let n = 0, title = '';
+  for (let r2; (r2 = capped.undo(top, null)); n++) title = (r2.snap as Sheets)[0].rootTopic.title!;
   assert.equal(n, History.LIMIT);
-  assert.equal(last, 'v5');
+  assert.equal(title, 'v5');
   capped.clear();
   assert.equal(capped.canUndo || capped.canRedo, false);
 }
@@ -290,3 +301,91 @@ console.log('ok - navigate on the left side');
   assert.equal(findTopic(root, 'b')!.growSide, 'left', 'only a childless one takes a new side');
 }
 console.log('ok - move into with a side');
+
+// Branch colours follow the branch (core/colours.ts): a main branch dragged out or deleted does not recolour the others.
+{
+  const mk = () => ({ id: 'r', children: { attached: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] } }) as RawTopic;
+  const shown = (root: RawTopic) => colourIndexes((root.children!.attached as RawTopic[]));
+  const root = mk();
+  assert.deepEqual(shown(root), [0, 1, 2], 'an old file keeps its colours');
+  assert.equal((root.children!.attached as RawTopic[])[0].formaColour, undefined, 'and is not changed by reading');
+  floatTopic(root, 'a', { x: 300, y: 0 });
+  assert.deepEqual(shown(root), [1, 2], 'the branches left keep their colours');
+  assert.deepEqual(colourIndexes(root.children!.detached as RawTopic[]), [0], 'the dragged branch keeps its colour');
+  const r2 = mk();
+  deleteTopic(r2, 'a');
+  assert.deepEqual(shown(r2), [1, 2], 'deleting a branch does not recolour the rest');
+  addSibling(r2, 'c');
+  assert.deepEqual(shown(r2), [1, 2, 0], 'a new branch takes the next unused colour');
+  const r3 = mk();
+  moveTopic(r3, 'c', 'r', 0);
+  assert.deepEqual(shown(r3), [2, 0, 1], 'reordering keeps each branch colour');
+}
+
+{
+  // Adding a branch in the middle of an old file does not recolour the ones after it.
+  const root = { id: 'r', children: { attached: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] } } as RawTopic;
+  addSibling(root, 'a');
+  const kids = root.children!.attached as RawTopic[];
+  assert.deepEqual(colourIndexes(kids), [0, 3, 1, 2], 'the new branch takes the next unused colour, the others keep theirs');
+}
+
+// A page (docs/design/page-space.md): deleting a Node on it selects nothing (its title is no Node to land on).
+{
+  const page: RawTopic = { id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [{ id: 'n', title: 'N', position: { x: 0, y: 100 } }, { id: 'o', title: 'O', position: { x: 0, y: 200 } }] } };
+  assert.equal(deleteTopics(page, ['n']), '', 'nothing selected after');
+  assert.deepEqual((page.children!.detached as RawTopic[]).map((t) => t.id), ['o'], 'and the Node is gone');
+  assert.equal(deleteTopics(page, ['page']), null, 'the title is not deleted');
+  const kid: RawTopic = { id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [{ id: 'n', title: 'N', children: { attached: [{ id: 'n1', title: 'N1' }] } }] } };
+  assert.equal(deleteTopics(kid, ['n1']), 'n', 'inside a Node, the parent is selected as before');
+  // A mind map is as before: the central Node.
+  const map: RawTopic = { id: 'root', title: 'R', children: { detached: [{ id: 'f', title: 'F' }] } };
+  assert.equal(deleteTopics(map, ['f']), 'root');
+  console.log('ok - delete on a page selects nothing');
+}
+
+// Branches on both sides of a floating Node (PG4a): arrows, Enter, drops and the balance switch.
+{
+  const page = (extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'page', title: 'P', formaPage: { created: '' }, children: { detached: [
+    { id: 'f', title: 'Trip', position: { x: 400, y: 300 }, ...extra, children: { attached: [
+      { id: 'a', title: 'A' }, { id: 'b', title: 'B', formaAway: 1 },
+      { id: 'c', title: 'C', formaAway: 1, children: { attached: [{ id: 'c1', title: 'C1' }] } }, { id: 'd', title: 'D' },
+    ] } },
+    { id: 'free', title: 'Free', position: { x: 0, y: 900 } },
+  ] } });
+  const side = (id: string): 1 | -1 => (['b', 'c', 'c1'].includes(id) ? -1 : 1);
+  const p = page();
+  assert.equal(navigate(p, 'f', 'right', side), 'a', 'right: the first one on the right');
+  assert.equal(navigate(p, 'f', 'left', side), 'b', 'left: the first one on the left (by hand: top to bottom)');
+  assert.equal(navigate(p, 'b', 'down', side), 'c', 'down on the left: the next one there');
+  assert.equal(navigate(p, 'a', 'down', side), 'd', 'down on the right skips the left ones');
+  assert.equal(navigate(p, 'c', 'down', side), 'c', 'the last one on the left: stays');
+  assert.equal(navigate(p, 'c', 'left', side), 'c1', 'outward: its child');
+  assert.equal(navigate(p, 'b', 'right', side), 'f', 'back to the Node');
+  // Balanced: the left side reads bottom-up, as on the central Node.
+  const q = page({ formaBalanced: 1 });
+  const bside = (id: string): 1 | -1 => (['c', 'd'].includes(id) ? -1 : 1);
+  assert.equal(navigate(q, 'f', 'left', bside), 'd', 'balanced: left goes to the top of the left side (the last child)');
+  assert.equal(navigate(q, 'd', 'down', bside), 'c', 'and down reads bottom-up');
+  // Enter on a child on the left: the new one is on the left too. Tab on the Node: home side.
+  const e = addSibling(p, 'b')!;
+  assert.equal(findTopic(p, e)!.formaAway, 1);
+  assert.equal(findTopic(p, addChild(p, 'f')!)!.formaAway, undefined);
+  assert.equal(findTopic(p, addSibling(p, 'a')!)!.formaAway, undefined, 'next to one on the home side: nothing kept');
+  // A drop on the left keeps that side; a drop back home forgets it.
+  const r = page();
+  moveTopics(r, ['free'], 'f', 4, -1);
+  assert.equal(findTopic(r, 'free')!.formaAway, 1);
+  moveTopics(r, ['b'], 'f', 0, 1);
+  assert.equal(findTopic(r, 'b')!.formaAway, undefined, 'moved to the home side: nothing kept');
+  // Into a balanced Node: no side is kept (it splits by itself); deeper than a floating Node's children: none either.
+  const s = page({ formaBalanced: 1 });
+  moveTopics(s, ['free'], 'f', 0, -1);
+  assert.equal(findTopic(s, 'free')!.formaAway, undefined);
+  const u = page();
+  moveTopics(u, ['b'], 'a', 0, -1);
+  assert.equal(findTopic(u, 'b')!.formaAway, undefined, 'under another Node: its parent\'s side');
+  moveTopic(u, 'c', 'a', 0);
+  assert.equal(findTopic(u, 'c')!.formaAway, undefined);
+  console.log('ok - both sides of a floating Node: keys, Enter and drops');
+}

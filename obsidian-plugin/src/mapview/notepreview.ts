@@ -1,0 +1,289 @@
+// The hover window of a Node's note (design note-preview.md): the mouse rests on a Node that has a note (or on its
+// page icon) and a small window shows the whole note, drawn as a note box draws it. Plain HTML over the map, never
+// inside the SVG, so it can neither change any Node's size nor move the map; it is the same size at every zoom.
+// Read only until the person clicks its text (or the Node's icon): it takes no focus (the keys still act on the selected
+// Node) and a to-do shows but does not tick. Then (NP4) the note editor of note boxes opens in it and the window stays
+// until Esc, a click outside or the Node moving; closing writes the note as one undo step.
+//
+// What the screen gives it is in PreviewHost. It opens after a rest (0.5 s on the Node, 0.2 s on the icon), switches at
+// once to another Node with a note, and closes after the mouse has been away from the Node and the window for 0.3 s,
+// on Esc or a key, on a press on the map, on a pan or zoom, and when the Node is gone or changed or moved.
+
+import { PREVIEW, openDelay, placePreview, type Rect } from '../space/previewplace';
+import { Pictures, cardOnError, noteTree, toDom } from '../note/html';
+import { ensureNoteStyles } from '../note/css';
+import { NoteEditor } from '../note/editor';
+import type { LinkSource } from '../note/linkindex';
+
+/** A Node with a note, as the window needs it. */
+export interface PreviewNode {
+  /** The Node's title, as it is drawn (the words only). */
+  title: string;
+  /** The note. */
+  note: string;
+  /** The Node on screen, in the map's own pixels (from its top-left corner). */
+  rect: Rect;
+  /** The way its children grow: 1 right, -1 left. */
+  side: 1 | -1;
+}
+
+export interface PreviewHost {
+  contentEl: HTMLElement;
+  pictures: Pictures;
+  /** The Node with a note under the pointer, and whether the pointer is on its icon; null for anything else. */
+  target(e: { clientX: number; clientY: number; target?: EventTarget | null }): { id: string; via: 'icon' | 'node' } | null;
+  /** Node [id] now, or null when it is gone or has no note. */
+  node(id: string): PreviewNode | null;
+  /** Something is going on that the window must stay out of (a drag, a press, typing, a menu, the note page). */
+  busy(): boolean;
+  /** A link in the note was pressed. */
+  openLink(href: string, id: string): void;
+  /** The window's note was built (the screen marks links to notes that are gone). */
+  built(note: HTMLElement): void;
+  /** What the note editor needs while the window is typed in (NP4), as the note page's host gives it. */
+  links?(): LinkSource | undefined;
+  ownFile(): string | null;
+  otherLineIds(id: string): Set<string>;
+  pastePictures?(files: File[]): Promise<string[]>;
+  /** How far the format bar at the top covers the view. */
+  topInset(): number;
+  /** Draws a Lucide icon into an element (the small bar beside selected words uses the top bar's icons). */
+  icon?(el: HTMLElement, name: string): void;
+  /** Typing began in the window ([editor] and [end], which finishes it keeping the text or not) or ended (both null): the keys of the map go to the editor. */
+  lend(id: string, editor: NoteEditor | null, end: ((save: boolean) => void) | null): void;
+  /** What was typed in the note of Node [id] (it opened with [initial]): written as one undo step; [save] false drops it. */
+  typed(id: string, text: string, initial: string, save: boolean): void;
+}
+
+/** Why the window closed: a press or a key also keeps it from coming back until the pointer has been somewhere else. */
+export type CloseWhy = 'press' | 'key' | 'moved' | 'away';
+
+/** Events that stop at the window: the map under it must not hear them (a press there would pan the map or select a Node). */
+const KEEP = ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'mouseover', 'dblclick', 'contextmenu', 'wheel', 'touchstart', 'touchmove'] as const;
+
+export class NotePreview {
+  private shown: { id: string; key: string; rect: Rect; el: HTMLElement } | null = null;
+  private pending: { id: string; via: 'icon' | 'node' } | null = null;
+  private openTimer = 0;
+  private closeTimer = 0;
+  /** The Node whose window a press or a key closed: it does not open again until the pointer has left it. */
+  private blocked: string | null = null;
+  /** The note is being typed in (NP4): the editor, the text it opened with. */
+  private editing: { id: string; editor: NoteEditor; initial: string } | null = null;
+  /** A click on the text waits this long for a second click (a double click selects a word, it does not type). */
+  private clickTimer = 0;
+
+  constructor(private readonly host: PreviewHost) {}
+
+  /** The Node whose window is open, if any. */
+  get id(): string | null { return this.shown?.id ?? null; }
+  get isOpen(): boolean { return this.shown !== null; }
+  /** Is the note being typed in? */
+  get isEditing(): boolean { return this.editing !== null; }
+
+  private get win(): Window { return this.host.contentEl.ownerDocument.defaultView ?? window; }
+
+  /** Some of the window's text is selected: Ctrl+C then copies that text, not the selected Node. */
+  selecting(): boolean {
+    const el = this.shown?.el;
+    const sel = el?.ownerDocument.getSelection();
+    return !!el && !!sel && !sel.isCollapsed && !!sel.anchorNode && el.contains(sel.anchorNode);
+  }
+
+  /** The pointer moved over the map (a finger never opens the window; a pen that hovers counts as a mouse). */
+  move(e: PointerEvent): void {
+    if (e.pointerType === 'touch' || this.editing) return; // typing in the window: the mouse may go anywhere
+    // A button down (a card being dragged, a press that began elsewhere): the window stays out of the way.
+    const t = this.host.busy() || e.buttons !== 0 ? null : this.host.target(e);
+    if (!t) { this.away(); return; }
+    this.win.clearTimeout(this.closeTimer);
+    this.closeTimer = 0;
+    if (this.shown?.id === t.id) { this.pending = null; this.win.clearTimeout(this.openTimer); return; }
+    if (this.blocked === t.id) return;
+    this.blocked = null;
+    if (this.shown) { this.show(t.id); return; } // another Node with a note while a window is open: at once
+    if (this.pending?.id === t.id && this.pending.via === t.via) return; // still resting on the same spot of it
+    this.win.clearTimeout(this.openTimer);
+    this.pending = t;
+    this.openTimer = this.win.setTimeout(() => {
+      this.pending = null;
+      if (!this.host.busy()) this.show(t.id);
+    }, openDelay(t.via));
+  }
+
+  /** The pointer is off every Node with a note (or left the map): nothing is waiting to open, the window closes soon. */
+  away(): void {
+    if (this.editing) return;
+    this.win.clearTimeout(this.openTimer);
+    this.pending = null;
+    this.blocked = null;
+    if (this.shown && !this.closeTimer) this.closeTimer = this.win.setTimeout(() => this.close('away'), PREVIEW.leaveDelay);
+  }
+
+  /** Closes the window and cancels one that was about to open. True when one was open. */
+  close(why: CloseWhy = 'away'): boolean {
+    if (this.editing) {
+      // Typing: a key is for the editor and the mouse leaving changes nothing; a press elsewhere, a pan, a move of the Node end it (the text is kept).
+      if (why === 'key' || why === 'away') return false;
+      this.stopEdit(true);
+      return true;
+    }
+    this.win.clearTimeout(this.openTimer);
+    this.win.clearTimeout(this.closeTimer);
+    this.win.clearTimeout(this.clickTimer);
+    this.openTimer = this.closeTimer = this.clickTimer = 0;
+    this.pending = null;
+    const s = this.shown;
+    if (!s) return false;
+    this.shown = null;
+    s.el.remove();
+    if (why === 'press' || why === 'key') this.blocked = s.id;
+    return true;
+  }
+
+  /** After a redraw or a pan or zoom: the window stays only while its Node is where it was and says what it said. */
+  follow(): void {
+    const s = this.shown;
+    if (!s) return;
+    // Typing: the note is not written until it ends, so the Node only has to be where it was.
+    const n = this.editing || !this.host.busy() ? this.host.node(s.id) : null;
+    const r = n?.rect;
+    if (!n || (!this.editing && keyOf(n) !== s.key) || Math.abs(r!.x - s.rect.x) > 0.5 || Math.abs(r!.y - s.rect.y) > 0.5 || Math.abs(r!.w - s.rect.w) > 0.5 || Math.abs(r!.h - s.rect.h) > 0.5) this.close('moved');
+  }
+
+  /** Opens (or replaces) the window of Node [id]. */
+  private show(id: string): void {
+    if (this.editing) return;
+    const n = this.host.node(id);
+    if (!n) { this.close('moved'); return; }
+    this.close('moved');
+    const host = this.host.contentEl;
+    const doc = host.ownerDocument;
+    ensureNoteStyles(doc);
+    const el = doc.createElement('div');
+    el.className = 'fn-preview';
+    el.dataset.forma = 'note-preview';
+    el.dataset.id = id;
+    const head = doc.createElement('div');
+    head.className = 'fn-preview-title';
+    head.textContent = n.title;
+    const note = toDom(noteTree(n.note, this.host.pictures), doc) as HTMLElement;
+    note.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
+    this.host.built(note);
+    if (n.title.trim() !== '') el.append(head);
+    el.append(note);
+    // Pointer and wheel events stay here; the window itself is the link between the Node and the pointer.
+    for (const type of KEEP) el.addEventListener(type, (e) => e.stopPropagation());
+    el.addEventListener('pointerenter', () => { this.win.clearTimeout(this.closeTimer); this.closeTimer = 0; });
+    el.addEventListener('pointerleave', () => { if (!this.closeTimer) this.closeTimer = this.win.setTimeout(() => this.close('away'), PREVIEW.leaveDelay); });
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.editing) return; // the editor has its own presses
+      const link = (e.target as Element).closest('a[data-href]');
+      if (!link) {
+        // A click on the text (not words being selected to copy) types there: the caret goes where it was clicked.
+        this.win.clearTimeout(this.clickTimer);
+        this.clickTimer = 0;
+        if (e.button === 0 && e.detail <= 1 && !this.selecting()) {
+          const at = { clientX: e.clientX, clientY: e.clientY };
+          this.clickTimer = this.win.setTimeout(() => { this.clickTimer = 0; if (this.shown?.el === el && !this.selecting()) this.startEdit(at); }, CLICK_WAIT);
+        }
+        return;
+      }
+      e.preventDefault();
+      const href = link.getAttribute('data-href') ?? '';
+      this.close('press');
+      this.host.openLink(href, id);
+    });
+    const area = { w: host.clientWidth, h: host.clientHeight };
+    el.style.maxHeight = `${Math.max(80, Math.min(PREVIEW.maxH, area.h - 2 * PREVIEW.margin))}px`;
+    el.style.left = '0px';
+    el.style.top = '0px';
+    el.style.visibility = 'hidden';
+    host.append(el);
+    const at = placePreview(n.rect, n.side, { w: el.offsetWidth, h: el.offsetHeight }, area);
+    el.style.left = `${Math.round(at.x)}px`;
+    el.style.top = `${Math.round(at.y)}px`;
+    el.style.visibility = '';
+    this.shown = { id, key: keyOf(n), rect: { ...n.rect }, el };
+  }
+
+  /** Types in the note of Node [id] (a click on its icon): its window opens if it is not open, and the caret goes at the end. */
+  edit(id: string): void {
+    if (this.editing?.id === id) return;
+    if (this.editing) this.stopEdit(true);
+    if (this.shown?.id !== id) this.show(id);
+    if (this.shown?.id === id) this.startEdit();
+  }
+
+  /** The window's note becomes the note editor, in place: [at] is where the text was clicked (screen), else the caret goes to the end. */
+  private startEdit(at?: { clientX: number; clientY: number }): void {
+    const s = this.shown;
+    if (!s || this.editing) return;
+    this.win.clearTimeout(this.openTimer); // a window waiting to open for another Node does not replace this one
+    this.pending = null;
+    const n = this.host.node(s.id);
+    const old = s.el.querySelector<HTMLElement>(':scope > .fn-note');
+    if (!n || !old) return;
+    const id = s.id, el = s.el, doc = el.ownerDocument;
+    this.win.clearTimeout(this.closeTimer);
+    this.closeTimer = 0;
+    const editor = new NoteEditor(doc, n.note, {
+      changed: () => this.refit(),
+      moved: () => undefined,
+      openLink: (href) => { this.stopEdit(true); this.host.openLink(href, id); }, // Ctrl+click
+      links: this.host.links?.(),
+      ownFile: () => this.host.ownFile(),
+      otherLineIds: () => this.host.otherLineIds(id),
+      left: () => this.stopEdit(true),
+      escape: () => this.stopEdit(true), // the window keeps what was typed
+      pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files) : undefined,
+    }, this.host.pictures);
+    this.editing = { id, editor, initial: n.note };
+    old.replaceWith(editor.dom);
+    el.classList.add('fn-editing');
+    this.refit();
+    this.host.lend(id, editor, (save) => this.stopEdit(save));
+    editor.focus(at);
+  }
+
+  /** The window follows the text while it is typed (it grows to its limits) and the table and selection bars with it. */
+  private refit(): void {
+    const s = this.shown, e = this.editing;
+    if (!s || !e) return;
+    const n = this.host.node(s.id);
+    if (!n) return;
+    const host = this.host.contentEl;
+    const at = placePreview(n.rect, n.side, { w: s.el.offsetWidth, h: s.el.offsetHeight }, { w: host.clientWidth, h: host.clientHeight });
+    s.el.style.left = `${Math.round(at.x)}px`;
+    s.el.style.top = `${Math.round(at.y)}px`;
+    const inset = this.host.topInset();
+    e.editor.tableBar.place(host, at.x, at.y + 38, inset);
+    e.editor.selectionBar.place(host, inset, this.host.icon ? (el, name) => this.host.icon!(el, name) : undefined);
+  }
+
+  /** Ends the typing: [save] keeps the text (one undo step); the window closes. */
+  private stopEdit(save: boolean): void {
+    const e = this.editing;
+    if (!e) return;
+    this.editing = null;
+    const text = e.editor.text;
+    const doc = this.host.contentEl.ownerDocument;
+    const hadFocus = e.editor.dom.contains(doc.activeElement);
+    e.editor.destroy();
+    this.host.lend(e.id, null, null);
+    this.close('moved');
+    // The map gets the keys back; not when the focus went somewhere else on purpose.
+    if (hadFocus || doc.activeElement === doc.body) this.host.contentEl.focus({ preventScroll: true });
+    this.blocked = e.id; // it does not open again until the mouse has been elsewhere
+    this.host.typed(e.id, text, e.initial, save);
+  }
+
+  /** The screen closes (or another file opens). */
+  destroy(): void { this.close('moved'); this.blocked = null; }
+}
+
+/** How long a click on the window's text waits for a second click before it types (ms). */
+const CLICK_WAIT = 300;
+
+const keyOf = (n: PreviewNode): string => `${n.title}\u0000${n.note}`;

@@ -7,7 +7,7 @@ import { type RawSheet, type RawTopic, attached } from '../xmind';
 import { STATUS_TITLES, taskOf, TASK_KEY, type TaskInfo } from '../board/model';
 import { type Sprint, addSprint, currentSprint, nextSprint, nextSprintName, setSprint, sprintOf, sprintsOf } from './model';
 import { type SprintCard, pinnedCards, rangeText } from './cards';
-import { placeNextBox } from './box';
+import { boxInfo, boxOfSprint, placeNextBox, setBoxLaneCards } from './box';
 
 /** Where a card that is not done goes when its Sprint ends. */
 export type Destination = 'next' | 'backlog' | 'keep';
@@ -119,12 +119,14 @@ export function endSprint(sheet: RawSheet, id: string, input: EndInput, today: s
   sprint.done = plan.done.map((c) => c.title);
   const kept: string[] = [];
   const moved: Moved[] = [];
+  const wentNext: string[] = [];
   for (const card of cards) {
     const wish = input.choices[card.topic.id] ?? 'next';
     if (wish === 'keep') { kept.push(keptText(card)); continue; }
     const to: 'next' | 'backlog' = wish === 'next' && next ? 'next' : 'backlog';
     for (const sub of below(card.topic)) if (sprintOf(sub) === id) setSprint(sub, null);
     if (to === 'next') {
+      wentNext.push(card.topic.id);
       setSprint(card.topic, next!.id);
       const info: TaskInfo = { ...taskOf(card.topic) };
       info.carried = (typeof info.carried === 'number' ? info.carried : 0) + 1;
@@ -142,8 +144,23 @@ export function endSprint(sheet: RawSheet, id: string, input: EndInput, today: s
   }
   if (kept.length) sprint.kept = kept;
   if (moved.length) sprint.moved = moved;
-  if (next) placeNextBox(sheet, id, next.id);
+  if (next) {
+    placeNextBox(sheet, id, next.id);
+    carryLanes(sheet, id, next.id, wentNext);
+  }
   return { ended: sprint, next };
+}
+
+/**
+ * A lane that moved to the next Sprint is a lane in its box too (SL1): the ids go last in that box's list, written in the same
+ * step. The ended Sprint's box keeps its list: it is what the box showed. No box on either side, nothing to carry.
+ */
+function carryLanes(sheet: RawSheet, from: string, to: string, went: string[]): void {
+  const old = boxOfSprint(sheet, from), ahead = boxOfSprint(sheet, to);
+  const lanes = old ? boxInfo(old)?.laneCards ?? [] : [];
+  if (!ahead || lanes.length === 0) return;
+  const lanesThatWent = went.filter((x) => lanes.includes(x));
+  if (lanesThatWent.length) setBoxLaneCards(ahead, lanesThatWent, true);
 }
 
 // ------------------------------------------------------------------ the record

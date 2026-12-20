@@ -31,7 +31,7 @@ export class SizedTableView implements NodeView {
   private table: HTMLElement;
   private colgroup: HTMLElement;
 
-  constructor(private node: Node, doc: Document = document) {
+  constructor(private node: Node, doc: Document = activeDocument) {
     this.dom = doc.createElement('div');
     // The holder is as wide as the table, so the corner square sits on the table's own corner.
     const holder = this.dom.appendChild(doc.createElement('div'));
@@ -109,7 +109,7 @@ function pinned(table: HTMLTableElement, known: (number | null)[]): number[] {
 }
 
 /** How wide column [col] must be to hold its longest line on one line (measured in a copy, so the editor is not touched). */
-function fitWidth(view: EditorView, table: HTMLTableElement, col: number): number {
+export function fitWidth(view: EditorView, table: HTMLTableElement, col: number): number {
   const doc = table.ownerDocument;
   const host = view.dom.parentElement ?? view.dom;
   const probe = doc.createElement('div');

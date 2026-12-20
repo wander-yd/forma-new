@@ -4,7 +4,9 @@
 // sheet's positions only, and asks [layout] where everything is drawn.
 
 import type { Box } from './layout';
-import { RawSheet, RawTopic, detachedOf } from './xmind';
+import { RawSheet, RawTopic, attached, detachedOf } from './xmind';
+import { floatKind, positionOf } from './floating';
+import { minOf, maxOf } from './core/extent';
 
 /** Space kept between a placed group and its neighbours, in map units. */
 export const PLACE_GAP = 24;
@@ -16,35 +18,122 @@ function topOf(b: Box, byId: Map<string, Box>): string {
   return t.id;
 }
 
+export interface PlaceOptions {
+  /**
+   * The lowest map y a moved group may reach (the bottom of what is in view). A group that could only be cleared by
+   * going below it stays where it was and overlaps what is there, so a paste into a packed view does not drift out of
+   * sight. A group that already reaches below it is never pushed further down.
+   */
+  maxBottom?: number;
+}
+
 /**
  * Moves each group of floating topics [groups] down until its drawn boxes touch nothing else, one group at a
  * time, in order, so a later group also keeps clear of the earlier ones. The topics of one group move together
  * (several notes pasted as one stack). Attached topics are never moved. [layout] is called again after each
  * move; the sheet's positions are what change.
+ *
+ * A group still waiting for its turn is not in the way of the ones before it: the parts of one note turned into
+ * maps are given in the note's order, and the second part, standing where the split left it, must not push the
+ * first one past itself (it would end up below the second, out of the note's order and far from its spot).
  */
-export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Box[], gap = PLACE_GAP): void {
+export function placeClear(sheet: RawSheet, groups: string[][], layout: () => Box[], gap = PLACE_GAP, opts: PlaceOptions = {}): void {
   const floats = new Map<string, RawTopic>();
   for (const f of detachedOf(sheet.rootTopic)) floats.set(f.id, f);
-  for (const ids of groups) {
+  groups.forEach((ids, g) => {
     const movable = ids.filter((id) => floats.has(id));
-    if (movable.length === 0) continue;
+    if (movable.length === 0) return;
     const mine = new Set(movable);
+    const start = movable.map((id) => ({ t: floats.get(id)!, p: floats.get(id)!.position && { ...(floats.get(id)!.position as object) } }));
+    let limit: number | null = null; // the lowest the group may reach, fixed from where the paste started
+    const waiting = new Set(groups.slice(g + 1).flat().filter((id) => floats.has(id) && !mine.has(id)));
     for (let tries = 0; tries < 200; tries++) {
       const boxes = layout();
       const byId = new Map(boxes.map((b) => [b.id, b]));
       const own = boxes.filter((b) => mine.has(topOf(b, byId)));
       if (own.length === 0) break;
-      const left = Math.min(...own.map((b) => b.x)) - gap, right = Math.max(...own.map((b) => b.x + b.w)) + gap;
-      const top = Math.min(...own.map((b) => b.y)) - gap, bottom = Math.max(...own.map((b) => b.y + b.h)) + gap;
-      const hit = boxes.filter((b) => !mine.has(topOf(b, byId)) && b.x < right && left < b.x + b.w && b.y < bottom && top < b.y + b.h);
+      const left = minOf(own.map((b) => b.x)) - gap, right = maxOf(own.map((b) => b.x + b.w)) + gap;
+      const top = minOf(own.map((b) => b.y)) - gap, bottom = maxOf(own.map((b) => b.y + b.h)) + gap;
+      const hit = boxes.filter((b) => !mine.has(topOf(b, byId)) && !waiting.has(topOf(b, byId)) && b.x < right && left < b.x + b.w && b.y < bottom && top < b.y + b.h);
       if (hit.length === 0) break;
       // Down, past the lowest thing in the way.
-      const dy = Math.ceil(Math.max(...hit.map((b) => b.y + b.h)) + gap - Math.min(...own.map((b) => b.y)));
+      const dy = Math.ceil(maxOf(hit.map((b) => b.y + b.h)) + gap - minOf(own.map((b) => b.y)));
+      if (opts.maxBottom !== undefined) {
+        const bottomNow = maxOf(own.map((b) => b.y + b.h));
+        limit ??= Math.max(opts.maxBottom, bottomNow); // first pass: still where it was put
+        if (bottomNow + dy > limit) {
+          // No room in view: back to the spot it was put, on top of what is there.
+          for (const { t, p } of start) t.position = p;
+          break;
+        }
+      }
       for (const id of movable) {
         const t = floats.get(id)!;
         const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
         t.position = { x: p.x, y: p.y + dy };
       }
     }
+  });
+}
+
+
+/** How big a new Node on a page is taken to be when a drawing is not at hand: where its middle is from the corner (map units). */
+const NEW_NODE = { w: 80, h: 36 };
+/** Space kept between the new Node and what is above it (map units). */
+const BELOW_GAP = 32;
+
+/** About how tall floating object [t] is when nothing is drawn to measure: a row for each Node at the end of a branch; a note box, board, Sprint box or picture a fixed amount. */
+function guessHeight(t: RawTopic): number {
+  const kind = floatKind(t);
+  if (kind === 'note') return 200;
+  if (kind === 'board' || kind === 'sprint') return 480;
+  if (kind === 'picture') return 320;
+  const rows = (n: RawTopic): number => { const k = attached(n); return k.length === 0 ? 1 : k.reduce((s, c) => s + rows(c), 0); };
+  return Math.max(60, rows(t) * 44);
+}
+
+/**
+ * Where the middle of a new Node standing on page [root] goes (docs/design/page-space.md section 2): under everything on the
+ * page, at its left. With the page's drawn [boxes] (the screen has them) that is measured; without (a file that is not
+ * open), what stands on the page is sized by a guess (guessHeight) and the Node goes below that, generously.
+ */
+export function belowPage(root: RawTopic, boxes?: readonly Pick<Box, 'x' | 'y' | 'w' | 'h' | 'floating' | 'page'>[]): { x: number; y: number } {
+  if (boxes && boxes.length > 0) {
+    const bottom = maxOf(boxes.map((b) => b.y + b.h));
+    const own = boxes.filter((b) => b.floating);
+    const left = own.length > 0 ? minOf(own.map((b) => b.x)) : 0;
+    return { x: left + NEW_NODE.w / 2, y: bottom + BELOW_GAP + NEW_NODE.h / 2 };
+  }
+  const placed = detachedOf(root).map((t) => ({ t, p: positionOf(t) })).filter((x): x is { t: RawTopic; p: { x: number; y: number } } => x.p !== null);
+  if (placed.length === 0) return { x: NEW_NODE.w / 2, y: 140 };
+  const bottom = maxOf(placed.map(({ t, p }) => p.y + guessHeight(t) / 2));
+  return { x: minOf(placed.map(({ p }) => p.x)), y: bottom + BELOW_GAP + NEW_NODE.h / 2 };
+}
+
+/** About how wide floating Node [t] is drawn when nothing is measured: wide letters, never past a Node's longest line (300 plus its padding); the width is only used to keep it inside the page's left edge. */
+function guessWidth(t: RawTopic): number {
+  const line = (t.title ?? '').split('\n').reduce((a, b) => (b.length > a.length ? b : a), '');
+  let w = 40;
+  for (const ch of line) w += /[\u2e80-\u9fff\uff00-\uffef]/.test(ch) ? 17 : 9;
+  return Math.min(340, Math.max(80, w));
+}
+
+/**
+ * Puts [topics] (floating Nodes with no place yet) on page [root] in one column, the first under the page's title and what
+ * is on the page, each under the one before, all with their left edge on the page's (guessed sizes, as for belowPage: the
+ * file is not open, so nothing is drawn to measure). Positions are the middle of each Node, to a tenth. Only sets positions;
+ * the caller adds the Nodes to the page.
+ */
+export function placeColumn(root: RawTopic, topics: readonly RawTopic[]): void {
+  const start = belowPage(root);
+  let top = start.y - NEW_NODE.h / 2;
+  // The left edge of what is on the page (the page's own edge when nothing is): the column lines up with it.
+  const there = detachedOf(root).map((t) => ({ t, p: positionOf(t) })).filter((x): x is { t: RawTopic; p: { x: number; y: number } } => x.p !== null);
+  const left = there.length > 0 ? Math.max(0, minOf(there.map(({ t, p }) => p.x - guessWidth(t) / 2))) : 0;
+  const tenth = (v: number): number => Math.round(v * 10) / 10;
+  for (const t of topics) {
+    const h = guessHeight(t), w = guessWidth(t);
+    t.position = { x: tenth(left + w / 2), y: tenth(top + h / 2) };
+    top += h + BELOW_GAP;
   }
 }

@@ -1,15 +1,21 @@
 // Quick capture: typed text becomes a topic under a branch of the master map, picked by typing #, or in Inbox.
-// Plain functions (the map, the text, a Files store), so tests can check them; the panel is
+// Plain functions (the map, the text, the map file's shared document), so tests can check them; the panel is
 // src/obsidian/capture.ts. The branch list and its order are src/branchpick.ts, shared with Move to….
 
-import { RawTopic, attached, findTopic } from './xmind';
+import { RawSheet, RawTopic, attached, detachedOf, findTopic } from './xmind';
+import { isPage } from './page';
+import { hubOf } from './centre';
+import { floatKind } from './floating';
+import { belowPage } from './placement';
 import { newId } from './edit';
 import { setNote } from './note';
 import { BranchItem, branchList, unfoldTo } from './branchpick';
-import { readMap, writeMap } from './forma';
+import { type DoorFile, type ReadDoor, joinDoors } from './joined';
+import { type DoorSource, DoorSheets } from './doorsheets';
 import { parseEmbedLine } from './note/syntax/embed';
 import { baseName } from './attach/embed';
-import type { Files } from './core/files';
+import type { MapStores } from './store/registry';
+import type { MapStore } from './store/mapstore';
 
 /** The branch that takes captures with no # branch. */
 export const INBOX = 'Inbox';
@@ -25,6 +31,7 @@ export function captureTitle(line: string): string {
     .replace(/^(?:[-*•](?:\s+(?:\[[ xX]\]\s*)?|$)|\d{1,2}[.)]\s+)/, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/==(.+?)==/g, '$1')
+    .replace(/(\\)?<\/?mark(?:\s[^<>]*)?>/gi, (tag: string, esc?: string) => (esc ? tag : ''))
     .replace(/(^|\s)\*(\S(?:.*?\S)?)\*(?=\s|$)/g, '$1$2')
     .trim();
 }
@@ -47,12 +54,25 @@ export function captureTopic(text: string): RawTopic | null {
   return t;
 }
 
-/** The id of the Inbox main branch (any case), made at the end of the main branches if there is none. */
-export function inboxOf(root: RawTopic): string {
-  const found = attached(root).find((t) => (t.title ?? '').trim().toLowerCase() === INBOX.toLowerCase());
+/**
+ * The id of the Inbox (any case): a main branch of a mind map, made at the end of the main branches if there is none; on a
+ * page (no branches) a Node standing on it, made at [at] (under what is there, at its left, when not told).
+ */
+export function inboxOf(root: RawTopic, at?: { x: number; y: number }): string {
+  const named = (t: RawTopic): boolean => (t.title ?? '').trim().toLowerCase() === INBOX.toLowerCase();
+  // The Node whose branches are the main branches: a mind map's root, a page's central Node (src/centre.ts: a map turned into a page).
+  const hub = hubOf(root);
+  if (!hub) {
+    const found = detachedOf(root).find((t) => named(t) && floatKind(t) === 'node');
+    if (found) return found.id;
+    const inbox: RawTopic = { id: newId(), title: INBOX, position: at ?? belowPage(root) };
+    root.children = { ...root.children, detached: [...detachedOf(root), inbox] };
+    return inbox.id;
+  }
+  const found = attached(hub).find(named);
   if (found) return found.id;
   const inbox: RawTopic = { id: newId(), title: INBOX };
-  root.children = { ...root.children, attached: [...attached(root), inbox] };
+  hub.children = { ...hub.children, attached: [...attached(hub), inbox] };
   return inbox.id;
 }
 
@@ -67,18 +87,19 @@ export interface MapCapture {
 }
 
 /**
- * Puts [text] under branch [branchId] (Inbox when null or no longer there) as its last child; the branches above
- * it unfold. Null when nothing was typed.
+ * Puts [text] under branch [branchId] (Inbox when null or no longer there; on a page never the title) as its last child; the
+ * branches above it unfold. Null when nothing was typed. [at]: where a new Inbox goes on a page (map units, its middle).
  */
-export function capture(root: RawTopic, text: string, branchId: string | null): MapCapture | null {
+export function capture(root: RawTopic, text: string, branchId: string | null, at?: { x: number; y: number }): MapCapture | null {
   const t = captureTopic(text);
   if (!t) return null;
-  let target = branchId !== null ? findTopic(root, branchId) : null;
+  let target = branchId !== null && !(isPage(root) && branchId === root.id) ? findTopic(root, branchId) : null;
   let made: string | null = null;
   if (!target) {
-    const had = attached(root).length;
-    target = findTopic(root, inboxOf(root))!;
-    if (attached(root).length > had) made = target.id;
+    const hub = hubOf(root) ?? root;
+    const had = attached(hub).length + detachedOf(root).length;
+    target = findTopic(root, inboxOf(root, at))!;
+    if (attached(hub).length + detachedOf(root).length > had) made = target.id;
   }
   target.children = { ...target.children, attached: [...attached(target), t] };
   unfoldTo(root, target.id);
@@ -98,7 +119,11 @@ export function uncapture(root: RawTopic, c: MapCapture): boolean {
   const parent = findTopic(root, c.branchId);
   if (!parent || !attached(parent).some((x) => x.id === c.id)) return false;
   drop(parent, c.id);
-  if (c.made === parent.id && attached(parent).length === 0 && attached(root).some((x) => x.id === parent.id)) drop(root, parent.id);
+  if (c.made === parent.id && attached(parent).length === 0) {
+    const hub = hubOf(root) ?? root;
+    if (attached(hub).some((x) => x.id === parent.id)) drop(hub, parent.id);
+    else if (isPage(root) && detachedOf(root).some((x) => x.id === parent.id)) root.children = { ...root.children, detached: detachedOf(root).filter((x) => x.id !== parent.id) };
+  }
   return true;
 }
 
@@ -118,40 +143,96 @@ export function removeToken(text: string, start: number, end: number): { text: s
   return { text: before + after, caret: before.length };
 }
 
-const extOf = (path: string): string => path.slice(path.lastIndexOf('.') + 1).toLowerCase();
-
-/** The branches of the map in file [path], as Move to… lists them. */
-export async function readBranches(files: Files, path: string): Promise<BranchItem[]> {
-  return branchList(readMap(await files.readBytes(path)).sheets[0].rootTopic, []);
+/** Runs [f] on the shared document of the map file [path] (read from the file when no view has it open). */
+async function withStore<T>(stores: MapStores, path: string, f: (store: MapStore) => T): Promise<T> {
+  const store = await stores.open(path);
+  try {
+    return f(store);
+  } finally {
+    stores.release(store);
+  }
 }
 
-/** What a capture to a file did, to say where it went and to undo it. */
+/** The branches of the map in file [path], as Move to… lists them. */
+export function readBranches(stores: MapStores, path: string): Promise<BranchItem[]> {
+  return withStore(stores, path, (s) => branchList(s.doc.sheets[0].rootTopic, []));
+}
+
+/**
+ * The branches quick capture offers for the master map [master]: its own and, hung under each door, those of the file the door
+ * leads to (doors behind doors too), with the path from the master map ("Academic › RA › Dr J"), as the Sprint box reads
+ * them (docs/design/master-behind-doors.md §4.5, LV4e). [file] on an item says which file it lives in; the master map's own
+ * have none. A file not read yet, or lost, gives nothing. The master sheet is not changed.
+ */
+export function doorBranches(master: DoorFile, read: ReadDoor): BranchItem[] {
+  const j = joinDoors(master, read);
+  return branchList(j.sheet.rootTopic, []).map((i) => {
+    const home = j.home.get(i.id);
+    return home !== undefined && home !== master.path ? { ...i, file: home } : i;
+  });
+}
+
+/**
+ * The # list of the master map file [path] with the branches of the files behind its doors (doorBranches): the files are read
+ * as saved ([src], the vault's Forma files), then joined. The master map is read from its one document. Nothing is written.
+ */
+export async function readDoorBranches(stores: MapStores, path: string, src: DoorSource): Promise<BranchItem[]> {
+  const sheet = await withStore(stores, path, (s) => JSON.parse(JSON.stringify(s.doc.sheets[0])) as RawSheet);
+  const sheets = new DoorSheets(src, () => undefined);
+  try {
+    await sheets.refresh({ path, sheet });
+    return doorBranches({ path, sheet }, sheets.read);
+  } finally {
+    sheets.close();
+  }
+}
+
+/** What a capture into a map that is not open did, to say where it went and to undo it. */
 export interface Captured {
   id: string;
   /** The branch's whole path: "Life › Health". */
   path: string;
-  before: Uint8Array;
-  after: Uint8Array;
+  capture: MapCapture;
 }
 
-/** Captures [text] into the map file [path] (not open in a view). Null when nothing was typed. */
-export async function captureToFile(files: Files, path: string, text: string, branchId: string | null): Promise<Captured | null> {
-  const before = await files.readBytes(path);
-  const doc = readMap(before);
-  const root = doc.sheets[0].rootTopic;
-  const r = capture(root, text, branchId);
-  if (!r) return null;
-  const after = writeMap(doc, extOf(path));
-  await files.writeBytes(path, after);
-  const item = branchList(root, []).find((i) => i.id === r.branchId);
-  return { id: r.id, path: item?.path ?? INBOX, before, after };
+/**
+ * Captures [text] into the map file [path] when no view shows it, through its one document (docs/design/file-sync.md
+ * FS4), and waits for the save. Null when nothing was typed. [mustFind]: a branch that is gone is an error, not the Inbox.
+ */
+export async function captureToFile(stores: MapStores, path: string, text: string, branchId: string | null, mustFind = false): Promise<Captured | null> {
+  let r: MapCapture | null = null;
+  const store = await stores.open(path);
+  try {
+    if (store.readOnly) throw new Error(`${baseName(path)} is a read-only copy`);
+    // A branch of a file behind a door that is not there any more: not into that file's Inbox, which the person did not pick.
+    if (mustFind && branchId !== null && !findTopic(store.doc.sheets[0].rootTopic, branchId)) throw new Error(`that branch is not in ${baseName(path)} any more`);
+    const failed = store.saver.failures;
+    store.edit((doc) => (r = capture(doc.sheets[0].rootTopic, text, branchId)) !== null);
+    const done = r as MapCapture | null;
+    if (!done) return null;
+    await saved(store, failed);
+    const item = branchList(store.doc.sheets[0].rootTopic, []).find((i) => i.id === done.branchId);
+    return { id: done.id, path: item?.path ?? INBOX, capture: done };
+  } finally {
+    stores.release(store);
+  }
 }
 
-const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+/** Waits for [store]'s saves; throws when one failed since it had [failed] failures (the file did not get the edit). */
+async function saved(store: MapStore, failed: number): Promise<void> {
+  await store.idle();
+  if (store.saver.failures > failed) throw new Error('the map could not be saved');
+}
 
-/** Undoes capture [c] in file [path]: the old bytes go back, but only if nothing changed the file since. */
-export async function undoCapture(files: Files, path: string, c: Captured): Promise<boolean> {
-  if (!same(await files.readBytes(path), c.after)) return false;
-  await files.writeBytes(path, c.before);
-  return true;
+/** Takes capture [c] out of map file [path] again (the notice's Undo); false, and nothing changes, if it was changed since. */
+export async function undoCapture(stores: MapStores, path: string, c: Captured): Promise<boolean> {
+  const store = await stores.open(path);
+  try {
+    const failed = store.saver.failures;
+    const ok = store.edit((doc) => uncapture(doc.sheets[0].rootTopic, c.capture));
+    await saved(store, failed);
+    return ok;
+  } finally {
+    stores.release(store);
+  }
 }

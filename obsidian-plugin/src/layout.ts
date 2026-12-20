@@ -11,15 +11,34 @@
 // its own branch, growing away from the root (left of it grows left).
 
 import { RawTopic, attached, isFolded } from './xmind';
-import { checkOf, isNoteBox, noteText, type Check, type Mark } from './note';
+import { checkOf, isNoteBox, noteOf, noteText, type Check, type Mark } from './note';
+import { tagsOf } from './tags';
+import type { TagRowBox } from './tagrow';
+import { doorOf } from './door';
+import { pageOf } from './page';
+import { floatingFallback, positionOf } from './floating';
+import { RIGHT_ONLY, homeSide, isBalanced, sideOfChild } from './sides';
 
 /** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
 export interface TitleSpan {
   text: string;
   marks?: Mark[];
   href?: string;
+  /** A highlight's colour (markdown.ts Run.hl). */
+  hl?: string;
   x: number;
   w: number;
+}
+
+/** A picture written among the words of a title: its file and where it sits (from the top-left corner of the words' area). */
+export interface TitlePicture {
+  target: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Its line has no size and the file's shape is not known yet: the size is a guess until the file has loaded. */
+  guess?: true;
 }
 
 export interface Box {
@@ -40,6 +59,8 @@ export interface Box {
   floating?: boolean;
   /** An embedded view occupies the whole branch. */
   panel?: boolean;
+  /** A picture child (F3): it takes no children, so nothing is dropped into it. */
+  leaf?: boolean;
   /** The title as drawn, already wrapped (see wrap.ts). */
   lines: string[];
   /**
@@ -47,6 +68,10 @@ export interface Box {
    * note/titletext.ts): [lines] are then the words it shows, without the symbols.
    */
   spans?: TitleSpan[][];
+  /** Pictures written among the words of the title (note/titletext.ts titlePieces), and where each line of [spans] starts. */
+  pictures?: TitlePicture[];
+  /** The top of each line of [spans], from the top of the words' area; absent: lines one under the other. */
+  rowY?: number[];
   /** A formatted table title still behaves as a topic, never as a note box. */
   tableTitle?: boolean;
   /** The topic's customWidth (Xmind: whole box width), if set. */
@@ -67,7 +92,30 @@ export interface Box {
    * drawn keep their place. See cornerOf / centreFor.
    */
   anchor?: { w: number; h: number };
+  /** The chips of the Node's tags (tagrow.ts): a row under the title, or at the foot of a note box; the box is as tall as it needs them. */
+  tags?: TagRowBox;
+  /** The Node has a note: the page icon sits at the end of its title, inside the box, in the width NOTE_MARK.reserve gave it (space/notemark.ts). */
+  noteMark?: true;
+  /** The Node is a door to another file (door.ts): its mark sits at the very end of its title, in DOOR_MARK.reserve (space/doormark.ts). */
+  doorMark?: true;
+  /**
+   * The title of a page (src/page.ts): the root of a page, drawn at the top left as words, a line and the date it was
+   * made, with no box ([depth] is PAGE_DEPTH). [textH]: how tall its words are; the line and the date are below them.
+   */
+  page?: { created: string; textH: number };
+  /** A floating Node whose branches are split on both sides by themselves (src/sides.ts): a drop reorders, as on the central Node. */
+  balanced?: true;
 }
+
+/** The depth a page's title is measured and drawn at (space/font.ts): not a Node of the map, so below the central Node's 0. */
+export const PAGE_DEPTH = -1;
+
+/**
+ * A page title's size (docs/design/page-space.md): at least [minW] wide (the line under it, as OneNote draws it), and
+ * [below] px under its words for the line and the date: the line [rule] px below the words, the date's [dateSize] px
+ * words with their baseline [dateBase] px below the line.
+ */
+export const PAGE = { minW: 320, rule: 8, dateSize: 13, dateBase: 20, below: 34 };
 
 /** Box [b]'s top-left corner for a stored centre [p]. */
 export function cornerOf(b: { w: number; h: number; anchor?: { w: number; h: number } }, p: Point): Point {
@@ -83,6 +131,18 @@ export function centreFor(b: { w: number; h: number; anchor?: { w: number; h: nu
 
 /** A note box's text: 13 px, with its own padding. */
 export const NOTE = { size: 13, lineH: 1.4, padX: 8, padY: 6, minW: 60 };
+
+/**
+ * The page icon after the title of a Node that has a note (design note-preview.md): [size] px wide, [gap] px from the
+ * words. The box is [reserve] px wider than its words need (a Node with a set width keeps it: its words wrap earlier).
+ */
+export const NOTE_MARK = { size: 14, gap: 6, reserve: 20 };
+
+/**
+ * The mark of a door (design map-levels.md, LV2): a small pill "↘3" after the title, [w] x [h] px, [gap] px from the
+ * words (or from the page icon). The box is [reserve] px wider than its words need, as for the page icon.
+ */
+export const DOOR_MARK = { w: 28, h: 16, gap: 6, reserve: 34 };
 
 /** Tabs to spaces, to the next stop every 4 columns (the typing box uses the same tab size). */
 export function expandTabs(text: string): string {
@@ -104,8 +164,19 @@ export type MeasureNote = (text: string, customWidth?: number, id?: string) => {
  * width the user set (Xmind's customWidth), or undefined for the default.
  */
 export type Measure = (text: string, depth: number, customWidth?: number, id?: string, check?: Check) => {
-  w: number; h: number; lines?: string[]; spans?: TitleSpan[][]; tableTitle?: boolean;
+  w: number; h: number; lines?: string[]; spans?: TitleSpan[][]; tableTitle?: boolean; pictures?: TitlePicture[]; rowY?: number[];
+  /** Set by the layout, not the measuring: the Node's note icon is in [w]. */
+  noteMark?: true;
+  /** Set by the layout, not the measuring: the Node's door mark is in [w]. */
+  doorMark?: true;
 };
+
+/**
+ * Gives a box [size] with the chips of [names] (design 2026-12-15, T2): the box grows by the row (and, for a Node without a
+ * set width, to the row's width), and the row says where it sits. [kind]: the Node's depth, or 'note' for a note box
+ * (whose width stays). Null when there is nothing to show.
+ */
+export type MeasureTags = (names: string[], kind: number | 'note', size: { w: number; h: number }, customWidth?: number) => { w: number; h: number; row: TagRowBox } | null;
 
 /** Xmind caps customWidth at 3000. */
 export const MAX_CUSTOM_WIDTH = 3000;
@@ -125,11 +196,7 @@ export function detached(t: RawTopic): RawTopic[] {
   return (t.children?.detached as RawTopic[] | undefined) ?? [];
 }
 
-export function positionOf(t: RawTopic): Point | null {
-  const p = t.position as { x?: unknown; y?: unknown } | undefined;
-  if (!p || typeof p.x !== 'number' || typeof p.y !== 'number') return null;
-  return { x: p.x, y: p.y };
-}
+export { positionOf };
 
 function descendants(t: RawTopic): number {
   return attached(t).reduce((n, c) => n + 1 + descendants(c), 0);
@@ -143,7 +210,7 @@ export interface BranchPanels {
    * The panel's size, or undefined for a topic drawn as usual. [anchor]: for a floating panel, the size its stored
    * position is the centre of (see Box.anchor); { w: 0, h: 0 } makes the position its top-left corner (a Sprint box).
    */
-  measure(t: RawTopic): { w: number; h: number; anchor?: { w: number; h: number } } | undefined;
+  measure(t: RawTopic): { w: number; h: number; anchor?: { w: number; h: number }; leaf?: boolean } | undefined;
 }
 
 function markPanel(box: Box): void {
@@ -152,7 +219,32 @@ function markPanel(box: Box): void {
   box.hiddenChildren = 0;
 }
 
-function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, measure: Measure, panels?: BranchPanels): Box[] {
+/** Does the Node hold a note with something in it (the icon, and the window of mapscreen.ts, both go by this)? */
+export function hasNote(t: RawTopic): boolean {
+  return noteOf(t).trim() !== '';
+}
+
+/**
+ * A Node's size from its measured title. A Node with a note is [NOTE_MARK.reserve] wider for the page icon, a door
+ * [DOOR_MARK.reserve] wider for its mark (the words of one with a set width wrap that much earlier, so its width holds);
+ * a table title and a panel show neither.
+ */
+function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | undefined, panel: ReturnType<BranchPanels['measure']>, measure: Measure): ReturnType<Measure> {
+  if (panel) return panel;
+  const withNote = hasNote(t);
+  const isDoor = doorOf(t) !== null;
+  if (!withNote && !isDoor) return measure(title, depth, cw, t.id, checkOf(t));
+  const reserve = (withNote ? NOTE_MARK.reserve : 0) + (isDoor ? DOOR_MARK.reserve : 0);
+  const m = measure(title, depth, cw === undefined ? undefined : Math.max(1, cw - reserve), t.id, checkOf(t));
+  if (m.tableTitle) return cw === undefined ? m : measure(title, depth, cw, t.id, checkOf(t));
+  // A set width holds whatever the measuring made of the shorter line (a long word, a least width).
+  const out: ReturnType<Measure> = { ...m, w: cw ?? m.w + reserve };
+  if (withNote) out.noteMark = true;
+  if (isDoor) out.doorMark = true;
+  return out;
+}
+
+function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
   const boxes: Box[] = [];
   let nextY = 0;
 
@@ -161,7 +253,11 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     const title = t.title ?? '';
     const cw = customWidthOf(t);
     const panel = panels?.measure(t);
-    const { w, h, lines, spans, tableTitle }: ReturnType<Measure> = panel ?? measure(title, depth, cw, t.id, checkOf(t));
+    const sized = sizedTopic(t, title, depth, cw, panel, measure);
+    const { lines, spans, tableTitle, pictures, rowY } = sized;
+    // A panel (a board, a Sprint box) and a table title show no chips.
+    const tagged = panel || !tagBlock || tableTitle ? null : tagBlock(tagsOf(t), depth, sized, cw);
+    const { w, h } = tagged ?? sized;
     const kids = panel || isFolded(t) ? [] : attached(t);
     const box: Box = {
       id: t.id, title, depth, x, y: 0, w, h, parentId: pid,
@@ -170,10 +266,18 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     };
     if (panel) markPanel(box);
     if (panel?.anchor) box.anchor = panel.anchor;
+    if (panel?.leaf) box.leaf = true;
+    if (tagged) box.tags = tagged.row;
     if (spans) box.spans = spans;
+    if (pictures) box.pictures = pictures;
+    if (rowY) box.rowY = rowY;
     if (tableTitle) box.tableTitle = true;
+    if (sized.noteMark) box.noteMark = true;
+    if (sized.doorMark) box.doorMark = true;
     if (cw !== undefined) box.customWidth = cw;
+    const first = boxes.length;
     boxes.push(box);
+    const startY = nextY;
     let centre: number;
     if (kids.length === 0) {
       box.y = nextY;
@@ -183,6 +287,14 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
       const centres = kids.map((k) => place(k, depth + 1, x + w + H_GAP, t.id));
       centre = (centres[0] + centres[centres.length - 1]) / 2;
       box.y = centre - h / 2;
+      // A tall parent (a table) with short children is centred on them, so its top can rise above where this branch
+      // starts and land on the Node before it: move the parent and its whole subtree down together.
+      if (box.y < startY) {
+        const dy = startY - box.y;
+        for (let i = first; i < boxes.length; i++) boxes[i].y += dy;
+        nextY += dy;
+        centre += dy;
+      }
       // A tall parent must not overlap what comes after it.
       nextY = Math.max(nextY, box.y + h + V_GAP);
     }
@@ -209,10 +321,13 @@ function shift(branch: Box[], dx: number, dy: number): void {
 }
 
 function vertical(branch: Box[]): { top: number; bottom: number } {
-  return { top: Math.min(...branch.map((b) => b.y)), bottom: Math.max(...branch.map((b) => b.y + b.h)) };
+  let top = Infinity, bottom = -Infinity;
+  for (const b of branch) {
+    if (b.y < top) top = b.y;
+    if (b.y + b.h > bottom) bottom = b.y + b.h;
+  }
+  return { top, bottom };
 }
-
-const RIGHT_ONLY = /logic\.right|tree\.right/;
 
 /** Xmind's saved "right-number" (a map whose sides were set by hand), or null. */
 export function savedRightNumber(root: RawTopic): number | null {
@@ -263,46 +378,98 @@ export function rightCount(heights: number[], saved: number | null = null): numb
   return short(heights[0]) && short(heights[1]) ? Math.max(count, 2) : count;
 }
 
-export function layoutTree(root: RawTopic, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels): Box[] {
-  const rootTitle = root.title ?? '';
-  const rcw = customWidthOf(root);
-  const panel = panels?.measure(root);
-  const rm: ReturnType<Measure> = panel ?? measure(rootTitle, 0, rcw, root.id, checkOf(root));
-  const rootBox: Box = {
-    id: root.id, title: rootTitle, depth: 0, x: -rm.w / 2, y: -rm.h / 2, w: rm.w, h: rm.h,
+/**
+ * The title of page [root] (src/page.ts) at the top left: its top-left corner is the origin (where the page's floating
+ * things are placed from). Plain words, no chips and no note icon: it is the file's name.
+ */
+function pageTitle(root: RawTopic, created: string, measure: Measure): Box {
+  const title = root.title ?? '';
+  const m = measure(title, PAGE_DEPTH, undefined, root.id);
+  return {
+    id: root.id, title, depth: PAGE_DEPTH, x: 0, y: 0, w: Math.max(PAGE.minW, m.w), h: m.h + PAGE.below,
     parentId: null, folded: isFolded(root), hiddenChildren: isFolded(root) ? descendants(root) : 0, foldable: attached(root).length > 0,
+    lines: m.lines ?? title.split('\n'), side: 1, page: { created, textH: m.h },
+  };
+}
+
+export function layoutTree(root: RawTopic, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
+  const page = pageOf(root);
+  if (page) return layoutWith(root, pageTitle(root, page.created, measure), true, measure, measureNote, panels, tagBlock);
+  const { box, panel } = hubBox(root, measure, panels, tagBlock);
+  return layoutWith(root, box, false, measure, measureNote, panels, tagBlock, panel);
+}
+
+/**
+ * The box of the central Node [t] of a mind map, centred on the origin. [panel]: it is drawn as something of its own (a
+ * board), with no branches.
+ */
+function hubBox(t: RawTopic, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags): { box: Box; panel: boolean } {
+  const rootTitle = t.title ?? '';
+  const rcw = customWidthOf(t);
+  const panel = panels?.measure(t);
+  const rawSize: ReturnType<Measure> = sizedTopic(t, rootTitle, 0, rcw, panel, measure);
+  const rootTags = panel || !tagBlock || rawSize.tableTitle ? null : tagBlock(tagsOf(t), 0, rawSize, rcw);
+  const rm: ReturnType<Measure> = rootTags ? { ...rawSize, w: rootTags.w, h: rootTags.h } : rawSize;
+  const rootBox: Box = {
+    id: t.id, title: rootTitle, depth: 0, x: -rm.w / 2, y: -rm.h / 2, w: rm.w, h: rm.h,
+    parentId: null, folded: isFolded(t), hiddenChildren: isFolded(t) ? descendants(t) : 0, foldable: attached(t).length > 0,
     lines: rm.lines ?? rootTitle.split('\n'), side: 1,
   };
   if (panel) markPanel(rootBox);
+  if (rootTags) rootBox.tags = rootTags.row;
   if (rm.spans) rootBox.spans = rm.spans;
+  if (rm.pictures) rootBox.pictures = rm.pictures;
+  if (rm.rowY) rootBox.rowY = rm.rowY;
   if (rm.tableTitle) rootBox.tableTitle = true;
+  if (rm.noteMark) rootBox.noteMark = true;
+  if (rm.doorMark) rootBox.doorMark = true;
   if (rcw !== undefined) rootBox.customWidth = rcw;
-  const boxes: Box[] = [rootBox];
+  return { box: rootBox, panel: panel !== undefined };
+}
 
-  const kids = panel || isFolded(root) ? [] : attached(root);
-  const branches = kids.map((k) => layoutBranch(k, 1, root.id, measure, panels));
+/**
+ * The branches of [hub] around its box [hubBox] (the central Node, a page's title, a balanced floating Node): split on
+ * both sides as Xmind does (the left side bottom to top), or all on the right for [allRight] (a page's title, a
+ * right-only structure). [right]: how many go right when it was set (a saved right-number, or the session's own while
+ * boards are open), else worked out from their heights. [level]: centred on the box's middle, not on y 0. [kidDepth]: the
+ * level of its children (1 under the central Node and a page's title).
+ */
+function hubBranches(hub: RawTopic, hubBox: Box, level: boolean, allRight: boolean, right: number | null, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false, kidDepth = 1): Box[] {
+  const kids = panel || isFolded(hub) ? [] : attached(hub);
+  const branches = kids.map((k) => layoutBranch(k, kidDepth, hub.id, measure, panels, tagBlock));
   const heights = branches.map((br) => { const v = vertical(br); return v.bottom - v.top; });
-  const nRight = typeof root.structureClass === 'string' && RIGHT_ONLY.test(root.structureClass)
+  const nRight = allRight || (typeof hub.structureClass === 'string' && RIGHT_ONLY.test(hub.structureClass))
     ? kids.length
-    : rightCount(heights, panels?.right ?? savedRightNumber(root));
+    : rightCount(heights, right);
 
   // Right side top-to-bottom; left side bottom-to-top (clockwise, like Xmind).
   const stack = (idx: number[], side: 1 | -1): void => {
     if (idx.length === 0) return;
     const total = idx.reduce((s, i) => s + heights[i], 0) + V_GAP * (idx.length - 1);
-    let y = -total / 2;
+    let y = (level ? hubBox.y + hubBox.h / 2 : 0) - total / 2;
     for (const i of idx) {
       const br = branches[i];
       if (side < 0) mirror(br);
       const v = vertical(br);
-      shift(br, side > 0 ? rootBox.x + rootBox.w + H_GAP : rootBox.x - H_GAP, y - v.top);
+      shift(br, side > 0 ? hubBox.x + hubBox.w + H_GAP : hubBox.x - H_GAP, y - v.top);
       y += heights[i] + V_GAP;
     }
   };
   const all = kids.map((_, i) => i);
   stack(all.slice(0, nRight), 1);
   stack(all.slice(nRight).reverse(), -1);
-  for (const br of branches) boxes.push(...br);
+  return branches.flat();
+}
+
+/**
+ * Everything of [root] around its box [rootBox]: the central Node's branches on both sides and the floating things; on a
+ * page ([page]), the title's branches (only an older Forma makes them) all on its right, level with it, and a floating
+ * Node grows right wherever it is (there is no centre to grow away from), unless a drop saved its side. A floating Node
+ * can have branches on its other side too (src/sides.ts): see floatingBranch.
+ */
+function layoutWith(root: RawTopic, rootBox: Box, page: boolean, measure: Measure, measureNote?: MeasureNote, panels?: BranchPanels, tagBlock?: MeasureTags, panel = false): Box[] {
+  const boxes: Box[] = [rootBox];
+  for (const b of hubBranches(root, rootBox, page, page, panels?.right ?? savedRightNumber(root), measure, panels, tagBlock, panel)) boxes.push(b);
 
   detached(root).forEach((f, i) => {
     if (measureNote && isNoteBox(f, true)) {
@@ -310,27 +477,75 @@ export function layoutTree(root: RawTopic, measure: Measure, measureNote?: Measu
       const m = measureNote(text, customWidthOf(f), f.id);
       const c = cornerOf(m, positionOf(f) ?? floatingFallback(i));
       const title = f.title ?? '';
+      // The chips go at the foot; the position is still the centre of the plain text's size, so the corner stays.
+      const tagged = tagBlock ? tagBlock(tagsOf(f), 'note', m, customWidthOf(f)) : null;
       boxes.push({
-        id: f.id, title, depth: 1, x: c.x, y: c.y, w: m.w, h: m.h, parentId: null,
+        id: f.id, title, depth: 1, x: c.x, y: c.y, w: tagged?.w ?? m.w, h: tagged?.h ?? m.h, parentId: null,
         folded: false, hiddenChildren: 0, foldable: false, floating: true, lines: title.split('\n'), side: 1,
-        noteLines: m.lines, noteText: text, ...(m.anchor ? { anchor: m.anchor } : {}),
+        noteLines: m.lines, noteText: text, ...((m.anchor ?? tagged) ? { anchor: m.anchor ?? { w: m.w, h: m.h } } : {}),
+        ...(tagged ? { tags: tagged.row } : {}),
         ...(customWidthOf(f) !== undefined ? { customWidth: customWidthOf(f) } : {}),
       });
       return;
     }
-    const branch = layoutBranch(f, 1, null, measure, panels);
+    const p = positionOf(f) ?? floatingFallback(i);
+    const branch = floatingBranch(f, homeSide(root, f, p), measure, panels, tagBlock);
     const top = branch[0];
     top.floating = true;
-    const p = positionOf(f) ?? floatingFallback(i);
-    // Left of the root grows left (Xmind), unless a drop saved a side (growSide). A panel with its own anchor has
-    // no branch to grow: it sits where its anchor says.
-    if (!top.anchor && (f.growSide === 'left' || (f.growSide !== 'right' && p.x < 0))) mirror(branch);
     const a = top.anchor ?? top;
     shift(branch, p.x - (top.x + a.w / 2), p.y - (top.y + a.h / 2));
-    boxes.push(...branch);
+    for (const b of branch) boxes.push(b);
   });
   if (panels) clearPanelOverlaps(boxes);
   return boxes;
+}
+
+/**
+ * The branch of floating Node [f], its top box first and the others in the order of its children, at any place (the
+ * caller moves it to the Node's position). [home]: the side it grows on (src/sides.ts homeSide). Its children are on
+ * that side unless one was put on the other (by hand: each side is laid out as a branch of its own, so the home side
+ * looks as if the others were not there), or the Node is balanced (split as the central Node splits its branches). A
+ * board, a Sprint box, a picture (anything drawn as a panel), a folded Node or one with every child at home: as always.
+ */
+function floatingBranch(f: RawTopic, home: 1 | -1, measure: Measure, panels?: BranchPanels, tagBlock?: MeasureTags): Box[] {
+  const kids = isFolded(f) ? [] : attached(f);
+  const balanced = kids.length > 0 && isBalanced(f);
+  const away = balanced ? [] : kids.filter((k) => sideOfChild(k, home) !== home);
+  const oneSide = (branch: Box[]): Box[] => {
+    if (home < 0 && !branch[0].anchor) mirror(branch);
+    return branch;
+  };
+  if (!balanced && away.length === 0) return oneSide(layoutBranch(f, 1, null, measure, panels, tagBlock));
+  // The Node alone (its own size, chips and marks), then its children around it. A panel takes no children: as always.
+  const alone = (list: RawTopic[]): RawTopic => ({ ...f, children: { ...f.children, attached: list } });
+  const fix = (top: Box): void => { top.foldable = true; top.hiddenChildren = 0; top.side = home; };
+  if (balanced) {
+    const top = layoutBranch(alone([]), 1, null, measure, panels, tagBlock)[0];
+    if (top.panel) return oneSide([top]);
+    top.x = -top.w / 2; top.y = -top.h / 2;
+    fix(top);
+    top.balanced = true;
+    // Balanced means both sides: a right-only structure written on it (XMind's, on a floating topic) is not read here.
+    return [top, ...hubBranches({ ...f, structureClass: undefined }, top, false, false, savedRightNumber(f), measure, panels, tagBlock, false, 2)];
+  }
+  const homeKids = kids.filter((k) => !away.includes(k));
+  const near = layoutBranch(alone(homeKids), 1, null, measure, panels, tagBlock);
+  if (near[0].panel) return oneSide(near);
+  const far = layoutBranch(alone(away), 1, null, measure, panels, tagBlock);
+  if (home < 0) mirror(near); else mirror(far);
+  const top = near[0], other = far[0];
+  shift(far, top.x - other.x, top.y - other.y);
+  fix(top);
+  // Each child with everything under it, in the order of the children (a branch's boxes come parent first).
+  const runs = new Map<string, Box[]>();
+  for (const part of [near, far]) {
+    let run: Box[] | null = null;
+    for (const b of part.slice(1)) {
+      if (b.parentId === f.id) runs.set(b.id, run = []);
+      run!.push(b);
+    }
+  }
+  return [top, ...kids.flatMap((k) => runs.get(k.id) ?? [])];
 }
 
 // The branch stack already separates siblings. Detached objects have fixed anchors
@@ -358,10 +573,7 @@ function clearPanelOverlaps(boxes: Box[]): void {
   }
 }
 
-/** A floating topic saved without a position: stack them below the map. */
-export function floatingFallback(index: number): Point {
-  return { x: 0, y: 200 + 60 * index };
-}
+export { floatingFallback };
 
 /**
  * Reconcile existing floating objects once per committed edit, using the undo snapshot.

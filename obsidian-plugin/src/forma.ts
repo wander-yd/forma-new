@@ -4,7 +4,8 @@
 
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { Files } from './core/files';
-import { XmindDoc, XmindError, newXmind, readXmind, writeXmind } from './xmind';
+import { TREE_KEY, type TreeMark } from './pagetree';
+import { MapSnapshot, XmindDoc, XmindError, newXmind, readXmind, writePacked } from './xmind';
 
 /** The format version this build writes and reads. Raise it when a change would break older Forma builds. */
 export const FORMA_VERSION = 1;
@@ -50,13 +51,46 @@ export function readMap(bytes: Uint8Array): XmindDoc {
 
 /** Bytes to save for `doc`; a .forma file always carries its forma.json. */
 export function writeMap(doc: XmindDoc, ext: string): Uint8Array {
-  if (ext === 'forma' && !doc.entries['forma.json']) doc.entries['forma.json'] = infoBytes();
-  return writeXmind(doc);
+  return packMap(snapshotMap(doc, ext));
 }
 
-/** A new, empty .forma map. */
+/**
+ * The map as it is now, cheap to take (the sheets as text, the other files by reference: they are replaced, never changed
+ * in place) and later made into bytes with packMap(); the compressing is the costly part (Q2).
+ */
+export function snapshotMap(doc: XmindDoc, ext: string): MapSnapshot {
+  return { entries: otherFiles(doc, ext), content: JSON.stringify(doc.sheets) };
+}
+
+/** The files of the map other than its sheets, as they are now (by reference); a .forma file always carries its forma.json. */
+export function otherFiles(doc: XmindDoc, ext: string): Record<string, Uint8Array> {
+  if (ext === 'forma' && !doc.entries['forma.json']) doc.entries['forma.json'] = infoBytes();
+  return { ...doc.entries };
+}
+
+/** The bytes of a snapshot: the same bytes writeMap() makes. */
+export function packMap(snap: MapSnapshot): Uint8Array {
+  return writePacked(snap.entries, snap.content);
+}
+
+/** A new, empty .forma mind map (a central Node). */
 export function newForma(): Uint8Array {
-  const entries = unzipSync(newXmind());
+  return newFormaOf();
+}
+
+/**
+ * A new, empty .forma page (src/page.ts), made at [now]: what a new Forma space is (docs/design/page-space.md). [place]:
+ * its place in the page list (a new page made from the list, page-tree.md §6), on its root from the start.
+ */
+export function newFormaPage(now: Date = new Date(), place?: TreeMark): Uint8Array {
+  if (!place) return newFormaOf(now);
+  const doc = readMap(newFormaOf(now));
+  doc.sheets[0].rootTopic[TREE_KEY] = { ...(place.parent ? { parent: place.parent } : {}), rank: place.rank };
+  return writeMap(doc, 'forma');
+}
+
+function newFormaOf(page?: Date): Uint8Array {
+  const entries = unzipSync(newXmind(page));
   entries['forma.json'] = infoBytes();
   return zipSync(entries, { level: 6 });
 }

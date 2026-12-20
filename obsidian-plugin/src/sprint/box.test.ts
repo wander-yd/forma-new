@@ -10,7 +10,12 @@ import { canMarkReference, priorityMenu, statusMenu, takesStatus } from '../view
 import { topicMenu } from '../mapview/menus';
 import { NO_FILTER, candidates, sprintColumns } from './cards';
 import { canPin, setSprint, sprintOf, sprintsOf } from './model';
-import { FOLDED_WIDTH, SPRINT_BOX_KEY, addSprintBox, boxInfo, boxOfSprint, isSprintBox, setBoxLanes, setBoxOpen, setBoxSize, sprintBoxes, sprintsWithoutBox } from './box';
+import { FOLDED_WIDTH, SPRINT_BOX_KEY, addSprintBox, boxInfo, boxOfSprint, isSprintBox, boxDisplay, setBoxDisplay, setBoxLanes, setBoxOpen, setBoxSize, sprintBoxes, sprintsWithoutBox } from './box';
+
+/** What boxInfo says of the Display choices when none is written. */
+const NO_DISPLAY = { hidden: [], compact: false, showDone: false, doneOpen: [], foldedCards: [], laneCards: [], style: 'left', foldedRows: [] };
+/** A box made by the view starts with the Top bar. */
+const NEW = { ...NO_DISPLAY, style: 'top' };
 
 const sheet = (): RawSheet => ({
   id: 's',
@@ -34,7 +39,7 @@ const sheet = (): RawSheet => ({
   assert.ok(box);
   assert.equal(box.title, 'Sprint 2', 'the Node carries the Sprint name: an older Forma, XMind or a phone show a Node with that name');
   assert.deepEqual(box.position, { x: 300, y: -120 });
-  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now' });
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', style: 'top' });
   assert.deepEqual(detachedOf(s.rootTopic).map((t) => t.id), ['box1']);
   assert.equal(addSprintBox(s, 'now', { x: 0, y: 0 }), null, 'a Sprint has one box');
   assert.equal(addSprintBox(s, 'nowhere', { x: 0, y: 0 }), null, 'a Sprint this file does not have has none');
@@ -52,16 +57,16 @@ const sheet = (): RawSheet => ({
 {
   const s = sheet();
   const box = addSprintBox(s, 'now', { x: 0, y: 0 }, 'b')!;
-  assert.deepEqual(boxInfo(box), { sprint: 'now', width: null, height: null, lanes: false, open: false });
+  assert.deepEqual(boxInfo(box), { sprint: 'now', width: null, height: null, lanes: false, open: false, ...NEW });
   assert.equal(setBoxSize(box, 801.4, 333), true);
-  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', width: 801, height: 333 });
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', style: 'top', width: 801, height: 333 });
   assert.equal(setBoxSize(box, 801, 333), false, 'the same size is no change');
   assert.equal(setBoxSize(box, 10, null), true);
-  assert.deepEqual(boxInfo(box), { sprint: 'now', width: 480, height: null, lanes: false, open: false }, 'never narrower than three columns');
+  assert.deepEqual(boxInfo(box), { sprint: 'now', width: 480, height: null, lanes: false, open: false, ...NEW }, 'never narrower than three columns');
   assert.equal(setBoxSize(box, null, null), true);
-  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now' }, 'automatic again: nothing left behind');
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', style: 'top' }, 'automatic again: nothing left behind');
   box[SPRINT_BOX_KEY] = { sprint: 'now', width: 'wide', height: -4, other: 1 };
-  assert.deepEqual(boxInfo(box), { sprint: 'now', width: null, height: null, lanes: false, open: false });
+  assert.deepEqual(boxInfo(box), { sprint: 'now', width: null, height: null, lanes: false, open: false, ...NO_DISPLAY });
   assert.equal(setBoxSize(box, 600, null), true);
   assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', other: 1, width: 600 }, 'fields this build does not know are kept');
 }
@@ -152,18 +157,18 @@ const sheet = (): RawSheet => ({
   host.send({ do: 'select', ids: ['a'] });
   calls.length = 0;
   assert.equal(host.setSprintBoxSize(again!, 700, null), true);
-  assert.deepEqual(boxInfo(findTopic(sheet0().rootTopic, again!)!), { sprint: r.sprint.id, width: 700, height: null, lanes: false, open: false });
+  assert.deepEqual(boxInfo(findTopic(sheet0().rootTopic, again!)!), { sprint: r.sprint.id, width: 700, height: null, lanes: false, open: false, ...NEW });
   assert.ok(calls.includes('save'));
   assert.deepEqual(host.selectedIds, ['a']);
   assert.equal(host.setSprintBoxSize(again!, 700, null), false);
   host.undo();
-  assert.deepEqual(boxInfo(findTopic(sheet0().rootTopic, again!)!), { sprint: r.sprint.id, width: null, height: null, lanes: false, open: false });
+  assert.deepEqual(boxInfo(findTopic(sheet0().rootTopic, again!)!), { sprint: r.sprint.id, width: null, height: null, lanes: false, open: false, ...NEW });
   // Rows by area: a field of the box, one undo step, the selection stays, the size kept.
   assert.equal(boxInfo(findTopic(sheet0().rootTopic, again!)!)!.lanes, false);
   host.send({ do: 'select', ids: ['a'] });
   host.setSprintBoxSize(again!, 700, null);
   assert.equal(host.setSprintBoxLanes(again!, true), true);
-  assert.deepEqual(boxInfo(findTopic(sheet0().rootTopic, again!)!), { sprint: r.sprint.id, width: 700, height: null, lanes: true, open: false });
+  assert.deepEqual(boxInfo(findTopic(sheet0().rootTopic, again!)!), { sprint: r.sprint.id, width: 700, height: null, lanes: true, open: false, ...NEW });
   assert.deepEqual(host.selectedIds, ['a']);
   assert.equal(host.setSprintBoxLanes(again!, true), false, 'no change, no step');
   host.setSprintBoxSize(again!, null, null);
@@ -172,7 +177,7 @@ const sheet = (): RawSheet => ({
   host.undo();
   host.undo();
   assert.equal(boxInfo(findTopic(sheet0().rootTopic, again!)!)!.lanes, false, 'one undo');
-  assert.deepEqual(findTopic(sheet0().rootTopic, again!)![SPRINT_BOX_KEY], { sprint: r.sprint.id, width: 700 }, 'off is no field');
+  assert.deepEqual(findTopic(sheet0().rootTopic, again!)![SPRINT_BOX_KEY], { sprint: r.sprint.id, style: 'top', width: 700 }, 'off is no field');
   host.redo();
   assert.equal(setBoxLanes(findTopic(sheet0().rootTopic, again!)!, false), true);
   assert.equal(boxInfo(findTopic(sheet0().rootTopic, again!)!)!.lanes, false);
@@ -196,9 +201,9 @@ const sheet = (): RawSheet => ({
   assert.equal(setBoxOpen(box, true), false, 'no change');
   assert.equal(setBoxLanes(box, true), true);
   assert.equal(setBoxSize(box, 800, null), true);
-  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'old', open: true, lanes: true, width: 800 }, 'the size and rows keep it open');
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'old', style: 'top', open: true, lanes: true, width: 800 }, 'the size and rows keep it open');
   assert.equal(setBoxOpen(box, false), true);
-  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'old', lanes: true, width: 800 }, 'shut is no field');
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'old', style: 'top', lanes: true, width: 800 }, 'shut is no field');
   assert.ok(FOLDED_WIDTH >= 300 && FOLDED_WIDTH < 480, 'a record card is narrower than a Sprint box');
   // Through the host: one undo step, the selection stays.
   const doc: XmindDoc = { entries: {}, sheets: [sheet()] };
@@ -215,5 +220,67 @@ const sheet = (): RawSheet => ({
   assert.equal(host.setSprintBoxOpen(id, true), false, 'no change, no step');
   host.undo();
   assert.equal(boxInfo(findTopic(doc.sheets[0].rootTopic, id)!)!.open, false, 'one undo');
+}
+
+// ---- Display choices of a box: what its cards show, the same choices as a board's (hidden fields, compact, Done subtasks)
+{
+  const s = sheet();
+  const box = addSprintBox(s, 'now', { x: 0, y: 0 }, 'box1')!;
+  assert.deepEqual(boxInfo(box), { sprint: 'now', width: null, height: null, lanes: false, open: false, ...NEW }, 'the defaults: everything shown, done subtasks folded');
+  assert.equal(setBoxDisplay(box, {}), false, 'no choice, no change');
+  assert.equal(setBoxDisplay(box, { hidden: [], compact: false }), false, 'the defaults again: nothing is written');
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', style: 'top' }, 'a box on the defaults has no display fields (older Forma files stay as they are)');
+  assert.equal(setBoxDisplay(box, { hidden: ['priority'], compact: true, doneOpen: ['a1'] }), true);
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', style: 'top', hidden: ['priority'], compact: true, doneOpen: ['a1'] });
+  const shown = boxDisplay(boxInfo(box)!);
+  assert.deepEqual([shown.hidden, shown.compact, shown.showDone, shown.doneOpen], [['priority'], true, false, ['a1']]);
+  // It keeps what else the box says, and what a newer Forma wrote.
+  setBoxSize(box, 600, 300);
+  (box[SPRINT_BOX_KEY] as Record<string, unknown>).future = 1;
+  assert.equal(setBoxDisplay(box, { showDone: true }), true);
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', style: 'top', hidden: ['priority'], compact: true, doneOpen: ['a1'], showDone: true, width: 600, height: 300, future: 1 });
+  // Back to the defaults removes the fields again.
+  assert.equal(setBoxDisplay(box, { hidden: [], compact: false, showDone: false, doneOpen: [] }), true);
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', style: 'top', width: 600, height: 300, future: 1 });
+  // Damaged data reads as the defaults; rows by area and size are not touched by it.
+  box[SPRINT_BOX_KEY] = { sprint: 'now', hidden: 'priority', compact: 'yes', doneOpen: [3, 'x'], lanes: true };
+  const bad = boxDisplay(boxInfo(box)!);
+  assert.deepEqual([bad.hidden, bad.compact, bad.doneOpen], [[], false, ['x']]);
+  assert.equal(boxInfo(box)!.lanes, true);
+  // A Node that is no box has no display to set.
+  assert.equal(setBoxDisplay(findTopic(s.rootTopic, 'a')!, { compact: true }), false);
+}
+// ---- The fold of a card's subtasks (the ▸/▾ at its top right): the ids of the folded cards, in the file; none is the default.
+{
+  const s = sheet();
+  const box = addSprintBox(s, 'now', { x: 0, y: 0 }, 'box1')!;
+  assert.equal(boxInfo(box)!.foldedCards.length, 0, 'open by default: no field');
+  assert.equal(setBoxDisplay(box, { foldedCards: ['a'] }), true);
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', style: 'top', foldedCards: ['a'] });
+  assert.deepEqual(boxDisplay(boxInfo(box)!).folded, [], 'a board\'s lane folds are not the cards\' folds');
+  assert.equal(setBoxDisplay(box, { foldedCards: ['a'] }), false, 'the same again changes nothing');
+  assert.equal(setBoxDisplay(box, { compact: true }), true);
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', style: 'top', compact: true, foldedCards: ['a'] }, 'other choices keep it');
+  assert.equal(setBoxDisplay(box, { foldedCards: [] }), true);
+  assert.deepEqual(box[SPRINT_BOX_KEY], { sprint: 'now', style: 'top', compact: true }, 'open again: the field is gone');
+  box[SPRINT_BOX_KEY] = { sprint: 'now', foldedCards: 'a' };
+  assert.deepEqual(boxInfo(box)!.foldedCards, [], 'damaged data reads as open');
+}
+{
+  // One undo step, the selection stays (ViewHost).
+  const doc: XmindDoc = { entries: {}, sheets: [sheet()] };
+  const host = new ViewHost({
+    cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => false,
+    plainNote: (text) => ({ w: 40, h: 20, lines: text.split('\n') }), notice: () => {},
+  });
+  host.open(doc);
+  const id = host.addSprintBox('old', { x: 5, y: 6 })!;
+  host.send({ do: 'select', ids: ['a'] });
+  assert.equal(host.setSprintBoxDisplay(id, { compact: true }), true);
+  assert.equal(boxDisplay(boxInfo(findTopic(doc.sheets[0].rootTopic, id)!)!).compact, true);
+  assert.deepEqual(host.selectedIds, ['a']);
+  assert.equal(host.setSprintBoxDisplay(id, { compact: true }), false, 'no change, no step');
+  host.undo();
+  assert.equal(boxDisplay(boxInfo(findTopic(doc.sheets[0].rootTopic, id)!)!).compact, false, 'one undo');
 }
 console.log('sprint box ok');

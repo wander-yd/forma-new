@@ -6,6 +6,8 @@ import { RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isNoteBox } from './note';
 import { moveTopics, parentOf } from './edit';
 import { topLevel } from './selection';
+import { hasFileKey } from './filekey';
+import { isPage } from './page';
 
 export interface BranchItem {
   id: string;
@@ -13,6 +15,8 @@ export interface BranchItem {
   title: string;
   /** Every title from the top down to this one: "Life › Health › Mental health". */
   path: string;
+  /** The vault path of the file the branch lives in, when that is not the map the list was made for (a file behind a door, LV4e). */
+  file?: string;
 }
 
 /** How many recently used branches are kept. */
@@ -34,7 +38,8 @@ export function branchList(root: RawTopic, exclude: string[]): BranchItem[] {
     out.push({ id: t.id, title, path });
     for (const c of attached(t)) walk(c, path);
   };
-  walk(root, '');
+  // A page's title is the file's name, not a branch: what stands on the page is listed, with no title in front of its path.
+  if (isPage(root)) { for (const c of attached(root)) walk(c, ''); } else walk(root, '');
   for (const f of detachedOf(root)) if (!isNoteBox(f, true)) walk(f, '');
   return out;
 }
@@ -72,7 +77,8 @@ export function rememberRecent(recent: string[], id: string): string[] {
  */
 export function moveToBranch(root: RawTopic, ids: string[], targetId: string): string | null {
   const target = findTopic(root, targetId);
-  const tops = topLevel(root, ids);
+  // A free picture stays on the space (F1): attached to a branch it would stop being a picture.
+  const tops = topLevel(root, ids).filter((x) => { const t = findTopic(root, x); return !t || !hasFileKey(t); });
   if (!target || tops.length === 0 || tops.includes(root.id) || tops.includes(targetId)) return null;
   const moved = moveTopics(root, tops, targetId, attached(target).length);
   if (moved === null) return null;

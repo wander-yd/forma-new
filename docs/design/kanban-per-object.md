@@ -1,5 +1,7 @@
 # 在原位把一个 Node 变成看板
 
+> Links to `wander-yd/forma` and PR numbers up to #166 point to an earlier private repository and do not open for others. They are history.
+
 产品设计与分阶段验收 · [当前进度](../progress.md) · [总体架构](../architecture.md) · [产品决策](../decisions.md) · [全文件 Board](kanban.md)。下列目标分阶段交付。早期 HTML 中另开面板的交互已弃用。
 
 选中 Research Project → Turn into Kanban。分支在原位置展开，父连接保留，周围对象仍可操作。切回 Mind Map 后，可以把 Literature Review 拖成 Floating Node，再单独变成看板。全程共用原文件和同一棵树。

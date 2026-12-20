@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { RawTopic } from '../xmind';
 import { TASK_KEY, isLane, laneFlagOf, setLane } from './model';
 import { objectBoard } from './projection';
-import { KANBAN_KEY, displayOf, setDisplay, fieldShown, splitDone, clampBoardWidth, clampBoardHeight, openBoard, closeBoard } from './display';
+import { KANBAN_KEY, displayOf, setDisplay, fieldShown, splitDone, noteMarkShown, clampBoardWidth, clampBoardHeight, openBoard, closeBoard } from './display';
 
 const leaf = (id: string, task?: Record<string, unknown>): RawTopic => ({ id, title: id, ...(task ? { [TASK_KEY]: task } : {}) });
 const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): RawTopic =>
@@ -14,14 +14,14 @@ const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): R
 
 {
   const t = leaf('board');
-  assert.deepEqual(displayOf(t), { open: false, grouping: 'auto', style: 'left', hideReference: false, folded: [], hidden: [], compact: false, showDone: false, doneOpen: [], width: null, height: null, subtasks: 'inside' });
+  assert.deepEqual(displayOf(t), { open: false, grouping: 'auto', style: 'left', hideReference: false, folded: [], hidden: [], compact: false, showDone: false, doneOpen: [], width: null, height: null, subtasks: 'inside', split: false });
   assert.equal(setDisplay(t, {}), false, 'nothing to write');
   assert.equal(KANBAN_KEY in t, false);
   assert.equal(setDisplay(t, { open: true }), true);
   assert.deepEqual(t[KANBAN_KEY], { open: true }, 'only what differs from the default');
   setDisplay(t, { style: 'top', grouping: 'none', hideReference: true, folded: ['a', 'b'] });
   assert.deepEqual(t[KANBAN_KEY], { open: true, grouping: 'none', style: 'top', hideReference: true, folded: ['a', 'b'] });
-  assert.deepEqual(displayOf(t), { open: true, grouping: 'none', style: 'top', hideReference: true, folded: ['a', 'b'], hidden: [], compact: false, showDone: false, doneOpen: [], width: null, height: null, subtasks: 'inside' });
+  assert.deepEqual(displayOf(t), { open: true, grouping: 'none', style: 'top', hideReference: true, folded: ['a', 'b'], hidden: [], compact: false, showDone: false, doneOpen: [], width: null, height: null, subtasks: 'inside', split: false });
   setDisplay(t, { style: 'left', grouping: 'auto', hideReference: false, folded: [] });
   assert.deepEqual(t[KANBAN_KEY], { open: true }, 'back to the default leaves no trace');
   assert.equal(setDisplay(t, { open: true }), false, 'the same value changes nothing');
@@ -136,6 +136,17 @@ const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): R
   console.log('ok - fieldShown follows the chosen fields and compact mode');
 }
 
+// NP1b: a card shows the page icon of its note only when its note text is not on the card.
+{
+  const d = (change: Partial<ReturnType<typeof displayOf>>) => ({ ...displayOf(leaf('x')), ...change });
+  assert.equal(noteMarkShown(d({}), 0), false, 'the note text shows on the card: no icon');
+  assert.equal(noteMarkShown(d({ compact: true }), 0), true, 'compact hides the note text: icon');
+  assert.equal(noteMarkShown(d({ hidden: ['note'] }), 0), true, 'Note switched off: icon');
+  assert.equal(noteMarkShown(d({ hidden: ['priority'] }), 0), false, 'another field off changes nothing');
+  assert.equal(noteMarkShown(d({}), 1), true, 'a subtask never shows its note text: icon');
+  console.log('ok - the note icon of a card shows only when its note text is hidden');
+}
+
 {
   const kids = [leaf('a'), leaf('b', { status: 'done' }), leaf('c'), leaf('d', { status: 'done' })];
   const done = (t: RawTopic) => (t[TASK_KEY] as { status?: string } | undefined)?.status === 'done';
@@ -232,9 +243,9 @@ const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): R
   // A new board starts as All, and stays All when it is closed and opened again.
   const fresh = leaf('fresh');
   assert.equal(openBoard(fresh), true);
-  assert.deepEqual(fresh[KANBAN_KEY], { open: true, grouping: 'all' });
+  assert.deepEqual(fresh[KANBAN_KEY], { open: true, grouping: 'all', style: 'top' });
   closeBoard(fresh);
-  assert.deepEqual(fresh[KANBAN_KEY], { grouping: 'all' });
+  assert.deepEqual(fresh[KANBAN_KEY], { grouping: 'all', style: 'top' });
   openBoard(fresh);
   assert.equal(displayOf(fresh).grouping, 'all', 'closed and opened again, it is still All');
 
@@ -242,9 +253,11 @@ const parent = (id: string, kids: RawTopic[], task?: Record<string, unknown>): R
   const old = leaf('old');
   setDisplay(old, { open: true });
   assert.deepEqual(old[KANBAN_KEY], { open: true });
+  assert.equal(displayOf(old).style, 'left', 'a saved board keeps the Left column it was drawn with');
   closeBoard(old);
   openBoard(old);
   assert.deepEqual([displayOf(old).open, displayOf(old).grouping], [true, 'auto'], 'a saved Auto board stays Auto after a close and reopen');
+  assert.equal(displayOf(old).style, 'left', 'and stays Left column, not a new board with Top bar');
   // So does a new board that was switched to Auto.
   const picked = leaf('picked');
   openBoard(picked);

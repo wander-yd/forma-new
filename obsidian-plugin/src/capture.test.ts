@@ -2,11 +2,15 @@
 
 import assert from 'node:assert/strict';
 import type { RawTopic } from './xmind';
-import { attached, findTopic } from './xmind';
+import { attached, detachedOf, findTopic } from './xmind';
 import { noteOf } from './note';
 import { newForma, readMap, writeMap } from './forma';
 import type { Files } from './core/files';
-import { capture, captureToFile, captureTopic, hashQuery, inboxOf, readBranches, removeToken, uncapture, undoCapture } from './capture';
+import { MapStores } from './store/registry';
+import { capture, captureToFile, captureTopic, doorBranches, hashQuery, inboxOf, readBranches, removeToken, uncapture, undoCapture } from './capture';
+import type { DoorFile } from './joined';
+import type { RawSheet } from './xmind';
+import { branchList } from './branchpick';
 
 function life(): RawTopic {
   return {
@@ -134,40 +138,173 @@ class MemFiles implements Files {
   async readBytes(p: string) { const b = this.data.get(p); if (!b) throw new Error(`${p} not found`); return b; }
   async writeBytes(p: string, b: Uint8Array) { this.data.set(p, b); }
 }
+/** Every topic's title in the map [bytes], in order. */
+function readBranchTitles(bytes: Uint8Array): string[] {
+  const out: string[] = [];
+  const walk = (t: RawTopic): void => { out.push(t.title ?? ''); attached(t).forEach(walk); };
+  walk(readMap(bytes).sheets[0].rootTopic);
+  return out;
+}
 async function fileTests(): Promise<void> {
   const files = new MemFiles();
   const doc = readMap(newForma());
   doc.sheets[0].rootTopic = life();
   files.data.set('Life.forma', writeMap(doc, 'forma'));
+  const stores = new MapStores(files, (_p, m) => { throw new Error(m); });
 
   // The branch list read from the file (same as Move to…).
-  const items = await readBranches(files, 'Life.forma');
+  const items = await readBranches(stores, 'Life.forma');
   assert.deepEqual(items.map((i) => i.path), ['Life', 'Life › Health', 'Life › Health › Mental health', 'Life › Work']);
 
-  // Saved into the file, read back the same; undo puts the old bytes back.
-  const before = files.data.get('Life.forma')!;
-  const r = await captureToFile(files, 'Life.forma', 'Walk\nslowly', 'mh');
+  // Saved into the file, read back the same; undo takes the capture out again (as with the map open: the branches it
+  // unfolded stay open).
+  const titles = (): string[] => readBranchTitles(files.data.get('Life.forma')!);
+  const before = titles();
+  const r = await captureToFile(stores, 'Life.forma', 'Walk\nslowly', 'mh');
   assert.ok(r);
   const root = readMap(files.data.get('Life.forma')!).sheets[0].rootTopic;
   const t = attached(findTopic(root, 'mh')!)[0];
   assert.equal(t.title, 'Walk');
   assert.equal(noteOf(t), 'slowly');
   assert.equal(r!.path, 'Life › Health › Mental health');
-  assert.equal(await undoCapture(files, 'Life.forma', r!), true);
-  assert.deepEqual(files.data.get('Life.forma'), before);
+  assert.equal(await undoCapture(stores, 'Life.forma', r!), true);
+  assert.equal(findTopic(readMap(files.data.get('Life.forma')!).sheets[0].rootTopic, r!.id), null);
+  assert.deepEqual(titles(), before);
+  assert.equal(stores.size, 0, 'with no view open, the map is not kept in memory after a capture');
 
-  // Undo does nothing once the file changed again since (it would lose that change).
-  const r2 = (await captureToFile(files, 'Life.forma', 'Milk', null))!;
+  // Undo takes out only that capture: one made after it stays (Undo is the same with the map open, src/view.ts).
+  const r2 = (await captureToFile(stores, 'Life.forma', 'Milk', null))!;
   assert.equal(r2.path, 'Life › Inbox');
-  await captureToFile(files, 'Life.forma', 'Eggs', null);
-  assert.equal(await undoCapture(files, 'Life.forma', r2), false);
-  const inbox = attached(readMap(files.data.get('Life.forma')!).sheets[0].rootTopic).find((x) => x.title === 'Inbox')!;
-  assert.deepEqual(attached(inbox).map((x) => x.title), ['Milk', 'Eggs']);
+  await captureToFile(stores, 'Life.forma', 'Eggs', null);
+  assert.equal(await undoCapture(stores, 'Life.forma', r2), true);
+  const inbox = (): RawTopic => attached(readMap(files.data.get('Life.forma')!).sheets[0].rootTopic).find((x) => x.title === 'Inbox')!;
+  assert.deepEqual(attached(inbox()).map((x) => x.title), ['Eggs']);
+  // Changed since (renamed): nothing undone.
+  const r3 = (await captureToFile(stores, 'Life.forma', 'Tea', null))!;
+  const store = await stores.open('Life.forma');
+  store.edit((d) => { findTopic(d.sheets[0].rootTopic, r3.id)!.title = 'Green tea'; return true; });
+  stores.release(store);
+  assert.equal(await undoCapture(stores, 'Life.forma', r3), false);
+  assert.deepEqual(attached(inbox()).map((x) => x.title), ['Eggs', 'Green tea']);
 
   // Nothing typed: nothing written.
   const n = files.data.get('Life.forma');
-  assert.equal(await captureToFile(files, 'Life.forma', ' ', 'w'), null);
+  assert.equal(await captureToFile(stores, 'Life.forma', ' ', 'w'), null);
   assert.equal(files.data.get('Life.forma'), n);
   console.log('ok - quick capture');
 }
 export const captureDone = fileTests();
+
+// ---- LV4e: the # list reaches the branches of the files behind doors; a capture there goes to that file ----
+const masterSheet = (): RawSheet => ({
+  id: 'sM',
+  rootTopic: { id: 'mRoot', title: 'Master', children: { attached: [
+    { id: 'academic', title: 'Academic', children: { attached: [{ id: 'raDoor', title: 'RA', formaDoor: { file: 'RA.forma', id: 'raRoot' } }] } },
+    { id: 'teaching', title: 'Teaching' },
+    { id: 'gone', title: 'Lost', formaDoor: { file: 'Nope.forma', id: 'x' } },
+  ] } },
+} as RawSheet);
+const raSheet = (): RawSheet => ({
+  id: 'sRA',
+  rootTopic: { id: 'raRoot', title: 'RA', children: { attached: [
+    { id: 'drJ', title: 'Dr J', children: { attached: [{ id: 'drJ1', title: 'Email' }] } },
+    { id: 'drY', title: 'Dr Y' },
+  ] } },
+} as RawSheet);
+{
+  const reads: Record<string, DoorFile | null> = { 'RA.forma': { path: 'RA.forma', sheet: raSheet() }, 'Nope.forma': null };
+  const master: DoorFile = { path: 'Master.forma', sheet: masterSheet() };
+  const items = doorBranches(master, (d) => reads[d.file]);
+  assert.deepEqual(items.map((i) => i.path), [
+    'Master', 'Master › Academic', 'Master › Academic › RA', 'Master › Academic › RA › Dr J', 'Master › Academic › RA › Dr J › Email',
+    'Master › Academic › RA › Dr Y', 'Master › Teaching', 'Master › Lost',
+  ], 'a door\'s file hangs under the door, with the path from the master map; a lost door has nothing under it');
+  assert.deepEqual(items.filter((i) => i.file).map((i) => [i.id, i.file]), [['drJ', 'RA.forma'], ['drJ1', 'RA.forma'], ['drY', 'RA.forma']], 'the file a branch lives in is told; the master map\'s own say nothing');
+  assert.equal(items.find((i) => i.id === 'raDoor')!.file, undefined, 'the door Node itself lives in the master map');
+  assert.equal(doorBranches(master, () => undefined).length, 5, 'a file not read yet is left out for now');
+  // The master sheet is not changed and the list is the same list branchList gives when there is no door.
+  assert.equal(JSON.stringify(master.sheet), JSON.stringify(masterSheet()));
+  assert.deepEqual(doorBranches({ path: 'L.forma', sheet: { id: 's', rootTopic: life() } as RawSheet }, () => undefined), branchList(life(), []));
+}
+async function doorFileTests(): Promise<void> {
+  const files = new MemFiles();
+  const put = (path: string, sheet: RawSheet): void => {
+    const doc = readMap(newForma());
+    doc.sheets[0] = sheet;
+    files.data.set(path, writeMap(doc, 'forma'));
+  };
+  put('Master.forma', masterSheet());
+  put('RA.forma', raSheet());
+  put('RA (conflict 2026-12-15 1312).forma', raSheet());
+  const stores = new MapStores(files, (_p, m) => { throw new Error(m); });
+  const master0 = files.data.get('Master.forma')!;
+  const r = (await captureToFile(stores, 'RA.forma', 'Call Dr J', 'drJ', true))!;
+  assert.ok(r, 'written to the file the branch lives in');
+  assert.equal(files.data.get('Master.forma'), master0, 'the master map is not a byte different');
+  const ra = readMap(files.data.get('RA.forma')!).sheets[0].rootTopic;
+  assert.deepEqual(attached(findTopic(ra, 'drJ')!).map((x) => x.title), ['Email', 'Call Dr J']);
+  assert.equal(r.path, 'RA › Dr J');
+  assert.equal(await undoCapture(stores, 'RA.forma', r), true);
+  assert.deepEqual(attached(findTopic(readMap(files.data.get('RA.forma')!).sheets[0].rootTopic, 'drJ')!).map((x) => x.title), ['Email']);
+  // The branch is gone from that file since the list was made: nothing is written (not into its Inbox).
+  const ra1 = files.data.get('RA.forma')!;
+  await assert.rejects(captureToFile(stores, 'RA.forma', 'Lost one', 'nothere', true), /not in/);
+  assert.equal(files.data.get('RA.forma'), ra1);
+  // A read-only copy takes nothing.
+  const copy = files.data.get('RA (conflict 2026-12-15 1312).forma')!;
+  await assert.rejects(captureToFile(stores, 'RA (conflict 2026-12-15 1312).forma', 'x', 'drJ', true), /read-only/);
+  assert.equal(files.data.get('RA (conflict 2026-12-15 1312).forma'), copy);
+  assert.equal(stores.size, 0);
+  console.log('ok - quick capture behind a door');
+}
+export const captureDoorDone = doorFileTests();
+
+// ---- a page (docs/design/page-space.md section 3, row 14): no branches, so Inbox is a Node standing on the page
+{
+  const page = (): RawTopic => ({
+    id: 'page', title: 'Trip', formaPage: { created: '' },
+    children: { detached: [
+      { id: 'days', title: 'Days', position: { x: 100, y: 200 }, children: { attached: [{ id: 'd1', title: 'Airport' }, { id: 'd2', title: 'Hotel' }, { id: 'd3', title: 'Food' }] } },
+      { id: 'memo', title: 'Memo', position: { x: 400, y: 300 } },
+    ] },
+  });
+  const p = page();
+  assert.deepEqual(branchList(p, []).map((i) => [i.id, i.path]), [['days', 'Days'], ['d1', 'Days › Airport'], ['d2', 'Days › Hotel'], ['d3', 'Days › Food'], ['memo', 'Memo']], 'the branches: what is on the page; the title is not one and not in a path');
+  // No branch picked: Inbox, a Node on the page, under what is there and at its left.
+  const c = capture(p, 'Buy milk', null, { x: 80, y: 700 })!;
+  const inbox = findTopic(p, c.branchId)!;
+  assert.equal(inbox.title, 'Inbox');
+  assert.deepEqual(attached(p), [], 'not a branch of the title');
+  assert.deepEqual(detachedOf(p).map((x) => x.id), ['days', 'memo', inbox.id], 'it stands on the page');
+  assert.deepEqual(inbox.position, { x: 80, y: 700 }, 'where it was told');
+  assert.equal(c.made, inbox.id);
+  assert.equal(attached(inbox)[0].title, 'Buy milk');
+  // A second capture finds that Inbox (any case) and does not make another.
+  inbox.title = 'inbox';
+  const c2 = capture(p, 'Call Ana', null, { x: 80, y: 900 })!;
+  assert.equal(c2.branchId, inbox.id);
+  assert.equal(c2.made, null);
+  assert.equal(detachedOf(p).length, 3);
+  // The title is never a branch: a capture "into" it goes to Inbox.
+  assert.equal(capture(p, 'Pack', 'page', { x: 0, y: 0 })!.branchId, inbox.id);
+  // Under a Node of the page.
+  const c3 = capture(p, 'Taxi', 'days')!;
+  assert.equal(c3.branchId, 'days');
+  assert.deepEqual(attached(findTopic(p, 'days')!).map((x) => x.id).slice(-1), [c3.id]);
+  // Undo takes the Inbox it made away again, when it is empty then.
+  const q = page();
+  const first = capture(q, 'One', null, { x: 0, y: 500 })!;
+  assert.equal(uncapture(q, first), true);
+  assert.deepEqual(detachedOf(q).map((x) => x.id), ['days', 'memo'], 'the Inbox is gone with its only capture');
+  // With no place given, Inbox goes under what is there anyway (a file that is not open has no drawing to measure).
+  const r = page();
+  const guess = capture(r, 'Two', null)!;
+  const at = findTopic(r, guess.branchId)!.position as { x: number; y: number };
+  assert.ok(at.y > 300 + 30, `below the lowest of them (${at.y})`);
+  assert.ok(at.x <= 400, `at their left, not beyond them (${at.x})`);
+  // A mind map still makes Inbox a main branch.
+  const m = life();
+  capture(m, 'x', null);
+  assert.deepEqual(attached(m).map((b) => b.title), ['Health', 'Work', 'Inbox']);
+  console.log('ok - quick capture on a page');
+}

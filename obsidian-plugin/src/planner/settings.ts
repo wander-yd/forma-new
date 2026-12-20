@@ -1,6 +1,7 @@
 // Daywheel Settings tab: rules line, category names and colours, the AM/PM vs Sun/Moon split, and the
 // templates grouped into week plans (drag to reorder or move between plans).
 
+import { parsePad, type PagePad } from '../space/pagepad';
 import { App, Menu, Plugin, PluginSettingTab, Setting, setIcon } from 'obsidian';
 import { Brush, palette, paintBox } from './editors';
 import { CATEGORY_COLOR, CATEGORY_NAME, CategoryStyle, emptyStroke, GOOGLE_COLOURS, PALETTE, SHORT_PALETTE, colourOf, shown } from './colours';
@@ -16,6 +17,15 @@ export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'planne
   /** Quick capture's master map (vault path; '' = not picked yet), and saving it. */
   captureMap: string;
   saveCaptureMap(path: string): Promise<void>;
+  /** Rename a Forma file after its central Node (FN13), and saving it. */
+  fileFollowsRoot: boolean;
+  saveFileFollowsRoot(on: boolean): Promise<void>;
+  /** Write a search copy of every space for Obsidian's search (src/search/copies.ts), and saving it. */
+  searchCopy: boolean;
+  saveSearchCopy(on: boolean): Promise<void>;
+  /** Extra space past a page's last item (this device only), and saving it. */
+  pagePad: PagePad;
+  savePagePad(pad: PagePad): void;
   plannerWeeks: Weeks;
   savePlannerTemplates(ts: NamedTemplate[], weeks?: Weeks, folder?: string): Promise<void>;
   savePlannerCategory(c: Category, style: CategoryStyle): Promise<void>;
@@ -45,14 +55,15 @@ export class PlannerSettings extends PluginSettingTab {
   private dragRow(row: HTMLElement, grip: HTMLElement, t: NamedTemplate, drop: (folder: string, before: string | null) => void): void {
     grip.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      const doc = grip.ownerDocument; // the window the drag began in, for adding and removing the listeners
       let ghost: HTMLElement | null = null, target: { folder: string; before: string | null } | null = null;
-      const marks = () => document.querySelectorAll('.pl-drop-before, .pl-drop-into').forEach((m) => m.removeClass('pl-drop-before', 'pl-drop-into'));
+      const marks = () => doc.querySelectorAll('.pl-drop-before, .pl-drop-into').forEach((m) => m.removeClass('pl-drop-before', 'pl-drop-into'));
       const noScroll = (ev: TouchEvent) => { if (ghost) ev.preventDefault(); };
       const timer = window.setTimeout(() => {
         ghost = row.cloneNode(true) as HTMLElement;
         ghost.addClass('pl-drag-ghost');
         ghost.style.width = `${row.offsetWidth}px`;
-        document.body.appendChild(ghost);
+        doc.body.appendChild(ghost);
         row.addClass('is-lifted');
         move(e);
         navigator.vibrate?.(15);
@@ -62,7 +73,7 @@ export class PlannerSettings extends PluginSettingTab {
         ghost.style.left = `${ev.clientX - 20}px`;
         ghost.style.top = `${ev.clientY - 20}px`;
         marks();
-        const under = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+        const under = doc.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
         const card = under?.closest<HTMLElement>('.pl-plan');
         if (!card) { target = null; return; }
         const r = under?.closest<HTMLElement>('.pl-trowt');
@@ -73,10 +84,10 @@ export class PlannerSettings extends PluginSettingTab {
       };
       const end = () => {
         window.clearTimeout(timer);
-        document.removeEventListener('pointermove', move);
-        document.removeEventListener('pointerup', up);
-        document.removeEventListener('pointercancel', end);
-        document.removeEventListener('touchmove', noScroll);
+        doc.removeEventListener('pointermove', move);
+        doc.removeEventListener('pointerup', up);
+        doc.removeEventListener('pointercancel', end);
+        doc.removeEventListener('touchmove', noScroll);
         marks();
         row.removeClass('is-lifted');
         ghost?.remove();
@@ -89,10 +100,10 @@ export class PlannerSettings extends PluginSettingTab {
         this.dragged = true; window.setTimeout(() => (this.dragged = false), 50);
         if (target) drop(target.folder, target.before);
       };
-      document.addEventListener('pointermove', move);
-      document.addEventListener('pointerup', up);
-      document.addEventListener('pointercancel', end);
-      document.addEventListener('touchmove', noScroll, { passive: false });
+      doc.addEventListener('pointermove', move);
+      doc.addEventListener('pointerup', up);
+      doc.addEventListener('pointercancel', end);
+      doc.addEventListener('touchmove', noScroll, { passive: false });
     });
   }
   private moreCols = false; // Categories: all 11 Google colours, not just the short list
@@ -115,6 +126,18 @@ export class PlannerSettings extends PluginSettingTab {
         if (p.captureMap && !maps.includes(p.captureMap)) d.addOption(p.captureMap, `${p.captureMap} (missing)`);
         d.setValue(p.captureMap).onChange(async (v) => { await p.saveCaptureMap(v); });
       });
+    new Setting(el).setName('Files').setHeading();
+    new Setting(el).setName('File name follows the central Node')
+      .setDesc('A Forma file that is untitled, or named like its central Node, is renamed when you change that Node. A name you chose yourself stays. The command "Name file after central Node" starts it for one file. A page always has its title as its file name, both ways, whatever this says.')
+      .addToggle((t) => t.setValue(p.fileFollowsRoot).onChange(async (v) => { await p.saveFileFollowsRoot(v); }));
+    new Setting(el).setName('Search copies')
+      .setDesc('Every time a Forma file is saved, also write a read-only Markdown outline of it into the folder "Forma search copies", so Obsidian\'s search and tag pane find the words and tags inside it. A line there links back to the Node. Words changed in a copy are lost. Turning this off keeps the folder: delete it to remove the copies. The command "Rebuild all search copies" writes them all again.')
+      .addToggle((t) => t.setValue(p.searchCopy).onChange(async (v) => { await p.saveSearchCopy(v); }));
+    new Setting(el).setName('Pages').setHeading();
+    new Setting(el).setName('Extra space past the last item')
+      .setDesc('How much empty space a page keeps to its right and bottom. Small is about 1/8 of the view, Medium about 1/4, Large a whole view. Kept on this device, not in the file. A mind map is not affected.')
+      .addDropdown((d) => d.addOption('small', 'Small').addOption('medium', 'Medium').addOption('large', 'Large')
+        .setValue(p.pagePad).onChange((v) => { p.savePagePad(parsePad(v)); }));
     new Setting(el).setName('Daywheel').setHeading();
 
     new Setting(el).setName('Rules').setClass('pl-rules')

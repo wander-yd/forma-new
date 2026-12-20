@@ -26,9 +26,9 @@ export function groupTitle(g: PhoneGroup): string {
   return `${NAMES[g.status]} · ${g.cards.length}` + (g.status === 'done' ? (g.shown ? ' ▾' : ' ▸') : '');
 }
 
-/** The one small tag a card wears: its priority, else how many times it was carried, else the branch it lives in. */
-export function phoneTag(c: SprintCard): string {
-  if (c.priority) return 'P' + c.priority;
+/** The one small tag a card wears: its priority (unless the box's Display leaves Priority off), else how many times it was carried, else the branch it lives in. */
+export function phoneTag(c: SprintCard, showPriority = true): string {
+  if (c.priority && showPriority) return 'P' + c.priority;
   if (c.carried > 0) return `carried ${c.carried}×`;
   return c.path.split(' › ')[0];
 }

@@ -3,11 +3,11 @@
 // dark menu above the selected topic and a Paste menu on tapped empty space (phones), and add / done buttons
 // above the keyboard while typing. Buttons send commands on the bus; update() shows, hides and places it all.
 
-import { Platform } from 'obsidian';
 import { placeMenu } from '../menu';
 import type { Command } from '../viewhost';
 import type { MapHost } from './host';
-import { iconButton, pill, stopMapEvents } from './ui';
+import { iconButton, pill, recentreLook, stopMapEvents } from './ui';
+import { isPage } from '../page';
 
 export class Toolbar {
   private undoBox: HTMLDivElement;
@@ -15,6 +15,9 @@ export class Toolbar {
   private redoBtn: HTMLButtonElement;
   /** Under undo / redo: back to where the map was before a link to a note was followed. */
   private backBox: HTMLDivElement;
+  /** Top right: the search button, always there (a phone has no Ctrl+F). */
+  private searchBox: HTMLDivElement;
+  private centreBtn: HTMLButtonElement;
   private bottomBar: HTMLDivElement;
   private childBtn: HTMLButtonElement;
   private siblingBtn: HTMLButtonElement;
@@ -33,15 +36,17 @@ export class Toolbar {
   /** Its Sprint button: the view goes to the Sprint box (the master map, a Sprint that runs). */
   private sprintBtn: HTMLButtonElement;
   private typingBar: HTMLDivElement;
+  /** B, I and the link button on the typing bar: only for a title in the text box (the note editor has the top bar). */
+  private marksGroup: HTMLDivElement;
   /** Obsidian mobile's keyboard is up (its keyboardDidShow / keyboardDidHide events). */
   keyboardOpen = false;
 
   /** [register]: cleanup to run when the view closes. [onKeyboard]: the keyboard opened or closed. */
-  constructor(private host: MapHost, register: (cleanup: () => void) => void, onKeyboard: () => void) {
+  constructor(private host: MapHost, register: (cleanup: () => void) => void, onKeyboard: () => void, pages?: () => void) {
     const el = host.contentEl;
     const send = (c: Command) => (): void => { host.view.send(c); };
     const button = (icon: string, label: string, c: Command): HTMLButtonElement =>
-      iconButton(icon, label, () => { send(c)(); this.update(); });
+      iconButton(host.platform.icon, icon, label, () => { send(c)(); this.update(); });
 
     // Top left: undo / redo.
     this.undoBox = pill(el, { left: '8px', top: '8px', background: 'transparent', boxShadow: 'none', padding: '0' });
@@ -58,6 +63,25 @@ export class Toolbar {
     back.style.width = '44px';
     back.dataset.fnBack = '1';
     this.backBox.append(back);
+
+    // Top right: search (Ctrl+F on a keyboard).
+    this.searchBox = pill(el, { right: '8px', top: '8px', padding: '0' });
+    const find = iconButton(host.platform.icon, 'search', 'Search', () => { send({ do: 'search' })(); this.update(); }, false);
+    find.style.width = '44px';
+    find.dataset.fnSearch = '1';
+    // Recentre: back to the central Node and its first branches, whole (also in the right-click menu and as a command).
+    const centre = iconButton(host.platform.icon, 'locate-fixed', 'Recentre', () => { send({ do: 'recentre' })(); this.update(); }, false);
+    centre.style.width = '44px';
+    centre.dataset.fnRecentre = '1';
+    this.centreBtn = centre;
+    // A phone: the page list is a sheet from the right (docs/design/page-tree.md §8, PT6), opened here.
+    if (host.platform.isPhone && pages) {
+      const list = iconButton(host.platform.icon, 'panel-right-open', 'Pages', () => { pages(); this.update(); }, false);
+      list.style.width = '44px';
+      list.dataset.fnPages = '1';
+      this.searchBox.append(list);
+    }
+    this.searchBox.append(centre, find);
 
     // Bottom: add sibling / add child. On phones the view runs under
     // Obsidian's own nav bar, so lift the bar above it.
@@ -131,16 +155,29 @@ export class Toolbar {
       const g = document.createElement('div');
       Object.assign(g.style, {
         display: 'flex', gap: '2px', padding: '4px 8px', borderRadius: '999px', pointerEvents: 'auto',
-        background: 'var(--background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
+        background: 'var(--forma-background-secondary)', boxShadow: '0 2px 10px rgba(0,0,0,0.25)',
       } as Partial<CSSStyleDeclaration>);
       g.append(...bs);
       return g;
     };
+    // B, I and a link for a title in the plain text box (A3): they write the Markdown signs around the picked words.
+    const mark = (icon: string, label: string, c: Command): HTMLButtonElement => {
+      const b = button(icon, label, c);
+      b.style.width = '44px';
+      b.dataset.typing = '1';
+      return b;
+    };
+    this.marksGroup = group(
+      mark('bold', 'Bold', { do: 'title-mark', mark: 'bold' }),
+      mark('italic', 'Italic', { do: 'title-mark', mark: 'italic' }),
+      mark('link', 'Add link', { do: 'title-link' }),
+    );
     this.typingBar.append(
       group(
         button('plus', 'Add sibling (Enter)', { do: 'add-from-editor', child: false }),
         button('corner-down-right', 'Add child (Tab)', { do: 'add-from-editor', child: true }),
       ),
+      this.marksGroup,
       group(button('check', 'Done', { do: 'done-editing' })),
     );
     el.appendChild(this.typingBar);
@@ -167,10 +204,16 @@ export class Toolbar {
 
     this.undoBtn.disabled = !h.view.canUndo;
     this.redoBtn.disabled = !h.view.canRedo;
-    this.undoBox.style.display = h.view.canUndo || h.view.canRedo ? 'flex' : 'none';
+    // The format bar at the top (desktop, tablet) has undo, redo and search of its own: these round ones step aside.
+    const bar = h.topBarShown;
+    this.undoBox.style.display = !bar && (h.view.canUndo || h.view.canRedo) ? 'flex' : 'none';
     this.backBox.style.display = h.canLinkBack && !typing ? 'flex' : 'none';
-    // A Sprint box is no topic: nothing is added to it, and the topic menu does not open on it (M5).
-    const onBox = h.view.selectedIds.some((id) => h.isSprintBox(id));
+    this.searchBox.style.display = bar || typing || h.pageOpen || (this.host.platform.isPhone && h.view.multiMode) ? 'none' : 'flex';
+    // On a page, Recentre is Back to top (docs/design/page-space.md).
+    const page = isPage(root);
+    recentreLook(this.centreBtn, page, this.host.platform.icon);
+    // A Sprint box is no topic: nothing is added to it, and the topic menu does not open on it (M5). Nor to a page's title.
+    const onBox = h.view.selectedIds.some((id) => h.isSprintBox(id)) || (page && h.view.selected === root?.id);
     this.childBtn.disabled = !h.view.selected || onBox;
     this.siblingBtn.disabled = !h.view.selected || onBox;
     for (const b of [this.undoBtn, this.redoBtn, this.childBtn, this.siblingBtn]) {
@@ -180,9 +223,9 @@ export class Toolbar {
     // Phones: centred. Wide screens (tablets, desktop): bottom right.
     const wide = el.clientWidth >= 700;
     Object.assign(this.bottomBar.style, wide
-      ? { left: 'auto', right: '16px', transform: 'none' }
+      ? { left: 'auto', right: 'calc(16px + var(--fn-list-w, 0px))', transform: 'none' } // clear of the page list
       : { left: '50%', right: 'auto', transform: 'translateX(-50%)' });
-    const multi = Platform.isMobile && h.view.multiMode && !typing;
+    const multi = this.host.platform.isPhone && h.view.multiMode && !typing;
     this.bottomBar.style.display = typing || multi || h.pageOpen ? 'none' : 'flex';
     this.selBar.style.display = multi ? 'flex' : 'none';
     // The central topic can't be cut or deleted: with only it selected those two go.
@@ -190,12 +233,16 @@ export class Toolbar {
     for (const b of [this.selCut, this.selDelete]) b.style.display = onlyRoot ? 'none' : '';
     // Typing in the note page: the page has its own bar (format buttons above the keyboard, ✓ at the top).
     const titleTyping = typing && !h.pageOpen;
-    this.typingBar.style.display = titleTyping ? 'flex' : 'none';
-    if (titleTyping) this.placeTypingBar();
+    // The round buttons (+ ↳ ✓) are for a phone: a desktop has Enter, Tab and Esc (UI review, owner choice 2).
+    // A touch screen on a desktop (a 2-in-1, a laptop with a touch screen) has no Tab or Esc on its keyboard: it keeps them.
+    const roundBar = titleTyping && (this.host.platform.isPhone || this.touchFirst());
+    this.typingBar.style.display = roundBar ? 'flex' : 'none';
+    this.marksGroup.style.display = roundBar && h.titleTextBox ? 'flex' : 'none';
+    if (roundBar) this.placeTypingBar();
 
     const box = h.boxes.find((x) => x.id === h.view.selected);
     const blank = h.blankTapAt;
-    const showBlank = Platform.isMobile && !!blank && !h.view.selected && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen;
+    const showBlank = this.host.platform.isPhone && !!blank && !h.view.selected && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen;
     this.blankMenu.style.display = showBlank ? 'flex' : 'none';
     this.sprintBtn.style.display = h.canShowSprint ? '' : 'none';
     if (blank && showBlank) {
@@ -209,11 +256,11 @@ export class Toolbar {
     // a Sprint box selects its Node, which may be far away): Cut and Delete must not sit under a finger for what is not seen.
     const seen = !!box && h.tx + box.x * h.scale < el.clientWidth && h.tx + (box.x + box.w) * h.scale > 0
       && h.ty + box.y * h.scale < el.clientHeight && h.ty + (box.y + box.h) * h.scale > 0;
-    const show = Platform.isMobile && !!box && seen && !onBox && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen;
+    const show = this.host.platform.isPhone && !!box && seen && !(onBox && !box.page) && !typing && !h.pressing && !h.view.multiMode && !h.pageOpen && !h.isCropping(box.id);
     this.menu.style.display = show ? 'flex' : 'none';
     if (box && show) {
       for (const b of [this.menuDelete, this.menuCut]) b.style.display = box.id === root?.id ? 'none' : '';
-      this.menuEdit.textContent = box.noteLines ? 'Open' : 'Edit';
+      this.menuEdit.textContent = box.noteLines ? 'Open' : box.page ? 'Rename' : 'Edit';
       // Xmind's placement (menu.ts).
       const W = el.clientWidth, H = el.clientHeight;
       const r = { x: h.tx + box.x * h.scale, y: h.ty + box.y * h.scale, w: box.w * h.scale, h: box.h * h.scale };
@@ -228,6 +275,10 @@ export class Toolbar {
    * Typing bar: right above the keyboard while it is open (the view has
    * shrunk to end there), else at the bottom bar's height.
    */
+  private touchFirst(): boolean {
+    return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  }
+
   private placeTypingBar(): void {
     this.typingBar.style.top = 'auto';
     this.typingBar.style.bottom = this.keyboardOpen ? '12px' : this.host.liftBottom;

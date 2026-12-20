@@ -4,8 +4,10 @@
 // one field, formaTask, in content.json next to formaNote and formaSrc. forma.json stays at version 1: the field
 // is only ever added, and a Forma that does not know it keeps it when it saves (xmind.ts keeps unknown fields).
 
-import { RawTopic, attached, detachedOf } from '../xmind';
+import { RawTopic, TopicIndex, attached, detachedOf } from '../xmind';
 import { isSprintBox } from '../sprintboxkey';
+import { hasFileKey } from '../filekey';
+import { doorOf } from '../doorkey';
 
 /** The topic field that holds a topic's task data. */
 export const TASK_KEY = 'formaTask';
@@ -58,7 +60,16 @@ export function statusOf(t: RawTopic): Status {
  * so a Node whose only children are reference material keeps its own status. A parent's status rolls up.
  */
 export function isLeafTask(t: RawTopic): boolean {
-  return attached(t).every(isReference);
+  return attached(t).every(c => !isTaskChild(c));
+}
+
+/**
+ * Does child [c] count as a task of its parent? Not reference material, and not a Node marked formaFile (a picture or
+ * file, which is no task anywhere, see filekey.ts). F3b: a picture hung on a card is a picture card on the board, but it
+ * changes neither the card's status nor its Progress.
+ */
+export function isTaskChild(c: RawTopic): boolean {
+  return !isReference(c) && !hasFileKey(c);
 }
 
 /** A Node marked as reference material. It is not a card, it is not counted, and neither is anything under it. */
@@ -132,15 +143,29 @@ export function setManual(t: RawTopic, status: Status | null): boolean {
  * left out). All Done means Done. Any WIP, or some Done and some not yet, means WIP. Nothing started, or no
  * tasks at all, means Backlog. A parent's own status field is ignored.
  */
-export function rolledStatus(t: RawTopic): Status {
-  if (isLeafTask(t)) return statusOf(t);
-  const manual = manualOf(t);
-  if (manual) return manual;
+export function rolledStatus(t: RawTopic, hung?: HungOf): Status {
+  if (hung ? kidsOf(t, hung).every((c) => !isTaskChild(c)) : isLeafTask(t)) return statusOf(t);
+  return manualOf(t) ?? autoStatus(t, hung);
+}
+
+/**
+ * What a door hangs under it from its file (LV4e part 2): its file's first level, read in place (nothing copied), for
+ * the roll-ups of the map's status marks (src/doorjoin.ts statusesThrough). Undefined: nothing (no door, or not joined).
+ */
+export type HungOf = (t: RawTopic) => readonly RawTopic[] | undefined;
+
+function kidsOf(t: RawTopic, hung?: HungOf): readonly RawTopic[] {
+  const h = hung?.(t);
+  return h ? [...attached(t), ...h] : attached(t);
+}
+
+/** What a Node with child tasks shows when no status is set by hand: all children Done is Done (see rolledStatus). */
+export function autoStatus(t: RawTopic, hung?: HungOf): Status {
   let done = 0, wip = 0, total = 0;
-  for (const c of attached(t)) {
-    if (isReference(c)) continue;
+  for (const c of kidsOf(t, hung)) {
+    if (!isTaskChild(c)) continue;
     total++;
-    const s = rolledStatus(c);
+    const s = rolledStatus(c, hung);
     if (s === 'done') done++;
     else if (s === 'wip') wip++;
   }
@@ -157,7 +182,7 @@ export function progressOf(t: RawTopic): { done: number; total: number } | null 
   if (isLeafTask(t)) return null;
   let done = 0, total = 0;
   for (const c of attached(t)) {
-    if (isReference(c)) continue;
+    if (!isTaskChild(c)) continue;
     total++;
     if (rolledStatus(c) === 'done') done++;
   }
@@ -166,11 +191,29 @@ export function progressOf(t: RawTopic): { done: number; total: number } | null 
 
 /** Sets a status from the map or a board: a task takes it; a Node with child tasks gets it as its manual status. */
 export function setTaskStatus(t: RawTopic, status: Status, day: string): boolean {
+  // A door that is a leaf here keeps it by hand too, so it wins over its file's tasks (LV4e part 2).
+  if (isLeafDoor(t)) return setDoorStatus(t, status === 'backlog' ? null : status, day);
   return isLeafTask(t) ? setStatus(t, status, day) : setManual(t, status);
 }
 
+/**
+ * [setTaskStatus] for the status menu on the map: a Node with child tasks that is asked for what its children already
+ * show stays Auto (or goes back to it) instead of getting a status by hand, so it keeps following them. Only for Done:
+ * Done on a branch and everything under it at once does not freeze the parents. Backlog or WIP chosen on purpose stays.
+ */
+export function setStatusFollowingTasks(t: RawTopic, status: Status, day: string): boolean {
+  if (isLeafDoor(t)) return setDoorStatus(t, status === 'backlog' ? null : status, day);
+  if (isLeafTask(t)) return setStatus(t, status, day);
+  return setManual(t, status === 'done' && autoStatus(t) === 'done' ? null : status);
+}
+
 /** Is the Node [id] under reference material (a Reference Node above it)? Such a Node has no status and no Progress. */
-export function underReference(root: RawTopic, id: string): boolean {
+export function underReference(root: RawTopic, id: string, index?: TopicIndex): boolean {
+  if (index) {
+    // Up from the Node: is any Node above it Reference material?
+    for (let p = index.parents.get(id)?.parent; p; p = index.parents.get(p.id)?.parent) if (isReference(p)) return true;
+    return false;
+  }
   const walk = (t: RawTopic, under: boolean): boolean | null => {
     if (t.id === id) return under;
     const u = under || isReference(t);
@@ -185,7 +228,7 @@ export function underReference(root: RawTopic, id: string): boolean {
 
 /** Can [t] be turned into an in-place board? Not reference material, not anything under it, not a Sprint box: those are no tasks. */
 export function canBeBoard(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && !isReference(t) && !isSprintBox(t) && !underReference(root, t.id);
+  return !!t && !isReference(t) && !isSprintBox(t) && !hasFileKey(t) && !underReference(root, t.id);
 }
 
 /** The badge the map draws on a topic: null for Backlog, so a map nobody tagged looks exactly as before. */
@@ -199,17 +242,18 @@ export type Badge = Exclude<Status, 'backlog'> | 'ref';
 
 /**
  * The badge of every topic under [root] that has one (floating branches too), in one walk: what a redraw uses.
- * A Reference Node gets 'ref' and nothing under it gets a badge. The central topic has none: it is the whole
+ * A Reference Node gets 'ref'; under it only another Reference Node does (it was marked on purpose). The central topic has none: it is the whole
  * board, and a badge there would only say "something is going on".
  */
-export function badgeMap(root: RawTopic): Map<string, Badge> {
+export function badgeMap(root: RawTopic, hung?: HungOf): Map<string, Badge> {
   const out = new Map<string, Badge>();
   const walk = (t: RawTopic, underRef: boolean): void => {
     const ref = underRef || isReference(t);
-    if (t !== root && !underRef) {
+    if (t !== root) {
+      // A Node marked Reference on purpose keeps its mark even under another Reference Node; nothing else has a badge there.
       if (isReference(t)) out.set(t.id, 'ref');
-      else {
-        const s = rolledStatus(t);
+      else if (!underRef) {
+        const s = rolledStatus(t, hung);
         if (s !== 'backlog') out.set(t.id, s);
       }
     }
@@ -272,7 +316,7 @@ export function settleTasks(before: RawTopic, after: RawTopic, day: string, isNo
       const shown = rolledStatus(old);
       setStatus(t, shown, day);
       if (shown === 'done') {
-        const days = attached(old).filter((c) => !isReference(c) && rolledStatus(c) === 'done')
+        const days = attached(old).filter((c) => isTaskChild(c) && rolledStatus(c) === 'done')
           .map((c) => taskOf(c).done).filter((d): d is string => typeof d === 'string').sort();
         t[TASK_KEY] = { ...taskOf(t), done: days.pop() ?? day };
       }
@@ -308,4 +352,18 @@ function between(a: string, b: string | null): string {
   // Neighbouring digits: b's first digit alone sorts between them when b goes on after it; else go deeper after a's.
   if (b !== null && b.length > 1) return b[0];
   return DIGITS[da] + between(a.slice(1), null);
+}
+
+/**
+ * A door that is a leaf in this file (LV4e part 2): once its file's tasks hang under it (src/joined.ts) its status comes
+ * from them, so a status given to it by hand is kept as its status by hand (`manual`) as well as its own status.
+ */
+export function isLeafDoor(t: RawTopic): boolean {
+  return doorOf(t) !== null && isLeafTask(t);
+}
+
+/** Gives leaf door [t] [status] by hand (null: none, it follows its file's tasks; its own status is then Backlog). */
+export function setDoorStatus(t: RawTopic, status: Status | null, day: string): boolean {
+  const hand = setManual(t, status);
+  return setStatus(t, status ?? 'backlog', day) || hand;
 }

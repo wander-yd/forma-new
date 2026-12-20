@@ -13,8 +13,14 @@ export function setIcon(el: HTMLElement, name: string): void {
 }
 
 export const notices: string[] = [];
+/** The buttons of the notices shown (an Undo on a notice, LV4c), newest last. */
+export const noticeButtons: HTMLButtonElement[] = [];
 export class Notice {
-  constructor(message: string) { notices.push(message); }
+  constructor(message: string | DocumentFragment) {
+    notices.push(typeof message === 'string' ? message : message.textContent ?? '');
+    if (typeof message !== 'string') noticeButtons.push(...Array.from(message.querySelectorAll('button')));
+  }
+  hide(): void {}
 }
 
 /** Every search box (SuggestModal) opened, oldest first; the open one is last until it closes. */
@@ -48,6 +54,10 @@ export class Modal {
   onClose(): void {}
 }
 
+/** What the "Delete file?" question answers in the smoke page, and the files it was asked for. */
+export const deleteAnswer = { yes: true };
+export const deletePrompts: string[] = [];
+
 export interface ShownMenu { menu: Menu; at: { x: number; y: number } }
 /** Every menu shown, oldest first; the open one is last until it hides. */
 export const menus: ShownMenu[] = [];
@@ -58,9 +68,12 @@ export class MenuItem {
   checked = false;
   disabled = false;
   submenu: Menu | null = null;
+  /** The row's element, as Obsidian's MenuItem has (a key hint is written into it). */
+  dom: HTMLElement = document.createElement('div');
   click: (() => unknown) | null = null;
   setTitle(t: string): this { this.title = t; return this; }
   setIcon(i: string): this { this.icon = i; return this; }
+  setSection(_s: string): this { return this; }
   setChecked(c: boolean): this { this.checked = c; return this; }
   setDisabled(d: boolean): this { this.disabled = d; return this; }
   onClick(f: () => unknown): this { this.click = f; return this; }
@@ -112,33 +125,59 @@ const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg
 
 /** Files kept in memory. */
 export class Vault {
-  /** When each file last changed (a counter): a file put or written again has a new time, as in Obsidian. */
+  /** When each file last changed (ms, always later than the last one): a file put or written again has a new time. */
   mtimes = new Map<string, number>();
   files: Map<string, Uint8Array> = (() => {
     const mtimes = this.mtimes;
     let n = 0;
     return new (class extends Map<string, Uint8Array> {
-      set(k: string, v: Uint8Array): this { mtimes.set(k, ++n); return super.set(k, v); }
+      set(k: string, v: Uint8Array): this { n = Math.max(n + 1, Date.now()); mtimes.set(k, n); return super.set(k, v); }
     })();
   })();
+  /** The top folder and the folders by path: only their files (children), as TFile. */
+  getRoot(): { children: TFile[] } { return this.getFolderByPath('')!; }
+  getFolderByPath(folder: string): { children: TFile[] } | null {
+    const inIt = [...this.files.keys()].filter((p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '') === folder);
+    return { children: inIt.map((p) => new TFile(p)) };
+  }
+  async trash(f: TFile): Promise<void> { this.files.delete(f.path); this.emit('delete', f); }
   getFiles(): TFile[] { return [...this.files.keys()].map((p) => new TFile(p)); }
+  /** Folders that hold no file (a test makes them); the others come from the files' paths. */
+  emptyFolders = new Set<string>();
+  getAllFolders(): { path: string }[] {
+    const out = new Set<string>(this.emptyFolders);
+    for (const p of this.files.keys()) for (let d = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ''; d !== ''; d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '') out.add(d);
+    return [...out].map((path) => ({ path }));
+  }
   writes = 0;
   constructor() { TFile.vault = this; }
   private handlers: { name: string; f: (...a: unknown[]) => void }[] = [];
   on(name: string, f: (...a: never[]) => void): unknown { this.handlers.push({ name, f: f as (...a: unknown[]) => void }); return {}; }
   /** Tells whoever listens (the map view) that a file came, went or was renamed, as Obsidian does. */
   emit(name: string, ...a: unknown[]): void { for (const h of this.handlers) if (h.name === name) h.f(...a); }
-  /** A address the page can load [f] from: its bytes as a blob. */
+  /**
+   * A address the page can load [f] from: its bytes as a blob. The same file at the same time of change gets the same address, as
+   * Obsidian's (`app://…/path?mtime`) does: the draw check (I1) compares a drawn picture with one drawn again.
+   */
   getResourcePath(f: TFile): string {
-    const bytes = this.files.get(f.path)!;
-    return URL.createObjectURL(new Blob([bytes.slice()], { type: MIME[f.extension.toLowerCase()] ?? 'application/octet-stream' }));
+    const key = `${f.path}|${this.mtimes.get(f.path)}`;
+    let url = this.resourceUrls.get(key);
+    if (!url) {
+      const bytes = this.files.get(f.path)!;
+      url = URL.createObjectURL(new Blob([bytes.slice()], { type: MIME[f.extension.toLowerCase()] ?? 'application/octet-stream' }));
+      this.resourceUrls.set(key, url);
+    }
+    return url;
   }
+  private readonly resourceUrls = new Map<string, string>();
   getAbstractFileByPath(p: string): TFile | null { return this.getFileByPath(p); }
   adapter = {
     exists: async (p: string) => this.files.has(p),
     read: async (p: string) => new TextDecoder().decode(this.files.get(p)),
     write: async (p: string, d: string) => { this.files.set(p, new TextEncoder().encode(d)); },
     mkdir: async () => {},
+    /** Where the file is on the computer (a desktop's file system adapter). */
+    getFullPath: (p: string) => `/vault/${p}`,
   };
   getFileByPath(p: string): TFile | null { return this.files.has(p) ? new TFile(p) : null; }
   async readBinary(f: TFile): Promise<ArrayBuffer> { const b = this.files.get(f.path)!; return b.slice().buffer; }
@@ -149,6 +188,9 @@ export class Vault {
 export class WorkspaceLeaf {
   /** Opens a file in this tab (the harness decides what that does). */
   openFile: (file: TFile, state?: { eState?: unknown }) => Promise<void> = async () => {};
+  /** How many times a tab's header was asked to read its name again (all the views of the page share this one leaf). */
+  headerUpdates = 0;
+  updateHeader(): void { this.headerUpdates++; }
   app: { vault: Vault; scope: Scope; metadataCache: unknown; fileManager: unknown };
   constructor() {
     const vault = new Vault();
@@ -166,6 +208,22 @@ export class WorkspaceLeaf {
       },
       // "Default location for new attachments": a folder next to the map, with a free name.
       fileManager: {
+        // Obsidian's own rename: the file moves, and the vault says so (the plugin passes that on to the map's store).
+        renameFile: async (f: TFile, to: string): Promise<void> => {
+          if (vault.files.has(to)) throw new Error('Destination file already exists!');
+          const old = f.path;
+          vault.files.set(to, vault.files.get(old)!);
+          vault.files.delete(old);
+          vault.emit('rename', new TFile(to), old);
+        },
+        trashFile: (f: TFile): Promise<void> => vault.trash(f),
+        // Obsidian's "Delete file?" question: answered as the test says (deleteAnswer), the file trashed on yes.
+        promptForDeletion: async (f: TFile): Promise<boolean> => {
+          deletePrompts.push(f.path);
+          if (!deleteAnswer.yes) return false;
+          await vault.trash(f);
+          return true;
+        },
         getAvailablePathForAttachment: async (name: string): Promise<string> => {
           const dot = name.lastIndexOf('.');
           let path = `Attachments/${name}`;
@@ -189,6 +247,10 @@ export class FileView {
     this.containerEl = document.createElement('div');
     this.contentEl = this.containerEl.appendChild(document.createElement('div'));
   }
+  /** Obsidian's: what a tab keeps of itself in the layout (the file); a view adds its own keys. */
+  getState(): Record<string, unknown> { return { file: this.file?.path }; }
+  async setState(_state: unknown, _result: unknown): Promise<void> {}
+  onPaneMenu(menu: Menu, _source: string): void { menu.addItem((i) => i.setTitle('Close').setIcon('x')); }
   registerDomEvent(el: EventTarget, type: string, f: (e: never) => unknown, opts?: AddEventListenerOptions): void {
     el.addEventListener(type, f as EventListener, opts);
     this.cleanups.push(() => el.removeEventListener(type, f as EventListener, opts));
@@ -198,3 +260,6 @@ export class FileView {
   /** Not in Obsidian's API: the harness closes the view with it. */
   closeForTest(): void { for (const f of this.cleanups.splice(0)) f(); }
 }
+/** A view that is not a file's (the outline); the harness does not open one. */
+export class ItemView extends FileView {}
+export const requireApiVersion = (_v: string): boolean => true;

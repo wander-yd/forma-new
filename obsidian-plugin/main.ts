@@ -1,24 +1,43 @@
 // Trial plugin: opens .xmind files in Obsidian (see src/view.ts), plus the Day Planner (src/planner/).
 
-import { normalizePath, Notice, Plugin, TFile, TFolder } from 'obsidian';
-import { MAP_EXTENSIONS, convertToForma, newForma } from './src/forma';
+import { normalizePath, Notice, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from 'obsidian';
+import { parsePad, setPagePad, type PagePad } from './src/space/pagepad';
+import { MAP_EXTENSIONS, convertToForma, newForma, newFormaPage } from './src/forma';
 import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
-import { VIEW_TYPE, XmindView } from './src/view';
+import { OUTLINE_VIEW, OutlineView, VIEW_TYPE, XmindView } from './src/view';
+import { MapStores } from './src/store/registry';
+import { DeviceVersions } from './src/obsidian/versions';
+import { DeviceSizeStore, pageClock } from './src/obsidian/devicesizes';
+import { DeviceSizes } from './src/store/devicesizes';
+import { DrawnFrame } from './src/obsidian/framegate';
+import { viewsOf } from './src/core/leaves';
 import { dumpClipboard } from './src/obsidian/clipboard-dump';
 import { removeNoteStyles } from './src/note/css';
 import { CaptureHost, quickCapture } from './src/obsidian/capture';
-import { isMasterMap, masterMapPath, setMasterMap } from './src/sprint/master';
+import { setMasterMap } from './src/sprint/master';
 import { Split } from './src/planner/clock';
 import { Mode, PlannerHost, PlannerPrefs } from './src/planner/app';
 import { PLANNER_VIEW, PlannerView } from './src/obsidian/daywheel';
-import { NEW_SPACE_LABEL } from './src/labels';
+import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './src/labels';
 import { PlannerSettings, SettingsHost } from './src/planner/settings';
-import { Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks, parseTemplates } from './src/planner/model';
+import { Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
+import { formaCommands } from './src/commands';
+import { registerCommands } from './src/obsidian/commands';
+import { followCapture, parsePrefs } from './src/prefs';
+import { rootTitle } from './src/store/rootname';
+import { SearchCopies } from './src/search/copies';
+import { obsidianCopyHost } from './src/obsidian/searchcopy';
+
+const PAD_KEY = 'forma-page-pad';
 
 export default class FormaPlugin extends Plugin implements PlannerHost, SettingsHost, CaptureHost {
   /** The master map quick capture puts things in (vault path; '' = not picked yet). */
   captureMap = '';
+  /** A Forma file is renamed after its central Node (docs/design/file-name-follows-root.md, FN13). */
+  fileFollowsRoot = true;
+  /** Every .forma save also writes a read-only Markdown outline for Obsidian's search (src/search/copies.ts). */
+  searchCopy = false;
   plannerMode: Mode = 'single';
   plannerSplit: Split = 'ampm';
   plannerRules = '';
@@ -36,6 +55,26 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   plannerFolder = 'My week';
   get plannerWeekdays(): Weekdays { return this.plannerWeeks[this.plannerFolder] ?? Object.values(this.plannerWeeks)[0]; }
   plannerCategories: Partial<Record<Category, CategoryStyle>> = {};
+  private readonly copies = new SearchCopies(obsidianCopyHost(
+    this.app, new ObsidianFiles(this.app.vault, this.app.fileManager),
+    () => this.searchCopy, (message) => { new Notice(`Forma: ${message}`, 10000); },
+  ));
+
+  /** Box sizes kept on this device (never in a file): a first open measures fewer of them (docs/design/grey-boards.md, G1). */
+  readonly deviceSizes = new DeviceSizes(new DeviceSizeStore((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()), pageClock);
+
+  /** One document per map file, shared by every tab and window that shows it and by quick capture (docs/design/file-sync.md). */
+  readonly stores = new MapStores(
+    new ObsidianFiles(this.app.vault, this.app.fileManager),
+    (_path, message) => { new Notice(`Forma: ${message}`, 10000); },
+    // The vault's own id where Obsidian has one (two vaults can share a name), else its name.
+    {
+      versions: new DeviceVersions((this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()),
+      rootTitle,
+      follow: () => this.fileFollowsRoot,
+      frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2); flushed below
+    },
+  );
 
   private async store(patch: Record<string, unknown>): Promise<void> {
     await this.saveData({ ...((await this.loadData()) ?? {}), ...patch });
@@ -47,11 +86,11 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     if ('plannerSplit' in patch) this.settingsTab?.refresh();
     await this.store(patch);
     if ('plannerSplit' in patch || 'plannerRules' in patch) this.redrawPlanners();
-    if ('plannerDebug' in patch) for (const leaf of this.app.workspace.getLeavesOfType(PLANNER_VIEW)) (leaf.view as PlannerView).syncDebug();
+    if ('plannerDebug' in patch) for (const v of viewsOf(this.app.workspace.getLeavesOfType(PLANNER_VIEW), PlannerView)) v.syncDebug();
   }
 
   private redrawPlanners(): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(PLANNER_VIEW)) (leaf.view as PlannerView).redraw();
+    for (const v of viewsOf(this.app.workspace.getLeavesOfType(PLANNER_VIEW), PlannerView)) v.redraw();
   }
 
   /** Save templates and week plans (tidied: see normalizeWeeks); `folder` = the plan in use. */
@@ -77,13 +116,46 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.settingsTab?.refresh();
   }
 
-  /** Creates Untitled.forma (Untitled 1.forma, … if taken) in `folder`, or where new notes go, and opens it. */
-  async newMindMap(folder?: TFolder): Promise<void> {
+  async saveFileFollowsRoot(on: boolean): Promise<void> {
+    this.fileFollowsRoot = on;
+    await this.store({ fileFollowsRoot: on });
+  }
+
+  /** Extra space past a page's last item: kept on this device (Obsidian's per-vault local storage), not in data.json or a file. */
+  get pagePad(): PagePad {
+    const app = this.app as { loadLocalStorage?: (key: string) => unknown };
+    try { return parsePad(app.loadLocalStorage ? app.loadLocalStorage(PAD_KEY) : window.localStorage.getItem(PAD_KEY)); } catch { return parsePad(null); } // storage blocked: the default
+  }
+  savePagePad(pad: PagePad): void {
+    const app = this.app as { saveLocalStorage?: (key: string, data: unknown) => void };
+    if (app.saveLocalStorage) app.saveLocalStorage(PAD_KEY, pad); else window.localStorage.setItem(PAD_KEY, pad);
+    setPagePad(pad);
+  }
+
+  async saveSearchCopy(on: boolean): Promise<void> {
+    this.searchCopy = on;
+    await this.store({ searchCopy: on });
+    if (on) this.rebuildSearchCopies();
+  }
+
+  /** Writes every search copy again (and clears copies of files that are gone), and says how many changed. */
+  rebuildSearchCopies(): void {
+    if (!this.searchCopy) { new Notice('Forma: search copies are off. Turn them on in Forma\'s settings first.'); return; }
+    void this.copies.rebuild(true).then(
+      ({ written, removed }) => { new Notice(`Forma: ${written} search ${written === 1 ? 'copy' : 'copies'} written, ${removed} removed.`); },
+      (e: Error) => { new Notice(`Forma: could not write the search copies: ${e.message}`, 10000); });
+  }
+
+  /**
+   * Creates Untitled.forma (Untitled 1.forma, … if taken) in `folder`, or where new notes go, and opens it: a page (a new
+   * Forma space, docs/design/page-space.md), or with [centre] a mind map with a central Node (NEW_MIND_MAP_LABEL).
+   */
+  async newMindMap(folder?: TFolder, centre = false): Promise<void> {
     const parent = folder ?? this.app.fileManager.getNewFileParent(this.app.workspace.getActiveFile()?.path ?? '');
     const base = parent.isRoot() ? '' : parent.path + '/';
     let path = normalizePath(`${base}Untitled.forma`);
     for (let i = 1; this.app.vault.getAbstractFileByPath(path); i++) path = normalizePath(`${base}Untitled ${i}.forma`);
-    await new ObsidianFiles(this.app.vault).writeBytes(path, newForma());
+    await new ObsidianFiles(this.app.vault).writeBytes(path, centre ? newForma() : newFormaPage());
     const file = this.app.vault.getFileByPath(path);
     if (file) await this.app.workspace.getLeaf('tab').openFile(file);
   }
@@ -100,118 +172,101 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     }
   }
 
+  /** Writes the saves that wait for the next frame now: the app goes to the background, a window loses focus or closes, Forma quits. */
+  private readonly flushSaves = (): void => { this.stores.flush(); this.deviceSizes.flush(); };
+
+  onunload(): void { this.flushSaves(); }
+
   async onload(): Promise<void> {
-    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf));
-    this.register(() => removeNoteStyles(document)); // the note styles the views added (src/note/css.ts)
-    this.registerExtensions(MAP_EXTENSIONS, VIEW_TYPE);
-    this.addCommand({
-      id: 'convert-to-forma', name: 'Convert this map to .forma',
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveViewOfType(XmindView)?.file;
-        if (!file || file.extension !== 'xmind') return false;
-        if (!checking) void this.convertMap(file);
-        return true;
-      },
-    });
-    setMasterMap(() => this.captureMap);
-    this.addCommand({
-      id: 'new-sprint', name: 'New Sprint',
-      checkCallback: (checking) => {
-        const view = this.app.workspace.getActiveViewOfType(XmindView);
-        // On the master map; or while none is picked, so the notice can say where to pick it.
-        if (!view?.hasFile || !(isMasterMap(view.file?.path) || masterMapPath() === '')) return false;
-        if (!checking) view.askSprint(false);
-        return true;
-      },
-    });
-    this.addCommand({
-      id: 'show-sprint', name: 'Show Sprint',
-      checkCallback: (checking) => {
-        const view = this.app.workspace.getActiveViewOfType(XmindView);
-        // The box of the Sprint that runs, on the master map (docs/design/sprint-module.md).
-        if (!view?.canShowSprint) return false;
-        if (!checking) view.showSprint();
-        return true;
-      },
-    });
-    this.addCommand({ id: 'new-mind-map', name: NEW_SPACE_LABEL, callback: () => void this.newMindMap() });
-    this.addCommand({
-      id: 'save-clipboard-formats', name: 'Save clipboard formats to a note',
-      callback: () => void dumpClipboard(this.app.vault).catch((e: Error) => new Notice(`Forma: could not read the clipboard: ${e.message}`)),
-    });
-    this.addCommand({
-      id: 'paste-separate-notes', name: 'Paste as separate notes (split at 2+ blank lines)',
-      checkCallback: (checking) => {
-        const view = this.app.workspace.getActiveViewOfType(XmindView);
-        if (!view) return false;
-        if (!checking) void view.pasteSeparateNotes();
-        return true;
-      },
-    });
-    this.addCommand({
-      id: 'debug-note-sizes', name: 'Debug: copy note size report',
-      checkCallback: (checking) => {
-        const view = this.app.workspace.getActiveViewOfType(XmindView);
-        if (!view) return false;
-        if (!checking) {
-          const report = view.noteSizeReport();
-          void navigator.clipboard.writeText(report).then(
-            () => new Notice('Forma: note size report copied. Paste it into the chat.'),
-            (e: Error) => new Notice(`Forma: could not copy the report: ${e.message}`));
-        }
-        return true;
-      },
-    });
-    this.addCommand({
-      id: 'move-to', name: 'Move selected to…',
-      checkCallback: (checking) => {
-        const view = this.app.workspace.getActiveViewOfType(XmindView);
-        if (!view) return false;
-        if (!checking) view.moveTo();
-        return true;
-      },
-    });
-    this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
-      if (file instanceof TFolder) menu.addItem((item) => item.setTitle(NEW_SPACE_LABEL).setIcon('git-fork').onClick(() => void this.newMindMap(file)));
-      else if (file instanceof TFile && file.extension === 'xmind') menu.addItem((item) => item.setTitle('Convert to .forma').setIcon('file-output').onClick(() => void this.convertMap(file)));
+    setPagePad(this.pagePad);
+    // A save waits for the screen to be drawn (Q2); whenever the page may be taken away, what waits is written at once.
+    const flushOn = (win: Window): void => {
+      this.registerDomEvent(win, 'pagehide', this.flushSaves);
+      this.registerDomEvent(win, 'beforeunload', this.flushSaves);
+      this.registerDomEvent(win, 'blur', this.flushSaves);
+      this.registerDomEvent(win.document, 'visibilitychange', () => { if (win.document.visibilityState === 'hidden') this.flushSaves(); });
+    };
+    flushOn(window);
+    this.registerEvent(this.app.workspace.on('window-open', (_w, win) => flushOn(win)));
+    this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
+    // Quitting waits for what is written (Obsidian waits for the tasks it is given).
+    this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
+    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes));
+    this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
+    // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
+    this.registerEvent(this.app.vault.on('rename', (file, old) => {
+      this.stores.rename(old, file.path);
+      this.copies.renamed(old, file.path, file instanceof TFolder);
+      // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
+      const capture = followCapture(this.captureMap, old, file.path);
+      if (capture !== this.captureMap) void this.saveCaptureMap(capture);
     }));
-
-    // Day Planner (docs/architecture.md §10)
-    const data = (await this.loadData()) ?? {};
-
-    // Quick capture (src/obsidian/capture.ts)
-    if (typeof data.captureMap === 'string') this.captureMap = data.captureMap;
+    this.registerEvent(this.app.vault.on('delete', (file) => { this.stores.deleted(file.path); this.copies.deleted(file.path, file instanceof TFolder); }));
+    // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
+    this.registerEvent(this.app.vault.on('modify', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
+    this.registerEvent(this.app.vault.on('create', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); }));
+    // the note styles the views added, in the main window and in any pop-out window (src/note/css.ts)
+    this.register(() => { removeNoteStyles(activeDocument); this.app.workspace.iterateAllLeaves((l) => removeNoteStyles(l.view.containerEl.ownerDocument)); });
+    this.registerExtensions(MAP_EXTENSIONS, VIEW_TYPE);
+    setMasterMap(() => this.captureMap);
     // After the vault index is ready: a link that starts Obsidian must not think the master map is missing.
     const capture = (text = ''): void => this.app.workspace.onLayoutReady(() => void quickCapture(this.app, this, text));
-    this.addRibbonIcon('inbox', 'Forma: Quick capture', () => capture());
-    this.addCommand({ id: 'quick-capture', name: 'Quick capture', callback: () => capture() });
-    // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
-    this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
-    if (data.plannerMode === 'single' || data.plannerMode === 'dual') this.plannerMode = data.plannerMode;
-    this.plannerNumbers = data.plannerNumbers === true;
-    this.plannerDebug = data.plannerDebug === true;
-    this.plannerTimeLabels = data.plannerTimeLabels === true;
-    this.plannerSquare = data.plannerSquare === true;
-    this.plannerQuarters = data.plannerQuarters === true;
-    this.plannerActivities = data.plannerActivities !== false;
-    if (data.plannerSplit === 'ampm' || data.plannerSplit === 'sunnight') this.plannerSplit = data.plannerSplit;
-    this.plannerRules = typeof data.plannerRules === 'string' ? data.plannerRules : '';
-    this.plannerTemplates = parseTemplates(data.plannerTemplates, data.plannerTemplate);
-    const m = normalizeWeeks(this.plannerTemplates, data.plannerWeeks, data.plannerWeekdays);
-    this.plannerTemplates = m.ts;
-    this.plannerWeeks = m.weeks;
-    this.plannerFolder = typeof data.plannerFolder === 'string' && data.plannerFolder in m.weeks ? data.plannerFolder : Object.keys(m.weeks)[0];
-    if (data.plannerCategories && typeof data.plannerCategories === 'object') this.plannerCategories = data.plannerCategories;
-    setCategoryStyles(this.plannerCategories);
-    this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this));
-    const open = async () => {
+    const openDaywheel = async (): Promise<void> => {
       const existing = this.app.workspace.getLeavesOfType(PLANNER_VIEW)[0];
       const leaf = existing ?? this.app.workspace.getLeaf('tab');
       if (!existing) await leaf.setViewState({ type: PLANNER_VIEW, active: true });
-      this.app.workspace.revealLeaf(leaf);
+      await this.app.workspace.revealLeaf(leaf);
     };
-    this.addRibbonIcon('clock', 'Open Daywheel', () => void open());
-    this.addCommand({ id: 'open-day-planner', name: 'Open Daywheel', callback: () => void open() });
+    // The Forma outline lives in the right sidebar (a phone has no sidebar to put it in).
+    const openOutline = async (): Promise<void> => {
+      const ws = this.app.workspace;
+      let leaf: WorkspaceLeaf | null = ws.getLeavesOfType(OUTLINE_VIEW)[0] ?? null;
+      if (!leaf) {
+        leaf = ws.getRightLeaf(false);
+        if (!leaf) { new Notice('Forma: there is no right sidebar to put the outline in.'); return; }
+        await leaf.setViewState({ type: OUTLINE_VIEW, active: true });
+      }
+      await ws.revealLeaf(leaf);
+    };
+    // The commands are one list (src/commands.ts); this only registers them.
+    registerCommands((c) => this.addCommand(c), formaCommands({
+      activeMap: () => this.app.workspace.getActiveViewOfType(XmindView),
+      newMap: () => this.newMindMap(),
+      newCentreMap: () => this.newMindMap(undefined, true),
+      convertMap: async (path) => { const f = this.app.vault.getFileByPath(path); if (f) await this.convertMap(f); },
+      dumpClipboard: () => dumpClipboard(this.app.vault),
+      copyText: (text) => navigator.clipboard.writeText(text),
+      notify: (message) => { new Notice(message); },
+      quickCapture: () => capture(),
+      openDaywheel,
+      rebuildSearchCopies: () => this.rebuildSearchCopies(),
+      canOpenOutline: () => !Platform.isPhone,
+      openOutline,
+    }));
+    this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+      if (file instanceof TFolder) {
+        menu.addItem((item) => item.setTitle(NEW_SPACE_LABEL).setIcon('file-plus').onClick(() => void this.newMindMap(file)));
+        menu.addItem((item) => item.setTitle(NEW_MIND_MAP_LABEL).setIcon('git-fork').onClick(() => void this.newMindMap(file, true)));
+      }
+      else if (file instanceof TFile && file.extension === 'xmind') menu.addItem((item) => item.setTitle('Convert to .forma').setIcon('file-output').onClick(() => void this.convertMap(file)));
+    }));
+
+    // Saved settings: one list of fields (src/prefs.ts)
+    Object.assign(this, parsePrefs(await this.loadData()));
+    setCategoryStyles(this.plannerCategories);
+
+    // The search copies follow from the moment the vault is known; the ones a sync left out of date while Obsidian was closed are made again then.
+    this.app.workspace.onLayoutReady(() => {
+      this.copies.start();
+      if (this.searchCopy) this.copies.catchUp();
+    });
+
+    // Quick capture (src/obsidian/capture.ts), Day Planner (docs/architecture.md §10)
+    this.addRibbonIcon('inbox', 'Forma: Quick capture', () => capture());
+    // obsidian://forma-capture (optionally &text=…), for a home-screen shortcut.
+    this.registerObsidianProtocolHandler('forma-capture', (p) => capture(typeof p.text === 'string' ? p.text : ''));
+    this.registerView(PLANNER_VIEW, (leaf) => new PlannerView(leaf, this));
+    this.addRibbonIcon('clock', 'Open Daywheel', () => void openDaywheel());
     this.addSettingTab(this.settingsTab = new PlannerSettings(this.app, this));
   }
 }

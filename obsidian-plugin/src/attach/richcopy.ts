@@ -1,0 +1,81 @@
+// Copying Nodes and note boxes that hold pictures to other apps. The system clipboard gets the words as plain text
+// (paste.ts clipToPlain, no ![[...]]) and the words and pictures together as HTML, the pictures as data addresses
+// (another app cannot read a path in the vault). Forma's own paste does not read the HTML (it is marked data-forma) and
+// the text is what Forma remembers as its copy, so a paste back in Forma is the copy as before. Plain functions: the
+// files are read by the view (viewclipboard.ts) and made into data addresses by src/pictureclip.ts.
+
+import type { RawTopic } from '../xmind';
+import { attached } from '../xmind';
+import { noteText } from '../note/model';
+import { type Clip, clipNote, clipToText } from '../paste';
+import { readInline, readMarkdown } from '../note/markdown';
+import { titlePieces } from '../note/titletext';
+import { type OutPicture, blocksToInner, inline, pictureHtml } from '../note/tohtml';
+import { fileKind } from './embed';
+import { type Crop, NO_CROP, cropOf, isCropped, pictureLine } from './free';
+
+export { outSize } from '../note/tohtml';
+export type { OutPicture } from '../note/tohtml';
+
+/** One picture a copy needs: the file [target] means, cut as [crop] says (a Node that is only the picture keeps its crop). */
+export interface PictureUse { target: string; crop: Crop }
+
+/** The key a picture is kept by while the copy is made (the same file cut two ways is two pictures). */
+export function useKey(target: string, crop: Crop): string {
+  return isCropped(crop) ? `${target}\0${crop.l},${crop.t},${crop.r},${crop.b}` : target;
+}
+
+/** The crop that goes with the picture [target] written in [t]'s title: its own only when the title is that picture alone. */
+function cropFor(t: RawTopic, title: string): Crop {
+  return pictureLine(title.trim()) ? cropOf(t) : NO_CROP;
+}
+
+const escAttr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const titleOf = (t: RawTopic): string => (t.title ?? '').replace(/\n/g, ' ');
+
+/** Each picture of the copy, once: those written in a Node's title (or its children's) and those in a note box's text. */
+export function pictureUses(clip: Clip): PictureUse[] {
+  const out = new Map<string, PictureUse>();
+  const add = (target: string, crop: Crop): void => { const k = useKey(target, crop); if (!out.has(k)) out.set(k, { target, crop }); };
+  const walk = (t: RawTopic): void => {
+    const title = titleOf(t);
+    for (const p of titlePieces(title) ?? []) if ('picture' in p) add(p.picture.target, cropFor(t, title));
+    for (const c of attached(t)) walk(c);
+  };
+  for (const t of clip.topics) {
+    if (clipNote(clip, t)) {
+      for (const b of readMarkdown(noteText(t)).blocks) if (b.type === 'embed' && fileKind(b.target) === 'image') add(b.target, NO_CROP);
+    } else walk(t);
+  }
+  return [...out.values()];
+}
+
+/**
+ * The copy as HTML with its pictures in: a note box as its formatted blocks (note/tohtml.ts), a Node as a paragraph (its
+ * words with the formatting they have on the map, the pictures where they are written), each child indented under it.
+ * [pic] gives the picture for a file and crop (null: a picture the copy could not read shows as its name).
+ */
+export function clipRichHtml(clip: Clip, pic: (target: string, crop: Crop) => OutPicture | null): string {
+  const parts: string[] = [];
+  const write = (t: RawTopic, depth: number): void => {
+    const title = titleOf(t);
+    const crop = cropFor(t, title);
+    const pieces = titlePieces(title);
+    const body = pieces
+      ? pieces.map((p) => ('text' in p ? inline(readInline(p.text)) : pictureHtml(p.picture, pic(p.picture.target, crop)))).join('')
+      : inline(readInline(title));
+    if (body.trim() !== '') parts.push(depth > 0 ? `<p style="margin-left:${depth * 24}px">${body}</p>` : `<p>${body}</p>`);
+    for (const c of attached(t)) write(c, depth + 1);
+  };
+  clip.topics.forEach((t, i) => {
+    if (i > 0 && clipNote(clip, t) !== clipNote(clip, clip.topics[i - 1])) parts.push('<p>&nbsp;</p>');
+    if (clipNote(clip, t)) {
+      if (i > 0 && clipNote(clip, clip.topics[i - 1])) parts.push('<p>&nbsp;</p><p>&nbsp;</p>');
+      parts.push(blocksToInner(readMarkdown(noteText(t)).blocks, (target) => pic(target, NO_CROP)));
+    } else write(t, 0);
+  });
+  // The text as written rides on the wrapper: a paste where Forma has no memory of this copy (another window or vault, after
+  // a reload) reads it back and keeps the pictures (note/pasted.ts ownText).
+  return `<div data-forma="1" data-forma-text="${escAttr(clipToText(clip))}">${parts.join('')}</div>`;
+}

@@ -5,25 +5,61 @@
 
 import { readMap } from '../forma';
 import { RawTopic, attached, detachedOf } from '../xmind';
-import { isNoteBox } from './model';
+import { isPage } from '../page';
+import { isNoteBox, noteText } from './model';
+import { linkable, wordsOf } from './lines';
+import { readMarkdown } from './markdown';
 import { linkTitle } from './linkcopy';
 import { linkText, plainTitle } from './wikilink';
+import { LinkRef, refsIn } from './backlinks';
 import { retarget } from './syntax/link';
+import { srcOf } from './source';
+import { isLineId } from './syntax/lineid';
+import { namesOf } from '../store/filename';
+import { SearchEntry, entriesIn } from '../search/entries';
+import { DoorPeek, DoorRef, UpStep, doorsIn, peekOf } from '../door';
+import { PageFile, PageInfo, pageFileOf, pageInfoOf } from '../pagetree';
 
-/** A note box or node a link can point to. [trail]: the titles above it, "Trip › Day 1". */
-export interface LinkPlace { id: string; title: string; trail: string }
+/**
+ * A note box or node a link can point to. [trail]: the titles above it, "Trip › Day 1". [line]: it is a line of a note
+ * (its [id] is the line's, '' when it has none yet; [note] and [index] say which block of which note it is; its [trail]
+ * ends with the note's title). [alias]: the id of a line that is a node now (the note was turned into a map): a link
+ * with it finds the node, but the search list has the node already.
+ */
+export interface LinkPlace { id: string; title: string; trail: string; line?: true; alias?: true; note?: string; index?: number }
+
+/** A line that gets its id when a link to it is made: block [index] of note [note] gets [lid]. */
+export interface LineClaim { note: string; index: number; lid: string; /** The line's words as the search showed them: the line is found by them if the note changed since. */ words: string }
 
 const SEP = ' › ';
 
-/** Every note box and node of the sheet [root] (nodes with no title are not listed), in the order they are drawn. */
-export function placesIn(root: RawTopic): LinkPlace[] {
+/** The lines of note [t] that have an id, as places ([all]: and those with none yet, with id ''; a blank line is none). */
+function linesOf(t: RawTopic, trail: string, all: boolean, out: LinkPlace[]): void {
+  const text = noteText(t);
+  if (!all && !text.includes(' ^')) return;
+  readMarkdown(text).blocks.forEach((b, index) => {
+    if (!linkable(b) || (!b.lid && !all)) return;
+    const title = linkText(wordsOf(b));
+    if (!b.lid && wordsOf(b) === '' && b.type !== 'embed') return;
+    out.push({ id: b.lid ?? '', title, trail, line: true, note: t.id, index });
+  });
+}
+
+/**
+ * Every note box and node of the sheet [root] (nodes with no title are not listed), in the order they are drawn. The
+ * lines of note boxes that have an id come with them; [allLines]: all the lines (this file's search list).
+ */
+export function placesIn(root: RawTopic, allLines = false): LinkPlace[] {
   const out: LinkPlace[] = [];
   const visit = (t: RawTopic, trail: string, floating: boolean): void => {
     const note = isNoteBox(t, floating);
     const words = plainTitle(t.title ?? '');
     const title = note ? linkTitle(t) : linkText(words);
     if (note || words !== '') out.push({ id: t.id, title, trail });
-    const next = trail === '' ? title : `${trail}${SEP}${title}`;
+    const lid = srcOf(t)?.lid;
+    if (lid) out.push({ id: lid, title, trail, alias: true });
+    if (note) linesOf(t, trail === '' ? title : `${trail}${SEP}${title}`, allLines, out);
+    const next = trail === '' ? (t === root && isPage(root) ? '' : title) : `${trail}${SEP}${title}`; // a page's title is the file's name: no step
     const below = (list: RawTopic[], fl: boolean): void => { for (const k of list) visit(k, note ? trail : next, fl); };
     below(attached(t), false);
     below(detachedOf(t), t === root);
@@ -38,7 +74,11 @@ export function titleOfId(root: RawTopic, id: string): string | null {
 }
 
 /** One line of the search list. [target]: what goes between [[ and the bar; [text]: the words the link shows. */
-export interface LinkHit { kind: 'here' | 'forma' | 'note'; label: string; detail: string; target: string; text: string }
+export interface LinkHit {
+  kind: 'here' | 'forma' | 'note'; label: string; detail: string; target: string; text: string;
+  /** The line the link is to has no id yet: it gets [claim].lid when the link is made (the note is changed then, not by the search). */
+  claim?: LineClaim;
+}
 
 /** What the Ctrl+K box and the hover ask of the open file: places to link to, and the name of an address. */
 export interface LinkSource {
@@ -48,6 +88,8 @@ export interface LinkSource {
   label(target: string): string | null;
   /** Reads what label(target) needs (another Forma file), when it is not known yet. */
   ready?(target: string): Promise<void>;
+  /** A link to a line that had no id was made (a hit with a claim): the line gets its id now. */
+  claim?(c: LineClaim): void;
 }
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
@@ -62,29 +104,43 @@ function score(query: string, title: string, trail: string): number | null {
   return trail.toLowerCase().includes(query) ? 3 : null;
 }
 
-const LIMITS = { here: 14, forma: 10, note: 6 };
+const LIMITS = { here: 14, forma: 10, note: 6, lines: 6, formaLines: 4 };
 const FIRST = 8;
 
 /**
  * The search list for [query]: places of this file first, then places of other Forma files, then Obsidian notes; the
- * best match first within each. Nothing typed: this file's first places. [own]: this file's path.
+ * best match first within each; the lines of notes whose words fit come after the notes and nodes of their group.
+ * Nothing typed: this file's first places (no lines). [own]: this file's path. [fresh]: a new id for a line of this file
+ * that has none (a hit for it carries a claim); without it such lines are not listed.
  */
 export function hitsFor(
   query: string,
   src: { here: LinkPlace[]; files: { path: string; places: LinkPlace[] }[]; notes: { path: string; link: string }[] },
   own: string,
+  fresh?: () => string,
 ): LinkHit[] {
   const q = query.trim().toLowerCase();
   const ranked = <T>(items: T[], at: (x: T) => number | null, limit: number): T[] =>
     items.map((x, i) => ({ x, s: at(x), i })).filter((r) => r.s !== null)
       .sort((a, b) => a.s! - b.s! || a.i - b.i).slice(0, limit).map((r) => r.x);
-  const here = (p: LinkPlace): LinkHit => ({ kind: 'here', label: p.title, detail: p.trail, target: `#^${p.id}`, text: p.title });
-  if (q === '') return src.here.slice(0, FIRST).map(here);
-  const out: LinkHit[] = ranked(src.here, (p) => score(q, p.title, p.trail), LIMITS.here).map(here);
-  const others = src.files.filter((f) => f.path !== own).flatMap((f) => f.places.map((p) => ({ f: f.path, p })));
-  for (const { f, p } of ranked(others, ({ p }) => score(q, p.title, p.trail), LIMITS.forma)) {
-    out.push({ kind: 'forma', label: p.title, detail: p.trail === '' ? baseName(f) : `${p.trail} · ${baseName(f)}`, target: `${f}#^${p.id}`, text: p.title });
-  }
+  const here = (p: LinkPlace): LinkHit => {
+    if (p.id !== '' || p.note === undefined || p.index === undefined) return { kind: 'here', label: p.title, detail: p.trail, target: `#^${p.id}`, text: p.title };
+    const lid = fresh!(); // a line with no id yet (only listed when [fresh] is there)
+    return { kind: 'here', label: p.title, detail: p.trail, target: `#^${lid}`, text: p.title, claim: { note: p.note, index: p.index, lid, words: p.title } };
+  };
+  const nodes = (ps: LinkPlace[]): LinkPlace[] => ps.filter((p) => !p.line && !p.alias);
+  const lines = (ps: LinkPlace[]): LinkPlace[] => ps.filter((p) => p.line && (p.id !== '' || fresh));
+  if (q === '') return nodes(src.here).slice(0, FIRST).map(here);
+  const byTitle = (p: LinkPlace): number | null => score(q, p.title, '');
+  const out: LinkHit[] = [
+    ...ranked(nodes(src.here), (p) => score(q, p.title, p.trail), LIMITS.here).map(here),
+    ...ranked(lines(src.here), byTitle, LIMITS.lines).map(here),
+  ];
+  const others = src.files.filter((f) => f.path !== own);
+  const other = (f: string, p: LinkPlace): LinkHit => ({ kind: 'forma', label: p.title, detail: p.trail === '' ? baseName(f) : `${p.trail} · ${baseName(f)}`, target: `${f}#^${p.id}`, text: p.title });
+  const inFiles = (pick: (ps: LinkPlace[]) => LinkPlace[]): { f: string; p: LinkPlace }[] => others.flatMap((f) => pick(f.places).map((p) => ({ f: f.path, p })));
+  for (const { f, p } of ranked(inFiles(nodes), ({ p }) => score(q, p.title, p.trail), LIMITS.forma)) out.push(other(f, p));
+  for (const { f, p } of ranked(inFiles((ps) => ps.filter((p) => p.line && p.id !== '')), ({ p }) => byTitle(p), LIMITS.formaLines)) out.push(other(f, p));
   for (const n of ranked(src.notes, (n) => score(q, baseName(n.link), dirName(n.path)), LIMITS.note)) {
     out.push({ kind: 'note', label: baseName(n.link), detail: dirName(n.path), target: n.link, text: baseName(n.link) });
   }
@@ -111,17 +167,35 @@ export function relinkId(text: string, id: string, file: string, only?: string):
 export interface IndexSource {
   files(): { path: string; mtime: number; size: number }[];
   read(path: string): Promise<Uint8Array>;
+  /** Lets the page draw and answer (a timer, so a frame can come between); used between two files of a first read. Left out: no rest. */
+  rest?(): Promise<void>;
 }
 
-interface Cached { version: string; places: LinkPlace[] | null }
+/**
+ * [old]: the names the file had before (FN11), only when it is settled under its own name (its list starts with it).
+ * [entries]: what the search finds in it; undefined until a search asked (a read for links does not make them).
+ * [peek]: what a door to the file shows of it (null when it cannot be read); [doors]: the doors in it (map-levels.md).
+ * [info]: what the page list needs of it (its central Node's id, when it was made, its place; null when it cannot be read).
+ */
+interface Cached {
+  version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null;
+  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null;
+}
 
 /**
- * The places of the Forma files of the vault. A file is read once per version (its modified time and size), so a
- * search, a hover or finding a note again costs nothing for the files that did not change. A file that cannot be read
- * has no places.
+ * What the Forma files of the vault hold, for links, who-links-here and search: one index for the whole app (every tab
+ * uses the same), not one per tab and per use. A file is read once per version (its modified time and size) and gives
+ * its places and its links from that one read; the search entries are added when a search asks (the file is read
+ * once more, only for them), so a hover, a search or who links here costs nothing for the files that did not change.
+ * After a file was read and parsed the loops over all files rest a moment, so a first read of many files never holds
+ * the page for long. A file that cannot be read has no places and no entries.
  */
 export class FormaIndex {
   private cache = new Map<string, Cached>();
+  /** Files being read now (by path and version), so callers at the same time (typing fast, two tabs) read a file once. */
+  private reading = new Map<string, Promise<Cached>>();
+  /** How many files were parsed so far (a loop sees whether its last file was a real read and rests then). */
+  private parsed = 0;
   constructor(private readonly src: IndexSource) {}
 
   /** The places of file [path], null when it is not there or cannot be read. */
@@ -131,14 +205,76 @@ export class FormaIndex {
     return this.read(f);
   }
 
-  private async read(f: { path: string; mtime: number; size: number }): Promise<LinkPlace[] | null> {
+  private async read(f: { path: string; mtime: number; size: number }, entries = false): Promise<LinkPlace[] | null> {
+    return (await this.load(f, entries)).places;
+  }
+
+  /** [entries]: the search entries are made too (only a search asks: who links here and the link box never need them). */
+  private load(f: { path: string; mtime: number; size: number }, entries: boolean): Promise<Cached> {
     const version = `${f.mtime}:${f.size}`;
     const hit = this.cache.get(f.path);
-    if (hit && hit.version === version) return hit.places;
-    let places: LinkPlace[] | null;
-    try { places = placesIn(readMap(await this.src.read(f.path)).sheets[0].rootTopic); } catch { places = null; }
-    this.cache.set(f.path, { version, places });
-    return places;
+    if (hit && hit.version === version && (!entries || hit.entries !== undefined)) return Promise.resolve(hit);
+    const key = `${f.path}\n${version}\n${entries}`;
+    let going = this.reading.get(key);
+    if (!going) {
+      going = this.parse(f.path, version, entries).finally(() => this.reading.delete(key));
+      this.reading.set(key, going);
+    }
+    return going;
+  }
+
+  private async parse(path: string, version: string, entries: boolean): Promise<Cached> {
+    const prior = this.cache.get(path);
+    // The places are known (a read for links came first): only the entries are new, the rest is kept.
+    const known = entries && prior?.version === version && prior.places !== null ? prior : null;
+    let c: Cached;
+    try {
+      const doc = readMap(await this.src.read(path));
+      const root = doc.sheets[0].rootTopic;
+      if (known) {
+        // A failure of the entries alone leaves the places as they are.
+        let made: SearchEntry[] | null;
+        try { made = entriesIn(root); } catch { made = null; }
+        c = { ...known, entries: made };
+      } else {
+        const names = namesOf(doc);
+        c = {
+          version, places: placesIn(root), refs: refsIn(root), peek: peekOf(root), doors: doorsIn(root), info: pageInfoOf(root),
+          // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
+          old: names[0] === baseName(path) ? names.slice(1) : [],
+        };
+        if (entries) c.entries = entriesIn(root);
+      }
+    } catch { c = { version, places: null, refs: [], old: [], peek: null, doors: [], info: null, ...(entries ? { entries: null } : {}) }; }
+    // A read for links and a read for the entries of the same version can finish in either order: neither takes away what the other made.
+    const now = this.cache.get(path);
+    if (now?.version === version && c.entries === undefined && now.entries !== undefined) c = { ...c, entries: now.entries };
+    this.cache.set(path, c);
+    this.parsed++;
+    return c;
+  }
+
+  /** The Forma files now, with a file that is gone forgotten. */
+  private listed(): { path: string; mtime: number; size: number }[] {
+    const files = this.src.files();
+    if (this.cache.size > 0) {
+      const there = new Set(files.map((f) => f.path));
+      for (const path of [...this.cache.keys()]) if (!there.has(path)) this.cache.delete(path);
+    }
+    return files;
+  }
+
+  /** The links with an id in the text of every readable Forma file but [except] (who links to what, backlinks.ts). */
+  async allRefs(except?: string): Promise<{ path: string; refs: LinkRef[] }[]> {
+    const out: { path: string; refs: LinkRef[] }[] = [];
+    for (const f of this.listed()) {
+      if (f.path === except) continue;
+      const before = this.parsed;
+      const c = await this.load(f, false);
+      if (c.places) out.push({ path: f.path, refs: c.refs });
+      if (this.parsed !== before) await this.src.rest?.();
+    }
+    return out;
   }
 
   /** The places of [path] as last read (no read now, no check that the file is still the same), null when never read. */
@@ -149,27 +285,163 @@ export class FormaIndex {
   /** Every readable file with its places. */
   async all(): Promise<{ path: string; places: LinkPlace[] }[]> {
     const out: { path: string; places: LinkPlace[] }[] = [];
-    for (const f of this.src.files()) {
+    for (const f of this.listed()) {
+      const before = this.parsed;
       const places = await this.read(f);
       if (places) out.push({ path: f.path, places });
+      if (this.parsed !== before) await this.src.rest?.();
     }
     return out;
   }
 
   /**
+   * The search entries of every readable Forma file but [except] (the open one: the map has it as it is now). A file the
+   * links already read is read once more for them (its places are kept); a file read here first gives its places too.
+   */
+  async searchEntries(except?: string): Promise<{ path: string; entries: SearchEntry[] }[]> {
+    const out: { path: string; entries: SearchEntry[] }[] = [];
+    for (const f of this.listed()) {
+      if (f.path === except) continue;
+      const before = this.parsed;
+      const entries = (await this.load(f, true)).entries;
+      if (entries) out.push({ path: f.path, entries });
+      if (this.parsed !== before) await this.src.rest?.();
+    }
+    return out;
+  }
+
+  /**
+   * The Forma files (as last read) that were called [name] before they were renamed ("Life.forma", any case), by path:
+   * a link that names a file no longer there means one of them (FN16).
+   */
+  formerly(name: string): string[] {
+    const want = baseName(name).toLowerCase();
+    const there = new Set(this.src.files().map((f) => f.path));
+    return [...this.cache].filter(([p, c]) => there.has(p) && c.old.some((n) => n.toLowerCase() === want)).map(([p]) => p);
+  }
+
+  /**
    * The file that has the note or node [id] (not [except]), with the place; null when no file has it. When several
    * files have it (a copy of a file), the one named [prefer] (a file name, as a link wrote it) wins, else the first.
+   * A line's id is short and chosen by chance, so for it the file must be the only one that has it (or the named one).
    */
   async find(id: string, except?: string, prefer?: string): Promise<{ path: string; place: LinkPlace } | null> {
     const want = prefer ? baseName(prefer).toLowerCase() : null;
-    let first: { path: string; place: LinkPlace } | null = null;
-    for (const f of this.src.files()) {
+    // Named so by the link: the file's name now, or a name it had (FN16).
+    const named = (path: string): boolean => want !== null && (baseName(path).toLowerCase() === want || (this.cache.get(path)?.old ?? []).some((n) => n.toLowerCase() === want));
+    const line = isLineId(id);
+    const found: { path: string; place: LinkPlace }[] = [];
+    for (const f of this.listed()) {
       if (f.path === except) continue;
+      const before = this.parsed;
       const place = (await this.read(f))?.find((p) => p.id === id);
+      if (this.parsed !== before) await this.src.rest?.();
       if (!place) continue;
-      if (want === null || baseName(f.path).toLowerCase() === want) return { path: f.path, place };
-      first ??= { path: f.path, place };
+      if (!line && (want === null || named(f.path))) return { path: f.path, place };
+      found.push({ path: f.path, place });
     }
-    return first;
+    if (line && want !== null) { const hit = found.find((x) => named(x.path)); if (hit) return hit; }
+    return line ? (found.length === 1 ? found[0] : null) : found[0] ?? null;
+  }
+
+  /** What a door to file [path] shows of it (read now if it changed); null when it is not there or cannot be read. */
+  async peekOf(path: string): Promise<DoorPeek | null> {
+    const f = this.src.files().find((x) => x.path === path);
+    if (!f) { this.cache.delete(path); return null; }
+    return (await this.load(f, false)).peek;
+  }
+
+  /**
+   * Where the file of a door is now (a door's file and the id of its central Node): the path it names when the file there
+   * has that central Node; else the file that has it (renamed or moved); null when none (lost: a file now at the old path
+   * is another file, and so is [here], the open file).
+   */
+  async fileOf(file: string, id: string, here: string): Promise<string | null> {
+    if ((await this.peekOf(file))?.id === id) return file;
+    const found = await this.rootFile(id, here, file);
+    return found === here ? null : found;
+  }
+
+  /** What the page list needs of file [path] (read now if it changed); null when it is not there or cannot be read. */
+  async pageInfo(path: string): Promise<PageInfo | null> {
+    const f = this.src.files().find((x) => x.path === path);
+    if (!f) { this.cache.delete(path); return null; }
+    return (await this.load(f, false)).info;
+  }
+
+  /** Every Forma file as the page list sees it (changed files are read first, resting between reads). */
+  async pageFiles(): Promise<PageFile[]> {
+    await this.readAll();
+    return this.pageFilesNow();
+  }
+
+  /** The Forma files as last read, no read now (a file never read is listed by its name only). */
+  pageFilesNow(): PageFile[] {
+    return this.src.files().map((f) => pageFileOf(f.path, this.cache.get(f.path)?.info ?? null));
+  }
+
+  /** The version of file [path] as the vault has it now (its modified time and size), null when it is not there. */
+  versionOf(path: string): string | null {
+    const f = this.src.files().find((x) => x.path === path);
+    return f ? `${f.mtime}:${f.size}` : null;
+  }
+
+  /** What file [path] holds now (the joined read of the master map reads the sheets of the files behind doors with this). */
+  bytesOf(path: string): Promise<Uint8Array> { return this.src.read(path); }
+
+  /**
+   * The file whose central Node is [id] (not [except]): a door finds its file again by it after a rename or a move.
+   * A copy of a file has the same id: then the one named like [named] (the path the door had) wins, else none (which
+   * of them was meant cannot be told).
+   */
+  async rootFile(id: string, except?: string, named?: string): Promise<string | null> {
+    const found: string[] = [];
+    for (const f of this.listed()) {
+      if (f.path === except) continue;
+      const before = this.parsed;
+      const c = await this.load(f, false);
+      if (this.parsed !== before) await this.src.rest?.();
+      if (c.peek?.id === id) found.push(f.path);
+    }
+    if (found.length <= 1) return found[0] ?? null;
+    const want = named === undefined ? null : baseName(named).toLowerCase();
+    const same = found.filter((p) => baseName(p).toLowerCase() === want);
+    return same.length === 1 ? same[0] : null;
+  }
+
+  /**
+   * The doors in every readable Forma file that lead to the file [path] (whose central Node is [rootId]), as last read:
+   * no file is read now (a door counts when it names the path, or the central Node's id when its file was moved).
+   */
+  doorsToNow(path: string, rootId: string | null): UpStep[] {
+    const out: UpStep[] = [];
+    const there = new Set(this.src.files().map((f) => f.path));
+    for (const [p, c] of this.cache) {
+      if (p === path || !there.has(p)) continue;
+      // By the path it names; by the id of the central Node only when that path is gone (a copy of a file has the same id).
+      for (const d of c.doors) if (d.door.file === path || (rootId !== null && d.door.id === rootId && !there.has(d.door.file))) out.push({ path: p, door: d.id });
+    }
+    return out;
+  }
+
+  /** Reads every Forma file that changed (so doorsToNow knows every door); true when any was read. */
+  async readAll(): Promise<boolean> {
+    let any = false;
+    for (const f of this.listed()) {
+      const before = this.parsed;
+      await this.load(f, false);
+      if (this.parsed !== before) { any = true; await this.src.rest?.(); }
+    }
+    return any;
+  }
+
+  /** The id of the central Node of file [path] as last read, null when never read. */
+  rootNow(path: string): string | null {
+    return this.cache.get(path)?.peek?.id ?? null;
+  }
+
+  /** Every Forma file with what a door to it shows (null: not read yet, or cannot be read), as last read. */
+  knownFiles(): { path: string; peek: DoorPeek | null }[] {
+    return this.src.files().map((f) => ({ path: f.path, peek: this.cache.get(f.path)?.peek ?? null }));
   }
 }

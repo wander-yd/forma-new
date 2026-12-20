@@ -4,6 +4,7 @@
 // save loses nothing that Xmind (or our Flutter app) wrote.
 
 import { randomId } from './core/ids';
+import { PAGE_KEY, newPageMark } from './page';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 
 /** A topic as found in content.json; unknown fields are kept. */
@@ -49,8 +50,19 @@ export function readXmind(bytes: Uint8Array): XmindDoc {
 }
 
 export function writeXmind(doc: XmindDoc): Uint8Array {
-  const entries = { ...doc.entries, 'content.json': strToU8(JSON.stringify(doc.sheets)) };
-  return zipSync(entries, { level: 6 });
+  return writePacked(doc.entries, JSON.stringify(doc.sheets));
+}
+
+/** A map at one moment, ready to be compressed later: its other files and its sheets as text. */
+export interface MapSnapshot {
+  entries: Record<string, Uint8Array>;
+  /** The sheets (content.json) as text. */
+  content: string;
+}
+
+/** The zip of [entries] with [content] as content.json. */
+export function writePacked(entries: Record<string, Uint8Array>, content: string): Uint8Array {
+  return zipSync({ ...entries, 'content.json': strToU8(content) }, { level: 6 });
 }
 
 export function attached(t: RawTopic): RawTopic[] {
@@ -76,16 +88,68 @@ export function findTopic(root: RawTopic, id: string): RawTopic | null {
   return null;
 }
 
+/** Where a Node hangs: under [parent], in its attached or floating (detached) list. */
+export interface TopicPlace { parent: RawTopic; list: 'attached' | 'detached' }
+
+/**
+ * Every Node of the map by id, and where it hangs, found in one walk. For an operation on many Nodes at once (select
+ * all, then set a priority, delete, drag, fold): findTopic and parentOf walk the whole map for each id, so a selection
+ * of n Nodes costs n times the map. The map shows the tree as it was when it was made: an operation that moves or
+ * removes Nodes keeps it true for what it moved (edit.ts does), or looks at ancestors through [parents] before each step.
+ * An id that appears twice (a damaged file) gives the first one in map order, as findTopic does.
+ */
+export interface TopicIndex {
+  topics: Map<string, RawTopic>;
+  parents: Map<string, TopicPlace>;
+}
+
+/** From this many ids on, an operation on a selection builds the map first (a walk of the whole map is dearer than a search or two). */
+export const MANY_IDS = 8;
+
+/** The Nodes of [ids] that exist, in the order of [ids]: by [index] when there is one (or many ids), else by searching. */
+export function topicsOf(root: RawTopic, ids: readonly string[], index?: TopicIndex): RawTopic[] {
+  const at = index ?? (ids.length > MANY_IDS ? indexTopics(root) : undefined);
+  const out: RawTopic[] = [];
+  for (const id of ids) {
+    const t = at ? at.topics.get(id) : findTopic(root, id);
+    if (t) out.push(t);
+  }
+  return out;
+}
+
+export function indexTopics(root: RawTopic): TopicIndex {
+  const topics = new Map<string, RawTopic>([[root.id, root]]);
+  const parents = new Map<string, TopicPlace>();
+  // Depth first, attached before floating, in the order findTopic and parentOf search.
+  const walk = (t: RawTopic): void => {
+    for (const list of ['attached', 'detached'] as const) {
+      for (const c of list === 'attached' ? attached(t) : detachedOf(t)) {
+        if (!topics.has(c.id)) { topics.set(c.id, c); parents.set(c.id, { parent: t, list }); }
+        walk(c);
+      }
+    }
+  };
+  walk(root);
+  return { topics, parents };
+}
+
 /** Random id like the ones Xmind writes (26 lowercase letters and digits). */
 const newId = (): string => randomId(26);
 
-/** A new, empty mind map: one sheet with one central topic. Opens in Forma and in the Xmind app. */
-export function newXmind(): Uint8Array {
+/**
+ * A new, empty mind map: one sheet with one central topic. Opens in Forma and in the Xmind app. With [page] (made at that
+ * time), a page instead (src/page.ts): the root is the page, with an empty title (the file's name shows in grey until
+ * one is typed). Xmind opens it too: the page title is its central topic.
+ */
+export function newXmind(page?: Date): Uint8Array {
+  const rootTopic: RawTopic = page
+    ? { id: newId(), class: 'topic', title: '', structureClass: 'org.xmind.ui.map.unbalanced', [PAGE_KEY]: newPageMark(page) }
+    : { id: newId(), class: 'topic', title: 'Central Node', structureClass: 'org.xmind.ui.map.unbalanced' };
   const sheets: RawSheet[] = [{
     id: newId(),
     class: 'sheet',
     title: 'Sheet 1',
-    rootTopic: { id: newId(), class: 'topic', title: 'Central Node', structureClass: 'org.xmind.ui.map.unbalanced' },
+    rootTopic,
   }];
   const metadata = { dataStructureVersion: '2', creator: { name: 'Forma' }, layoutEngineVersion: '3' };
   const manifest = { 'file-entries': { 'content.json': {}, 'metadata.json': {} } };
