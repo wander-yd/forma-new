@@ -26,12 +26,12 @@ export class DisplayPanel {
 
   get isOpen(): boolean { return this.dom !== null; }
 
-  /** The Display button: opens the panel, or closes it when it is open. */
-  toggle(anchor: HTMLElement): void {
-    if (this.isOpen) this.close(); else this.open(anchor);
+  /** The Display button: opens the panel, or closes it when it is open. [keyboard]: it was pressed with Enter or Space. */
+  toggle(anchor: HTMLElement, keyboard = false): void {
+    if (this.isOpen) this.close(); else this.open(anchor, keyboard);
   }
 
-  open(anchor: HTMLElement): void {
+  open(anchor: HTMLElement, keyboard = false): void {
     this.close();
     const doc = this.parent.ownerDocument;
     const panel = doc.createElement('div');
@@ -62,7 +62,14 @@ export class DisplayPanel {
       this.dom = panel;
       this.place();
     }
-    const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(); } };
+    // Esc closes it when the key is for this space (not for another pane's note being typed in).
+    const esc = (e: KeyboardEvent): void => {
+      const t = e.target as Node | null;
+      if (e.key !== 'Escape' || (t && t !== doc.body && !this.parent.contains(t))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.close();
+    };
     // A press outside the panel (and not on the button, which toggles) closes it, as a menu's does.
     const away = (e: Event): void => {
       const t = e.target as Node | null;
@@ -72,14 +79,22 @@ export class DisplayPanel {
     doc.addEventListener('keydown', esc, true);
     if (!this.phone) doc.addEventListener('pointerdown', away, true);
     this.off = () => { doc.removeEventListener('keydown', esc, true); doc.removeEventListener('pointerdown', away, true); };
+    if (keyboard) panel.querySelector<HTMLElement>('.fn-drow')?.focus({ preventScroll: true });
   }
 
   /** The options changed (here, or by the command): the rows say so. */
   refresh(): void {
-    if (this.body) this.fill();
+    if (!this.body) return;
+    // The button is gone (the options went off and the user had turned the bar off): the panel goes with it.
+    if (this.anchor && !this.anchor.isConnected || this.anchor?.offsetParent === null) { this.close(); return; }
+    this.fill();
+    if (!this.phone) this.place(); // the window may have changed its size
   }
 
   close(): void {
+    // Focus inside the panel goes back to the button that opened it.
+    const doc = this.parent.ownerDocument;
+    const back = this.dom && this.anchor && this.dom.contains(doc.activeElement) ? this.anchor : null;
     this.off?.();
     this.off = null;
     this.anchor?.removeAttribute('aria-expanded');
@@ -87,6 +102,7 @@ export class DisplayPanel {
     this.dom?.remove();
     this.dom = null;
     this.body = null;
+    back?.focus({ preventScroll: true });
   }
 
   /** Under the button, at its right edge, inside the space. */

@@ -53,7 +53,7 @@ export interface BranchTabsDeps {
   /** Who else is at the level of the path's last step (its ▾ and the phone's sheet list them). */
   beside?(): DropItem[];
   /** The Display button was pressed: opens or closes the panel under [anchor]. */
-  display?(anchor: HTMLElement): void;
+  display?(anchor: HTMLElement, keyboard: boolean): void;
   /** How many Display options are on (the number on the button; 0: none). */
   options?(): number;
   /** The bar was shown or hidden by the user. */
@@ -96,7 +96,7 @@ export class BranchTabs {
     this.display.textContent = host.platform.isPhone ? '☰' : 'Display';
     this.display.title = 'Display';
     this.display.setAttribute('aria-label', 'Display');
-    if (deps.display) this.display.addEventListener('click', () => deps.display?.(this.display)); else this.display.disabled = true;
+    if (deps.display) this.display.addEventListener('click', (e) => deps.display?.(this.display, e.detail === 0)); else this.display.disabled = true;
     this.dom.append(this.path, this.levels, this.display);
     host.contentEl.appendChild(this.dom);
     this.menu = deps.menu;

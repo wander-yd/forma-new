@@ -14,7 +14,7 @@ export interface MarkRect { x: number; y: number; w: number; h: number }
 const MARK = { h: 14, pad: 5, char: 6.5, below: 9 };
 /** Zoomed out further than this the mark is not drawn (it would not be readable; the fold count goes the same way). */
 export const MARK_MIN_SCALE = 0.4;
-/** A finger needs this much (screen px) to hit the mark (docs/CLAUDE.md rule 13). */
+/** A finger needs this much (screen px) to hit the mark (CLAUDE.md rule 13). */
 export const MARK_TOUCH = 44;
 
 /** The words of the mark of a Node with [n] Nodes hidden under it. */
@@ -36,13 +36,16 @@ export function hiddenRect(b: Pick<Box, 'x' | 'y' | 'w' | 'h' | 'side'>, n: numb
 const inside = (r: MarkRect, x: number, y: number): boolean => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 /**
- * The Node whose mark is at world point (x, y), or null. The mark itself always counts; around it, out to what a finger
- * needs ([MARK_TOUCH] screen px), only where no box is (a box under the point wins).
+ * The Node whose mark is at world point (x, y), or null. The mark itself counts, except where it lies over another Node's
+ * box (it hangs a little over its own box, and the Node under the point wins over a neighbour). With a finger ([touch]) the
+ * mark has the room [MARK_TOUCH] screen px asks for around it, but only where no box is.
  */
-export function hiddenMarkAt(boxes: readonly Box[], x: number, y: number, scale: number): string | null {
+export function hiddenMarkAt(boxes: readonly Box[], x: number, y: number, scale: number, touch = false): string | null {
   const marked = boxes.filter((b) => hiddenShown(b, scale));
-  for (const b of marked) if (inside(hiddenRect(b, b.hiddenHere!), x, y)) return b.id;
-  if (marked.length === 0 || boxes.some((b) => inside(b, x, y))) return null;
+  if (marked.length === 0) return null;
+  const under = boxes.filter((b) => inside(b, x, y));
+  for (const b of marked) if (inside(hiddenRect(b, b.hiddenHere!), x, y) && under.every((u) => u.id === b.id)) return b.id;
+  if (!touch || under.length > 0) return null;
   const need = MARK_TOUCH / scale;
   for (const b of marked) {
     const r = hiddenRect(b, b.hiddenHere!);

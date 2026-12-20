@@ -455,7 +455,7 @@ export class Gestures {
     // A tap on the "✓ N" under a Node (Hide Done, a filter): what is hidden right there shows.
     if (host.doc && v.showHidden) {
       const q = this.local(e);
-      const hid = hiddenMarkAt(v.boxes(), (q.x - tx) / scale, (q.y - ty) / scale, scale);
+      const hid = hiddenMarkAt(v.boxes(), (q.x - tx) / scale, (q.y - ty) / scale, scale, e.pointerType === 'touch');
       if (hid) {
         this.lastTap = null;
         this.blankTapAt = null;

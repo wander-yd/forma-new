@@ -1098,7 +1098,7 @@ export class MapScreen {
         const through = at >= 0 ? path[at + 1]?.id : undefined;
         return dropItems(root, step, (t) => branchLabel(plainTitle(t))).map((x) => ({ ...x, current: x.id === through }));
       },
-      display: (anchor) => this.displayPanel?.toggle(anchor),
+      display: (anchor, keyboard) => this.displayPanel?.toggle(anchor, keyboard),
       options: () => lookCount(this.display.options),
       changed: () => this.updateChrome(),
       place: () => (this.topBar?.shown ? { top: this.topBar.height, left: 0 } : { top: 52, left: 60 }),
@@ -1881,6 +1881,7 @@ export class MapScreen {
     this.seenPath = null;
     this.where.forget();
     this.display.forget();
+    this.displayPanel?.close(); // (another file: its rows belong to the last one)
     this.cancelReveal();
     this.sprintReturn = null;
     this.gestures.reset();

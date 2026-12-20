@@ -122,6 +122,13 @@ export async function hideChecks({ part, open, ok, same }) {
     await m(() => map.command('toggle-hide-done')); await settle();
     const on = await m(() => map.branchBar());
     ok(on && on.display?.text === 'Display1', `Hide Done on: the bar shows, with its Display button saying 1 (${JSON.stringify(on?.display)})`);
+    // Reset all in the panel turns the last option off: the bar (which the user had turned off) goes, and the panel with it.
+    const btn = await m(() => map.displayUi().button);
+    await page.mouse.click(btn.x, btn.y); await settle();
+    const rst = (await m(() => map.displayUi())).panel.reset;
+    await page.mouse.click(rst.x, rst.y); await settle();
+    same([await m(() => map.branchBar()), (await m(() => map.displayUi())).panel], [null, null], 'Reset all: the bar goes, and no panel is left floating');
+    await m(() => map.command('toggle-hide-done')); await settle();
     await m(() => map.command('toggle-hide-done')); await settle();
     same(await m(() => map.branchBar()), null, 'off again: the bar is off again');
     await page.close();

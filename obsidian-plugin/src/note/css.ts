@@ -206,7 +206,7 @@ ${fillCss()}
 .fn-ftabs-phone .fn-fsep { padding: 0 2px; }
 .fn-fcount { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px; border-radius: 8px; background: var(--forma-interactive-accent, #7b6cd9); color: var(--forma-text-on-accent, #ffffff); font-size: 11px; line-height: 16px; text-align: center; }
 .fn-fdisplay[aria-expanded] { background: var(--forma-background-modifier-hover, rgba(128, 128, 128, 0.12)); }
-.fn-ftabs-phone .fn-fcount { position: absolute; margin: -16px 0 0 10px; min-width: 8px; height: 8px; padding: 0; font-size: 0; line-height: 0; }
+.fn-ftabs-phone .fn-fcount { position: absolute; top: 9px; right: 8px; margin: 0; min-width: 8px; height: 8px; padding: 0; border-radius: 4px; font-size: 0; line-height: 0; }
 .fn-ftabs-phone .fn-fdisplay { position: relative; }
 /* The Display panel (mapview/displaypanel.ts): under the Display button on a desktop, a sheet from the bottom on a phone. */
 .fn-dpanel { position: absolute; z-index: 30; box-sizing: border-box; width: 260px; display: flex; flex-direction: column; padding: 6px; font: 13px sans-serif; color: var(--forma-text-normal, #222222); background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
