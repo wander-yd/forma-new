@@ -28,6 +28,10 @@ import { followCapture, parsePrefs } from './src/prefs';
 import { rootTitle } from './src/store/rootname';
 import { SearchCopies } from './src/search/copies';
 import { obsidianCopyHost } from './src/obsidian/searchcopy';
+import { NavigatorLink, type NavigatorApi } from './src/obsidian/navigator';
+import { PageMarks } from './src/store/pagemarks';
+import { restAWhile, sharedVaultIndex } from './src/vault/linkfiles';
+import { obsidianVault } from './src/obsidian/vault';
 
 const PAD_KEY = 'forma-page-pad';
 
@@ -75,6 +79,20 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2); flushed below
     },
   );
+
+  /** Forma's items in Notebook Navigator's own menus, when that plugin is there (docs/design/page-tree.md, PT7). */
+  private readonly navigator = new NavigatorLink({
+    api: () => (this.app as unknown as { plugins?: { plugins?: Record<string, { api?: NavigatorApi } | undefined> } }).plugins?.plugins?.['notebook-navigator']?.api,
+    files: () => sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile).pageFiles(),
+    write: (writes) => new PageMarks({
+      stores: { open: (path) => this.stores.open(path), release: (store) => this.stores.release(store) },
+      files: new ObsidianFiles(this.app.vault, this.app.fileManager),
+      settled: () => this.stores.settled(),
+      notice: (message) => { new Notice(message); },
+    }).write(writes),
+    newMap: (folder, centre) => { const f = this.app.vault.getAbstractFileByPath(folder.path); if (f instanceof TFolder) void this.newMindMap(f, centre); },
+    notice: (message) => { new Notice(message); },
+  });
 
   private async store(patch: Record<string, unknown>): Promise<void> {
     await this.saveData({ ...((await this.loadData()) ?? {}), ...patch });
@@ -175,7 +193,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   /** Writes the saves that wait for the next frame now: the app goes to the background, a window loses focus or closes, Forma quits. */
   private readonly flushSaves = (): void => { this.stores.flush(); this.deviceSizes.flush(); };
 
-  onunload(): void { this.flushSaves(); }
+  onunload(): void { this.navigator.stop(); this.flushSaves(); }
 
   async onload(): Promise<void> {
     setPagePad(this.pagePad);
@@ -250,6 +268,12 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       }
       else if (file instanceof TFile && file.extension === 'xmind') menu.addItem((item) => item.setTitle('Convert to .forma').setIcon('file-output').onClick(() => void this.convertMap(file)));
     }));
+
+    // Notebook Navigator's menus (it can be installed or turned on after Forma started: look again now and then).
+    const nav = (): void => this.navigator.check();
+    this.app.workspace.onLayoutReady(nav);
+    this.registerEvent(this.app.workspace.on('layout-change', nav));
+    this.registerInterval(window.setInterval(nav, 10000));
 
     // Saved settings: one list of fields (src/prefs.ts)
     Object.assign(this, parsePrefs(await this.loadData()));
