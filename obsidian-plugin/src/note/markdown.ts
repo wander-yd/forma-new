@@ -23,7 +23,7 @@ import { ORDERED, Style, markFor, ordinalOf } from './source';
 import { EMPTY_ITEM, indentOf, indentStrOf, itemMarker, lettersAreRoman } from './markers';
 import { wikiHref, wikiOf } from './wikilink';
 import { Embed, parseEmbedLine, writeEmbedLine } from './syntax/embed';
-import { linkAt as wikiAt, writeLink } from './syntax/link';
+import { linkAt as wikiAt, plainWikiHead, writeLink } from './syntax/link';
 import { readMarks, writeMarks, escapeMarkWords } from './syntax/marks';
 import { MARK_OPEN, hlFromAttrs, hlOf, hlOpen } from './syntax/highlight';
 import { codeClose, codeEnd, escapeBars, unescapeBars } from './syntax/scan';
@@ -468,12 +468,39 @@ export function bareUrlAt(s: string, i: number): string | null {
   return /^https?:\/\/[^/?#\s]+/i.test(u) ? u : null;
 }
 
+/**
+ * A link that an earlier paste left as plain words around a link: `[[Name]]([https://u](https://u))` or the same with
+ * the brackets escaped with backslashes. Read as one link to the address, text Name; end is after the last ")".
+ */
+function brokenWikiAt(s: string, i: number): { end: number; name: string; href: string } | null {
+  const m = plainWikiHead(s, i);
+  if (!m) return null;
+  const at = m.end;
+  if (s[at] === '[') {
+    const inner = linkAt(s, at);
+    if (!inner || s[inner.end] !== ')' || !/^(https?|mailto|obsidian):/i.test(inner.href)) return null;
+    return { end: inner.end + 1, name: m.name, href: inner.href };
+  }
+  const url = bareUrlAt(s, at);
+  if (!url || s[at + url.length] !== ')') return null;
+  return { end: at + url.length + 1, name: m.name, href: url };
+}
+
 function tokenize(s: string): Tok[] {
   const toks: Tok[] = [];
   let buf = '';
   const flush = (): void => { if (buf) toks.push({ k: 'text', s: buf }); buf = ''; };
   for (let i = 0; i < s.length;) {
     const c = s[i];
+    if ((c === '\\' || c === '[') && s[i - 1] !== '!') {
+      const broken = brokenWikiAt(s, i);
+      if (broken) {
+        flush();
+        toks.push({ k: 'span', href: broken.href, kids: [{ k: 'text', s: broken.name }] });
+        i = broken.end;
+        continue;
+      }
+    }
     if (c === '\\' && i + 1 < s.length && ESCAPABLE.test(s[i + 1])) { buf += s[i + 1]; i += 2; continue; }
     if (c === '`') {
       let n = 1;
