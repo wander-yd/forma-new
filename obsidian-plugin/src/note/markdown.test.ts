@@ -412,12 +412,8 @@ console.log('note markdown ok');
     const again = readInline(writeInline(readInline(t)));
     assert.deepEqual(again, readInline(t), 'round trip ' + t);
   }
-  assert.equal(writeInline(readInline('see https://a.b/c_d_e, ok')), 'see https://a.b/c_d_e, ok', 'a bare address stays bare');
-  assert.equal(writeMarkdown(readMarkdown('- https://a.b/x\n- [t](https://a.b)')), '- https://a.b/x\n- [t](https://a.b)');
 }
 {
   assert.deepEqual(readInline('https://a.b/x'), [{ text: 'https://a.b/x', href: 'https://a.b/x' }]);
-  assert.equal(writeInline([{ text: 'https://a.b', href: 'https://a.b' }, { text: 'x' }]), '[https://a.b](https://a.b)x', 'a letter right after would join a bare address');
-  assert.equal(writeInline(readInline('详见（https://a.b/x）')), '详见（https://a.b/x）', 'after full-width brackets too');
   assert.deepEqual(readInline('https://a.b/?q=_'), [{ text: 'https://a.b/?q=_', href: 'https://a.b/?q=_' }]);
 }

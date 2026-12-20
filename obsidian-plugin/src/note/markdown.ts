@@ -453,8 +453,6 @@ function destAt(s: string, at: number): { end: number; href: string } | null {
 
 /** May a bare address start after [c] (the character before it; none: the start of the text)? */
 const bareStart = (c: string | undefined): boolean => isSpace(c) || /[(（\u3000-\u303f\uff00-\uffef]/.test(c!);
-/** May a bare address end before [c] (the character after it)? A letter, digit or "/" would join it. */
-const bareEnd = (c: string | undefined): boolean => c === undefined || !/[^\s<>)\]\u3000-\u303f\uff00-\uffef.,;:!?'"]/.test(c);
 
 /** A bare web address that starts at [i] ("http://" or "https://"), without the punctuation that ends a sentence; else null. */
 export function bareUrlAt(s: string, i: number): string | null {
@@ -688,12 +686,6 @@ function build(runs: Run[], escape: boolean, tags: boolean): string {
       while (i + 1 < runs.length && runs[i + 1].href === r.href) text += runs[++i].text;
       while (stack.length) out += close(stack.pop()!);
       out += writeLink(wiki, text);
-      continue;
-    }
-    if (!escape && r.href !== undefined && r.text === r.href && !r.marks?.length && bareUrlAt(r.text, 0) === r.text && (i === 0 ? true : bareStart(runs[i - 1].text.slice(-1))) && bareEnd(runs[i + 1]?.text[0])) {
-      // A link whose text is its address is written bare, as it was read.
-      while (stack.length) out += close(stack.pop()!);
-      out += r.text;
       continue;
     }
     const want = [...(r.href !== undefined ? [`L${r.href}`] : []),
