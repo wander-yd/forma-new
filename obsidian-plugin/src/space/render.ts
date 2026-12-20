@@ -295,7 +295,8 @@ export class MapRender {
     const hid = hide ? this.s.hide?.(shown, root) ?? null : null;
     let panels = this.s.objects.panels();
     // How many main branches go right is counted among all of them: the ones that stay keep their side.
-    if (hid && panels && panels.right !== null) panels = { ...panels, right: hid.right(panels.right) };
+    // (Only for the whole map: with one branch looked at alone the central Node has that branch only.)
+    if (hid && shown === root && panels && panels.right !== null) panels = { ...panels, right: hid.right(panels.right) };
     const boxes = layoutTree(hid?.tree ?? shown, this.s.measuring.title, measureNote, panels, this.s.measuring.tags);
     if (hid && (hid.grey.size > 0 || hid.marks.size > 0)) {
       for (const b of boxes) {
