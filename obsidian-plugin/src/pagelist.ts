@@ -6,9 +6,12 @@
 
 import {
   type Fold, type PageFile, type Row, type TreeMark, type TreeWrite, NO_FOLD, insertAfter, isListed, listRows, makeSubpage, moveDown, moveUp,
-  moveTo, nameOf, promote, removePage, revealed, treeOfFolder, visibleRows,
+  moveTo, nameOf, pageWithSubpages, promote, removePage, revealed, treeOfFolder, visibleRows,
 } from './pagetree';
 import { cleanName } from './store/filename';
+import { conflictOriginal } from './store/saves';
+import { uniqueName } from './attach/names';
+import { COPY_FOLDER, inFolder } from './search/folder';
 
 /** The folder of [path] ('' for the top of the vault). */
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
@@ -212,4 +215,117 @@ export function dropSpot(rows: readonly Row[], files: readonly PageFile[], dragg
 /** What dropping the page [dragged] at [spot] writes with [files] as they are now (the spot's upper page and the page it lands before are looked up again); null when they are gone. */
 export function dropWrites(files: readonly PageFile[], dragged: string, spot: Pick<DropSpot, 'parent' | 'before'>): TreeWrite[] | null {
   return moveTo(treeOfFolder([...files], dirOf(dragged)), dragged, spot.parent, spot.before);
+}
+
+// ---------------------------------------------------------------- cut, copy, paste, Move or Copy (PT5)
+
+/** What the list's Cut or Copy holds: the page (by its path and its central Node's id, so a rename since is followed). */
+export interface PageClip { mode: 'cut' | 'copy'; path: string; id: string }
+
+/** Where a paste lands: right after the page [after] (its level, its folder), or last at the top of the folder [dir]. */
+export type PasteSpot = { after: string } | { dir: string };
+
+/** A file that goes from [from] to [to] (moved, or copied). */
+export interface FileMove { from: string; to: string }
+
+/**
+ * What a paste does. 'place': the page stays in its folder, only places are written (as Move Up or a drag). 'move' and
+ * 'copy': the page and its subpages go to the folder [dir] ([files]: the page first, then its subpages in list order);
+ * the page lands with the place [top]; [others]: pages of that folder whose places are written first (pages never
+ * placed, around the spot: usually none); [along]: the conflict copies of the moved pages, which go with them.
+ */
+export type PastePlan =
+  | { kind: 'place'; path: string; writes: TreeWrite[] }
+  | { kind: 'move' | 'copy'; dir: string; files: FileMove[]; top: TreeMark; others: TreeWrite[]; along: FileMove[] };
+
+/** Why a paste cannot be done: the page is gone, it is an .xmind, it would go under itself, the spot is gone. */
+export type PasteRefusal = 'gone' | 'xmind' | 'itself' | 'spot';
+
+const join = (dir: string, name: string): string => (dir === '' ? name : `${dir}/${name}`);
+const baseOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+/** The page [clip] names among [files]: the one at its path with its id, else the one with its id (renamed or moved since), else the one at its path. */
+export function clipFile(files: readonly PageFile[], clip: Pick<PageClip, 'path' | 'id'>): PageFile | null {
+  const listed = files.filter((f) => isListed(f.path));
+  const at = listed.find((f) => f.path === clip.path);
+  if (at && (clip.id === '' || at.id === clip.id)) return at;
+  const byId = clip.id === '' ? [] : listed.filter((f) => f.id === clip.id);
+  if (byId.length === 1) return byId[0];
+  return at ?? null;
+}
+
+/**
+ * What pasting the page [clip] at [spot] does, with [files] as they are now. [taken]: is a file at that path, or one whose
+ * name differs only in case (the disk). Cut into its own folder: its place only (the files stay). Cut into another folder:
+ * the page and its subpages move there (a name taken there gets " 1"), their places among themselves kept (their upper
+ * page goes with them), nothing in the old folder written. Copy: new files beside the spot, with the same rule for names.
+ */
+export function pastePlan(files: readonly PageFile[], clip: PageClip, spot: PasteSpot, taken: (path: string) => boolean): PastePlan | PasteRefusal {
+  const all = [...files];
+  const src = clipFile(all, clip);
+  if (!src) return 'gone';
+  if (src.kind === 'xmind') return 'xmind';
+  const from = dirOf(src.path);
+  let after: string | null = null;
+  let dir: string;
+  if ('after' in spot) {
+    const a = all.find((f) => f.path === spot.after && isListed(f.path));
+    if (!a || a.kind === 'xmind') return 'spot';
+    after = a.path;
+    dir = dirOf(a.path);
+  } else {
+    dir = spot.dir;
+  }
+  if (clip.mode === 'cut' && dir === from) {
+    if (after === src.path) return { kind: 'place', path: src.path, writes: [] };
+    const tree = treeOfFolder(all, dir);
+    let parent: string | null = null;
+    let before: string | null = null;
+    if (after !== null) {
+      const n = tree.nodes.get(after)!;
+      parent = n.parent?.file.path ?? null;
+      const level = n.parent ? n.parent.kids : tree.roots.filter((r) => r.file.kind !== 'xmind');
+      before = level.slice(level.indexOf(n) + 1).find((k) => k.file.path !== src.path)?.file.path ?? null;
+    }
+    const writes = moveTo(tree, src.path, parent, before);
+    return writes ? { kind: 'place', path: src.path, writes } : 'itself';
+  }
+  const going = pageWithSubpages(treeOfFolder(all, from), src.path);
+  const chosen = new Set<string>();
+  const free = (path: string): boolean => !taken(path) && !chosen.has(path.toLowerCase()) && !all.some((f) => f.path.toLowerCase() === path.toLowerCase());
+  const moves: FileMove[] = going.map((p) => {
+    const to = join(dir, uniqueName(baseOf(p), (n) => !free(join(dir, n))));
+    chosen.add(to.toLowerCase());
+    return { from: p, to };
+  });
+  const head: PageFile = { ...src, path: moves[0].to, tree: null };
+  const writes = insertAfter(treeOfFolder(all, dir), head, after);
+  const own = writes?.find((w) => w.path === head.path);
+  if (!writes || !own?.mark) return 'spot';
+  const along: FileMove[] = [];
+  if (clip.mode === 'cut') {
+    for (const m of moves) {
+      for (const c of all) {
+        if (dirOf(c.path) !== from || conflictOriginal(c.path) !== m.from) continue;
+        const stem = nameOf(m.from);
+        const name = baseOf(c.path);
+        const to = join(dir, nameOf(m.to) + name.slice(stem.length));
+        if (!name.startsWith(stem) || !free(to)) continue; // (left behind: it stays a file of its own)
+        chosen.add(to.toLowerCase());
+        along.push({ from: c.path, to });
+      }
+    }
+  }
+  return { kind: clip.mode === 'cut' ? 'move' : 'copy', dir, files: moves, top: own.mark, others: writes.filter((w) => w !== own), along };
+}
+
+/** The folders a page can be moved or copied to (the Move or Copy box): the top of the vault first, then every folder by path; not the search copies, not a hidden folder. */
+export function moveFolders(folders: readonly string[]): string[] {
+  const shown = folders.filter((d) => d !== '' && !inFolder(COPY_FOLDER, d) && !d.split('/').some((part) => part.startsWith('.')));
+  return ['', ...[...new Set(shown)].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || (a < b ? -1 : a > b ? 1 : 0))];
+}
+
+/** How the Move or Copy box names the folder [dir]. */
+export function folderLabel(dir: string): string {
+  return dir === '' ? 'Vault (top)' : dir;
 }

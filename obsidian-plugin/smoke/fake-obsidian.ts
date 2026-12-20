@@ -142,6 +142,13 @@ export class Vault {
   }
   async trash(f: TFile): Promise<void> { this.files.delete(f.path); this.emit('delete', f); }
   getFiles(): TFile[] { return [...this.files.keys()].map((p) => new TFile(p)); }
+  /** Folders that hold no file (a test makes them); the others come from the files' paths. */
+  emptyFolders = new Set<string>();
+  getAllFolders(): { path: string }[] {
+    const out = new Set<string>(this.emptyFolders);
+    for (const p of this.files.keys()) for (let d = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ''; d !== ''; d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '') out.add(d);
+    return [...out].map((path) => ({ path }));
+  }
   writes = 0;
   constructor() { TFile.vault = this; }
   private handlers: { name: string; f: (...a: unknown[]) => void }[] = [];

@@ -37,6 +37,14 @@ export class ObsidianFiles implements Files {
     return (dir?.children ?? []).filter((f): f is TFile => f instanceof TFile).map((f) => f.path);
   }
 
+  folders(): string[] {
+    const v = this.vault as Vault & { getAllFolders?(includeRoot?: boolean): { path: string }[] };
+    if (typeof v.getAllFolders === 'function') return v.getAllFolders(false).map((f) => f.path).filter((p) => p !== '' && p !== '/');
+    const out = new Set<string>();
+    for (const f of this.vault.getFiles()) for (let d = f.parent?.path ?? ''; d !== '' && d !== '/' && !out.has(d); d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '') out.add(d);
+    return [...out];
+  }
+
   /** Obsidian's own rename, so links in notes, canvases and bookmarks follow (when the person keeps that setting on). */
   async rename(from: string, to: string): Promise<void> {
     const file = this.vault.getFileByPath(from);

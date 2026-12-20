@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import type { PageFile, TreeWrite } from './pagetree';
-import { LIST_WIDTH, KEPT_MAX, clampWidth, deleteWrites, dirName, dropSpot, dropWrites, foldersOf, freePagePath, keptText, newPagePlace, parentDir, placeActions, readKept, renameTarget, shownRows, startsOpen, withWrites } from './pagelist';
+import { LIST_WIDTH, KEPT_MAX, type PageClip, clampWidth, deleteWrites, dirName, dropSpot, dropWrites, folderLabel, foldersOf, freePagePath, keptText, moveFolders, newPagePlace, parentDir, pastePlan, placeActions, readKept, renameTarget, shownRows, startsOpen, withWrites } from './pagelist';
 import { treeOfFolder } from './pagetree';
 import { NO_FOLD, listRows } from './pagetree';
 
@@ -222,4 +222,110 @@ const f = (path: string, id = path, parent?: string, rank = ''): PageFile => ({ 
   assert.equal(shape(dropWrites(files, 'P/Todo.forma', d)), shape(d.writes), 'the same files: the same writes');
   assert.equal(dropWrites(files.filter((g) => g.path !== 'P/Trip.forma'), 'P/Todo.forma', d), null, 'the page it was to land before is gone: nothing is written');
   console.log('ok - where a dragged page lands');
+}
+
+// ---------------------------------------------------------------- cut, copy, paste, Move or Copy (PT5)
+
+// Cut and Paste in the same folder: only places are written (no file moves), as a drag would.
+{
+  const files = [f('P/Trip.forma', 't', undefined, 'a'), f('P/Hotel.forma', 'h', 't', 'a'), f('P/Flights.forma', 'fl', 't', 'b'), f('P/Todo.forma', 'd', undefined, 'b'), f('Q/Old.forma', 'o', undefined, 'a')];
+  const none = (): boolean => false;
+  const cut = (path: string, id: string): PageClip => ({ mode: 'cut', path, id });
+  const p = pastePlan(files, cut('P/Todo.forma', 'd'), { after: 'P/Hotel.forma' }, none);
+  assert.ok(typeof p !== 'string' && p.kind === 'place', 'same folder: a place');
+  if (typeof p !== 'string' && p.kind === 'place') {
+    assert.deepEqual(p.writes.map((w) => [w.path, w.mark?.parent]), [['P/Todo.forma', 't']], 'Todo under Trip, right after Hotel; only Todo written');
+    assert.ok(p.writes[0].mark!.rank > 'a' && p.writes[0].mark!.rank < 'b', 'between Hotel and Flights');
+  }
+  assert.equal(pastePlan(files, cut('P/Trip.forma', 't'), { after: 'P/Hotel.forma' }, none), 'itself', 'a page is never pasted under its own subpage');
+  const same = pastePlan(files, cut('P/Todo.forma', 'd'), { after: 'P/Todo.forma' }, none);
+  assert.ok(typeof same !== 'string' && same.kind === 'place' && same.writes.length === 0, 'pasted after itself: nothing moves');
+  // The page it was cut as was renamed since: it is found by its central Node.
+  const renamed = files.map((g) => (g.path === 'P/Todo.forma' ? { ...g, path: 'P/To do.forma' } : g));
+  const r = pastePlan(renamed, cut('P/Todo.forma', 'd'), { after: 'P/Trip.forma' }, none);
+  assert.ok(typeof r !== 'string' && r.kind === 'place' && r.path === 'P/To do.forma', 'a renamed page is found by its id');
+  assert.equal(pastePlan(files, cut('P/Gone.forma', 'gone'), { after: 'P/Trip.forma' }, none), 'gone', 'a page that is gone is not pasted');
+  assert.equal(pastePlan(files, cut('P/Todo.forma', 'd'), { after: 'P/Nope.forma' }, none), 'spot', 'no page to paste after');
+  console.log('ok - cut and paste in one folder');
+}
+
+// Cut and Paste into another folder: the page and its subpages move (the files), the page lands after the one pasted on;
+// the subpages keep their places (their upper page moves with them), nothing in the old folder is written.
+{
+  const files = [
+    f('P/Trip.forma', 't', undefined, 'a'), f('P/Hotel.forma', 'h', 't', 'a'), f('P/Room.forma', 'r', 'h', 'a'), f('P/Flights.forma', 'fl', 't', 'b'), f('P/Todo.forma', 'd', undefined, 'b'),
+    f('Q/Old.forma', 'o', undefined, 'a'), f('Q/Hotel.forma', 'qh', undefined, 'b'), f('Q/New.forma', 'n', undefined, 'c'),
+    f('P/Trip.sync-conflict-20261215-131200-ABC1234.forma', 't'), f('P/Hotel (conflict 2026-12-19 1031).forma', 'h'),
+  ];
+  const disk = new Set(files.map((g) => g.path.toLowerCase()));
+  const taken = (p: string): boolean => disk.has(p.toLowerCase());
+  const p = pastePlan(files, { mode: 'cut', path: 'P/Trip.forma', id: 't' }, { after: 'Q/Old.forma' }, taken);
+  assert.ok(typeof p !== 'string' && p.kind === 'move', 'another folder: the files move');
+  if (typeof p !== 'string' && p.kind === 'move') {
+    assert.deepEqual(p.files, [
+      { from: 'P/Trip.forma', to: 'Q/Trip.forma' }, { from: 'P/Hotel.forma', to: 'Q/Hotel 1.forma' }, { from: 'P/Room.forma', to: 'Q/Room.forma' }, { from: 'P/Flights.forma', to: 'Q/Flights.forma' },
+    ], 'the page first, then its subpages in list order; a name taken there gets " 1"');
+    assert.equal(p.top.parent, undefined, 'it lands at the top level of Q, after Old');
+    assert.ok(p.top.rank > 'a' && p.top.rank < 'b', `between Old and Hotel: ${p.top.rank}`);
+    assert.deepEqual(p.others, [], 'no other page of Q is written');
+    assert.deepEqual(p.along, [
+      { from: 'P/Trip.sync-conflict-20261215-131200-ABC1234.forma', to: 'Q/Trip.sync-conflict-20261215-131200-ABC1234.forma' },
+      { from: 'P/Hotel (conflict 2026-12-19 1031).forma', to: 'Q/Hotel 1 (conflict 2026-12-19 1031).forma' },
+    ], 'their conflict copies go along, named after the page they belong to');
+    assert.equal(p.dir, 'Q');
+  }
+  // Pasted on a subpage: under that subpage's upper page.
+  const sub = pastePlan([...files, f('Q/Sub.forma', 's', 'o', 'a')], { mode: 'cut', path: 'P/Todo.forma', id: 'd' }, { after: 'Q/Sub.forma' }, taken);
+  assert.ok(typeof sub !== 'string' && sub.kind === 'move' && sub.top.parent === 'o', 'after a subpage: a subpage of the same page');
+  // Onto a folder: last at its top.
+  const dir = pastePlan(files, { mode: 'cut', path: 'P/Todo.forma', id: 'd' }, { dir: 'Q' }, taken);
+  assert.ok(typeof dir !== 'string' && dir.kind === 'move' && dir.top.parent === undefined && dir.top.rank > 'c', 'onto a folder: last at the top');
+  assert.ok(typeof dir !== 'string' && dir.kind === 'move' && dir.files.length === 1 && dir.files[0].to === 'Q/Todo.forma');
+  // The top of the vault.
+  const top = pastePlan(files, { mode: 'cut', path: 'P/Todo.forma', id: 'd' }, { dir: '' }, taken);
+  assert.ok(typeof top !== 'string' && top.kind === 'move' && top.files[0].to === 'Todo.forma');
+  // An .xmind has no place: it is not cut or copied from the list.
+  const xm: PageFile = { path: 'P/Old.xmind', id: '', kind: 'xmind', created: '', tree: null };
+  assert.equal(pastePlan([...files, xm], { mode: 'cut', path: 'P/Old.xmind', id: '' }, { dir: 'Q' }, taken), 'xmind');
+  console.log('ok - cut and paste into another folder');
+}
+
+// Copy and Paste: new files (the same name where it is free, else " 1"), the copied subpages under the copy; a copy into the
+// same folder too. The new central Node ids are made where the files are written (store/pagemarks.ts copyPage).
+{
+  const files = [f('P/Trip.forma', 't', undefined, 'a'), f('P/Hotel.forma', 'h', 't', 'a'), f('P/Todo.forma', 'd', undefined, 'b')];
+  const disk = new Set(files.map((g) => g.path.toLowerCase()));
+  const taken = (p: string): boolean => disk.has(p.toLowerCase());
+  const p = pastePlan(files, { mode: 'copy', path: 'P/Trip.forma', id: 't' }, { after: 'P/Todo.forma' }, taken);
+  assert.ok(typeof p !== 'string' && p.kind === 'copy', 'a copy');
+  if (typeof p !== 'string' && p.kind === 'copy') {
+    assert.deepEqual(p.files, [{ from: 'P/Trip.forma', to: 'P/Trip 1.forma' }, { from: 'P/Hotel.forma', to: 'P/Hotel 1.forma' }], 'the same folder: " 1"');
+    assert.ok(p.top.parent === undefined && p.top.rank > 'b', 'after Todo');
+    assert.deepEqual(p.along, [], 'no conflict copy is copied');
+  }
+  // After its own subpage: allowed (the copy is a new page).
+  const own = pastePlan(files, { mode: 'copy', path: 'P/Trip.forma', id: 't' }, { after: 'P/Hotel.forma' }, taken);
+  assert.ok(typeof own !== 'string' && own.kind === 'copy' && own.top.parent === 't', 'a copy can go under the page it copies');
+  console.log('ok - copy and paste');
+}
+
+// Pages that were never placed get their places when a page is pasted between them (written before the files move).
+{
+  const files = [f('Q/A.forma', 'a'), f('Q/B.forma', 'b'), f('P/X.forma', 'x', undefined, 'a')];
+  const p = pastePlan(files, { mode: 'cut', path: 'P/X.forma', id: 'x' }, { after: 'Q/A.forma' }, () => false);
+  assert.ok(typeof p !== 'string' && p.kind === 'move');
+  if (typeof p !== 'string' && p.kind === 'move') {
+    assert.deepEqual(p.others.map((w) => w.path).sort(), ['Q/A.forma', 'Q/B.forma'], 'the unplaced pages around it are placed');
+    const rank = (path: string): string => p.others.find((w) => w.path === path)!.mark!.rank;
+    assert.ok(rank('Q/A.forma') < p.top.rank && p.top.rank < rank('Q/B.forma'), 'in order');
+  }
+  console.log('ok - paste among unplaced pages');
+}
+
+// The folders the Move or Copy box offers: every folder (the top of the vault first), not the search copies or hidden ones.
+{
+  assert.deepEqual(moveFolders(['Plans/2026', 'Plans', '.obsidian', 'Forma search copies', 'Notes', 'Notes/.trash']), ['', 'Notes', 'Plans', 'Plans/2026']);
+  assert.equal(folderLabel(''), 'Vault (top)');
+  assert.equal(folderLabel('Plans/2026'), 'Plans/2026');
+  console.log('ok - folders to move or copy to');
 }
