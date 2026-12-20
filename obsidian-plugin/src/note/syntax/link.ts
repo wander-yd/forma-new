@@ -61,5 +61,5 @@ export function retarget(text: string, to: (target: string) => string | null): s
  */
 export function plainWikiHead(s: string, i: number): { name: string; end: number } | null {
   const m = /^(?:\[\[|\\\[\\\[)([^[\]\\\n|]+)(?:\]\]|\\\]\\\])\(/.exec(s.slice(i, i + 400));
-  return m ? { name: m[1].trim(), end: i + m[0].length } : null;
+  return m && m[1].trim() !== '' ? { name: m[1].trim(), end: i + m[0].length } : null;
 }

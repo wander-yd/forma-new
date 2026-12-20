@@ -426,3 +426,8 @@ console.log('note markdown ok');
   assert.deepEqual(readInline('\\[\\[Learning in Public\\]\\](https://swyx.io/learn-in-public)（公开学习）'), want);
   assert.deepEqual(readInline('\\[\\[a\\]\\] (not a link)'), [{ text: '[[a]] (not a link)' }]);
 }
+{
+  const plain = readInline('[[Docs]]([read more](https://example.com))');
+  assert.equal(plain[0].href, 'wiki:Docs', 'other words in the link: not an old paste, the words stay');
+  assert.ok(!readInline('[[ ]](https://u)').some((r) => r.href !== undefined && r.text.trim() === ''), 'no invisible link');
+}

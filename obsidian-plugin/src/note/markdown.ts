@@ -479,10 +479,11 @@ function brokenWikiAt(s: string, i: number): { end: number; name: string; href: 
   if (s[at] === '[') {
     const inner = linkAt(s, at);
     if (!inner || s[inner.end] !== ')' || !/^(https?|mailto|obsidian):/i.test(inner.href)) return null;
+    if (inner.inner.replace(/\\(.)/g, '$1') !== inner.href) return null; // other words in the link are not an old paste
     return { end: inner.end + 1, name: m.name, href: inner.href };
   }
   const url = bareUrlAt(s, at);
-  if (!url || s[at + url.length] !== ')') return null;
+  if (!url || url.includes('\\') || s[at + url.length] !== ')') return null;
   return { end: at + url.length + 1, name: m.name, href: url };
 }
 
@@ -493,7 +494,7 @@ function tokenize(s: string): Tok[] {
   for (let i = 0; i < s.length;) {
     const c = s[i];
     if ((c === '\\' || c === '[') && s[i - 1] !== '!') {
-      const broken = brokenWikiAt(s, i);
+      const broken = s[i + 1] === '[' || s[i + 1] === '\\' ? brokenWikiAt(s, i) : null;
       if (broken) {
         flush();
         toks.push({ k: 'span', href: broken.href, kids: [{ k: 'text', s: broken.name }] });
