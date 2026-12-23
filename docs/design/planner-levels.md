@@ -1,6 +1,6 @@
 # 时间层级、放进 Forma space 的 Daywheel、Gantt
 
-**状态（2026-12-23）：设计，还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题（第 9 节）一次问一个，第 1、2、4 个已答。每一步开工前等 go。
+**状态（2026-12-23）：设计，还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。每一步开工前等 go。
 
 > 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
 
@@ -22,7 +22,7 @@ Gantt 是同一份时间的另一种看法：把一个分支画成横条。
 | Vibe Coding：“P1 is should be working in the sprint, P2 … recent sprint, P3 and P4 is maybe/someday ?” | 想用优先级表示时间 | 时间层级直接回答它：这周 / 下周 / 这一季 / 没有时间。优先级继续只表示重要，不改 |
 | Vibe Coding：“should I use Qn with sun emoji or Q1-Q8” | Daywheel 的 3 小时叫什么 | 现在更要紧：路径里的 `Q3`（第三季）和转盘上的 `Q3`（3 小时）会同时出现。已定：☀ Q1 这种写法不变（问题 4） |
 | 12-14 决定：一个 Node 一个日期段，结束日 = 截止日 | 保留 | 再加一种写法“某一层里随便什么时候”（第 3 节） |
-| 12-14 决定：周计划 = Sprint 框按天排，**不另外做一个框** | **和今天的五层有冲突**：周现在是框里的一层 | 问题 2 |
+| 12-14 决定：周计划 = Sprint 框按天排，**不另外做一个框** | **和今天的五层有冲突**：周现在是框里的一层 | 已定：五层里的周代替它（问题 2） |
 | 12-09 决定：年视图是转盘（Months / Days 切换），Year › Month › Day | 层数变成五层；转盘留着，和一列一列并存，框上一个切换（4.1） |
 
 ## 3. 时间怎么放在 Node 上
@@ -95,7 +95,7 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 
 ![一个分支变成 Gantt](planner-levels/gantt.png)
 
-- **建议：右键一个分支 → Turn into Gantt**，在原地画成横条，和 Turn into Kanban 一样，随时变回去（问题 3）。
+- **右键一个分支 → Turn into Gantt**，在原地画成横条，和 Turn into Kanban 一样，随时变回去（问题 3，已定）。
 - 左边是这个分支的 Node，保持层级，可以折起；右边是时间。刻度 Weeks / Months / Quarters。
 - **实心条**有确切日期：拖中间整条移动，拖两头改开始和结束。**斜纹条**只给了某一层：拖中间一次跳一段（Q3 → Q4），拖两头就变成确切日期。XMind 的 Gantt 也是拖中间改日期、拖一头改长短。
 - 父 Node 没给时间：画一条细横杠，是下面全部加起来的跨度（12-14 已定），算出来的，不存。
@@ -122,13 +122,13 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 | 门后面的文件 | 改时间要写到别的文件 | 用 Sprint 框现成的写回（`doorwrite.ts`）；撤回用通知里的 Undo（12-19 已定） |
 | 另一台设备还没更新 | 旧版本不认识时间和新的框 | 旧版本保留不认识的字段，框显示成一个普通的浮动 Node。**每天的记录文件不一样**：旧版本重新存那一天时会丢掉小时和 Node 的连接，名字还在（`parseDay` 只留它认识的）。发版说明里提醒两边都更新 |
 
-## 9. 要你决定的（一次一个）
+## 9. 你决定的（2026-12-23，四个都答了）
 
-| # | 问题 | 建议 |
+| # | 问题 | 决定 |
 |---|---|---|
 | 1 | 年、季、月、周长什么样：**一列一列**（像看板），还是**转盘 + 清单**（像 Daywheel） | **已定（2026-12-23）：两个都要**，框上一个切换，见 4.1 |
 | 2 | 周那一层要不要自动显示这周 Sprint 的卡片 | **已定（2026-12-23）：自己出现**，先放在 Any day。Sprint 框不再做“按天排”，代替 12-14 那一条 |
-| 3 | Gantt 放在哪里：把一个分支原地变成 Gantt，还是单独一个框 | 原地，和 Kanban 一样 |
+| 3 | Gantt 放在哪里：把一个分支原地变成 Gantt，还是单独一个框 | **已定（2026-12-23）：分支原地变成 Gantt**（Turn into Gantt），能变回来，和 Kanban 一样 |
 | 4 | Daywheel 的 3 小时改叫什么，免得和第三季的 Q3 撞名 | **已定（2026-12-23）：不改名**，还是 ☀ Q1 – Q4、☾ Q1 – Q4（“感覺還是這個比較好”）。改成一年的季度写得不一样：路径和列名写 `Q3 Jul – Sep`，Node 的标签和菜单写 `Q3 2027`，从不带 ☀ / ☾；只有在框里已经打开那一季时，栏名才简写 Q3 |
 
 图：问题 1 [一列一列](planner-levels/look-columns.png)、[转盘 + 清单](planner-levels/look-wheel.png)；问题 2 [自己出现](planner-levels/sprint-auto.png)、[不出现](planner-levels/sprint-apart.png)；问题 3 [原地](planner-levels/gantt-place.png)、[旁边一个框](planner-levels/gantt-apart.png)。
