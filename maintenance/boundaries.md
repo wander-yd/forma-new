@@ -12,6 +12,7 @@ Status: 2026-12-16, checked against `main` at 07b28bb. The rules live in tests, 
 | `ui/` | screens, `mapview/`, `space/`, `cards/`, `board/`, `sprint/`, `planner/`, `obsidian` | shared touch and dialog helpers, usable by any shell |
 | `vault/` | screens, `mapview/`, `space/`, `cards/`, `ui/`, `board/`, `sprint/`, `planner/`, `obsidian` | file logic without the host |
 | `mapscreen.ts` | `view.ts`, `obsidian` | the map screen is shared by the plugin and the web version |
+| `screen/` | `view.ts`, `mapscreen.ts`, `obsidian`, another file of `screen/` (except `parts.ts` and `shell.ts`, types only) | one job of the map screen per file; `mapscreen.ts` makes each part and hands it only what it names (`ScreenParts`) |
 | `note/syntax/` | anything but itself, `note/fill`, `note/tablesize` | one grammar for `[[`, `![[` and `<!--` markers |
 | all of `src/` | test files, `smoke/` | the bundle must not carry them |
 | `web/` | `obsidian` at run time, the whitelisted Obsidian files, tests, `smoke/`; nothing in `src/` imports `web/` | second shell, docs/design/web-shell.md |

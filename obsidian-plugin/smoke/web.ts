@@ -4,6 +4,7 @@
 import { WebApp } from '../web/shell';
 import type { Memory } from '../web/kv';
 import { newForma, readMap, writeMap } from '../src/forma';
+import type { MapScreen } from '../src/mapscreen';
 import { addChild } from '../src/edit';
 import { attached, findTopic, type RawTopic } from '../src/xmind';
 import { noteText, textToNote } from '../src/note';
@@ -128,7 +129,7 @@ const api = {
   open(path: string): Promise<void> { return this.app!.openFile(path); },
   poll(): Promise<void> { return this.app!.poll(); },
   /** Opens the note page of the note box [id] (a phone's second tap does this; the page is what is tested). */
-  openPage(id: string): void { (this.app as unknown as { screen: { openNotePage(id: string): void } }).screen.openNotePage(id); },
+  openPage(id: string): void { (this.app as unknown as { screen: MapScreen }).screen.notePages.open(id); },
   pageOpen(): boolean { return !!document.querySelector('[data-note-page]'); },
   /** Counts the files the page asks the browser to look at from now on (each is a step through the phone's file system). */
   countLooks(): void {
