@@ -95,6 +95,11 @@ export interface Settings {
   save(data: Record<string, unknown>): Promise<void>;
 }
 
+/** A web page as it was answered: [type] is its Content-Type, [length] the size the server says (0: it does not say). */
+export interface WebPage { status: number; type: string; length: number; bytes: Uint8Array }
+/** Asks the web for [url] (HEAD: its headers only, [bytes] empty). Throws when it cannot (no network, blocked). */
+export type PageFetch = (url: string, method: 'HEAD' | 'GET') => Promise<WebPage>;
+
 /** What a device can do with a file outside Forma (a file card's menu: Copy file, Show in folder, Open in default app, Share). */
 export interface FileOutCaps { copy: boolean; reveal: boolean; open: boolean; share: boolean }
 
@@ -126,4 +131,6 @@ export interface FormaPlatform {
   links: Links;
   vault: Vault;
   settings: Settings;
+  /** For the titles of pasted links; absent: addresses stay as they are. */
+  fetchPage?: PageFetch;
 }
