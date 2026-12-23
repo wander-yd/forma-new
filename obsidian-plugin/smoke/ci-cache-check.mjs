@@ -56,24 +56,26 @@ const jobs = {};
 for (const m of jobsText.matchAll(/^  ([a-z][\w-]*):\n((?:(?:    .*)?\n)+)/gm)) jobs[m[1]] = m[2];
 const need = (name) => { if (!jobs[name]) { console.error(`check.yml: missing job ${name}`); bad++; return ''; } return jobs[name]; };
 
-// the two gates: the names the ruleset requires; they wait for every other job and fail on a failure or a cancel (a skipped job must stay allowed)
-for (const [gate, waits] of [['check', ['plan', 'static', 'smoke', 'timed']], ['webkit', ['plan', 'webkit-daywheel', 'webkit-map']]]) {
-  const t = need(gate);
-  for (const w of waits) if (!new RegExp(`needs:.*\\b${w}\\b`).test(t)) { console.error(`check.yml: gate ${gate} does not wait for ${w}`); bad++; }
-  rules(`check.yml (${gate})`, t, [
+// the gate `check` (the ruleset requires that name): it waits for every other Chromium job and fails on a failure or a cancel (a skipped job must stay allowed)
+{
+  const t = need('check');
+  for (const w of ['static', 'smoke', 'timed']) if (!new RegExp(`needs:.*\\b${w}\\b`).test(t)) { console.error(`check.yml: gate check does not wait for ${w}`); bad++; }
+  rules('check.yml (check)', t, [
     [/if: always\(\)/, 'runs even when a job before it failed (a gate that is skipped counts as passed)'],
     [/contains\(needs\.\*\.result, 'failure'\)/, 'fails when a job failed'],
     [/contains\(needs\.\*\.result, 'cancelled'\)/, 'fails when a job was cancelled'],
   ]);
-  lacks(`check.yml (${gate})`, t, /result != 'success'|result == 'skipped'/, 'treat a skipped job as a failure (later steps skip jobs on purpose)');
+  lacks('check.yml (check)', t, /result != 'success'|result == 'skipped'/, 'treat a skipped job as a failure (later steps skip jobs on purpose)');
 }
-// every job other than the gates is waited for by a gate (a job nobody waits for could fail and still let a merge through)
+// `webkit` (the other required name) is the work itself: it must wait for nothing and always run, since a skipped required job counts as passed
+lacks('check.yml (webkit)', need('webkit'), /^    (needs|if):/m, 'wait for another job or be skippable (a skipped required job counts as passed)');
+// every other job is waited for by the gate (a job nobody waits for could fail and still let a merge through)
 {
-  const waited = new Set([...(jobs.check ?? '').matchAll(/needs:\s*\[([^\]]*)\]/g), ...(jobs.webkit ?? '').matchAll(/needs:\s*\[([^\]]*)\]/g)].flatMap((m) => m[1].split(',').map((x) => x.trim())));
-  for (const name of Object.keys(jobs)) if (name !== 'check' && name !== 'webkit' && !waited.has(name)) { console.error(`check.yml: no gate waits for job ${name}`); bad++; }
+  const waited = new Set([...(jobs.check ?? '').matchAll(/needs:\s*\[([^\]]*)\]/g)].flatMap((m) => m[1].split(',').map((x) => x.trim())));
+  for (const name of Object.keys(jobs)) if (name !== 'check' && name !== 'webkit' && !waited.has(name)) { console.error(`check.yml: the gate does not wait for job ${name}`); bad++; }
 }
 // the work jobs: the browser through the shared action, a time limit short enough to notice a hang
-for (const name of ['static', 'smoke', 'timed', 'webkit-daywheel', 'webkit-map']) {
+for (const name of ['static', 'smoke', 'timed', 'webkit']) {
   const t = need(name);
   const limit = t.match(/timeout-minutes:\s*(\d+)/);
   if (!limit || +limit[1] > 10) { console.error(`check.yml: job ${name} needs timeout-minutes of 10 or less`); bad++; }
@@ -81,8 +83,8 @@ for (const name of ['static', 'smoke', 'timed', 'webkit-daywheel', 'webkit-map']
   const limits = [...t.matchAll(/timeout-minutes:\s*(\d+)/g)].map((m) => +m[1]);
   if (limits.slice(1).reduce((a, b) => a + b, 0) > limits[0]) { console.error(`check.yml: the steps of job ${name} may take ${limits.slice(1).join(' + ')} minutes, more than the job's ${limits[0]}`); bad++; }
   if (name === 'smoke' || name === 'timed') rules(`check.yml (${name})`, t, [[/uses: \.\/\.github\/actions\/playwright\n\s*with:\n\s*browser: chromium/, 'sets Chromium up with the shared action (Playwright\'s image costs 21 s to start, the action 13 s: ci-speed-2 B1)']]);
-  // the WebKit jobs run in Playwright's image (WebKit's ~250 system libraries took 25 to 180 s to install with apt): its tag must be the Playwright version we install
-  if (name.startsWith('webkit-')) {
+  // the WebKit job runs in Playwright's image (WebKit's ~250 system libraries took 25 to 180 s to install with apt): its tag must be the Playwright version we install
+  if (name === 'webkit') {
     const image = t.match(/image:\s*mcr\.microsoft\.com\/playwright:v([\d.]+)-noble\b/);
     if (!image) { console.error(`check.yml: job ${name} must run in the mcr.microsoft.com/playwright:v<version>-noble image`); bad++; }
     else if (image[1] !== playwrightVersion) { console.error(`check.yml: job ${name} runs in the Playwright ${image[1]} image but the lock file has Playwright ${playwrightVersion}: the browser in the image would not match`); bad++; }
@@ -91,20 +93,15 @@ for (const name of ['static', 'smoke', 'timed', 'webkit-daywheel', 'webkit-map']
   }
 }
 rules('check.yml', check, [
-  [/SMOKE_BROWSER: webkit/, 'runs the smoke tests with SMOKE_BROWSER=webkit'],
-  [/fromJSON\(needs\.plan\.outputs\.shards\)/, 'sizes the smoke matrix from the plan job'],
-  [/fromJSON\(needs\.plan\.outputs\.webkit\)/, 'sizes the WebKit matrix from the plan job'],
-  [/SMOKE_EXPECT_TOTAL: \$\{\{ needs\.plan\.outputs\.total \}\}/, 'tells every slice how many parts the plan counted'],
-  [/SMOKE_PERF: skip/, 'leaves the timed parts out of the slices'],
+  [/node smoke\/ci-slices\.mjs webkit\n/, 'runs the whole WebKit smoke run (which adds up its own parts)'],
+  [/node smoke\/ci-slices\.mjs \$\{\{ matrix\.machine \}\}\/\d+/, 'runs each machine\'s slices'],
+  [/total: \$\{\{ steps\.plan\.outputs\.total \}\}/, 'passes the part count on to the gate'],
   [/SMOKE_PERF: only/, 'runs the timed parts in a job of their own'],
   [/node smoke\/plan\.mjs --check/, 'proves the slices cover every part (smoke/plan.mjs --check)'],
-  [/SMOKE_RAN_FILE: .*ran-chromium-\$\{\{ matrix\.shard \}\}\.json/, 'each slice writes how many parts it ran'],
+  [/path: .*ran-chromium-\*\.json/, 'each machine hands on how many parts its slices ran'],
   [/SMOKE_RAN_FILE: .*ran-chromium-timed\.json/, 'the timed job writes how many parts it ran'],
-  [/SMOKE_RAN_FILE: .*ran-webkit-\$\{\{ matrix\.shard \}\}\.json/, 'each WebKit slice writes how many parts it ran'],
   [/pattern: ran-chromium-\*/, 'the gate check adds up the Chromium slices and the timed parts'],
-  [/pattern: ran-webkit-\*/, 'the gate webkit adds up the WebKit slices'],
-  [/\[ "\$got" = "\$\{\{ needs\.plan\.outputs\.total \}\}" \]/, 'check fails when the parts run differ from the plan\'s count'],
-  [/\[ "\$got" = "\$\{\{ needs\.plan\.outputs\.webkit_ran \}\}" \]/, 'webkit fails when the WebKit parts run differ from the plan\'s count'],
+  [/\[ "\$got" = "\$\{\{ needs\.static\.outputs\.total \}\}" \]/, 'check fails when the parts run differ from the plan\'s count'],
   [/fail-fast: false/, 'lets every slice finish (one failure does not hide the others)'],
 ]);
 lacks('check.yml', jobs.smoke ?? '', /SMOKE_PERF: only/, 'run the timed parts beside the slices (a busy CPU made a redraw look slow)');
