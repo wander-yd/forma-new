@@ -10,6 +10,7 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 
 | Area | State | Next |
 |---|---|---|
+| CI: fewer machines a push (2026-12-23) | A push takes at most 7 jobs at once instead of 14 (machines run their smoke slices side by side), so several pushes fit under the limit of 20. No check removed, no release. [design/ci-speed-2.md](design/ci-speed-2.md) section 12. | Watch the times after merge. |
 | Desktop buttons, zoom-out limit, right-click menu (2026-12-23) | **Built, one PR (open, merges itself):** no round add buttons for a mouse desktop; zooming out stops at 50 % or where the whole map fits; right-click menu regrouped, what has a key under More. | Owner tries it after the release. |
 | `#` for tags, `@` for the branch (2026-12-23) | Built (PR open, merges itself, no version bump): `#word` tags in Node titles, note boxes, cards, search and quick capture (new there); `@` picks the branch in quick capture and is plain text elsewhere. See [decisions.md](decisions.md). | Owner tries it after the next batch release. |
 | Turn into one node (2026-12-23) | **Built (PR open, merge card: adds a value to the `.forma` file; no version bump).** The Node's title is the note's first line, the rest is its note (with the note icon). | Owner: merge card, then try Turn into one node on a note box with several lines |

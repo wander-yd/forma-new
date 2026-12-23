@@ -22,7 +22,7 @@ Its waits (and the map test's) run on a Playwright page clock that is moved ahea
 smoke run takes about half a minute: `await page.waitForTimeout(450)` moves the page clock 450 ms ahead (firing every timer due in that time, in order), so the plugin's own
 double-click window, tap guard and reveal delay behave the same. `SMOKE_REAL_TIME=1` sleeps for real (when debugging a timing bug).
 `run-all.mjs` (`npm run smoke`, and the release workflow) runs the map test in 4 slices at once (`SHARD=<i>/4`: every 4th part); it fails if the slices together did not run every part.
-CI does not use `run-all.mjs`: `.github/workflows/check.yml` runs the slices as a matrix of machines, sized by `node smoke/plan.mjs` (see section 6).
+CI does not use `run-all.mjs`: `.github/workflows/check.yml` runs the slices on a few machines, each running its own side by side (see section 6).
 The parts that time the page ("speed", "performance") run alone after the slices (`SMOKE_PERF=skip` / `only`). Each part prints how long it took.
 
 It runs on every push (`.github/workflows/check.yml`), and the release workflow publishes nothing if it
@@ -58,7 +58,7 @@ at the spot, typing keeps it, one undo removes it, an empty one leaves nothing b
 
 ## 4. Phone parts on WebKit (automatic, CI only)
 
-`.github/workflows/check.yml` has jobs `webkit-daywheel` and `webkit-map` (3 slices), behind a gate job named `webkit`, that run `smoke.mjs` and the phone parts of `map.mjs` on Playwright's WebKit
+`.github/workflows/check.yml` has one job named `webkit` that runs `node smoke/ci-slices.mjs webkit`: `smoke.mjs` and the phone parts of `map.mjs` (3 slices), side by side, on Playwright's WebKit
 (`SMOKE_BROWSER=webkit`, see `smoke/engine.mjs`). WebKit is the engine under Safari and every browser on an iPhone, and it draws and handles
 touch differently from Chromium. It is not an iPhone: it does not replace a check on the real device.
 WebKit has no Chrome DevTools protocol, so a part that sends touch with `Input.dispatchTouchEvent` skips itself there (it still runs on Chromium);
@@ -82,14 +82,13 @@ the last good version restored, a link into a folder not looked at yet, an edit 
 
 | Job | What it runs |
 |---|---|
-| `plan` | `node smoke/plan.mjs`: counts the map parts (`SMOKE_COUNT=1 node smoke/map.mjs`, no browser, under a second) and sizes the matrix: `ceil(parts without the timed ones / partsPerShard)` machines, at most `maxShards` (both in `maintenance/budgets.json`, `ci.smoke`) |
-| `static` | type check, lint and unit tests side by side, build, web build, `ci-cache-check.mjs`, `plan.mjs --check` |
-| `smoke (i)` | one slice of the map test per machine: `SHARD=i/N SMOKE_PERF=skip SMOKE_EXPECT_TOTAL=<count from plan>` |
+| `static` | type check, lint and unit tests side by side, build, web build, `ci-cache-check.mjs`, `plan.mjs --check`; counts the map parts for the gate |
+| `smoke (i)` | `node smoke/ci-slices.mjs i/4`: this machine's slices of the map test, side by side. The slices are `ceil(parts without the timed ones / partsPerShard)`, shared out over `ci.smoke.machines` machines (`maintenance/budgets.json`) |
 | `timed` | alone on a machine, one after another: the timed parts (`SMOKE_PERF=only`), the Daywheel test, the web version's test |
-| `webkit-daywheel`, `webkit-map (i)` | the phone parts on WebKit, the map test in `ci.smoke.webkitShards` slices |
-| `check`, `webkit` | gates with the names the repository's ruleset requires: they wait for every job above and fail when one failed or was cancelled (a skipped job does not fail a gate) |
+| `webkit` | `node smoke/ci-slices.mjs webkit`: the Daywheel test and the map's phone parts on WebKit (`ci.smoke.webkitShards` slices), side by side, and a check that each part ran once |
+| `check` | the gate with the name the repository's ruleset requires: it waits for `static`, `smoke` and `timed` and fails when one failed or was cancelled (a skipped job does not fail it). `webkit` is the other required name and waits for nothing |
 
-A new part adds nothing to the run time until a slice is full (`partsPerShard`): then the matrix gets one more machine. The Chromium slices are cut by how long each part takes (`smoke/part-times.json`, written by `node smoke/weigh.mjs <run id>...` from the logs of finished runs): each part goes to the slice with the least work so far, every slice makes the same choices, so each part runs in exactly one and the slices end together (cut by place they differed by 40 s). A part that is not in the file counts as the median one; a stale number only makes a slice a few seconds longer. The WebKit slices still hold every `n`-th phone part by place;
+A run takes at most 7 machines at once. GitHub gives 20 at once, so about three pushes run side by side without waiting; when it took 17, the second push already waited. A new part adds little until a slice is full (`partsPerShard`): then there is one more slice on one of the same machines (`plan.mjs --check` warns past 3 a machine: then add a machine). The Chromium slices are cut by how long each part takes (`smoke/part-times.json`, written by `node smoke/weigh.mjs <run id>...` from the logs of finished runs): each part goes to the slice with the least work so far, every slice makes the same choices, so each part runs in exactly one and the slices end together (cut by place they differed by 40 s). A part that is not in the file counts as the median one; a stale number only makes a slice a few seconds longer. The WebKit slices still hold every `n`-th phone part by place;
 `SMOKE_EXPECT_TOTAL` fails a slice whose own count differs from the plan's, and `plan.mjs --check` (in `static`) proves the slices cover every part for the sizes the plan can pick. The shared browser set-up is `.github/actions/playwright`
-(cache, system libraries with a time limit and retries, browser download only on a cache miss) for the Chromium jobs; the WebKit jobs run in Playwright's own image (`mcr.microsoft.com/playwright:v<version>-noble`, the version must equal `package-lock.json`'s: the check says so) where WebKit and its libraries are already installed. `ci-cache-check.mjs` fails when a gate loses its name or a job it waits for, or a job loses its time limit.
-Add a job to `check.yml` only with a line in the matching gate's `needs:` (the check says so). Parts that time the page go in the timed job automatically (their name has `speed` or `performance`).
+(cache, system libraries with a time limit and retries, browser download only on a cache miss) for the Chromium jobs; the WebKit job runs in Playwright's own image (`mcr.microsoft.com/playwright:v<version>-noble`, the version must equal `package-lock.json`'s: the check says so) where WebKit and its libraries are already installed. `ci-cache-check.mjs` fails when the gate loses its name or a job it waits for, or a job loses its time limit.
+Add a job to `check.yml` only with a line in the gate's `needs:` (the check says so). Parts that time the page go in the timed job automatically (their name has `speed` or `performance`).
