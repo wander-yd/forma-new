@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { KeyPress, comboOf, isDefaultKey, isTextKey, keyOfCommand, keyText, keyWarnings, parseKeys, sameKey } from './formakeys';
 import { FormaKeys, registerViewKeys } from './obsidian/keys';
 import type { FormaCommand } from './commands';
-import type { ScreenKey } from './mapscreen';
+import type { ScreenKey } from './screen/shell';
 import { parsePrefs } from './prefs';
 
 async function main(): Promise<void> {

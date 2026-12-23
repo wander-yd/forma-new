@@ -3,7 +3,7 @@
 // stays as it is everywhere else. Nothing of Obsidian is imported at run time: the scope is handed in.
 
 import type { FormaCommand } from '../commands';
-import type { ScreenKey } from '../mapscreen';
+import type { ScreenKey } from '../screen/shell';
 import { KeyCombo, KeyRow, SavedKeys, isTextKey, keyOfCommand, sameKey } from '../formakeys';
 
 /** Commands for reporting a problem: no row in the settings. */

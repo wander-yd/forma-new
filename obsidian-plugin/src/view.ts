@@ -11,7 +11,8 @@ import { ObsidianFiles } from './obsidian/files';
 import { obsidianLinks, obsidianVault } from './obsidian/vault';
 import { fillMenu, obsidianFetch } from './obsidian/platform';
 import { obsidianFileOut } from './obsidian/fileout';
-import { MapScreen, type ScreenShell } from './mapscreen';
+import { MapScreen } from './mapscreen';
+import type { ScreenShell } from './screen/shell';
 import { TAB_NAME_KEY, cleanTabName, readTabName, tabTitle } from './space/tabname';
 import { FOCUS_KEY, readFocus } from './space/focus';
 import { TAB_VIEW_KEY, readTabView } from './space/viewmemory';
@@ -119,7 +120,7 @@ export class XmindView extends FileView {
 
   /** The file's name and the main branch this tab is looking at, or the name the user gave the tab (space/tabname.ts). */
   getDisplayText(): string {
-    return tabTitle(this.file?.basename ?? null, this.tabName, this.screen?.branchInView ?? null);
+    return tabTitle(this.file?.basename ?? null, this.tabName, this.screen?.place.branchInView ?? null);
   }
 
   /** The tab's name (the tab header, the phone's tab switcher, a pop-out window's title) is read again. */
@@ -130,15 +131,15 @@ export class XmindView extends FileView {
   /** The name given to the tab is part of the tab's own state: it is saved with the layout and comes back after a restart. */
   getState(): Record<string, unknown> {
     const state = super.getState();
-    const view = this.screen.tabView();
-    const look = this.screen.savedLook();
+    const view = this.screen.place.view();
+    const look = this.screen.look.saved();
     return { ...state, ...(view ? { [TAB_VIEW_KEY]: view } : {}), ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}), ...(look ? { [LOOK_KEY]: look } : {}) };
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
     // Where this tab was looking, for a file it is about to open (a restart, an update of the plugin, going back).
     const view = readTabView(state);
-    if (view && view.path !== this.file?.path) this.screen.restoreView(view);
+    if (view && view.path !== this.file?.path) this.screen.place.restore(view);
     // A state that names the tab sets it. One that does not (going back, a link opening the same file in this tab) keeps
     // the name while the file is the same; another file starts automatic.
     const named = readTabName(state);
@@ -151,7 +152,7 @@ export class XmindView extends FileView {
       this.screen.restoreFocus(alone, typeof file !== 'string' || file === this.file?.path);
     }
     // Hide Done and the filters: what the state has (nothing on, too) is set again; without them, as this device kept the file.
-    if (state && typeof state === 'object' && LOOK_KEY in state) this.screen.restoreLook(readLook(state), typeof file !== 'string' || file === this.file?.path);
+    if (state && typeof state === 'object' && LOOK_KEY in state) this.screen.look.restore(readLook(state), typeof file !== 'string' || file === this.file?.path);
     await super.setState(state, result);
     this.titleChanged();
   }
@@ -159,7 +160,7 @@ export class XmindView extends FileView {
   /** The tab's menu (right-click on the tab, the ⋯ menu on a phone) offers the name. */
   onPaneMenu(menu: Menu, source: string): void {
     super.onPaneMenu(menu, source);
-    menu.addItem((item) => item.setTitle('Name this tab…').setIcon('pencil').setSection('pane').onClick(() => this.screen.nameTab()));
+    menu.addItem((item) => item.setTitle('Name this tab…').setIcon('pencil').setSection('pane').onClick(() => this.screen.place.nameTab()));
   }
 
   canAcceptExtension(ext: string): boolean {
@@ -206,32 +207,32 @@ export class XmindView extends FileView {
   get canShowSprint(): boolean { return this.screen.canShowSprint; }
   askSprint(pin: boolean, here = false): void { this.screen.askSprint(pin, here); }
   showSprint(id?: string): void { this.screen.showSprint(id); }
-  moveTo(): void { this.screen.moveTo(); }
-  openTags(): void { this.screen.openTags(); }
-  searchSpace(): void { this.screen.searchSpace(); }
-  quickHere(): { selected: string | null; entries: SearchEntry[] } | null { return this.screen.quickHere(); }
-  goToPlace(id: string): void { this.screen.goToPlace(id); }
-  recentre(): void { this.screen.recentre(); }
-  get isPage(): boolean { return this.screen.isPage; }
-  get canTurnIntoPage(): boolean { return this.screen.canTurnIntoPage; }
-  get canTurnBack(): boolean { return this.screen.canTurnBack; }
-  turnIntoPage(): void { this.screen.turnIntoPage(); }
-  turnBack(): void { this.screen.turnBack(); }
-  fitAll(): void { this.screen.fitAll(); }
-  fitSelection(): void { this.screen.fitSelection(); }
-  nameTab(): void { this.screen.nameTab(); }
+  moveTo(): void { this.screen.filing.moveTo(); }
+  openTags(): void { this.screen.filing.openTags(); }
+  searchSpace(): void { this.screen.places.search(); }
+  quickHere(): { selected: string | null; entries: SearchEntry[] } | null { return this.screen.places.quickHere(); }
+  goToPlace(id: string): void { this.screen.places.goTo(id); }
+  recentre(): void { this.screen.fitting.recentre(); }
+  get isPage(): boolean { return this.screen.pageTurn.isPage; }
+  get canTurnIntoPage(): boolean { return this.screen.pageTurn.canTurnIntoPage; }
+  get canTurnBack(): boolean { return this.screen.pageTurn.canTurnBack; }
+  turnIntoPage(): void { this.screen.pageTurn.turnIntoPage(); }
+  turnBack(): void { this.screen.pageTurn.turnBack(); }
+  fitAll(): void { this.screen.fitting.all(); }
+  fitSelection(): void { this.screen.fitting.selection(); }
+  nameTab(): void { this.screen.place.nameTab(); }
   nameFileAfterRoot(): void { this.screen.nameFileAfterRoot(); }
   toggleTopBar(): void { this.screen.toggleTopBar(); }
   toggleBranchTabs(): void { this.screen.toggleBranchTabs(); }
-  toggleHideDone(): void { this.screen.toggleHideDone(); }
+  toggleHideDone(): void { this.screen.look.toggleHideDone(); }
   toggleMinimap(): void { this.screen.toggleMinimap(); }
   pasteSeparateNotes(): Promise<void> { return this.screen.pasteSeparateNotes(); }
-  noteSizeReport(): string { return this.screen.noteSizeReport(); }
-  speedReport(): string { return this.screen.speedReport(); }
-  branchItems(): BranchItem[] | null { return this.screen.branchItems(); }
-  captureHere(text: string, branchId: string | null, tags: string[] = []): { capture: MapCapture; path: string } | null { return this.screen.captureHere(text, branchId, tags); }
-  uncaptureHere(c: MapCapture): boolean { return this.screen.uncaptureHere(c); }
-  showTopic(id: string): boolean { return this.screen.showTopic(id); }
+  noteSizeReport(): string { return this.screen.reports.noteSizes(); }
+  speedReport(): string { return this.screen.reports.speed(); }
+  branchItems(): BranchItem[] | null { return this.screen.filing.branchItems(); }
+  captureHere(text: string, branchId: string | null, tags: string[] = []): { capture: MapCapture; path: string } | null { return this.screen.filing.captureHere(text, branchId, tags); }
+  uncaptureHere(c: MapCapture): boolean { return this.screen.filing.uncaptureHere(c); }
+  showTopic(id: string): boolean { return this.screen.places.show(id); }
 }
 
 export const OUTLINE_VIEW = 'forma-outline-view';

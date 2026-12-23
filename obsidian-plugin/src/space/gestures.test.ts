@@ -755,9 +755,9 @@ function make(opts: { mobile?: boolean; note?: boolean } = {}) {
   assert.deepEqual(movers, ['src/space/gestures.ts'], 'who pans and pinches the map');
 
   // The view hands the pointers on: it keeps no pointer state and tells no gesture apart itself.
-  const view = code('src/mapscreen.ts') + code('src/view.ts'); // the map screen and its Obsidian shell (S5)
+  const view = code('src/mapscreen.ts') + code('src/view.ts') + files.filter((p) => p.startsWith('src/screen/')).map(code).join('\n'); // the map screen, its parts and its Obsidian shell (S5)
   for (const kept of [/\bDragGesture\b/, /\bpointers\b/, /\bwheelAction\b/, /\bedgeScroll\b/, /\bdropTarget\b/, /\bresizeGesture\b/, /\bboxSelection\b/]) {
-    assert.ok(!kept.test(view), `the map screen (src/mapscreen.ts, src/view.ts) has ${kept}: that is src/space/gestures.ts, nodedrag.ts or widthdrag.ts`);
+    assert.ok(!kept.test(view), `the map screen (src/mapscreen.ts, src/screen/, src/view.ts) has ${kept}: that is src/space/gestures.ts, nodedrag.ts or widthdrag.ts`);
   }
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel', 'contextmenu', 'touchstart', 'touchmove']) {
     assert.ok(new RegExp(`listen\\(el, '${type}', \\(e\\) => this\\.gestures\\.`).test(view), `the view hands ${type} to the gestures`);
