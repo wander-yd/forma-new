@@ -1075,6 +1075,23 @@ const map = {
     for (const d of (root().children?.detached ?? []) as RawTopic[]) walk(d);
     return out;
   },
+  /**
+   * The free video drawn for Node [id]: the screen rectangle of what shows, its first frame (the picture's address, '' while
+   * there is none), the centre and size of its ▶, and whether it is (wrongly) a small file card.
+   */
+  videoOf(id: string): { x: number; y: number; w: number; h: number; frame: string; play: { x: number; y: number; w: number } | null; card: boolean } | null {
+    const g = document.querySelector(`g[data-id="${id}"]`);
+    const face = g?.querySelector('[data-forma="file-face"][data-play]') as SVGGraphicsElement | null;
+    if (!g || !face) return null;
+    const r = (g.querySelector(':scope > rect') as SVGGraphicsElement).getBoundingClientRect();
+    const b = face.querySelector('[data-video-play]')?.getBoundingClientRect();
+    return {
+      x: r.left, y: r.top, w: r.width, h: r.height, frame: face.querySelector('image')?.getAttribute('href') ?? '',
+      play: b ? { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width } : null, card: !!g.querySelector('.fn-card'),
+    };
+  },
+  /** The open player: whether it has a × button. */
+  playerCloses: (): boolean => !!document.querySelector('.fn-player .fn-pclose'),
   /** The screen centre of a free picture's handle (nw, ne, sw, se; e on a phone), or null when it has none now. */
   handleOf(id: string, grip: string): { x: number; y: number; w: number; h: number } | null {
     const h = document.querySelector(`g[data-id="${id}"] [data-forma="file-handle"][data-grip="${grip}"]`) as SVGGraphicsElement | null;

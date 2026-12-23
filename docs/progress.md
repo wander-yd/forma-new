@@ -10,6 +10,7 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 
 | Area | State | Next |
 |---|---|---|
+| Videos play where they are (2026-12-23) | **Built (PR open, merges itself, visible, no version bump).** A free video shows its first frame with a ▶, plays in place at the same size without ×, and resizes by the corners ([design](design/free-attachments.md)). | Owner: try after the next release, desktop and phone. |
 | CI: fewer machines a push (2026-12-23) | A push takes at most 7 jobs at once instead of 14 (machines run their smoke slices side by side), so several pushes fit under the limit of 20. No check removed, no release. [design/ci-speed-2.md](design/ci-speed-2.md) section 12. | Watch the times after merge. |
 | Desktop buttons, zoom-out limit, right-click menu (2026-12-23) | **Built, one PR (open, merges itself):** no round add buttons for a mouse desktop; zooming out stops at 50 % or where the whole map fits; right-click menu regrouped, what has a key under More. | Owner tries it after the release. |
 | `#` for tags, `@` for the branch (2026-12-23) | Built (PR open, merges itself, no version bump): `#word` tags in Node titles, note boxes, cards, search and quick capture (new there); `@` picks the branch in quick capture and is plain text elsewhere. See [decisions.md](decisions.md). | Owner tries it after the next batch release. |

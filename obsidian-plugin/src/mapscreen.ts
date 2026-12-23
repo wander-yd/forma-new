@@ -190,9 +190,14 @@ function backlinkBadgeUnder(target: EventTarget | null): HTMLElement | SVGElemen
   return target instanceof Element ? target.closest<SVGElement>('[data-forma="backlinks"]') : null;
 }
 
-/** The video or audio card that [target], an element a press began on, is in: a card in a drawn note or a Node's title. */
+/**
+ * What a press that began on [target] would play: the video or audio card it is in (a drawn note or a Node's title), or
+ * the free video whose ▶ it is on.
+ */
 function playUnder(target: EventTarget | null): HTMLElement | null {
-  return target instanceof Element ? target.closest<HTMLElement>('.fn-media[data-play]') : null;
+  if (!(target instanceof Element)) return null;
+  const video = target.closest('[data-video-play]')?.closest<HTMLElement>('[data-play]');
+  return video ?? target.closest<HTMLElement>('.fn-media[data-play]');
 }
 
 /** A store that lives as long as the screen: where each file was seen, for an app that keeps nothing between runs. */
@@ -596,7 +601,8 @@ export class MapScreen {
     scale: () => this.scale,
     mobile: () => this.shell.platform.isPhone,
     redraw: () => this.render(),
-    learned: (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); },
+    learned: (target, size) => { this.pictures.learn(target, size); this.drawSoon(); },
+    file: (target) => { const path = this.pictures.path(target); return path ? () => this.vaultPlatform.files.readBytes(path) : null; },
     show: (src, alt) => this.viewer.open(src, alt),
     play: (card) => this.players.open(card),
     openFile: (target) => this.openInVault(target, true),

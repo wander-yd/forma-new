@@ -47,6 +47,161 @@ export function svgMissing(doc: Page, name: string): MissingCard {
   };
 }
 
+/**
+ * A free video at rest on the map: its first frame (dark, with its name, until that is read) and a ▶. It is a nested
+ * <svg> placed like a picture, so a resize drag only moves its box. A press on the ▶ (data-video-play) plays it.
+ */
+export function svgVideo(doc: Page, frame: string | null, name: string, size: Size): SVGSVGElement {
+  const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] => {
+    const e = doc.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    return e;
+  };
+  const whole = { width: '100%', height: '100%' };
+  const face = el('svg', { overflow: 'hidden' });
+  face.appendChild(el('rect', { ...whole, fill: '#1e1e1e' }));
+  if (frame) face.appendChild(el('image', { ...whole, href: frame, preserveAspectRatio: 'xMidYMid meet', draggable: 'false' }));
+  else {
+    const label = el('text', { x: '8', y: '18', 'font-size': '12', 'font-family': 'sans-serif', fill: '#ccc' });
+    label.textContent = name;
+    face.appendChild(label);
+  }
+  const r = Math.max(10, Math.min(22, size.w * 0.18, size.h * 0.3));
+  const middle = el('svg', { x: '50%', y: '50%', overflow: 'visible' });
+  const play = el('g', { 'data-video-play': '', cursor: 'pointer' });
+  play.appendChild(el('circle', { r: `${r}`, fill: 'rgba(0,0,0,0.55)', stroke: '#fff', 'stroke-width': '1.5' }));
+  play.appendChild(el('path', { d: `M ${-r * 0.3} ${-r * 0.45} L ${r * 0.5} 0 L ${-r * 0.3} ${r * 0.45} Z`, fill: '#fff' }));
+  middle.appendChild(play);
+  face.appendChild(middle);
+  return face;
+}
+
+/** A frame is never wider than this (px): sharp enough for a video drawn big, small enough to keep many. */
+const FRAME_MAX_WIDTH = 960;
+/** A file bigger than this is not read whole into memory for its frame (a phone has little to spare). */
+const FRAME_MAX_BYTES = 100 * 1024 * 1024;
+/** How many videos are loaded at a time: one slow file must not keep the others dark. */
+const FRAME_READS = 3;
+const VIDEO_TYPES: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', ogv: 'video/ogg', mkv: 'video/x-matroska' };
+
+/**
+ * A video's own size and its first frame as a picture's address; [refused]: the page may not read this file's pixels;
+ * [late]: no picture came in time.
+ */
+interface Frame { size: Size; url: string | null; refused?: boolean; late?: boolean }
+
+/** Loads the video at [src] far enough to know its size and draw its first frame; null when it cannot be played here. */
+function loadFrame(src: string): Promise<Frame | null> {
+  if (typeof document === 'undefined') return Promise.resolve(null);
+  return new Promise((done) => {
+    const video = document.createElement('video');
+    let size: Size | null = null;
+    const finish = (frame: Frame | null): void => {
+      clearTimeout(late);
+      video.onloadedmetadata = video.onseeked = video.onloadeddata = video.onerror = null;
+      video.removeAttribute('src');
+      video.load();
+      done(frame);
+    };
+    // Some webviews give the size but no picture until a press: the video is then drawn dark, in its own shape.
+    const late = setTimeout(() => finish(size && { size, url: null, late: true }), 8000);
+    let seeked = false;
+    const draw = (): void => {
+      if (!size || !seeked || video.readyState < 2) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(FRAME_MAX_WIDTH, size.w);
+      canvas.height = Math.max(1, Math.round((canvas.width * size.h) / size.w));
+      try {
+        canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+        finish({ size, url: canvas.toDataURL('image/jpeg', 0.8) });
+      } catch {
+        finish({ size, url: null, refused: true });
+      }
+    };
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.onloadedmetadata = () => {
+      if (!video.videoWidth) { finish(null); return; }
+      size = { w: video.videoWidth, h: video.videoHeight };
+      // A moment in: some files show nothing at 0, and a seek is what makes a phone load a picture at all.
+      video.currentTime = Math.min(0.1, (video.duration || 0) / 2) || 0.001;
+    };
+    video.onseeked = () => { seeked = true; draw(); };
+    video.onloadeddata = draw;
+    video.onerror = () => finish(null);
+    video.src = src;
+    video.load(); // (a phone may not start on a video that is not on the page by itself)
+  });
+}
+
+/** What reading a video's bytes needs, taken when the video is asked about: the open file may be another one later. */
+export type FileBytes = () => Promise<Uint8Array>;
+
+/**
+ * The first frames of free videos, read as they are drawn and kept while the view lives. A file's address changes when
+ * the file does, so a changed file is read again. [file]: how to read the file's content, for where the app's own
+ * address for it may be played but not read (another origin). [learned] hears a video's size once it is known, and
+ * again for another link to the same file.
+ */
+export class FrameReader {
+  private readonly known = new Map<string, Frame | null>();
+  private readonly waiting: { url: string; target: string; file: FileBytes | null }[] = [];
+  private readonly asked = new Set<string>();
+  /** The files that gave no picture in time once: they get one more try. */
+  private readonly slow = new Set<string>();
+  private running = 0;
+
+  constructor(private readonly pictures: Pictures, private readonly file: (target: string) => FileBytes | null,
+    private readonly learned: (target: string, size: Size) => void) {}
+
+  /** The first frame of [target] when it has been read; else null, and it is read now. */
+  get(target: string): string | null {
+    const url = this.pictures.url(target);
+    if (!url) return null;
+    const known = this.known.get(url);
+    if (known !== undefined) {
+      const size = known?.size, had = this.pictures.natural(target);
+      if (size && (had?.w !== size.w || had.h !== size.h)) this.learned(target, size);
+      return known?.url ?? null;
+    }
+    if (!this.asked.has(url)) {
+      this.asked.add(url);
+      const small = (this.pictures.info?.(target)?.size ?? 0) <= FRAME_MAX_BYTES;
+      this.waiting.push({ url, target, file: small ? this.file(target) : null });
+      this.next();
+    }
+    return null;
+  }
+
+  private next(): void {
+    while (this.running < FRAME_READS && this.waiting.length) {
+      const job = this.waiting.shift()!;
+      this.running++;
+      void this.read(job).catch(() => { this.known.set(job.url, null); }).finally(() => { this.running--; this.next(); });
+    }
+  }
+
+  private async read({ url, target, file }: { url: string; target: string; file: FileBytes | null }): Promise<void> {
+    let frame = await loadFrame(url);
+    if (frame?.refused && file) {
+      const data = await file().catch(() => null);
+      if (data) {
+        const type = VIDEO_TYPES[target.slice(target.lastIndexOf('.') + 1).toLowerCase()] ?? '';
+        const own = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type }));
+        frame = (await loadFrame(own)) ?? frame;
+        URL.revokeObjectURL(own);
+      }
+    }
+    this.asked.delete(url);
+    // Slow once (a busy device): not kept, so a later draw asks again.
+    if (frame?.late && !this.slow.has(url)) this.slow.add(url);
+    else this.known.set(url, frame);
+    // Only while the link still means this file (another map may be open by now).
+    if (frame && this.pictures.url(target) === url) this.learned(target, frame.size);
+  }
+}
+
 /** A picture that cannot be read (damaged, or a type this app cannot show) gets the gray card, not a broken icon. */
 export function cardOnError(img: HTMLImageElement): void {
   img.addEventListener('error', () => {

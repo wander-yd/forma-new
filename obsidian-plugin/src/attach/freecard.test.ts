@@ -11,7 +11,7 @@ import { takesPriority, canMarkReference, takesStatus } from '../viewmenu';
 import { canPin } from '../sprint/model';
 import { pictureMenu, pictureMoreMenu } from '../space/objects/filemenu';
 import {
-  CARD_SIZE, MIN_CARD_WIDTH, addPictures, canResize, defaultFileRect, fileBox, fileLine, freeFile, freePicture, hasResetSize, pictureLine, splitFree,
+  CARD_SIZE, MIN_CARD_WIDTH, MIN_VIDEO_WIDTH, addPictures, canResize, defaultFileRect, fileBox, fileLine, freeFile, freePicture, hasResetSize, pictureLine, splitFree,
 } from './free';
 import { MAX_PICTURE_WIDTH, resizeRect } from './resize';
 
@@ -42,9 +42,24 @@ const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 
 // Its size: a card has a fixed default; a stored size (only a video's resize writes one) wins; a picture is as before.
 {
   assert.deepEqual(fileBox({ target: 'Report.pdf' }, null), CARD_SIZE);
-  assert.deepEqual(fileBox({ target: 'clip.mp4', width: 520, height: 128 }, null), { w: 520, h: 128 });
-  assert.deepEqual(fileBox({ target: 'clip.mp4', width: 300 }, null), { w: 300, h: Math.round((300 * CARD_SIZE.h) / CARD_SIZE.w) }, 'a width alone keeps the card shape');
+  assert.deepEqual(fileBox({ target: 'song.mp3', width: 300 }, null), { w: 300, h: Math.round((300 * CARD_SIZE.h) / CARD_SIZE.w) }, 'a width alone keeps the card shape');
   assert.deepEqual(fileBox({ target: 'a.png' }, { w: 1200, h: 600 }), { w: 300, h: 150 }, 'a picture is unchanged');
+}
+
+// A free video is drawn as its frame, like a picture: in the video's own shape, at most 300 wide until it is resized.
+{
+  const wide = { w: 1920, h: 1080 }, tall = { w: 1080, h: 1920 };
+  assert.deepEqual(fileBox({ target: 'clip.mp4' }, null), { w: 300, h: 169 }, '16:9 until the file says');
+  assert.deepEqual(fileBox({ target: 'clip.mp4' }, wide), { w: 300, h: 169 });
+  assert.deepEqual(fileBox({ target: 'clip.mp4' }, tall), { w: 300, h: 533 }, 'a phone recording stands upright');
+  assert.deepEqual(fileBox({ target: 'clip.mp4' }, { w: 200, h: 100 }), { w: 200, h: 100 }, 'a small video is not blown up');
+  assert.deepEqual(fileBox({ target: 'clip.mp4' }, { w: 64, h: 36 }), { w: MIN_VIDEO_WIDTH, h: 68 }, '…but never too small to press');
+  // What a resized video card of before wrote (a card's shape): the width stays, the shape is the video's.
+  assert.deepEqual(fileBox({ target: 'clip.mp4', width: 520, height: 128 }, wide), { w: 520, h: 293 });
+  assert.deepEqual(fileBox({ target: 'clip.mp4', width: 520, height: 128 }, null), { w: 520, h: 293 });
+  // A size in a video's own shape is kept before the file has loaded, so the map does not jump.
+  assert.deepEqual(fileBox({ target: 'clip.mp4', width: 200, height: 356 }, null), { w: 200, h: 356 });
+  assert.deepEqual(fileBox({ target: 'clip.mp4', width: 99999 }, wide).w, MAX_PICTURE_WIDTH);
 }
 
 // A size written in the line by hand (or left by an earlier version) is kept within what a card can be drawn at.
@@ -71,7 +86,7 @@ const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 
   const r = { x: 100, y: 100, w: CARD_SIZE.w, h: CARD_SIZE.h };
   const big = resizeRect(r, 'se', CARD_SIZE.w, 0, MIN_CARD_WIDTH);
   assert.deepEqual(big, { x: 100, y: 100, w: CARD_SIZE.w * 2, h: CARD_SIZE.h * 2 }, 'the shape stays, the top-left corner stays');
-  assert.equal(resizeRect(r, 'se', -1000, 0, MIN_CARD_WIDTH).w, MIN_CARD_WIDTH, 'a card is never narrower than its least (a usable player)');
+  assert.equal(resizeRect(r, 'se', -1000, 0, MIN_CARD_WIDTH).w, MIN_CARD_WIDTH, 'a card is never narrower than its least');
   assert.ok(MIN_CARD_WIDTH >= 210, 'as wide as the card text needs');
   assert.ok(Math.round((MIN_CARD_WIDTH * CARD_SIZE.h) / CARD_SIZE.w) >= 50, 'and as high as its two lines of words need');
   assert.deepEqual(defaultFileRect({ x: 5, y: 6, w: 999, h: 111 }), { x: 5, y: 6, ...CARD_SIZE }, 'reset size: the default card, the corner stays');
