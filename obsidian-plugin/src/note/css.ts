@@ -30,6 +30,7 @@ export const NOTE_CSS = `
 .fn-note .fn-mark { flex: none; min-width: 1.3em; padding-right: 0.35em; white-space: nowrap; }
 .fn-note .fn-box { flex: none; box-sizing: border-box; width: 0.9em; height: 0.9em; margin: 0.25em 0.45em 0 0; border: 1px solid var(--forma-text-muted, #5f6068); border-radius: 2px; }
 .fn-note .fn-box.fn-done { background: var(--forma-interactive-accent, #7b6cd9); border-color: var(--forma-interactive-accent, #7b6cd9); }
+.fn-note .fn-box.fn-wip { background: linear-gradient(135deg, transparent 50%, var(--forma-interactive-accent, #7b6cd9) 50%); border-color: var(--forma-interactive-accent, #7b6cd9); }
 .fn-note .fn-c { flex: 1 1 auto; min-width: 0; }
 .fn-note .fn-tw { margin: 2px 0; }
 .fn-note.fn-natural > .fn-pic:not(.fn-sized) { max-width: 300px; }

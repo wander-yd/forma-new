@@ -127,6 +127,9 @@ export function shownMarker(blocks: Block[], i: number, nums: (number | null)[])
   return b.type === 'item' && b.style === 'num' && n !== null && isPlainNumber(shown) ? levelMark(n, b.depth) : shown;
 }
 
+/** The classes of a to-do's box: ticked, WIP ("[/]") or empty. */
+export const boxClass = (checked: boolean, wip?: boolean): string => (checked ? 'fn-box fn-done' : wip ? 'fn-box fn-wip' : 'fn-box');
+
 function block(blocks: Block[], i: number, nums: (number | null)[], pics?: Pictures): HNode {
   const b = blocks[i];
   switch (b.type) {
@@ -139,7 +142,7 @@ function block(blocks: Block[], i: number, nums: (number | null)[], pics?: Pictu
       // A to-do shows its box alone (OneNote), unless it is numbered or has a bullet of its own.
       const kids: HNode[] = b.checked !== undefined && !todoMarked(blocks, i, nums) ? []
         : [el('span', [shownMarker(blocks, i, nums)], { class: 'fn-mark' })];
-      if (b.checked !== undefined) kids.push(el('span', [], { class: b.checked ? 'fn-box fn-done' : 'fn-box' }));
+      if (b.checked !== undefined) kids.push(el('span', [], { class: boxClass(b.checked, b.wip) }));
       kids.push(el('div', lineKids(b.content), { class: 'fn-c' }));
       return el('div', kids, { class: 'fn-li', ...pad(b.depth) });
     }

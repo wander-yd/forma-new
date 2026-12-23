@@ -37,7 +37,7 @@ function blockNode(b: Block): Node {
     case 'blank': return nodes.paragraph.create({ depth: 0, src });
     case 'paragraph': return nodes.paragraph.create({ depth: b.depth, src, lid }, inlineNodes(b.content));
     case 'heading': return nodes.heading.create({ level: b.level, src, lid }, inlineNodes(b.content));
-    case 'item': return nodes.item.create({ style: b.style, depth: b.depth, checked: b.checked ?? null, src, lid }, inlineNodes(b.content));
+    case 'item': return nodes.item.create({ style: b.style, depth: b.depth, checked: b.checked ?? null, wip: b.wip ?? false, src, lid }, inlineNodes(b.content));
     case 'code': return nodes.code_block.create({ lang: b.lang, src }, b.text ? schema.text(b.text) : null);
     case 'embed': return nodes.embed.create({ target: b.target, alias: b.alias ?? null, width: b.width ?? null, height: b.height ?? null, depth: b.depth, src, lid });
     case 'table': {
@@ -159,6 +159,7 @@ export function blockOf(n: Node): Block {
     case nodes.item: {
       const b: Block = { type: 'item', style: n.attrs.style as never, depth: n.attrs.depth as number, content: runsOf(n) };
       if (n.attrs.checked !== null) b.checked = n.attrs.checked as boolean;
+      if (n.attrs.checked === false && n.attrs.wip) b.wip = true;
       return withSrc(b, src, n.attrs.lid);
     }
     case nodes.code_block: return withSrc({ type: 'code', lang: n.attrs.lang as string, text: n.textContent }, src);
