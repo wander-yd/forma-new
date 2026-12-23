@@ -1,6 +1,8 @@
 // Formatted titles on board and Sprint box cards (refactor step 6), with a real mouse and touch: bold, italic, highlight,
 // code and links show as they do in a note; on a computer a click on a link opens it, and a drag by its words still carries
 // the card; on a phone a tap on a row does what it did.
+import { isWebkit } from './engine.mjs';
+
 export async function cardTitleChecks({ part, open, ok, same }) {
   const settle = (page) => page.waitForTimeout(250);
   const plan = {
@@ -94,11 +96,19 @@ export async function cardTitleChecks({ part, open, ok, same }) {
     page.setDefaultTimeout(2800);
     const title = (id) => page.locator(`[data-local-board="ct"] [data-task="${id}"] .fsp-title`);
     same(await shown(title('ct1')), ['Bold and slant lit code', 'strong:Bold', 'em:slant', 'mark:lit', 'code:code'], 'a row of a phone board shows the formatting');
-    const link = title('ct2').locator('a');
-    const b = await link.boundingBox();
-    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await settle(page);
-    same(await m(() => map.opened()), [], 'a tap on a row does not follow its link');
-    ok((await m(() => map.menu()))?.length > 0, '…it opens the card\'s menu, as before');
+    // A tap on the link of a row does what a tap on the plain words of another row does.
+    const tapRow = async (loc) => {
+      await m(() => { map.closeMenu(); map.select([]); });
+      await page.waitForTimeout(450); // (a tap just after a menu shut is not heard)
+      const b = await loc.boundingBox();
+      await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await settle(page);
+      return [(await m(() => map.menu()))?.length ?? 0, (await m(() => map.selected())).length];
+    };
+    const onPlain = await tapRow(title('ct3'));
+    same(await tapRow(title('ct2').locator('a')), onPlain, 'a tap on a link in a row does what a tap on plain words does');
+    same(await m(() => map.opened()), [], '…and does not follow the link');
+    // (On WebKit a tap on a card row opens no menu: smoke/engine.mjs, WEBKIT_KNOWN "phone card menu: Show note".)
+    if (!isWebkit) ok(onPlain[0] > 0 && onPlain[1] === 1, `the tap opens the card's menu (${JSON.stringify(onPlain)})`);
     await page.close();
   });
 }
