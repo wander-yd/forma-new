@@ -4,21 +4,11 @@
 // as # ! or a status word and picked from the list, or from the Tag / Priority / Status buttons (docs/design/search-filters-research.md).
 
 import { openPicker } from '../ui/picker';
+import { appendMarked } from '../ui/marked';
 import { SearchEntry } from '../search/entries';
-import { SearchHit, Span, search, searchAll, termsOf } from '../search/match';
+import { SearchHit, search, searchAll, termsOf } from '../search/match';
 import { Chip, ChipKind, addChip, chipId, chipText, dropToken, filterOf, removeChip, suggestFor, tagCounts, tokenOf, valuesOf } from '../search/chips';
 import { type TagUse, withVaultTags } from '../tags';
-
-/** Puts [text] in [parent], the stretches [spans] in <mark>. */
-export function appendMarked(doc: Document, parent: HTMLElement, text: string, spans: Span[]): void {
-  let at = 0;
-  for (const [from, to] of spans) {
-    if (from > at) parent.appendChild(doc.createTextNode(text.slice(at, from)));
-    parent.appendChild(doc.createElement('mark')).textContent = text.slice(from, to);
-    at = to;
-  }
-  if (at < text.length) parent.appendChild(doc.createTextNode(text.slice(at)));
-}
 
 /** Fills a result row: the title, the line that matched (when the title does not show it) and where the note or Node is. */
 export function renderHit(doc: Document, hit: SearchHit, el: HTMLElement): void {

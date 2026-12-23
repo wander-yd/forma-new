@@ -17,6 +17,8 @@ import { FOCUS_KEY, readFocus } from './space/focus';
 import { TAB_VIEW_KEY, readTabView } from './space/viewmemory';
 import { LOOK_KEY, readLook } from './space/display';
 import { localStore } from './obsidian/localstore';
+import { RecentPlaces } from './search/recent';
+import type { SearchEntry } from './search/entries';
 import type { BranchItem } from './branchpick';
 import type { MapCapture } from './capture';
 import { OutlinePanel, type OutlineSource } from './outline/panel';
@@ -82,6 +84,8 @@ export class XmindView extends FileView {
       },
       // Where each file was last seen, and its Display options: kept on this device, not in the file.
       memory: localStore(this.app),
+      // The places gone to, for Quick switch: on this device too.
+      visited: (id, title) => { if (this.file) new RecentPlaces(localStore(this.app)).visit({ path: this.file.path, id, title }); },
       tab: {
         name: () => this.tabName,
         rename: (name) => {
@@ -193,6 +197,8 @@ export class XmindView extends FileView {
   moveTo(): void { this.screen.moveTo(); }
   openTags(): void { this.screen.openTags(); }
   searchSpace(): void { this.screen.searchSpace(); }
+  quickHere(): { selected: string | null; entries: SearchEntry[] } | null { return this.screen.quickHere(); }
+  goToPlace(id: string): void { this.screen.goToPlace(id); }
   recentre(): void { this.screen.recentre(); }
   get isPage(): boolean { return this.screen.isPage; }
   get canTurnIntoPage(): boolean { return this.screen.canTurnIntoPage; }

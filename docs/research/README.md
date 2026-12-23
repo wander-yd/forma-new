@@ -17,6 +17,7 @@
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
 | 框住几样东西（boundary、summary、分组框） | 2026-12-23 | XMind（Boundary、Summary、Zone 的说明，用户帖子）、Obsidian Canvas（帮助、论坛、JSON Canvas 格式）、FigJam（Section）、iThoughts（boundary 和 group）、Miro（frame，只读到一帖） | 大家都分两种：树里的框贴着 Node 走，自由的框有自己的大小、按位置算在里面；XMind 的 Zone 能折起，Canvas 不能、一直有人要；XMind 排序后框会框错，因为记的是第几个；遇到折起、筛选时怎样，没有一家写 | [../design/boundary-summary.md](../design/boundary-summary.md) |
+| 同一份任务，几个样子（view）：什么共用，删一张会怎样 | 2026-12-23 | Notion（linked database）、Coda（connected view）、Trello（mirror card）、Miro（synced copy），都是帮助页 | 内容共用，筛选各自的；Trello 的镜子上不能删；原来的没了，副本留着并写一句话 | [add-view](../design/add-view.md) |
 | 时间层级（年、季、月、周、天）、模糊的日期、Gantt 怎么拖 | 2026-12-23 | Linear（更新记录）、NotePlan（帮助、用户请求）、Klaar（Obsidian 插件，论坛）、Sunsama（需求墙）、Todoist 和 Things 3（帮助：开始日和截止日）、XMind（Gantt 两份说明） | Linear 的日期可以只到月、季、年；NotePlan 把周的任务显示在每一天上方；过期的大家都不自动搬；XMind 的 Gantt 拖中间改日期、拖一头改长短；模糊的日期在 Gantt 上怎么画，没有一家写 | [../design/planner-levels.md](../design/planner-levels.md) 第 12 节 |
 | 画布上的一段文字变成独立的 `.md`，就地改，显示属性；看板写成 Markdown | 2026-12-23 | Obsidian Canvas（帮助页、论坛）、Kanban 插件（社区页、源码 `list.ts`）、Obsidian Tasks（状态）、Excalidraw 插件（README）、Obsidian 插件指南和 1.12 更新说明；Heptabase、AFFiNE 没读到转换的页面 | Canvas 一步变成文件，但没写怎么变回去；属性要默认折起；Kanban 插件整份重写会丢掉别的段落；写 `.md` 用 `Vault.process`，写完读回核对 | [../design/embedded-markdown.md](../design/embedded-markdown.md) |
 | 顶栏跟着层走、Display 面板、隐藏已完成和筛选 | 2026-12-20 | Todoist（Display 面板，主人截图）、Dynalist（Hide checked items）、Workflowy（勾号按钮）、XMind（Topic Filtering）、MindManager（淡掉不符合的，只看到标题） | 大家把“隐藏已完成”做成一个开关，Dynalist 能按文档存；XMind 筛选时其余的藏起来，MindManager 有淡掉的做法；父项完成而子项没完成时怎样，没有一家写，Forma 定为留着变灰 | [../design/top-bar-display.md](../design/top-bar-display.md) |
@@ -85,6 +86,7 @@
 | Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels |
 | Obsidian Canvas（group）、FigJam（Section）、iThoughts | 框住几样东西，搬、改大小、折起、删 | boundary-summary |
 | Linear（日期精度）、NotePlan、Klaar | 时间层级，任务排到周、月、季、年 | planner-levels |
+| Notion（linked database）、Coda、Trello（mirror card）、Miro（synced copy） | 同一份内容的第二个样子 | add-view |
 | Tana | 链接、Node 的 owner 和 reference | internal-links、map-levels |
 | Todoist | 快速添加的符号、筛选、标签、Display 面板 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings、top-bar-display、planner-levels |
 | Linear、Jira | Sprint、泳道、快捷键、卡片、一个 Sprint 跨几个项目（Jira）、看板里打字过滤（Linear） | search、sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display、master-behind-doors |

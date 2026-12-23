@@ -41,7 +41,7 @@ const SNIPPET = 90;
 const LEAD = 24;
 
 /** Lower case that keeps every letter where it was (a letter that would grow when lowered, like the dotted İ, stays as it is). */
-const lower = (s: string): string => {
+export const lower = (s: string): string => {
   let out = '';
   for (const c of s) {
     const l = c.toLowerCase();
@@ -69,7 +69,8 @@ export function spansOf(text: string, terms: string[]): Span[] {
 
 /** An entry's lower-case words, made once (typing a word again must not lower every note of the space again). */
 interface Lowered { title: string; /** The title cut into words (where a word starts). */ words: string[]; text: string; trail: string; tags: string; keys: Set<string> }
-const BREAKS = /[\s_\-/.,;:()[\]|›]+/;
+/** Where a word ends in a title. */
+export const BREAKS = /[\s_\-/.,;:()[\]|›]+/;
 const lowered = new WeakMap<SearchEntry[], Lowered[]>();
 function loweredOf(entries: SearchEntry[]): Lowered[] {
   let l = lowered.get(entries);

@@ -82,6 +82,8 @@ export interface LinksSurface {
   /** A change of the document that is one undo step (see ViewHost.change). */
   change(f: () => string): void;
   setNoteBody(id: string, text: string): void;
+  /** A jump went to the note or node [id] (a link, a search hit, Quick switch, the outline). */
+  visited?(id: string): void;
   /** A board on the map shows its note [id] (it may have been folded away): true when it needed a redraw. */
   revealLocal(root: RawTopic, id: string): boolean;
   /** Obsidian opens [link] (a note or file of the vault, relative to this map). */
@@ -242,6 +244,7 @@ export class Links {
       if (above) v.change(() => { unfoldTo(root, above.id); return id; });
     }
     v.select(id);
+    v.visited?.(id);
     v.render();
     const box = v.boxes().find((b) => b.id === id);
     if (!box) { v.revealSoon(); return true; }
