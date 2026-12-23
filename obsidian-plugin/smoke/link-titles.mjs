@@ -79,8 +79,9 @@ export async function linkTitleChecks({ part, open, ok, same }) {
     const p = await m(() => map.point('A'));
     await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(100);
     await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(100);
-    // The browser's own paste puts the words in (over the title, which is selected); a synthetic event does not, so they
+    // The browser's own paste puts the words in (over the title, selected); a synthetic event does not, so they
     // are put in after it, as the browser does.
+    await m(() => document.activeElement.select()); // (WebKit does not keep the title selected on its own)
     await m((u) => map.pasteText(u), url);
     await page.keyboard.insertText(url);
     same(await m(() => map.editing()), url, 'phone: the address is in the title at once');
