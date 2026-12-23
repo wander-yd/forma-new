@@ -10,10 +10,10 @@ import { hh } from './svg';
 import { mapFiles } from '../obsidian/capture';
 import { Split } from './clock';
 import { PlannerHost } from './app';
-import { CATEGORIES, Category, EMPTY_TEMPLATE, NamedTemplate, Weeks, usableIn } from './model';
+import { CATEGORIES, COMMIT_PHRASE, Category, EMPTY_TEMPLATE, NamedTemplate, Weeks, usableIn } from './model';
 
 /** What the Settings tab needs from the plugin. */
-export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'plannerRules' | 'plannerDebug' | 'plannerTemplates' | 'plannerFolder' | 'savePlanner'> {
+export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'plannerRules' | 'plannerDebug' | 'plannerPhrase' | 'plannerTemplates' | 'plannerFolder' | 'savePlanner'> {
   /** Quick capture's master map (vault path; '' = not picked yet), and saving it. */
   captureMap: string;
   saveCaptureMap(path: string): Promise<void>;
@@ -150,6 +150,11 @@ export class PlannerSettings extends PluginSettingTab {
     new Setting(el).setName('Rules').setClass('pl-rules')
       .addTextArea((t) => t.setPlaceholder('e.g. max 1 big, 1 medium, 1 small task a day').setValue(p.plannerRules)
         .onChange(async (v) => { await p.savePlanner({ plannerRules: v }); }));
+
+    new Setting(el).setName('Commitment phrase')
+      .setDesc('Used in the hints of the Today, Next Day and Quarter lines, such as "Tomorrow … …". Empty = the default.')
+      .addText((t) => t.setPlaceholder(COMMIT_PHRASE).setValue(p.plannerPhrase ?? '')
+        .onChange(async (v) => { await p.savePlanner({ plannerPhrase: v }); }));
 
     new Setting(el).setName('Debug readout').setDesc('Shows the activity panel and keyboard numbers on the Daywheel, for a screenshot.')
       .addToggle((t) => t.setValue(p.plannerDebug === true).onChange(async (v) => { await p.savePlanner({ plannerDebug: v }); }));

@@ -34,6 +34,7 @@ const host: PanelHost = {
   date, clock: '24h', sel: null,
   get day() { return day; },
   rules: () => '',
+  phrase: () => '',
   template: () => [...EMPTY_TEMPLATE, ...EMPTY_TEMPLATE],
   today: () => ({ date, hour: 2 }), // like the phone screenshot: now near the top, Next Day far below
   apply(d: Day) { day = d; panel.render(); },

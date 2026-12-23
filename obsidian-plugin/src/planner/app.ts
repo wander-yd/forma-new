@@ -39,6 +39,8 @@ export interface PlannerPrefs {
   plannerTimeLabels?: boolean;
   /** Settings → Debug readout: show the panel/keyboard numbers box. */
   plannerDebug?: boolean;
+  /** Settings → Commitment phrase: the words in the deliverable placeholders (empty = the default). */
+  plannerPhrase?: string;
 }
 
 /** What the Daywheel needs from its settings: the saved view settings and the Quarter template. */
@@ -261,6 +263,7 @@ export class DaywheelApp {
       get clock() { return view.clock; },
       get sel() { return view.sel; },
       rules: () => this.host.plannerRules,
+      phrase: () => this.host.plannerPhrase ?? '',
       template: () => this.template(),
       today: () => this.today(),
       apply: (d) => void this.apply(d),
