@@ -71,8 +71,9 @@ export class MdFile {
   readonly users = new Set<MdUser>();
   /** For each map whose last write did not go in: it has words for the file. (Each its own: two maps would start each other's count again.) */
   private readonly refused = new Map<MdUser | null, Refused>();
-  /** How often in a row the file was there and could not be read. */
+  /** How often in a row the file was there and could not be read, and whether it is to be read again after a while. */
   private unread = 0;
+  private looking = false;
   private tail: Promise<unknown> = Promise.resolve();
   /** The last texts kept in copies, and where: a clash that is met again (the file cannot be written) makes no second copy. */
   private readonly copied = new Map<string, string>();
@@ -111,8 +112,13 @@ export class MdFile {
 
   /** Another program has the file for a moment: it is read after a while, since nothing else says when it can be. */
   private lookAgain(): void {
-    const n = ++this.unread;
-    void this.options.wait?.(RETRY[n - 1] ?? REST).then(() => { if (this.unread === n && this.users.size > 0) void this.read(); });
+    const { wait } = this.options;
+    if (this.looking || !wait) return; // (others may ask for it meanwhile, many times: those are no tries)
+    this.looking = true;
+    void wait(RETRY[this.unread++] ?? REST).then(() => {
+      this.looking = false;
+      if (this.unread > 0 && this.users.size > 0) void this.read();
+    });
   }
 
   /** The maps are told to write again after a while, unless something else was written meanwhile. */

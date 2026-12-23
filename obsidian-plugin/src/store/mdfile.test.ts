@@ -99,10 +99,12 @@ async function run(): Promise<void> {
     const files = new Texts({ 'N.md': 'a' });
     const read = files.read.bind(files);
     let go = (): void => {}, told = 0;
+    const waits: number[] = [];
     files.read = async () => { throw new Error('EBUSY'); };
-    const md = new MdFile(files, 'N.md', { wait: () => new Promise((ok) => { go = ok; }) });
+    const md = new MdFile(files, 'N.md', { wait: (ms) => { waits.push(ms); return new Promise((ok) => { go = ok; }); } });
     md.users.add({ mdChanged() { told++; }, mdMoved() {} });
-    await md.read();
+    for (let i = 0; i < 5; i++) await md.read();
+    assert.deepEqual(waits, RETRY.slice(0, 1));
     assert.deepEqual([md.text, told], [undefined, 0]);
     files.read = read;
     go();
