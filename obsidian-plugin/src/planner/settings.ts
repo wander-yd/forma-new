@@ -152,7 +152,7 @@ export class PlannerSettings extends PluginSettingTab {
         .onChange(async (v) => { await p.savePlanner({ plannerRules: v }); }));
 
     new Setting(el).setName('Commitment phrase')
-      .setDesc('Used in the hints of the Today, Next Day and Quarter lines, such as "Tomorrow … …". Empty = the default.')
+      .setDesc('Used in the hints of the Today, Next Day and Quarter lines, such as "Tomorrow I am committed to deliver…". Empty = the default.')
       .addText((t) => t.setPlaceholder(COMMIT_PHRASE).setValue(p.plannerPhrase ?? '')
         .onChange(async (v) => { await p.savePlanner({ plannerPhrase: v }); }));
 
