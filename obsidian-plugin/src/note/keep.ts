@@ -15,6 +15,7 @@ import { clone } from '../core/ids';
 import { newId } from '../edit';
 import { noteOf, setNote } from './model';
 import { SRC_KEY, srcOf } from './source';
+import { boxOf, saysWip, takesBox } from './checkbox';
 import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
 
 export const KEEP_KEY = 'formaKeep';
@@ -267,15 +268,16 @@ function taskAgain(live: TaskInfo, shown: Status | undefined, was: Json | undefi
 /**
  * What the note that [keep] is about to become must keep: called by "Back to note" before it removes the parts'
  * children. [parts] are the branches that fold into the note (keep among them, or their made root), [at] the line
- * of the new text each topic stands on (write.ts branchLines), [noteBox] whether the result is a note box (which
- * takes no status) and not a topic under a parent. Changes nothing.
+ * of [text], the new text, each topic stands on (write.ts branchLines), [noteBox] whether the result is a note box
+ * (which takes no status) and not a topic under a parent. Changes nothing.
  */
-export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, at: Map<string, number>, noteBox: boolean): Kept {
+export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, text: string, at: Map<string, number>, noteBox: boolean): Kept {
   const lines: KeptLine[] = [];
   const orphans: KeptLine[] = [];
   const links: Json[] = [];
   const gone = new Set<string>();
   const taken = new Set(at.values());
+  const textLines = text.split('\n');
 
   const record = (x: RawTopic, top: boolean): void => {
     const stays = x === keep;
@@ -283,6 +285,8 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, at:
     const n = at.get(x.id) ?? -1;
     const rec: KeptLine = { n, h: fingerprint(x.title), id: x.id };
     const task: Json = clone(taskOf(x));
+    // A "[/]" line carries its card's WIP itself: it is not kept a second time, so "[ ]" typed over it is not started.
+    if (task.status === 'wip' && takesBox(x) && n >= 0 && saysWip(textLines[n])) delete task.status;
     let more = moreOf(x, stays);
     if (top && !stays && more && isPoint(more.position)) {
       rec.at = more.position;
@@ -460,22 +464,38 @@ function putBack(t: RawTopic, rec: KeptLine, own: boolean): void {
  * The other half of foldKept: [t] was a note holding [kept] and has just become a map again ([tops]: the
  * top-level parts it became, t first, already in the sheet). Every record goes back to its line's topic: id,
  * task fields and the rest. Records with something on them that found no line stay on t, with the relationships
- * that still miss an end.
+ * that still miss an end. Returns the topics whose kept status was given while their "[/]" was still read as words
+ * of the title: it wins over the box (checkbox.ts).
  */
-export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTopic[]): void {
+export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTopic[]): Set<RawTopic> {
   const now: { topic: RawTopic; n: number; h: string }[] = [];
+  // Before "[/]" was a box it was part of the title, and so of the record's fingerprint: that one -> the one now.
+  const worded = new Map<string, string>();
   let madeRoot: RawTopic | null = null;
   const walk = (x: RawTopic): void => {
     const n = srcOf(x)?.n;
     if (n !== undefined && n < 0) madeRoot = x;
-    else if (n !== undefined) now.push({ topic: x, n, h: fingerprint(x.title) });
+    else if (n !== undefined) {
+      const h = fingerprint(x.title);
+      now.push({ topic: x, n, h });
+      if (boxOf(srcOf(x)!.head) === 'wip') worded.set(fingerprint(`[/] ${firstLine(x.title)}`), h);
+    }
     for (const c of attached(x)) walk(c);
   };
   tops.forEach(walk);
   now.sort((a, b) => a.n - b.n);
 
-  const all = kept.lines ?? [];
-  const { pairs, left } = match(all.filter((r) => r.n >= 0), kept.orphans ?? [], now);
+  const old = new Set<KeptLine>();
+  const read = new Set(now.map((x) => x.h));
+  const current = (r: KeptLine): KeptLine => {
+    const h = read.has(r.h) ? undefined : worded.get(r.h); // a title that still is "[/] x" keeps its own
+    if (h === undefined) return r;
+    const out = { ...r, h };
+    old.add(out);
+    return out;
+  };
+  const all = (kept.lines ?? []).map(current);
+  const { pairs, left } = match(all.filter((r) => r.n >= 0), (kept.orphans ?? []).map(current), now);
   const rootless = all.filter((r) => r.n < 0);
   // A root that is no line of the note has one record at most, which needs no line to find it.
   const made = madeRoot as RawTopic | null;
@@ -565,6 +585,7 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
     else putKept(topic, k);
   }
   putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? [], everyId(sheet.rootTopic)) });
+  return new Set(pairs.filter(([rec]) => old.has(rec) && isStatus(rec.task?.status)).map(([, topic]) => topic));
 }
 
 /** Puts back the relationships whose two ends are there again; returns the ones that still miss an end. */
