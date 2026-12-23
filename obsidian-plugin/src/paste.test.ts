@@ -6,7 +6,7 @@ import { setNoteText } from './note/model';
 import { textToNote } from './note';
 import {
   copyTopics, cut, duplicate, paste, materialize, topLevelSelection, pasteParent,
-  clipToText, clipToPlain, textToClip, TopicClipboard, walk, pasteFloating, DUPLICATE_FLOATING_OFFSET, outlineText,
+  clipSourceText, clipToText, clipToPlain, textToClip, TopicClipboard, walk, pasteFloating, DUPLICATE_FLOATING_OFFSET, outlineText,
 } from './paste';
 import { childPicture, hasFileKey } from './attach/free';
 import { drawnPlace, layoutTree } from './layout';
@@ -358,5 +358,6 @@ console.log('ok - a pasted picture line becomes a picture Node');
   const s = { id: 's', title: 's', rootTopic: { id: 'root', title: 'Root', children: { detached: [made] } } } as unknown as RawSheet;
   assert.equal(clipToPlain(copyTopics(s, ['made'])), 'Shopping\n- milk\n- eggs');
   assert.equal(outlineText(s, ['made']).split('\n').length, 3);
+  assert.equal(clipSourceText(copyTopics(s, ['made'])), made.title, 'paste options read the text as written');
 }
 console.log('ok - a copy of a Node made from a note keeps its lines');

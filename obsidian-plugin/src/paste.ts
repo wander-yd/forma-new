@@ -295,7 +295,7 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
  */
 export function clipSourceText(clip: Clip): string {
   return clip.topics
-    .map((t) => (clipNote(clip, t) ? noteText(t) : clipToText({ topics: [t], relationships: [] })))
+    .map((t) => (clipNote(clip, t) || (madeFromNote(t) && attached(t).length === 0) ? noteText(t) : clipToText({ topics: [t], relationships: [] })))
     .join('\n\n\n');
 }
 
