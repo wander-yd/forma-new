@@ -41,7 +41,7 @@ export class Toolbar {
   /** Its Sprint button: the view goes to the Sprint box (the master map, a Sprint that runs). */
   private sprintBtn: HTMLButtonElement;
   private typingBar: HTMLDivElement;
-  /** B, I and the link button on the typing bar: only for a title in the text box (the note editor has the top bar). */
+  /** B, I and the link button on the typing bar: for a title typed there (a desktop's note editor has the top bar). */
   private marksGroup: HTMLDivElement;
   /** Obsidian mobile's keyboard is up (its keyboardDidShow / keyboardDidHide events). */
   keyboardOpen = false;
@@ -166,7 +166,7 @@ export class Toolbar {
       g.append(...bs);
       return g;
     };
-    // B, I and a link for a title in the plain text box (A3): they write the Markdown signs around the picked words.
+    // B, I and a link for a title being typed (A3): in the plain text box they write the Markdown signs around the picked words.
     const mark = (icon: string, label: string, c: Command): HTMLButtonElement => {
       const b = button(icon, label, c);
       b.style.width = '44px';
@@ -243,7 +243,7 @@ export class Toolbar {
     // The round buttons (+ ↳ ✓) are for a finger: a mouse desktop has Enter, Tab and Esc (UI review, owner choice 2).
     const roundBar = titleTyping && finger;
     this.typingBar.style.display = roundBar ? 'flex' : 'none';
-    this.marksGroup.style.display = roundBar && h.titleTextBox ? 'flex' : 'none';
+    this.marksGroup.style.display = roundBar && h.titleTyped ? 'flex' : 'none';
     if (roundBar) this.placeTypingBar();
 
     const box = h.boxes.find((x) => x.id === h.view.selected);

@@ -1045,7 +1045,7 @@ export class MapScreen {
       get pressing() { return view.gestures.pressing; },
       get canLinkBack() { return view.links.canGoBack; },
       get pageOpen() { return view.notePage.isOpen; },
-      get titleTextBox() { return view.editing.titleBox !== null; },
+      get titleTyped() { return view.editing.titleTyped; },
       isSprintBox: (id) => view.sprintBoxes.has(id),
       isCropping: (id) => view.freeFiles.isCropping(id),
       get canShowSprint() { return view.canShowSprint; },
