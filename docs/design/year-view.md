@@ -2,7 +2,7 @@
 
 **Status (2026-12-11): decided, not started.**
 
-**2026-12-23:** the levels are now five (Year, Quarter, Month, Week, Day), see [planner-levels.md](planner-levels.md). Whether the year stays a wheel is question 1 there.
+**2026-12-23:** the levels are now five (Year, Quarter, Month, Week, Day), see [planner-levels.md](planner-levels.md). The wheel stays, next to columns, with a switch (section 4.1 there).
 
 > The repo file is the official version. Mockup pictures and their editable source are in this folder (see Mockups below); the Claude artifact ([Forma year view: two options](https://claude.ai/artifact/1iNnN2nXodX2U8rTdrgaEu)) is only a reading copy.
 
