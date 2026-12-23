@@ -31,6 +31,7 @@ import { EmbedView } from './pm/picture-view';
 import { loneAddress } from '../linktitle';
 import { announceAddress } from './pasteaddress';
 import { MAX_HTML, htmlToMarkdown, isOwnHtml, ownText, pastedMarkdown } from './pasted';
+import { liftPictures, onlyPictures, placePictures, savePictures } from './pastedpictures';
 import { exactCopy, rememberCopy, shareInline, shareText } from './share';
 import { withOwnText } from './tohtml';
 import { nodes } from './pm/schema';
@@ -324,6 +325,7 @@ export class NoteEditor {
    * attachments, Markdown from other apps. False: nothing to do here (the browser pastes).
    */
   pasteContent(raw: string, html: string, files: File[]): boolean {
+    if (this.pasteWithPictures(html)) return true;
     // A copy made in Forma: what it wrote, not the words it gave other apps (share.ts; with pictures, the plain text has
     // the words only and the text as written rides in the HTML).
     const written = ownText(html) ?? (isOwnHtml(html) ? exactCopy(raw) : null) ?? raw;
@@ -569,6 +571,24 @@ export class NoteEditor {
   }
 
   /** Puts note text (attachment lines) in at the caret, as lines of their own. */
+  /**
+   * OneNote's copy with pictures written into its HTML (pastedpictures.ts): they are saved as attachments, and the
+   * words go in with each picture's line where it stood. False: not such a copy, or nowhere to save pictures.
+   */
+  private pasteWithPictures(html: string): boolean {
+    const save = this.host.pastePictures;
+    if (!save || this.view.state.selection.$from.parent.type.spec.code) return false;
+    const lifted = liftPictures(html);
+    if (!lifted) return false;
+    const md = htmlToMarkdown(lifted.html);
+    void savePictures(lifted.pictures, (files) => save.call(this.host, files)).then((lines) => {
+      if (this.closed) return;
+      if (onlyPictures(md)) { const own = lines.filter((l) => l !== ''); if (own.length) this.insertLines(own.join('\n')); return; }
+      this.pasteContent(placePictures(md, lines), '', []);
+    });
+    return true;
+  }
+
   insertLines(text: string): void {
     if (this.closed) return;
     const blocks = docFromText(text).doc.content;

@@ -1042,6 +1042,8 @@ export class MapScreen {
       liftBottom: this.shell.liftBottom,
       layout: () => this.mapLayout(this.host.doc!.sheets[0].rootTopic),
       pasteFiles: () => this.attachTool?.pasteFromClipboard() ?? Promise.resolve(false),
+      addPastedFiles: (files) => this.attachTool?.addPasted(files) ?? Promise.resolve(),
+      pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     };
     this.register(() => this.host.bus.clear());
     this.host.bus.on('command', (c) => this.run(c));

@@ -79,6 +79,7 @@
     "src/note/parse.ts",
     "src/note/pasted.samples.ts",
     "src/note/pasted.ts",
+    "src/note/pastedpictures.ts",
     "src/note/pm/lineid.ts",
     "src/note/share.ts",
     "src/note/source.ts",

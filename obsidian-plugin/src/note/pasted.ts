@@ -205,7 +205,7 @@ export function nearestFill(c: [number, number, number] | null): Fill | null {
  * OneNote's clipboard HTML names it in its head (ProgId OneNote.File, Generator Microsoft OneNote). A clipboard read that
  * cleans the HTML up drops the head; OneNote's outer div (its odd "border-width:100%") is still there.
  */
-const isOneNote = (html: string): boolean => {
+export const isOneNote = (html: string): boolean => {
   const top = html.slice(0, 20000);
   return /<meta\b[^>]*\b(?:OneNote\.File|Microsoft OneNote)\b/i.test(top) || /<div style="direction:\s*ltr;\s*border-width:\s*100%/i.test(top);
 };

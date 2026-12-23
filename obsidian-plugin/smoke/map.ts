@@ -66,7 +66,7 @@ Object.defineProperty(navigator, 'clipboard', {
     writeText: async (t: string) => { clip = t; clipHtml = ''; clipFiles = []; writtenImage = null; },
     // The async clipboard API: one item, either the picture or the text.
     read: async () => {
-      if (clipImage) { const i = clipImage; return [{ types: [i.type], getType: async () => new Blob([i.bytes.slice()], { type: i.type }) }]; }
+      if (clipImage) { const i = clipImage; const h = clipHtml; if (h) return [{ types: ['text/html', i.type], getType: async (t: string) => (t === 'text/html' ? new Blob([h], { type: t }) : new Blob([i.bytes.slice()], { type: i.type })) }]; return [{ types: [i.type], getType: async () => new Blob([i.bytes.slice()], { type: i.type }) }]; }
       if (!clip && !clipHtml) return [];
       const types = [...(clip ? ['text/plain'] : []), ...(clipHtml ? ['text/html'] : []), ...(writtenImage ? [writtenImage.type] : [])];
       return [{ types, getType: async (t: string) => (writtenImage && t === writtenImage.type ? new Blob([writtenImage.bytes.slice()], { type: t }) : new Blob([t === 'text/html' ? clipHtml : clip], { type: t })) }];
@@ -943,7 +943,9 @@ const map = {
   setClipboardHtml(html: string, text: string): void { clip = text; clipHtml = html; clipImage = null; clipFiles = []; },
   clipboardHtml: (): string => clipHtml,
   /** Puts a picture on the system clipboard, as a screenshot would (base64 of the file). */
-  setClipboardImage(type: string, base64: string): void { clipImage = { type, bytes: Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)) }; clip = ''; clipFiles = []; },
+  setClipboardImage(type: string, base64: string): void { clipImage = { type, bytes: Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)) }; clip = ''; clipHtml = ''; clipFiles = []; },
+  /** OneNote's copy of pictures: the HTML that holds them, and one bitmap of the lot beside it. */
+  setClipboardPictures(html: string, base64: string): void { clip = ''; clipHtml = html; clipImage = { type: 'image/png', bytes: Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)) }; clipFiles = []; },
   /** The vault's files: path → size. */
   vaultFiles: (): Record<string, number> => Object.fromEntries([...vault.files].map(([p, b]) => [p, b.length])),
   /** Puts a file in the vault (as if it were synced in). */

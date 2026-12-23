@@ -8,6 +8,7 @@ import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import { announceAddress } from '../note/pasteaddress';
 import { loneAddress } from '../linktitle';
+import { onlyPictures, pictureFiles, placePictures, savePictures } from '../note/pastedpictures';
 import {
   Clip, PasteMode, TextPasteMode, clipSourceText, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
 } from '../paste';
@@ -92,7 +93,18 @@ export class PasteTool {
     const id = sel && ((sel === top.id && isPage(top)) || freeFile(findTopic(top, sel), detachedOf(top).some((x) => x.id === sel)) || childPicture(findTopic(top, sel))) ? null : sel;
     // Text from other apps: a tree under the selected topic, or on empty
     // space one floating note (OneNote-style), to turn into a map later.
-    const read = await h.view.clipboard.read();
+    let read = await h.view.clipboard.read();
+    if (read.pictures && h.pastePictures) {
+      // Pictures alone paste as files do. Among words, they are saved and their lines go where they stood.
+      if (onlyPictures(read.text ?? '')) { await h.addPastedFiles?.(pictureFiles(read.pictures)); return; }
+      const before = h.view.doc;
+      const lines = await savePictures(read.pictures, (files) => h.pastePictures!(files));
+      if (h.view.doc !== before) { h.platform.notice('The map changed while adding files. The files are saved in the vault but not added to a note.'); return; }
+      const text = placePictures(read.text!, lines);
+      // Nodes take the plain text, which has no pictures: their lines follow it (each a picture Node).
+      const plain = [read.plain?.trimEnd() || placePictures(read.text!, []), ...lines.filter((l) => l !== '')].join('\n');
+      read = { ...read, text, plain };
+    }
     // No text: maybe a picture on the clipboard (a screenshot), which becomes an attachment.
     if ((!read.text || read.text.trim() === '') && await h.pasteFiles?.()) return;
     const doc = h.view.doc;

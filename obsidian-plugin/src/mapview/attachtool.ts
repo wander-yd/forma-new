@@ -10,6 +10,7 @@ import { pasteIntoNote } from '../note';
 import { pasteFloating, textToNoteClip } from '../paste';
 import { placeClear } from '../placement';
 import { incomingFiles, linesFor, pastedFiles } from '../attach/lines';
+import { liftPictures } from '../note/pastedpictures';
 import type { AttachServices, Incoming } from '../attach/lines';
 import { addChildPictures, addPictures, pictureLine, splitFree, takesPictureChild } from '../attach/free';
 import { extensionOfMime } from '../attach/imagesize';
@@ -54,11 +55,19 @@ export class AttachTool {
     if (t && (t.instanceOf(HTMLTextAreaElement) || t.instanceOf(HTMLInputElement) || (t.instanceOf(HTMLElement) && t.isContentEditable))) return; // a note or title being typed has its own paste
     e.preventDefault();
     const dt = e.clipboardData;
+    // OneNote's pictures are inside its HTML; the file beside it is one bitmap of the whole selection. The paste reads the HTML.
+    if (liftPictures(dt?.getData('text/html'))) { h.view.send({ do: 'paste' }); return; }
     const all = Array.from(dt?.files ?? []);
     if (all.length > 0 && all.every((f) => f.size === 0)) return; // only a folder (a file manager gives it as an empty file): nothing to add, and its name is no Node
     const files = dt ? pastedFiles(all, dt.getData('text/plain')) : [];
     if (files.length === 0) { h.view.send({ do: 'paste' }); return; }
-    void this.add(incomingFiles(files, new Date()), h.view.selectedIds.length === 1 ? h.view.selected : null, pastePoint(h), true);
+    void this.addPasted(files);
+  }
+
+  /** Files of a paste: beside what is there, or the one selected Node's picture children. */
+  async addPasted(files: File[]): Promise<void> {
+    const h = this.host;
+    await this.add(incomingFiles(files, new Date()), h.view.selectedIds.length === 1 ? h.view.selected : null, pastePoint(h), true);
   }
 
   /**
