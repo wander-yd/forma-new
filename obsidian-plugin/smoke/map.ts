@@ -5,11 +5,15 @@
 import { savesOf, setSaves } from '../src/store/saves';
 import { LookMemory } from '../src/space/lookmemory';
 import { localStore } from '../src/obsidian/localstore';
-import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, web } from './fake-obsidian';
+import { FileView, Menu, MenuItem, Scope, Setting, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, web } from './fake-obsidian';
 import { setLinkTitles } from '../src/linktitle';
 import type { Command, ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { quickSwitch } from '../src/obsidian/quickswitch';
+import { FormaKeys } from '../src/obsidian/keys';
+import { drawKeySettings } from '../src/obsidian/keysettings';
+import { formaCommands, type CommandHost } from '../src/commands';
+import { keyText } from '../src/formakeys';
 import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
 import { obsidianVault } from '../src/obsidian/vault';
 import { RecentPlaces } from '../src/search/recent';
@@ -155,7 +159,10 @@ vault.on('rename', ((f: TFile, old: string) => { stores.rename(old, f.path); loo
 const stored = new Map<string, SizeRecord>();
 const deviceStore: SizeBacking = { read: async (p) => stored.get(p) ?? null, write: async (r) => { stored.set(r.path, r); }, remove: async (p) => { stored.delete(p); } };
 const deviceSizes = new DeviceSizes(deviceStore, { now: () => Date.now(), later: (f, ms) => { const t = window.setTimeout(f, ms); return () => window.clearTimeout(t); } });
-const view = new XmindView(leaf as never, stores, deviceSizes);
+/** Keys in Forma, as the plugin gives them to each tab (main.ts). */
+const formaKeys = new FormaKeys(false, async () => {});
+const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys);
+formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
 /** The map screen inside the view (src/mapscreen.ts): its insides, for the checks. */
@@ -271,6 +278,8 @@ const shown = (el: HTMLElement | undefined): boolean => !!el && el.style.display
 
 let outlinePanel: OutlinePanel | null = null;
 const outlineMemory = new Map<string, string>();
+const pushed: Scope[] = [];
+let keysPage: { el: HTMLElement; stop(): void } | null = null;
 const map = {
   async ready(): Promise<void> {
     vault.files.set('Map.forma', startMap());
@@ -1102,6 +1111,22 @@ const map = {
       play: b ? { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width } : null, card: !!g.querySelector('.fn-card'),
     };
   },
+  /**
+   * The video drawn in the note box or Node title [id], or in the phone's note page ('page'): its rectangle on screen, the
+   * address of its first frame ('' while none), its ▶, and whether the outline of the box holds it.
+   */
+  shownVideo(id: string): { x: number; y: number; w: number; h: number; frame: string; play: { x: number; y: number; w: number } | null; inside: boolean } | null {
+    const g = document.querySelector(id === 'page' ? '[data-note-page] .fn-page-body' : `g[data-id="${id}"]`);
+    const face = g?.querySelector<HTMLElement>('.fn-video');
+    if (!g || !face) return null;
+    const r = face.getBoundingClientRect(), o = (g.querySelector(':scope > rect') ?? g).getBoundingClientRect();
+    const b = face.querySelector('[data-video-play]')?.getBoundingClientRect();
+    return {
+      x: r.left, y: r.top, w: r.width, h: r.height, frame: face.dataset.poster ?? '',
+      play: b && b.width > 0 ? { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width } : null,
+      inside: r.left >= o.left - 1 && r.right <= o.right + 1 && r.top >= o.top - 1 && r.bottom <= o.bottom + 1,
+    };
+  },
   /** The open player: whether it has a × button. */
   playerCloses: (): boolean => !!document.querySelector('.fn-player .fn-pclose'),
   /** The screen centre of a free picture's handle (nw, ne, sw, se; e on a phone), or null when it has none now. */
@@ -1480,6 +1505,34 @@ const map = {
   /** The debug note size report (command "Debug: copy note size report"). */
   noteReport: (): string => (view as unknown as { noteSizeReport(): string }).noteSizeReport(),
   /** The command "Quick switch" (main.ts), with this view as the active tab. */
+  /**
+   * Obsidian's keymap, for real key presses: a key goes to the scope on top (else the tab's) before any page listener,
+   * and is stopped there when the handler says so.
+   */
+  keymap(): void {
+    window.addEventListener('keydown', (e) => {
+      const top = pushed[pushed.length - 1];
+      const mods = (e.ctrlKey ? ['Mod'] : []).concat(e.altKey ? ['Alt'] : [], e.shiftKey ? ['Shift'] : []).sort().join('+');
+      const found = (top ?? v.scope).keys.find((k) => (k.key === null || k.key.toLowerCase() === e.key.toLowerCase())
+        && (k.mods === null || [...k.mods].sort().join('+') === mods));
+      if (found && found.run(e) === false) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+  },
+  /** The "Keys in Forma" section of the settings, over the page; the second call takes it away. */
+  keySettings(): void {
+    if (keysPage) { keysPage.stop(); keysPage.el.remove(); keysPage = null; return; }
+    const el = document.body.appendChild(document.createElement('div'));
+    el.className = 'keys-page';
+    el.style.cssText = 'position:fixed;inset:0;z-index:100;overflow:auto;background:white';
+    const section = drawKeySettings(el, {
+      Setting: Setting as never, Scope: Scope as never,
+      keymap: { pushScope: (s: unknown) => { pushed.push(s as Scope); }, popScope: (s: unknown) => { const i = pushed.indexOf(s as Scope); if (i >= 0) pushed.splice(i, 1); } },
+    }, formaKeys, () => [{ id: 'app:quit', name: 'Quit', combo: { mods: ['Mod'], key: 'Q' } }], { all: false });
+    keysPage = { el, stop: () => section.stop() };
+  },
+  /** How many scopes are pushed over the tab's (a key being recorded), and the key of a command. */
+  pushedScopes(): number { return pushed.length; },
+  keyOf(id: string): string | null { const c = formaKeys.keyOf(id); return c ? keyText(c, false) : null; },
   quickSwitch(): void {
     const app = leaf.app as never;
     quickSwitch(app, document, new RecentPlaces(localStore(app)), sharedVaultIndex(leaf.app.vault, new ObsidianFiles(vault as never), obsidianVault(app), restAWhile), view);
@@ -1543,13 +1596,13 @@ const map = {
       return { id: (i.closest('g[data-id]') as SVGGElement).dataset.id!, w: i.offsetWidth, h: i.offsetHeight, x: r.left + r.width / 2, y: r.top + r.height / 2 };
     });
   },
-  /** The file cards drawn in the title of Node [id] (refactor step 4): what each says, where it is, and whether it is inside the Node's outline. */
+  /** The file cards and videos drawn in the title of Node [id] (refactor step 4): what each says (a video: its name only), where it is, and whether it is inside the Node's outline. */
   titleCards(id: string): { name: string; detail: string; play: boolean; missing: boolean; x: number; y: number; inside: boolean }[] {
     const g = document.querySelector(`g[data-id="${id}"]`), outline = g?.querySelector('rect')?.getBoundingClientRect();
-    return [...(g?.querySelectorAll<HTMLElement>('.fn-title :is(.fn-card, .fn-missing)') ?? [])].map((c) => {
+    return [...(g?.querySelectorAll<HTMLElement>('.fn-title :is(.fn-card, .fn-video, .fn-missing)') ?? [])].map((c) => {
       const r = c.getBoundingClientRect();
       return {
-        name: c.querySelector('.fn-cn')?.textContent ?? c.textContent ?? '', detail: c.querySelector('.fn-cd')?.textContent ?? '', play: c.hasAttribute('data-play'), missing: c.classList.contains('fn-missing'),
+        name: c.querySelector('.fn-cn, .fn-vname')?.textContent ?? c.textContent ?? '', detail: c.querySelector('.fn-cd')?.textContent ?? '', play: c.hasAttribute('data-play'), missing: c.classList.contains('fn-missing'),
         x: r.left + r.width / 2, y: r.top + r.height / 2, inside: !!outline && r.left >= outline.left - 1 && r.right <= outline.right + 1 && r.top >= outline.top - 1 && r.bottom <= outline.bottom + 1,
       };
     });

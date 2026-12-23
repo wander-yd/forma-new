@@ -12,7 +12,7 @@
 import { PREVIEW, openDelay, placePreview, type Rect } from '../space/previewplace';
 import { noteTree } from '../note/html';
 import { toDom } from '../note/htree';
-import { cardOnError } from '../attach/draw';
+import { cardOnError, fillVideos } from '../attach/draw';
 import type { Pictures } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { NoteEditor } from '../note/editor';
@@ -173,6 +173,7 @@ export class NotePreview {
     head.textContent = n.title;
     const note = toDom(noteTree(n.note, this.host.pictures), doc) as HTMLElement;
     note.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
+    fillVideos(note, this.host.pictures);
     this.host.built(note);
     if (n.title.trim() !== '') el.append(head);
     el.append(note);
@@ -234,6 +235,7 @@ export class NotePreview {
     this.closeTimer = 0;
     const editor = new NoteEditor(doc, n.note, {
       changed: () => this.refit(),
+      resized: () => this.refit(),
       moved: () => undefined,
       openLink: (href) => { this.stopEdit(true); this.host.openLink(href, id); }, // Ctrl+click
       links: this.host.links?.(),

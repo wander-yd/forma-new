@@ -78,7 +78,8 @@ export const TITLE_PICTURE = 'title-picture';
  */
 export function noteTitleTree(text: string, pics?: Pictures): HNode {
   const tree = noteTree(text, pics) as Exclude<HNode, string>;
-  const shown = tree.kids.flatMap((k) => (typeof k !== 'string' && k.attrs?.class?.split(' ').includes('fn-pic') && typeof k.kids[0] !== 'string' && k.kids[0] ? [k.kids[0]] : []));
+  const shown = tree.kids.flatMap((k) => (typeof k !== 'string' && k.attrs?.class?.split(' ').includes('fn-pic') && typeof k.kids[0] !== 'string' && k.kids[0]
+    && fileKind(k.kids[0].attrs?.['data-embed'] ?? '') === 'image' ? [k.kids[0]] : []));
   if (shown.length === titlePictureCount(text)) for (const p of shown) p.attrs = { ...p.attrs, 'data-forma': TITLE_PICTURE, draggable: 'false' };
   tree.attrs = { ...tree.attrs, class: 'fn-note fn-title' };
   return tree;

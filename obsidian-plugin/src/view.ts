@@ -23,6 +23,7 @@ import type { BranchItem } from './branchpick';
 import type { MapCapture } from './capture';
 import { OutlinePanel, type OutlineSource } from './outline/panel';
 import { viewsOf } from './core/leaves';
+import { FormaKeys, isTypingPlace, registerViewKeys } from './obsidian/keys';
 
 export const VIEW_TYPE = 'xmind-trial-view';
 
@@ -35,7 +36,7 @@ export class XmindView extends FileView {
   private focus: string | null = null;
 
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
-  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes) {
+  constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes, private readonly keys: FormaKeys | null = null) {
     super(leaf);
     const files = new ObsidianFiles(this.app.vault);
     const vault = obsidianVault(this.app);
@@ -171,7 +172,18 @@ export class XmindView extends FileView {
     // Obsidian's keymap takes some keys (Ctrl/Cmd+Enter, Tab, the editor's) before any page listener: a view Scope is
     // offered them first.
     this.scope = new Scope(this.app.scope);
-    for (const k of this.screen.keys) this.scope.register(k.mods, k.key, (e: KeyboardEvent) => k.run(e));
+    this.registerKeys(this.scope);
+  }
+
+  /** The screen's keys and the user's own (Settings ▸ Keys in Forma), again whenever those change. */
+  private registerKeys(scope: Scope): void {
+    const doc = (): Document => this.contentEl.ownerDocument; // a pop-out window has its own
+    const register = (): (() => void) => registerViewKeys(scope, this.screen.keys, this.keys, {
+      typing: () => isTypingPlace(doc().activeElement),
+      blocked: () => !!doc().querySelector('.forma-dialog'),
+    });
+    let off = register();
+    if (this.keys) this.register(this.keys.watch(() => { off(); off = register(); }));
   }
 
   async onLoadFile(file: TFile): Promise<void> {

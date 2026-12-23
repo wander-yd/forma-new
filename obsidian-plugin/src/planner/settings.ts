@@ -2,7 +2,9 @@
 // templates grouped into week plans (drag to reorder or move between plans).
 
 import { parsePad, type PagePad } from '../space/pagepad';
-import { App, Menu, Plugin, PluginSettingTab, Setting, setIcon } from 'obsidian';
+import { App, Menu, Plugin, PluginSettingTab, Scope, Setting, setIcon } from 'obsidian';
+import { drawKeySettings, obsidianKeys } from '../obsidian/keysettings';
+import type { FormaKeys } from '../obsidian/keys';
 import { Brush, palette, paintBox } from './editors';
 import { CATEGORY_COLOR, CATEGORY_NAME, CategoryStyle, emptyStroke, GOOGLE_COLOURS, PALETTE, SHORT_PALETTE, colourOf, shown } from './colours';
 import { halfIcon } from './icons';
@@ -29,6 +31,8 @@ export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'planne
   /** Extra space past a page's last item (this device only), and saving it. */
   pagePad: PagePad;
   savePagePad(pad: PagePad): void;
+  /** Keys that work only in a Forma space (src/formakeys.ts). */
+  keys: FormaKeys;
   plannerWeeks: Weeks;
   savePlannerTemplates(ts: NamedTemplate[], weeks?: Weeks, folder?: string): Promise<void>;
   savePlannerCategory(c: Category, style: CategoryStyle): Promise<void>;
@@ -39,6 +43,16 @@ export class PlannerSettings extends PluginSettingTab {
 
   /** Redraw if the settings page is showing (e.g. the split changed in the planner). */
   refresh(): void { if (this.containerEl.isShown()) this.display(); }
+
+  /** "Keys in Forma": folded to the rows with a key, or every function. */
+  private readonly keyView = { all: false };
+  private keyRows: { stop(): void } | null = null;
+
+  /** The settings close: a key being recorded stops being recorded. */
+  hide(): void {
+    this.keyRows?.stop();
+    super.hide();
+  }
 
   /** Which template has its Quarter editor open, if any. */
   private open: number | null = null;
@@ -145,6 +159,8 @@ export class PlannerSettings extends PluginSettingTab {
       .setDesc('How much empty space a page keeps to its right and bottom. Small is about 1/8 of the view, Medium about 1/4, Large a whole view. Kept on this device, not in the file. A mind map is not affected.')
       .addDropdown((d) => d.addOption('small', 'Small').addOption('medium', 'Medium').addOption('large', 'Large')
         .setValue(p.pagePad).onChange((v) => { p.savePagePad(parsePad(v)); }));
+    this.keyRows?.stop();
+    this.keyRows = drawKeySettings(el, { Setting, Scope, keymap: this.app.keymap }, p.keys, () => obsidianKeys(this.app, this.plugin.manifest.id), this.keyView);
     new Setting(el).setName('Daywheel').setHeading();
 
     new Setting(el).setName('Rules').setClass('pl-rules')

@@ -15,7 +15,7 @@
 import { playKind } from '../attach/card';
 import { noteTree, pictureKey } from '../note/html';
 import { toDom } from '../note/htree';
-import { cardOnError, mediaPlayer } from '../attach/draw';
+import { cardOnError, mediaPlayer, fillVideos } from '../attach/draw';
 import type { Pictures } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { PAGE, PageMode, neighbours, pageLabel, sheetHeight, snapAfterDrag, taskCount } from '../note/page';
@@ -328,6 +328,7 @@ export class NotePage {
       const keep = this.body.scrollTop;
       const tree = toDom(noteTree(text, this.host.pictures), doc) as HTMLElement;
       tree.querySelectorAll('img').forEach((img) => cardOnError(img as HTMLImageElement));
+      fillVideos(tree, this.host.pictures);
       // Who links here, folded at the bottom of the page.
       const more = linked.length === 0 ? [] : [this.linkedList(doc, linked)];
       // A Node's note: its title as a heading above the note (the page of a note box has the note only).
@@ -643,12 +644,12 @@ export class NotePage {
       }
       const link = t.closest('a[data-href]');
       if (link) { e.preventDefault(); this.host.openLink(link.getAttribute('data-href') ?? '', id); return; }
-      const card = t.closest('.fn-media[data-play]');
+      const card = t.closest('.fn-media[data-play], .fn-video[data-play]');
       if (card) { this.play(card as HTMLElement); return; }
       const img = t.closest('img.fn-img') as HTMLImageElement | null;
       if (img) { this.viewer.open(img.src, img.alt); return; }
       // Anywhere else in the text (or the space below it): type there.
-      if (!began || t.closest('video, audio, .fn-media')) return;
+      if (!began || t.closest('video, audio, .fn-media, .fn-video')) return;
       this.startTyping({ clientX: e.clientX, clientY: e.clientY }, touch);
     });
   }
@@ -661,7 +662,7 @@ export class NotePage {
     return -1;
   }
 
-  /** A video or audio card plays where it is, in the page. */
+  /** A video (its frame or its card) or an audio card plays where it is, in the page. */
   private play(card: HTMLElement): void {
     const target = card.getAttribute('data-play') ?? '';
     const kind = playKind(target);
@@ -671,6 +672,11 @@ export class NotePage {
     const media = mediaPlayer(doc, kind, src);
     media.className = 'fn-pgmedia';
     media.setAttribute('data-player', kind);
+    if (card.classList.contains('fn-video')) { // the same size as its frame, which stays until the video has a picture
+      media.style.cssText = card.style.cssText;
+      media.style.backgroundImage = '';
+      if (card.dataset.poster) (media as HTMLVideoElement).poster = card.dataset.poster;
+    }
     card.replaceWith(media);
     void media.play?.().catch(() => undefined); // refused without a recent press in some webviews: the controls are there
   }

@@ -106,7 +106,45 @@ export class Menu {
 export class Scope {
   keys: { mods: Modifier[]; key: string; run: (e: KeyboardEvent) => boolean | void }[] = [];
   constructor(public parent?: Scope) {}
-  register(mods: Modifier[], key: string, run: (e: KeyboardEvent) => boolean | void): void { this.keys.push({ mods, key, run }); }
+  register(mods: Modifier[] | null, key: string | null, run: (e: KeyboardEvent) => boolean | void): unknown {
+    const handler = { mods: mods!, key: key!, run };
+    this.keys.push(handler);
+    return handler;
+  }
+  unregister(handler: unknown): void { this.keys = this.keys.filter((k) => k !== handler); }
+}
+
+/** A row of a settings page: as much of Obsidian's `Setting` as "Keys in Forma" uses. */
+export class Setting {
+  settingEl: HTMLElement;
+  private info: HTMLElement;
+  private control: HTMLElement;
+  constructor(el: HTMLElement) {
+    const add = (to: HTMLElement, cls: string): HTMLElement => { const d = to.appendChild(document.createElement('div')); d.className = cls; return d; };
+    this.settingEl = add(el, 'setting-item');
+    this.info = add(this.settingEl, 'setting-item-info');
+    add(this.info, 'setting-item-name');
+    add(this.info, 'setting-item-description');
+    this.control = add(this.settingEl, 'setting-item-control');
+  }
+  setName(t: string): this { this.info.children[0].textContent = t; return this; }
+  setDesc(t: string): this { this.info.children[1].textContent = t; return this; }
+  setHeading(): this { this.settingEl.classList.add('setting-item-heading'); return this; }
+  private button(cls: string, cb: (b: unknown) => void): this {
+    const buttonEl = this.control.appendChild(document.createElement('button'));
+    buttonEl.className = cls;
+    const b = {
+      buttonEl,
+      setButtonText: (t: string) => { buttonEl.textContent = t; return b; },
+      setIcon: (name: string) => { buttonEl.dataset.icon = name; buttonEl.textContent = name; return b; },
+      setTooltip: (t: string) => { buttonEl.setAttribute('aria-label', t); return b; },
+      onClick: (f: () => void) => { buttonEl.addEventListener('click', f); return b; },
+    };
+    cb(b);
+    return this;
+  }
+  addButton(cb: (b: never) => void): this { return this.button('mod-button', cb as (b: unknown) => void); }
+  addExtraButton(cb: (b: never) => void): this { return this.button('clickable-icon', cb as (b: unknown) => void); }
 }
 
 export class TFile {
