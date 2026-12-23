@@ -72,14 +72,20 @@ const BY_CODE: Record<string, string> = {
 };
 
 /**
- * The name Obsidian knows the pressed key by. A letter is the one the layout types; with Alt on a Mac or an input method
- * switched on, the event has another character, so the key's place on the keyboard says which it is.
+ * The name Obsidian knows the pressed key by. It is the character the layout types (a comma is a comma wherever it sits).
+ * Where the event has no usable one (an input method, another script, Option on a Mac) or Shift turned it into another
+ * sign, the key's place on the keyboard says which it is.
  */
-function keyName(e: KeyPress): string | null {
+function keyName(e: KeyPress, mac: boolean): string | null {
   if (/^[a-z]$/i.test(e.key)) return e.key.toUpperCase();
-  const at = /^(?:Key([A-Z])|(?:Digit|Numpad)(\d))$/.exec(e.code);
-  if (at) return at[1] ?? at[2];
+  // The digit row is digits whatever it types; the number pad only while NumLock makes it type them.
+  const digit = /^Digit(\d)$/.exec(e.code) ?? (/^\d$/.test(e.key) ? /^Numpad(\d)$/.exec(e.code) : null);
+  if (digit) return digit[1];
+  const printable = /^[!-~]$/.test(e.key) && !(mac && e.altKey);
+  if (printable && !e.shiftKey) return e.key;
   if (BY_CODE[e.code] !== undefined) return BY_CODE[e.code];
+  const letter = /^Key([A-Z])$/.exec(e.code);
+  if (letter && !printable) return letter[1];
   if (['Process', 'Unidentified', 'Dead', ''].includes(e.key)) return null;
   return e.key;
 }
@@ -90,7 +96,7 @@ function keyName(e: KeyPress): string | null {
  */
 export function comboOf(e: KeyPress, mac: boolean): KeyCombo | 'plain' | null {
   if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'OS'].includes(e.key)) return null;
-  const key = keyName(e);
+  const key = keyName(e, mac);
   if (key === null) return null;
   const mods: KeyMod[] = [];
   if (mac ? e.metaKey : e.ctrlKey) mods.push('Mod');
@@ -138,15 +144,15 @@ const FORMA_KEYS: [KeyMod[], string, string][] = [
   [['Mod'], 'B', 'Bold'], [['Mod'], 'I', 'Italic'], [['Mod'], 'U', 'Underline'], [['Mod'], 'K', 'Link'], [['Mod'], '1', 'To-do line'],
   [['Mod', 'Alt'], 'H', 'Highlight'], [['Mod', 'Alt'], '1', 'Heading 1'], [['Mod', 'Alt'], '2', 'Heading 2'], [['Mod', 'Alt'], '3', 'Heading 3'],
   [['Mod'], 'Enter', 'Enter in a title or note'], [['Ctrl'], 'Enter', 'Enter in a title or note'],
-  [['Alt'], 'ArrowLeft', 'Go back'], [['Alt'], 'ArrowUp', 'Up one level'], [['Alt'], 'ArrowDown', 'Open a door'],
+  [[], 'F2', 'Edit the title'], [['Alt'], 'ArrowLeft', 'Go back'], [['Alt'], 'ArrowUp', 'Up one level'], [['Alt'], 'ArrowDown', 'Open a door'],
   [['Mod'], 'N', 'New page (page list)'], [['Mod', 'Alt'], 'M', 'Move page (page list)'],
   [['Alt', 'Shift'], 'ArrowUp', 'Move page (page list)'], [['Alt', 'Shift'], 'ArrowDown', 'Move page (page list)'],
   [['Alt', 'Shift'], 'ArrowLeft', 'Move page (page list)'], [['Alt', 'Shift'], 'ArrowRight', 'Move page (page list)'],
 ];
 
 export interface KeyRow { id: string; name: string }
-/** A key Obsidian has (its own command or a plugin's), for the warning. */
-export interface OtherKey { id: string; name: string; combo: KeyCombo }
+/** A key Obsidian has (its own command or a plugin's), for the warning; [own] is the Forma command it belongs to, if one. */
+export interface OtherKey { id: string; own?: string; name: string; combo: KeyCombo }
 
 /** What else has the key of command [id], one sentence each; [rows] in the order the keys are tried. */
 export function keyWarnings(id: string, rows: readonly KeyRow[], saved: SavedKeys, mac: boolean, obsidian: readonly OtherKey[]): string[] {
@@ -163,7 +169,7 @@ export function keyWarnings(id: string, rows: readonly KeyRow[], saved: SavedKey
     ? `Forma also uses it for "${own[2]}": this key takes its place, except while you type.`
     : `Forma also uses it for "${own[2]}": this key takes its place.`);
   else if (isTextKey(combo, mac)) out.push('While you type, this key keeps its typing use.');
-  const taken = new Set(obsidian.filter((o) => o.id !== `forma:${id}` && sameKey(combo, o.combo, mac)).map((o) => o.name));
+  const taken = new Set(obsidian.filter((o) => o.own !== id && sameKey(combo, o.combo, mac)).map((o) => o.name));
   for (const name of taken) out.push(`Obsidian uses it for "${name}": in a Forma space this runs instead.`);
   if (mac && ['q', 'h', 'm'].some((k) => sameKey(combo, { mods: ['Mod'], key: k }, mac))) out.push('The Mac takes this key itself, so it may not reach Forma.');
   return out;

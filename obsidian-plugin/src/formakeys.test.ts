@@ -27,6 +27,14 @@ async function main(): Promise<void> {
   assert.deepEqual(comboOf(press('!', 'Digit1', { ctrlKey: true, shiftKey: true }), false), { mods: ['Mod', 'Shift'], key: '1' });
   assert.deepEqual(comboOf(press('?', 'Slash', { ctrlKey: true, shiftKey: true }), false), { mods: ['Mod', 'Shift'], key: '/' });
   assert.deepEqual(comboOf(press('F4', 'F4'), false), { mods: [], key: 'F4' });
+  // Other layouts: the character the key types, not where it sits on a US keyboard.
+  assert.deepEqual(comboOf(press(',', 'KeyM', { ctrlKey: true }), false), { mods: ['Mod'], key: ',' }, 'AZERTY comma');
+  assert.deepEqual(comboOf(press("'", 'KeyQ', { ctrlKey: true }), false), { mods: ['Mod'], key: "'" }, 'Dvorak apostrophe');
+  assert.deepEqual(comboOf(press('-', 'Slash', { ctrlKey: true }), false), { mods: ['Mod'], key: '-' }, 'German minus');
+  assert.deepEqual(comboOf(press('&', 'Digit1', { ctrlKey: true }), false), { mods: ['Mod'], key: '1' }, 'AZERTY digit row');
+  // The number pad with NumLock off moves about: that is what it is then.
+  assert.deepEqual(comboOf(press('7', 'Numpad7', { ctrlKey: true }), false), { mods: ['Mod'], key: '7' });
+  assert.deepEqual(comboOf(press('Home', 'Numpad7', { ctrlKey: true }), false), { mods: ['Mod'], key: 'Home' });
   assert.equal(comboOf(press('q', 'KeyQ'), false), 'plain', 'a letter alone is typing');
   assert.equal(comboOf(press('Q', 'KeyQ', { shiftKey: true }), false), 'plain');
   assert.equal(comboOf(press('Control', 'ControlLeft', { ctrlKey: true }), false), null);
@@ -51,12 +59,13 @@ async function main(): Promise<void> {
 
   // What else has a key.
   const rows = [{ id: 'quick-switch', name: 'Quick switch' }, { id: 'tags', name: 'Tags…' }];
-  const obsidian = [{ id: 'x:quit', name: 'Close', combo: { mods: ['Ctrl' as const], key: 'q' } }, { id: 'forma:quick-switch', name: 'Forma: Quick switch', combo: { mods: ['Mod' as const], key: 'Q' } }];
+  const obsidian = [{ id: 'x:quit', name: 'Close', combo: { mods: ['Ctrl' as const], key: 'q' } }, { id: 'xmind-trial:quick-switch', own: 'quick-switch', name: 'Forma: Quick switch', combo: { mods: ['Mod' as const], key: 'Q' } }];
   assert.deepEqual(keyWarnings('quick-switch', rows, {}, false, obsidian), ['Obsidian uses it for "Close": in a Forma space this runs instead.']);
   assert.deepEqual(keyWarnings('tags', rows, { tags: { mods: ['Mod'], key: 'D' } }, false, []), ['Forma also uses it for "Duplicate": this key takes its place.']);
   assert.deepEqual(keyWarnings('tags', rows, { tags: { mods: ['Mod'], key: 'B' } }, false, []), ['Forma also uses it for "Bold": this key takes its place, except while you type.']);
   assert.match(keyWarnings('tags', rows, { tags: { mods: ['Mod'], key: 'Q' } }, false, [])[0], /Also set for "Quick switch"/);
   assert.deepEqual(keyWarnings('tags', rows, {}, false, obsidian), []);
+  assert.deepEqual(keyWarnings('tags', rows, { tags: { mods: [], key: 'F2' } }, false, []), ['Forma also uses it for "Edit the title": this key takes its place.']);
 
   // ------------------------------------------------------------ on a view's scope
 

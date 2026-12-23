@@ -13,8 +13,11 @@ export interface KeySettingsUi {
   keymap: { pushScope(scope: Scope): void; popScope(scope: Scope): void };
 }
 
-/** The keys Obsidian's own commands and other plugins' have (no public API: an empty list when it cannot be read). */
-export function obsidianKeys(app: App): OtherKey[] {
+/**
+ * The keys Obsidian's own commands and other plugins' have (no public API: an empty list when it cannot be read).
+ * [plugin] is Forma's id there, to tell its own commands.
+ */
+export function obsidianKeys(app: App, plugin: string): OtherKey[] {
   interface Hotkey { modifiers: KeyMod[] | string; key: string }
   const a = app as unknown as {
     commands?: { commands?: Record<string, { name: string }> };
@@ -25,7 +28,8 @@ export function obsidianKeys(app: App): OtherKey[] {
     for (const k of a.hotkeyManager?.customKeys?.[id] ?? a.hotkeyManager?.defaultKeys?.[id] ?? []) {
       if (typeof k?.key !== 'string') continue;
       const mods = (Array.isArray(k.modifiers) ? k.modifiers : String(k.modifiers ?? '').split(',').filter(Boolean)) as KeyMod[];
-      out.push({ id, name: command.name, combo: { mods, key: k.key } });
+      const own = id.startsWith(`${plugin}:`) ? id.slice(plugin.length + 1) : undefined;
+      out.push({ id, own, name: command.name, combo: { mods, key: k.key } });
     }
   }
   return out;
@@ -46,7 +50,7 @@ export function drawKeySettings(el: HTMLElement, ui: KeySettingsUi, keys: FormaK
     if (!recording) return;
     ui.keymap.popScope(recording.scope);
     recording = null;
-    doc.removeEventListener('pointerdown', away, true);
+    doc.removeEventListener('click', away, true);
   };
 
   const record = (id: string): void => {
@@ -65,7 +69,7 @@ export function drawKeySettings(el: HTMLElement, ui: KeySettingsUi, keys: FormaK
       return false;
     });
     ui.keymap.pushScope(scope);
-    doc.addEventListener('pointerdown', away, true);
+    doc.addEventListener('click', away, true);
     draw();
   };
 

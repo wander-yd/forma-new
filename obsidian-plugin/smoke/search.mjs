@@ -171,6 +171,10 @@ export async function searchChecks({ part, open, ok, same }) {
     await press('Control+b');
     same([(await row('tags')).key, await m(() => map.pushedScopes())], ['Ctrl+B', 0], 'the pressed key is set');
     ok((await row('tags')).note.includes('"Bold"'), 'it says Forma uses it for Bold');
+    // While a key is waited for, one click on another button does what that button says.
+    await click('[data-command="tags"] .forma-key-record');
+    await click('.keys-page button:has-text("Show only set keys")');
+    same([await row('move-to'), await m(() => map.pushedScopes())], [null, 0], 'the list folds on the first click and nothing waits for a key');
     await m(() => map.keySettings()); await settle(page);
 
     // With a Node selected the new key runs its function; while a title is typed Ctrl+B stays Bold, Ctrl+Q still works.

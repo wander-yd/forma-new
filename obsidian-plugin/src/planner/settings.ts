@@ -160,7 +160,7 @@ export class PlannerSettings extends PluginSettingTab {
       .addDropdown((d) => d.addOption('small', 'Small').addOption('medium', 'Medium').addOption('large', 'Large')
         .setValue(p.pagePad).onChange((v) => { p.savePagePad(parsePad(v)); }));
     this.keyRows?.stop();
-    this.keyRows = drawKeySettings(el, { Setting, Scope, keymap: this.app.keymap }, p.keys, () => obsidianKeys(this.app), this.keyView);
+    this.keyRows = drawKeySettings(el, { Setting, Scope, keymap: this.app.keymap }, p.keys, () => obsidianKeys(this.app, this.plugin.manifest.id), this.keyView);
     new Setting(el).setName('Daywheel').setHeading();
 
     new Setting(el).setName('Rules').setClass('pl-rules')
