@@ -19,6 +19,14 @@ assert.equal(rootTitle(doc('Trip plan\nsecond line')), 'Trip plan', 'FN5: first 
 assert.equal(rootTitle(doc('![[a.png]] Trip')), 'Trip', 'FN5: a picture is not a word');
 assert.equal(rootTitle(doc('see [[#^k3x9ab|the plan]]')), 'see the plan', 'FN5: a link counts as its words');
 assert.equal(rootTitle(doc('| a | b |\n| - | - |')), '', 'FN5: a table gives no name');
+// The same plain words as cards and search (note/words.ts): no symbol of the file's own reaches a name.
+for (const [title, words] of [
+  ['_it_ ~~old~~ ==hot== `code` plan', 'it old hot code plan'], ['__bold__ <u>under</u> <b>b</b>', 'bold under b'],
+  ['a\\_b', 'a_b'], ['1\\. Intro', '1. Intro'], ['[site](https://x.com)', 'site'], ['![](https://a.b/c.png) Trip', 'Trip'],
+  ['Trip<br>second', 'Trip'],
+]) assert.equal(rootTitle(doc(title)), words, title);
+assert.equal(rootTitle(doc('![[a.png]]')), '', 'a line that is only a picture gives no name');
+assert.equal(rootTitle(doc('![[a.png]]\nsecond')), '', 'and the next line is not used');
 
 // FN6: characters a file name cannot take become a space; scripts and emoji stay; NFC.
 assert.equal(cleanName('a/b\\c:d*e?f"g<h>i|j'), 'a b c d e f g h i j');

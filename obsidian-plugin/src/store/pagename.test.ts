@@ -164,6 +164,17 @@ async function run(): Promise<void> {
     assert.equal(titleIn(files, 'Trip 1.forma'), 'Trip');
   }
 
+  // A name given by hand that reads as marks ("_draft_") is kept: the title takes it, and the file is not renamed to the
+  // words between them.
+  {
+    const { files, stores, store } = await opened('Trip.forma', pageBytes('Trip', 'Trip.forma'));
+    files.byHand('Trip.forma', '_draft_.forma');
+    await settle(stores, store);
+    assert.deepEqual(files.renames, [], 'no rename back');
+    assert.deepEqual(only(files), ['_draft_.forma']);
+    assert.equal(titleIn(files, '_draft_.forma'), '_draft_');
+  }
+
   // A page titled like the mind map default is named after it (the page's own default is an empty title).
   {
     const { files, stores, store } = await opened('Untitled.forma', pageBytes('', 'Untitled.forma'));
