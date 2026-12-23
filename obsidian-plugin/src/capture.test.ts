@@ -7,7 +7,7 @@ import { noteOf } from './note';
 import { newForma, readMap, writeMap } from './forma';
 import type { Files } from './core/files';
 import { MapStores } from './store/registry';
-import { capture, captureToFile, captureTopic, doorBranches, hashQuery, inboxOf, readBranches, removeToken, uncapture, undoCapture } from './capture';
+import { capture, captureToFile, captureTopic, doorBranches, branchQuery, inboxOf, readBranches, removeToken, uncapture, undoCapture } from './capture';
 import type { DoorFile } from './joined';
 import type { RawSheet } from './xmind';
 import { branchList } from './branchpick';
@@ -116,13 +116,16 @@ function life(): RawTopic {
   assert.equal(uncapture(root, { id: 'gone', branchId: 'x', made: null, snapshot: '' }), false);
 }
 
-// ---- typing # in the text: the word being typed after #, and taking it out once a branch is picked ----
-assert.deepEqual(hashQuery('Walk #men', 9), { start: 5, end: 9, query: 'men' });
-assert.deepEqual(hashQuery('#', 1), { start: 0, end: 1, query: '' });
-assert.deepEqual(hashQuery('a\n#He', 5), { start: 2, end: 5, query: 'He' });
-assert.equal(hashQuery('Walk #men', 4), null, 'caret not after a # word');
-assert.equal(hashQuery('C#', 2), null, 'a # inside a word is not a tag');
-assert.equal(hashQuery('#done now', 9), null);
+// ---- typing @ in the text: the word being typed after @, and taking it out once a branch is picked; # tags ----
+assert.deepEqual(branchQuery('Walk @men', 9), { start: 5, end: 9, query: 'men' });
+assert.deepEqual(branchQuery('@', 1), { start: 0, end: 1, query: '' });
+assert.deepEqual(branchQuery('a\n@He', 5), { start: 2, end: 5, query: 'He' });
+assert.equal(branchQuery('Walk @men', 4), null, 'caret not after an @ word');
+assert.equal(branchQuery('C@', 2), null, 'an @ inside a word picks nothing');
+assert.equal(branchQuery('@done now', 9), null);
+assert.equal(branchQuery('me@mail', 7), null, 'an e-mail picks no branch');
+assert.equal(branchQuery('#men', 4), null, '# is a tag, not a branch');
+assert.deepEqual(branchQuery('散步＠men', 6), { start: 2, end: 6, query: 'men' }, 'after Chinese, full width');
 assert.deepEqual(removeToken('Walk #men', 5, 9), { text: 'Walk', caret: 4 });
 assert.deepEqual(removeToken('#men walk', 0, 4), { text: 'walk', caret: 0 });
 assert.deepEqual(removeToken('a #b c', 2, 4), { text: 'a c', caret: 2 });
@@ -307,4 +310,14 @@ export const captureDoorDone = doorFileTests();
   capture(m, 'x', null);
   assert.deepEqual(attached(m).map((b) => b.title), ['Health', 'Work', 'Inbox']);
   console.log('ok - quick capture on a page');
+}
+
+// ---- tags picked with # go on the captured Node ----
+{
+  const root: RawTopic = { id: 'r', title: 'Life', children: { attached: [] } };
+  const c = capture(root, 'Buy milk', null, undefined, ['Waiting', 'waiting', 'Home'])!;
+  assert.deepEqual(findTopic(root, c.id)!.labels, ['Waiting', 'Home']);
+  assert.equal(uncapture(root, c), true, 'the Node with its tags is taken back');
+  const d = capture(root, 'Plain', null)!;
+  assert.equal(findTopic(root, d.id)!.labels, undefined, 'no tags: no field');
 }

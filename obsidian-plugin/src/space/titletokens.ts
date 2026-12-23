@@ -1,4 +1,4 @@
-// "@waiting" and "!1" typed in a Node's title (design docs/design/typing-tags-priority.md, I2). The plain text box over a
+// "#waiting" and "!1" typed in a Node's title (design docs/design/typing-tags-priority.md, I2). The plain text box over a
 // title is the field the shared watcher (src/tokenpick.ts) reads: it listens to what is typed there. The text is read
 // only when it was typed by hand (never pasted, never an undo).
 

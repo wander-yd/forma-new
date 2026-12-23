@@ -17,6 +17,7 @@ import { VaultPictures } from '../vault/pictures';
 import { obsidianLinks, obsidianVault } from './vault';
 import { plainDialogs } from '../ui/dialogs';
 import { askLargeFiles } from '../ui/largefiles';
+import { vaultNames } from '../tags';
 import { incomingFiles, linesFor } from '../attach/lines';
 import type { AttachServices } from '../attach/lines';
 import { CapturePanel } from './capturepanel';
@@ -102,14 +103,14 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     return;
   }
   // A branch behind a door lives in its own file (LV4e, docs/design/master-behind-doors.md §4.5): the text goes there, the notice says the path from the master map.
-  const save = async (t: string, branch: BranchItem | null): Promise<boolean> => {
+  const save = async (t: string, branch: BranchItem | null, tags: string[]): Promise<boolean> => {
     const target = branch?.file ?? path;
     const view = openView(app, target);
     if (branch?.file && view?.branchItems() && !view.branchItems()?.some((i) => i.id === branch.id)) {
       new Notice(`Forma: ${branch.path} is not in ${target} any more. Pick the branch again.`);
       return false;
     }
-    const r = view?.captureHere(t, branch?.id ?? null);
+    const r = view?.captureHere(t, branch?.id ?? null, tags);
     if (view && r) {
       if (branch) rememberBranch(path, branch.id);
       savedNotice(branch?.file ? branch.path : r.path, async () => view.uncaptureHere(r.capture), () => void openAt(app, target, r.capture.id));
@@ -119,7 +120,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     if (view?.branchItems() !== null && view) return false;
     let c: Captured | null;
     try {
-      c = await captureToFile(host.stores, target, t, branch?.id ?? null, !!branch?.file);
+      c = await captureToFile(host.stores, target, t, branch?.id ?? null, !!branch?.file, tags);
     } catch (e) {
       new Notice(`Forma: could not save to ${target}: ${(e as Error).message}`);
       return false;
@@ -139,13 +140,20 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     save: saverFor(vaultPlatform, pictures),
     askLarge: (fs) => askLargeFiles(plainDialogs(activeDocument), fs),
   };
+  // The # list: the tags of every Forma file (the master map's first) and of the vault's notes.
+  const index = sharedVaultIndex(app.vault, files, obsidianVault(app), restAWhile);
+  const otherTags = (): Promise<string[]> => {
+    const vault = vaultNames(vaultPlatform.links.tags());
+    return index.searchEntries().then((all) => [...all.sort((a, b) => Number(b.path === path) - Number(a.path === path)).flatMap((f) => f.entries.flatMap((e) => e.tags)), ...vault], () => vault);
+  };
   const panel = new CapturePanel(app, {
+    otherTags,
     items, recent: recentBranches(path), onSave: save, initial: text, key: path,
     pictures, notice: say, pastePictures: (fs) => linesFor(svc, incomingFiles(fs, new Date()), path, say),
   });
   panel.open();
   // The branches of the files behind the master map's doors come a moment later (they are read from the vault), not before the panel.
-  void readDoorBranches(host.stores, path, sharedVaultIndex(app.vault, files, obsidianVault(app), restAWhile)).then((all) => {
+  void readDoorBranches(host.stores, path, index).then((all) => {
     if (all.some((i) => i.file)) panel.setItems(all);
   }, () => undefined);
 }
