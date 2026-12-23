@@ -320,10 +320,11 @@ export class NoteEditor {
    * attachments, Markdown from other apps. False: nothing to do here (the browser pastes).
    */
   pasteContent(raw: string, html: string, files: File[]): boolean {
-    // A copy made in Forma: what it wrote, not the words it gave other apps (share.ts).
-    const exact = ownText(html) ?? (isOwnHtml(html) ? exactCopy(raw) : null);
+    // A copy made in Forma: what it wrote, not the words it gave other apps (share.ts; with pictures, the plain text has
+    // the words only and the text as written rides in the HTML).
+    const written = ownText(html) ?? (isOwnHtml(html) ? exactCopy(raw) : null) ?? raw;
     const own = this.host.ownFile?.();
-    const text = own ? stripOwnFile(exact ?? raw, own) : exact ?? raw;
+    const text = own ? stripOwnFile(written, own) : written;
     // Files with no text (a screenshot, files copied in a file manager): saved as attachments. A Node's title takes
     // pictures only, as its text box did (a title has no file cards); other files are left out.
     if (text === '' && files.length > 0 && this.host.pastePictures) {
@@ -346,7 +347,11 @@ export class NoteEditor {
       return true;
     }
     const $from = state.selection.$from;
-    if ($from.parent.type.spec.code) return false; // plain text into a code block
+    if ($from.parent.type.spec.code) {
+      if (written === raw) return false; // plain text into a code block
+      view.dispatch(state.tr.insertText(text).setMeta('uiEvent', 'paste').scrollIntoView());
+      return true;
+    }
     const inCell = $from.depth > 1;
     // OneNote, Word and web pages: their HTML has the tables, lists and bold that the plain text loses (pasted.ts).
     // Some apps put only HTML on the clipboard: it is read the same way, never by the browser's own paste.
