@@ -3,6 +3,8 @@
 // a player in a plain HTML layer over the map, on top of the card. The layer follows the card while the map is moved
 // or zoomed, and goes when something else is pressed, on Escape, or when the card goes (note edited, deleted, off
 // screen). It never touches the map's own view: opening or closing it moves nothing.
+// A free video (data-video, its first frame on the space) plays where it is instead: exactly the size of the frame, with
+// no × (a press elsewhere or Escape stops it; the player's own fullscreen is for watching it bigger).
 
 import { playKind, playerSize } from '../attach/card';
 import { mediaPlayer } from '../attach/draw';
@@ -28,7 +30,12 @@ export class PlayerLayer {
     const box = doc.createElement('div');
     box.className = `fn-player fn-${kind}`;
     box.setAttribute('data-player', kind);
+    const inPlace = card.hasAttribute('data-video');
+    if (inPlace) box.classList.add('fn-inplace');
     const media = mediaPlayer(doc, kind, src);
+    // Its frame stays until the video has its own picture.
+    const frame = inPlace ? card.querySelector('image')?.getAttribute('href') : null;
+    if (frame) (media as HTMLVideoElement).poster = frame;
     media.addEventListener('error', () => {
       const msg = doc.createElement('span');
       msg.className = 'fn-perr';
@@ -41,7 +48,8 @@ export class PlayerLayer {
     close.setAttribute('aria-label', 'Close');
     close.textContent = '×';
     close.addEventListener('click', () => { this.close(); this.contentEl.focus({ preventScroll: true }); });
-    box.append(media, close);
+    box.append(media);
+    if (!inPlace) box.append(close);
     // The map must not take presses, keys or the wheel that are for the player (pan, delete, zoom).
     for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'click', 'dblclick', 'wheel', 'keydown', 'keyup', 'contextmenu']) {
       box.addEventListener(t, (e) => {
@@ -59,7 +67,10 @@ export class PlayerLayer {
     // It is the player's: the map does not also clear its selection or end an edit.
     const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); this.close(); } };
     doc.addEventListener('keydown', esc, true);
-    this.off = () => { this.contentEl.removeEventListener('pointerdown', away, true); doc.removeEventListener('keydown', esc, true); };
+    // Back from fullscreen the player goes where its card is now.
+    const full = (): void => this.follow();
+    doc.addEventListener('fullscreenchange', full);
+    this.off = () => { this.contentEl.removeEventListener('pointerdown', away, true); doc.removeEventListener('keydown', esc, true); doc.removeEventListener('fullscreenchange', full); };
     this.follow();
     if (!this.box) return;
     // Autoplay can be refused (no recent press in some webviews): the controls are there to press play.
@@ -71,6 +82,9 @@ export class PlayerLayer {
     const box = this.box;
     let card = this.card;
     if (!box || !card) return;
+    // The player's own fullscreen: the map behind may be laid out again for the new window (its video may even be off it).
+    const full = this.contentEl.ownerDocument.fullscreenElement;
+    if (full && box.contains(full)) return;
     const kind = box.getAttribute('data-player') as 'video' | 'audio';
     // A free file's card is drawn again with the map: the new one (same Node) is what the player follows.
     const id = card.dataset.fid;
@@ -80,12 +94,14 @@ export class PlayerLayer {
       if (!now) { this.close(); return; }
       this.card = card = now;
     }
-    const c = card.getBoundingClientRect();
+    const inPlace = box.classList.contains('fn-inplace');
+    // (a free video's box is its first child: a long name in it must not widen the player)
+    const c = ((inPlace ? card.firstElementChild : null) ?? card).getBoundingClientRect();
     const hidden = !card.isConnected || (c.width === 0 && c.height === 0);
     const host = this.contentEl.getBoundingClientRect();
     // Off the screen: nothing to follow.
     if (hidden || c.right < host.left || c.left > host.right || c.bottom < host.top || c.top > host.bottom) { this.close(); return; }
-    const size = playerSize(kind, { w: c.width, h: c.height });
+    const size = inPlace ? { w: c.width, h: c.height } : playerSize(kind, { w: c.width, h: c.height });
     box.style.left = `${Math.round(c.left - host.left)}px`;
     // An audio bar is shorter than its card: it sits in the card's middle.
     box.style.top = `${Math.round(c.top - host.top + (kind === 'audio' ? Math.max(0, c.height - size.h) / 2 : 0))}px`;

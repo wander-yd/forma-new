@@ -939,7 +939,9 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
 
     // Drawn as the card of a note: icon, name, type and size, at the default card size, with the line holding no size.
     same((await card(pdf)).card, { icon: '📄', name: 'Report.pdf', detail: 'PDF · 2 KB', play: null }, 'a PDF is a card');
-    same((await card(vid)).card, { icon: '🎬', name: 'clip.mp4', detail: 'MP4 · 3 MB', play: 'clip.mp4' }, 'a video is a card that plays');
+    // (these bytes are no real video: it is drawn dark with its name and a ▶; a real one is checked below, "free video in place")
+    same((await card(vid)).card, null, 'a video is not a small file card');
+    ok(!!(await m(([i]) => map.videoOf(i), [vid]))?.play, '…it shows a ▶');
     same((await card(xls)).card, { icon: '📎', name: 'budget.xlsx', detail: 'XLSX · 900 B', play: null }, 'any other file is a card');
     const r0 = await rect(pdf);
     near(ok, r0.w, 260, 'drawn at the card width'); near(ok, r0.h, 64, '…and height');
@@ -999,14 +1001,14 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(() => map.key('Mod', 'V'));
     for (let i = 0; i < 30 && (await m(() => map.freePictures())).length === cardsWas; i++) await page.waitForTimeout(100);
     await settle();
-    const pasted = (await m(() => map.freePictures())).filter((f) => f.card?.name === 'Screen Recording.mp4');
-    same(pasted.length, 1, 'a video copied in Snipping Tool, pasted with Ctrl+V on empty space, is a video card');
-    same(pasted[0]?.card?.play, 'Screen Recording.mp4', '…that plays');
+    const pasted = (await m(() => map.freePictures())).filter((f) => f.title === '![[Screen Recording.mp4]]');
+    same(pasted.length, 1, 'a video copied in Snipping Tool, pasted with Ctrl+V on empty space, is a free video');
+    ok(!!(pasted[0] && (await m(([i]) => map.videoOf(i), [pasted[0].id]))?.play), '…with a ▶');
     await m(() => map.undo()); await settle();
     same((await m(() => map.freePictures())).length, cardsWas, 'one undo takes it away');
     await m(() => map.setClipboard(''));
 
-    // A video: a double click plays it over its card, 16:9, as wide as the card; the player follows the map; Escape closes it.
+    // A video: a double click plays it where it is, 16:9, at its size; the player follows the map; Escape closes it.
     const pv = await mid(vid);
     await page.mouse.dblclick(pv.x, pv.y); await settle();
     let pl = await m(() => map.player());
@@ -1022,20 +1024,20 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     same(await m(() => map.player()), null, 'Escape closes the player');
     same(await m(() => map.mediaElements()), 0, '…and nothing is left playing');
 
-    // A video card can be resized by its corner: the card keeps its shape and the player is as wide as the card.
+    // A video can be resized by its corner: it keeps its shape.
     await m(([v]) => map.selectIds([v]), [vid]); await settle();
     const se = await m(([i]) => map.handleOf(i, 'se'), [vid]);
     ok(se !== null, 'a video card has corner handles');
     const startV = await pic(vid);
     await drag(se, { x: se.x + 260, y: se.y }, 6);
-    same((await pic(vid)).title, '![[clip.mp4|520x128]]', 'dragging the corner 260 wider makes the card 520 x 128');
+    same((await pic(vid)).title, '![[clip.mp4|560x315]]', 'dragging the corner 260 wider makes the video 560 x 315');
     same((await pic(vid)).position, startV.position, '…its top-left corner stays');
-    near(ok, (await rect(vid)).w, 520, 'drawn 520 wide');
+    near(ok, (await rect(vid)).w, 560, 'drawn 560 wide');
     await m(() => map.undo()); await settle();
     same(await pic(vid), startV, 'one undo takes the size back');
     const se2 = await m(([i]) => map.handleOf(i, 'se'), [vid]);
     await drag(se2, { x: se2.x - 400, y: se2.y }, 6);
-    same((await pic(vid)).title, '![[clip.mp4|210x52]]', 'dragged far smaller it stops at 210 wide');
+    same((await pic(vid)).title, '![[clip.mp4|120x68]]', 'dragged far smaller it stops at 120 wide');
     await m(() => map.undo()); await settle();
 
     // Reset size of a resized video card; saving and reopening keeps the cards.
@@ -1045,7 +1047,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
     await m(([x, y]) => map.contextMenu(x, y), [pm.x, pm.y]);
     await m(() => map.pick(['Reset size'])); await settle();
-    same((await pic(vid)).title, '![[clip.mp4|260x64]]', 'Reset size gives the default card again');
+    same((await pic(vid)).title, '![[clip.mp4|300x169]]', 'Reset size gives the default video size again');
     await m(() => map.timeOpen()); await settle();
     same((await card(pdf)).card?.name, 'Report.pdf', 'reopened, the cards are there');
     await page.close();
@@ -1074,6 +1076,131 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     const r = await rect(vid);
     ok(pl && Math.abs(pl.x - r.x) < 3 && Math.abs(pl.w - r.w) < 3, 'phone: …on the card');
     await page.close();
+  });
+
+  // A free video looks like a picture: its first frame with a ▶, and it plays where it is, at the same size, with no × button.
+  // (A real VP8 file, 640x360, one plain red frame: the headless browser has no H.264.)
+  const WEBM = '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';
+  const beginVideo = async (mobile, init) => {
+    const ctx = await open(mobile, init);
+    const { page, m } = ctx;
+    await m((b64) => map.vaultPut('Attachments/film.webm', [...atob(b64)].map((c) => c.charCodeAt(0))), WEBM);
+    // (the second line is what a resized video card of before wrote: a card's shape)
+    const [vid, old] = await m(() => map.addPictures([
+      { file: 'film.webm', x: 300, y: 80 },
+      { file: 'film.webm', w: 520, h: 128, x: 300, y: 320 },
+    ]));
+    await m(([x, y]) => map.look(x, y, 1), mobile ? [250, -100] : [-100, -200]);
+    const settle = () => page.waitForTimeout(450);
+    await page.waitForFunction(([i, j]) => map.videoOf(i)?.frame && map.videoOf(j)?.frame, [vid, old], { timeout: 8000 }).catch(() => undefined);
+    await settle();
+    const video = (id) => m(([i]) => map.videoOf(i), [id]);
+    return { ...ctx, vid, old, video, settle };
+  };
+  /** The colour in the middle of the picture at [url] (a frame). */
+  const colourOf = (m, url) => m((u) => new Promise((done) => {
+    const img = new Image();
+    img.onload = () => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0); done([...x.getImageData(img.width / 2, img.height / 2, 1, 1).data.slice(0, 3)]); };
+    img.onerror = () => done(null);
+    img.src = u;
+  }), url);
+  const red = (rgb) => !!rgb && rgb[0] > 150 && rgb[1] < 110 && rgb[2] < 110;
+
+  await part('free video in place (desktop)', async () => {
+    const c = await beginVideo(false);
+    const { page, m, vid, old, video, settle } = c;
+    let v = await video(vid);
+    ok(v !== null && !v.card, `a free video is not a small file card (${JSON.stringify(v && { ...v, frame: v.frame.slice(0, 30) })})`);
+    near(ok, v.w, 300, 'as wide as a new picture'); near(ok, v.h, 169, "…in the video's own shape (16:9)");
+    ok(red(await colourOf(m, v.frame)), 'it shows its first frame');
+    ok(v.play !== null && v.play.w >= 40, 'with a ▶ to press');
+    const was = await video(old);
+    near(ok, was.w, 520, 'a video card resized before keeps its width'); near(ok, was.h, 293, "…and takes the video's shape");
+    if (process.env.SHOT) { await m(([v]) => map.selectIds([v]), [vid]); await settle(); await page.screenshot({ path: process.env.SHOT + 'rest.png' }); await page.mouse.click(v.play.x, v.play.y); await settle(); await page.screenshot({ path: process.env.SHOT + 'play.png' }); await page.keyboard.press('Escape'); await m(() => map.selectIds([])); await settle(); }
+
+    // A click beside the ▶ only selects; the ▶ plays it in place: the same rectangle, no × button.
+    await page.mouse.click(v.x + 30, v.y + 20); await settle();
+    same([await m(() => map.selectedIds()), await m(() => map.player())], [[vid], null], 'a click on the frame selects the video and plays nothing');
+    await m(() => map.selectIds([])); await settle();
+    v = await video(vid);
+    await page.mouse.click(v.play.x, v.play.y); await settle();
+    let pl = await m(() => map.player());
+    ok(pl && pl.kind === 'video', `a click on ▶ plays it (${JSON.stringify(pl && { ...pl, src: '' })})`);
+    ok(pl && Math.abs(pl.x - v.x) < 2 && Math.abs(pl.y - v.y) < 2 && Math.abs(pl.w - v.w) < 2 && Math.abs(pl.h - v.h) < 2, `…in place, at the same size (${pl?.w} x ${pl?.h} on ${v.w} x ${v.h})`);
+    same(await m(() => map.playerCloses()), false, '…with no × button');
+    same(await m(() => map.selectedIds()), [vid], '…and the video is selected');
+    // The map moved and zoomed: the player stays on the video, at its size.
+    await m(() => map.look(-60, -150, 0.5)); await settle();
+    pl = await m(() => map.player()); v = await video(vid);
+    ok(pl && Math.abs(pl.x - v.x) < 2 && Math.abs(pl.w - v.w) < 2 && Math.abs(pl.h - v.h) < 2, `zoomed out, the player is the video's size (${pl?.w} x ${pl?.h} on ${v.w} x ${v.h})`);
+    await page.keyboard.press('Escape'); await settle();
+    same([await m(() => map.player()), await m(() => map.mediaElements())], [null, 0], 'Escape stops it; the frame is back');
+    await m(() => map.look(-100, -200, 1)); await settle();
+
+    // A double click anywhere on it plays it too, and a press elsewhere stops it.
+    v = await video(vid);
+    await m(() => map.selectIds([])); await settle();
+    await page.mouse.dblclick(v.x + 30, v.y + 20); await settle();
+    ok((await m(() => map.player()))?.kind === 'video', 'a double click plays it');
+    await page.mouse.click(v.x - 80, v.y - 30); await settle();
+    same(await m(() => map.player()), null, 'a press elsewhere stops it');
+
+    // Its corners resize it, in the video's own shape.
+    await m(([i]) => map.selectIds([i]), [vid]); await settle();
+    const se = await m(([i]) => map.handleOf(i, 'se'), [vid]);
+    ok(se !== null, 'a video has corner handles');
+    await page.mouse.move(se.x, se.y); await page.mouse.down(); await page.mouse.move(se.x + 100, se.y, { steps: 6 }); await page.mouse.up(); await settle();
+    same((await m(([i]) => map.pictureOf(i), [vid])).title, '![[film.webm|400x225]]', 'dragged 100 wider: 400 x 225');
+    v = await video(vid);
+    near(ok, v.w, 400, 'drawn 400 wide'); ok(!!v.frame, 'still with its frame');
+    same(await m(([i]) => map.handleOf(i, 'left'), [vid]), null, 'a video is not cropped');
+    await page.close();
+  });
+
+  await part('free video in place (phone)', async () => {
+    const c = await beginVideo(true);
+    const { page, m, vid, video, settle } = c;
+    const tap = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); };
+    let v = await video(vid);
+    ok(v !== null && !v.card && !!v.frame, 'phone: the first frame shows');
+    await tap(v.play);
+    same([await m(() => map.selectedIds()), await m(() => map.player())], [[vid], null], 'phone: the first tap selects the video, even on ▶');
+    v = await video(vid);
+    await tap(v.play);
+    const pl = await m(() => map.player());
+    ok(pl && pl.kind === 'video', 'phone: the second tap plays it');
+    ok(pl && Math.abs(pl.x - v.x) < 2 && Math.abs(pl.y - v.y) < 2 && Math.abs(pl.w - v.w) < 2 && Math.abs(pl.h - v.h) < 2, `phone: …in place (${pl?.w} x ${pl?.h} on ${v.w} x ${v.h})`);
+    same(await m(() => map.playerCloses()), false, 'phone: …with no × button');
+    await page.close();
+  });
+
+  // The same file under two link texts (its name, and its path): both take its shape.
+  await part('free video in place: two links to one file', async () => {
+    const TALL = 'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAALhEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggEfTbuMU6uEHFO7a1OsggLL7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjAuMTYuMTAwV0GNTGF2ZjYwLjE2LjEwMESJiECPQAAAAAAAFlSua8KuAQAAAAAAADnXgQFzxYg5ph65yW2D75yBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAvrwgDgirCBtLqCAUCagQISVMNn/HNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjAuMTYuMTAwc3PWY8CLY8WIOaYeucltg+9nyKFFo4dFTkNPREVSRIeUTGF2YzYwLjMxLjEwMiBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAxLjAwMDAwMDAwMAAfQ7Z1QSXngQCjQKOBAACA0A8AnQEqtABAAQBHCIWFiIWEiAICAnWqA/gD+gIGtqT3BoFkn2vbmyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eyc4eycuAP7wRd//jmTcwxP+Obf/Uav1QG//qDwAo52BAMgAsQIAARAQABgAGFgv9AAIgCVjGpFkPu8AAKOdgQGQALECAAEQEAAYABhYL/QACIAlYxqRZD7vAACjnYECWACxAgABEBAAGAAYWC/0AAiAJWMakWQ+7wAAo52BAyAAsQIAARAQABgAGFgv9AAIgCVjGpFkPu8AABxTu2uRu4+zgQC3iveBAfGCAaDwgQM=';
+    const { page, m } = await open(false);
+    await m((b64) => map.vaultPut('Attachments/tall.webm', [...atob(b64)].map((c) => c.charCodeAt(0))), TALL);
+    const ids = await m(() => map.addPictures([{ file: 'tall.webm', x: 300, y: 80 }, { file: 'Attachments/tall.webm', x: 500, y: 80 }]));
+    await m(() => map.look(-100, -200, 1));
+    await page.waitForFunction((v) => v.every((i) => map.videoOf(i)?.frame), ids, { timeout: 8000 }).catch(() => undefined);
+    await page.waitForTimeout(450);
+    const sizes = await m((v) => v.map((i) => { const r = map.videoOf(i); return [Math.round(r.w), Math.round(r.h)]; }), ids);
+    same(sizes, [[180, 320], [180, 320]], 'a portrait video stands upright under either link');
+    await page.close();
+  });
+
+  // A frame the app will not let the page read from the file's own address (another origin) is read from the file's bytes.
+  await part('free video in place: a protected frame', async () => {
+    const c = await beginVideo(false, () => {
+      const real = HTMLCanvasElement.prototype.toDataURL;
+      let refused = 0;
+      HTMLCanvasElement.prototype.toDataURL = function (...a) {
+        if (refused++ === 0) throw new DOMException('tainted', 'SecurityError');
+        return real.apply(this, a);
+      };
+    });
+    const v = await c.video(c.vid);
+    ok(red(await colourOf(c.m, v?.frame ?? '')), 'the frame shows all the same');
+    await c.page.close();
   });
 
   // Getting a file out to other apps: a file card's menu has Copy file (Windows), Show in folder and Open in default app on a
