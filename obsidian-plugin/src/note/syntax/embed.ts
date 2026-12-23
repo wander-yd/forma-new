@@ -84,6 +84,20 @@ export function writeEmbedLine(e: Embed): string {
   return `${s}]]`;
 }
 
+/** [text] with every ![[...]] written inside it (among other words) replaced by what [to] says of it. */
+export function replaceEmbeds(text: string, to: (e: Embed) => string): string {
+  let out = '';
+  let from = 0;
+  for (let i = text.indexOf('![['); i >= 0; i = text.indexOf('![[', i)) {
+    const l = linkAt(text, i + 1);
+    const e = l && parseEmbedLine(text.slice(i, l.end));
+    if (!l || !e) { i++; continue; }
+    out += text.slice(from, i) + to(e);
+    from = i = l.end;
+  }
+  return out + text.slice(from);
+}
+
 // One picture or file: ![[file...]] (Obsidian) or ![alt](url) (Markdown).
 const PICTURE = String.raw`(?:!\[\[[^\]]+\]\]|!\[[^\]]*\]\([^)]*\))`;
 const PICTURES_ONLY = new RegExp(String.raw`^\s*${PICTURE}(?:\s*${PICTURE})*\s*$`);

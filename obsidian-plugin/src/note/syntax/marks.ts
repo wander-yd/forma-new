@@ -3,9 +3,11 @@
 // are part of the note's text, so rows, columns, undo, copy and Turn into map carry them along. Plain strings only.
 
 import { Fill, isFill } from '../fill';
-import { HEIGHT_MAX, HEIGHT_MIN, WIDTH_MAX, WIDTH_MIN } from '../tablesize';
 
 const MARKER = /^<!--(bg|w|h):([a-z0-9]+)-->/;
+/** Limits of a column width and a row height, in px (the Markdown reads and writes only numbers inside them). */
+export const WIDTH_MIN = 20, WIDTH_MAX = 3000, HEIGHT_MIN = 10, HEIGHT_MAX = 2000;
+
 const W_RANGE = [WIDTH_MIN, WIDTH_MAX], H_RANGE = [HEIGHT_MIN, HEIGHT_MAX];
 const sizeIn = (v: string, [min, max]: number[]): number | null => (/^\d{1,5}$/.test(v) && +v >= min && +v <= max ? +v : null);
 

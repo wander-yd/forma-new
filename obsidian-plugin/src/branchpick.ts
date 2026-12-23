@@ -2,6 +2,7 @@
 // the order they show in for what was typed, the recently used ones, and the move itself. Plain functions,
 // no Obsidian, so a test can check them; the view shows them in a search box.
 
+import { plainTitle } from './note/words';
 import { RawTopic, attached, detachedOf, findTopic } from './xmind';
 import { isNoteBox } from './note';
 import { moveTopics, parentOf } from './edit';
@@ -22,7 +23,7 @@ export interface BranchItem {
 /** How many recently used branches are kept. */
 export const RECENT_MAX = 8;
 
-const firstLine = (t: RawTopic): string => (t.title ?? '').split('\n')[0].trim() || '(untitled)';
+const firstLine = (t: RawTopic): string => plainTitle(t.title ?? '').split('\n')[0].trim() || '(untitled)';
 
 /**
  * Every topic of the map and of the floating maps, in map order, with its path. Floating notes are not branches.

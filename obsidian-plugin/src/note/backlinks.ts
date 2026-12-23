@@ -9,7 +9,8 @@ import { isNoteBox, noteText } from './model';
 import { linkTitle } from './linkcopy';
 import { linkAt } from './syntax/link';
 import { splitLineId } from './syntax/lineid';
-import { WikiParts, linkText, parseWiki, plainTitle } from './wikilink';
+import { WikiParts, linkText, parseWiki } from './wikilink';
+import { plainTitle } from './words';
 
 /** The sentence a link is in, as words: [from, to) is the link's own words (shown bold). */
 export interface Snippet { text: string; from: number; to: number }
