@@ -1,7 +1,8 @@
 // Is a Node a box? A box is a floating Node that is drawn as its own view of other things (today: the Sprint box; later
-// the Daywheel box, the Add view boxes and the free frame). Asked here and nowhere else, so that a new kind of box is
-// added in this file only and every calculation leaves it out (docs/design/add-view.md, V1). Only calculates, and
-// imports nothing of the boards, so the task rules can ask it without a cycle.
+// the Daywheel box, the Add view boxes and the free frame). Asked here and nowhere else, so that one line in [KINDS] makes
+// every task calculation leave a new kind out (docs/design/add-view.md, V1). A new kind also gives itself a name among
+// the floating objects (floatKind, floating.ts) and, as a drawn object, answers staysOut (space/objects/object.ts). Only
+// calculates, and imports nothing of the boards, so the task rules can ask it without a cycle.
 import type { RawTopic } from './xmind';
 import { isSprintBox } from './sprintboxkey';
 
