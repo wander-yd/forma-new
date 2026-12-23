@@ -266,3 +266,12 @@ export class FileView {
 /** A view that is not a file's (the outline); the harness does not open one. */
 export class ItemView extends FileView {}
 export const requireApiVersion = (_v: string): boolean => true;
+
+/** The web as the tests see it: a page's title by its address; while [hold] is on, answers wait for release(). */
+export const web = { titles: {} as Record<string, string>, asked: [] as string[], hold: false, waiting: [] as (() => void)[] };
+export async function requestUrl(p: { url: string; method: string }): Promise<{ status: number; headers: Record<string, string>; arrayBuffer: ArrayBuffer }> {
+  web.asked.push(`${p.method} ${p.url}`);
+  if (web.hold) await new Promise<void>((ok) => web.waiting.push(ok));
+  const title = web.titles[p.url];
+  return { status: title === undefined ? 404 : 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }, arrayBuffer: new TextEncoder().encode(`<title>${title ?? ''}</title>`).buffer as ArrayBuffer };
+}

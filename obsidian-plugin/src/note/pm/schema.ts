@@ -70,12 +70,12 @@ export const schema = new Schema({
       parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
       toDOM: (n): DOMOutputSpec => [`h${n.attrs.level as number}`, { class: 'fn-h' }, 0],
     },
-    /** A list item. [style]: markdown.ts Style; [checked]: null, or a to-do's box. Its marker is drawn by the editor. */
+    /** A list item. [style]: markdown.ts Style; [checked]: null, or a to-do's box; [wip]: an unticked box that is "[/]". Its marker is drawn by the editor. */
     item: {
       group: 'block',
       content: 'inline*',
       defining: true,
-      attrs: { style: { default: 'bullet' }, depth: { default: 0 }, checked: { default: null }, src: { default: null }, lid: { default: null } },
+      attrs: { style: { default: 'bullet' }, depth: { default: 0 }, checked: { default: null }, wip: { default: false }, src: { default: null }, lid: { default: null } },
       parseDOM: [{ tag: 'li' }],
       toDOM: (n): DOMOutputSpec => ['div', { class: 'fn-li', ...depthStyle(n.attrs.depth as number) },
         ['span', { class: 'fn-mark', contenteditable: 'false' }], ['div', { class: 'fn-c' }, 0]],

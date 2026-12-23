@@ -4,23 +4,24 @@
 
 import { RawTopic } from '../xmind';
 import { fileKind } from '../attach/embed';
+import { boxOf } from './checkbox';
 import { Run, inlineText, readInline } from './markdown';
 import { srcOf } from './source';
 import { type Embed, embedsIn, writeEmbedLine } from './syntax/embed';
 
-/** A to-do's box: open `- [ ]` or done `- [x]`. */
-export type Check = 'open' | 'done';
+/** A to-do's box: open `- [ ]`, WIP `- [/]` or done `- [x]`. */
+export type Check = 'open' | 'wip' | 'done';
 
 /** The glyph drawn before a to-do's words. */
-export const CHECK_GLYPH: Record<Check, string> = { open: '☐', done: '☑' };
+export const CHECK_GLYPH: Record<Check, string> = { open: '☐', wip: '◪', done: '☑' };
 
 /**
  * The check box of the line a Node was read from. The box is no part of the title (parse.ts keeps it with the line's
  * marker), so a Node made in the map has none, and one whose title is edited keeps it.
  */
 export function checkOf(t: RawTopic): Check | undefined {
-  const m = /\[([ xX])\]\s*$/.exec(srcOf(t)?.head ?? '');
-  return m ? (m[1] === ' ' ? 'open' : 'done') : undefined;
+  const box = boxOf(srcOf(t)?.head ?? '');
+  return box === null ? undefined : box === 'backlog' ? 'open' : box;
 }
 
 /**

@@ -20,6 +20,8 @@ export interface SubContext {
   foldedCards: readonly string[];
   /** The cards whose long list of tasks shows every line, not the first few and a "+N" (their ids, this session). */
   allShown: ReadonlySet<string>;
+  /** The list shows what a search found (docs/design/search.md, "Inside a Sprint box"): the card has no fold button, its arrows wait. */
+  locked?: boolean;
   hooks: {
     /** The tick of a task with no tasks of its own: Done, or back to Backlog (the status it shows now is [status]). */
     tick(id: string, status: Status): void;
@@ -61,7 +63,7 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
   if (shows('tags')) tagChips(card, tagsOf(c.topic), 'fs-tags');
   const listed = !!subs && c.subs.length > 0 && shows('subtasks');
   // A card to add and a card folded into a note have no Node to hold a fold.
-  if (subs && listed && !add && !c.folded) {
+  if (subs && listed && !subs.locked && !add && !c.folded) {
     const folded = subs.foldedCards.includes(c.topic.id);
     const fold = button(top, folded ? '▸' : '▾', () => subs.hooks.foldCard(c.topic.id, !folded));
     fold.className = 'fs-cardfold';
@@ -116,6 +118,7 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
     if (row.arrow) {
       const arrow = button(line, row.open ? '▾' : '▸', () => ctx.hooks.open(sub.id, !row.open));
       arrow.className = 'fs-subarrow';
+      arrow.disabled = !!ctx.locked;
       arrow.setAttribute('aria-expanded', String(row.open));
       arrow.setAttribute('aria-label', (row.open ? 'Collapse ' : 'Expand ') + sub.title);
     } else part(line, 'fs-subgap');

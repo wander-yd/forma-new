@@ -22,7 +22,7 @@ export interface ContextItem {
 }
 
 /** The part of FormaPlatform the map modules use. */
-export type MapPlatform = Pick<FormaPlatform, 'notice' | 'icon' | 'isPhone' | 'dialogs'>;
+export type MapPlatform = Pick<FormaPlatform, 'notice' | 'icon' | 'isPhone' | 'dialogs' | 'fetchPage'>;
 
 export interface MapHost {
   readonly view: ViewHost;
