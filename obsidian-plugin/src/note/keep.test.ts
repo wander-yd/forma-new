@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { ViewHost } from '../viewhost';
 import { RawSheet, RawTopic, XmindDoc, attached, findTopic } from '../xmind';
-import { isNoteAt, noteOf, noteText, setNoteText, textToNote, turnIntoMap, turnIntoNote, turnIntoTopic } from './index';
+import { isNoteAt, noteOf, noteText, setNoteText, textToNote, turnIntoBoard, turnIntoMap, turnIntoNote, turnIntoTopic } from './index';
 import { KEEP_KEY, keptOf, restoreKept, waitingCount } from './keep';
 import { TASK_KEY, manualOf, rolledStatus, setManual, setReference, setStatus, statusOf, taskOf } from '../board/model';
 import { writeCard } from '../board/cards';
@@ -559,3 +559,55 @@ console.log('ok - kept: damaged or outdated kept data never breaks a note');
 }
 
 console.log('ok - kept: folding and opening are one undo step each, and keep a manual status');
+
+// ---------------------------------------------------------------- a Node whose title has a list stays one Node
+{
+  const shape = (t: RawTopic): unknown => [t.title, noteOf(t), attached(t).map(shape)];
+  const TITLES = [
+    'Groceries\n- milk\n- eggs', 'Plan\n1. one\n2. two', 'Shop\n\n- milk\n\n- eggs', 'List\n- a\n\t- b\n- c',
+    'Words\n\nA second paragraph.', '- milk\n- eggs', '1. one\n2. two', '# Big\n- a',
+  ];
+  const branch = (node: RawTopic, more: RawTopic[] = []): RawTopic => ({ id: 'p', title: 'Parent', children: { attached: [node, ...more] } });
+  for (const title of TITLES) {
+    for (const [where, top] of [
+      ['a child', branch({ id: 'm', title }, [{ id: 's', title: 'Sib' }])],
+      ['a grandchild, with children of its own', branch({ id: 'q', title: 'Mid', children: { attached: [
+        { id: 'm', title, children: { attached: [{ id: 'k', title: 'kid', children: { attached: [{ id: 'l', title: 'leaf' }] } }] } },
+      ] } })],
+    ] as [string, RawTopic][]) {
+      const say = `${JSON.stringify(title)} as ${where}`;
+      const sheet = sheetWith([clone(top)]);
+      const want = shape(top);
+      for (let round = 0; round < 2; round++) {
+        turnIntoNote(sheet, 'p');
+        const text = noteText(findTopic(sheet.rootTopic, 'p')!);
+        assert.ok(turnIntoMap(sheet, 'p').length > 0, say);
+        assert.deepEqual(shape(findTopic(sheet.rootTopic, 'p')!), want, `${say}: the same Nodes come back`);
+        assert.equal(floating(sheet).length, 1, say);
+        turnIntoNote(sheet, 'p');
+        assert.equal(noteText(findTopic(sheet.rootTopic, 'p')!), text, `${say}: the same text again`);
+        turnIntoMap(sheet, 'p');
+      }
+    }
+  }
+  // Turn into Kanban on that note keeps it one card too.
+  const sheet = sheetWith([branch({ id: 'm', title: 'Groceries\n- milk\n- eggs' })]);
+  turnIntoNote(sheet, 'p');
+  assert.ok(turnIntoBoard(sheet, 'p').length > 0);
+  assert.deepEqual(attached(findTopic(sheet.rootTopic, 'p')!).map(shape), [['Groceries\n- milk\n- eggs', '', []]], 'one card');
+
+  // A list typed in the note is still a list, also beside such a Node, and one whose lines were changed is too.
+  const edited = (change: (text: string) => string): unknown => {
+    const s = sheetWith([branch({ id: 'm', title: 'Groceries\n- milk\n- eggs' })]);
+    turnIntoNote(s, 'p');
+    const p = findTopic(s.rootTopic, 'p')!;
+    setNoteText(p, change(noteText(p)));
+    turnIntoMap(s, 'p');
+    return attached(findTopic(s.rootTopic, 'p')!).map(shape);
+  };
+  assert.deepEqual(edited((t) => `${t}\n2. Fruit\n\t- apple`), [
+    ['Groceries\n- milk\n- eggs', '', []], ['Fruit', '', [['apple', '', []]]],
+  ]);
+  assert.deepEqual(edited((t) => t.replace('milk', 'oat milk')), [['Groceries', '', [['oat milk', '', []], ['eggs', '', []]]]]);
+}
+console.log('ok - kept: a Node whose title has a list comes back as one Node');

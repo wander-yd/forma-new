@@ -165,6 +165,12 @@ export function remapKept(t: RawTopic, tree: Map<string, string>, fresh: () => s
   }
 }
 
+/** The titles of several lines that [t] keeps a record of: the note is read with them, so each stays one Node (parse.ts). */
+export function wholeTitles(t: RawTopic): { n: number; title: string }[] {
+  const k = keptOf(t);
+  return [...(k?.lines ?? []), ...(k?.orphans ?? [])].flatMap((r) => (r.tl && r.title !== undefined ? [{ n: r.n, title: r.title }] : []));
+}
+
 /** The Progress a note box showed when it was a board (Kanban 6b); null when it was none or has no tasks. */
 export function keptProgress(t: RawTopic): { done: number; total: number } | null {
   return keptOf(t)?.progress ?? null;
@@ -422,7 +428,7 @@ function putBack(t: RawTopic, rec: KeptLine, own: boolean): void {
     // The title's other lines were written in front of the note: they are the title's again, if they are still there.
     const lines = noteOf(t) === '' ? [] : noteOf(t).split('\n');
     const rest = rec.title.replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n').slice(1);
-    // (Blank lines between them do not all come back from a text: the title has its own.)
+    // (The title has its own lines, indents and blank lines included; a text read as a note loses some of them.)
     let at = 0;
     const there = rest.length === rec.tl - 1 && rest.every((l) => {
       if (l.trim() === '') return true;
@@ -430,7 +436,7 @@ function putBack(t: RawTopic, rec: KeptLine, own: boolean): void {
       return at < lines.length && lines[at++].trim() === l.trim();
     });
     if (there) {
-      t.title = [t.title ?? '', ...(rest.some((l) => l.trim() === '') ? rest : lines.slice(0, at))].join('\n');
+      t.title = [t.title ?? '', ...rest].join('\n');
       setNote(t, lines.slice(at).join('\n'));
     }
   }

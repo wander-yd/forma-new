@@ -174,20 +174,60 @@ const asBlock = (l: Line, raw: string, text: string): Line => ({
   raw: l.raw, kind: 'text', head: '', text, indent: indentOf(raw), indentStr: /^[\s　]*/.exec(raw)![0], block: true,
 });
 
+/** A Node's title of several lines, and the line of the text it stood on when it was folded in (keep.ts). */
+export interface Whole { n: number; title: string }
+
+/**
+ * The other lines of such a title stay in their Node, also when they look like a list or a heading: they are read as
+ * lines of the note above (like a table's), and keep.ts gives them back to the title. Only while they still stand
+ * as the Node had them: lines changed since are read like any others.
+ */
+function holdWhole(lines: Line[], wholes: Whole[]): void {
+  const taken = new Set<number>();
+  for (const w of [...wholes].sort((a, b) => a.n - b.n)) {
+    const [first, ...rest] = w.title.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim());
+    const want = rest.filter((l) => l !== '');
+    if (!first || want.length === 0) continue;
+    let best: number[] | null = null; // the title's lines in the text, the first one included
+    lines.forEach((l, i) => {
+      // (A title that itself starts like a list item or a heading is the whole line, its marker included.)
+      if (taken.has(i) || l.kind === 'blank' || (l.text !== first && l.raw.trim() !== first)) return;
+      if (best && Math.abs(best[0] - w.n) <= Math.abs(i - w.n)) return; // the one nearest to where it stood
+      const found = [i];
+      for (let j = i + 1; j < lines.length && found.length <= want.length; j++) {
+        const s = lines[j].raw.trim();
+        if (s === '') continue;
+        if (taken.has(j) || s !== want[found.length - 1]) break;
+        found.push(j);
+      }
+      if (found.length > want.length) best = found;
+    });
+    if (!best) continue;
+    const [at, ...held] = best as number[];
+    taken.add(at);
+    if (lines[at].text !== first) lines[at] = { ...lines[at], kind: 'text', head: '', style: undefined, level: undefined, text: first };
+    for (const j of held) {
+      taken.add(j);
+      lines[j] = asBlock(lines[j], lines[j].raw, lines[j].raw.trim());
+    }
+  }
+}
+
 /**
  * Text into topics (fresh ids). Structured text gives one topic per heading
  * and list item, nested; text with no structure gives one topic with a note. [split] (Kanban 6c, "Split by line"):
  * the headings nest as before and stay the lanes, but every other line is a topic of its own, flat under the
  * heading above it (a list's indents and a paragraph's lines are no nesting); tables, code and pictures need
- * [keepBlocks] to stay in the note of the line above.
+ * [keepBlocks] to stay in the note of the line above. [wholes]: titles of several lines that the text holds.
  */
-export function textToTree(text: string, keepBlocks = false, split = false): RawTopic[] {
+export function textToTree(text: string, keepBlocks = false, split = false, wholes: Whole[] = []): RawTopic[] {
   // A note turned into a map or a board keeps tables, pictures and code in the note above ([keepBlocks]); pasted text
   // is read line by line as before.
   const scanned = text.replace(/\r\n?/g, '\n').split('\n').map(scan);
   const lines = keepBlocks ? blocks(scanned) : scanned;
   if (keepBlocks) for (const l of lines) if (!l.block && l.kind !== 'blank' && l.text.includes(' ^')) { const s = splitLineId(l.text); if (s.lid) { l.text = s.text; l.lid = s.lid; } }
   if (lines.every((l) => l.kind === 'blank')) return [];
+  holdWhole(lines, wholes);
   if (!split && unstructured(lines) && !hasBlankBetween(lines)) {
     // One paragraph: one topic: no indent on its title, no blank lines atop its note.
     const t = textToNote(text);
@@ -369,8 +409,8 @@ function flatItems(roots: RawTopic[]): RawTopic[] {
  * structure gives its first line with one child per other line (blank lines
  * are kept in the children's sources, for Back to note).
  */
-export function textToMap(text: string): RawTopic[] {
-  const roots = textToTree(text, true);
+export function textToMap(text: string, wholes: Whole[] = []): RawTopic[] {
+  const roots = textToTree(text, true, false, wholes);
   if (roots.length !== 1 || attached(roots[0]).length > 0 || noteOf(roots[0]) === '') return flatItems(roots);
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const first = lines.findIndex((l) => l.trim() !== '');
