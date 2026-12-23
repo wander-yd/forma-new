@@ -21,7 +21,7 @@ import { Mode, PlannerHost, PlannerPrefs } from './src/planner/app';
 import { PLANNER_VIEW, PlannerView } from './src/obsidian/daywheel';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from './src/labels';
 import { PlannerSettings, SettingsHost } from './src/planner/settings';
-import { Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
+import { COMMIT_PHRASE, Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
 import { formaCommands } from './src/commands';
 import { registerCommands } from './src/obsidian/commands';
 import { followCapture, parsePrefs } from './src/prefs';
@@ -50,6 +50,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   plannerMode: Mode = 'single';
   plannerSplit: Split = 'ampm';
   plannerRules = '';
+  plannerPhrase = COMMIT_PHRASE;
   plannerSquare = false; // ring until the ○/□ button picks the square
   plannerQuarters = false; // Hours view until the View panel picks Quarters
   plannerActivities = true; // activities shown until the Aa button hides them
@@ -119,7 +120,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     Object.assign(this, patch);
     if ('plannerSplit' in patch) this.settingsTab?.refresh();
     await this.store(patch);
-    if ('plannerSplit' in patch || 'plannerRules' in patch) this.redrawPlanners();
+    if ('plannerSplit' in patch || 'plannerRules' in patch || 'plannerPhrase' in patch) this.redrawPlanners();
     if ('plannerDebug' in patch) for (const v of viewsOf(this.app.workspace.getLeavesOfType(PLANNER_VIEW), PlannerView)) v.syncDebug();
   }
 
