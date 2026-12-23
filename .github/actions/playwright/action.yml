@@ -26,7 +26,7 @@ runs:
       working-directory: obsidian-plugin
       run: timeout 180 npx playwright install ${{ inputs.browser }} || timeout 180 npx playwright install ${{ inputs.browser }}
     # System libraries only when the browser cannot start without them. The runner image already has what Chromium needs, and `install-deps` then only
-    # fetched extra fonts from Ubuntu's mirror: 10 to 30 s on a good day, over 6 minutes and a failed job on a bad one (12-23, PR 331; ci-speed-2.md 10).
+    # fetched extra fonts from Ubuntu's mirror: 10 to 30 s on a good day, over 6 minutes and a failed job on a bad one (12-23, PR 331; ci-speed-2.md 11).
     # When apt is needed, it has a short limit and retries: a timed-out try leaves its apt-get running as root, which is stopped before the next one.
     - name: System libraries
       shell: bash
