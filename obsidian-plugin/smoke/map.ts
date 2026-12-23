@@ -3,6 +3,8 @@
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
 import { savesOf, setSaves } from '../src/store/saves';
+import { LookMemory } from '../src/space/lookmemory';
+import { localStore } from '../src/obsidian/localstore';
 import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, web } from './fake-obsidian';
 import { setLinkTitles } from '../src/linktitle';
 import type { Command, ViewHost } from '../src/viewhost';
@@ -31,6 +33,8 @@ import { DrawnFrame } from '../src/obsidian/framegate';
 import { FUSE_SMALL, fuse } from '../src/store/livesnap';
 import { DeviceSizes, type SizeBacking, type SizeRecord } from '../src/store/devicesizes';
 import type { Box } from '../src/layout';
+import { captureLinks, type LinkFiles } from '../src/vault/linkfiles';
+import type { VaultPlatform } from '../src/core/platform';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
@@ -141,7 +145,8 @@ let snapshotBytes: Uint8Array | null = null;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
 const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true, frame: new DrawnFrame() });
 // main.ts: a file renamed in the vault, by hand or by Forma, moves its open map.
-vault.on('rename', ((f: TFile, old: string) => stores.rename(old, f.path)) as never);
+const looks = new LookMemory(localStore(leaf.app as never));
+vault.on('rename', ((f: TFile, old: string) => { stores.rename(old, f.path); looks.renamed(old, f.path); }) as never);
 /** The sizes this device keeps (main.ts): in memory here; `stored` is what the device's storage would hold. */
 const stored = new Map<string, SizeRecord>();
 const deviceStore: SizeBacking = { read: async (p) => stored.get(p) ?? null, write: async (r) => { stored.set(r.path, r); }, remove: async (p) => { stored.delete(p); } };
@@ -607,6 +612,7 @@ const map = {
       key: 'smoke-map',
       ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), 'Map.forma', (m) => { notices.push(m); }) } : {}),
       otherTags: async () => ['Waiting', 'Home'],
+      links: captureLinks((sc as unknown as { vaultPlatform: VaultPlatform }).vaultPlatform, (sc as unknown as { linkFiles: LinkFiles }).linkFiles.index, 'Map.forma'),
       onSave: async (t, b, tags) => {
         const r = xv.captureHere(t, b?.id ?? null, tags);
         if (r) { notices.push(`Added to ${r.path}`); lastCapture = () => xv.uncaptureHere(r.capture); }

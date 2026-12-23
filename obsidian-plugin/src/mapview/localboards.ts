@@ -894,6 +894,12 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     void writes.write(() => this.fx.doors?.()?.of(this.host.doc?.sheets[0]) ?? null, edit, what).then((ok) => { if (ok && scope && was) this.fx.pin(scope, was.x, was.y); });
   }
 
+  /** The file a card made under Node [id] is written to, when that is one behind a door; undefined: this file. */
+  private landsIn(id: string | null): string | undefined {
+    const j = this.through(id);
+    return j && id !== null ? j.home.get(id) : undefined;
+  }
+
   /** "Dr J" (its first line), as a notice names a Node. */
   private named(id: string): string {
     const t = findTopic(this.drawnRoot() ?? { id: '', title: '' }, id);
@@ -1625,6 +1631,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       anchor: () => this.anchor(place),
       closed: () => { this.closeEditor = null; },
       tokens: cardTokens(this.host, this.fx, 'id' in place ? place.id : null),
+      self: 'id' in place ? place.id : undefined,
+      lands: this.landsIn('parent' in place ? place.parent : 'scope' in place ? (place.row === DIRECT ? place.scope : place.row) : null),
       save: (text, picked) => {
         const now = this.host.doc?.sheets[0].rootTopic;
         if (!now) return;

@@ -236,6 +236,7 @@ export class NotePreview {
       moved: () => undefined,
       openLink: (href) => { this.stopEdit(true); this.host.openLink(href, id); }, // Ctrl+click
       links: this.host.links?.(),
+      suggest: { parent: this.host.contentEl, above: false, self: id },
       ownFile: () => this.host.ownFile(),
       otherLineIds: () => this.host.otherLineIds(id),
       left: () => this.stopEdit(true),

@@ -15,8 +15,8 @@ import { MapScreen, type ScreenShell } from './mapscreen';
 import { TAB_NAME_KEY, cleanTabName, readTabName, tabTitle } from './space/tabname';
 import { FOCUS_KEY, readFocus } from './space/focus';
 import { TAB_VIEW_KEY, readTabView } from './space/viewmemory';
-import { LOOK_KEY, lookState, readLook } from './space/display';
-import { type LookOptions, NO_LOOK } from './space/hide';
+import { LOOK_KEY, readLook } from './space/display';
+import { localStore } from './obsidian/localstore';
 import type { BranchItem } from './branchpick';
 import type { MapCapture } from './capture';
 import { OutlinePanel, type OutlineSource } from './outline/panel';
@@ -31,8 +31,6 @@ export class XmindView extends FileView {
   private tabName = '';
   /** The Node whose branch this tab shows alone (null: all). Kept in the tab's state, never in the file. */
   private focus: string | null = null;
-  /** Hide Done and the Display filters of this tab (space/display.ts): kept with the tab, never in the file. */
-  private look: LookOptions = NO_LOOK;
 
   /** [stores]: the plugin's one store per map file, so two tabs (or a pop-out window) of a file share one document. */
   constructor(leaf: WorkspaceLeaf, stores: MapStores, sizes?: DeviceSizes) {
@@ -82,19 +80,8 @@ export class XmindView extends FileView {
         this.registerEvent(ref);
         return () => this.app.workspace.offref(ref);
       },
-      // Where each file was last seen: kept on this device, not in the file. Obsidian's own per-vault storage when it has
-      // one (two vaults with a file of the same path must not share a position), else the page's.
-      memory: {
-        get: (k) => {
-          const app = this.app as { loadLocalStorage?: (key: string) => unknown };
-          const v = app.loadLocalStorage ? app.loadLocalStorage(k) : window.localStorage.getItem(k);
-          return typeof v === 'string' ? v : null;
-        },
-        set: (k, v) => {
-          const app = this.app as { saveLocalStorage?: (key: string, data: unknown) => void };
-          if (app.saveLocalStorage) app.saveLocalStorage(k, v); else window.localStorage.setItem(k, v);
-        },
-      },
+      // Where each file was last seen, and its Display options: kept on this device, not in the file.
+      memory: localStore(this.app),
       tab: {
         name: () => this.tabName,
         rename: (name) => {
@@ -104,10 +91,7 @@ export class XmindView extends FileView {
         },
         changed: () => this.titleChanged(),
         moved: () => this.app.workspace.requestSaveLayout(),
-        lookChanged: (o) => {
-          this.look = o;
-          this.app.workspace.requestSaveLayout();
-        },
+        lookChanged: () => this.app.workspace.requestSaveLayout(),
         focusChanged: (id) => {
           this.focus = id;
           this.titleChanged();
@@ -142,7 +126,8 @@ export class XmindView extends FileView {
   getState(): Record<string, unknown> {
     const state = super.getState();
     const view = this.screen.tabView();
-    return { ...state, ...(view ? { [TAB_VIEW_KEY]: view } : {}), ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}), ...(lookState(this.look) ? { [LOOK_KEY]: lookState(this.look) } : {}) };
+    const look = this.screen.savedLook();
+    return { ...state, ...(view ? { [TAB_VIEW_KEY]: view } : {}), ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}), ...(look ? { [LOOK_KEY]: look } : {}) };
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
@@ -160,12 +145,8 @@ export class XmindView extends FileView {
       this.focus = alone;
       this.screen.restoreFocus(alone, typeof file !== 'string' || file === this.file?.path);
     }
-    // Hide Done and the filters the same way: kept while the file is the same, off for another file.
-    const look = readLook(state);
-    if (lookState(look) || (typeof file === 'string' && file !== this.file?.path)) {
-      this.look = look;
-      this.screen.restoreLook(look, typeof file !== 'string' || file === this.file?.path);
-    }
+    // Hide Done and the filters: what the state has (nothing on, too) is set again; without them, as this device kept the file.
+    if (state && typeof state === 'object' && LOOK_KEY in state) this.screen.restoreLook(readLook(state), typeof file !== 'string' || file === this.file?.path);
     await super.setState(state, result);
     this.titleChanged();
   }

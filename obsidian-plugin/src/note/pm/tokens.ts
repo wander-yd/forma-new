@@ -14,13 +14,13 @@ export interface TokenLine { text: string; caret: number; from: number }
 
 /**
  * The line the caret is in, or null where nothing may start: something selected, a code block, a table cell (a line of a
- * table is no line of the note), inside `code` or a link.
+ * table is no line of the note; [cells] takes it too, for a link), inside `code` or a link.
  */
-export function tokenLine(state: EditorState): TokenLine | null {
+export function tokenLine(state: EditorState, cells = false): TokenLine | null {
   const sel = state.selection;
   if (!(sel instanceof TextSelection) || !sel.empty) return null;
   const $from = sel.$from;
-  if (!$from.parent.isTextblock || $from.parent.type.spec.code || $from.depth > 1) return null;
+  if (!$from.parent.isTextblock || $from.parent.type.spec.code || (!cells && $from.depth > 1)) return null;
   const here = state.storedMarks ?? $from.marks();
   if (here.some((m) => m.type === marks.code || m.type === marks.link)) return null;
   // Every inline thing counts one character (a line break is a blank), so a place in the text is a place in the document.
@@ -42,7 +42,7 @@ export function typedBy(tr: Transaction): boolean {
 }
 
 /** The meta that marks the editor's own transactions (the tokens do not look at them). */
-const OWN = 'formaTokens';
+export const OWN = 'formaTokens';
 
 /**
  * The state with the word [start] to [end] of [line] taken out ([out]: the text left and the caret, as takeOut says), and
@@ -111,7 +111,7 @@ export class NoteTokens extends TokenPick {
 }
 
 /** Where the caret is on screen, px of [parent]. */
-function caretOf(view: EditorView, parent: HTMLElement): { x: number; y: number; w: number; h: number } | null {
+export function caretOf(view: EditorView, parent: HTMLElement): { x: number; y: number; w: number; h: number } | null {
   try {
     const c = view.coordsAtPos(view.state.selection.head);
     const p = parent.getBoundingClientRect();

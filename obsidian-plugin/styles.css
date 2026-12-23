@@ -1016,6 +1016,9 @@ body {
 .forma-inline-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
 .forma-inline-row.is-selected { background: var(--forma-background-modifier-hover); }
 .forma-inline-note { margin-left: auto; font-size: 12px; opacity: .7; }
+.forma-linklist { max-width: min(360px, calc(100% - 8px)); }
+.forma-linklist .forma-inline-label { flex: none; max-width: 70%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.forma-linklist .forma-inline-note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (pointer: coarse) { .forma-inline-row { min-height: 44px; } }
 /* What was picked from #tag and !1 while a card or the phone's note page is typed in (src/note/pickchips.ts). */
 .forma-picks { margin-top: 6px; flex-wrap: wrap; }
