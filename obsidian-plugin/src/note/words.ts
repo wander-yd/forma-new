@@ -55,9 +55,9 @@ const DELIMITER = /^[\s|:-]*-[\s|:-]*$/;
 
 /**
  * A Node's title as words to read, a line a line: marks go, links show their words, pictures are left out (named
- * when the title has no words) and a table reads "Day | Plan", one row a line.
+ * when the title has no words, unless [namePictures] is off) and a table reads "Day | Plan", one row a line.
  */
-export function plainTitle(title: string): string {
+export function plainTitle(title: string, namePictures = true): string {
   if (!/[\\*_~=`<[|^]/.test(title)) return title.trim(); // nothing in it could be a symbol
   const pictures: string[] = [];
   const words = (s: string): string => {
@@ -75,7 +75,7 @@ export function plainTitle(title: string): string {
     if (tableLine === 2 && DELIMITER.test(line)) continue;
     out.push(row ? rowCells(line.trim()).map((c) => words(c).replace(/\n/g, ' ')).join(' | ') : words(line));
   }
-  return out.filter((l) => l !== '').join('\n').trim() || pictures.join(' ');
+  return out.filter((l) => l !== '').join('\n').trim() || (namePictures ? pictures.join(' ') : '');
 }
 
 /** A title where one line is shown (a path step, a card's name): a <br> reads as a space. */
