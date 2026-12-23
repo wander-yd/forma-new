@@ -33,7 +33,7 @@ export interface RichTitle {
   check?: Check;
   /** It shows an attachment (a picture, or the card of a video, a PDF or another file). */
   files?: true;
-  /** Drawn as a note box draws its text (note/titlehtml.ts drawnAsNote): typed in the note editor as a note is. */
+  /** Drawn as a note box draws its text (note/model.ts drawnAsNote): typed in the note editor as a note is. */
   asNote?: true;
 }
 
@@ -248,7 +248,8 @@ function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | unde
   const m = measure(title, depth, cw === undefined ? undefined : Math.max(1, cw - reserve), t.id, checkOf(t), asNote);
   if (m.tableTitle) return cw === undefined ? m : measure(title, depth, cw, t.id, checkOf(t), asNote);
   // A set width holds whatever the measuring made of the shorter line (a long word, a least width).
-  const out: ReturnType<Measure> = { ...m, w: cw ?? m.w + reserve };
+  // (A Node drawn as a note grows past its set width for a wider picture, so the mark needs its room past that.)
+  const out: ReturnType<Measure> = { ...m, w: asNote ? Math.max(cw ?? 0, m.w + reserve) : cw ?? m.w + reserve };
   if (withNote) out.noteMark = true;
   if (isDoor) out.doorMark = true;
   return out;

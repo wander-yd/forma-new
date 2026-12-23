@@ -265,7 +265,7 @@ export function canTurnIntoTopic(root: RawTopic, id: string): boolean {
  * "Turn into one node": the note becomes an ordinary topic (a node of a map, not a text box) whose title is all of the
  * note's text, line breaks included, so everything is seen in the Node itself and no note icon shows (a note box dragged
  * onto a map is what keeps the first line as the title and the rest as the note). Nothing is cut or reworded, so "Back to
- * note" gives the very same text. It is marked as made from a note (formaNote: false; titlehtml.ts drawnAsNote). Returns
+ * note" gives the very same text. It is marked as made from a note (formaNote: false; model.ts drawnAsNote). Returns
  * the topic's id.
  */
 export function turnIntoTopic(sheet: RawSheet, id: string): string[] {

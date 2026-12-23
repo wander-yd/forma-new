@@ -6,7 +6,7 @@
 // Unlike a note, every line of a title is a line of words: "# ", "- " and "1. " are what was typed, not a heading or a
 // list. A picture, video, sound, PDF or other file written anywhere in a line stands on a row of its own, in order.
 // (A picture written the standard way, ![alt](path), is still words, as in a note box: embedded-markdown.md, EM3.)
-// The one exception is a Node made from a note that holds what such lines cannot draw ((model.ts drawnAsNote)).
+// The one exception is a Node made from a note that holds what such lines cannot draw (model.ts drawnAsNote).
 
 import { fileKind } from '../attach/embed';
 import { embedNode } from '../attach/markup';
@@ -73,7 +73,7 @@ export function titleKey(text: string, pics: Pictures | undefined): string {
 export const TITLE_PICTURE = 'title-picture';
 
 /**
- * The tree of a title drawn as a note ((model.ts drawnAsNote)): the note box's own. Its pictures can be resized like a title's
+ * The tree of a title drawn as a note (model.ts drawnAsNote): the note box's own. Its pictures can be resized like a title's
  * only when every one of them stands on a line of its own (they are numbered by the text: titletext.ts).
  */
 export function noteTitleTree(text: string, pics?: Pictures): HNode {

@@ -5,7 +5,7 @@
 import { baseName, fileKind } from '../attach/embed';
 import { Run, plainText, readInline, readMarkdown } from './markdown';
 import { replaceEmbeds } from './syntax/embed';
-import { splitLineId } from './syntax/lineid';
+import { stripLineIds } from './syntax/lineid';
 import { readMarks } from './syntax/marks';
 import { rowCells } from './syntax/table';
 import { wikiOf } from './wikilink';
@@ -96,8 +96,8 @@ export function titleWords(title: string, namePictures = true): Run[] {
   };
   const out: Run[] = [];
   let tableLine = 0; // the line of a table we are on, from 1 (0: not in one)
-  // (a title's own line id, ^k3x9ab, is not words)
-  for (const line of splitLineId(title.trim()).text.split('\n')) {
+  // (a line's own id, ^k3x9ab, is not words: a Node made from a note has its lines here)
+  for (const line of stripLineIds(title.trim()).split('\n')) {
     const row = line.trimStart().startsWith('|');
     tableLine = row ? tableLine + 1 : 0;
     if (tableLine === 2 && DELIMITER.test(line)) continue;

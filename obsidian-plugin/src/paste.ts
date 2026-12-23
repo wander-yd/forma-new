@@ -19,7 +19,7 @@ import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { SIDE_KEY } from './sides';
 import { clone } from './core/ids';
 import { newId, parentOf, siblingsOf } from './edit';
-import { NOTE_FLAG, SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
+import { NOTE_FLAG, madeFromNote, SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
 import { centreFor, cornerOf } from './layout';
 import { readMarkdown } from './note/markdown';
 import { remapKept } from './note/keep';
@@ -370,7 +370,8 @@ export function clipToPlain(clip: Clip): string {
   };
   const endLines = (): void => { if (lines.length) parts.push(lines.join('\n').trimEnd()); lines = []; };
   for (const t of clip.topics) {
-    if (clipNote(clip, t)) {
+    // (A Node made from a note, with nothing under it, is the note's lines: they stay lines.)
+    if (clipNote(clip, t) || (madeFromNote(t) && attached(t).length === 0)) {
       endLines();
       // A note shows a picture only on a line of its own (note/html.ts): that line goes, words around an embed stay as typed.
       let fenced = false;
@@ -531,7 +532,7 @@ export function outlineText(sheet: RawSheet, ids: string[]): string {
   const root = sheet.rootTopic;
   const topics = topLevelSelection(root, ids).map((t) => {
     const copy = clone(t);
-    wordsOnly(copy, isNoteAt(root, t.id));
+    wordsOnly(copy, isNoteAt(root, t.id) || (madeFromNote(t) && attached(t).length === 0));
     return copy;
   });
   return treeToOutline(topics);

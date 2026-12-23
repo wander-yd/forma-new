@@ -458,3 +458,10 @@ console.log('ok - a branch of 300,000 Nodes is laid out');
   assert.ok(['a', 'b', 'c', 'd'].some((id) => xm.get(id)!.side === -1), 'balanced splits even with a right-only structure on it');
   console.log('ok - both sides: review findings');
 }
+// A turned Node that is a door, with a set width and a picture wider than it: its box holds the picture.
+{
+  const wide = (): { w: number; h: number; rich: { w: number; h: number; asNote: true } } => ({ w: 516, h: 300, rich: { w: 500, h: 290, asNote: true } });
+  const door = { id: 'd', title: '- a list\n![[shot.png|500x250]]', formaNote: false, customWidth: 320, formaDoor: { file: 'RA.forma', id: 'x', seen: '' } } as RawTopic;
+  const box = layoutTree({ id: 'r', title: 'Root', children: { attached: [door] } }, (t) => (t === 'Root' ? { w: 60, h: 30 } : wide())).find((b) => b.id === 'd')!;
+  assert.ok(box.doorMark && box.w > 516, `the box holds the picture and the door's mark (${box.w})`);
+}

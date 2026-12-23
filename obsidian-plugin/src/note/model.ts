@@ -59,13 +59,16 @@ export function isNoteAt(root: RawTopic, id: string, index?: TopicIndex): boolea
   return isNoteBox(t, at.list === 'detached' && at.parent === root);
 }
 
+/** Is [t] a Node made from a note (Turn into one node), all of the note's lines in its title? */
+export const madeFromNote = (t: RawTopic): boolean => t[NOTE_FLAG] === false && noteOf(t) === '';
+
 /**
  * Is [t] a Node that is drawn as the note box it was made from (Turn into one node) was: one with all of that text in
  * its title, holding a heading, a list or to-do, a code block, an indented line or a line's link id? Words and pictures
  * alone draw the same either way, and stay with the other titles. (A title with a table is drawn as a note already.)
  */
 export function drawnAsNote(t: RawTopic): boolean {
-  if (t[NOTE_FLAG] !== false || noteOf(t) !== '') return false;
+  if (!madeFromNote(t)) return false;
   const text = t.title ?? '';
   let known = blockText.get(text);
   if (known === undefined) {
