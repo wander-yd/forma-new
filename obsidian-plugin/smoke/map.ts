@@ -167,6 +167,8 @@ formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quic
 let second: XmindView | null = null;
 /** The map screen inside the view (src/mapscreen.ts): its insides, for the checks. */
 const sc = view.screen as unknown as Record<string, unknown>;
+const kinds = sc.kinds as Record<string, unknown>;
+const otherFiles = sc.otherFiles as Record<string, unknown>;
 const host = (sc as unknown as { host: ViewHost }).host;
 const v = view as unknown as Record<string, unknown> & FileView & { scope: Scope };
 
@@ -331,9 +333,9 @@ const map = {
   /** The open map as stored (to compare a round trip). */
   mapText: (): string => JSON.stringify(host.doc!.sheets),
   /** Waits for the file work of doors (a move to a file, a bring-back, an undo of one: map-levels.md LV3). */
-  doorsIdle: (): Promise<void> => (sc.doors as { idle(): Promise<void> }).idle(),
+  doorsIdle: (): Promise<void> => (otherFiles.doors as { idle(): Promise<void> }).idle(),
   /** Waits for the Sprint box's writes to files behind doors (LV4c) and their saves. */
-  doorWritesIdle: (): Promise<void> => (sc.doorWrites as { idle(): Promise<void> }).idle().then(() => stores.settled()),
+  doorWritesIdle: (): Promise<void> => (otherFiles.doorWrites as { idle(): Promise<void> }).idle().then(() => stores.settled()),
   /** Clicks the button [label] of the newest notice that has one (Undo on a change behind a door, LV4c); false when none. */
   noticeButton(label: string): boolean {
     const b = [...noticeButtons].reverse().find((x) => x.textContent === label);
@@ -763,7 +765,7 @@ const map = {
    */
   grey(id: string): { painted: boolean; built: boolean; ghost: { cards: number; bars: number; dots: number; edges: number; fills: number } | null; paper: number[]; bar: number[]; dot: number[]; dotColour: string | null } {
     const b = (sc.boxes as Box[]).find((x) => x.id === id)!;
-    const objects = sc.objects as { ghost(b: Box): { cards: number[]; bars: number[]; dots: number[]; edges: number[]; fills: number[]; colours: string[] } | null };
+    const objects = kinds.registry as { ghost(b: Box): { cards: number[]; bars: number[]; dots: number[]; edges: number[]; fills: number[]; colours: string[] } | null };
     const g = objects.ghost(b);
     const painted = (sc.drawing as { painted: ReadonlySet<string> }).painted.has(id);
     const built = !!document.querySelector(`[data-local-board="${id}"], [data-sprint-box="${id}"]`);
@@ -1434,9 +1436,9 @@ const map = {
   /** Shows only the branch of Node [id] (null: all), as the branch tabs do. */
   showBranch(id: string | null): void { (sc.setFocus as (id: string | null) => void).call(sc, id); },
   /** Does a Sprint box say it draws Node [id] as a card (what the keys, menus and editing go by)? */
-  sprintShows: (id: string): boolean => (sc.sprintBoxes as { shows(id: string): boolean }).shows(id),
+  sprintShows: (id: string): boolean => (kinds.sprintBoxes as { shows(id: string): boolean }).shows(id),
   /** The Nodes of the Sprint boxes drawn, in the order of their Sprints. */
-  sprintBoxIds: (): string[] => (sc.sprintBoxes as { ids: string[] }).ids,
+  sprintBoxIds: (): string[] => (kinds.sprintBoxes as { ids: string[] }).ids,
   sprintIds: (): string[] => (host.doc!.sheets[0].formaSprints as { id: string }[]).map((x) => x.id),
   /** Shows the Sprint's cards named by title as lanes in its box (the menu's Show as lane); the box must be on the map. */
   sprintLanes(titles: string[]): void {
@@ -1761,8 +1763,8 @@ const map = {
   },
   /** What the kept sizes did for the boards and Sprint boxes of this screen (G2), and how many of them are on the page now. */
   panelStats: () => ({
-    boards: (sc.localBoards as { keptStats: object }).keptStats as { kept: number; measured: number; compared: number; wrong: number },
-    sprints: (sc.sprintBoxes as { keptStats: object }).keptStats as { kept: number; measured: number; compared: number; wrong: number },
+    boards: (kinds.localBoards as { keptStats: object }).keptStats as { kept: number; measured: number; compared: number; wrong: number },
+    sprints: (kinds.sprintBoxes as { keptStats: object }).keptStats as { kept: number; measured: number; compared: number; wrong: number },
     onPage: document.querySelectorAll('[data-local-board]').length,
     sprintsOnPage: document.querySelectorAll('.fsb').length,
     selectedCards: [...document.querySelectorAll('[data-local-board] [data-selected="true"]')].map((el) => (el as HTMLElement).dataset.task ?? (el as HTMLElement).dataset.sub),

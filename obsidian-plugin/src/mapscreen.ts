@@ -5,28 +5,16 @@
 // through MapHost. Everything it needs of the app comes through a ScreenShell: the files, the vault, links, notices,
 // icons, menus, and when the app's look changes or the screen comes to the front. src/view.ts is Obsidian's thin shell
 // around it (a FileView); a browser or desktop app gives it another.
-import { LocalBoards } from './mapview/localboards';
 import { speed } from './core/speedlog';
-import { SprintBoxes } from './mapview/sprintboxes';
-import type { CardEditorEffects } from './space/cardeditor';
-import { RawTopic, RawSheet, findTopic } from './xmind';
+import { RawTopic } from './xmind';
 import type { MapStore } from './store/mapstore';
 import type { MapStores } from './store/registry';
-import { DoorSheets } from './doorsheets';
-import { DoorWrites } from './doorwrite';
-import { DoorJoin } from './doorjoin';
-import { today as todayDay } from './board/model';
-import { Box, centreFor, layoutTree, NOTE } from './layout';
-import { keptProgress, lineStatuses } from './note';
-import { wikiHref } from './note/wikilink';
+import { Box, NOTE } from './layout';
 import { plainTitle } from './note/words';
-import type { Status } from './board/model';
 import { allLineIds } from './note/lines';
 import { MAP_EXTENSIONS } from './forma';
 import { contentBounds } from './space/minimap';
-import { toggle } from './selection';
 import { ViewHost } from './viewhost';
-import { cardMenu, topicMenu } from './mapview/menus';
 import { tabsOff } from './mapview/branchtabs';
 import { FarCanvas } from './space/farcanvas';
 import { FLOATING_ID } from './floating';
@@ -41,10 +29,6 @@ import type { Dialogs, VaultPlatform } from './core/platform';
 import { plainDialogs } from './ui/dialogs';
 import { VaultPictures } from './vault/pictures';
 import { PlayerLayer } from './mapview/playerlayer';
-import { pickBranch } from './mapview/branchpicker';
-import { Doors } from './mapview/doors';
-import { DoorFiles } from './store/doorfiles';
-import { PageMarks } from './store/pagemarks';
 import { Edge, Pan, Rect, RevealReason, RevealTarget, Viewport } from './space/viewport';
 import type { KeyValue } from './space/viewmemory';
 import { branchLabel } from './space/tabname';
@@ -52,24 +36,16 @@ import { pageEdge } from './space/centre';
 import { randomId } from './core/ids';
 import { Links, linkUnder, ownerUnder } from './space/links';
 import { Measuring } from './space/measure';
-import { BRANCH_COLOURS, MapRender, SVG_NS } from './space/render';
+import { MapRender, SVG_NS } from './space/render';
 import { CornerPins } from './space/pins';
 import { Editing } from './space/editing';
 import { Gestures } from './space/gestures';
 import { NodeDrag } from './space/nodedrag';
 import { WidthDrag } from './space/widthdrag';
 import { TitlePictures } from './space/titlepictures';
-import { SpaceObjects } from './space/objects/registry';
-import { NoteBoxes } from './space/objects/notes';
-import { FreeFiles } from './space/objects/files';
-import { NotePictures } from './mapview/notepictures';
-import { PictureViewer } from './ui/pictureview';
 import { LinkFiles } from './vault/linkfiles';
-import { drawNote, noteMeasurer } from './mapview/notebox';
+import { noteMeasurer } from './mapview/notebox';
 import { NoteRenderer } from './mapview/noterender';
-import { isMasterMap, masterMapPath } from './sprint/master';
-import { OutsideSprints } from './sprint/outside';
-import { readMap } from './forma';
 import { pageHint } from './page';
 import { SpaceDisplay } from './space/display';
 import { ScreenBacklinks } from './screen/backlinks';
@@ -86,6 +62,8 @@ import { ScreenKeys, typingIn } from './screen/keys';
 import { ScreenCommands } from './screen/commands';
 import { ScreenBars } from './screen/bars';
 import { ScreenOutline } from './screen/outline';
+import { ScreenOtherFiles } from './screen/otherfiles';
+import { ScreenObjects } from './screen/objects';
 import { noteWindow } from './screen/notewindow';
 import type { ScreenParts } from './screen/parts';
 import type { ScreenKey, ScreenShell, ShownFile } from './screen/shell';
@@ -176,7 +154,7 @@ export class MapScreen {
     },
     titleSoon: () => this.place.readBranchSoon(),
     revealSoon: () => this.revealSoon('navigate'),
-    fileUp: () => { void this.doors.up(); },
+    fileUp: () => { void this.otherFiles.doors.up(); },
     panel: (id) => this.boxes.some((b) => b.id === id && b.panel),
     label: (title) => branchLabel(plainTitle(title)),
     tabsOff: () => tabsOff() && !this.display.on, // an option that is on keeps the bar, so that its way back is in sight
@@ -216,17 +194,25 @@ export class MapScreen {
     get widthDrag() { return screen.widthDrag; },
     get editing() { return screen.editing; },
     get links() { return screen.links; },
-    get objects() { return screen.objects; },
-    get localBoards() { return screen.localBoards; },
-    get sprintBoxes() { return screen.sprintBoxes; },
-    get freeFiles() { return screen.freeFiles; },
-    get notePictures() { return screen.notePictures; },
+    get objects() { return screen.kinds.registry; },
+    get localBoards() { return screen.kinds.localBoards; },
+    get sprintBoxes() { return screen.kinds.sprintBoxes; },
+    get freeFiles() { return screen.kinds.freeFiles; },
+    get notePictures() { return screen.kinds.notePictures; },
     get preview() { return screen.preview; },
-    get doors() { return screen.doors; },
-    get doorFiles() { return screen.doorFiles; },
-    get pageMarks() { return screen.pageMarks; },
-    get doorJoin() { return screen.doorJoin; },
-    get outside() { return screen.outside; },
+    get stores() { return screen.stores; },
+    get plainNote() { return screen.plainNote; },
+    get measuring() { return screen.measuring; },
+    get frames() { return screen.frames; },
+    get players() { return screen.players; },
+    get world() { return screen.world; },
+    get doors() { return screen.otherFiles.doors; },
+    get doorSheets() { return screen.otherFiles.doorSheets; },
+    get doorWrites() { return screen.otherFiles.doorWrites; },
+    get doorFiles() { return screen.otherFiles.doorFiles; },
+    get pageMarks() { return screen.otherFiles.pageMarks; },
+    get doorJoin() { return screen.otherFiles.doorJoin; },
+    get outside() { return screen.otherFiles.outside; },
     get backlinks() { return screen.backlinks; },
     get bars() { return screen.bars; },
     get commands() { return screen.commands; },
@@ -238,6 +224,7 @@ export class MapScreen {
     get outline() { return screen.outline; },
     get pageTurn() { return screen.pageTurn; },
     get places() { return screen.places; },
+    drawSoon: () => screen.drawSoon(),
     openInVault: (link, newTab) => screen.openInVault(link, newTab),
     openForma: (path, id, newTab) => screen.openForma(path, id, newTab),
     otherLineIds: (id) => screen.otherLineIds(id),
@@ -246,7 +233,7 @@ export class MapScreen {
     resized: () => screen.resized(),
     pageEdge: () => screen.pageEdge(),
     mapLayout: (root, drawn) => screen.mapLayout(root, drawn),
-    keepCorner: (sheet, id, corner) => screen.keepCorner(sheet, id, corner),
+    keepCorner: (sheet, id, corner) => screen.kinds.keepCorner(sheet, id, corner),
     render: (onlySelection) => screen.render(onlySelection),
     revealSoon: (reason) => screen.revealSoon(reason),
     cancelReveal: () => screen.cancelReveal(),
@@ -271,18 +258,18 @@ export class MapScreen {
   private readonly host = new ViewHost({
     filePath: () => this.shell.file()?.path ?? null,
     pictureFile: (target, from) => this.pictureFile(target, from),
-    newSprint: (pin, here) => this.sprintBoxes.askNew(pin, here),
-    undoElsewhere: () => this.doorWrites.undoKey(),
-    outsideSprints: () => this.outside.open,
-    deleting: (ids) => this.sprintBoxes.doorsGoing(ids),
-    titled: (id, was) => { void this.doors.typed(id, was); },
+    newSprint: (pin, here) => this.kinds.sprintBoxes.askNew(pin, here),
+    undoElsewhere: () => this.otherFiles.doorWrites.undoKey(),
+    outsideSprints: () => this.otherFiles.outside.open,
+    deleting: (ids) => this.kinds.sprintBoxes.doorsGoing(ids),
+    titled: (id, was) => { void this.otherFiles.doors.typed(id, was); },
     cancelReveal: () => this.cancelReveal(),
     render: (onlySelection) => this.render(onlySelection),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
     drawnPlace: (t) => this.pageTurn.drawnPlaces()(t),
     notice: (message) => { this.shell.platform.notice(message); },
     edit: (id) => {
-      if (this.objects.edit(id)) return;
+      if (this.kinds.registry.edit(id)) return;
       const box = this.boxes.find((b) => b.id === id);
       if (!box) return;
       if (this.shell.platform.isPhone && box.noteLines) this.notePages.open(id); // a phone reads a note on its page first
@@ -323,7 +310,7 @@ export class MapScreen {
     lineRect: (b, index) => this.lineRect(b, index),
     showLine: (id, index) => this.notePages.showLine(id, index),
     visited: (id) => this.places.visited(id),
-    revealLocal: (root, id) => { const left = this.where.leaveFor(id), shown = this.display.reveal(id); return this.objects.reveal(root, id) || left || shown; },
+    revealLocal: (root, id) => { const left = this.where.leaveFor(id), shown = this.display.reveal(id); return this.kinds.registry.reveal(root, id) || left || shown; },
     openInVault: (link, newTab) => this.openInVault(link, newTab),
     openExternal: (href) => { window.open(href, '_blank'); },
     openFile: (path, id, newTab) => this.openForma(path, id, newTab),
@@ -331,50 +318,8 @@ export class MapScreen {
     now: () => Date.now(),
   });
 
-  /** The files a door's move touches (store/doorfiles.ts): the new map file, the trash, the Nodes in another file. */
-  private readonly doorFiles = new DoorFiles({
-    files: this.vaultPlatform.files,
-    stores: { open: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store) },
-    exists: (path) => !!this.vaultPlatform.vault.get(path),
-    known: () => this.linkFiles.index.knownFiles().map((f) => f.path),
-    notice: (message) => { this.shell.platform.notice(message); },
-  });
-
-  /** What the page list writes (store/pagemarks.ts, page-tree.md PT3): pages' places, a page deleted. */
-  private readonly pageMarks = new PageMarks({
-    stores: { open: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store) },
-    files: this.shell.fileOps,
-    made: { create: (path, bytes) => this.doorFiles.create(path, bytes), discard: (path) => this.doorFiles.discard(path) },
-    settled: () => this.stores.settled(),
-    notice: (message) => { this.shell.platform.notice(message); },
-  });
-
-  /** Doors to other Forma files (map-levels.md, LV2): how they look, opening one in this tab, the way back up. */
-  private readonly doors = new Doors({
-    doc: () => this.host.doc,
-    path: () => this.shell.file()?.path ?? '',
-    index: () => this.linkFiles.index,
-    exists: (path) => !!this.vaultPlatform.vault.get(path),
-    open: (path, anchor) => this.openForma(path, anchor, false),
-    change: (edit) => this.host.change(edit, false, true),
-    derive: (edit) => this.host.change(edit, false, true, true, true),
-    render: () => this.render(),
-    drawnDoors: () => this.boxes.filter((b) => b.doorMark).map((b) => b.id),
-    notice: (message) => { this.shell.platform.notice(message); },
-    pick: (items, onPick, placeholder) => { void pickBranch(this.dialogs, 'forma-doors', items, onPick, placeholder); },
-    files: this.doorFiles,
-    stores: { open: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store) },
-    saves: () => {
-      const store = this.store;
-      return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle(), asFile: (sheets) => store.saver.asFile?.(sheets) ?? sheets } : null;
-    },
-    restartUndo: () => this.store?.restartUndo(),
-    removing: (id) => this.sprintBoxes.doorsGoing([id]),
-    named: (name) => this.linkFiles.named(name),
-    typedIn: () => this.editing.preview?.id ?? null,
-    revealTyping: () => this.revealSoon('editor'),
-    layout: (root) => this.mapLayout(root),
-  });
+  /** The other Forma files this map reads and writes: doors, the page list's marks (screen/otherfiles.ts). */
+  readonly otherFiles = new ScreenOtherFiles(this.parts);
 
   /**
    * Typing on the map (space/editing.ts): the text box over a title, the note editor over a note, a new note not typed
@@ -411,200 +356,8 @@ export class MapScreen {
     otherLineIds: (id) => this.otherLineIds(id),
   });
 
-  /** What a card editor needs, shared by the in-place boards and the Sprint boxes (space/cardeditor.ts). */
-  private readonly cardEditing: CardEditorEffects = {
-    container: this.contentEl, pictures: this.pictures,
-    editor: editor => this.editing.lend(editor),
-    openLink: (href, newTab, from) => this.links.open(href, newTab, from),
-    ownFile: () => this.shell.file()?.path ?? null,
-    links: this.linkFiles,
-    pastePictures: files => this.bars.attachTool?.pastedLines(files) ?? Promise.resolve([]),
-    otherTags: () => this.filing.otherTags(),
-    above: this.shell.platform.isPhone,
-  };
-
-  private readonly localBoards = new LocalBoards(this.host, {
-    ...this.cardEditing,
-    pictures: this.pictures,
-    outsideSprints: () => this.outside.open,
-    show: (src, alt) => this.viewer.open(src, alt),
-    desktop: !this.shell.platform.isPhone,
-    corner: id => { const b = this.boxes.find(x => x.id === id); return b ? { x: b.x, y: b.y } : null; },
-    pin: (id, x, y) => this.pinCorner(id, x, y),
-    world: (x, y) => { const r = this.svg.getBoundingClientRect(); return this.viewport.toWorld({ x: x - r.left, y: y - r.top }); },
-    sides: () => {
-      const root = this.host.doc?.sheets[0].rootTopic;
-      if (!root) return null;
-      const kids = this.measuring.together(() => layoutTree(root, this.measuring.titles(root), this.measuring.note, undefined, this.measuring.tags)).filter(b => b.depth === 1 && !b.floating);
-      return kids.length ? kids.filter(b => b.side === 1).length : null;
-    },
-    drawn: () => this.boxes,
-    cancelReveal: () => this.cancelReveal(),
-    forgetTap: () => this.gestures.forgetTap(),
-    keepCorner: (sheet, id, corner) => this.keepCorner(sheet, id, corner),
-    unpin: (id) => this.pins.drop(id),
-    boardMenu: (id, x, y) => {
-      const doc = this.host.doc, box = this.boxes.find((b) => b.id === id);
-      if (!doc || !box) return;
-      this.host.finishEditing?.(true);
-      this.host.selected = id;
-      this.render();
-      this.menus.show(topicMenu(doc.sheets[0].rootTopic, this.boxes, [id], box, this.sprintBoxes.forMenu(), false, null, this.backlinks.menuItem(id), null, this.where.id), { x, y });
-    },
-    redraw: () => { this.render(); this.contentEl.focus({ preventScroll: true }); },
-    // A board card let go on a Sprint box is pinned there (Sprint module M4).
-    sprint: (id, x, y, drop) => this.sprintBoxes.pinCard(id, x, y, drop),
-    openCard: id => this.menus.ofBoardCard(id),
-    cardMenu: ids => cardMenu(this.host.doc!.sheets[0].rootTopic, ids, this.sprintBoxes.forMenu()),
-    kept: () => this.notes.keptLook(),
-    keptWrong: () => this.drawSoon(),
-    // A door on a board lists its file's tasks; a change to one is written to that file (LV4e part 2).
-    doors: () => this.doorJoin,
-    writes: () => this.doorWrites,
-    openIn: (path, id) => this.links.open(wikiHref(`${path}#^${id}`)),
-    notice: (message) => { this.shell.platform.notice(message); },
-  });
-
-  /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */
-  private readonly doorSheets = new DoorSheets(this.linkFiles.index, () => this.render());
-
-  /**
-   * This file's joined read, for the boards and the status marks (LV4e part 2): its doors' files hung under them. Its own
-   * reads: the ones above follow the master map, and a read forgets what its map's doors do not reach.
-   */
-  private readonly joinSheets = new DoorSheets(this.linkFiles.index, () => this.render());
-  private readonly doorJoin = new DoorJoin(this.joinSheets, () => this.shell.file()?.path ?? null, () => this.host.revision);
-
-  /** The master map's Sprints while this file is behind one of its doors, so its Nodes can be put in them from here (LV4d). */
-  private readonly outside = new OutsideSprints({
-    master: () => masterMapPath(),
-    own: () => this.shell.file()?.path ?? null,
-    readMaster: async (path) => {
-      try { return readMap(await this.linkFiles.index.bytesOf(path)).sheets[0]; } catch { return null; }
-    },
-    sheets: this.doorSheets,
-    changed: () => this.render(),
-  });
-
-  /** A Sprint box's changes to cards behind doors, written to the files they live in (LV4c, src/doorwrite.ts). */
-  readonly doorWrites = new DoorWrites({
-    stores: { open: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store) },
-    host: this.host,
-    notice: (message) => { this.shell.platform.notice(message); },
-    undoNotice: (message, undo) => {
-      const p = this.shell.platform;
-      if (p.undoNotice) p.undoNotice(message, undo);
-      else p.notice(message);
-    },
-    wrote: (path, sheet) => { this.doorSheets.wrote(path, sheet); this.joinSheets.wrote(path, sheet); },
-    day: () => todayDay(),
-    restartUndo: () => this.store?.restartUndo(),
-  });
-
-  /** The Sprint boxes of the master map (docs/design/sprint-module.md). */
-  private readonly sprintBoxes = new SprintBoxes(this.host, {
-    ...this.cardEditing, desktop: !this.shell.platform.isPhone, colours: BRANCH_COLOURS,
-    master: () => isMasterMap(this.shell.file()?.path),
-    outsideSprints: () => this.outside.open,
-    redraw: () => { this.render(); this.contentEl.focus({ preventScroll: true }); },
-    render: () => this.render(),
-    dialogs: () => this.dialogs,
-    notice: message => { this.shell.platform.notice(message); },
-    drawn: () => this.boxes,
-    typing: () => this.drawing.typing,
-    here: () => this.gestures.floatingPoint,
-    revealSoon: () => this.revealSoon('navigate'),
-    leave: () => {
-      this.notePages.leave();
-      this.cancelReveal();
-      this.gestures.blankTapAt = null;
-    },
-    viewWidth: () => this.mapSpace().w,
-    jumpTo: pan => this.viewport.jumpTo(pan),
-    openMap: id => { this.places.show(id); },
-    doors: this.doorSheets,
-    writes: this.doorWrites,
-    openIn: (path, id) => this.links.open(wikiHref(`${path}#^${id}`)),
-    tagBox: (root, ids, toggle) => this.filing.tagBox(root, ids, toggle),
-    // A phone tapped a card of a Sprint box: a note opens as a page (it is selected and brought up above the sheet), else the Node is selected.
-    openCard: id => {
-      if (this.host.multiMode) {
-        // In the multi-select mode a tap on a card picks it, as a tap on a Node does.
-        this.host.selectedIds = toggle(this.host.selectedIds, id, true);
-        this.render();
-      } else if (this.boxes.some(b => b.id === id && b.noteLines)) this.notePages.openFromSprint(id);
-      else { this.host.finishEditing?.(true); this.host.selected = id; this.render(); }
-    },
-    copy: text => { void navigator.clipboard.writeText(text).then(() => this.shell.platform.notice('Forma: copied.'), () => this.shell.platform.notice('Forma: could not copy.')); },
-    openMenu: (entries, x, y) => this.menus.show(entries, { x, y }),
-    boxMenu: b => topicMenu(this.host.doc!.sheets[0].rootTopic, this.boxes, this.host.selectedIds, b, this.sprintBoxes.forMenu(), true),
-    kept: () => this.notes.keptLook(),
-    keptWrong: () => this.drawSoon(),
-  });
-
-  /** A picture shown full screen (a free picture opened, ui/pictureview.ts). */
-  private readonly viewer = new PictureViewer(this.contentEl);
-
-  /** The free pictures on the space (space/objects/files.ts, docs/design/free-attachments.md). */
-  private readonly freeFiles = new FreeFiles({
-    host: this.host,
-    pictures: this.pictures,
-    scale: () => this.scale,
-    mobile: () => this.shell.platform.isPhone,
-    redraw: () => this.render(),
-    learned: (target, size) => { this.pictures.learn(target, size); this.drawSoon(); },
-    frames: this.frames,
-    show: (src, alt) => this.viewer.open(src, alt),
-    play: (card) => this.players.open(card),
-    openFile: (target) => this.openInVault(target, true),
-    vaultPath: (target) => this.pictures.path(target),
-    openPath: (path) => this.vaultPlatform.links.open({ path }, true),
-    out: this.shell.platform.out ?? null,
-    putIntoNote: (id) => this.notePictures.putIntoNote(id),
-    takeOut: (id) => this.notePictures.takeOut(id),
-    notice: (message) => { this.shell.platform.notice(message); },
-    now: () => Date.now(),
-  });
-
-  /** Pictures going into a note box and out of it (mapview/notepictures.ts, F2). */
-  private readonly notePictures = new NotePictures({
-    host: this.host,
-    viewport: this.viewport,
-    boxes: () => this.boxes,
-    world: () => this.world,
-    viewRect: () => this.svg.getBoundingClientRect(),
-    scale: () => this.scale,
-    lineSpans: (text, width) => this.notes.lineSpans(text, width),
-    plain: (text, width, id) => this.plainNote(text, width, id),
-    contentEl: this.contentEl,
-    draggingPicture: () => this.editing.draggingPicture,
-    takePictureOut: () => this.editing.takePictureOut(),
-  });
-
-  /**
-   * Every kind of space object, registered once (space/objects/): the drawing, the pointers and the Node drag ask these,
-   * never which kind a Node is; so do the right-click menu, the clipboard keys and the arrow keys (N7), the commands and
-   * the phone's ⋮ menu (S5). The screen still asks the Sprint boxes for New Sprint and Show Sprint (the app's commands).
-   */
-  private readonly objects = new SpaceObjects([
-    this.localBoards,
-    this.sprintBoxes,
-    this.freeFiles,
-    new NoteBoxes({
-      drawNote,
-      content: (b) => this.notes.draw(b),
-      contentKey: (b) => this.notes.drawKey(b),
-      editing: () => this.editing.preview?.id,
-      selectedIds: () => this.host.selectedIds,
-      hovered: () => this.gestures.hoverId,
-      gripShown: (b) => this.gestures.gripShown(b),
-      mobile: () => this.shell.platform.isPhone,
-      scale: () => this.scale,
-      pageTyping: () => this.notePages.page.isTyping,
-      progress: (id) => this.noteProgress(id),
-      marks: (b) => this.noteMarks(b),
-    }, this.notePictures.surface),
-  ]);
+  /** Every kind of space object, made and registered once (screen/objects.ts). */
+  private readonly kinds = new ScreenObjects(this.parts);
 
   /** A selected Node's side border dragged to set its width (space/widthdrag.ts). */
   private readonly widthDrag = new WidthDrag({
@@ -634,9 +387,9 @@ export class MapScreen {
     viewRect: () => this.svg.getBoundingClientRect(),
     render: () => this.render(),
     updateChrome: () => this.bars.update(),
-    objects: this.objects,
+    objects: this.kinds.registry,
     unpin: (id) => this.pins.drop(id),
-    keepCorner: (sheet, id, corner) => this.keepCorner(sheet, id, corner),
+    keepCorner: (sheet, id, corner) => this.kinds.keepCorner(sheet, id, corner),
     // A board or Sprint box painted as its grey outline zoomed far out (G3): nothing lands in it.
     greyAt: (p) => {
       const grey = this.drawing.painted;
@@ -669,8 +422,8 @@ export class MapScreen {
       typing: typingIn,
       // (The line with an attachment's link does not scroll: the wheel over it pans the map.)
       textBox: (t) => t instanceof HTMLTextAreaElement && !t.classList.contains('fn-source'),
-      inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || this.titlePictures.ownsPress(t) || backlinkBadgeUnder(t) !== null,
-      object: (t) => this.objects.tapAt(t),
+      inObject: (t, ctrl) => this.kinds.registry.ownsPress(t, ctrl) || this.titlePictures.ownsPress(t) || backlinkBadgeUnder(t) !== null,
+      object: (t) => this.kinds.registry.tapAt(t),
       link: linkUnder,
       owner: ownerUnder,
       play: playUnder,
@@ -684,8 +437,8 @@ export class MapScreen {
     notePage: this.notePages.page,
     openNotePage: (id) => this.notePages.open(id),
     editNodeNote: (id) => this.preview.edit(id),
-    openDoor: (id) => { void this.doors.open(id); },
-    picture: { is: (id) => this.freeFiles.has(id), open: (id) => this.freeFiles.open(id) },
+    openDoor: (id) => { void this.otherFiles.doors.open(id); },
+    picture: { is: (id) => this.kinds.freeFiles.has(id), open: (id) => this.kinds.freeFiles.open(id) },
     editing: this.editing,
     selectBox: () => this.selectBox,
     lift: this.nodeDrag,
@@ -800,7 +553,7 @@ export class MapScreen {
     this.register(() => this.host.bus.clear());
     this.host.bus.on('command', (c) => this.commands.run(c));
     // A step back or forward may bring an old door title or path back: the doors read their files again (X4).
-    this.host.bus.on('stepped', () => { void this.doors.refresh(); });
+    this.host.bus.on('stepped', () => { void this.otherFiles.doors.refresh(); });
     this.bars.build((f) => this.register(f));
     this.keys.push(...this.keyboard.taken());
     this.listen(el, 'mouseover', (e: MouseEvent) => this.links.hover(e));
@@ -820,11 +573,11 @@ export class MapScreen {
     this.register(() => this.place.stopBranch());
     this.notes.onWrong = () => this.drawSoon(); // a kept size was wrong: laid out again with the measured one
     // The device's look for kept sizes includes how a sample board comes out (boards and Sprint boxes keep theirs too, G2).
-    this.notes.lookMore = () => this.localBoards.sample();
+    this.notes.lookMore = () => this.kinds.localBoards.sample();
     this.register(() => this.notes.destroy());
     this.register(() => this.players.close());
     // A theme or font change changes how big notes are drawn.
-    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.objects.restyle(); this.farCanvas?.restyle(); this.drawing.forget(); this.measuredBecause('css-change', () => this.render()); }));
+    this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.kinds.registry.restyle(); this.farCanvas?.restyle(); this.drawing.forget(); this.measuredBecause('css-change', () => this.render()); }));
     // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.pictures, (target, size, from) => { if (this.pictures.of(from ?? null).learn(target, size)) this.drawSoon(); });
@@ -841,8 +594,7 @@ export class MapScreen {
       if (event === 'index' || (f && !(own && event === 'modify') && MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) this.backlinks.refresh();
     }));
     this.register(() => this.backlinks.stop());
-    this.register(() => this.doorSheets.close());
-    this.register(() => this.joinSheets.close());
+    this.register(() => this.otherFiles.close());
   }
 
   /** The space changed its size, or the page list opened, closed or changed its width: what is on screen is worked out again. */
@@ -869,45 +621,6 @@ export class MapScreen {
 
   /** A file is open on a desktop: the commands that plan (New Sprint) can run. A phone only captures and views. */
   get hasFile(): boolean { return !this.shell.platform.isPhone && !!this.host.doc; }
-
-  /**
-   * The status mark by each card line of a note that was a board (Kanban 6c), where the lines are drawn now. Only a note
-   * that kept its lines has any (note/linemarks.ts); a note that was never a board costs one field check.
-   */
-  private noteMarks(b: Box): { y: number; h: number; status: Status }[] {
-    const floating = (this.host.doc?.sheets[0].rootTopic.children?.detached ?? []) as RawTopic[];
-    const t = floating.find((x) => x.id === b.id);
-    const status = t ? lineStatuses(t) : null;
-    if (!status || b.noteText === undefined) return [];
-    const spans = this.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX));
-    return spans.flatMap((s) => (status.has(s.line) ? [{ y: s.y, h: s.h, status: status.get(s.line)! }] : []));
-  }
-
-  /** The Progress a note that was a board keeps (Kanban 6b), shown on a phone too. */
-  private noteProgress(id: string): { done: number; total: number } | null {
-    // Note boxes float, so only the top of the file is searched: this runs for every note on every redraw.
-    const floating = (this.host.doc?.sheets[0].rootTopic.children?.detached ?? []) as RawTopic[];
-    const t = floating.find((x) => x.id === id);
-    return t ? keptProgress(t) : null;
-  }
-
-  /**
-   * A floating object that changed shape keeps its top-left corner where it is seen now, [corner]: its saved centre
-   * moves instead, so the screen shift that held a board's corner (pinCorner) can go.
-   */
-  private keepCorner(sheet: RawSheet, id: string, corner: { x: number; y: number }): void {
-    const t = findTopic(sheet.rootTopic, id);
-    const b = this.mapLayout(sheet.rootTopic).find((x) => x.id === id);
-    if (t?.position && b) t.position = centreFor(b, corner);
-  }
-
-  /**
-   * A board that gets taller or shorter (a lane folded, a card opened) keeps its top-left corner, like a note box.
-   * The map it sits in is shifted on screen by what the layout moved the board; the tree and the view stay as they are.
-   */
-  private pinCorner(id: string, x: number, y: number): void {
-    if (this.pins.hold(this.boxes, id, x, y)) this.render();
-  }
 
   /** The Node whose branch alone is shown now (null: all). */
   get focus(): string | null { return this.where.id; }
@@ -982,17 +695,17 @@ export class MapScreen {
 
   /** The New Sprint window (command, and the menu when there is no Sprint yet): the Sprint boxes' (mapview/sprintboxes.ts). */
   askSprint(pin: boolean, here = false): void {
-    this.sprintBoxes.askNew(pin, here);
+    this.kinds.sprintBoxes.askNew(pin, here);
   }
 
   /** Is there a Sprint box to show: the master map, a Sprint that runs. */
   get canShowSprint(): boolean {
-    return this.sprintBoxes.canShow;
+    return this.kinds.sprintBoxes.canShow;
   }
 
   /** Show Sprint (the command): the view moves to the box of Sprint [id], the one that runs when left out. */
   showSprint(id?: string): void {
-    this.sprintBoxes.show(id);
+    this.kinds.sprintBoxes.show(id);
   }
 
   /** Shows [file] (the shell's file() from now on): its store is opened, or shared with another screen of it. */
@@ -1014,10 +727,10 @@ export class MapScreen {
     this.cancelReveal();
     this.notePages.forgetReturn();
     this.gestures.reset();
-    this.viewer.close();
+    this.kinds.viewer.close();
     this.letGo();
     try {
-      this.objects.reset();
+      this.kinds.registry.reset();
       this.drawing.forget(); // another file: nothing drawn for the last one is kept
       this.pins.clear();
       // Notes of this file come with the sizes this device kept of them (read in the background, never waited for).
@@ -1045,8 +758,8 @@ export class MapScreen {
     this.place.path = file.path;
     this.backlinks.forget();
     this.links.opened();
-    this.doors.loaded(file.path);
-    this.outside.reset();
+    this.otherFiles.doors.loaded(file.path);
+    this.otherFiles.outside.reset();
     this.measuredBecause('open', () => this.render());
     this.links.settle();
     this.backlinks.refresh();
@@ -1079,11 +792,11 @@ export class MapScreen {
     this.players.close();
     this.notePages.leave();
     this.preview.destroy();
-    this.viewer.close();
+    this.kinds.viewer.close();
     // The store saves on by itself: nobody waits for it here (a closing pop-out window must not, FS14).
     this.letGo();
     this.gestures.reset();
-    this.objects.reset();
+    this.kinds.registry.reset();
     this.drawing.forget();
     this.pins.clear();
     this.links.closed();
@@ -1118,9 +831,9 @@ export class MapScreen {
     notes: this.notes,
     parts: { statusBadge, refBadge, priorityBadge, pinBadge, linkBadge },
     linkCounts: () => this.backlinks.counts(),
-    doorLooks: () => this.doors.lookMap(),
-    outsideSprints: () => this.outside.open,
-    hungThrough: () => this.doorJoin.hungOf(this.host.doc?.sheets[0]),
+    doorLooks: () => this.otherFiles.doors.lookMap(),
+    outsideSprints: () => this.otherFiles.outside.open,
+    hungThrough: () => this.otherFiles.doorJoin.hungOf(this.host.doc?.sheets[0]),
     pins: this.pins,
     editing: () => this.editing,
     page: this.contentEl.ownerDocument,
@@ -1130,12 +843,12 @@ export class MapScreen {
     remembered: () => this.place.remembered(),
     topInset: () => this.bars.topCover,
     shown: (root) => this.where.shown(root),
-    hide: (shown, root) => this.display.hide(shown, root, this.look.keptInSight(), this.doorJoin.hungOf(this.host.doc?.sheets[0]) ?? undefined),
+    hide: (shown, root) => this.display.hide(shown, root, this.look.keptInSight(), this.otherFiles.doorJoin.hungOf(this.host.doc?.sheets[0]) ?? undefined),
     hideKey: () => this.display.key(this.host.selectedIds),
     mainBranches: (root) => this.where.mainBranches(root),
     floatingTops: (root) => this.where.floatingTops(root),
     mobile: () => this.shell.platform.isPhone,
-    objects: this.objects,
+    objects: this.kinds.registry,
     pinned: () => this.widthDrag.pinned,
     titlePictures: this.titlePictures,
     lookAgain: () => { const had = this.pictures.missing.size > 0; this.pictures.missing.clear(); return had; },
@@ -1144,11 +857,11 @@ export class MapScreen {
     dragged: () => this.nodeDrag.fading,
     held: () => this.down.size > 0,
     focused: () => this.focusedNode(),
-    added: (g) => { this.links.mark(g); if (g.dataset.id) this.sprintBoxes.restoreScroll(g.dataset.id); },
+    added: (g) => { this.links.mark(g); if (g.dataset.id) this.kinds.sprintBoxes.restoreScroll(g.dataset.id); },
     far: { show: (src) => this.farCanvas?.show(src) },
     drawn: () => {
       this.links.redrawn(this.world);
-      this.sprintBoxes.restoreScroll();
+      this.kinds.sprintBoxes.restoreScroll();
       this.bars.minimap?.redrawn(); // the layout changed: its picture is made again
       this.applyTransform();
       this.notePages.sync();
