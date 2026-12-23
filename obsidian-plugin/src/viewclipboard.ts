@@ -25,6 +25,15 @@ const clipboard = new TopicClipboard();
 const DEFAULT_KEY = 'forma-paste-default';
 
 /**
+ * [png] with its failure marked as dealt with: a clipboard may refuse the write (or not exist) before it has looked at
+ * the picture, and a picture that cannot be read would then be an unhandled error. Whoever does read it still sees it fail.
+ */
+function quiet(png: Promise<Blob>): Promise<Blob> {
+  png.catch(() => {});
+  return png;
+}
+
+/**
  * Puts [text] on the system clipboard, and [html] beside it when there is any (a note, formatted for other apps), and
  * [image] (a PNG: a copied picture) as well. The picture is still being made when this is called: the write is asked
  * for at once (a browser only allows it while the key or click that began the copy is fresh) and waits for the
@@ -33,7 +42,7 @@ const DEFAULT_KEY = 'forma-paste-default';
  */
 async function writeClipboard(text: string, html: string | Promise<string> | null = null, image: Promise<Blob> | null = null): Promise<void> {
   forgetCopy(); // the note editor's last copy is no longer what is on the clipboard
-  if ((html !== null || image) && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+  if ((html !== null || image) && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
     // The picture first; a clipboard that refuses it still gets the rest.
     for (const withImage of image ? [true, false] : [false]) {
       try {
@@ -155,11 +164,11 @@ export class ViewClipboard {
   private pictureOf(topics: RawTopic[]): Promise<Blob> | null {
     const pic = pictureToCopy(topics);
     if (!pic) return null;
-    return this.pictureFile(pic.target, this.filePath()).then(async (file) => {
+    return quiet(this.pictureFile(pic.target, this.filePath()).then(async (file) => {
       const png = file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
       if (!png) throw new Error('no picture');
       return png;
-    });
+    }));
   }
 
   /**
@@ -188,11 +197,11 @@ export class ViewClipboard {
     if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) { failed(); return; }
     // The write is asked for at once (a browser only allows it while the click that began the copy is fresh) and waits
     // for the picture inside the item.
-    const png = this.pictureFile(target, this.filePath()).then(async (file) => {
+    const png = quiet(this.pictureFile(target, this.filePath()).then(async (file) => {
       const blob = file ? await pictureBlob(file.bytes, file.type, NO_CROP) : null;
       if (!blob) throw new Error('no picture');
       return blob;
-    });
+    }));
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png as unknown as Blob })]);
       this.notice('Copied');
