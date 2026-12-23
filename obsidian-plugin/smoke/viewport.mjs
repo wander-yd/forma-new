@@ -21,6 +21,40 @@ export async function viewportChecks({ part, open, ok, same, makePng }) {
     map.focus();
   }, zoom);
 
+  // Zooming out stops at half size, or where all of the map fits when that needs less (owner, 2026-12-23).
+  for (const mobile of [false, true]) await part(`zoom out stops at 50% or at the whole map (${mobile ? 'phone' : 'desktop'})`, async () => {
+    const { page, m } = await open(mobile);
+    const scale = async () => (await m(() => map.viewport())).scale;
+    const cdp = mobile ? await page.context().newCDPSession(page) : null;
+    /** Zooms out far more than any map needs: Ctrl+wheel on a desktop, two fingers coming together on a phone. */
+    const out = async () => {
+      if (!mobile) {
+        await page.mouse.move(400, 300);
+        await page.keyboard.down('Control');
+        for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 600);
+        await page.keyboard.up('Control');
+      } else {
+        const two = (type, gap) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: gap ? [{ x: 195 - gap, y: 500, id: 1 }, { x: 195 + gap, y: 500, id: 2 }] : [] });
+        for (let i = 0; i < 5; i++) {
+          await two('touchStart', 170);
+          for (const gap of [130, 90, 50, 12]) await two('touchMove', gap);
+          await two('touchEnd', 0);
+        }
+      }
+      await m(() => map.frames());
+    };
+    await out();
+    ok(Math.abs(await scale() - 0.5) < 1e-6, `a small map stops at half size (${await scale()})`);
+    await m(() => map.seedBig('wide'));
+    await m(() => map.timeOpen()); // a first open fits the whole map
+    const fit = await scale();
+    ok(fit < 0.5, `the big map fits below half size (${fit})`);
+    await m(() => map.look(0, 0, 1));
+    await out();
+    ok(Math.abs(await scale() - fit) < fit * 0.02, `zooming out goes until the whole map fits, and no further (${await scale()}, fit ${fit})`);
+    await page.close();
+  });
+
   await part('fit keys: Shift+1 whole map, Shift+2 selection (desktop)', async () => {
     const { page, m } = await open(false);
     const inView = (title) => m((t) => { const r = map.rect(t); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }, title);

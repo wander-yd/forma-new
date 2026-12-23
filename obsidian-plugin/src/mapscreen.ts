@@ -221,6 +221,7 @@ export class MapScreen {
     size: () => this.mapSpace(),
     apply: () => this.applyTransform(),
     edge: () => this.pageEdge(),
+    content: () => contentBounds(this.boxes),
     timers: { later: (f, ms) => window.setTimeout(f, ms), cancel: (id) => window.clearTimeout(id) },
   });
   /**

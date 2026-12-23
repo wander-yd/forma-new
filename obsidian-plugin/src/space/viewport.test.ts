@@ -113,6 +113,44 @@ for (const start of [1, 1.5]) {
   vp.zoomAt(at, 0.01);
   assert.equal(vp.scale, 0.1, 'back in the normal range the limit holds');
 }
+// With content to show, zooming out stops at half size, or lower where the whole of it needs that (owner, 2026-12-23).
+{
+  let content: { x: number; y: number; w: number; h: number } | null = { x: 0, y: 0, w: 400, h: 300 };
+  const vp = new Viewport({ size: () => ({ w: 1000, h: 600 }), apply: () => {}, content: () => content });
+  const at = { x: 500, y: 300 };
+  vp.zoomAt(at, 0.01);
+  assert.equal(vp.scale, 0.5, 'a small map stops at half size, though it fits long before');
+  vp.zoomAt(at, 1);
+  vp.pinch(at, at, 0.2);
+  assert.equal(vp.scale, 0.5, 'a pinch too');
+  content = { x: -100, y: 0, w: 4760, h: 1000 }; // fits at (1000 - 2 x 24) / 4760 = 0.2
+  vp.zoomAt(at, 0.01);
+  near(vp.scale, 0.2, 'a big map zooms out until all of it fits');
+  content = { x: 0, y: 0, w: 19040, h: 1000 }; // 0.05
+  vp.zoomAt(at, 0.01);
+  near(vp.scale, 0.05, 'and a very big one past the lowest key level');
+  // Below the stop already (a kept position, or Nodes were deleted): zooming out never zooms in.
+  content = { x: 0, y: 0, w: 400, h: 300 };
+  vp.zoomAt(at, 0.01);
+  near(vp.scale, 0.05, 'zooming out stays where it is');
+  vp.zoomAt(at, 0.3);
+  near(vp.scale, 0.3, 'zooming in goes as asked');
+  vp.zoomAt(at, 0.1);
+  near(vp.scale, 0.1, 'and a pinch can go back to where it came from');
+  vp.zoomAt(at, 0.8);
+  vp.zoomAt(at, 0.01);
+  assert.equal(vp.scale, 0.5, 'once in the normal range the stop holds');
+  // A jump to another place forgets how low the last one was.
+  vp.jumpTo({ tx: 0, ty: 0, scale: 0.2 });
+  vp.zoomAt(at, 1);
+  vp.jumpTo({ tx: 0, ty: 0, scale: 1 });
+  vp.zoomAt(at, 0.01);
+  assert.equal(vp.scale, 0.5);
+  // Nothing drawn: the range's own lowest zoom.
+  content = null;
+  vp.zoomAt(at, 0.01);
+  assert.equal(vp.scale, 0.1);
+}
 // A scale that is not a number (two fingers that began on one point) changes nothing.
 for (const bad of [NaN, Infinity, -Infinity]) {
   const { vp, applied } = make();
