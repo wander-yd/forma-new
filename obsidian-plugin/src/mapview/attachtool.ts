@@ -16,7 +16,7 @@ import { extensionOfMime } from '../attach/imagesize';
 import { pastedName } from '../attach/names';
 import { boxAt, sheetPoint, whereTo } from '../attach/place';
 import type { RawTopic } from '../xmind';
-import { type MapHost, type Point, pastePoint } from './host';
+import { type MapHost, type Point, pastePoint, viewBottom } from './host';
 
 export type { Incoming, AttachServices };
 
@@ -135,7 +135,8 @@ export class AttachTool {
       const groups: string[][] = [];
       if (pictures.length > 0) groups.push(addPictures(sheet, pictures, where.at));
       if (others.length > 0) groups.push(pasteFloating(sheet, textToNoteClip(others.join('\n')), where.at));
-      if (groups.length > 0) placeClear(sheet, groups, () => h.layout());
+      // Clear of what is there, but never pushed out of view (on a busy page a pasted picture looked like it never came).
+      if (groups.length > 0) placeClear(sheet, groups, () => h.layout(), undefined, { maxBottom: viewBottom(h) });
       return kids[0] ?? groups[0]?.[0] ?? null;
     });
   }

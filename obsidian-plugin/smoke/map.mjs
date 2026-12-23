@@ -2256,6 +2256,16 @@ await part('attachments (desktop)', async () => {
   await page.keyboard.press('Enter'); await settle();
   ok((await m(() => map.tree())).includes('Pasted image'), 'the title keeps it');
   await m(() => map.undo()); await settle();
+  // no room below the spot: the picture stays where it was pasted, not pushed out of view (owner's OneNote picture, 12-23)
+  const low = { x: 700, y: 640 };
+  await page.mouse.click(low.x, low.y); await settle(); await m(() => map.focus());
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
+  await page.mouse.click(low.x, low.y - 90); await settle(); await m(() => map.focus()); // blank, just above that picture
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(400); await settle();
+  const second = (await frees()).at(-1);
+  same((await frees()).length, freesShot + 2, 'two screenshots, two free pictures');
+  ok(second.rect !== null && Math.abs(second.rect.y - (low.y - 90)) < 6, `a picture with no room below stays where it was pasted (${JSON.stringify(second.rect)})`);
+  await m(() => map.undo()); await m(() => map.undo()); await settle();
   // text on the clipboard still pastes as text
   await m(() => map.setClipboard('plain words'));
   const countBefore = (await notesNow()).length;

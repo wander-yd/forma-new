@@ -74,3 +74,10 @@ export function pastePoint(h: MapHost): Point {
   if (!width || !height || (x >= 0 && x < width && y >= 0 && y < height)) return at;
   return { x: (width / 2 - h.tx) / h.scale, y: (height / 2 - h.ty) / h.scale };
 }
+
+/**
+ * The bottom of the view in map units: what a paste or drop is not pushed below to keep clear of other things (a packed
+ * view has no room; it then stays on its spot and overlaps). None for a view with no height (hidden pane).
+ */
+export const viewBottom = (h: MapHost): number | undefined =>
+  h.contentEl.clientHeight ? (h.contentEl.clientHeight - h.ty) / h.scale : undefined;
