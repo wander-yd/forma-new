@@ -2,7 +2,7 @@
 // More of the drop: refactor step F4.
 
 import assert from 'node:assert/strict';
-import { layoutTree } from '../layout';
+import { centreFor, layoutTree } from '../layout';
 import { ViewHost } from '../viewhost';
 import { Viewport } from './viewport';
 import { NodeDrag, NodeDragSurface } from './nodedrag';
@@ -35,7 +35,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
     render: () => { boxes = layoutTree(host.doc!.sheets[0].rootTopic, () => ({ w: 60, h: 20, lines: ['x'] }), plain); },
     updateChrome: () => {},
     objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} },
-    unpin: () => {},
+    unpin: () => {}, keepCorner: () => {},
   };
   const drag = new NodeDrag(surface);
   const n = boxes.find((b) => b.id === 'n')!;
@@ -69,7 +69,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   const drag = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { boxes = layout(); }, updateChrome: () => {},
-    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
+    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {}, keepCorner: () => {},
   });
   const n = boxes.find((b) => b.id === 'n')!;
   const at = viewport.toScreen({ x: n.x + 5, y: n.y + 5 });
@@ -102,7 +102,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   const drag = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { renders.push(1); boxes = layout(); }, updateChrome: () => {},
-    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
+    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {}, keepCorner: () => {},
   });
   assert.equal(drag.can('root'), false, 'the central Node is never lifted');
   assert.equal(drag.can('n'), true);
@@ -144,7 +144,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   const drag = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { boxes = layout(); }, updateChrome: () => {},
-    objects: { alone: () => false, landsFree: (id) => id === 'p' && floating(id), canBeChild: (id) => id === 'p' && floating(id), dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
+    objects: { alone: () => false, landsFree: (id) => id === 'p' && floating(id), canBeChild: (id) => id === 'p' && floating(id), dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {}, keepCorner: () => {},
   });
   const root = (): RawTopic => doc.sheets[0].rootTopic;
   const kids = (id: string): string[] => (findTopic(root(), id)?.children?.attached ?? []).map((t) => t.id);
@@ -219,7 +219,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
   const drag = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { boxes = layout(); }, updateChrome: () => {},
-    objects: { alone: () => false, landsFree: (id) => id === 'p', canBeChild: (id) => id === 'p', dropAt: () => over as never, endDrop: () => { ended++; }, dropIn: () => {}, pictureDropAt: () => picture as never, pictureDropIn: () => {} }, unpin: () => {},
+    objects: { alone: () => false, landsFree: (id) => id === 'p', canBeChild: (id) => id === 'p', dropAt: () => over as never, endDrop: () => { ended++; }, dropIn: () => {}, pictureDropAt: () => picture as never, pictureDropIn: () => {} }, unpin: () => {}, keepCorner: () => {},
   });
   const root = (): RawTopic => doc.sheets[0].rootTopic;
   const centre = (id: string): { x: number; y: number } => { const b = boxes.find((x) => x.id === id)!; return viewport.toScreen({ x: b.x + b.w / 2, y: b.y + b.h / 2 }); };
@@ -272,7 +272,7 @@ import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
       alone: () => false, landsFree: (id) => id === 'p' || id === 'q', canBeChild: () => false, dropAt: () => { asked.push('dropAt'); return undefined; }, endDrop: () => {}, dropIn: () => { taken.push('dropIn'); },
       pictureDropAt: (ids) => { asked.push(`pictureDropAt ${ids.join(',')}`); return answer === undefined ? undefined : answer === null ? null : target; },
       pictureDropIn: (ids, to) => { taken.push(`pictureDropIn ${ids.join(',')} ${(to.to as { note: string }).note}`); },
-    }, unpin: () => {},
+    }, unpin: () => {}, keepCorner: () => {},
   });
   const centre = (id: string): { x: number; y: number } => { const b = boxes.find((x) => x.id === id)!; return viewport.toScreen({ x: b.x + b.w / 2, y: b.y + b.h / 2 }); };
   const pos = (id: string) => JSON.stringify((doc.sheets[0].rootTopic.children!.detached as RawTopic[]).find((t) => t.id === id)!.position);
@@ -339,7 +339,7 @@ for (const grey of [false, true]) {
   const drag = new NodeDrag({
     host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
     render: () => { boxes = layout(); }, updateChrome: () => {},
-    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
+    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {}, keepCorner: () => {},
     greyAt: (w) => grey && w.x >= p.x && w.x <= p.x + p.w && w.y >= p.y && w.y <= p.y + p.h,
   });
   const a = boxes.find((b) => b.id === 'a')!;
@@ -352,3 +352,37 @@ for (const grey of [false, true]) {
 }
 
 console.log('space nodedrag ok');
+
+// A note box that was made a Node (dropped on one) and is dragged back out: it is a note box again, tall, and its
+// top-left corner is where the preview's was, not half its height above.
+{
+  const note = textToNote(Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n'));
+  note.id = 'n';
+  const doc: XmindDoc = {
+    entries: {},
+    sheets: [{ id: 'sheet', rootTopic: { id: 'root', title: 'Root', children: { attached: [note] } } }],
+  };
+  const plain = (text: string) => ({ w: 120, h: 18 * text.split('\n').length, lines: text.split('\n') });
+  const layout = () => layoutTree(doc.sheets[0].rootTopic, () => ({ w: 60, h: 20, lines: ['x'] }), plain);
+  let boxes = layout();
+  const host = new ViewHost({ cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => false, plainNote: plain, notice: () => {} });
+  host.open(doc);
+  const viewport = new Viewport({ size: () => ({ w: 800, h: 600 }), apply: () => {} });
+  viewport.jumpTo({ tx: 400, ty: 300, scale: 1 });
+  const world = { appendChild() {}, querySelector: () => null, querySelectorAll: () => [] } as unknown as SVGGElement;
+  const drag = new NodeDrag({
+    host, viewport, boxes: () => boxes, world: () => world, viewRect: () => ({ left: 0, top: 0 }),
+    render: () => { boxes = layout(); }, updateChrome: () => {},
+    objects: { alone: () => false, landsFree: () => false, canBeChild: () => false, dropAt: () => undefined, endDrop: () => {}, dropIn: () => {}, pictureDropAt: () => undefined, pictureDropIn: () => {} }, unpin: () => {},
+    keepCorner: (sheet, id, corner) => { findTopic(sheet.rootTopic, id)!.position = centreFor(layout().find((b) => b.id === id)!, corner); },
+  });
+  const asNode = boxes.find((b) => b.id === 'n')!;
+  assert.equal(asNode.h, 20, 'it is drawn as a Node while it is a child');
+  const at = viewport.toScreen({ x: asNode.x + 5, y: asNode.y + 5 });
+  assert.equal(drag.start('n', at), true);
+  drag.move({ x: at.x, y: at.y + 300 });
+  drag.end(true);
+  const asNote = boxes.find((b) => b.id === 'n')!;
+  assert.ok(asNote.floating && asNote.h === 360, 'a tall note box again');
+  assert.deepEqual({ x: asNote.x, y: asNote.y }, { x: asNode.x, y: asNode.y + 300 }, 'where the preview was, nothing above it');
+}
