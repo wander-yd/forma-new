@@ -229,7 +229,7 @@ export class NotePage {
     }
     const esc = (e: KeyboardEvent): void => {
       // Not when the key is for a window or menu over the page, the link box, or the picture viewer.
-      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox')) return;
+      if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox, .fn-source')) return;
       e.stopPropagation();
       e.preventDefault();
       // Typing: Escape first closes a list at the caret or the table's menu, then ends the typing (keeping it); reading,
@@ -520,6 +520,7 @@ export class NotePage {
     const t = this.typer, id = this.noteId;
     if (!t || !this.sheet) return;
     this.typer = null;
+    t.editor.settle();
     const text = t.editor.text;
     const picked = picksOf(t.editor);
     const doc = this.sheet.ownerDocument;
@@ -544,6 +545,7 @@ export class NotePage {
   private keepTyped(): void {
     const t = this.typer, id = this.noteId;
     if (!t || id === null) return;
+    t.editor.settle();
     const text = t.editor.text;
     const picked = picksOf(t.editor);
     if ((text === t.initial && !picked) || text.trim() === '') return;
