@@ -94,13 +94,15 @@ export function turnIntoPage(root: RawTopic, boxes: readonly Pick<Box, 'x' | 'y'
  * branches) is not kept: the title is the file's name, and the old branches are added after the central Node's. Returns the
  * root's id, null when there is not exactly one central Node.
  */
-export function turnBack(root: RawTopic): string | null {
+export function turnBack(root: RawTopic, drawn?: (t: RawTopic) => { x: number; y: number } | null): string | null {
   const centre = centreOf(root);
   if (!centre) return null;
-  const at = positionOf(centre) ?? { x: 0, y: 0 };
+  // Where each thing is SEEN ([drawn]: a page may draw a tree away from its stored place), so that it looks the same after.
+  const seen = (t: RawTopic): { x: number; y: number } | null => drawn?.(t) ?? positionOf(t);
+  const at = seen(centre) ?? { x: 0, y: 0 };
   const others = detachedOf(root).filter((t) => t !== centre);
   for (const t of others) {
-    const p = positionOf(t);
+    const p = seen(t);
     if (!p) continue;
     const x = tenth(p.x - at.x);
     t.position = { x, y: tenth(p.y - at.y) };
