@@ -20,15 +20,22 @@ const host: CommandHost = {
   activeMap: () => active,
   newMap: async () => { log.push('new'); }, newCentreMap: async () => { log.push('new-centre'); }, convertMap: async (p) => { log.push(`convert:${p}`); },
   dumpClipboard: async () => { log.push('dump'); }, copyText: async (t) => { log.push(`copy:${t}`); },
-  notify: (m) => log.push(`note:${m}`), quickCapture: () => log.push('capture'), putBackMissing: (p) => log.push(`putback:${p}`), openDaywheel: async () => { log.push('wheel'); }, rebuildSearchCopies: () => log.push('rebuild'),
+  notify: (m) => log.push(`note:${m}`), quickCapture: () => log.push('capture'), quickSwitch: () => log.push('switch'), putBackMissing: (p) => log.push(`putback:${p}`), openDaywheel: async () => { log.push('wheel'); }, rebuildSearchCopies: () => log.push('rebuild'),
   canOpenOutline: () => sidebar, openOutline: async () => { log.push('outline'); },
 };
 const cmds = formaCommands(host);
 const by = (id: string) => cmds.find((c) => c.id === id)!;
 
 // ids are unique and kept (users bind hotkeys to them)
-assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'debug-speed', 'move-to', 'tags', 'search-space', 'recentre', 'back-to-top', 'turn-into-page', 'turn-back-into-map', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-hide-done', 'toggle-minimap', 'put-back-attachments', 'quick-capture', 'open-day-planner', 'rebuild-search-copies', 'open-outline']);
-assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'quick-capture', 'open-day-planner', 'rebuild-search-copies']);
+assert.deepEqual(cmds.map((c) => c.id), ['convert-to-forma', 'new-sprint', 'show-sprint', 'new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'paste-separate-notes', 'debug-note-sizes', 'debug-speed', 'move-to', 'tags', 'search-space', 'quick-switch', 'recentre', 'back-to-top', 'turn-into-page', 'turn-back-into-map', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-hide-done', 'toggle-minimap', 'put-back-attachments', 'quick-capture', 'open-day-planner', 'rebuild-search-copies', 'open-outline']);
+assert.deepEqual(cmds.filter((c) => !c.available).map((c) => c.id), ['new-mind-map', 'new-centre-map', 'save-clipboard-formats', 'quick-switch', 'quick-capture', 'open-day-planner', 'rebuild-search-copies']);
+
+// Quick switch works from anywhere (no map needed) and is the one command with a key of its own.
+by('quick-switch').run();
+assert.deepEqual(log.splice(0), ['switch']);
+const registered: ObsidianCommand[] = [];
+registerCommands((c) => registered.push(c), cmds);
+assert.deepEqual(registered.filter((c) => c.hotkeys).map((c) => [c.id, c.hotkeys]), [['quick-switch', [{ modifiers: ['Mod', 'Shift'], key: 'o' }]]]);
 
 // no map in focus: every map command is off
 for (const id of ['convert-to-forma', 'new-sprint', 'show-sprint', 'paste-separate-notes', 'debug-note-sizes', 'move-to', 'tags', 'search-space', 'recentre', 'back-to-top', 'turn-into-page', 'turn-back-into-map', 'fit-all', 'fit-selection', 'name-file-after-root', 'name-tab', 'toggle-top-bar', 'toggle-branch-tabs', 'toggle-hide-done', 'toggle-minimap', 'put-back-attachments']) assert.equal(by(id).available!(), false, id);

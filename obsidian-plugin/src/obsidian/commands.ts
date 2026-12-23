@@ -7,6 +7,7 @@ import type { FormaCommand } from '../commands';
 export interface ObsidianCommand {
   id: string;
   name: string;
+  hotkeys?: FormaCommand['hotkeys'];
   callback?: () => void;
   checkCallback?: (checking: boolean) => boolean | void;
 }
@@ -15,8 +16,9 @@ export interface ObsidianCommand {
 export function registerCommands(add: (c: ObsidianCommand) => unknown, list: FormaCommand[]): void {
   for (const c of list) {
     const { available, run } = c;
+    const base = { id: c.id, name: c.name, ...(c.hotkeys ? { hotkeys: c.hotkeys } : {}) };
     add(available
-      ? { id: c.id, name: c.name, checkCallback: (checking: boolean) => { if (!available()) return false; if (!checking) run(); return true; } }
-      : { id: c.id, name: c.name, callback: run });
+      ? { ...base, checkCallback: (checking: boolean) => { if (!available()) return false; if (!checking) run(); return true; } }
+      : { ...base, callback: run });
   }
 }
