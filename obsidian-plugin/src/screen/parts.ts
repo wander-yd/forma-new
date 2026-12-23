@@ -2,34 +2,47 @@
 // these over itself; each part names what it uses with Pick<ScreenParts, …>, so its needs are read in one line and it never
 // sees the whole screen. A part asks for these when something happens, not while the screen is being made: only what the
 // screen's own fields made before the part (contentEl, shell, kept, pictures) may be read by a part's fields.
-import type { Dialogs } from '../core/platform';
+import type { Dialogs, VaultPlatform } from '../core/platform';
 import type { DoorJoin } from '../doorjoin';
 import type { Box } from '../layout';
-import type { MenuEntry, ViewHost } from '../viewhost';
-import type { RawTopic } from '../xmind';
-import type { AttachTool } from '../mapview/attachtool';
+import type { ViewHost } from '../viewhost';
+import type { RawSheet, RawTopic } from '../xmind';
 import type { Doors } from '../mapview/doors';
 import type { LocalBoards } from '../mapview/localboards';
 import type { NoteRenderer } from '../mapview/noterender';
 import type { SprintBoxes } from '../mapview/sprintboxes';
+import type { NotePictures } from '../mapview/notepictures';
+import type { NotePreview } from '../mapview/notepreview';
 import type { SpaceDisplay } from '../space/display';
 import type { Editing } from '../space/editing';
 import type { Gestures } from '../space/gestures';
 import type { Links } from '../space/links';
 import type { NodeDrag } from '../space/nodedrag';
 import type { SpaceObjects } from '../space/objects/registry';
+import type { FreeFiles } from '../space/objects/files';
+import type { CornerPins } from '../space/pins';
+import type { MapRender } from '../space/render';
 import type { KeyValue } from '../space/viewmemory';
-import type { RevealReason, Viewport } from '../space/viewport';
+import type { Edge, RevealReason, Viewport } from '../space/viewport';
 import type { Where } from '../space/where';
 import type { WidthDrag } from '../space/widthdrag';
 import type { OutsideSprints } from '../sprint/outside';
 import type { MapStore } from '../store/mapstore';
+import type { DoorFiles } from '../store/doorfiles';
+import type { PageMarks } from '../store/pagemarks';
 import type { LinkFiles } from '../vault/linkfiles';
 import type { VaultPictures } from '../vault/pictures';
 import type { ScreenBacklinks } from './backlinks';
+import type { ScreenBars } from './bars';
+import type { ScreenCommands } from './commands';
 import type { ScreenFiling } from './filing';
 import type { ScreenFitting } from './fitting';
+import type { ScreenLook } from './look';
+import type { ScreenMenus } from './menus';
 import type { ScreenNotePages } from './notepages';
+import type { ScreenOutline } from './outline';
+import type { ScreenPageTurn } from './pageturn';
+import type { ScreenPlaces } from './places';
 import type { ScreenShell } from './shell';
 
 export interface ScreenParts {
@@ -38,6 +51,8 @@ export interface ScreenParts {
   readonly svg: SVGSVGElement;
   readonly shell: ScreenShell;
   readonly dialogs: Dialogs;
+  /** What links, pictures and attachments need of the vault: the files, the set of them, links. */
+  readonly vaultPlatform: VaultPlatform;
   /** What this device keeps between runs (positions, options, the page list's width). */
   readonly kept: KeyValue;
 
@@ -47,7 +62,6 @@ export interface ScreenParts {
   readonly store: MapStore | null;
   readonly linkFiles: LinkFiles;
   readonly pictures: VaultPictures;
-  readonly attachTool: AttachTool | null;
   /** Obsidian opens [link] (a note or file of the vault, relative to this map). */
   openInVault(link: string, newTab: boolean): void;
   /** Opens the Forma file [path] and shows its note [id]. */
@@ -60,26 +74,31 @@ export interface ScreenParts {
   readonly scale: number;
   /** The Nodes, notes and panels as drawn now. */
   readonly boxes: Box[];
+  /** What draws them, from the last layout. */
+  readonly drawing: MapRender;
+  /** Maps shifted on screen so that a board keeps its corner. */
+  readonly pins: CornerPins;
   readonly notes: NoteRenderer;
   readonly display: SpaceDisplay;
   readonly where: Where;
-  /** How many px at the top of the space the bars cover. */
-  readonly topCover: number;
   /** The room the map has (px): the space less the page list. */
   mapSpace(): { w: number; h: number };
+  /** The view's size on screen (px), or null while it has none. */
+  viewSize(): { w: number; h: number } | null;
+  /** The space's room changed (the page list opened, closed or changed its width): the map is shown in the rest. */
+  resized(): void;
+  /** Where a page stops the view (its top left); null on a mind map. */
+  pageEdge(): Edge | null;
   /** The size last read (px; 0 before the first): what the debug reports say. */
   readonly viewW: number;
   readonly viewH: number;
   /** The map laid out; [drawn]: as drawn, without what Hide Done and the filters hide. */
   mapLayout(root: RawTopic, drawn?: boolean): Box[];
+  /** The saved centre of floating object [id] moves so that its top-left corner is at [corner]. */
+  keepCorner(sheet: RawSheet, id: string, corner: { x: number; y: number }): void;
   render(onlySelection?: boolean): void;
-  updateChrome(): void;
   revealSoon(reason: RevealReason): void;
   cancelReveal(): void;
-  /** Draws the menu [entries] at [at]; a picked item goes on the bus. */
-  showMenu(entries: MenuEntry[], at: { x: number; y: number }): void;
-  /** A menu is open over the map. */
-  readonly menuOpen: boolean;
 
   // ---- the pointers, typing, links and space objects
   readonly gestures: Gestures;
@@ -90,15 +109,28 @@ export interface ScreenParts {
   readonly objects: SpaceObjects;
   readonly localBoards: LocalBoards;
   readonly sprintBoxes: SprintBoxes;
+  readonly freeFiles: FreeFiles;
+  readonly notePictures: NotePictures;
+  /** The window with a Node's note, open while the mouse rests on it. */
+  readonly preview: NotePreview;
 
   // ---- other files
   readonly doors: Doors;
+  readonly doorFiles: DoorFiles;
+  readonly pageMarks: PageMarks;
   readonly doorJoin: DoorJoin;
   readonly outside: OutsideSprints;
 
   // ---- the parts themselves
   readonly backlinks: ScreenBacklinks;
+  readonly bars: ScreenBars;
+  readonly commands: ScreenCommands;
   readonly filing: ScreenFiling;
   readonly fitting: ScreenFitting;
+  readonly look: ScreenLook;
+  readonly menus: ScreenMenus;
   readonly notePages: ScreenNotePages;
+  readonly outline: ScreenOutline;
+  readonly pageTurn: ScreenPageTurn;
+  readonly places: ScreenPlaces;
 }

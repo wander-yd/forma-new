@@ -1,0 +1,186 @@
+// The right-click menu, the phone's ⋮ menu, a card's menu and the one of a line being typed in. What is in them is
+// mapview/menus.ts; the app draws them (ScreenShell.menu). Part of the map screen (src/mapscreen.ts).
+import { type RawTopic, findTopic } from '../xmind';
+import { type Box, NOTE } from '../layout';
+import { toggle } from '../selection';
+import type { MenuEntry } from '../viewhost';
+import { font } from '../space/font';
+import { copyLineLinkItem, menuItems } from '../viewmenu';
+import { COPY, CUT, PASTE, copyPictureItem, lineLinkItem } from '../menuitems';
+import { blankMenu, cardMenu, moreMenu, topicMenu } from '../mapview/menus';
+import { firstPicture, titlePictureAt } from '../attach/copyout';
+import type { MenuItem } from '../core/platform';
+import { isMasterMap } from '../sprint/master';
+import { isPage } from '../page';
+import { MAX_OPEN, openSprints } from '../sprint/model';
+import { sprintsWithoutBox } from '../sprint/box';
+import type { ScreenParts } from './parts';
+
+/** The menus over the map: which one opens where, and whether one is open. */
+export class ScreenMenus {
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'notePages' | 'notes' | 'objects' | 'pageTurn' | 'render' | 'shell' | 'sprintBoxes' | 'viewport' | 'where'>) {}
+
+  /** While the ⋮ menu is open, and just after: map taps belong to the menu. */
+  isOpen = false;
+
+  private hiddenAt = 0;
+
+  /** A menu is open, or closed just now: a press on the map belongs to it. */
+  get busy(): boolean { return this.isOpen || Date.now() - this.hiddenAt < 400; }
+
+  /** Draws the menu [entries] at [at]; a picked item goes on the bus. */
+  show(entries: MenuEntry[], at: { x: number; y: number }): void {
+    this.s.shell.menu(menuItems(entries, this.s.host.send), at);
+  }
+
+  /**
+   * Desktop Xmind's right-click menu (mapview/menus.ts). A topic outside the selection
+   * becomes the selection first. On empty space: Paste there.
+   */
+  onMap(e: MouseEvent): void {
+    if (!this.s.host.doc) return;
+    const root = this.s.host.doc.sheets[0].rootTopic;
+    const p = this.s.gestures.local(e);
+    const box = this.s.gestures.hit(p);
+    // An object's own menu first (a board's card or lane, a Sprint box or its card, a free picture). A captured pointer
+    // reports the view as its target, so the objects look under the pointer.
+    const own = this.s.objects.menuAt(box, e.clientX, e.clientY);
+    let entries: MenuEntry[];
+    if (own) {
+      this.s.render();
+      entries = own;
+    } else if (box) {
+      if (!this.s.host.selectedIds.includes(box.id)) this.s.host.selected = box.id;
+      // An object that stays out (a Sprint box) is not cut, copied, duplicated or moved by a Node's menu: it acts on the Nodes.
+      this.s.host.selectedIds = this.s.objects.leaveOut(this.s.host.selectedIds);
+      this.s.render();
+      const line = box.noteLines ? this.lineAt(box, this.s.viewport.toWorld(p).y) : null;
+      const target = this.pictureAt(box, e, p);
+      entries = topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, line === null ? null : copyLineLinkItem(root, box.id, line), this.s.backlinks.menuItem(box.id), target === null ? null : copyPictureItem(target), this.s.where.id);
+    } else {
+      this.s.host.selected = null;
+      this.s.gestures.floatingPoint = this.s.viewport.toWorld(p);
+      this.s.render();
+      const sheet = this.s.host.doc.sheets[0];
+      entries = blankMenu(isMasterMap(this.s.shell.file()?.path) && !this.s.shell.platform.isPhone
+        ? { canNew: openSprints(sheet).length < MAX_OPEN, without: sprintsWithoutBox(sheet) } : null, isPage(sheet.rootTopic), this.s.pageTurn.canTurnIntoPage ? 'page' : this.s.pageTurn.canTurnBack ? 'map' : null);
+    }
+    this.show(entries, { x: e.clientX + 2, y: e.clientY + 2 });
+  }
+
+  /** The top bar's More: the right-click menu of the selection, its corner at [x], [y]. */
+  ofSelection(x: number, y: number): void {
+    const doc = this.s.host.doc;
+    if (!doc) return;
+    // As the right-click does: an object that stays out (a Sprint box) is not cut, copied or moved by a Node's menu.
+    this.s.host.selectedIds = this.s.objects.leaveOut(this.s.host.selectedIds);
+    // The Node the menu is for: the main selection, else the first selected one that is drawn on the map.
+    const id = this.s.host.selected && this.s.boxes.some((b) => b.id === this.s.host.selected) ? this.s.host.selected : this.s.host.selectedIds.find((i) => this.s.boxes.some((b) => b.id === i));
+    const box = id ? this.s.boxes.find((b) => b.id === id) : undefined;
+    if (!id || !box) return;
+    const root = doc.sheets[0].rootTopic;
+    // A space object's own list (a free picture's), else the map's Node menu.
+    const entries = this.s.objects.moreMenu(id, false)
+      ?? topicMenu(root, this.s.boxes, this.s.host.selectedIds, box, this.s.sprintBoxes.forMenu(), false, null, this.s.backlinks.menuItem(id), null, this.s.where.id);
+    this.show(entries, { x, y });
+  }
+
+  /** The phone's ⋮ menu, under the button that opened it. */
+  more(e: MouseEvent): void {
+    const id = this.s.host.selected;
+    const t = id && this.s.host.doc ? findTopic(this.s.host.doc.sheets[0].rootTopic, id) : null;
+    if (!t) return;
+    const root = this.s.host.doc!.sheets[0].rootTopic;
+    // A space object's own list (a free picture's), else the map's.
+    const entries = this.s.objects.moreMenu(t.id, this.s.host.multiMode) ?? moreMenu(root, t, this.s.host.multiMode, this.s.boxes.find((b) => b.id === t.id), this.s.backlinks.menuItem(t.id), this.s.host.multiMode ? null : this.firstPictureItem(t), this.s.where.id);
+    this.isOpen = true;
+    this.s.shell.menu(menuItems(entries, this.s.host.send), e, () => { this.isOpen = false; this.hiddenAt = Date.now(); });
+  }
+
+  /**
+   * A phone tapped the text of a card of a board's list: the card is selected, and its menu (status, priority, move, copy,
+   * delete) opens under it. No Edit and no Sprint items: planning and typing in a card are for a desktop.
+   */
+  ofBoardCard(id: string): void {
+    const doc = this.s.host.doc;
+    // The note page covers the bottom of the view and keeps the selection until it is closed.
+    if (!doc || this.s.notePages.page.isOpen) return;
+    this.s.host.finishEditing?.(true);
+    if (this.s.host.multiMode) {
+      // In the multi-select mode a tap on a card picks it, as a tap on a Node does.
+      this.s.host.selectedIds = toggle(this.s.host.selectedIds, id, true);
+      this.s.render();
+      return;
+    }
+    this.s.host.selected = id;
+    this.s.render();
+    // The redraw may have moved the list (the outline, a group that opened): the menu goes under the card where it is now.
+    const row = this.s.contentEl.querySelector<HTMLElement>(`[data-local-board] [data-task="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+    if (row) this.show(cardMenu(doc.sheets[0].rootTopic, this.s.host.selectedIds, null, false, this.s.backlinks.menuItem(id)), { x: row.left + 12, y: row.bottom });
+  }
+
+  /**
+   * Right-click on a line while a note is typed in on the map: Copy link to line, and the system menu's Cut, Copy and Paste
+   * (the editor's own right-click shows this in place of the system's, which has no link item).
+   */
+  ofEditorLine(id: string, index: number, at: { x: number; y: number }): void {
+    const editor = this.s.editing.editorFor(id);
+    const root = this.s.host.doc?.sheets[0].rootTopic;
+    if (!editor || !root) return;
+    const m: MenuItem[] = [];
+    const picture = editor.pictureAt(index);
+    if (picture) m.push(...menuItems([copyPictureItem(picture), '-'], this.s.host.send));
+    if (editor.linkable(index)) { // judged by the note as typed so far, not by what was last saved
+      m.push(...menuItems([lineLinkItem(id, index), '-'], this.s.host.send));
+    }
+    const doc = editor.dom.ownerDocument;
+    const run = (cmd: 'cut' | 'copy'): void => { editor.view.focus(); doc.execCommand(cmd); };
+    m.push(
+      // The text's own clipboard, not the map's: only the words and icons are the menu table's.
+      { title: CUT.title, icon: CUT.icon, onClick: () => run('cut') },
+      { title: COPY.title, icon: COPY.icon, onClick: () => run('copy') },
+      { title: PASTE.title, icon: PASTE.icon, onClick: () => {
+        editor.view.focus();
+        // (plain text as before; of a Forma copy with pictures, the text as written)
+        void this.s.host.clipboard.read().then(({ plain }) => { if (plain) editor.pasteContent(plain, '', []); });
+      } },
+    );
+    this.s.shell.menu(m, at);
+  }
+
+  /**
+   * The picture inside [box] under the pointer, for Copy picture: one written among the words of a Node's title (where
+   * the layout put it), or one drawn in a note box (the page says which). Null on
+   * words, on a picture the vault does not have and on a box with no pictures.
+   */
+  private pictureAt(box: Box, e: MouseEvent, p: { x: number; y: number }): string | null {
+    const inTitle = box.pictures?.length ? titlePictureAt(box, font(box.depth), this.s.viewport.toWorld(p)) : null;
+    if (inTitle !== null || !box.noteLines) return inTitle;
+    // (A note's page lets pointers through, so its pictures are found by where they are drawn. Only this note's own
+    // group is searched: another Node or note drawn over it must not give its picture.)
+    const group = this.s.contentEl.querySelector(`g[data-id="${CSS.escape(box.id)}"]`);
+    const imgs = Array.from(group?.querySelectorAll<HTMLImageElement>('img.fn-img') ?? []);
+    for (const img of imgs.reverse()) {
+      const r = img.getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return img.dataset.embed || null;
+    }
+    return null;
+  }
+
+  /** Copy picture for the phone's ⋮ menu, which has no pointer to say which: the first picture of the Node or note, if it has one. */
+  private firstPictureItem(t: RawTopic): MenuEntry | null {
+    const box = this.s.boxes.find((b) => b.id === t.id);
+    const target = box?.pictures?.[0]?.target ?? (box?.noteLines ? firstPicture(box.noteText ?? '') : null);
+    return target ? copyPictureItem(target) : null;
+  }
+
+  /** The block of the note drawn as [b] at map height [y]: the last one that starts above it; null when the note is not measured. */
+  private lineAt(b: Box, y: number): number | null {
+    if (b.noteText === undefined || y < b.y || y > b.y + b.h) return null; // the grip above the note is not a line
+    const spans = this.s.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX));
+    const at = y - b.y - NOTE.padY;
+    let found = spans.length ? 0 : null;
+    spans.forEach((s, i) => { if (s.y <= at) found = i; });
+    return found;
+  }
+}

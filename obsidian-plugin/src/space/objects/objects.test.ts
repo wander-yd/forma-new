@@ -346,20 +346,22 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
     'src/mapscreen.ts or src/screen/ asks a kind what the registry answers for all of them');
   assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|run|moreMenu|menuAt|keyOn)\(|\bnew (?:LocalBoards|SprintBoxes|FreeFiles|SpaceObjects)\(/.test(code('src/view.ts')), 'src/view.ts is the shell only: no kind and no registry');
   // N7: the right-click menu builds no kind's menu itself (each kind builds its own, objects.menuAt).
-  const menuStart = view.indexOf('private showDesktopMenu('), menuEnd = view.indexOf('\n  }\n', menuStart);
-  assert.ok(menuStart >= 0 && menuEnd > menuStart, 'the right-click menu is found in src/mapscreen.ts');
-  assert.ok(!/\b(?:sprintCardMenu|laneMenu|cardMenu|pictureMenu)\(/.test(view.slice(menuStart, menuEnd)),
-    'src/mapscreen.ts builds an object\'s menu in the right-click menu: the kind builds it (menuAt)');
+  const menus = code('src/screen/menus.ts');
+  const menuStart = menus.indexOf('  onMap(e: MouseEvent)'), menuEnd = menus.indexOf('\n  }\n', menuStart);
+  assert.ok(menuStart >= 0 && menuEnd > menuStart, 'the right-click menu is found in src/screen/menus.ts');
+  assert.ok(!/\b(?:sprintCardMenu|laneMenu|cardMenu|pictureMenu)\(/.test(menus.slice(menuStart, menuEnd)),
+    'src/screen/menus.ts builds an object\'s menu in the right-click menu: the kind builds it (menuAt)');
   // S5: a kind's own commands are the kind's (objects.run): the screen's command switch names none of them, and the
   // phone's ⋮ menu builds no kind's list (objects.moreMenu).
-  const runStart = view.indexOf('private run(c: Command)'), runEnd = view.indexOf('\n  }\n', runStart);
-  assert.ok(runStart >= 0 && runEnd > runStart, 'the command switch is found in src/mapscreen.ts');
-  const run = view.slice(runStart, runEnd);
-  assert.ok(run.includes('this.objects.run(c)'), 'the screen offers every command to the space objects first');
+  const commands = code('src/screen/commands.ts');
+  const runStart = commands.indexOf('  run(c: Command)'), runEnd = commands.indexOf('\n  }\n', runStart);
+  assert.ok(runStart >= 0 && runEnd > runStart, 'the command switch is found in src/screen/commands.ts');
+  const run = commands.slice(runStart, runEnd);
+  assert.ok(run.includes('this.s.objects.run(c)'), 'the screen offers every command to the space objects first');
   for (const own of ['toggle-kanban', 'split-lines', 'sprint-show', 'sprint-end', 'file']) {
-    assert.ok(!run.includes(`case '${own}'`), `src/mapscreen.ts runs the space object command '${own}' itself: the kind runs it (SpaceObject.run)`);
+    assert.ok(!run.includes(`case '${own}'`), `src/screen/commands.ts runs the space object command '${own}' itself: the kind runs it (SpaceObject.run)`);
   }
-  assert.ok(!/\b(?:pictureMoreMenu|pictureMenu)\(/.test(view), 'src/mapscreen.ts builds a free picture\'s menu: FreeFiles builds it (moreMenu, menuAt)');
+  assert.ok(!/\b(?:pictureMoreMenu|pictureMenu)\(/.test(view + parts), 'src/mapscreen.ts or src/screen/ builds a free picture\'s menu: FreeFiles builds it (moreMenu, menuAt)');
 
   // The drawing, the pointers, the editing and the Node drag never ask which kind a Node is (the note box's own input
   // rules, read from its box's noteLines, stay where they are).
