@@ -451,9 +451,10 @@ class Reader {
     } else if (o.kind === 'li') {
       const b: Block = { type: 'item', style: o.style, depth: o.depth, content: runs };
       // A box character first is a to-do (Forma's own copy writes them so; OneNote's tags paste as text).
-      const box = /^([☐☑☒])\s+/.exec(runs[0].text);
+      const box = /^([☐☑☒◪])\s+/.exec(runs[0].text);
       if (box) {
-        b.checked = box[1] !== '☐';
+        b.checked = box[1] === '☑' || box[1] === '☒';
+        if (box[1] === '◪') b.wip = true;
         b.content = tidyRuns([{ ...runs[0], text: runs[0].text.slice(box[0].length) }, ...runs.slice(1)]);
         if (b.content.length === 0) return;
       }

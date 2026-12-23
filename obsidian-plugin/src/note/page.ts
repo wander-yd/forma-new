@@ -73,7 +73,8 @@ export function toggleTask(text: string, n: number): string | null {
   for (const b of doc.blocks) {
     if (b.type !== 'item' || b.checked === undefined) continue;
     if (seen++ !== n) continue;
-    b.checked = !b.checked;
+    b.checked = !b.checked; // WIP "[/]" ticks too
+    delete b.wip;
     return writeMarkdown(doc);
   }
   return null;

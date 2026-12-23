@@ -18,7 +18,7 @@ import { tableSizing } from './pm/sizing';
 import { touchTools } from './pm/touch';
 import { isResize } from './pm/sizes';
 import { MdDoc, numberItems } from './markdown';
-import { DEPTH_PX, Pictures, shownMarker, todoMarked } from './html';
+import { DEPTH_PX, Pictures, boxClass, shownMarker, todoMarked } from './html';
 import { blocksOf, docFromText, sliceFromText, textFromSlice, textOf, titleDocFromText, titleSliceFromText, titleSliceOf, titleTextOf } from './pm/convert';
 import { isAddress, keys, linkTarget, setLink, titleKeys, typingRules, wikiPlain } from './pm/commands';
 import { copySerializer } from './pm/copy';
@@ -134,7 +134,7 @@ class ItemView implements NodeView {
       const pos = getPos();
       if (pos === undefined) return;
       const n = view.state.doc.nodeAt(pos);
-      if (n?.type === nodes.item && n.attrs.checked !== null) view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, checked: !n.attrs.checked }));
+      if (n?.type === nodes.item && n.attrs.checked !== null) view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, checked: !n.attrs.checked, wip: false }));
     });
     this.contentDOM = doc.createElement('div');
     this.contentDOM.className = 'fn-c';
@@ -150,7 +150,7 @@ class ItemView implements NodeView {
     this.mark.textContent = mark;
     this.mark.style.display = mark === '' ? 'none' : '';
     const checked = node.attrs.checked as boolean | null;
-    this.box.className = checked === null ? '' : checked ? 'fn-box fn-done' : 'fn-box';
+    this.box.className = checked === null ? '' : boxClass(checked, node.attrs.wip as boolean);
     this.box.style.display = checked === null ? 'none' : '';
   }
 

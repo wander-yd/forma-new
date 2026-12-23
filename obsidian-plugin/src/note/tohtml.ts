@@ -114,7 +114,7 @@ export function blocksToInner(blocks: Block[], pics?: OutPictures): string {
       out += tag === 'ol' ? `<ol type="${b.style === 'num' && isPlainNumber(headFor(blocks, i, n).trim()) ? LEVEL_TYPE[depth % 8] : OL_TYPE[b.style]}"${n !== null && n !== 1 ? ` start="${n}"` : ''}>` : '<ul>';
       lists.push({ tag, style: b.style });
     }
-    const box = b.checked === undefined ? '' : b.checked ? '☑ ' : '☐ ';
+    const box = b.checked === undefined ? '' : b.checked ? '☑ ' : b.wip ? '◪ ' : '☐ ';
     out += `<li>${box}${inline(b.content)}`;
   });
   closeTo(0);
