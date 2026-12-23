@@ -1,6 +1,6 @@
 # 时间层级、放进 Forma space 的 Daywheel、Gantt
 
-**状态（2026-12-23）：设计，还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题（第 9 节）一次问一个，第 1 个已答。每一步开工前等 go。
+**状态（2026-12-23）：设计，还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题（第 9 节）一次问一个，第 1、4 个已答。每一步开工前等 go。
 
 > 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
 
@@ -20,7 +20,7 @@ Gantt 是同一份时间的另一种看法：把一个分支画成横条。
 | Vibe Coding：Gantt Chart | 只有名字 | 第 7 节 |
 | Vibe Coding：Daywheel › Calender | 只有名字 | 月那一层就是日历；和 Google Calendar 同步以后另外设计 |
 | Vibe Coding：“P1 is should be working in the sprint, P2 … recent sprint, P3 and P4 is maybe/someday ?” | 想用优先级表示时间 | 时间层级直接回答它：这周 / 下周 / 这一季 / 没有时间。优先级继续只表示重要，不改 |
-| Vibe Coding：“should I use Qn with sun emoji or Q1-Q8” | Daywheel 的 3 小时叫什么 | 现在更要紧：路径里的 `Q3`（第三季）和转盘上的 `Q3`（3 小时）会同时出现。问题 4 |
+| Vibe Coding：“should I use Qn with sun emoji or Q1-Q8” | Daywheel 的 3 小时叫什么 | 现在更要紧：路径里的 `Q3`（第三季）和转盘上的 `Q3`（3 小时）会同时出现。已定：☀ Q1 这种写法不变（问题 4） |
 | 12-14 决定：一个 Node 一个日期段，结束日 = 截止日 | 保留 | 再加一种写法“某一层里随便什么时候”（第 3 节） |
 | 12-14 决定：周计划 = Sprint 框按天排，**不另外做一个框** | **和今天的五层有冲突**：周现在是框里的一层 | 问题 2 |
 | 12-09 决定：年视图是转盘（Months / Days 切换），Year › Month › Day | 层数变成五层；转盘留着，和一列一列并存，框上一个切换（4.1） |
@@ -129,7 +129,7 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 | 1 | 年、季、月、周长什么样：**一列一列**（像看板），还是**转盘 + 清单**（像 Daywheel） | **已定（2026-12-23）：两个都要**，框上一个切换，见 4.1 |
 | 2 | 周那一层要不要自动显示这周 Sprint 的卡片 | 要。这样 Sprint 框就不用再做“按天排”，代替 12-14 那一条 |
 | 3 | Gantt 放在哪里：把一个分支原地变成 Gantt，还是单独一个框 | 原地，和 Kanban 一样 |
-| 4 | Daywheel 的 3 小时改叫什么，免得和第三季的 Q3 撞名 | ☀1 – ☀4、☾1 – ☾4；`Q` 只留给一年的季度 |
+| 4 | Daywheel 的 3 小时改叫什么，免得和第三季的 Q3 撞名 | **已定（2026-12-23）：不改名**，还是 ☀ Q1 – Q4、☾ Q1 – Q4（“感覺還是這個比較好”）。改成一年的季度写得不一样：路径和列名写 `Q3 Jul – Sep`，Node 的标签和菜单写 `Q3 2027`，从不带 ☀ / ☾；只有在框里已经打开那一季时，栏名才简写 Q3 |
 
 图：问题 1 [一列一列](planner-levels/look-columns.png)、[转盘 + 清单](planner-levels/look-wheel.png)；问题 2 [自己出现](planner-levels/sprint-auto.png)、[不出现](planner-levels/sprint-apart.png)。
 
