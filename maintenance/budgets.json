@@ -18,7 +18,7 @@
   },
   "ci": {
     "workflow": "Check plugin", "branch": "main", "runs": 10, "medianSecondsMax": 200, "targetSeconds": 120,
-    "smoke": { "partsPerShard": 46, "maxShards": 10, "webkitShards": 3, "partSecondsMax": 3 }
+    "smoke": { "partsPerShard": 46, "machines": 4, "webkitShards": 3, "partSecondsMax": 3 }
   },
   "review": {
     "log": "maintenance/review-log.md",

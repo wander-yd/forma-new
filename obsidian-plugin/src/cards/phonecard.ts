@@ -11,6 +11,7 @@ import { fieldShown } from '../board/display';
 import { CARD_TAGS, SUB_TAGS, noteIcon, tagChips } from './badges';
 import { noteOf } from '../note';
 import { tagsOf } from '../tags';
+import { drawTitle } from './title';
 
 /** What a row of the list shows. */
 export interface PhoneRow {
@@ -19,6 +20,8 @@ export interface PhoneRow {
   attr: 'data-scard' | 'data-task' | 'data-sub';
   status: Status;
   title: string;
+  /** The title as written, when the row draws it with its formatting ([title] is then its words). */
+  written?: string;
   tag: string | null;
   /** The colour bar on the left, any CSS colour. */
   colour: string;
@@ -68,11 +71,10 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
     img.dataset.embed = row.picture.target;
     card.appendChild(img);
   }
-  if (row.sub) {
-    const text = part(card, 'fsp-text');
-    part(text, 'fsp-title', row.title);
-    part(text, 'fsp-lane', row.sub);
-  } else part(card, 'fsp-title', row.title);
+  const text = row.sub ? part(card, 'fsp-text') : card;
+  const name = part(text, 'fsp-title', row.title);
+  if (row.written !== undefined) drawTitle(name, row.written, true);
+  if (row.sub) part(text, 'fsp-lane', row.sub);
   if (row.note && !row.folded) noteIcon(card, row.id, 'fsp-noteicon');
   if (row.tag) part(card, 'fsp-tag', row.tag);
   if (row.tags?.length) tagChips(card, row.tags, 'fsp-tags', row.tagLimit ?? CARD_TAGS);
@@ -86,7 +88,7 @@ export function drawPhoneRow(parent: HTMLElement, row: PhoneRow): HTMLElement {
 export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: string[], tick: boolean, subs?: SubContext): HTMLElement {
   const colour = c.area >= 0 ? colours[c.area % colours.length] : '#929ba9';
   const card = drawPhoneRow(parent, {
-    id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, tag: phoneTag(c, !subs || fieldShown(subs.display, 'priority')), tick, colour, folded: !!c.folded, sub: c.lane,
+    id: c.topic.id, attr: 'data-scard', status: c.status, title: c.title, written: c.written, tag: phoneTag(c, !subs || fieldShown(subs.display, 'priority')), tick, colour, folded: !!c.folded, sub: c.lane,
     tags: !subs || fieldShown(subs.display, 'tags') ? tagsOf(c.topic) : [], note: noteOf(c.topic).trim() !== '',
   });
   if (subs && c.subs.length > 0 && fieldShown(subs.display, 'subtasks')) {
@@ -133,7 +135,7 @@ function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: 
       continue;
     }
     const { sub } = row;
-    drawPhoneRow(parent, { id: sub.id, attr: 'data-sub', status: sub.status, title: sub.title, tag: null, tick: sub.leaf, colour, depth: row.depth + 1, note: sub.note,
+    drawPhoneRow(parent, { id: sub.id, attr: 'data-sub', status: sub.status, title: sub.title, written: sub.written, tag: null, tick: sub.leaf, colour, depth: row.depth + 1, note: sub.note,
       tags: fieldShown(ctx.display, 'tags') ? sub.tags : [], tagLimit: SUB_TAGS });
   }
 }

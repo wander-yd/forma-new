@@ -15,6 +15,8 @@ import { tagsOf } from '../tags';
 import { tagRows } from '../tagpick';
 
 export interface CardEditorEffects extends Pick<NoteEditorHost, 'openLink' | 'pastePictures' | 'ownFile' | 'links'> {
+  /** A link followed, in the editor or from a card's title. [from]: the Node it is on, where a link to a moved note is mended. */
+  openLink(href: string, newTab: boolean, from?: string): void;
   container: HTMLElement;
   /** The editor that has the keys now (the map lends them), or none. */
   editor(editor: NoteEditor | null): void;
