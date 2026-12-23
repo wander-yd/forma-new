@@ -163,6 +163,9 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
     ok(e && e.field === null && e.img, `Escape in the field closes only the field (${JSON.stringify(e)})`);
     await page.keyboard.press('Enter'); await settle();
     same((await shown())?.field, '![[shot.png|100x50]]', '…and the picture is still selected');
+    // Another window comes to the front (the field keeps the focus of its page): the field and the title stay.
+    await m(() => document.querySelector('.fn-source').dispatchEvent(new FocusEvent('blur'))); await settle();
+    same([(await shown())?.field, await m(() => document.querySelectorAll('.fn-editor .fn-resize').length)], ['![[shot.png|100x50]]', 0], 'another window: the field stays, with no handles under it');
     for (let i = 0; i < '100x50]]'.length; i++) await page.keyboard.press('Backspace');
     await page.keyboard.type('120x60]]');
     await page.mouse.click(30, 300); await settle();

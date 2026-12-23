@@ -121,6 +121,7 @@ export class CapturePanel extends Modal {
     button('Save', true, false);
     // Escape with the @ or # list showing hides the list, not the panel (Obsidian's modal keys see Escape too).
     this.scope?.register([], 'Escape', () => {
+      if (this.editor?.sourceOpen) { this.editor.dropSource(); return false; }
       if (this.rows.length === 0 && !this.editor?.tokens?.open && performance.now() - this.hidAt > 100) return true;
       this.hideList();
       return false;
@@ -239,6 +240,7 @@ export class CapturePanel extends Modal {
   private key(e: KeyboardEvent): void {
     // Enter that ends an IME composition (Chinese, Japanese…) is not a pick or a save.
     if (e.isComposing || e.keyCode === 229) return;
+    if ((e.target as Element | null)?.closest?.('.fn-source')) return; // the link field of an attachment has its own keys
     // Escape hides the @ or # list when it is showing (or was a moment ago: Obsidian's own key handler may have got there first), else closes the panel.
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopPropagation();

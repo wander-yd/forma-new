@@ -94,6 +94,7 @@ export class EmbedView implements NodeView {
 
   selectNode(): void {
     this.dom.classList.add('ProseMirror-selectednode');
+    if (this.field) return; // the field is up: no handles under it
     if (this.source?.button) this.addButton();
     const img = this.dom.querySelector('img.fn-img');
     if (!img || this.handles.length) return;
@@ -127,6 +128,10 @@ export class EmbedView implements NodeView {
     this.dom.classList.remove('ProseMirror-selectednode');
     this.button?.remove();
     this.button = null;
+    this.removeHandles();
+  }
+
+  private removeHandles(): void {
     for (const h of this.handles) h.remove();
     this.handles = [];
   }
@@ -151,6 +156,7 @@ export class EmbedView implements NodeView {
     });
     field.addEventListener('blur', (e) => {
       if (this.field !== field) return; // closed by a key already
+      if (doc.activeElement === field) return; // another window came to the front: the field is as it was on return
       const to = e.relatedTarget as globalThis.Node | null;
       this.closeSource(true, false);
       this.source?.left(to);
@@ -158,6 +164,7 @@ export class EmbedView implements NodeView {
     this.field = field;
     this.button?.remove();
     this.button = null;
+    this.removeHandles(); // a drag of one would rebuild the attachment under the field
     this.dom.appendChild(field);
     this.source.opened(this);
     field.focus({ preventScroll: true });
@@ -176,6 +183,7 @@ export class EmbedView implements NodeView {
     this.source?.opened(null);
     if (back) this.view.focus(); // before the field goes: a focused element that is removed may report a blur
     field.remove();
+    if (this.dom.classList.contains('ProseMirror-selectednode')) this.selectNode(); // the handles and the button again
     if (keep && pos !== undefined) this.source?.typed(pos, value, back);
   }
 

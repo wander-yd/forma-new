@@ -880,7 +880,13 @@ export class Editing {
       container.addEventListener('pointerdown', () => opening.abort(), { capture: true, signal: opening.signal });
       // Which keyboard is typing (see the Enter rule in [start]).
       wrap.addEventListener('keydown', (e) => { if (e.code && !['Enter', 'Escape', 'Tab', 'Backspace'].includes(e.key)) this.hardwareKeyboard = true; }, true);
-      wrap.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') this.hardwareKeyboard = false; });
+      // With a hardware keyboard it opens without the soft one, as the text box does; a finger on the text brings it back.
+      if (this.hardwareKeyboard) editor.view.dom.inputMode = 'none';
+      wrap.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'touch') return;
+        this.hardwareKeyboard = false;
+        editor.view.dom.inputMode = '';
+      }, true);
     }
     this.view.render();
     // The caret goes where the note was clicked (OneNote), else at the end.

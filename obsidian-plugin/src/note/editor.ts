@@ -349,6 +349,16 @@ export class NoteEditor {
     this.source?.closeSource(true, false);
   }
 
+  /** Is the link field of an attachment open? Its keys (Escape too) are its own. */
+  get sourceOpen(): boolean {
+    return this.source !== null;
+  }
+
+  /** Closes the link field and drops what was typed there (Escape, where the app took the key before the field). */
+  dropSource(): void {
+    this.source?.closeSource(false, true);
+  }
+
   /**
    * Pastes [raw] (the clipboard's text), [html] and [files] as the editor does: addresses and links over selected words,
    * attachments, Markdown from other apps. False: nothing to do here (the browser pastes).
