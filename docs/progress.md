@@ -10,6 +10,7 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 
 | Area | State | Next |
 |---|---|---|
+| Display options remembered per file (2026-12-23) | **Built (PR open, merges itself, no version bump).** Hide Done and the Status / Priority / Tag filters come back when a file is opened again, on this device only; no `.forma` change. See [decisions.md](decisions.md). | Owner tries it after the next batch release. |
 | Desktop buttons, zoom-out limit, right-click menu (2026-12-23) | **Built, one PR (open, merges itself):** no round add buttons for a mouse desktop; zooming out stops at 50 % or where the whole map fits; right-click menu regrouped, what has a key under More. | Owner tries it after the release. |
 | `#` for tags, `@` for the branch (2026-12-23) | Built (PR open, merges itself, no version bump): `#word` tags in Node titles, note boxes, cards, search and quick capture (new there); `@` picks the branch in quick capture and is plain text elsewhere. See [decisions.md](decisions.md). | Owner tries it after the next batch release. |
 | Turn into one node (2026-12-23) | **Built (PR open, merge card: adds a value to the `.forma` file; no version bump).** The Node's title is the note's first line, the rest is its note (with the note icon). | Owner: merge card, then try Turn into one node on a note box with several lines |

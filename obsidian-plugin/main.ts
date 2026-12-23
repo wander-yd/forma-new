@@ -2,6 +2,8 @@
 
 import { normalizePath, Notice, Platform, Plugin, TFile, TFolder, type WorkspaceLeaf } from 'obsidian';
 import { parsePad, setPagePad, type PagePad } from './src/space/pagepad';
+import { LookMemory } from './src/space/lookmemory';
+import { localStore } from './src/obsidian/localstore';
 import { MAP_EXTENSIONS, convertToForma, newForma, newFormaPage } from './src/forma';
 import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
@@ -219,6 +221,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
 
   async onload(): Promise<void> {
     setPagePad(this.pagePad);
+    const looks = new LookMemory(localStore(this.app)); // each file's Display options, kept on this device
     // A save waits for the screen to be drawn (Q2); whenever the page may be taken away, what waits is written at once.
     const flushOn = (win: Window): void => {
       this.registerDomEvent(win, 'pagehide', this.flushSaves);
@@ -236,6 +239,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.stores.rename(old, file.path);
+      looks.renamed(old, file.path);
       this.copies.renamed(old, file.path, file instanceof TFolder);
       // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
       const capture = followCapture(this.captureMap, old, file.path);
@@ -243,6 +247,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
       this.stores.deleted(file.path);
+      looks.deleted(file.path);
       this.copies.deleted(file.path, file instanceof TFolder);
       if (file instanceof TFile) this.putBack.deleted(file.path, { size: file.stat.size, mtime: file.stat.mtime });
     }));

@@ -143,7 +143,7 @@ export class DisplayPanel {
     title.textContent = 'Display';
     const scope = doc.createElement('span');
     scope.className = 'fn-dscope';
-    scope.textContent = 'this tab only';
+    scope.textContent = 'this device only';
     head.append(title, scope);
     const row = doc.createElement('button');
     row.type = 'button';

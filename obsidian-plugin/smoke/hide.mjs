@@ -38,8 +38,45 @@ export async function hideChecks({ part, open, ok, same }) {
     same(await drawn(), ['A', 'A2', 'B', 'Central', 'note:Shopping'], 'a saved tab hides again (B is still selected: it stays until the selection moves)');
     const c = await at('Central'); await page.mouse.click(c.x, c.y); await settle();
     same(await drawn(), ['A', 'A2', 'Central', 'note:Shopping'], 'a click elsewhere: B hides');
-    await m(() => map.restoreTab(1, { file: 'Other.forma' }));
+    await m(() => map.putForma('Other.forma', [{ id: 'x', title: 'X' }]));
+    await m(() => map.openPath('Other.forma')); await settle();
     ok(!('formaDisplay' in (await m(() => map.tabState(1)))), 'another file: nothing hidden');
+    await page.close();
+  });
+
+  await part('Display options are remembered per file on this device, and follow a rename (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(300);
+    const drawn = async () => (await m(() => map.drawnNames())).sort();
+    const ALL = ['A', 'A1', 'A2', 'B', 'Central', 'note:Shopping'];
+    const HIDDEN = ['A', 'A2', 'B', 'Central', 'note:Shopping'];
+    await m(() => map.putForma('Other.forma', [{ id: 'x', title: 'X' }]));
+    await m(() => map.setStatus(['A1'], 'done')); await settle();
+    const tree = await m(() => map.tree());
+    await m(() => map.command('toggle-hide-done')); await settle();
+    same(await drawn(), HIDDEN, 'A1 is hidden');
+    await m(() => map.openPath('Other.forma')); await settle();
+    same(await m(() => map.hiddenCount()), 0, 'another file starts with its own options: none');
+    ok(!('formaDisplay' in (await m(() => map.tabState(1)))), 'and the tab keeps none for it');
+    await m(() => map.openPath('Map.forma')); await settle();
+    same(await drawn(), HIDDEN, 'back in the file: still hidden');
+    same((await m(() => map.displayUi())).hint?.text, '1 Done hidden · Show', 'the corner hint says so');
+    same((await m(() => map.tabState(1))).formaDisplay, { hideDone: true, filter: {} }, 'the tab has them again');
+    same(await m(() => map.tree()), tree, 'the file is not changed');
+    // A second tab of the file (and so a tab opened anew, after a restart) starts with them.
+    await m(() => map.openSecondTab()); await settle();
+    same((await m(() => map.tabState(2))).formaDisplay, { hideDone: true, filter: {} }, 'a new tab has them');
+    await m(() => map.closeSecondTab()); await settle();
+    // Renamed: they go with the file.
+    await m(() => map.openPath('Other.forma')); await settle();
+    await m(() => map.renameFileTo('Map.forma', 'Plans.forma')); await settle();
+    await m(() => map.openPath('Plans.forma')); await settle();
+    same(await drawn(), HIDDEN, 'the renamed file keeps them');
+    // Off is remembered too.
+    await m(() => map.command('toggle-hide-done')); await settle();
+    await m(() => map.openPath('Other.forma')); await settle();
+    await m(() => map.openPath('Plans.forma')); await settle();
+    same(await drawn(), ALL, 'turned off: everything shows again');
     await page.close();
   });
 
@@ -59,7 +96,7 @@ export async function hideChecks({ part, open, ok, same }) {
     await click(u.button);
     u = await ui();
     ok(u.panel && !u.panel.sheet, 'a popover opens under the button');
-    same(u.panel.scope, 'this tab only', 'it says it is for this tab only');
+    same(u.panel.scope, 'this device only', 'it says it is for this device only');
     same(u.panel.rows.map((r) => [r.option, r.checked]), [['hide-done', false]], 'Hide Done is the first item, off');
     same(u.panel.reset.off, true, 'Reset all is off while nothing is on');
     ok(u.button.expanded, 'the button says the panel is open');
