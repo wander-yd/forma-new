@@ -15,6 +15,7 @@ import { NoteEditor } from '../note/editor';
 import { FormatBar } from '../note/format-bar';
 import { ensureNoteStyles } from '../note/css';
 import type { Pictures } from '../attach/shown';
+import type { LinkSource } from '../note/linkindex';
 import { pickFiles } from '../ui/pick-files';
 
 /** How many branches the @ list shows at once. */
@@ -30,6 +31,8 @@ export interface CaptureOptions {
   onSave: (text: string, branch: BranchItem | null, tags: string[]) => Promise<boolean>;
   /** The tags already used, offered in the # list (asked when it first opens). */
   otherTags?(): Promise<string[]>;
+  /** The places "[[" lists to link to. */
+  links?: LinkSource;
   /** Text to start with (a capture link's text). */
   initial?: string;
   /** Unsaved text is kept under this key when the panel closes (Escape, Back, a tap outside) and comes back next time. */
@@ -122,7 +125,7 @@ export class CapturePanel extends Modal {
     // Escape with the @ or # list showing hides the list, not the panel (Obsidian's modal keys see Escape too).
     this.scope?.register([], 'Escape', () => {
       if (this.editor?.sourceOpen) { this.editor.dropSource(); return false; }
-      if (this.rows.length === 0 && !this.editor?.tokens?.open && performance.now() - this.hidAt > 100) return true;
+      if (this.rows.length === 0 && !this.editor?.listOpen && performance.now() - this.hidAt > 100) return true;
       this.hideList();
       return false;
     });
@@ -152,6 +155,8 @@ export class CapturePanel extends Modal {
       escape: () => undefined, // Escape is the panel's own (key), before the editor sees it
       pastePictures: this.opts.pastePictures,
       tokens: this.tagTokens(),
+      links: this.opts.links,
+      suggest: { parent: this.contentEl, above: this.contentEl.ownerDocument.defaultView?.matchMedia('(pointer: coarse)').matches ?? false },
     }, this.opts.pictures);
     this.editor = editor;
     this.holder.appendChild(editor.dom);
@@ -244,7 +249,7 @@ export class CapturePanel extends Modal {
     // Escape hides the @ or # list when it is showing (or was a moment ago: Obsidian's own key handler may have got there first), else closes the panel.
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopPropagation();
-      if (this.rows.length > 0 || this.editor?.tokens?.open || performance.now() - this.hidAt < 100) this.hideList(); else this.close();
+      if (this.rows.length > 0 || this.editor?.listOpen || performance.now() - this.hidAt < 100) this.hideList(); else this.close();
       return;
     }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); void this.save(false); return; }
@@ -293,7 +298,7 @@ export class CapturePanel extends Modal {
   }
 
   private hideList(): void {
-    this.editor?.tokens?.hide();
+    this.editor?.hideLists();
     this.rows = [];
     this.hidAt = performance.now();
     this.list.replaceChildren();

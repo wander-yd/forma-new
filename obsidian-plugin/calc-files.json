@@ -86,6 +86,7 @@
     "src/note/syntax/highlight.ts",
     "src/note/syntax/lineid.ts",
     "src/note/syntax/link.ts",
+    "src/note/syntax/linktrigger.ts",
     "src/note/syntax/marks.ts",
     "src/note/syntax/scan.ts",
     "src/note/syntax/table.ts",

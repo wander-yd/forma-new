@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import type { RawTopic } from '../xmind';
-import { FormaIndex, LinkPlace, hitsFor, placesIn, relinkId, titleOfId } from './linkindex';
+import { FormaIndex, LinkPlace, hitsFor, placesIn, relinkId, titleOfId, firstPlaces } from './linkindex';
 import { NOTE_FLAG, setNoteText } from './model';
 import { newForma, readMap, writeMap } from '../forma';
 
@@ -218,4 +218,18 @@ const tree = (): RawTopic => ({
     assert.ok((await shared.all()).find((f) => f.path === 'F5.forma')!.places.some((p) => p.id === 'id5b'));
     assert.equal(reads, afterFirst, 'one read served both');
   })().then(() => console.log('shared index ok'), (e) => { console.error(e); process.exit(1); });
+}
+
+// Quick capture with nothing typed after "[[": the first places of the master map, each naming the file.
+{
+  const hits = firstPlaces('Plans/Life.forma', [{ id: 'r', title: 'Life', trail: '' }, { id: 'k', title: 'Trip', trail: 'Life' }, { id: 'l', title: 'a line', trail: 'Life', line: true }]);
+  assert.deepEqual(hits.map((h) => [h.target, h.text, h.detail]), [['Plans/Life.forma#^r', 'Life', 'Life.forma'], ['Plans/Life.forma#^k', 'Trip', 'Life · Life.forma']]);
+}
+
+// A note's first line is its name: the search lists the note once, not the line beside it.
+{
+  const root: RawTopic = { id: 'root', title: 'Trip', children: { detached: [note('n1', 'Packing list\nsocks Packing')] } };
+  let n = 0;
+  const hits = hitsFor('pack', { here: placesIn(root, true), files: [], notes: [] }, 'Trip.forma', () => `new${n++}`);
+  assert.deepEqual(hits.map((h) => h.label), ['Packing list', 'socks Packing']);
 }

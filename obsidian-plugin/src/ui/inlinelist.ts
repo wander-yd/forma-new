@@ -7,6 +7,8 @@ export interface InlineListOptions<T> {
   render(item: T, el: HTMLElement): void;
   /** A row was clicked or tapped. */
   pick(item: T): void;
+  /** A class of its own beside the list's, for a list that looks different. */
+  className?: string;
 }
 
 /** Where the caret is, px of the element the list hangs in: the list sits under it, or above it. */
@@ -28,10 +30,12 @@ export class InlineList<T> {
     const el = this.el ?? this.parent.appendChild(this.doc.createElement('div'));
     if (!this.el) {
       this.el = el;
-      el.className = 'forma-inline-list';
+      el.className = this.opts.className ? `forma-inline-list ${this.opts.className}` : 'forma-inline-list';
       el.setAttribute('role', 'listbox');
       // A press keeps the focus in the text box (a blur would close the title).
       el.addEventListener('mousedown', (e) => e.preventDefault());
+      // What is done on the list is not done on what lies under it: a wheel scrolls the list, a press is no press on the map.
+      for (const type of ['pointerdown', 'wheel', 'click', 'dblclick', 'contextmenu']) el.addEventListener(type, (e) => e.stopPropagation());
     }
     this.rows = items;
     this.at = 0;
@@ -44,8 +48,8 @@ export class InlineList<T> {
       row.addEventListener('mousedown', (e) => e.preventDefault());
       row.addEventListener('click', () => this.opts.pick(items[i]));
     });
+    this.place(where); // first: scrolling to the marked row must not scroll what the list hangs in
     this.mark();
-    this.place(where);
   }
 
   /** Moves the list to [where] (the map moved or the text grew), kept inside the element it hangs in. */

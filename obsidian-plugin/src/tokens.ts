@@ -11,6 +11,8 @@ export type Trigger =
 /** What the Node being typed in can take. [bare]: a "#" alone at a line's start lists the tags too (quick capture's box; elsewhere it may be a heading). */
 export interface Takes { tag: boolean; priority: boolean; bare?: boolean }
 
+import { findLinkTrigger } from './note/syntax/linktrigger';
+
 const HASH = /[#＃]/;
 const SIGN = /[#＃@＠]/;
 /** A sign may follow a Chinese character with no space between (the width of the text there is no word break). */
@@ -43,7 +45,7 @@ export function findTrigger(text: string, caret: number, can: Takes): Trigger | 
     // Not inside `code` or a [[link]] being typed.
     const before = text.slice(0, start);
     if ((before.split('`').length - 1) % 2 === 1) return false;
-    return before.lastIndexOf('[[') <= before.lastIndexOf(']]');
+    return before.lastIndexOf('[[') <= before.lastIndexOf(']]') && findLinkTrigger(before, before.length) === null;
   };
   const p = /^[!！]([1-3１-３])$/.exec(word);
   if (p) {
