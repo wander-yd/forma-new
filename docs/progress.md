@@ -10,6 +10,7 @@ Whoever merges a PR edits only their own line here, in the same PR. When a piece
 
 | Area | State | Next |
 |---|---|---|
+| `#` for tags, `@` for the branch (2026-12-23) | Built (PR open, merges itself, no version bump): `#word` tags in Node titles, note boxes, cards, search and quick capture (new there); `@` picks the branch in quick capture and is plain text elsewhere. See [decisions.md](decisions.md). | Owner tries it after the next batch release. |
 | Turn into one node (2026-12-23) | **Built (PR open, merge card: adds a value to the `.forma` file; no version bump).** The Node's title is the note's first line, the rest is its note (with the note icon). | Owner: merge card, then try Turn into one node on a note box with several lines |
 | Clean text everywhere (refactor step 1, 2026-12-23) | **Built (PR open, merges itself, no version bump).** One module, `obsidian-plugin/src/note/words.ts`, turns a Node title or note text into words: cards, outline, path, search and notices no longer show `**`, `==`, backslashes, `<br>` or a picture's `![[…\|300]]`. File names are made as before. | Step 2: the file name uses it too (merge card, may rename files). |
 | Find a card in a Sprint box (2026-12-23) | **Built (PR open, merges itself, visible, no version bump):** a magnifier in the box's title row keeps only the cards that match while typing; the Add cards column has a typing box too; desktop and phone; no `.forma` change. See [design/search.md](design/search.md), "Inside a Sprint box". | Owner tries it after the next batch release. |

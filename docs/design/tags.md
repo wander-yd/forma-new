@@ -1,6 +1,6 @@
 # Tags on Nodes
 
-Status: decided 2026-12-15 (owner answered the four choices; the rest the design thread decided). Design merged in #61. T1 (core) merged in #83. T2 (show and edit) merged in #100. T3 (filter in search) built: chips for tag, priority and status, see [search-filters-research.md](search-filters-research.md); not in T3: a click on a tag chip to search, the Sprint Add cards filter. Next: T4.
+Status: decided 2026-12-15 (owner answered the four choices; the rest the design thread decided). Design merged in #61. T1 (core) merged in #83. T2 (show and edit) merged in #100. T3 (filter in search) built: chips for tag, priority and status, see [search-filters-research.md](search-filters-research.md); not in T3: a click on a tag chip to search, the Sprint Add cards filter. T4 (tags in quick capture) built 2026-12-23 with `#`.
 
 ## What and why
 
@@ -57,7 +57,7 @@ Any Node, a Kanban card or subtask, a Sprint card (it is a Node), and a note box
 - **Desktop:** right-click a Node or a note box (or several selected, Nodes and note boxes mixed) ▸ **Tags…** opens the shared picker box (`ui/picker.ts`, like Move to… and the search box). It lists the tags already used, this file first, then other Forma files, ticked when every selected Node has it. Type to narrow the list; Enter on a new word makes that tag. Click a row to add or remove it on all selected Nodes. One undo step per change. A command "Tags…" exists for a hotkey; no default key.
 - **Phone:** long press a Node ▸ **Tags** opens the same picker full width, rows 44 px (like the phone search list). The phone note page (half sheet) shows the note box's tags under its title and has the same Tags entry in its ⋮.
 - **Remove:** untick in the picker; on desktop also right-click a chip ▸ Remove tag.
-- **Quick capture:** `@word` adds a tag, used tags are offered as you type (as `#` offers branches); `#` still picks the branch.
+- **Quick capture:** `#word` adds a tag, used tags are offered as you type; `@` picks the branch (swapped 2026-12-23; built with the swap, this was T4).
 
 ### Show
 

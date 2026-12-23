@@ -51,7 +51,7 @@ assert.deepEqual(found('zzz'), []);
 // ---- tags, priority, status, as the search box reads them
 assert.deepEqual(found('#out'), ['plan']);
 assert.deepEqual(found('＃out'), ['plan'], 'full width');
-assert.deepEqual(found('@out'), ['plan']);
+assert.deepEqual(found('@out'), [], '"@" is plain text');
 assert.deepEqual(found('#home'), [], 'a tag is not a word of the path');
 assert.deepEqual(found('-#outdoor'), ['move', 'read']);
 assert.deepEqual(found('#'), ['move', 'plan', 'read'], 'a sign alone asks for nothing yet');

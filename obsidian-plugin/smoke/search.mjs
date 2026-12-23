@@ -239,14 +239,14 @@ export async function searchChecks({ part, open, ok, same }) {
     same(await hits(m), ['t3', 't4'], 'not Done and tagged home');
     const rows = await m(() => [...document.querySelectorAll('.forma-picker-row[data-id]')].map((r) => r.textContent));
     ok(rows[0].includes('#later #home'), `the Node with no title is named by its tags (${rows[0]})`);
-    // @ picks a tag as # does (docs/design/typing-tags-priority.md, I3): one habit wherever a tag is typed.
+    // "@" is plain text: "#" is the one sign for a tag.
     await page.keyboard.type('@wa'); await settle(page);
-    same(await offers(m), ['tag:waiting'], '@ offers the tags that begin with the letters, as # does');
-    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await settle(page);
-    await page.keyboard.type('＠wa'); await settle(page);
-    same(await offers(m), ['tag:waiting'], 'a full-width ＠ works like @');
+    same(await offers(m), [], '@ offers no tags');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('#wa'); await settle(page);
+    same(await offers(m), ['tag:waiting'], '# offers the tags that begin with the letters');
     await page.keyboard.press('Enter'); await settle(page);
-    same(await pills(m), ['-Done', '#home', '#Waiting'], 'Enter makes the @ word a tag chip');
+    same(await pills(m), ['-Done', '#home', '#Waiting'], 'Enter makes the # word a tag chip');
     await page.keyboard.press('Backspace'); await settle(page);
 
     // Enter goes there like any hit: the Node with no title is selected and flashes.

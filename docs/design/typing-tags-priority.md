@@ -1,6 +1,6 @@
 # Typing tags and priority, and quick keys on hover
 
-Status: decided 2026-12-15 (owner answered both choices at 20:16: `@` only; a picked word leaves the text). **I2 built** (typing `@tag` and `!1` in a Node's title). **I1 built** (hover keys, PR 141). **I3 built** (note box, card, Sprint subtask, phone note page, search box).
+Status: **signs swapped 2026-12-23 (owner): `#` makes a tag, `@` picks the branch in quick capture and is plain text elsewhere** (rules in [decisions.md](../decisions.md); where the sections below say `@` for a tag, read `#`). Decided 2026-12-15 (a picked word leaves the text; the sign then chosen was `@`). **I2 built** (typing `@tag` and `!1` in a Node's title). **I1 built** (hover keys, PR 141). **I3 built** (note box, card, Sprint subtask, phone note page, search box).
 
 ## What the owner asked
 

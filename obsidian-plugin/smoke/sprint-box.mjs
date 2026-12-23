@@ -774,11 +774,11 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await m(() => map.undo());
     await settle(page);
     same(await tree(), start, 'one undo takes it away');
-    // ---- "@tag" and "!2" typed in the new subtask (docs/design/typing-tags-priority.md, I3): the words leave, the tag and priority stay
+    // ---- "#tag" and "!2" typed in the new subtask (docs/design/typing-tags-priority.md, I3): the words leave, the tag and priority stay
     await card('a').locator('.fs-title').click();
     await page.keyboard.press('Tab');
-    await page.keyboard.type('A4 @Todo');
-    same(await page.locator('.forma-inline-list .forma-inline-row').evaluateAll((r) => r.map((x) => x.dataset.row)), ['new:Todo'], 'typing @Todo in a new subtask lists the new tag');
+    await page.keyboard.type('A4 #Todo');
+    same(await page.locator('.forma-inline-list .forma-inline-row').evaluateAll((r) => r.map((x) => x.dataset.row)), ['new:Todo'], 'typing #Todo in a new subtask lists the new tag');
     await page.keyboard.press('Enter');
     await page.keyboard.type(' !2');
     await page.keyboard.press('Tab');
