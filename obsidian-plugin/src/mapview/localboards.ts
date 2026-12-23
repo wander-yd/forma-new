@@ -3,7 +3,7 @@
 // map keeps the viewport and the keys. Selection, edits and undo go through the shared ViewHost. No document objects
 // are kept between renders.
 import { plainTitle } from '../note/words';
-import { cardLink } from '../cards/title';
+import { linkPress } from '../cards/title';
 import { parentOf } from '../edit';
 import type { Box, BranchPanels } from '../layout';
 import { type RawSheet, type RawTopic, type TopicIndex, attached, detachedOf, findTopic, indexTopics } from '../xmind';
@@ -211,8 +211,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
   private dragged = false;
   // The card or subtask the current press began on, and whether the drag carries a subtask out of its card.
   private pressed: string | null = null;
-  // The link in a card's title that the press was on.
-  private pressedLink: string | null = null;
+  // The link in a card's title that the last press was on, for its click (cards/title.ts).
+  private linkOf: ((click: MouseEvent) => string | null) | null = null;
   private dragSub = false;
   // For the card drag in progress: may the carried card go into that card (B2)? Keyed by both ids.
   private readonly nestFits = new Map<string, boolean>();
@@ -961,7 +961,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     this.built.drop(scope);
     this.dragged = false;
     this.pressed = null;
-    this.pressedLink = cardLink(e);
+    this.linkOf = linkPress(e);
     this.nestFits.clear();
     const target = e.target as Element;
     // An open editor keeps the focus until the click, which saves it first.
@@ -1127,11 +1127,11 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     const typed = this.host.typing;
     this.host.finishEditing?.(true);
     // A link in a card's title opens, as one in a Node's title does; the second click of a double click does neither.
-    const link = cardLink(e) ?? (e.ctrlKey || e.metaKey || e.shiftKey ? null : this.pressedLink);
-    this.pressedLink = null;
+    const link = this.linkOf?.(e) ?? null;
+    this.linkOf = null;
     if (link !== null) {
       this.fx.redraw();
-      if (e.detail <= 1) this.fx.openLink(link, false);
+      if (e.detail <= 1) this.fx.openLink(link, false, id);
       return;
     }
     if (!id || !(findTopic(this.host.doc!.sheets[0].rootTopic, id) || behindDoor(this.join, id))) return this.act(scope, false);

@@ -6,7 +6,7 @@
 // it keeps its top-left corner and moves only on its own. On a phone (M5) it is one list: the cards under each other,
 // grouped by status, a tick on each; nothing is planned or dragged there.
 import { plainTitle } from '../note/words';
-import { cardLink } from '../cards/title';
+import { linkPress } from '../cards/title';
 import type { Box, BranchPanels } from '../layout';
 import type { Dialogs } from '../core/platform';
 import type { Pan } from '../space/viewport';
@@ -300,8 +300,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** A drag or a corner resize has just ended: the click that follows it is not a pick. */
   private dragged = false;
   private pressed: string | null = null;
-  // The link in a card's title that the press was on.
-  private pressedLink: string | null = null;
+  // The link in a card's title that the last press was on, for its click (cards/title.ts).
+  private linkOf: ((click: MouseEvent) => string | null) | null = null;
   private stopResize: (() => void) | null = null;
   // This session only (nothing is written to the file): which boxes have their Add cards column open, the filter of
   // each, and how far its list is scrolled.
@@ -1962,7 +1962,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.built.drop(box);
     this.dragged = false;
     this.pressed = null;
-    this.pressedLink = cardLink(e);
+    this.linkOf = linkPress(e);
     this.nestFits.clear();
     if (!this.fx.desktop) return;
     const target = e.target as Element;
@@ -2015,10 +2015,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     }
     const id = idOf(target);
     // A link in a card's title opens, as one in a Node's title does (a card to add has no [id] but may have one).
-    const link = cardLink(e) ?? (e.ctrlKey || e.metaKey || e.shiftKey ? null : this.pressedLink);
-    this.pressedLink = null;
+    const link = this.linkOf?.(e) ?? null;
+    this.linkOf = null;
     if (!id) {
-      if (link !== null && e.detail <= 1) this.fx.openLink(link, false);
+      if (link !== null && e.detail <= 1) this.fx.openLink(link, false, target.closest<HTMLElement>('[data-cand]')?.dataset.cand);
       return;
     }
     if (this.dragged) {
@@ -2030,7 +2030,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (link !== null) {
       // (The second click of a double click does neither: no second tab, and the card is not opened on the map.)
       this.fx.redraw();
-      if (e.detail <= 1) this.fx.openLink(link, false);
+      if (e.detail <= 1) this.fx.openLink(link, false, id);
       return;
     }
     // A plain click on one of several selected cards picks just that one (the press kept them, for a drag).

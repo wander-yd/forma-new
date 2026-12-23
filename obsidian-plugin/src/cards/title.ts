@@ -25,11 +25,16 @@ export function drawTitle(el: HTMLElement, written: string, oneLine = false): vo
   el.replaceChildren(all);
 }
 
+/** How far the pointer may move between press and release and still be a click on the link (px). */
+const CLICK_SLOP = 5;
+
 /**
- * The link a plain press or click on a card is on, or null: with Ctrl, Cmd or Shift it picks the card, as anywhere.
- * Asked at the press too: a press that can carry the card takes the pointer, and the click then lands on the card.
+ * Asked at the press on a card; what it gives is asked at the click that follows: the link to open, or null. Not with
+ * Ctrl, Cmd or Shift (those pick the card, as anywhere), and not when the pointer moved away: the press was called off.
+ * (Asked at the press: one that can carry the card takes the pointer, and the click then lands on the card.)
  */
-export function cardLink(e: MouseEvent): string | null {
-  if (e.ctrlKey || e.metaKey || e.shiftKey) return null;
-  return (e.target as Element).closest('a.fm-link')?.getAttribute('data-href') ?? null;
+export function linkPress(down: MouseEvent): (click: MouseEvent) => string | null {
+  const href = (down.target as Element).closest('a.fm-link')?.getAttribute('data-href') ?? null;
+  const x = down.clientX, y = down.clientY;
+  return (click) => (click.ctrlKey || click.metaKey || click.shiftKey || Math.hypot(click.clientX - x, click.clientY - y) > CLICK_SLOP ? null : href);
 }

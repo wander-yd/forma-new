@@ -2,7 +2,7 @@
 // code and links show as they do in a note; on a computer a click on a link opens it, and a drag by its words still carries
 // the card; on a phone a tap on a row does what it did.
 export async function cardTitleChecks({ part, open, ok, same }) {
-  const settle = (page) => page.waitForTimeout(450);
+  const settle = (page) => page.waitForTimeout(250);
   const plan = {
     id: 'ct', title: 'Card titles', position: { x: 1500, y: 900 }, formaKanban: { open: true },
     children: { attached: [
@@ -54,6 +54,12 @@ export async function cardTitleChecks({ part, open, ok, same }) {
     await page.mouse.up(); await settle(page);
     same(await page.locator('[data-local-board="ct"] .fk-cell[data-column="wip"] [data-task="ct2"]').count(), 1, 'a drag by the link moves the card');
     same((await m(() => map.opened())).length, 2, '…and opens nothing');
+    await page.close();
+  });
+
+  await part('formatted Sprint card titles (desktop)', async () => {
+    const ctx = await start(false), { page, m } = ctx;
+    page.setDefaultTimeout(2800);
 
     // A Sprint box draws the same titles.
     await m(() => map.setMaster(true));
@@ -67,7 +73,16 @@ export async function cardTitleChecks({ part, open, ok, same }) {
       same(await shown(sub), ['sub ref', 'strong:sub', 'a:ref'], '…and so does its subtask');
       await bring(ctx, page.locator('.fsb'), { x: 40, y: 60 });
       await sub.locator('a').click(); await settle(page);
-      same((await m(() => map.opened())).at(-1), 'https://example.com/s', 'a click on its link opens it');
+      same(await m(() => map.opened()), ['https://example.com/s'], 'a click on its link opens it');
+      // A press on a link in the Add cards list, let go away from it: called off.
+      await page.locator('.fsb .fsb-add').click(); await settle(page);
+      const cand = page.locator('.fsb [data-cand="ct2"] a');
+      const b = await cand.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width / 2, b.y + 70, { steps: 4 });
+      await page.mouse.up(); await settle(page);
+      same((await m(() => map.opened())).length, 1, 'a press dragged off a link opens nothing');
     } finally {
       await m(() => map.setMaster(false));
       await page.close();
