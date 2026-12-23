@@ -92,7 +92,15 @@ ${fillCss()}
 .fn-editor .fn-mark { user-select: none; -webkit-user-select: none; cursor: default; }
 .fn-editor .fn-box { cursor: pointer; }
 .fn-editor a.fn-a { cursor: text; }
-.fn-editor .fn-pic { position: relative; }
+.fn-editor :is(.fn-pic, .fn-embed) { position: relative; }
+/* A file among the words of a Node's title: on a row of its own, as on the map (a picture only as wide as itself). */
+.fn-note.fn-editor .fn-title-file { display: block; }
+.fn-note.fn-editor .fn-title-file.fn-pic { width: fit-content; }
+/* The ![[...]] of a selected picture or file, under it: the picture stays in view. */
+.fn-editor .fn-source { position: absolute; left: 0; top: 100%; z-index: 5; box-sizing: border-box; width: 100%; min-width: 240px; height: auto; min-height: 26px; margin: 0; padding: 2px 6px; border: 1px solid var(--forma-interactive-accent, #7b6cd9); border-radius: 4px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); font-family: monospace; font-size: 12px; font-weight: 400; line-height: 1.4; }
+.fn-editor .fn-source-open { position: absolute; left: 0; top: 100%; z-index: 5; min-width: 44px; min-height: 44px; margin: 0; padding: 4px 12px; border: 1px solid var(--forma-interactive-accent, #7b6cd9); border-radius: 6px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); font-size: 13px; font-weight: 400; white-space: nowrap; user-select: none; -webkit-user-select: none; }
+/* (16px: a phone would zoom into a smaller field.) */
+.fn-editor .fn-source.fn-source-touch { min-height: 44px; font-size: 16px; }
 .fn-editor .fn-resize { position: absolute; z-index: 2; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--forma-interactive-accent, #7b6cd9); border-radius: 2px; background: var(--forma-background-primary, #ffffff); }
 .fn-editor .fn-resize::before { content: ""; position: absolute; inset: -6px; }
 .fn-editor .fn-resize-right { cursor: ew-resize; }

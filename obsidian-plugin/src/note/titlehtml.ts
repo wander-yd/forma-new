@@ -8,23 +8,16 @@
 // (A picture written the standard way, ![alt](path), is still words, as in a note box: embedded-markdown.md, EM3.)
 
 import { fileKind } from '../attach/embed';
-import { isAttachment } from '../attach/inuse';
 import { embedNode } from '../attach/markup';
 import { type Attached, type Pictures, shownKey } from '../attach/shown';
 import { lineKids } from './html';
 import { type HNode, el } from './htree';
 import { type Run, inlineText, tidyRuns } from './markdown';
 import type { Embed } from './syntax/embed';
-import { CHECK_GLYPH, type Check, type TitlePictureAt, runsAround, titleEmbedsIn, titleRuns } from './titletext';
+import { CHECK_GLYPH, type Check, runsAround, shownIn, titleRuns } from './titletext';
 
 /** One row of a title: words, or an attachment. */
 type Row = { runs: Run[] } | { embed: Embed };
-
-/**
- * The attachments a title line shows, with where each is written. A note (![[Plan]], ![[Plan#Part]], ![[#^id]]) stays
- * among the words, and so does a name with an ending that is no known file's.
- */
-const shownIn = (line: string): TitlePictureAt[] => titleEmbedsIn(line, (t) => isAttachment(t.split('#')[0]));
 
 /** The attachments of a title, in order. */
 function titleEmbeds(text: string): Attached[] {

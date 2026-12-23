@@ -4,6 +4,7 @@
 
 import { RawTopic } from '../xmind';
 import { fileKind } from '../attach/embed';
+import { isAttachment } from '../attach/inuse';
 import { boxOf } from './checkbox';
 import { Run, inlineText, readInline } from './markdown';
 import { srcOf } from './source';
@@ -41,15 +42,21 @@ export type TitlePiece = { text: string } | { picture: Embed };
 /** A picture written in a title line: where its `![[...]]` starts and ends in the line, and what it says. */
 export interface TitlePictureAt { start: number; end: number; embed: Embed }
 
+/** Does a title show [target] as a picture or a file card? Not a note (![[Plan]]), nor a name with an ending that is no known file's. */
+export const isTitleFile = (target: string): boolean => isAttachment(target.split('#')[0]);
+
+/** The attachments a title line shows, with where each is written. */
+export const shownIn = (line: string): TitlePictureAt[] => titleEmbedsIn(line, isTitleFile);
+
 /** A character that stands for an embed while the words around it are read: one that is not in [line]. */
-function standIn(line: string): string {
+export function standIn(line: string): string {
   let c = 0xe000;
   while (line.includes(String.fromCharCode(c))) c++;
   return String.fromCharCode(c);
 }
 
 /** [line] with each of [at] replaced by [mark]. */
-function marked(line: string, at: readonly TitlePictureAt[], mark: string): string {
+export function marked(line: string, at: readonly TitlePictureAt[], mark: string): string {
   let out = '', from = 0;
   for (const e of at) { out += line.slice(from, e.start) + mark; from = e.end; }
   return out + line.slice(from);
