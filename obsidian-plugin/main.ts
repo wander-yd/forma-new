@@ -25,6 +25,7 @@ import { Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeek
 import { formaCommands } from './src/commands';
 import { registerCommands } from './src/obsidian/commands';
 import { followCapture, parsePrefs } from './src/prefs';
+import { setLinkTitles } from './src/linktitle';
 import { rootTitle } from './src/store/rootname';
 import { SearchCopies } from './src/search/copies';
 import { obsidianCopyHost } from './src/obsidian/searchcopy';
@@ -42,6 +43,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   fileFollowsRoot = true;
   /** Every .forma save also writes a read-only Markdown outline for Obsidian's search (src/search/copies.ts). */
   searchCopy = false;
+  /** A pasted web address takes the page's title (src/linktitle.ts). */
+  linkTitles = true;
   plannerMode: Mode = 'single';
   plannerSplit: Split = 'ampm';
   plannerRules = '';
@@ -139,6 +142,11 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     await this.store({ fileFollowsRoot: on });
   }
 
+  async saveLinkTitles(on: boolean): Promise<void> {
+    this.linkTitles = on;
+    await this.store({ linkTitles: on });
+  }
+
   /** Extra space past a page's last item: kept on this device (Obsidian's per-vault local storage), not in data.json or a file. */
   get pagePad(): PagePad {
     const app = this.app as { loadLocalStorage?: (key: string) => unknown };
@@ -227,6 +235,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.register(() => { removeNoteStyles(activeDocument); this.app.workspace.iterateAllLeaves((l) => removeNoteStyles(l.view.containerEl.ownerDocument)); });
     this.registerExtensions(MAP_EXTENSIONS, VIEW_TYPE);
     setMasterMap(() => this.captureMap);
+    setLinkTitles(() => this.linkTitles);
     // After the vault index is ready: a link that starts Obsidian must not think the master map is missing.
     const capture = (text = ''): void => this.app.workspace.onLayoutReady(() => void quickCapture(this.app, this, text));
     const openDaywheel = async (): Promise<void> => {

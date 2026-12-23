@@ -4,7 +4,7 @@
 
 import type { Files } from '../core/files';
 import { hintText } from '../hinttext';
-import type { Dialogs, FormaPlatform, IconFn, Links, MenuItem, MenuPoint, Settings, Vault } from '../core/platform';
+import type { Dialogs, FormaPlatform, IconFn, Links, MenuItem, MenuPoint, PageFetch, Settings, Vault } from '../core/platform';
 
 /** A menu as Obsidian's Menu class builds it: the parts Forma uses. */
 export interface ObsidianMenu {
@@ -19,6 +19,16 @@ export interface ObsidianMenuItem {
   setDisabled(d: boolean): unknown;
   onClick(cb: () => void): unknown;
   setSubmenu?(): ObsidianMenu;
+}
+
+/** Obsidian's requestUrl: it is not held back by the browser's cross-site rule, on a computer and on a phone. */
+type RequestUrl = (param: { url: string; method: string; throw: boolean }) => Promise<{ status: number; headers: Record<string, string>; arrayBuffer: ArrayBuffer }>;
+export function obsidianFetch(requestUrl: RequestUrl): PageFetch {
+  return async (url, method) => {
+    const res = await requestUrl({ url, method, throw: false });
+    const header = (name: string): string => Object.entries(res.headers).find(([k]) => k.toLowerCase() === name)?.[1] ?? '';
+    return { status: res.status, type: header('content-type'), length: Number(header('content-length')) || 0, bytes: method === 'HEAD' ? new Uint8Array() : new Uint8Array(res.arrayBuffer) };
+  };
 }
 
 /** What the Obsidian side supplies. Every field is something the plugin already has. */

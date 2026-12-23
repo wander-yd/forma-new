@@ -2,14 +2,14 @@
 // the screen what Obsidian has (the vault, links, notices, icons, menus, the keymap scope, the active tab and theme
 // events) and passes its life on (open, load a file, unload it, close). Everything else is the screen's.
 
-import { EventRef, FileView, ItemView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, setIcon } from 'obsidian';
+import { EventRef, FileView, ItemView, Menu, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, requestUrl, setIcon } from 'obsidian';
 import { MAP_EXTENSIONS } from './forma';
 import type { MapStores } from './store/registry';
 import type { DeviceSizes } from './store/devicesizes';
 import { restAWhile, sharedVaultIndex } from './vault/linkfiles';
 import { ObsidianFiles } from './obsidian/files';
 import { obsidianLinks, obsidianVault } from './obsidian/vault';
-import { fillMenu } from './obsidian/platform';
+import { fillMenu, obsidianFetch } from './obsidian/platform';
 import { obsidianFileOut } from './obsidian/fileout';
 import { MapScreen, type ScreenShell } from './mapscreen';
 import { TAB_NAME_KEY, cleanTabName, readTabName, tabTitle } from './space/tabname';
@@ -56,6 +56,7 @@ export class XmindView extends FileView {
           b.addEventListener('click', (e) => { e.stopPropagation(); n.hide(); undo(); });
         },
         icon: setIcon,
+        fetchPage: obsidianFetch(requestUrl),
         isPhone: Platform.isMobile,
         out: obsidianFileOut(this.app, files, Platform.isMobile),
       },
