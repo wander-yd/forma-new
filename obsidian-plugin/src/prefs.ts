@@ -2,6 +2,7 @@
 // is checked. The app reads its stored object (data.json in Obsidian) through `parsePrefs` and gets every field filled;
 // the shell has no list of its own. No Obsidian, no page.
 
+import { SavedKeys, parseKeys } from './formakeys';
 import type { Mode } from './planner/app';
 import type { Split } from './planner/clock';
 import type { CategoryStyle } from './planner/colours';
@@ -16,6 +17,8 @@ export interface Prefs {
   searchCopy: boolean;
   /** A pasted web address takes the page's title (src/linktitle.ts): Forma asks that site. */
   linkTitles: boolean;
+  /** Keys in Forma: a command's own key, or null when cleared (src/formakeys.ts). Not listed: its default. */
+  formaKeys: SavedKeys;
   plannerMode: Mode;
   plannerSplit: Split;
   plannerRules: string;
@@ -41,6 +44,7 @@ export function parsePrefs(data: Record<string, unknown> | null | undefined): Pr
     fileFollowsRoot: d.fileFollowsRoot !== false, // on until the setting turns it off
     searchCopy: d.searchCopy === true, // off until the setting turns it on
     linkTitles: d.linkTitles !== false, // on until the setting turns it off
+    formaKeys: parseKeys(d.formaKeys),
     plannerMode: d.plannerMode === 'dual' ? 'dual' : 'single',
     plannerSplit: d.plannerSplit === 'sunnight' ? 'sunnight' : 'ampm',
     plannerRules: typeof d.plannerRules === 'string' ? d.plannerRules : '',

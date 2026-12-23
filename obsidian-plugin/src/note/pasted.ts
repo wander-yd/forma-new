@@ -19,6 +19,9 @@ import { ORDERED, Style, markFor, ordinalOf } from './source';
 import { ROMAN } from './markers';
 import { safeHref } from './href';
 
+/** Where a picture stood in lifted HTML (pastedpictures.ts): "\uE000 n \uE001", kept by a split. */
+const PICTURE_MARK = /(\uE000\d+\uE001)/;
+
 /** Clipboard HTML longer than this is not read (a whole page): the plain text is pasted. */
 export const MAX_HTML = 2_000_000;
 
@@ -205,7 +208,7 @@ export function nearestFill(c: [number, number, number] | null): Fill | null {
  * OneNote's clipboard HTML names it in its head (ProgId OneNote.File, Generator Microsoft OneNote). A clipboard read that
  * cleans the HTML up drops the head; OneNote's outer div (its odd "border-width:100%") is still there.
  */
-const isOneNote = (html: string): boolean => {
+export const isOneNote = (html: string): boolean => {
   const top = html.slice(0, 20000);
   return /<meta\b[^>]*\b(?:OneNote\.File|Microsoft OneNote)\b/i.test(top) || /<div style="direction:\s*ltr;\s*border-width:\s*100%/i.test(top);
 };
@@ -459,11 +462,17 @@ class Reader {
       this.open = { kind: 'p', depth: this.lists.length, runs: [] };
     }
     if (/[^\s]/.test(s)) this.afterBreak = false;
-    const r: Run = { text: s };
-    if (ctx.marks.length) r.marks = ctx.marks;
-    if (ctx.href !== undefined) r.href = ctx.href;
-    if (ctx.hl !== undefined && ctx.marks.includes('highlight')) r.hl = ctx.hl;
-    this.open.runs.push(r);
+    // A picture's marker (pastedpictures.ts) is no words: marks or a link around it would break its line.
+    s.split(PICTURE_MARK).forEach((part, i) => {
+      if (part === '') return;
+      const r: Run = { text: part };
+      if (i % 2 === 0) {
+        if (ctx.marks.length) r.marks = ctx.marks;
+        if (ctx.href !== undefined) r.href = ctx.href;
+        if (ctx.hl !== undefined && ctx.marks.includes('highlight')) r.hl = ctx.hl;
+      }
+      this.open!.runs.push(r);
+    });
   }
 
   private lineBreak(): void {

@@ -465,6 +465,7 @@ export class MapScreen {
     ownFile: () => this.shell.file()?.path ?? null,
     links: this.linkFiles,
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    notice: (m) => this.shell.platform.notice(m),
     pictures: this.pictures,
     lineMenu: (id, index, at) => this.showEditorLineMenu(id, index, at),
     otherLineIds: (id) => this.otherLineIds(id),
@@ -730,7 +731,8 @@ export class MapScreen {
     revealSoon: () => this.revealSoon('navigate'),
     targets: {
       typing: typingIn,
-      textBox: (t) => t instanceof HTMLTextAreaElement,
+      // (The line with an attachment's link does not scroll: the wheel over it pans the map.)
+      textBox: (t) => t instanceof HTMLTextAreaElement && !t.classList.contains('fn-source'),
       inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || this.titlePictures.ownsPress(t) || backlinkBadgeUnder(t) !== null,
       object: (t) => this.objects.tapAt(t),
       link: linkUnder,
@@ -799,6 +801,7 @@ export class MapScreen {
     ownFile: () => this.shell.file()?.path ?? null,
     otherLineIds: (id) => this.otherLineIds(id),
     pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    notice: (m) => this.shell.platform.notice(m),
     topInset: () => this.topCover,
     icon: (el, name) => this.shell.platform.icon(el, name),
     lend: (id, editor, end) => {
@@ -1067,6 +1070,8 @@ export class MapScreen {
       liftBottom: this.shell.liftBottom,
       layout: () => this.mapLayout(this.host.doc!.sheets[0].rootTopic),
       pasteFiles: () => this.attachTool?.pasteFromClipboard() ?? Promise.resolve(false),
+      addPastedFiles: (files) => this.attachTool?.addPasted(files) ?? Promise.resolve(),
+      pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     };
     this.register(() => this.host.bus.clear());
     this.host.bus.on('command', (c) => this.run(c));

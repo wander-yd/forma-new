@@ -28,6 +28,8 @@ export interface SourceHost {
   button: boolean;
   /** The field opened or closed. */
   opened(view: EmbedView | null): void;
+  /** The field's line came, went or changed its height: what holds the editor takes its new size. */
+  resized(): void;
   /** The field closed with [value] typed for the attachment at [pos]. [next]: the caret goes on after it (Enter). */
   typed(pos: number, value: string, next: boolean): void;
   /** The focus went from the field to somewhere outside the editor. */
@@ -51,7 +53,7 @@ export class EmbedView implements NodeView {
   /** When a finger last pressed a handle: the mouse events a phone sends after a tap are not a new press. */
   private touchedAt = -1e9;
   /** The link field, while it is open; its button, while the attachment is selected on a phone. */
-  private field: HTMLInputElement | null = null;
+  private field: HTMLTextAreaElement | null = null;
   private button: HTMLButtonElement | null = null;
 
   constructor(private node: Node, private view: EditorView, private getPos: () => number | undefined, private pics: Pictures | undefined, private source?: SourceHost) {
@@ -136,17 +138,29 @@ export class EmbedView implements NodeView {
     this.handles = [];
   }
 
-  /** Opens the field with the attachment's ![[...]] under it: the picture stays in view. */
+  /**
+   * Opens the field with the attachment's ![[...]] as a line above it, as Obsidian does: the picture stays, moved down,
+   * and the note box or Node grows by the line.
+   */
   showSource(): void {
     if (!this.source) return;
     if (this.field) { this.field.focus(); return; }
     const doc = this.dom.ownerDocument;
-    const field = doc.createElement('input');
-    field.type = 'text';
-    field.className = this.source.button ? 'fn-source fn-source-touch' : 'fn-source';
+    // The field wraps and grows as a line of the note would: css.ts sizes its holder from the words ([data-value]).
+    const line = doc.createElement('span');
+    line.className = this.source.button ? 'fn-source-line fn-source-line-touch' : 'fn-source-line';
+    const field = doc.createElement('textarea');
+    field.rows = 1;
+    field.cols = 1;
+    field.className = 'fn-source';
     field.spellcheck = false;
     field.setAttribute('aria-label', 'Link of the attachment');
-    field.value = embedText(this.node);
+    field.value = line.dataset.value = embedText(this.node);
+    field.addEventListener('input', () => {
+      if (/[\r\n]/.test(field.value)) field.value = field.value.replace(/[\r\n]+/g, ' '); // pasted: a link is one line
+      line.dataset.value = field.value;
+      this.source?.resized();
+    });
     field.addEventListener('keydown', (e) => {
       e.stopPropagation(); // the map and the editor have no use for what is typed here
       if (e.isComposing || e.keyCode === 229) return;
@@ -165,8 +179,11 @@ export class EmbedView implements NodeView {
     this.button?.remove();
     this.button = null;
     this.removeHandles(); // a drag of one would rebuild the attachment under the field
-    this.dom.appendChild(field);
+    line.appendChild(field);
+    this.dom.classList.add('fn-linking');
+    this.dom.prepend(line);
     this.source.opened(this);
+    this.source.resized();
     field.focus({ preventScroll: true });
     field.setSelectionRange(field.value.length, field.value.length);
   }
@@ -182,8 +199,10 @@ export class EmbedView implements NodeView {
     const pos = this.getPos(), value = field.value;
     this.source?.opened(null);
     if (back) this.view.focus(); // before the field goes: a focused element that is removed may report a blur
-    field.remove();
+    field.parentElement?.remove();
+    this.dom.classList.remove('fn-linking');
     if (this.dom.classList.contains('ProseMirror-selectednode')) this.selectNode(); // the handles and the button again
+    this.source?.resized();
     if (keep && pos !== undefined) this.source?.typed(pos, value, back);
   }
 
@@ -270,7 +289,7 @@ export class EmbedView implements NodeView {
   /** The handles' own events are theirs, not the editor's; so are those of the link field and its button. */
   stopEvent(e: Event): boolean {
     const t = e.target as HTMLElement;
-    return this.handles.includes(t) || t === this.field || t === this.button;
+    return this.handles.includes(t) || t === this.field || (!!this.field && t === this.field.parentElement) || t === this.button;
   }
 
   ignoreMutation(_m: ViewMutationRecord): boolean { return true; }

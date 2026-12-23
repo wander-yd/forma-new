@@ -113,6 +113,7 @@ export interface EditingSurface {
   readonly links: LinkSource;
   /** Files pasted while typing, saved as attachments: their lines. */
   pastePictures(files: File[]): Promise<string[]>;
+  notice?(message: string): void;
   /** The pictures notes show. */
   readonly pictures: Pictures;
   /** Right-click on block [index] of note [id] while it is typed in: the menu at [at] (px of the page). */
@@ -819,6 +820,14 @@ export class Editing {
       ownFile: () => this.view.ownFile(),
       links: this.view.links,
       suggest: { parent: container, above: this.view.mobile(), self: box.id },
+      // The line with an attachment's link is in the editor: the note box or Node is laid out around it, its corner kept.
+      resized: () => {
+        if (this.editingPreview?.id !== box.id) return;
+        // A letter typed in the line that leaves the note its size moves nothing on the map (as for the note's own text).
+        if (mode === 'note' && this.view.typedKeepsSize()) { place(); return; }
+        this.view.render();
+        this.view.revealSoon('resize');
+      },
       left: () => finish(true),
       // A note keeps what was typed; a Node's plain title drops it, as the text box did (a table keeps it, A1).
       escape: () => finish(!title),
@@ -833,6 +842,7 @@ export class Editing {
       ...(title && mobile ? { touch: { linkScreen: () => container } } : {}),
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
       pastePictures: (files) => this.view.pastePictures(files),
+      notice: (m) => this.view.notice?.(m),
       // A picture dragged out of a Node's table title is not taken out: the drop writes a note box's text (notepictures.ts).
       ...(asTitle ? {} : { pictureDrag: (d: { pos: number; line: string } | null) => { this.pictureDragged = d; } }),
       // Line links belong to notes: a Node's title has none.

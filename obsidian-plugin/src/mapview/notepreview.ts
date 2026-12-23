@@ -48,6 +48,7 @@ export interface PreviewHost {
   ownFile(): string | null;
   otherLineIds(id: string): Set<string>;
   pastePictures?(files: File[]): Promise<string[]>;
+  notice?(message: string): void;
   /** How far the format bar at the top covers the view. */
   topInset(): number;
   /** Draws a Lucide icon into an element (the small bar beside selected words uses the top bar's icons). */
@@ -233,6 +234,7 @@ export class NotePreview {
     this.closeTimer = 0;
     const editor = new NoteEditor(doc, n.note, {
       changed: () => this.refit(),
+      resized: () => this.refit(),
       moved: () => undefined,
       openLink: (href) => { this.stopEdit(true); this.host.openLink(href, id); }, // Ctrl+click
       links: this.host.links?.(),
@@ -242,6 +244,7 @@ export class NotePreview {
       left: () => this.stopEdit(true),
       escape: () => this.stopEdit(true), // the window keeps what was typed
       pastePictures: this.host.pastePictures ? (files) => this.host.pastePictures!(files) : undefined,
+      notice: (m) => this.host.notice?.(m),
     }, this.host.pictures);
     this.editing = { id, editor, initial: n.note };
     old.replaceWith(editor.dom);

@@ -141,6 +141,57 @@ export async function searchChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('keys in Forma (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => map.keymap());
+    await m(() => map.focus());
+    await settle(page);
+    const boxOpen = () => m(() => !!document.querySelector('.forma-quick'));
+    const press = async (key) => { await page.keyboard.press(key); await settle(page); };
+
+    // Ctrl+Q is Quick switch here, without a setting.
+    await press('Control+q');
+    ok(await boxOpen(), 'Ctrl+Q opens Quick switch');
+    await press('Escape');
+
+    // The settings: the set key and the warning show; a new key is recorded with a real press.
+    const row = (id) => m((id) => { const r = document.querySelector(`.keys-page [data-command="${id}"]`); return r ? { key: r.querySelector('.forma-key-record').textContent, note: r.querySelector('.setting-item-description').textContent } : null; }, id);
+    const click = async (selector) => { await page.click(selector); await settle(page); };
+    await m(() => map.keySettings()); await settle(page);
+    same(await row('quick-switch'), { key: 'Ctrl+Q', note: 'Obsidian uses it for "Quit": in a Forma space this runs instead.' }, 'the default key and what else has it');
+    same(await row('tags'), null, 'rows without a key are folded away');
+    await click('.keys-page button:has-text("Show all functions")');
+    await click('[data-command="tags"] .forma-key-record');
+    same((await row('tags')).key, 'Press a key…', 'waiting for the key');
+    await press('j');
+    same((await row('tags')).note, 'Hold Ctrl or Alt with it, or use an F key.', 'a letter alone is refused');
+    await press('Escape');
+    same([await m(() => map.keyOf('tags')), await m(() => map.pushedScopes())], [null, 0], 'Esc leaves it unset and stops listening');
+    await click('[data-command="tags"] .forma-key-record');
+    await press('Control+b');
+    same([(await row('tags')).key, await m(() => map.pushedScopes())], ['Ctrl+B', 0], 'the pressed key is set');
+    ok((await row('tags')).note.includes('"Bold"'), 'it says Forma uses it for Bold');
+    // While a key is waited for, one click on another button does what that button says.
+    await click('[data-command="tags"] .forma-key-record');
+    await click('.keys-page button:has-text("Show only set keys")');
+    same([await row('move-to'), await m(() => map.pushedScopes())], [null, 0], 'the list folds on the first click and nothing waits for a key');
+    await m(() => map.keySettings()); await settle(page);
+
+    // With a Node selected the new key runs its function; while a title is typed Ctrl+B stays Bold, Ctrl+Q still works.
+    await m(() => map.select(['Central'])); await m(() => map.focus()); await settle(page);
+    await press('Control+b');
+    ok(await m(() => !!document.querySelector('.forma-tagbox')), 'Ctrl+B opens the tags box');
+    await press('Escape');
+    await m(() => map.focus()); await press('F2');
+    await press('Control+a');
+    await press('Control+b');
+    ok(!(await m(() => !!document.querySelector('.forma-tagbox'))), 'while typing, Ctrl+B is not the tags box');
+    ok(await m(() => !!document.querySelector('.fn-editor strong, .fn-editor b')), 'it makes the words bold');
+    await press('Control+q');
+    ok(await boxOpen(), 'Ctrl+Q works while a title is typed');
+    await page.close();
+  });
+
   await part('quick switch (phone)', async () => {
     const { page, m } = await open(true);
     await m(() => map.putForma('Trips/Japan.forma', [{ id: 'jp1', title: 'Hotels' }, { id: 'jp2', title: 'Hotel passes' }]));

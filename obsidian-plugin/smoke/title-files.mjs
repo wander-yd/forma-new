@@ -113,7 +113,7 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
   });
 
   // Refactor step 5: while a title or a note is typed in, its pictures and files stay shown; a selected one and Enter (a
-  // phone: its button) shows the ![[...]] under it.
+  // phone: its button) shows the ![[...]] as a line above it, inside the Node or note box, which grows by it.
   const typed = async (phone) => {
     const { page, m } = await open(phone);
     const settle = () => page.waitForTimeout(450);
@@ -125,11 +125,15 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
     const shown = () => m(() => {
       const ed = document.querySelector('.fn-editor');
       if (!ed) return null;
-      const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, top: r.top, bottom: r.bottom }; };
-      return { words: ed.textContent, img: box(ed.querySelector('img.fn-img')), card: box(ed.querySelector('.fn-card')), field: ed.querySelector('.fn-source')?.value ?? null, fieldBox: box(ed.querySelector('.fn-source')), button: box(ed.querySelector('.fn-source-open')), textBox: !!document.querySelector('textarea') };
+      const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+      return { words: ed.textContent, handle: box(ed.querySelector('.fn-resize-right')), img: box(ed.querySelector('img.fn-img')), card: box(ed.querySelector('.fn-card')), field: ed.querySelector('.fn-source')?.value ?? null, fieldBox: box(ed.querySelector('.fn-source')), button: box(ed.querySelector('.fn-source-open')), textBox: !!document.querySelector('textarea:not(.fn-source)') };
     });
     return { page, m, settle, title, shown };
   };
+  /** Is [el] wholly inside [box] (a pixel of rounding allowed)? */
+  const within = (el, box) => el.left >= box.left - 1 && el.right <= box.right + 1 && el.top >= box.top - 1 && el.bottom <= box.bottom + 1;
+  /** Where the link field is while open: a line above the picture, both inside [box]. */
+  const inLine = (e, box) => !!e.img && !!e.fieldBox && e.fieldBox.bottom <= e.img.top + 2 && within(e.fieldBox, box) && within(e.img, box);
 
   await part('pictures and files stay shown while typing (desktop)', async () => {
     const { page, m, settle, title, shown } = await typed(false);
@@ -143,10 +147,25 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
     await edit();
     e = await shown();
     await page.mouse.click(e.img.x, e.img.y); await settle();
+    const node = () => m(() => map.rect(map.topicOf('shots').title));
+    const closed = await node();
     await page.keyboard.press('Enter'); await settle();
     e = await shown();
     same(e.field, '![[shot.png|200x100]]', 'Enter on the selected picture shows its link');
-    ok(e.img && e.fieldBox.top >= e.img.bottom - 2, `…under the picture, which stays (${JSON.stringify([e.img, e.fieldBox])})`);
+    // An address pasted into the link stays as pasted (no page title is fetched for it, as a title's text box would).
+    same(await m(() => {
+      let asked = 0;
+      const heard = () => asked++;
+      document.addEventListener('forma-pasted-address', heard, true);
+      const data = new DataTransfer();
+      data.setData('text/plain', 'https://example.com/a');
+      document.querySelector('.fn-source').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      document.removeEventListener('forma-pasted-address', heard, true);
+      return asked;
+    }), 0, 'an address pasted into the link field asks for no page title');
+    const open = await node();
+    ok(inLine(e, open), `…as a line above the picture, inside the Node (${JSON.stringify([e.fieldBox, e.img, open])})`);
+    ok(open.bottom - open.top >= closed.bottom - closed.top + e.fieldBox.h - 2, `…which grows by it (${JSON.stringify([closed, open])})`);
     for (let i = 0; i < '200x100]]'.length; i++) await page.keyboard.press('Backspace');
     await page.keyboard.type('100x50]]');
     await page.keyboard.press('Enter'); await settle();
@@ -180,12 +199,43 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
     const r = await m((i) => { const b = document.querySelector(`g[data-id="${i}"]`).getBoundingClientRect(); return { left: b.left, top: b.top }; }, id);
     await page.mouse.dblclick(r.left + 30, r.top + 16); await settle();
     e = await shown();
-    await page.mouse.click(e.img.x, e.img.y); await page.keyboard.press('Enter'); await settle();
-    same((await shown())?.field, '![[shot.png|200x100]]', 'Enter on a picture of a note box shows its link');
+    const note = () => m((i) => { const b = document.querySelector(`g[data-id="${i}"]`).getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; }, id);
+    await page.mouse.click(e.img.x, e.img.y); await settle();
+    const before = await note();
+    await page.keyboard.press('Enter'); await settle();
+    e = await shown();
+    same(e.field, '![[shot.png|200x100]]', 'Enter on a picture of a note box shows its link');
+    const grown = await note();
+    ok(inLine(e, grown), `…as a line above the picture, inside the note box (${JSON.stringify([e.fieldBox, e.img, grown])})`);
+    ok(grown.bottom - grown.top >= before.bottom - before.top + e.fieldBox.h - 2 && Math.abs(grown.left - before.left) < 1 && Math.abs(grown.top - before.top) < 1, `…which grows down, its top-left where it was (${JSON.stringify([before, grown])})`);
+    // Typed longer, the link wraps onto more lines and stays inside; Escape takes the line away again.
+    await page.keyboard.type(' and a very long name that cannot fit on one line of this note box at all'); await settle();
+    e = await shown();
+    ok(inLine(e, await note()) && e.fieldBox.h > grown.bottom - grown.top - (before.bottom - before.top), `a long link wraps inside the note box (${JSON.stringify([e.fieldBox, await note()])})`);
+    await page.keyboard.press('Escape'); await settle();
+    const back = await note();
+    ok(['left', 'top', 'right', 'bottom'].every((k) => Math.abs(back[k] - before[k]) < 1), `closing the line puts the note box back as it was (${JSON.stringify([before, back])})`);
+    await page.keyboard.press('Enter'); await settle();
     for (let i = 0; i < '200x100]]'.length; i++) await page.keyboard.press('Backspace');
     await page.keyboard.type('150x75]]');
     await page.keyboard.press('Enter'); await page.keyboard.press('Escape'); await settle();
     same(await m((i) => map.noteTextOf(i), id), 'Trip\n![[shot.png|150x75]]', '…and the note keeps the change');
+
+    // A click on a line below the open link: the line closes, the text moves up, and the caret is where the click was.
+    const [low] = await m(() => map.addNotes([{ text: 'Top\n![[shot.png|200x100]]\none\ntwo\nthree\nfour\nfive', x: 600, y: 700 }]));
+    await m(() => map.select([])); await settle();
+    await m((i) => map.look(map.note(i).box.x - 200, map.note(i).box.y - 100, 1), low); await settle();
+    const l = await m((i) => { const b = document.querySelector(`g[data-id="${i}"]`).getBoundingClientRect(); return { left: b.left, top: b.top }; }, low);
+    await page.mouse.dblclick(l.left + 20, l.top + 16); await settle();
+    e = await shown();
+    await page.mouse.click(e.img.x, e.img.y); await page.keyboard.press('Enter'); await settle();
+    for (let i = 0; i < '200x100]]'.length; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('180x90]]');
+    const two = await m(() => { const p = [...document.querySelectorAll('.fn-editor .fn-p')].find((x) => x.textContent === 'two'); const r = document.createRange(); r.selectNodeContents(p); const b = r.getBoundingClientRect(); return { x: b.right + 6, y: b.top + b.height / 2 }; });
+    await page.mouse.click(two.x, two.y); await settle();
+    await page.keyboard.type('!'); await settle();
+    await page.keyboard.press('Escape'); await settle();
+    same(await m((i) => map.noteTextOf(i), low), 'Top\n![[shot.png|180x90]]\none\ntwo!\nthree\nfour\nfive', 'a click under the open link puts the caret on the line clicked');
     await page.close();
   });
 
@@ -203,15 +253,35 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
     await page.touchscreen.tap(e.img.x, e.img.y); await settle();
     e = await shown();
     ok(e?.button && e.button.h >= 43 && e.button.w >= 43, `phone: a selected picture has a button for its link (${JSON.stringify(e?.button)})`);
+    ok(e.handle && e.button.right <= e.handle.left - 17, `…clear of the resize handle and its 44 px touch area (${JSON.stringify([e.button, e.handle])})`);
+    const rect = () => m(() => map.rect(map.topicOf('shots').title));
+    ok(within(e.button, await rect()), `…inside the Node (${JSON.stringify([e.button, await rect()])})`);
     await page.touchscreen.tap(e.button.x, e.button.y); await settle();
     e = await shown();
     same(e?.field, '![[shot.png|200x100]]', 'phone: the button shows the link');
-    ok(e.img, '…and the picture stays');
+    ok(inLine(e, await rect()), `…as a line above the picture, inside the Node (${JSON.stringify([e.fieldBox, e.img, await rect()])})`);
     await m(() => { const f = document.querySelector('.fn-source'); f.value = '![[shot.png|100x50]]'; });
     // (On WebKit the typing bar's buttons get no click, Done included: engine.mjs, WEBKIT_KNOWN. A tap on blank space ends the title there.)
     if (isWebkit) await page.touchscreen.tap(30, 250); else await page.locator('[aria-label="Done"]:visible').first().tap();
     await settle();
     same([await shown(), await title()], [null, start.replace('200x100', '100x50')], 'phone: finishing the title keeps what was typed in the field');
+
+    // The phone's note page: the link is a line above the picture there too.
+    await m(() => map.addNotes([{ text: 'Trip\n![[shot.png|200x100]]', x: 600, y: 300 }]));
+    await m(() => map.select([])); await settle();
+    await m(() => map.lookAt('note:Trip', 1)); await settle();
+    const n = await m(() => map.rect('note:Trip'));
+    const at = { x: n.left + 30, y: n.top + 16 };
+    await page.touchscreen.tap(at.x, at.y); await settle();
+    await page.touchscreen.tap(at.x, at.y); await settle();
+    const first = await m(() => map.pagePoint('.fn-page-body .fn-p')); // the word, not the picture (a tap on that looks at it)
+    await page.touchscreen.tap(first.x, first.y); await settle();
+    e = await shown();
+    await page.touchscreen.tap(e.img.x, e.img.y); await settle();
+    e = await shown();
+    await page.touchscreen.tap(e.button.x, e.button.y); await settle();
+    e = await shown();
+    ok(e.field === '![[shot.png|200x100]]' && e.fieldBox.bottom <= e.img.top + 2 && e.fieldBox.right <= 411 && e.fieldBox.left >= 0, `phone note page: the link is a line above the picture (${JSON.stringify([e.field, e.fieldBox, e.img])})`);
     await page.close();
   });
 }

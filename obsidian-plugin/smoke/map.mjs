@@ -2347,6 +2347,30 @@ await part('attachments (desktop)', async () => {
   same((await frees()).length, freesShot + 2, 'two screenshots, two free pictures');
   ok(second.rect !== null && Math.abs(second.rect.y - (low.y - 90)) < 6, `a picture with no room below stays where it was pasted (${JSON.stringify(second.rect)})`);
   await m(() => map.undo()); await m(() => map.undo()); await settle();
+  // OneNote with several pictures selected: the HTML holds each (megabytes of it), beside one bitmap of the lot (owner, 12-23)
+  const shape = (w, h, c) => makePng(w, h, c).toString('base64');
+  const inNote = (b64, w, h) => `<p style="margin:0in"><img src="data:image/png;base64,${b64}" width="${w}" height="${h}" alt="a &gt; b"></p>`;
+  const oneNoteHtml = (body) => `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta name=Generator content="Microsoft OneNote 15"></head><body><div style="direction:ltr;border-width:100%"><div style="direction:ltr;margin-top:0in;margin-left:0in;width:8in">${body}</div></div></body></html>`;
+  const filler = `<!--${'x'.repeat(2_100_000)}-->`; // longer than the HTML of a whole page, as real pictures make it
+  const three = [[40, 30], [50, 20], [20, 60]].map(([w, h], i) => inNote(shape(w, h, [60 * i, 90, 120]), w, h)).join('');
+  await m(([h, b]) => map.setClipboardPictures(h, b), [oneNoteHtml(three + filler), shape(110, 60, [1, 2, 3])]);
+  const freesPics = (await frees()).length, notesPics = (await notesNow()).length;
+  await m(() => map.select([])); await m(() => map.focus());
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(600); await settle();
+  same((await frees()).slice(freesPics).map((f) => f.title.replace(/Pasted image [^|]+/, 'p')), ['![[p|40x30]]', '![[p|50x20]]', '![[p|20x60]]'], 'OneNote pictures paste as one free picture each, in order');
+  same((await notesNow()).length, notesPics, '…and no note');
+  await m(() => map.undo()); await settle();
+  same((await frees()).length, freesPics, 'one Ctrl+Z takes them all away');
+  // words with a picture among them: one note, the picture where it stood; the little To Do box is no picture
+  const todo = `<p style="margin:0in"><img src="data:image/png;base64,${shape(16, 16, [0, 0, 0])}" width="16" height="16" alt="To Do">Before</p>`;
+  const mixed = `${todo}${inNote(shape(40, 30, [9, 90, 9]), 40, 30)}<p style="margin:0in">After</p>`;
+  await m(([h, t]) => map.setClipboardHtml(h, t), [oneNoteHtml(mixed + filler), 'Before\r\n\r\nAfter\r\n']);
+  await m(() => map.select([])); await m(() => map.focus());
+  await m(() => map.key('Mod', 'V')); await page.waitForTimeout(600); await settle();
+  same((await notesNow()).length, notesPics + 1, 'words and a picture paste as one note');
+  const wordsNote = (await m(() => map.tree())).split('[note:').at(-1);
+  ok(/^Before\/\/?!\[\[Pasted image [^\]]+\|40x30\]\]\/\/?After\]/.test(wordsNote), `the picture stands between the words (${wordsNote})`);
+  await m(() => map.undo()); await settle();
   // text on the clipboard still pastes as text
   await m(() => map.setClipboard('plain words'));
   const countBefore = (await notesNow()).length;
@@ -2369,6 +2393,13 @@ await part('attachments (desktop)', async () => {
   await m(([b]) => map.pastePicture(b), [[...makePng(30, 20, [9, 9, 9])]]);
   for (let i = 0; i < 20 && !/Pasted image/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
   ok(/^Trip \(new\)\n!\[\[fish\.png\|80x40\]\]\n!\[\[Pasted image [^\]]+\.png\|30x20\]\]\nday one$/.test(await m(() => map.editing()) ?? ''), `a pasted screenshot goes in at the caret (${await m(() => map.editing())})`);
+  // OneNote's copy with a picture among the words, pasted while typing: both go in, the picture where it stood
+  const pic = makePng(40, 30, [9, 90, 9]).toString('base64');
+  const copied = `<html><head><meta name=Generator content="Microsoft OneNote 15"></head><body><div style="direction:ltr;border-width:100%"><p style="margin:0in">Alpha</p><p style="margin:0in"><img src="data:image/png;base64,${pic}" width="40" height="30"></p><p style="margin:0in">Omega</p></div></body></html>`;
+  await m(([h]) => map.pasteHtml(h, 'Alpha\r\nOmega\r\n'), [copied]);
+  for (let i = 0; i < 20 && !/Omega/.test(await m(() => map.editing()) ?? ''); i++) await page.waitForTimeout(100);
+  ok(/Alpha\n!\[\[Pasted image [^\]]+\|40x30\]\]\nOmega/.test(await m(() => map.editing()) ?? ''), `OneNote words and picture paste into the note being typed (${await m(() => map.editing())})`);
+  await page.keyboard.press('Control+z'); await settle();
   // A file dropped elsewhere while typing: what was typed is saved first, and the file gets its own note.
   const countT = (await frees()).length;
   await drop([fish], 1000, 650); await settle();

@@ -31,6 +31,7 @@ import { EmbedView, type SourceHost, embedViewAt } from './pm/picture-view';
 import { loneAddress } from '../linktitle';
 import { announceAddress } from './pasteaddress';
 import { MAX_HTML, htmlToMarkdown, isOwnHtml, ownText, pastedMarkdown } from './pasted';
+import { liftPictures, onlyPictures, pictureFiles, placePictures } from './pastedpictures';
 import { exactCopy, rememberCopy, shareInline, shareText } from './share';
 import { withOwnText } from './tohtml';
 import { nodes } from './pm/schema';
@@ -74,6 +75,7 @@ export interface NoteEditorHost {
   escape(): void;
   /** Files pasted (a screenshot, or files copied in a file manager; no text with them): saved as attachments; their lines go in at the caret. */
   pastePictures?(files: File[]): Promise<string[]>;
+  notice?(message: string): void;
   /** The text or the caret changed (the phone's format bar lights its buttons for the caret). */
   moved?(): void;
   /**
@@ -92,6 +94,11 @@ export interface NoteEditorHost {
    * shows its link, as Enter does.
    */
   linkButton?: boolean;
+  /**
+   * The line with an attachment's link came, went or grew (the text is unchanged): a host that sizes what holds the editor
+   * takes its new height. Not given: the editor grows by itself.
+   */
+  resized?(): void;
   /**
    * "#waiting" and "!1" typed in the note (I3): where the list hangs and what the note can take. Not given: nothing is
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
@@ -342,6 +349,7 @@ export class NoteEditor {
     return {
       button: !!(this.host.touch || this.host.linkButton),
       opened: (view) => { this.source = view; },
+      resized: () => { if (!this.closed) this.host.resized?.(); },
       typed: (pos, value, next) => {
         if (this.closed) return;
         const tr = writeSource(this.view.state, pos, value, this.titleMode, next);
@@ -374,6 +382,7 @@ export class NoteEditor {
    * attachments, Markdown from other apps. False: nothing to do here (the browser pastes).
    */
   pasteContent(raw: string, html: string, files: File[]): boolean {
+    if (this.pasteWithPictures(html)) return true;
     // A copy made in Forma: what it wrote, not the words it gave other apps (share.ts; with pictures, the plain text has
     // the words only and the text as written rides in the HTML).
     const written = ownText(html) ?? (isOwnHtml(html) ? exactCopy(raw) : null) ?? raw;
@@ -632,6 +641,24 @@ export class NoteEditor {
     const n = this.view.state.doc.nodeAt(pos);
     if (!n || n.type !== nodes.embed) return false;
     this.view.dispatch(this.view.state.tr.delete(pos, pos + n.nodeSize));
+    return true;
+  }
+
+  /**
+   * OneNote's copy with pictures written into its HTML (pastedpictures.ts): they are saved as attachments, and the
+   * words go in with each picture's line where it stood. False: not such a copy, or nowhere to save pictures.
+   */
+  private pasteWithPictures(html: string): boolean {
+    const save = this.host.pastePictures;
+    if (!save || this.view.state.selection.$from.parent.type.spec.code) return false;
+    const lifted = liftPictures(html);
+    if (!lifted) return false;
+    const md = htmlToMarkdown(lifted.html);
+    void save.call(this.host, pictureFiles(lifted.pictures)).then((lines) => {
+      if (this.closed) { this.host.notice?.('The note was closed before the pictures were saved: paste again.'); return; }
+      if (onlyPictures(md)) { if (lines.length) this.insertLines(lines.join('\n')); return; }
+      this.pasteContent(placePictures(md, lines), '', []);
+    });
     return true;
   }
 

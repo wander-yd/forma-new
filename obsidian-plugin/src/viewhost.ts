@@ -69,7 +69,8 @@ export type Command =
   /** The list of who links to the note box, Node or card [id] (note/backlinks.ts). */
   | { do: 'backlinks'; id: string }
   /** [fromBlank]: the phone's Paste on empty space, which then hides itself. */
-  | { do: 'paste'; fromBlank?: boolean }
+  /** [copied]: what a paste event held, used instead of reading the clipboard again. */
+  | { do: 'paste'; fromBlank?: boolean; copied?: { text: string; html: string } }
   /** The typing bar: keep what was typed, then add a topic. */
   | { do: 'add-from-editor'; child: boolean }
   | { do: 'done-editing' }

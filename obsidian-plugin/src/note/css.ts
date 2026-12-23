@@ -96,12 +96,18 @@ ${fillCss()}
 /* A file among the words of a Node's title: on a row of its own, as on the map (a picture only as wide as itself). */
 .fn-note.fn-editor .fn-title-file { display: block; }
 .fn-note.fn-editor .fn-title-file.fn-pic { width: fit-content; }
-/* The ![[...]] of a selected picture or file, under it: the picture stays in view. */
-.fn-editor .fn-source { position: absolute; left: 0; top: 100%; z-index: 5; box-sizing: border-box; width: 100%; min-width: 240px; height: auto; min-height: 26px; margin: 0; padding: 2px 6px; border: 1px solid var(--forma-interactive-accent, #7b6cd9); border-radius: 4px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); font-family: monospace; font-size: 12px; font-weight: 400; line-height: 1.4; }
-.fn-editor .fn-source-open { position: absolute; left: 0; top: 100%; z-index: 5; min-width: 44px; min-height: 44px; margin: 0; padding: 4px 12px; border: 1px solid var(--forma-interactive-accent, #7b6cd9); border-radius: 6px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); font-size: 13px; font-weight: 400; white-space: nowrap; user-select: none; -webkit-user-select: none; }
+/* The ![[...]] of a selected picture or file: a line above it, inside the note box or Node, which grows by it. The line
+   is as wide and high as its words would be as a line of the note: a hidden copy of them sizes it, the field fills it. */
+.fn-note.fn-editor .fn-linking, .fn-note.fn-editor .fn-title-file.fn-linking { display: block; width: auto; margin-right: 0; }
+.fn-editor .fn-source-line { display: grid; margin: 0 0 2px; font-family: monospace; font-size: 12px; font-weight: 400; line-height: 1.4; }
+.fn-editor .fn-source-line::after, .fn-editor .fn-source { grid-area: 1 / 1; box-sizing: border-box; min-width: 0; padding: 2px 6px; border: 1px solid transparent; font: inherit; letter-spacing: normal; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fn-editor .fn-source-line::after { content: attr(data-value) " "; visibility: hidden; }
+.fn-editor .fn-source { width: 0; min-width: 100%; height: 100%; min-height: 0; margin: 0; resize: none; overflow: hidden; border-color: var(--forma-interactive-accent, #7b6cd9); border-radius: 4px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); box-shadow: none; user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
+.fn-editor .fn-source-open { position: absolute; left: 0; top: 0; z-index: 5; box-sizing: border-box; max-width: max(100%, 44px); min-width: 44px; min-height: 44px; margin: 0; padding: 4px 12px; border: 1px solid var(--forma-interactive-accent, #7b6cd9); border-radius: 6px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); font-size: 13px; font-weight: 400; line-height: 1.2; user-select: none; -webkit-user-select: none; }
 /* (16px: a phone would zoom into a smaller field.) */
-.fn-editor .fn-source.fn-source-touch { min-height: 44px; font-size: 16px; }
-.fn-editor .fn-resize { position: absolute; z-index: 2; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--forma-interactive-accent, #7b6cd9); border-radius: 2px; background: var(--forma-background-primary, #ffffff); }
+.fn-editor .fn-source-line.fn-source-line-touch { font-size: 16px; }
+.fn-editor .fn-source-line-touch::after, .fn-editor .fn-source-line-touch .fn-source { min-height: 44px; padding: 10px 6px; }
+.fn-editor .fn-resize { position: absolute; z-index: 6; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--forma-interactive-accent, #7b6cd9); border-radius: 2px; background: var(--forma-background-primary, #ffffff); }
 .fn-editor .fn-resize::before { content: ""; position: absolute; inset: -6px; }
 .fn-editor .fn-resize-right { cursor: ew-resize; }
 .fn-editor .fn-resize-corner { cursor: nwse-resize; }
