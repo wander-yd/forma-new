@@ -15,6 +15,7 @@ import { checkOf } from './titletext';
 import { blocksToHtml } from './tohtml';
 import { htmlToMarkdown } from './pasted';
 import { captureTitle } from '../capture';
+import { shareText } from './share';
 import { restoreKept } from './keep';
 import { setStatus, statusOf, taskOf } from '../board/model';
 
@@ -149,6 +150,7 @@ const card = (s: { sheet: RawSheet; id: string }, title: string): RawTopic => al
   // Copied to another app and pasted back, a WIP box is still one; quick capture takes it off a title.
   assert.equal(htmlToMarkdown(blocksToHtml(readMarkdown('- [/] outline').blocks)), '- [/] outline');
   assert.equal(captureTitle('- [/] outline'), 'outline');
+  assert.equal(shareText('- [/] outline\n- [x] done\n- [ ] open'), '- [/] outline\n- [x] done\n- [ ] open', 'the plain text of a copy too');
   console.log('ok - copy, paste and capture know [/]');
 }
 
