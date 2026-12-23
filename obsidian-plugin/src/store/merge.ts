@@ -12,6 +12,7 @@ import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
 import { DOC_KEY } from '../dockey';
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
+import { comparable, isSpanList, matchSummaries, mergeSpans, settleSpans, withoutRounds } from '../spans';
 
 /** Something both sides changed differently: the later side's value was kept. */
 export interface Clash {
@@ -75,6 +76,15 @@ function pickDoc(base: unknown, mine: unknown, theirs: unknown, later: Side, cla
   return later === 'mine' ? mine : theirs;
 }
 
+/** The frames or the summaries over a Node's children, three ways: each on its own (spans.ts). */
+function pickSpans(base: unknown, mine: unknown, theirs: unknown, later: Side, clash: () => void): unknown {
+  if (canon(mine) === canon(theirs)) return mine;
+  const one = (b: unknown, m: unknown, t: unknown): unknown => pick(b, m, t, later, clash);
+  const all = mergeSpans(base, mine, theirs, later, one, (a, b) => canon(a) === canon(b));
+  if (all === null) return one(base, mine, theirs);
+  return all.length > 0 ? all : undefined;
+}
+
 /** One Node, flat: its own fields, where it hangs, and its children's ids per list ('attached', 'detached', ...). */
 interface Flat {
   fields: Record<string, unknown>;
@@ -118,7 +128,7 @@ function changed(base: Tree, side: Tree, id: string): boolean {
   const b = base.get(id), s = side.get(id);
   if (!s) return false;
   if (!b) return true;
-  const fields = (f: Flat): unknown => (DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]) } : f.fields);
+  const fields = (f: Flat): unknown => withoutRounds(DOC_KEY in f.fields ? { ...f.fields, [DOC_KEY]: unseen(f.fields[DOC_KEY]) } : f.fields);
   return canon(fields(b)) !== canon(fields(s)) || placeOf(b) !== placeOf(s);
 }
 
@@ -220,7 +230,9 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       for (const k of keys) {
         // Tags (`labels`) changed on both sides: a set, so two devices that each added a tag keep both (no clash). Anything else: the usual way.
         const bl = b?.fields[k], ml = m!.fields[k], tl = t!.fields[k];
-        const v = k === DOC_KEY
+        const v = isSpanList(k)
+          ? pickSpans(bl, ml, tl, later, () => note(id, k))
+          : k === DOC_KEY
           ? pickDoc(bl, ml, tl, later, () => note(id, k))
           : k === 'labels' && isTagList(bl) && isTagList(ml) && isTagList(tl) && canon(ml) !== canon(bl) && canon(tl) !== canon(bl) && canon(ml) !== canon(tl)
           ? mergeTagLists(bl, ml, tl, later) // both sides changed it; a list only one side changed is taken as it is, so nothing is reordered
@@ -330,6 +342,9 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
     const lists = under.get(id);
     const kids: Record<string, unknown> = { ...other.get(id) };
     for (const [list, keep] of lists ?? []) kids[list] = childrenOf(id, list, keep).map(build);
+    // Each summary with its Node, and each Node of a summary with its bracket, whichever side changed the one or the other.
+    const sums = matchSummaries(t.summaries, [...(lists?.get('summary') ?? [])], (x) => M.has(x) || T.has(x) || B.has(x), [L, M, T, B].map((tree) => tree.get(id)?.fields.summaries));
+    if (sums) t.summaries = sums; else if ('summaries' in t) delete t.summaries;
     const hadChildren = order.get(id)!.includes('children');
     if (Object.keys(kids).length > 0 || hadChildren) {
       // Insert children where the file had them (key order), so an unchanged Node writes back the same.
@@ -432,7 +447,7 @@ function addMissing(into: RawTopic, from: RawTopic): boolean {
   };
   index(into);
   let added = false;
-  const walk = (t: RawTopic, parent: RawTopic | null, list: string): void => {
+  const walk = (t: RawTopic, parent: RawTopic | null, list: string, above: RawTopic | null = null): void => {
     let here = byId.get(t.id) ?? null;
     if (!here && parent) {
       const own: Record<string, unknown> = {};
@@ -442,9 +457,12 @@ function addMissing(into: RawTopic, from: RawTopic): boolean {
       ch[list] = [...((ch[list] as RawTopic[] | undefined) ?? []), here];
       byId.set(t.id, here);
       added = true;
+      // The Node of a summary comes with its bracket.
+      const sums = list === 'summary' ? matchSummaries(parent.summaries, ((ch.summary as RawTopic[]) ?? []).map((x) => x.id), () => false, [above?.summaries]) : undefined;
+      if (sums) parent.summaries = JSON.parse(JSON.stringify(sums));
     }
     if (here && doorOf(here) && !doorOf(t)) return;
-    for (const [k, v] of Object.entries(t.children ?? {})) if (Array.isArray(v)) for (const c of v as RawTopic[]) walk(c, here ?? into, here ? k : 'detached');
+    for (const [k, v] of Object.entries(t.children ?? {})) if (Array.isArray(v)) for (const c of v as RawTopic[]) walk(c, here ?? into, here ? k : 'detached', t);
   };
   walk(from, null, '');
   return added;
@@ -459,6 +477,25 @@ const sameBytes = (a: Uint8Array | undefined, b: Uint8Array | undefined): boolea
  * map, plus what only the other one has (counted as a clash, so the other map is kept in a copy).
  */
 export function mergeMaps(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, later: Side): Merged {
+  // Frames and summaries are compared by the ids of their Nodes (a file from XMind has only numbers, spans.ts).
+  const byIds = (d: XmindDoc): XmindDoc => ({ ...d, sheets: d.sheets.map(comparable) });
+  const M = byIds(mine), T = byIds(theirs);
+  const r = mergeNamed(base && byIds(base), M, T, later);
+  // Put right once both sides' Nodes are in. A sheet that is one side's as it was comes out as that side had it.
+  r.doc.sheets = r.doc.sheets.map((s) => {
+    if ([mine, theirs].some((d) => d.sheets.includes(s))) return s;
+    settleSpans(s.rootTopic);
+    for (const [now, d] of later === 'mine' ? [[M, mine], [T, theirs]] as const : [[T, theirs], [M, mine]] as const) {
+      const i = now.sheets.findIndex((x) => x.id === s.id);
+      if (i >= 0 && now.sheets[i] !== d.sheets[i] && canon(now.sheets[i]) === canon(s)) return d.sheets[i];
+    }
+    return s;
+  });
+  return r;
+}
+
+/** mergeMaps on versions whose frames and summaries all name their Nodes. */
+function mergeNamed(base: XmindDoc | null, mine: XmindDoc, theirs: XmindDoc, later: Side): Merged {
   const clashes: Clash[] = [];
   if (!base) {
     // Nothing is known to be deleted: the later map, plus every Node only the other map has, under the same parent

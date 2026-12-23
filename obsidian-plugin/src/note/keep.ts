@@ -17,6 +17,7 @@ import { align } from '../core/align';
 import { newId } from '../edit';
 import { noteOf, setNote } from './model';
 import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
+import { copySpans, isSpanList, putSpansBack, renameInSpans, settleSpans, spansToKeep } from '../spans';
 import { boxOf, saysWip, takesBox } from './checkbox';
 import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
 
@@ -149,6 +150,17 @@ export function remapKept(t: RawTopic, tree: Map<string, string>, fresh: () => s
   if (!records.length) return;
   const to = new Map(tree);
   for (const r of records) if (typeof r.id === 'string' && !to.has(r.id)) to.set(r.id, fresh());
+  // What a line keeps beside its words: the Nodes of its summaries, and the frames round the lines.
+  const held = records.flatMap((r) => [r.more, isObject(r.fold) ? r.fold.more : undefined]).filter(isObject) as unknown as RawTopic[];
+  const rename = (x: RawTopic): void => {
+    const id = to.get(x.id) ?? fresh();
+    to.set(x.id, id);
+    x.id = id;
+    everyChild(x).forEach(rename);
+  };
+  for (const m of held) everyChild(m).forEach(rename);
+  const spans = (x: RawTopic): void => { copySpans(x, to, fresh); everyChild(x).forEach(spans); };
+  held.forEach(spans);
   const map = (v: unknown): unknown => (typeof v === 'string' && to.has(v) ? to.get(v) : v);
   for (const r of records) {
     r.id = map(r.id);
@@ -221,13 +233,15 @@ function fingerprint(title: string | undefined): string {
 
 /** The fields a line of text gives back by itself: everything else on a topic is kept. */
 const REMADE = new Set(['id', 'title', 'notes', 'children', SRC_KEY, TASK_KEY]);
-/** What "Back to note" takes off the topic that stays as the note (its children are gone, so these point at nothing). */
-const TAKEN = ['branch', 'summaries', 'boundaries'];
 
-function moreOf(x: RawTopic, stays: boolean): Json | undefined {
+/**
+ * What of [x] text has no place for. [stays]: it is the note itself, so only what goes with its children (its fold, the
+ * frames and summaries round them); [whole]: also a frame round itself, which else stays on it.
+ */
+function moreOf(x: RawTopic, stays: boolean, whole: boolean): Json | undefined {
   const out: Json = {};
   if (stays) {
-    for (const k of TAKEN) if (x[k] !== undefined) out[k] = clone(x[k]);
+    if (x.branch !== undefined) out.branch = x.branch;
     if (x.children?.summary !== undefined) out.children = { summary: clone(x.children.summary) };
   } else {
     // One whose .md is unfolded: its words are lines of this note now, a copy of the file's, so it does not show the file any more.
@@ -240,6 +254,7 @@ function moreOf(x: RawTopic, stays: boolean): Json | undefined {
     // Xmind's rich copy of a note (realHTML): text cannot hold it, and it is only right while the note is unchanged.
     if (isObject(x.notes) && Object.keys(x.notes).some((k) => k !== 'plain')) out.notes = clone(x.notes);
   }
+  Object.assign(out, spansToKeep(x, stays && !whole)); // by the ids of their Nodes: the lines may be others when they come back
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -277,8 +292,8 @@ function taskAgain(live: TaskInfo, shown: Status | undefined, was: Json | undefi
  * What the note that [keep] is about to become must keep: called by "Back to note" before it removes the parts'
  * children. [parts] are the branches that fold into the note (keep among them, or their made root), [at] the line
  * of [text], the new text, each topic stands on (write.ts branchLines), [noteBox] whether the result is a note box
- * (which takes no status) and not a topic under a parent. [silent]: the topics whose note is not in the text. Changes
- * nothing.
+ * (which takes no status) and not a topic under a parent. [silent]: the topics whose note is not in the text (given when
+ * the text is an .md's: then all frames of [keep] are kept, as nothing of them stays on it). Changes nothing.
  */
 export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, text: string, at: Map<string, number>, noteBox: boolean, silent?: ReadonlySet<string>): Kept {
   const lines: KeptLine[] = [];
@@ -296,7 +311,7 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
     const task: Json = clone(taskOf(x));
     // A "[/]" line carries its card's WIP itself: it is not kept a second time, so "[ ]" typed over it is not started.
     if (task.status === 'wip' && takesBox(x) && n >= 0 && saysWip(textLines[n])) delete task.status;
-    let more = moreOf(x, stays);
+    let more = moreOf(x, stays, silent !== undefined);
     if (top && !stays && more && isPoint(more.position)) {
       rec.at = more.position;
       delete more.position;
@@ -444,6 +459,8 @@ function putBack(t: RawTopic, rec: KeptLine, own: boolean): void {
     } else if (k === 'notes') {
       const plain = isObject(v) && isObject(v.plain) ? v.plain.content : undefined;
       if (typeof plain === 'string' && plain === noteOf(t)) t.notes = clone(v) as RawTopic['notes'];
+    } else if (isSpanList(k)) {
+      putSpansBack(t, k, clone(v));
     } else if (!REMADE.has(k) && !(own && t[k] !== undefined)) {
       t[k] = clone(v);
     }
@@ -496,6 +513,7 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
   if (own >= 0 && !pairs.some(([, topic]) => topic === t)) pairs.push(...left.splice(own, 1).map((r): [KeptLine, RawTopic] => [r, t]));
 
   const used = everyId(sheet.rootTopic);
+  const renamed = new Map<string, string>(); // a Node whose old id is another's now
   const move = kept.at && isPoint(t.position) ? { x: t.position.x - kept.at.x, y: t.position.y - kept.at.y } : { x: 0, y: 0 };
   for (const [rec, topic] of pairs) {
     if (topic === t) {
@@ -510,6 +528,7 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
       topic.id = rec.id;
       used.add(rec.id);
     }
+    if (topic.id !== rec.id) renamed.set(rec.id, topic.id);
     if (rec.task && Object.keys(rec.task).length) topic[TASK_KEY] = clone(rec.task);
     putBack(topic, rec, false);
     if (rec.at && tops.includes(topic)) topic.position = { x: rec.at.x + move.x, y: rec.at.y + move.y };
@@ -580,6 +599,8 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
     if (topic === t) waiting.push(...(k.orphans ?? [])); // the note's own are written below
     else putKept(topic, k);
   }
+  for (const [, topic] of pairs) renameInSpans(topic, renamed);
+  settleSpans(sheet.rootTopic, undefined, pairs.map(([, topic]) => topic)); // the frames that came back, round what is still there of their lines
   putKept(t, { v: 1, lines: inside.get(t) ?? [], orphans: waiting, links: restoreLinks(sheet, kept.links ?? [], everyId(sheet.rootTopic)) });
   return new Set(pairs.filter(([rec]) => old.has(rec) && isStatus(rec.task?.status)).map(([, topic]) => topic));
 }

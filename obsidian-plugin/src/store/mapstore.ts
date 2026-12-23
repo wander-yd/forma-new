@@ -10,7 +10,7 @@ import { otherFiles, packMap, readMap, snapshotMap, writeMap } from '../forma';
 import { speed } from '../core/speedlog';
 import { type Files, SaveQueue } from '../core/files';
 import { type Clash, type Side, canon, mergeMaps } from './merge';
-import { type Kept, LiveSnapshot, type Sheets, type SnapshotTools, roomOfSteps } from './livesnap';
+import { type Kept, LiveSnapshot, type Sheets, type SnapshotTools, reading, roomOfSteps } from './livesnap';
 import { MemoryVersions, type Versions, conflictOriginal, conflictPath, joinChains, newSaveId, savesOf, setSaves, syncOriginal } from './saves';
 import type { Draft, Drafts } from './drafts';
 import { cleanName, fileNameFor, follows, joinNames, namesOf, olderName, raceWinner, sameName, setNames, withName } from './filename';
@@ -21,6 +21,7 @@ import { keepDocs } from './docundo';
 import { MapDocs, type NotWritten } from './mapdocs';
 import { docTopics, placesOf } from './fold';
 import type { MdFiles } from './mdfile';
+import { settleSpans } from '../spans';
 
 /** A view showing the file (a ViewHost). */
 export interface StoreView {
@@ -230,6 +231,7 @@ export class MapStore {
     this.settle(null);
     const before = this.snapshot();
     if (!edit(this.doc) || this.snapshot() === before) return false;
+    settleSpans(this.doc.sheets[0].rootTopic, reading(before)[0].rootTopic); // as every edit of a view (viewhost.ts)
     this.record(before, OUTSIDE);
     this.changed(null);
     return true;

@@ -19,6 +19,7 @@ import { isPage } from './page';
 import { floatKind, floatingInOrder } from './floating';
 import { isCentre } from './centre';
 import { placeColumn } from './placement';
+import { hasSpans, moveSpans } from './spans';
 
 type Json = Record<string, unknown>;
 
@@ -56,12 +57,6 @@ function pathTo(root: RawTopic, id: string): RawTopic[] | null {
   return null;
 }
 
-/** Has [t] XMind boundaries or summaries over its children? */
-function hasSpans(t: RawTopic): boolean {
-  const filled = (v: unknown): boolean => Array.isArray(v) && v.length > 0;
-  return filled(t.boundaries) || filled(t.summaries) || filled(t.children?.summary);
-}
-
 /**
  * Can Node [id] go to its own file: a Node with branches that is not the central Node, a door, a Node that shows an .md
  * (its branches are that file's words), a note box, a picture,
@@ -73,8 +68,8 @@ export function canMoveOut(root: RawTopic, id: string): boolean {
   const t = path[path.length - 1];
   if (attached(t).length === 0 || doorOf(t) || docOf(t) || hasFileKey(t) || isViewBox(t)) return false;
   if (isNoteBox(t, detachedOf(root).includes(t))) return false;
-  // XMind boundaries and summaries span its children by position: they cannot stay behind nor go alone.
-  if (hasSpans(t)) return false;
+  // The frames and summaries over its children cannot stay behind nor go alone (boundary-summary.md, B6).
+  if (hasSpans(t) || (Array.isArray(t.children?.summary) && t.children.summary.length > 0)) return false;
   return !path.some((p) => displayOf(p).open);
 }
 
@@ -211,6 +206,7 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
   // branches again, top to bottom as the page shows them; its notes, boards and pictures float here.
   const standing = isPage(fr) ? floatingInOrder(fr).filter(isBranch) : [];
   for (const k of standing) { delete k.position; delete k.growSide; delete k[MOVED_KEY]; }
+  moveSpans(fr, t); // the frames and summaries over those branches (the numbers are put right after the edit: spans.ts)
   addTo(sheet, t, { topics: [...attached(fr), ...standing], relationships: rels });
   const floating = detachedOf(fr).filter((k) => !standing.includes(k));
   if (floating.length > 0) {

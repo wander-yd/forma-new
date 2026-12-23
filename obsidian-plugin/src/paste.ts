@@ -17,6 +17,7 @@
 
 import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { SIDE_KEY } from './sides';
+import { copySpans, joinSpans, keepSpans } from './spans';
 import { clone } from './core/ids';
 import { newId, parentOf, siblingsOf } from './edit';
 import { NOTE_FLAG, madeFromNote, SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
@@ -151,12 +152,7 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
   });
   for (const t of topics) {
     for (const d of walk(t)) {
-      for (const s of (d.summaries as Json[] | undefined) ?? []) {
-        s.id = newId();
-        const old = s.topicId as string | undefined;
-        if (old && ids.has(old)) s.topicId = ids.get(old);
-      }
-      for (const b of (d.boundaries as Json[] | undefined) ?? []) b.id = newId();
+      copySpans(d, ids, newId);
       // What a folded note keeps (formaKeep) holds ids too: a copy must not share them with the original (a cut keeps them).
       if (!keep) remapKept(d, ids, newId);
       // A copy of a map made from a note belongs to the copied note, or to none.
@@ -280,7 +276,9 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
     }
     // A copy goes next to its original, on its side of a floating Node (src/sides.ts).
     else if (t[SIDE_KEY] !== undefined) for (const c of fresh.topics) c[SIDE_KEY] = t[SIDE_KEY];
+    keepSpans(at.parent);
     siblingsOf(at).splice(at.index + 1, 0, ...fresh.topics);
+    joinSpans(at.parent, t.id, fresh.topics.map((x) => x.id)); // in the frame its original is in
     addRelationships(sheet, fresh.relationships);
     out.push(...fresh.topics.map((x) => x.id));
   }

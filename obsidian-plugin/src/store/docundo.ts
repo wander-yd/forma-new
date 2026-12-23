@@ -8,6 +8,7 @@ import { clone } from '../core/ids';
 import { KEEP_KEY, keptOf } from '../note/keep';
 import { DOC_KEY, OPEN_KEY, docName, docOf, openOf } from '../dockey';
 import { docTopics, under } from './fold';
+import { keepAllSpans, settleSpans } from '../spans';
 
 /** What of a topic is its file's text (and what is kept for the lines of it). */
 const TEXT = [DOC_KEY, OPEN_KEY, KEEP_KEY, 'branch', 'summaries', 'boundaries'];
@@ -69,7 +70,9 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
     kept.add(t.id);
   }
   if (kept.size === 0) return;
+  for (const s of back) keepAllSpans(s.rootTopic);
   putMoved(back, now, had, texts, kept);
+  for (const s of back) settleSpans(s.rootTopic);
   putLinks(back, now, cut);
 }
 

@@ -9,6 +9,7 @@ import { pinColours } from './core/colours';
 import { RawTopic, TopicIndex, MANY_IDS, attached, detachedOf, findTopic, indexTopics } from './xmind';
 import { isPage } from './page';
 import { SIDE_KEY, homeSide, isBalanced, putOnSide } from './sides';
+import { joinSpans, keepSpans, movedInSpans } from './spans';
 import type { Kept } from './store/livesnap';
 
 /** Random 32-hex id, the same shape Xmind uses. */
@@ -91,7 +92,9 @@ export function addSibling(root: RawTopic, id: string, before = false): string |
   // Next to a child kept on the other side of a floating Node (src/sides.ts): on that side too.
   const side = detachedOf(root).includes(at.parent) ? siblingsOf(at)[at.index][SIDE_KEY] : undefined;
   if (side !== undefined) t[SIDE_KEY] = side;
+  keepSpans(at.parent);
   insert(at.parent, before ? at.index : at.index + 1, t);
+  joinSpans(at.parent, id, [t.id]); // beside a Node in a frame: in the frame too
   return t.id;
 }
 
@@ -157,11 +160,14 @@ export function moveTopic(root: RawTopic, id: string, parentId: string, slot: nu
   if (!t || !parent || !at || contains(t, parentId)) return null;
   pinBranchColours(root, at.parent, at.list);
   pinBranchColours(root, parent);
+  keepSpans(at.parent);
+  keepSpans(parent);
   siblingsOf(at).splice(at.index, 1);
   delete t.position; // only floating topics have one
   delete t[SIDE_KEY]; // it lands on its new parent's own side
   const kids = attached(parent);
   insert(parent, Math.max(0, Math.min(slot, kids.length)), t);
+  for (const p of new Set([at.parent, parent])) movedInSpans(p, new Set([id]));
   return id;
 }
 
@@ -184,10 +190,12 @@ export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot
   // Take them all out first, so [slot] counts only the other children; then
   // put them in one after another.
   const dest = findTopic(root, parentId);
-  if (dest) pinBranchColours(root, dest);
+  if (dest) { pinBranchColours(root, dest); keepSpans(dest); }
+  const parents = new Set<RawTopic>(dest ? [dest] : []);
   const moving = ids.map((id) => {
     const at = (index ? placeIn(index, id) : parentOf(root, id))!;
     pinBranchColours(root, at.parent, at.list);
+    if (!parents.has(at.parent)) { parents.add(at.parent); keepSpans(at.parent); }
     const t = siblingsOf(at).splice(at.index, 1)[0];
     delete t.position; // only floating topics have one
     delete t.growSide;
@@ -202,6 +210,8 @@ export function moveTopics(root: RawTopic, ids: string[], parentId: string, slot
   else if (side && floating && !isBalanced(parent)) { const home = homeSide(root, parent); for (const t of moving) putOnSide(t, side, home); }
   const start = Math.max(0, Math.min(slot, attached(parent).length));
   moving.forEach((t, i) => insert(parent, start + i, t));
+  const moved = new Set(ids);
+  for (const p of parents) movedInSpans(p, moved);
   return ids[ids.length - 1];
 }
 

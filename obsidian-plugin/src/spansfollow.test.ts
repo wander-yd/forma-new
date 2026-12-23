@@ -1,0 +1,373 @@
+// Boundaries and summaries already in a file stay on the right Nodes through every edit (docs/design/boundary-summary.md,
+// B1). Everything here goes through what a person does (ViewHost, quick capture, a merge) and reads the result the way
+// XMind does, by the numbers in `range`; that the ids say the same is checked with it. src/spans.test.ts has the module's own rules.
+import assert from 'node:assert/strict';
+import { ViewHost } from './viewhost';
+import { MapStore } from './store/mapstore';
+import { mergeMaps } from './store/merge';
+import { docOf } from './dockey';
+import { keepDocs } from './store/docundo';
+import { expandDoc, foldSheets } from './store/fold';
+import { type RawSheet, type RawTopic, type XmindDoc, attached, detachedOf, findTopic } from './xmind';
+import { addChild, addSibling, deleteTopics, floatTopics, moveTopics } from './edit';
+import { copyTopics, cut, paste } from './paste';
+import { noteText, setNoteText, turnIntoMap, turnIntoNote } from './note';
+import { capture } from './capture';
+import { turnBack, turnIntoPage } from './centre';
+import { bringIn } from './doormove';
+
+type Json = Record<string, unknown>;
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const node = (id: string, ...kids: RawTopic[]): RawTopic => ({ id, title: id.toUpperCase(), ...(kids.length ? { children: { attached: kids } } : {}) });
+
+/** p has a b c d e; a frame "F" on b c d; a summary "S" of c d. q has x y. */
+function sheetOf(): RawSheet {
+  const p = node('p', node('a'), node('b'), node('c', node('c1')), node('d'), node('e'));
+  p.boundaries = [{ id: 'f', range: '(1,3)', title: 'F' }];
+  p.summaries = [{ id: 'g', range: '(2,3)', topicId: 's' }];
+  p.children!.summary = [{ id: 's', title: 'S', children: { attached: [node('s1')] } }];
+  return { id: 'sheet', rootTopic: node('root', p, node('q', node('x'), node('y'))) };
+}
+const docWith = (sheet: RawSheet): XmindDoc => ({ entries: {}, sheets: [sheet] });
+
+const every = (t: RawTopic): RawTopic[] => [t, ...Object.values(t.children ?? {}).flatMap((l) => (Array.isArray(l) ? (l as RawTopic[]).flatMap(every) : []))];
+
+/** What each frame and summary is round, read by its numbers: "p F: b c d". The ids beside the numbers must say the same. */
+function round(root: RawTopic): string[] {
+  const out: string[] = [];
+  for (const t of every(root)) {
+    for (const key of ['boundaries', 'summaries']) {
+      for (const e of (t[key] as Json[] | undefined) ?? []) {
+        const label = key === 'boundaries' ? e.title : ((t.children?.summary as RawTopic[] | undefined) ?? []).find((s) => s.id === e.topicId)?.title ?? '(no words)';
+        if (e.range === 'master') { out.push(`${t.id} ${label}: itself`); continue; }
+        const [from, to] = /^\((\d+),(\d+)\)$/.exec(String(e.range))!.slice(1).map(Number);
+        const ids = attached(t).slice(from, to + 1).map((c) => c.id);
+        assert.equal(ids.length, to - from + 1, `the numbers of ${label} are of Nodes that are there`);
+        if (e.formaIds !== undefined) assert.deepEqual(e.formaIds, ids, `the ids of ${label} are the Nodes its numbers say`);
+        out.push(`${t.id} ${label}: ${ids.map((id) => (/^[a-z]\d?$/.test(id) ? id : '+')).join(' ')}`);
+      }
+    }
+  }
+  return out;
+}
+
+function open(sheet = sheetOf()): { host: ViewHost; root: () => RawTopic; sheet: () => RawSheet; at: () => string[] } {
+  const host = new ViewHost({
+    cancelReveal: () => {}, render: () => {}, save: () => {}, edit: () => {}, insertInEditor: () => false, notice: () => {},
+    plainNote: (text) => ({ w: 40, h: 20, lines: text.split('\n') }),
+  });
+  host.open(docWith(sheet));
+  const now = (): RawSheet => host.doc!.sheets[0];
+  return { host, sheet: now, root: () => now().rootTopic, at: () => round(now().rootTopic) };
+}
+const START = ['p F: b c d', 'p S: c d'];
+
+// The file as it is, then one edit each: what the frame and the summary are round afterwards. Undo brings all of it back.
+const cases: [string, (root: RawTopic, sheet: RawSheet) => unknown, string[]][] = [
+  ['Enter before the frame', (r) => addSibling(r, 'a'), START],
+  ['Shift+Enter on the first Node of all', (r) => addSibling(r, 'a', true), START],
+  ['Enter inside', (r) => addSibling(r, 'b'), ['p F: b + c d', 'p S: c d']],
+  ['Enter on the last one inside', (r) => addSibling(r, 'd'), ['p F: b c d +', 'p S: c d +']],
+  ['Shift+Enter on the first one inside', (r) => addSibling(r, 'b', true), ['p F: + b c d', 'p S: c d']],
+  ['Shift+Enter right after the frame stays outside', (r) => addSibling(r, 'e', true), START],
+  ['Tab on the parent adds at the end, outside', (r) => addChild(r, 'p'), START],
+  ['delete one before', (r) => deleteTopics(r, ['a']), START],
+  ['delete one inside', (r) => deleteTopics(r, ['c']), ['p F: b d', 'p S: d']],
+  ['delete the first and the one before', (r) => deleteTopics(r, ['a', 'b']), ['p F: c d', 'p S: c d']],
+  ['drag one before it to the end', (r) => moveTopics(r, ['a'], 'p', 4), START],
+  ['drag one from outside in between', (r) => moveTopics(r, ['x'], 'p', 2), ['p F: b x c d', 'p S: c d']],
+  ['drag the next one in between', (r) => moveTopics(r, ['e'], 'p', 3), ['p F: b c e d', 'p S: c e d']],
+  ['drag the last one out, past the next', (r) => moveTopics(r, ['d'], 'p', 4), ['p F: b c', 'p S: c']],
+  ['drag the first one out, before the one in front', (r) => moveTopics(r, ['b'], 'p', 0), ['p F: c d', 'p S: c d']],
+  ['put two inside in another order', (r) => moveTopics(r, ['b'], 'p', 2), ['p F: c b d', 'p S: c b d']],
+  ['drag one to another branch', (r) => moveTopics(r, ['b'], 'q', 1), ['p F: c d', 'p S: c d']],
+  ['drag all of them to another branch: both go along', (r) => moveTopics(r, ['b', 'c', 'd'], 'q', 1), ['q F: b c d', 'q S: c d']],
+  ['drag the whole stretch along its branch', (r) => moveTopics(r, ['b', 'c', 'd'], 'p', 2), START],
+  ['drag the parent: everything goes along', (r) => moveTopics(r, ['p'], 'q', 0), START],
+  ['drag one out onto empty space', (r) => floatTopics(r, ['c'], [{ x: 0, y: 0 }]), ['p F: b d', 'p S: d']],
+];
+for (const [name, edit, want] of cases) {
+  const s = open();
+  assert.deepEqual(s.at(), START);
+  const before = JSON.stringify(s.sheet());
+  s.host.change(() => { edit(s.root(), s.sheet()); return 'p'; });
+  assert.deepEqual(s.at(), want, name);
+  const after = JSON.stringify(s.sheet());
+  s.host.undo();
+  assert.equal(JSON.stringify(s.sheet()), before, `${name}: undo`);
+  s.host.redo();
+  assert.equal(JSON.stringify(s.sheet()), after, `${name}: redo`);
+}
+
+// A second edit goes on from the first (the ids are there by now, the numbers moved).
+{
+  const s = open();
+  s.host.change(() => addSibling(s.root(), 'a'));
+  s.host.change(() => deleteTopics(s.root(), ['a']));
+  s.host.change(() => moveTopics(s.root(), ['d'], 'q', 0));
+  s.host.change(() => moveTopics(s.root(), ['d'], 'p', 3));
+  assert.deepEqual(s.at(), ['p F: b c', 'p S: c'], 'one dragged back beside the frame is not in it by itself');
+}
+
+// All of them gone: the frame goes too; the words of the summary stay, as a plain Node where it was.
+{
+  const s = open();
+  s.host.change(() => deleteTopics(s.root(), ['c', 'd']));
+  assert.deepEqual(s.at(), ['p F: b s']);
+  assert.deepEqual(attached(findTopic(s.root(), 'p')!).map((t) => t.id), ['a', 'b', 's', 'e']);
+  assert.ok(findTopic(s.root(), 's1'), 'with what is under it');
+  assert.equal(findTopic(s.root(), 'p')!.summaries, undefined);
+  assert.equal(findTopic(s.root(), 'p')!.children!.summary, undefined);
+  s.host.change(() => deleteTopics(s.root(), ['b', 's']));
+  assert.deepEqual(s.at(), []);
+  assert.equal(findTopic(s.root(), 'p')!.boundaries, undefined);
+  s.host.undo();
+  s.host.undo();
+  assert.deepEqual(s.at(), START);
+}
+
+// A frame round one Node ("master") is that Node's own and goes where it goes; one round a single child does as well.
+{
+  const sheet = sheetOf();
+  findTopic(sheet.rootTopic, 'x')!.boundaries = [{ id: 'm', range: 'master', title: 'M' }];
+  findTopic(sheet.rootTopic, 'q')!.boundaries = [{ id: 'o', range: '(1,1)', title: 'O' }];
+  const s = open(sheet);
+  s.host.change(() => moveTopics(s.root(), ['x'], 'p', 0));
+  s.host.change(() => floatTopics(s.root(), ['y'], [{ x: 9, y: 9 }]));
+  assert.deepEqual(s.at(), ['p F: b c d', 'p S: c d', 'x M: itself', 'y O: itself']);
+}
+
+// Numbers that point at no Node: kept as they are, and they never catch a Node added later.
+{
+  const sheet = sheetOf();
+  findTopic(sheet.rootTopic, 'q')!.boundaries = [{ id: 'o', range: '(4,5)', title: 'O' }];
+  const s = open(sheet);
+  for (let i = 0; i < 5; i++) s.host.change(() => addChild(s.root(), 'q'));
+  const o = (findTopic(s.root(), 'q')!.boundaries as Json[])[0];
+  assert.equal(o.range, '(4,5)');
+  assert.deepEqual(o.formaIds, []);
+}
+
+// Ctrl+D: the copy is in the frame its original is in. A pasted copy of the parent has a frame of its own, on its own Nodes.
+{
+  const s = open();
+  s.host.selected = 'd';
+  s.host.duplicateSelected();
+  assert.deepEqual(s.at(), ['p F: b c d +', 'p S: c d +']);
+  const clip = copyTopics(s.sheet(), ['p']);
+  s.host.change(() => paste(s.sheet(), ['q'], clip)[0]);
+  assert.deepEqual(s.at(), ['p F: b c d +', 'p S: c d +', ...round(attached(findTopic(s.root(), 'q')!)[2])]);
+  const copy = attached(findTopic(s.root(), 'q')!)[2];
+  assert.deepEqual(round(copy).map((l) => l.split(' ').length), [6, 5]);
+  s.host.change(() => deleteTopics(s.root(), [attached(copy)[0].id]));
+  assert.deepEqual(s.at().slice(0, 2), ['p F: b c d +', 'p S: c d +'], 'the copy and the original do not follow each other');
+  assert.equal(((findTopic(s.root(), copy.id)!.boundaries as Json[])[0]).range, '(0,3)');
+}
+{
+  const s = open();
+  let clip = copyTopics(s.sheet(), []);
+  s.host.change(() => { clip = cut(s.sheet(), ['p']); return 'root'; });
+  s.host.change(() => paste(s.sheet(), ['q'], clip)[0]);
+  assert.deepEqual(s.at(), START, 'cut and pasted');
+}
+
+// Turn into note box and back: what is still there of the lines is framed again, whatever was typed in between.
+{
+  const s = open();
+  const back = (type?: (text: string) => string): string[] => {
+    s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+    const p = findTopic(s.root(), 'p')!;
+    assert.equal(p.boundaries, undefined);
+    if (type) s.host.setNoteBody('p', type(noteText(p)));
+    s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+    return s.at();
+  };
+  assert.deepEqual(back(), START);
+  assert.deepEqual(back((t) => t.replace(/^(\s*)(.*A)$/m, '$1$2\n$1$2 again')), START, 'a line more in front');
+  assert.deepEqual(back((t) => t.split('\n').filter((l) => !/C$/.test(l)).join('\n')), ['p F: b d', 'p S: d'], 'a line less inside');
+  assert.deepEqual(back((t) => t.split('\n').filter((l) => !/D$/.test(l)).join('\n')), ['p F: b s'], 'the summary has nothing left to sum up: its words are a Node');
+}
+
+// A line whose old id is another Node's by now comes back with a new id: the frame means the line, not the other Node.
+{
+  const s = open();
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  s.host.change(() => { attached(findTopic(s.root(), 'q')!).push(node('b')); return 'q'; });
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  const kids = attached(findTopic(s.root(), 'p')!);
+  assert.equal(kids[1].title, 'B');
+  assert.notEqual(kids[1].id, 'b');
+  assert.deepEqual(s.at(), ['p F: + c d', 'p S: c d']);
+}
+
+// A frame round the Node itself is not about the lines: it stays while the Node is a note.
+{
+  const sheet = sheetOf();
+  (findTopic(sheet.rootTopic, 'p')!.boundaries as Json[]).push({ id: 'm', range: 'master', title: 'M' });
+  const s = open(sheet);
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  assert.deepEqual(s.at(), ['p M: itself']);
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  assert.deepEqual(s.at().sort(), [...START, 'p M: itself'].sort());
+}
+
+// A note among the children that becomes several Nodes: they are all in the frame the note was in.
+{
+  const sheet = sheetOf();
+  setNoteText(findTopic(sheet.rootTopic, 'd')!, '# one\n- 1\n# two\n- 2');
+  const s = open(sheet);
+  s.host.change(() => turnIntoMap(s.sheet(), 'd')[0] ?? null);
+  assert.deepEqual(s.at(), ['p F: b c d +', 'p S: c d +']);
+}
+
+// Two Nodes of a frame folded into one note and back, where the second gets its old id again: both are in the frame.
+{
+  const sheet = sheetOf();
+  setNoteText(findTopic(sheet.rootTopic, 'd')!, '# one\n- 1\n# two\n- 2');
+  const s = open(sheet);
+  s.host.change(() => turnIntoMap(s.sheet(), 'd')[0] ?? null);
+  const ids = (): string[] => (findTopic(s.root(), 'p')!.children!.attached as RawTopic[]).slice(3, 5).map((x) => x.id);
+  const parts = ids();
+  s.host.change(() => turnIntoNote(s.sheet(), parts)[0] ?? null);
+  assert.deepEqual(s.at(), START);
+  s.host.change(() => turnIntoMap(s.sheet(), 'd')[0] ?? null);
+  assert.deepEqual(ids(), parts);
+  assert.deepEqual(s.at(), ['p F: b c d +', 'p S: c d +']);
+}
+
+// A note turned into a map touches no frame elsewhere, not even one that points at nothing.
+{
+  const sheet = sheetOf();
+  const lost = [{ id: 'o', range: '(0,0)', title: 'O', formaIds: ['gone'] }];
+  findTopic(sheet.rootTopic, 'q')!.boundaries = clone(lost);
+  const s = open(sheet);
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  assert.deepEqual(findTopic(s.root(), 'q')!.boundaries, lost);
+}
+
+// A note box copied while it keeps a folded branch: the copy's frame is on the copy's Nodes.
+{
+  const s = open();
+  s.host.change(() => turnIntoNote(s.sheet(), 'p')[0] ?? null);
+  const clip = copyTopics(s.sheet(), ['p']);
+  let made = '';
+  s.host.change(() => (made = paste(s.sheet(), ['q'], clip)[0]));
+  s.host.change(() => turnIntoMap(s.sheet(), 'p')[0] ?? null);
+  s.host.change(() => turnIntoMap(s.sheet(), made)[0] ?? null);
+  assert.deepEqual(s.at().slice(0, 2), START);
+  assert.deepEqual(round(findTopic(s.root(), made)!).map((l) => l.replace(/^\S+ /, '')), ['F: + + +', 'S: + +']);
+  const ids = every(s.root()).map((t) => t.id);
+  assert.equal(new Set(ids).size, ids.length, 'no Node is there twice, the summary\'s neither');
+}
+
+// Quick capture (no view does it): one step of the file, followed as well.
+{
+  const sheet = sheetOf();
+  const doc = docWith(sheet);
+  const store = new MapStore(doc, { save: () => {}, idle: () => Promise.resolve(), pending: 0, failures: 0 });
+  store.edit((d) => moveTopics(d.sheets[0].rootTopic, ['a'], 'q', 0) !== null);
+  assert.deepEqual(round(doc.sheets[0].rootTopic), START);
+  store.edit((d) => capture(d.sheets[0].rootTopic, 'new', 'p') !== null);
+  assert.deepEqual(round(doc.sheets[0].rootTopic), START);
+}
+
+// Turn into page and back: the frames of the central Node are the central Node's.
+{
+  const sheet = sheetOf();
+  sheet.rootTopic.boundaries = [{ id: 'r', range: '(1,1)', title: 'R' }];
+  const s = open(sheet);
+  s.host.change(() => turnIntoPage(s.root(), [], new Date(0)));
+  assert.deepEqual(s.at().map((l) => l.replace(/^\S+ /, '')), ['R: q', 'F: b c d', 'S: c d']);
+  s.host.change(() => deleteTopics(s.root(), ['p']));
+  s.host.change(() => turnBack(s.root()));
+  assert.deepEqual(s.at(), ['root R: q']);
+}
+
+// Bring back into this map: what the file's central Node has round its branches comes along, behind the door's own Nodes.
+{
+  const file = sheetOf().rootTopic.children!.attached![0];
+  const sheet: RawSheet = { id: 'sheet', rootTopic: node('root', { ...node('h', node('h1')), formaDoor: { file: 'P.forma', id: 'p' } }) };
+  const s = open(sheet);
+  s.host.change(() => (bringIn(s.sheet(), 'h', { id: 'other', rootTopic: file }) ? 'h' : null));
+  assert.deepEqual(attached(findTopic(s.root(), 'h')!).map((t) => t.id), ['h1', 'a', 'b', 'c', 'd', 'e']);
+  assert.deepEqual(s.at(), ['h F: b c d', 'h S: c d']);
+}
+
+// A Node whose words are in an .md: folded into the file and read again, also after the file was changed elsewhere.
+{
+  const sheet = sheetOf();
+  const p = findTopic(sheet.rootTopic, 'p')!;
+  p.formaDoc = { file: 'P.md', view: 'branch' };
+  p.formaDocOpen = { rev: 1 };
+  assert.ok(docOf(p));
+  const [doc] = foldSheets([sheet]);
+  assert.equal(attached(p).length, 0);
+  expandDoc(sheet, p, `1. first\n${doc.text}`, 2);
+  assert.deepEqual(round(sheet.rootTopic), START);
+}
+
+// Undo past a change of an .md made elsewhere: a Node that is in that file's text now does not come back into the map, and
+// the frame of the Nodes it stood before is still round them (the step is from before the frame had ids).
+{
+  const step = sheetOf(), now = sheetOf();
+  const md = (rev: number, ...kids: RawTopic[]): RawTopic => ({ ...node('m', ...kids), formaDoc: { file: 'M.md', view: 'branch' }, formaDocOpen: { rev } });
+  step.rootTopic.children!.attached!.push(md(1, node('m1')));
+  now.rootTopic.children!.attached!.push(md(2, node('m1'), node('a')));
+  findTopic(now.rootTopic, 'p')!.children!.attached!.shift();
+  keepDocs([step], [now]);
+  assert.equal(findTopic(step.rootTopic, 'm')!.children!.attached!.length, 2);
+  assert.deepEqual(attached(findTopic(step.rootTopic, 'p')!).map((t) => t.id), ['b', 'c', 'd', 'e']);
+  assert.deepEqual(round(step.rootTopic), START);
+}
+
+// Two devices changed the map since the version they share.
+{
+  const base = docWith(sheetOf());
+  const side = (edit: (root: RawTopic) => unknown): XmindDoc => {
+    const s = open(clone(base.sheets[0]));
+    s.host.change(() => { edit(s.root()); return 'root'; });
+    return { entries: {}, sheets: [clone(s.sheet())] };
+  };
+  const both = (mine: (r: RawTopic) => unknown, theirs: (r: RawTopic) => unknown, later: 'mine' | 'theirs' = 'mine'): { at: string[]; clashes: number; root: RawTopic } => {
+    const r = mergeMaps(clone(base), side(mine), side(theirs), later);
+    return { at: round(r.doc.sheets[0].rootTopic), clashes: r.clashes.length, root: r.doc.sheets[0].rootTopic };
+  };
+  const frame = (r: RawTopic): Json => (findTopic(r, 'p')!.boundaries as Json[])[0];
+  for (const later of ['mine', 'theirs'] as const) {
+    let m = both((r) => addSibling(r, 'a'), (r) => deleteTopics(r, ['e']), later);
+    assert.deepEqual([m.at, m.clashes], [START, 0], 'the numbers changed on one side only');
+    m = both((r) => deleteTopics(r, ['a']), (r) => addSibling(r, 'd'), later);
+    assert.deepEqual([m.at, m.clashes], [['p F: b c d +', 'p S: c d +'], 0]);
+    m = both((r) => addSibling(r, 'd'), (r) => addSibling(r, 'd'), later);
+    assert.deepEqual([m.at, m.clashes], [['p F: b c d + +', 'p S: c d + +'], 0], 'both added a Node in the frame: both are in it, and no clash');
+    m = both((r) => { frame(r).title = 'New'; }, (r) => deleteTopics(r, ['b']), later);
+    assert.deepEqual([m.at, m.clashes], [['p New: c d', 'p S: c d'], 0]);
+    m = both((r) => { frame(r).title = 'One'; }, (r) => { frame(r).title = 'Two'; }, later);
+    assert.deepEqual([m.at[0], m.clashes], [later === 'mine' ? 'p One: b c d' : 'p Two: b c d', 1], 'the same name changed on both: the later one, and a copy');
+    m = both((r) => { delete findTopic(r, 'p')!.boundaries; }, (r) => addSibling(r, 'b'), later);
+    assert.deepEqual([m.at, m.clashes], [['p S: c d'], 0], 'a frame taken away stays away when only its Nodes changed');
+    m = both((r) => deleteTopics(r, ['c', 'd']), (r) => { (findTopic(r, 'p')!.children!.summary as RawTopic[])[0].title = 'S2'; }, later);
+    assert.ok(every(m.root).some((t) => t.title === 'S2'), 'the words of a summary changed on the other side are not lost');
+    m = both((r) => moveTopics(r, ['b', 'c', 'd'], 'q', 0), (r) => addSibling(r, 'a'), later);
+    assert.deepEqual([m.at, m.clashes], [['q F: b c d', 'q S: c d'], 0]);
+  }
+  // A map whose frames nobody touched comes out as it went in, without the ids.
+  const plain = mergeMaps(clone(base), clone(base), clone(base), 'mine');
+  assert.equal(JSON.stringify(plain.doc.sheets), JSON.stringify(base.sheets));
+  // No shared version: the words of a summary only one side has come with their bracket.
+  const bare = clone(base);
+  const p = findTopic(bare.sheets[0].rootTopic, 'p')!;
+  delete p.summaries;
+  delete p.children!.summary;
+  assert.deepEqual(round(mergeMaps(null, bare, clone(base), 'mine').doc.sheets[0].rootTopic), START);
+}
+
+// An edit that touches no frame leaves a map without any as it was (no field appears).
+{
+  const s = open({ id: 'sheet', rootTopic: node('root', node('p', node('a'))) });
+  s.host.change(() => addSibling(s.root(), 'a'));
+  assert.ok(!/boundaries|summaries|formaIds/.test(JSON.stringify(s.sheet())));
+  assert.equal(detachedOf(s.root()).length, 0);
+}
+console.log('spans follow their Nodes ok');
