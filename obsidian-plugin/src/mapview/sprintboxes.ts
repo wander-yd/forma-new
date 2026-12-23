@@ -34,6 +34,8 @@ import { type SubContext, drawSprintCard, drawSprintRecord } from '../cards/spri
 import { drawDisplayPanel, type PanelRow } from '../cards/displaypanel';
 import { drawPhoneCard } from '../cards/phonecard';
 import { PHONE_WIDTH, groupTitle, phoneGroups, phonePan, tickedStatus } from '../sprint/phonelist';
+import { type FindTerm, type FoundCard, findColumns, findRows, findTerms } from '../sprint/find';
+import { type FindField, openFindField } from '../ui/findfield';
 import { takesStatus } from '../viewmenu';
 import { ADD_COLUMN, ADD_EXTRA, drawAddCards } from '../cards/addcards';
 import type { ObjectKey, SpaceObject } from '../space/objects/object';
@@ -127,6 +129,20 @@ const CORNER = { w: 0, h: 0 };
 const WITH_COLUMN = { w: 2 * ADD_EXTRA, h: 0 };
 /** The width of a box with no width set (styles.css). */
 const DEFAULT_WIDTH = 720;
+const FIND_LABEL = 'Find a card';
+
+/** How the tasks of card [c] are drawn: one kept for a task under it shows the tasks found, whatever was folded. */
+function shownFor(ctx: SubContext, c: FoundCard): SubContext {
+  if (!c.opened) return ctx;
+  return {
+    ...ctx,
+    display: { ...ctx.display, showDone: true },
+    expanded: new Map([...c.opened].map((id) => [id, true])),
+    foldedCards: [],
+    allShown: new Set([c.topic.id, ...c.opened]),
+    locked: true,
+  };
+}
 const CARD = '[data-scard]';
 /** A card, or a subtask drawn on one (S-3): what a press selects and carries, and what a carried one can rest on. */
 const ITEM = '[data-sub],[data-scard],[data-slane]';
@@ -297,6 +313,14 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private readonly subAll = new Set<string>();
   /** The boxes whose Display panel is open (this session only; the choices are in the file). */
   private readonly displayOpen = new Set<string>();
+  /** The boxes whose find line is open, with the words typed in it (this session only; only the drawing follows them). */
+  private readonly finds = new Map<string, string>();
+  /** The tasks added while words were typed: they show although they may not have the words. Forgotten when the words change. */
+  private readonly madeWhileFinding = new Set<string>();
+  /** The words typed in the find line of each box's Add cards column. */
+  private readonly addFinds = new Map<string, string>();
+  /** The text box over a find line, while words are typed there. */
+  private finder: (FindField & { box: string }) | null = null;
   /** How the cards of each box are drawn (its Display choices and what a click on a task does), made once for each layout. */
   private readonly subCtx = new Map<string, SubContext>();
 
@@ -339,6 +363,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     });
     // The map's own part of a command takes the cards behind doors off the selection: what it was is kept for the rest of
     // the command (the same task; it is forgotten after).
+    host.bus.on('moved', () => this.finder?.place());
     host.bus.on('change', () => {
       if (this.selBefore) return;
       this.selBefore = [...host.selectedIds];
@@ -377,6 +402,10 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     this.subOpen.clear();
     this.subAll.clear();
     this.displayOpen.clear();
+    this.finder?.close();
+    this.finds.clear();
+    this.addFinds.clear();
+    this.madeWhileFinding.clear();
     this.subCtx.clear();
   }
 
@@ -432,7 +461,9 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         // A card's whole list folded: its id in the file, like the "N done" line. Read at the click, like fold.
         foldCard: (id, fold) => {
           // Ids of cards this box no longer draws (deleted, moved to another Sprint) are dropped as it is written.
-          const now = (boxInfo(box.topic)?.foldedCards ?? []).filter((x) => x !== id && this.cards.get(x) === box.topic.id);
+          // (Not while words are typed: a card they hide is not gone.)
+          const searching = this.terms(this.finds, box.topic.id).length > 0;
+          const now = (boxInfo(box.topic)?.foldedCards ?? []).filter((x) => x !== id && (searching || this.cards.get(x) === box.topic.id));
           this.host.setSprintBoxDisplay(box.topic.id, { foldedCards: fold ? [...now, id] : now });
         },
       },
@@ -770,6 +801,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
           const made = addSubtask(r, id, text);
           const t = made ? findTopic(r, made) : null;
           if (t) applyPicked(r, t, picked);
+          if (made) this.madeWhileFinding.add(made);
           return made;
         };
         this.change([id], () => {
@@ -1312,7 +1344,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const sheet = this.readSheet(file);
     for (const b of sprintBoxes(sheet)) this.boxes.set(b.topic.id, b);
     // A box that is gone (deleted, or its file changed) keeps no session state.
-    for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); }
+    for (const id of [...this.adding, ...this.filters.keys(), ...this.listTop.keys(), ...this.doneOpen, ...this.finds.keys(), ...this.addFinds.keys()]) if (!this.boxes.has(id)) { this.adding.delete(id); this.filters.delete(id); this.listTop.delete(id); this.doneOpen.delete(id); this.finds.delete(id); this.addFinds.delete(id); }
+    if (this.finder && !this.boxes.has(this.finder.box)) this.finder.close();
     if (this.boxes.size === 0) {
       this.built.clear();
       this.kept.clear();
@@ -1425,7 +1458,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   /** Has nothing been opened, folded, filtered or shown in box [box] this session (a box as a file opens it)? */
   private untouched(box: SprintBox): boolean {
     const id = box.topic.id;
-    return !this.adds(box) && !this.filters.has(id) && !this.displayOpen.has(id) && !this.doneOpen.has(id) && this.subOpen.size === 0 && this.subAll.size === 0;
+    return !this.adds(box) && !this.filters.has(id) && !this.displayOpen.has(id) && !this.doneOpen.has(id) && !this.finds.has(id) && !this.addFinds.has(id) && this.subOpen.size === 0 && this.subAll.size === 0;
   }
 
   /** A box built by an earlier layout, used again: what it draws is told again (what is selected: by the draw, drawing). */
@@ -1477,6 +1510,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const id = box.topic.id;
     return JSON.stringify([
       this.fx.desktop, this.adds(box), this.filters.get(id) ?? null, this.displayOpen.has(id), this.doneOpen.has(id),
+      this.finds.get(id) ?? null, this.addFinds.get(id) ?? null,
       [...this.subOpen], [...this.subAll], open[0]?.id ?? null, today(), this.notes,
     ]);
   }
@@ -1525,6 +1559,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const list = this.elements.get(id)?.querySelector<HTMLElement>('.fsb-list');
       if (list?.isConnected && list.scrollTop !== top) list.scrollTop = top;
     }
+    this.finder?.place();
   }
 
   // ------------------------------------------------------------- drawing
@@ -1573,6 +1608,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const tally = sprintTally(sheet, sprint.id, box.info.laneCards);
       const count = part(title, 'fs-tally', `${tally.done} of ${tally.total} done`);
       count.dataset.tally = `${tally.done}/${tally.total}`;
+      this.findButton(title, id);
       // Only the Sprint that runs can end: the one made ahead waits for its turn.
       if (open[0]?.id === sprint.id) button(title, 'End Sprint', () => this.askEnd(sprint.id)).className = 'fs-end';
       else part(title, 'fsb-next', 'Next');
@@ -1599,6 +1635,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       more.title = 'More';
       more.setAttribute('aria-label', 'More');
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
+      if (this.finds.has(id)) this.findLine(head, id, false);
       // What a card shows: the board's Display choices that Sprint cards have, kept in the box (one undo step each).
       if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress', 'tags'], subtasks: false, done: true, extra: this.laneRows(id, box.info, byRows.length > 0) }, (change) => this.host.setSprintBoxDisplay(id, change));
       if (open[0]?.id === sprint.id && sprint.end < today()) part(head, 'fs-late', 'Past its end date.');
@@ -1655,9 +1692,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       part(head, 'fs-late', `Ended ${sprint.ended}.`);
       if (!folded) this.drawRecord(part(el, 'fsb-body'), record);
     } else {
+      this.findButton(title, id);
+      if (this.finds.has(id)) this.findLine(head, id, false);
       const list = part(el, 'fsp-list');
-      const groups = phoneGroups(sprintColumns(sheet, sprint.id, box.info.laneCards), this.doneOpen.has(id));
-      if (groups.length === 0) part(list, 'fsp-empty', 'No cards yet.');
+      const terms = this.terms(this.finds, id), searching = terms.length > 0;
+      // While words are typed, what was found in Done shows too.
+      const groups = phoneGroups(findColumns(sprintColumns(sheet, sprint.id, box.info.laneCards), terms, this.madeWhileFinding), searching || this.doneOpen.has(id));
+      if (groups.length === 0) part(list, 'fsp-empty', searching ? 'No card matches.' : 'No cards yet.');
       const root = sheet.rootTopic, subs = this.subCtx.get(id)!;
       for (const g of groups) {
         const head = part(list, 'fsp-group');
@@ -1667,10 +1708,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
           const b = button(head, groupTitle(g), () => this.toggleDone(id));
           b.className = 'fsp-done';
           b.setAttribute('aria-expanded', String(g.shown));
+          b.disabled = searching;
         } else part(head, 'fsp-grouptitle', groupTitle(g));
         if (!g.shown) continue;
         for (const c of g.cards) {
-          const card = drawPhoneCard(list, c, this.fx.colours, !c.folded && takesStatus(root, c.topic), subs);
+          const card = drawPhoneCard(list, c, this.fx.colours, !c.folded && takesStatus(root, c.topic), shownFor(subs, c));
           card.setAttribute('aria-current', String(selected.has(c.topic.id)));
           this.trace?.marks.push([card, c.topic.id, 'aria-current']);
           this.trace?.cards.push(c.topic.id);
@@ -1699,6 +1741,69 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     if (id && status) this.setStatus([id], tickedStatus(status));
   }
 
+  // ------------------------------------------------------------- finding a card (docs/design/search.md, "Inside a Sprint box")
+
+  private terms(words: ReadonlyMap<string, string>, box: string): FindTerm[] {
+    return findTerms(words.get(box) ?? '');
+  }
+
+  /** The magnifier in the title row: it opens the find line under it, with the keys in it. */
+  private findButton(title: HTMLElement, id: string): void {
+    const b = button(title, '', () => this.openFind(id, false));
+    b.className = 'fsb-find';
+    b.title = 'Find a card in this Sprint';
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', String(this.finds.has(id)));
+  }
+
+  /** The line with the words (the text box floats over it while they are typed) and its ✕. [add]: the Add cards column's. */
+  private findLine(parent: HTMLElement, id: string, add: boolean): void {
+    const query = (add ? this.addFinds : this.finds).get(id) ?? '';
+    const line = part(parent, 'fsb-findline');
+    const words = button(line, query || FIND_LABEL, () => this.openFind(id, add));
+    words.className = query ? 'fsb-findwords' : 'fsb-findwords fsb-findempty';
+    if (query || !add) {
+      const x = button(line, '✕', () => this.endFind(id, add));
+      x.className = 'fsb-findx';
+      x.setAttribute('aria-label', add ? 'Clear the words' : 'Close the search');
+    }
+  }
+
+  private openFind(id: string, add: boolean): void {
+    this.finder?.close();
+    this.host.finishEditing?.(true);
+    const words = add ? this.addFinds : this.finds;
+    if (!add && !words.has(id)) {
+      words.set(id, '');
+      this.fx.render();
+    }
+    const opened = openFindField({
+      container: this.fx.container,
+      anchor: () => this.elements.get(id)?.querySelector<HTMLElement>(add ? '.fsb-side .fsb-findwords' : '.fsb-head .fsb-findwords') ?? null,
+      value: words.get(id) ?? '',
+      label: FIND_LABEL,
+      change: (text) => {
+        if ((words.get(id) ?? '') === text) return;
+        words.set(id, text);
+        this.madeWhileFinding.clear();
+        if (add) this.listTop.delete(id);
+        // Drawn again without giving the keys to the map: they stay in the text box.
+        this.fx.render();
+      },
+      cancel: () => this.endFind(id, add),
+      closed: () => { this.finder = null; },
+    });
+    this.finder = { ...opened, box: id };
+  }
+
+  /** The words are taken away: every card shows again (the box's find line closes with them). */
+  private endFind(id: string, add: boolean): void {
+    this.finder?.close();
+    (add ? this.addFinds : this.finds).delete(id);
+    if (add) this.listTop.delete(id);
+    this.fx.redraw();
+  }
+
   private toggleDisplay(id: string): void {
     if (!this.displayOpen.delete(id)) this.displayOpen.add(id);
     this.fx.redraw();
@@ -1714,6 +1819,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     const id = box.topic.id;
     const { side, list } = drawAddCards(body, sheet, box.sprint.id, this.filters.get(id) ?? NO_FILTER, {
       colours: this.fx.colours,
+      terms: this.terms(this.addFinds, id),
+      find: (parent) => this.findLine(parent, id, true),
       filter: (next) => {
         this.filters.set(id, next);
         this.listTop.delete(id);
@@ -1735,8 +1842,9 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   private drawColumns(el: HTMLElement, sheet: RawSheet, box: SprintBox, sprint: Sprint, selected: Set<string>): void {
     const id = box.topic.id;
     const rows = sprintBoxRows(sheet, sprint.id, box.info.laneCards, box.info.lanes);
-    if (rows.length > 0) return this.drawRows(el, rows, box, selected);
-    const columns = sprintColumns(sheet, sprint.id);
+    const terms = this.terms(this.finds, id);
+    if (rows.length > 0) return this.drawRows(el, findRows(rows, terms, this.madeWhileFinding), box, selected, terms.length > 0);
+    const columns = findColumns(sprintColumns(sheet, sprint.id), terms, this.madeWhileFinding);
     // Shown only while a card of this box is carried: let go there, it is the box's first lane (SL2).
     part(el, 'fsb-newlane', 'New lane').title = 'Let go here: this card becomes a row of the box, its tasks the cards of the row';
     const grid = part(el, 'fs-cols fsb-cols');
@@ -1751,12 +1859,13 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       for (const card of columns[status]) this.drawCard(col, card, id, selected);
       part(col, 'fs-add');
     }
+    if (terms.length > 0 && STATUSES.every((status) => columns[status].length === 0)) part(el, 'fsb-none', 'No card matches.');
   }
 
   // Rows (Rows by area, and cards shown as lanes, SL1): the three column titles once, then one row for each lane and each
   // main branch that has cards. Its name is a column on the left as in an in-place board's Left column, or (Top bar) a bar
   // above the row with an arrow that folds the row away. The cards are those of the plain columns; only where they sit differs.
-  private drawRows(el: HTMLElement, rows: BoxRow[], box: SprintBox, selected: Set<string>): void {
+  private drawRows(el: HTMLElement, rows: BoxRow[], box: SprintBox, selected: Set<string>, searching: boolean): void {
     const id = box.topic.id;
     const top = box.info.style === 'top';
     const total: SprintColumns = { backlog: [], wip: [], done: [] };
@@ -1778,7 +1887,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       const grid = part(el, 'fsb-rows-grid fsb-row');
       grid.dataset.srow = id;
       grid.dataset.area = r.key;
-      const folded = top && box.info.foldedRows.includes(r.key);
+      // While words are typed, a folded row with a match shows too (nothing is written; its arrow waits).
+      const folded = top && !searching && box.info.foldedRows.includes(r.key);
       const name = part(grid, 'fsb-lane');
       name.title = r.title;
       if (top) {
@@ -1788,6 +1898,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
           this.host.setSprintBoxFoldedRows(id, folded ? now.filter((x) => x !== r.key) : [...now, r.key]);
         });
         fold.className = 'fsb-rowfold';
+        fold.disabled = searching;
         fold.setAttribute('aria-expanded', String(!folded));
         fold.setAttribute('aria-label', (folded ? 'Unfold ' : 'Fold ') + r.title);
       }
@@ -1817,10 +1928,12 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         part(col, 'fs-add');
       }
     }
+    if (searching && rows.length === 0) part(el, 'fsb-none', 'No card matches.');
   }
 
   private drawCard(parent: HTMLElement, c: SprintCard, box: string, selected: Set<string>): void {
-    const card = drawSprintCard(parent, c, this.fx.colours, undefined, this.subCtx.get(box));
+    const ctx = this.subCtx.get(box);
+    const card = drawSprintCard(parent, c, this.fx.colours, undefined, ctx && shownFor(ctx, c));
     card.setAttribute('aria-pressed', String(selected.has(c.topic.id)));
     this.trace?.marks.push([card, c.topic.id, 'aria-pressed']);
     this.trace?.cards.push(c.topic.id);

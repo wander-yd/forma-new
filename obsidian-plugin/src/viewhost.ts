@@ -199,6 +199,8 @@ export class ViewHost implements StoreView {
   get canUndo(): boolean { return !!this.store?.history.canUndo; }
   get canRedo(): boolean { return !!this.store?.history.canRedo; }
   get typing(): boolean { return this.finishEditing !== null; }
+  /** Is this file being typed in, here or in another view of it? */
+  get fileTyping(): boolean { return this.typing || !!this.store?.typing; }
 
   /**
    * Shows the file of [store] (a file load; switching presentations keeps this same host). Nothing is selected. Undo is

@@ -7,6 +7,7 @@ import { labelOf } from '../outline/rows';
 import { entriesIn } from '../search/entries';
 import { sprintColumns, sprintRows } from '../sprint/cards';
 import { projectColumns } from '../board/projection';
+import { findCard, findTerms } from '../sprint/find';
 import { branchList } from '../branchpick';
 import type { RawSheet, RawTopic } from '../xmind';
 
@@ -77,5 +78,8 @@ assert.equal(sprintColumns(withBreak, 's').backlog[0]?.path, 'x y');
 const receipt = entriesIn({ id: 'k', title: 'receipt ![[taxi-2026.png]]' })[0];
 assert.equal(receipt.title, 'receipt');
 assert.ok(receipt.text.includes('taxi-2026.png'), 'search finds the picture by its name');
+
+const withPicture = sprintColumns({ ...sheet, rootTopic: { id: 'r', title: 'Root', children: { attached: [{ id: 'p', title: 'receipt ![[taxi-2026.png]]', formaTask: { sprint: 's' } }] } } } as unknown as RawSheet, 's').backlog[0];
+assert.ok(findCard(withPicture, findTerms('taxi-2026')), 'the box\'s own search finds it too');
 
 console.log('words ok');

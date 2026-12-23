@@ -93,7 +93,7 @@ export function drawPhoneCard(parent: HTMLElement, c: SprintCard, colours: strin
     // The fold at the row's right end: a 44 px button that hides the card's whole list of tasks, or shows it again
     // (a card folded into a note has no Node to hold it).
     const folded = subs.foldedCards.includes(c.topic.id);
-    if (!c.folded) {
+    if (!c.folded && !subs.locked) {
       const fold = button(card, folded ? '▸' : '▾', () => subs.hooks.foldCard(c.topic.id, !folded));
       fold.className = 'fsp-fold';
       fold.setAttribute('aria-expanded', String(!folded));

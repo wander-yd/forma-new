@@ -23,6 +23,9 @@ export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'planne
   /** Write a search copy of every space for Obsidian's search (src/search/copies.ts), and saving it. */
   searchCopy: boolean;
   saveSearchCopy(on: boolean): Promise<void>;
+  /** Pasted web addresses take the page's title. */
+  linkTitles: boolean;
+  saveLinkTitles(on: boolean): Promise<void>;
   /** Extra space past a page's last item (this device only), and saving it. */
   pagePad: PagePad;
   savePagePad(pad: PagePad): void;
@@ -133,6 +136,10 @@ export class PlannerSettings extends PluginSettingTab {
     new Setting(el).setName('Search copies')
       .setDesc('Every time a Forma file is saved, also write a read-only Markdown outline of it into the folder "Forma search copies", so Obsidian\'s search and tag pane find the words and tags inside it. A line there links back to the Node. Words changed in a copy are lost. Turning this off keeps the folder: delete it to remove the copies. The command "Rebuild all search copies" writes them all again.')
       .addToggle((t) => t.setValue(p.searchCopy).onChange(async (v) => { await p.saveSearchCopy(v); }));
+    new Setting(el).setName('Links').setHeading();
+    new Setting(el).setName('Show page titles for pasted links')
+      .setDesc('A web address you paste becomes a link with the page\'s title. For this, Forma connects to that website. An address that names your own computer or local network is not asked. Ctrl+Z brings the address back.')
+      .addToggle((t) => t.setValue(p.linkTitles).onChange(async (v) => { await p.saveLinkTitles(v); }));
     new Setting(el).setName('Pages').setHeading();
     new Setting(el).setName('Extra space past the last item')
       .setDesc('How much empty space a page keeps to its right and bottom. Small is about 1/8 of the view, Medium about 1/4, Large a whole view. Kept on this device, not in the file. A mind map is not affected.')

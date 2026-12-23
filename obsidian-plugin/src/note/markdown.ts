@@ -5,7 +5,7 @@
 //
 // What it reads (one line is one block, like OneNote's paragraphs; a table or a code block takes several lines):
 // - # to ###### headings, paragraphs, blank lines;
-// - list items with every marker parse.ts knows (- * + • o § 1. 1) (1) a. i. A. I.), - [ ] / - [x] checkboxes;
+// - list items with every marker parse.ts knows (- * + • o § 1. 1) (1) a. i. A. I.), - [ ] / - [/] (WIP) / - [x] checkboxes;
 //   depth comes from the indent, relative to the lines above (markers.ts);
 // - GFM pipe tables (header, delimiter row with :--- alignment, rows; \| and <br> in cells); ``` code blocks;
 // - inline: **bold** __bold__ *italic* _italic_ ~~strike~~ ==highlight== <u>underline</u> `code` [link](url), [[note]] and
@@ -65,7 +65,8 @@ export interface BlockSrc {
 export type Block = (
   | { type: 'paragraph'; depth: number; content: Run[] }
   | { type: 'heading'; level: number; content: Run[] }
-  | { type: 'item'; style: Style; depth: number; checked?: boolean; content: Run[] }
+  /** [checked]: a to-do's box, ticked or not; [wip]: its box is "[/]" (then [checked] is false). */
+  | { type: 'item'; style: Style; depth: number; checked?: boolean; wip?: true; content: Run[] }
   /**
    * rows[0] is the header row; every row has one cell per column. [fill]: each cell's colour, only when one has any.
    * [widths]: each column's width in px (a marker in its header cell); [heights]: each row's minimum height in px (a
@@ -99,7 +100,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 // "# Title": closing #s go only after a space, so "# Learn C#" keeps its #. (parse.ts's HEADING drops them.)
 const HEADING = /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/; // "##" alone is an empty heading
 // A checkbox after the marker; "- [ ]" with nothing after it is an empty to-do.
-const BOX = /^\[[ xX]\](?:\s+|$)/;
+const BOX = /^\[[ xX/]\](?:\s+|$)/;
 // Letters past z (aa., ab.): only right after the letter before them, so "No. 5" stays text.
 const LONG_LETTERS = /^([a-z]{2,3}|[A-Z]{2,3})([.)])\s+/;
 
@@ -238,6 +239,7 @@ export function readMarkdown(text: string): MdDoc {
       const box = BOX.exec(rest)?.[0];
       const b: Block = { type: 'item', style, depth, content: readInline(box ? rest.slice(box.length) : rest) };
       if (box) b.checked = /x/i.test(box);
+      if (box?.[1] === '/') b.wip = true;
       withId(b);
       add(b, [line], { depth, indent: indentStr, head: bare ? `${s} ` : s.slice(0, m.len), box, style, ord });
       continue;
@@ -324,6 +326,11 @@ function writeTable(b: Extract<Block, { type: 'table' }>): string {
   return [row(b.rows[0] ?? [], 0), `| ${delim.join(' | ')} |`, ...b.rows.slice(1).map((cells, r) => row(cells, r + 1))].join('\n');
 }
 
+/** What stands in a to-do's brackets, or null for a line with no box. */
+function boxMark(b: { checked?: boolean; wip?: true }): string | null {
+  return b.checked === undefined ? null : b.checked ? 'x' : b.wip ? '/' : ' ';
+}
+
 function writeBlock(blocks: Block[], i: number, nums: (number | null)[]): string {
   const b = blocks[i];
   switch (b.type) {
@@ -337,8 +344,9 @@ function writeBlock(blocks: Block[], i: number, nums: (number | null)[]): string
       return withLineId(head + writeInline(b.content).replace(/(\s)(#+)$/, '$1\\$2'), b.lid);
     }
     case 'item': {
-      const box = b.checked === undefined ? ''
-        : b.src?.box && /x/i.test(b.src.box) === b.checked ? b.src.box : b.checked ? '[x] ' : '[ ] ';
+      // The box as typed ("[X]" stays) while it says the same.
+      const mark = boxMark(b);
+      const box = mark === null ? '' : b.src?.box?.[1].toLowerCase() === mark ? b.src.box : `[${mark}] `;
       let text = writeInline(b.content);
       if (!box && BOX.test(text)) text = `\\${text}`;
       return withLineId(indentFor(blocks, i, b.depth) + headFor(blocks, i, nums[i]) + box + text, b.lid);
@@ -383,7 +391,8 @@ export function plainText(doc: MdDoc, words: (runs: Run[]) => string = inlineTex
       case 'heading': return words(b.content);
       case 'item': {
         const head = ORDERED.has(b.style) ? `${markFor(nums[i] ?? 1, b.style)}. ` : '- ';
-        const box = b.checked === undefined ? '' : b.checked ? '[x] ' : '[ ] ';
+        const mark = boxMark(b);
+        const box = mark === null ? '' : `[${mark}] `;
         return '\t'.repeat(b.depth) + head + box + words(b.content);
       }
       case 'table': return b.rows.map((r) => r.map((c) => words(c).replace(/\n/g, ' ')).join('\t')).join('\n');
