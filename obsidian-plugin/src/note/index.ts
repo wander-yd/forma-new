@@ -6,6 +6,7 @@
 export { NOTE_FLAG, isNoteAt, isNoteBox, noteOf, noteText, setNote, setNoteText, textToNote } from './model';
 export { hasStructure, textToMap, textToTree, withRoot } from './parse';
 export { branchLines, branchText, treeToOutline } from './write';
+export { canShowNumbers, numberLabels, setNumbers, showsNumbers } from './numbers';
 export { KEEP_KEY, foldedIds, keptOf, keptProgress, restoreKept, waitingCount } from './keep';
 export type { Kept, KeptLine } from './keep';
 export { SRC_KEY, srcOf } from './source';

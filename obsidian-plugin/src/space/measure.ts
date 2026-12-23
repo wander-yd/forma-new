@@ -1,7 +1,9 @@
 // How big things on the map are, before they are drawn (R7e): a Node's title wrapped and sized, a table written in a
 // title, and the note being typed in, measured from its editor. space/render.ts lays the map out with these.
 
-import { NOTE, type Measure, type MeasureNote, type MeasureTags, type TitlePicture } from '../layout';
+import { NOTE, withNumbers, type Measure, type MeasureNote, type MeasureTags, type TitlePicture } from '../layout';
+import { numberLabels } from '../note';
+import type { RawTopic } from '../xmind';
 import { TAG, layoutTagRow } from '../tagrow';
 import { DEFAULT_WRAP, wordsWidth, wrapLines, wrapWithTails } from '../wrap';
 import { readMarkdown } from '../note/markdown';
@@ -119,6 +121,22 @@ export class Measuring {
       if (!set) { ctx.font = `${f.weight} ${f.size}px sans-serif`; set = true; }
       return ctx.measureText(s).width;
     }, this.wordsOf(depth));
+  }
+
+  /** The room the number [text] takes before the words of a title at [depth] (layout.ts withNumbers), its gap included. */
+  numberWidth(depth: number, text: string): number {
+    const f = font(depth), ctx = this.s.ctx;
+    ctx.font = `400 ${f.size}px sans-serif`;
+    return Math.ceil(ctx.measureText(text).width + f.size * 0.4);
+  }
+
+  /**
+   * How the titles of the file [root] are measured for a layout: with room for the numbers of its numbered lists.
+   * Numbers are counted over the whole file, so a hidden or unshown sibling keeps its number.
+   */
+  titles(root: RawTopic): Measure {
+    const labels = numberLabels(root);
+    return labels.size ? withNumbers(this.title, labels, (depth, text) => this.numberWidth(depth, text)) : this.title;
   }
 
   /** A note measured as drawn (the finished note). */

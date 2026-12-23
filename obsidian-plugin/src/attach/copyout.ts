@@ -3,6 +3,7 @@
 // Nodes are pictures and what the copy puts on the system clipboard besides the line. Plain functions: the file is read by the view
 // (mapscreen.ts), the picture is made by src/pictureclip.ts.
 
+import { textLeft } from '../layout';
 import type { RawTopic } from '../xmind';
 import { noteText } from '../note/model';
 import { type Crop, cropOf, pictureLine } from './free';
@@ -52,12 +53,12 @@ export function pictureMime(name: string): string | null {
  * pointer, never the first; null when the point is on words or beside every picture.
  */
 export function titlePictureAt(
-  b: { x: number; y: number; pictures?: { target: string; x: number; y: number; w: number; h: number }[] },
+  b: { x: number; y: number; num?: { text: string; w: number }; pictures?: { target: string; x: number; y: number; w: number; h: number }[] },
   pad: { padX: number; padY: number },
   pt: { x: number; y: number },
 ): string | null {
   for (const p of b.pictures ?? []) {
-    const x = b.x + pad.padX + p.x, y = b.y + pad.padY + p.y;
+    const x = textLeft(b, pad.padX) + p.x, y = b.y + pad.padY + p.y;
     if (pt.x >= x && pt.x <= x + p.w && pt.y >= y && pt.y <= y + p.h) return p.target;
   }
   return null;

@@ -77,6 +77,7 @@
     "src/note/markdown.ts",
     "src/note/markers.ts",
     "src/note/model.ts",
+    "src/note/numbers.ts",
     "src/note/page.ts",
     "src/note/parse.ts",
     "src/note/pasted.samples.ts",
