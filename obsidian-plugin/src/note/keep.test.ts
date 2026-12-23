@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { ViewHost } from '../viewhost';
 import { RawSheet, RawTopic, XmindDoc, attached, findTopic } from '../xmind';
-import { isNoteAt, noteOf, noteText, setNoteText, textToNote, turnIntoBoard, turnIntoMap, turnIntoNote, turnIntoTopic } from './index';
+import { isNoteAt, noteOf, noteText, setNoteText, textToNote, splitBoard, turnIntoBoard, turnIntoMap, turnIntoNote, turnIntoTopic } from './index';
 import { KEEP_KEY, keptOf, restoreKept, waitingCount } from './keep';
 import { TASK_KEY, manualOf, rolledStatus, setManual, setReference, setStatus, statusOf, taskOf } from '../board/model';
 import { writeCard } from '../board/cards';
@@ -609,5 +609,24 @@ console.log('ok - kept: folding and opening are one undo step each, and keep a m
     ['Groceries\n- milk\n- eggs', '', []], ['Fruit', '', [['apple', '', []]]],
   ]);
   assert.deepEqual(edited((t) => t.replace('milk', 'oat milk')), [['Groceries', '', [['oat milk', '', []], ['eggs', '', []]]]]);
+  // Indenting a line or putting a blank one in is a change too: it is never undone by what was kept.
+  assert.deepEqual(edited((t) => t.replace('- eggs', '\t- eggs')), [['Groceries', '', [['milk', '', [['eggs', '', []]]]]]]);
+  assert.deepEqual(edited((t) => t.replace('\t- eggs', '\n\t- eggs')), [['Groceries', '', [['milk', '', []], ['eggs', '', []]]]]);
+
+  // With everything else deleted from the note, it is still that one Node.
+  const alone = sheetWith([], [{ id: 'm', title: 'Groceries\n- milk', children: { attached: [{ id: 'k', title: 'kid' }] } }]);
+  turnIntoNote(alone, 'm');
+  setNoteText(findTopic(alone.rootTopic, 'm')!, 'Groceries\n- milk');
+  turnIntoMap(alone, 'm');
+  assert.deepEqual(shape(findTopic(alone.rootTopic, 'm')!), ['Groceries\n- milk', '', []]);
+
+  // Split by line promises a card for every line, also for the lines of one card's title.
+  const board = sheetWith([textToNote('# To do\nbread')]);
+  const id = floating(board)[0].id;
+  turnIntoBoard(board, id);
+  byTitle(board, 'bread').title = 'milk\neggs';
+  assert.ok(splitBoard(board, id, true).length > 0);
+  byTitle(board, 'milk');
+  byTitle(board, 'eggs');
 }
 console.log('ok - kept: a Node whose title has a list comes back as one Node');

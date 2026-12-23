@@ -120,7 +120,8 @@ export function turnIntoBoard(sheet: RawSheet, id: string): string[] {
  */
 export function cardTree(t: RawTopic): RawTopic | null {
   const split = displayOf(t).split;
-  return boardRoot(textToTree(noteText(t), true, split, wholeTitles(t)), split);
+  // (Split by line is a card for every line, a title's other lines too.)
+  return boardRoot(textToTree(noteText(t), true, split, split ? [] : wholeTitles(t)), split);
 }
 
 /** A floating board that came from a note (a Note Box turned into Kanban): the one kind Split by line is for. */
