@@ -146,6 +146,8 @@ export class Viewport {
   private wasTouched = false;
   /** How far under the stop the view was when zoomed (a fit, a kept position, content that shrank); Infinity: not under it. */
   private below = Infinity;
+  /** The stop [below] was noted against: when the map or the view's size changes it, the old low place is forgotten. */
+  private belowFor = 0;
   private timer = 0;
 
   constructor(
@@ -252,6 +254,7 @@ export class Viewport {
     // pinch back in a gesture can still return to it.
     if (!Number.isFinite(scale)) return;
     const stop = this.stop();
+    if (stop !== this.belowFor) { this.below = Infinity; this.belowFor = stop; }
     if (this.at.scale < stop) this.below = Math.min(this.below, this.at.scale);
     const s = Math.min(this.limits.max, Math.max(Math.min(stop, this.below), scale));
     if (s >= stop) this.below = Infinity; // back in the normal range: the stop holds again

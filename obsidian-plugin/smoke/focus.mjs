@@ -69,9 +69,11 @@ export async function focusChecks({ part, open, ok, same }) {
     ok(JSON.stringify(await menuOn('A')).includes('"Show all branches"'), 'on that Node the menu goes back');
     await m(() => map.pick(['Branch', 'Show all branches'])); await settle();
     same((await drawn()).length, 6, 'all again');
-    ok(!(await menuOn('A2')).includes('Show this branch only'), 'a Node with no children has no such item');
+    await menuOn('A2');
+    same(await m(() => map.menuItem('Show this branch only')), null, 'a Node with no children has no such item');
     await m(() => map.closeMenu()); await settle();
-    ok(!(await menuOn('Central')).includes('Show this branch only'), 'nor the central Node while all is shown');
+    await menuOn('Central');
+    same(await m(() => map.menuItem('Show this branch only')), null, 'nor the central Node while all is shown');
     await m(() => map.closeMenu()); await settle();
 
     // Ctrl+; as in XMind.

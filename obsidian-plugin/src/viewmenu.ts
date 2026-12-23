@@ -178,7 +178,7 @@ export function priorityMenu(root: RawTopic, ids: string[]): MenuEntry | null {
   };
 }
 
-/** The smart paste actions for topic [id] (src/note/), then Copy as outline, [link]: Add link…, then Copy link: in both topic menus. */
+/** The smart paste actions for topic [id] (src/note/), then Copy as outline, [link]: Add link…, then Copy link: in the phone's ⋮ menu. */
 export function noteItems(root: RawTopic, id: string, link = false): MenuEntry[] {
   return [...noteTakeOut(root, id), ...noteConversions(root, id), ...noteExtras(link)];
 }

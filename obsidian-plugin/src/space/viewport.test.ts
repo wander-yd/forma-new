@@ -146,6 +146,13 @@ for (const start of [1, 1.5]) {
   vp.jumpTo({ tx: 0, ty: 0, scale: 1 });
   vp.zoomAt(at, 0.01);
   assert.equal(vp.scale, 0.5);
+  // A lower place from before is forgotten once the map changed: the new whole-map stop holds.
+  content = { x: 0, y: 0, w: 400, h: 300 };
+  vp.jumpTo({ tx: 0, ty: 0, scale: 0.2 });
+  vp.zoomAt(at, 0.3);
+  content = { x: 0, y: 0, w: 3808, h: 100 }; // fits at 0.25
+  vp.zoomAt(at, 0.01);
+  near(vp.scale, 0.25, 'not back to where it was before the map grew');
   // Nothing drawn: the range's own lowest zoom.
   content = null;
   vp.zoomAt(at, 0.01);

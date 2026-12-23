@@ -111,8 +111,9 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
 }
 
 /**
- * Desktop Xmind's right-click menu on topic [box] (the XMind research notes (not published), "Desktop Xmind"), with the items
- * this plugin supports, in Xmind's order. [selectedIds] already holds the right-clicked topic.
+ * The right-click menu on topic [box]: the items of Desktop Xmind's menu (the XMind research notes (not published),
+ * "Desktop Xmind") that this plugin supports, and its own, in the owner's order. [selectedIds] already holds the
+ * right-clicked topic.
  */
 export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], box: Box, sprints: Sprint[] | null = null, sprintBox = false, lineLink: MenuEntry | null = null, linked: MenuEntry | null = null, picture: MenuEntry | null = null, focused: string | null = null): MenuEntry[] {
   // [sprintBox]: [box] is drawn as a Sprint box (on the master map); elsewhere its Node gets the usual menu.
