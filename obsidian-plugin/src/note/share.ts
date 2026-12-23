@@ -61,6 +61,11 @@ export function rememberCopy(shared: string, written: string): void {
   last = { shared, written };
 }
 
+/** Another copy took the clipboard: the last one is no longer asked about. */
+export function forgetCopy(): void {
+  last = null;
+}
+
 /** What Forma had written when [text] is its last copy's plain text (a paste that gets no HTML), else null. */
 export function exactCopy(text: string): string | null {
   return last && text.replace(/\r\n?/g, '\n') === last.shared ? last.written : null;

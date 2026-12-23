@@ -321,7 +321,7 @@ export class NoteEditor {
    */
   pasteContent(raw: string, html: string, files: File[]): boolean {
     // A copy made in Forma: what it wrote, not the words it gave other apps (share.ts).
-    const exact = ownText(html) ?? (html === '' || isOwnHtml(html) ? exactCopy(raw) : null);
+    const exact = ownText(html) ?? (isOwnHtml(html) ? exactCopy(raw) : null);
     const own = this.host.ownFile?.();
     const text = own ? stripOwnFile(exact ?? raw, own) : exact ?? raw;
     // Files with no text (a screenshot, files copied in a file manager): saved as attachments. A Node's title takes

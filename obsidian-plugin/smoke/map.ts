@@ -1290,7 +1290,7 @@ const map = {
   },
   /** Renames the open map's file as a person does in the file list (Obsidian's rename; the open map follows). */
   async renameFileTo(from: string, to: string): Promise<void> {
-    await (leaf.app.fileManager as unknown as { renameFile(f: TFile, to: string): Promise<void> }).renameFile(new TFile(from), to);
+    await (leaf.app.fileManager as unknown as { renameFile(f: TFile, to: string): Promise<void> }).renameFile((view as unknown as FileView).file?.path === from ? (view as unknown as { file: TFile }).file : new TFile(from), to);
   },
   /** Copies a vault file (as a person or another app would). */
   copyFile(from: string, to: string): void { vault.files.set(to, vault.files.get(from)!.slice()); },

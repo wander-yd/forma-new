@@ -1,12 +1,12 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
-import { type Clip, clipHtml, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
+import { type Clip, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, ownText, pastedMarkdown } from './note/pasted';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
 import { findTopic } from './xmind';
 import { linkTextFor } from './note/linkcopy';
-import { exactCopy } from './note/share';
+import { exactCopy, forgetCopy } from './note/share';
 import { allLineIds, ensureLineId, lineLinkText, locateLine } from './note/lines';
 import type { LineClaim } from './note/linkindex';
 import { noteText } from './note/model';
@@ -14,7 +14,7 @@ import { copyLinkText } from './note/wikilink';
 import { randomId } from './core/ids';
 import { pictureToCopy } from './attach/copyout';
 import { pictureBlob, pictureDataUrl } from './pictureclip';
-import { type OutPicture, clipRichHtml, pictureUses, useKey } from './attach/richcopy';
+import { type OutPicture, clipRichHtml, copyHtml, pictureUses, useKey } from './attach/richcopy';
 import { NO_CROP } from './attach/free';
 import type { RawTopic } from './xmind';
 
@@ -31,6 +31,7 @@ const DEFAULT_KEY = 'forma-paste-default';
  * paste reads the text, so the picture never gets in its way.
  */
 async function writeClipboard(text: string, html: string | Promise<string> | null = null, image: Promise<Blob> | null = null): Promise<void> {
+  forgetCopy(); // the note editor's last copy is no longer what is on the clipboard
   if ((html !== null || image) && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
     // The picture first; a clipboard that refuses it still gets the rest.
     for (const withImage of image ? [true, false] : [false]) {
@@ -156,7 +157,7 @@ export class ViewClipboard {
    */
   private htmlOf(clip: Clip): string | Promise<string> | null {
     const uses = pictureUses(clip);
-    if (uses.length === 0) return clipHtml(clip);
+    if (uses.length === 0) return copyHtml(clip);
     const loaded = new Map<string, OutPicture | null>();
     const all = uses.map((u) => this.pictureFile(u.target)
       .then((file) => (file ? pictureDataUrl(file.bytes, file.type, u.crop) : null))

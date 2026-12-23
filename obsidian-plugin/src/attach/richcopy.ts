@@ -7,7 +7,7 @@
 import type { RawTopic } from '../xmind';
 import { attached } from '../xmind';
 import { noteText } from '../note/model';
-import { type Clip, clipNote, clipToText } from '../paste';
+import { type Clip, clipHtml, clipNote, clipToPlain, clipToText } from '../paste';
 import { readInline, readMarkdown } from '../note/markdown';
 import { titlePieces } from '../note/titletext';
 import { type OutPicture, blocksToInner, inline, pictureHtml, withOwnText } from '../note/tohtml';
@@ -60,10 +60,15 @@ export function clipRichHtml(clip: Clip, pic: (target: string, crop: Crop) => Ou
     const title = titleOf(t);
     const crop = cropFor(t, title);
     const pieces = titlePieces(title);
-    const body = pieces
-      ? pieces.map((p) => ('text' in p ? inline(readInline(p.text)) : pictureHtml(p.picture, pic(p.picture.target, crop)))).join('')
-      : inline(readInline(title));
-    if (body.trim() !== '') parts.push(depth > 0 ? `<p style="margin-left:${depth * 24}px">${body}</p>` : `<p>${body}</p>`);
+    const written = t.title ?? '';
+    const blocks = !pieces && written.includes('\n') ? readMarkdown(written).blocks : null;
+    if (blocks?.some((b) => b.type === 'table')) parts.push(blocksToInner(blocks)); // a table Node
+    else {
+      const body = pieces
+        ? pieces.map((p) => ('text' in p ? inline(readInline(p.text)) : pictureHtml(p.picture, pic(p.picture.target, crop)))).join('')
+        : written.split('\n').map((line) => inline(readInline(line))).join('<br>');
+      if (body.trim() !== '') parts.push(depth > 0 ? `<p style="margin-left:${depth * 24}px">${body}</p>` : `<p>${body}</p>`);
+    }
     for (const c of attached(t)) write(c, depth + 1);
   };
   clip.topics.forEach((t, i) => {
@@ -76,4 +81,12 @@ export function clipRichHtml(clip: Clip, pic: (target: string, crop: Crop) => Ou
   // The text as written rides on the wrapper: a paste where Forma has no memory of this copy (another window or vault, after
   // a reload) reads it back and keeps the pictures (note/pasted.ts ownText).
   return withOwnText(parts.join(''), clipToText(clip));
+}
+
+/**
+ * The HTML of a copy that holds no pictures: note boxes formatted (paste.ts clipHtml); Nodes only when their words leave
+ * something out (formatting, links, escapes), so a paste back into Forma can have what was written. Else null: text alone.
+ */
+export function copyHtml(clip: Clip): string | null {
+  return clipHtml(clip) ?? (clipToPlain(clip) === clipToText(clip) ? null : clipRichHtml(clip, () => null));
 }

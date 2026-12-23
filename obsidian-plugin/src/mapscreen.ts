@@ -2419,7 +2419,8 @@ export class MapScreen {
 
   /** Where the tab looks, to keep in its state; null when it has shown nothing and was told nothing. */
   tabView(): TabView | null {
-    if (this.seenPath !== null && this.viewport.fitted) return { path: this.seenPath, ...this.viewport.pan };
+    // (The path the file has now: it may have been renamed since it was loaded.)
+    if (this.seenPath !== null && this.viewport.fitted) return { path: this.shell.file()?.path ?? this.seenPath, ...this.viewport.pan };
     const kept = this.tabPan ?? this.leftView;
     return kept && kept.path === this.shell.file()?.path ? kept : null;
   }

@@ -121,6 +121,11 @@ export async function viewportChecks({ part, open, ok, same, makePng }) {
     near(await view(1), one, 'the first tab is where it was');
     near(await view(2), two, 'the second tab is where it was');
     ok(!JSON.stringify(await m(() => map.saved())).includes('formaView'), 'the view is not in the file');
+    // A file renamed while it is open: each tab keeps its place under the new name.
+    await m(() => map.renameFileTo('Map.forma', 'Renamed.forma'));
+    await page.waitForTimeout(100);
+    const state = await m(() => map.tabState(1));
+    same([state.formaView.path, state.file], ['Renamed.forma', 'Renamed.forma'], 'the place is kept under the new name');
     await m(() => map.closeSecondTab());
     await page.close();
   });

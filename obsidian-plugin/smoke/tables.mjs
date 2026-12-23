@@ -504,12 +504,15 @@ export async function tableChecks({ part, open, ok, same }) {
     const marks = await page.locator('.fn-editor .fn-li .fn-mark').allTextContents();
     same(marks, ['1.', 'a.', 'i.', '1)'], 'the editor numbers by depth');
     same(await m(() => map.editing()), text, 'the Markdown is as typed');
-    await page.evaluate(() => { window.__copied = null; document.addEventListener('copy', e => { window.__copied = e.clipboardData.getData('text/html'); }); });
+    await page.evaluate(() => { window.__copied = null; document.addEventListener('copy', e => { window.__copied = e.clipboardData.getData('text/html'); window.__plain = e.clipboardData.getData('text/plain'); }); });
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Control+c');
     const html = await page.evaluate(() => window.__copied);
     const copied = [...String(html).matchAll(/class="fn-mark"[^>]*>([^<]*)</g)].map(x => x[1]);
     same(copied, ['1.', 'a.', 'i.', '1)'], 'copied HTML keeps the numbers');
+    // Words that happen to be the same as that copy, from another app (no HTML): they paste as they are.
+    await page.evaluate(() => { const data = new DataTransfer(); data.setData('text/plain', window.__plain); (document.querySelector('.fn-editor[contenteditable]') ?? document.querySelector('.fn-editor [contenteditable]')).dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); });
+    ok(!(await m(() => map.editing())).startsWith('#'), 'text from elsewhere is not read as the last copy: ' + (await m(() => map.editing())));
     await page.close();
   });
 
