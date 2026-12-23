@@ -1,0 +1,279 @@
+// The round buttons, the format bar, the path and level row, Display, the hint of what is hidden, the minimap, the
+// scroll bars and the page list (each a module in mapview/). A new bar is made in build() and updated in update(). Part
+// of the map screen (src/mapscreen.ts).
+import { plainTitle } from '../note/words';
+import { MAP_EXTENSIONS, newFormaPage } from '../forma';
+import type { MapHost, MapPlatform } from '../mapview/host';
+import { contextItems } from '../mapview/menus';
+import { Toolbar } from '../mapview/toolbar';
+import { TopBar } from '../mapview/topbar';
+import { BranchTabs, type PathBar } from '../mapview/branchtabs';
+import { dropItems, insideCount, sameLevel } from '../space/pathbar';
+import { PathMenu } from '../mapview/pathmenu';
+import { PathSheet } from '../mapview/pathsheet';
+import { Minimap } from '../mapview/minimap';
+import { DisplayPanel } from '../mapview/displaypanel';
+import { HiddenHint } from '../mapview/hiddenhint';
+import { Scrollbars } from '../mapview/scrollbars';
+import { PageList } from '../mapview/pagelist';
+import { PasteTool } from '../mapview/clipboard';
+import { LinkTitles } from '../mapview/linktitles';
+import { AttachTool } from '../mapview/attachtool';
+import { saverFor } from '../vault/attachhost';
+import { askLargeFiles } from '../ui/largefiles';
+import type { PagesMove } from '../store/pagemarks';
+import { TREE_KEY } from '../pagetree';
+import { branchLabel } from '../space/tabname';
+import { allTags } from '../tags';
+import { NO_LOOK, lookCount } from '../space/hide';
+import { hintText } from '../space/hidemark';
+import type { ScreenParts } from './parts';
+
+/** The bars and panels around the map, and the paste and attach tools: made when the screen opens, updated after every draw. */
+export class ScreenBars {
+  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'drawing' | 'editing' | 'freeFiles' | 'gestures' | 'host' | 'kept' | 'linkFiles' | 'links' | 'look' | 'mapLayout' | 'menus' | 'notePages' | 'outline' | 'pageEdge' | 'pageMarks' | 'pictures' | 'resized' | 'revealSoon' | 'scale' | 'shell' | 'sprintBoxes' | 'store' | 'svg' | 'vaultPlatform' | 'viewSize' | 'viewport' | 'where'>) {}
+
+  toolbar: Toolbar | null = null;
+
+  /** The format bar fixed at the top of the space (desktop, tablet). */
+  private topBar: TopBar | null = null;
+
+  /** The main-branch tabs and the path at the top of the space (mapview/branchtabs.ts). */
+  branchTabs: BranchTabs | null = null;
+
+  /** The Display panel under the top bar's Display button (mapview/displaypanel.ts). */
+  displayPanel: DisplayPanel | null = null;
+
+  /** The hint at the bottom left while Hide Done or a filter hides something (mapview/hiddenhint.ts). */
+  private hiddenHint: HiddenHint | null = null;
+
+  /** The small picture of the whole map at the bottom right (desktop, mapview/minimap.ts). */
+  minimap: Minimap | null = null;
+
+  /** The thin scroll bars of a page, right and bottom (mapview/scrollbars.ts). */
+  scrollbars: Scrollbars | null = null;
+
+  /** The page list on the right of the space (a desktop only, mapview/pagelist.ts). */
+  pageList: PageList | null = null;
+
+  /** The open file's place in the page list as last told to the list (its own saves tell it again only when this changed). */
+  private listPlace: string | undefined;
+
+  private pasteTool: PasteTool | null = null;
+  attachTool: AttachTool | null = null;
+
+  /** What the map modules use of the app (core/platform.ts): the shell's notices and icons, the screen's dialogs. */
+  private readonly platform: MapPlatform = ((s: ScreenBars['s']): MapPlatform => ({
+    notice: (message, ms) => { s.shell.platform.notice(message, ms); },
+    icon: (el, name) => s.shell.platform.icon(el, name),
+    isPhone: s.shell.platform.isPhone,
+    get dialogs() { return s.dialogs; },
+    fetchPage: s.shell.platform.fetchPage,
+  }))(this.s);
+
+  /** Makes them all, on the opened screen; [register] keeps what undoes each. */
+  build(register: (f: () => void) => void): void {
+    const bars = this, s = this.s;
+    const host: MapHost = {
+      view: s.host,
+      platform: this.platform,
+      contentEl: this.s.contentEl,
+      svg: this.s.svg,
+      get boxes() { return s.boxes; },
+      get floatingPoint() { return s.gestures.floatingPoint; },
+      set floatingPoint(p) { s.gestures.floatingPoint = p; },
+      get blankTapAt() { return s.gestures.blankTapAt; },
+      set blankTapAt(p) { s.gestures.blankTapAt = p; },
+      get lastTapPoint() { return s.gestures.lastTapPoint; },
+      get tx() { return s.viewport.tx; },
+      get ty() { return s.viewport.ty; },
+      get scale() { return s.scale; },
+      get pressing() { return s.gestures.pressing; },
+      get canLinkBack() { return s.links.canGoBack; },
+      get pageOpen() { return s.notePages.page.isOpen; },
+      get titleTyped() { return s.editing.titleTyped; },
+      isSprintBox: (id) => s.sprintBoxes.has(id),
+      isCropping: (id) => s.freeFiles.isCropping(id),
+      get canShowSprint() { return s.sprintBoxes.canShow; },
+      get topBarShown() { return !!bars.topBar?.shown; },
+      liftBottom: this.s.shell.liftBottom,
+      layout: () => this.s.mapLayout(this.s.host.doc!.sheets[0].rootTopic),
+      pasteFiles: () => this.attachTool?.pasteFromClipboard() ?? Promise.resolve(false),
+      addPastedFiles: (files) => this.attachTool?.addPasted(files) ?? Promise.resolve(),
+      pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    };
+    this.pasteTool = new PasteTool(host);
+    new LinkTitles(host);
+    this.attachTool = new AttachTool(host, {
+      state: () => { const file = this.s.shell.file(); return !file ? 'none' : file.extension === 'xmind' ? 'xmind' : 'ok'; },
+      save: saverFor(this.s.vaultPlatform, this.s.pictures),
+      askLarge: (files) => askLargeFiles(this.s.dialogs, files),
+    });
+    // A phone has no bar at the top (its format bar is above the keyboard): none is made.
+    if (!this.s.shell.platform.isPhone) {
+      this.topBar = new TopBar(host, {
+        editor: () => this.s.editing.editor,
+        pastePictures: (files) => this.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+        changed: () => this.update(),
+        context: () => {
+          const doc = this.s.host.doc;
+          return doc ? contextItems(doc.sheets[0].rootTopic, this.s.boxes, this.s.host.selectedIds, this.s.where.id, (id) => this.s.sprintBoxes.has(id), (id) => this.s.freeFiles.has(id)) : [];
+        },
+        newNote: () => {
+          const size = this.s.viewSize();
+          if (size) this.s.editing.newNoteAt({ x: size.w / 2, y: Math.max(120, size.h / 3) });
+        },
+        more: (x, y) => this.s.menus.ofSelection(x, y),
+      });
+      register(() => this.topBar?.destroy());
+    }
+    // The top bar (⌂ › path, the level row, Display): on a phone too (the format bar is not there, the round buttons are: it sits between them).
+    this.branchTabs = new BranchTabs(host, {
+      bar: (): PathBar | null => {
+        const root = this.s.host.doc?.sheets[0].rootTopic;
+        if (!root) return null;
+        const all = this.s.where.levels(root);
+        if (!all) return null;
+        // What Hide Done or a filter hides is not a button (the › lists still name it, so a jump to it works).
+        const hidden = this.s.display.on ? this.s.display.result?.hidden : undefined;
+        const levels = hidden ? all.filter((x) => !hidden.has(x.id)) : all;
+        const label = (title: string): string => branchLabel(plainTitle(title));
+        const path = this.s.where.path(root).map((s) => ({ ...s, inside: insideCount(root, s) }));
+        path[path.length - 1].beside = sameLevel(root, path, label).length; // (its ▾, and the phone's sheet, list them)
+        return { levels, path };
+      },
+      go: (id) => this.s.where.go(id),
+      menu: new PathMenu(host.contentEl),
+      sheet: this.s.shell.platform.isPhone ? new PathSheet(host.contentEl) : undefined,
+      beside: () => {
+        const root = this.s.host.doc?.sheets[0].rootTopic;
+        if (!root) return [];
+        const label = (t: string): string => branchLabel(plainTitle(t));
+        return sameLevel(root, this.s.where.path(root), label);
+      },
+      inside: (step) => {
+        const root = this.s.host.doc?.sheets[0].rootTopic;
+        if (!root) return [];
+        const path = this.s.where.path(root);
+        const at = path.findIndex((x) => x.kind === step.kind && x.id === step.id);
+        const through = at >= 0 ? path[at + 1]?.id : undefined;
+        return dropItems(root, step, (t) => branchLabel(plainTitle(t))).map((x) => ({ ...x, current: x.id === through }));
+      },
+      display: (anchor, keyboard) => this.displayPanel?.toggle(anchor, keyboard),
+      options: () => lookCount(this.s.display.options),
+      changed: () => this.update(),
+      place: () => (this.topBar?.shown ? { top: this.topBar.height, left: 0 } : { top: 52, left: 60 }),
+    });
+    register(() => this.branchTabs?.destroy());
+    this.displayPanel = new DisplayPanel(host.contentEl, this.s.shell.platform.isPhone, {
+      look: () => this.s.display.options,
+      set: (o) => this.s.look.set(o),
+      hidden: () => this.s.look.hiddenCount,
+      tags: () => { const root = this.s.host.doc?.sheets[0].rootTopic; return root ? allTags(root) : []; },
+    });
+    register(() => this.displayPanel?.close());
+    this.hiddenHint = new HiddenHint(host, { text: () => hintText(this.s.display.options, this.s.look.hiddenCount), show: () => this.s.look.set(NO_LOOK) });
+    register(() => this.hiddenHint?.destroy());
+    this.minimap = new Minimap(host, {
+      boxes: () => this.s.boxes,
+      colour: (b) => this.s.drawing.colourOf(b),
+      view: () => {
+        const size = this.s.viewSize();
+        return size ? { visible: this.s.viewport.visible(size), scale: this.s.scale } : null;
+      },
+      moveBy: (dx, dy) => this.s.gestures.moveMap(dx, dy),
+      changed: () => this.update(),
+    });
+    register(() => this.minimap?.destroy());
+    this.scrollbars = new Scrollbars(host, {
+      edge: () => this.s.pageEdge(),
+      view: () => {
+        const size = this.s.viewSize();
+        return size ? { visible: this.s.viewport.visible(size), scale: this.s.scale, size } : null;
+      },
+      topInset: () => this.topCover,
+      moveBy: (dx, dy) => this.s.gestures.moveMap(dx, dy),
+    });
+    register(() => this.scrollbars?.destroy());
+    this.pageList = new PageList(host, {
+      path: () => this.s.shell.file()?.path ?? null,
+      filesNow: () => this.s.linkFiles.index.pageFilesNow(),
+      files: () => this.s.linkFiles.index.pageFiles(),
+      open: (path, newTab) => {
+        this.s.host.finishEditing?.(true);
+        this.s.vaultPlatform.links.open({ path }, newTab);
+      },
+      // A file coming, going or renamed, or another file saved (a sync, another window). This file's own saves only when
+      // its place in the list changed (another tab's list, or a sync, wrote it: PT3); the saves of what is typed change none.
+      watch: (on) => this.s.vaultPlatform.vault.watch((event, f) => {
+        if (event === 'index') return;
+        if (event === 'modify' && (!f || !MAP_EXTENSIONS.includes(f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase()))) return;
+        if (event === 'modify' && f!.path === this.s.shell.file()?.path) {
+          const place = JSON.stringify(this.s.store?.doc.sheets[0]?.rootTopic?.[TREE_KEY] ?? null);
+          if (place === this.listPlace) return;
+          this.listPlace = place;
+        }
+        on();
+      }),
+      memory: this.s.kept,
+      top: () => this.topCover,
+      changed: () => this.s.resized(),
+      menu: (items, at) => this.s.shell.menu(items, at),
+      write: (writes) => this.s.pageMarks.write(writes),
+      create: async (path, mark) => {
+        try {
+          await this.s.doorFiles.create(path, newFormaPage(new Date(), mark));
+          return true;
+        } catch (e) {
+          this.s.shell.platform.notice(`Forma: could not make the page: ${(e as Error).message}`);
+          return false;
+        }
+      },
+      ...(this.s.shell.fileOps?.rename ? {
+        rename: async (from: string, to: string) => {
+          try { await this.s.shell.fileOps!.rename!(from, to); return true; } catch (e) { this.s.shell.platform.notice(`Forma: could not rename: ${(e as Error).message}`); return false; }
+        },
+      } : {}),
+      ...(this.s.shell.fileOps?.remove ? { remove: (path: string) => this.s.pageMarks.remove(path) } : {}),
+      ...(this.s.shell.fileOps?.rename ? { movePages: (plan: PagesMove) => this.s.pageMarks.move(plan) } : {}),
+      copyPages: (plan) => this.s.pageMarks.copy(plan),
+      ...(this.s.shell.fileOps?.folders ? { folders: () => this.s.shell.fileOps!.folders!() } : {}),
+      taken: (path) => this.s.doorFiles.taken(path),
+      copy: async (text) => { try { await navigator.clipboard.writeText(text); } catch { /* no clipboard here */ } },
+      notice: (message) => { this.s.shell.platform.notice(message); },
+    });
+    register(() => this.pageList?.destroy());
+    this.toolbar = new Toolbar(host, register, () => {
+      if (this.s.editing.input) this.s.revealSoon('keyboard');
+    }, () => this.pageList?.toggleSheet(true));
+  }
+
+  /** Shows, hides, places and enables the bars for the current state. */
+  update(): void {
+    this.topBar?.update(); // first: the round buttons step aside when it shows
+    this.branchTabs?.update(); // under it
+    this.displayPanel?.refresh(); // (a command or a click on the hint may have changed the options)
+    this.hiddenHint?.update();
+    this.minimap?.update();
+    if (this.pageList?.place()) this.s.resized(); // it came or went, or its width changed: the map is shown in the rest
+    this.toolbar?.update();
+    this.s.outline.changed(); // the selected Node may have moved
+  }
+
+  /** How many px at the top of the space the bars cover (the format bar, and the branch tabs under it). */
+  get topCover(): number { return Math.max(this.topBar?.height ?? 0, this.branchTabs?.bottom ?? 0); }
+
+  /** Paste on empty space as one note per block (gaps of 2+ blank lines): the plugin's "Paste as separate notes" command (main.ts). */
+  async pasteSeparateNotes(): Promise<void> {
+    await this.pasteTool?.pasteSeparateNotes();
+  }
+
+  /** The command "Show / hide format toolbar". */
+  toggleTopBar(): void { this.topBar?.toggle(); }
+
+  /** The command "Show / hide branch tabs". */
+  toggleBranchTabs(): void { this.branchTabs?.toggle(); }
+
+  /** The command "Show / hide minimap". */
+  toggleMinimap(): void { this.minimap?.toggle(); }
+}

@@ -2002,7 +2002,7 @@ const map = {
     box.style.cssText = 'position:fixed;right:0;top:0;width:280px;height:100%;z-index:99999;background:#fff';
     document.body.append(box);
     outlinePanel = new OutlinePanel(box, { get: (k) => outlineMemory.get(k) ?? null, set: (k, x) => { outlineMemory.set(k, x); } });
-    outlinePanel.setSource(view.screen.outline);
+    outlinePanel.setSource(view.screen.outline.source);
   },
   /** The panel follows no space (the Forma tab it followed is gone). */
   outlineDetach(): void { outlinePanel?.setSource(null); },
@@ -2037,7 +2037,7 @@ const map = {
     return { shown: el.style.display !== 'none', picture: { x: r.left, y: r.top, w: r.width, h: r.height }, box: { x: b.left, y: b.top, w: b.width, h: b.height }, inked };
   },
   /** The command "Show / hide minimap". */
-  toggleMinimap(): void { (sc.toggleMinimap as () => void)(); },
+  toggleMinimap(): void { sc.bars.toggleMinimap(); },
   /**
    * The Display panel of the top bar and what Hide Done puts on the map (docs/design/top-bar-display.md, HD2): the button (its
    * words, the number on it, where it is), the panel's rows and Reset all (null: no panel open), the corner hint, and every

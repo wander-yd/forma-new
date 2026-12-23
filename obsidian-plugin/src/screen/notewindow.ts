@@ -9,7 +9,7 @@ import { findTopic } from '../xmind';
 import type { ScreenParts } from './parts';
 
 /** The note window over the map [s]. */
-export function noteWindow(s: Pick<ScreenParts, 'attachTool' | 'backlinks' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'menuOpen' | 'nodeDrag' | 'notePages' | 'otherLineIds' | 'pictures' | 'shell' | 'topCover' | 'updateChrome' | 'viewport' | 'widthDrag'>): NotePreview {
+export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'contentEl' | 'editing' | 'gestures' | 'host' | 'linkFiles' | 'links' | 'menus' | 'nodeDrag' | 'notePages' | 'otherLineIds' | 'pictures' | 'shell' | 'viewport' | 'widthDrag'>): NotePreview {
   /** The page icon of a card the mouse was last on (anchors the window). */
   let iconOver: HTMLElement | null = null;
   return new NotePreview({
@@ -44,7 +44,7 @@ export function noteWindow(s: Pick<ScreenParts, 'attachTool' | 'backlinks' | 'bo
     },
     // Not while a button is down, a Node is dragged or its border pulled, a title or note is typed in, a menu or the list
     // of who links here is open, or a note page covers the map.
-    busy: () => s.gestures.pressing || s.nodeDrag.active || s.widthDrag.active || s.host.typing || s.menuOpen
+    busy: () => s.gestures.pressing || s.nodeDrag.active || s.widthDrag.active || s.host.typing || s.menus.isOpen
       || s.backlinks.isOpen || s.notePages.page.isOpen,
     openLink: (href, id) => s.links.open(href, false, id),
     built: (note) => s.links.mark(note),
@@ -52,13 +52,13 @@ export function noteWindow(s: Pick<ScreenParts, 'attachTool' | 'backlinks' | 'bo
     links: () => s.linkFiles,
     ownFile: () => s.shell.file()?.path ?? null,
     otherLineIds: (id) => s.otherLineIds(id),
-    pastePictures: (files) => s.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+    pastePictures: (files) => s.bars.attachTool?.pastedLines(files) ?? Promise.resolve([]),
     notice: (m) => s.shell.platform.notice(m),
-    topInset: () => s.topCover,
+    topInset: () => s.bars.topCover,
     icon: (el, name) => s.shell.platform.icon(el, name),
     lend: (id, editor, end) => {
       s.editing.pageTyping(editor && end ? { id, editor, end } : null);
-      s.updateChrome();
+      s.bars.update();
     },
     typed: (id, text, initial, save) => s.editing.nodeNoteTyped(id, text, initial, save),
   });

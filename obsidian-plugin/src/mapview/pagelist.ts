@@ -573,7 +573,7 @@ export class PageList {
 
   /**
    * The keys that write (PT3), while a line of the list has the focus: Ctrl/Cmd+N, Alt+Shift+arrows, F2, Delete. Whether
-   * [e] was one of them (it is then done). The app's own keymap may hear Ctrl+N first (mapscreen.ts keys): whichever hears
+   * [e] was one of them (it is then done). The app's own keymap may hear Ctrl+N first (screen/keys.ts): whichever hears
    * it first runs it, the other sees it done (defaultPrevented).
    */
   writeKey(e: KeyboardEvent): boolean {

@@ -1,7 +1,7 @@
 // Copying a picture out of Forma: a picture is a Node (or a note box) whose whole text is one embed line
 // (![[pic.png|300x169]]), so the text of a copy is that line. Other apps want the picture itself: this says which copied
 // Nodes are pictures and what the copy puts on the system clipboard besides the line. Plain functions: the file is read by the view
-// (mapscreen.ts), the picture is made by src/pictureclip.ts.
+// (screen/menus.ts), the picture is made by src/pictureclip.ts.
 
 import { textLeft } from '../layout';
 import type { RawTopic } from '../xmind';

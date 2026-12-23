@@ -15,7 +15,7 @@ import type { ScreenParts } from './parts';
 
 /** The note page over the map: opening it, typing in it, and keeping it on the note the map shows. */
 export class ScreenNotePages {
-  constructor(private readonly s: Pick<ScreenParts, 'attachTool' | 'backlinks' | 'boxes' | 'cancelReveal' | 'contentEl' | 'editing' | 'filing' | 'host' | 'linkFiles' | 'links' | 'otherLineIds' | 'pictures' | 'render' | 'revealSoon' | 'shell' | 'showMenu' | 'updateChrome' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' | 'cancelReveal' | 'contentEl' | 'editing' | 'filing' | 'host' | 'linkFiles' | 'links' | 'menus' | 'otherLineIds' | 'pictures' | 'render' | 'revealSoon' | 'shell' | 'viewport'>) {}
 
   /** A note box opened as a sheet from the bottom of the view (phones, mapview/notepage.ts). */
   page = this.make();
@@ -51,7 +51,7 @@ export class ScreenNotePages {
       lineMenu: (id, index, at) => {
         const root = this.s.host.doc?.sheets[0].rootTopic;
         const item = root ? copyLineLinkItem(root, id, index) : null;
-        if (item) this.s.showMenu([item], at);
+        if (item) this.s.menus.show([item], at);
       },
       otherLineIds: (id) => this.s.otherLineIds(id),
       linked: (id) => this.s.backlinks.map().get(id) ?? [],
@@ -64,7 +64,7 @@ export class ScreenNotePages {
       links: () => this.s.linkFiles, // (asked when typing starts: the page is made before the view's link files are)
       ownFile: () => this.s.shell.file()?.path ?? null,
       // A screenshot pasted while typing: saved as an attachment, its line goes in at the caret.
-      pastePictures: (files) => this.s.attachTool?.pastedLines(files) ?? Promise.resolve([]),
+      pastePictures: (files) => this.s.bars.attachTool?.pastedLines(files) ?? Promise.resolve([]),
       notice: (message) => { this.s.shell.platform.notice(message); },
       get hardwareKeyboard() { return editing().hardware; },
       set hardwareKeyboard(on: boolean) { if (on) editing().hardwareKey(); else editing().softKey(); },
@@ -73,7 +73,7 @@ export class ScreenNotePages {
       typing: (id, editor, end) => {
         this.s.editing.pageTyping(editor && end ? { id, editor, end } : null);
         if (editor) this.s.render(); // no width handle on the note while it is typed in
-        else this.s.updateChrome(); // the redraw comes with the text (typed)
+        else this.s.bars.update(); // the redraw comes with the text (typed)
       },
       typed: (id, text, initial, save, picked) => {
         const box = note(id);
@@ -103,7 +103,7 @@ export class ScreenNotePages {
           this.s.viewport.jumpTo(back);
           this.s.render();
         }
-        this.s.updateChrome();
+        this.s.bars.update();
         if (this.page.isOpen && !this.page.isTyping) this.s.revealSoon('navigate');
       },
     });
