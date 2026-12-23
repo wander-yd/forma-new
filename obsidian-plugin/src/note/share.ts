@@ -37,7 +37,7 @@ export function shareText(markdown: string): string {
       case 'paragraph': return pad + words(b.content).replace(/\n/g, `\n${pad}`);
       case 'heading': return words(b.content);
       case 'item': {
-        const box = b.checked === undefined ? '' : b.checked ? '[x] ' : '[ ] ';
+        const box = b.checked === undefined ? '' : b.checked ? '[x] ' : b.wip ? '[/] ' : '[ ] ';
         return pad + headFor(blocks, i, nums[i]) + box + words(b.content);
       }
       case 'table': return b.rows.map((r) => r.map((c) => words(c).replace(/\n/g, ' ')).join('\t')).join('\n');

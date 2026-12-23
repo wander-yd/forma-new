@@ -1,5 +1,5 @@
 // Kanban 6c: the checkboxes a note already has ("- [ ]", "- [x]") and Done are one thing
-// (docs/design/kanban-notebox-roundtrip.md, answer 3). Run with `npm test`.
+// (docs/design/kanban-notebox-roundtrip.md, answer 3); "[/]" is WIP (wipbox.test.ts). Run with `npm test`.
 
 import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
@@ -86,16 +86,16 @@ const byTitle = (t: RawTopic, title: string): RawTopic => all(t).find((c) => c.t
   setStatus(byTitle(findTopic(sheet.rootTopic, id)!, 'pay rent'), 'wip', '2026-12-15');
   setStatus(byTitle(findTopic(sheet.rootTopic, id)!, 'call Sam'), 'done', '2026-12-15');
   turnIntoNote(sheet, id);
-  // WIP and [ ] agree (not Done): the text was not touched, so WIP is kept. Done and [ ]: the person unchecked
-  // the box in the note's text after it, so make that edit now.
+  // Each box says its card's status: WIP is [/], Done is [x]. The person unchecks one in the note's text: make
+  // that edit now.
   const t = findTopic(sheet.rootTopic, id)!;
-  assert.equal(noteText(t), 'Chores\n- [ ] pay rent\n- [x] call Sam', 'Done is written as [x]');
+  assert.equal(noteText(t), 'Chores\n- [/] pay rent\n- [x] call Sam', 'WIP is written as [/], Done as [x]');
   const edited = noteText(t).replace('[x] call Sam', '[ ] call Sam');
   setNoteText(t, edited);
   turnIntoBoard(sheet, id);
   const u = findTopic(sheet.rootTopic, id)!;
   assert.equal(statusOf(byTitle(u, 'call Sam')), 'backlog', 'unchecked in the text: no longer Done');
-  assert.equal(statusOf(byTitle(u, 'pay rent')), 'wip', 'an unchecked box does not take WIP away');
+  assert.equal(statusOf(byTitle(u, 'pay rent')), 'wip', 'the box that was not touched says WIP');
   console.log('ok - the text wins over a remembered status');
 }
 

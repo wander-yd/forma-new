@@ -195,7 +195,7 @@ const splitLine: Command = (state, dispatch) => {
     if (!block.isTextblock || at.depth !== 1) return false;
     const atEnd = at.parentOffset === at.parent.content.size;
     const type = block.type === nodes.heading && atEnd ? nodes.paragraph : block.type;
-    const fresh = block.type === nodes.item && block.attrs.checked !== null ? { checked: false } : {};
+    const fresh = block.type === nodes.item && block.attrs.checked !== null ? { checked: false, wip: false } : {};
     const attrs = type === nodes.paragraph ? { depth: block.type === nodes.paragraph ? block.attrs.depth : 0, src: null } : { ...block.attrs, ...fresh, src: null, lid: null };
     // At the start of a line the id goes with the words, to the second half (a link to the line still finds it).
     const lid = at.parentOffset === 0 ? block.attrs.lid : null;
@@ -299,7 +299,7 @@ function linesToChange(state: EditorState): { tr: Transaction; lines: { node: No
     if (!at.length) continue;
     // Every piece is a new line: none keeps the text this block was read from (its first piece would, split alone).
     tr.setNodeMarkup(pos, undefined, { ...block.attrs, src: null });
-    const attrs = { ...block.attrs, src: null, ...(block.type === nodes.item && block.attrs.checked !== null ? { checked: false } : {}) };
+    const attrs = { ...block.attrs, src: null, ...(block.type === nodes.item && block.attrs.checked !== null ? { checked: false, wip: false } : {}) };
     for (const p of at.reverse()) {
       // Split after the break, then take the break away: a position before it stays at the end of its line.
       tr.split(p + 1, 1, [{ type: block.type, attrs }]);
@@ -319,7 +319,7 @@ export function toggleList(style: Style): Command {
       for (const l of lines) {
         const depth = l.node.type === nodes.heading ? 0 : (l.node.attrs.depth as number);
         if (all) reshape(tr, l.pos, nodes.paragraph, { depth, src: null });
-        else reshape(tr, l.pos, nodes.item, { style, depth, checked: l.node.type === nodes.item ? l.node.attrs.checked : null, src: null });
+        else reshape(tr, l.pos, nodes.item, { style, depth, checked: l.node.type === nodes.item ? l.node.attrs.checked : null, wip: l.node.type === nodes.item && l.node.attrs.wip, src: null });
       }
       dispatch(step(tr).scrollIntoView());
     }
@@ -471,11 +471,12 @@ export const lineRules: InputRule[] = [
   }),
   // A to-do: "[] " or "[ ] " on a plain line, or in a bullet item ("- [ ] ").
   // On a bullet item ("- [] ") the bullet stays in front of the box; on a numbered one the number does.
-  lineRule(/^\[([ xX]?)\]\s$/, (m, line) => {
-    if (fromPlain(line)) return { type: nodes.item, attrs: { style: 'bullet', depth: line.attrs.depth, checked: /x/i.test(m[1]), src: null } };
+  lineRule(/^\[([ xX/]?)\]\s$/, (m, line) => {
+    const box = { checked: /x/i.test(m[1]), wip: m[1] === '/' };
+    if (fromPlain(line)) return { type: nodes.item, attrs: { style: 'bullet', depth: line.attrs.depth, ...box, src: null } };
     if (line.type === nodes.item && line.attrs.checked === null) {
       const src = line.attrs.style === 'bullet' ? DOT_SRC : null;
-      return { type: nodes.item, attrs: { ...line.attrs, checked: /x/i.test(m[1]), src } };
+      return { type: nodes.item, attrs: { ...line.attrs, ...box, src } };
     }
     return null;
   }),
@@ -527,7 +528,7 @@ export const toggleTodo: Command = (state, dispatch) => {
       if (all) {
         // A bullet to-do goes back to a plain line; a numbered one keeps its number.
         if (n.attrs.style === 'bullet') reshape(tr, l.pos, nodes.paragraph, { depth: n.attrs.depth, src: null });
-        else tr.setNodeMarkup(l.pos, undefined, { ...n.attrs, checked: null, src: null });
+        else tr.setNodeMarkup(l.pos, undefined, { ...n.attrs, checked: null, wip: false, src: null });
       } else if (n.type === nodes.item) {
         if (n.attrs.checked === null) tr.setNodeMarkup(l.pos, undefined, { ...n.attrs, checked: false, src: null });
       } else {
