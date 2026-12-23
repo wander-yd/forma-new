@@ -1,6 +1,6 @@
 # Boundary 和 Summary：框住 Node、note box、看板
 
-**状态（2026-12-23）：用法已定，还没有写代码。** 三个用法问题你都答了（第 8 节），正文按答案写。每一步开工前等 go。
+**状态（2026-12-23）：用法已定，还没有写代码。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步合并后开始。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（新的 space 是页面，东西都自由放）、[top-bar-display.md](top-bar-display.md)（Hide Done）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（变成 note box 再变回来）、[map-levels.md](map-levels.md)（门）。读的代码：`main` 6d1850a。图是真的 Forma 画面加上画上去的框，源文件在 `boundary-summary/source/`。
 
@@ -150,7 +150,7 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - 新模块 `src/spans.ts`（只计算）：读、修、前后对照、建、删、拖进拖出。`src/frame.ts`（只计算）：谁在框里、包住、变大。自由的框是一个 `SpaceObject`（`placement: 'floating'`），画在最底层。
 - `materialize`（粘贴）要把 `formaIds` 换成新 id；`keep.ts` 收起和放回时用 id，不用数字。
 
-## 12. 分步计划（每一步等 go）
+## 12. 分步计划（2026-12-23 全部 go，先框 Node）
 
 | 步 | 做什么 | 你看得到 | 模型 | 合并 |
 |---|---|---|---|---|
