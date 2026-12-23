@@ -12,7 +12,7 @@ import { doorOf } from './door';
 import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
 import { displayOf } from './board/display';
-import { isSprintBox } from './sprintboxkey';
+import { isViewBox } from './viewbox';
 import { hasFileKey } from './filekey';
 import { SPRINTS_KEY } from './sprint/model';
 import { isPage } from './page';
@@ -71,7 +71,7 @@ export function canMoveOut(root: RawTopic, id: string): boolean {
   const path = pathTo(root, id);
   if (!path || path.length < 2) return false;
   const t = path[path.length - 1];
-  if (attached(t).length === 0 || doorOf(t) || docOf(t) || hasFileKey(t) || isSprintBox(t)) return false;
+  if (attached(t).length === 0 || doorOf(t) || docOf(t) || hasFileKey(t) || isViewBox(t)) return false;
   if (isNoteBox(t, detachedOf(root).includes(t))) return false;
   // XMind boundaries and summaries span its children by position: they cannot stay behind nor go alone.
   if (hasSpans(t)) return false;

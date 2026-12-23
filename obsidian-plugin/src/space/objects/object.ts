@@ -128,7 +128,10 @@ export interface SpaceObject<Drop extends object = object> {
   menuAt?(b: Box | null, x: number, y: number): MenuEntry[] | null;
   /** The Node this kind draws inside itself (a card, a lane title, a subtask) at window point (x, y), or null: the quick keys act on it (I1). */
   nodeAt?(x: number, y: number): string | null;
-  /** Is Node [id] left out when Nodes are cut, copied, duplicated, pasted into or moved by a Node's menu (a Sprint box)? */
+  /**
+   * Is Node [id] drawn as a box of this kind (a Sprint box)? It is then left out when Nodes are cut, copied, duplicated,
+   * pasted into or moved by a Node's menu, and the bars offer no child or sibling for it.
+   */
   staysOut?(id: string): boolean;
   /**
    * A key [key] pressed (no Ctrl) while Node [id] is selected, when this kind draws [id] inside (a card): 'edit' opens

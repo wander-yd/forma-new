@@ -70,17 +70,17 @@ function button(id: ContextItem['id'], group: ContextItem['group'], e: MenuItem,
 /**
  * The top bar's buttons while no text is typed (owner choice 5, 2026-12-16): nothing selected, New note and Paste; else what
  * the selection can do, from the same lists as the right-click menu. [focused]: the Node whose branch alone is shown;
- * [sprintBox]: is that id drawn as a Sprint box (no topic: the bar offers nothing and stays the format bar, grey); [freeFile]:
+ * [isBox]: is that id drawn as a box, such as a Sprint box (no topic: the bar offers nothing and stays the format bar, grey); [freeFile]:
  * is it a free picture or file (it takes no sibling and no child, as Enter and Tab do not).
  */
-export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, sprintBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false): ContextItem[] {
+export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[], focused: string | null, isBox: (id: string) => boolean, freeFile: (id: string) => boolean = () => false): ContextItem[] {
   if (selectedIds.length === 0) {
     return [
       { id: 'new-note', group: 'new', label: 'New note', icon: 'sticky-note' },
       button('paste', 'new', PASTE),
     ];
   }
-  if (selectedIds.some(sprintBox)) return [];
+  if (selectedIds.some(isBox)) return [];
   if (onPageTitle(root, selectedIds)) return [button('edit', 'add', RENAME)];
   const one = selectedIds.length === 1 ? selectedIds[0] : null;
   const t = one ? findTopic(root, one) : null;

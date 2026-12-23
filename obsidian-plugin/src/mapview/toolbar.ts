@@ -218,8 +218,8 @@ export class Toolbar {
     // On a page, Recentre is Back to top (docs/design/page-space.md).
     const page = isPage(root);
     recentreLook(this.centreBtn, page, this.host.platform.icon);
-    // A Sprint box is no topic: nothing is added to it, and the topic menu does not open on it (M5). Nor to a page's title.
-    const onBox = h.view.selectedIds.some((id) => h.isSprintBox(id)) || (page && h.view.selected === root?.id);
+    // A box (a Sprint box) is no topic: nothing is added to it, and the topic menu does not open on it (M5). Nor to a page's title.
+    const onBox = h.view.selectedIds.some((id) => h.isBox(id)) || (page && h.view.selected === root?.id);
     this.childBtn.disabled = !h.view.selected || onBox;
     this.siblingBtn.disabled = !h.view.selected || onBox;
     for (const b of [this.undoBtn, this.redoBtn, this.childBtn, this.siblingBtn]) {
