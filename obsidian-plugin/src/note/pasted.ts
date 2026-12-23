@@ -25,14 +25,18 @@ export const MAX_HTML = 2_000_000;
 /** HTML that Forma itself put on the clipboard (the note editor's copy, a note copied on the map): its text is exact. */
 const OWN = /data-pm-slice|data-forma=/;
 
+/** Is [html] a copy made by Forma? */
+export const isOwnHtml = (html: string): boolean => OWN.test(html.slice(0, 4000));
+
 /**
- * The text a Forma copy with pictures kept in its HTML (attach/richcopy.ts), exactly as written (the plain text of such a
- * copy has no picture lines), or null when [html] has none.
+ * The text a Forma copy kept in its HTML (tohtml.ts withOwnText), exactly as written (the plain text of a copy is words
+ * only: share.ts), or null when [html] has none.
  */
 export function ownText(html: string | null | undefined): string | null {
   if (!html || html.length > MAX_HTML) return null;
   const m = /<div data-forma="1" data-forma-text="([^"]*)"/.exec(html);
-  return m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&') : null;
+  // The browser may write the attribute again on its way through the clipboard: a no-break space as &nbsp;, CRLF line ends.
+  return m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&nbsp;/g, '\u00a0').replace(/&amp;/g, '&').replace(/\r\n?/g, '\n') : null;
 }
 
 /**
@@ -40,7 +44,7 @@ export function ownText(html: string | null | undefined): string | null {
  * it is: no HTML, Forma's own, or HTML that adds nothing to the text (plain paragraphs, or the same Markdown).
  */
 export function pastedMarkdown(html: string | null | undefined, plain: string): string | null {
-  if (!html || html.length > MAX_HTML || OWN.test(html.slice(0, 4000))) return null;
+  if (!html || html.length > MAX_HTML || isOwnHtml(html)) return null;
   // OneNote with several note containers selected: one note each, told apart by a gap of two blank lines.
   const boxes = oneNoteContainers(html);
   if (boxes) return boxes;

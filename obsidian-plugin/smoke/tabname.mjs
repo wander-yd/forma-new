@@ -26,7 +26,7 @@ export async function tabNameChecks({ part, open, ok, same }) {
     await m(() => map.centreOn('N2', 3));
     await page.waitForTimeout(450);
     same(await title(), 'Tabs · N2', 'it follows the view to another branch');
-    same(Object.keys(await state()).sort(), ['file'], 'an automatic name is not kept anywhere');
+    same(Object.keys(await state()).sort(), ['file', 'formaView'], 'an automatic name is not kept anywhere');
 
     // Named by hand: the command opens a window; Save keeps the name in the tab's own state.
     const saves = await m(() => map.layoutSaves());
@@ -46,7 +46,7 @@ export async function tabNameChecks({ part, open, ok, same }) {
     same(await m(() => map.nameTabWindowText()), 'Weekly plan', 'the window shows the name now');
     await m(() => map.nameTabWindow('', 'automatic'));
     same(await title(), 'Tabs · N6', 'Automatic: back to the file and the branch in view');
-    same(Object.keys(await state()).sort(), ['file'], 'and nothing is kept');
+    same(Object.keys(await state()).sort(), ['file', 'formaView'], 'and nothing is kept');
 
     // A restart gives the saved state back.
     await m(() => map.restoreTab(1, { file: 'Tabs.forma', formaTabName: 'Back again' }));

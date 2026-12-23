@@ -502,7 +502,7 @@ await part('desktop', async () => {
   // ---- a copy made inside Forma, pasted on empty space: the chip offers "Keep as copied" first ----
   await menuOn('note:Shopping'); await m(() => map.closeMenu()); await settle();
   await m(() => map.key('Mod', 'C'));
-  await page.waitForFunction(() => map.clipboardHtml().startsWith('<div data-forma="1">'), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => map.clipboardHtml().startsWith('<div data-forma="1" '), null, { timeout: 5000 }).catch(() => {});
   await page.mouse.click(blank.x, blank.y); await settle();
   await rightClick(spot);
   await pick('Paste');
@@ -1616,7 +1616,7 @@ await part('paste from other apps (desktop)', async () => {
   same(await m(([i]) => map.noteTextOf(i), [id]), '**Table 1**\n| Variable | Definition |\n| --- | --- |\n| A | <!--bg:yellow-->B |',
     'a Word table pastes as a table with its cell colour, no Word styles');
   ok(await m(() => map.chip()) !== null, 'the paste options chip shows');
-  // Copy the note: other apps get it formatted (HTML), Obsidian and Forma get its whole Markdown text.
+  // Copy the note: other apps get it formatted (HTML) and as words to share; Forma keeps its whole Markdown text.
   await page.mouse.click(200, 700); await page.waitForTimeout(450);
   const grip = await at('note:**Table 1**', 'grip');
   await page.mouse.move(grip.x, grip.y + 10, { steps: 2 }); await page.mouse.move(grip.x, grip.y, { steps: 2 });
@@ -1624,10 +1624,10 @@ await part('paste from other apps (desktop)', async () => {
   same(await m(() => map.selected()), ['note:**Table 1**'], 'the note is selected');
   await m(() => map.scopeKey(['Mod'], 'C'));
   // Word's HTML from the paste above is still on the clipboard: wait for the note's own copy.
-  await page.waitForFunction(() => map.clipboardHtml().startsWith('<div data-forma="1">'), null, { timeout: 5000 }).catch(() => {});
-  same(await m(() => map.clipboard()), '**Table 1**\n| Variable | Definition |\n| --- | --- |\n| A | <!--bg:yellow-->B |', 'the copy\'s text is the whole note');
+  await page.waitForFunction(() => map.clipboardHtml().startsWith('<div data-forma="1" '), null, { timeout: 5000 }).catch(() => {});
+  same(await m(() => map.clipboard()), 'Table 1\nVariable\tDefinition\nA\tB', 'the copy\'s text is the words, no Markdown symbols');
   const html = await m(() => map.clipboardHtml());
-  ok(/^<div data-forma="1"><p><strong>Table 1<\/strong><\/p><table/.test(html) && /<td style="[^"]*background-color:#/.test(html), `the copy's HTML is the formatted note (${html.slice(0, 120)})`);
+  ok(/^<div data-forma="1" data-forma-text="[^"]*"><p><strong>Table 1<\/strong><\/p><table/.test(html) && /<td style="[^"]*background-color:#/.test(html), `the copy's HTML is the formatted note (${html.slice(0, 120)})`);
   // Pasted back in Forma: the same note, from its exact text (not from the HTML).
   await page.mouse.click(200, 700); await page.waitForTimeout(450);
   const mid = await notesNow();

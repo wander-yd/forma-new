@@ -26,7 +26,9 @@ import { caretAfter } from './pm/pictures';
 import { lineIds } from './pm/lineid';
 import { newLineId, stripLineIds, stripLineIdsIn } from './syntax/lineid';
 import { EmbedView } from './pm/picture-view';
-import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './pasted';
+import { MAX_HTML, htmlToMarkdown, isOwnHtml, ownText, pastedMarkdown } from './pasted';
+import { exactCopy, rememberCopy, shareInline, shareText } from './share';
+import { withOwnText } from './tohtml';
 import { nodes } from './pm/schema';
 import { TableBar } from './table-bar';
 import { SelectionBar } from './select-bar';
@@ -205,6 +207,8 @@ export class NoteEditor {
   private readonly watchers = new Set<() => void>();
   /** A cut is in progress: the text it puts on the clipboard keeps the lines' ids. */
   private cutting = false;
+  /** What the copy in hand wrote, until its HTML carries it. */
+  private written: string | null = null;
   private readonly onKey: (view: EditorView, e: KeyboardEvent) => boolean;
   /** A Node's title (the host gave titleEnter): lines of words, no lists or headings. */
   readonly titleMode: boolean;
@@ -282,7 +286,14 @@ export class NoteEditor {
       ),
       // Words dragged in from elsewhere (a web page, a note): in a Node's title they become lines of words, as a paste does.
       transformPasted: (slice) => (this.titleMode ? titleSliceOf(slice) : slice),
-      clipboardTextSerializer: (slice) => textFromSlice(slice, this.cutting),
+      // The plain text is the words only, to share; what Forma wrote rides along for a paste back into Forma (below).
+      clipboardTextSerializer: (slice) => {
+        const written = textFromSlice(slice, this.cutting);
+        const shared = textFromSlice(slice, false, shareInline, shareText);
+        rememberCopy(shared, written);
+        this.written = written;
+        return shared;
+      },
       clipboardSerializer: copySerializer,
     });
     this.tokens = host.tokens ? new NoteTokens(this.view, host.tokens) : null;
@@ -291,6 +302,15 @@ export class NoteEditor {
     this.view.dom.addEventListener('pointerdown', () => this.tableBar.close());
     // A cut keeps the ids of its lines (the text pasted back has them, so links to the lines follow); a copy does not.
     this.view.dom.addEventListener('cut', () => { this.cutting = true; queueMicrotask(() => { this.cutting = false; }); }, true);
+    // After ProseMirror filled the clipboard: the HTML also carries the text as written (tohtml.ts withOwnText).
+    const carry = (e: ClipboardEvent): void => {
+      const written = this.written;
+      this.written = null;
+      const html = e.clipboardData?.getData('text/html');
+      if (written !== null && html) e.clipboardData!.setData('text/html', withOwnText(html, written));
+    };
+    this.view.dom.addEventListener('copy', carry);
+    this.view.dom.addEventListener('cut', carry);
     this.view.dom.addEventListener('contextmenu', (e) => this.contextMenu(e));
     this.view.dom.addEventListener('blur', (e) => this.blurred(e));
   }
@@ -300,8 +320,10 @@ export class NoteEditor {
    * attachments, Markdown from other apps. False: nothing to do here (the browser pastes).
    */
   pasteContent(raw: string, html: string, files: File[]): boolean {
+    // A copy made in Forma: what it wrote, not the words it gave other apps (share.ts).
+    const exact = ownText(html) ?? (isOwnHtml(html) ? exactCopy(raw) : null);
     const own = this.host.ownFile?.();
-    const text = own ? stripOwnFile(raw, own) : raw;
+    const text = own ? stripOwnFile(exact ?? raw, own) : exact ?? raw;
     // Files with no text (a screenshot, files copied in a file manager): saved as attachments. A Node's title takes
     // pictures only, as its text box did (a title has no file cards); other files are left out.
     if (text === '' && files.length > 0 && this.host.pastePictures) {

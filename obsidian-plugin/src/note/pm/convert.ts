@@ -236,11 +236,15 @@ export function sliceFromText(text: string, inCell: boolean): Slice {
   return new Slice(Fragment.fromArray(content), open(content[0]), open(content[content.length - 1]));
 }
 
+const same = (markdown: string): string => markdown;
+
 /**
  * A copied part of a note as Markdown (the editor's own paste reads it back with its formatting). A part of one line
  * (or of one table cell) is only its words; whole lines keep their markers, headings and tables. [keepIds]: a cut.
+ * [asInline], [asText]: what to make of the Markdown of a few words and of whole lines (share.ts for other apps). Text
+ * copied out of a code block is neither: it is returned as it is.
  */
-export function textFromSlice(slice: Slice, keepIds = false): string {
+export function textFromSlice(slice: Slice, keepIds = false, asInline = same, asText = same): string {
   let content = slice.content;
   let openStart = slice.openStart, openEnd = slice.openEnd;
   // A copy keeps the nodes around the selection (an item, a table, a row, a cell): go in while there is only one.
@@ -252,15 +256,15 @@ export function textFromSlice(slice: Slice, keepIds = false): string {
   // Selected table cells copy as rows or cells (prosemirror-tables): one cell is its words, more are a small table.
   const first = content.firstChild?.type;
   if (first === nodes.table_cell || first === nodes.table_header) {
-    if (content.childCount === 1) return writeInline(runsOf(content.firstChild!));
+    if (content.childCount === 1) return asInline(writeInline(runsOf(content.firstChild!)));
     content = Fragment.from(nodes.table_row.create(null, content));
   }
   if (content.firstChild?.type === nodes.table_row) content = Fragment.from(nodes.table.create(null, content));
   const only = content.childCount === 1 ? content.firstChild! : null;
-  if (only?.isTextblock && openStart > 0 && openEnd > 0) return only.type.spec.code ? only.textContent : writeInline(runsOf(only));
+  if (only?.isTextblock && openStart > 0 && openEnd > 0) return only.type.spec.code ? only.textContent : asInline(writeInline(runsOf(only)));
   // Inline content alone: one line's words.
-  if (content.firstChild?.isInline) return writeInline(runsOf(nodes.paragraph.create(null, content)));
+  if (content.firstChild?.isInline) return asInline(writeInline(runsOf(nodes.paragraph.create(null, content))));
   // A copy carries no line ids (the lines would have them twice); a cut does, so its links follow the lines to where they are pasted.
   const blocks = blocksOf(content).map((b) => { delete b.src; if (!keepIds) delete b.lid; return b; });
-  return writeMarkdown({ blocks });
+  return asText(writeMarkdown({ blocks }));
 }

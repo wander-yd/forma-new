@@ -6,7 +6,7 @@ import { setNoteText } from './note/model';
 import { textToNote } from './note';
 import {
   copyTopics, cut, duplicate, paste, materialize, topLevelSelection, pasteParent,
-  clipToText, textToClip, TopicClipboard, walk, pasteFloating, DUPLICATE_FLOATING_OFFSET,
+  clipToText, textToClip, TopicClipboard, walk, pasteFloating, DUPLICATE_FLOATING_OFFSET, outlineText,
 } from './paste';
 import { childPicture, hasFileKey } from './attach/free';
 
@@ -312,4 +312,23 @@ console.log('ok - a pasted picture line becomes a picture Node');
   const [plain] = duplicate(s, ['h']);
   assert.equal(findTopic(s.rootTopic, plain)!.formaAway, undefined);
   console.log('ok - a duplicate keeps its side');
+}
+
+// Copy out to share: the words as the box shows them, with none of the symbols the note is stored with
+// (backslash escapes, <br>, ** and comment markers).
+{
+  const s = sheet();
+  const note = textToNote('1\\. not a list\n\\# not a heading\n**bold** and a \\* star<br>second line\n| one<br>two | a \\| b |\n|---|---|\n| <!--bg:red-->x | [site](https://example.com) |');
+  s.rootTopic.children!.detached = [note];
+  const shared = '1. not a list\n# not a heading\nbold and a * star\nsecond line\none two\ta | b\nx\tsite (https://example.com)';
+  const c = new TopicClipboard();
+  const text = c.put(copyTopics(s, [note.id]));
+  assert.equal(text, shared);
+  assert.equal(c.isOwn(text), true, 'a paste back in Forma is still the copy itself');
+  findTopic(s.rootTopic, 'b')!.title = 'b \\* star **bold**';
+  assert.equal(c.put(copyTopics(s, ['b'])), 'b * star bold');
+  assert.equal(outlineText(s, ['b']), '1. b * star bold');
+  assert.equal(outlineText(s, [note.id]).includes('\\'), false, 'Copy as outline has no escapes');
+  assert.equal(outlineText(s, [note.id]).includes('<br>'), false, 'Copy as outline has no <br>');
+  console.log('ok - a copy to share has no Markdown symbols');
 }
