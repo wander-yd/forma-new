@@ -5,11 +5,15 @@
 import { savesOf, setSaves } from '../src/store/saves';
 import { LookMemory } from '../src/space/lookmemory';
 import { localStore } from '../src/obsidian/localstore';
-import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, web } from './fake-obsidian';
+import { FileView, Menu, MenuItem, Scope, Setting, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, web } from './fake-obsidian';
 import { setLinkTitles } from '../src/linktitle';
 import type { Command, ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { quickSwitch } from '../src/obsidian/quickswitch';
+import { FormaKeys } from '../src/obsidian/keys';
+import { drawKeySettings } from '../src/obsidian/keysettings';
+import { formaCommands, type CommandHost } from '../src/commands';
+import { keyText } from '../src/formakeys';
 import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
 import { obsidianVault } from '../src/obsidian/vault';
 import { RecentPlaces } from '../src/search/recent';
@@ -155,7 +159,10 @@ vault.on('rename', ((f: TFile, old: string) => { stores.rename(old, f.path); loo
 const stored = new Map<string, SizeRecord>();
 const deviceStore: SizeBacking = { read: async (p) => stored.get(p) ?? null, write: async (r) => { stored.set(r.path, r); }, remove: async (p) => { stored.delete(p); } };
 const deviceSizes = new DeviceSizes(deviceStore, { now: () => Date.now(), later: (f, ms) => { const t = window.setTimeout(f, ms); return () => window.clearTimeout(t); } });
-const view = new XmindView(leaf as never, stores, deviceSizes);
+/** Keys in Forma, as the plugin gives them to each tab (main.ts). */
+const formaKeys = new FormaKeys(false, async () => {});
+const view = new XmindView(leaf as never, stores, deviceSizes, formaKeys);
+formaKeys.use(formaCommands({ activeMap: () => view, quickSwitch: () => map.quickSwitch() } as Partial<CommandHost> as CommandHost));
 /** A second tab showing a file (map.openSecondTab), or null. */
 let second: XmindView | null = null;
 /** The map screen inside the view (src/mapscreen.ts): its insides, for the checks. */
@@ -271,6 +278,8 @@ const shown = (el: HTMLElement | undefined): boolean => !!el && el.style.display
 
 let outlinePanel: OutlinePanel | null = null;
 const outlineMemory = new Map<string, string>();
+const pushed: Scope[] = [];
+let keysPage: { el: HTMLElement; stop(): void } | null = null;
 const map = {
   async ready(): Promise<void> {
     vault.files.set('Map.forma', startMap());
@@ -1478,6 +1487,34 @@ const map = {
   /** The debug note size report (command "Debug: copy note size report"). */
   noteReport: (): string => (view as unknown as { noteSizeReport(): string }).noteSizeReport(),
   /** The command "Quick switch" (main.ts), with this view as the active tab. */
+  /**
+   * Obsidian's keymap, for real key presses: a key goes to the scope on top (else the tab's) before any page listener,
+   * and is stopped there when the handler says so.
+   */
+  keymap(): void {
+    window.addEventListener('keydown', (e) => {
+      const top = pushed[pushed.length - 1];
+      const mods = (e.ctrlKey ? ['Mod'] : []).concat(e.altKey ? ['Alt'] : [], e.shiftKey ? ['Shift'] : []).sort().join('+');
+      const found = (top ?? v.scope).keys.find((k) => (k.key === null || k.key.toLowerCase() === e.key.toLowerCase())
+        && (k.mods === null || [...k.mods].sort().join('+') === mods));
+      if (found && found.run(e) === false) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+  },
+  /** The "Keys in Forma" section of the settings, over the page; the second call takes it away. */
+  keySettings(): void {
+    if (keysPage) { keysPage.stop(); keysPage.el.remove(); keysPage = null; return; }
+    const el = document.body.appendChild(document.createElement('div'));
+    el.className = 'keys-page';
+    el.style.cssText = 'position:fixed;inset:0;z-index:100;overflow:auto;background:white';
+    const section = drawKeySettings(el, {
+      Setting: Setting as never, Scope: Scope as never,
+      keymap: { pushScope: (s: unknown) => { pushed.push(s as Scope); }, popScope: (s: unknown) => { const i = pushed.indexOf(s as Scope); if (i >= 0) pushed.splice(i, 1); } },
+    }, formaKeys, () => [{ id: 'app:quit', name: 'Quit', combo: { mods: ['Mod'], key: 'Q' } }], { all: false });
+    keysPage = { el, stop: () => section.stop() };
+  },
+  /** How many scopes are pushed over the tab's (a key being recorded), and the key of a command. */
+  pushedScopes(): number { return pushed.length; },
+  keyOf(id: string): string | null { const c = formaKeys.keyOf(id); return c ? keyText(c, false) : null; },
   quickSwitch(): void {
     const app = leaf.app as never;
     quickSwitch(app, document, new RecentPlaces(localStore(app)), sharedVaultIndex(leaf.app.vault, new ObsidianFiles(vault as never), obsidianVault(app), restAWhile), view);
