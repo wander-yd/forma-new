@@ -144,7 +144,7 @@ function buildNoteTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['ti
   const f = font(look.depth), room = titleRoom(d, f.padX);
   const el = styleNote(toDom(noteTitleTree(d.text, pics), doc) as HTMLElement, d.customWidth);
   waitPictures(el, d, learn);
-  Object.assign(el.style, { fontSize: `${f.size}px`, fontWeight: `${f.weight}` });
+  Object.assign(el.style, { fontSize: `${f.size}px`, fontWeight: `${f.weight}`, lineHeight: '1.3' }); // (as the editor: css.ts)
   if (d.customWidth !== undefined) el.style.width = `${room}px`;
   else el.style.maxWidth = 'none'; // (its lines and pictures hold the widths, as in the note box)
   return el;
@@ -467,7 +467,8 @@ export class NoteRenderer {
         const q = p.getBoundingClientRect();
         return { target: p.dataset.embed ?? '', x: px(q.left - r.left), y: px(q.top - r.top), w: px(q.width), h: px(q.height), ...(p.dataset.natural === '1' && !this.picsOf(d)?.natural(p.dataset.embed ?? '') ? { guess: true as const } : {}) };
       });
-      return { w: d.customWidth !== undefined ? titleRoom(d, font(d.title!.depth).padX) : Math.max(1, Math.ceil(r.width)), h: px(r.height), pictures };
+      const room = d.customWidth !== undefined ? titleRoom(d, font(d.title!.depth).padX) : Math.max(1, Math.ceil(r.width));
+      return { w: d.title!.asNote ? Math.max(room, sizedTablesWidth(el), sizedPicturesWidth(el)) : room, h: px(r.height), pictures };
     });
     all.remove();
     for (const { d, el } of els) {

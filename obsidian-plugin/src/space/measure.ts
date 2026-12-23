@@ -37,7 +37,7 @@ export interface MeasureSurface {
   ctx: CanvasRenderingContext2D;
   notes: MeasuredNotes;
   /** The Node or note being typed in, with its text so far (space/editing.ts). */
-  preview: () => Readonly<{ id: string; text: string; table?: boolean; title?: boolean }> | null;
+  preview: () => Readonly<{ id: string; text: string; table?: boolean; title?: boolean; asNote?: true }> | null;
   /** The open note editor, null when none is open on the map. */
   editor: () => Editing['editor'];
   /** The map's zoom: the typed note is measured as the zoomed editor shows it. */
@@ -227,14 +227,14 @@ export class Measuring {
     const natural = Math.ceil(Math.max(...widths, widthOf(' '))) + 2 * f.padX;
     const sized = { w: customWidth ?? natural, h: lines.length * f.size * 1.3 + 2 * f.padY, lines };
     // A title typed in the note editor (desktop, A2) shows its words formatted: the box is what the editor shows.
-    return own?.title && own.id === id ? this.typedTitle(sized, depth, customWidth, widthOf(' ')) : sized;
+    return own?.title && own.id === id ? this.typedTitle(sized, depth, customWidth, widthOf(' '), own.asNote) : sized;
   }
 
   /**
    * The Node title being typed in the note editor, measured from the editor (its words are formatted there, so the
    * text with its symbols would be too wide): the same wrap width as a drawn title, the Node's own padding.
    */
-  private typedTitle(sized: { w: number; h: number; lines: string[] }, depth: number, customWidth: number | undefined, space: number): { w: number; h: number; lines: string[] } {
+  private typedTitle(sized: { w: number; h: number; lines: string[] }, depth: number, customWidth: number | undefined, space: number, asNote?: true): { w: number; h: number; lines: string[] } {
     const editor = this.s.editor();
     if (!editor) return sized;
     const f = font(depth);
@@ -246,7 +246,8 @@ export class Measuring {
       const r = editor.view.dom.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) return sized; // the pane is hidden: nothing to measure
       const zoom = wrap.style.transform ? this.s.scale() : 1;
-      const w = customWidth ?? Math.ceil(Math.max(r.width / zoom, space)) + 2 * f.padX;
+      const held = asNote ? Math.max(sizedTablesWidth(editor.view.dom), sizedPicturesWidth(editor.view.dom, zoom)) + 2 * f.padX : 0;
+      const w = Math.max(customWidth ?? Math.ceil(Math.max(r.width / zoom, space)) + 2 * f.padX, held);
       return { ...sized, w, h: Math.ceil(r.height / zoom) + 2 * f.padY };
     } finally {
       Object.assign(wrap.style, previous);
@@ -266,7 +267,8 @@ export class Measuring {
   private asDrawn(ask: TitleAsk, drawn: TitleSize): Sized {
     const f = font(ask.depth), files = !!this.s.pictures;
     return {
-      w: ask.customWidth ?? drawn.w + 2 * f.padX, h: drawn.h + 2 * f.padY,
+      // (Drawn as a note: a sized picture wider than the set width widens the Node, as it widens a note box.)
+      w: ask.asNote ? Math.max(ask.customWidth ?? 0, drawn.w + 2 * f.padX) : ask.customWidth ?? drawn.w + 2 * f.padX, h: drawn.h + 2 * f.padY,
       lines: titleWords(ask.text, ask.check, files),
       rich: {
         w: drawn.w, h: drawn.h,

@@ -19,7 +19,7 @@ import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { SIDE_KEY } from './sides';
 import { clone } from './core/ids';
 import { newId, parentOf, siblingsOf } from './edit';
-import { SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
+import { NOTE_FLAG, SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
 import { centreFor, cornerOf } from './layout';
 import { readMarkdown } from './note/markdown';
 import { remapKept } from './note/keep';
@@ -142,10 +142,10 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
       ids.set(d.id, fresh);
       const wasNote = (clip.notes ?? []).includes(d.id);
       d.id = fresh;
-      // Only a note box has lines with ids (its first line is its title): other Nodes' titles are left as they are.
+      // Only a note box (and a Node made from one) has lines with ids: other Nodes' titles are left as they are.
       // A copy is a new branch: it takes the next unused colour, not the original's (a cut keeps it).
       if (!keep) delete d.formaColour;
-      if (!keep) { if (wasNote && d.title?.includes(' ^')) d.title = stripLineIds(d.title); dropLineIds(d); }
+      if (!keep) { if ((wasNote || d[NOTE_FLAG] === false) && d.title?.includes(' ^')) d.title = stripLineIds(d.title); dropLineIds(d); }
     }
     return t;
   });

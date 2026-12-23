@@ -264,6 +264,13 @@ console.log('ok - cut keeps ids');
   assert.equal(out.topics[1].title, 'Trip');
 }
 console.log('ok - copies drop line ids of notes only');
+{
+  // A Node made from a note keeps the note's lines in its title: a copy drops their ids too.
+  const made = { id: 'made', title: 'Trip\nBook the flight ^k3x9ab', formaNote: false, position: { x: 0, y: 0 } } as RawTopic;
+  const s = { id: 's', title: 's', rootTopic: { id: 'root', title: 'Root', children: { detached: [made] } } } as unknown as RawSheet;
+  assert.equal(materialize(copyTopics(s, ['made'])).topics[0].title, 'Trip\nBook the flight');
+}
+console.log('ok - a copy of a Node made from a note has no line ids');
 
 // A picture line pasted under a Node (Ctrl+X of a picture in a note box, then paste on a Node) is a picture Node that
 // shows the picture, not a Node whose title is the raw ![[...]] text. Other lines stay plain Nodes.

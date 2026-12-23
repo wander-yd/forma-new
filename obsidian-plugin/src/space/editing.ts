@@ -49,6 +49,8 @@ export interface EditPreview {
   table?: boolean;
   /** A Node's title typed in the note editor (desktop, A2): measured from the editor (space/measure.ts). */
   title?: boolean;
+  /** Such a title of a Node made from a note: its sized pictures and tables widen the Node, as they widen a note box. */
+  asNote?: true;
   /** A note's (or a floating Node's) top-left corner when the edit began: it stays there while it grows right and down. */
   anchor?: { x: number; y: number };
   /** The Node's tags with the ones picked while typing "#word" (only set once one was picked): the map shows them at once. */
@@ -512,7 +514,7 @@ export class Editing {
     // (Tab, rows and columns, colours); the text goes back into the title. A phone keeps the plain text box.
     // A Node drawn as the note box it was made from (a list, a heading) is typed as that note was.
     if ((box.tableTitle || box.rich?.asNote) && !this.view.mobile()) {
-      this.startNoteEditor(box, box.title, at, 'table');
+      this.startNoteEditor(box, box.title, at, box.tableTitle ? 'table' : 'asNote');
       return;
     }
     const topicRoot = host.doc?.sheets[0].rootTopic;
@@ -761,9 +763,10 @@ export class Editing {
    * A note in the note editor (note/editor.ts): over the note, at the zoom, looking just like it. The map lays the
    * note out with the text being typed, so it grows live; closing saves it as one undo step, as the text box does.
    */
-  private startNoteEditor(box: Box, initial: string, at?: { x: number; y: number }, mode: 'note' | 'table' | 'title' = 'note'): void {
-    // [mode]: a note box's text, a Node's title that is a table (A1), or any other Node's title (A2).
-    const asTitle = mode !== 'note', title = mode === 'title';
+  private startNoteEditor(box: Box, initial: string, at?: { x: number; y: number }, mode: 'note' | 'table' | 'title' | 'asNote' = 'note'): void {
+    // [mode]: a note box's text, a Node's title that is a table (A1), a Node made from a note (typed as a note, drawn as
+    // the Node), or any other Node's title (A2). [look]: it has the Node's own type, padding and tags.
+    const asTitle = mode !== 'note', title = mode === 'title', look = title || mode === 'asNote';
     const host = this.view.host, container = this.view.container, viewport = this.view.viewport;
     const doc = container.ownerDocument;
     const mobile = this.view.mobile();
@@ -775,7 +778,7 @@ export class Editing {
     const now = () => { const root = host.doc?.sheets[0].rootTopic; return root ? { root, topic: findTopic(root, box.id) } : null; };
     // A Node's title takes what the text box offered: tags and a priority, where the Node takes them.
     const can = !first || !firstTopic || mode === 'table' ? null
-      : title ? { tag: takesTags(first, firstTopic), priority: takesPriority(first, firstTopic) }
+      : look ? { tag: takesTags(first, firstTopic), priority: takesPriority(first, firstTopic) }
       : takesTags(first, firstTopic) ? { tag: true, priority: false } : null;
     const tokens = can && (can.tag || can.priority) ? {
       parent: container,
@@ -844,7 +847,7 @@ export class Editing {
     if (mode === 'table') wrap.classList.toggle('fn-central-table', box.depth === 0);
     // A title looks like the Node's own words: its size, weight and colour (white on the central Node's fill).
     const f = font(box.depth);
-    if (title) {
+    if (look) {
       wrap.classList.add('fn-title-editor');
       wrap.style.setProperty('--fn-title-size', `${f.size}px`);
       wrap.style.setProperty('--fn-title-weight', `${f.weight}`);
@@ -859,23 +862,18 @@ export class Editing {
       const t = r ? findTopic(r, box.id) : null;
       return (t && positionOf(t)) ?? undefined;
     };
-    const startAt = (title || box.rich?.asNote) && box.floating ? storedAt() : undefined;
+    const startAt = look && box.floating ? storedAt() : undefined;
     const corner = (): { x: number; y: number } => {
       const now = storedAt();
       return startAt && now ? { x: box.x + now.x - startAt.x, y: box.y + now.y - startAt.y } : { x: box.x, y: box.y };
     };
     const titlePreview = (): EditPreview => {
-      const p: EditPreview = { id: box.id, text: initial, title: true };
+      const p: EditPreview = { id: box.id, text: initial, title: true, ...(mode === 'asNote' ? { asNote: true as const } : {}) };
       if (startAt) Object.defineProperty(p, 'anchor', { get: corner, enumerable: true }); // read at each draw
       return p;
     };
-    const tablePreview = (): EditPreview => {
-      const p: EditPreview = { id: box.id, text: initial, table: true };
-      if (startAt) Object.defineProperty(p, 'anchor', { get: corner, enumerable: true }); // read at each draw
-      return p;
-    };
-    this.editingPreview = mode === 'table' ? tablePreview()
-      : title ? titlePreview()
+    this.editingPreview = mode === 'table' ? { id: box.id, text: initial, table: true }
+      : look ? titlePreview()
       : { id: box.id, text: initial, note: true, anchor: { x: box.x, y: box.y } };
     const place = (): void => {
       const b = this.view.boxes().find((x) => x.id === box.id);
@@ -886,12 +884,12 @@ export class Editing {
       editor.selectionBar.place(container, inset, this.view.icon ? (el, name) => this.view.icon!(el, name) : undefined);
       editor.placeLists();
       // The note's (or the Node's) own size and font, scaled to the zoom: the same layout as the one drawn on the map.
-      const padX = title ? f.padX : NOTE.padX, padY = title ? f.padY : NOTE.padY;
+      const padX = look ? f.padX : NOTE.padX, padY = look ? f.padY : NOTE.padY;
       Object.assign(wrap.style, {
         left: `${viewport.tx + (b.x + padX) * sc}px`,
         top: `${viewport.ty + (b.y + padY) * sc}px`,
         // A Node with a note keeps the page icon's room free (layout.ts sizedTopic), as its drawn title does.
-        width: `${Math.max(0, b.w - 2 * padX - (title && b.noteMark ? NOTE_MARK.reserve : 0) - (title && b.doorMark ? DOOR_MARK.reserve : 0))}px`,
+        width: `${Math.max(0, b.w - 2 * padX - (look && b.noteMark ? NOTE_MARK.reserve : 0) - (look && b.doorMark ? DOOR_MARK.reserve : 0))}px`,
         transform: `scale(${sc})`,
       } as Partial<CSSStyleDeclaration>);
     };
@@ -955,7 +953,7 @@ export class Editing {
       this.view.updateChrome();
       if (!asTitle) this.typed(box.id, text, initial, save, { x: box.x, y: box.y }, picked);
       else if (title && save && (text !== initial || picked)) host.setTitle(box.id, text, picked, keepCorner);
-      else if (!title && save && touched && text !== initial && text.trim() !== '') host.setTitle(box.id, text, undefined, keepCorner); // clearing the table keeps the old title (conservative)
+      else if (!title && save && ((touched && text !== initial && text.trim() !== '') || picked)) host.setTitle(box.id, text.trim() === '' ? initial : text, picked, keepCorner); // clearing the table (or the note) keeps the old title (conservative)
       else this.view.render(); // show the Node's own title again
     };
     host.finishEditing = finish;

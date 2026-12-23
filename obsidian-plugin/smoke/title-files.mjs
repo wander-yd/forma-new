@@ -257,18 +257,38 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
       await m((i) => map.lookAt(map.titleOfId(i), 1), list); await settle();
       const b = await node(list);
       same([b.heading, b.bullets, b.picture, b.words.includes('#'), b.words.includes('- '), b.inside], ['Shopping', 2, [100, 50], false, false, true], `a heading and a list are drawn as the note box drew them (${JSON.stringify(b)})`);
+      const drawnType = await m((i) => { const s = getComputedStyle(document.querySelector(`g[data-id="${i}"] .fn-li`)); return { size: s.fontSize, weight: s.fontWeight }; }, list);
       if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${phone ? 'phone' : 'desktop'}.png` });
       if (!phone) {
         // F2 types in it as in a note box (a list keeps being a list); the corner stays, and Escape keeps what was typed.
         await m((i) => map.select([map.titleOfId(i)]), list); await m(() => map.focus());
         await page.keyboard.press('F2'); await settle();
         ok((await m(() => map.noteEditor()))?.tags.includes('h1'), 'F2 opens the note editor on it');
+        const type = () => m(() => { const s = getComputedStyle(document.querySelector('.fn-editor li, .fn-editor .fn-li')); return [s.fontSize, s.fontWeight]; });
+        same(await type(), [drawnType.size, drawnType.weight], 'typed in the Node\'s own type');
+        const open = await node(list);
+        ok(Math.abs(open.w - b.w) <= 2 && Math.abs(open.h - b.h) <= 2, `the Node keeps its size as typing starts (${JSON.stringify([open.w, open.h, b.w, b.h])})`);
         await page.keyboard.press('Control+End'); await page.keyboard.type(' now'); await settle();
         await page.keyboard.press('Escape'); await settle();
         ok((await m((i) => map.topicOf(i).title, list)).startsWith(LIST), `what was typed is in the title (${await m((i) => map.topicOf(i).title, list)})`);
         const after = await node(list);
         same([Math.round(after.x - b.x), Math.round(after.y - b.y)], [0, 0], 'the Node kept its top-left corner while typed in');
         await m(() => map.undo()); await settle();
+      }
+      if (!phone) {
+        // Tags and a priority typed with # and ! are picked, as in any Node.
+        await m((i) => map.select([map.titleOfId(i)]), list); await m(() => map.focus());
+        await page.keyboard.press('F2'); await settle();
+        await page.keyboard.press('Control+End'); await page.keyboard.type(' #waiting'); await settle();
+        await page.keyboard.press('Enter'); await settle();
+        await page.keyboard.press('Escape'); await settle();
+        same([await m((i) => map.labels(map.titleOfId(i)), list), (await m((i) => map.topicOf(i).title, list)).includes('#waiting')], [['waiting'], false], 'a tag typed in it tags the Node');
+        await m(() => map.undo()); await settle();
+        // A sized picture wider than the note box's set width widens the Node, as it widened the box: nothing is cut off.
+        const [wide] = await m(() => map.addNotes([{ text: '- a list\n![[shot.png|500x250]]', x: 1400, y: -250, width: 320 }]));
+        await turn(wide, 'Turn into one node');
+        const w = await node(wide);
+        same([w.picture, w.inside], [[500, 250], true], `the whole picture is inside the Node (${JSON.stringify(w)})`);
       }
       for (const [id, text] of [[pic, PIC], [list, LIST]]) {
         await turn(id, 'Back to note');
