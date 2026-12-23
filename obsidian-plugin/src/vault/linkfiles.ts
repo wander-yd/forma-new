@@ -89,6 +89,15 @@ export class LinkFiles implements LinkSource {
   }
 
   /**
+   * The path of the file a link with only the name [name] means: the app's own file of that name first (a note RA.md for
+   * "RA"), then the Forma file ("RA" is RA.forma: the app looks for no ending but .md). Null when there is neither.
+   */
+  named(name: string): string | null {
+    const own = this.own(), there = this.resolvePath(name, own);
+    return there ?? (isForma({ extension: name.slice(name.lastIndexOf('.') + 1) }) ? null : this.resolvePath(`${name}.forma`, own));
+  }
+
+  /**
    * The Forma file that was called [name] (FN16). A folder in the link must match; else one in [from]'s folder is taken
    * first. Two or more left (two maps were both once "Untitled"): none, so a link never leads to the wrong map; a click
    * still finds the place by its id (locate).

@@ -647,6 +647,12 @@ assert.ok(['paragraph', 'heading', 'item', 'table', 'code_block', 'embed'].every
   assert.equal(typed('1. step', false), '1. step', '"1. " stays words in a title');
   assert.equal(typed('- item', false), '- item', '"- " stays words in a title');
   assert.equal(typed('**b**', false), '**b**', 'marks are still typed in a title');
+  assert.equal(typed('[[RA]]', false), '[[RA]]', 'a link typed by hand in a title is a link, not words with escaped brackets');
+  assert.equal(typed('Ask [[RA]] on Friday', false), 'Ask [[RA]] on Friday', '…also in a sentence, and what follows is no link');
+  assert.equal(typed('[[RA|The lab]]', false), '[[RA|The lab]]', '…with its own words');
+  assert.equal(typedDoc('Ask [[RA]] now', false).textContent, 'Ask RA now', '…shown as its words');
+  assert.ok(!typedDoc('![[p.png]]', false).rangeHasMark(0, 9, schema.marks.link), 'a picture\'s line is no link');
+  assert.equal(typedDoc('[[ ]]', false).textContent, '[[ ]]', 'no name: words');
   assert.equal(typedDoc('- item', false).firstChild!.type, schema.nodes.paragraph, 'no list line in a title');
   assert.notEqual(typedDoc('- item', true).firstChild!.type, schema.nodes.paragraph, '(in a note "- " does start a list)');
   // Enter ends the title; Shift+Enter and Ctrl+Enter start a new line; no indent keys.

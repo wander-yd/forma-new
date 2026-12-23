@@ -316,6 +316,7 @@ export class MapScreen {
     undoElsewhere: () => this.doorWrites.undoKey(),
     outsideSprints: () => this.outside.open,
     deleting: (ids) => this.sprintBoxes.doorsGoing(ids),
+    titled: (id, was) => { void this.doors.typed(id, was); },
     cancelReveal: () => this.cancelReveal(),
     render: (onlySelection) => this.render(onlySelection),
     plainNote: (text, width, id) => this.plainNote(text, width, id),
@@ -408,6 +409,8 @@ export class MapScreen {
     },
     restartUndo: () => this.store?.restartUndo(),
     removing: (id) => this.sprintBoxes.doorsGoing([id]),
+    named: (name) => this.linkFiles.named(name),
+    typedIn: () => this.editing.preview?.id ?? null,
     layout: (root) => this.mapLayout(root),
   });
 

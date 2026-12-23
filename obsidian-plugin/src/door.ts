@@ -6,7 +6,8 @@
 // typed on the door is never written over until the file's title changes again). Only calculates.
 
 import { RawTopic, attached, detachedOf, findTopic } from './xmind';
-import { plainTitle } from './note/wikilink';
+import { parseWiki, plainTitle } from './note/wikilink';
+import { wholeLink } from './note/syntax/link';
 import { isNoteBox } from './note/model';
 import { linkTitle } from './note/linkcopy';
 import { inlineText, readInline } from './note/markdown';
@@ -134,6 +135,20 @@ export function canBeDoor(root: RawTopic, id: string): boolean {
   if (id === root.id) return false;
   const t = findTopic(root, id);
   return !!t && !doorOf(t) && !isNoteBox(t, detachedOf(root).includes(t));
+}
+
+/** A link to a whole file: the name it has, the id after #^ (a door's file has it as its central Node), the words after the bar. */
+export interface DoorLink { file: string; id: string | null; text: string | null }
+
+/**
+ * What the title [title] of a new Node leads to when it is one link and nothing else ("[[RA]]"), else null: a link inside a
+ * sentence only mentions the file, and one to a heading or to a place in this file is no link to another file.
+ */
+export function doorLink(title: string): DoorLink | null {
+  const l = wholeLink(title);
+  if (!l) return null;
+  const { file, id, sub } = parseWiki(l.target);
+  return file === '' || sub !== '' ? null : { file, id, text: l.text?.trim() || null };
 }
 
 /** One step of the way up from a file through the doors that lead to it: the file, and the door in it that leads down. */

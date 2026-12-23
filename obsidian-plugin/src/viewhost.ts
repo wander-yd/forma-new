@@ -138,6 +138,8 @@ export interface ViewEffects {
   /** Note [id] is being typed in: gives block [index] its id (none of [taken]) and returns it with the text so far; null when the note is not being typed in. */
   lineInEditor?(id: string, index: number, taken: Set<string>, make?: (length: number) => string): { lid: string | null; text: string } | null;
   plainNote: MeasureNote;
+  /** The title of Node [id] was typed (it was [was]): saved and drawn already. */
+  titled?(id: string, was: string): void;
   notice(message: string): void;
   /** The open file's path in the vault (Copy link writes it into the link); none for a file not saved yet. */
   filePath?(): string | null;
@@ -566,10 +568,12 @@ export class ViewHost implements StoreView {
    * them: one undo step.
    */
   setTitle(id: string, title: string, picked?: Picked, place?: (t: RawTopic) => void): void {
-    this.change(() => {
+    let was = '';
+    const changed = this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const t = findTopic(root, id);
       if (!t) return null;
+      was = t.title ?? '';
       t.title = title;
       applyPicked(root, t, picked);
       // [place]: a floating Node typed in keeps its top-left corner (space/editing.ts), worked out from the Node as it is
@@ -577,6 +581,7 @@ export class ViewHost implements StoreView {
       place?.(t);
       return id;
     });
+    if (changed) this.effects.titled?.(id, was);
   }
 
   /**
