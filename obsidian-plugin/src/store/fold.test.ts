@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { docOf, openOf } from '../dockey';
-import { noteOf, noteText, setNoteText } from '../note/model';
+import { noteOf, noteText, setNote, setNoteText } from '../note/model';
 import { statusOf, setStatus, taskOf } from '../board/model';
 import { foldKept, waitingCount } from '../note/keep';
 import { branchLines } from '../note/write';
@@ -285,11 +285,11 @@ const BOARD = '## Writing\n- [ ] Papers #home\n- [/] Outline\n\t- [x] Part 1\n\t
   }
 }
 
-// A note that would be read back as Nodes (under a heading, or a line that starts like a list) is no line of the file: the .forma keeps it.
+// A note that would be read back as Nodes (under a heading, or a line that starts like a list), or without its spaces in front, is no line of the file: the .forma keeps it.
 {
   const note = (t: RawTopic, text: string): void => { t.notes = { plain: { content: text } }; };
   for (const [text, title, words, inFile] of [
-    ['# a\n- b\n', 'a', 'para one', false], ['# a\n- b\n', 'b', 'about b', true], ['- a\n- b\n', 'a', '- z\n1. y', false], ['- a\n- b\n', 'a', 'x\n  y \n\nz', true], [BOARD, 'Lab', 'where', false],
+    ['# a\n- b\n', 'a', 'para one', false], ['# a\n- b\n', 'b', 'about b', true], ['- a\n- b\n', 'a', '- z\n1. y', false], ['- a\n- b\n', 'a', 'x\ny \n\nz', true], ['- a\n- b\n', 'a', 'x\n  y\nz', false], [BOARD, 'Lab', 'where', false],
   ] as const) {
     const s = open(sheet(topic('d', 'board')), { 'd.md': text });
     note(titled(at(s, 'd'), title), words);
@@ -357,6 +357,36 @@ for (const text of ['- a\n- mid\n\t- c\n- z\n', '1. a\n2. mid\n\t1. c\n3. z\n', 
   moved('###### Six\n- x\n\n# Top\n## Sub\n- b\n', 'Top', 'Six');
   moved('- a\n- b\n\n- ```5\n\t- deep\n', '```5', '', true);
   moved('- one\n- ```\n\t- in\n- two\n- ```x\n\t- deep\n', '```x', '', true);
+}
+
+// Notes with lines further in, and titles with blank lines, come back as they were.
+for (const text of ['- a\n- mid\n\t- c\n- z\n', '## a\n\n## mid\n- c\n\n## z\n']) {
+  for (const [title, words] of [['mid', 'if x:\n    y\nz'], ['mid', 'a\n\nb'], ['T\n\nmore\nlines', ''], ['T\n\nmore\n\n\nlines', 'a\n\nb'], ['T\nmore', 'a']]) {
+    const s = open(sheet(topic('d', 'branch')), { 'd.md': text });
+    const t = titled(at(s, 'd'), 'mid');
+    t.title = title;
+    if (words) setNote(t, words);
+    const { sheet: disk, texts } = close(s);
+    const back = attached(at(open(disk, texts), 'd'))[1];
+    assert.deepEqual([back.title, noteOf(back).trim()], [title, words], JSON.stringify(texts['d.md']));
+  }
+}
+
+// Hundreds of lanes with a note each (Markdown cannot say whose it is): folded in a moment, not in seconds.
+{
+  const s = open(sheet(topic('d', 'board')), { 'd.md': Array.from({ length: 400 }, (_, i) => `## Lane ${i}\n- card ${i}\n`).join('\n') });
+  for (const t of attached(at(s, 'd'))) setNote(t, `about ${t.title}`);
+  const from = performance.now();
+  const { sheet: disk, texts } = close(s);
+  assert.ok(performance.now() - from < 1500, `${performance.now() - from} ms`);
+  assert.equal(noteOf(titled(at(open(disk, texts), 'd'), 'Lane 399')), 'about Lane 399');
+}
+
+// A box ticked elsewhere was ticked on the day the file was changed.
+{
+  const s = sheet(topic('d', 'branch'));
+  expandDoc(s, at(s, 'd'), '- [x] a\n- b\n', 1, '2026-01-02');
+  assert.equal(taskOf(titled(at(s, 'd'), 'a')).done, '2026-01-02');
 }
 
 // One Node renamed in a file that Forma writes another way (numbers right after bullets): the tree stays, and lines that can stay as they are do.

@@ -39,10 +39,9 @@ export const takesBox = (t: RawTopic): boolean => isLeafTask(t) && !isReference(
  * is not Done (a card that was Done goes back to Backlog). The text is the truth, so it wins over a status remembered
  * from before. A WIP remembered beside an empty box stays: a note folded before "[/]" was read has its WIP only there
  * (since then a "[/]" line keeps no WIP of its own, keep.ts). [remembered]: cards whose status was set while their
- * "[/]" was still words of the title (keep.ts); it wins over the box.
+ * "[/]" was still words of the title (keep.ts); it wins over the box. [day]: when a box that is new here was ticked.
  */
-export function readBoxes(tops: RawTopic[], remembered = new Set<RawTopic>()): void {
-  const day = today();
+export function readBoxes(tops: RawTopic[], remembered = new Set<RawTopic>(), day = today()): void {
   const walk = (t: RawTopic): void => {
     const s = srcOf(t);
     const box = boxOf(s?.head ?? '');

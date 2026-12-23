@@ -982,10 +982,10 @@ export class FileSaver implements Saver {
     const write = r.dirty || (r.changed && queued > 0);
     if (r.changed && !write) this.places = placesOf(store.doc.sheets);
     if (write && queued > 0) this.drop();
-    const { made, error, forma } = await docs.writeCopies();
+    const { made, error, only, forma } = await docs.writeCopies();
     this.tellCopies(made.filter((c) => !c.gone).map((c) => c.path));
     for (const c of made) if (c.gone) this.tell(this.path, `${nameOf(conflictOriginal(c.path) ?? c.path)} is not shown any more (the file it was in changed), and it lacked your last changes: they are in ${nameOf(c.path)}.`);
-    if (error) this.tell(this.path, `a copy of what was changed could not be written (${error.message}); it is kept in ${nameOf(this.path)} and tried again.`);
+    if (error) this.tell(this.path, `a copy of what was changed could not be written (${error.message}); ${only ? 'it is in no file yet: keep Forma open, it is tried again' : `it is kept in ${nameOf(this.path)} and tried again`}.`);
     if (!write && !forma) return;
     await this.writeNow(store.doc, false);
     if (this.rootTitle) this.writtenTitle = this.titleOf(store.doc);
@@ -1016,9 +1016,12 @@ export class FileSaver implements Saver {
     return out;
   }
 
-  /** Resolves once the map shows the text of every .md it has (or that cannot be read now). At once in a map that shows none. */
+  /** Is there an .md whose text the map does not show yet? */
+  get partial(): boolean { return !!this.docs?.any() && this.docs.unread(); }
+
+  /** Resolves once the map shows the text of every .md it has (or that cannot be read now). */
   async whole(): Promise<void> {
-    for (let i = 0; i < 5 && this.docs?.any() && this.docs.unread() && !this.store?.typing; i++) {
+    for (let i = 0; i < 5 && this.docs && this.partial && !this.store?.typing; i++) {
       await this.docs.read();
       await this.idle();
     }

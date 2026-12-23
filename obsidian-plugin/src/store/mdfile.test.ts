@@ -94,6 +94,22 @@ async function run(): Promise<void> {
     assert.equal((await md.write({ text: 'X\n', base: 'A\n', at: 200 })).ok, true);
     assert.equal(files.data.get('N.md'), 'X\n');
   }
+  // There, and another program has it for a moment: read as soon as it can be, and the maps are told.
+  {
+    const files = new Texts({ 'N.md': 'a' });
+    const read = files.read.bind(files);
+    let go = (): void => {}, told = 0;
+    files.read = async () => { throw new Error('EBUSY'); };
+    const md = new MdFile(files, 'N.md', { wait: () => new Promise((ok) => { go = ok; }) });
+    md.users.add({ mdChanged() { told++; }, mdMoved() {} });
+    await md.read();
+    assert.deepEqual([md.text, told], [undefined, 0]);
+    files.read = read;
+    go();
+    await new Promise((ok) => setTimeout(ok));
+    await md.idle();
+    assert.deepEqual([md.text, told], ['a', 1]);
+  }
   // Changed elsewhere before the write, and once more under it: both sides' lines are there.
   {
     const files = new Texts({ 'N.md': 'a\nb\nc\nd' });

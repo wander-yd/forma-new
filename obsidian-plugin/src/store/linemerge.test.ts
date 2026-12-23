@@ -65,4 +65,13 @@ both('', 'x', '', 'x', null);
   assert.ok(r.text === `mine\n${base}\ntheirs` && r.lost === null);
 }
 
+// Changes far apart in a very long text are no clash.
+{
+  const lines = Array.from({ length: 2600 }, (_, i) => `line ${i}`);
+  const with_ = (change: (l: string[]) => void): string => { const l = [...lines]; change(l); return l.join('\n'); };
+  const mine = with_((l) => { l.splice(2500, 0, 'mine b'); l.splice(5, 0, 'mine a'); }), theirs = with_((l) => { l[1200] = 'theirs'; });
+  const both = with_((l) => { l[1200] = 'theirs'; l.splice(2500, 0, 'mine b'); l.splice(5, 0, 'mine a'); });
+  assert.deepEqual(mergeLines(lines.join('\n'), mine, theirs, 'mine'), { text: both, lost: null });
+}
+
 console.log('merge by line ok');

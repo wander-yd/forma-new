@@ -46,7 +46,7 @@ export class MapStores {
    * The store of the map file [path], read from the file when no one has it open. Every call is matched by one
    * release. Throws (and holds nothing) when the file cannot be read.
    */
-  async open(path: string): Promise<MapStore> {
+  async open(path: string, whole = false): Promise<MapStore> {
     let entry = this.entries.get(path);
     if (!entry) {
       // A conflict copy opens read-only (FS16): nothing typed there would survive its merge into the map.
@@ -99,15 +99,13 @@ export class MapStores {
       entry.holds--;
       throw e;
     }
+    // (A map with no .md is handed over at once, as ever: an edit made right away goes before a conflict copy is merged in.)
+    if (whole && store.saver instanceof FileSaver && store.saver.partial) await store.saver.whole();
     return store;
   }
 
   /** open() for whoever works on the map without showing it (quick capture, doors, the page list): with the text of every .md it shows. */
-  async openWhole(path: string): Promise<MapStore> {
-    const store = await this.open(path);
-    if (store.saver instanceof FileSaver) await store.saver.whole();
-    return store;
-  }
+  openWhole(path: string): Promise<MapStore> { return this.open(path, true); }
 
   /**
    * Gives back what open() gave ([view] stops hearing about edits). Nobody waits for the saves (FS14): when the last

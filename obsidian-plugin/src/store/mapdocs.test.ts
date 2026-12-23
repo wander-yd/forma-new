@@ -839,6 +839,24 @@ async function run(): Promise<void> {
     assert.ok(!(await files.sameThere('Other.forma', mine)));
   }
 
+  // The same Node showed another file later, and an undo puts the first one back: each file keeps its own words.
+  {
+    const w = await world((d) => d.set('B.md', 'B words\n'));
+    const file = (name: string) => w.store.edit(() => { const t = at(w.store, 'note'); delete t.formaDocOpen; t.formaDoc = { file: name, view: 'note' }; t.title = name.replace('.md', ''); return true; });
+    note(w.store, (t) => t.replace('one', 'ONE'));
+    await w.stores.settled();
+    w.store.edit(() => { const t = at(w.store, 'note'); delete t.formaDoc; delete t.formaDocOpen; return true; });
+    await w.stores.settled();
+    file('B.md');
+    await w.stores.settled();
+    note(w.store, (t) => `${t}\nmore`);
+    await w.stores.settled();
+    for (let i = 0; i < 4; i++) { undo(w.store); await w.stores.settled(); }
+    assert.match(w.disk.text('B.md'), /^B words/);
+    assert.match(w.disk.text('Note.md'), /tags: \[x\][^]*(one|ONE)/);
+    assert.deepEqual([...w.disk.data.keys()].filter((p) => p.includes('conflict')), []);
+  }
+
   // Edited, then deleted, while another file is read in: the edit is in a copy or in its file.
   {
     const w = await world();

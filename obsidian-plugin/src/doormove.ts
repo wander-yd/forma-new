@@ -9,6 +9,7 @@
 import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
 import { doorOf } from './door';
+import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
 import { displayOf } from './board/display';
 import { isSprintBox } from './sprintboxkey';
@@ -62,14 +63,15 @@ function hasSpans(t: RawTopic): boolean {
 }
 
 /**
- * Can Node [id] go to its own file: a Node with branches that is not the central Node, a door, a note box, a picture,
+ * Can Node [id] go to its own file: a Node with branches that is not the central Node, a door, a Node that shows an .md
+ * (its branches are that file's words), a note box, a picture,
  * a Sprint box, a board or part of one (a board's lanes and cards stay with their board).
  */
 export function canMoveOut(root: RawTopic, id: string): boolean {
   const path = pathTo(root, id);
   if (!path || path.length < 2) return false;
   const t = path[path.length - 1];
-  if (attached(t).length === 0 || doorOf(t) || hasFileKey(t) || isSprintBox(t)) return false;
+  if (attached(t).length === 0 || doorOf(t) || docOf(t) || hasFileKey(t) || isSprintBox(t)) return false;
   if (isNoteBox(t, detachedOf(root).includes(t))) return false;
   // XMind boundaries and summaries span its children by position: they cannot stay behind nor go alone.
   if (hasSpans(t)) return false;

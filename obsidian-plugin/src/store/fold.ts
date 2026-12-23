@@ -160,37 +160,51 @@ function linesOf(t: RawTopic, known?: string): Lines {
     const out = { ...branchLines(kids, true, { even, silent }), silent };
     if (out.text === known) return out;
     const wrong = misread(kids, out, splits(t), even);
-    if (!wrong) return out;
-    (wrong.note ? silent : even).add(wrong.id);
+    if (wrong.ids.length === 0) return out;
+    for (const id of wrong.ids) (wrong.note ? silent : even).add(id);
   }
 }
 
-/** Words as a note's lines are read: without the spaces around them, and without blank lines. */
-const wordsOf = (note: string): string => note.split('\n').map((l) => l.trim()).filter((l) => l).join('\n');
+/** Words as a note's lines are read: without blank lines and the spaces around it all; how far a line is in from the others counts. */
+function wordsOf(note: string): string {
+  const lines = note.split('\n').map((l) => l.trimEnd()).filter((l) => l);
+  const inBy = (l: string): number => /^[\s\u3000]*/.exec(l)![0].length;
+  const least = lines.reduce((n, l) => Math.min(n, inBy(l)), Infinity);
+  return lines.map((l) => l.slice(least)).join('\n');
+}
 
 /**
- * The first topic, from the top down, that is not read from [out] as it is: its note ([note]), or its children ('' for
- * the top), which are not under it or have other words. Null when all is well, or nothing is left to do about it ([even]: done already).
+ * The topics that are not read from [out] as they are: all whose line is, and whose note is not ([note]); else the first
+ * from the top down whose children ('' for the top) are not under it or have other words, or whose note is not read. None when all is well, or nothing is left to do about it ([even]: done already).
  */
-function misread(kids: RawTopic[], out: Lines, split: boolean, even: ReadonlySet<string>): { id: string; note: boolean } | null {
+function misread(kids: RawTopic[], out: Lines, split: boolean, even: ReadonlySet<string>): { ids: string[]; note: boolean } {
   const read = new Map<number, { up: number; title: string; note: string }>();
   const look = (t: RawTopic, up: number): void => { const { n } = srcOf(t)!; read.set(n, { up, title: (t.title ?? '').trim(), note: noteOf(t) }); attached(t).forEach((c) => look(c, n)); };
   partsOf(out.text, split).forEach((t) => look(t, -1));
   const lineOf = (t: RawTopic): number => out.at.get(t.id) ?? -2;
+  const other = (t: RawTopic, n: number): boolean => {
+    const there = read.get(lineOf(t)), title = lead(t).title.trim();
+    return there?.up !== n || (title !== '' && title !== there.title);
+  };
+  const badNote = (t: RawTopic): boolean => {
+    const { note } = lead(t), there = read.get(lineOf(t));
+    return !!there && note !== '' && !out.silent.has(t.id) && wordsOf(note) !== wordsOf(there.note);
+  };
+  // (All at once: a pass for each would take seconds in a file with hundreds of them.)
+  const notes: string[] = [];
+  const each = (list: RawTopic[], n: number): void => {
+    for (const t of list) { if (!other(t, n) && badNote(t)) notes.push(t.id); each(attached(t), lineOf(t)); }
+  };
+  each(kids, -1);
+  if (notes.length > 0) return { ids: notes, note: true };
   const walk = (list: RawTopic[], id: string, n: number): { id: string; note: boolean } | null => {
-    for (const t of list) {
-      const { note } = lead(t), there = read.get(lineOf(t));
-      if (there && note !== '' && !out.silent.has(t.id) && wordsOf(note) !== wordsOf(there.note)) return { id: t.id, note: true };
-    }
-    const other = (t: RawTopic): boolean => {
-      const there = read.get(lineOf(t)), title = lead(t).title.trim();
-      return there?.up !== n || (title !== '' && title !== there.title);
-    };
-    if (!even.has(id) && list.some(other)) return { id, note: false };
+    for (const t of list) if (badNote(t)) return { id: t.id, note: true };
+    if (!even.has(id) && list.some((t) => other(t, n))) return { id, note: false };
     for (const t of list) { const r = walk(attached(t), t.id, lineOf(t)); if (r) return r; }
     return null;
   };
-  return walk(kids, '', -1);
+  const first = walk(kids, '', -1);
+  return { ids: first ? [first.id] : [], note: !!first?.note };
 }
 
 /** The words [t] shows now, as text ([known]: see linesOf). */
@@ -199,9 +213,9 @@ const bodyOf = (t: RawTopic, view: DocRef['view'], known?: string): string => (v
 /**
  * Unfolds [text], what its .md holds, into [t] (a folded topic of [sheet] that shows an .md): a note box gets it as its
  * text, a Node or board as Nodes under it, each with the id, status and the rest that was kept for its line. Nodes that
- * were put under it while the text was not there stay, below the text's.
+ * were put under it while the text was not there stay, below the text's. [day]: when a box not known yet was ticked (left out: today).
  */
-export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: number): void {
+export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: number, day?: string): void {
   const view = docOf(t)!.view;
   const { head, body, tail, eol } = splitDoc(text);
   if (view === 'note') {
@@ -218,7 +232,7 @@ export function expandDoc(sheet: RawSheet, t: RawTopic, text: string, rev: numbe
     t[SRC_KEY] = { n: -1, up: -1, k: 0, line: '', title: t.title ?? '', indent: '', head: '' } satisfies LineSrc;
     const kept = keptOf(t);
     const remembered = kept ? unfoldKept(sheet, t, kept, [t]) : undefined;
-    readBoxes(parts, remembered);
+    readBoxes(parts, remembered, day);
     if (own === undefined) delete t[SRC_KEY];
     else t[SRC_KEY] = own;
     if (extra.length) {

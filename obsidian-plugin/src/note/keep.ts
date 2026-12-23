@@ -422,9 +422,16 @@ function putBack(t: RawTopic, rec: KeptLine, own: boolean): void {
     // The title's other lines were written in front of the note: they are the title's again, if they are still there.
     const lines = noteOf(t) === '' ? [] : noteOf(t).split('\n');
     const rest = rec.title.replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n').slice(1);
-    if (rest.length === rec.tl - 1 && lines.length >= rest.length && rest.every((l, i) => l.trim() === lines[i].trim())) {
-      t.title = [t.title ?? '', ...lines.slice(0, rec.tl - 1)].join('\n');
-      setNote(t, lines.slice(rec.tl - 1).join('\n'));
+    // (Blank lines between them do not all come back from a text: the title has its own.)
+    let at = 0;
+    const there = rest.length === rec.tl - 1 && rest.every((l) => {
+      if (l.trim() === '') return true;
+      while (at < lines.length && lines[at].trim() === '') at++;
+      return at < lines.length && lines[at++].trim() === l.trim();
+    });
+    if (there) {
+      t.title = [t.title ?? '', ...(rest.some((l) => l.trim() === '') ? rest : lines.slice(0, at))].join('\n');
+      setNote(t, lines.slice(at).join('\n'));
     }
   }
   for (const [k, v] of Object.entries(rec.more ?? {})) {

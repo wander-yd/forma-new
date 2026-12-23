@@ -7,6 +7,7 @@
 import type { RawSheet, RawTopic } from '../xmind';
 import { clone } from '../core/ids';
 import { KEEP_KEY, keptOf } from '../note/keep';
+import { today } from '../board/model';
 import { type DocRef, docName, docOf, openOf, setDoc } from '../dockey';
 import { type FoldedDoc, docHolders, docTopics, expandDoc, foldDoc, foldSheets, idsUnder, relinkDocs } from './fold';
 import { mergeLines } from './linemerge';
@@ -41,6 +42,9 @@ interface Lost {
   /** It could not be written: it waits for the next look at the files. */
   tried?: boolean;
 }
+
+/** The day an .md was last changed: when a box in it that is new here was ticked, as far as anyone can know (each device says the same). */
+const dayOf = (md: MdFile): string | undefined => (md.at > 0 ? today(new Date(md.at)) : undefined);
 
 /** A .md that could not be written, and why. */
 export interface NotWritten { doc: FoldedDoc; why: 'missing' | 'failed'; /** The person is to be told: not told yet, and not tried again in a moment. */ first: boolean }
@@ -157,7 +161,7 @@ export class MapDocs implements MdUser {
         text = e.base = e.md.text;
         e.known = true;
       }
-      expandDoc(sheet, t, text, (e.rev = newRev(e.base)));
+      expandDoc(sheet, t, text, (e.rev = newRev(e.base)), dayOf(e.md));
       any = true;
     }
     if (any) relinkDocs(sheets);
@@ -303,13 +307,13 @@ export class MapDocs implements MdUser {
   /** [t] shows [text] from now on; the files inside it stay as they were. */
   private show(sheet: RawSheet, t: RawTopic, text: string, texts: Map<string, string>): void {
     const inside = openOf(t) ? this.hide(sheet, t, texts) : new Map<string, number>();
-    expandDoc(sheet, t, text, this.fresh(t));
+    expandDoc(sheet, t, text, this.fresh(t), dayOf(this.entryOf(t).md));
     for (let again = true; again;) {
       again = false;
       for (const x of docTopics([{ id: '', rootTopic: t } as RawSheet])) {
         const rev = inside.get(x.id);
         if (rev === undefined || openOf(x)) continue;
-        expandDoc(sheet, x, texts.get(x.id)!, rev);
+        expandDoc(sheet, x, texts.get(x.id)!, rev, dayOf(this.entryOf(x).md));
         inside.delete(x.id);
         again = true;
         break;
@@ -353,7 +357,8 @@ export class MapDocs implements MdUser {
       if (ref.view !== 'note' && canon(t[KEEP_KEY]) !== canon(p[KEEP_KEY])) {
         const probe: RawTopic = { ...clone(p), id };
         const sheet = { id: '', rootTopic: { id: '', children: { attached: [probe] } } } as RawSheet;
-        expandDoc(sheet, probe, text, 0);
+        const md = this.entries.get(id)?.md;
+        expandDoc(sheet, probe, text, 0, md && dayOf(md));
         // One that is gone, or moved, would be given to a line that comes later.
         if (!keptFits(probe, p)) continue;
         foldDoc(sheet, probe);
@@ -366,10 +371,16 @@ export class MapDocs implements MdUser {
     return out;
   }
 
+  /** What is known of [file] as Node [id] shows it; not of another file it showed before (an undo put this one back). */
+  private entryFor(id: string, file: string): Entry | undefined {
+    const e = this.entries.get(id);
+    return e?.md.path === this.mds.now(file) ? e : undefined;
+  }
+
   /** The texts in [docs] that their files do not have, as far as known. */
   changed(docs: FoldedDoc[]): FoldedDoc[] {
     return docs.filter((d) => {
-      const e = this.entries.get(d.id);
+      const e = this.entryFor(d.id, d.file);
       return !e?.known || (d.text !== e.md.text && d.text !== e.base);
     });
   }
@@ -378,7 +389,7 @@ export class MapDocs implements MdUser {
   async write(docs: FoldedDoc[], at: number): Promise<{ failed: NotWritten[]; copies: string[] }> {
     const failed: NotWritten[] = [], copies: string[] = [];
     for (const d of docs) {
-      const e = this.entries.get(d.id) ?? this.entryOf({ id: d.id, formaDoc: { file: d.file, view: 'note' } satisfies DocRef });
+      const e = this.entryFor(d.id, d.file) ?? this.entryOf({ id: d.id, formaDoc: { file: d.file, view: 'note' } satisfies DocRef });
       const strange = !e.known && !this.meet(e, d.rev);
       const r = await e.md.write({ text: d.text, base: e.base, at: strange ? 0 : Math.max(at, e.at) }, this);
       copies.push(...r.copies);
@@ -396,7 +407,7 @@ export class MapDocs implements MdUser {
     for (const { id, holder } of docHolders(sheets)) {
       const d = by.get(id);
       if (!d) continue;
-      const e = this.entries.get(id);
+      const e = this.entryFor(id, d.file);
       setDoc(holder, { draft: { text: d.text, ...(typeof e?.base === 'string' ? { base: e.base } : {}), at: Math.max(at, e?.at ?? 0) } });
     }
     if (this.copies.length === 0) return;
@@ -421,12 +432,13 @@ export class MapDocs implements MdUser {
 
   /**
    * Writes the copies adopt() and fill() asked for (none that is there already): their paths, and whether the Node went.
-   * [error]: one could not be written; it is tried again with the next look at the files, and the .forma keeps it till then.
+   * [error]: one could not be written; it is tried again with the next look at the files, and the .forma keeps it till then
+   * ([only]: not one whose Node is gone, which is nowhere else).
    * [forma]: the .forma is to be written, to keep one or to let go of it.
    */
-  async writeCopies(): Promise<{ made: { path: string; gone: boolean }[]; error: Error | null; forma: boolean }> {
+  async writeCopies(): Promise<{ made: { path: string; gone: boolean }[]; error: Error | null; only: boolean; forma: boolean }> {
     const made: { path: string; gone: boolean }[] = [];
-    let error: Error | null = null;
+    let error: Error | null = null, only = false;
     for (const c of [...this.copies]) {
       try {
         const path = await c.md.keepCopy(c.text);
@@ -434,13 +446,14 @@ export class MapDocs implements MdUser {
         if (path !== null) made.push({ path, gone: !!c.gone });
       } catch (e) {
         c.tried = true;
+        only ||= !!c.gone;
         error = e instanceof Error ? e : new Error(String(e));
         this.owing = true;
       }
     }
     const forma = error !== null || this.lent;
     this.lent = false;
-    return { made, error, forma };
+    return { made, error, only, forma };
   }
 
   /** Is there a file the map does not show the text of yet, because it was not read? */
