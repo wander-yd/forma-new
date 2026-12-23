@@ -1,6 +1,6 @@
 # Boundary 和 Summary：框住 Node、note box、看板
 
-**状态（2026-12-23）：设计，还没有写代码。** 有 3 个用法问题（第 8 节），一次问一个；没回答之前，正文按我建议的写。每一步开工前等 go。
+**状态（2026-12-23）：用法已定，还没有写代码。** 三个用法问题你都答了（第 8 节），正文按答案写。每一步开工前等 go。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（新的 space 是页面，东西都自由放）、[top-bar-display.md](top-bar-display.md)（Hide Done）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（变成 note box 再变回来）、[map-levels.md](map-levels.md)（门）。读的代码：`main` 6d1850a。图是真的 Forma 画面加上画上去的框，源文件在 `boundary-summary/source/`。
 
@@ -52,7 +52,7 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 
 ![框的两种做法](boundary-summary/choice-size.png)
 
-按 A 写（问题 1）：
+框有自己的大小（问题 1）：
 
 | 做什么 | 会怎样 |
 |---|---|
@@ -102,13 +102,13 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 - 手指在框里面滑动是移动画面，不会拖走框；要搬框，先点选它再拖名字。
 - 没有名字的框也要选得到：Obsidian 的 iPhone 版就坏在这里（第 10 节）。
 
-## 8. 要你决定的（一次一个）
+## 8. 你决定的（2026-12-23）
 
-| # | 问题 | 建议 |
+| # | 问题 | 你选的 |
 |---|---|---|
-| 1 | 自由的框：**有自己的大小**（像 Canvas 和 Zone），还是**紧贴里面的东西**（像树里的框） | 有自己的大小。能留空位，拖出去也清楚：放在框外就是出去 |
-| 2 | 变成看板时，框在卡片上要不要看得见：**不显示**，还是**卡片上写框的名字** | 不显示。看板已经有 Lane 和标签，多一个标签更挤 |
-| 3 | 叫什么：两种都叫 **Boundary**，还是自由的那种叫 **Frame** | 都叫 Boundary，少记一个词。Group 不用：12-11 已定它只用在 Group By |
+| 1 | 自由的框：**有自己的大小**（像 Canvas 和 Zone），还是**紧贴里面的东西**（像树里的框） | **有自己的大小。**能留空位，拖出去也清楚：放在框外就是出去 |
+| 2 | 变成看板时，框在卡片上要不要看得见：**不显示**，还是**卡片上写框的名字** | **不显示。**看板已经有 Lane 和标签，多一个标签更挤 |
+| 3 | 叫什么：两种都叫 **Boundary**，还是自由的那种叫 **Frame** | **都叫 Boundary**，少记一个词。Group 不用：12-11 已定它只用在 Group By |
 
 ![看板里显示不显示](boundary-summary/choice-board.png)
 
