@@ -42,7 +42,7 @@ function quiet(png: Promise<Blob>): Promise<Blob> {
  */
 async function writeClipboard(text: string, html: string | Promise<string> | null = null, image: Promise<Blob> | null = null): Promise<void> {
   forgetCopy(); // the note editor's last copy is no longer what is on the clipboard
-  if ((html !== null || image) && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+  if ((html !== null || image) && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
     // The picture first; a clipboard that refuses it still gets the rest.
     for (const withImage of image ? [true, false] : [false]) {
       try {
