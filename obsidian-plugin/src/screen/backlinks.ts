@@ -3,6 +3,8 @@
 import { type Backlink, RefScan, backlinksFor, refsIn, type Others } from '../note/backlinks';
 import { backlinkList, backlinkPopover, isolate } from '../ui/backlinklist';
 import type { MenuEntry } from '../viewhost';
+import { docOf } from '../dockey';
+import { docTopics } from '../store/fold';
 import type { ScreenParts } from './parts';
 
 /** Who links to each Node and note box of the file shown: the counts on the map, and the "Linked from" list. */
@@ -28,8 +30,10 @@ export class ScreenBacklinks {
     const root = this.s.host.doc?.sheets[0].rootTopic;
     if (!root) return new Map();
     const o = this.others;
+    // (An .md that a note box here shows: its links are the box's.)
+    const shown = o?.notes.length ? new Set(docTopics([this.s.host.doc!.sheets[0]]).map((t) => docOf(t)!.file)) : null;
     return backlinksFor(root, this.s.shell.file()?.path ?? '', refsIn(root, this.refScan), {
-      forma: o?.forma ?? [], notes: o?.notes ?? [], resolve: (name, from) => this.s.linkFiles.resolvePath(name, from),
+      forma: o?.forma ?? [], notes: (shown?.size ? o?.notes.filter((n) => !shown.has(n.path)) : o?.notes) ?? [], resolve: (name, from) => this.s.linkFiles.resolvePath(name, from),
     });
   }
 

@@ -20,6 +20,8 @@ import { dropOnSprint } from './sprint/drop';
 import { Bus } from './core/bus';
 import { pinOn, priorityOn, statusOn, tagOn } from './cardedits';
 import { ViewClipboard } from './viewclipboard';
+import { settleDocs } from './docsettle';
+import { wordsHere } from './dockey';
 import { MapStore, OUTSIDE, type StoreView } from './store/mapstore';
 import { type Sheets, reading } from './store/livesnap';
 
@@ -99,6 +101,8 @@ export type Command =
   /** Draw cards [ids] of Sprint box [box] as lanes ([on]) or as cards again (SL1). Only the box changes. */
   | { do: 'sprint-lane'; box: string; ids: string[]; on: boolean }
   | { do: 'note'; key: NoteAction['key']; id: string }
+  /** Note box [id] and the .md it shows (mapview/notefiles.ts): make one of its words, bring them back, open it, choose another for one that is gone. */
+  | { do: 'doc'; act: 'make' | 'back' | 'open' | 'choose'; id: string }
   /**
    * A free picture's own items (right-click): open its file in Obsidian, give it its default size again, or make it a note
    * box that holds only it (to-note); and a note box that is only one picture, made a free picture (take-out).
@@ -160,6 +164,8 @@ export interface ViewEffects {
   outsideSprints?(): readonly Sprint[] | null;
   /** Nodes [ids] (the top ones of the selection) are about to be deleted: what a door among them takes with it, as a notice to show once they are gone (null: nothing). */
   deleting?(ids: readonly string[]): string | null;
+  /** Note boxes that showed the .md files [files] became something else in the edit just made: their words are in the map now (docsettle.ts). */
+  docsLeft?(files: readonly string[]): void;
 }
 
 /** A note made by a double tap that nothing was typed in yet: its id, and the map and the selection from before it. */
@@ -548,7 +554,7 @@ export class ViewHost implements StoreView {
     this.change(() => {
       const root = this.doc!.sheets[0].rootTopic;
       const t = findTopic(root, id);
-      if (!t) return null;
+      if (!t || !wordsHere(t)) return null;
       setNoteText(t, text);
       applyPicked(root, t, picked); // "#waiting" typed in the note tags the whole note box
       return id;
@@ -624,6 +630,7 @@ export class ViewHost implements StoreView {
     if (next === null || this.store.snapshot() === before) return false;
     // What follows only reads the map from before (a write to it would throw: it is the undo step too).
     const previous = reading(before);
+    const left = settleDocs(previous[0], this.doc.sheets[0], this.ownPath, this.effects.plainNote);
     preserveFloatingPositions(previous[0].rootTopic, this.doc.sheets[0].rootTopic, this.effects.plainNote);
     // A Node that lost its child tasks keeps the status it showed, inside this same undo step.
     const root = this.doc.sheets[0].rootTopic;
@@ -643,6 +650,7 @@ export class ViewHost implements StoreView {
     else this.selected = next;
     this.effects.render();
     this.store.changed(this);
+    if (left.length > 0) this.effects.docsLeft?.(left);
     if (editAfter) this.effects.edit(next);
     return true;
   }

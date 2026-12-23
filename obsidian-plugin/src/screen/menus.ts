@@ -176,8 +176,8 @@ export class ScreenMenus {
 
   /** The block of the note drawn as [b] at map height [y]: the last one that starts above it; null when the note is not measured. */
   private lineAt(b: Box, y: number): number | null {
-    if (b.noteText === undefined || y < b.y || y > b.y + b.h) return null; // the grip above the note is not a line
-    const spans = this.s.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX));
+    if (b.noteText === undefined || (b.doc && (b.doc.state !== 'open' || y - b.y - NOTE.padY > (b.doc.textH ?? Infinity))) || y < b.y || y > b.y + b.h) return null; // the grip above the note is not a line
+    const spans = this.s.notes.lineSpans(b.noteText, Math.max(0, b.w - 2 * NOTE.padX), b.doc?.file);
     const at = y - b.y - NOTE.padY;
     let found = spans.length ? 0 : null;
     spans.forEach((s, i) => { if (s.y <= at) found = i; });

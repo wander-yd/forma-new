@@ -4,6 +4,7 @@
 import { placeClear } from '../placement';
 import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
+import { wordsHere } from '../dockey';
 import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
 import { announceAddress } from '../note/pasteaddress';
@@ -128,6 +129,7 @@ export class PasteTool {
       const isNote = isNoteAt(doc.sheets[0].rootTopic, id) && h.view.selectedIds.length <= 1;
       const own = h.view.ownPath;
       if (isNote && text && text.trim() !== '') {
+        if (!wordsHere(findTopic(doc.sheets[0].rootTopic, id))) { h.platform.notice('Forma: the file this note box shows is not here; nothing was pasted'); return; }
         h.view.change(() => (pasteIntoNote(doc.sheets[0], id, own ? stripOwnFile(text, own) : text) ? id : null));
         return;
       }

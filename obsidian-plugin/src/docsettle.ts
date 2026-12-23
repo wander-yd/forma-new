@@ -1,0 +1,75 @@
+// What an edit of a map leaves to put right about the .md files its note boxes show (docs/design/embedded-markdown.md §6,
+// EM3), inside the same undo step (viewhost.ts):
+// - one file is shown once in a map: a copy pasted beside its box is a note box of its own, with the same words;
+// - a box that is no note box any more (it became a Node, a branch, a card) lets go of the file: its words are in the
+//   map now, and the file stays in the vault as it was;
+// - a link to a place of this map that was put into such a box names the map: in the .md, [[#^id]] would mean the .md.
+// Only calculates.
+
+import { type RawSheet, type RawTopic, detachedOf, findTopic } from './xmind';
+import { DOC_KEY, OPEN_KEY, docOf, openOf } from './dockey';
+import { centreFor, customWidthOf, type MeasureNote } from './layout';
+import { positionOf } from './floating';
+import { isNoteBox, noteText, setNoteText } from './note/model';
+import { retarget } from './note/syntax/link';
+import { lineIdsOf } from './note/syntax/lineid';
+import { parseWiki } from './note/wikilink';
+import { docTopics } from './store/fold';
+
+/** Topic [t] shows its .md no more: what it has in the map stays. */
+export function letGoOfDoc(t: RawTopic): void {
+  delete t[DOC_KEY];
+  delete t[OPEN_KEY];
+}
+
+/** The links of [text] to places of this map, that are none of its own lines. */
+function here(text: string): Set<string> {
+  const lines = new Set(lineIdsOf(text));
+  const out = new Set<string>();
+  retarget(text, (t) => { const p = parseWiki(t); if (p.file === '' && p.id !== null && !lines.has(p.id)) out.add(p.id); return null; });
+  return out;
+}
+
+/**
+ * Puts [after] (the sheet just edited; [before]: as it was) right. [own]: the open map's path (null: none yet); [plain]:
+ * a note box's size as plain text, which says where one with no file is placed (layout.ts). Returns the files that
+ * boxes let go of because they are no note boxes any more.
+ */
+export function settleDocs(before: RawSheet, after: RawSheet, own: string | null, plain: MeasureNote): string[] {
+  const docs = docTopics([after]);
+  const old = new Map(docTopics([before]).map((t) => [t.id, t]));
+  if (docs.length === 0 && old.size === 0) return [];
+  const floating = new Set(detachedOf(after.rootTopic));
+  // (Some edits make a Node of a box by taking everything of the box off it.)
+  const still = new Set(docs.map((t) => t.id));
+  const left = [...old.values()].filter((t) => openOf(t) && !still.has(t.id) && findTopic(after.rootTopic, t.id)).map((t) => docOf(t)!.file);
+  const shown = new Map<string, RawTopic>();
+  for (const t of docs) {
+    const file = docOf(t)!.file, there = shown.get(file);
+    if (!there || (docOf(old.get(there.id))?.file !== file && docOf(old.get(t.id))?.file === file)) shown.set(file, t);
+  }
+  for (const t of docs) {
+    const { file, view } = docOf(t)!;
+    if (shown.get(file) !== t) {
+      const corner = positionOf(t);
+      const placed = view === 'note' && floating.has(t) && corner;
+      letGoOfDoc(t);
+      if (placed) t.position = centreFor(plain(noteText(t), customWidthOf(t)), corner);
+      continue;
+    }
+    if (view !== 'note' || !openOf(t)) continue;
+    if (!isNoteBox(t, floating.has(t))) { letGoOfDoc(t); left.push(file); continue; }
+    if (own === null) continue;
+    const text = noteText(t);
+    if (!text.includes('[[#^')) continue;
+    const was = old.get(t.id);
+    const had = was ? here(noteText(was)) : new Set<string>(), now = here(text);
+    if ([...now].every((id) => had.has(id) && docOf(was)?.file === file)) continue;
+    const next = retarget(text, (target) => {
+      const p = parseWiki(target);
+      return p.file === '' && p.id !== null && now.has(p.id) && !(had.has(p.id) && docOf(was)?.file === file) ? own + target.slice(target.indexOf('#')) : null;
+    });
+    if (next !== text) setNoteText(t, next);
+  }
+  return left;
+}

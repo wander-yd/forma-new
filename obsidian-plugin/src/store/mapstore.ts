@@ -4,7 +4,7 @@
 // when both this device and the other one changed the map, the two are merged into one (N5b, §7).
 // No page, no Obsidian, no timers (FS14): it stays a calculation file.
 
-import type { RawSheet, XmindDoc } from '../xmind';
+import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 import { History } from '../edit';
 import { otherFiles, packMap, readMap, snapshotMap, writeMap } from '../forma';
 import { speed } from '../core/speedlog';
@@ -58,6 +58,10 @@ export interface Saver {
   flush?(): void;
   /** Sheets in memory as a file has them (the .md files they show folded away, EM2). */
   asFile?(sheets: RawSheet[]): RawSheet[];
+  /** Is it known that the .md that [t] shows is not there (EM3)? */
+  docGone?(t: RawTopic): boolean;
+  /** Topic [id] shows no .md any more: its words are in the map and saved (EM3). */
+  forgetDoc?(id: string): void;
 }
 
 /**
@@ -1015,6 +1019,9 @@ export class FileSaver implements Saver {
     this.docs.keepDrafts(out, this.docs.changed(texts), this.editedAt);
     return out;
   }
+
+  docGone(t: RawTopic): boolean { return !!this.docs?.docGone(t); }
+  forgetDoc(id: string): void { this.docs?.forget(id); }
 
   /** Is there an .md whose text the map does not show yet? */
   get partial(): boolean { return !!this.docs?.any() && this.docs.unread(); }

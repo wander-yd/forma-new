@@ -1,0 +1,293 @@
+// Note boxes that show an .md of the vault (docs/design/embedded-markdown.md §5 and §6, EM3): Turn into Markdown file
+// and Bring back into this map, opening the file, choosing another when it is not there, and finding one again that was
+// moved. As with a door's move, the words are on disk in the new place before they leave the old one, and neither way is
+// an undo step (the map's undo starts again; the other menu item is the way back). Which files are made, read and taken
+// to the trash is store/notefile.ts; what is typed in the box is an ordinary edit (store/mapdocs.ts writes it).
+
+import type { BranchItem } from '../branchpick';
+import { attachmentsOf } from '../attach/inuse';
+import { docName, docOf, openOf, setDoc } from '../dockey';
+import { letGoOfDoc } from '../docsettle';
+import { isNoteAt, noteText, setNoteText } from '../note/model';
+import { type LinkRules, moveLinks } from '../note/movelinks';
+import { type Saves, savedOf } from '../store/doorfiles';
+import { docText, docTopics, hasProperties, newDocText } from '../store/fold';
+import { showDoc } from '../store/mapdocs';
+import { type NoteFiles, sameText } from '../store/notefile';
+import { conflictOriginal } from '../store/saves';
+import { type RawTopic, type XmindDoc, findTopic } from '../xmind';
+
+/** What is asked before a file that something else needs goes: which file, and what needs it. */
+export interface KeepQuestion { file: string; why: string[] }
+
+export interface NoteFilesFlowDeps {
+  doc(): XmindDoc | null;
+  /** The open map's vault path ('' when none). */
+  path(): string;
+  /** One undo step (viewhost.ts change): [edit] returns the id to select, null when nothing changed. */
+  change(edit: () => string | null): boolean;
+  /** The same as what follows from elsewhere: saved and drawn, no undo step. */
+  derive(edit: () => string | null): boolean;
+  saves(): Saves | null;
+  restartUndo(): void;
+  files: NoteFiles;
+  links: LinkRules;
+  /** The .md files of the vault. */
+  notes(): string[];
+  /** The notes that link to the file [path]; null when the app cannot say. */
+  linkedFrom(path: string): string[] | null;
+  /** The other Forma files that show the .md [path]. */
+  showing(path: string): Promise<string[]>;
+  /** Is it known that the file of [t] is not there? */
+  gone(t: RawTopic): boolean;
+  /** Every map that shows the .md [from] shows [to] from now on: it is the same file, moved. */
+  foundMoved(from: string, to: string): void;
+  /** Looks at the files of the map again. */
+  check(): void;
+  /** Topic [id] shows no file any more: what the store knew of it goes. */
+  forget(id: string): void;
+  /** Opens the note [path] in a new tab. */
+  openNote(path: string): void;
+  /** Whether a file goes to the trash or stays; null: the person closed the question, and nothing is done. */
+  ask(q: KeepQuestion): Promise<'keep' | 'trash' | null>;
+  pick(items: BranchItem[], onPick: (item: BranchItem) => void, placeholder: string): void;
+  notice(message: string): void;
+}
+
+/** Conflict copies the person was told about (by any tab). */
+const told = new Set<string>();
+
+const RESTART_NOTE = 'Undo starts again here';
+const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+const list = (paths: string[]): string => (paths.length <= 3 ? paths.map(nameOf).join(', ') : `${paths.slice(0, 2).map(nameOf).join(', ')} and ${paths.length - 2} more`);
+
+export class NoteFilesFlow {
+  /** The file work asked for, one job after another. */
+  private work: Promise<void> = Promise.resolve();
+  /** The missing files looked for already (topic and path): once each, until an .md came or moved. */
+  private looked = new Set<string>();
+  /** A box is letting go of its file because it is brought back: that is said here. */
+  private bringing = false;
+
+  constructor(private readonly d: NoteFilesFlowDeps) {}
+
+  private queue(job: () => Promise<void>): Promise<void> {
+    const run = this.work.then(job).catch((e: unknown) => { this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}`); });
+    this.work = run;
+    return run;
+  }
+
+  /** Resolves once the file work asked for so far is done. */
+  idle(): Promise<void> { return this.work; }
+
+  private topic(id: string): RawTopic | null {
+    const doc = this.d.doc();
+    return doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
+  }
+
+  /** The .md that [id] shows, null when it shows none: what a link or a picture in its words is relative to. */
+  fileOf(id: string | null | undefined): string | null { return id ? docOf(this.topic(id))?.file ?? null : null; }
+
+  /** The boxes whose long text is shown whole (this tab only, till another map is opened). */
+  private readonly whole = new Set<string>();
+
+  /** What the drawing asks about box [id]: its file is known not to be there; all of a long text is shown. */
+  box(id: string): { gone: boolean; all: boolean } {
+    const t = this.topic(id);
+    return { gone: !!t && this.d.gone(t), all: this.whole.has(id) };
+  }
+
+  /** Show all, or Show less, of the long text of box [id]. */
+  showAll(id: string, on: boolean): void {
+    if (on) this.whole.add(id);
+    else this.whole.delete(id);
+  }
+
+  private readOnly(): boolean {
+    if (!this.d.saves()?.readOnly) return false;
+    this.d.notice('Forma: this is a read-only copy; nothing was changed');
+    return true;
+  }
+
+  /** Turn into Markdown file: note box [id]'s words go into a new .md beside this map, and the box shows that file from then on. */
+  toFile(id: string): Promise<void> { return this.queue(() => this.doToFile(id)); }
+
+  private async doToFile(id: string): Promise<void> {
+    const doc = this.d.doc(), here = this.d.path(), t = this.topic(id);
+    if (!doc || here === '' || !t || docOf(t) || !isNoteAt(doc.sheets[0].rootTopic, id) || this.readOnly()) return;
+    const text = noteText(t);
+    const path = await this.d.files.freePath(here, text);
+    const body = newDocText(moveLinks(text, here, path, here, this.d.links));
+    try { await this.d.files.create(path, body); } catch (e) { this.d.notice(`Forma: ${e instanceof Error ? e.message : String(e)}; nothing was changed`); return; }
+    const saves = this.d.saves(), failedBefore = saves?.failures ?? 0;
+    // Only now do the words leave this map; changed meanwhile (typed, another tab): nothing is done.
+    const ok = this.d.path() === here && this.d.doc() === doc && this.d.change(() => {
+      const sheet = doc.sheets[0], at = findTopic(sheet.rootTopic, id);
+      if (!at || docOf(at) || !isNoteAt(sheet.rootTopic, id) || noteText(at) !== text) return null;
+      showDoc(sheet, at, path, 'note', body);
+      return id;
+    });
+    if (!ok) { await this.d.files.discard(path, body); this.d.notice('Forma: the note box changed meanwhile; it stays as it was'); return; }
+    this.d.restartUndo();
+    if (!(await savedOf(saves, failedBefore))) { this.d.notice(`Forma: ${nameOf(path)} was made, but this map could not be saved yet`); return; }
+    this.d.notice(`Forma: its words are in ${nameOf(path)} now. ${RESTART_NOTE}; Bring back into this map undoes it`);
+  }
+
+  /** Bring back into this map: the box keeps its words in the map again, and its file goes to the trash unless something else needs it. */
+  bringBack(id: string): Promise<void> { return this.queue(() => this.doBringBack(id)); }
+
+  private async doBringBack(id: string): Promise<void> {
+    const doc = this.d.doc(), here = this.d.path();
+    if (!doc || here === '' || this.readOnly()) return;
+    const saves = this.d.saves(), failedBefore = saves?.failures ?? 0;
+    await saves?.idle(); // what was typed last goes into the file first
+    let t = this.topic(id);
+    const file = docOf(t)?.file;
+    if (!t || !file || this.d.doc() !== doc) return;
+    if (!openOf(t)) { this.d.notice(`Forma: cannot find ${nameOf(file)}; its words are not here`); return; }
+    const text = docText(t);
+    const disk = await this.d.files.read(file);
+    if (disk !== null && !sameText(disk, text)) { this.d.check(); this.d.notice(`Forma: ${nameOf(file)} is not saved yet; try again in a moment`); return; }
+    // Obsidian can delete the attachments of a note that goes to the trash: one that has some always stays.
+    const files = attachmentsOf(text).length > 0;
+    let trash = disk !== null && !files;
+    if (trash) {
+      const why = await this.needs(file, text);
+      if (why.length > 0) {
+        const answer = await this.d.ask({ file, why });
+        if (answer === null) return;
+        trash = answer === 'trash';
+      }
+    }
+    this.bringing = true;
+    let ok = false;
+    try {
+      ok = this.d.path() === here && this.d.doc() === doc && this.d.change(() => {
+        const at = findTopic(doc.sheets[0].rootTopic, id);
+        if (!at || docOf(at)?.file !== file || !openOf(at) || docText(at) !== text) return null;
+        const words = moveLinks(noteText(at), file, here, here, this.d.links);
+        letGoOfDoc(at);
+        setNoteText(at, words);
+        return id;
+      });
+    } finally { this.bringing = false; }
+    if (!ok) { this.d.notice(`Forma: ${nameOf(file)} changed meanwhile; nothing was brought back`); return; }
+    this.d.restartUndo();
+    // The file goes only once this map has its words on disk, and only while the box still has them itself.
+    if (!(await savedOf(saves, failedBefore))) { this.d.notice(`Forma: this map could not be saved; ${nameOf(file)} is kept`); return; }
+    t = this.d.doc() === doc ? this.topic(id) : null;
+    if (t && docOf(t)) return;
+    if (t) this.d.forget(id);
+    if (disk === null) { this.d.notice(`Forma: brought back. ${RESTART_NOTE}`); return; }
+    const kept = files ? ' (deleting it could delete its attachments)' : '';
+    if (!trash) { this.d.notice(`Forma: brought back; ${nameOf(file)} is still in the vault${kept}. ${RESTART_NOTE}`); return; }
+    const went = await this.d.files.discard(file, text);
+    if (went === 'gone') this.d.notice(`Forma: brought back; ${nameOf(file)} is in the trash. ${RESTART_NOTE}`);
+    else if (went === 'other') this.d.notice(`Forma: brought back; ${nameOf(file)} was changed meanwhile and is kept`);
+    else this.d.notice(`Forma: brought back; ${nameOf(file)} is not needed any more, delete it yourself`);
+  }
+
+  /** What still needs the file [file] (with the text [text]) beside this box, in words to show. */
+  private async needs(file: string, text: string): Promise<string[]> {
+    const why: string[] = [];
+    if (hasProperties(text)) why.push('It has properties. They have no place in the Forma space and are only in the file.');
+    const notes = this.d.linkedFrom(file)?.filter((p) => p !== file) ?? [];
+    if (notes.length > 0) why.push(`${notes.length === 1 ? 'A note links' : `${notes.length} notes link`} to it: ${list(notes)}.`);
+    const spaces = await this.d.showing(file);
+    if (spaces.length > 0) why.push(`It is also shown in ${list(spaces)}.`);
+    return why;
+  }
+
+  /** Opens the file box [id] shows, in a new tab. */
+  open(id: string): void {
+    const t = this.topic(id), file = docOf(t)?.file;
+    if (!t || !file) return;
+    if (this.d.gone(t)) this.d.notice(`Forma: cannot find ${nameOf(file)}`);
+    else this.d.openNote(file);
+  }
+
+  /** Choose file…: box [id], whose file is not there, shows the .md picked instead. */
+  choose(id: string): void {
+    const doc = this.d.doc(), here = this.d.path(), t = this.topic(id);
+    if (!doc || !t || !docOf(t) || openOf(t) || this.readOnly()) return;
+    const shown = this.shown();
+    const items: BranchItem[] = this.d.notes().filter((p) => !shown.has(p) && conflictOriginal(p) === null).map((p) => ({ id: p, title: docName(p), path: p }));
+    if (items.length === 0) { this.d.notice('Forma: there is no other note to choose'); return; }
+    this.d.pick(items, (item) => {
+      if (this.d.path() !== here || this.d.doc() !== doc) return;
+      const ok = this.d.derive(() => {
+        const at = findTopic(doc.sheets[0].rootTopic, id);
+        if (!at || !docOf(at) || openOf(at) || this.shown().has(item.id)) return null;
+        setDoc(at, { file: item.id, seen: undefined });
+        at.title = docName(item.id);
+        return id;
+      });
+      if (ok) this.d.check();
+    }, 'Which note does it show?');
+  }
+
+  /** The files this map shows. */
+  private shown(): Set<string> {
+    const doc = this.d.doc();
+    return new Set(doc ? docTopics(doc.sheets).map((t) => docOf(t)!.file) : []);
+  }
+
+  /**
+   * The map was drawn with boxes whose files are not there ([ids]): each is looked for once by what it held last (moved
+   * while Obsidian was closed); found for certain, the box goes on with it.
+   */
+  missing(ids: string[]): void {
+    const due = ids.flatMap((id) => {
+      const ref = docOf(this.topic(id));
+      const key = ref ? `${id}\n${ref.file}` : '';
+      if (!ref?.seen || this.looked.has(key)) return [];
+      this.looked.add(key);
+      return [{ file: ref.file, seen: ref.seen }];
+    });
+    if (due.length === 0 || this.d.saves()?.readOnly) return;
+    void this.queue(async () => {
+      for (const x of due) {
+        const doc = this.d.doc();
+        const to = await this.d.files.moved(x.file, x.seen, this.shown());
+        if (to === null || this.d.doc() !== doc) continue;
+        // (It may be back, or shown by another box, by now.)
+        const still = doc ? docTopics(doc.sheets).find((t) => docOf(t)!.file === x.file) : undefined;
+        if (!still || openOf(still) || !this.d.gone(still) || this.shown().has(to)) continue;
+        this.d.foundMoved(x.file, to);
+        this.d.notice(`Forma: ${nameOf(x.file)} was moved: it is ${to} now`);
+      }
+    });
+  }
+
+  /** An .md came or was renamed: the missing files may be found now. A conflict copy of a file shown here is said once. */
+  noteCame(path: string): void {
+    this.looked.clear();
+    this.tellCopy(path);
+  }
+
+  /** The map was opened: conflict copies of the files it shows that came while it was closed are said. */
+  loaded(): void {
+    this.looked.clear();
+    this.whole.clear();
+    if (this.shown().size > 0) for (const p of this.d.notes()) this.tellCopy(p);
+  }
+
+  private tellCopy(path: string): void {
+    const original = conflictOriginal(path);
+    if (original === null || told.has(path) || !this.shown().has(original)) return;
+    told.add(path);
+    this.d.notice(`Forma: ${nameOf(original)} was changed on two devices; the other version is in ${nameOf(path)}`);
+  }
+
+  /** Boxes with the files [files] became something else (docsettle.ts). */
+  left(files: readonly string[]): void {
+    if (this.bringing || files.length === 0) return;
+    this.d.notice(`Forma: ${list([...files])} ${files.length === 1 ? 'is' : 'are'} still in the vault, but not shown here any more`);
+  }
+
+  /** What deleting the Nodes [ids] leaves, as a notice to show (null: they show no file). */
+  going(ids: readonly string[]): string | null {
+    const files = ids.flatMap((id) => { const t = this.topic(id); return t ? docTopics([{ id: '', rootTopic: t } as never]).map((x) => docOf(x)!.file) : []; });
+    return files.length === 0 ? null : `Forma: ${list(files)} ${files.length === 1 ? 'is' : 'are'} still in the vault; only the box is gone`;
+  }
+}

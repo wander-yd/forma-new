@@ -12,7 +12,7 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'boxes' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pageTurn' | 'pins' | 'places' | 'render' | 'where'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
@@ -45,6 +45,7 @@ export class ScreenCommands {
       case 'move-to': this.s.filing.moveTo(); break;
       case 'tags': this.s.filing.openTags(); break;
       case 'more': this.s.menus.more(c.event); break;
+      case 'doc': this.noteFile(c.act, c.id); break;
       case 'note': {
         const a = NOTE_ACTIONS.find((x) => x.key === c.key);
         if (!a || !this.s.host.doc) break;
@@ -89,6 +90,16 @@ export class ScreenCommands {
     else this.s.doors.remove(id);
   }
 
+  /** Note box [id] and the .md it shows (menus): what was typed is kept first. */
+  private noteFile(act: 'make' | 'back' | 'open' | 'choose', id: string): void {
+    this.s.host.finishEditing?.(true);
+    const files = this.s.noteFiles;
+    if (act === 'make') void files.toFile(id);
+    else if (act === 'back') void files.bringBack(id);
+    else if (act === 'open') files.open(id);
+    else files.choose(id);
+  }
+
   /** Fold the branch under [id] to [level], or unfold all of it (null). One undo step; the file keeps the folds, as for any fold. */
   private foldBranch(id: string, level: 1 | 2 | 3 | null): void {
     // What the screen draws as a board is one piece, with no levels in it.
@@ -125,13 +136,13 @@ export class ScreenCommands {
       if (this.s.host.selectedIds.length === 1) this.s.objects.addChild(id);
       return;
     }
-    if (id && !this.s.freeFiles.has(id)) this.s.host.change(() => addChild(this.s.host.doc!.sheets[0].rootTopic, id), true);
+    if (id && !this.s.freeFiles.has(id) && this.s.noteFiles.fileOf(id) === null) this.s.host.change(() => addChild(this.s.host.doc!.sheets[0].rootTopic, id), true);
   }
 
   addSibling(before: boolean): void {
     if (this.onPageTitle()) return;
     const id = this.s.host.selected;
-    if (id && !this.s.freeFiles.floats(id)) this.s.host.change(() => addSibling(this.s.host.doc!.sheets[0].rootTopic, id, before), true);
+    if (id && !this.s.freeFiles.floats(id) && this.s.noteFiles.fileOf(id) === null) this.s.host.change(() => addSibling(this.s.host.doc!.sheets[0].rootTopic, id, before), true);
   }
 
   toggleFold(): void {

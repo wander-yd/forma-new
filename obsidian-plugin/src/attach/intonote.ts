@@ -6,6 +6,7 @@
 // is the way back.
 
 import { type RawTopic, detachedOf, findTopic } from '../xmind';
+import { wordsHere } from '../dockey';
 import { deleteTopics } from '../edit';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note/model';
 import type { Embed } from '../note/syntax/embed';
@@ -69,7 +70,7 @@ export function goesInNote(t: RawTopic | null | undefined, floating: boolean): b
  */
 export function dropPictures(root: RawTopic, noteId: string, ids: string[], at: number): string | null {
   const note = findTopic(root, noteId);
-  if (!note || !isNoteBox(note, detachedOf(root).includes(note)) || ids.length === 0) return null;
+  if (!note || !isNoteBox(note, detachedOf(root).includes(note)) || ids.length === 0 || !wordsHere(note)) return null;
   const lines: string[] = [];
   for (const id of ids) {
     const t = findTopic(root, id);

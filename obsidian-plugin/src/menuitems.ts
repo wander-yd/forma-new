@@ -42,6 +42,12 @@ export const makeDoorItem = (id: string): MenuItem => item('Make it a door to a 
 export const moveOutItem = (id: string): MenuItem => item('Move to its own file', 'split', { do: 'door', act: 'out', id });
 export const bringBackItem = (id: string): MenuItem => item('Bring back into this map', 'map', { do: 'door', act: 'back', id });
 
+/** A note box's words in an .md of their own that the box goes on showing (docs/design/embedded-markdown.md, EM3), and back. */
+export const makeFileItem = (id: string): MenuItem => item('Turn into Markdown file', 'file-text', { do: 'doc', act: 'make', id });
+export const fileBackItem = (id: string): MenuItem => item('Bring back into this map', 'map', { do: 'doc', act: 'back', id });
+export const openNoteItem = (id: string): MenuItem => item('Open in Obsidian', 'external-link', { do: 'doc', act: 'open', id });
+export const chooseNoteItem = (id: string): MenuItem => item('Choose file…', 'search', { do: 'doc', act: 'choose', id });
+
 export const kanbanItem = (id: string): MenuItem => item('Turn into Kanban', 'kanban', { do: 'toggle-kanban', id });
 export const mindMapItem = (id: string): MenuItem => item('Turn into Mind Map', 'network', { do: 'toggle-kanban', id });
 

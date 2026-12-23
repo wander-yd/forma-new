@@ -30,6 +30,7 @@
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
 import { detached, layoutTree, customWidthOf, textLeft, PAGE, type Box, type MeasureNote } from '../layout';
+import { docOf, openOf } from '../dockey';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { type HungOf, badgeMap, today } from '../board/model';
 import { priorityMap, type Priority } from '../board/priority';
@@ -68,7 +69,7 @@ export { BRANCH_COLOURS };
 /** Notes, and titles with something to draw, drawn with their formatting and kept between redraws (mapview/noterender.ts). */
 export interface NoteDrawer {
   /** Notes not measured yet, measured together. */
-  prewarm(items: { text: string; customWidth?: number }[]): void;
+  prewarm(items: { text: string; customWidth?: number; from?: string }[]): void;
   /** The formatted text of box [b] (its note, or its title), to add to its group. */
   draw(b: Box): SVGElement;
   /**
@@ -688,7 +689,7 @@ export class MapRender {
       this.typedNote = null;
       const measureNote = edTopic && ed?.note ? this.noting(typedNoteMeasure(s.measuring.note, edTopic.id, ed.text, s.measuring.typed), ed) : s.measuring.note;
       // Notes not measured yet are measured together, in one layout of the page.
-      s.notes.prewarm(detached(root).filter((t) => isNoteBox(t, true)).map((t) => ({ text: noteText(t), customWidth: customWidthOf(t) })));
+      s.notes.prewarm(detached(root).filter((t) => isNoteBox(t, true)).filter((t) => !docOf(t) || openOf(t)).map((t) => ({ text: noteText(t), customWidth: customWidthOf(t), from: docOf(t)?.file })));
       this.boxes = this.layout(root, measureNote);
       this.layouts++;
       s.pins.apply(this.boxes, s.host.doc?.sheets);
@@ -736,8 +737,8 @@ export class MapRender {
 
   /** [measure], keeping what it measures for the note being typed in ([ed]) as typedNote. */
   private noting(measure: MeasureNote, ed: NonNullable<Editing['preview']>): MeasureNote {
-    return (text, customWidth, id) => {
-      const m = measure(text, customWidth, id);
+    return (text, customWidth, id, doc) => {
+      const m = measure(text, customWidth, id, doc);
       if (id === ed.id) this.typedNote = { id, customWidth, picks: picksOf(ed), w: m.w, h: m.h };
       return m;
     };
@@ -763,7 +764,7 @@ export class MapRender {
     // Measured as the layout measures the note being typed in (the text as typed, from the editor).
     const typed = this.withTyped(root, ed, (t) => {
       const text = noteText(t!);
-      return { text, m: typedNoteMeasure(s.measuring.note, ed.id, ed.text, s.measuring.typed)(text, last.customWidth, ed.id) };
+      return { text, m: typedNoteMeasure(s.measuring.note, ed.id, ed.text, s.measuring.typed)(text, last.customWidth, ed.id, box.doc && { file: box.doc.file, open: true }) };
     });
     if (typed.m.w !== last.w || typed.m.h !== last.h) return false;
     box.noteText = typed.text;

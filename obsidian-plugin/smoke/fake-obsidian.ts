@@ -211,7 +211,11 @@ export class Vault {
   getAbstractFileByPath(p: string): TFile | null { return this.getFileByPath(p); }
   adapter = {
     exists: async (p: string) => this.files.has(p),
-    read: async (p: string) => new TextDecoder().decode(this.files.get(p)),
+    read: async (p: string) => {
+      const b = this.files.get(p);
+      if (!b) throw new Error(`ENOENT: no such file or directory, open '${p}'`);
+      return new TextDecoder().decode(b);
+    },
     write: async (p: string, d: string) => { this.files.set(p, new TextEncoder().encode(d)); },
     mkdir: async () => {},
     /** Where the file is on the computer (a desktop's file system adapter). */
@@ -220,6 +224,14 @@ export class Vault {
   getFileByPath(p: string): TFile | null { return this.files.has(p) ? new TFile(p) : null; }
   async readBinary(f: TFile): Promise<ArrayBuffer> { const b = this.files.get(f.path)!; return b.slice().buffer; }
   async modifyBinary(f: TFile, d: ArrayBuffer): Promise<void> { this.writes++; this.files.set(f.path, new Uint8Array(d)); }
+  /** Text changed in one go, from what the file has now (Vault.process): the .md files that note boxes show are written so. */
+  async process(f: TFile, change: (now: string) => string): Promise<string> {
+    const next = change(new TextDecoder().decode(this.files.get(f.path)!));
+    this.writes++;
+    this.files.set(f.path, new TextEncoder().encode(next));
+    this.emit('modify', new TFile(f.path));
+    return next;
+  }
   async createBinary(p: string, d: ArrayBuffer): Promise<void> { this.writes++; this.files.set(p, new Uint8Array(d)); this.emit('create', new TFile(p)); }
 }
 
@@ -244,6 +256,16 @@ export class WorkspaceLeaf {
           return null;
         },
         on: () => ({}),
+        /** Which files each note links to. */
+        get resolvedLinks(): Record<string, Record<string, number>> {
+          const out: Record<string, Record<string, number>> = {};
+          for (const [p, b] of vault.files) {
+            if (!p.endsWith('.md')) continue;
+            const to: Record<string, number> = (out[p] = {});
+            for (const m of new TextDecoder().decode(b).matchAll(/\[\[([^\]|#]+)/g)) for (const q of [m[1], `${m[1]}.md`]) if (vault.files.has(q)) to[q] = 1;
+          }
+          return out;
+        },
         fileToLinktext: (f: TFile): string => f.basename,
       },
       // "Default location for new attachments": a folder next to the map, with a free name.

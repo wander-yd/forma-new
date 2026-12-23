@@ -19,6 +19,8 @@ import { isLineId } from './syntax/lineid';
 import { namesOf } from '../store/filename';
 import { SearchEntry, entriesIn } from '../search/entries';
 import { DoorPeek, DoorRef, UpStep, doorsIn, peekOf } from '../door';
+import { docOf } from '../dockey';
+import { docHolders } from '../store/fold';
 import { PageFile, PageInfo, pageFileOf, pageInfoOf } from '../pagetree';
 
 /**
@@ -91,6 +93,8 @@ export interface LinkSource {
   ready?(target: string): Promise<void>;
   /** A link to a line that had no id was made (a hit with a claim): the line gets its id now. */
   claim?(c: LineClaim): void;
+  /** The same for the text of another file, [path] (an .md that a note box shows): names are what they are from there. */
+  of?(path: string): LinkSource;
 }
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
@@ -185,10 +189,11 @@ export interface IndexSource {
  * [entries]: what the search finds in it; undefined until a search asked (a read for links does not make them).
  * [peek]: what a door to the file shows of it (null when it cannot be read); [doors]: the doors in it (map-levels.md).
  * [info]: what the page list needs of it (its central Node's id, when it was made, its place; null when it cannot be read).
+ * [docs]: the .md files it shows (dockey.ts).
  */
 interface Cached {
   version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null;
-  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null;
+  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null; docs: string[];
 }
 
 /**
@@ -248,13 +253,13 @@ export class FormaIndex {
       } else {
         const names = namesOf(doc);
         c = {
-          version, places: placesIn(root), refs: refsIn(root), peek: peekOf(root), doors: doorsIn(root), info: pageInfoOf(root),
+          version, places: placesIn(root), refs: refsIn(root), peek: peekOf(root), doors: doorsIn(root), info: pageInfoOf(root), docs: docHolders(doc.sheets).map((x) => docOf(x.holder)!.file),
           // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
           old: names[0] === baseName(path) ? names.slice(1) : [],
         };
         if (entries) c.entries = entriesIn(root);
       }
-    } catch { c = { version, places: null, refs: [], old: [], peek: null, doors: [], info: null, ...(entries ? { entries: null } : {}) }; }
+    } catch { c = { version, places: null, refs: [], old: [], peek: null, doors: [], info: null, docs: [], ...(entries ? { entries: null } : {}) }; }
     // A read for links and a read for the entries of the same version can finish in either order: neither takes away what the other made.
     const now = this.cache.get(path);
     if (now?.version === version && c.entries === undefined && now.entries !== undefined) c = { ...c, entries: now.entries };
@@ -387,6 +392,11 @@ export class FormaIndex {
   /** The Forma files as last read, no read now (a file never read is listed by its name only). */
   pageFilesNow(): PageFile[] {
     return this.src.files().map((f) => pageFileOf(f.path, this.cache.get(f.path)?.info ?? null));
+  }
+
+  /** The Forma files (but [except]) that show the .md [file], as last read (call readAll first). */
+  showing(file: string, except: string): string[] {
+    return this.src.files().map((f) => f.path).filter((p) => p !== except && (this.cache.get(p)?.docs ?? []).includes(file));
   }
 
   /** The version of file [path] as the vault has it now (its modified time and size), null when it is not there. */

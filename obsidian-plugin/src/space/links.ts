@@ -86,8 +86,10 @@ export interface LinksSurface {
   visited?(id: string): void;
   /** A board on the map shows its note [id] (it may have been folded away): true when it needed a redraw. */
   revealLocal(root: RawTopic, id: string): boolean;
-  /** Obsidian opens [link] (a note or file of the vault, relative to this map). */
-  openInVault(link: string, newTab: boolean): void;
+  /** Obsidian opens [link] (a note or file of the vault, relative to the file [from]; null: this map). */
+  openInVault(link: string, newTab: boolean, from: string | null): void;
+  /** The .md whose text note box [id] shows; null: its text is this map's. */
+  textFile?(id: string): string | null;
   /** The browser (or Obsidian, for obsidian://) opens a web or mail address. */
   openExternal(href: string): void;
   /** The Forma file [path] opens and shows its note [id] (nothing happens when the vault has no such file). */
@@ -139,20 +141,24 @@ export class Links {
    * tab (Ctrl+click). [from]: the note the link is in, which a link to a moved note is mended in.
    */
   open(href: string, newTab = false, from?: string): void {
+    const file = this.fileOf(from);
     const wiki = wikiOf(href);
     if (wiki !== null) { void this.openWiki(wiki, newTab, from); return; }
     const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(href)?.[1]?.toLowerCase();
     if (scheme !== undefined && OPEN_SCHEMES.includes(scheme)) { this.view.openExternal(href); return; }
     let link = href;
     try { link = decodeURI(href); } catch { /* a stray % (50%off): the link as typed */ }
-    this.view.openInVault(link, newTab);
+    this.view.openInVault(link, newTab, file);
   }
 
+  /** The .md the text of note [from] is in, null when it is in this map. */
+  private fileOf(from: string | undefined): string | null { return from === undefined ? null : this.view.textFile?.(from) ?? null; }
+
   /** Does a link's target name this file? No name does, and so does its path; a bare name only if Obsidian resolves it to this file. */
-  private namesThisFile(parts: WikiParts): boolean {
+  private namesThisFile(parts: WikiParts, from: string | null = null): boolean {
     const own = this.view.filePath();
     if (isLocalTo(parts, own)) return true;
-    return this.view.files.resolve(parts)?.path === own;
+    return this.view.files.resolve(parts, from ?? own)?.path === own;
   }
 
   /**
@@ -161,21 +167,22 @@ export class Links {
    * file by its id, and the link is mended. Anything else is a note of the vault (Obsidian opens it).
    */
   private async openWiki(target: string, newTab: boolean, from?: string): Promise<void> {
-    const parts = parseWiki(target);
+    const parts = parseWiki(target), at = this.fileOf(from);
     if (parts.id === null) {
       // "[[RA]]" with no note RA is the Forma file RA (Obsidian would make a new note).
-      const forma = parts.sub === '' && parts.file !== '' && !this.view.files.resolve(parts) ? this.view.files.named(parts.file) : null;
-      this.view.openInVault(forma ?? target.trim(), newTab);
+      const forma = parts.sub === '' && parts.file !== '' && !this.view.files.resolve(parts, at ?? undefined) ? this.view.files.named(parts.file, at ?? undefined) : null;
+      this.view.openInVault(forma ?? target.trim(), newTab, at);
       return;
     }
     const id = parts.id;
     const own = this.view.filePath();
     const files = this.view.files;
-    if (this.namesThisFile(parts)) {
+    if (this.namesThisFile(parts, at)) {
       if (this.goTo(id)) return;
+      if (at !== null && parts.file === '') { this.view.openInVault(target.trim(), newTab, at); return; } // a block of the .md with an id of Obsidian's own
     } else {
-      const file = files.resolve(parts);
-      if (file && !files.isForma(file)) { this.view.openInVault(target.trim(), newTab); return; } // Obsidian's own ^block links
+      const file = files.resolve(parts, at ?? undefined);
+      if (file && !files.isForma(file)) { this.view.openInVault(target.trim(), newTab, at); return; } // Obsidian's own ^block links
       if (file && (await files.has(file.path, id)) !== false) { this.view.openFile(file.path, id, newTab); return; }
       if (this.goTo(id)) { this.mend(from, id, '', parts.file); return; } // the note is in this file now
     }
@@ -192,7 +199,8 @@ export class Links {
     if (!root || !from || !t || !isNoteAt(root, from)) return;
     this.view.finishEditing();
     const text = noteText(t);
-    const fixed = relinkId(text, id, file, was);
+    // (In an .md a link with no file name would mean the .md.)
+    const fixed = relinkId(text, id, file === '' && this.fileOf(from) !== null ? this.view.filePath() : file, was);
     if (fixed !== text) this.view.setNoteBody(from, fixed);
   }
 
@@ -307,12 +315,14 @@ export class Links {
     for (const a of Array.from(links)) {
       const target = wikiOf(a.getAttribute('data-href') ?? '') ?? '';
       const parts = parseWiki(target);
-      if (parts.id === null || !this.namesThisFile(parts)) { a.classList.remove('fn-broken'); continue; }
+      const at = this.fileOf(ownerUnder(a) ?? undefined);
+      if (parts.id === null || !this.namesThisFile(parts, at)) { a.classList.remove('fn-broken'); continue; }
       this.titles ??= new Map(this.view.files.here().map((p) => [p.id, p.title]));
       this.ids ??= new Set([...walk(root)].map((t) => t.id));
       const title = this.titles.get(parts.id);
       // A line of a note has its place in the list too (its id is the line's).
-      const there = this.ids.has(parts.id) || title !== undefined;
+      // (One with no name in an .md may be a block with an id of Obsidian's own.)
+      const there = this.ids.has(parts.id) || title !== undefined || (at !== null && parts.file === '');
       a.classList.toggle('fn-broken', !there);
       // The words of a link never change when the note is renamed (they were written with the link); hovering shows the
       // note's title now. A link with no words ([[#^id]], typed by hand) shows the title in their place.

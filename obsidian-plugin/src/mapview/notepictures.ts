@@ -11,6 +11,7 @@ import { addPictures } from '../attach/free';
 import { setNoteText } from '../note/model';
 import { deleteTopics } from '../edit';
 import { detachedOf, findTopic } from '../xmind';
+import { docOf } from '../dockey';
 import type { ViewHost } from '../viewhost';
 import type { Viewport } from '../space/viewport';
 import type { NotePictureSurface } from '../space/objects/notes';
@@ -30,7 +31,7 @@ export interface NotePicturesView {
   viewRect(): { left: number; top: number };
   scale(): number;
   /** Where each block of a note's text is drawn, for text [text] in a box [width] px wide (mapview/noterender.ts lineSpans). */
-  lineSpans(text: string, width: number): Span[];
+  lineSpans(text: string, width: number, from?: string): Span[];
   /** A note measured as plain text: the size its position is the centre of. */
   plain: MeasureNote;
   /** The element the map is in: a picture dragged out of the note open for typing is let go on it. */
@@ -85,7 +86,8 @@ export class NotePictures {
     v.host.change(() => {
       const sheet = v.host.doc!.sheets[0], t = findTopic(sheet.rootTopic, out.id);
       if (!t) return null;
-      if (out.text.trim() === '') deleteTopics(sheet.rootTopic, [out.id]);
+      // (One that shows an .md stays: the file is still there.)
+      if (out.text.trim() === '' && !docOf(t)) deleteTopics(sheet.rootTopic, [out.id]);
       else setNoteText(t, out.text);
       return addPictures(sheet, [out.line], { x: tenth(at.x), y: tenth(at.y) })[0] ?? null;
     });
@@ -101,7 +103,7 @@ export class NotePictures {
         const box = v.boxes().find((b) => !!b.noteLines && !b.panel && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
         return box ? { box, y: p.y - (box.y + NOTE.padY) } : null;
       },
-      spans: (b) => v.lineSpans(b.noteText ?? '', Math.max(0, b.w - 2 * NOTE.padX)),
+      spans: (b) => v.lineSpans(b.noteText ?? '', Math.max(0, b.w - 2 * NOTE.padX), b.doc?.file),
       mark: (at) => this.mark(at),
     };
   }

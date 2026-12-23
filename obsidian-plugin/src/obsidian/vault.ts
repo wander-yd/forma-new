@@ -63,6 +63,7 @@ export function obsidianLinks(app: App, leaf: () => WorkspaceLeaf | null): Links
     },
     // getTags is in Obsidian's index but not in its typings
     tags: () => Object.keys((app.metadataCache as { getTags?(): Record<string, number> }).getTags?.() ?? {}),
+    linksTo: (path) => Object.entries(app.metadataCache.resolvedLinks ?? {}).filter(([, to]) => path in to).map(([from]) => from),
     placeLinks() {
       const out: { path: string; link: string }[] = [];
       for (const f of app.vault.getFiles()) {

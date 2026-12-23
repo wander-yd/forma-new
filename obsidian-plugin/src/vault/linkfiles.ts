@@ -84,11 +84,11 @@ export class LinkFiles implements LinkSource {
 
   /**
    * The file a link names (Obsidian's own rule: the nearest of that name, or the path; else a Forma file that had that
-   * name, FN16), null when there is none.
+   * name, FN16), null when there is none. [from]: the file the link is in (the open one).
    */
-  resolve(parts: WikiParts): FileLike | null {
+  resolve(parts: WikiParts, from = this.own()): FileLike | null {
     if (parts.file === '') return null;
-    const path = this.resolvePath(parts.file, this.own());
+    const path = this.resolvePath(parts.file, from);
     return path === null ? null : this.platform.vault.get(path);
   }
 
@@ -105,8 +105,7 @@ export class LinkFiles implements LinkSource {
    * The path of the file a link with only the name [name] means: the app's own file of that name first (a note RA.md for
    * "RA"), then the Forma file ("RA" is RA.forma: the app looks for no ending but .md). Null when there is neither.
    */
-  named(name: string): string | null {
-    const own = this.own();
+  named(name: string, own = this.own()): string | null {
     if (isForma({ extension: name.slice(name.lastIndexOf('.') + 1) })) return this.resolvePath(name, own);
     return this.resolvePath(`${name}.md`, own) ?? this.resolvePath(name, own) ?? this.resolvePath(`${name}.forma`, own);
   }
@@ -178,13 +177,18 @@ export class LinkFiles implements LinkSource {
     return place ? `${place.title} (${baseName(file.path)})` : null;
   }
 
-  async search(query: string): Promise<LinkHit[]> {
+  /** The same for the text of another file, [path] (an .md that a note box shows): names are what they are from there. */
+  of(path: string): LinkSource {
+    return { search: (q) => this.search(q, path), label: (t) => this.label(t, path), ready: (t) => this.ready(t), claim: (c) => this.claim(c) };
+  }
+
+  async search(query: string, from?: string): Promise<LinkHit[]> {
     const own = this.own();
     const q = query.trim();
     const files = q === '' ? [] : await this.index.all();
     const notes = q === '' ? [] : this.platform.vault.list(['md']).map((f) => ({
       path: f.path,
-      link: this.platform.links.textFor(f.path, own),
+      link: this.platform.links.textFor(f.path, from ?? own),
     }));
     const here = this.here(true);
     const taken = new Set(here.filter((p) => p.line && p.id !== '' || p.alias).map((p) => p.id));
@@ -198,11 +202,11 @@ export class LinkFiles implements LinkSource {
     if (file && isForma(file)) await this.index.places(file.path);
   }
 
-  label(target: string): string | null {
+  label(target: string, from?: string): string | null {
     const parts = parseWiki(target);
     if (parts.id === null) return null;
     const own = this.own();
-    const file = parts.file === '' ? null : this.resolve(parts);
+    const file = parts.file === '' ? null : this.resolve(parts, from);
     if (parts.file === '' || file?.path === own) return this.here().find((p) => p.id === parts.id)?.title ?? null;
     if (!file || !isForma(file)) return null;
     const place = this.index.peek(file.path)?.find((p) => p.id === parts.id);
