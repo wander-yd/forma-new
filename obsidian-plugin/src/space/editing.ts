@@ -9,6 +9,7 @@
 // The cards of a board have their own editors (mapview/localboards.ts); they lend this the open one
 // ([lend]) so its keys reach it.
 
+import { ownText } from '../note/pasted';
 import { Box, DOOR_MARK, MeasureNote, NOTE, NOTE_MARK, centreFor, positionOf } from '../layout';
 import { EDITOR_WRAP_SLACK } from '../notelook';
 import { noteText, setNoteText } from '../note';
@@ -600,6 +601,15 @@ export class Editing {
     // (replacing what is selected), where the map draws it among the words of the title. Words on the clipboard win
     // (Word and web pages carry a picture of what they copied). Without this the browser pastes nothing of a picture.
     input.addEventListener('paste', (e) => {
+      // A Forma copy with pictures: its plain text has the words only, the text as written rides in the HTML.
+      const written = ownText(e.clipboardData?.getData('text/html'));
+      if (written !== null) {
+        e.preventDefault();
+        input.setRangeText(written, input.selectionStart, input.selectionEnd, 'end');
+        update();
+        this.view.revealSoon('caret');
+        return;
+      }
       const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.size > 0 && f.type.startsWith('image/'));
       if (files.length === 0 || (e.clipboardData?.getData('text/plain') ?? '').trim() !== '') return;
       e.preventDefault();
