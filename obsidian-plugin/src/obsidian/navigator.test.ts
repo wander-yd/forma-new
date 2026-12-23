@@ -169,7 +169,8 @@ assert.equal(parseApiVersion('x'), null);
   });
   link.check();
   nav.fileMenu('P/B.forma')[3].click(); nav.fileMenu('P/B.forma')[2].click();
-  await new Promise((r) => setTimeout(r, 20));
+  // Both writes take their turns: waited for, not timed (a slow machine took longer than a fixed wait).
+  for (let i = 0; i < 200 && order.length < 6; i++) await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(order, ['read', 'write-start', 'write-end', 'read', 'write-start', 'write-end']);
 }
 

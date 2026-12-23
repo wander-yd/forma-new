@@ -108,6 +108,28 @@ export async function viewportChecks({ part, open, ok, same, makePng }) {
     await page.close();
   });
 
+  await part('viewport of each tab of one file is its own after a plugin update (desktop)', async () => {
+    const { page, m } = await open(false);
+    const view = (tab) => m((t) => map.tabViewport(t), tab);
+    const near = (a, b, what) => ok(Math.abs(a.tx - b.tx) < 0.01 && Math.abs(a.ty - b.ty) < 0.01 && Math.abs(a.scale - b.scale) < 1e-6, `${what}: ${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
+    await m(() => map.openSecondTab('Map.forma'));
+    await m(() => map.tabLook(1, -100, 40, 0.9));
+    await m(() => map.tabLook(2, 60, -30, 1.3));
+    await page.waitForTimeout(700);
+    const one = await view(1), two = await view(2);
+    await m(() => map.reloadTabs());
+    near(await view(1), one, 'the first tab is where it was');
+    near(await view(2), two, 'the second tab is where it was');
+    ok(!JSON.stringify(await m(() => map.saved())).includes('formaView'), 'the view is not in the file');
+    // A file renamed while it is open: each tab keeps its place under the new name.
+    await m(() => map.renameFileTo('Map.forma', 'Renamed.forma'));
+    await page.waitForTimeout(100);
+    const state = await m(() => map.tabState(1));
+    same([state.formaView.path, state.file], ['Renamed.forma', 'Renamed.forma'], 'the place is kept under the new name');
+    await m(() => map.closeSecondTab());
+    await page.close();
+  });
+
   await part('viewport drift desktop removal and history', async () => {
     for (const [label, selected, cut, zoom] of [
       ['whole note cut', ['note:Cut me'], true, 1],

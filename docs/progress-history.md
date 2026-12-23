@@ -85,6 +85,7 @@ Work already built, kept as written when each PR was made, grouped by area. Some
 - **Bring back keeps both notes:** 2026-12-23 · [PR #328](https://github.com/wander-yd/forma-new/pull/328). Bring back into this map no longer drops the file's own note when the door Node has one too.
 - **Page titles for pasted links:** 2026-12-23 · a web address pasted alone on the map, in a note box, a card or a Node's title becomes a link with the page's title (`src/linktitle.ts`, `src/mapview/linktitles.ts`); on by default, Settings → Links. Needs a release.
 - **Paste while typing keeps the pictures:** 2026-12-23 · a Node or note box cut or copied with pictures and pasted into a note or title being typed (Ctrl+V or the editor's right-click Paste) lost the pictures.
+- **CI: apt only when the browser cannot start:** 2026-12-23 · [PR #333](https://github.com/wander-yd/forma-new/pull/333). Smoke jobs no longer download extra fonts from Ubuntu's mirror, which hung a check on PR 331. [design/ci-speed-2.md](design/ci-speed-2.md) section 11.
 
 ## Next, roughly in order
 

@@ -214,7 +214,8 @@ export class WorkspaceLeaf {
           const old = f.path;
           vault.files.set(to, vault.files.get(old)!);
           vault.files.delete(old);
-          vault.emit('rename', new TFile(to), old);
+          f.path = to; // (Obsidian keeps the one file object and changes its path)
+          vault.emit('rename', f, old);
         },
         trashFile: (f: TFile): Promise<void> => vault.trash(f),
         // Obsidian's "Delete file?" question: answered as the test says (deleteAnswer), the file trashed on yes.
