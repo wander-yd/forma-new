@@ -1,7 +1,7 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
 import { type Clip, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
-import { MAX_HTML, htmlToMarkdown, ownText, pastedMarkdown } from './note/pasted';
+import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
 import { findTopic } from './xmind';
@@ -80,6 +80,8 @@ export interface Pasted {
   text: string | null;
   /** The plain text, for Nodes in a map (one line each: Markdown symbols would show in their titles). */
   plain: string | null;
+  /** [text] is several of OneNote's note containers: a plain paste on empty space makes a note of each. */
+  boxes?: boolean;
 }
 
 async function readClipboard(): Promise<Pasted> {
@@ -88,8 +90,9 @@ async function readClipboard(): Promise<Pasted> {
     if (rich) {
       const own = ownText(rich.html);
       if (own !== null) return { text: own, plain: own };
-      const text = pastedMarkdown(rich.html, rich.text) ?? (rich.text || (rich.html.length > MAX_HTML ? '' : htmlToMarkdown(rich.html)));
-      return { text, plain: rich.text || text };
+      const boxes = pastedBoxes(rich.html);
+      const text = boxes ?? pastedMarkdown(rich.html, rich.text) ?? (rich.text || (rich.html.length > MAX_HTML ? '' : htmlToMarkdown(rich.html)));
+      return { text, plain: rich.text || text, boxes: boxes !== null };
     }
   } catch {
     // No rich clipboard access: the plain text below.
@@ -283,9 +286,11 @@ export class ViewClipboard {
   }
 
   /** Decode once, leaving the destination and paste options to the caller. */
-  decode(text: string | null, blank: boolean, split = false, mode?: TextPasteMode) {
+  decode(text: string | null, blank: boolean, split = false, mode?: TextPasteMode, boxes = false) {
     const external = blank && !clipboard.isOwn(text) && !!text && text.trim() !== '';
-    const how: TextPasteMode = split ? 'separate' : mode ?? this.defaultMode();
+    // Several of OneNote's containers are a note each, unless the default paste is something other than "one note".
+    const usual = (): TextPasteMode => { const d = this.defaultMode(); return boxes && d === 'note' ? 'separate' : d; };
+    const how: TextPasteMode = split ? 'separate' : mode ?? usual();
     const clip = external ? textToClipAs(text!, how) : clipboard.get(text, blank, split);
     return { external, how, clip };
   }
