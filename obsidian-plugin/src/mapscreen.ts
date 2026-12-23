@@ -60,6 +60,7 @@ import { clipToTop, readingOrder, toggleTask } from './note/page';
 import { linkBadge, pinBadge, priorityBadge, refBadge, statusBadge } from './mapview/badge';
 import { SelectBoxView } from './mapview/selectbox';
 import { PasteTool } from './mapview/clipboard';
+import { LinkTitles } from './mapview/linktitles';
 import { AttachTool } from './mapview/attachtool';
 import { saveAttachment } from './attach/store';
 import { fileKind } from './attach/embed';
@@ -139,7 +140,7 @@ export interface ScreenKey {
 /** What the map screen needs from the app it runs in (Obsidian: src/view.ts). */
 export interface ScreenShell {
   /** The files, the vault, links, notices, icons, phone or not (core/platform.ts). The dialogs are the screen's own (plain page, ui/dialogs.ts). */
-  readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone'> & {
+  readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone' | 'fetchPage'> & {
     out?: FileOut;
     /** A notice with an Undo button that runs [undo] (a change to a card behind a door, LV4c); a plain notice when not given. */
     undoNotice?(message: string, undo: () => void): void;
@@ -1009,6 +1010,7 @@ export class MapScreen {
     icon: (el, name) => screen.shell.platform.icon(el, name),
     isPhone: screen.shell.platform.isPhone,
     get dialogs() { return screen.dialogs; },
+    fetchPage: screen.shell.platform.fetchPage,
   }))(this);
 
   /** The bars, the paste tool and the commands this view runs itself. */
@@ -1045,6 +1047,7 @@ export class MapScreen {
     // A step back or forward may bring an old door title or path back: the doors read their files again (X4).
     this.host.bus.on('stepped', () => { void this.doors.refresh(); });
     this.pasteTool = new PasteTool(host);
+    new LinkTitles(host);
     const attachTarget = attachHost(this.vaultPlatform);
     this.attachTool = new AttachTool(host, {
       state: () => { const file = this.shell.file(); return !file ? 'none' : file.extension === 'xmind' ? 'xmind' : 'ok'; },

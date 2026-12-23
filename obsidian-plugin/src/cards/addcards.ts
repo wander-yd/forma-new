@@ -1,9 +1,10 @@
 // The "Add cards" column of a Sprint box (docs/design/sprint-module.md, M2): the cards that can be added to the Sprint,
-// found with a filter bar (P1 / P2 / P3, area, not done), each with a + and an Add all. Plain DOM: it reads the sheet
+// found with a find line and a filter bar (P1 / P2 / P3, area, not done), each with a + and an Add all. Plain DOM: it reads the sheet
 // and reports what the person picked; the box owns the filter and the pins.
 import type { RawSheet } from '../xmind';
 import { type Priority, PRIORITIES } from '../board/priority';
 import { type CandidateFilter, areaChoices, candidates, toggledPriority, usableFilter } from '../sprint/cards';
+import { type FindTerm, findCards } from '../sprint/find';
 import { button, part } from './dom';
 import { drawSprintCard } from './sprintcard';
 
@@ -15,6 +16,10 @@ const LIST_HEIGHT = 480;
 
 export interface AddCardsEffects {
   colours: string[];
+  /** The words typed in the column's find line: only the cards that have them are listed. */
+  terms: FindTerm[];
+  /** Draws the find line in [parent]. */
+  find(parent: HTMLElement): void;
   /** The filter changed (the box keeps it for this session and draws again). */
   filter(next: CandidateFilter): void;
   /** Pin Nodes [ids] to the Sprint. */
@@ -26,6 +31,7 @@ export function drawAddCards(parent: HTMLElement, sheet: RawSheet, sprintId: str
   const side = part(parent, 'fsb-side');
   side.style.width = ADD_COLUMN.width + 'px';
   part(side, 'fs-sidetitle', 'Add cards');
+  fx.find(side);
   const bar = part(side, 'fs-filter');
   const f = usableFilter(sheet, filter);
   for (const p of PRIORITIES) {
@@ -50,7 +56,7 @@ export function drawAddCards(parent: HTMLElement, sheet: RawSheet, sprintId: str
   notDone.dataset.filter = 'notdone';
   notDone.setAttribute('aria-pressed', String(f.notDone));
 
-  const found = candidates(sheet, sprintId, f);
+  const found = findCards(candidates(sheet, sprintId, f), fx.terms);
   const line = part(side, 'fs-found');
   part(line, 'fs-count', found.length === 1 ? '1 card' : `${found.length} cards`).dataset.count = String(found.length);
   if (found.length > 0) button(line, `Add all ${found.length}`, () => fx.add(found.map((c) => c.topic.id))).className = 'fs-all';

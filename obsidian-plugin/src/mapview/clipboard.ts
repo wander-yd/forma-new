@@ -6,6 +6,8 @@ import { isNoteAt } from '../note';
 import { detachedOf, findTopic } from '../xmind';
 import { childPicture, freeFile } from '../attach/free';
 import { stripOwnFile } from '../note/wikilink';
+import { announceAddress } from '../note/pasteaddress';
+import { loneAddress } from '../linktitle';
 import {
   Clip, PasteMode, TextPasteMode, clipSourceText, paste, pasteFloating, pasteIntoNote, repasteClip, stackFloating,
 } from '../paste';
@@ -100,6 +102,9 @@ export class PasteTool {
     const text = toNote ? read.text : read.plain;
     const { external, how, clip } = h.view.clipboard.decode(text, !id, split, mode);
     if (!clip || clip.topics.length === 0) return;
+    // A web address alone: it is pasted as it is, and takes its page's title when that comes (linktitles.ts).
+    const url = loneAddress(text ?? '');
+    if (url) announceAddress(h.contentEl, url);
     if (id) {
       // A selected note takes the text into itself (OneNote), not as child topics.
       const isNote = isNoteAt(doc.sheets[0].rootTopic, id) && h.view.selectedIds.length <= 1;
