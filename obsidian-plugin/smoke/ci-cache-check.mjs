@@ -40,6 +40,9 @@ rules('actions/playwright/action.yml', action, [
   [/key:.*webkit.*\$\{\{ runner\.os \}\}/, 'keeps WebKit\'s cache apart from Chromium\'s'],
   [/for try in 1 2 3[\s\S]*timeout \d+ npx playwright install-deps \$\{\{ inputs\.browser \}\}/, 'system libraries with a time limit and retries'],
   [/grep -l 'packages\\\.microsoft\\\.com'[^\n]*xargs -r sudo rm -f/, 'takes the packages.microsoft.com apt source file off first (its 403 failed `apt-get update` and a whole job)'],
+  // apt only when the browser cannot start without it: the runner image already has Chromium's libraries, and a slow mirror took 6 minutes of a job for extra fonts
+  [/name: Browser \(cache miss\)[\s\S]*name: System libraries/, 'downloads the browser before the system libraries (the start test needs it)'],
+  [/if timeout \d+ node -e "[^\n]*\$\{\{ inputs\.browser \}\}[^\n]*\.launch\(\)[^\n]*screenshot\(\)[^\n]*"; then\n[^\n]*\n\s*exit 0\n\s*fi[\s\S]*for try in 1 2 3/, 'skips apt when the browser already starts and draws a page'],
   [/pkill -x apt-get/, 'stops the apt-get a timed-out try leaves behind (it holds the dpkg lock)'],
   [/cache-hit != 'true'\n[^\n]*\n[^\n]*\n\s*working-directory: obsidian-plugin\n\s*run: timeout \d+ npx playwright install \$\{\{ inputs\.browser \}\}/, 'browser downloaded only on a cache miss, with a time limit'],
 ]);
