@@ -1,6 +1,7 @@
 // Read-only projections. Cards point at the original topics, including their nested tasks.
 import { type RawTopic, attached, findTopic } from '../xmind';
 import { plainOneLine } from '../note/words';
+import { childPicture } from '../attach/free';
 import { type Status, STATUSES, taskOf, rolledStatus, isLeafTask, isLane, isReference, manualOf } from './model';
 
 /** [parent] is the title of the Node a subtask card sits under (Subtasks: Cards); none for a card of its row. */
@@ -71,6 +72,19 @@ export function laneSummary(lane: Lane): { status: Status; done: number; total: 
 
 import type { Grouping, Subtasks } from './display';
 export type { Grouping, Subtasks };
+
+/** The tasks a card lists under its title (Subtasks: Inside): not Reference material, not a hidden task. */
+export function listedSubtasks(t: RawTopic): RawTopic[] {
+  return attached(t).filter(child => !isReference(child) && !taskOf(child).hidden);
+}
+
+/** The ids of the cards of [board] that list subtasks: the ones "Collapse all" folds. A picture card lists none. */
+export function cardsWithSubtasks(board: ObjectBoard): string[] {
+  return [board.direct, ...board.lanes.map(l => l.columns)]
+    .flatMap(columns => STATUSES.flatMap(s => columns[s]))
+    .filter(c => !childPicture(c.topic) && listedSubtasks(c.topic).length > 0)
+    .map(c => c.topic.id);
+}
 
 // The scope is the board header. A leaf therefore opens an empty board.
 // Only the scope lookup follows detached branches. Never invent a parent for direct tasks.

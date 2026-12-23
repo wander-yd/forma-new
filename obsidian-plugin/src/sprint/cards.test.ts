@@ -6,7 +6,7 @@ import { RawSheet, RawTopic, findTopic } from '../xmind';
 import { textToNote } from '../note';
 import { setPriority } from '../board/priority';
 import { setSprint } from './model';
-import { type CandidateFilter, NO_FILTER, areaChoices, candidates, rangeText, sprintColumns, sprintRows, sprintTally, subRows, SUB_ROW_LIMIT, toggledPriority, usableFilter } from './cards';
+import { type CandidateFilter, NO_FILTER, areaChoices, candidates, rangeText, foldAll, sprintColumns, sprintRows, sprintTally, subRows, SUB_ROW_LIMIT, toggledPriority, usableFilter } from './cards';
 import { DEFAULT_DISPLAY } from '../board/display';
 
 const T = (id: string, title: string, extra: Partial<RawTopic> = {}, kids: RawTopic[] = []): RawTopic =>
@@ -296,4 +296,14 @@ console.log('sprint cards ok');
   // A mind map is as before (the first test above reads the same make()).
   assert.deepEqual(areaChoices(make()).map((a) => a.id), ['health', 'research', 'admin']);
   console.log('ok - Sprint areas on a page');
+}
+
+// ---- Collapse all / Expand all of a box
+{
+  const card = (id: string, subs: number, folded = false) => ({ topic: { id }, subs: Array(subs).fill({}), folded }) as unknown as Parameters<typeof foldAll>[0][number];
+  const cards = [card('a', 2), card('b', 1), card('leaf', 0), card('note', 1, true)];
+  assert.deepEqual(foldAll(cards, []), { collapse: true, next: ['a', 'b'] }, 'every card with tasks folds; a card in a note has no Node');
+  assert.deepEqual(foldAll(cards, ['a']), { collapse: true, next: ['a', 'b'] }, 'one still open: the press folds the rest');
+  assert.deepEqual(foldAll(cards, ['a', 'b', 'gone']), { collapse: false, next: ['gone'] }, 'all folded: the press opens them');
+  assert.equal(foldAll([card('leaf', 0)], []), null, 'no card lists tasks: no button');
 }

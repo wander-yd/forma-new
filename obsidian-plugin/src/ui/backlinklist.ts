@@ -3,6 +3,7 @@
 // and the sentence the link is in with the link's words in bold. The DOM only; the view says what a tap does.
 
 import type { Backlink } from '../note/backlinks';
+import { keepIn } from './popup';
 
 const el = <K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
   const e = doc.createElement(tag);
@@ -60,7 +61,8 @@ export function backlinkPopover(doc: Document, parent: HTMLElement, near: { left
   box.append(el(doc, 'div', 'fn-bl-head', items.length === 1 ? 'Linked from 1 place' : `Linked from ${items.length} places`), backlinkList(doc, items, (b) => { shut(); open(b); }));
   isolate(box);
   const p = parent.getBoundingClientRect();
-  Object.assign(box.style, { left: `${Math.max(4, Math.min(near.right - p.left + 6, p.width - 300))}px`, top: `${Math.max(4, Math.min(near.top - p.top, p.height - 260))}px` });
+  // (The panel is not drawn yet: 300 by 260 is the room it is given.)
+  Object.assign(box.style, { left: `${keepIn(near.right - p.left + 6, 300, p.width, 4, 0)}px`, top: `${keepIn(near.top - p.top, 260, p.height, 4, 0)}px` });
   parent.appendChild(box);
   const away = (e: Event): void => { if (!box.contains(e.target as Node)) shut(); };
   const esc = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };

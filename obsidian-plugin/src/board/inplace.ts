@@ -4,9 +4,10 @@
 import { DIRECT_COLOUR, branchColour, colourIndexes } from '../core/colours';
 import { type RawTopic, attached } from '../xmind';
 import { waitingCount } from '../note';
-import { objectBoard } from './projection';
-import { type Display, CARD_FIELDS } from './display';
+import { cardsWithSubtasks, objectBoard } from './projection';
+import { type Display, CARD_FIELDS, fieldShown } from './display';
 import { STATUSES, STATUS_TITLES, type Status, isLeafTask, isReference, manualOf } from './model';
+import { MORE_HEAD } from '../menuitems';
 import { DIRECT } from './objectcards';
 import { plainTitle } from '../note/words';
 import { fk, fkButton } from '../cards/dom';
@@ -54,6 +55,18 @@ export function buildBoard(doc: Document, scope: RawTopic, state: BoardPreferenc
   }
   const header = div(root, 'bar');
   div(header, 'name', plainTitle(scope.title ?? '') || 'Untitled');
+  // One press folds the subtask list of every card, the next opens them all again. Session only, like a card's own arrow.
+  const foldable = display.subtasks === 'inside' && fieldShown(display, 'subtasks') ? cardsWithSubtasks(data) : [];
+  if (foldable.length) {
+    const collapse = foldable.some(id => state.expanded.get(id) ?? true);
+    const all = button(header, collapse ? 'Collapse all' : 'Expand all', () => {
+      for (const id of foldable) state.expanded.set(id, !collapse);
+      act(false);
+    });
+    all.className = 'fk-foldall';
+    all.title = (collapse ? 'Collapse' : 'Expand') + ' the subtasks of every card';
+    all.setAttribute('aria-label', all.textContent!);
+  }
   // Name, then Display (Lanes, Lane style, Reference and what the cards show, each with its name) and ⋯ (the board's own
   // menu: Turn into mind map, Back to note, Split by line, Delete). Owner choice 4 of the UI review.
   const displayButton = button(header, 'Display', () => {
@@ -66,8 +79,8 @@ export function buildBoard(doc: Document, scope: RawTopic, state: BoardPreferenc
   displayButton.setAttribute('aria-label', 'Display');
   const more = button(header, '⋯', () => { const r = more.getBoundingClientRect(); hooks.more(r.left, r.bottom + 2); });
   more.className = 'fk-morebutton';
-  more.title = 'More';
-  more.setAttribute('aria-label', 'More');
+  more.title = MORE_HEAD.title;
+  more.setAttribute('aria-label', MORE_HEAD.title);
   // The note this board was opened from kept statuses whose lines were edited away. Never dropped: one click
   // brings them back as cards (docs/design/kanban-notebox-roundtrip.md).
   const waiting = waitingCount(scope);

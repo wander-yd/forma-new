@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type RawTopic, attached } from '../xmind';
-import { objectBoard, lanes } from './projection';
+import { cardsWithSubtasks, objectBoard, lanes } from './projection';
 
 const search: RawTopic = { id: 'search', formaTask: { status: 'done' }, children: { attached: [
   { id: 'scopus', formaTask: { status: 'done' } }, { id: 'psyc' },
@@ -95,4 +95,15 @@ assert.deepEqual(objectBoard(file, 'search', 'auto'), flat, 'direct tasks are ne
   const none = objectBoard(tree, 'scope', 'none', 'cards')!;
   assert.deepEqual(ids(none.direct.wip), ['lane', 'search', 'psyc', 'deep']);
   console.log('ok - Subtasks as cards: every level is a card, Reference and hidden are not');
+}
+
+// ---- the cards "Collapse all" folds: those that list subtasks, in lanes and Direct tasks alike
+{
+  const t: RawTopic = { id: 'p', children: { attached: [
+    { id: 'lane', children: { attached: [{ id: 'has', children: { attached: [{ id: 'x' }] } }, { id: 'leaf' },
+      { id: 'onlyhidden', children: { attached: [{ id: 'h', formaTask: { hidden: true } }, { id: 'r', formaTask: { kind: 'reference' } }] } }] } },
+    { id: 'direct' },
+  ] } };
+  assert.deepEqual(cardsWithSubtasks(objectBoard(t, 'p')!), ['has']);
+  assert.deepEqual(cardsWithSubtasks(objectBoard(t, 'p', 'none')!), ['lane'], 'Lanes None: the lane Node is a card with subtasks');
 }

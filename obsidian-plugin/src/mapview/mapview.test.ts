@@ -13,7 +13,8 @@ import { textToNote, turnIntoBoard } from '../note';
 import { Bus } from '../core/bus';
 import type { Command, MenuEntry } from '../viewhost';
 import { type MapHost, viewBottom } from './host';
-import { copyPictureItem, drawMenu } from '../viewmenu';
+import { drawMenu } from '../viewmenu';
+import { copyPictureItem } from '../menuitems';
 import { hintText } from '../hinttext';
 import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './menus';
 

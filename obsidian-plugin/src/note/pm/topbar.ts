@@ -1,13 +1,11 @@
-// The fixed bar at the top of the Forma space (design top-toolbar.md, T1): its buttons, which of them light up where the
-// caret is, and the two commands the note had no key for (strikethrough, the Style box). What each button does is the
-// note's own commands (commands.ts, format.ts, selection-tools.ts), the same the keys and the phone's format bar run.
+// The fixed bar at the top of the Forma space (design top-toolbar.md, T1): which buttons it has, and the Style box. The
+// buttons themselves (words, icon, command, when lit) are format.ts's table, the same the phone's format bar picks from.
 // No DOM: the bar itself is mapview/topbar.ts.
 
 import { Command, EditorState } from 'prosemirror-state';
-import { keys, setHeading, toggleList } from './commands';
-import { FormatAt, MARK_BUTTONS, formatAt, toggleStrike, toggleTodo } from './format';
+import { setHeading } from './commands';
+import { BUTTONS, type ButtonId, FormatAt, MARK_IDS, NoteButton, formatAt, toggleStrike } from './format';
 import { CellSelection } from 'prosemirror-tables';
-import { clearFormat, highlightLast } from './selection-tools';
 import { inCell } from './table-tools';
 
 export { setHeading };
@@ -57,22 +55,18 @@ export interface TopButton {
   on?(f: TopFormat): boolean;
 }
 
-/** The format buttons, left to right (the undo, Style and highlight colour controls are the bar's own). */
-export const TOP_BUTTONS: readonly TopButton[] = [
-  // B I U S come from the one list the other bars use too (format.ts).
-  ...MARK_BUTTONS.map((m): TopButton => ({ id: m.id, label: m.key ? `${m.name} (${m.key})` : m.name, icon: m.icon, group: 'mark', run: m.run, on: (f) => f[m.id] })),
-  { id: 'highlight', label: 'Highlight (Ctrl+Alt+H)', icon: 'highlighter', group: 'colour', run: highlightLast, on: (f) => f.highlight },
-  { id: 'clear', label: 'Clear formatting', icon: 'remove-formatting', group: 'colour', run: clearFormat },
-  { id: 'bullet', label: 'Bullets (Ctrl+.)', icon: 'list', group: 'paragraph', run: toggleList('bullet'), on: (f) => f.list === 'bullet' },
-  { id: 'num', label: 'Numbering (Ctrl+/)', icon: 'list-ordered', group: 'paragraph', run: toggleList('num'), on: (f) => f.list === 'num' },
-  { id: 'todo', label: 'To-do', icon: 'list-checks', group: 'paragraph', run: toggleTodo, on: (f) => f.list === 'todo' },
-  { id: 'outdent', label: 'Outdent (Shift+Tab)', icon: 'indent-decrease', group: 'paragraph', run: keys['Shift-Tab'] },
-  { id: 'indent', label: 'Indent (Tab)', icon: 'indent-increase', group: 'paragraph', run: keys.Tab },
-  { id: 'link', label: 'Link (Ctrl+K)', icon: 'link', group: 'insert' },
-  { id: 'table', label: 'Table', icon: 'table', group: 'insert', on: (f) => f.table },
-  { id: 'picture', label: 'Picture', icon: 'image', group: 'insert' },
-  { id: 'file', label: 'File', icon: 'paperclip', group: 'insert' },
+/** The format buttons, left to right in their groups (the undo, Style and highlight colour controls are the bar's own). */
+const GROUPS: readonly [TopButton['group'], readonly ButtonId[]][] = [
+  ['mark', MARK_IDS],
+  ['colour', ['highlight', 'clear']],
+  ['paragraph', ['bullet', 'num', 'todo', 'outdent', 'indent']],
+  ['insert', ['link', 'table', 'picture', 'file']],
 ];
+
+export const TOP_BUTTONS: readonly TopButton[] = GROUPS.flatMap(([group, ids]) => ids.map((id): TopButton => {
+  const { name, icon, key, run, on }: NoteButton = BUTTONS[id];
+  return { id, label: key ? `${name} (${key})` : name, icon: icon!, group, run, on };
+}));
 
 /** Buttons that go behind "⋯" when the bar is narrow, the first to go first (design: attachments, link, table, indents). The colours arrow goes just before the highlight it belongs to. */
 export const DROP_ORDER: readonly string[] = ['file', 'picture', 'table', 'link', 'indent', 'outdent', 'todo', 'num', 'bullet', 'clear', 'strike', 'colours', 'highlight', 'tbl-menu'];
@@ -82,7 +76,7 @@ export const DROP_ORDER: readonly string[] = ['file', 'picture', 'table', 'link'
  * command and lighting come from TOP_BUTTONS), in the top bar's order. "colours" is the arrow beside the highlight, the
  * bar's own; the rest are looked up with [topButton].
  */
-export const SELECTION_BUTTONS: readonly string[] = ['bold', 'italic', 'underline', 'strike', 'highlight', 'colours', 'clear', 'bullet', 'num'];
+export const SELECTION_BUTTONS: readonly string[] = [...MARK_IDS, 'highlight', 'colours', 'clear', 'bullet', 'num'];
 
 /** The top bar's button [id] (the one the small bar copies). */
 export function topButton(id: string): TopButton {

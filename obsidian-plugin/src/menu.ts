@@ -5,6 +5,8 @@
 // above and below anchors the menu at the tap point instead. It does not
 // avoid other topics (Xmind doesn't either).
 
+import { keepIn, sideFor } from './ui/popup';
+
 export interface Rect { x: number; y: number; w: number; h: number }
 
 export const MENU_SIDE_MARGIN = 16;
@@ -24,9 +26,7 @@ export function placeMenu(
   if (tap && topic.y < MENU_ROOM + safeTop && topic.y + topic.h > viewH - safeBottom - MENU_ROOM) {
     a = { x: tap.x, y: tap.y, w: 0, h: 0 };
   }
-  const maxLeft = Math.max(MENU_SIDE_MARGIN, viewW - menuW - MENU_SIDE_MARGIN);
-  const left = Math.min(Math.max(a.x + (a.w - menuW) / 2, MENU_SIDE_MARGIN), maxLeft);
-  let top = a.y - menuH - MENU_GAP;
-  if (top < safeTop || top < 0) top = a.y + a.h + MENU_GAP;
-  return { left, top };
+  const left = keepIn(a.x + (a.w - menuW) / 2, menuW, viewW, MENU_SIDE_MARGIN);
+  const side = sideFor('above', menuH + MENU_GAP, { above: a.y - Math.max(safeTop, 0), below: viewH - a.y - a.h }, 'always');
+  return { left, top: side === 'above' ? a.y - menuH - MENU_GAP : a.y + a.h + MENU_GAP };
 }
