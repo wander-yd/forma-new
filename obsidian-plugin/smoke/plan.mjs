@@ -1,8 +1,8 @@
-// Plans the map smoke test's slices for CI (.github/workflows/check.yml): counts the parts (SMOKE_COUNT=1 in map.mjs, no browser, under a second)
-// and sizes the matrix, so a part added tomorrow becomes one more machine at a size limit instead of a slower run.
-// Sizes come from maintenance/budgets.json ("ci.smoke"): partsPerShard parts a machine runs, at most maxShards machines.
-//   node smoke/plan.mjs          prints the plan as JSON and, in CI, writes `total`, `shards` (the matrix) and `webkit` to $GITHUB_OUTPUT
-//   node smoke/plan.mjs --check  proves the slices cover every part exactly once, for every slice count the plan can pick (run by the static job)
+// Sizes the map smoke test's slices for CI (.github/workflows/check.yml, smoke/ci-slices.mjs): counts the parts (SMOKE_COUNT=1 in map.mjs, no browser,
+// under a second). A slice holds at most partsPerShard parts; the slices are shared out over `machines` machines, which run theirs side by side.
+// Sizes come from maintenance/budgets.json ("ci.smoke").
+//   node smoke/plan.mjs          prints the plan as JSON and, in CI, writes `total` to $GITHUB_OUTPUT (the gate `check` compares it with the parts run)
+//   node smoke/plan.mjs --check  proves the slices cover every part exactly once, and each slice is on one machine (run by the static job)
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -10,8 +10,11 @@ import { fileURLToPath } from 'node:url';
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const budget = JSON.parse(readFileSync(new URL('../../maintenance/budgets.json', import.meta.url), 'utf8')).ci.smoke;
 
-/** How many machines run `parts` parts (the timed ones are not in it: they have their own job). */
-export const shardCount = (parts, perShard = budget.partsPerShard, max = budget.maxShards) => Math.min(max, Math.max(1, Math.ceil(parts / perShard)));
+/** How many slices `parts` parts make (the timed ones are not in it: they have their own job). Never fewer than the machines, so none stands idle. */
+export const shardCount = (parts, perShard = budget.partsPerShard, machines = budget.machines) => Math.max(machines, Math.ceil(parts / perShard));
+export const sliceCount = { chromium: shardCount, webkit: budget.webkitShards };
+/** The slices (from 1) that machine `m` of `machines` runs, of `n`. */
+export const slicesOf = (m, machines, n) => Array.from({ length: n }, (_, i) => i + 1).filter((i) => (i - 1) % machines === m - 1);
 
 /** What map.mjs says about itself with SMOKE_COUNT=1 and the given SHARD / SMOKE_PERF / SMOKE_BROWSER. */
 export function count(env = {}) {
@@ -38,12 +41,21 @@ export function checkCover(n, env) {
 function check() {
   const bad = [];
   const expect = (cond, what) => { if (!cond) bad.push(what); };
-  expect(shardCount(0) === 1, 'no parts still needs one slice');
-  expect(shardCount(46) === 1 && shardCount(47) === 2, 'a slice holds partsPerShard parts, the next part starts another');
-  expect(shardCount(10_000) === budget.maxShards, 'the slice count stops at maxShards');
+  expect(shardCount(0, 46, 4) === 4, 'every machine has a slice');
+  expect(shardCount(184, 46, 4) === 4 && shardCount(185, 46, 4) === 5, 'a slice holds partsPerShard parts, the next part starts another');
+  for (const k of [4, 8, 9, 14]) {
+    const all = Array.from({ length: budget.machines }, (_, i) => slicesOf(i + 1, budget.machines, k)).flat().sort((a, b) => a - b);
+    expect(all.join() === Array.from({ length: k }, (_, i) => i + 1).join(), `${k} slices over ${budget.machines} machines: ${all.join()} (one is missing or on two)`);
+  }
+  // the machines check.yml starts are the ones the slices are shared out over (a machine short would leave its slices unrun)
+  const yml = readFileSync(new URL('../../.github/workflows/check.yml', import.meta.url), 'utf8');
+  const want = JSON.stringify(Array.from({ length: budget.machines }, (_, i) => i + 1)).replace(/,/g, ', ');
+  expect(yml.includes(`machine: ${want}`) && yml.includes(`node smoke/ci-slices.mjs \${{ matrix.machine }}/${budget.machines}`), `check.yml must run machines ${want} of ${budget.machines} (ci.smoke.machines in budgets.json)`);
   const { total, timed, unlisted } = count();
   if (unlisted > total * 0.15) console.log(`::warning::${unlisted} of ${total} smoke parts are not in smoke/part-times.json (they count as the median part): the slices may end apart; refresh it with node smoke/weigh.mjs <run id>`);
   const n = shardCount(total - timed);
+  // more than 3 slices side by side on a 4-core machine slow each other down
+  if (n > budget.machines * 3) console.log(`::warning::${n} slices on ${budget.machines} machines: raise ci.smoke.machines in maintenance/budgets.json (and the matrix in check.yml)`);
   try {
     count({ SMOKE_EXPECT_TOTAL: String(total) });
     let noticed = false;
@@ -64,19 +76,15 @@ function check() {
     expect(only.ran === timed, `the timed run would run ${only.ran} parts, the plan counted ${timed}`);
   } catch (e) { bad.push(e.message); }
   if (bad.length) { console.error(`smoke plan check failed:\n- ${bad.join('\n- ')}`); process.exit(1); }
-  console.log(`smoke plan ok: ${total} parts (${timed} timed), ${n} slices, ${budget.webkitShards} WebKit slices`);
+  console.log(`smoke plan ok: ${total} parts (${timed} timed), ${n} slices on ${budget.machines} machines, ${budget.webkitShards} WebKit slices`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--check')) check();
   else {
     const { total, timed } = count();
-    const n = shardCount(total - timed);
-    const webkitRan = count({ SMOKE_BROWSER: 'webkit' }).ran;
-    const plan = { total, timed, webkitRan, shards: Array.from({ length: n }, (_, i) => i + 1), shardCount: n, webkit: Array.from({ length: budget.webkitShards }, (_, i) => i + 1), webkitShards: budget.webkitShards };
-    console.log(JSON.stringify(plan));
-    if (process.env.GITHUB_OUTPUT) {
-      appendFileSync(process.env.GITHUB_OUTPUT, `total=${total}\nwebkit_ran=${webkitRan}\nshards=${JSON.stringify(plan.shards)}\nshard_count=${n}\nwebkit=${JSON.stringify(plan.webkit)}\nwebkit_count=${budget.webkitShards}\n`);
-    }
+    const slices = shardCount(total - timed);
+    console.log(JSON.stringify({ total, timed, slices, machines: budget.machines, webkitShards: budget.webkitShards }));
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `total=${total}\n`);
   }
 }

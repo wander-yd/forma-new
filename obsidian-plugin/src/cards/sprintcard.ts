@@ -7,6 +7,7 @@ import { button, part } from './dom';
 import { SUB_TAGS, noteIcon, priorityBadge, progressText, tagChips } from './badges';
 import { noteOf } from '../note';
 import { tagsOf } from '../tags';
+import { drawTitle } from './title';
 
 /**
  * How a card of a Sprint box is drawn: the box's Display choices (which fields, compact, the done tasks folded), and what a
@@ -51,7 +52,7 @@ export function drawSprintCard(parent: HTMLElement, c: SprintCard, colours: stri
   card.dataset.status = c.status;
   if (!add && !c.folded) card.setAttribute('role', 'button');
   const top = part(card, 'fs-cardtop');
-  part(top, 'fs-title', c.title);
+  drawTitle(part(top, 'fs-title'), c.written ?? c.title, true);
   // A Sprint card shows no note text, so a note is always its page icon (NP1b). A card folded into a note has no Node.
   if (!c.folded && noteOf(c.topic).trim() !== '') noteIcon(top, c.topic.id, 'fs-noteicon');
   if (add) {
@@ -132,7 +133,9 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
       tick.setAttribute('aria-label', sub.title);
       tick.title = sub.status === 'done' ? 'Done. Click for Backlog' : 'Click to mark Done';
     } else dot.title = STATUS_TITLES[sub.status];
-    part(line, 'fs-subtitle', sub.title).title = sub.title;
+    const name = part(line, 'fs-subtitle');
+    drawTitle(name, sub.written ?? sub.title, true);
+    name.title = sub.title;
     if (sub.note) noteIcon(line, sub.id, 'fs-noteicon fs-subnote');
     if (fieldShown(ctx.display, 'tags')) tagChips(line, sub.tags, 'fs-subtags', SUB_TAGS);
   }

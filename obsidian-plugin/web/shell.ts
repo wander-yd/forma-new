@@ -11,6 +11,8 @@ import { MapScreen, type ScreenShell, type ShownFile } from '../src/mapscreen';
 import { MapStores } from '../src/store/registry';
 import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
 import { rootTitle } from '../src/store/rootname';
+import { LookMemory } from '../src/space/lookmemory';
+import type { KeyValue } from '../src/space/viewmemory';
 import { syncOriginal } from '../src/store/saves';
 import { DeviceVersions } from '../src/obsidian/versions';
 import { DeviceSizeStore, pageClock } from '../src/obsidian/devicesizes';
@@ -267,7 +269,7 @@ export class WebApp {
     });
     // What the vault sees change is told to the stores, as the plugin does with Obsidian's events (src/main.ts).
     this.stopChanges = vault.onChange((event, path) => {
-      if (event === 'delete') this.stores?.deleted(path);
+      if (event === 'delete') { this.stores?.deleted(path); new LookMemory(this.kept).deleted(path); }
       else this.stores?.changedOutside(path);
     });
     this.shown = null;
@@ -427,6 +429,12 @@ export class WebApp {
     this.timingPanel = panel;
   }
 
+  /** What this device keeps for the open folder (where each file was seen, its Display options). */
+  private readonly kept: KeyValue = {
+    get: (k) => window.localStorage.getItem(`forma-web:${this.folderId}:${k}`),
+    set: (k, v) => { window.localStorage.setItem(`forma-web:${this.folderId}:${k}`, v); },
+  };
+
   private makeScreen(): void {
     const vault = this.vault!, files = this.files!, stores = this.stores!;
     const phone = this.phone;
@@ -441,10 +449,7 @@ export class WebApp {
       onRestyle: (f) => { this.restyle.add(f); return () => { this.restyle.delete(f); }; },
       onFront: (f) => { this.front.add(f); return () => { this.front.delete(f); }; },
       pageChanged: (open) => { if (this.phone) { if (open) this.layers.open('page', () => this.screen?.closePage()); else this.layers.closed('page'); } },
-      memory: {
-        get: (k) => window.localStorage.getItem(`forma-web:${this.folderId}:${k}`),
-        set: (k, v) => { window.localStorage.setItem(`forma-web:${this.folderId}:${k}`, v); },
-      },
+      memory: this.kept,
     };
     const screen = new MapScreen(this.screenEl, shell, stores);
     this.screen = screen;

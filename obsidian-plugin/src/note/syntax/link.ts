@@ -8,6 +8,8 @@
 import { unescapeBars } from './scan';
 
 const LINK = /^\[\[((?:[^[\]\n|\\]|\\(?!\|))*)(?:\\?\|([^[\]\n]*))?\]\]/;
+/** A link whose last bracket was just typed, at the end of the words before the caret: what is before it, the target, the words after the bar. Not a picture (![[...]]). */
+export const TYPED_LINK = /(^|[^!\\[])\[\[([^[\]|\n\\\ufffc]+)(?:\|([^[\]\n\ufffc]*))?\]\]$/;
 /** How far a [[...]] is looked for inside a line of text (a link there is not longer than this). */
 const MAX = 600;
 

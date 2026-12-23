@@ -6,7 +6,9 @@
 // and doormove.ts; drawing its mark is space/render.ts; a click on the mark is space/gestures.ts.
 
 import type { RawTopic, XmindDoc } from '../xmind';
-import { findTopic } from '../xmind';
+import { attached, detachedOf, findTopic } from '../xmind';
+import { isNewTitle } from '../edit';
+import { linkText } from '../note/wikilink';
 import type { BranchItem } from '../branchpick';
 import type { Box } from '../layout';
 import { placeClear } from '../placement';
@@ -18,7 +20,7 @@ import { newFormaPage, readMap, writeMap } from '../forma';
 import { fileNameFor } from '../store/filename';
 import { taskOf } from '../board/model';
 import {
-  DoorLook, DoorPeek, UpStep, canBeDoor, clearDoor, doorOf, doorTitle, doorsIn, fileLabel, followTitle, plainLine, lookOf, peekOf, setDoor, wayUp,
+  DoorLook, DoorPeek, UpStep, canBeDoor, clearDoor, doorLink, doorOf, doorTitle, doorsIn, fileLabel, followTitle, plainLine, lookOf, peekOf, setDoor, wayUp,
 } from '../door';
 import { nameWords } from '../store/rootname';
 import {
@@ -59,6 +61,12 @@ export interface DoorsDeps {
   layout?(root: RawTopic): Box[];
   /** Node [id] is about to stop being a door: what that takes out of the Sprint box, as a notice to show once it did (sprintboxes.ts doorsGoing); null: nothing. */
   removing?(id: string): string | null;
+  /** The path of the file the name [name] means in a link of the open file ("RA" may be RA.forma), null when there is none. */
+  named(name: string): string | null;
+  /** The Node being typed in now, null when none is. */
+  typedIn(): string | null;
+  /** The Node being typed in is brought into view in a moment (a change made meanwhile called that off). */
+  revealTyping(): void;
 }
 
 /** Added to the notice of a move: the move is no undo step. */
@@ -111,11 +119,15 @@ export class Doors {
    * yet (just made, pasted, back by an undo) has its file read in a moment.
    */
   lookMap(): ReadonlyMap<string, DoorLook> {
+    const w = this.waiting;
+    if (w && this.d.typedIn() !== w.id) { this.waiting = null; void this.queue(() => this.linkToDoor(w.id, w.title)); }
     if (!this.refreshing && this.d.path() !== '') {
       for (const id of this.d.drawnDoors()) if (!this.looks.has(id)) { void this.refresh(); break; }
     }
     return this.looks;
   }
+  /** A new link-only Node that was typed in again before its file was read: made a door when the typing ends (the map is drawn then). */
+  private waiting: { id: string; title: string } | null = null;
   /** A read is going on (the doors drawn meanwhile wait for it, or for one more read after it). */
   private refreshing = false;
   private again = false;
@@ -137,6 +149,7 @@ export class Doors {
   loaded(path: string): void {
     const p = this.pending;
     this.pending = null;
+    this.waiting = null;
     if (p && p.path === path) this.came = p.came;
     else if (path !== this.loadedPath) this.came = []; // the same file again (a reload after an outside change) keeps it
     if (path !== this.loadedPath) { this.looks = new Map(); this.way = []; }
@@ -350,6 +363,48 @@ export class Doors {
     if (!(await savedOf(saves, failedBefore))) { this.d.notice(`Forma: this map could not be saved; its file still has the branches moved to ${fileLabel(path)}`); return; }
     // (Bring back would bring that whole file, not only these branches: the notice does not offer it.)
     this.d.notice(added ? `Forma: its branches went to the end of ${fileLabel(path)}${this.sprintNote(parts)}${RESTART_NOTE}` : `Forma: ${fileLabel(path)} has these branches already; the copies here went${RESTART_NOTE}`);
+  }
+
+  /**
+   * Node [id], called [was] until now, was typed: a new Node whose whole title is a link to another Forma file becomes a
+   * door to it (owner, 2026-12-23). Its own undo step, so one Ctrl+Z leaves the plain link. A Node that had a name already
+   * is left as it is.
+   */
+  typed(id: string, was: string): Promise<void> {
+    const doc = this.d.doc();
+    const title = doc && isNewTitle(was) ? findTopic(doc.sheets[0].rootTopic, id)?.title ?? '' : '';
+    return doorLink(title) ? this.queue(() => this.linkToDoor(id, title)) : Promise.resolve();
+  }
+
+  /** Makes Node [id] a door when its title is still the link [title], it has no children, and the link means a whole Forma file. */
+  private async linkToDoor(id: string, title: string): Promise<void> {
+    const doc = this.d.doc(), here = this.d.path(), link = doorLink(title);
+    if (!doc || !link || here === '') return;
+    const path = this.d.named(link.file);
+    if (path === null || path === here) return;
+    const peek = await this.d.index().peekOf(path);
+    // Not a map, or a link to a place inside it.
+    if (!peek || (link.id !== null && link.id !== peek.id)) return;
+    // The words the link box writes for the file's central Node: they are not the user's own.
+    const boxWords = link.id === null ? undefined : (await this.d.index().places(path))?.find((x) => x.id === peek.id)?.title;
+    // Another file was opened while the file was read; or the Node is typed in again: looked at when that ends (lookMap).
+    if (this.d.path() !== here || this.d.doc() !== doc) return;
+    if (this.d.typedIn() === id) { this.waiting = { id, title }; return; }
+    const seen = doorTitle(peek, path);
+    const made = this.d.change(() => {
+      const root = doc.sheets[0].rootTopic;
+      const t = findTopic(root, id);
+      if (!t || t.title !== title || !canBeDoor(root, id) || attached(t).length > 0 || detachedOf(t).length > 0) return null;
+      setDoor(t, { file: path, id: peek.id, seen });
+      // Words of the user's own on the link stay, as a title typed on a door does; the link box's are the file's title.
+      t.title = link.text === null || link.text === boxWords || link.text === linkText(seen) ? seen : link.text;
+      return id;
+    });
+    if (!made) return;
+    this.peeks.set(path, peek);
+    this.looks.set(id, lookOf(path, peek));
+    this.d.render();
+    if (this.d.typedIn() !== null) this.d.revealTyping();
   }
 
   /** Node [id] is a plain Node again (its title and own branches stay). */

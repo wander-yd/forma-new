@@ -3,9 +3,11 @@
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
 import { savesOf, setSaves } from '../src/store/saves';
+import { LookMemory } from '../src/space/lookmemory';
+import { localStore } from '../src/obsidian/localstore';
 import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, web } from './fake-obsidian';
 import { setLinkTitles } from '../src/linktitle';
-import type { ViewHost } from '../src/viewhost';
+import type { Command, ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
@@ -141,7 +143,8 @@ let snapshotBytes: Uint8Array | null = null;
 /** The plugin's one document per map file (main.ts): a second tab of the same file shares it. */
 const stores = new MapStores(new ObsidianFiles(vault as never, leaf.app.fileManager as never), (_p, m) => { notices.push(`Forma: ${m}`); }, { rootTitle, follow: () => true, frame: new DrawnFrame() });
 // main.ts: a file renamed in the vault, by hand or by Forma, moves its open map.
-vault.on('rename', ((f: TFile, old: string) => stores.rename(old, f.path)) as never);
+const looks = new LookMemory(localStore(leaf.app as never));
+vault.on('rename', ((f: TFile, old: string) => { stores.rename(old, f.path); looks.renamed(old, f.path); }) as never);
 /** The sizes this device keeps (main.ts): in memory here; `stored` is what the device's storage would hold. */
 const stored = new Map<string, SizeRecord>();
 const deviceStore: SizeBacking = { read: async (p) => stored.get(p) ?? null, write: async (r) => { stored.set(r.path, r); }, remove: async (p) => { stored.delete(p); } };
@@ -303,6 +306,8 @@ const map = {
     host.change(() => { const t = findTopic(root(), id); if (!t) return null; setDoor(t, { file, id: rootId }); return id; });
   },
   /** The ids of Node [id]'s branches in this map. */
+  /** A command of the bars and menus, as their buttons send it. */
+  send(c: Command): void { host.send(c); },
   kidsOf: (id: string): string[] => attached(findTopic(root(), id) ?? { id: '' }).map((t) => t.id),
   /** The ids of the central Node's branches in the Forma file [p] as saved, then of what stands on its page, null when there is no such file. */
   fileKids: (p: string): string[] | null => { const b = vault.files.get(p); if (!b) return null; const r = readMap(b).sheets[0].rootTopic; return [...attached(r), ...detachedOf(r)].map((t) => t.id); },
