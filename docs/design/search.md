@@ -40,3 +40,18 @@ Title of every Node, the first line of a note box, the note of a Node, a note bo
 - The map moves only on Enter or a tap, not while arrowing through the list.
 - A hit deep inside a long note box centres the note box and flashes all of it; the box does not scroll inside. The list shows the line that matched.
 - Not searched in the first version: picture and file names, Daywheel, the records of Nodes folded into a note (`formaKeep`; the note's own text is searched).
+
+## Inside a Sprint box (2026-12-23)
+
+Finding a card without leaving the Sprint. Built as two steps in one PR (S1: the box, S2: the Add cards column). Nothing is written to the file and the `.forma` format does not change.
+
+Owner's choices (2026-12-23): typing **keeps only the matching cards in the box** (not a list and a jump); the **Add cards** column gets a typing box too. Linear, Trello and GitHub Projects filter a board in place in the same way.
+
+- A magnifier in the box's title row opens a line under it. Typing filters the columns (or rows); Esc or ✕ brings every card back. A press elsewhere or Enter keeps the words. The words last while the tab shows the file.
+- Every word must be found, any case, anywhere inside a text: title, the words above the card, its lane, its note, its tags, and the titles and tags of the tasks under it. `#tag` / `@tag`, `!1` and `-` are read as the search box reads them; `wip`, `done` and `backlog` also find the cards of that status.
+- A card found only through a task under it shows the tasks that match, with the ones above them, although they are folded or done; meanwhile it has no fold button and its arrows wait. A task added to it then shows too.
+- The counts over the columns follow what is shown; "N of M done" stays the whole Sprint. Folded rows with a match show while searching. A phone shows the matches in Done too.
+- The words are typed in a real text box laid over the line, outside the drawing, so drawing the box again after each letter never cuts a word being composed (Chinese).
+
+Code: `src/sprint/find.ts` (which cards stay; test `find.test.ts`), `src/ui/findfield.ts` (the text box), `mapview/sprintboxes.ts`, `cards/addcards.ts`; smoke parts `desktop sprint box find a card` and `phone sprint box find a card`.
+
