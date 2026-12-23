@@ -2,6 +2,7 @@
 import type { ViewHost } from './viewhost';
 import { type Clip, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
+import { PastedPicture, liftPictures } from './note/pastedpictures';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
 import { findTopic } from './xmind';
@@ -82,14 +83,22 @@ export interface Pasted {
   plain: string | null;
   /** [text] is several of OneNote's note containers: a plain paste on empty space makes a note of each. */
   boxes?: boolean;
+  /** Pictures OneNote wrote into its HTML: [text] has a marker where each stood (note/pastedpictures.ts). */
+  pictures?: PastedPicture[];
 }
 
-async function readClipboard(): Promise<Pasted> {
+async function readClipboard(copied?: { text: string; html: string }): Promise<Pasted> {
   try {
-    const rich = await readRich();
+    const rich = copied ?? await readRich();
     if (rich) {
       const own = ownText(rich.html);
       if (own !== null) return { text: own, plain: own };
+      // Pictures make the HTML far too long to read whole, and the plain text has none of them: they come out first.
+      const lifted = liftPictures(rich.html);
+      if (lifted) {
+        const boxes = pastedBoxes(lifted.html);
+        return { text: boxes ?? htmlToMarkdown(lifted.html), plain: rich.text, boxes: boxes !== null, pictures: lifted.pictures };
+      }
       const boxes = pastedBoxes(rich.html);
       const text = boxes ?? pastedMarkdown(rich.html, rich.text) ?? (rich.text || (rich.html.length > MAX_HTML ? '' : htmlToMarkdown(rich.html)));
       return { text, plain: rich.text || text, boxes: boxes !== null };
@@ -273,7 +282,7 @@ export class ViewClipboard {
     if (text) await writeClipboard(text, html, image);
   }
 
-  read(): Promise<Pasted> { return readClipboard(); }
+  read(copied?: { text: string; html: string }): Promise<Pasted> { return readClipboard(copied); }
 
   setDefault(mode: TextPasteMode): void {
     window.localStorage.setItem(DEFAULT_KEY, mode);
