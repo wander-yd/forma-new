@@ -20,7 +20,7 @@ import type { Box, MeasureNote, TitlePicture } from '../layout';
 import { NOTE } from '../layout';
 import { noteTree, pictureKey } from '../note/html';
 import { toDom } from '../note/htree';
-import { TITLE_PICTURE, titleKey, titleTree } from '../note/titlehtml';
+import { TITLE_PICTURE, titleKey, noteTitleTree, titleTree } from '../note/titlehtml';
 import type { Check } from '../note/titletext';
 import { cardOnError, putAt } from '../attach/draw';
 import type { Pictures, PicturesOf } from '../attach/shown';
@@ -84,12 +84,12 @@ export interface Drawing {
   /** The box's width when it is set; absent: as wide as the text needs. */
   customWidth?: number;
   /** A Node's title, and how it looks (its level, its to-do's box); absent: a note. */
-  title?: { depth: number; check?: Check };
+  title?: { depth: number; check?: Check; asNote?: true };
 }
 
 /** What is drawn in box [b]: its title when the notes draw it, else its note. */
 function drawingOf(b: Box): Drawing {
-  if (b.rich) return { text: b.title, customWidth: b.rich.width, title: { depth: b.depth, check: b.rich.check } };
+  if (b.rich) return { text: b.title, customWidth: b.rich.width, title: { depth: b.depth, check: b.rich.check, asNote: b.rich.asNote } };
   return { text: b.noteText ?? '', customWidth: b.customWidth };
 }
 
@@ -103,9 +103,13 @@ export type LearnSize = (target: string, size: { w: number; h: number }, from?: 
  */
 function buildNote(doc: Document, d: Drawing, pics?: Pictures, learn?: LearnSize): HTMLElement {
   if (d.title) return buildTitle(doc, d, d.title, pics, learn);
-  const { customWidth } = d;
   const note = toDom(noteTree(d.text, pics), doc) as HTMLElement;
   waitPictures(note, d, learn);
+  return styleNote(note, d.customWidth);
+}
+
+/** What decides a drawn note's size: set on the elements. [customWidth] absent: as wide as its text. */
+function styleNote(note: HTMLElement, customWidth: number | undefined): HTMLElement {
   // What decides a note's size is set here as well as in css.ts: while a theme or snippet change reloads the
   // stylesheets, notes measured with no styles came out as wide as the page (about 1200 px).
   Object.assign(note.style, { display: 'flow-root', boxSizing: 'border-box', margin: '0', padding: '0', fontFamily: 'sans-serif',
@@ -135,8 +139,20 @@ const ROW_GAP = 4;
 /** The width the words of title [d] wrap at. */
 const titleRoom = (d: Drawing, padX: number): number => (d.customWidth !== undefined ? Math.max(1, d.customWidth - 2 * padX) : DEFAULT_WRAP);
 
+/** A Node made from a note, drawn as its note box was (note/model.ts drawnAsNote), in the type of its level. */
+function buildNoteTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['title']>, pics?: Pictures, learn?: LearnSize): HTMLElement {
+  const f = font(look.depth), room = titleRoom(d, f.padX);
+  const el = styleNote(toDom(noteTitleTree(d.text, pics), doc) as HTMLElement, d.customWidth);
+  waitPictures(el, d, learn);
+  Object.assign(el.style, { fontSize: `${f.size}px`, fontWeight: `${f.weight}` });
+  if (d.customWidth !== undefined) el.style.width = `${room}px`;
+  else el.style.maxWidth = 'none'; // (its lines and pictures hold the widths, as in the note box)
+  return el;
+}
+
 /** A Node's title as HTML (note/titlehtml.ts), in the size, weight and line height of its level, as its plain words have. */
 function buildTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['title']>, pics?: Pictures, learn?: LearnSize): HTMLElement {
+  if (look.asNote) return buildNoteTitle(doc, d, look, pics, learn);
   const f = font(look.depth), room = titleRoom(d, f.padX);
   const el = toDom(titleTree(d.text, look.check, room, pics), doc) as HTMLElement;
   waitPictures(el, d, learn);
@@ -241,7 +257,7 @@ export class NoteRenderer {
   /** What [d] is drawn from, as text: itself, its file, its width and its attachments (which are there, how big their files are). */
   private keyOf(d: Drawing): string {
     const { text, customWidth: w = '', title: t } = d, from = d.from === undefined ? '' : `${d.from}\0`;
-    return t ? `${from}t${Math.min(t.depth, 2)}${t.check ?? ''}|${w}|${titleKey(text, this.picsOf(d))}|${text}`
+    return t ? `${from}t${Math.min(t.depth, 2)}${t.asNote ? 'n' : ''}${t.check ?? ''}|${w}|${titleKey(text, this.picsOf(d))}|${text}`
       : `${from}${w}|${pictureKey(text, this.picsOf(d))}|${text}`;
   }
 
@@ -437,7 +453,7 @@ export class NoteRenderer {
   titles(asks: readonly TitleAsk[]): TitleSize[] {
     const host = this.measureHost(), all = host.ownerDocument.createElement('div');
     const els = asks.map((a) => {
-      const d: Drawing = { text: a.text, customWidth: a.customWidth, title: { depth: a.depth, check: a.check } };
+      const d: Drawing = { text: a.text, customWidth: a.customWidth, title: { depth: a.depth, check: a.check, asNote: a.asNote } };
       const el = this.build(host.ownerDocument, d), row = host.ownerDocument.createElement('div');
       row.appendChild(el);
       all.appendChild(row);

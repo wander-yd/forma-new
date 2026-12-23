@@ -262,34 +262,19 @@ export function canTurnIntoTopic(root: RawTopic, id: string): boolean {
 }
 
 /**
- * "Turn into one node": the note becomes an ordinary topic (a node of a map, not a text box) whose title is its
- * first line, the lines below being its note (so the Node shows the note icon; titleAndNote has the two exceptions). Nothing is cut or reworded, so "Back to note" gives the very same text (but for blank
- * lines above the first one). Returns the topic's id.
+ * "Turn into one node": the note becomes an ordinary topic (a node of a map, not a text box) whose title is all of the
+ * note's text, line breaks included, so everything is seen in the Node itself and no note icon shows (a note box dragged
+ * onto a map is what keeps the first line as the title and the rest as the note). Nothing is cut or reworded, so "Back to
+ * note" gives the very same text. It is marked as made from a note (formaNote: false; titlehtml.ts drawnAsNote). Returns
+ * the topic's id.
  */
 export function turnIntoTopic(sheet: RawSheet, id: string): string[] {
   const t = findTopic(sheet.rootTopic, id);
   if (!t || !canTurnIntoTopic(sheet.rootTopic, id)) return [];
-  const [title, note] = titleAndNote(noteText(t));
-  t.title = title;
-  // Left alone when it is already split so: a rich copy of the note (realHTML) stays.
-  if (note !== noteOf(t)) setNote(t, note);
-  t[NOTE_FLAG] = false; // a Node that has a note, not a note box (isNoteBox)
+  t.title = noteText(t);
+  delete t.notes;
+  t[NOTE_FLAG] = false;
   return [t.id];
-}
-
-/**
- * [text] as a Node's title and note: the first line and the rest. A code block at the start is one title, whole. A note
- * that starts with a table stays whole in the title: a table Node shows no note icon, so words below would be out of sight.
- */
-function titleAndNote(text: string): [string, string] {
-  const s = text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '');
-  const first = readMarkdown(s).blocks[0];
-  if (first?.type === 'table') return [s, ''];
-  const lines = s.split('\n');
-  // (An unclosed fence reads as a code block to the end of the text: only a closed one is kept together.)
-  const code = first?.type === 'code' ? first.src!.raw.split('\n') : [];
-  const count = code.length > 1 && /^\s*(```|~~~)/.test(code[code.length - 1]) ? code.length : 1;
-  return [lines.slice(0, count).join('\n'), lines.slice(count).join('\n')];
 }
 
 /**

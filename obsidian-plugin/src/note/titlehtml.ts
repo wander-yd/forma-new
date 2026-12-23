@@ -6,15 +6,16 @@
 // Unlike a note, every line of a title is a line of words: "# ", "- " and "1. " are what was typed, not a heading or a
 // list. A picture, video, sound, PDF or other file written anywhere in a line stands on a row of its own, in order.
 // (A picture written the standard way, ![alt](path), is still words, as in a note box: embedded-markdown.md, EM3.)
+// The one exception is a Node made from a note that holds what such lines cannot draw ((model.ts drawnAsNote)).
 
 import { fileKind } from '../attach/embed';
 import { embedNode } from '../attach/markup';
 import { type Attached, type Pictures, shownKey } from '../attach/shown';
-import { lineKids } from './html';
+import { lineKids, noteTree } from './html';
 import { type HNode, el } from './htree';
 import { type Run, inlineText, tidyRuns } from './markdown';
 import type { Embed } from './syntax/embed';
-import { CHECK_GLYPH, type Check, runsAround, shownIn, titleRuns } from './titletext';
+import { CHECK_GLYPH, type Check, runsAround, shownIn, titlePictureCount, titleRuns } from './titletext';
 
 /** One row of a title: words, or an attachment. */
 type Row = { runs: Run[] } | { embed: Embed };
@@ -70,6 +71,18 @@ export function titleKey(text: string, pics: Pictures | undefined): string {
 
 /** How a title is told from the page: its pictures are numbered in this order (titletext.ts titlePictureCount). */
 export const TITLE_PICTURE = 'title-picture';
+
+/**
+ * The tree of a title drawn as a note ((model.ts drawnAsNote)): the note box's own. Its pictures can be resized like a title's
+ * only when every one of them stands on a line of its own (they are numbered by the text: titletext.ts).
+ */
+export function noteTitleTree(text: string, pics?: Pictures): HNode {
+  const tree = noteTree(text, pics) as Exclude<HNode, string>;
+  const shown = tree.kids.flatMap((k) => (typeof k !== 'string' && k.attrs?.class?.split(' ').includes('fn-pic') && typeof k.kids[0] !== 'string' && k.kids[0] ? [k.kids[0]] : []));
+  if (shown.length === titlePictureCount(text)) for (const p of shown) p.attrs = { ...p.attrs, 'data-forma': TITLE_PICTURE, draggable: 'false' };
+  tree.attrs = { ...tree.attrs, class: 'fn-note fn-title' };
+  return tree;
+}
 
 /** The title as the tree the map draws. A picture is no wider than [room], the width the words wrap at. */
 export function titleTree(text: string, check: Check | undefined, room: number, pics?: Pictures): HNode {

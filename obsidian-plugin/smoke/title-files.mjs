@@ -214,4 +214,80 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
     same([await shown(), await title()], [null, start.replace('200x100', '100x50')], 'phone: finishing the title keeps what was typed in the field');
     await page.close();
   });
+
+  // Turn into one node (2026-12-23): the Node keeps all of the note, words and pictures, with no note icon, and draws a
+  // list or a heading as the note box did; dragging a note box onto a Node is still title plus note with the icon.
+  for (const phone of [false, true]) {
+    await part(`Turn into one node keeps everything in the Node (${phone ? 'phone' : 'desktop'})`, async () => {
+      const { page, m } = await open(phone);
+      const settle = () => page.waitForTimeout(450);
+      const PIC = 'sad\n![[shot.png|200x100]]';
+      const LIST = '# Shopping\n- milk\n- [ ] eggs\n![[shot.png|100x50]]';
+      await m((png) => map.vaultPut('Attachments/shot.png', png), [...makePng(200, 100, [80, 140, 200])]);
+      const [pic, list] = await m((t) => map.addNotes([{ text: t[0], x: 500, y: -250 }, { text: t[1], x: 500, y: 100 }]), [PIC, LIST]);
+      await m(() => map.select([]));
+      await m((i) => map.lookAt(map.titleOfId(i), 1), pic); await settle();
+      const node = (id) => m((i) => {
+        const g = document.querySelector(`g[data-id="${i}"]`), box = g.querySelector('rect').getBoundingClientRect(), html = g.querySelector('.fn-note');
+        const img = html?.querySelector('img'), r = img?.getBoundingClientRect(), inner = html?.getBoundingClientRect();
+        return {
+          x: box.left, y: box.top, w: box.width, h: box.height, mark: !!g.querySelector('[data-forma="note-mark"]'),
+          words: html?.textContent ?? '', heading: html?.querySelector('h1')?.textContent ?? null, bullets: html?.querySelectorAll('.fn-li').length ?? 0,
+          picture: r ? [Math.round(r.width), Math.round(r.height)] : null, loaded: !!img && img.naturalWidth > 0,
+          inside: !!inner && inner.right <= box.right + 1 && inner.bottom <= box.bottom + 1,
+        };
+      }, id);
+      /** Right-click (a phone: the same menu) on the box, then an item under Turn into. */
+      const turn = async (id, what) => {
+        await m((i) => { map.select([]); map.lookAt(map.titleOfId(i), 1); }, id); await settle();
+        const p = await m((i) => { const r = document.querySelector(`g[data-id="${i}"] rect`).getBoundingClientRect(); return { x: r.left + 20, y: r.top + 10 }; }, id);
+        if (phone) {
+          await page.touchscreen.tap(p.x, p.y); await settle(); await settle();
+          await m(() => map.clickButton('⋮'));
+        } else await m(([x, y]) => map.contextMenu(x, y), [p.x, p.y]);
+        await settle();
+        // A phone's ⋮ lists them in the menu itself; the right-click menu has them under Turn into.
+        await m(([w, flat]) => map.pick(flat ? [w] : ['Turn into', w]), [what, phone]); await settle();
+      };
+      for (const id of [pic, list]) await turn(id, 'Turn into one node');
+      await m(() => map.select([])); await settle();
+      const a = await node(pic);
+      same([a.picture, a.loaded, a.inside, a.words.includes('sad'), a.words.includes('![[')], [[200, 100], true, true, true, false], `words and picture are drawn in the Node (${JSON.stringify(a)})`);
+      same([await m((i) => map.topicOf(i).title, pic), a.mark], [PIC, false], 'all of the text is the title, and no note icon shows');
+      await m((i) => map.lookAt(map.titleOfId(i), 1), list); await settle();
+      const b = await node(list);
+      same([b.heading, b.bullets, b.picture, b.words.includes('#'), b.words.includes('- '), b.inside], ['Shopping', 2, [100, 50], false, false, true], `a heading and a list are drawn as the note box drew them (${JSON.stringify(b)})`);
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${phone ? 'phone' : 'desktop'}.png` });
+      if (!phone) {
+        // F2 types in it as in a note box (a list keeps being a list); the corner stays, and Escape keeps what was typed.
+        await m((i) => map.select([map.titleOfId(i)]), list); await m(() => map.focus());
+        await page.keyboard.press('F2'); await settle();
+        ok((await m(() => map.noteEditor()))?.tags.includes('h1'), 'F2 opens the note editor on it');
+        await page.keyboard.press('Control+End'); await page.keyboard.type(' now'); await settle();
+        await page.keyboard.press('Escape'); await settle();
+        ok((await m((i) => map.topicOf(i).title, list)).startsWith(LIST), `what was typed is in the title (${await m((i) => map.topicOf(i).title, list)})`);
+        const after = await node(list);
+        same([Math.round(after.x - b.x), Math.round(after.y - b.y)], [0, 0], 'the Node kept its top-left corner while typed in');
+        await m(() => map.undo()); await settle();
+      }
+      for (const [id, text] of [[pic, PIC], [list, LIST]]) {
+        await turn(id, 'Back to note');
+        same(await m((i) => map.noteSource(i), id), text, 'Back to note gives the very same text');
+      }
+      if (!phone) {
+        // Dragging a note box onto a Node (to connect it) is what gives a title, a note and the note icon.
+        await m((i) => { map.select([]); map.lookAt(map.titleOfId(i), 0.5); }, pic); await settle();
+        const title = await m((i) => map.titleOfId(i), pic);
+        const mid = await m((t) => map.point(t), title);
+        await page.mouse.move(mid.x, mid.y);
+        const grip = await m((t) => map.point(t, 'grip'), title);
+        const to = await m(() => map.point('B'));
+        await page.mouse.move(grip.x, grip.y); await page.mouse.down();
+        await page.mouse.move(to.x + 40, to.y, { steps: 10 }); await page.mouse.up(); await settle();
+        same([await m((i) => map.noteIds().includes(i), pic), await m((i) => map.topicOf(i)?.title ?? null, pic), await m((i) => !!document.querySelector(`g[data-id="${i}"] [data-forma="note-mark"]`), pic)],
+          [false, 'sad', true], 'a note box dragged onto a Node becomes its title and a note, with the note icon');
+      }
+      await page.close();
+    });
+  }
 }

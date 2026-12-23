@@ -27,7 +27,7 @@ export interface MeasuredNotes {
 }
 
 /** A title to draw formatted: its text, the Node's level, its to-do's box, and the width set for the Node (absent: as wide as it needs). */
-export interface TitleAsk { text: string; depth: number; check?: Check; customWidth?: number }
+export interface TitleAsk { text: string; depth: number; check?: Check; customWidth?: number; asNote?: true }
 
 /** What is drawn of a title, inside the Node's padding: its size, and where its pictures are. */
 export interface TitleSize extends Size { pictures: TitlePicture[] }
@@ -151,25 +151,25 @@ export class Measuring {
    * own shapes, which arrive when they have loaded). Not kept: the title being typed in (its size is the editor's or the
    * text as typed) and a table (the notes keep theirs).
    */
-  readonly title: Measure = (text, depth, customWidth, id, check) => {
+  readonly title: Measure = (text, depth, customWidth, id, check, asNote) => {
     // An empty page title shows the file's name in grey: the box, its line and the place to click fit those words.
     const hint = depth < 0 && text.trim() === '' ? this.s.hint?.() : undefined;
     if (hint) return this.title(hint, depth, customWidth, id, check);
     const typing = this.s.preview();
-    if (typing && (typing.id === id || typing.text === text)) return this.measureTitle(text, depth, customWidth, id, check);
-    const key = `${depth}\u0001${customWidth ?? ''}\u0001${check ?? ''}\u0001${titleKey(text, this.s.pictures)}\u0001${text}`;
+    if (typing && (typing.id === id || typing.text === text)) return this.measureTitle(text, depth, customWidth, id, check, asNote);
+    const key = `${depth}${asNote ? 'n' : ''}\u0001${customWidth ?? ''}\u0001${check ?? ''}\u0001${titleKey(text, this.s.pictures)}\u0001${text}`;
     const known = this.kept.get(key) ?? this.older.get(key) ?? this.batch?.get(key);
     if (known) {
       if (!this.kept.has(key)) this.keep(key, known);
       return copyOf(known);
     }
-    const ask = this.formatted(text, depth, customWidth, check);
+    const ask = this.formatted(text, depth, customWidth, check, asNote);
     // The first new one of a layout is measured at once (one edit: one title); more of them wait for each other.
     if (ask && this.waiting && this.asked++ > 0) {
       this.waiting.set(key, ask);
       return { w: 1, h: 1, lines: [] };
     }
-    const size = ask ? this.asDrawn(ask, this.s.notes.titles([ask])[0]) : this.measureTitle(text, depth, customWidth, id, check);
+    const size = ask ? this.asDrawn(ask, this.s.notes.titles([ask])[0]) : this.measureTitle(text, depth, customWidth, id, check, asNote);
     if (!size.tableTitle) this.keep(key, size);
     return copyOf(size);
   };
@@ -199,7 +199,7 @@ export class Measuring {
     this.kept.set(key, size);
   }
 
-  private measureTitle(text: string, depth: number, customWidth: number | undefined, id: string | undefined, check: Check | undefined): Sized {
+  private measureTitle(text: string, depth: number, customWidth: number | undefined, id: string | undefined, check: Check | undefined, asNote?: boolean): Sized {
     // A table in a Node's title typed in the note editor (desktop) is measured from that editor, like a note being typed.
     const own = this.s.preview();
     if (own?.table && own.id === id) return { ...this.typed(text, customWidth, id), lines: [], tableTitle: true };
@@ -210,7 +210,7 @@ export class Measuring {
     }
     // The title being typed is the text as typed (a plain text box shows the symbols); a saved one is measured as drawn.
     if (this.s.preview()?.id !== id) {
-      const ask = this.formatted(text, depth, customWidth, check);
+      const ask = this.formatted(text, depth, customWidth, check, asNote);
       if (ask) return this.asDrawn(ask, this.s.notes.titles([ask])[0]);
       // A page's title is plain words, whatever is written in it; a file named there too (nothing else would show it).
       if (depth < 0) text = titleWords(text, check, false).join('\n');
@@ -257,9 +257,9 @@ export class Measuring {
    * What to ask the notes for a title with something to draw (bold, a link, a to-do's box, a picture, a video;
    * note/titlehtml.ts), or null for one that draws as it is typed, a page's title (plain words) and a table.
    */
-  private formatted(text: string, depth: number, customWidth: number | undefined, check: Check | undefined): TitleAsk | null {
-    if (depth < 0 || !isRich(text, check, !!this.s.pictures) || hasTable(text)) return null;
-    return { text, depth, ...(check !== undefined ? { check } : {}), ...(customWidth !== undefined ? { customWidth } : {}) };
+  private formatted(text: string, depth: number, customWidth: number | undefined, check: Check | undefined, asNote?: boolean): TitleAsk | null {
+    if (depth < 0 || !(asNote || isRich(text, check, !!this.s.pictures)) || hasTable(text)) return null;
+    return { text, depth, ...(asNote ? { asNote: true as const } : {}), ...(check !== undefined ? { check } : {}), ...(customWidth !== undefined ? { customWidth } : {}) };
   }
 
   /** The Node around what is drawn of its title. */
@@ -272,6 +272,7 @@ export class Measuring {
         w: drawn.w, h: drawn.h,
         ...(ask.customWidth !== undefined ? { width: ask.customWidth } : {}),
         ...(ask.check !== undefined ? { check: ask.check } : {}),
+        ...(ask.asNote ? { asNote: ask.asNote } : {}),
         ...(files && hasFiles(ask.text) ? { files: true as const } : {}),
       },
       ...(drawn.pictures.length ? { pictures: drawn.pictures } : {}),

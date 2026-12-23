@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
-import { isNoteAt, noteActions, noteOf, noteText, srcOf, textToNote } from './index';
+import { drawnAsNote, isNoteAt, noteActions, noteOf, noteText, srcOf, textToNote } from './index';
 import { NOTE_ACTIONS } from './actions';
 import { NOTE_SAMPLES } from '../note.samples';
 
@@ -48,25 +48,49 @@ console.log('ok - every note offers Turn into one node');
 }
 console.log('ok - each note offers what is valid for it');
 
-// Turn into one node: one ordinary topic (first line the title, the rest its note); Back to note gives it back exactly.
+// Turn into one node: one ordinary topic whose title is all of the text (no note, so no note icon: everything is seen
+// in the Node itself); Back to note gives it back exactly.
 for (const s of NOTE_SAMPLES) {
   const note = textToNote(s.text);
   const sheet = sheetWith([note]);
   const before = noteText(note);
   assert.equal(act(sheet, note.id, 'topic'), note.id, s.name);
   const t = findTopic(sheet.rootTopic, note.id)!;
-  assert.ok(before.startsWith(t.title!), `${s.name}: the title is the start of the text`);
-  assert.ok(!t.title!.includes('\n') || /^(\||```|~~~)/.test(t.title!.trim()), `${s.name}: one line, unless it starts with a table or a code block`);
-  assert.equal(noteText(t).trimEnd(), before.trimEnd(), `${s.name}: the rest is its note`);
+  assert.equal(t.title, before, `${s.name}: the whole text is the title`);
+  assert.equal(t.notes, undefined, `${s.name}: nothing is put away in a note`);
+  assert.equal(t.formaNote, false, `${s.name}: marked as a Node made from a note`);
   assert.ok(!isNoteAt(sheet.rootTopic, note.id), `${s.name}: an ordinary topic now`);
   assert.equal(attached(t).length, 0);
-  // Like any Node with a note: it can be read into a map, or go back; it is one node already.
-  assert.ok(keys(sheet, note.id).includes('note') && !keys(sheet, note.id).includes('topic'), `${s.name}: Back to note, and not offered again`);
+  assert.deepEqual(keys(sheet, note.id), ['note'], `${s.name}: only Back to note is left`);
   assert.equal(act(sheet, note.id, 'note'), note.id, s.name);
   assert.ok(isNoteAt(sheet.rootTopic, note.id), `${s.name}: a note again`);
   assert.equal(noteText(findTopic(sheet.rootTopic, note.id)!), before, `${s.name}: same text`);
 }
-console.log('ok - Turn into one node and Back to note keep the text exactly');
+console.log('ok - Turn into one node keeps everything in the title, and Back to note gives the text back exactly');
+
+// A Node made so is drawn as its note box was when its text holds what a title's lines cannot draw; words and pictures
+// alone are drawn as any title is. A title typed in the map with "- " stays as typed.
+for (const [text, want] of [
+  ['Just words', false],
+  ['sad\n![[shot.png|300x168]]', false],
+  ['A **bold** line\n\nand another', false],
+  ['# Head\nwords', true],
+  ['Shopping\n- milk\n- eggs', true],
+  ['- [ ] call', true],
+  ['```\ncode\n```', true],
+  ['Head\n\tindented', true],
+  ['Head\nlinked line ^k3x9ab\nmore', true],
+] as [string, boolean][]) {
+  const note = textToNote(text);
+  const sheet = sheetWith([note]);
+  assert.equal(drawnAsNote(note), false, `${text}: a note box itself`);
+  act(sheet, note.id, 'topic');
+  assert.equal(drawnAsNote(findTopic(sheet.rootTopic, note.id)!), want, text);
+  assert.equal(drawnAsNote({ id: 'typed', title: text }), false, `${text}: typed in the map`);
+}
+// A Node turned by 0.5.4 to 0.5.13 (first line the title, the rest its note) stays as it was.
+assert.equal(drawnAsNote({ id: 'old', title: '# Head', notes: { plain: { content: '- a' } }, formaNote: false }), false);
+console.log('ok - a Node made from a note is drawn as the note only where titles cannot draw it');
 
 // A note that came from a map is not offered "one topic" (Back to note folds the parts first);
 // a map and its parts offer Back to note.

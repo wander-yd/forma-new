@@ -510,7 +510,8 @@ export class Editing {
     }
     // A Node whose title holds a table is typed in the note editor too (desktop), so its cells are edited as in a note
     // (Tab, rows and columns, colours); the text goes back into the title. A phone keeps the plain text box.
-    if (box.tableTitle && !this.view.mobile()) {
+    // A Node drawn as the note box it was made from (a list, a heading) is typed as that note was.
+    if ((box.tableTitle || box.rich?.asNote) && !this.view.mobile()) {
       this.startNoteEditor(box, box.title, at, 'table');
       return;
     }
@@ -858,7 +859,7 @@ export class Editing {
       const t = r ? findTopic(r, box.id) : null;
       return (t && positionOf(t)) ?? undefined;
     };
-    const startAt = title && box.floating ? storedAt() : undefined;
+    const startAt = (title || box.rich?.asNote) && box.floating ? storedAt() : undefined;
     const corner = (): { x: number; y: number } => {
       const now = storedAt();
       return startAt && now ? { x: box.x + now.x - startAt.x, y: box.y + now.y - startAt.y } : { x: box.x, y: box.y };
@@ -868,7 +869,12 @@ export class Editing {
       if (startAt) Object.defineProperty(p, 'anchor', { get: corner, enumerable: true }); // read at each draw
       return p;
     };
-    this.editingPreview = mode === 'table' ? { id: box.id, text: initial, table: true }
+    const tablePreview = (): EditPreview => {
+      const p: EditPreview = { id: box.id, text: initial, table: true };
+      if (startAt) Object.defineProperty(p, 'anchor', { get: corner, enumerable: true }); // read at each draw
+      return p;
+    };
+    this.editingPreview = mode === 'table' ? tablePreview()
       : title ? titlePreview()
       : { id: box.id, text: initial, note: true, anchor: { x: box.x, y: box.y } };
     const place = (): void => {
@@ -949,7 +955,7 @@ export class Editing {
       this.view.updateChrome();
       if (!asTitle) this.typed(box.id, text, initial, save, { x: box.x, y: box.y }, picked);
       else if (title && save && (text !== initial || picked)) host.setTitle(box.id, text, picked, keepCorner);
-      else if (!title && save && touched && text !== initial && text.trim() !== '') host.setTitle(box.id, text); // clearing the table keeps the old title (conservative)
+      else if (!title && save && touched && text !== initial && text.trim() !== '') host.setTitle(box.id, text, undefined, keepCorner); // clearing the table keeps the old title (conservative)
       else this.view.render(); // show the Node's own title again
     };
     host.finishEditing = finish;

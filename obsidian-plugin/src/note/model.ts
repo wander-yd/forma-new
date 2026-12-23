@@ -8,6 +8,7 @@
 
 import { RawTopic, TopicIndex, attached } from '../xmind';
 import { newId, parentOf } from '../edit';
+import { readMarkdown } from './markdown';
 import { SRC_KEY } from './source';
 
 /** The marker Forma puts on a topic that is a note (a floating box of text, like OneNote's). */
@@ -38,7 +39,7 @@ export function setNote(t: RawTopic, text: string): void {
  * space, Back to note) or, from older files, carrying a note. A topic made
  * from a note's lines (it has a formaSrc) is a map topic, never a note box,
  * even with a note of its own; nor is one marked as not a note (false: Turn
- * into one node, which gives a Node a note).
+ * into one node; in files of 0.5.4 to 0.5.13 such a Node has a note too).
  */
 export function isNoteBox(t: RawTopic, floating: boolean): boolean {
   return floating && attached(t).length === 0
@@ -57,6 +58,27 @@ export function isNoteAt(root: RawTopic, id: string, index?: TopicIndex): boolea
   const t = (at.parent.children![at.list] as RawTopic[])[at.index];
   return isNoteBox(t, at.list === 'detached' && at.parent === root);
 }
+
+/**
+ * Is [t] a Node that is drawn as the note box it was made from (Turn into one node) was: one with all of that text in
+ * its title, holding a heading, a list or to-do, a code block, an indented line or a line's link id? Words and pictures
+ * alone draw the same either way, and stay with the other titles. (A title with a table is drawn as a note already.)
+ */
+export function drawnAsNote(t: RawTopic): boolean {
+  if (t[NOTE_FLAG] !== false || noteOf(t) !== '') return false;
+  const text = t.title ?? '';
+  let known = blockText.get(text);
+  if (known === undefined) {
+    known = readMarkdown(text).blocks.some((b) => b.lid !== undefined || b.type === 'heading' || b.type === 'item' || b.type === 'code'
+      || ((b.type === 'paragraph' || b.type === 'embed') && b.depth > 0));
+    if (blockText.size >= 500) blockText.clear();
+    blockText.set(text, known);
+  }
+  return known;
+}
+
+/** What [drawnAsNote] found in a text, kept by text (the layout asks on every redraw). */
+const blockText = new Map<string, boolean>();
 
 /** All of a note's text: the title, then its note below. */
 export function noteText(t: RawTopic): string {
