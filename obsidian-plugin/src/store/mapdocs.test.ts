@@ -10,6 +10,7 @@ import { type RawTopic, attached, detachedOf, findTopic } from '../xmind';
 import { docOf, openOf } from '../dockey';
 import { noteText, setNoteText } from '../note/model';
 import { setStatus, statusOf } from '../board/model';
+import { DoorFiles } from './doorfiles';
 import { MapStores } from './registry';
 import type { MapStore, StoreView } from './mapstore';
 import { MemoryDrafts } from './drafts';
@@ -797,6 +798,102 @@ async function run(): Promise<void> {
     retitle(w.store, 'B', 'B2');
     undo(w.store);
     assert.deepEqual(links(w.store), now);
+  }
+
+  let copied = false;
+  const noteOnMap = (s: MapStore): boolean => findTopic(root(s), 'note') !== null;
+  // The other device took the note box away while its words were typed here: they are in a copy, and that is said.
+  for (let wait = -1; wait < 30; wait++) {
+    const locked = wait < 0;
+    const w = await world();
+    const without = map((r) => { r.children!.detached = detachedOf(r).filter((t) => t.id !== 'note'); });
+    if (locked) w.disk.drop = Infinity;
+    if (locked) { note(w.store, (t) => t.replace('one', 'TYPED')); await w.stores.settled(); }
+    w.disk.at = clock + 1;
+    w.disk.set('Life.forma', without);
+    w.disk.at = 1000;
+    w.stores.changedOutside('Life.forma');
+    for (let i = 0; i < wait; i++) await Promise.resolve();
+    if (!locked && noteOnMap(w.store)) note(w.store, (t) => t.replace('one', 'TYPED'));
+    else if (!locked) break;
+    await w.stores.settled();
+    const all = [...w.disk.data.keys()].filter((p) => p.endsWith('.md')).map((p) => w.disk.text(p)).join();
+    assert.match(all, /TYPED/, `after ${wait}`);
+    if (!w.disk.text('Note.md').includes('TYPED')) assert.match(w.told.join(), /Note.*in Note \(conflict/);
+    copied ||= [...w.disk.data.keys()].some((p) => p.includes('conflict') && p.endsWith('.md'));
+  }
+
+  assert.ok(copied);
+
+  // A move of Nodes that show a file, stopped half way: the other map is seen to have the very same ones.
+  {
+    const w = await world();
+    retitle(w.store, 'A', 'A2');
+    await w.stores.settled();
+    w.disk.data.set('Other.forma', w.disk.data.get('Life.forma')!);
+    const files = new DoorFiles({ files: w.disk, stores: { open: (p) => w.stores.openWhole(p), release: (s) => w.stores.release(s) }, exists: () => true, known: () => [], notice: () => {} });
+    const mine = await files.readFrom('Life.forma', ['board']);
+    assert.ok(mine && attached(mine.topics[0]).length > 0);
+    assert.ok(await files.sameThere('Other.forma', mine));
+    titled({ doc: { sheets: [{ rootTopic: mine.topics[0] }] } } as unknown as MapStore, 'Papers').title = 'Other';
+    assert.ok(!(await files.sameThere('Other.forma', mine)));
+  }
+
+  // Edited, then deleted, while another file is read in: the edit is in a copy or in its file.
+  {
+    const w = await world();
+    w.disk.at = clock + 1;
+    w.disk.set('Board.md', BOARD.replace('Book', 'Books'));
+    w.disk.at = 1000;
+    for (let wait = 0; wait < 40; wait++) {
+      const v = await start(Object.assign(new Disk(), { data: new Map(w.disk.data) }));
+      v.disk.at = clock + 1;
+      v.disk.set('Board.md', `${BOARD}- [ ] more\n`);
+      v.stores.changedOutside('Board.md');
+      for (let i = 0; i < wait; i++) await Promise.resolve();
+      note(v.store, (t) => t.replace('one', 'TYPED'));
+      v.store.edit(() => { const r = root(v.store); r.children!.detached = detachedOf(r).filter((t) => t.id !== 'note'); return true; });
+      await v.stores.settled();
+      const all = [...v.disk.data.keys()].filter((p) => p.endsWith('.md')).map((p) => v.disk.text(p)).join();
+      assert.match(all, /TYPED/, `after ${wait}`);
+    }
+  }
+
+  // The other device's .forma has words its file could not take, on a line changed here: one copy, once, and the .forma lets go of them.
+  {
+    const w = await world();
+    w.disk.drop = Infinity;
+    note(w.store, (t) => t.replace('one', 'MINE'));
+    await w.stores.settled();
+    w.disk.drop = 0;
+    w.disk.at = clock - 1;
+    w.disk.set('Life.forma', map((r) => { (detachedOf(r)[0].formaDoc as { draft?: unknown }).draft = { text: NOTE.replace('one', 'THEIRS'), base: NOTE, at: 1 }; }));
+    w.disk.at = 1000;
+    w.stores.changedOutside('Life.forma');
+    await w.stores.settled();
+    const copies = (d: Disk) => [...d.data.keys()].filter((p) => p.includes('conflict') && p.endsWith('.md'));
+    assert.equal(copies(w.disk).length, 1);
+    assert.doesNotMatch(JSON.stringify(onDisk(w.disk)), /THEIRS/);
+    await reopened(w);
+    await reopened(w);
+    assert.equal(copies(w.disk).length, 1);
+  }
+
+  // Two maps lose the same line of one file at once: each has its copy.
+  {
+    const w = await world((d) => d.set('Other.forma', map((r) => { r.id = 'other'; })));
+    const other = await w.stores.open('Other.forma');
+    await w.stores.settled();
+    w.disk.drop = Infinity;
+    const exists = w.disk.exists.bind(w.disk);
+    w.disk.exists = async (p: string) => { const r = await exists(p); await new Promise((ok) => setTimeout(ok)); return r; };
+    note(w.store, (t) => t.replace('one', 'FIRST'));
+    note(other, (t) => t.replace('one', 'SECOND'));
+    await w.stores.settled();
+    await outside(w, 'Note.md', NOTE.replace('one', 'theirs'), clock + 5000);
+    const all = [...w.disk.data.keys()].filter((p) => p.includes('conflict')).map((p) => w.disk.text(p)).join();
+    assert.match(all, /FIRST/);
+    assert.match(all, /SECOND/);
   }
 
   // Whoever opens a map without showing it (quick capture) waits for what its files hold.

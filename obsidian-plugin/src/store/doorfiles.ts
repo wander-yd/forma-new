@@ -11,6 +11,7 @@ import type { RawTopic, XmindDoc } from '../xmind';
 import { readMap } from '../forma';
 import { fileLabel } from '../door';
 import { type Branches, addBranches, idsIn, takeByIds } from '../doormove';
+import { DOC_KEY, OPEN_KEY } from '../dockey';
 import { canon } from './merge';
 import type { MapStore } from './mapstore';
 
@@ -126,8 +127,10 @@ export class DoorFiles {
   async sameThere(path: string, b: Branches): Promise<boolean> {
     const there = await this.readFrom(path, b.topics.map((k) => k.id));
     if (!there || there.topics.length !== b.topics.length) return false;
-    const mine = new Map<string, string>(b.topics.map((k: RawTopic) => [k.id, canon(k)]));
-    return there.topics.every((k) => mine.get(k.id) === canon(k));
+    // (Without what each map counts for itself about an .md that is unfolded in it.)
+    const plain = (k: RawTopic): string => canon(JSON.parse(JSON.stringify(k, (key, v: unknown) => (key === OPEN_KEY ? undefined : key === DOC_KEY ? { ...(v as object), seen: undefined } : v))));
+    const mine = new Map<string, string>(b.topics.map((k: RawTopic) => [k.id, plain(k)]));
+    return there.topics.every((k) => mine.get(k.id) === plain(k));
   }
 
   /** What the Nodes [ids] are in the map file [path] now (copies), without taking them; null when the file cannot be opened. */

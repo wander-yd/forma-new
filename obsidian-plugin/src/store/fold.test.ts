@@ -340,6 +340,25 @@ for (const text of ['- a\n- mid\n\t- c\n- z\n', '1. a\n2. mid\n\t1. c\n3. z\n', 
   }
 }
 
+// Nodes dragged about: a heading branch under the smallest heading, and lines that begin a code block.
+{
+  const tree = (t: RawTopic): unknown => [t.title, noteOf(t), attached(t).map(tree)];
+  const moved = (text: string, name: string, to: string, front = false): void => {
+    const s = open(sheet(topic('d', 'board')), { 'd.md': text });
+    const d = at(s, 'd'), t = titled(d, name), p = to === '' ? d : titled(d, to);
+    const cut = (x: RawTopic): void => { if (x.children?.attached) x.children.attached = attached(x).filter((c) => c !== t); attached(x).forEach(cut); };
+    cut(d);
+    p.children = { ...p.children, attached: front ? [t, ...attached(p)] : [...attached(p), t] };
+    const was = tree(d);
+    const { sheet: disk, texts } = close(s);
+    assert.deepEqual(tree(at(open(disk, texts), 'd')), was, JSON.stringify(texts['d.md']));
+  };
+  moved('##### Five\n###### x\n\n# Top\n## Sub\n- b\n', 'Top', 'Five');
+  moved('###### Six\n- x\n\n# Top\n## Sub\n- b\n', 'Top', 'Six');
+  moved('- a\n- b\n\n- ```5\n\t- deep\n', '```5', '', true);
+  moved('- one\n- ```\n\t- in\n- two\n- ```x\n\t- deep\n', '```x', '', true);
+}
+
 // One Node renamed in a file that Forma writes another way (numbers right after bullets): the tree stays, and lines that can stay as they are do.
 {
   const s = open(sheet(topic('d', 'branch')), { 'd.md': '- milk\n- eggs\n\n1. go\n2. pay\n3. eat\n' });

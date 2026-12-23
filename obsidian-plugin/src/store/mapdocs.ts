@@ -38,6 +38,8 @@ interface Lost {
   /** When it was changed (ms); 0: it lost against a text the file has now or gets, so it loses again. */
   at: number;
   gone?: boolean;
+  /** It could not be written: it waits for the next look at the files. */
+  tried?: boolean;
 }
 
 /** A .md that could not be written, and why. */
@@ -71,6 +73,8 @@ export class MapDocs implements MdUser {
   private copies: Lost[] = [];
   /** The map has a text that its file does not have, and no save is under way for it (kept by the .forma, or a write that failed). */
   private owing = false;
+  /** The .forma holds the text of one of [copies]: it is to be written again once the copy is there. */
+  private lent = false;
 
   /**
    * [sheets]: the map as it is in memory. [ask]: a file has another text: look at the files soon (FileSaver.check).
@@ -157,6 +161,25 @@ export class MapDocs implements MdUser {
       any = true;
     }
     if (any) relinkDocs(sheets);
+    // The Node is gone (deleted on the other device), and its file lacks what was typed here.
+    const there = new Set(docHolders(sheets).map((x) => x.id));
+    for (const [id, text] of live) if (!there.has(id)) this.orphan(id, text);
+  }
+
+  /** The Node [id] is not in the map any more, and [text] is what it had: kept in a copy when its file has not got it. */
+  private orphan(id: string, text: string): void {
+    const e = this.entries.get(id);
+    if (!e?.known) return;
+    if (text !== e.md.text && text !== e.base) this.copies.push({ md: e.md, text, id, base: e.base, at: e.at, gone: true });
+    e.known = false;
+  }
+
+  /** Saves waiting with the maps [older] (in memory, oldest first) will not be written: what only they have of a file whose Node is gone now goes into a copy. */
+  dropping(older: RawSheet[][]): void {
+    const texts = new Map<string, string>();
+    for (const sheets of older) for (const d of this.fold(sheets)) texts.set(d.id, d.text);
+    const there = new Set(docHolders(this.host.sheets()).map((x) => x.id));
+    for (const [id, text] of texts) if (!there.has(id)) this.orphan(id, text);
   }
 
   /** The .forma kept a text for [t] that its .md could not take: it goes on from there ([live]: the text as it was here), and into the file when it can. */
@@ -262,11 +285,7 @@ export class MapDocs implements MdUser {
 
   /** The files [inside] went from the map with the file they were in: what only the map had of them goes into copies. */
   private dropped(inside: ReadonlyMap<string, number>, texts: ReadonlyMap<string, string>): void {
-    for (const id of inside.keys()) {
-      const e = this.entries.get(id), text = texts.get(id);
-      if (e && text !== undefined && text !== e.md.text && text !== e.base) this.copies.push({ md: e.md, text, id, base: e.base, at: e.at, gone: true });
-      if (e) e.known = false;
-    }
+    for (const id of inside.keys()) { const text = texts.get(id); if (text !== undefined) this.orphan(id, text); }
   }
 
   /** Folds [t], and the files inside it, away in the live map: the files inside. */
@@ -383,16 +402,18 @@ export class MapDocs implements MdUser {
     if (this.copies.length === 0) return;
     for (const { id, holder } of docHolders(sheets)) {
       const c = this.copies.find((x) => x.id === id && !x.gone);
-      if (c && !by.has(id)) setDoc(holder, { draft: { text: c.text, ...(c.base === null ? {} : { base: c.base }), at: c.at } });
+      if (!c || by.has(id)) continue;
+      setDoc(holder, { draft: { text: c.text, ...(c.base === null ? {} : { base: c.base }), at: c.at } });
+      this.lent = true;
     }
   }
 
   /** Does the map show any file (or hold the place of one)? */
-  any(): boolean { return docTopics(this.host.sheets()).length > 0; }
+  any(): boolean { return this.copies.length > 0 || docTopics(this.host.sheets()).length > 0; }
 
   /** Is there something for adopt() to do: a file with a text the map does not show yet, or ([again]) one that lacks the map's? */
   due(again: boolean): boolean {
-    return (again && this.owing) || this.shown(this.host.sheets()).some((t) => {
+    return (again && this.owing) || this.copies.some((c) => again || !c.tried) || this.shown(this.host.sheets()).some((t) => {
       const e = this.entryOf(t);
       return e.md.text !== undefined && (openOf(t) ? !e.known || e.md.text !== e.base : e.md.text !== null);
     });
@@ -401,8 +422,9 @@ export class MapDocs implements MdUser {
   /**
    * Writes the copies adopt() and fill() asked for (none that is there already): their paths, and whether the Node went.
    * [error]: one could not be written; it is tried again with the next look at the files, and the .forma keeps it till then.
+   * [forma]: the .forma is to be written, to keep one or to let go of it.
    */
-  async writeCopies(): Promise<{ made: { path: string; gone: boolean }[]; error: Error | null }> {
+  async writeCopies(): Promise<{ made: { path: string; gone: boolean }[]; error: Error | null; forma: boolean }> {
     const made: { path: string; gone: boolean }[] = [];
     let error: Error | null = null;
     for (const c of [...this.copies]) {
@@ -411,11 +433,14 @@ export class MapDocs implements MdUser {
         this.copies.splice(this.copies.indexOf(c), 1);
         if (path !== null) made.push({ path, gone: !!c.gone });
       } catch (e) {
+        c.tried = true;
         error = e instanceof Error ? e : new Error(String(e));
         this.owing = true;
       }
     }
-    return { made, error };
+    const forma = error !== null || this.lent;
+    this.lent = false;
+    return { made, error, forma };
   }
 
   /** Is there a file the map does not show the text of yet, because it was not read? */

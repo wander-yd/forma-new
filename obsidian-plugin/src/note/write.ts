@@ -42,18 +42,22 @@ export function lead(t: RawTopic): { title: string; note: string } {
 }
 
 const BOXED = /^\\*\[[ xX/]\]\s/;
+const FENCE = /^\\*(?:```|~~~)/;
 const HASHED = /(^|\s)(\\*#+)\s*$/;
 const isHead = (head: string): boolean => /^#{1,6}[ \t]/.test(head);
 
-/** [title] behind the marker [head] in an .md: words that would be read as a box, or as the end of a heading, get a "\". */
-function safeTitle(title: string, head: string): string {
-  const s = BOXED.test(title) ? `\\${title}` : title;
+/**
+ * [title] behind the marker [head] in an .md: words that would be read as a box, or as the end of a heading, get a "\";
+ * with [fence] also ones that would begin or end a code block.
+ */
+function safeTitle(title: string, head: string, fence: boolean): string {
+  const s = BOXED.test(title) || (FENCE.test(title) && (fence || title.startsWith('\\'))) ? `\\${title}` : title;
   return isHead(head) ? s.replace(HASHED, '$1\\$2') : s;
 }
 
 /** A title read from an .md without the "\" of safeTitle. */
 export function plainTitle(title: string, head: string): string {
-  const s = title.startsWith('\\') && BOXED.test(title.slice(1)) ? title.slice(1) : title;
+  const s = title.startsWith('\\') && (BOXED.test(title) || FENCE.test(title)) ? title.slice(1) : title;
   return isHead(head) ? s.replace(/(^|\s)\\(\\*#+)$/, '$1$2') : s;
 }
 
@@ -246,7 +250,8 @@ function placed(tpls: Tpl[], ctx: Ctx): void {
   for (const t of tpls) {
     const now = hashes(t);
     const most = before || 6;
-    const want = ctx.parentIsItem ? 0 : before && !now ? before : now ? Math.min(most, Math.max(now, above + 1)) : 0;
+    // (Under six # there is no smaller heading: a list.)
+    const want = ctx.parentIsItem || above >= 6 ? 0 : before && !now ? before : now ? Math.min(most, Math.max(now, above + 1)) : 0;
     if (want !== now) {
       t.mark = t.ord = t.sync = undefined;
       if (want) { t.head = `${'#'.repeat(want)} `; t.style = undefined; t.indent = ctx.toIndent; }
@@ -279,13 +284,15 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     // A line that has a box shows its card's status (Kanban 6c, EM1): only that one character changes.
     const box = boxOf(tp.head);
     if ((tp.sync || shown) && box !== null && (takesBox(t) || (shown && !s)) && box !== rolledStatus(t)) tp.head = withBox(tp.head, rolledStatus(t));
+    // (A code block of its own is a title with all its lines; one line alone is words.)
+    const fence = !!ctx.evenly && FENCE.test(title) && !(t.title ?? '').trim().includes('\n');
     let line: string;
-    if (s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
+    if (!fence && s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
       line = s.line; // untouched: as typed, byte for byte
-    } else if (s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head) && (!shown || isHead(s.head) === isHead(tp.head))) {
+    } else if (!fence && s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head) && (!shown || isHead(s.head) === isHead(tp.head))) {
       line = tp.indent + tp.head + s.line.slice(s.indent.length + s.head.length);
     } else {
-      line = withLineId(tp.indent + tp.head + (shown ? safeTitle(title, tp.head) : title), s?.lid); // an edited title keeps the line's id
+      line = withLineId(tp.indent + tp.head + (shown ? safeTitle(title, tp.head, fence) : title), s?.lid); // an edited title keeps the line's id
     }
     out.push({ gap: s?.gap ?? [], line, id: t.id });
     const own = srcOf(t);

@@ -60,14 +60,17 @@ const bare = (s: string): string => (s.startsWith(BOM) ? s.slice(1) : s);
 /** The same text (the mark some editors put at the start of a file is left out: not every way of reading gives it). */
 const same = (a: string, b: string): boolean => a === b || bare(a) === bare(b);
 
+/** A text that did not go in: how often it was tried, and when last (ms). */
+interface Refused { text: string; times: number; at: number }
+
 export class MdFile {
   /** The text as last read or written here; null: there is no such file; undefined: not read yet. */
   text: string | null | undefined = undefined;
   /** When the file was last changed, as far as known (ms). */
   at = 0;
   readonly users = new Set<MdUser>();
-  /** The text of the last write that did not go in, how often it was tried and when last (ms): a map has words for the file. */
-  private refused: { text: string; times: number; at: number } | null = null;
+  /** For each map whose last write did not go in: it has words for the file. (Each its own: two maps would start each other's count again.) */
+  private readonly refused = new Map<MdUser | null, Refused>();
   private tail: Promise<unknown> = Promise.resolve();
   /** The last texts kept in copies, and where: a clash that is met again (the file cannot be written) makes no second copy. */
   private readonly copied = new Map<string, string>();
@@ -82,35 +85,39 @@ export class MdFile {
     return this.queue(async () => {
       const before = this.text;
       await this.look();
-      if (this.text !== before || (touched && this.refused && !this.resting(this.refused.text))) this.tell(null);
+      if (this.text !== before || (touched && [...this.refused.values()].some((r) => !this.resting(r)))) this.tell(null);
     });
   }
 
   /** Makes the file hold [w], merged with what was changed there since. [by]: the map that writes (it is not told). */
   write(w: MdWrite, by: MdUser | null = null): Promise<MdResult> {
     return this.queue(async () => {
-      if (this.resting(w.text)) return { ok: false, why: 'failed', copies: [] };
+      const last = this.refused.get(by), tried = last?.text === w.text ? last : null;
+      if (tried && this.resting(tried)) return { ok: false, why: 'failed', copies: [] };
       const before = this.text;
       const r = await this.merged(w);
-      const times = this.refused?.text === w.text ? this.refused.times + 1 : 1;
-      this.refused = r.ok || r.why === 'missing' ? null : { text: w.text, times, at: this.time() };
       if (this.text !== before) this.tell(by);
-      if (!this.refused) return r;
-      this.later(this.refused);
+      if (r.ok || r.why === 'missing') { this.refused.delete(by); return r; }
+      const times = (tried?.times ?? 0) + 1;
+      const refused = { text: w.text, times, at: this.time() };
+      this.refused.set(by, refused);
+      this.later(refused, by);
       return { ...r, soon: times <= RETRY.length };
     });
   }
 
   /** The maps are told to write again after a while, unless something else was written meanwhile. */
-  private later(r: NonNullable<MdFile['refused']>): void {
+  private later(r: Refused, by: MdUser | null): void {
     const { wait } = this.options;
     const ms = RETRY[r.times - 1];
-    if (wait) void wait(ms ?? REST).then(() => { if (this.refused === r && this.users.size > 0) void this.read(true); });
+    if (wait) void wait(ms ?? REST).then(() => { if (this.refused.get(by) === r && (!by || this.users.has(by))) void this.read(true); });
     else if (ms !== undefined) void this.read(true);
   }
 
   /** Keeps [text] in a copy beside the file; the copy's path, or null when a copy made before has it. */
-  async keepCopy(text: string): Promise<string | null> {
+  keepCopy(text: string): Promise<string | null> { return this.queue(() => this.copy(text)); } // (two maps never take the same name)
+
+  private async copy(text: string): Promise<string | null> {
     const before = this.copied.get(text);
     if (before !== undefined && (await this.files.exists(before))) return null;
     const at = this.options.now?.() ?? new Date();
@@ -147,9 +154,11 @@ export class MdFile {
 
   private time(): number { return (this.options.now?.() ?? new Date()).getTime(); }
 
-  private resting(text: string): boolean {
-    const r = this.refused;
-    return r !== null && r.text === text && r.times > RETRY.length + TOUCHES && this.time() - r.at < REST - 1000;
+  /** [user] does not show the file any more. */
+  forget(user: MdUser): void { this.refused.delete(user); }
+
+  private resting(r: Refused): boolean {
+    return r.times > RETRY.length + TOUCHES && this.time() - r.at < REST - 1000;
   }
 
   private tell(but: MdUser | null): void {
@@ -185,7 +194,7 @@ export class MdFile {
       // Kept before anything is written over it.
       let copy: string | null = null;
       try {
-        if (r.lost) copy = await this.keepCopy(r.lost === 'mine' ? mine : disk);
+        if (r.lost) copy = await this.copy(r.lost === 'mine' ? mine : disk);
       } catch {
         return { ok: false, why: 'failed', copies }; // no copy, no write: both texts stay where they are
       }
@@ -258,6 +267,7 @@ export class MdFiles {
 
   close(md: MdFile, user: MdUser): void {
     md.users.delete(user);
+    md.forget(user);
     if (md.users.size === 0 && this.byPath.get(md.path) === md) this.byPath.delete(md.path);
   }
 

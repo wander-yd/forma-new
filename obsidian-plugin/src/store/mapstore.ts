@@ -337,8 +337,8 @@ export class FileSaver implements Saver {
   private readonly queue: SaveQueue;
   /** Saves queued and not finished (edits here that the file may not have yet). */
   private count = 0;
-  /** A conflict copy could not be written: the .forma holds its text (EM2). */
-  private noCopy = false;
+  /** The maps of the saves queued now, with the [generation] they are from (EM2; see drop). */
+  private readonly waitingSaves: { snap: Stamped; generation: number }[] = [];
   /** A queued save is running now (it is one of [count]). */
   private saving = false;
   /** Checks queued and not finished. */
@@ -493,8 +493,10 @@ export class FileSaver implements Saver {
       this.titleSaves++;
     }
     this.count++;
+    this.waitingSaves.push({ snap, generation });
     this.queue.add(async () => {
       this.saving = true;
+      this.waitingSaves.shift();
       try {
         await frame; // the edit is drawn; the queue keeps the saves in order meanwhile
         if (this.closed) {
@@ -523,6 +525,15 @@ export class FileSaver implements Saver {
         if (before !== null && !(await this.renameFor(this.writtenTitle.now, before)) && this.titleBefore === null) this.titleBefore = before;
       });
     }
+  }
+
+  /** The map as it is now is written by whoever calls this: the saves waiting from before have older ones, and are dropped. */
+  private drop(): void {
+    const older = this.waitingSaves.filter((w) => w.generation === this.generation);
+    this.generation++;
+    if (!this.docs || older.length === 0) return;
+    const texts = older.map(({ snap }) => (typeof snap.sheets === 'string' ? snap.sheets : JSON.stringify(snap.sheets))).filter((c) => c.includes(DOC_FIELD));
+    if (texts.length > 0) this.docs.dropping(texts.map((c) => JSON.parse(c) as RawSheet[]));
   }
 
   /** Names the file after the central Node once, whatever it is called now; from then on it follows (FN13). */
@@ -845,7 +856,7 @@ export class FileSaver implements Saver {
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));
-      this.generation++;
+      this.drop();
       this.show(store, r.doc, texts);
       this.sawTitle(r.doc);
       await this.putNow(store.doc);
@@ -970,14 +981,12 @@ export class FileSaver implements Saver {
     // Saves waiting from before have older texts: they are dropped, and the map as it is now is written.
     const write = r.dirty || (r.changed && queued > 0);
     if (r.changed && !write) this.places = placesOf(store.doc.sheets);
-    if (write && queued > 0) this.generation++;
-    const { made, error } = await docs.writeCopies();
+    if (write && queued > 0) this.drop();
+    const { made, error, forma } = await docs.writeCopies();
     this.tellCopies(made.filter((c) => !c.gone).map((c) => c.path));
     for (const c of made) if (c.gone) this.tell(this.path, `${nameOf(conflictOriginal(c.path) ?? c.path)} is not shown any more (the file it was in changed), and it lacked your last changes: they are in ${nameOf(c.path)}.`);
     if (error) this.tell(this.path, `a copy of what was changed could not be written (${error.message}); it is kept in ${nameOf(this.path)} and tried again.`);
-    const again = error !== null || this.noCopy; // (the .forma gets the text no copy has, or lets go of it)
-    this.noCopy = error !== null;
-    if (!write && !again) return;
+    if (!write && !forma) return;
     await this.writeNow(store.doc, false);
     if (this.rootTitle) this.writtenTitle = this.titleOf(store.doc);
   }
@@ -1128,7 +1137,7 @@ export class FileSaver implements Saver {
     this.broken = false;
     const name = nameOf(this.path);
     if (!local && !this.unsaved) {
-      this.generation++;
+      this.drop();
       this.known = disk;
       this.outside = disk;
       this.keep(next, disk, true);
@@ -1148,7 +1157,7 @@ export class FileSaver implements Saver {
     const copy = await this.keepCopies(r.keep, mine, disk);
     setSaves(r.doc, joinChains(savesOf(mine), savesOf(next)));
     setNames(r.doc, joinNames(namesOf(mine), namesOf(next)));
-    this.generation++;
+    this.drop();
     this.known = disk;
     this.unsaved = false;
     this.show(store, r.doc, texts);
@@ -1201,7 +1210,7 @@ export class FileSaver implements Saver {
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
       setNames(r.doc, joinNames(namesOf(mine), namesOf(other)));
-      this.generation++;
+      this.drop();
       this.show(store, r.doc, texts);
       this.sawTitle(r.doc);
       await this.putNow(store.doc);
