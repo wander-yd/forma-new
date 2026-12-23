@@ -16,6 +16,7 @@
 
 | 题目 | 日期 | 看了哪些 | 一句话结论 | 文档 |
 |---|---|---|---|---|
+| 画布上的一段文字变成独立的 `.md`，就地改，显示属性；看板写成 Markdown | 2026-12-23 | Obsidian Canvas（帮助页、论坛）、Kanban 插件（社区页、源码 `list.ts`）、Obsidian Tasks（状态）、Excalidraw 插件（README）、Obsidian 插件指南和 1.12 更新说明；Heptabase、AFFiNE 没读到转换的页面 | Canvas 一步变成文件，但没写怎么变回去；属性要默认折起；Kanban 插件整份重写会丢掉别的段落；写 `.md` 用 `Vault.process`，写完读回核对 | [../design/embedded-markdown.md](../design/embedded-markdown.md) |
 | 顶栏跟着层走、Display 面板、隐藏已完成和筛选 | 2026-12-20 | Todoist（Display 面板，主人截图）、Dynalist（Hide checked items）、Workflowy（勾号按钮）、XMind（Topic Filtering）、MindManager（淡掉不符合的，只看到标题） | 大家把“隐藏已完成”做成一个开关，Dynalist 能按文档存；XMind 筛选时其余的藏起来，MindManager 有淡掉的做法；父项完成而子项没完成时怎样，没有一家写，Forma 定为留着变灰 | [../design/top-bar-display.md](../design/top-bar-display.md) |
 | 页面列表：子页嵌套、手动排序（OneNote 右边那一栏） | 2026-12-19 | OneNote（Create a subpage、Organize your notes）、Notion（侧栏、子页）、Notebook Navigator 3.6.2（读源码：文件夹笔记、手动排序、菜单 API） | OneNote 的子页是页上的层次，不是容器，升级降级不改位置；Notion 是真容器，删上级子页一起进 Trash；Notebook Navigator 的文件夹笔记和手动排序只给 Markdown，`.forma` 拿不到，所以 Forma 自己做列表，层次和顺序存在每页文件里 | [../design/page-tree.md](../design/page-tree.md) |
 | 一个视图里显示几个文件的任务，改了写回原文件（Sprint、看板读门后面的文件） | 2026-12-19 | Obsidian Tasks（贡献者文档、源码 `File.ts`、issue #1016）、Dataview（官方 Query Types、论坛两帖）、MindManager（Map Roll-up 社区问答和提议）、Jira（Atlassian 知识库、社区）；Logseq 查询里直接改：没查到 | 写回大家都做，难在找到原来那一个：Tasks、Dataview 按文字和行号找，文字一变就找不到；查询里点的勾不能撤销（Tasks #1016）；MindManager 的 roll-up 是复制，不写回、刷新丢改动；Jira 一个 Sprint 跨几个项目是常态。Forma 按 id 写回，不复制 | [../design/master-behind-doors.md](../design/master-behind-doors.md) 第 3 节 |
@@ -59,6 +60,7 @@
 
 | App | 看过的方面 | 文档 |
 |---|---|---|
+| Obsidian Canvas、Kanban、Tasks、Excalidraw 插件（和 `.md` 有关的部分） | 文字卡变成文件、卡片上的属性、看板的 Markdown 写法、`[/]` 状态、嵌入 `.md` 的大小、写笔记的接口 | [../design/embedded-markdown.md](../design/embedded-markdown.md) |
 | Obsidian Tasks、Dataview 插件 | 查询结果里打勾写回原文件、按文字找行、不能撤销 | [../design/master-behind-doors.md](../design/master-behind-doors.md) |
 | Dynalist | 跨文档搬动的撤销（每个文档自己的撤销，不撤另一个文档）；隐藏勾掉的项目（按文档或全局） | [2026-12-19-review.md](2026-12-19-review.md)、[../design/top-bar-display.md](../design/top-bar-display.md) |
 | VS Code | 跨文件撤销的条件（文件都开着、没再变过，否则只撤当前文件）；路径栏在 path-bar | [2026-12-19-review.md](2026-12-19-review.md) |
