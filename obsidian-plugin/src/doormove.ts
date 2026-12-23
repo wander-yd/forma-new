@@ -9,7 +9,7 @@
 import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
 import { doorOf } from './door';
-import { isNoteBox } from './note/model';
+import { isNoteBox, noteOf, setNote } from './note/model';
 import { displayOf } from './board/display';
 import { isSprintBox } from './sprintboxkey';
 import { hasFileKey } from './filekey';
@@ -183,7 +183,7 @@ export function floatsOf(file: RawSheet): string[] {
  * "Bring back into this map": what the file [file] holds goes into door [id] of [sheet], and the door is a plain Node
  * again. The central Node's branches go under the Node (after any it has of its own), what floats on that file floats
  * here (at the same place), its relationships and Sprints come too (a Sprint this map has already is not added twice),
- * and a note on its central Node goes to the Node when the Node has none. [file] is used, not copied. False when Node
+ * and a note on its central Node goes to the Node (after the Node's own note, when it has one). [file] is used, not copied. False when Node
  * [id] is no door.
  */
 export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
@@ -210,7 +210,10 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
     const add = theirs.filter((s) => !have.has(s.id));
     if (add.length > 0) sheet[SPRINTS_KEY] = [...mine, ...add];
   }
+  // The file goes to the trash: its central Node's note comes too, after the Node's own when both have one.
+  const theirNote = noteOf(fr), ownNote = noteOf(t);
   if (fr.notes !== undefined && t.notes === undefined) t.notes = fr.notes;
+  else if (theirNote !== '' && theirNote !== ownNote) setNote(t, ownNote === '' ? theirNote : `${ownNote}\n\n${theirNote}`);
   delete t.formaDoor;
   return true;
 }
