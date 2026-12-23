@@ -7,6 +7,8 @@
 
 import { Box, centreFor } from '../layout';
 import { moveTopics, floatTopics } from '../edit';
+import { isNoteAt } from '../note/model';
+import type { RawSheet } from '../xmind';
 import { Drop, DRAG_COLOUR, dropTarget } from '../drop';
 import { topLevel } from '../selection';
 import { type RawTopic, MANY_IDS, findTopic, indexTopics } from '../xmind';
@@ -50,6 +52,8 @@ export interface NodeDragSurface {
   readonly objects: Pick<SpaceObjects, 'alone' | 'landsFree' | 'canBeChild' | 'dropAt' | 'endDrop' | 'dropIn' | 'pictureDropAt' | 'pictureDropIn'>;
   /** [id] was put where it is seen: a screen shift that held its corner goes (space/pins.ts). */
   unpin(id: string): void;
+  /** Moves the saved centre of the floating [id] so that its box, as laid out now, has its top-left corner at [corner]. */
+  keepCorner(sheet: RawSheet, id: string, corner: Point): void;
   /**
    * Is map point [p] on a board or Sprint box painted as its grey outline (zoomed far out, G3)? It has no cells to take
    * Nodes, so Nodes let go there land nowhere, as over a board's title bar. Absent: nothing is painted so.
@@ -223,7 +227,8 @@ export class NodeDrag {
       return;
     }
     if (!drop || !d?.drop || !host.doc) return;
-    const root = host.doc.sheets[0].rootTopic;
+    const sheet = host.doc.sheets[0];
+    const root = sheet.rootTopic;
     const target = d.drop;
     // Each lands where its preview was: its centre moved by the drag, so the group keeps its shape.
     const drawn = new Map(this.view.boxes().map((bx) => [bx.id, bx])); // by id: a find per dragged Node is slow with thousands
@@ -245,7 +250,19 @@ export class NodeDrag {
       for (const x of free) this.view.unpin(x);
     } else {
       const positions = at(d.ids);
-      host.change(() => floatTopics(root, d.ids, positions));
+      // Not yet drawn as a note box (a note that was made a Node): it may turn back into one where it lands.
+      const wasNode = d.ids.filter((x) => !drawn.get(x)!.anchor);
+      host.change(() => {
+        const next = floatTopics(root, d.ids, positions);
+        // A note box's position is the centre of its own size, far from a Node's: it keeps the preview's corner instead,
+        // so a long note does not reach up by half its height.
+        for (const x of wasNode) {
+          if (!isNoteAt(root, x)) continue;
+          const b = drawn.get(x)!;
+          this.view.keepCorner(sheet, x, { x: b.x + d.to.x - d.from.x, y: b.y + d.to.y - d.from.y });
+        }
+        return next;
+      });
       // The dragged position already holds the shift, so it must not be applied twice.
       for (const x of d.ids) this.view.unpin(x);
     }
