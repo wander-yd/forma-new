@@ -27,7 +27,7 @@ import { dragCorner } from '../board/cornerresize';
 import { button, part } from '../cards/dom';
 import { progressText } from '../cards/badges';
 import { type SprintBox, FOLDED_WIDTH, SPRINT_BOX_KEY, boxDisplay, boxInfo, boxOfSprint, clampBoxHeight, clampBoxWidth, laneOrder, sprintBoxes } from '../sprint/box';
-import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, sprintTally } from '../sprint/cards';
+import { type BoxRow, type CandidateFilter, CARDS_ROW, NO_FILTER, type SprintCard, type SprintColumns, rangeText, sprintBoxRows, sprintColumns, foldAll, sprintTally } from '../sprint/cards';
 import { type Sprint, nextSprintName, openSprints, weekOf } from '../sprint/model';
 import { endPlan, recordOf, recordText } from '../sprint/end';
 import { canDropOnSprint, dropOnSprint } from '../sprint/drop';
@@ -445,7 +445,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /** How the cards of [box] are drawn now: its Display choices, from the file. A tick is the same status edit as a drag to another column. */
-  private subs(box: SprintBox): SubContext {
+  private subs(box: SprintBox, sheet: RawSheet): SubContext {
     const display = boxDisplay(box.info);
     return {
       display,
@@ -464,10 +464,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         more: (parent) => { this.subAll.add(parent); this.fx.redraw(); },
         // A card's whole list folded: its id in the file, like the "N done" line. Read at the click, like fold.
         foldCard: (id, fold) => {
-          // Ids of cards this box no longer draws (deleted, moved to another Sprint) are dropped as it is written.
-          // (Not while words are typed: a card they hide is not gone.)
-          const searching = this.terms(this.finds, box.topic.id).length > 0;
-          const now = (boxInfo(box.topic)?.foldedCards ?? []).filter((x) => x !== id && (searching || this.cards.get(x) === box.topic.id));
+          // Ids of cards no longer in this Sprint (deleted, moved) are dropped as it is written. A card that is only out
+          // of sight (a folded Done group or row, a search) is still in it and stays folded.
+          const info = boxInfo(box.topic);
+          const inSprint = new Set(Object.values(sprintColumns(sheet, box.sprint.id, info?.laneCards)).flat().map((c) => c.topic.id));
+          const now = (info?.foldedCards ?? []).filter((x) => x !== id && inSprint.has(x));
           this.host.setSprintBoxDisplay(box.topic.id, { foldedCards: fold ? [...now, id] : now });
         },
       },
@@ -1357,7 +1358,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       return;
     }
     this.subCtx.clear();
-    for (const b of this.boxes.values()) this.subCtx.set(b.topic.id, this.subs(b));
+    for (const b of this.boxes.values()) this.subCtx.set(b.topic.id, this.subs(b, sheet));
     const ids = new Set(this.boxes.keys());
     this.built.keepOnly(ids);
     this.kept.keepOnly(ids);
@@ -1641,6 +1642,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       more.setAttribute('aria-label', MORE_HEAD.title);
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
       if (this.finds.has(id)) this.findLine(head, id, false);
+      this.foldAllButton(head, sheet, box);
       // What a card shows: the board's Display choices that Sprint cards have, kept in the box (one undo step each).
       if (this.displayOpen.has(id)) drawDisplayPanel(head, boxDisplay(box.info), { fields: ['subtasks', 'priority', 'progress', 'tags'], subtasks: false, done: true, extra: this.laneRows(id, box.info, byRows.length > 0) }, (change) => this.host.setSprintBoxDisplay(id, change));
       if (open[0]?.id === sprint.id && sprint.end < today()) part(head, 'fs-late', 'Past its end date.');
@@ -1699,6 +1701,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     } else {
       this.findButton(title, id);
       if (this.finds.has(id)) this.findLine(head, id, false);
+      this.foldAllButton(head, sheet, box);
       const list = part(el, 'fsp-list');
       const terms = this.terms(this.finds, id), searching = terms.length > 0;
       // While words are typed, what was found in Done shows too.
@@ -1759,6 +1762,28 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
     b.title = 'Find a card in this Sprint';
     b.setAttribute('aria-label', b.title);
     b.setAttribute('aria-pressed', String(this.finds.has(id)));
+  }
+
+  /**
+   * "Collapse all" / "Expand all", at the top right under the title row (which has no room for it): the fold each card has, for every card at once, as one undo step. Left out while the
+   * cards list no tasks (Display) and while words are searched for (the list shows what was found).
+   */
+  private foldAllButton(head: HTMLElement, sheet: RawSheet, box: SprintBox): void {
+    const id = box.topic.id;
+    if (!fieldShown(boxDisplay(box.info), 'subtasks') || this.terms(this.finds, id).length > 0) return;
+    const press = () => {
+      // Read from the file at the click, not when the box was drawn, like a card's own fold.
+      const info = boxInfo(box.topic);
+      return info && foldAll(Object.values(sprintColumns(sheet, box.sprint.id, info.laneCards)).flat(), info.foldedCards);
+    };
+    const now = press();
+    if (!now) return;
+    const b = button(part(head, 'fsb-tools'), now.collapse ? 'Collapse all' : 'Expand all', () => {
+      const next = press()?.next;
+      if (next) this.host.setSprintBoxDisplay(id, { foldedCards: next });
+    });
+    b.className = 'fsb-foldall';
+    b.title = (now.collapse ? 'Collapse' : 'Expand') + ' the subtasks of every card';
   }
 
   /** The line with the words (the text box floats over it while they are typed) and its ✕. [add]: the Add cards column's. */
