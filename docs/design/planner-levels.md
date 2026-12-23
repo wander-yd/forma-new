@@ -131,7 +131,7 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 | 3 | Gantt 放在哪里：把一个分支原地变成 Gantt，还是单独一个框 | 原地，和 Kanban 一样 |
 | 4 | Daywheel 的 3 小时改叫什么，免得和第三季的 Q3 撞名 | ☀1 – ☀4、☾1 – ☾4；`Q` 只留给一年的季度 |
 
-图：[一列一列](planner-levels/look-columns.png)、[转盘 + 清单](planner-levels/look-wheel.png)。
+图：问题 1 [一列一列](planner-levels/look-columns.png)、[转盘 + 清单](planner-levels/look-wheel.png)；问题 2 [自己出现](planner-levels/sprint-auto.png)、[不出现](planner-levels/sprint-apart.png)。
 
 ## 10. 存法（内部细节，线程自己定）
 
