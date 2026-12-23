@@ -35,6 +35,10 @@ export class LinkPick {
   private asked: LinkTrigger | null = null;
   /** Counts the searches: an answer to an older one is dropped. */
   private seq = 0;
+  /** The search for [asked] has not answered yet. */
+  private pending = false;
+  /** The words the rows on screen answer (older than [asked] while a search is on the way). */
+  private shown: string | null = null;
   private gone = false;
 
   constructor(private readonly field: LinkField, private readonly s: LinkSurface, doc: Document) {
@@ -55,6 +59,8 @@ export class LinkPick {
 
   /** Is the list showing? */
   get open(): boolean { return this.list.open; }
+  /** Is there anything Escape would close: the list, or a search that will open it? */
+  get busy(): boolean { return this.list.open || this.pending; }
 
   /** The map moved or was drawn again: the list stays at the caret. */
   place(): void {
@@ -65,18 +71,19 @@ export class LinkPick {
 
   /** A key in the text (not one of an input method): true when it was used here. */
   key(e: KeyboardEvent): boolean {
-    if (!this.list.open || e.ctrlKey || e.metaKey || e.altKey) return false;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') this.list.move(e.key === 'ArrowDown' ? 1 : -1);
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key === 'Escape' && this.busy) this.hide();
+    else if (!this.list.open) return false;
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') this.list.move(e.key === 'ArrowDown' ? 1 : -1);
     else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) this.pickCurrent();
-    else if (e.key === 'Escape') this.hide();
     else return false;
     e.preventDefault();
     return true;
   }
 
-  /** The row the keys are on is picked (Tab and Enter). */
+  /** The row the keys are on is picked (Tab and Enter): not while it answers older words than are typed now. */
   pickCurrent(): void {
-    const hit = this.list.current;
+    const hit = this.shown === this.asked?.query ? this.list.current : undefined;
     if (hit) this.pick(hit);
   }
 
@@ -89,17 +96,21 @@ export class LinkPick {
     const src = this.s.source();
     const r = src ? this.field.read() : null;
     const t = r ? findLinkTrigger(r.text, r.caret) : null;
-    if (!src || !t || (!typed && !this.asked)) { this.hide(); return; }
+    // Not typed: only the word the list is for is followed (a caret that moved into another "[[" opens nothing).
+    if (!src || !t || (!typed && this.asked?.start !== t.start)) { this.hide(); return; }
     // The same word again (the caret was only looked at again): the list and its marked row stay.
     if (this.asked && this.asked.start === t.start && this.asked.query === t.query) { this.place(); return; }
     this.asked = t;
+    this.pending = true;
     const mine = ++this.seq;
     src.search(t.query).then((found) => {
       if (mine !== this.seq || this.gone) return;
+      this.pending = false;
       const hits = this.s.self ? found.filter((h) => h.target !== `#^${this.s.self}`) : found;
       const at = this.where();
       // Nothing found while an input method is still building a word: what is shown waits for the word.
       if (hits.length === 0 && composing) return;
+      this.shown = t.query;
       if (hits.length > 0 && at) this.list.show(hits, at);
       else this.list.hide();
     }, () => { if (mine === this.seq) this.hide(); });
@@ -108,6 +119,7 @@ export class LinkPick {
   /** Closes the list (Escape, the focus left). */
   hide(): void {
     this.asked = null;
+    this.pending = false;
     this.seq++;
     this.list.hide();
   }

@@ -454,3 +454,18 @@ export class FormaIndex {
     return this.src.files().map((f) => ({ path: f.path, peek: this.cache.get(f.path)?.peek ?? null }));
   }
 }
+
+/**
+ * [links] for words typed in the open file [own] but written into file [to] (a card behind a door): a place of the open
+ * file names it (#^id alone would mean a place of [to]), and a place of [to] does without its name.
+ */
+export function linksInto(links: LinkSource, own: string, to: string): LinkSource {
+  const into = (target: string): string => (target.startsWith('#^') ? own + target : target.startsWith(`${to}#^`) ? target.slice(to.length) : target);
+  return {
+    search: async (q) => (await links.search(q)).map((h) => ({ ...h, target: into(h.target) })),
+    // What the words hold already is read as words of [to].
+    label: (target) => links.label(target.startsWith('#^') ? to + target : target),
+    ready: async (target) => { await links.ready?.(target.startsWith('#^') ? to + target : target); },
+    claim: (c) => links.claim?.(c),
+  };
+}

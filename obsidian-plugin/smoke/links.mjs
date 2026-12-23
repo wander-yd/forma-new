@@ -406,7 +406,10 @@ export async function linkChecks({ part, open, ok, same }) {
     await settle(page);
     await page.locator('[data-task="read"]').dblclick(); await settle(page);
     await page.keyboard.press('Control+End');
-    await page.keyboard.type(' [[Hote'); await settle(page);
+    await page.keyboard.type(' [[Read'); await settle(page);
+    same(await names(m), [], 'a card is not offered to itself');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('Hote'); await settle(page);
     same(await names(m), ['Hotels'], 'the list opens in a card');
     ok(await onScreen(m), '…on screen');
     await page.keyboard.press('Enter'); await settle(page);
@@ -429,6 +432,25 @@ export async function linkChecks({ part, open, ok, same }) {
     await tap(found[0]);
     ok(/^See \[\[#\^[^|]+\|Target note\]\]$/.test(await m(() => map.editing())), 'phone: a tap puts the link in the title');
     await page.keyboard.press('Enter'); await settle(page);
+
+    // The note page: Escape closes the list first, not the typing.
+    await m(() => map.look(880, 420, 0.7)); await settle(page);
+    const note = 'note:Target note';
+    await tap(await at(note)); await tap(await at(note));
+    await tap(await m(() => map.pagePoint('.fn-p', 0, 'body line')));
+    await page.keyboard.type(' [[Targ x'); await settle(page);
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
+    await page.keyboard.type('s'); await settle(page);
+    same(await names(m), [], 'note page: a word nothing has lists nothing');
+    await page.keyboard.press('Backspace'); await settle(page);
+    ok((await names(m)).length === 0 || (await onScreen(m)), 'note page: the list is on screen');
+    await page.keyboard.type(' [[Hote'); await settle(page);
+    same(await names(m), ['Hotels'], 'note page: [[ lists places');
+    await page.keyboard.press('Escape'); await settle(page);
+    same(await names(m), [], 'note page: Escape closes the list');
+    ok((await m(() => map.editing())) !== null, 'note page: …and the typing goes on');
+    await page.keyboard.press('Escape'); await settle(page);
+    await tap(await m(() => map.pagePoint('.fn-page-x', 0)));
 
     // Quick capture: every place names its file; nothing typed lists the master map's first places.
     await m(() => map.openCapture()); await settle(page);

@@ -602,7 +602,7 @@ export class NoteEditor {
   }
 
   /** Is a list open at the caret (tags, a priority, places to link to)? */
-  get listOpen(): boolean { return !!(this.tokens?.open || this.linking?.open); }
+  get listOpen(): boolean { return !!(this.tokens?.open || this.linking?.busy); }
   hideLists(): void { this.tokens?.hide(); this.linking?.hide(); }
   /** The map moved: an open list stays at the caret. */
   placeLists(): void { this.tokens?.place(); this.linking?.place(); }

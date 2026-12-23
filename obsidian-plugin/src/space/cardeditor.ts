@@ -7,6 +7,7 @@ import { NoteEditor, type NoteEditorHost } from '../note/editor';
 import { ensureNoteStyles } from '../note/css';
 import type { Pictures } from '../attach/shown';
 import { pickChips } from '../note/pickchips';
+import { linksInto } from '../note/linkindex';
 import type { NoteTokenSurface } from '../note/pm/tokens';
 import { type Picked, takesPriority, takesTags } from '../viewmenu';
 import { findTopic } from '../xmind';
@@ -60,6 +61,8 @@ export interface CardEditing {
   tokens?: CardTokens;
   /** The Node of the card: the list after "[[" does not offer it (none for a card being made). */
   self?: string;
+  /** The file the text is written to when it is not the open one (a card behind a door): its links are written for that file. */
+  lands?: string;
   /** The editor closed, saved or not, before [save] runs. */
   closed(): void;
 }
@@ -94,9 +97,11 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
   };
   ensureNoteStyles(doc);
   const chips = pickChips(doc);
+  const own = fx.ownFile?.();
+  const links = edit.lands && own && fx.links ? linksInto(fx.links, own, edit.lands) : fx.links;
   const editor = new NoteEditor(doc, edit.initial, {
     tokens: edit.tokens ? { ...edit.tokens, parent: container, above: !!fx.above, changed: () => chips.set(editor.tokens!.picks) } : undefined,
-    changed: () => {}, openLink: fx.openLink, ownFile: fx.ownFile, links: fx.links, pastePictures: fx.pastePictures,
+    changed: () => {}, openLink: fx.openLink, ownFile: fx.ownFile, links, pastePictures: fx.pastePictures,
     suggest: { parent: container, above: !!fx.above, self: edit.self },
     left: () => finish(true),
     escape: () => finish(true), // a card keeps what was typed, like a note

@@ -232,8 +232,10 @@ export class NotePage {
       if (e.key !== 'Escape' || e.isComposing || this.viewer.isOpen || (e.target as Element | null)?.closest?.('.modal-container, .menu, .suggestion-container, .fn-linkbox')) return;
       e.stopPropagation();
       e.preventDefault();
-      // Typing: Escape first closes the table's menu, then ends the typing (keeping it); reading, it closes the page.
-      if (this.typer) { if (!this.typer.editor.tableBar.close()) this.stopTyping(true); }
+      // Typing: Escape first closes a list at the caret or the table's menu, then ends the typing (keeping it); reading,
+      // it closes the page.
+      if (this.typer?.editor.listOpen) this.typer.editor.hideLists();
+      else if (this.typer) { if (!this.typer.editor.tableBar.close()) this.stopTyping(true); }
       else this.close();
     };
     doc.addEventListener('keydown', esc, true);

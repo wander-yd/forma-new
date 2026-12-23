@@ -54,6 +54,8 @@ export class TitleLinks extends LinkPick {
       this.look(!kind || kind === 'insertText' || kind === 'insertCompositionText', !!(e as InputEvent).isComposing);
     }, { signal });
     input.addEventListener('compositionend', () => this.look(true), { signal });
+    // The caret moved without a word typed (the arrows, Home, a click): the list is for the word it left.
+    for (const type of ['keyup', 'pointerup']) input.addEventListener(type, () => this.look(false), { signal });
     input.addEventListener('blur', () => this.hide(), { signal });
   }
 }
