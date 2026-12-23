@@ -358,7 +358,7 @@ function harness(vault: ReturnType<typeof memoryVault>, here: string) {
     files: new DoorFiles({ files, stores, exists: (p) => !unseen(p) && map.has(p), known: () => index.knownFiles().map((f) => f.path), notice: (m) => log.push(m) }),
     stores,
     saves: () => ({ get failures() { return state.failures; }, readOnly: state.readOnly, idle: async () => { if (state.failNextSave) { state.failNextSave = false; state.failures++; } } }),
-    restartUndo: () => { undo.length = 0; state.restarts++; }, named: () => null, typedIn: () => null,
+    restartUndo: () => { undo.length = 0; state.restarts++; }, named: () => null, typedIn: () => null, revealTyping: () => {},
   };
   const doors = new Doors(deps);
   doors.loaded(here);

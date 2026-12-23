@@ -111,6 +111,17 @@ for (const rule of rules) {
 // No file under src/ may reach into a test file or into smoke/ (the bundle would carry it).
 for (const f of all) for (const d of deps(f)) assert.ok(!/\.test$|\/smoke\//.test(d.spec), `${f} imports ${d.spec}`);
 
+// ---------------------------------------------------------------- one attachment module (refactor step 3)
+
+// What an attachment shows, how big, and its missing look are answered in src/attach/ only (shown.ts, size.ts, draw.ts,
+// markup.ts), so that a Node, a note, a board and the space cannot drift apart again.
+for (const f of all.filter((x) => !inDir(x, 'src/attach'))) {
+  const text = comments(readFileSync(f, 'utf8'));
+  assert.ok(!/['"`]Missing: |['"`]Cannot show: /.test(text), `${f} writes the words of a missing attachment: use attach/shown.ts missingText or attach/draw.ts`);
+  assert.ok(!/\bnew Image\(/.test(text) || f === 'src/pictureclip.ts', `${f} loads a picture to read its size: use attach/draw.ts SizeReader`);
+  assert.ok(!/\bcard(?:Icon|Detail)\b/.test(text), `${f} decides how a file card looks: ask attach/shown.ts shownAs`);
+}
+
 // ---------------------------------------------------------------- the calculation files
 // Files that only calculate (the data, the task rules, the Markdown and the layout): no page, no Obsidian at run time,
 // and they import only each other (a type import is exempt; core/ is allowed). The test finds them itself: a file

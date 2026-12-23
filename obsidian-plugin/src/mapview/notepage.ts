@@ -13,7 +13,10 @@
 // The numbers (sizes, where a pull ends, the order of notes) are in note/page.ts.
 
 import { playKind } from '../attach/card';
-import { Pictures, cardOnError, noteTree, pictureKey, toDom } from '../note/html';
+import { noteTree, pictureKey } from '../note/html';
+import { toDom } from '../note/htree';
+import { cardOnError, mediaPlayer } from '../attach/draw';
+import type { Pictures } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { PAGE, PageMode, neighbours, pageLabel, sheetHeight, snapAfterDrag, taskCount } from '../note/page';
 import { barRoom } from '../planner/keyboard';
@@ -660,14 +663,9 @@ export class NotePage {
     const src = this.host.pictures.url(target);
     if (!kind || !src) return;
     const doc = card.ownerDocument;
-    const media = doc.createElement(kind);
+    const media = mediaPlayer(doc, kind, src);
     media.className = 'fn-pgmedia';
     media.setAttribute('data-player', kind);
-    media.controls = true;
-    media.autoplay = true;
-    media.preload = 'metadata';
-    if (media instanceof HTMLVideoElement) media.playsInline = true;
-    media.src = src;
     card.replaceWith(media);
     void media.play?.().catch(() => undefined); // refused without a recent press in some webviews: the controls are there
   }

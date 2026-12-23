@@ -6,7 +6,8 @@ import { TAG, layoutTagRow } from '../tagrow';
 import { DEFAULT_WRAP, wordsWidth, wrapLines, wrapLooks, wrapWithTails } from '../wrap';
 import { inlineText, readMarkdown, tidyRuns, type Run } from '../note/markdown';
 import { CHECK_GLYPH, lineRuns, titlePieces, titleRuns, type Check, type TitlePiece } from '../note/titletext';
-import type { Pictures } from '../note/html';
+import type { Pictures } from '../attach/shown';
+import { fitWidth, hasSize, pictureSize } from '../attach/size';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
 import { font, spanFont } from './font';
 import type { Editing } from './editing';
@@ -46,8 +47,6 @@ function copyOf(size: Sized): Sized {
 
 /** The space between the rows of a title that holds pictures (px). */
 const ROW_GAP = 4;
-/** The shape of a picture whose line has no size and whose file has not loaded yet. */
-const PLACEHOLDER: Size = { w: 200, h: 150 };
 
 /**
  * How many Node titles' sizes are kept: two generations of this many (the newer one, and the one before it). A map with
@@ -279,7 +278,7 @@ export class Measuring {
       }
       parts.forEach((part, k) => {
         if ('picture' in part) {
-          const size = this.pictureSize(part.picture, maxText);
+          const size = fitWidth(pictureSize(part.picture, this.s.pictures?.natural(part.picture.target) ?? null, 'text'), maxText);
           pictures.push({ target: part.picture.target, x: 0, y: row(size.h, true), ...size, ...(this.guessed(part.picture) ? { guess: true as const } : {}) });
           widths.push(size.w);
           return;
@@ -305,18 +304,7 @@ export class Measuring {
 
   /** Is the size of picture [e] a guess (no size in its line, and the file has not loaded)? */
   private guessed(e: { target: string; width?: number; height?: number }): boolean {
-    return (e.width === undefined || e.height === undefined) && !this.s.pictures?.natural(e.target);
-  }
-
-  /** The size to draw picture [e] at: its line's (a width alone keeps the shape), else the file's, else a placeholder; never wider than [max]. */
-  private pictureSize(e: { target: string; width?: number; height?: number }, max: number): Size {
-    const n = this.s.pictures?.natural(e.target) ?? null;
-    let w: number, h: number;
-    if (e.width !== undefined && e.height !== undefined) ({ w, h } = { w: e.width, h: e.height });
-    else if (e.width !== undefined) { const r = n ? n.h / n.w : PLACEHOLDER.h / PLACEHOLDER.w; w = e.width; h = Math.max(1, Math.round(w * r)); }
-    else ({ w, h } = n ?? PLACEHOLDER);
-    if (w > max) { h = Math.max(1, Math.round((h * max) / w)); w = max; }
-    return { w, h };
+    return !hasSize(e) && !this.s.pictures?.natural(e.target);
   }
 
   /**

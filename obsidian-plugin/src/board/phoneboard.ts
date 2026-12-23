@@ -4,7 +4,7 @@
 // changes the file: it calls back through its hooks, and keeps nothing. mapview/localboards.ts listens.
 import type { RawTopic } from '../xmind';
 import { noteOf } from '../note';
-import { plainTitle } from '../note/wikilink';
+import { plainTitle } from '../note/words';
 import { fk, fkButton } from '../cards/dom';
 import { drawPhoneRow } from '../cards/phonecard';
 import { type Display } from './display';
@@ -14,7 +14,7 @@ import { DIRECT_COLOUR, branchColour, colourIndexes } from '../core/colours';
 import { childPicture } from '../attach/free';
 import { baseName } from '../attach/embed';
 import { tagsOf } from '../tags';
-import type { Pictures } from '../note/html';
+import type { Pictures } from '../attach/shown';
 import { type PhoneState, boardTag, groupTitle, phoneSections } from './phonelist';
 
 /** What a phone's board keeps for this session only: the lanes folded and the sections whose Done is open. */
@@ -29,7 +29,7 @@ export interface PhoneBoardHooks {
   /** Something the person opened or folded changed: draw the board again. */
   redraw(): void;
   /** Where a picture card's file is loaded from (F3b). */
-  pictures?: Pictures;
+  pictures?(t: RawTopic): Pictures;
 }
 
 /** The width of a board on a phone, in map px: a phone's width at 100%, so one card is one row. */
@@ -90,7 +90,7 @@ export function buildPhoneBoard(doc: Document, scope: RawTopic, state: PhonePref
           tag: picture ? null : boardTag(t, display.hidden, card.parent),
           tags: picture || display.hidden.includes('tags') ? [] : tagsOf(t), tick: !picture && isLeafTask(t), colour: s.area ? colour : DIRECT_COLOUR,
           note: !picture && noteOf(t).trim() !== '', // a phone's row never shows the note text
-          ...(picture ? { picture: { url: hooks.pictures?.url(picture.target) ?? null, target: picture.target } } : {}),
+          ...(picture ? { picture: { url: hooks.pictures?.(t).url(picture.target) ?? null, target: picture.target } } : {}),
         });
         hooks.card(row, t);
       }

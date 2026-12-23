@@ -93,8 +93,9 @@ export class LinkFiles implements LinkSource {
    * "RA"), then the Forma file ("RA" is RA.forma: the app looks for no ending but .md). Null when there is neither.
    */
   named(name: string): string | null {
-    const own = this.own(), there = this.resolvePath(name, own);
-    return there ?? (isForma({ extension: name.slice(name.lastIndexOf('.') + 1) }) ? null : this.resolvePath(`${name}.forma`, own));
+    const own = this.own();
+    if (isForma({ extension: name.slice(name.lastIndexOf('.') + 1) })) return this.resolvePath(name, own);
+    return this.resolvePath(`${name}.md`, own) ?? this.resolvePath(name, own) ?? this.resolvePath(`${name}.forma`, own);
   }
 
   /**

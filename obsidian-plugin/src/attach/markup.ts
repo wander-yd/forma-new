@@ -1,0 +1,47 @@
+// An attachment as HTML: its line in a note (the note box, its editor, the phone's note page, the hover window all show
+// this), and the inside of a file card, which a free file on the space shows too. What it shows is shown.ts's answer;
+// the styles are note/css.ts (.fn-pic, .fn-img, .fn-card, .fn-missing).
+
+import { type HNode, el, pad } from '../note/htree';
+import { safeHref } from '../note/href';
+import { baseName, fileKind } from './embed';
+import { type Attached, type Pictures, type Shown, missingText, shownAs } from './shown';
+import { hasSize, pictureSize } from './size';
+
+/** What is inside a file card: the icon, the name, and the type and size under it. */
+export function cardBody(s: Extract<Shown, { kind: 'card' }>): HNode[] {
+  return [el('span', [s.icon], { class: 'fn-ic' }),
+    el('span', [el('span', [s.name], { class: 'fn-cn' }), el('span', [s.detail], { class: 'fn-cd' })], { class: 'fn-cb' })];
+}
+
+/**
+ * An attachment line of a note. A picture; a card: PDF and other files are a link that opens the file, video and audio
+ * carry data-play, which the view turns into a player over the card; the gray card of a file the vault does not have;
+ * another note, or any attachment without [pics]: its name as a link.
+ */
+export function embedNode(b: Attached & { depth: number }, pics?: Pictures): HNode {
+  const line = (kid: HNode, cls = 'fn-p fn-embed'): HNode => el('div', [kid], { class: cls, ...pad(b.depth) });
+  const s = pics ? shownAs(b, pics) : null;
+  const picture = s?.kind === 'picture' || (s?.kind === 'missing' && fileKind(b.target) === 'image');
+  if (s && pics && picture) {
+    // The size as stored: with it a note is laid out before its pictures load, and a missing file keeps its place.
+    const size = pictureSize(b, pics.natural(b.target), 'text');
+    const style = { style: `width:${size.w}px;aspect-ratio:${size.w}/${size.h}` };
+    const inner = s.kind === 'picture'
+      ? el('img', [], { class: 'fn-img', src: s.url, alt: s.name, 'data-embed': b.target, ...style,
+        // Its size is not all stored: the canvas learns it when the file loads (Pictures.natural).
+        ...(hasSize(b) ? undefined : { 'data-natural': '1' }) })
+      : el('div', [missingText(s.name)], { class: 'fn-missing', 'data-embed': b.target, ...(b.width !== undefined ? style : undefined) });
+    // A size in the line is the picture's own: not shrunk to the note, and the note's box grows to hold it (as for a sized table).
+    return line(inner, b.width !== undefined ? 'fn-p fn-pic fn-sized' : 'fn-p fn-pic');
+  }
+  if (s?.kind === 'missing') return line(el('div', [missingText(s.name)], { class: 'fn-missing', 'data-embed': b.target }));
+  const href = safeHref(b.target);
+  if (s?.kind === 'card') {
+    if (s.play) return line(el('div', cardBody(s), { class: 'fn-card fn-media', 'data-play': b.target, 'data-embed': b.target }));
+    return line(href === null ? el('div', cardBody(s), { class: 'fn-card', 'data-embed': b.target })
+      : el('a', cardBody(s), { class: 'fn-a fn-card', 'data-href': href, 'data-embed': b.target }));
+  }
+  const name = `📎 ${b.alias ?? baseName(b.target)}`;
+  return el('p', [href === null ? name : el('a', [name], { class: 'fn-a', 'data-href': href })], { class: 'fn-p fn-embed', ...pad(b.depth) });
+}

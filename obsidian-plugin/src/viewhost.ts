@@ -143,8 +143,8 @@ export interface ViewEffects {
   notice(message: string): void;
   /** The open file's path in the vault (Copy link writes it into the link); none for a file not saved yet. */
   filePath?(): string | null;
-  /** The bytes and type of the picture file a link text means ("pic.png"), for copying a picture out; null when it is not there. */
-  pictureFile?(target: string): Promise<{ bytes: Uint8Array; type: string } | null>;
+  /** The bytes and type of the picture file a link text ("pic.png") of the file at [from] means (null: the open file), for copying a picture out; null when it is not there. */
+  pictureFile?(target: string, from: string | null): Promise<{ bytes: Uint8Array; type: string } | null>;
   /** Opens the New Sprint window (src/obsidian/sprintmodal.ts); [pin] pins the selection to the Sprint it makes; [here]: its box goes where the right-click was. */
   newSprint?(pin: boolean, here?: boolean): void;
   /**
@@ -189,7 +189,7 @@ export class ViewHost implements StoreView {
 
   constructor(private readonly effects: ViewEffects) {
     this.bus.on('command', (c) => this.run(c));
-    this.clipboard = new ViewClipboard(this, effects.notice, () => effects.filePath?.() ?? null, (t) => effects.pictureFile?.(t) ?? Promise.resolve(null));
+    this.clipboard = new ViewClipboard(this, effects.notice, () => effects.filePath?.() ?? null, (t, from) => effects.pictureFile?.(t, from) ?? Promise.resolve(null));
   }
 
   /** The open file's path in the vault, or null for a file not saved yet. */

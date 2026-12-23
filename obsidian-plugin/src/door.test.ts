@@ -128,6 +128,18 @@ console.log('ok - how a door looks');
   assert.equal(followTitle({ id: 'p', title: 'x' }, 'y'), false, 'not a door');
   assert.equal(followTitle(t, ''), false, 'no title to take');
 }
+// A door that last saw the words as they used to be worked out: the file did not change, so nothing is taken over.
+{
+  const peek = peekOf({ id: 'home', title: 'Home ![[logo.png]]' });
+  assert.equal(peek.title, 'Home');
+  const typed: RawTopic = { id: 't', title: 'My home', [DOOR_KEY]: { file: 'B.forma', id: 'home', seen: peek.was } };
+  assert.equal(followTitle(typed, peek.title, peek.was), true, 'it remembers the new words');
+  assert.equal(typed.title, 'My home', 'a title typed on the door stays');
+  assert.equal(doorOf(typed)?.seen, 'Home');
+  const followed: RawTopic = { id: 'f', title: peek.was, [DOOR_KEY]: { file: 'B.forma', id: 'home', seen: peek.was } };
+  followTitle(followed, peek.title, peek.was);
+  assert.equal(followed.title, 'Home', 'a title that was the file\'s gets the clean words');
+}
 console.log('ok - the door\'s title follows its file');
 
 // The layout leaves room for the mark after the words (and after a note's page icon); the editor and the mark agree.
@@ -249,7 +261,7 @@ asyncTests.push((async () => {
   const log: string[] = [];
   let picker: { items: BranchItem[]; onPick: (i: BranchItem) => void } | null = null;
   let undo = 0, derived = 0;
-  let typedIn: string | null = null;
+  let typedIn: string | null = null, reveals = 0;
   const deps: DoorsDeps = {
     doc: () => docOf(open),
     path: () => open,
@@ -270,7 +282,7 @@ asyncTests.push((async () => {
     stores: { open: async () => { throw new Error('no other file is opened here'); }, release: () => {} },
     saves: () => ({ failures: 0, idle: async () => {} }), restartUndo: () => {},
     named: (name) => [...store.keys()].find((p) => [name, `${name}.forma`].some((n) => p === n || p.endsWith(`/${n}`))) ?? null,
-    typedIn: () => typedIn,
+    typedIn: () => typedIn, revealTyping: () => { reveals++; },
   };
   const doors = new Doors(deps);
   doors.loaded(open);
@@ -376,6 +388,13 @@ asyncTests.push((async () => {
   const own = await type('[[RA|The lab]]');
   assert.deepEqual([own.title, doorOf(own)?.seen], ['The lab', 'RA'], 'words typed for the link stay (until the file is renamed)');
   assert.equal((await type('[[Untitled]]')).title, 'Untitled', 'a file with no title: its name');
+  store.set('Map 2.forma', { bytes: fileOf({ id: 'mRoot', title: 'Central Node' }), mtime: 1 });
+  const picked = await type('[[Map 2.forma#^mRoot|Central Node]]');
+  assert.equal(picked.title, 'Map 2', 'the words the link box wrote are not the user\'s own: the name is the file\'s');
+  assert.equal(reveals, 0);
+  await type('[[RA]]', 'Child Node', {}, () => { typedIn = 'next'; });
+  assert.equal(reveals, 1, 'the next Node, typed in by now, is still brought into view');
+  typedIn = null;
   const links: [string, Promise<RawTopic>][] = [
     ['a sentence', type('Ask [[RA]] on Friday')],
     ['an old Node', type('[[RA]]', 'Ask RA')],
