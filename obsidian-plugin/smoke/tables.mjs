@@ -460,7 +460,7 @@ export async function tableChecks({ part, open, ok, same }) {
     await page.keyboard.press('Control+y');
     same(await fillOf(cells.last()), [null, false], 'redo clears it again');
     await check('colour menu');
-    // Copy: the HTML carries a solid colour, the text carries the markers.
+    // Copy: the HTML carries a solid colour and, for a paste back into Forma, the markers; the text has none.
     await page.evaluate(() => { window.__copied = null; document.addEventListener('copy', e => { window.__copied = [e.clipboardData.getData('text/html'), e.clipboardData.getData('text/plain')]; }); });
     await page.mouse.move(a.x + 6, a.y + 6);
     await page.mouse.down();
@@ -469,7 +469,17 @@ export async function tableChecks({ part, open, ok, same }) {
     await page.keyboard.press('Control+c');
     const [html, plain] = await page.evaluate(() => window.__copied ?? ['', '']);
     ok(/background-color:\s*rgb\(194, 218, 251\)/.test(html), 'copied HTML has the solid blue (#c2dafb), not the tint: ' + html.slice(0, 160));
-    ok(plain.includes('<!--bg:blue-->'), 'copied text keeps the markers: ' + plain);
+    ok(plain.trim() !== '' && !plain.includes('<!--') && !plain.includes('|') && !plain.includes('<br>'), 'copied text is the words only: ' + plain);
+    ok(/^<div data-forma="1" data-forma-text="[^"]*(<|&lt;)!--bg:blue--/.test(html), 'the HTML carries the text as written: ' + html.slice(0, 160));
+    // Pasted back over the whole note: what was written comes back (colours and all), not the words that went out.
+    const whole = await m(() => map.editing());
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+c');
+    await page.keyboard.press('Backspace');
+    ok((await m(() => map.editing())) !== whole, 'the note is emptied first');
+    await page.keyboard.press('Control+v');
+    await page.waitForTimeout(100);
+    same(await m(() => map.editing()), whole, 'a copy pasted back keeps its formatting');
     // Save and reopen.
     const text = await m(() => map.editing());
     await page.keyboard.press('Escape');

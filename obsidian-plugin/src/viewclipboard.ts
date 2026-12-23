@@ -6,6 +6,7 @@ import { deleteTopics } from './edit';
 import { topLevel } from './selection';
 import { findTopic } from './xmind';
 import { linkTextFor } from './note/linkcopy';
+import { exactCopy } from './note/share';
 import { allLineIds, ensureLineId, lineLinkText, locateLine } from './note/lines';
 import type { LineClaim } from './note/linkindex';
 import { noteText } from './note/model';
@@ -93,7 +94,8 @@ async function readClipboard(): Promise<Pasted> {
     // No rich clipboard access: the plain text below.
   }
   try {
-    const text = await navigator.clipboard.readText();
+    const read = await navigator.clipboard.readText();
+    const text = exactCopy(read) ?? read; // words copied in the note editor: what it wrote
     return { text, plain: text };
   } catch {
     return { text: null, plain: null }; // fall back to our own copy
