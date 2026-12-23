@@ -26,7 +26,7 @@ import { caretAfter } from './pm/pictures';
 import { lineIds } from './pm/lineid';
 import { newLineId, stripLineIds, stripLineIdsIn } from './syntax/lineid';
 import { EmbedView } from './pm/picture-view';
-import { MAX_HTML, htmlToMarkdown, pastedMarkdown } from './pasted';
+import { MAX_HTML, htmlToMarkdown, ownText, pastedMarkdown } from './pasted';
 import { nodes } from './pm/schema';
 import { TableBar } from './table-bar';
 import { SelectionBar } from './select-bar';
@@ -301,7 +301,9 @@ export class NoteEditor {
    */
   pasteContent(raw: string, html: string, files: File[]): boolean {
     const own = this.host.ownFile?.();
-    const text = own ? stripOwnFile(raw, own) : raw;
+    // A Forma copy with pictures: the plain text has the words only, the text as written rides in the HTML.
+    const written = ownText(html) ?? raw;
+    const text = own ? stripOwnFile(written, own) : written;
     // Files with no text (a screenshot, files copied in a file manager): saved as attachments. A Node's title takes
     // pictures only, as its text box did (a title has no file cards); other files are left out.
     if (text === '' && files.length > 0 && this.host.pastePictures) {

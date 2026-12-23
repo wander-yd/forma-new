@@ -1014,6 +1014,35 @@ await part('new note by double-click (desktop)', async () => {
   await page.close();
 });
 
+// The words-only text of a copy with pictures goes on the clipboard, the text as written rides in its HTML
+// (attach/richcopy.ts): a paste into a note or title being typed must read that, or the pictures are gone.
+await part('cut with pictures, paste while typing (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const text = '![[p0.png|200x120]]\n\nwords\n\n1. one\n\t![[p1.png|200x60]]';
+  await m((bytes) => { map.vaultPut('Attachments/p0.png', bytes); map.vaultPut('Attachments/p1.png', bytes); }, [...makePng(200, 120, [90, 90, 90])]);
+  const [id] = await m((t) => map.addNotes([{ text: t, x: 250, y: -100 }]), text);
+  await settle();
+  const r = await m((i) => map.noteBox(i), id);
+  await page.mouse.click((r.left + r.right) / 2, r.top + 3); await settle(); // (into the text)
+  await page.keyboard.press('Escape'); await settle(); // the box stays selected
+  await m(() => map.key('Mod', 'X')); await settle();
+  await page.waitForFunction(() => map.clipboardHtml().includes('data-forma-text'), null, { timeout: 5000 }).catch(() => {});
+  await page.mouse.dblclick(900, 600); await page.waitForTimeout(60); // a new note somewhere else
+  await m(() => map.pasteHtml(map.clipboardHtml(), map.clipboard())); // what the browser's own paste hands the editor
+  await page.keyboard.press('Escape'); await settle();
+  const made = await m(() => map.noteIds().filter((i) => i !== 'note').map((i) => map.noteTextOf(i)));
+  same(made, [text], 'the pasted note keeps the pictures of the cut one');
+  // The editor's own right-click Paste reads the clipboard itself.
+  await page.mouse.dblclick(250, 650); // another new note await page.waitForTimeout(60);
+  const e = await m(() => map.noteEditor().rect);
+  await m(([x, y]) => map.contextMenu(x, y), [e.x + 4, e.y + 4]);
+  await m(() => map.pick(['Paste'])); await settle();
+  await page.keyboard.press('Escape'); await settle();
+  same(await m(() => map.noteTextOf(map.noteIds().at(-1))), text, 'right-click Paste keeps them too');
+  await page.close();
+});
+
 await part('new note by double-tap (phone)', async () => {
   const { page, m } = await open(true);
   const settle = () => page.waitForTimeout(450);

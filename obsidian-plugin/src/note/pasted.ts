@@ -30,7 +30,8 @@ const OWN = /data-pm-slice|data-forma=/;
  * copy has no picture lines), or null when [html] has none.
  */
 export function ownText(html: string | null | undefined): string | null {
-  if (!html || html.length > MAX_HTML) return null;
+  // (no MAX_HTML limit: the pictures travel inside as data, so a few screenshots are longer than that)
+  if (!html) return null;
   const m = /<div data-forma="1" data-forma-text="([^"]*)"/.exec(html);
   return m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&') : null;
 }

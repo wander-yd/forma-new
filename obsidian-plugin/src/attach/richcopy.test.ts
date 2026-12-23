@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { textToNote } from '../note';
 import { TopicClipboard, clipToPlain, clipToText, type Clip } from '../paste';
 import type { RawTopic } from '../xmind';
-import { ownText } from '../note/pasted';
+import { MAX_HTML, ownText } from '../note/pasted';
 import { clipRichHtml, outSize, pictureUses, type OutPicture } from './richcopy';
 
 const clipOf = (...topics: RawTopic[]): Clip => ({ topics, relationships: [] });
@@ -120,6 +120,15 @@ assert.equal(clipToPlain(clipOf(node('![[a.png]]'), node('![[b.jpg]]'))), clipTo
   board.put(clip);
   assert.equal(board.isOwn(ownText(html)), true, 'in the same session the text as written is still its own copy');
   assert.equal(board.get(ownText(html)), clip);
+}
+
+// Pictures travel inside the HTML as data, so a copy with a few screenshots is far longer than a web page that is
+// not read: the text as written is still taken from it (else the paste gets the words without the pictures).
+{
+  const text = 'Screens\n![[a.png|300x150]]';
+  const html = clipRichHtml(clipOf(textToNote(text)), () => ({ src: 'data:image/png;base64,' + 'A'.repeat(MAX_HTML), w: 300, h: 150 }));
+  assert.ok(html.length > MAX_HTML);
+  assert.equal(ownText(html), text);
 }
 
 // Quotes and tags in words and names are escaped.
