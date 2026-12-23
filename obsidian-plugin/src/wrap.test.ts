@@ -1,7 +1,7 @@
 // Title wrapping (src/wrap.ts). Run with `npm test`.
 
 import assert from 'node:assert/strict';
-import { wrapLines, wrapLooks } from './wrap';
+import { wrapLines } from './wrap';
 
 const w = (s: string): number => s.length * 10; // every character 10 px
 
@@ -64,20 +64,6 @@ for (const [name, metric] of [['kerning', kern], ['whole px', whole]] as const) 
     }
   }
   assert.equal(differing, 0, `${name}: every one of ${checked} wraps breaks where the exact way does`);
-}
-
-// Looks (bold, code): the line is as wide as its widest look; per-look memos give the same lines.
-{
-  const looks = [kern, (s: string) => kern(s) * 1.12 + 0.3, (s: string) => kern(s) * 1.05];
-  let differing = 0;
-  for (const maxW of [60, 150, 300]) {
-    const memos = looks.map(() => new Map<string, number>());
-    for (const text of samples) {
-      const exact = wrapLines(text, maxW, (s) => Math.max(...looks.map((f) => f(s))));
-      if (JSON.stringify(wrapLooks(text, maxW, looks, memos)) !== JSON.stringify(exact)) differing++;
-    }
-  }
-  assert.equal(differing, 0, 'with several looks every wrap breaks where the exact way does');
 }
 
 // What it saves: a Chinese title of 26 characters reads each character once (and a line near the edge whole). The exact way reads the

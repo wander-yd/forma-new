@@ -1,6 +1,10 @@
 // Notes on the canvas drawn with their formatting (headings, tables, bold, lists): the HTML of note/html.ts inside an
 // SVG <foreignObject>, measured by the browser itself so the box fits what is drawn. Design 2026-12-11, step 2.
 //
+// What it draws is a text, not a topic ([Drawing]): the text, the file it is in (whose links and attachments it has), the
+// width, and whether it is a note or a Node's title (note/titlehtml.ts). A Node's title comes here when it has something
+// to draw (bold, a link, a to-do's box, a picture, a video); how tall it may be is the box it is given ([show]).
+//
 // Speed (200 notes open and drag smoothly; smoke/map.mjs "notes: speed"):
 // - sizes are kept per (text, width): a note is measured once, not on every redraw;
 // - notes not yet measured are measured together, in one browser layout (prewarm), and the elements built to
@@ -12,17 +16,22 @@
 // Safari: HTML with its own layer (position, transform, opacity) is drawn in the wrong place inside a foreignObject
 // (WebKit bug 23113), so none is used inside; the canvas's own zoom is an SVG transform on the outside.
 
-import type { Box, MeasureNote } from '../layout';
+import type { Box, MeasureNote, TitlePicture } from '../layout';
 import { NOTE } from '../layout';
 import { noteTree, pictureKey } from '../note/html';
 import { toDom } from '../note/htree';
-import { cardOnError } from '../attach/draw';
-import type { Pictures } from '../attach/shown';
+import { TITLE_PICTURE, titleKey, titleTree } from '../note/titlehtml';
+import type { Check } from '../note/titletext';
+import { cardOnError, putAt } from '../attach/draw';
+import type { Pictures, PicturesOf } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { sizedPicturesWidth, sizedTablesWidth } from '../note/tablesize';
 import { blockStarts } from '../note/linemarks';
 import { sameSize, type KeptSizes } from '../store/devicesizes';
 import type { KeptLook } from '../space/keptpanels';
+import { font } from '../space/font';
+import type { TitleAsk, TitleSize } from '../space/measure';
+import { DEFAULT_WRAP } from '../wrap';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -64,26 +73,39 @@ export const CULL_MARGIN = 0.5;
 
 type Size = { w: number; h: number };
 
+/**
+ * A text to draw (docs/design/embedded-markdown.md section 8). It may come from anywhere: a note box, a Node's title, or
+ * another file, whose text can change outside the map, or arrive after its box (it is asked for again then).
+ */
+export interface Drawing {
+  text: string;
+  /** The file the text is in: its attachments are found from there. Absent: the open file. */
+  from?: string;
+  /** The box's width when it is set; absent: as wide as the text needs. */
+  customWidth?: number;
+  /** A Node's title, and how it looks (its level, its to-do's box); absent: a note. */
+  title?: { depth: number; check?: Check };
+}
 
-/** What a picture learns about its file: called when a picture that has no stored size has loaded. */
-export type LearnSize = (target: string, size: { w: number; h: number }) => void;
+/** What is drawn in box [b]: its title when the notes draw it, else its note. */
+function drawingOf(b: Box): Drawing {
+  if (b.rich) return { text: b.title, customWidth: b.rich.width, title: { depth: b.depth, check: b.rich.check } };
+  return { text: b.noteText ?? '', customWidth: b.customWidth };
+}
+
+/** What a picture learns about its file: called when a picture that has no stored size has loaded. [from]: the file its text is in (Drawing.from). */
+export type LearnSize = (target: string, size: { w: number; h: number }, from?: string) => void;
 
 /**
  * A note's HTML, ready to measure or draw. Without a custom width it is as wide as its text (up to 300 px).
  * Pictures with a stored size load only once the note is on screen (their address waits in data-src, set by
  * [activate]); the others load at once, to learn their size.
  */
-function buildNote(doc: Document, text: string, customWidth: number | undefined, pics?: Pictures, learn?: LearnSize): HTMLElement {
-  const note = toDom(noteTree(text, pics), doc) as HTMLElement;
-  for (const img of Array.from(note.querySelectorAll('img.fn-img')) as HTMLImageElement[]) {
-    cardOnError(img);
-    if (img.dataset.natural === '1') {
-      img.addEventListener('load', () => { if (img.naturalWidth > 0 && img.naturalHeight > 0) learn?.(img.dataset.embed ?? '', { w: img.naturalWidth, h: img.naturalHeight }); });
-    } else {
-      img.dataset.src = img.getAttribute('src') ?? '';
-      img.removeAttribute('src');
-    }
-  }
+function buildNote(doc: Document, d: Drawing, pics?: Pictures, learn?: LearnSize): HTMLElement {
+  if (d.title) return buildTitle(doc, d, d.title, pics, learn);
+  const { customWidth } = d;
+  const note = toDom(noteTree(d.text, pics), doc) as HTMLElement;
+  waitPictures(note, d, learn);
   // What decides a note's size is set here as well as in css.ts: while a theme or snippet change reloads the
   // stylesheets, notes measured with no styles came out as wide as the page (about 1200 px).
   Object.assign(note.style, { display: 'flow-root', boxSizing: 'border-box', margin: '0', padding: '0', fontFamily: 'sans-serif',
@@ -105,6 +127,46 @@ function buildNote(doc: Document, text: string, customWidth: number | undefined,
     }
   }
   return note;
+}
+
+/** The space between a picture or a file card of a title and the row over or under it (px). */
+const ROW_GAP = 4;
+
+/** The width the words of title [d] wrap at. */
+const titleRoom = (d: Drawing, padX: number): number => (d.customWidth !== undefined ? Math.max(1, d.customWidth - 2 * padX) : DEFAULT_WRAP);
+
+/** A Node's title as HTML (note/titlehtml.ts), in the size, weight and line height of its level, as its plain words have. */
+function buildTitle(doc: Document, d: Drawing, look: NonNullable<Drawing['title']>, pics?: Pictures, learn?: LearnSize): HTMLElement {
+  const f = font(look.depth), room = titleRoom(d, f.padX);
+  const el = toDom(titleTree(d.text, look.check, room, pics), doc) as HTMLElement;
+  waitPictures(el, d, learn);
+  if (look.depth === 0) el.classList.add('fn-root'); // (light words on the central Node's dark box)
+  // Set here as well as in css.ts, as for a note; as one text each, since a map just opened may build thousands.
+  el.style.cssText = `box-sizing:border-box;margin:0;padding:0;font-family:sans-serif;font-size:${f.size}px;font-weight:${f.weight};line-height:1.3;`
+    + 'white-space:pre-wrap;overflow-wrap:anywhere;vertical-align:top;'
+    + (d.customWidth !== undefined ? `display:flow-root;width:${room}px` : `display:inline-block;max-width:${room}px`);
+  let was: boolean | null = null;
+  for (const c of Array.from(el.children) as HTMLElement[]) {
+    const file = c.classList.contains('fn-pic') || c.classList.contains('fn-embed');
+    c.style.cssText += `;display:block;max-width:100%;margin:${was !== null && (file || was) ? ROW_GAP : 0}px 0 0`;
+    was = file;
+  }
+  // A Node made narrow by hand: its cards are as narrow, not cut off at the edge.
+  if (d.customWidth !== undefined) for (const card of Array.from(el.querySelectorAll<HTMLElement>('.fn-card'))) card.style.minWidth = '0';
+  return el;
+}
+
+/** The pictures of [el] that know their size load once it is on screen ([activate]); the others at once, to learn it. */
+function waitPictures(el: HTMLElement, d: Drawing, learn?: LearnSize): void {
+  for (const img of Array.from(el.querySelectorAll('img.fn-img')) as HTMLImageElement[]) {
+    cardOnError(img);
+    if (img.dataset.natural === '1') {
+      img.addEventListener('load', () => { if (img.naturalWidth > 0 && img.naturalHeight > 0) learn?.(img.dataset.embed ?? '', { w: img.naturalWidth, h: img.naturalHeight }, d.from); });
+    } else {
+      img.dataset.src = img.getAttribute('src') ?? '';
+      img.removeAttribute('src');
+    }
+  }
 }
 
 /** Lets the pictures of [note] that were waiting for the screen load. */
@@ -131,8 +193,7 @@ interface Shown {
   fo: SVGForeignObjectElement;
   /** Its HTML is built (it has been on screen). */
   built: boolean;
-  text: string;
-  customWidth?: number;
+  what: Drawing;
   box: { x: number; y: number; w: number; h: number };
 }
 
@@ -154,7 +215,7 @@ export class NoteRenderer {
   reason = 'redraw';
   /** The last measurements: when, why, which note, and the size. */
   readonly log: MeasureLog[] = [];
-  private pics: Pictures | undefined;
+  private pics: PicturesOf | undefined;
   private learn: LearnSize | undefined;
   /** This file's sizes kept on the device (null: every size is measured), and whether this device is a phone (part of its look). */
   private kept: KeptSizes | null = null;
@@ -172,9 +233,20 @@ export class NoteRenderer {
   /** More of the device's look, from the other boxes whose sizes are kept (how a sample board comes out, G2). */
   lookMore?: () => string;
   readonly keptStats: KeptStats = { fingerprintMs: 0, verified: 0, wrong: 0 };
-  /** What a note's key says besides its text and width: its pictures (kept by text; only notes with pictures). */
-  private keyOf(text: string, customWidth: number | undefined): string {
-    return `${customWidth ?? ''}|${pictureKey(text, this.pics)}|${text}`;
+  /** The attachments of the file the text [d] is in. */
+  private picsOf(d: Drawing): Pictures | undefined {
+    return d.from === undefined ? this.pics : this.pics?.of(d.from);
+  }
+
+  /** What [d] is drawn from, as text: itself, its file, its width and its attachments (which are there, how big their files are). */
+  private keyOf(d: Drawing): string {
+    const { text, customWidth: w = '', title: t } = d, from = d.from === undefined ? '' : `${d.from}\0`;
+    return t ? `${from}t${Math.min(t.depth, 2)}${t.check ?? ''}|${w}|${titleKey(text, this.picsOf(d))}|${text}`
+      : `${from}${w}|${pictureKey(text, this.picsOf(d))}|${text}`;
+  }
+
+  private build(doc: Document, d: Drawing): HTMLElement {
+    return buildNote(doc, d, this.picsOf(d), this.learn);
   }
 
   /** Uses [kept] (this file's sizes on the device) from now on; null: none. [phone]: this device is a phone. */
@@ -201,7 +273,7 @@ export class NoteRenderer {
     const host = this.measureHost();
     const doc = host.ownerDocument;
     const els = [undefined, 200].map((w) => {
-      const note = buildNote(doc, SAMPLE, w, undefined, undefined);
+      const note = buildNote(doc, { text: SAMPLE, customWidth: w });
       if (w !== undefined) note.style.width = `${this.innerWidth(w)}px`;
       const row = doc.createElement('div');
       row.appendChild(note);
@@ -217,7 +289,7 @@ export class NoteRenderer {
   }
 
   /** The vault's pictures, and what to call when a picture with no stored size has loaded and its size is known. */
-  setPictures(pics: Pictures, learn: LearnSize): void {
+  setPictures(pics: PicturesOf, learn: LearnSize): void {
     this.pics = pics;
     this.learn = learn;
   }
@@ -230,7 +302,7 @@ export class NoteRenderer {
 
   /** Measures a note as drawn: the size of its HTML, the plain lines, and the plain size as its anchor. */
   readonly measure: MeasureNote = (text, customWidth, id) => {
-    const k = this.keyOf(text, customWidth);
+    const k = this.keyOf({ text, customWidth });
     let m = this.measured.get(k);
     if (!m) {
       const p = this.plain(text, customWidth, id);
@@ -258,17 +330,17 @@ export class NoteRenderer {
   }
 
   /** Measures notes [items] that have no size yet, all in one layout of the page. */
-  prewarm(items: { text: string; customWidth?: number }[]): void {
-    const missing = new Map<string, { text: string; customWidth?: number }>();
+  prewarm(items: Drawing[]): void {
+    const missing = new Map<string, Drawing>();
     for (const it of items) {
-      const k = this.keyOf(it.text, it.customWidth);
+      const k = this.keyOf(it);
       if (!this.sizes.has(k)) missing.set(k, it);
     }
     if (missing.size === 0) return;
     if (this.sizes.size + missing.size > MAX_SIZES) { this.sizes.clear(); this.unverified.clear(); }
     // The device's look is taken before anything is built for measuring (it is a layout of its own).
     const fp = this.kept ? this.fingerprint() : '';
-    const todo = new Map<string, { text: string; customWidth?: number }>();
+    const todo = new Map<string, Drawing>();
     for (const [k, it] of missing) {
       // A size kept on this device is used as it is; a built note is compared with it when the note is drawn (flushVerify).
       const kept = this.keptOff ? undefined : this.kept?.get(fp, k);
@@ -280,7 +352,7 @@ export class NoteRenderer {
     if (todo.size === 0) return;
     const host = this.measureHost();
     const els = [...todo].map(([k, it]) => {
-      const note = buildNote(host.ownerDocument, it.text, it.customWidth, this.pics, this.learn);
+      const note = this.build(host.ownerDocument, it);
       if (it.customWidth !== undefined) note.style.width = `${this.innerWidth(it.customWidth)}px`;
       const row = host.ownerDocument.createElement('div');
       row.appendChild(note);
@@ -326,13 +398,13 @@ export class NoteRenderer {
    * takes (CSS px; 0 when it is not built). A difference means a size was kept from a moment the page measured
    * differently.
    */
-  check(notes: { id: string; text: string; customWidth?: number }[]): { notes: NoteCheck[]; stylesCss: boolean } {
+  check(notes: (Drawing & { id: string })[]): { notes: NoteCheck[]; stylesCss: boolean } {
     const host = this.measureHost();
     const stylesCss = styleSheetApplied(host);
     return { stylesCss, notes: notes.map((n) => {
-      const m = this.measured.get(this.keyOf(n.text, n.customWidth)); // the size the layout uses
+      const m = this.measured.get(this.keyOf(n)); // the size the layout uses
       const kept = m ? { w: m.w, h: m.h } : null;
-      const note = buildNote(host.ownerDocument, n.text, n.customWidth, this.pics, this.learn);
+      const note = this.build(host.ownerDocument, n);
       if (n.customWidth !== undefined) note.style.width = `${this.innerWidth(n.customWidth)}px`;
       const row = host.ownerDocument.createElement('div');
       row.appendChild(note);
@@ -353,30 +425,69 @@ export class NoteRenderer {
 
   /** Formatted bounds without the legacy position calculation needed by note boxes. */
   size(text: string, customWidth: number | undefined): Size {
-    const k = this.keyOf(text, customWidth);
+    const k = this.keyOf({ text, customWidth });
     if (!this.sizes.has(k)) this.prewarm([{ text, customWidth }]);
     return this.sizes.get(k)!;
   }
 
-  /** Note [b]'s formatted text, to add to its group (kept and reused while its text and width stay the same). */
+  /**
+   * The titles [asks] measured as they are drawn, all in one layout of the page: what is inside the Node's padding. Not
+   * kept here (space/measure.ts keeps every title's size); the elements built are the ones drawn, for those near the screen.
+   */
+  titles(asks: readonly TitleAsk[]): TitleSize[] {
+    const host = this.measureHost(), all = host.ownerDocument.createElement('div');
+    const els = asks.map((a) => {
+      const d: Drawing = { text: a.text, customWidth: a.customWidth, title: { depth: a.depth, check: a.check } };
+      const el = this.build(host.ownerDocument, d), row = host.ownerDocument.createElement('div');
+      row.appendChild(el);
+      all.appendChild(row);
+      return { d, el };
+    });
+    host.appendChild(all);
+    const px = (n: number): number => Math.round(n * 100) / 100;
+    const sizes = els.map(({ d, el }): TitleSize => {
+      const r = el.getBoundingClientRect();
+      const pictures = Array.from(el.querySelectorAll<HTMLElement>(`[data-forma="${TITLE_PICTURE}"]`), (p): TitlePicture => {
+        const q = p.getBoundingClientRect();
+        return { target: p.dataset.embed ?? '', x: px(q.left - r.left), y: px(q.top - r.top), w: px(q.width), h: px(q.height), ...(p.dataset.natural === '1' && !this.picsOf(d)?.natural(p.dataset.embed ?? '') ? { guess: true as const } : {}) };
+      });
+      return { w: d.customWidth !== undefined ? titleRoom(d, font(d.title!.depth).padX) : Math.max(1, Math.ceil(r.width)), h: px(r.height), pictures };
+    });
+    all.remove();
+    for (const { d, el } of els) {
+      el.remove();
+      const k = this.keyOf(d);
+      if (!this.spare.has(k)) this.spare.set(k, el);
+    }
+    return sizes;
+  }
+
+  /** The formatted text of box [b] (its note, or its title), to add to its group. */
   draw(b: Box): SVGForeignObjectElement {
+    const f = b.rich ? font(b.depth) : NOTE;
+    // A title's box is a little taller than its words, so that nothing of the last line is cut off.
+    const at = b.rich ? { x: b.x + f.padX, y: b.y + f.padY, w: b.rich.w, h: Math.ceil(b.rich.h) }
+      : { x: b.x + f.padX, y: b.y + f.padY, w: Math.max(0, b.w - 2 * f.padX), h: Math.max(0, b.h - 2 * f.padY) };
+    return this.show(b.id, drawingOf(b), at);
+  }
+
+  /**
+   * [what] drawn at [box] for the box [id] of the map, kept and reused while it stays the same. Only to look at (typing is
+   * the editor's); what is taller than [box] is cut off.
+   */
+  show(id: string, what: Drawing, box: { x: number; y: number; w: number; h: number }): SVGForeignObjectElement {
     ensureNoteStyles(this.doc());
-    const text = b.noteText ?? '';
-    const key = this.keyOf(text, b.customWidth);
-    let s = this.shown.get(b.id);
+    const key = this.keyOf(what);
+    let s = this.shown.get(id);
     if (!s || s.key !== key) {
       const fo = this.doc().createElementNS(SVG, 'foreignObject');
       fo.setAttribute('class', 'fn-fo');
-      s = { n: ++this.lastShown, key, fo, built: false, text, customWidth: b.customWidth, box: { x: 0, y: 0, w: 0, h: 0 } };
-      this.shown.set(b.id, s);
+      s = { n: ++this.lastShown, key, fo, built: false, what, box };
+      this.shown.set(id, s);
     }
-    const iw = Math.max(0, b.w - 2 * NOTE.padX), ih = Math.max(0, b.h - 2 * NOTE.padY);
-    s.box = { x: b.x + NOTE.padX, y: b.y + NOTE.padY, w: iw, h: ih };
-    s.fo.setAttribute('x', `${s.box.x}`);
-    s.fo.setAttribute('y', `${s.box.y}`);
-    s.fo.setAttribute('width', `${iw}`);
-    s.fo.setAttribute('height', `${ih}`);
-    if (s.built) (s.fo.firstChild as HTMLElement).style.width = `${iw}px`;
+    s.box = box;
+    putAt(s.fo, box);
+    if (s.built) (s.fo.firstChild as HTMLElement).style.width = `${box.w}px`;
     this.cullOne(s);
     return s.fo;
   }
@@ -388,10 +499,10 @@ export class NoteRenderer {
    */
   drawKey(b: Box): string | null {
     const s = this.shown.get(b.id);
-    return s && s.key === this.keyOf(b.noteText ?? '', b.customWidth) ? `${s.n}` : null;
+    return s && s.key === this.keyOf(drawingOf(b)) ? `${s.n}` : null;
   }
 
-  /** After a redraw: forget notes that are gone (ids [kept] stay) and the measuring leftovers. */
+  /** After a redraw: forget what is gone (the notes of the map and the titles on the page, ids [kept], stay) and the measuring leftovers. */
   sweep(kept: Set<string>): void {
     for (const id of this.shown.keys()) if (!kept.has(id)) this.shown.delete(id);
     this.spare.clear();
@@ -409,11 +520,12 @@ export class NoteRenderer {
   /** How many notes are drawn now, and how many of them are hidden as off screen (smoke tests). */
   counts(): { drawn: number; hidden: number; built: number } {
     let hidden = 0, built = 0;
-    for (const s of this.shown.values()) {
+    const notes = [...this.shown.values()].filter((s) => !s.what.title);
+    for (const s of notes) {
       if (s.fo.style.display === 'none') hidden++;
       if (s.built) built++;
     }
-    return { drawn: this.shown.size, hidden, built };
+    return { drawn: notes.length, hidden, built };
   }
 
   /**
@@ -422,11 +534,11 @@ export class NoteRenderer {
    * block's first line. Measured in the hidden place, once per text and width.
    */
   lineSpans(text: string, innerWidth: number): LineSpan[] {
-    const k = this.keyOf(text, innerWidth);
+    const what: Drawing = { text, customWidth: innerWidth }, k = this.keyOf(what);
     const hit = this.spans.get(k);
     if (hit) return hit;
     const host = this.measureHost();
-    const note = buildNote(host.ownerDocument, text, innerWidth, this.pics, this.learn);
+    const note = this.build(host.ownerDocument, what);
     note.style.width = `${innerWidth}px`;
     note.style.display = 'flow-root';
     const row = host.ownerDocument.createElement('div');
@@ -474,7 +586,8 @@ export class NoteRenderer {
   }
 
   private cullOne(s: Shown): void {
-    const v = this.view, b = s.box;
+    // A title is drawn only near the screen (space/render.ts), so it is always built, and never hidden.
+    const v = s.what.title ? null : this.view, b = s.box;
     const on = !v || (b.x < v.x + v.w && v.x < b.x + b.w && b.y < v.y + v.h && v.y < b.y + b.h);
     const display = on ? '' : 'none';
     if (s.fo.style.display !== display) s.fo.style.display = display;
@@ -483,17 +596,17 @@ export class NoteRenderer {
     if (!spare && this.unverified.has(s.key)) {
       // Its size was kept from an earlier open: built now, and measured with the others that come into view (one layout).
       if (!this.pending.some((p) => p.s === s)) {
-        this.pending.push({ s, note: buildNote(this.doc(), s.text, s.customWidth, this.pics, this.learn) });
+        this.pending.push({ s, note: this.build(this.doc(), s.what) });
         if (this.pending.length === 1) queueMicrotask(() => this.flushVerify());
       }
       return;
     }
-    this.mount(s, spare ?? buildNote(this.doc(), s.text, s.customWidth, this.pics, this.learn));
+    this.mount(s, spare ?? this.build(this.doc(), s.what));
     this.spare.delete(s.key);
   }
 
   private mount(s: Shown, note: HTMLElement): void {
-    note.style.width = `${s.box.w}px`;
+    Object.assign(note.style, { width: `${s.box.w}px`, ...(s.what.title ? { maxWidth: 'none' } : {}) });
     note.style.display = 'flow-root'; // drawn as a block (measured as an inline-block, as wide as its text)
     activate(note);
     s.fo.appendChild(note);
@@ -512,13 +625,13 @@ export class NoteRenderer {
     this.pending = [];
     const host = this.measureHost();
     const rows = todo.map(({ s, note }) => {
-      if (s.customWidth !== undefined) note.style.width = `${this.innerWidth(s.customWidth)}px`;
+      if (s.what.customWidth !== undefined) note.style.width = `${this.innerWidth(s.what.customWidth)}px`;
       const row = host.ownerDocument.createElement('div');
       row.appendChild(note);
       host.appendChild(row);
       return row;
     });
-    const fresh = todo.map(({ s, note }) => sizeOf(note, s.customWidth));
+    const fresh = todo.map(({ s, note }) => sizeOf(note, s.what.customWidth));
     let wrong = false;
     todo.forEach(({ s }, i) => {
       if (!this.unverified.delete(s.key)) return; // another note of the same text and width was compared already
@@ -531,7 +644,7 @@ export class NoteRenderer {
       const m = this.measured.get(s.key);
       if (m) { m.w = fresh[i].w; m.h = fresh[i].h; }
       this.kept?.wrong(this.fingerprint(), s.key, fresh[i]);
-      this.record('kept size wrong', s.text, fresh[i], had);
+      this.record('kept size wrong', s.what.text, fresh[i], had);
     });
     rows.forEach((row) => row.remove());
     for (const { s, note } of todo) if (!s.built) this.mount(s, note);

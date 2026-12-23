@@ -49,8 +49,9 @@ const box = (over: Partial<Box> & { id: string }): Box => ({
   assert.equal(onCanvas(box({ id: 'a' }), far, new Set(['a']), none), false, 'in use (selected, typed in, dragged): SVG, fully drawn');
   for (const [what, over] of [
     ['a panel (board, Sprint box)', { panel: true }], ['a picture Node', { leaf: true }], ['a note box', { noteLines: ['x'], noteText: 'x' }],
-    ['a table title', { tableTitle: true }], ['a title with a picture', { pictures: [] }],
+    ['a table title', { tableTitle: true }], ['a title with a picture or a file', { rich: { w: 1, h: 1, files: true } }],
   ] as [string, Partial<Box>][]) assert.equal(onCanvas(box({ id: 'a', ...over }), far, new Set(), none), false, `${what} keeps its own drawing`);
+  assert.equal(onCanvas(box({ id: 'a', rich: { w: 1, h: 1 } }), far, new Set(), none), true, 'a title with only formatted words: painted');
   assert.equal(onCanvas(box({ id: 'a' }), far, new Set(), () => true), false, 'what a space object draws keeps its own drawing');
 }
 
@@ -65,10 +66,10 @@ const box = (over: Partial<Box> & { id: string }): Box => ({
   assert.equal(bars[1].y, 20 + f.padY + f.size * 1.3 * 2 + f.size * 0.25, 'the third line is two lines down');
   assert.equal(bars[1].w, 200 - 2 * f.padX, 'never past the box');
   assert.ok(bars[0].y + bars[0].h < bars[0].y + f.size * 1.3, 'two lines show as two bars with a gap');
-  // Formatted: from where the first piece starts to where the last one ends, at the row the layout put it.
-  const s = box({ id: 's', lines: ['x'], spans: [[{ text: 'Buy', x: 14, w: 20 }, { text: 'milk', x: 38, w: 30, marks: ['bold'] }]], rowY: [3] });
-  assert.deepEqual(barsOf(s, width), [{ x: f.padX + 14, y: f.padY + 3 + f.size * 0.25, w: 54, h: f.size * 0.7 }]);
-  assert.deepEqual(barsOf(box({ id: 'e', lines: ['x'], spans: [[]] }), width), [], 'a line with no pieces has no bar');
+  // Formatted: its lines are not wrapped (the browser does that), so a line longer than the words' width has a bar for each row.
+  const rich = box({ id: 's', lines: ['x'.repeat(25), 'ab'], rich: { w: 100, h: 3 * f.size * 1.3 } });
+  assert.deepEqual(barsOf(rich, width).map((r) => [Math.round((r.y - f.padY - f.size * 0.25) / (f.size * 1.3)), r.w]), [[0, 100], [1, 75], [2, 14]]);
+  assert.equal(barsOf(box({ id: 's', lines: ['x'.repeat(60)], rich: { w: 100, h: 2 * f.size * 1.3 } }), width).length, 2, 'never more rows than it has');
   const root = font(0);
   assert.equal(barsOf(box({ id: 'r', depth: 0, w: 300, lines: ['Central'] }), width)[0].h, root.size * 0.7, 'the central Node by its own size');
 }
