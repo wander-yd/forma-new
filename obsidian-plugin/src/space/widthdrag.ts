@@ -65,7 +65,7 @@ export class WidthDrag {
     if (!t) return;
     host.finishEditing?.(true);
     const f = font(box.depth);
-    const min = box.noteLines ? NOTE.minW : 2 * f.padX + f.size; // Xmind: the text's minimum width plus paddings; here about one letter.
+    const min = box.noteLines ? NOTE.minW : 2 * f.padX + f.size + (box.num?.w ?? 0); // Xmind: the text's minimum width plus paddings; here about one letter.
     const drag = resizeGesture(at, {
       zoom: this.view.scale(), threshold: 2, along: (dx) => dx, // a tap cancels (Xmind)
       move: ({ dx }) => {

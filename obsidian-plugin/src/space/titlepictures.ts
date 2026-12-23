@@ -7,7 +7,7 @@
 // picture is made wider than the width it has; it never narrows. Escape puts everything back. The sizes are worked out in
 // space/titlescale.ts, the drag rules are the shared ones of ui/resize-drag.ts. A drag never moves the map.
 
-import type { Box } from '../layout';
+import { textLeft, type Box } from '../layout';
 import type { ViewHost } from '../viewhost';
 import { type RawTopic, findTopic } from '../xmind';
 import { resizeTitlePictures, titlePictureCount } from '../note/titletext';
@@ -126,7 +126,7 @@ export class TitlePictures {
       if (!ids.includes(id)) { if (!this.pressing) this.picked.delete(key); continue; }
       if (p.guess) continue;
       const f = font(b.depth);
-      found.set(key, { key, box: b, index, rect: { x: b.x + f.padX + p.x, y: b.y + f.padY + p.y, w: p.w, h: p.h } });
+      found.set(key, { key, box: b, index, rect: { x: textLeft(b, f.padX) + p.x, y: b.y + f.padY + p.y, w: p.w, h: p.h } });
     }
     // In the order the Nodes are drawn, then the order in the title.
     const order = new Map(boxes.map((b, i) => [b.id, i]));
@@ -197,7 +197,8 @@ export class TitlePictures {
           mine.set(m.index, size);
           widest = Math.max(widest, size.w);
         }
-        const pad = font(members.find((m) => m.box.id === id)!.box.depth).padX;
+        const own = members.find((m) => m.box.id === id)!.box;
+        const pad = font(own.depth).padX + (own.num?.w ?? 0) / 2; // a numbered Node's number takes room too
         const need = titleWidthFor(widest, pad, was.width, DEFAULT_WRAP);
         out.set(id, { title: resizeTitlePictures(was.title, mine), width: need !== null ? need : was.width });
       }

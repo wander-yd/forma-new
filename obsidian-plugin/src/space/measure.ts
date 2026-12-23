@@ -121,6 +121,13 @@ export class Measuring {
     }, this.wordsOf(depth));
   }
 
+  /** The room the number [text] takes before the words of a title at [depth] (layout.ts withNumbers), its gap included. */
+  numberWidth(depth: number, text: string): number {
+    const f = font(depth), ctx = this.s.ctx;
+    ctx.font = `400 ${f.size}px sans-serif`;
+    return Math.ceil(ctx.measureText(text).width + f.size * 0.4);
+  }
+
   /** A note measured as drawn (the finished note). */
   get note(): MeasureNote { return this.s.notes.measure; }
 

@@ -110,8 +110,31 @@ export interface Box {
    * made, with no box ([depth] is PAGE_DEPTH). [textH]: how tall its words are; the line and the date are below them.
    */
   page?: { created: string; textH: number };
+  /** The number of a numbered list (note/numbers.ts), drawn before the title; [w] is the room it takes, part of the box. */
+  num?: TitleNumber;
   /** A floating Node whose branches are split on both sides by themselves (src/sides.ts): a drop reorders, as on the central Node. */
   balanced?: true;
+}
+
+export interface TitleNumber { text: string; w: number }
+
+/** Where the words of a title start in box [b]: after its padding and its number. */
+export const textLeft = (b: Pick<Box, 'x' | 'num'>, padX: number): number => b.x + padX + (b.num?.w ?? 0);
+
+/**
+ * [measure] with room for the numbers of [labels] (by Node id): the words of a numbered Node with a set width wrap
+ * that much earlier, so the width holds. [widthOf]: the room number [text] takes at [depth]. A table title and the
+ * title typed in the plain text box show none.
+ */
+export function withNumbers(measure: Measure, labels: ReadonlyMap<string, string>, widthOf: (depth: number, text: string) => number): Measure {
+  return (text, depth, customWidth, id, check) => {
+    const label = id === undefined ? undefined : labels.get(id);
+    if (label === undefined) return measure(text, depth, customWidth, id, check);
+    const room = widthOf(depth, label);
+    const m = measure(text, depth, customWidth === undefined ? undefined : Math.max(1, customWidth - room), id, check);
+    if (m.tableTitle) return measure(text, depth, customWidth, id, check);
+    return { ...m, w: customWidth ?? m.w + room, num: { text: label, w: room } };
+  };
 }
 
 /** The depth a page's title is measured and drawn at (space/font.ts): not a Node of the map, so below the central Node's 0. */
@@ -176,6 +199,8 @@ export type Measure = (text: string, depth: number, customWidth?: number, id?: s
   noteMark?: true;
   /** Set by the layout, not the measuring: the Node's door mark is in [w]. */
   doorMark?: true;
+  /** The number of a numbered list is in [w] (withNumbers). */
+  num?: TitleNumber;
 };
 
 /**
@@ -280,6 +305,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (tableTitle) box.tableTitle = true;
     if (sized.noteMark) box.noteMark = true;
     if (sized.doorMark) box.doorMark = true;
+    if (sized.num) box.num = sized.num;
     if (cw !== undefined) box.customWidth = cw;
     const first = boxes.length;
     boxes.push(box);
