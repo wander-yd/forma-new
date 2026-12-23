@@ -9,7 +9,8 @@ import type { App } from 'obsidian';
 import { MAP_EXTENSIONS } from '../forma';
 import { BranchItem } from '../branchpick';
 import { Captured, captureToFile, readBranches, readDoorBranches, undoCapture } from '../capture';
-import { restAWhile, sharedVaultIndex } from '../vault/linkfiles';
+import { captureLinks, restAWhile, sharedVaultIndex } from '../vault/linkfiles';
+import { stripOwnFile } from '../note/wikilink';
 import { ObsidianFiles } from './files';
 import type { MapStores } from '../store/registry';
 import { saverFor } from '../vault/attachhost';
@@ -103,8 +104,10 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     return;
   }
   // A branch behind a door lives in its own file (LV4e, docs/design/master-behind-doors.md §4.5): the text goes there, the notice says the path from the master map.
-  const save = async (t: string, branch: BranchItem | null, tags: string[]): Promise<boolean> => {
+  const save = async (typed: string, branch: BranchItem | null, tags: string[]): Promise<boolean> => {
     const target = branch?.file ?? path;
+    // A link picked from the "[[" list names its file; one into the file the text lands in does without (it survives a rename).
+    const t = stripOwnFile(typed, target);
     const view = openView(app, target);
     if (branch?.file && view?.branchItems() && !view.branchItems()?.some((i) => i.id === branch.id)) {
       new Notice(`Forma: ${branch.path} is not in ${target} any more. Pick the branch again.`);
@@ -147,7 +150,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
     return index.searchEntries().then((all) => [...all.sort((a, b) => Number(b.path === path) - Number(a.path === path)).flatMap((f) => f.entries.flatMap((e) => e.tags)), ...vault], () => vault);
   };
   const panel = new CapturePanel(app, {
-    otherTags,
+    otherTags, links: captureLinks(vaultPlatform, index, path),
     items, recent: recentBranches(path), onSave: save, initial: text, key: path,
     pictures, notice: say, pastePictures: (fs) => linesFor(svc, incomingFiles(fs, new Date()), path, say),
   });

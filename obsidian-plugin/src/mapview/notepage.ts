@@ -432,6 +432,7 @@ export class NotePage {
       moved: () => this.typer?.bar.update(),
       openLink: (href) => { this.stopTyping(true); this.host.openLink(href, id); }, // Ctrl+click (a real keyboard)
       links: this.host.links?.(),
+      suggest: { parent: sheet, above: true, self: id },
       ownFile: () => this.host.ownFile(),
       otherLineIds: () => this.host.otherLineIds(id),
       left: () => undefined, // typing ends with ✓, ←, ✕ or Escape, not when the focus wanders (a menu, the keyboard hidden)

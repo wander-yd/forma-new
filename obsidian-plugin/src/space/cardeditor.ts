@@ -58,6 +58,8 @@ export interface CardEditing {
   save(text: string, picked?: Picked): void;
   /** "#waiting" and "!1" typed in the card tag it (design docs/design/typing-tags-priority.md, I3). Not given: nothing is offered. */
   tokens?: CardTokens;
+  /** The Node of the card: the list after "[[" does not offer it (none for a card being made). */
+  self?: string;
   /** The editor closed, saved or not, before [save] runs. */
   closed(): void;
 }
@@ -95,6 +97,7 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
   const editor = new NoteEditor(doc, edit.initial, {
     tokens: edit.tokens ? { ...edit.tokens, parent: container, above: !!fx.above, changed: () => chips.set(editor.tokens!.picks) } : undefined,
     changed: () => {}, openLink: fx.openLink, ownFile: fx.ownFile, links: fx.links, pastePictures: fx.pastePictures,
+    suggest: { parent: container, above: !!fx.above, self: edit.self },
     left: () => finish(true),
     escape: () => finish(true), // a card keeps what was typed, like a note
   }, fx.pictures);
@@ -107,7 +110,7 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
       width: anchor.offsetWidth + 'px', minHeight: anchor.offsetHeight + 'px',
       transform: 'scale(' + at.width / anchor.offsetWidth + ')',
     } as Partial<CSSStyleDeclaration>);
-    editor.tokens?.place(); // the tag list stays at the caret when the map moves
+    editor.placeLists(); // an open list stays at the caret when the map moves
   };
   const stop = host.bus.on('moved', put);
   host.finishEditing = finish;

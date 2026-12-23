@@ -31,6 +31,8 @@ import { DrawnFrame } from '../src/obsidian/framegate';
 import { FUSE_SMALL, fuse } from '../src/store/livesnap';
 import { DeviceSizes, type SizeBacking, type SizeRecord } from '../src/store/devicesizes';
 import type { Box } from '../src/layout';
+import { captureLinks, type LinkFiles } from '../src/vault/linkfiles';
+import type { VaultPlatform } from '../src/core/platform';
 
 /** The search box open now (the last dialog with a text field), typed with [query]: its field and its rows. */
 function searchBox(query: string): { input: HTMLInputElement; rows: HTMLElement[] } | null {
@@ -607,6 +609,7 @@ const map = {
       key: 'smoke-map',
       ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), 'Map.forma', (m) => { notices.push(m); }) } : {}),
       otherTags: async () => ['Waiting', 'Home'],
+      links: captureLinks((sc as unknown as { vaultPlatform: VaultPlatform }).vaultPlatform, (sc as unknown as { linkFiles: LinkFiles }).linkFiles.index, 'Map.forma'),
       onSave: async (t, b, tags) => {
         const r = xv.captureHere(t, b?.id ?? null, tags);
         if (r) { notices.push(`Added to ${r.path}`); lastCapture = () => xv.uncaptureHere(r.capture); }
