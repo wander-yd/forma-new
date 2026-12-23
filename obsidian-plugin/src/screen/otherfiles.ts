@@ -1,0 +1,115 @@
+// Doors (docs/design/map-levels.md), the files behind them as boards and Sprint boxes read and write them
+// (docs/design/master-behind-doors.md), and what the page list writes. Another file is always opened through the app's
+// stores (store/registry.ts), here only. Part of the map screen (src/mapscreen.ts).
+import { DoorSheets } from '../doorsheets';
+import { DoorWrites } from '../doorwrite';
+import { DoorJoin } from '../doorjoin';
+import { pickBranch } from '../mapview/branchpicker';
+import { Doors } from '../mapview/doors';
+import { DoorFiles } from '../store/doorfiles';
+import { PageMarks } from '../store/pagemarks';
+import { masterMapPath } from '../sprint/master';
+import { OutsideSprints } from '../sprint/outside';
+import { readMap } from '../forma';
+import { today as todayDay } from '../board/model';
+import type { MapStore } from '../store/mapstore';
+import type { ScreenParts } from './parts';
+
+/** The other Forma files this map reads and writes: through its doors, from its boards and Sprint boxes, and from the page list. */
+export class ScreenOtherFiles {
+  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'dialogs' | 'editing' | 'host' | 'linkFiles' | 'mapLayout' | 'openForma' | 'render' | 'revealSoon' | 'shell' | 'sprintBoxes' | 'store' | 'stores' | 'vaultPlatform'>) {}
+
+  /** How another file is opened and let go here: the one place that says it for the doors, the page list and the boards. */
+  private readonly stores = {
+    open: (path: string) => this.s.stores.openWhole(path),
+    release: (store: MapStore) => this.s.stores.release(store),
+  };
+
+  /** The files a door's move touches (store/doorfiles.ts): the new map file, the trash, the Nodes in another file. */
+  readonly doorFiles = new DoorFiles({
+    files: this.s.vaultPlatform.files,
+    stores: this.stores,
+    exists: (path) => !!this.s.vaultPlatform.vault.get(path),
+    known: () => this.s.linkFiles.index.knownFiles().map((f) => f.path),
+    notice: (message) => { this.s.shell.platform.notice(message); },
+  });
+
+  /** What the page list writes (store/pagemarks.ts, page-tree.md PT3): pages' places, a page deleted. */
+  readonly pageMarks = new PageMarks({
+    stores: this.stores,
+    files: this.s.shell.fileOps,
+    made: { create: (path, bytes) => this.doorFiles.create(path, bytes), discard: (path) => this.doorFiles.discard(path) },
+    settled: () => this.s.stores.settled(),
+    notice: (message) => { this.s.shell.platform.notice(message); },
+  });
+
+  /** Doors to other Forma files (map-levels.md, LV2): how they look, opening one in this tab, the way back up. */
+  readonly doors = new Doors({
+    doc: () => this.s.host.doc,
+    path: () => this.s.shell.file()?.path ?? '',
+    index: () => this.s.linkFiles.index,
+    exists: (path) => !!this.s.vaultPlatform.vault.get(path),
+    open: (path, anchor) => this.s.openForma(path, anchor, false),
+    change: (edit) => this.s.host.change(edit, false, true),
+    derive: (edit) => this.s.host.change(edit, false, true, true, true),
+    render: () => this.s.render(),
+    drawnDoors: () => this.s.boxes.filter((b) => b.doorMark).map((b) => b.id),
+    notice: (message) => { this.s.shell.platform.notice(message); },
+    pick: (items, onPick, placeholder) => { void pickBranch(this.s.dialogs, 'forma-doors', items, onPick, placeholder); },
+    files: this.doorFiles,
+    stores: this.stores,
+    saves: () => {
+      const store = this.s.store;
+      return store ? { get failures() { return store.saver.failures; }, readOnly: store.readOnly, idle: () => store.idle(), asFile: (sheets) => store.saver.asFile?.(sheets) ?? sheets } : null;
+    },
+    restartUndo: () => this.s.store?.restartUndo(),
+    removing: (id) => this.s.sprintBoxes.doorsGoing([id]),
+    named: (name) => this.s.linkFiles.named(name),
+    typedIn: () => this.s.editing.preview?.id ?? null,
+    revealTyping: () => this.s.revealSoon('editor'),
+    layout: (root) => this.s.mapLayout(root),
+  });
+
+  /** The files behind the doors of the master map, read for the Sprint boxes (LV4b): drawn again when one comes or changes. */
+  readonly doorSheets = new DoorSheets(this.s.linkFiles.index, () => this.s.render());
+
+  /**
+   * This file's joined read, for the boards and the status marks (LV4e part 2): its doors' files hung under them. Its own
+   * reads: the ones above follow the master map, and a read forgets what its map's doors do not reach.
+   */
+  private readonly joinSheets = new DoorSheets(this.s.linkFiles.index, () => this.s.render());
+
+  readonly doorJoin = new DoorJoin(this.joinSheets, () => this.s.shell.file()?.path ?? null, () => this.s.host.revision);
+
+  /** The master map's Sprints while this file is behind one of its doors, so its Nodes can be put in them from here (LV4d). */
+  readonly outside = new OutsideSprints({
+    master: () => masterMapPath(),
+    own: () => this.s.shell.file()?.path ?? null,
+    readMaster: async (path) => {
+      try { return readMap(await this.s.linkFiles.index.bytesOf(path)).sheets[0]; } catch { return null; }
+    },
+    sheets: this.doorSheets,
+    changed: () => this.s.render(),
+  });
+
+  /** A Sprint box's changes to cards behind doors, written to the files they live in (LV4c, src/doorwrite.ts). */
+  readonly doorWrites = new DoorWrites({
+    stores: this.stores,
+    host: this.s.host,
+    notice: (message) => { this.s.shell.platform.notice(message); },
+    undoNotice: (message, undo) => {
+      const p = this.s.shell.platform;
+      if (p.undoNotice) p.undoNotice(message, undo);
+      else p.notice(message);
+    },
+    wrote: (path, sheet) => { this.doorSheets.wrote(path, sheet); this.joinSheets.wrote(path, sheet); },
+    day: () => todayDay(),
+    restartUndo: () => this.s.store?.restartUndo(),
+  });
+
+  /** The screen goes for good: the other files are not followed any more. */
+  close(): void {
+    this.doorSheets.close();
+    this.joinSheets.close();
+  }
+}

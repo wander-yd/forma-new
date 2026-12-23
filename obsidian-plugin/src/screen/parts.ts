@@ -1,10 +1,13 @@
 // What the parts of the map screen (src/screen/) see of it and of each other. The screen (src/mapscreen.ts) makes one of
 // these over itself; each part names what it uses with Pick<ScreenParts, …>, so its needs are read in one line and it never
-// sees the whole screen. A part asks for these when something happens, not while the screen is being made: only what the
-// screen's own fields made before the part (contentEl, shell, kept, pictures) may be read by a part's fields.
+// sees the whole screen. A part asks for these when something happens, not while the screen is being made: a part's own
+// fields may read only what the screen made before it (contentEl, shell, kept and pictures for most; otherfiles.ts and
+// objects.ts are made after the host and the links, so they may read those too). objects.ts reads otherfiles.ts.
 import type { Dialogs, VaultPlatform } from '../core/platform';
 import type { DoorJoin } from '../doorjoin';
-import type { Box } from '../layout';
+import type { DoorSheets } from '../doorsheets';
+import type { DoorWrites } from '../doorwrite';
+import type { Box, MeasureNote } from '../layout';
 import type { ViewHost } from '../viewhost';
 import type { RawSheet, RawTopic } from '../xmind';
 import type { Doors } from '../mapview/doors';
@@ -28,10 +31,14 @@ import type { Where } from '../space/where';
 import type { WidthDrag } from '../space/widthdrag';
 import type { OutsideSprints } from '../sprint/outside';
 import type { MapStore } from '../store/mapstore';
+import type { MapStores } from '../store/registry';
 import type { DoorFiles } from '../store/doorfiles';
 import type { PageMarks } from '../store/pagemarks';
 import type { LinkFiles } from '../vault/linkfiles';
 import type { VaultPictures } from '../vault/pictures';
+import type { FrameReader } from '../attach/draw';
+import type { PlayerLayer } from '../mapview/playerlayer';
+import type { Measuring } from '../space/measure';
 import type { ScreenBacklinks } from './backlinks';
 import type { ScreenBars } from './bars';
 import type { ScreenCommands } from './commands';
@@ -49,6 +56,8 @@ export interface ScreenParts {
   // ---- the page and the app
   readonly contentEl: HTMLElement;
   readonly svg: SVGSVGElement;
+  /** What the viewport moves: every Node, note and panel is drawn in it. */
+  readonly world: SVGGElement;
   readonly shell: ScreenShell;
   readonly dialogs: Dialogs;
   /** What links, pictures and attachments need of the vault: the files, the set of them, links. */
@@ -60,8 +69,14 @@ export interface ScreenParts {
   readonly host: ViewHost;
   /** The open file's store; null while none is open. */
   readonly store: MapStore | null;
+  /** The app's one store per map file: how another file is opened. */
+  readonly stores: MapStores;
   readonly linkFiles: LinkFiles;
   readonly pictures: VaultPictures;
+  /** The first frames of videos. */
+  readonly frames: FrameReader<VaultPictures>;
+  /** Plays a video or sound over its card. */
+  readonly players: PlayerLayer;
   /** Obsidian opens [link] (a note or file of the vault, relative to this map). */
   openInVault(link: string, newTab: boolean): void;
   /** Opens the Forma file [path] and shows its note [id]. */
@@ -79,6 +94,9 @@ export interface ScreenParts {
   /** Maps shifted on screen so that a board keeps its corner. */
   readonly pins: CornerPins;
   readonly notes: NoteRenderer;
+  readonly measuring: Measuring;
+  /** A note's text as plain text, wrapped as its editor shows it. */
+  readonly plainNote: MeasureNote;
   readonly display: SpaceDisplay;
   readonly where: Where;
   /** The room the map has (px): the space less the page list. */
@@ -97,6 +115,8 @@ export interface ScreenParts {
   /** The saved centre of floating object [id] moves so that its top-left corner is at [corner]. */
   keepCorner(sheet: RawSheet, id: string, corner: { x: number; y: number }): void;
   render(onlySelection?: boolean): void;
+  /** Draws again in a moment (a burst makes one redraw). */
+  drawSoon(): void;
   revealSoon(reason: RevealReason): void;
   cancelReveal(): void;
 
@@ -114,12 +134,14 @@ export interface ScreenParts {
   /** The window with a Node's note, open while the mouse rests on it. */
   readonly preview: NotePreview;
 
-  // ---- other files
+  // ---- other files (screen/otherfiles.ts)
   readonly doors: Doors;
   readonly doorFiles: DoorFiles;
   readonly pageMarks: PageMarks;
   readonly doorJoin: DoorJoin;
   readonly outside: OutsideSprints;
+  readonly doorSheets: DoorSheets;
+  readonly doorWrites: DoorWrites;
 
   // ---- the parts themselves
   readonly backlinks: ScreenBacklinks;
