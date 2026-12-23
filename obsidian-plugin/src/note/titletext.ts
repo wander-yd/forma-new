@@ -1,6 +1,6 @@
 // A Node's title drawn with the formatting its line had in the note: **bold**, *italic*, ~~strike~~, ==highlight==,
 // underline, `code`, links and the check box of a to-do. The file keeps the line as typed (source.ts), so Back to note
-// gives the same text; this only says what the map draws. Pure: no page, no canvas (space/measure.ts places the pieces).
+// gives the same text; this only says what the map draws. Pure: no page (titlehtml.ts makes what is drawn of it).
 
 import { RawTopic } from '../xmind';
 import { fileKind } from '../attach/embed';
@@ -35,34 +35,6 @@ export function titleRuns(line: string): Run[] | null {
   return plain ? null : runs;
 }
 
-/** The pieces of [runs] from character [from] to [to] of their text. */
-function slice(runs: Run[], from: number, to: number): Run[] {
-  const out: Run[] = [];
-  let at = 0;
-  for (const r of runs) {
-    const a = Math.max(from, at);
-    const b = Math.min(to, at + r.text.length);
-    if (a < b) out.push({ ...r, text: r.text.slice(a - at, b - at) });
-    at += r.text.length;
-  }
-  return out;
-}
-
-/**
- * [runs] split into the [lines] that wrap.ts made of their text: each line takes its pieces. The lines are the text
- * in order with only spaces left out between them, so each is found after the one before.
- */
-export function lineRuns(runs: Run[], lines: string[]): Run[][] {
-  const plain = inlineText(runs);
-  let at = 0;
-  return lines.map((line) => {
-    const from = line === '' ? at : plain.indexOf(line, at);
-    const start = from < 0 ? at : from;
-    at = start + line.length;
-    return slice(runs, start, at);
-  });
-}
-
 /** One piece of a title line that holds pictures: the words before or between them, or a picture. */
 export type TitlePiece = { text: string } | { picture: Embed };
 
@@ -72,7 +44,7 @@ export interface TitlePictureAt { start: number; end: number; embed: Embed }
 /** The pictures of a title line (an image embed, anywhere in the words), in order, with where each is written. Nothing for a table row. */
 function picturesIn(line: string): TitlePictureAt[] {
   if (line.trimStart().startsWith('|')) return [];
-  // (A picture in standard Markdown, ![alt](path), is still words in a title: refactor step 4 draws titles as notes are.)
+  // (A picture in standard Markdown, ![alt](path), is still words, in a title as in a note box: embedded-markdown.md, EM3.)
   return embedsIn(line).filter((e) => e.form === 'wiki' && fileKind(e.embed.target) === 'image');
 }
 

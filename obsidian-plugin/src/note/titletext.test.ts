@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { RawSheet, RawTopic, attached } from '../xmind';
 import { noteText, textToNote } from './index';
 import { turnIntoMap, turnIntoNote } from '../paste';
-import { checkOf, lineRuns, resizeTitlePictures, titlePictureCount, titlePieces, titleRuns } from './titletext';
+import { checkOf, resizeTitlePictures, titlePictureCount, titlePieces, titleRuns } from './titletext';
 
 // ---------------------------------------------------------------- note -> map -> note is the same text
 
@@ -68,18 +68,6 @@ assert.deepEqual(titleRuns('[[#^id1|the plan]] and [[Other]]')!.map((r) => r.tex
 assert.deepEqual(titleRuns('1 \\* 2'), [{ text: '1 * 2' }], 'an escaped sign shows without its backslash');
 assert.deepEqual(titleRuns('**bold *both* b**')!.map((r) => r.marks), [['bold'], ['bold', 'italic'], ['bold']]);
 
-// Wrapped lines take their pieces of the runs.
-{
-  const runs = titleRuns('**Buy** milk and eggs')!;
-  assert.deepEqual(lineRuns(runs, ['Buy milk', 'and eggs']), [
-    [{ text: 'Buy', marks: ['bold'] }, { text: ' milk' }],
-    [{ text: 'and eggs' }],
-  ]);
-  assert.deepEqual(lineRuns(runs, ['Buy milk and eggs']), [runs], 'one line is all of it');
-  assert.deepEqual(lineRuns([{ text: 'ab', marks: ['bold'] }], ['a', 'b']), [[{ text: 'a', marks: ['bold'] }], [{ text: 'b', marks: ['bold'] }]], 'a word cut by letters keeps its mark');
-  assert.deepEqual(lineRuns([{ text: 'a' }], ['', 'a']), [[], [{ text: 'a' }]], 'an empty line has no pieces');
-}
-
 // The check box comes from the line the Node was read from.
 {
   const [open, done, none] = toMap(SAMPLES.checks).nodes.flatMap((n) => attached(n));
@@ -103,7 +91,7 @@ assert.deepEqual(titleRuns('**bold *both* b**')!.map((r) => r.marks), [['bold'],
   assert.deepEqual(titlePieces('a ![[n.md]] b ![[p.png]]'), [{ text: 'a ![[n.md]] b ' }, { picture: { target: 'p.png' } }], 'a note embed between stays in the words');
 }
 
-// A line with words and a picture becomes a Node whose title keeps the picture (it is drawn as one: space/measure.ts).
+// A line with words and a picture becomes a Node whose title keeps the picture (it is drawn as one: titlehtml.ts).
 {
   const { nodes } = toMap('# Plan\n- see ![[a.png|40x20]] here\n- plain');
   const all: string[] = [];

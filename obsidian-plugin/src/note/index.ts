@@ -9,7 +9,7 @@ export { branchLines, branchText, treeToOutline } from './write';
 export { KEEP_KEY, foldedIds, keptOf, keptProgress, restoreKept, waitingCount } from './keep';
 export type { Kept, KeptLine } from './keep';
 export { SRC_KEY, srcOf } from './source';
-export { CHECK_GLYPH, checkOf, lineRuns, titleRuns } from './titletext';
+export { CHECK_GLYPH, checkOf, titleRuns } from './titletext';
 export type { Check } from './titletext';
 export type { LineSrc } from './source';
 export {

@@ -64,6 +64,12 @@ ${fillCss()}
 .fn-note .fn-code { margin: 0; padding: 2px 4px; border-radius: 3px; background: var(--forma-background-secondary, #eeeeee); font-family: var(--forma-font-monospace, ui-monospace, Menlo, Consolas, monospace); font-size: 0.92em; white-space: pre-wrap; }
 .fn-note code { font-family: var(--forma-font-monospace, ui-monospace, Menlo, Consolas, monospace); font-size: 0.92em; }
 .fn-note :not(pre) > code { padding: 0 2px; border-radius: 3px; background: var(--forma-background-secondary, #eeeeee); }
+.fn-note.fn-root { color: #fff; }
+.fn-note.fn-root a.fn-a:not(.fn-card) { color: inherit; }
+.fn-note.fn-root :not(pre) > code { color: var(--forma-text-normal, #222222); }
+:is(.fn-title, .fn-title-editor) .fn-card { font-size: 13px; font-weight: 400; line-height: 1.4; color: var(--forma-text-normal, #222222); }
+:is(.fn-title, .fn-title-editor) .fn-missing { font-size: 12px; font-weight: 400; }
+.fn-title .fn-img { pointer-events: auto; }
 .fn-note mark { background: var(--forma-text-highlight-bg, rgba(255, 208, 0, 0.4)); color: inherit; }
 .fn-note a.fn-a { color: var(--forma-link-external-color, #3a6fd8); text-decoration: underline; pointer-events: auto; cursor: pointer; }
 .fn-note a.fn-wiki { color: var(--forma-link-color, #5b46c7); text-decoration: underline; }

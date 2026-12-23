@@ -77,6 +77,8 @@ const ctx = { font: '', measureText: (s: string) => ({ width: s.length * 10 }) }
 function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; text: string; table?: boolean } | null = null) {
   const sized: string[] = [];
   const recorded: string[] = [];
+  /** The titles handed to the notes to measure, one list for each time (one layout of the page). */
+  const titled: string[][] = [];
   const drawn = () => ({ w: 150, h: 40, lines: [] as string[] });
   const surface: MeasureSurface = {
     ctx,
@@ -84,13 +86,19 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
       measure: drawn,
       size: (text) => { sized.push(text); return { w: 200, h: 80 }; },
       record: (reason) => { recorded.push(reason); },
+      // (As if every title were 100 x 20, and each picture 50 x 20 under the words.)
+      titles: (asks) => {
+        titled.push(asks.map((a) => a.text));
+        return asks.map((a) => ({ w: a.customWidth !== undefined ? a.customWidth - 2 * font(a.depth).padX : 100, h: 20,
+          pictures: [...a.text.matchAll(/!\[\[([^\]|]+\.png)/g)].map((x, i) => ({ target: x[1], x: 0, y: 24 * (i + 1), w: 50, h: 20 })) }));
+      },
     },
     preview: () => preview,
     editor: () => null,
     scale: () => 1,
     ...over,
   };
-  return { m: new Measuring(surface), sized, recorded };
+  return { m: new Measuring(surface), sized, recorded, titled };
 }
 
 {
@@ -141,79 +149,48 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.equal(away.m.title('plain', 2, undefined, 'x').tableTitle, true, 'the table editor stays the Node\'s size until it closes, even if the table is deleted');
 }
 
-// A title with bold, italic, a link or a check box is measured by the words it shows (no symbols), in pieces with
-// their own weight; the title being typed in is plain text.
+// A title with bold, italic, a link, a check box or an attachment is measured by the notes, as it is drawn (refactor step
+// 4); its lines are the words it shows. The title being typed in is plain text, and so is a page's title.
 {
-  const { m } = measuring();
+  const pics = { url: (t: string) => `vault://${t}`, natural: () => null };
+  const { m, titled } = measuring({ pictures: pics });
   const f = font(2);
   const r = m.title('**Buy** milk', 2, undefined, 'x');
-  assert.deepEqual(r.lines, ['Buy milk'], 'the lines are the words, without the symbols');
-  assert.equal(r.w, 80 + 2 * f.padX, 'as wide as the words it shows');
-  assert.deepEqual(r.spans, [[
-    { text: 'Buy', marks: ['bold'], x: 0, w: 30 },
-    { text: 'milk', x: 40, w: 40 },
-  ]], 'each piece starts where the one before it ends; spaces are not drawn, they only move the next piece');
-  const plain = m.title('Hello', 2, undefined, 'x');
-  assert.equal(plain.spans, undefined, 'a title with nothing to draw is as before');
-  const wrapped = m.title('**bold** word and more words here', 2, 120, 'x');
-  assert.ok(wrapped.lines!.length > 1 && wrapped.spans!.length === wrapped.lines!.length, 'a long title wraps, each line with its pieces');
-  assert.deepEqual(wrapped.spans![0][0].marks, ['bold']);
-  const done = m.title('milk', 2, undefined, 'x', 'done');
-  assert.deepEqual(done.lines, ['☑ milk'], 'a done item shows a ticked box');
-  assert.deepEqual(m.title('milk', 2, undefined, 'x', 'open').lines, ['☐ milk']);
-  const editing = measuring({}, { id: 'x', text: '**Buy** milk' });
-  const typed = editing.m.title('**Buy** milk', 2, undefined, 'x');
-  assert.deepEqual([typed.lines, typed.spans], [['**Buy** milk'], undefined], 'the title being typed in is the text as typed');
+  assert.deepEqual([r.w, r.h], [100 + 2 * f.padX, 20 + 2 * f.padY], 'what is drawn, and the Node\'s padding');
+  assert.deepEqual([r.lines, r.rich], [['Buy milk'], { w: 100, h: 20 }], 'the lines are the words, without the symbols');
+  assert.equal(m.title('Hello', 2, undefined, 'x').rich, undefined, 'a title with nothing to draw is as before');
+  assert.deepEqual(titled, [['**Buy** milk']], '…and the notes are not asked');
+  const wide = m.title('**Buy** milk', 1, 120, 'x');
+  assert.deepEqual([wide.w, wide.rich], [120, { w: 120 - 2 * font(1).padX, h: 20, width: 120 }], 'a set width holds, and is what it is drawn at');
+  assert.deepEqual([m.title('milk', 2, undefined, 'x', 'done').lines, m.title('milk', 2, undefined, 'x', 'done').rich], [['☑ milk'], { w: 100, h: 20, check: 'done' }], 'a done item shows a ticked box');
+  const file = m.title('see ![[clip.mp4]]', 2, undefined, 'x');
+  assert.deepEqual([file.lines, file.rich, file.pictures], [['see'], { w: 100, h: 20, files: true }, undefined], 'a video is a card, not words');
+  assert.deepEqual(m.title('![[a.png|50x20]] after', 2, undefined, 'x').pictures, [{ target: 'a.png', x: 0, y: 24, w: 50, h: 20 }], 'a picture says where it is');
+  assert.equal(measuring().m.title('![[clip.mp4]]', 2, undefined, 'x').rich, undefined, 'a surface with no files draws the words');
+  const editing = measuring({ pictures: pics }, { id: 'x', text: '**Buy** milk ![[a.png]]' });
+  const typed = editing.m.title('**Buy** milk ![[a.png]]', 2, undefined, 'x');
+  assert.deepEqual([typed.lines, typed.rich, typed.pictures], [['**Buy** milk ![[a.png]]'], undefined, undefined], 'the title being typed in is the text as typed');
   assert.equal(editing.m.title('milk', 2, undefined, 'x', 'done').lines![0], 'milk', 'no check box while it is typed in');
+  const page = m.title('**Trip** [a](https://x.y)', -1, undefined, 'page');
+  assert.deepEqual([page.lines, page.rich], [['Trip a'], undefined], 'a page\'s title is plain words');
 }
 
-// A line of formatted words never runs past the wrap: fixed-width `code` is wider than the rest and breaks by its own width.
+// The formatted titles a layout meets for the first time are measured together, in one layout of the page (a map just
+// opened may have thousands); one new title (an edit) needs no second layout of the map.
 {
-  const wide = { font: '', measureText(s: string) { return { width: s.length * ((this as { font: string }).font.includes('monospace') ? 14 : 10) }; } } as unknown as CanvasRenderingContext2D;
-  const { m } = measuring({ ctx: wide });
-  const f = font(2);
-  const r = m.title('`aaaaaaaaaaaaaaaaaaaaaaaa` text', 2, 150, 'x');
-  assert.ok(r.lines!.length > 2, 'a long code word is cut into lines');
-  const ends = r.spans!.map((line) => Math.max(...line.map((sp) => sp.x + sp.w)));
-  assert.ok(ends.every((e) => e <= 150 - 2 * f.padX), `every line fits the wrap width (${ends})`);
-}
-
-// A picture written among the words of a title (![[pic.png|300x90]]) is measured and drawn as a picture, words and
-// pictures in order, one under the other; the title being typed in is the text as typed. A file the vault does not have
-// is a gray card; a note embed stays text.
-{
-  const pics = { url: (t: string) => (t === 'gone.png' ? null : `vault://${t}`), natural: (t: string) => (t === 'wide.png' ? { w: 400, h: 100 } : null) };
-  const { m } = measuring({ pictures: pics });
-  const f = font(2), row = f.size * 1.3;
-  const r = m.title('node![[Pasted image 1.png|300x90]]', 2, undefined, 'x');
-  assert.deepEqual(r.lines, ['node'], 'the words are the lines, the picture is no line');
-  assert.deepEqual(r.pictures, [{ target: 'Pasted image 1.png', x: 0, y: row + 4, w: 300, h: 90 }], 'the picture sits under the words');
-  assert.deepEqual(r.rowY, [0]);
-  assert.equal(r.w, 300 + 2 * f.padX, 'as wide as the picture');
-  assert.equal(r.h, row + 4 + 90 + 2 * f.padY);
-  const first = m.title('![[a.png|50x20]] after', 2, undefined, 'x');
-  assert.deepEqual(first.pictures, [{ target: 'a.png', x: 0, y: 0, w: 50, h: 20 }], 'a picture first goes first');
-  assert.deepEqual(first.rowY, [24], 'the words follow it');
-  const two = m.title('a ![[a.png|50x20]] b ![[b.png|10x10]]', 2, undefined, 'x');
-  assert.deepEqual(two.pictures!.map((p) => p.y), [row + 4, row + 4 + 20 + 4 + row + 4], 'in order');
-  assert.deepEqual(two.lines, ['a', 'b']);
-  const natural = m.title('x ![[wide.png]]', 2, undefined, 'x').pictures![0];
-  assert.deepEqual([natural.w, natural.h], [300, 75], 'no size in the line: the file shape, no wider than the wrap');
-  const unloaded = m.title('![[nope.png]]', 2, undefined, 'x').pictures![0];
-  assert.deepEqual([unloaded.w, unloaded.h], [200, 150], 'not loaded yet: a placeholder');
-  assert.deepEqual(m.title('![[a.png|600x300]] hi', 2, 200, 'x').pictures![0], { target: 'a.png', x: 0, y: 0, w: 188, h: 94 }, 'a picture wider than the box is made to fit it');
-  assert.equal(m.title('see ![[n.md]]', 2, undefined, 'x').pictures, undefined, 'a note embed is text');
-  const check = m.title('![[a.png|50x20]] milk', 2, undefined, 'x', 'done');
-  assert.ok(check.lines![0].startsWith('☑'), 'a to-do box goes before the first words');
-  const typing = measuring({ pictures: pics }, { id: 'x', text: 'node![[a.png|50x20]]' });
-  const typed = typing.m.title('node![[a.png|50x20]]', 2, undefined, 'x');
-  assert.deepEqual([typed.lines, typed.pictures], [['node![[a.png|50x20]]'], undefined], 'while it is typed in: the symbols');
-  assert.equal(measuring().m.title('node![[a.png|50x20]]', 2, undefined, 'x').pictures, undefined, 'a surface with no pictures draws as before');
+  const { m, titled } = measuring();
+  let runs = 0;
+  const lay = (texts: string[]) => m.together(() => { runs++; return texts.map((t) => m.title(t, 2, undefined, t).w); });
+  assert.deepEqual(lay(['*a*', 'plain', '*b*', '*c*', '*b*']), [112, 62, 112, 112, 112]);
+  assert.deepEqual([runs, titled], [2, [['*a*'], ['*b*', '*c*']]], 'the first at once, the rest together, then laid out again');
+  lay(['*a*', '*b*', '*c*', '*d*']);
+  assert.deepEqual([runs, titled.length], [3, 3], 'one new title: one layout');
+  lay(['*a*', '*b*', '*c*', '*d*']);
+  assert.deepEqual([runs, titled.length], [4, 3], 'nothing new: nothing measured');
 }
 
 // A title measured once keeps its size (V4a): a redraw after one edit measures only the Node that changed. The key is
-// everything the size depends on; a title being typed in, one with pictures (the file's shape arrives later) and a table
-// are never kept; the page's font changing (reset) drops everything; the memory has a limit.
+// everything the size depends on; a title being typed in and a table are never kept; the page's font changing (reset) drops everything; the memory has a limit.
 {
   let calls = 0;
   const counting = { font: '', measureText: (s: string) => { calls++; return { width: s.length * 10 }; } } as unknown as CanvasRenderingContext2D;
@@ -235,7 +212,7 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.equal(ask('milk', 2, undefined, 'open').lines![0], '☐ milk');
   assert.equal(ask('milk', 2, undefined, undefined).lines![0], 'milk');
   assert.notEqual(ask(text + ' more', 2, 200).lines!.length, 0);
-  assert.ok(ask('**Buy** milk').spans !== undefined && ask('Buy milk').spans === undefined, 'formatting is in the text, so in the key');
+  assert.ok(ask('**Buy** milk').rich && !ask('Buy milk').rich, 'formatting is in the text, so in the key');
   // The same title in another Node is the same size.
   const other = m.title(text, 2, 200, 'another');
   assert.deepEqual(other, first);
@@ -262,15 +239,18 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.ok(typing.title('Hi ', 2, undefined, 'a').w < typed, 'once typing ends the saved size is read again');
 }
 
-// A title with a picture is never kept: the picture's own shape arrives when the file has loaded.
+// A title with a file is measured again when the vault has something else to say of it: the picture has loaded (its shape
+// is known), or a file came or went.
 {
-  let natural: { w: number; h: number } | null = null;
-  const pics = { url: (t: string) => `vault://${t}`, natural: () => natural };
-  const { m } = measuring({ pictures: pics });
-  const line = 'x ![[wide.png]]';
-  assert.deepEqual([m.title(line, 2, undefined, 'x').pictures![0].w, m.title(line, 2, undefined, 'x').pictures![0].h], [200, 150], 'not loaded: a placeholder');
+  let natural: { w: number; h: number } | null = null, there = true;
+  const pics = { url: (t: string) => (there ? `vault://${t}` : null), natural: () => natural };
+  const { m, titled } = measuring({ pictures: pics });
+  const ask = (): number => { m.title('x ![[wide.png]] y', 2, undefined, 'x'); return titled.length; };
+  assert.deepEqual([ask(), ask()], [1, 1], 'kept while nothing changed');
   natural = { w: 100, h: 50 };
-  assert.deepEqual([m.title(line, 2, undefined, 'x').pictures![0].w, m.title(line, 2, undefined, 'x').pictures![0].h], [100, 50], 'loaded: the file shape');
+  assert.deepEqual([ask(), ask()], [2, 2], 'its shape is known now');
+  there = false;
+  assert.equal(ask(), 3, 'the file is gone');
 }
 
 // The memory has a limit: a long session or many files cannot grow it without end.
@@ -324,6 +304,9 @@ interface Stand { render: MapRender; host: ViewHost; world: Node; viewport: View
 /** [note]: what the note box is told of its surroundings; [panel]: one more kind of space object, asked first. */
 interface Extra { note?: Partial<NoteBoxSurface>; panel?: SpaceObject }
 
+/** What the stand-in notes draw for a formatted title. */
+const titleNode = (b: Box): Node => { const el = new Node('foreignObject'); el.dataset.words = b.title; return el; };
+
 function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: string; note?: boolean; anchor?: { x: number; y: number } } | null = null, extra: Extra = {}): Stand {
   const log: string[] = [];
   const looks = new Map<string, NoteLook>();
@@ -342,9 +325,18 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   const world = new Node('g');
   const viewport = new Viewport({ size: () => ({ w: 800, h: 600 }), apply: () => { log.push('apply'); } });
   const m = measuring({}, preview);
+  // As the note renderer does: a title's element is kept while its text stays the same, and only moved.
+  const titles = new Map<string, { text: string; el: Node }>();
   const notes: RenderSurface['notes'] = {
     prewarm: () => { log.push('prewarm'); },
-    draw: (b) => { log.push(`note ${b.id}`); return new Node('foreignObject') as unknown as SVGElement; },
+    draw: (b) => {
+      log.push(`note ${b.id}`);
+      if (!b.rich) return new Node('foreignObject') as unknown as SVGElement;
+      const had = titles.get(b.id), el = had?.text === b.title ? had.el : titleNode(b);
+      titles.set(b.id, { text: b.title, el });
+      return el as unknown as SVGElement;
+    },
+    drawKey: (b) => (b.rich && titles.get(b.id)?.text === b.title ? b.title : null),
     sweep: (kept) => { log.push(`sweep ${[...kept].sort().join(',')}`); },
   };
   const surface: RenderSurface = {
@@ -368,8 +360,6 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
     remembered: () => null,
     mobile: () => false,
     pinned: () => null,
-    pictures: { url: () => null, natural: () => null },
-    probe: () => {},
     lookAgain: () => { log.push('lookAgain'); return false; },
     showView: () => { log.push('showView'); },
     drawn: () => { log.push('drawn'); },
@@ -415,26 +405,18 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   assert.equal(branchColour(BRANCH_COLOURS.length), BRANCH_COLOURS[0], 'the palette wraps');
 }
 
-// A Node whose title has pictures among its words draws the words where they are measured, and each picture at its place
-// (an image, or a gray card with the name for a file the vault does not have); a picture with no size is looked at.
+// A Node whose title has something to draw takes it from the notes; while it only moves, or is selected, the drawing stays.
 {
-  const pics = { url: (t: string) => (t === 'gone.png' ? null : `vault://${t}`), natural: () => null };
-  const probed: string[] = [];
-  const s = stand({ measuring: measuring({ pictures: pics }).m, pictures: pics, probe: (t) => { probed.push(t); } });
-  const root = s.doc.sheets[0].rootTopic;
-  root.children!.attached![1].title = 'hi![[a.png|50x20]] and ![[gone.png|40x30]] and ![[free.png]]';
+  const s = stand();
+  s.doc.sheets[0].rootTopic.children!.attached![1].title = '**Buy** milk';
   s.host.open(s.doc);
   s.render.draw();
-  const g = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'b')!;
-  const box = s.render.boxes.find((x) => x.id === 'b')!;
-  const f = font(1);
-  const images = g.children.filter((c) => c.tag === 'image');
-  assert.deepEqual(images.map((i) => i.attrs.href), ['vault://a.png', 'vault://free.png']);
-  assert.deepEqual([images[0].attrs.x, images[0].attrs.y, images[0].attrs.width, images[0].attrs.height], [`${box.x + f.padX}`, `${box.y + f.padY + box.pictures![0].y}`, '50', '20'], 'the picture is where the layout put it');
-  assert.ok(g.children.some((c) => c.tag === 'text' && c.textContent === 'Missing: gone.png'), 'a file that is not in the vault is a card with its name');
-  const words = g.children.filter((c) => c.tag === 'text' && c.textContent === 'hi');
-  assert.equal(words.length, 1, 'the words are drawn');
-  assert.deepEqual(probed, ['free.png'], 'only a picture with no size is looked at for its shape');
+  const g = () => s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'b')!;
+  assert.deepEqual(g().children.filter((c) => c.tag === 'foreignObject').length, 1, 'drawn by the notes');
+  assert.ok(!g().children.some((c) => c.tag === 'text'), 'and no SVG words');
+  assert.ok(s.log.filter((l) => l.startsWith('sweep ')).pop()!.split(' ')[1].split(',').includes('b'), 'the notes keep what is drawn');
+  const plain = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!;
+  assert.ok(plain.children.some((c) => c.tag === 'text' && c.textContent === 'A'), 'plain words are SVG text, as before');
 }
 
 // A first draw: lines first, then one group per box; the file is fitted; what follows a redraw is told once, last.
@@ -496,30 +478,6 @@ function stand(over: Partial<RenderSurface> = {}, preview: { id: string; text: s
   s.render.draw();
   assert.ok(!tags('a1').some((t) => t.startsWith('link-')), 'zoomed far out: no counts');
   linked.clear();
-}
-
-// A formatted title is drawn in pieces: bold and italic by weight and style, strike and underline by decoration, a
-// highlight on a bar behind the words, a link in the accent colour.
-{
-  const s = stand();
-  const a = findTopic(s.doc.sheets[0].rootTopic, 'a')!;
-  a.title = '**Bold** *it* ==hi== ~~no~~ [go](http://x.y)';
-  s.render.draw();
-  const group = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'a')!;
-  const texts = group.children.filter((c) => c.tag === 'text');
-  assert.deepEqual(texts.map((t) => t.textContent), ['Bold', 'it', 'hi', 'no', 'go'], 'one piece of text for each formatted piece');
-  const by = (w: string) => texts.find((t) => t.textContent === w)!;
-  assert.equal(by('Bold').attrs['font-weight'], '700');
-  assert.equal(by('it').attrs['font-style'], 'italic');
-  assert.equal(by('no').attrs['text-decoration'], 'line-through');
-  assert.equal(by('go').attrs['text-decoration'], 'underline');
-  assert.match(by('go').attrs.fill, /link/, 'a link has the link colour');
-  assert.equal(group.children.filter((c) => c.tag === 'rect').length, 2, 'the Node\'s outline and the highlight bar');
-  assert.ok(Number(by('it').attrs.x) > Number(by('Bold').attrs.x), 'the pieces follow each other');
-  assert.equal(new Set(texts.map((t) => t.attrs.y)).size, 1, 'on one baseline');
-  // A title with no formatting is one piece of text, as before.
-  const plain = s.world.children.find((c) => c.tag === 'g' && c.dataset.id === 'b')!;
-  assert.deepEqual(plain.children.filter((c) => c.tag === 'text').map((t) => t.textContent), ['B']);
 }
 
 // What the note box is told about its surroundings.
@@ -811,18 +769,6 @@ const drawn = (s: Stand): { boxes: string[]; lines: string[] } => ({
   assert.equal(s.world.children.find((c) => c.tag === 'path' && c.dataset.id === 'far1')?.style.opacity, '0.3', 'its line too');
 }
 
-// A picture of a title with no size is looked at wherever its Node is (so the Nodes under it do not jump when it comes into view).
-{
-  const pics = { url: (t: string) => `vault://${t}`, natural: () => null };
-  const probed: string[] = [];
-  const s = big(undefined, { measuring: measuring({ pictures: pics }).m, pictures: pics, probe: (t) => { probed.push(t); } });
-  findTopic(s.doc.sheets[0].rootTopic, 'far')!.title = 'Far ![[far.png]]';
-  s.host.open(s.doc);
-  s.render.draw();
-  assert.ok(!drawn(s).boxes.includes('far'), 'not drawn');
-  assert.deepEqual(probed, ['far.png'], 'but looked at');
-}
-
 // V4c (docs/design/big-map-open.md section 6, owner choice A): zoomed far out, the plain Nodes whose words would be
 // smaller than about 4.5 px are painted together on the canvas (as grey bars) instead of one group each, with their
 // lines; what is in use, note boxes and readable words stay SVG. Zooming back in brings the groups back.
@@ -1098,7 +1044,9 @@ function seeded(seed: number): () => number {
     if (was) { assert.ok(was.length === s.world.children.length && was.every((c, i) => c === s.world.children[i]), `step ${step}: a draw with nothing changed leaves every element as it is`); untouched++; }
     const fresh = new Node('g');
     // (Its own registry of the same kinds: asking it what to lay out does not tell the living drawing's that another layout was made.)
-    const full = new MapRender({ ...s.surface, objects: new SpaceObjects([...s.surface.objects.kinds]), world: () => fresh as unknown as SVGGElement });
+    // (And its own drawings of the formatted titles: an element is in one place only.)
+    const notes: RenderSurface['notes'] = { ...s.surface.notes, draw: (b) => (b.rich ? titleNode(b) as unknown as SVGElement : s.surface.notes.draw(b)), drawKey: undefined };
+    const full = new MapRender({ ...s.surface, notes, objects: new SpaceObjects([...s.surface.objects.kinds]), world: () => fresh as unknown as SVGGElement });
     full.draw();
     // I4: the boxes drawn are the ones a layout made now gives.
     if (JSON.stringify(s.render.boxes) !== JSON.stringify(full.boxes)) assert.deepEqual(s.render.boxes, full.boxes, `step ${step} (${name}): the boxes are a full layout's`);

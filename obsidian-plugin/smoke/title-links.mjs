@@ -37,7 +37,7 @@ export async function titleLinkChecks({ part, open, ok, same }) {
 
     // A click on the words that are no link selects the Node, as before.
     await m((t) => map.lookAt(t, 1), title); await settle();
-    const plain = await m(() => { const t = [...document.querySelectorAll('g[data-id="lk"] text')].find((x) => x.textContent === 'See').getBoundingClientRect(); return { x: t.left + t.width / 2, y: t.top + t.height / 2 }; });
+    const plain = await m(() => { const p = document.querySelector('g[data-id="lk"] .fn-title p'), range = document.createRange(); range.selectNode(p.firstChild); const t = range.getBoundingClientRect(); return { x: t.left + t.width / 2, y: t.top + t.height / 2 }; });
     await page.mouse.click(plain.x, plain.y); await settle();
     same(await m(() => map.selected()), [title], 'a click on the other words selects the Node');
 

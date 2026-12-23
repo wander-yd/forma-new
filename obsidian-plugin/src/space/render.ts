@@ -39,7 +39,7 @@ import { foldButton, foldCount, FOLD_DISTANCE } from '../fold';
 import { typedNoteMeasure } from '../typing';
 import { entersMultiSelect } from '../selection';
 import type { ViewHost } from '../viewhost';
-import { font, spanFont } from './font';
+import { font } from './font';
 import { markRect } from './notemark';
 import { doorLabel, doorRect } from './doormark';
 import type { DoorLook } from '../door';
@@ -48,14 +48,10 @@ import type { Measuring } from './measure';
 import type { CornerPins } from './pins';
 import type { Pan, Viewport } from './viewport';
 import type { SpaceObjects } from './objects/registry';
-import { hlFill } from '../note/syntax/highlight';
 import { lineStatuses } from '../note/linemarks';
 import { REFILL_MARGIN, additions, drawRange, needsRefill, needsTrim, plan, stale, type CullPlan, type CullRect } from './cull';
 import { anyBars, curveOf, lookFor, onCanvas, sameLook, type FarLook } from './far';
 import type { Ghost } from './ghost';
-import { safeHref } from '../note/href';
-import { putAt, svgMissing, svgPicture } from '../attach/draw';
-import { type Pictures, shownAs } from '../attach/shown';
 import { tagTint } from '../tags';
 import { TAG } from '../tagrow';
 import { minOf, maxOf } from '../core/extent';
@@ -69,18 +65,18 @@ import { createdLabel, pageHint } from '../page';
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export { BRANCH_COLOURS };
 
-/** Notes drawn with their formatting, kept between redraws (mapview/noterender.ts). */
+/** Notes, and titles with something to draw, drawn with their formatting and kept between redraws (mapview/noterender.ts). */
 export interface NoteDrawer {
   /** Notes not measured yet, measured together. */
   prewarm(items: { text: string; customWidth?: number }[]): void;
-  /** Note [b]'s formatted text, to add to its group. */
+  /** The formatted text of box [b] (its note, or its title), to add to its group. */
   draw(b: Box): SVGElement;
   /**
    * What [draw] gives for [b] now, as text: while the answer is the same, the element on the page is the one [draw]
    * would give, with the same text in it (I2). Null: [draw] would make another. Absent: never known, drawn every time.
    */
   drawKey?(b: Box): string | null;
-  /** After a redraw: forget notes that are gone (ids [kept] stay). */
+  /** After a redraw: forget what is gone (the notes of the map and the titles drawn now, ids [kept], stay). */
   sweep(kept: Set<string>): void;
 }
 
@@ -148,17 +144,12 @@ export interface RenderSurface {
   pinned: () => { id: string; x: number; y: number } | null;
   /** Pictures that were missing are looked up again by this draw: true when any was missing (a layout may find it now). */
   lookAgain: () => boolean;
-  /** The vault's pictures, for the ones written among the words of a title. */
-  pictures: Pictures;
   /** The pictures of a title can be picked and resized (space/titlepictures.ts); absent where nothing can. */
   titlePictures?: {
-    attach(img: Element, b: Box, index: number): void;
     draw(g: SVGGElement, b: Box): void;
     /** What [draw] adds to the group of [b] now, as text ('' for nothing): the group is kept while it is the same (I2). */
     keyOf(b: Box): string;
   };
-  /** A picture of a title with no size and no known shape is being looked at: draws again when it has loaded. */
-  probe: (target: string) => void;
   /** Tells the notes which part of the map is on screen, so those off screen are not built. */
   showView: () => void;
   /** The map was drawn: what follows it (links, the transform, the note page, the bars). */
@@ -299,7 +290,8 @@ export class MapRender {
     // How many main branches go right is counted among all of them: the ones that stay keep their side.
     // (Only for the whole map: with one branch looked at alone the central Node has that branch only.)
     if (hid && shown === root && panels && panels.right !== null) panels = { ...panels, right: hid.right(panels.right) };
-    const boxes = layoutTree(hid?.tree ?? shown, this.s.measuring.title, measureNote, panels, this.s.measuring.tags);
+    const measuring = this.s.measuring;
+    const boxes = measuring.together(() => layoutTree(hid?.tree ?? shown, measuring.title, measureNote, panels, measuring.tags));
     if (hid && (hid.grey.size > 0 || hid.marks.size > 0)) {
       for (const b of boxes) {
         if (hid.grey.has(b.id)) b.dim = true;
@@ -438,14 +430,9 @@ export class MapRender {
     // elements that changed, a drag preview, the flash of a link) goes, as when every draw emptied the page.
     arrange<Element>(world, want);
     this.kept = { ctx, always, faded, range, lines, groups: drawnGroups, look, canvas, farSrc };
-    // A picture of a title with no size is looked at wherever its Node is, so the Nodes under it do not jump when it
-    // comes into view.
-    for (const b of this.boxes) {
-      if (!b.spans || b.tableTitle || b.id === ed?.id) continue;
-      for (const p of b.pictures ?? []) if (p.guess && s.pictures.url(p.target)) s.probe(p.target);
-    }
-    // Every note of the map is kept, drawn or not: one off screen keeps its size and its formatted text for when it comes back.
-    s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle) && b.id !== ed?.id).map((b) => b.id)));
+    // Every note of the map is kept, drawn or not: one off screen keeps its size and its formatted text for when it comes
+    // back. Of the formatted titles (there may be thousands) only those on the page are.
+    s.notes.sweep(new Set(this.boxes.filter((b) => (b.noteLines || b.tableTitle || (b.rich && drawnGroups.has(b.id))) && b.id !== ed?.id).map((b) => b.id)));
     this.paintFar();
     s.drawn();
     this.report('draw');
@@ -550,7 +537,7 @@ export class MapRender {
    * How the page differs from what a full draw would make at this view (I1): the elements in the order a full draw puts
    * them (lines first, then groups, both in the order of the boxes), every box and line the plan wants there (after a
    * draw: nothing more either; after a fill-in more may stay, until a screen away), and each line and plain Node looking
-   * as one built fresh from the last layout looks. What a space object or a note draws inside its group is its own
+   * as one built fresh from the last layout looks. What a space object, a note or a formatted title draws inside its group is its own
    * (with its own cache and tests): only its place is checked. Nothing is checked inside while a finger or button is down
    * (a drag changes elements as it goes). Empty: the page is what a full draw makes.
    */
@@ -606,7 +593,7 @@ export class MapRender {
     }
     for (const [id, el] of k.groups) {
       const b = byId.get(id);
-      if (!b || b.panel || b.tableTitle || s.objects.draws(b)) continue;
+      if (!b || b.panel || b.tableTitle || b.rich || s.objects.draws(b)) continue;
       const fresh = this.box(b, k.ctx);
       if (k.faded.has(id)) fade(fresh, id);
       const a = canon(el), f = canon(fresh);
@@ -845,9 +832,9 @@ export class MapRender {
     // Asked after the build: what a space object or a note built for it is part of what it says.
     const key = this.keyOf(b, c, faded);
     if (key !== null) this.keys.set(g, key);
-    // A space object or a table title gives the group an element it keeps and moves into its next group (a note's frame,
+    // A space object, a table title or a formatted title gives the group an element it keeps and moves into its next group (a note's frame,
     // a board's body): what the group held is noted, so the group is kept only while it still holds it (intact).
-    if (key !== null && (b.panel || b.tableTitle || this.s.objects.draws(b))) this.held.set(g, Array.from(g.children, (e) => [e, e.firstChild]));
+    if (key !== null && (b.panel || b.tableTitle || b.rich || this.s.objects.draws(b))) this.held.set(g, Array.from(g.children, (e) => [e, e.firstChild]));
     return g;
   }
 
@@ -890,84 +877,14 @@ export class MapRender {
     else if (b.tableTitle) {
       inside = s.notes.drawKey?.({ ...b, noteText: b.title }) ?? null;
       if (inside === null) return null;
-    } else if (b.spans) {
-      inside = [(b.pictures ?? []).map((p) => s.pictures.url(p.target)), b.pictures?.length ? s.titlePictures?.keyOf(b) ?? '' : ''];
+    } else if (b.rich) {
+      const own = s.notes.drawKey?.(b) ?? null;
+      if (own === null) return null;
+      inside = [own, b.pictures?.length ? s.titlePictures?.keyOf(b) ?? '' : ''];
     }
     // A plain Node is drawn from its own corner, put in place by its group (I3): where it is, is not part of how it looks.
     const at = this.movable(b) ? { ...b, x: 0, y: 0 } : b;
     return JSON.stringify([at, ...common, typed, inside, c.badges.get(b.id) ?? null, c.priorities.get(b.id) ?? null, c.pins.has(b.id), foldButton(at, sel, c.scale), hiddenShown(b, c.scale), b.doorMark ? c.doors.get(b.id) ?? null : null]);
-  }
-
-  /**
-   * A title with formatting (see layout.ts TitleSpan): each piece is a text of its own at the place measure.ts gave
-   * it, so a piece can be bold, slanted, struck or underlined; a highlight (and `code`) has a bar behind it.
-   */
-  private drawSpans(g: SVGGElement, b: Box): void {
-    const page = this.s.page, f = font(b.depth);
-    const plain = b.depth === 0 ? '#fff' : 'var(--forma-text-normal)';
-    b.spans!.forEach((line, i) => {
-      const top = b.y + f.padY + (b.rowY?.[i] ?? f.size * 1.3 * i);
-      for (const sp of line) {
-        const x = b.x + f.padX + sp.x;
-        const bar = sp.marks?.includes('highlight') ? (sp.hl !== undefined ? hlFill(sp.hl) : 'var(--forma-text-highlight-bg)')
-          : sp.marks?.includes('code') ? 'var(--forma-code-background)' : null;
-        if (bar) {
-          const r = page.createElementNS(SVG_NS, 'rect');
-          r.setAttribute('x', `${x - 1}`);
-          r.setAttribute('y', `${top + f.size * 0.1}`);
-          r.setAttribute('width', `${sp.w + 2}`);
-          r.setAttribute('height', `${f.size * 1.2}`);
-          r.setAttribute('rx', '2');
-          r.setAttribute('fill', bar);
-          g.appendChild(r);
-        }
-        const sf = spanFont(b.depth, sp.marks);
-        const t = page.createElementNS(SVG_NS, 'text');
-        t.setAttribute('x', `${x}`);
-        t.setAttribute('y', `${top + f.size}`);
-        t.setAttribute('font-size', `${f.size}`);
-        t.setAttribute('font-weight', `${sf.weight}`);
-        if (sf.style !== 'normal') t.setAttribute('font-style', sf.style);
-        t.setAttribute('font-family', sf.family);
-        t.setAttribute('fill', sp.href !== undefined && b.depth > 0 ? 'var(--forma-link-color)' : plain);
-        const lines = [sp.marks?.includes('strike') ? 'line-through' : '', sp.marks?.includes('underline') || sp.href !== undefined ? 'underline' : ''].filter(Boolean);
-        if (lines.length) t.setAttribute('text-decoration', lines.join(' '));
-        // A link opens on a click, as one in a note box does (A3, space/links.ts linkUnder); a script link is only words.
-        const href = sp.href === undefined ? null : safeHref(sp.href);
-        if (href !== null) {
-          t.setAttribute('data-href', href);
-          t.setAttribute('class', 'fn-title-a');
-          t.style.cursor = 'pointer';
-        }
-        t.textContent = sp.text;
-        g.appendChild(t);
-      }
-    });
-  }
-
-  /**
-   * The pictures written among the words of a title (see layout.ts TitlePicture), each where the layout put it: the
-   * picture itself, or a gray card with the file's name when the vault has no such file.
-   */
-  private drawPictures(g: SVGGElement, b: Box): void {
-    const s = this.s, page = s.page, f = font(b.depth);
-    (b.pictures ?? []).forEach((p, index) => {
-      const at = { x: b.x + f.padX + p.x, y: b.y + f.padY + p.y, w: p.w, h: p.h };
-      const shown = shownAs(p, s.pictures);
-      if (shown.kind === 'picture') {
-        const img = svgPicture(page, shown.url);
-        putAt(img, at);
-        img.dataset.forma = 'title-picture';
-        s.titlePictures?.attach(img, b, index);
-        g.appendChild(img);
-        return;
-      }
-      const missing = svgMissing(page, shown.file);
-      missing.place(at);
-      g.appendChild(missing.card);
-      g.appendChild(missing.label);
-    });
-    s.titlePictures?.draw(g, b);
   }
 
   /** The chips of a Node's tags (layout.ts Box.tags): a tinted pill for each, the colour from its name; "+N" is plain. */
@@ -1186,9 +1103,9 @@ export class MapRender {
       const table = s.notes.draw({ ...b, noteText: b.title });
       table.classList.toggle('fn-central-table', b.depth === 0);
       g.appendChild(table);
-    } else if (b.id !== ed?.id && b.spans) {
-      this.drawSpans(g, b);
-      this.drawPictures(g, b);
+    } else if (b.id !== ed?.id && b.rich) {
+      g.appendChild(s.notes.draw(b));
+      if (b.pictures) s.titlePictures?.draw(g, b);
     } else if (b.id !== ed?.id) b.lines.forEach((line, i) => {
       const t = page.createElementNS(SVG_NS, 'text');
       t.setAttribute('x', `${b.x + f.padX}`);

@@ -1158,11 +1158,11 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(() => map.addFloating([{ id: 'mixed', title: 'i cant edit the table in the node![[pic.png|200x100]]', position: { x: 300, y: 100 } }]));
     await m(() => map.look(-100, -50, 1));
     await page.waitForTimeout(450);
-    const shown = () => m(() => [...document.querySelectorAll('image[data-forma="title-picture"]')].map((i) => ({ href: i.getAttribute('href'), w: Number(i.getAttribute('width')), h: Number(i.getAttribute('height')) })));
+    const shown = () => m(() => [...document.querySelectorAll('img[data-forma="title-picture"]')].map((i) => ({ href: i.getAttribute('src'), w: i.offsetWidth, h: i.offsetHeight })));
     const pics = await shown();
     same(pics.length, 1, 'the picture in the title is drawn');
     same([pics[0].w, pics[0].h], [200, 100], '…at the size in its line');
-    ok(!(await m(() => [...document.querySelectorAll('svg text')].some((t) => t.textContent.includes('![[')))), 'no symbols are drawn');
+    ok(!(await m(() => [...document.querySelectorAll('svg text, .fn-title')].some((t) => t.textContent.includes('![[')))), 'no symbols are drawn');
     const at = await m(() => map.point('i cant edit the table in the node![[pic.png|200x100]]'));
     await page.mouse.click(at.x, at.y);
     await page.waitForTimeout(450);
@@ -1197,7 +1197,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
       await page.waitForTimeout(450);
     };
     const titles = async () => (await m(() => map.menu())).map((i) => (i === '---' ? i : i.title));
-    const box = await page.evaluate(() => { const r = document.querySelector('image[data-forma="title-picture"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    const box = await page.evaluate(() => { const r = document.querySelector('img[data-forma="title-picture"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     await m(() => map.setClipboard(''));
     await rightClick(box.x, box.y);
     ok((await titles()).includes('Copy picture'), 'right-click on the picture in a Node offers Copy picture');
@@ -1206,7 +1206,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     ok(((await m(() => map.copiedImage()))?.bytes ?? 0) > 50, '…the PNG, not empty');
     same(await m(() => map.clipboard()), '', '…and only the picture: no Node text');
     // The words are the first row; the picture is stacked under them.
-    const words = await page.evaluate(() => { const r = document.querySelector('image[data-forma="title-picture"]').getBoundingClientRect(); return { x: r.x + 10, y: r.y - 10 }; });
+    const words = await page.evaluate(() => { const r = document.querySelector('img[data-forma="title-picture"]').getBoundingClientRect(); return { x: r.x + 10, y: r.y - 10 }; });
     await rightClick(words.x, words.y);
     ok(!(await titles()).includes('Copy picture'), 'right-click on the words of the same Node: no Copy picture');
 
@@ -1250,7 +1250,7 @@ export async function freePictureChecks({ part, open, ok, same, makePng }) {
     await m(() => map.addFloating([{ id: 'lost', title: 'lost![[nope.png|80x40]]', position: { x: 300, y: 400 } }]));
     await m(() => map.look(-100, -300, 1));
     await page.waitForTimeout(450);
-    const lost = await page.evaluate(() => { const r = [...document.querySelectorAll('rect')].find((x) => x.getAttribute('fill') === '#d9d9d9')?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
+    const lost = await page.evaluate(() => { const r = document.querySelector('g[data-id="lost"] .fn-missing')?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
     ok(lost !== null, 'a missing picture in a Node title draws as a gray card');
     await rightClick(lost.x, lost.y);
     await m(() => map.pick(['Copy picture'])); await page.waitForTimeout(450);

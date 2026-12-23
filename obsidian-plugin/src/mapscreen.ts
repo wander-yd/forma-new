@@ -62,7 +62,6 @@ import { SelectBoxView } from './mapview/selectbox';
 import { PasteTool } from './mapview/clipboard';
 import { LinkTitles } from './mapview/linktitles';
 import { AttachTool } from './mapview/attachtool';
-import { SizeReader } from './attach/draw';
 import { fileKind } from './attach/embed';
 import { firstPicture, pictureMime, titlePictureAt } from './attach/copyout';
 import { saverFor } from './vault/attachhost';
@@ -190,7 +189,7 @@ function backlinkBadgeUnder(target: EventTarget | null): HTMLElement | SVGElemen
   return target instanceof Element ? target.closest<SVGElement>('[data-forma="backlinks"]') : null;
 }
 
-/** The video or audio card that [target], an element a press began on, is in: a card in a drawn note. */
+/** The video or audio card that [target], an element a press began on, is in: a card in a drawn note or a Node's title. */
 function playUnder(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>('.fn-media[data-play]') : null;
 }
@@ -965,13 +964,13 @@ export class MapScreen {
     this.register(this.shell.onRestyle(() => { this.notes.reset(); this.measuring.reset(); this.objects.restyle(); this.farCanvas?.restyle(); this.drawing.forget(); this.measuredBecause('css-change', () => this.render()); }));
     // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
     // picture with no stored size has loaded and its size is known.
-    this.notes.setPictures(this.pictures, (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); });
+    this.notes.setPictures(this.pictures, (target, size, from) => { if (this.pictures.of(from ?? null).learn(target, size)) this.drawSoon(); });
     this.notes.onBuilt = (note) => this.links.mark(note);
     this.register(() => window.clearTimeout(this.drawFrame));
-    // Only a picture going or moving can change what a note shows; a file coming or the link index catching up, a picture it missed.
+    // Only an attachment going or moving can change what a note or a Node's title shows; a file coming or the link index catching up, one it missed.
     // Who links here changes when another Forma file is saved, renamed or removed, or the link index catches up.
     this.register(this.vaultPlatform.vault.watch((event, f) => {
-      if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) === 'image') this.drawSoon(); }
+      if (event === 'delete' || event === 'rename') { if (f && fileKind(f.name) !== 'note') this.drawSoon(); }
       else if (event !== 'modify' && this.pictures.missing.size > 0) this.drawSoon();
       // This file's own save changes nothing about the other files, so it does not read them again.
       const own = f?.path !== undefined && f.path === this.shell.file()?.path;
@@ -2094,9 +2093,6 @@ export class MapScreen {
     hint: () => pageHint(this.host.ownPath),
   });
 
-  /** Reads the own shape of the pictures written among the words of Node titles. */
-  private readonly titleSizes = new SizeReader(this.pictures, (target, size) => { if (this.pictures.learn(target, size)) this.drawSoon(); });
-
   /**
    * Draws the map (space/render.ts): lays the tree out with the text being typed, and draws the Nodes, lines, notes and
    * panels. It asks this view for the pieces that are Obsidian's or the app's, and for what follows a redraw.
@@ -2127,9 +2123,7 @@ export class MapScreen {
     mobile: () => this.shell.platform.isPhone,
     objects: this.objects,
     pinned: () => this.widthDrag.pinned,
-    pictures: this.pictures,
     titlePictures: this.titlePictures,
-    probe: (target) => this.titleSizes.read(target),
     lookAgain: () => { const had = this.pictures.missing.size > 0; this.pictures.missing.clear(); return had; },
     showView: () => this.setNoteView(),
     viewSize: () => this.viewSize(),
