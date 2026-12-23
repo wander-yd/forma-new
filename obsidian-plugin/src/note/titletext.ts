@@ -41,12 +41,54 @@ export type TitlePiece = { text: string } | { picture: Embed };
 /** A picture written in a title line: where its `![[...]]` starts and ends in the line, and what it says. */
 export interface TitlePictureAt { start: number; end: number; embed: Embed }
 
-/** The pictures of a title line (an image embed, anywhere in the words), in order, with where each is written. Nothing for a table row. */
-function picturesIn(line: string): TitlePictureAt[] {
-  if (line.trimStart().startsWith('|')) return [];
-  // (A picture in standard Markdown, ![alt](path), is still words, in a title as in a note box: embedded-markdown.md, EM3.)
-  return embedsIn(line).filter((e) => e.form === 'wiki' && fileKind(e.embed.target) === 'image');
+/** A character that stands for an embed while the words around it are read: one that is not in [line]. */
+function standIn(line: string): string {
+  let c = 0xe000;
+  while (line.includes(String.fromCharCode(c))) c++;
+  return String.fromCharCode(c);
 }
+
+/** [line] with each of [at] replaced by [mark]. */
+function marked(line: string, at: readonly TitlePictureAt[], mark: string): string {
+  let out = '', from = 0;
+  for (const e of at) { out += line.slice(from, e.start) + mark; from = e.end; }
+  return out + line.slice(from);
+}
+
+/**
+ * The ![[...]] of a title line that [show] takes, in order, with where each is written: anywhere among the words, but not
+ * in `code` or after a backslash (those are what was typed). Nothing for a row of a table.
+ */
+export function titleEmbedsIn(line: string, show: (target: string) => boolean): TitlePictureAt[] {
+  if (!line.includes('![[') || line.trimStart().startsWith('|')) return [];
+  // (A picture in standard Markdown, ![alt](path), is still words, in a title as in a note box: embedded-markdown.md, EM3.)
+  const found = embedsIn(line).filter((e) => e.form === 'wiki' && show(e.embed.target));
+  if (found.length === 0 || !/[`\\]/.test(line)) return found;
+  const mark = standIn(line);
+  const typed = readInline(marked(line, found, mark)).flatMap((r) => Array.from(r.text).filter((c) => c === mark).map(() => !!r.marks?.includes('code')));
+  const escaped = (at: number): boolean => { let n = 0; while (line[at - 1 - n] === '\\') n++; return n % 2 === 1; };
+  return found.filter((e, i) => !typed[i] && !escaped(e.start));
+}
+
+/** The words of [line] around the embeds [at] (one more than there are embeds), formatted: a mark may go across an embed. */
+export function runsAround(line: string, at: readonly TitlePictureAt[]): Run[][] {
+  const mark = standIn(line), out: Run[][] = [[]];
+  for (const r of readInline(marked(line, at, mark))) {
+    r.text.split(mark).forEach((text, i) => {
+      if (i > 0) out.push([]);
+      if (text === '') return;
+      // An address typed right before an embed ends there.
+      const { href, ...words } = r, cut = href?.indexOf(mark) ?? -1;
+      out[out.length - 1].push({ ...words, text, ...(href === undefined || (cut >= 0 && i > 0) ? {} : { href: cut < 0 ? href : href.slice(0, cut) }) });
+    });
+  }
+  if (out.length === at.length + 1) return out;
+  // An embed in a place that is not shown (the address of a link): each piece of words on its own.
+  return [...at.map((e, i) => line.slice(i === 0 ? 0 : at[i - 1].end, e.start)), line.slice(at[at.length - 1].end)].map((x) => readInline(x));
+}
+
+/** The pictures of a title line (an image embed, anywhere in the words), in order, with where each is written. */
+const picturesIn = (line: string): TitlePictureAt[] => titleEmbedsIn(line, (t) => fileKind(t) === 'image');
 
 /**
  * A title line cut at its pictures (an image embed, ![[pic.png|300x90]], anywhere in the words), in order, or null when

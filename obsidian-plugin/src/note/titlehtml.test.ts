@@ -57,6 +57,20 @@ assert.ok(html('![[paper.pdf]]').includes('data-href="paper.pdf"'), 'a PDF\'s ca
   assert.ok(html('![[wide.png]]').includes('width:300px;aspect-ratio:300/75'), 'no size in the line: the file\'s shape');
   assert.ok(html('![[a.png]]').includes('data-natural="1"'), '…asked for while it is not known');
 }
+// A note stays among the words however it is written; only what ends as a file does is a card.
+for (const note of ['see ![[Plan]] now', 'see ![[Plan#Part]] now', 'see ![[#^id]] now', '![[v1.2 release]]']) {
+  assert.equal(rows(note).length, 1, `${note} is words`);
+  assert.equal(hasFiles(note), false);
+}
+// A mark may go across a file; an embed in code or after a backslash is what was typed.
+assert.equal(html('**a ![[p.pdf]] b**', undefined, 300).replace(/<div.*<\/div>/, '|'), '<p class="fn-p"><strong>a</strong></p>|<p class="fn-p"><strong>b</strong></p>', 'bold goes on after the file');
+assert.deepEqual(rows('use `![[p.pdf]]` here'), ['use ![[p.pdf]] here'], 'code is not drawn as a file');
+assert.deepEqual(rows('\\![[p.pdf]] x').length, 1, 'nor one after a backslash');
+assert.deepEqual(rows('`![[a.png]]` ![[b.png]]'), ['![[a.png]]', '[img]']);
+assert.equal(titlePictureCount('`![[a.png]]` ![[b.png]]'), 1, 'and the resizing counts the same');
+assert.ok(html('https://x.y![[p.pdf]] z').startsWith('<p class="fn-p"><a class="fn-a" data-href="https://x.y">https://x.y</a></p>'), 'an address ends at the file');
+assert.deepEqual(rows('[t](![[p.pdf]]) z').filter((r) => r === '[card]').length, 1);
+
 // The pictures are numbered as the resizing numbers them (titletext.ts): a video or a PDF between them counts for nothing.
 for (const t of ['a ![[a.png]] b ![[n.md]] ![[c.mp4]] ![[b.jpg|40]]\n| ![[c.png]] |\n![[gone.png|9x9]]\n![[p.pdf]]']) {
   assert.equal(html(t).split('data-forma="title-picture"').length - 1, titlePictureCount(t));

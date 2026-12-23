@@ -469,7 +469,7 @@ export class MapScreen {
     sides: () => {
       const root = this.host.doc?.sheets[0].rootTopic;
       if (!root) return null;
-      const kids = layoutTree(root, this.measuring.title, this.measuring.note, undefined, this.measuring.tags).filter(b => b.depth === 1 && !b.floating);
+      const kids = this.measuring.together(() => layoutTree(root, this.measuring.title, this.measuring.note, undefined, this.measuring.tags)).filter(b => b.depth === 1 && !b.floating);
       return kids.length ? kids.filter(b => b.side === 1).length : null;
     },
     drawn: () => this.boxes,

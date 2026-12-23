@@ -8,22 +8,23 @@
 // (A picture written the standard way, ![alt](path), is still words, as in a note box: embedded-markdown.md, EM3.)
 
 import { fileKind } from '../attach/embed';
+import { isAttachment } from '../attach/inuse';
 import { embedNode } from '../attach/markup';
 import { type Attached, type Pictures, shownKey } from '../attach/shown';
 import { lineKids } from './html';
 import { type HNode, el } from './htree';
 import { type Run, inlineText, tidyRuns } from './markdown';
-import { type Embed, embedsIn } from './syntax/embed';
-import { CHECK_GLYPH, type Check, titleRuns } from './titletext';
+import type { Embed } from './syntax/embed';
+import { CHECK_GLYPH, type Check, type TitlePictureAt, runsAround, titleEmbedsIn, titleRuns } from './titletext';
 
 /** One row of a title: words, or an attachment. */
 type Row = { runs: Run[] } | { embed: Embed };
 
-/** The attachments a title line shows, with where each is written. Nothing for a row of a table; a note (![[Plan]]) stays words. */
-function shownIn(line: string): { start: number; end: number; embed: Embed }[] {
-  if (!line.includes('![[') || line.trimStart().startsWith('|')) return [];
-  return embedsIn(line).filter((e) => e.form === 'wiki' && fileKind(e.embed.target) !== 'note');
-}
+/**
+ * The attachments a title line shows, with where each is written. A note (![[Plan]], ![[Plan#Part]], ![[#^id]]) stays
+ * among the words, and so does a name with an ending that is no known file's.
+ */
+const shownIn = (line: string): TitlePictureAt[] => titleEmbedsIn(line, (t) => isAttachment(t.split('#')[0]));
 
 /** The attachments of a title, in order. */
 function titleEmbeds(text: string): Attached[] {
@@ -35,22 +36,16 @@ function rowsOf(text: string, check: Check | undefined, files: boolean): Row[] {
   const out: Row[] = [];
   text.split('\n').forEach((line, n) => {
     const found = files ? shownIn(line) : [];
-    const words = (from: number, to: number): string => {
-      let s = line.slice(from, to);
-      // Words next to an attachment lose the spaces there.
-      if (from > 0) s = s.trimStart();
-      if (to < line.length) s = s.trimEnd();
-      return s;
-    };
     const mine: Row[] = [];
-    let from = 0;
-    const add = (s: string): void => { if (s.trim() !== '' || found.length === 0) mine.push({ runs: titleRuns(s) ?? [{ text: s }] }); };
-    for (const e of found) {
-      add(words(from, e.start));
-      mine.push({ embed: e.embed });
-      from = e.end;
-    }
-    add(words(from, line.length));
+    if (found.length === 0) mine.push({ runs: titleRuns(line) ?? [{ text: line }] });
+    else runsAround(line, found).forEach((runs, i) => {
+      // Words next to an attachment lose the spaces there.
+      if (i > 0 && runs[0]) runs[0] = { ...runs[0], text: runs[0].text.trimStart() };
+      const last = runs.length - 1;
+      if (i < found.length && runs[last]) runs[last] = { ...runs[last], text: runs[last].text.trimEnd() };
+      if (inlineText(runs).trim() !== '') mine.push({ runs: tidyRuns(runs) });
+      if (i < found.length) mine.push({ embed: found[i].embed });
+    });
     // The to-do's box goes before the first words; before a first picture, in a row of its own.
     if (n === 0 && check !== undefined) {
       const first = mine[0];

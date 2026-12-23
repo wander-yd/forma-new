@@ -309,7 +309,8 @@ export class Links {
       // The words of a link never change when the note is renamed (they were written with the link); hovering shows the
       // note's title now. A link with no words ([[#^id]], typed by hand) shows the title in their place.
       a.title = there ? (title ?? '') : BROKEN_LINK;
-      if (there && title && a.textContent === target) a.textContent = title;
+      // (Not in a Node's title: its box was measured with the words as written.)
+      if (there && title && a.textContent === target && !a.closest('.fn-title')) a.textContent = title;
     }
   }
 

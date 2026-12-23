@@ -212,8 +212,8 @@ export class Measuring {
     if (this.s.preview()?.id !== id) {
       const ask = this.formatted(text, depth, customWidth, check);
       if (ask) return this.asDrawn(ask, this.s.notes.titles([ask])[0]);
-      // A page's title is plain words, whatever is written in it.
-      if (depth < 0) text = titleWords(text, check, true).join('\n');
+      // A page's title is plain words, whatever is written in it; a file named there too (nothing else would show it).
+      if (depth < 0) text = titleWords(text, check, false).join('\n');
     }
     const f = font(depth);
     const ctx = this.s.ctx;

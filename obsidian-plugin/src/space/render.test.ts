@@ -173,6 +173,7 @@ function measuring(over: Partial<MeasureSurface> = {}, preview: { id: string; te
   assert.equal(editing.m.title('milk', 2, undefined, 'x', 'done').lines![0], 'milk', 'no check box while it is typed in');
   const page = m.title('**Trip** [a](https://x.y)', -1, undefined, 'page');
   assert.deepEqual([page.lines, page.rich], [['Trip a'], undefined], 'a page\'s title is plain words');
+  assert.deepEqual(m.title('report ![[x.pdf]]', -1, undefined, 'page').lines, ['report ![[x.pdf]]'], 'a file named in a page\'s title is not lost: nothing else would show it');
 }
 
 // The formatted titles a layout meets for the first time are measured together, in one layout of the page (a map just

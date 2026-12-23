@@ -3150,7 +3150,7 @@ await topBarChecks({ part, open, ok, same });
 await notePreviewChecks({ part, open, ok, same });
 await titleEditorChecks({ part, open, ok, same });
 await titleLinkChecks({ part, open, ok, same });
-await titleFileChecks({ part, open, ok, same });
+await titleFileChecks({ part, open, ok, same, makePng });
 await linkTitleChecks({ part, open, ok, same });
 await drawVisibleChecks({ part, open, ok, same });
 await farLookChecks({ part, open, ok, same });

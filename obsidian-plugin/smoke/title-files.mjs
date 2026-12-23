@@ -1,7 +1,7 @@
 // Files in a Node's title (refactor step 4), with a real mouse and touch: the video, PDF or other file written there shows
 // as its card without opening the title for typing (it used to show only while typing), a click plays or opens it, and
 // what was drawn stays right when the file goes, when the Node moves and when the map is zoomed far out.
-export async function titleFileChecks({ part, open, ok, same }) {
+export async function titleFileChecks({ part, open, ok, same, makePng }) {
   const TITLE = 'Trip **video**![[clip.mp4]]\nand ![[paper.pdf]]';
   /** A map with Node "files" (a video, words, a PDF) under Node "a". */
   const begin = async (phone) => {
@@ -58,6 +58,38 @@ export async function titleFileChecks({ part, open, ok, same }) {
     // The file is deleted: its card says so.
     await m(() => map.vaultDelete('Attachments/clip.mp4')); await settle();
     same((await cards()).map((c) => [c.name, c.missing]), [['Missing: clip.mp4', true], ['paper.pdf', false]], 'a deleted video says it is missing');
+    await page.close();
+  });
+
+  await part('files in a Node title: damaged pictures, links, boards (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    // A picture that cannot be read keeps its number: a press on the next one picks that one.
+    await m((png) => { map.vaultPut('Attachments/bad.png', [1, 2, 3]); map.vaultPut('Attachments/good.png', png); }, [...makePng(200, 100, [80, 140, 200])]);
+    await m(() => map.graft('a', { id: 'two', title: 'x ![[bad.png|100x80]] ![[good.png|100x50]]' }));
+    // (A link with no words to a note with a long title.)
+    await m(() => { map.graft('b', { id: 'long', title: 'Quarterly planning for the whole team and everyone else' }); map.graft('b', { id: 'link', title: 'see [[#^long]]' }); });
+    await m(() => map.select([])); await m(() => map.lookAt('A', 1)); await settle();
+    same((await m(() => map.titleCards('two'))).map((c) => c.name), ['Cannot show: bad.png'], 'a damaged picture says it cannot be shown');
+    const [good] = await m(() => map.titlePictures());
+    await page.mouse.click(good.x, good.y); await settle();
+    const se = await m(() => map.titleHandle('se'));
+    await page.mouse.move(se.x, se.y); await page.mouse.down(); await page.mouse.move(se.x + 50, se.y, { steps: 6 }); await page.mouse.up(); await settle();
+    same((await m(() => map.topicOf('two'))).title, 'x ![[bad.png|100x80]] ![[good.png|150x75]]', 'the picture that was pressed is resized, not the damaged one before it');
+    const link = await m(() => { const el = document.querySelector('g[data-id="link"] .fn-title'), fo = el.closest('foreignObject'); return [el.textContent, el.scrollHeight <= fo.height.baseVal.value + 1]; });
+    same(link, ['see #^long', true], 'a link with no words stays as written, and is not cut off');
+
+    // A map with an open board is opened again: its formatted titles are measured together, not one by one.
+    await m(() => { for (let i = 0; i < 30; i++) map.graft('b', { id: `rich${i}`, title: `Item **${i}**` }); map.seedBoards(1); }); await settle();
+    const times = await m(async () => {
+      let n = 0; // (heard after the measuring, which has taken the titles out of their rows again)
+      const seen = new MutationObserver((l) => { for (const r of l) for (const e of r.addedNodes) if (r.target.classList?.contains('fn-measure') && e.firstElementChild && !e.querySelector('.fn-note')) n++; });
+      seen.observe(document.body, { childList: true, subtree: true });
+      await map.reopenHere();
+      seen.disconnect();
+      return n;
+    });
+    ok(times > 0 && times <= 4, `the titles are measured together (${times} times)`);
     await page.close();
   });
 
