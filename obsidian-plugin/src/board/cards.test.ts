@@ -158,3 +158,12 @@ console.log('ok - board projection, movement, rank and card text');
   assert.deepEqual(area.columns.done.map(c => c.topic.id), ['finished']);
   assert.deepEqual(tree, snapshot);
 }
+// A Node made from a note (Turn into one node) keeps all its lines in the title, also after its card is edited: a line
+// added there must not become a note (it would be drawn as plain symbols again, with the note icon).
+{
+  const made = { id: 'made', title: '# Shopping\n- milk', formaNote: false };
+  const tree: RawTopic = { id: 'root', children: { attached: [{ id: 'area', children: { attached: [made] } }] } };
+  writeCard(tree, 'made', '# Shopping\n- milk\n- eggs\n');
+  const t = findTopic(tree, 'made')!;
+  assert.deepEqual([t.title, noteOf(t)], ['# Shopping\n- milk\n- eggs', '']);
+}

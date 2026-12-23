@@ -3,7 +3,7 @@
 // the note <-> map actions (convert), and the note's text read as Markdown with formatting (markdown). Tests:
 // note.test.ts, outline.test.ts, note/markdown.test.ts.
 
-export { NOTE_FLAG, isNoteAt, isNoteBox, noteOf, noteText, setNote, setNoteText, textToNote } from './model';
+export { NOTE_FLAG, drawnAsNote, isNoteAt, isNoteBox, madeFromNote, noteOf, noteText, setNote, setNoteText, textToNote } from './model';
 export { hasStructure, textToMap, textToTree, withRoot } from './parse';
 export { branchLines, branchText, treeToOutline } from './write';
 export { canShowNumbers, numberLabels, setNumbers, showsNumbers } from './numbers';

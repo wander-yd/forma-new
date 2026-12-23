@@ -1,6 +1,6 @@
 import { type RawTopic, attached, findTopic } from '../xmind';
 import { addChild, moveTopic } from '../edit';
-import { noteOf, setNote } from '../note';
+import { madeFromNote, noteOf, setNote } from '../note';
 import { type Status, STATUSES, TASK_KEY, taskOf, statusOf, setStatus, today, rankBetween } from './model';
 import { type Card, type Columns, lanes, projectLane } from './projection';
 export { type Card, type Lane, lanes } from './projection';
@@ -99,6 +99,12 @@ function splitCard(t: RawTopic, text: string, note: string): [string, string] {
 export function writeCard(root: RawTopic, id: string, text: string): string | null {
   const t = findTopic(root, id);
   if (!t || !text.trim()) return null;
+  // A Node made from a note has all its lines in its title, and keeps them there: moved into a note they would be
+  // drawn as plain symbols, with the note icon.
+  if (madeFromNote(t)) {
+    t.title = text.replace(/\r\n?/g, '\n').trimEnd();
+    return id;
+  }
   // Compare using the editor's line endings and setNote's trailing whitespace rule.
   const original = noteOf(t).replace(/\r\n?/g, '\n').trimEnd();
   const [title, body] = splitCard(t, text.replace(/\r\n?/g, '\n'), original);

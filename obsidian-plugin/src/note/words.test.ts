@@ -96,3 +96,5 @@ assert.deepEqual(runs('![[pic.png]]'), [['pic.png']]);
 for (const t of ['**x** y', '  ==a== ![[f.pdf]] b ', 'a ![[p.png]] ![[q.png]] **c**', '**a **![[d.pdf]]', '`code` \\*x\\*', '| a | |\n|--|--|\n| | b |', '', '**  **']) {
   assert.equal(titleWords(t).map((r) => r.text).join(''), plainTitle(t), `titleWords says what plainTitle says: ${JSON.stringify(t)}`);
 }
+// A line's link id is no words on any line of a title (a Node made from a note has its lines there).
+assert.equal(plainTitle('Trip\nBook the flight ^k3x9ab\nPack'), 'Trip\nBook the flight\nPack');
