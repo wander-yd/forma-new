@@ -5,7 +5,7 @@
 // back out of the Markdown writer and reads the same (every sample is round-tripped).
 
 import assert from 'node:assert/strict';
-import { ONENOTE, ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE } from './pasted.samples';
+import { ONENOTE, ONENOTE_CONTAINERS, ONENOTE_CONTAINERS_TEXT, ONENOTE_SIDE_BY_SIDE, WORD, WORD_LISTS, CHATGPT, CHATGPT_TEXT, WEB, ARTICLE } from './pasted.samples';
 import { htmlToBlocks, htmlToMarkdown, oneNoteContainers, pastedMarkdown } from './pasted';
 import { blocksToHtml } from './tohtml';
 import { parseHtml } from './htmltree';
@@ -271,4 +271,25 @@ console.log('ok - pasted HTML');
   // One container: nothing to tell apart.
   assert.notEqual(pastedMarkdown(ONENOTE, ''), null);
   assert.doesNotMatch(pastedMarkdown(ONENOTE, '')!, /\n\n\n[^\n]/);
+}
+
+// 13. OneNote, containers side by side (the owner's real copy, 12-23): a table that only places them holds them, one a
+// cell. Each is a note of its own, also on the browser's cleaned-up copy (no head), and a heading's list keeps its
+// numbers after a sub-list (the <ul> around them has no item of its own, so it is not a level).
+{
+  const head = '<meta name=Generator content="Microsoft OneNote 15">';
+  for (const html of [ONENOTE_SIDE_BY_SIDE, head + ONENOTE_SIDE_BY_SIDE]) {
+    const text = pastedMarkdown(html, '')!;
+    const notes = textToClipAs(text, 'separate').topics;
+    assert.equal(notes.length, 5, text);
+    assert.deepEqual(text.split('\n\n\n').map((t) => t.split('\n')[0]), ['# Alpha', '# Beta', '# Gamma', '# Delta', '# Epsilon']);
+    assert.match(text, /# Gamma\n1\. first\n\ta\. under first\n2\. second/);
+    assert.match(text, /\| Name \| Price \|/);
+  }
+  // Side by side, plain lines only: still a placing table, not a table of data.
+  const plain = ONENOTE_SIDE_BY_SIDE.replace(/<h1[^>]*>(\w+)<\/h1>\s*<ol[^>]*>[\s\S]*?<\/ol>/g, '<p>$1</p>');
+  assert.equal(textToClipAs(pastedMarkdown(plain, '')!, 'separate').topics.length, 5);
+  // Only the two that stand side by side.
+  const two = ONENOTE_SIDE_BY_SIDE.slice(0, ONENOTE_SIDE_BY_SIDE.indexOf('<div style="direction:ltr;margin-top:1.4in')).replace(/<h1[^>]*>(\w+)<\/h1>\s*<ol[^>]*>[\s\S]*?<\/ol>/g, '<p>$1</p>') + '</div></div>';
+  assert.equal(pastedMarkdown(two, ''), 'Alpha\n\n\nBeta');
 }
