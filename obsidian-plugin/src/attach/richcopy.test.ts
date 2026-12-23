@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { textToNote } from '../note';
 import { TopicClipboard, clipToPlain, clipToText, type Clip } from '../paste';
 import type { RawTopic } from '../xmind';
-import { ownText } from '../note/pasted';
-import { clipRichHtml, outSize, pictureUses, type OutPicture } from './richcopy';
+import { MAX_HTML, ownText } from '../note/pasted';
+import { clipRichHtml, copyHtml, outSize, pictureUses, type OutPicture } from './richcopy';
 
 const clipOf = (...topics: RawTopic[]): Clip => ({ topics, relationships: [] });
 const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: title, title, ...extra });
@@ -122,6 +122,15 @@ assert.equal(clipToPlain(clipOf(node('![[a.png]]'), node('![[b.jpg]]'))), clipTo
   assert.equal(board.get(ownText(html)), clip);
 }
 
+// Pictures travel inside the HTML as data, so a copy with a few screenshots is far longer than a web page that is
+// not read: the text as written is still taken from it (else the paste gets the words without the pictures).
+{
+  const text = 'Screens\n![[a.png|300x150]]';
+  const html = clipRichHtml(clipOf(textToNote(text)), () => ({ src: 'data:image/png;base64,' + 'A'.repeat(MAX_HTML), w: 300, h: 150 }));
+  assert.ok(html.length > MAX_HTML);
+  assert.equal(ownText(html), text);
+}
+
 // Quotes and tags in words and names are escaped.
 assert.doesNotMatch(clipRichHtml(clipOf(node('<b>x</b> ![[a.png]]')), lookup), /<b>x/);
 assert.doesNotMatch(clipRichHtml(clipOf(node('say "hi" ![[a.png]]')), lookup).split(' data-forma-text="')[1].split('"')[0], /"/);
@@ -133,3 +142,16 @@ assert.deepEqual(outSize({}, { w: 600, h: 300 }), { w: 300, h: 150 });
 assert.deepEqual(outSize({}, { w: 100, h: 50 }), { w: 100, h: 50 });
 assert.equal(outSize({}, undefined), null);
 assert.deepEqual(outSize({ width: 200 }, undefined), { w: 200, h: undefined });
+
+// Nodes with no pictures: HTML only when the words leave something out (formatting, links, escapes), so a paste back into
+// Forma gets it; a plain branch is text alone, as before.
+{
+  assert.equal(copyHtml(clipOf(node('Plan', { children: { attached: [node('step')] } }))), null);
+  for (const title of ['**Due** [[Plan]]', '2\\. not a list', 'first\n**second**']) {
+    const clip = clipOf(node(title));
+    assert.equal(ownText(copyHtml(clip)), clipToText(clip), `${title}: the HTML carries what was written`);
+  }
+  assert.match(copyHtml(clipOf(node('**a**\nb')))!, /<strong>a<\/strong><br>b/, 'a title of two lines stays two');
+  assert.match(copyHtml(clipOf(node('| **A** | B |\n| --- | --- |\n| C | D |')))!, /<table/, 'a table Node is a table');
+}
+console.log('ok - a copied Node with formatting carries it for a paste in Forma');

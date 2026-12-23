@@ -19,11 +19,12 @@ import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { SIDE_KEY } from './sides';
 import { clone } from './core/ids';
 import { newId, parentOf, siblingsOf } from './edit';
-import { SRC_KEY, isNoteAt, isNoteBox, noteText, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
+import { SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
 import { centreFor, cornerOf } from './layout';
 import { readMarkdown } from './note/markdown';
 import { remapKept } from './note/keep';
-import { blocksToHtml } from './note/tohtml';
+import { blocksToInner, withOwnText } from './note/tohtml';
+import { shareInline, shareText, shareTitle } from './note/share';
 import { stripLineIds } from './note/syntax/lineid';
 import { FILE_KEY, hasFileKey, pictureLine } from './attach/free';
 import { titlePieces } from './note/titletext';
@@ -358,9 +359,12 @@ export function clipToPlain(clip: Clip): string {
   const parts: string[] = [];
   let lines: string[] = [];
   const write = (t: RawTopic, depth: number): void => {
-    const title = (t.title ?? '').replace(/\n/g, ' ');
+    const written = t.title ?? '';
+    const title = written.replace(/\n/g, ' ');
     const words = withoutPictures(title);
-    if (words === null || words !== '') lines.push('\t'.repeat(depth) + (words ?? title));
+    // A table Node has no pictures to take out here, and keeps its rows.
+    if (words === null) lines.push('\t'.repeat(depth) + shareTitle(written));
+    else if (words !== '') lines.push('\t'.repeat(depth) + shareInline(words));
     for (const c of attached(t)) write(c, depth + 1);
   };
   const endLines = (): void => { if (lines.length) parts.push(lines.join('\n').trimEnd()); lines = []; };
@@ -373,7 +377,7 @@ export function clipToPlain(clip: Clip): string {
         if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
         return fenced || !pictureOnlyLine(line); // (a picture line inside a code block is code)
       });
-      parts.push(kept.join('\n'));
+      parts.push(shareText(kept.join('\n')));
     } else write(t, 0);
   }
   endLines();
@@ -388,7 +392,7 @@ export function clipHtml(clip: Clip): string | null {
     ...(i > 0 ? [{ type: 'blank' as const }, { type: 'blank' as const }] : []),
     ...readMarkdown(noteText(t)).blocks,
   ]);
-  return blocksToHtml(blocks);
+  return withOwnText(blocksToInner(blocks), clipToText(clip));
 }
 
 /**
@@ -523,5 +527,25 @@ export {
 
 /** "Copy as outline": the selected branches as numbered text for OneNote or a Markdown note. */
 export function outlineText(sheet: RawSheet, ids: string[]): string {
-  return treeToOutline(topLevelSelection(sheet.rootTopic, ids));
+  const root = sheet.rootTopic;
+  const topics = topLevelSelection(root, ids).map((t) => {
+    const copy = clone(t);
+    wordsOnly(copy, isNoteAt(root, t.id));
+    return copy;
+  });
+  return treeToOutline(topics);
+}
+
+/** [t] and its children with titles and notes as words (note/share.ts); a note box's text is read as one piece. */
+function wordsOnly(t: RawTopic, noteBox: boolean): void {
+  if (noteBox) {
+    const [first, ...rest] = shareText(noteText(t)).split('\n');
+    t.title = first;
+    setNote(t, rest.join('\n'));
+    return;
+  }
+  t.title = shareTitle(t.title ?? '');
+  const note = noteOf(t);
+  if (note !== '') setNote(t, shareText(note));
+  for (const c of attached(t)) wordsOnly(c, false);
 }

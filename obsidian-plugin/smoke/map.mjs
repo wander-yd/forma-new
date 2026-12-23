@@ -502,7 +502,7 @@ await part('desktop', async () => {
   // ---- a copy made inside Forma, pasted on empty space: the chip offers "Keep as copied" first ----
   await menuOn('note:Shopping'); await m(() => map.closeMenu()); await settle();
   await m(() => map.key('Mod', 'C'));
-  await page.waitForFunction(() => map.clipboardHtml().startsWith('<div data-forma="1">'), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => map.clipboardHtml().startsWith('<div data-forma="1" '), null, { timeout: 5000 }).catch(() => {});
   await page.mouse.click(blank.x, blank.y); await settle();
   await rightClick(spot);
   await pick('Paste');
@@ -1012,6 +1012,53 @@ await part('new note by double-click (desktop)', async () => {
   await page.mouse.click(blank.x, blank.y); await settle();
   same(await noteCount(), 1, 'two slow clicks on empty space add no note');
   await page.close();
+});
+
+// The words-only text of a copy with pictures goes on the clipboard, the text as written rides in its HTML
+// (attach/richcopy.ts): a paste into a note or title being typed must read that, or the pictures are gone.
+await part('cut with pictures, paste while typing (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const text = '![[p0.png|200x120]]\n\nwords\n\n1. one\n\t![[p1.png|200x60]]';
+  await m((bytes) => { map.vaultPut('Attachments/p0.png', bytes); map.vaultPut('Attachments/p1.png', bytes); }, [...makePng(200, 120, [90, 90, 90])]);
+  const [id] = await m((t) => map.addNotes([{ text: t, x: 250, y: -100 }]), text);
+  await settle();
+  const r = await m((i) => map.noteBox(i), id);
+  await page.mouse.click((r.left + r.right) / 2, r.top + 3); await settle(); // (into the text)
+  await page.keyboard.press('Escape'); await settle(); // the box stays selected
+  await m(() => map.key('Mod', 'X')); await settle();
+  await page.waitForFunction(() => map.clipboardHtml().includes('data-forma-text'), null, { timeout: 5000 }).catch(() => {});
+  await page.mouse.dblclick(900, 600); await page.waitForTimeout(60); // a new note somewhere else
+  await m(() => map.pasteHtml(map.clipboardHtml(), map.clipboard())); // what the browser's own paste hands the editor
+  await page.keyboard.press('Escape'); await settle();
+  const made = await m(() => map.noteIds().filter((i) => i !== 'note').map((i) => map.noteTextOf(i)));
+  same(made, [text], 'the pasted note keeps the pictures of the cut one');
+  // The editor's own right-click Paste reads the clipboard itself.
+  await page.mouse.dblclick(250, 650); // another new note await page.waitForTimeout(60);
+  const e = await m(() => map.noteEditor().rect);
+  await m(([x, y]) => map.contextMenu(x, y), [e.x + 4, e.y + 4]);
+  await m(() => map.pick(['Paste'])); await settle();
+  await page.keyboard.press('Escape'); await settle();
+  same(await m(() => map.noteTextOf(map.noteIds().at(-1))), text, 'right-click Paste keeps them too');
+  // In a code block the words go in as they are, so the picture lines must still be there.
+  const [code] = await m(() => map.addNotes([{ text: '```\nx\n```', x: -200, y: 120 }]));
+  await settle();
+  const c = await m((k) => map.noteBox(k), code);
+  await page.mouse.click((c.left + c.right) / 2, (c.top + c.bottom) / 2); await page.waitForTimeout(60);
+  await m(() => map.pasteHtml(map.clipboardHtml(), map.clipboard()));
+  await page.keyboard.press('Escape'); await settle();
+  const inCode = await m((k) => map.noteTextOf(k), code);
+  ok(inCode.startsWith('```') && inCode.includes('![[p0.png|200x120]]') && inCode.includes('![[p1.png|200x60]]'), `into a code block: the picture lines are there (${JSON.stringify(inCode)})`);
+  await page.close();
+
+  // The plain text box of a title (a phone's) reads the same HTML.
+  const phone = await open(true);
+  const a = await phone.at('A');
+  await phone.page.touchscreen.tap(a.x, a.y); await phone.page.waitForTimeout(100);
+  await phone.page.touchscreen.tap(a.x, a.y); await phone.page.waitForTimeout(100);
+  await phone.m(() => map.pasteHtml('<div data-forma="1" data-forma-text="A ![[p0.png]]"><p>A</p></div>', 'A'));
+  same(await phone.m(() => map.editing()), 'A ![[p0.png]]', 'phone title box: the picture is pasted with the words');
+  await phone.page.close();
 });
 
 await part('new note by double-tap (phone)', async () => {
@@ -1616,7 +1663,7 @@ await part('paste from other apps (desktop)', async () => {
   same(await m(([i]) => map.noteTextOf(i), [id]), '**Table 1**\n| Variable | Definition |\n| --- | --- |\n| A | <!--bg:yellow-->B |',
     'a Word table pastes as a table with its cell colour, no Word styles');
   ok(await m(() => map.chip()) !== null, 'the paste options chip shows');
-  // Copy the note: other apps get it formatted (HTML), Obsidian and Forma get its whole Markdown text.
+  // Copy the note: other apps get it formatted (HTML) and as words to share; Forma keeps its whole Markdown text.
   await page.mouse.click(200, 700); await page.waitForTimeout(450);
   const grip = await at('note:**Table 1**', 'grip');
   await page.mouse.move(grip.x, grip.y + 10, { steps: 2 }); await page.mouse.move(grip.x, grip.y, { steps: 2 });
@@ -1624,10 +1671,10 @@ await part('paste from other apps (desktop)', async () => {
   same(await m(() => map.selected()), ['note:**Table 1**'], 'the note is selected');
   await m(() => map.scopeKey(['Mod'], 'C'));
   // Word's HTML from the paste above is still on the clipboard: wait for the note's own copy.
-  await page.waitForFunction(() => map.clipboardHtml().startsWith('<div data-forma="1">'), null, { timeout: 5000 }).catch(() => {});
-  same(await m(() => map.clipboard()), '**Table 1**\n| Variable | Definition |\n| --- | --- |\n| A | <!--bg:yellow-->B |', 'the copy\'s text is the whole note');
+  await page.waitForFunction(() => map.clipboardHtml().startsWith('<div data-forma="1" '), null, { timeout: 5000 }).catch(() => {});
+  same(await m(() => map.clipboard()), 'Table 1\nVariable\tDefinition\nA\tB', 'the copy\'s text is the words, no Markdown symbols');
   const html = await m(() => map.clipboardHtml());
-  ok(/^<div data-forma="1"><p><strong>Table 1<\/strong><\/p><table/.test(html) && /<td style="[^"]*background-color:#/.test(html), `the copy's HTML is the formatted note (${html.slice(0, 120)})`);
+  ok(/^<div data-forma="1" data-forma-text="[^"]*"><p><strong>Table 1<\/strong><\/p><table/.test(html) && /<td style="[^"]*background-color:#/.test(html), `the copy's HTML is the formatted note (${html.slice(0, 120)})`);
   // Pasted back in Forma: the same note, from its exact text (not from the HTML).
   await page.mouse.click(200, 700); await page.waitForTimeout(450);
   const mid = await notesNow();

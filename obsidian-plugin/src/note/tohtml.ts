@@ -81,6 +81,14 @@ function table(b: Extract<Block, { type: 'table' }>): string {
 /** What a picture line shows on another app's page: the picture for a target the copy could read, else null. */
 export type OutPictures = (target: string) => OutPicture | null;
 
+/**
+ * [inner] inside one element marked data-forma that carries [written], the text as Forma has it: a paste back into Forma
+ * reads that (pasted.ts ownText), while the plain text beside it is the words only (share.ts).
+ */
+export function withOwnText(inner: string, written: string): string {
+  return `<div data-forma="1" data-forma-text="${attr(written)}">${inner}</div>`;
+}
+
 /** The note's blocks (markdown.ts) as HTML, inside one element marked data-forma. */
 export function blocksToHtml(blocks: Block[], pics?: OutPictures): string {
   return `<div data-forma="1">${blocksToInner(blocks, pics)}</div>`;
