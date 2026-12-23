@@ -1,20 +1,34 @@
-// Words typed in a Node's title that mean something (design docs/design/typing-tags-priority.md, I2): "@waiting" is a tag,
+// Words typed in a Node's title that mean something (design docs/design/typing-tags-priority.md, I2): "#waiting" is a tag,
 // "!1" to "!3" a priority. This finds one at the caret and says how to take it out of the words. Pure calculation: no
-// page, no Obsidian. Both widths of the signs and digits work (a Chinese keyboard types ＠ ！ １).
+// page, no Obsidian. Both widths of the signs and digits work (a Chinese keyboard types ＃ ！ １). A "#" is often meant as
+// itself ("# " a heading, "#1", "#ff8800", a link's "#part"), so those never start a tag.
 
 /** What the caret is at the end of: a tag being typed ([query] so far) or a complete priority. [start] to [end] is the whole word. */
 export type Trigger =
   | { kind: 'tag'; start: number; end: number; query: string }
   | { kind: 'priority'; start: number; end: number; priority: 1 | 2 | 3 };
 
-/** What the Node being typed in can take. */
-export interface Takes { tag: boolean; priority: boolean }
+/** What the Node being typed in can take. [bare]: a "#" alone at a line's start lists the tags too (quick capture's box; elsewhere it may be a heading). */
+export interface Takes { tag: boolean; priority: boolean; bare?: boolean }
 
-const AT = /[@＠]/;
+const HASH = /[#＃]/;
+const SIGN = /[#＃@＠]/;
 /** A sign may follow a Chinese character with no space between (the width of the text there is no word break). */
 const CJK = /(?![Ａ-Ｚａ-ｚ０-９])[　-鿿豈-﫿＀-￯]/;
 const WORD = /[\p{L}\p{N}_-]/u;
 const BLANK = /\s/;
+/** A tag has a letter (or a picture sign) in it: "#1", "#12)" and "#-" are numbers and punctuation. */
+const NAMED = /\p{L}|\p{Extended_Pictographic}/u;
+/** A colour code: 6 or 8 hex digits with a number among them ("#ff8800"; "#facade" stays a word). */
+const COLOUR = /^(?=.*\d)(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+/**
+ * May the sign at [j] of [word] (the run of letters since the last blank) start something? Right after a space or a line's
+ * start, or after a Chinese character: never after a letter, a digit or . _ - / : ( ("C#", "me@mail.com", "page#part").
+ */
+export function mayStart(word: string, j: number): boolean {
+  return j === 0 || (CJK.test(word[j - 1]) && !SIGN.test(word[j - 1]));
+}
 
 /** The trigger the caret is at the end of in [text], null when there is none. Only what [can] takes is found. */
 export function findTrigger(text: string, caret: number, can: Takes): Trigger | null {
@@ -39,13 +53,17 @@ export function findTrigger(text: string, caret: number, can: Takes): Trigger | 
   }
   if (!can.tag) return null;
   let j = word.length - 1;
-  while (j >= 0 && !AT.test(word[j])) j--;
-  if (j < 0) return null;
-  // Right after a space or a line's start; or after a Chinese character (never after a letter, a digit or . _ - / :).
-  if (j > 0 && (!CJK.test(word[j - 1]) || AT.test(word[j - 1]))) return null;
+  while (j >= 0 && !HASH.test(word[j])) j--;
+  if (j < 0 || !mayStart(word, j)) return null;
   const start = ws + j;
   if (!kind(start)) return null;
-  return { kind: 'tag', start, end: caret, query: text.slice(start + 1, caret) };
+  const query = text.slice(start + 1, caret);
+  if (query === '') {
+    // "#" first on a line is likely a heading being typed ("# "): the list waits for a letter.
+    const lead = text.slice(0, start);
+    if (!can.bare && lead.slice(lead.lastIndexOf('\n') + 1).trim() === '') return null;
+  } else if (!NAMED.test(query) || COLOUR.test(query)) return null;
+  return { kind: 'tag', start, end: caret, query };
 }
 
 const gap = (c: string | undefined): boolean => c === ' ' || c === '\t';

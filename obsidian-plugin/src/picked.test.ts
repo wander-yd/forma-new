@@ -1,4 +1,4 @@
-// What "@waiting" and "!1" picked while a note, a card or a subtask was typed do when it closes (design docs/design/
+// What "#waiting" and "!1" picked while a note, a card or a subtask was typed do when it closes (design docs/design/
 // typing-tags-priority.md, I3): the tags go on the Node, a note box takes no priority, and the text and the picks are one
 // undo step. Run with `npm test`.
 
@@ -13,7 +13,7 @@ import { addSubtask } from './board/objectcards';
 import { writeCard } from './board/cards';
 
 const makeDoc = (): XmindDoc => {
-  const note = textToNote('Shopping @wait');
+  const note = textToNote('Shopping #wait');
   note.id = 'n';
   note.position = { x: 100, y: 100 };
   return { entries: {}, sheets: [{ id: 'sheet', rootTopic: { id: 'root', children: { attached: [{ id: 'a', title: 'A' }], detached: [note] } } }] };
@@ -36,7 +36,7 @@ const make = () => {
   assert.deepEqual(tagsOf(n), ['waiting'], 'the whole note box has the tag');
   assert.equal(priorityOf(n), 0, 'a note box takes no priority');
   host.undo();
-  assert.equal(noteText(findTopic(rootOf(host), 'n')!), 'Shopping @wait', 'one undo gives the words back');
+  assert.equal(noteText(findTopic(rootOf(host), 'n')!), 'Shopping #wait', 'one undo gives the words back');
   assert.deepEqual(tagsOf(findTopic(rootOf(host), 'n')!), [], '…and takes the tag off');
   assert.equal(host.canUndo, false);
 }

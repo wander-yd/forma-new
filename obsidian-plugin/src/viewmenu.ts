@@ -145,7 +145,7 @@ export function takesTags(root: RawTopic, t: RawTopic | null): t is RawTopic {
   return !!t && !(t.id === root.id && isPage(root)) && !isSprintBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
 }
 
-/** What was picked from "@waiting" and "!1" while text was typed (src/tokenpick.ts). */
+/** What was picked from "#waiting" and "!1" while text was typed (src/tokenpick.ts). */
 export interface Picked { tags: string[]; priority: Priority | undefined }
 
 /** Gives [t] the tags and the priority [picked] when it takes them (a note box takes no priority). The caller wraps it in one change. */

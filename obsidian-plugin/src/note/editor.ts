@@ -82,7 +82,7 @@ export interface NoteEditorHost {
    */
   touch?: { linkScreen(): HTMLElement };
   /**
-   * "@waiting" and "!1" typed in the note (I3): where the list hangs and what the note can take. Not given: nothing is
+   * "#waiting" and "!1" typed in the note (I3): where the list hangs and what the note can take. Not given: nothing is
    * offered. What was picked is [NoteEditor.tokens].picks; the one who closes the editor writes it with the text.
    */
   tokens?: NoteTokenSurface;
@@ -218,7 +218,7 @@ export class NoteEditor {
   readonly titleMode: boolean;
   /** The editor's own keys (a title's differ: see titleKeys). */
   private readonly keymap: Record<string, Command>;
-  /** The words "@tag" and "!1" typed in the note, when the host takes them. */
+  /** The words "#tag" and "!1" typed in the note, when the host takes them. */
   readonly tokens: NoteTokens | null;
 
   /** [pics]: the pictures the canvas shows, so a picture in the note looks the same while it is edited. */
@@ -368,7 +368,7 @@ export class NoteEditor {
     const others = this.host.otherLineIds?.();
     if (others) md = stripLineIdsIn(md, others);
     if (this.titleMode) md = stripLineIds(md); // lines cut from a note carry their ids; a Node's title has none
-    // (a paste: words in it that look like "@tag" open no list)
+    // (a paste: words in it that look like "#tag" open no list)
     // A Node's title: plain text comes in line by line as written; a heading, list or table from another app (HTML)
     // brings its words, line by line, as a drop does.
     const slice = !this.titleMode || inCell ? sliceFromText(md, inCell) : fromHtml !== null ? titleSliceOf(sliceFromText(md, false)) : titleSliceFromText(md);

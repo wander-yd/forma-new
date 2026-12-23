@@ -1,4 +1,4 @@
-// A small row of what was picked from "@waiting" and "!1" while a note, a card or a phone's note page is typed in: the
+// A small row of what was picked from "#waiting" and "!1" while a note, a card or a phone's note page is typed in: the
 // words left the text, so the chips say they are kept (docs/design/typing-tags-priority.md, I3). The note box on the map
 // has its own chips (the map draws them); this is for the editors that float over a card or fill the phone's page.
 
