@@ -177,6 +177,12 @@ export function remapKept(t: RawTopic, tree: Map<string, string>, fresh: () => s
   }
 }
 
+/** The titles of several lines that [t] keeps a record of: the note is read with them, so each stays one Node (parse.ts). */
+export function wholeTitles(t: RawTopic): { n: number; title: string }[] {
+  const k = keptOf(t);
+  return [...(k?.lines ?? []), ...(k?.orphans ?? [])].flatMap((r) => (r.tl && r.title !== undefined ? [{ n: r.n, title: r.title }] : []));
+}
+
 /** The Progress a note box showed when it was a board (Kanban 6b); null when it was none or has no tasks. */
 export function keptProgress(t: RawTopic): { done: number; total: number } | null {
   return keptOf(t)?.progress ?? null;

@@ -264,11 +264,8 @@ export function badgeMap(root: RawTopic, hung?: HungOf): Map<string, Badge> {
   return out;
 }
 
-/** Today as YYYY-MM-DD in local time (a person's day, not UTC's). */
-export function today(d: Date = new Date()): string {
-  const p = (n: number): string => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
+/** Today, the day a task that is Done now was done. */
+export { dayOf as today } from '../core/days';
 
 /**
  * Sets a topic's own status. Done records the day it was entered (kept if already Done); leaving Done clears

@@ -3,10 +3,10 @@ import { clone } from '../core/ids';
 import { type RawSheet, type RawTopic, attached, findTopic } from '../xmind';
 import { addChild, contains, moveTopic } from '../edit';
 import { type Status, STATUSES, isLane, isReference, setStatus, taskOf, today } from './model';
-import { displayOf, openBoard, setDisplay } from './display';
+import { type Display, displayOf, openBoard, setDisplay } from './display';
 import { type Card, type Grouping, type Subtasks } from './projection';
 import { insertAt, preserveSourceOrder, writeCard } from './cards';
-import { DIRECT, cardTakesSubtask, changeLevel, pinLaneColours, rowsOf, takeStatus, wouldBeLane } from './level';
+import { type BoardScope, DIRECT, cardTakesSubtask, changeLevel, pinLaneColours, rowsOf, takeStatus, wouldBeLane } from './level';
 import { isNoteAt } from '../note/model';
 import { turnIntoCard } from '../note/convert';
 import { isViewBox } from '../viewbox';
@@ -136,9 +136,10 @@ export function addObjectCard(
 /**
  * Drag a lane title: the lane Node [laneId] moves among the Nodes under the board's Node [scopeId], to sit just
  * before [targetId] (or just after it with [after]). The map order follows, since the lanes are the Nodes themselves.
- * Null when it would not move, or when either is not a lane of the board.
+ * Null when it would not move, or when either is not a lane of the board. [display]: the board's choices, when it keeps
+ * them on another Node than the one it shows (board/frame.ts).
  */
-export function reorderLane(root: RawTopic, scopeId: string, laneId: string, targetId: string, after: boolean): string | null {
+export function reorderLane(root: RawTopic, scopeId: string, laneId: string, targetId: string, after: boolean, display?: Display): string | null {
   const scope = findTopic(root, scopeId);
   if (!scope || laneId === targetId) return null;
   const kids = attached(scope);
@@ -147,7 +148,7 @@ export function reorderLane(root: RawTopic, scopeId: string, laneId: string, tar
   const at = rest.findIndex(k => k.id === targetId) + (after ? 1 : 0);
   const next = [...rest.slice(0, at).map(k => k.id), laneId, ...rest.slice(at).map(k => k.id)];
   if (next.every((id, i) => id === kids[i].id)) return null;
-  const d = displayOf(scope);
+  const d = display ?? displayOf(scope);
   pinLaneColours(root, { id: scopeId, grouping: d.grouping, subtasks: d.subtasks });
   return moveTopic(root, laneId, scopeId, at);
 }
@@ -170,15 +171,17 @@ export function dragOutCard(
  * the board and is a board of its own, floating centred at [pos], or hanging under the map Node [under] it is let go on
  * (a Node of that same board is refused). It has no lanes: what were the lane's cards stay its cards (with Lanes on, a
  * card with subtasks would be a lane), and it keeps the look of the board it left (lane style, compact cards, fields,
- * subtasks, done ones). Only a lane, a Node right under the board's Node. The caller wraps it in one change.
+ * subtasks, done ones). Only a lane, a Node right under the board's Node. [display] as for reorderLane. The caller wraps
+ * it in one change.
  */
 export function dragOutLane(
   root: RawTopic, scopeId: string, laneId: string, pos: { x: number; y: number }, under: string | null = null,
+  display?: Display,
 ): string | null {
   const scope = findTopic(root, scopeId);
   const lane = findTopic(root, laneId);
   if (!scope || !lane || !attached(scope).includes(lane)) return null;
-  const was = displayOf(scope);
+  const was = display ?? displayOf(scope);
   if (was.grouping === 'none' || !isLane(lane, was.grouping === 'all')) return null;
   if (changeLevel(root, { id: scopeId, grouping: was.grouping, subtasks: was.subtasks }, laneId, { to: 'map', pos, under }) === null) return null;
   openBoard(lane);
@@ -244,7 +247,8 @@ export function canDropOnCard(root: RawTopic, scopeId: string, grouping: Groupin
   }
   const scope = findTopic(root, scopeId);
   if (!scope || ids.length === 0) return false;
-  const board = { id: scopeId, grouping, subtasks: displayOf(scope).subtasks };
+  // (Whether subtasks are drawn as cards changes nothing for a card or a lane: only a cell asks.)
+  const board: BoardScope = { id: scopeId, grouping, subtasks: 'inside' };
   return ids.every(id => {
     const t = findTopic(root, id);
     return !!t && comesIn(root, scope, t, true) && cardTakesSubtask(root, board, t, cardId);
@@ -260,7 +264,7 @@ export function canDropOnCard(root: RawTopic, scopeId: string, grouping: Groupin
  */
 export function dropOnCard(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], cardId: string): string | null {
   if (!canDropOnCard(root, scopeId, grouping, ids, cardId)) return null;
-  const scope = { id: scopeId, grouping, subtasks: displayOf(findTopic(root, scopeId)!).subtasks };
+  const scope: BoardScope = { id: scopeId, grouping, subtasks: 'inside' };
   let previous: string | null = null;
   for (const id of ids) {
     if (changeLevel(root, scope, id, { to: 'card', onto: cardId }) === null) return previous;
@@ -313,7 +317,7 @@ export function canDropAsLanes(root: RawTopic, scopeId: string, grouping: Groupi
  */
 export function dropAsLanes(root: RawTopic, scopeId: string, grouping: Grouping, ids: string[], before: string | null): string | null {
   if (!canDropAsLanes(root, scopeId, grouping, ids, before)) return null;
-  const scope = { id: scopeId, grouping, subtasks: displayOf(findTopic(root, scopeId)!).subtasks };
+  const scope: BoardScope = { id: scopeId, grouping, subtasks: 'inside' };
   let previous: string | null = null;
   for (const id of ids) {
     if (changeLevel(root, scope, id, { to: 'lane', before }) === null) return previous;

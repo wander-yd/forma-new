@@ -6,6 +6,7 @@
 // in one Sprint; any Node can be pinned except the central Node and Reference material; the pin stays when the Node
 // gets subtasks. Ending a Sprint lives in end.ts (S3), the Sprint box in mapview/sprintboxes.ts.
 
+import { addDays, dayOf, isDay, mondayOf } from '../core/days';
 import { randomId } from '../core/ids';
 import { RawSheet, RawTopic, attached, detachedOf } from '../xmind';
 import { TASK_KEY, TaskInfo, isReference, taskOf, underReference } from '../board/model';
@@ -42,24 +43,10 @@ export interface Sprint {
 
 // ------------------------------------------------------------------ days
 
-const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/** The calendar day of [s] (YYYY-MM-DD) as a UTC date, or null when it is not a real day. */
-function parseDay(s: unknown): Date | null {
-  const m = typeof s === 'string' ? DAY_RE.exec(s) : null;
-  if (!m) return null;
-  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? d : null;
-}
-
-const dayText = (d: Date): string => d.toISOString().slice(0, 10);
-const addDays = (d: Date, n: number): Date => new Date(d.getTime() + n * 86_400_000);
-
 /** The Monday to Sunday week that contains [day]: what a new Sprint starts with (decided 2026-12-09 and 2026-12-14). */
 export function weekOf(day: string): { start: string; end: string } {
-  const d = parseDay(day) ?? new Date();
-  const monday = addDays(d, -((d.getUTCDay() + 6) % 7));
-  return { start: dayText(monday), end: dayText(addDays(monday, 6)) };
+  const start = mondayOf(isDay(day) ? day : dayOf());
+  return { start, end: addDays(start, 6) };
 }
 
 // ------------------------------------------------------------------ the list
@@ -67,7 +54,7 @@ export function weekOf(day: string): { start: string; end: string } {
 const isSprint = (v: unknown): v is Sprint => {
   if (v === null || typeof v !== 'object') return false;
   const s = v as Record<string, unknown>;
-  return typeof s.id === 'string' && s.id !== '' && typeof s.name === 'string' && parseDay(s.start) !== null && parseDay(s.end) !== null;
+  return typeof s.id === 'string' && s.id !== '' && typeof s.name === 'string' && isDay(s.start) && isDay(s.end);
 };
 
 /** The Sprints a sheet has, in the order they were made. Damaged entries are left out: a hand-edited file must never break the map. */
@@ -116,10 +103,8 @@ const newId = (): string => randomId(16);
 export function addSprint(sheet: RawSheet, input: NewSprint, today: string, id: string = newId()): AddResult {
   if (openSprints(sheet).length >= MAX_OPEN) return { error: 'full' };
   const start = input.start?.trim() || weekOf(today).start;
-  const startDay = parseDay(start);
-  const end = input.end?.trim() || (input.start?.trim() && startDay ? dayText(addDays(startDay, 6)) : weekOf(today).end);
-  const endDay = parseDay(end);
-  if (!startDay || !endDay || endDay < startDay) return { error: 'dates' };
+  const end = input.end?.trim() || (input.start?.trim() && isDay(start) ? addDays(start, 6) : weekOf(today).end);
+  if (!isDay(start) || !isDay(end) || end < start) return { error: 'dates' };
   const sprint: Sprint = { id, name: input.name?.trim() || nextSprintName(sheet), start, end };
   const goal = input.goal?.trim();
   if (goal) sprint.goal = goal;

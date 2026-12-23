@@ -8,7 +8,7 @@ import { boardRoot, hasStructure, textToMap, textToTree, withRoot } from './pars
 import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
 import { branchLines } from './write';
 import { readMarkdown } from './markdown';
-import { KEEP_KEY, foldKept, keptOf, settleFolded, unfoldKept } from './keep';
+import { KEEP_KEY, foldKept, keptOf, settleFolded, unfoldKept, wholeTitles } from './keep';
 import { readBoxes } from './checkbox';
 import { markNumbered } from './numbers';
 import { closeBoard, displayOf, setDisplay } from '../board/display';
@@ -88,7 +88,8 @@ export function turnIntoMap(sheet: RawSheet, id: string, perParagraph = false): 
   if (!at || !t || !canTurnIntoMap(root, id)) return [];
   const text = noteText(t);
   if (!perParagraph && !hasStructure(text)) return [];
-  const parts = withRoot(perParagraph ? textToMap(text) : textToTree(text, true));
+  const whole = wholeTitles(t);
+  const parts = withRoot(perParagraph ? textToMap(text, whole) : textToTree(text, true, false, whole));
   if (parts.length === 0) return [];
   return unfold(sheet, at, t, parts);
 }
@@ -120,7 +121,8 @@ export function turnIntoBoard(sheet: RawSheet, id: string): string[] {
  */
 export function cardTree(t: RawTopic): RawTopic | null {
   const split = displayOf(t).split;
-  return boardRoot(textToTree(noteText(t), true, split), split);
+  // (Split by line is a card for every line, a title's other lines too.)
+  return boardRoot(textToTree(noteText(t), true, split, split ? [] : wholeTitles(t)), split);
 }
 
 /** A floating board that came from a note (a Note Box turned into Kanban): the one kind Split by line is for. */

@@ -38,14 +38,15 @@ export interface BoardHooks extends CardHooks {
   restore(): void;
 }
 
-export function buildBoard(doc: Document, scope: RawTopic, state: BoardPreference, display: Display, hooks: BoardHooks): HTMLElement {
+/** The board that shows Node [scope], drawn for Node [frame] (itself, for a board in place: board/frame.ts). */
+export function buildBoard(doc: Document, frame: string, scope: RawTopic, state: BoardPreference, display: Display, hooks: BoardHooks): HTMLElement {
   const { act } = hooks;
   const data = objectBoard(scope, scope.id, display.grouping, display.subtasks)!;
   const div = fk, button = fkButton;
   const cards: CardContext = { display, expanded: state.expanded, references: state.references, hooks };
   const root = doc.createElement('div');
   root.className = 'fk-board';
-  root.dataset.localBoard = scope.id;
+  root.dataset.localBoard = frame;
   if (display.compact) root.classList.add('fk-compact');
   // The size set by dragging the corner. The lane column keeps its share of the width; extra height goes to the rows.
   if (display.width !== null) root.style.width = display.width + 'px';

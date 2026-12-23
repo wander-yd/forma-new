@@ -10,19 +10,6 @@ export type Files = TextFiles;
 export const DEFAULT_FOLDER = 'planner';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Local-time YYYY-MM-DD for a Date. */
-export function dateKey(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-/** Date key `n` days from `key` (calendar arithmetic, DST-safe). */
-export function shiftDate(key: string, n: number): string {
-  if (!DATE.test(key)) throw new RangeError(`bad date ${key}`);
-  const [y, m, d] = key.split('-').map(Number);
-  return dateKey(new Date(y, m - 1, d + n, 12));
-}
-
 export const dayPath = (folder: string, date: string): string => {
   if (!DATE.test(date)) throw new RangeError(`bad date ${date}`);
   return `${folder.replace(/\/+$/, '')}/${date}.json`;
