@@ -5,11 +5,12 @@ import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { parentOf, siblingsOf } from '../edit';
 import { NOTE_FLAG, isNoteAt, isNoteBox, noteOf, noteText, setNote, setNoteText } from './model';
 import { boardRoot, hasStructure, textToMap, textToTree, withRoot } from './parse';
-import { SRC_KEY, srcOf } from './source';
+import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
 import { branchLines } from './write';
 import { readMarkdown } from './markdown';
 import { KEEP_KEY, foldKept, keptOf, settleFolded, unfoldKept } from './keep';
 import { readBoxes } from './checkbox';
+import { markNumbered } from './numbers';
 import { closeBoard, displayOf, setDisplay } from '../board/display';
 import { canBeBoard, progressOf, settleTasks, today } from '../board/model';
 import { clone } from '../core/ids';
@@ -192,6 +193,7 @@ function unfold(sheet: RawSheet, at: NonNullable<ReturnType<typeof parentOf>>, t
   const remembered = kept ? unfoldKept(sheet, t, kept, [t, ...rest]) : undefined;
   // A line that already had a box ("- [x]") is Done or not by it, whatever the board remembered (Kanban 6c).
   readBoxes([t, ...rest], remembered);
+  markNumbered([t, ...rest]);
   return [t.id, ...rest.map((r) => r.id)];
 }
 
@@ -241,6 +243,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
     if (Object.keys(keep.children).length === 0) delete keep.children;
   }
   delete keep.branch;
+  if (keep[NUMBERS_KEY] === true) delete keep[NUMBERS_KEY]; // the note's lines carry the numbers; "off" is remembered
   const gone = new Set(parts.filter((p) => p !== keep).map((p) => p.id));
   for (const p of parts) {
     if (p === keep) continue;

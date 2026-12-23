@@ -29,7 +29,7 @@
 
 import { BRANCH_COLOURS, branchColour, colourIndexes } from '../core/colours';
 import { attached, detachedOf, findTopic, type RawTopic } from '../xmind';
-import { detached, layoutTree, customWidthOf, PAGE, type Box, type MeasureNote } from '../layout';
+import { detached, layoutTree, customWidthOf, textLeft, PAGE, type Box, type MeasureNote } from '../layout';
 import { NOTE_FLAG, isNoteBox, noteText, setNoteText } from '../note';
 import { type HungOf, badgeMap, today } from '../board/model';
 import { priorityMap, type Priority } from '../board/priority';
@@ -291,7 +291,8 @@ export class MapRender {
     // (Only for the whole map: with one branch looked at alone the central Node has that branch only.)
     if (hid && shown === root && panels && panels.right !== null) panels = { ...panels, right: hid.right(panels.right) };
     const measuring = this.s.measuring;
-    const boxes = measuring.together(() => layoutTree(hid?.tree ?? shown, measuring.title, measureNote, panels, measuring.tags));
+    const title = measuring.titles(root);
+    const boxes = measuring.together(() => layoutTree(hid?.tree ?? shown, title, measureNote, panels, measuring.tags));
     if (hid && (hid.grey.size > 0 || hid.marks.size > 0)) {
       for (const b of boxes) {
         if (hid.grey.has(b.id)) b.dim = true;
@@ -972,6 +973,21 @@ export class MapRender {
     }
   }
 
+  /** The number of a numbered list, light grey before the title's first line (note/numbers.ts); no part of the title. */
+  private drawNumber(g: SVGGElement, b: Box): void {
+    if (!b.num || b.tableTitle) return;
+    const f = font(b.depth);
+    const t = this.s.page.createElementNS(SVG_NS, 'text');
+    t.setAttribute('x', `${b.x + f.padX}`);
+    t.setAttribute('y', `${b.y + f.padY + f.size}`);
+    t.setAttribute('font-size', `${f.size}`);
+    t.setAttribute('font-family', 'sans-serif');
+    t.setAttribute('fill', 'var(--forma-text-faint, #999)');
+    t.dataset.forma = 'number';
+    t.textContent = b.num.text;
+    g.appendChild(t);
+  }
+
   /** The page icon after the title of a Node that has a note (space/notemark.ts): the "file-text" icon, in the text's colour. */
   private drawNoteMark(g: SVGGElement, b: Box): void {
     const r = markRect(b);
@@ -1108,7 +1124,7 @@ export class MapRender {
       if (b.pictures) s.titlePictures?.draw(g, b);
     } else if (b.id !== ed?.id) b.lines.forEach((line, i) => {
       const t = page.createElementNS(SVG_NS, 'text');
-      t.setAttribute('x', `${b.x + f.padX}`);
+      t.setAttribute('x', `${textLeft(b, f.padX)}`);
       t.setAttribute('y', `${b.y + f.padY + f.size * (1.3 * i + 1)}`);
       t.setAttribute('font-size', `${f.size}`);
       t.setAttribute('font-weight', `${f.weight}`);
@@ -1117,6 +1133,7 @@ export class MapRender {
       t.textContent = line;
       g.appendChild(t);
     });
+    this.drawNumber(g, b);
     this.drawTags(g, b);
     this.drawNoteMark(g, b);
     this.drawDoorMark(g, b, c);

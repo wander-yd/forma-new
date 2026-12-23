@@ -11,7 +11,7 @@
 
 import { RawTopic, attached } from '../xmind';
 import { noteOf } from './model';
-import { LineSrc, ORDERED, Style, isMadeRoot, markFor, srcOf } from './source';
+import { LineSrc, NUMBERS_KEY, ORDERED, Style, isMadeRoot, markFor, srcOf } from './source';
 import { boxOf, takesBox, withBox } from './checkbox';
 import { rolledStatus } from '../board/model';
 import { withLineId } from './syntax/lineid';
@@ -110,6 +110,8 @@ interface Ctx {
   /** Children of a list item go one tab further in; children of a heading or plain line stay at its margin. */
   parentIsItem: boolean;
   depth: number;
+  /** The parent shows numbers, or did (numbers.ts; off only hides them): a topic with no line to copy is a numbered item. */
+  numbered?: boolean;
 }
 
 /** [s] with its leading [from] swapped for [to]. */
@@ -140,6 +142,10 @@ function templates(sibs: RawTopic[], ctx: Ctx): Tpl[] {
     for (let d = 1; d < sibs.length; d++) {
       const near = own[i - d] ?? own[i + d];
       if (near) return { ...near, own: undefined };
+    }
+    if (ctx.numbered) {
+      const deeper = ctx.parent ? ctx.parentIsItem : ctx.depth > 0;
+      return { indent: deeper ? `${ctx.toIndent}\t` : ctx.toIndent, head: '1. ', style: 'num', mark: '1', ord: 1 };
     }
     if (ctx.parent) {
       return { indent: ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent, head: '- ', style: 'bullet' };
@@ -221,8 +227,28 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     noteLines(note, own, tp.indent, tp.style !== undefined, out);
     writeList(attached(t), {
       parent: own, fromIndent: own?.indent ?? tp.indent, toIndent: tp.indent,
-      parentIsItem: tp.style !== undefined, depth: ctx.depth + 1,
+      parentIsItem: tp.style !== undefined, depth: ctx.depth + 1, numbered: t[NUMBERS_KEY] !== undefined,
     }, out);
+  });
+}
+
+/**
+ * For each child of [t], the line "Back to note" would give it: its list [style] (none: no list item), its marker,
+ * and its number [n] with the list counted up from its first one, as a note box shows "1. 1. 1." (null: not numbered).
+ * [numbered]: [t] shows numbers, or did (the writer's own rule).
+ */
+export function childLines(t: RawTopic, numbered: boolean): { style?: Style; head: string; n: number | null }[] {
+  const s = srcOf(t);
+  const indent = s?.indent ?? '';
+  const tpls = templates(attached(t), { parent: s, fromIndent: indent, toIndent: indent, parentIsItem: s?.style !== undefined, depth: 0, numbered });
+  renumber(tpls);
+  let n = 0;
+  return tpls.map((tp, i) => {
+    const out = { style: tp.style, head: tp.head, n: null as number | null };
+    if (!tp.style || !ORDERED.has(tp.style)) return out;
+    const before = tpls[i - 1];
+    out.n = n = before && before.style === tp.style && before.indent === tp.indent ? n + 1 : tp.ord ?? 1;
+    return out;
   });
 }
 
@@ -257,7 +283,7 @@ export function branchLines(all: RawTopic[]): { text: string; at: Map<string, nu
     noteLines(note, s, '', false, out);
     const kids: Out[] = [];
     writeList(attached(t), {
-      parent: s, fromIndent: s?.indent ?? '', toIndent: '', parentIsItem: false, depth: 0,
+      parent: s, fromIndent: s?.indent ?? '', toIndent: '', parentIsItem: false, depth: 0, numbered: t[NUMBERS_KEY] !== undefined,
     }, kids);
     // A topic's own note and its children's lines: a blank line between, as an outline has.
     if (!s && out.length > 1 && kids.length && kids[0].gap.length === 0) kids[0] = { ...kids[0], gap: [''] };

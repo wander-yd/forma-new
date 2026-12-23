@@ -1,7 +1,7 @@
 // Menu items and rendering shared by presentation modes. Pass ViewHost.send to drawMenu.
 import type { Menu } from 'obsidian';
 import { RawTopic, TopicIndex, MANY_IDS, findTopic, indexTopics } from './xmind';
-import { isNoteAt, noteActions } from './note';
+import { canShowNumbers, isNoteAt, noteActions, showsNumbers } from './note';
 import { canTakeOut } from './attach/intonote';
 import { STATUSES, STATUS_TITLES, canBeBoard, isLane, isLeafDoor, isLeafTask, isReference, manualOf, rolledStatus, underReference } from './board/model';
 import { displayOf } from './board/display';
@@ -68,6 +68,13 @@ export function statusMenu(root: RawTopic, ids: string[]): MenuEntry | null {
     sub.push('-', { title: 'Auto', checked: ts.every((t) => (isLeafTask(t) && !isLeafDoor(t)) || manualOf(t) === null), cmd: { do: 'auto' } });
   }
   return { ...STATUS_HEAD, sub };
+}
+
+/** "Show numbers" on the parent of a numbered list (note/numbers.ts): for one Node at a time. */
+export function numbersItem(root: RawTopic, ids: string[]): MenuEntry | null {
+  const t = ids.length === 1 ? findTopic(root, ids[0]) : null;
+  if (!canShowNumbers(t)) return null;
+  return { title: 'Show numbers', icon: 'list-ordered', checked: showsNumbers(t), cmd: { do: 'numbers', on: !showsNumbers(t) } };
 }
 
 /** Reference: one tick item for the selected topics [ids]; ticked when all of them are reference material. */

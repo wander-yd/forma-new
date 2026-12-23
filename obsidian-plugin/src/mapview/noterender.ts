@@ -17,7 +17,7 @@
 // (WebKit bug 23113), so none is used inside; the canvas's own zoom is an SVG transform on the outside.
 
 import type { Box, MeasureNote, TitlePicture } from '../layout';
-import { NOTE } from '../layout';
+import { NOTE, textLeft } from '../layout';
 import { noteTree, pictureKey } from '../note/html';
 import { toDom } from '../note/htree';
 import { TITLE_PICTURE, titleKey, noteTitleTree, titleTree } from '../note/titlehtml';
@@ -485,7 +485,7 @@ export class NoteRenderer {
   draw(b: Box): SVGForeignObjectElement {
     const f = b.rich ? font(b.depth) : NOTE;
     // A title's box is a little taller than its words, so that nothing of the last line is cut off.
-    const at = b.rich ? { x: b.x + f.padX, y: b.y + f.padY, w: b.rich.w, h: Math.ceil(b.rich.h) }
+    const at = b.rich ? { x: textLeft(b, f.padX), y: b.y + f.padY, w: b.rich.w, h: Math.ceil(b.rich.h) }
       : { x: b.x + f.padX, y: b.y + f.padY, w: Math.max(0, b.w - 2 * f.padX), h: Math.max(0, b.h - 2 * f.padY) };
     return this.show(b.id, drawingOf(b), at);
   }

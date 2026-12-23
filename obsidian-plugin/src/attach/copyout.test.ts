@@ -55,6 +55,10 @@ assert.equal(pictureMime('noextension'), null);
   assert.equal(titlePictureAt(box, pad, { x: 150, y: 80 }), null, 'beside a picture: none');
   assert.equal(titlePictureAt(box, pad, { x: 120, y: 108 }), null, 'between two pictures: none');
   assert.equal(titlePictureAt({ x: 0, y: 0 }, pad, { x: 1, y: 1 }), null, 'a Node with no pictures');
+  // A numbered Node (note/numbers.ts) draws its title, and so its pictures, after the number.
+  const numbered = { ...box, num: { text: '1.', w: 20 } };
+  assert.equal(titlePictureAt(numbered, pad, { x: 160, y: 80 }), 'a.png', 'moved right with the words');
+  assert.equal(titlePictureAt(numbered, pad, { x: 110, y: 80 }), null, 'where the number is: none');
 }
 
 // The first picture of a note's text (the phone's menu has no pointer): a picture line, not a PDF, not words.
