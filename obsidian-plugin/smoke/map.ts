@@ -3,7 +3,8 @@
 // system clipboard. smoke/map.mjs drives it in Chromium through Playwright with real mouse and touch input.
 
 import { savesOf, setSaves } from '../src/store/saves';
-import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals } from './fake-obsidian';
+import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, web } from './fake-obsidian';
+import { setLinkTitles } from '../src/linktitle';
 import type { ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { OutlinePanel } from '../src/outline/panel';
@@ -924,6 +925,11 @@ const map = {
   redo(): void { host.redo(); },
   /** Gives the map the keyboard, as a click on it does. */
   focus(): void { v.contentEl.focus(); },
+  /** A page on the web with this title; [hold]: answers wait until webRelease(). */
+  webPage(url: string, title: string, hold = false): void { web.titles[url] = title; web.hold = hold; },
+  webRelease(): void { web.hold = false; for (const ok of web.waiting.splice(0)) ok(); },
+  webAsked: (): string[] => [...web.asked],
+  linkTitles(on: boolean): void { setLinkTitles(() => on); },
   setClipboard(t: string): void { clip = t; clipHtml = ''; clipImage = null; clipFiles = []; writtenImage = null; },
   /** The picture Forma put on the clipboard with its text (base64 of a PNG, size and type), or null. */
   copiedImage: (): { type: string; bytes: number } | null => (writtenImage ? { type: writtenImage.type, bytes: writtenImage.bytes.length } : null),

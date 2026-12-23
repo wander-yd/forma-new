@@ -1,6 +1,8 @@
 // Sprint boxes in the Forma space (docs/design/sprint-module.md, M1), in the real view with real mouse input: New Sprint
 // here, the cards and a drag between columns, the menus, moving and resizing the box, Delete and Show Sprint, and the
 // view never moving by itself (1× and 1.5×). The map is Central with A (A1, A2), B and a floating note.
+import { isWebkit } from './engine.mjs';
+
 export async function sprintBoxChecks({ part, open, same, ok }) {
   const scenario = (name, run) => part('desktop sprint box ' + name, async () => {
     const ctx = await open(false);
@@ -559,6 +561,79 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
   });
 
   // ---- the tasks of a card: listed open under its title, a tick on the ones with no tasks of their own, the done ones in one line
+  // Finding a card (docs/design/search.md, "Inside a Sprint box"): the words are typed in a real text box over the line the box draws.
+  await scenario('find a card', async ({ page, m, box, card }) => {
+    const ids = () => box().locator('.fsb-main [data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard).sort());
+    const subs = () => box().locator('.fsb-main [data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub));
+    const input = page.locator('.fsb-findinput input');
+    const typedIn = () => input.evaluate((e) => [e === document.activeElement, e.value]);
+    // The text box lies over the line that shows its words.
+    const covers = async (line, what) => {
+      const a = await line.boundingBox(), b = await input.boundingBox();
+      ok(near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height), what + `: the text box lies over its line (${a.x},${a.y} ${b.x},${b.y})`);
+    };
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await m(() => { map.setStatus(['A2'], 'done'); map.makeSprint(['A', 'B']); map.look(-300, -200, 1.5); map.command('show-sprint'); map.look(-300, -200, 1.5); map.select([]); });
+    await settle(page);
+    await bring(page, m, box(), { x: 500, y: 60 });
+    const file = await m(() => map.saved());
+    same([await ids(), await subs()], [['a', 'b'], ['a1']], 'both cards; A lists its open task, A2 is done and folded');
+    await box().locator('.fsb-find').click();
+    same(await typedIn(), [true, ''], 'the magnifier opens a text box with the keys in it');
+    await covers(box().locator('.fsb-findwords'), 'opened at 1.5x');
+    await page.keyboard.type('a2');
+    await settle(page);
+    same([await ids(), await subs()], [['a'], ['a2']], 'only the card with a match, showing the task found although it is done');
+    same(await typedIn(), [true, 'a2'], 'the keys stay in the text box while the box is drawn again');
+    same(await box().locator('.fs-tally').textContent(), '0 of 2 done', 'the tally still counts the whole Sprint');
+    await covers(box().locator('.fsb-findwords'), 'after typing');
+    await page.keyboard.type('zz');
+    await settle(page);
+    same([await ids(), await box().locator('.fsb-none').textContent()], [[], 'No card matches.'], 'nothing matches: said in words');
+    await page.keyboard.press('Escape');
+    await settle(page);
+    same([await ids(), await input.count(), await box().locator('.fsb-findline').count()], [['a', 'b'], 0, 0], 'Esc: every card is back, the line is gone');
+    // Chinese: a word being composed is not cut by a redraw.
+    await box().locator('.fsb-find').click();
+    if (!isWebkit) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.imeSetComposition', { text: 'bi', selectionStart: 2, selectionEnd: 2 });
+      await settle(page);
+      same(await ids(), ['a', 'b'], 'letters still being composed filter nothing');
+      await cdp.send('Input.insertText', { text: 'B' });
+    } else await page.keyboard.type('B');
+    await settle(page);
+    same([await ids(), await typedIn()], [['b'], [true, 'B']], 'the composed word filters');
+    // A press on a card: the words stay, the text box goes.
+    await card('b').click();
+    await settle(page);
+    same([await ids(), await input.count(), await box().locator('.fsb-findwords').textContent()], [['b'], 0, 'B'], 'a click elsewhere keeps the search');
+    same(await m(() => map.selected()), ['B'], 'and picks the card');
+    await box().locator('.fsb-findx').click();
+    await settle(page);
+    same([await ids(), await box().locator('.fsb-findline').count()], [['a', 'b'], 0], '✕ ends the search');
+    same(await m(() => map.saved()), file, 'searching wrote nothing');
+
+    // ---- the Add cards column has its own line
+    await m(() => map.select([]));
+    await box().locator('.fsb-add').click();
+    await settle(page);
+    const side = box().locator('.fsb-side');
+    same(await side.locator('.fs-count').getAttribute('data-count'), '0', 'every task is in the Sprint already');
+    await box().locator('[data-scard="b"]').click({ button: 'left' });
+    await m(() => { map.graft(map.idOf('Central'), { id: 'milk', title: 'Buy milk' }); map.graft(map.idOf('Central'), { id: 'call', title: '打电话' }); });
+    await settle(page);
+    await side.locator('.fsb-findwords').click();
+    await covers(side.locator('.fsb-findwords'), 'Add cards');
+    await page.keyboard.type('打');
+    await settle(page);
+    same(await side.locator('[data-cand]').evaluateAll((es) => es.map((e) => e.dataset.cand)), ['call'], 'the column lists what has the words');
+    same([await side.locator('.fs-count').getAttribute('data-count'), await side.locator('.fs-all').textContent(), await ids()], ['1', 'Add all 1', ['a', 'b']], 'the count and Add all follow; the Sprint\'s own cards all stay');
+    await side.locator('.fsb-findx').click();
+    await settle(page);
+    same([await side.locator('[data-cand]').count(), await input.count()], [2, 0], '✕ lists them all again');
+  });
+
   await scenario('subtasks on a card', async ({ page, m, box, card }) => {
     await m(() => { map.setStatus(['A2'], 'done'); map.makeSprint(['A']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
     await settle(page);
@@ -1614,6 +1689,42 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
   });
 
   // ---- the tasks of a card on a phone: rows under it with their own tick; a tap on one never opens the card
+  await part('phone sprint box find a card', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2800);
+    await page.context().newCDPSession(page); // real Chromium touch, like the phone part above: WebKit skips this part
+    const tap = async (loc) => { const b = await loc.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await settle(page); };
+    const box = () => page.locator('.fsb');
+    const ids = () => box().locator('[data-scard]').evaluateAll((es) => es.map((e) => e.dataset.scard));
+    const input = page.locator('.fsb-findinput input');
+    try {
+      await m(() => map.setMaster(true));
+      await m(() => { map.setStatus(['B'], 'done'); map.makeSprint(['A1', 'B']); map.select([]); map.command('show-sprint'); });
+      await settle(page);
+      // Pinning two Nodes left the multi-select bar open until Done.
+      const done = page.locator('button', { hasText: /^Done$/ });
+      if (await done.count()) await tap(done);
+      same(await ids(), ['a1'], 'B is in the folded Done group');
+      const find = box().locator('.fsb-find');
+      const size = await find.boundingBox();
+      ok(size.width >= 44 && size.height >= 44, `the magnifier is a 44 px touch area (${size.width} x ${size.height})`);
+      await tap(find);
+      same(await input.evaluate((e) => [e === document.activeElement, getComputedStyle(e).fontSize]), [true, '16px'], 'a tap gives the text box the keys, in letters a phone does not zoom to');
+      await page.keyboard.type('b');
+      await settle(page);
+      same([await ids(), await box().locator('.fsp-group').allTextContents()], [['b'], ['Done · 1 ▾']], 'only what matches, in Done too');
+      ok((await input.boundingBox()).width > 150, 'the text box is wide enough to read');
+      const x = box().locator('.fsb-findx');
+      const b = await x.boundingBox();
+      ok(b.width >= 44 && b.height >= 44, 'its ✕ is a 44 px touch area');
+      await tap(x);
+      same([await ids(), await input.count()], [['a1'], 0], '✕ brings the list back');
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
+  });
+
   await part('phone sprint box subtasks', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2800);

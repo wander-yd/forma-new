@@ -9,7 +9,7 @@ import { Node, Slice } from 'prosemirror-model';
 import { AllSelection, Command, EditorState, NodeSelection, Plugin, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, NodeView } from 'prosemirror-view';
 import { keydownHandler } from 'prosemirror-keymap';
-import { history } from 'prosemirror-history';
+import { history, closeHistory } from 'prosemirror-history';
 import { baseKeymap } from 'prosemirror-commands';
 import { gapCursor } from 'prosemirror-gapcursor';
 import { dropCursor } from 'prosemirror-dropcursor';
@@ -26,6 +26,8 @@ import { caretAfter } from './pm/pictures';
 import { lineIds } from './pm/lineid';
 import { newLineId, stripLineIds, stripLineIdsIn } from './syntax/lineid';
 import { EmbedView } from './pm/picture-view';
+import { loneAddress } from '../linktitle';
+import { announceAddress } from './pasteaddress';
 import { MAX_HTML, htmlToMarkdown, isOwnHtml, ownText, pastedMarkdown } from './pasted';
 import { exactCopy, rememberCopy, shareInline, shareText } from './share';
 import { withOwnText } from './tohtml';
@@ -338,6 +340,9 @@ export class NoteEditor {
     if (isAddress(text) && !(state.selection.$from.parent.type.spec.code)) {
       const t = state.selection.empty ? { from: state.selection.from, to: state.selection.from } : state.selection;
       setLink(t.from, t.to, text.trim())(state, view.dispatch);
+      // Pasted on its own (not over words, which stay the link's text): the page's title may take its place.
+      const url = t.from === t.to ? loneAddress(text) : null;
+      if (url) announceAddress(view.dom, url, (title) => this.titleLink(url, title, t.from));
       return true;
     }
     const wiki = singleWiki(text);
@@ -366,6 +371,23 @@ export class NoteEditor {
     // brings its words, line by line, as a drop does.
     const slice = !this.titleMode || inCell ? sliceFromText(md, inCell) : fromHtml !== null ? titleSliceOf(sliceFromText(md, false)) : titleSliceFromText(md);
     view.dispatch(state.tr.replaceSelection(slice).setMeta('uiEvent', 'paste').scrollIntoView());
+    return true;
+  }
+
+  /** The link pasted at [where] that shows only [url] shows [title] instead, as an undo step of its own. False: none, or the editor is closed. */
+  private titleLink(url: string, title: string, where: number): boolean {
+    if (this.closed) return false;
+    const { state } = this.view;
+    const found: { from: number; node: Node }[] = [];
+    state.doc.descendants((node, pos) => {
+      if (node.isText && node.text === url && node.marks.some((m) => m.type.name === 'link' && m.attrs.href === url)) found.push({ from: pos, node });
+    });
+    if (found.length === 0) return false;
+    const tr = closeHistory(state.tr);
+    const f = found.sort((a, b) => Math.abs(a.from - where) - Math.abs(b.from - where))[0]; // the one just pasted
+    tr.replaceWith(f.from, f.from + url.length, state.schema.text(title, f.node.marks));
+    this.view.dispatch(tr);
+    this.view.dispatch(closeHistory(this.view.state.tr)); // what is typed next is another step
     return true;
   }
 

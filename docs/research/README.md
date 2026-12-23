@@ -44,6 +44,7 @@
 | Sprint 里的泳道 | 2026-12-15 | Jira、Linear | 见文档 | [../design/sprint-lanes.md](../design/sprint-lanes.md) |
 | 标签 | 2026-12-15 | XMind、Obsidian、Todoist、Workflowy、Trello、Notion | 打字时提示用过的标签；点标签就筛选；自动配色 | [../design/tags.md](../design/tags.md) |
 | 打字设标签和优先级、悬停按键 | 2026-12-15 | Todoist、TickTick、Things 3、Obsidian Tasks、Linear、Trello | `@` 是标签，`!1` 是优先级，`#` 留给分支 | [../design/typing-tags-priority.md](../design/typing-tags-priority.md) |
+| 看板里打字找卡 | 2026-12-23 | Linear、Trello、GitHub Projects | 在原地过滤，只留符合的卡；清空就全部回来 | [../design/search.md](../design/search.md) |
 | 搜索里的筛选 | 2026-12-15 | Todoist、TickTick、Things 3、Linear、GitHub Projects、Obsidian 搜索、Obsidian Tasks、Notion | 符号变成筛选条，不做完整的查询语言 | [../design/search-filters-research.md](../design/search-filters-research.md) |
 | 笔记框和 Node 之间的链接 | 2026-12-15 | OneNote、Obsidian、Logseq、Roam、Tana、Scrapbox、Heptabase、Miro | 像 OneNote：Ctrl+K 和 Copy link；地址用 Obsidian 的 `[[#^编号]]` 写法 | [../design/internal-links.md](../design/internal-links.md) |
 | 手机上的整体体验 | 2026-12-10 | XMind Android、MindNode、Workflowy、Todoist、Notion | 手机不硬看整张画布：大纲、聚焦分支、快速记录 | [../design/phone-experience.md](../design/phone-experience.md) |
@@ -80,9 +81,9 @@
 | AFFiNE、Figma、AppFlowy、JSON Canvas | 文档模型和文件格式 | [mature-apps-review.md](mature-apps-review.md) |
 | Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels |
 | Todoist | 快速添加的符号、筛选、标签、Display 面板 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings、top-bar-display |
-| Linear、Jira | Sprint、泳道、快捷键、卡片、一个 Sprint 跨几个项目（Jira） | sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display、master-behind-doors |
+| Linear、Jira | Sprint、泳道、快捷键、卡片、一个 Sprint 跨几个项目（Jira）、看板里打字过滤（Linear） | search、sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display、master-behind-doors |
 | Notion | Sprint、看板、筛选、标签、手机、Synced block、路径上的同一层下拉、侧栏子页 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels、path-bar、page-tree |
-| Trello | 看板、标签、悬停按键 | kanban、tags、typing-tags-priority、kanban-branch-to-card |
+| Trello | 看板、标签、悬停按键、看板里打字过滤 | search、kanban、tags、typing-tags-priority、kanban-branch-to-card |
 | Workflowy、MindNode | 聚焦分支、标签、MindNode 的 Focus Mode 和并排大纲、Workflowy 的 Board、Workflowy 的放大和 Mirror、Workflowy 的路径 | phone-experience、tags、outline-view、map-levels、path-bar |
 | MindManager、Ayoa、MindMup、Miro | 大纲和地图并排、自动聚焦、一层一层折叠、MindManager 的 Send To New Linked Map 和 Map Roll-up（只复制、不写回） | outline-view、map-levels、master-behind-doors |
 | Miro | 快捷键：看全图、看选中的、快捷键表 | ui-ux-review |
