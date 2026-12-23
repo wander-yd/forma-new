@@ -85,7 +85,7 @@ export function pageTitle(page: WebPage): string | null {
 }
 
 /** The title of the page at [url], or null (not allowed, not a page, no network, too slow, too big, no title). */
-export async function titleOf(fetch: PageFetch, url: string): Promise<string | null> {
+export async function titleOf(fetch: PageFetch, url: string, late?: (ms: number) => Promise<null>): Promise<string | null> {
   if (!fetchable(url)) return null;
   const read = async (): Promise<string | null> => {
     // Asked about first: a big file or one that is no page is not downloaded. A server that refuses the question is read.
@@ -94,14 +94,10 @@ export async function titleOf(fetch: PageFetch, url: string): Promise<string | n
     const page = await fetch(url, 'GET');
     return page.status < 300 && isHtml(page.type) ? pageTitle(page) : null;
   };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((ok) => { timer = setTimeout(() => ok(null), TIMEOUT); });
   try {
-    return await Promise.race([read(), late]);
+    return await Promise.race(late ? [read(), late(TIMEOUT)] : [read()]);
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 

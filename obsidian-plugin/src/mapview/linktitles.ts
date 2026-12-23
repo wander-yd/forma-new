@@ -14,6 +14,8 @@ import type { MapHost } from './host';
 /** How long a title waits for typing to end: an hour of half seconds. */
 const MAX_WAITS = 7200;
 
+const after = (ms: number): Promise<null> => new Promise((ok) => window.setTimeout(() => ok(null), ms));
+
 export class LinkTitles {
   constructor(private host: MapHost) {
     const el = host.contentEl;
@@ -36,12 +38,12 @@ export class LinkTitles {
     if (!fetch || !view.doc || !linkTitlesOn()) return;
     const path = view.ownPath;
     const before = this.counts(url); // as it was before this paste is written into the file
-    const title = await titleOf(fetch, url);
+    const title = await titleOf(fetch, url, after);
     // Where it was pasted is still open for typing: the editor changes its own text (and its own Ctrl+Z).
     if (!title || put?.(title)) return;
     // Not while the file is being typed in: an open editor would write its old text back over the title, and a note just
     // made would get into the title's undo step. It waits for the typing to end.
-    for (let i = 0; view.fileTyping && i < MAX_WAITS; i++) await new Promise((ok) => window.setTimeout(ok, 500));
+    for (let i = 0; view.fileTyping && i < MAX_WAITS; i++) await after(500);
     if (view.fileTyping || !view.doc || view.ownPath !== path) return;
     const now = this.counts(url);
     // As many as were pasted, the last ones: an address that was there before stays as it was.

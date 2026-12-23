@@ -72,6 +72,7 @@ void (async () => {
   assert.deepEqual(asked, ['HEAD', 'HEAD']);
   assert.equal(await titleOf(server(ok, page('<title>Not found</title>', 'text/html', 404)), U), null);
   assert.equal(await titleOf(server(new Error('offline'), new Error('offline')), U), null);
+  assert.equal(await titleOf(() => new Promise<never>(() => {}), U, async () => null), null); // too slow
   asked.length = 0;
   assert.equal(await titleOf(server(ok, ok), 'http://192.168.0.1/'), null);
   assert.deepEqual(asked, []);
