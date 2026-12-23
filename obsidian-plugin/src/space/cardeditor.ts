@@ -83,6 +83,7 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
   const finish = (save: boolean): void => {
     if (closed) return;
     closed = true;
+    editor.settle();
     const text = editor.text;
     const p = editor.tokens;
     const picked = p?.any ? { tags: [...p.picks.tags], priority: p.picks.priority } : undefined;
@@ -103,7 +104,7 @@ export function openCardEditor(host: ViewHost, fx: CardEditorEffects, edit: Card
   const links = edit.lands && own && fx.links ? linksInto(fx.links, own, edit.lands) : fx.links;
   const editor = new NoteEditor(doc, edit.initial, {
     tokens: edit.tokens ? { ...edit.tokens, parent: container, above: !!fx.above, changed: () => chips.set(editor.tokens!.picks) } : undefined,
-    changed: () => {}, openLink: fx.openLink, ownFile: fx.ownFile, links, pastePictures: fx.pastePictures,
+    linkButton: !!fx.above, changed: () => {}, openLink: fx.openLink, ownFile: fx.ownFile, links, pastePictures: fx.pastePictures,
     suggest: { parent: container, above: !!fx.above, self: edit.self },
     left: () => finish(true),
     escape: () => finish(true), // a card keeps what was typed, like a note
