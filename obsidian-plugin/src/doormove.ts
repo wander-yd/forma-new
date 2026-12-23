@@ -180,6 +180,18 @@ export function floatsOf(file: RawSheet): string[] {
 }
 
 /**
+ * Adds the plain note [theirs] after Node [t]'s own, unless it says nothing new (line ends and trailing space aside).
+ * A note of [t]'s with no plain text (XMind's rich copy alone) is not replaced: the plain text goes beside it.
+ */
+function joinNote(t: RawTopic, theirs: string): void {
+  const clean = (s: string): string => s.replace(/\r\n?/g, '\n').trimEnd();
+  const own = noteOf(t);
+  if (clean(theirs) === '' || clean(theirs) === clean(own)) return;
+  if (own === '') t.notes = { ...(t.notes as Json | undefined), plain: { content: theirs } };
+  else setNote(t, `${own}\n\n${theirs}`);
+}
+
+/**
  * "Bring back into this map": what the file [file] holds goes into door [id] of [sheet], and the door is a plain Node
  * again. The central Node's branches go under the Node (after any it has of its own), what floats on that file floats
  * here (at the same place), its relationships and Sprints come too (a Sprint this map has already is not added twice),
@@ -211,9 +223,8 @@ export function bringIn(sheet: RawSheet, id: string, file: RawSheet): boolean {
     if (add.length > 0) sheet[SPRINTS_KEY] = [...mine, ...add];
   }
   // The file goes to the trash: its central Node's note comes too, after the Node's own when both have one.
-  const theirNote = noteOf(fr), ownNote = noteOf(t);
   if (fr.notes !== undefined && t.notes === undefined) t.notes = fr.notes;
-  else if (theirNote !== '' && theirNote !== ownNote) setNote(t, ownNote === '' ? theirNote : `${ownNote}\n\n${theirNote}`);
+  else joinNote(t, noteOf(fr));
   delete t.formaDoor;
   return true;
 }
