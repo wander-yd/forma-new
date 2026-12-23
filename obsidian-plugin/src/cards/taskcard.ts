@@ -4,9 +4,9 @@
 import { type RawTopic, attached } from '../xmind';
 import { noteOf } from '../note';
 import { plainTitle } from '../note/words';
-import type { Card } from '../board/projection';
+import { type Card, listedSubtasks } from '../board/projection';
 import { type Display, fieldShown, noteMarkShown, splitDone } from '../board/display';
-import { STATUS_TITLES, isLeafTask, isReference, manualOf, progressOf, rolledStatus, taskOf } from '../board/model';
+import { STATUS_TITLES, isLeafTask, isReference, manualOf, progressOf, rolledStatus } from '../board/model';
 import { priorityOf } from '../board/priority';
 import { fk, fkButton } from './dom';
 import { noteIcon, priorityBadge, progressText, tagChips } from './badges';
@@ -124,7 +124,7 @@ export function drawTaskCard(ctx: CardContext, parent: HTMLElement, t: RawTopic,
   // The arrow, the dot and the title stay together at the top left; only the badges wrap below them.
   const head = fk(line, 'head');
   const listed = display.subtasks === 'inside' && fieldShown(display, 'subtasks');
-  const children = listed ? attached(t).filter(child => !isReference(child) && !taskOf(child).hidden) : [];
+  const children = listed ? listedSubtasks(t) : [];
   const open = ctx.expanded.get(t.id) ?? (depth === 0);
   const name = plainTitle(t.title ?? '') || 'Untitled';
   if (children.length) {
