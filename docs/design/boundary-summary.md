@@ -1,6 +1,6 @@
 # Boundary 和 Summary：框住 Node、note box、看板
 
-**状态（2026-12-23）：用法已定，还没有写代码。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步合并后开始。
+**状态（2026-12-23）：用法已定，还没有写代码。** 三个用法问题你都答了（第 8 节），正文按答案写。六步都有 go，按顺序做（B1 → B6），等重构第 8 步和第 9 步都合并后开始。
 
 > 仓库里的这份是正本。相关：[page-space.md](page-space.md)（新的 space 是页面，东西都自由放）、[top-bar-display.md](top-bar-display.md)（Hide Done）、[kanban-notebox-roundtrip.md](kanban-notebox-roundtrip.md)（变成 note box 再变回来）、[map-levels.md](map-levels.md)（门）。读的代码：`main` 6d1850a。图是真的 Forma 画面加上画上去的框，源文件在 `boundary-summary/source/`。
 
@@ -161,7 +161,7 @@ XMind 也是这样分的：Boundary 和 Summary 给树，另外有 **Zone** 给�
 | **B5** | 折起、颜色、Fit to contents、Boundary here，大纲缩进 | 能折 | Sonnet 5.6 high | 合并卡（新字段） |
 | **B6** | Move to its own file、Copy as outline、看板来回的收尾 | 不再挡住 | Sonnet 5.6 high | 合并卡（写文件） |
 
-**顺序：** B1 → B2 → B3，然后 B4 → B5 → B6。B4 不靠前三步；新的 space 都是页面、东西多半自由放，**想先用到 note box 的框，就先做 B4**。B2 和 B4 都改画图和拖动的代码，不要同时跑，也要等重构第 8 步（菜单表）合并后再开工，免得菜单改两次。
+**顺序：** B1 → B2 → B3，然后 B4 → B5 → B6。B4 不靠前三步，但你选了先框 Node。B2 和 B4 都改画图和拖动的代码，不要同时跑，也要等重构第 8 步（菜单表）和第 9 步（拆 `mapscreen.ts`）合并后再开工，免得同一处改两次。
 
 ## Deviations（小的不清楚，我选了保守的）
 
