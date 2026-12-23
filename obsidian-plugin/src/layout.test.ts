@@ -388,6 +388,46 @@ console.log('ok - a branch of 300,000 Nodes is laid out');
   console.log('ok - a floating Node has branches on both sides');
 }
 
+// On a page a floating Node's branches never pass the page's top or left, or cover its title: the whole tree moves
+// down and right in the drawing (the stored place is left alone).
+{
+  const many = (n: number): RawTopic[] => Array.from({ length: n }, (_, i) => ({ id: `k${i}`, title: `K${i}` }));
+  const space = (f: RawTopic, page = true): RawTopic => ({ id: 'root', title: 'Design', ...(page ? { formaPage: { created: '' } } : {}), children: { detached: [f] } });
+  const node = (x: number, y: number, n = 30, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'f', title: 'Trip', position: { x, y }, ...extra, ...(n ? { children: { attached: many(n) } } : {}) });
+  const draw = (f: RawTopic, page = true): { title: Box; tree: Box[] } => { const out = layoutTree(space(f, page), measure); return { title: out[0], tree: out.slice(1) }; };
+  const top = (tree: Box[]): number => Math.min(...tree.map((b) => b.y));
+  const left = (tree: Box[]): number => Math.min(...tree.map((b) => b.x));
+  const shape = (tree: Box[]): number[][] => tree.map((b) => [b.x - tree[0].x, b.y - tree[0].y].map((v) => Math.round(v * 1000) / 1000));
+
+  // Under the title: the tree stops at the title's foot, in the same shape.
+  const under = node(100, 120);
+  const a = draw(under);
+  assert.equal(top(a.tree), a.title.h, 'the highest box sits right under the title');
+  assert.deepEqual(shape(a.tree), shape(draw(node(100, 2000)).tree), 'the whole tree moved, nothing inside it');
+  assert.deepEqual(under.position, { x: 100, y: 120 }, 'the stored place is not changed');
+  // A drop saves the place as drawn (moved by the drag): saved there, the tree is drawn there, not moved again.
+  const drawn = { x: a.tree[0].x + a.tree[0].w / 2, y: a.tree[0].y + a.tree[0].h / 2 };
+  assert.deepEqual(draw(node(drawn.x, drawn.y)).tree, a.tree);
+  // Right of the title there is nothing to cover: the page's top is the limit.
+  const b = draw(node(900, 120));
+  assert.equal(top(b.tree), 0);
+  assert.equal(b.tree[0].x + b.tree[0].w / 2, 900, 'sideways it stays');
+  // Left: a tree growing left stops at the page's left edge.
+  const c = draw(node(40, 2000, 3, { growSide: 'left' }));
+  assert.equal(left(c.tree), 0);
+  assert.ok(c.tree[1].x + c.tree[1].w <= c.tree[0].x, 'still on the left of its Node');
+  // Folded, its Node is still a tree: it is not left above the title either.
+  const f = draw(node(40, -100, 5, { branch: 'folded' }));
+  assert.equal(top(f.tree), f.title.h);
+  // Room enough, a Node with nothing under it (it is where it was put), and a mind map: as before.
+  const mid = (t: Box): number[] => [t.x + t.w / 2, t.y + t.h / 2];
+  assert.deepEqual(mid(draw(node(500, 900)).tree[0]), [500, 900]);
+  assert.deepEqual(mid(draw(node(40, -100, 0)).tree[0]), [40, -100]);
+  const map = layoutTree(space(node(100, 120), false), measure);
+  assert.ok(top(map.slice(1)) < 0, 'a mind map has no page edge');
+  console.log('ok - a page keeps a floating Node\'s branches under the title and inside the page');
+}
+
 // A balanced floating Node reads the saved right-number a central Node had (PG4b: a map turned into a page splits as before).
 {
   const kidsOf = (extensions?: unknown): RawTopic => ({ id: 'p', title: '', formaPage: { created: '' }, children: { detached: [

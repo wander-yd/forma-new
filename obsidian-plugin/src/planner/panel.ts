@@ -11,7 +11,7 @@
 // Quarter's hours is a coloured rail and its row has a round stop where the rail ends. With "Time labels"
 // (••• View panel) the hours also show their end ("00–01") and the Quarter row its deadline ("by 03:00").
 
-import { Day, SlotKind, Template, checkpointAt, hourAt, hourCategory, moveSlot, setCheckpoint, setHourDone, setLabel, setNextNote, setNote } from './model';
+import { COMMIT_PHRASE, Day, SlotKind, Template, checkpointAt, hourAt, hourCategory, moveSlot, setCheckpoint, setHourDone, setLabel, setNextNote, setNote } from './model';
 import { hourPieceLen } from './circle';
 import { NONE_COLOUR, colourOf, quarterTint } from './colours';
 import { halfIcon } from './icons';
@@ -33,6 +33,8 @@ export interface PanelHost {
   readonly sel: Action;
   /** The fixed line from Settings shown above the list. */
   rules(): string;
+  /** The words in the deliverable placeholders ("Tomorrow … …"); empty = the default. */
+  phrase(): string;
   /** The Quarter template entries for the face (this day's 8, then the next day's 8). */
   template(): Template;
   /** The planner day and hour now. */
@@ -90,7 +92,7 @@ export class ActivityPanel {
     const h = this.host;
     const fresh = this.shownFor !== h.date; // first time this day is shown: start at now, show everything
     const quarters = fresh ? false : this.quarters, filter = fresh ? null : this.filter;
-    const shape = `${h.date}|${h.clock}|${quarters ? 'q' : filter ?? 'all'}`;
+    const shape = `${h.date}|${h.clock}|${quarters ? 'q' : filter ?? 'all'}|${this.phrase()}`;
     if (shape !== this.shape) {
       const typing = activeDocument.activeElement;
       if (this.el.contains(typing) && (typing as HTMLInputElement).type === 'text') return; // typing in a row or the note: rebuild once it is left
@@ -105,6 +107,8 @@ export class ActivityPanel {
     this.scrollToMark();
   }
 
+  private phrase(): string { return this.host.phrase().trim() || COMMIT_PHRASE; }
+
   /** The kept rows (for tests). */
   get rowEls(): HTMLElement[] { return this.rows.map((r) => r.row); }
 
@@ -117,7 +121,7 @@ export class ActivityPanel {
     this.rows = [];
     this.nowEl = null;
     this.rulesEl = el.createDiv({ cls: 'pl-list-rules' });
-    this.note = this.noteField(el, 'today', 'pl-list-note', 'Today', 'Note for this day', 'By the end of today I will deliver…',
+    this.note = this.noteField(el, 'today', 'pl-list-note', 'Today', 'Note for this day', `By the end of today ${this.phrase()}…`,
       () => this.host.day.note, (d, v) => setNote(d, v));
     const mode = this.host.clock;
     if (!this.quarters) this.buildHourRows(mode);
@@ -135,7 +139,7 @@ export class ActivityPanel {
       }
     }
     // last: tomorrow's Today field, written tonight (saved to the next day's file)
-    this.nextNote = this.noteField(el, 'nextday', 'pl-list-note pl-list-nextnote', 'Next Day', "Next day's note", 'Tomorrow I will deliver…',
+    this.nextNote = this.noteField(el, 'nextday', 'pl-list-note pl-list-nextnote', 'Next Day', "Next day's note", `Tomorrow ${this.phrase()}…`,
       () => this.host.day.nextNote, (d, v) => setNextNote(d, v));
   }
 
@@ -207,7 +211,7 @@ export class ActivityPanel {
     const field = row.createDiv({ cls: 'pl-list-field is-solid pl-list-qblock' });
     field.createSpan({ cls: 'pl-list-due', text: `by ${hh(start + 3)}:00` }); // shown only with Time labels
     field.createSpan({ cls: 'pl-list-qlabel', text: quarterLabel(mode, start) });
-    const input = this.rowInput(field, `q${start}`, 'Deliverable', `By ${hh(start + 3)}:00 I will deliver…`, (v) => {
+    const input = this.rowInput(field, `q${start}`, 'Deliverable', `By ${hh(start + 3)}:00 ${this.phrase()}…`, (v) => {
       const d = this.host.day, now = checkpointAt(d, start);
       if ((now?.deliverable ?? '') !== v.trim()) this.host.apply(setCheckpoint(d, start, { deliverable: v, done: now?.done ?? false }));
     });

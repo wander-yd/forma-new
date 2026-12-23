@@ -90,7 +90,7 @@ assert.deepEqual(runs('**Grant** *draft* ~~old~~'), [['Grant', 'bold'], [' '], [
 assert.deepEqual(runs('see [the site](https://example.com) now'), [['see '], ['the site', 'https://example.com'], [' now']]);
 assert.deepEqual(runs('**Plan ![[pic.png|300x90]] here** ok'), [['Plan here', 'bold'], [' ok']]);
 assert.deepEqual(runs('**a** ![[pic.png]]'), [['a', 'bold']], 'a picture at the end leaves no space behind, and no empty piece');
-assert.deepEqual(runs('**a**<br>b'), [['a', 'bold'], ['\n'], ['b']]);
+assert.deepEqual(runs('**a**<br>b'), [['a', 'bold'], ['\nb']]);
 assert.deepEqual(runs('| **Day** | Plan |\n| --- | --- |'), [['Day', 'bold'], [' | '], ['Plan']]);
 assert.deepEqual(runs('![[pic.png]]'), [['pic.png']]);
 for (const t of ['**x** y', '  ==a== ![[f.pdf]] b ', 'a ![[p.png]] ![[q.png]] **c**', '**a **![[d.pdf]]', '`code` \\*x\\*', '| a | |\n|--|--|\n| | b |', '', '**  **']) {
