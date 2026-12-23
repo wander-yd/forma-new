@@ -358,3 +358,6 @@ export function normalizeWeeks(ts: NamedTemplate[], raw: unknown, legacy: unknow
   }
   return { ts, weeks };
 }
+
+/** The words in the Daywheel's placeholders ("Tomorrow … …") until Settings → Commitment phrase says otherwise. */
+export const COMMIT_PHRASE = 'I am committed to deliver';

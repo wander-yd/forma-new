@@ -9,6 +9,7 @@ import {
   clipToText, textToClip, TopicClipboard, walk, pasteFloating, DUPLICATE_FLOATING_OFFSET, outlineText,
 } from './paste';
 import { childPicture, hasFileKey } from './attach/free';
+import { drawnPlace, layoutTree } from './layout';
 
 function sheet(): RawSheet {
   // root
@@ -312,6 +313,18 @@ console.log('ok - a pasted picture line becomes a picture Node');
   const [plain] = duplicate(s, ['h']);
   assert.equal(findTopic(s.rootTopic, plain)!.formaAway, undefined);
   console.log('ok - a duplicate keeps its side');
+}
+
+// Duplicate of a floating Node whose tree a page moved down (layout.ts keepOnPage): the copy is put a little below where
+// the original is drawn, not below its stored place, where both would be drawn on the same spot.
+{
+  const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 30 });
+  const kids = Array.from({ length: 12 }, (_, i) => ({ id: `k${i}`, title: `K${i}` }));
+  const s: RawSheet = { id: 's', rootTopic: { id: 'r', title: 'R', formaPage: { created: '' }, children: { detached: [{ id: 'f', title: 'F', position: { x: 100, y: 120 }, children: { attached: kids } }] } } };
+  const [copy] = duplicate(s, ['f'], (t) => drawnPlace(layoutTree(s.rootTopic, measure), t));
+  const at = new Map(layoutTree(s.rootTopic, measure).map((b) => [b.id, b]));
+  assert.equal(at.get(copy)!.y - at.get('f')!.y, 80);
+  console.log('ok - a duplicate on a page is put below where the original is drawn');
 }
 
 // Copy out to share: the words as the box shows them, with none of the symbols the note is stored with
