@@ -1270,6 +1270,16 @@ export class MapScreen {
     if (this.host.doc) this.render();
   }
 
+  /**
+   * The options to keep in the tab's saved state; null to keep none. A tab with nothing on says so only when the file has
+   * options kept (another tab of it turned them on), else it would take those on its next load.
+   */
+  savedLook(): LookOptions | null {
+    if (this.tabLook) return this.tabLook;
+    const o = this.display.options, path = this.shell.file()?.path;
+    return lookOn(o) || (path !== undefined && lookOn(this.looks.get(path))) ? o : null;
+  }
+
   /** The tab was saved with these options: they are on again. [now]: the file is already shown (else its load sets them). */
   restoreLook(o: LookOptions, now: boolean): void {
     this.tabLook = now ? null : o;

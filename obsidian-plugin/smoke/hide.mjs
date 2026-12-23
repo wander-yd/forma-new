@@ -67,6 +67,15 @@ export async function hideChecks({ part, open, ok, same }) {
     await m(() => map.openSecondTab()); await settle();
     same((await m(() => map.tabState(2))).formaDisplay, { hideDone: true, filter: {} }, 'a new tab has them');
     await m(() => map.closeSecondTab()); await settle();
+    // Two tabs, one with everything shown: after a reload (restart, plugin update) each still looks as it did.
+    await m(() => map.command('toggle-hide-done')); await settle();
+    await m(() => map.openSecondTab()); await settle();
+    await m(() => map.command('toggle-hide-done')); await settle();
+    ok((await m(() => map.drawnTitles(2))).includes('A1'), 'the second tab, opened with nothing kept, shows A1');
+    await m(() => map.reloadTabs()); await settle();
+    ok((await m(() => map.drawnTitles(2))).includes('A1'), 'after a reload the second tab still shows A1');
+    ok(!(await m(() => map.drawnTitles(1))).includes('A1'), 'and the first still hides it');
+    await m(() => map.closeSecondTab()); await settle();
     // Renamed: they go with the file.
     await m(() => map.openPath('Other.forma')); await settle();
     await m(() => map.renameFileTo('Map.forma', 'Plans.forma')); await settle();

@@ -15,7 +15,7 @@ import { MapScreen, type ScreenShell } from './mapscreen';
 import { TAB_NAME_KEY, cleanTabName, readTabName, tabTitle } from './space/tabname';
 import { FOCUS_KEY, readFocus } from './space/focus';
 import { TAB_VIEW_KEY, readTabView } from './space/viewmemory';
-import { LOOK_KEY, lookState, readLook } from './space/display';
+import { LOOK_KEY, readLook } from './space/display';
 import { localStore } from './obsidian/localstore';
 import type { BranchItem } from './branchpick';
 import type { MapCapture } from './capture';
@@ -126,7 +126,8 @@ export class XmindView extends FileView {
   getState(): Record<string, unknown> {
     const state = super.getState();
     const view = this.screen.tabView();
-    return { ...state, ...(view ? { [TAB_VIEW_KEY]: view } : {}), ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}), ...(lookState(this.screen.look) ? { [LOOK_KEY]: lookState(this.screen.look) } : {}) };
+    const look = this.screen.savedLook();
+    return { ...state, ...(view ? { [TAB_VIEW_KEY]: view } : {}), ...(this.tabName ? { [TAB_NAME_KEY]: this.tabName } : {}), ...(this.focus ? { [FOCUS_KEY]: this.focus } : {}), ...(look ? { [LOOK_KEY]: look } : {}) };
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
@@ -144,9 +145,8 @@ export class XmindView extends FileView {
       this.focus = alone;
       this.screen.restoreFocus(alone, typeof file !== 'string' || file === this.file?.path);
     }
-    // Hide Done and the filters: what the state has is on again; a file without any there opens as this device kept it.
-    const look = readLook(state);
-    if (lookState(look)) this.screen.restoreLook(look, typeof file !== 'string' || file === this.file?.path);
+    // Hide Done and the filters: what the state has (nothing on, too) is set again; without them, as this device kept the file.
+    if (state && typeof state === 'object' && LOOK_KEY in state) this.screen.restoreLook(readLook(state), typeof file !== 'string' || file === this.file?.path);
     await super.setState(state, result);
     this.titleChanged();
   }
