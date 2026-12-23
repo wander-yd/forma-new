@@ -125,7 +125,7 @@ export class Gestures {
   private downAt: { x: number; y: number; t: number } | null = null;
   /** The link in a note that the press began on, if any: a tap on it opens it. */
   private downLink: string | null = null;
-  /** The video or audio card in a note that the press began on, if any: a tap on it plays it. */
+  /** The video or audio card (in a note, or in a Node's title) that the press began on, if any: a tap on it plays it. */
   private downPlay: HTMLElement | null = null;
   /** What a tap does where the press began, when that is a space object's own content (a card of a list), if anything. */
   private downObject: (() => void) | null = null;
@@ -133,7 +133,7 @@ export class Gestures {
   private tapPoint: Point | null = null;
   /** The last tap on a Node, for a double tap; [link]: it opened a link of the Node's title (desktop). */
   private lastTap: { id: string; t: number; link?: boolean } | null = null;
-  /** The Node whose drawn title holds the link the press began on (null: none, or a link in a note). */
+  /** The Node or note that holds the link or the card the press began on (null: none). */
   private downLinkOwner: string | null = null;
   /** The last tap on empty space, to tell a double tap (a new note) from two single ones. */
   private lastBlankTap: BlankTap | null = null;
@@ -304,8 +304,8 @@ export class Gestures {
       }
       this.downAt = { ...p, t: e.timeStamp };
       this.downLink = v.targets.link(e.target);
-      this.downLinkOwner = this.downLink === null ? null : v.targets.owner?.(e.target) ?? null;
       this.downPlay = v.targets.play(e.target);
+      this.downLinkOwner = this.downLink === null && this.downPlay === null ? null : v.targets.owner?.(e.target) ?? null;
       this.downObject = v.targets.object?.(e.target) ?? null;
       // On a desktop a note moves only by its grip (it drags at once); pressing its middle pans the map, and a
       // click there edits. On a phone or tablet there is no grip: any finger, pen or mouse holds a note anywhere
@@ -523,11 +523,11 @@ export class Gestures {
       v.play(play);
       return;
     }
-    // A link in a Node's title (A3), of the Node that was pressed (not one drawn over it). A phone or tablet: the first tap
-    // selects the Node and a tap on the link of the selected Node opens it, so a finger can still pick a Node that is all
-    // link; a quick second tap is a double tap (it types in the title). A desktop: a click opens it; the second click of a
-    // double click does not open it again.
-    const titleLink = !!box && !box.noteLines && link !== null && this.downLinkOwner === box.id && !v.notePage.isOpen;
+    // A link in a Node's title (A3), or a file's card there (a PDF's is a link, a video's or sound's plays), of the Node that
+    // was pressed (not one drawn over it). A phone or tablet: the first tap selects the Node and a tap on the link of the
+    // selected Node opens it, so a finger can still pick a Node that is all link; a quick second tap is a double tap (it
+    // types in the title). A desktop: a click opens it; the second click of a double click does not open it again.
+    const titleLink = !!box && !box.noteLines && (link !== null || play !== null) && this.downLinkOwner === box.id && !v.notePage.isOpen;
     const again = !!box && this.lastTap?.id === box.id && now - this.lastTap.t < DOUBLE_TAP_MS;
     if (host.doc && box && titleLink && !v.mobile() && again && this.lastTap?.link) {
       this.lastTap = null;
@@ -535,6 +535,14 @@ export class Gestures {
       return;
     }
     const titleLinkOpens = titleLink && (!v.mobile() || (host.selected === box?.id && host.selectedIds.length === 1 && !again));
+    if (host.doc && box && titleLinkOpens && play !== null) {
+      // The map stays in sight while it plays, so the Node is selected too, as a click anywhere else on it does.
+      this.lastTap = v.mobile() ? null : { id: box.id, t: now, link: true };
+      this.blankTapAt = null;
+      if (host.selected !== box.id || host.selectedIds.length !== 1) { host.selected = box.id; v.render(true); }
+      v.play(play);
+      return;
+    }
     if (host.doc && box && link !== null && (box.noteLines || titleLinkOpens)) {
       // A link in a note (OneNote) or in a Node's title opens; the note or Node is not edited or selected. (With the
       // phone's note page open a tap on a Node does nothing, as below.)

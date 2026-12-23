@@ -47,7 +47,7 @@ function inline(runs: Run[]): HNode[] {
 }
 
 /** A line's content; an empty line still takes a line's height. */
-const lineKids = (runs: Run[]): HNode[] => {
+export const lineKids = (runs: Run[]): HNode[] => {
   const kids = inline(runs);
   return kids.length ? kids : [el('br', [])];
 };

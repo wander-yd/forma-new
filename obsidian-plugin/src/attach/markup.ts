@@ -6,7 +6,7 @@ import { type HNode, el, pad } from '../note/htree';
 import { safeHref } from '../note/href';
 import { baseName, fileKind } from './embed';
 import { type Attached, type Pictures, type Shown, missingText, shownAs } from './shown';
-import { hasSize, pictureSize } from './size';
+import { fitWidth, hasSize, pictureSize } from './size';
 
 /** What is inside a file card: the icon, the name, and the type and size under it. */
 export function cardBody(s: Extract<Shown, { kind: 'card' }>): HNode[] {
@@ -17,15 +17,17 @@ export function cardBody(s: Extract<Shown, { kind: 'card' }>): HNode[] {
 /**
  * An attachment line of a note. A picture; a card: PDF and other files are a link that opens the file, video and audio
  * carry data-play, which the view turns into a player over the card; the gray card of a file the vault does not have;
- * another note, or any attachment without [pics]: its name as a link.
+ * another note, or any attachment without [pics]: its name as a link. [room]: a picture is made no wider than this, whatever
+ * its line says (a Node's title); without it a size in the line holds.
  */
-export function embedNode(b: Attached & { depth: number }, pics?: Pictures): HNode {
+export function embedNode(b: Attached & { depth: number }, pics?: Pictures, room?: number): HNode {
   const line = (kid: HNode, cls = 'fn-p fn-embed'): HNode => el('div', [kid], { class: cls, ...pad(b.depth) });
   const s = pics ? shownAs(b, pics) : null;
   const picture = s?.kind === 'picture' || (s?.kind === 'missing' && fileKind(b.target) === 'image');
   if (s && pics && picture) {
     // The size as stored: with it a note is laid out before its pictures load, and a missing file keeps its place.
-    const size = pictureSize(b, pics.natural(b.target), 'text');
+    const own = pictureSize(b, pics.natural(b.target), 'text');
+    const size = room === undefined ? own : fitWidth(own, room);
     const style = { style: `width:${size.w}px;aspect-ratio:${size.w}/${size.h}` };
     const inner = s.kind === 'picture'
       ? el('img', [], { class: 'fn-img', src: s.url, alt: s.name, 'data-embed': b.target, ...style,
@@ -33,7 +35,7 @@ export function embedNode(b: Attached & { depth: number }, pics?: Pictures): HNo
         ...(hasSize(b) ? undefined : { 'data-natural': '1' }) })
       : el('div', [missingText(s.name)], { class: 'fn-missing', 'data-embed': b.target, ...(b.width !== undefined ? style : undefined) });
     // A size in the line is the picture's own: not shrunk to the note, and the note's box grows to hold it (as for a sized table).
-    return line(inner, b.width !== undefined ? 'fn-p fn-pic fn-sized' : 'fn-p fn-pic');
+    return line(inner, b.width !== undefined && room === undefined ? 'fn-p fn-pic fn-sized' : 'fn-p fn-pic');
   }
   if (s?.kind === 'missing') return line(el('div', [missingText(s.name)], { class: 'fn-missing', 'data-embed': b.target }));
   const href = safeHref(b.target);

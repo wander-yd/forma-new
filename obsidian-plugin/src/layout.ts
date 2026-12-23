@@ -11,7 +11,7 @@
 // its own branch, growing away from the root (left of it grows left).
 
 import { RawTopic, attached, isFolded } from './xmind';
-import { checkOf, isNoteBox, noteOf, noteText, type Check, type Mark } from './note';
+import { checkOf, isNoteBox, noteOf, noteText, type Check } from './note';
 import { tagsOf } from './tags';
 import type { TagRowBox } from './tagrow';
 import { doorOf } from './door';
@@ -21,15 +21,18 @@ import { RIGHT_ONLY, homeSide, isBalanced, savedRightNumber, sideOfChild } from 
 
 export { savedRightNumber };
 
-/** A piece of a title line drawn in one style: its words, where it starts in the line and how wide it is. */
-export interface TitleSpan {
-  text: string;
-  marks?: Mark[];
-  href?: string;
-  /** A highlight's colour (markdown.ts Run.hl). */
-  hl?: string;
-  x: number;
+/**
+ * A title the note renderer draws (note/titlehtml.ts): it has a mark, a link, a to-do's box or an attachment. What it was
+ * measured with, so that it is drawn the same: [w] and [h] are the size of what is drawn (inside the Node's padding), [width]
+ * the width the Node was measured at (absent: as wide as the title needs).
+ */
+export interface RichTitle {
   w: number;
+  h: number;
+  width?: number;
+  check?: Check;
+  /** It shows an attachment (a picture, or the card of a video, a PDF or another file). */
+  files?: true;
 }
 
 /** A picture written among the words of a title: its file and where it sits (from the top-left corner of the words' area). */
@@ -70,17 +73,12 @@ export interface Box {
   panel?: boolean;
   /** A picture child (F3): it takes no children, so nothing is dropped into it. */
   leaf?: boolean;
-  /** The title as drawn, already wrapped (see wrap.ts). */
+  /** The title as drawn, already wrapped (see wrap.ts); of a [rich] title, the words it shows, a line for each it was written in. */
   lines: string[];
-  /**
-   * The title's pieces for each of [lines], when it has formatting to draw (bold, a link, a to-do's box; see
-   * note/titletext.ts): [lines] are then the words it shows, without the symbols.
-   */
-  spans?: TitleSpan[][];
-  /** Pictures written among the words of the title (note/titletext.ts titlePieces), and where each line of [spans] starts. */
+  /** The title has formatting or an attachment to draw: the note renderer draws it. */
+  rich?: RichTitle;
+  /** Pictures written among the words of a [rich] title, where they are drawn (numbered as note/titletext.ts titlePictureCount). */
   pictures?: TitlePicture[];
-  /** The top of each line of [spans], from the top of the words' area; absent: lines one under the other. */
-  rowY?: number[];
   /** A formatted table title still behaves as a topic, never as a note box. */
   tableTitle?: boolean;
   /** The topic's customWidth (Xmind: whole box width), if set. */
@@ -173,7 +171,7 @@ export type MeasureNote = (text: string, customWidth?: number, id?: string) => {
  * width the user set (Xmind's customWidth), or undefined for the default.
  */
 export type Measure = (text: string, depth: number, customWidth?: number, id?: string, check?: Check) => {
-  w: number; h: number; lines?: string[]; spans?: TitleSpan[][]; tableTitle?: boolean; pictures?: TitlePicture[]; rowY?: number[];
+  w: number; h: number; lines?: string[]; rich?: RichTitle; tableTitle?: boolean; pictures?: TitlePicture[];
   /** Set by the layout, not the measuring: the Node's note icon is in [w]. */
   noteMark?: true;
   /** Set by the layout, not the measuring: the Node's door mark is in [w]. */
@@ -263,7 +261,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     const cw = customWidthOf(t);
     const panel = panels?.measure(t);
     const sized = sizedTopic(t, title, depth, cw, panel, measure);
-    const { lines, spans, tableTitle, pictures, rowY } = sized;
+    const { lines, rich, tableTitle, pictures } = sized;
     // A panel (a board, a Sprint box) and a table title show no chips.
     const tagged = panel || !tagBlock || tableTitle ? null : tagBlock(tagsOf(t), depth, sized, cw);
     const { w, h } = tagged ?? sized;
@@ -277,9 +275,8 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (panel?.anchor) box.anchor = panel.anchor;
     if (panel?.leaf) box.leaf = true;
     if (tagged) box.tags = tagged.row;
-    if (spans) box.spans = spans;
+    if (rich) box.rich = rich;
     if (pictures) box.pictures = pictures;
-    if (rowY) box.rowY = rowY;
     if (tableTitle) box.tableTitle = true;
     if (sized.noteMark) box.noteMark = true;
     if (sized.doorMark) box.doorMark = true;
@@ -412,9 +409,8 @@ function hubBox(t: RawTopic, measure: Measure, panels?: BranchPanels, tagBlock?:
   };
   if (panel) markPanel(rootBox);
   if (rootTags) rootBox.tags = rootTags.row;
-  if (rm.spans) rootBox.spans = rm.spans;
+  if (rm.rich) rootBox.rich = rm.rich;
   if (rm.pictures) rootBox.pictures = rm.pictures;
-  if (rm.rowY) rootBox.rowY = rm.rowY;
   if (rm.tableTitle) rootBox.tableTitle = true;
   if (rm.noteMark) rootBox.noteMark = true;
   if (rm.doorMark) rootBox.doorMark = true;

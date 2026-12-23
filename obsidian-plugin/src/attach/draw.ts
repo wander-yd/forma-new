@@ -54,6 +54,8 @@ export function cardOnError(img: HTMLImageElement): void {
     const card = img.ownerDocument.createElement('div');
     card.className = 'fn-missing';
     card.textContent = `Cannot show: ${img.alt || img.dataset.embed || ''}`;
+    // It keeps its place among the pictures of a Node's title (they are counted there: space/titlepictures.ts).
+    if (img.dataset.forma) card.dataset.forma = img.dataset.forma;
     img.replaceWith(card);
   });
 }
