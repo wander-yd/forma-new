@@ -47,8 +47,8 @@ export interface MapHost {
   readonly canLinkBack: boolean;
   /** The phone's note page is open: it covers the bottom of the view, so the menus there stay hidden. */
   readonly pageOpen: boolean;
-  /** A Node's title is typed in the plain text box (a phone, a picture Node): the typing bar offers B, I and a link (A3). */
-  readonly titleTextBox: boolean;
+  /** A Node's title is typed where the typing bar's B, I and link work (a phone, a picture Node) (A3). */
+  readonly titleTyped: boolean;
   /** Is Node [id] drawn as a Sprint box? A box is no topic to edit, cut or add to (the phone's bars skip it). */
   isSprintBox(id: string): boolean;
   /** A free picture is in the phone's crop mode: the dark bar steps aside (its bars and Done are there to touch). */
