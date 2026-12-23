@@ -33,6 +33,7 @@ import { WebVault, webLinks } from './vault';
 declare const FORMA_WEB_VERSION: string | undefined;
 export const WEB_VERSION: string = typeof FORMA_WEB_VERSION === 'undefined' ? 'dev' : FORMA_WEB_VERSION;
 
+
 /** How often the open file's folder is looked at while the page is shown (ms). */
 export const POLL_MS = 3000;
 
