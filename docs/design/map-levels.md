@@ -185,3 +185,36 @@ Academic 里的 "RA" 和 RA 这个文件是**同一样东西**。今天它们是
 - LV3：菜单图标用已有的 `split`（搬出去）和 `map`（搬回来），网页版的图标表不用加新的。
 - LV3：做门时目标文件已经有这些 Node：完全一样就删掉这里的副本；不一样就不做。新文件不会写在刚被别人占用的名字上，只差大小写的名字也算占用。只读的冲突副本里不搬出也不搬进，也不搬回来（会提示）。有不止一张画布的文件不搬回来（别的画布会进回收站）。做门（Make it a door to a file…）后的提示不提 Bring back：它会把整个文件搬回来，不只是这些分支。有 XMind 概要或外框的 Node 不搬（它们按位置跨着子项）。搬回来只带两端都回来的关系线；文件里有门指向这张图时不搬回来。
 - ~~LV3：新文件做成导图，不做成页面~~ **2026-12-19 改了（负责人）：做成页面**，分支各是页面上的一个 Node，带 `formaOut` 记号，搬回来时放回 Node 下面（见 decisions.md 同日的一条）。
+
+## 12. 门和链接能不能合并，能不能几处同步（2026-12-23 调研，还没决定，没有代码）
+
+主人问的：点门停在页面标题而不是里面的 Node；门和链接能不能整合成一样东西；"一处算进去"能不能改成几处同步。
+
+### 现在已经是怎样（读 `main` 4b68700）
+
+- **内容只有一份，本来就是同步的。** 门和链接都指向同一个文件；改了那个文件，每个入口读到的都是新的。
+- **两扇门指向同一个文件今天就可以。** Sprint 读的时候那个文件只读一次，卡片算在图上排在前面的那扇门下面（`src/joined.ts`；测试 `joined.test.ts`，"loops and a second door to one file"）。不会算两次。
+- **想让某扇门不算**：把那个 Node 标成 Reference（Reference 下面的门不跟进去，同一个测试文件）。所以不需要新开关，也不需要挡住"只能一处开"。
+- 缺的只是：界面上看不出另一扇门的卡片算在哪里。
+- **点门停在标题的原因**：门记着目标文件中心 Node 的 id，打开时选中并居中那个 Node（`mapview/doors.ts` open → `space/links.ts` goTo）。页面（2026-12-19 起 Move to its own file 做的就是页面）的"中心 Node"就是页面标题。
+
+### 别的 App（补充 §3）
+
+| App | 一个入口和"提一下"怎么分 | 几处出现时算哪一处 |
+|---|---|---|
+| Tana | 同一个 Node 可以放进别处当 reference，在哪改都改原件 | 每个 Node 只有一个 owner（它的上级）；删 reference 不删原件（[Nodes and references](https://outliner.tana.inc/learn/features/nodes-and-references)） |
+| Notion | 整块的 Link to page 像子页；句子里的 @ 提及像超链接（[Links & backlinks](https://www.notion.com/en-gb/help/create-links-and-backlinks)） | 这一页没写 |
+| Workflowy | Mirror：改任何一处全部都变；Detach Mirror 变回普通项（[Mirrors](https://workflowy.com/help/mirrors)） | 帮助页没写搜索和标签怎么算 |
+| OneNote | Loop 组件几处同步，内容存在 OneDrive；手机和 Mac 还不支持（[Use Loop components](https://support.microsoft.com/en-US/OneNote/loop/use-loop-components-in-onenote)） | 没写 |
+
+### 能做的几种
+
+| 做法 | 看到什么 | 代价（估计） |
+|---|---|---|
+| 一个"链接"概念 | 整个 Node 只是一个指向 `.forma` 的链接 = 门（↘N、名字跟着文件、算进主图）；句子里的链接 = 只是提到。不加开关，不想算就标 Reference | 1 个 PR，合并卡（打字时会写 `formaDoor`）。只对新打的、没有自己子项的 Node，旧链接不变 |
+| 在两处展开只读 | 门下面直接看到那个文件的第一层，点了进去改 | 1 到 2 个 PR；读别的文件的部分 LV4 已经做好 |
+| 在两处展开还能改（§4 的 C） | 在哪边打字都写回那个文件 | 4 个以上大 PR；打字要存两个文件，撤销和 Syncthing 冲突更难懂，手机要开两份文件。LV4 已解决"算两次"和写回，打字、拖动、撤销还没有 |
+
+**建议**：做第一行。先不做能改的镜像。
+
+**停在标题**：目标是页面时改成选中页面上第一个 Node（没有 Node 才停在标题）；目标是导图时照旧选中心 Node。一个小 PR，先写失败的测试。
