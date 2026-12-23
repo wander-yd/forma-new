@@ -189,9 +189,9 @@ function unfold(sheet: RawSheet, at: NonNullable<ReturnType<typeof parentOf>>, t
   }
   siblingsOf(at).splice(at.index + 1, 0, ...rest);
   // What the note kept for its lines (statuses, ids and the rest) goes back on them (keep.ts).
-  if (kept) unfoldKept(sheet, t, kept, [t, ...rest]);
+  const remembered = kept ? unfoldKept(sheet, t, kept, [t, ...rest]) : undefined;
   // A line that already had a box ("- [x]") is Done or not by it, whatever the board remembered (Kanban 6c).
-  readBoxes([t, ...rest]);
+  readBoxes([t, ...rest], remembered);
   return [t.id, ...rest.map((r) => r.id)];
 }
 
@@ -228,7 +228,7 @@ export function turnIntoNote(sheet: RawSheet, ids: string | string[]): string[] 
   const noteBox = !!place && place.list === 'detached' && place.parent === root;
   // A board that becomes a note box shows its Progress on the note (Kanban 6b): read before its tasks fold away.
   const progress = noteBox && displayOf(keep).open && canBeBoard(root, keep) ? progressOf(keep) : null;
-  const kept = parts.length === 1 && attached(keep).length === 0 ? null : foldKept(sheet, parts, keep, lineOf, noteBox);
+  const kept = parts.length === 1 && attached(keep).length === 0 ? null : foldKept(sheet, parts, keep, text, lineOf, noteBox);
   if (kept && progress) kept.progress = progress;
   setNoteText(keep, text);
   delete keep[SRC_KEY];

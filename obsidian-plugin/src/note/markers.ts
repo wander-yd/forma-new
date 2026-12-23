@@ -10,7 +10,8 @@ export const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 export const BULLET = /^(?:[-*+•◦▪▫‣·–]\s+|[o§]\t\s*)/;
 export const ORDERED_ITEM = /^(?:\(([0-9]+|[a-zA-Z]+)\)|([0-9]+|[a-zA-Z]+)[.)])\s+/;
 export const ROMAN = /^(?=[ivxlcdm]+$)m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/;
-export const CHECKBOX = /^\[[ xX]\]\s+/;
+// "[ ]" Backlog, "[/]" WIP, "[x]" Done (checkbox.ts).
+export const CHECKBOX = /^\[[ xX/]\]\s+/;
 // A list marker with nothing after it (an empty list item) is not text.
 export const EMPTY_ITEM = /^(?:[-*+•◦▪▫‣·–]|(?:[0-9]+|[a-zA-Z])[.)]|\([0-9a-zA-Z]+\))$/;
 

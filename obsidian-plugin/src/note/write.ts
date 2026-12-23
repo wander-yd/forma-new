@@ -205,9 +205,9 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     const tp = tpls[i];
     const s = tp.own;
     const { title, note } = lead(t);
-    // A line that has a box shows whether its card is Done (Kanban 6c): only that one character changes.
+    // A line that has a box shows its card's status (Kanban 6c, EM1): only that one character changes.
     const box = boxOf(tp.head);
-    if (tp.sync && box !== null && takesBox(t) && box !== (rolledStatus(t) === 'done')) tp.head = withBox(tp.head, !box);
+    if (tp.sync && box !== null && takesBox(t) && box !== rolledStatus(t)) tp.head = withBox(tp.head, rolledStatus(t));
     let line: string;
     if (s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
       line = s.line; // untouched: as typed, byte for byte

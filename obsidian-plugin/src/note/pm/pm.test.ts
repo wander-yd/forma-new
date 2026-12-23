@@ -137,6 +137,16 @@ function type(e: Ed, s: string): Ed {
   assert.equal(text(e), '- [x] paid\n- [ ] post', 'Enter after a to-do makes a new open to-do');
 }
 {
+  // A WIP to-do "[/]" (EM1) goes on as an open one too, and "[/] " typed makes one.
+  let e = ed('- [/] paying‸');
+  e = press(e, enter);
+  e = type(e, 'post');
+  assert.equal(text(e), '- [/] paying\n- [ ] post', 'Enter after a WIP to-do makes a new open to-do');
+  e = ed('‸');
+  e = type(e, '[/] call');
+  assert.equal(text(e), '- [/] call', 'typing "[/] " makes a WIP to-do');
+}
+{
   // Enter in the middle of a line splits it; after a heading, a plain line.
   let e = ed('# Trip‸');
   e = press(e, enter);

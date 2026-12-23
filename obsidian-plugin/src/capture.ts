@@ -30,7 +30,7 @@ export function captureTitle(line: string): string {
   return line
     .trim()
     .replace(/^#{1,6}\s+/, '')
-    .replace(/^(?:[-*•](?:\s+(?:\[[ xX]\]\s*)?|$)|\d{1,2}[.)]\s+)/, '')
+    .replace(/^(?:[-*•](?:\s+(?:\[[ xX/]\]\s*)?|$)|\d{1,2}[.)]\s+)/, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/==(.+?)==/g, '$1')
     .replace(/(\\)?<\/?mark(?:\s[^<>]*)?>/gi, (tag: string, esc?: string) => (esc ? tag : ''))
