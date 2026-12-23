@@ -6,8 +6,7 @@ import { RawTopic } from '../xmind';
 import { fileKind } from '../attach/embed';
 import { Run, inlineText, readInline } from './markdown';
 import { srcOf } from './source';
-import { type Embed, parseEmbedLine, writeEmbedLine } from './syntax/embed';
-import { linkAt } from './syntax/link';
+import { type Embed, embedsIn, writeEmbedLine } from './syntax/embed';
 
 /** A to-do's box: open `- [ ]` or done `- [x]`. */
 export type Check = 'open' | 'done';
@@ -71,19 +70,9 @@ export interface TitlePictureAt { start: number; end: number; embed: Embed }
 
 /** The pictures of a title line (an image embed, anywhere in the words), in order, with where each is written. Nothing for a table row. */
 function picturesIn(line: string): TitlePictureAt[] {
-  const out: TitlePictureAt[] = [];
-  if (line.trimStart().startsWith('|') || !line.includes('![[')) return out;
-  let at = 0;
-  for (;;) {
-    const i = line.indexOf('![[', at);
-    if (i < 0) break;
-    const l = linkAt(line, i + 1);
-    const e = l ? parseEmbedLine(line.slice(i, l.end)) : null;
-    if (!l || !e || fileKind(e.target) !== 'image') { at = i + 3; continue; }
-    out.push({ start: i, end: l.end, embed: e });
-    at = l.end;
-  }
-  return out;
+  if (line.trimStart().startsWith('|')) return [];
+  // (A picture in standard Markdown, ![alt](path), is still words in a title: refactor step 4 draws titles as notes are.)
+  return embedsIn(line).filter((e) => e.form === 'wiki' && fileKind(e.embed.target) === 'image');
 }
 
 /**

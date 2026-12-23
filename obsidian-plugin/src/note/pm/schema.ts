@@ -14,7 +14,7 @@
 import { DOMOutputSpec, Mark, Node, Schema } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
 import { fillFromDom } from '../fill';
-import { DEPTH_PX } from '../html';
+import { DEPTH_PX } from '../htree';
 import { wikiOf } from '../wikilink';
 import { hlAttrs, hlOf } from '../syntax/highlight';
 import { tableLayout } from '../tablesize';

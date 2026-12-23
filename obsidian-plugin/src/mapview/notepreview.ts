@@ -10,7 +10,10 @@
 // on Esc or a key, on a press on the map, on a pan or zoom, and when the Node is gone or changed or moved.
 
 import { PREVIEW, openDelay, placePreview, type Rect } from '../space/previewplace';
-import { Pictures, cardOnError, noteTree, toDom } from '../note/html';
+import { noteTree } from '../note/html';
+import { toDom } from '../note/htree';
+import { cardOnError } from '../attach/draw';
+import type { Pictures } from '../attach/shown';
 import { ensureNoteStyles } from '../note/css';
 import { NoteEditor } from '../note/editor';
 import type { LinkSource } from '../note/linkindex';

@@ -32,6 +32,7 @@ Status: 2026-12-16, checked against `main` at 07b28bb. The rules live in tests, 
 | Space object kinds registered once; no kind named in drawing or gestures | `src/space/objects/objects.test.ts` |
 | Card marks stay inside `cards/` | `src/cards/cards.test.ts` |
 | The UI never says "topic" | `src/wording.test.ts` |
+| The missing look, reading a picture's own size and the words of a file card only in `src/attach/` | `src/boundaries.test.ts` |
 | Obsidian platform traps (pop-out windows, iOS regex, floating promises) | `npm run lint` (`obsidian-plugin/lint/eslint.config.mjs`) |
 | Test count never drops | `obsidian-plugin/test-floor.json` |
 

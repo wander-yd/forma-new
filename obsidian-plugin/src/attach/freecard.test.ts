@@ -11,8 +11,9 @@ import { takesPriority, canMarkReference, takesStatus } from '../viewmenu';
 import { canPin } from '../sprint/model';
 import { pictureMenu, pictureMoreMenu } from '../space/objects/filemenu';
 import {
-  CARD_SIZE, MAX_PICTURE_WIDTH, MIN_CARD_WIDTH, addPictures, canResize, defaultFileRect, fileBox, fileLine, freeFile, freePicture, hasResetSize, pictureLine, resizeRect, splitFree,
+  CARD_SIZE, MIN_CARD_WIDTH, addPictures, canResize, defaultFileRect, fileBox, fileLine, freeFile, freePicture, hasResetSize, pictureLine, splitFree,
 } from './free';
+import { MAX_PICTURE_WIDTH, resizeRect } from './resize';
 
 const node = (title: string, extra: Partial<RawTopic> = {}): RawTopic => ({ id: 'f', title, position: { x: 10, y: 20 }, formaFile: {}, ...extra });
 

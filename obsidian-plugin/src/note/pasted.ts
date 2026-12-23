@@ -17,7 +17,7 @@ import { BASE, FILLS, Fill } from './fill';
 import { hlOf } from './syntax/highlight';
 import { ORDERED, Style, markFor, ordinalOf } from './source';
 import { ROMAN } from './markers';
-import { safeHref } from './html';
+import { safeHref } from './href';
 
 /** Clipboard HTML longer than this is not read (a whole page): the plain text is pasted. */
 export const MAX_HTML = 2_000_000;

@@ -11,9 +11,9 @@ import { Block, Mark, Run, headFor, numberItems } from './markdown';
 import { isPlainNumber } from './levels';
 import { ORDERED, Style } from './source';
 import { fillSolid } from './fill';
-import { safeHref } from './html';
+import { safeHref } from './href';
 import { hlCopyAttrs } from './syntax/highlight';
-import { storedSize, type Size } from '../attach/imagesize';
+import { pictureSize } from '../attach/size';
 
 const TAG: Record<Mark, string> = { bold: 'strong', italic: 'em', strike: 's', highlight: 'mark', underline: 'u', code: 'code' };
 const MARK_ORDER: Mark[] = ['bold', 'italic', 'strike', 'highlight', 'underline', 'code'];
@@ -30,10 +30,9 @@ export interface OutPicture { src: string; w?: number; h?: number }
  * else the file's own size at most 300 wide (as a new picture is stored). Null when nothing says (the app picks).
  */
 export function outSize(e: { width?: number; height?: number }, natural: { w?: number; h?: number } | undefined): { w: number; h?: number } | null {
-  if (e.width !== undefined && e.height !== undefined) return { w: e.width, h: e.height };
-  const n: Size | null = natural?.w && natural.h ? { w: natural.w, h: natural.h } : null;
-  if (e.width !== undefined) return { w: e.width, h: n ? Math.max(1, Math.round((e.width * n.h) / n.w)) : undefined };
-  return storedSize(n);
+  const n = natural?.w && natural.h ? { w: natural.w, h: natural.h } : null;
+  if (n || (e.width !== undefined && e.height !== undefined)) return pictureSize(e, n, 'space');
+  return e.width !== undefined ? { w: e.width, h: undefined } : null;
 }
 
 /** One picture as an element (the file's name when [pic] is null: the vault has no such file or it could not be read). */

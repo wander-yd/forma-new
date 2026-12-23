@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import { FILLS, fillCss, fillFromDom, fillSolid } from './fill';
 import { Block, MdDoc, inlineText, plainText, readMarkdown, writeMarkdown } from './markdown';
-import { htmlOf, noteTree } from './html';
+import { noteTree } from './html';
+import { htmlOf } from './htree';
 
 const tableOf = (text: string): Extract<Block, { type: 'table' }> => readMarkdown(text).blocks.find((b): b is Extract<Block, { type: 'table' }> => b.type === 'table')!;
 const meaning = (doc: MdDoc): unknown => JSON.parse(JSON.stringify(doc.blocks, (k, v) => (k === 'src' ? undefined : v)));

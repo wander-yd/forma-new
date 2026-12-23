@@ -5,7 +5,10 @@
 import assert from 'node:assert/strict';
 import { NOTE_SAMPLES, RICH_SAMPLES } from '../note.samples';
 import { baseName } from '../attach/embed';
-import { DEPTH_PX, Pictures, htmlOf, noteTree, pictureKey, safeHref, textOf } from './html';
+import { noteTree, pictureKey } from './html';
+import { DEPTH_PX, htmlOf, textOf } from './htree';
+import { safeHref } from './href';
+import type { Pictures } from '../attach/shown';
 
 const html = (text: string): string => htmlOf(noteTree(text));
 

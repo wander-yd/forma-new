@@ -583,7 +583,7 @@ const map = {
       items: xv.branchItems(),
       recent,
       key: 'smoke-map',
-      ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), (m) => { notices.push(m); }) } : {}),
+      ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), 'Map.forma', (m) => { notices.push(m); }) } : {}),
       onSave: async (t, b) => {
         const r = xv.captureHere(t, b?.id ?? null);
         if (r) { notices.push(`Added to ${r.path}`); lastCapture = () => xv.uncaptureHere(r.capture); }

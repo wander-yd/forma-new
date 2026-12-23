@@ -5,6 +5,7 @@
 // screen). It never touches the map's own view: opening or closing it moves nothing.
 
 import { playKind, playerSize } from '../attach/card';
+import { mediaPlayer } from '../attach/draw';
 
 export class PlayerLayer {
   private box: HTMLElement | null = null;
@@ -27,12 +28,7 @@ export class PlayerLayer {
     const box = doc.createElement('div');
     box.className = `fn-player fn-${kind}`;
     box.setAttribute('data-player', kind);
-    const media = doc.createElement(kind);
-    media.controls = true;
-    media.autoplay = true;
-    media.preload = 'metadata';
-    if (media instanceof HTMLVideoElement) media.playsInline = true;
-    media.src = src;
+    const media = mediaPlayer(doc, kind, src);
     media.addEventListener('error', () => {
       const msg = doc.createElement('span');
       msg.className = 'fn-perr';
