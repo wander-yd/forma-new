@@ -444,7 +444,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
   }
 
   /** How the cards of [box] are drawn now: its Display choices, from the file. A tick is the same status edit as a drag to another column. */
-  private subs(box: SprintBox): SubContext {
+  private subs(box: SprintBox, sheet: RawSheet): SubContext {
     const display = boxDisplay(box.info);
     return {
       display,
@@ -463,10 +463,11 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         more: (parent) => { this.subAll.add(parent); this.fx.redraw(); },
         // A card's whole list folded: its id in the file, like the "N done" line. Read at the click, like fold.
         foldCard: (id, fold) => {
-          // Ids of cards this box no longer draws (deleted, moved to another Sprint) are dropped as it is written.
-          // (Not while words are typed: a card they hide is not gone.)
-          const searching = this.terms(this.finds, box.topic.id).length > 0;
-          const now = (boxInfo(box.topic)?.foldedCards ?? []).filter((x) => x !== id && (searching || this.cards.get(x) === box.topic.id));
+          // Ids of cards no longer in this Sprint (deleted, moved) are dropped as it is written. A card that is only out
+          // of sight (a folded Done group or row, a search) is still in it and stays folded.
+          const info = boxInfo(box.topic);
+          const inSprint = new Set(Object.values(sprintColumns(sheet, box.sprint.id, info?.laneCards)).flat().map((c) => c.topic.id));
+          const now = (info?.foldedCards ?? []).filter((x) => x !== id && inSprint.has(x));
           this.host.setSprintBoxDisplay(box.topic.id, { foldedCards: fold ? [...now, id] : now });
         },
       },
@@ -1356,7 +1357,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
       return;
     }
     this.subCtx.clear();
-    for (const b of this.boxes.values()) this.subCtx.set(b.topic.id, this.subs(b));
+    for (const b of this.boxes.values()) this.subCtx.set(b.topic.id, this.subs(b, sheet));
     const ids = new Set(this.boxes.keys());
     this.built.keepOnly(ids);
     this.kept.keepOnly(ids);

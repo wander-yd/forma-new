@@ -1815,4 +1815,28 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
       await page.close();
     }
   });
+
+  // A card in the folded Done group is not drawn: opening another card must not forget that it is folded.
+  await part('phone sprint box Collapse all keeps the hidden cards folded', async () => {
+    const { page, m } = await open(true);
+    page.setDefaultTimeout(2800);
+    await page.context().newCDPSession(page);
+    const box = () => page.locator('.fsb');
+    const tap = async (loc) => { const b = await loc.boundingBox(); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await settle(page); };
+    try {
+      await m(() => map.setMaster(true));
+      await m(() => {
+        map.addFloating([{ id: 'old', title: 'Old', position: { x: 600, y: 300 }, children: { attached: [{ id: 'old1', title: 'Old1', formaTask: { status: 'done' } }] } }]);
+        map.makeSprint(['A', 'Old']); map.select([]); map.command('show-sprint');
+      });
+      await settle(page);
+      await tap(box().locator('.fsb-foldall'));
+      await tap(box().locator('.fsp-subfolded'));
+      const field = (await m(async () => JSON.parse(await map.saved())[0].rootTopic)).children.detached.find((t) => t.formaSprintBox).formaSprintBox.foldedCards;
+      same(field, ['old'], 'the card in the folded Done group stays folded');
+    } finally {
+      await m(() => map.setMaster(false));
+      await page.close();
+    }
+  });
 }

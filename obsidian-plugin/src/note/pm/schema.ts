@@ -124,6 +124,19 @@ export const schema = new Schema({
     table_cell: cell.table_cell,
     table_header: cell.table_header,
     text: { group: 'inline' },
+    /**
+     * A file written among the words of a Node's title (refactor step 5): drawn as it is on the map while the title is
+     * typed in. [raw]: how it was written. Only the title editor makes these; in a note box such a line stays words.
+     */
+    inline_embed: {
+      group: 'inline',
+      inline: true,
+      atom: true,
+      selectable: true,
+      draggable: true,
+      attrs: { target: {}, alias: { default: null }, width: { default: null }, height: { default: null }, raw: { default: null } },
+      toDOM: (n): DOMOutputSpec => ['span', { class: 'fn-embed' }, `📎 ${(n.attrs.alias as string | null) ?? (n.attrs.target as string).split('/').pop()}`],
+    },
     hard_break: {
       group: 'inline',
       inline: true,
