@@ -102,8 +102,8 @@ export class Minimap {
       return;
     }
     this.dom.style.display = 'block';
-    // In the corner; over the round add buttons where a finger has them (the bottom bar).
-    this.dom.style.bottom = fingerUsed(this.host.platform) ? `calc(${this.host.liftBottom} + 64px)` : this.host.liftBottom;
+    // In the corner, clear of Obsidian's status bar; over the round add buttons where a finger has them (the bottom bar).
+    this.dom.style.bottom = `calc(${this.host.liftBottom} + ${fingerUsed(this.host.platform) ? 64 : 16}px)`;
     const key = `${this.layouts}|${view.scale}|${view.visible.w}|${view.visible.h}`;
     let m = this.fitted && this.fitted.key === key ? this.fitted.m : null;
     if (m) { // the middle of the view went off the picture (a wheel or a jump): fit again
