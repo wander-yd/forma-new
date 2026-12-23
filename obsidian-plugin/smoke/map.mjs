@@ -1040,7 +1040,25 @@ await part('cut with pictures, paste while typing (desktop)', async () => {
   await m(() => map.pick(['Paste'])); await settle();
   await page.keyboard.press('Escape'); await settle();
   same(await m(() => map.noteTextOf(map.noteIds().at(-1))), text, 'right-click Paste keeps them too');
+  // In a code block the words go in as they are, so the picture lines must still be there.
+  const [code] = await m(() => map.addNotes([{ text: '```\nx\n```', x: -200, y: 120 }]));
+  await settle();
+  const c = await m((k) => map.noteBox(k), code);
+  await page.mouse.click((c.left + c.right) / 2, (c.top + c.bottom) / 2); await page.waitForTimeout(60);
+  await m(() => map.pasteHtml(map.clipboardHtml(), map.clipboard()));
+  await page.keyboard.press('Escape'); await settle();
+  const inCode = await m((k) => map.noteTextOf(k), code);
+  ok(inCode.startsWith('```') && inCode.includes('![[p0.png|200x120]]') && inCode.includes('![[p1.png|200x60]]'), `into a code block: the picture lines are there (${JSON.stringify(inCode)})`);
   await page.close();
+
+  // The plain text box of a title (a phone's) reads the same HTML.
+  const phone = await open(true);
+  const a = await phone.at('A');
+  await phone.page.touchscreen.tap(a.x, a.y); await phone.page.waitForTimeout(100);
+  await phone.page.touchscreen.tap(a.x, a.y); await phone.page.waitForTimeout(100);
+  await phone.m(() => map.pasteHtml('<div data-forma="1" data-forma-text="A ![[p0.png]]"><p>A</p></div>', 'A'));
+  same(await phone.m(() => map.editing()), 'A ![[p0.png]]', 'phone title box: the picture is pasted with the words');
+  await phone.page.close();
 });
 
 await part('new note by double-tap (phone)', async () => {

@@ -326,7 +326,11 @@ export class NoteEditor {
       return true;
     }
     const $from = state.selection.$from;
-    if ($from.parent.type.spec.code) return false; // plain text into a code block
+    if ($from.parent.type.spec.code) {
+      if (written === raw) return false; // plain text into a code block
+      view.dispatch(state.tr.insertText(text).setMeta('uiEvent', 'paste').scrollIntoView());
+      return true;
+    }
     const inCell = $from.depth > 1;
     // OneNote, Word and web pages: their HTML has the tables, lists and bold that the plain text loses (pasted.ts).
     // Some apps put only HTML on the clipboard: it is read the same way, never by the browser's own paste.
