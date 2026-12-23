@@ -1,6 +1,8 @@
 // Files in a Node's title (refactor step 4), with a real mouse and touch: the video, PDF or other file written there shows
 // as its card without opening the title for typing (it used to show only while typing), a click plays or opens it, and
 // what was drawn stays right when the file goes, when the Node moves and when the map is zoomed far out.
+import { isWebkit } from './engine.mjs';
+
 export async function titleFileChecks({ part, open, ok, same, makePng }) {
   const TITLE = 'Trip **video**![[clip.mp4]]\nand ![[paper.pdf]]';
   /** A map with Node "files" (a video, words, a PDF) under Node "a". */
@@ -206,8 +208,10 @@ export async function titleFileChecks({ part, open, ok, same, makePng }) {
     same(e?.field, '![[shot.png|200x100]]', 'phone: the button shows the link');
     ok(e.img, '…and the picture stays');
     await m(() => { const f = document.querySelector('.fn-source'); f.value = '![[shot.png|100x50]]'; });
-    await page.locator('[aria-label="Done"]:visible').first().tap(); await settle();
-    same([await shown(), await title()], [null, start.replace('200x100', '100x50')], 'phone: Done keeps what was typed in the field');
+    // (On WebKit the typing bar's buttons get no click, Done included: engine.mjs, WEBKIT_KNOWN. A tap on blank space ends the title there.)
+    if (isWebkit) await page.touchscreen.tap(30, 250); else await page.locator('[aria-label="Done"]:visible').first().tap();
+    await settle();
+    same([await shown(), await title()], [null, start.replace('200x100', '100x50')], 'phone: finishing the title keeps what was typed in the field');
     await page.close();
   });
 }
