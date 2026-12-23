@@ -36,7 +36,8 @@ import { extend, selectAll, toggle } from './selection';
 import { ViewHost, type Command, type MenuEntry } from './viewhost';
 import type { MapHost, MapPlatform } from './mapview/host';
 import { font } from './space/font';
-import { copyLineLinkItem, copyPictureItem, menuItems } from './viewmenu';
+import { copyLineLinkItem, menuItems } from './viewmenu';
+import { COPY, CUT, PASTE, copyPictureItem, lineLinkItem } from './menuitems';
 import { blankMenu, cardMenu, contextItems, moreMenu, topicMenu } from './mapview/menus';
 import { Toolbar } from './mapview/toolbar';
 import { TopBar } from './mapview/topbar';
@@ -1582,16 +1583,17 @@ export class MapScreen {
     if (!editor || !root) return;
     const m: MenuItem[] = [];
     const picture = editor.pictureAt(index);
-    if (picture) m.push({ title: 'Copy picture', icon: 'image', onClick: () => this.host.send({ do: 'copy-picture', target: picture }) }, { separator: true });
+    if (picture) m.push(...menuItems([copyPictureItem(picture), '-'], this.host.send));
     if (editor.linkable(index)) { // judged by the note as typed so far, not by what was last saved
-      m.push({ title: 'Copy link to line', icon: 'link', onClick: () => this.host.send({ do: 'copy-line-link', id, index }) }, { separator: true });
+      m.push(...menuItems([lineLinkItem(id, index), '-'], this.host.send));
     }
     const doc = editor.dom.ownerDocument;
     const run = (cmd: 'cut' | 'copy'): void => { editor.view.focus(); doc.execCommand(cmd); };
     m.push(
-      { title: 'Cut', icon: 'scissors', onClick: () => run('cut') },
-      { title: 'Copy', icon: 'copy', onClick: () => run('copy') },
-      { title: 'Paste', icon: 'clipboard-paste', onClick: () => {
+      // The text's own clipboard, not the map's: only the words and icons are the menu table's.
+      { title: CUT.title, icon: CUT.icon, onClick: () => run('cut') },
+      { title: COPY.title, icon: COPY.icon, onClick: () => run('copy') },
+      { title: PASTE.title, icon: PASTE.icon, onClick: () => {
         editor.view.focus();
         // (plain text as before; of a Forma copy with pictures, the text as written)
         void this.host.clipboard.read().then(({ plain }) => { if (plain) editor.pasteContent(plain, '', []); });

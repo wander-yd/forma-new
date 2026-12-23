@@ -59,6 +59,7 @@ import { masterMapPath } from '../sprint/master';
 import { cardsBehindDoors, goneNotice } from '../sprint/doorgone';
 import { openSprintDialog } from '../sprint/sprintdialog';
 import { openEndSprintDialog } from '../sprint/endsprintdialog';
+import { MORE_HEAD } from '../menuitems';
 
 export interface SprintBoxEffects extends CardEditorEffects {
   /** A desktop draws the box as columns; a phone (or tablet) as one list with ticks (M5). */
@@ -1637,8 +1638,8 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         this.fx.openMenu(this.fx.boxMenu(target), r.left, r.bottom + 2);
       });
       more.className = 'fsb-more';
-      more.title = 'More';
-      more.setAttribute('aria-label', 'More');
+      more.title = MORE_HEAD.title;
+      more.setAttribute('aria-label', MORE_HEAD.title);
       if (sprint.goal) part(head, 'fs-goal', 'Goal: ' + sprint.goal);
       if (this.finds.has(id)) this.findLine(head, id, false);
       this.foldAllButton(head, sheet, box);

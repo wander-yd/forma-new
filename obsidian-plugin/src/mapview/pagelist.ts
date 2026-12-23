@@ -31,6 +31,7 @@ import type { MenuItem, MenuPoint } from '../core/platform';
 import { copyLinkText } from '../note/wikilink';
 import type { KeyValue } from '../space/viewmemory';
 import type { MapHost } from './host';
+import { COPY, CUT, DELETE, PASTE, RENAME } from '../menuitems';
 
 export interface PageListDeps {
   /** The file shown, null when none. */
@@ -643,7 +644,7 @@ export class PageList {
     if (!r) return;
     el?.focus({ preventScroll: true });
     // A folder: only Paste (folders themselves are Notebook Navigator's, page-tree.md deviation b).
-    if (r.kind === 'folder') { this.deps.menu([{ title: 'Paste', icon: 'clipboard-paste', hint: 'Mod+V', disabled: !clip, onClick: () => this.act(() => this.paste({ dir: r.path })) }], e); return; }
+    if (r.kind === 'folder') { this.deps.menu([{ title: PASTE.title, icon: PASTE.icon, hint: 'Mod+V', disabled: !clip, onClick: () => this.act(() => this.paste({ dir: r.path })) }], e); return; }
     this.deps.menu(this.menuItems(r), e);
   }
 
@@ -672,14 +673,14 @@ export class PageList {
       { title: 'Move Up', icon: 'arrow-up', hint: 'Alt+Shift+↑', disabled: !can.up, onClick: run(() => this.placePage(r, 'up')) },
       { title: 'Move Down', icon: 'arrow-down', hint: 'Alt+Shift+↓', disabled: !can.down, onClick: run(() => this.placePage(r, 'down')) },
       { separator: true },
-      { title: 'Cut', icon: 'scissors', hint: 'Mod+X', disabled: !placed || id === '', onClick: () => this.take(r, 'cut') },
-      { title: 'Copy', icon: 'copy', hint: 'Mod+C', disabled: !placed || id === '' || !this.deps.copyPages, onClick: () => this.take(r, 'copy') },
-      { title: 'Paste', icon: 'clipboard-paste', hint: 'Mod+V', disabled: !placed || !clip, onClick: run(() => this.paste({ after: r.path })) },
+      { title: CUT.title, icon: CUT.icon, hint: 'Mod+X', disabled: !placed || id === '', onClick: () => this.take(r, 'cut') },
+      { title: COPY.title, icon: COPY.icon, hint: 'Mod+C', disabled: !placed || id === '' || !this.deps.copyPages, onClick: () => this.take(r, 'copy') },
+      { title: PASTE.title, icon: PASTE.icon, hint: 'Mod+V', disabled: !placed || !clip, onClick: run(() => this.paste({ after: r.path })) },
       { title: 'Move or Copy…', icon: 'folder-input', hint: 'Mod+Alt+M', disabled: !placed || id === '' || (!this.deps.movePages && !this.deps.copyPages), onClick: () => this.moveOrCopy(r) },
       { separator: true },
-      { title: 'Rename', icon: 'pencil', hint: 'F2', disabled: !this.deps.rename, onClick: run(() => this.startRename(r)) },
+      { title: RENAME.title, icon: RENAME.icon, hint: 'F2', disabled: !this.deps.rename, onClick: run(() => this.startRename(r)) },
       { title: 'Copy Link to Page', icon: 'link', disabled: !placed || id === '', onClick: run(() => this.copyLink(r, id)) },
-      { title: 'Delete', icon: 'trash-2', hint: 'Delete', disabled: !this.deps.remove, onClick: run(() => this.deletePage(r)) },
+      { title: DELETE.title, icon: DELETE.icon, hint: 'Delete', disabled: !this.deps.remove, onClick: run(() => this.deletePage(r)) },
     ];
   }
 

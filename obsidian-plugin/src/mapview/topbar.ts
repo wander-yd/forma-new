@@ -20,8 +20,10 @@ import { fillAtCaret, lastShade, rememberShade } from '../note/table-bar';
 import { tableIcon } from '../note/tableicons';
 import { Fill, fillLabel } from '../note/fill';
 import { overflow } from '../ui/overflow';
+import { keepIn } from '../ui/popup';
 import { pickFiles } from '../ui/pick-files';
 import type { MenuEntry } from '../viewhost';
+import { MORE_HEAD, RECENTRE, REDO_BUTTON, SEARCH_BUTTON, UNDO_BUTTON } from '../menuitems';
 import type { ContextItem, MapHost } from './host';
 import { iconButton, pill, recentreLook, stopMapEvents } from './ui';
 import { isPage } from '../page';
@@ -149,8 +151,8 @@ export class TopBar {
     // Undo and redo, left (moved from the round buttons at the top left).
     const left = doc.createElement('div');
     left.className = 'fn-top-grp fn-top-fixed';
-    this.undoBtn = make('', 'Undo (Ctrl+Z)', 'undo-2');
-    this.redoBtn = make('', 'Redo (Ctrl+Shift+Z)', 'redo-2');
+    this.undoBtn = make('', UNDO_BUTTON.label, UNDO_BUTTON.icon);
+    this.redoBtn = make('', REDO_BUTTON.label, REDO_BUTTON.icon);
     this.undoBtn.addEventListener('click', () => this.history(false));
     this.redoBtn.addEventListener('click', () => this.history(true));
     left.append(this.undoBtn, this.redoBtn);
@@ -240,7 +242,7 @@ export class TopBar {
     tblBtn('tbl-size', 'Column width', 'width', (b) => this.tableMenu(b, 'size'), true);
     // Too narrow for those: one button with the whole list (colours, rows and columns, size, delete).
     tblBtn('tbl-menu', 'Table', 'table', (b) => this.tableMenu(b, 'all'), true);
-    this.more = make('fn-top-more', 'More', 'more-horizontal');
+    this.more = make('fn-top-more', MORE_HEAD.title, MORE_HEAD.icon);
     this.more.dataset.top = 'more';
     this.more.setAttribute('aria-haspopup', 'true');
     this.more.setAttribute('aria-expanded', 'false');
@@ -251,10 +253,10 @@ export class TopBar {
     // Right end: Recentre, Search (moved from the pill at the top right), fold.
     const right = doc.createElement('div');
     right.className = 'fn-top-grp fn-top-fixed fn-top-right';
-    const centre = this.centre = make('', 'Recentre', 'locate-fixed');
+    const centre = this.centre = make('', RECENTRE.title, RECENTRE.icon!);
     centre.dataset.fnRecentre = '1';
     centre.addEventListener('click', () => send({ do: 'recentre' }));
-    const find = make('', 'Search', 'search');
+    const find = make('', SEARCH_BUTTON.label, SEARCH_BUTTON.icon);
     find.dataset.fnSearch = '1';
     find.addEventListener('click', () => send({ do: 'search' }));
     const fold = make('', 'Hide format toolbar', 'chevron-up');
@@ -473,7 +475,7 @@ export class TopBar {
     // Under its button, kept inside the bar's width.
     const bar = this.dom.getBoundingClientRect();
     const a = anchor.getBoundingClientRect();
-    this.menu.style.left = `${Math.max(4, Math.min(a.left - bar.left, bar.width - this.menu.offsetWidth - 4))}px`;
+    this.menu.style.left = `${keepIn(a.left - bar.left, this.menu.offsetWidth, bar.width, 4)}px`;
   }
 
   /** Closes the open menu; true if one was open. */

@@ -7,6 +7,7 @@ import { waitingCount } from '../note';
 import { cardsWithSubtasks, objectBoard } from './projection';
 import { type Display, CARD_FIELDS, fieldShown } from './display';
 import { STATUSES, STATUS_TITLES, type Status, isLeafTask, isReference, manualOf } from './model';
+import { MORE_HEAD } from '../menuitems';
 import { DIRECT } from './objectcards';
 import { plainTitle } from '../note/words';
 import { fk, fkButton } from '../cards/dom';
@@ -78,8 +79,8 @@ export function buildBoard(doc: Document, scope: RawTopic, state: BoardPreferenc
   displayButton.setAttribute('aria-label', 'Display');
   const more = button(header, '⋯', () => { const r = more.getBoundingClientRect(); hooks.more(r.left, r.bottom + 2); });
   more.className = 'fk-morebutton';
-  more.title = 'More';
-  more.setAttribute('aria-label', 'More');
+  more.title = MORE_HEAD.title;
+  more.setAttribute('aria-label', MORE_HEAD.title);
   // The note this board was opened from kept statuses whose lines were edited away. Never dropped: one click
   // brings them back as cards (docs/design/kanban-notebox-roundtrip.md).
   const waiting = waitingCount(scope);

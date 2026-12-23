@@ -15,6 +15,7 @@ import { CtrlTap, chipLeft, optionForKey, pasteOptionRows } from '../pasteoption
 import { type MapHost, type Point, pastePoint, viewBottom } from './host';
 import { pill } from './ui';
 import { isPage } from '../page';
+import { keepIn, sideFor } from '../ui/popup';
 
 export class PasteTool {
   /** Set while this module's own paste runs, so that edit does not hide the chip it is about to show. */
@@ -183,8 +184,7 @@ export class PasteTool {
     if (!b) { this.hideChip(); return; }
     c.el.style.left = `${chipLeft(h.tx + (b.x + b.w) * h.scale, h.svg.getBoundingClientRect().width)}px`;
     // Under the note's corner, but never off the bottom of the view.
-    const room = h.svg.getBoundingClientRect().height - 80;
-    c.el.style.top = `${Math.max(8, Math.min(h.ty + (b.y + b.h) * h.scale + 6, room))}px`;
+    c.el.style.top = `${keepIn(h.ty + (b.y + b.h) * h.scale + 6, 0, h.svg.getBoundingClientRect().height, 8, 80)}px`;
     this.placePanel();
   }
 
@@ -195,9 +195,9 @@ export class PasteTool {
     const view = this.host.contentEl.getBoundingClientRect();
     const chip = c.el.getBoundingClientRect();
     const p = c.panel.getBoundingClientRect();
-    const left = Math.max(8, Math.min(chip.left - view.left, view.width - p.width - 8));
-    const below = chip.bottom - view.top + 4;
-    const top = below + p.height > view.height - 8 ? Math.max(8, chip.top - view.top - p.height - 4) : below;
+    const left = keepIn(chip.left - view.left, p.width, view.width, 8);
+    const side = sideFor('below', p.height + 4 + 8, { above: chip.top - view.top, below: view.bottom - chip.bottom }, 'always');
+    const top = side === 'below' ? chip.bottom - view.top + 4 : Math.max(8, chip.top - view.top - p.height - 4);
     c.panel.style.left = `${left}px`;
     c.panel.style.top = `${top}px`;
   }
