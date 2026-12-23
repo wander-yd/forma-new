@@ -820,6 +820,14 @@ export class Editing {
       ownFile: () => this.view.ownFile(),
       links: this.view.links,
       suggest: { parent: container, above: this.view.mobile(), self: box.id },
+      // The line with an attachment's link is in the editor: the note box or Node is laid out around it, its corner kept.
+      resized: () => {
+        if (this.editingPreview?.id !== box.id) return;
+        // A letter typed in the line that leaves the note its size moves nothing on the map (as for the note's own text).
+        if (mode === 'note' && this.view.typedKeepsSize()) { place(); return; }
+        this.view.render();
+        this.view.revealSoon('resize');
+      },
       left: () => finish(true),
       // A note keeps what was typed; a Node's plain title drops it, as the text box did (a table keeps it, A1).
       escape: () => finish(!title),
