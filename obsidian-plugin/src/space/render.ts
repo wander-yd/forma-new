@@ -718,7 +718,7 @@ export class MapRender {
     const oldNotes = edTopic?.notes;
     const oldFlag = edTopic?.[NOTE_FLAG];
     const oldLabels = edTopic?.['labels'];
-    // The tags picked from "@word" while the title is typed show at once (docs/design/typing-tags-priority.md).
+    // The tags picked from "#word" while the title is typed show at once (docs/design/typing-tags-priority.md).
     if (edTopic && ed?.tags) setTags(edTopic, ed.tags);
     if (edTopic && ed) {
       if (ed.note) setNoteText(edTopic, ed.text);

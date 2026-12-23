@@ -764,7 +764,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         // The list it goes into shows, even if it was folded by hand.
         this.subOpen.set(id, true);
         this.showWholeList(id);
-        // "@tag" and "!1" typed in it go on the new subtask.
+        // "#tag" and "!1" typed in it go on the new subtask.
         const add = (r: RawTopic): string | null => {
           const made = addSubtask(r, id, text);
           const t = made ? findTopic(r, made) : null;

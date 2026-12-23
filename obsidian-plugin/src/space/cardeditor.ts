@@ -20,15 +20,15 @@ export interface CardEditorEffects extends Pick<NoteEditorHost, 'openLink' | 'pa
   pictures: Pictures;
   /** A phone: the tag list hangs above the caret (the keyboard is under it). */
   above?: boolean;
-  /** The tags of the other Forma files, for the list after "@". */
+  /** The tags of the other Forma files, for the list after "#". */
   otherTags?(): Promise<string[]>;
 }
 
-/** What "@waiting" and "!1" typed in the card need from the caller: what the card can take and the tags to offer. */
+/** What "#waiting" and "!1" typed in the card need from the caller: what the card can take and the tags to offer. */
 export type CardTokens = Pick<NoteTokenSurface, 'can' | 'rows' | 'others' | 'has'>;
 
 /**
- * What "@waiting" and "!1" typed in the card of Node [id] can do (a card being made has no Node yet: [id] null, which takes both).
+ * What "#waiting" and "!1" typed in the card of Node [id] can do (a card being made has no Node yet: [id] null, which takes both).
  * Undefined when the card takes neither.
  */
 export function cardTokens(host: ViewHost, fx: CardEditorEffects, id: string | null): CardTokens | undefined {
@@ -53,10 +53,10 @@ export interface CardEditing {
   anchor(): HTMLElement | null;
   /**
    * The editor closed with text that differs from [initial] and is not blank (Escape and a click away both keep it).
-   * [picked]: the tags and priority picked from "@word" and "!1" typed in it, when [tokens] were given.
+   * [picked]: the tags and priority picked from "#word" and "!1" typed in it, when [tokens] were given.
    */
   save(text: string, picked?: Picked): void;
-  /** "@waiting" and "!1" typed in the card tag it (design docs/design/typing-tags-priority.md, I3). Not given: nothing is offered. */
+  /** "#waiting" and "!1" typed in the card tag it (design docs/design/typing-tags-priority.md, I3). Not given: nothing is offered. */
   tokens?: CardTokens;
   /** The editor closed, saved or not, before [save] runs. */
   closed(): void;

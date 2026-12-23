@@ -1,30 +1,35 @@
 // The quick capture panel: the note editor (the same as a note's: bold, lists, to-dos, pictures) with the cursor in
-// it, a # list of branches above it (whole path, recent first), the picked branch as a chip, and a short row of format
-// buttons (#, B, •, ☐ and 📷 🖼 📎 for pictures and files). Saves through [onSave]; the plugin decides where the text
-// goes (src/obsidian/capture.ts). What the text becomes, and the # rules, are src/capture.ts. Design: phone-notes.md
-// section 6.
+// it, an @ list of branches above it (whole path, recent first), a # list of tags at the caret (the note editor's own),
+// the picked branch and tags as chips, and a short row of format buttons (@, #, B, •, ☐ and 📷 🖼 📎 for pictures and
+// files). Saves through [onSave]; the plugin decides where the text goes (src/obsidian/capture.ts). What the text
+// becomes, and the @ rules, are src/capture.ts. Design: phone-notes.md section 6.
 
 import { Modal } from 'obsidian';
 import type { App } from 'obsidian';
 import { BranchItem, rankBranches } from '../branchpick';
-import { hashQuery } from '../capture';
+import { branchQuery } from '../capture';
+import { tagColour, tagKey } from '../tags';
+import { tagRows } from '../tagpick';
+import type { NoteTokenSurface } from '../note/pm/tokens';
 import { NoteEditor } from '../note/editor';
 import { FormatBar } from '../note/format-bar';
 import { ensureNoteStyles } from '../note/css';
 import type { Pictures } from '../note/html';
 import { pickFiles } from '../ui/pick-files';
 
-/** How many branches the # list shows at once. */
+/** How many branches the @ list shows at once. */
 export const SUGGEST_ROWS = 6;
 
 /** What the panel opens with and where its text goes. */
 export interface CaptureOptions {
-  /** The branches the # list offers. */
+  /** The branches the @ list offers. */
   items: BranchItem[];
-  /** Ids of branches used lately, first in the # list. */
+  /** Ids of branches used lately, first in the @ list. */
   recent: string[];
-  /** Puts the text under the branch (null = Inbox); true when it was saved. */
-  onSave: (text: string, branch: BranchItem | null) => Promise<boolean>;
+  /** Puts the text under the branch (null = Inbox) with the tags; true when it was saved. */
+  onSave: (text: string, branch: BranchItem | null, tags: string[]) => Promise<boolean>;
+  /** The tags already used, offered in the # list (asked when it first opens). */
+  otherTags?(): Promise<string[]>;
   /** Text to start with (a capture link's text). */
   initial?: string;
   /** Unsaved text is kept under this key when the panel closes (Escape, Back, a tap outside) and comes back next time. */
@@ -37,11 +42,14 @@ export interface CaptureOptions {
   notice?(message: string): void;
 }
 
-/** The buttons of the short bar, in order ("hash" is the # button; the rest are the note editor's). */
-const BAR = ['hash', 'bold', 'bullet', 'todo', 'camera', 'photos', 'files'] as const;
+/** The buttons of the short bar, in order ("at" and "hash" are the @ and # buttons; the rest are the note editor's). */
+const BAR = ['at', 'hash', 'bold', 'bullet', 'todo', 'camera', 'photos', 'files'] as const;
+
+/** The two buttons of the bar that are the panel's own: each types its sign, and the list opens. */
+const SIGNS = [['@', 'Pick a branch'], ['#', 'Add a tag']] as const;
 
 /** Text typed but not saved when a panel closed, by [CaptureOptions.key]. */
-const drafts = new Map<string, { text: string; branchId: string | null }>();
+const drafts = new Map<string, { text: string; branchId: string | null; tags: string[] }>();
 
 export class CapturePanel extends Modal {
   private branch: BranchItem | null = null;
@@ -50,7 +58,9 @@ export class CapturePanel extends Modal {
   private holder!: HTMLElement;
   private barHolder!: HTMLElement;
   private closed = false;
-  /** When the # list was last hidden by Escape: the same key must not also close the panel. */
+  /** Tags picked in an editor that is gone (a saved draft's). Those of this editor are its own (tokens.picks). */
+  private tags: string[] = [];
+  /** When the @ or # list was last hidden by Escape: the same key must not also close the panel. */
   private hidAt = 0;
   private chip!: HTMLElement;
   private list!: HTMLElement;
@@ -82,7 +92,7 @@ export class CapturePanel extends Modal {
     this.list.setAttribute('role', 'listbox');
     const hint = el.appendChild(document.createElement('div'));
     hint.className = 'forma-capture-hint';
-    hint.textContent = 'Type a thought. # picks a branch; none goes to Inbox.';
+    hint.textContent = 'Type a thought. @ picks a branch (none: Inbox), # adds a tag.';
     ensureNoteStyles(el.ownerDocument);
     this.holder = el.appendChild(document.createElement('div'));
     this.holder.className = 'forma-capture-editor';
@@ -91,9 +101,10 @@ export class CapturePanel extends Modal {
     const draft = this.opts.key !== undefined ? drafts.get(this.opts.key) : undefined;
     if (this.opts.key !== undefined) drafts.delete(this.opts.key);
     this.draftBranch = draft?.branchId ?? null;
+    this.tags = draft?.tags ?? [];
     this.branch = this.items.find((i) => i.id === draft?.branchId) ?? null;
     if (this.branch) this.draftBranch = null;
-    // Keys go to the # list and to Ctrl+Enter before the editor sees them.
+    // Keys go to the @ list and to Ctrl+Enter before the editor sees them.
     this.holder.addEventListener('keydown', (e) => this.key(e), true);
     this.mount([draft?.text ?? '', this.opts.initial ?? ''].filter((t) => t !== '').join('\n'));
     const buttons = el.appendChild(document.createElement('div'));
@@ -108,9 +119,9 @@ export class CapturePanel extends Modal {
     };
     button('Save and next', false, true);
     button('Save', true, false);
-    // Escape with the # list showing hides the list, not the panel (Obsidian's modal keys see Escape too).
+    // Escape with the @ or # list showing hides the list, not the panel (Obsidian's modal keys see Escape too).
     this.scope?.register([], 'Escape', () => {
-      if (this.rows.length === 0 && performance.now() - this.hidAt > 100) return true;
+      if (this.rows.length === 0 && !this.editor?.tokens?.open && performance.now() - this.hidAt > 100) return true;
       this.hideList();
       return false;
     });
@@ -122,7 +133,8 @@ export class CapturePanel extends Modal {
     if (this.closed) return; // closed already
     this.closed = true;
     const text = this.editor?.text ?? '';
-    if (this.opts.key !== undefined && text.trim() !== '') drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? this.draftBranch });
+    const tags = this.picked();
+    if (this.opts.key !== undefined && (text.trim() !== '' || tags.length > 0)) drafts.set(this.opts.key, { text, branchId: this.branch?.id ?? this.draftBranch, tags });
     this.unmount();
     this.contentEl.empty?.();
   }
@@ -134,25 +146,27 @@ export class CapturePanel extends Modal {
       changed: () => undefined,
       moved: () => { this.bar?.update(); this.suggest(); },
       openLink: () => undefined,
-      left: () => undefined, // typing ends with Save or a close, not when the focus wanders (a button, the # list)
+      left: () => undefined, // typing ends with Save or a close, not when the focus wanders (a button, a list)
       escape: () => undefined, // Escape is the panel's own (key), before the editor sees it
       pastePictures: this.opts.pastePictures,
+      tokens: this.tagTokens(),
     }, this.opts.pictures);
     this.editor = editor;
     this.holder.appendChild(editor.dom);
     const bar = new FormatBar(editor.view, {
       attach: this.opts.pastePictures ? (kind) => this.attach(editor, kind) : undefined,
     }, BAR);
-    // The # button is the panel's own: it types a # (after a space) and the list opens.
-    const hash = doc.createElement('button');
-    hash.type = 'button';
-    hash.tabIndex = -1;
-    hash.className = 'fn-page-btn fn-fmt';
-    hash.textContent = '#';
-    hash.setAttribute('aria-label', 'Pick a branch');
-    hash.addEventListener('mousedown', (e) => e.preventDefault());
-    hash.addEventListener('click', () => this.typeHash(editor));
-    bar.dom.prepend(hash);
+    bar.dom.prepend(...SIGNS.map(([sign, label]) => {
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.tabIndex = -1;
+      button.className = 'fn-page-btn fn-fmt';
+      button.textContent = sign;
+      button.setAttribute('aria-label', label);
+      button.addEventListener('mousedown', (e) => e.preventDefault());
+      button.addEventListener('click', () => this.typeSign(editor, sign));
+      return button;
+    }));
     this.bar = bar;
     this.barHolder.replaceChildren(bar.dom);
     window.setTimeout(() => { if (this.editor === editor) editor.focus(); }, 0);
@@ -180,31 +194,61 @@ export class CapturePanel extends Modal {
     }).catch((e) => this.opts.notice?.(`Could not add files: ${e instanceof Error ? e.message : String(e)}`));
   }
 
-  /** The # button: a # at the caret, with a space before it unless one is there. */
-  private typeHash(editor: NoteEditor): void {
+  /** What "#word" typed in the box does: the tags to offer; what is picked leaves the text and shows as a chip. */
+  private tagTokens(): NoteTokenSurface {
+    const none = { id: '', title: '' }; // no Node yet: nothing is ticked, the tags to offer all come from [otherTags]
+    return {
+      parent: this.contentEl,
+      // "#" alone opens the list too: the box's first line is a title, hardly ever a heading.
+      can: { tag: true, priority: false, bare: true },
+      rows: (query, others) => tagRows(none, [], others, query),
+      others: () => this.opts.otherTags?.() ?? Promise.resolve([]),
+      has: (name) => this.tags.some((t) => tagKey(t) === tagKey(name)),
+      changed: () => this.drawChip(),
+      above: this.contentEl.ownerDocument.defaultView?.matchMedia('(pointer: coarse)').matches ?? false,
+    };
+  }
+
+  /** The tags this capture will have. */
+  private picked(): string[] {
+    return [...this.tags, ...(this.editor?.tokens?.picks.tags ?? [])];
+  }
+
+  /** A tag's chip was pressed: it goes. */
+  private untag(name: string): void {
+    this.tags = this.tags.filter((t) => t !== name);
+    const tokens = this.editor?.tokens;
+    const i = tokens?.picks.tags.indexOf(name) ?? -1;
+    if (tokens && i >= 0) { tokens.picks.tags.splice(i, 1); tokens.forget(); }
+    this.drawChip();
+    this.editor?.focus();
+  }
+
+  /** The @ and # buttons: the sign at the caret, with a space before it unless one is there. */
+  private typeSign(editor: NoteEditor, sign: string): void {
     const { state } = editor.view;
     const { $from } = state.selection;
     const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
     const lead = before === '' || /\s$/.test(before) ? '' : ' ';
-    editor.view.dispatch(state.tr.insertText(`${lead}#`));
+    editor.view.dispatch(state.tr.insertText(`${lead}${sign}`));
     editor.focus();
   }
 
-  /** The keys the panel takes before the editor: Escape, Ctrl+Enter saves, Enter picks the first branch of the # list. */
+  /** The keys the panel takes before the editor: Escape, Ctrl+Enter saves, Enter picks the first branch of the @ list. */
   private key(e: KeyboardEvent): void {
     // Enter that ends an IME composition (Chinese, Japanese…) is not a pick or a save.
     if (e.isComposing || e.keyCode === 229) return;
-    // Escape hides the # list when it is showing (or was a moment ago: Obsidian's own key handler may have got there first), else closes the panel.
+    // Escape hides the @ or # list when it is showing (or was a moment ago: Obsidian's own key handler may have got there first), else closes the panel.
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopPropagation();
-      if (this.rows.length > 0 || performance.now() - this.hidAt < 100) this.hideList(); else this.close();
+      if (this.rows.length > 0 || this.editor?.tokens?.open || performance.now() - this.hidAt < 100) this.hideList(); else this.close();
       return;
     }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); void this.save(false); return; }
     if (e.key === 'Enter' && !e.shiftKey && this.rows.length > 0) { e.preventDefault(); e.stopPropagation(); this.pick(this.rows[0]); }
   }
 
-  /** The list changed (the branches of the files behind doors were read): the # list and a draft's branch follow. */
+  /** The list changed (the branches of the files behind doors were read): the @ list and a draft's branch follow. */
   setItems(items: BranchItem[]): void {
     this.items = items;
     if (!this.branch && this.draftBranch !== null) {
@@ -215,18 +259,18 @@ export class CapturePanel extends Modal {
     if (this.editor && !this.closed) this.suggest();
   }
 
-  /** The #word being typed before the caret (in its line), where it is in the document, or null. */
-  private hashAtCaret(): { query: string; from: number; to: number } | null {
+  /** The @word being typed before the caret (in its line), where it is in the document, or null. */
+  private branchAtCaret(): { query: string; from: number; to: number } | null {
     const sel = this.editor?.view.state.selection;
     if (!sel || !sel.empty || !sel.$from.parent.isTextblock) return null;
     const before = sel.$from.parent.textBetween(0, sel.$from.parentOffset, undefined, '\ufffc'); // an inline atom counts as one character, as it does in positions
-    const q = hashQuery(before, before.length);
+    const q = branchQuery(before, before.length);
     return q ? { query: q.query, from: sel.$from.start() + q.start, to: sel.from } : null;
   }
 
-  /** Shows the # list for the word being typed, or hides it. */
+  /** Shows the @ list for the word being typed, or hides it. */
   private suggest(): void {
-    const q = this.hashAtCaret();
+    const q = this.branchAtCaret();
     this.rows = q ? rankBranches(this.items, q.query, this.recent).slice(0, SUGGEST_ROWS) : [];
     this.list.replaceChildren();
     this.list.style.display = this.rows.length ? '' : 'none';
@@ -246,17 +290,18 @@ export class CapturePanel extends Modal {
   }
 
   private hideList(): void {
+    this.editor?.tokens?.hide();
     this.rows = [];
     this.hidAt = performance.now();
     this.list.replaceChildren();
     this.list.style.display = 'none';
   }
 
-  /** Branch [item] picked from the list: it becomes the chip and the #word leaves the text. */
+  /** Branch [item] picked from the list: it becomes the chip and the @word leaves the text. */
   private pick(item: BranchItem): void {
-    const q = this.hashAtCaret(), editor = this.editor;
+    const q = this.branchAtCaret(), editor = this.editor;
     if (q && editor) {
-      // The #word leaves the text, and one of the spaces it leaves doubled.
+      // The @word leaves the text, and one of the spaces it leaves doubled.
       const { state } = editor.view;
       const para = state.selection.$from.parent;
       const start = state.selection.$from.start();
@@ -278,26 +323,43 @@ export class CapturePanel extends Modal {
     const label = this.chip.appendChild(document.createElement('span'));
     label.textContent = b ? b.path : 'Inbox';
     label.className = b ? 'forma-capture-chip-label' : 'forma-capture-chip-label is-default';
-    if (!b) return;
-    const x = this.chip.appendChild(document.createElement('button'));
-    x.textContent = '×';
-    x.setAttribute('aria-label', 'Back to Inbox');
-    x.addEventListener('pointerdown', (e) => e.preventDefault());
-    x.addEventListener('click', () => { this.branch = null; this.drawChip(); this.editor?.focus(); });
+    const close = (name: string, run: () => void): HTMLButtonElement => {
+      const x = this.chip.appendChild(document.createElement('button'));
+      x.type = 'button';
+      x.textContent = '×';
+      x.setAttribute('aria-label', name);
+      x.addEventListener('pointerdown', (e) => e.preventDefault());
+      x.addEventListener('click', run);
+      return x;
+    };
+    if (b) close('Back to Inbox', () => { this.branch = null; this.drawChip(); this.editor?.focus(); });
+    // Each tag is its own chip: a press on it takes it off.
+    for (const name of this.picked()) {
+      const x = close(`Remove tag ${name}`, () => this.untag(name));
+      x.className = 'fm-tag forma-capture-tag';
+      x.dataset.tag = name;
+      x.dataset.fill = tagColour(name);
+      x.textContent = `${name} ×`;
+    }
   }
 
   /** Saves; [next] keeps the panel open (and the branch) for another one. */
   private async save(next: boolean): Promise<void> {
-    const text = this.editor?.text ?? '';
+    let text = this.editor?.text ?? '';
+    let tags = this.picked();
+    // Only tags and no words: they stay as the words, so nothing typed is lost (as in a note box).
+    if (text.trim() === '' && tags.length > 0) { text = tags.map((name) => `#${name}`).join(' '); tags = []; }
     if (this.busy || text.trim() === '') return;
     this.busy = true;
     try {
-      const ok = await this.onSave(text, this.branch);
+      const ok = await this.onSave(text, this.branch, tags);
       if (!ok) return;
+      this.tags = [];
       if (next) {
         this.hideList();
         this.unmount();
         this.mount('');
+        this.drawChip();
       } else {
         this.unmount();
         this.close();

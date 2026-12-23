@@ -1,4 +1,4 @@
-// "@waiting" and "!1" typed in the note editor (design docs/design/typing-tags-priority.md, I3): what the caret is at the end
+// "#waiting" and "!1" typed in the note editor (design docs/design/typing-tags-priority.md, I3): what the caret is at the end
 // of, where it may not start (code, a link, a table cell), and how the picked word is taken out and put back. The state
 // only (no page); the list and the keys are in smoke/tags.mjs. Run with `npm test`.
 
@@ -21,27 +21,27 @@ const trig = (s: EditorState) => { const l = tokenLine(s); return l ? findTrigge
 
 // The line the caret is in, and the caret in it.
 {
-  const l = tokenLine(at('Buy milk @wa‸'));
-  assert.deepEqual(l && { text: l.text, caret: l.caret }, { text: 'Buy milk @wa', caret: 12 });
-  const two = tokenLine(at('first\nsecond @t‸'));
-  assert.deepEqual(two && { text: two.text, caret: two.caret }, { text: 'second @t', caret: 9 }, 'the line the caret is in');
-  assert.equal(trig(at('Buy @wa‸'))?.kind, 'tag');
-  assert.equal(trig(at('- Buy @wa‸'))?.kind, 'tag', 'in a list item');
-  assert.equal(trig(at('# Plan @wa‸'))?.kind, 'tag', 'in a heading');
+  const l = tokenLine(at('Buy milk #wa‸'));
+  assert.deepEqual(l && { text: l.text, caret: l.caret }, { text: 'Buy milk #wa', caret: 12 });
+  const two = tokenLine(at('first\nsecond #t‸'));
+  assert.deepEqual(two && { text: two.text, caret: two.caret }, { text: 'second #t', caret: 9 }, 'the line the caret is in');
+  assert.equal(trig(at('Buy #wa‸'))?.kind, 'tag');
+  assert.equal(trig(at('- Buy #wa‸'))?.kind, 'tag', 'in a list item');
+  assert.equal(trig(at('# Plan #wa‸'))?.kind, 'tag', 'in a heading');
   assert.equal(trig(at('Do it !2‸'))?.kind, 'priority');
 }
 
 // Where nothing starts.
 {
-  const sel = at('Buy @wa‸');
+  const sel = at('Buy #wa‸');
   const range = sel.apply(sel.tr.setSelection(TextSelection.create(sel.doc, 2, 5)));
   assert.equal(tokenLine(range), null, 'something selected');
-  assert.equal(tokenLine(at('| a | b @x‸ |\n|---|---|\n| 1 | 2 |')), null, 'in a table cell');
-  assert.equal(tokenLine(at('```\ncode @x‸\n```')), null, 'in a code block');
-  const coded = docFromText('say `run @x` now').doc;
+  assert.equal(tokenLine(at('| a | b #x‸ |\n|---|---|\n| 1 | 2 |')), null, 'in a table cell');
+  assert.equal(tokenLine(at('```\ncode #x‸\n```')), null, 'in a code block');
+  const coded = docFromText('say `run #x` now').doc;
   const inCode = EditorState.create({ doc: coded, selection: TextSelection.create(coded, 10) });
   assert.equal(tokenLine(inCode), null, 'in `code`');
-  const linked = docFromText('see [site @x](https://example.com) now').doc;
+  const linked = docFromText('see [site #x](https://example.com) now').doc;
   const inLink = EditorState.create({ doc: linked, selection: TextSelection.create(linked, 10) });
   assert.equal(tokenLine(inLink), null, 'in a link');
 }
@@ -62,15 +62,15 @@ const trig = (s: EditorState) => { const l = tokenLine(s); return l ? findTrigge
     assert.equal(textOf(again.doc), textOf(s.doc), 'the same words again');
     assert.equal(again.selection.from, s.selection.from, 'the caret where it was');
   };
-  run('Buy milk @wait‸', 'Buy milk');
-  run('@wait‸', '');
+  run('Buy milk #wait‸', 'Buy milk');
+  run('#wait‸', '');
   run('- Buy milk !1‸', '- Buy milk');
-  const mid = at('Buy @wa‸ milk');
+  const mid = at('Buy #wa‸ milk');
   const l = tokenLine(mid)!;
   const t = findTrigger(l.text, l.caret, both)!;
   assert.equal(textOf(cutWord(mid, l, t.start, t.end, takeOut(l.text, t.start, t.end)).state.doc), 'Buy milk', 'the space beside it goes too');
   // Typing on after the pick: it cannot be put back any more.
-  const s = at('Buy @wa‸');
+  const s = at('Buy #wa‸');
   const line = tokenLine(s)!;
   const trg = findTrigger(line.text, line.caret, both)!;
   const cut = cutWord(s, line, trg.start, trg.end, takeOut(line.text, trg.start, trg.end));
@@ -80,7 +80,7 @@ const trig = (s: EditorState) => { const l = tokenLine(s); return l ? findTrigge
 
 // What counts as typed by hand: not a paste, a drop, an undo or a change of the selection only.
 {
-  const s = at('Buy @‸');
+  const s = at('Buy #‸');
   assert.equal(typedBy(s.tr.insertText('w')), true);
   assert.equal(typedBy(s.tr.insertText('w').setMeta('uiEvent', 'paste')), false, 'a paste');
   assert.equal(typedBy(s.tr.insertText('w').setMeta('uiEvent', 'drop')), false, 'a drop');
@@ -89,5 +89,8 @@ const trig = (s: EditorState) => { const l = tokenLine(s); return l ? findTrigge
   const bold = s.apply(s.tr.addStoredMark(schema.marks.bold.create()));
   assert.equal(typedBy(bold.tr.insertText('w')), true, 'typed under a bold mark (Ctrl+B, then the letters)');
   assert.equal(typedBy(s.tr.setSelection(TextSelection.create(s.doc, 1))), false, 'no change of the text');
+  // Deleting types nothing: a "#word" already in the note opens no list when what follows it is deleted.
+  const kept = at('see #waitx‸');
+  assert.equal(typedBy(kept.tr.delete(kept.selection.from - 1, kept.selection.from)), false, 'a deletion');
 }
 console.log('note tokens ok');

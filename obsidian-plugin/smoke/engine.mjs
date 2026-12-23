@@ -36,7 +36,7 @@ export const phoneOptions = () => ({ viewport: { width: 411, height: 917 }, hasT
  */
 export const WEBKIT_KNOWN = {
   'phone': 'the paste options chip does not open (tap, no click: pointerdown preventDefault)',
-  'quick capture (phone)': 'a branch in the # list is not picked, Save does nothing (tap, no click: pointerdown preventDefault)',
+  'quick capture (phone)': 'a branch in the @ list is not picked, Save does nothing (tap, no click: pointerdown preventDefault)',
   'quick capture formatting and files (phone)': 'the capture panel buttons do nothing (tap, no click: pointerdown preventDefault)',
   'phone card menu: Show note': 'a tap on a card of the phone list opens no menu (tap on a card, the menu comes from the tap\'s pointerup; the cause on WebKit is not found yet)',
   'links to notes (phone)': 'the ← back button does nothing (tap, no click: pointerdown preventDefault)',

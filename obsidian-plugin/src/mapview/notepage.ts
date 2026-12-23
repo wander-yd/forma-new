@@ -75,13 +75,13 @@ export interface NotePageHost {
    * typing was dropped. An empty note goes away, as on the desktop.
    */
   typed(id: string, text: string, initial: string, save: boolean, picked?: Picked): void;
-  /** What "@waiting" typed in note [id]'s page can do (the note's tags to offer); undefined when it takes none. */
+  /** What "#waiting" typed in note [id]'s page can do (the note's tags to offer); undefined when it takes none. */
   tokens?(id: string): Pick<NoteTokenSurface, 'can' | 'rows' | 'others' | 'has'> | undefined;
   /** The sheet's size changed, or it opened or closed: the map above may need to move. */
   layoutChanged(): void;
 }
 
-/** What was picked from "@tag" typed in [editor] (none when nothing was). */
+/** What was picked from "#tag" typed in [editor] (none when nothing was). */
 function picksOf(editor: NoteEditor): Picked | undefined {
   const p = editor.tokens;
   return p?.any ? { tags: [...p.picks.tags], priority: p.picks.priority } : undefined;
@@ -420,7 +420,7 @@ export class NotePage {
     const b0 = this.body.getBoundingClientRect();
     const spot = at ? { x: at.clientX - b0.left, y: at.clientY - b0.top } : null;
     const scroll = this.body.scrollTop;
-    // "@waiting" typed in the page tags the whole note; what was picked shows as chips under the text.
+    // "#waiting" typed in the page tags the whole note; what was picked shows as chips under the text.
     const chips = pickChips(doc);
     const source = this.host.tokens?.(id);
     const editor: NoteEditor = new NoteEditor(doc, initial, {

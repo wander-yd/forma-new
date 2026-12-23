@@ -653,8 +653,8 @@ await part('phone', async () => {
 });
 
 // ================================================================ quick capture (phone)
-// docs: the phone design doc (2026-12-10). Type; # opens a list of branches with their path; the picked one
-// becomes a chip; Save puts the text there as the branch's last child. No branch: Inbox.
+// docs: the phone design doc (2026-12-10). Type; @ opens a list of branches with their path; the picked one
+// becomes a chip; Save puts the text there as the branch's last child. No branch: Inbox. # tags what is captured.
 await part('quick capture (phone)', async () => {
   const { page, m } = await open(true);
   const settle = () => page.waitForTimeout(300);
@@ -666,14 +666,14 @@ await part('quick capture (phone)', async () => {
   await settle();
   same((await panel()).chip, 'Inbox', 'capture: it starts on Inbox');
   ok(await page.evaluate((s) => document.activeElement === document.querySelector(s), box), 'capture: the cursor is in the text box');
-  await page.keyboard.type('Walk 10 min #b');
-  same((await panel()).rows, ['BCentral › B'], 'capture: typing #b lists B with its path');
+  await page.keyboard.type('Walk 10 min @b');
+  same((await panel()).rows, ['BCentral › B'], 'capture: typing @b lists B with its path');
   await page.keyboard.type('x');
-  same((await panel()).rows, [], 'capture: no branch matches #bx: no list');
+  same((await panel()).rows, [], 'capture: no branch matches @bx: no list');
   await page.keyboard.press('Backspace');
   await click('.forma-capture-row');
   same((await panel()).chip, 'Central › B', 'capture: the picked branch shows as the chip');
-  same((await panel()).text, 'Walk 10 min', 'capture: the #word leaves the text');
+  same((await panel()).text, 'Walk 10 min', 'capture: the @word leaves the text');
   await page.keyboard.press('Enter');
   await page.keyboard.type('slowly');
   await click('.forma-capture-buttons button.mod-cta');
@@ -713,11 +713,31 @@ await part('quick capture (phone)', async () => {
   ok(await m(() => map.undoCapture()), 'capture: the notice Undo works');
   same(await m(() => map.tree()), 'Central(A(A1,A2),B(Walk 10 min)) [note:Shopping/- eggs/- milk]', 'capture: the Inbox it made is gone too');
 
-  // Enter on the # list picks the first row; × on the chip goes back to Inbox.
+  // # tags the capture: Enter picks, the word leaves the text, the tag shows as a chip and goes on the Node.
+  const rowNames = () => page.locator('.forma-inline-list .forma-inline-row').evaluateAll((r) => r.map((x) => x.dataset.row));
+  await m(() => map.openCapture());
+  await settle();
+  await page.keyboard.type('Call Ann #wai');
+  same(await rowNames(), ['Waiting', 'new:wai'], 'capture: #wai lists the tags in use and the new word');
+  await page.keyboard.press('Escape'); await settle();
+  same([await rowNames(), (await panel()).open], [[], true], 'capture: Escape hides the tag list, not the panel');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('i');
+  await page.keyboard.press('Enter');
+  same([(await panel()).tags, (await panel()).text], [['Waiting'], 'Call Ann'], 'capture: Enter picks the tag, the word leaves the text');
+  await page.keyboard.type(' #Extra');
+  await click('.forma-inline-row');
+  same((await panel()).tags, ['Waiting', 'Extra'], 'capture: a tap picks a second tag');
+  await click('.forma-capture-tag[data-tag="Extra"]');
+  same((await panel()).tags, ['Waiting'], 'capture: a tap on a tag chip takes it off');
+  await click('.forma-capture-buttons button.mod-cta');
+  same(await m(() => map.labels('Call Ann')), ['Waiting'], 'capture: the Node has the tag');
+
+  // Enter on the @ list picks the first row; × on the chip goes back to Inbox.
   await m(() => map.openCapture(['a']));
   await settle();
-  await page.keyboard.type('#');
-  same((await panel()).rows[0], 'ACentral › A', 'capture: # alone lists recent branches first');
+  await page.keyboard.type('@');
+  same((await panel()).rows[0], 'ACentral › A', 'capture: @ alone lists recent branches first');
   await page.keyboard.press('Enter');
   same((await panel()).chip, 'Central › A', 'capture: Enter picks the first row');
   await click('.forma-capture-chip button');
@@ -726,7 +746,7 @@ await part('quick capture (phone)', async () => {
 });
 
 // ================================================================ quick capture with the formatted editor (phone)
-// docs/design/phone-notes.md section 6 (P5): the capture text is the note editor with a short row of buttons: #, B, •, ☐,
+// docs/design/phone-notes.md section 6 (P5): the capture text is the note editor with a short row of buttons: @, #, B, •, ☐,
 // 📷 🖼 📎. Pictures and files go in at the caret, saved as attachments; the first line is the title.
 await part('quick capture formatting and files (phone)', async () => {
   const { page, m } = await open(true);
@@ -747,16 +767,23 @@ await part('quick capture formatting and files (phone)', async () => {
 
   await m(() => map.openCapture([], true));
   await settle();
-  same((await panel()).bar, ['#', 'B', '•', '☐', '📷', '🖼', '📎'], 'capture editor: the short bar shows');
-  const sizes = await Promise.all(['#', 'B', '📷', '📎'].map(barBtn));
+  same((await panel()).bar, ['@', '#', 'B', '•', '☐', '📷', '🖼', '📎'], 'capture editor: the short bar shows');
+  const sizes = await Promise.all(['@', '#', 'B', '📷', '📎'].map(barBtn));
   ok(sizes.every((b) => b.w >= 44 && b.h >= 44), 'capture editor: every button is at least 44 px');
 
-  // # types a # and the branch list opens; Escape hides the list but keeps the panel; a second Escape closes it.
-  await tapBar('#');
-  ok((await panel()).text === '#' && (await panel()).rows.length > 0, 'capture editor: the # button types # and the list opens');
+  // @ types an @ and the branch list opens; Escape hides the list but keeps the panel. # opens the tag list.
+  await tapBar('@');
+  ok((await panel()).text === '@' && (await panel()).rows.length > 0, 'capture editor: the @ button types @ and the list opens');
   await page.keyboard.press('Escape'); await settle();
-  same((await panel()).rows, [], 'capture editor: Escape hides the # list');
+  same((await panel()).rows, [], 'capture editor: Escape hides the @ list');
   same((await panel()).open, true, 'capture editor: …and the panel stays');
+  await page.keyboard.press('Backspace');
+  await tapBar('#');
+  ok((await panel()).text === '#', 'capture editor: the # button types #');
+  same(await page.locator('.forma-inline-list .forma-inline-row').evaluateAll((r) => r.map((x) => x.dataset.row)), ['Waiting', 'Home'], 'capture editor: …and the tag list opens');
+  const list = await page.locator('.forma-inline-list').boundingBox();
+  ok(list.x >= 0 && list.y >= 0 && list.x + list.width <= page.viewportSize().width && list.y + list.height <= page.viewportSize().height, `capture editor: the tag list is on screen (${JSON.stringify(list)})`);
+  await page.keyboard.press('Escape'); await settle();
   await page.keyboard.press('Backspace');
   await page.keyboard.type('Buy');
   await tapBar('B');

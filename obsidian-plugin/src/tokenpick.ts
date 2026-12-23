@@ -1,6 +1,6 @@
-// "@waiting" and "!1" typed in text (design docs/design/typing-tags-priority.md, I2 and I3): the part every place that is
+// "#waiting" and "!1" typed in text (design docs/design/typing-tags-priority.md, I2 and I3): the part every place that is
 // typed in shares. A [TokenField] says what is typed (the text round the caret) and how a word is taken out of it; this
-// watches it: "@" at a word's start lists the tags, "!1" to "!3" offers a priority; Enter, Tab or a click picks; a space
+// watches it: "#" at a word's start lists the tags, "!1" to "!3" offers a priority; Enter, Tab or a click picks; a space
 // or Esc leaves the word as text. A pick takes the word out of the text and is kept in [picks] until the editor closes:
 // the editor writes them with the text as one undo step. Backspace right after a pick brings the word back. It never
 // writes to the file, and it has no timer. A word an input method is still building in Chinese waits until it is done;
@@ -55,6 +55,8 @@ export class TokenPick {
   private found: Trigger | null = null;
   private last: Last | null = null;
   private others: string[] | null = null;
+  /** Where a typed word starts that has no row yet (a "#" alone, before the other files' tags are read), else null. */
+  private waiting: number | null = null;
   private readonly list: InlineList<Row>;
 
   constructor(private readonly field: TokenField, private readonly s: TokenSurface, doc: Document) {
@@ -107,7 +109,7 @@ export class TokenPick {
   destroy(): void { this.list.hide(); }
 
   /** Hides the list (the focus left). */
-  hide(): void { this.found = null; this.list.hide(); }
+  hide(): void { this.found = null; this.waiting = null; this.list.hide(); }
 
   // ------------------------------------------------------------ looking at what was typed
 
@@ -123,13 +125,17 @@ export class TokenPick {
     // A phone's keyboard builds even English words as composed text, so the list follows them; but the letters of a word
     // still being built in Chinese are not a tag name yet: it waits for the word.
     if (t && composing && t.kind === 'tag' && !/^[\w-]*$/.test(t.query)) t = null;
-    if (!t || (!typed && !this.list.open)) { this.found = null; this.list.hide(); return; }
+    // (the editor may look again, for the caret alone, before the tags are read: the word typed is still waiting)
+    const waited = !!t && t.start === this.waiting;
+    this.waiting = null;
+    if (!t || (!typed && !this.list.open && !waited)) { this.found = null; this.list.hide(); return; }
     let rows: Row[];
     if (t.kind === 'priority') rows = [{ kind: 'priority', priority: t.priority }];
     else {
       if (this.others === null) {
         this.others = [];
-        void this.s.others().then((o) => { this.others = o; if (this.list.open) this.look(false); }, () => undefined);
+        // A "#" alone has no row before they are read when this file has no tags: the list opens when they are.
+        void this.s.others().then((o) => { this.others = o; if (this.list.open || this.waiting !== null) this.look(false); }, () => undefined);
       }
       const found = this.s.rows(t.query, this.others);
       // Tags found first, the word as a new one last (unless it is a tag already, which is then the first row).
@@ -138,7 +144,7 @@ export class TokenPick {
     const at = this.where();
     this.found = rows.length > 0 && at ? t : null;
     if (this.found && at) this.list.show(rows, at);
-    else this.list.hide();
+    else { this.list.hide(); this.waiting = t.kind === 'tag' ? t.start : null; }
   }
 
   private render(doc: Document, row: Row, el: HTMLElement): void {

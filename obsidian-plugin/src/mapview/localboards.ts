@@ -1606,7 +1606,7 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
       save: (text, picked) => {
         const now = this.host.doc?.sheets[0].rootTopic;
         if (!now) return;
-        // What was picked from "@tag" and "!1" goes on the card with its text, in the same undo step.
+        // What was picked from "#tag" and "!1" goes on the card with its text, in the same undo step.
         const tagged = (id: string | null): string | null => {
           const t = id ? findTopic(now, id) : null;
           if (t) applyPicked(now, t, picked);

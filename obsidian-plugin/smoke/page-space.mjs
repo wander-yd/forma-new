@@ -218,7 +218,7 @@ export async function pageSpaceChecks({ part, open, ok, same }) {
     await m(() => map.openCapture());
     await settle();
     same((await panel()).chip, 'Inbox', 'it starts on Inbox');
-    await page.keyboard.type('Milk #tr');
+    await page.keyboard.type('Milk @tr');
     same((await panel()).rows, [], 'the page\'s title is no branch to pick');
     await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await page.keyboard.type('ho');
     same((await panel()).rows, ['HotelDays › Hotel'], 'a branch\'s path has no title in front');
