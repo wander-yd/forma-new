@@ -7,7 +7,7 @@ import { LookMemory } from '../src/space/lookmemory';
 import { localStore } from '../src/obsidian/localstore';
 import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, web } from './fake-obsidian';
 import { setLinkTitles } from '../src/linktitle';
-import type { ViewHost } from '../src/viewhost';
+import type { Command, ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
@@ -306,6 +306,8 @@ const map = {
     host.change(() => { const t = findTopic(root(), id); if (!t) return null; setDoor(t, { file, id: rootId }); return id; });
   },
   /** The ids of Node [id]'s branches in this map. */
+  /** A command of the bars and menus, as their buttons send it. */
+  send(c: Command): void { host.send(c); },
   kidsOf: (id: string): string[] => attached(findTopic(root(), id) ?? { id: '' }).map((t) => t.id),
   /** The ids of the central Node's branches in the Forma file [p] as saved, then of what stands on its page, null when there is no such file. */
   fileKids: (p: string): string[] | null => { const b = vault.files.get(p); if (!b) return null; const r = readMap(b).sheets[0].rootTopic; return [...attached(r), ...detachedOf(r)].map((t) => t.id); },
@@ -360,12 +362,17 @@ const map = {
   /**
    * Seeds a big tree under the central Node, as one step: 'wide' = 20 branches x 101 Nodes (2,020), 'tall' = one branch with 1,000 rows.
    * [titles]: 'short' = the id (as before), 'chinese' = a different line of about 25 Chinese characters each (which wraps like a real one).
+   * 'rich' = a few words with a bold one, a highlight or a link in every title; 'media' = the same, and a video or PDF line in every tenth.
    * Returns how many Nodes the map has.
    */
-  seedBig(shape: 'wide' | 'tall', titles: 'short' | 'chinese' = 'short'): number {
+  seedBig(shape: 'wide' | 'tall', titles: 'short' | 'chinese' | 'rich' | 'media' = 'short'): number {
     const pool = '的一是不了人我在有他这中大来上国个到说们为子和你地出道也时年得就那要下以生会自着去之过家学对可她里后小么心多天而能好都然没日于起还发成事只作当想看文无开手十用主行方又如前所本见经头面公同三已老从动两长知民样现分将外但身些与高意进把法此实回二理美点月明其种声全工已';
     const title = (id: string, n: number): string => {
       if (titles === 'short') return id;
+      if (titles === 'rich' || titles === 'media') {
+        const words = [`**${id}** plan 计划`, `review ==${id}== 复习`, `[${id}](https://example.com/${id}) read`, `*draft* ${id} ~~old~~`][n % 4];
+        return titles === 'media' && n % 10 === 0 ? `${words}\n![[${n % 20 === 0 ? 'clip.mp4' : 'paper.pdf'}]]` : words;
+      }
       let x = n * 2654435761 % 4294967296;
       let out = '';
       for (let i = 0; i < 25; i++) { x = (x * 1664525 + 1013904223) % 4294967296; out += pool[x % pool.length]; }
@@ -534,6 +541,20 @@ const map = {
     const g = document.querySelector(`g[data-id="${idOf(title)}"]`) as SVGGElement;
     const outline = g.querySelector('rect')!.getBoundingClientRect();
     const texts = Array.from(g.querySelectorAll('text'));
+    const rich = g.querySelector('.fn-title');
+    if (rich) {
+      // Drawn by the note renderer: each run of text with the look the page gives it.
+      const walk = document.createTreeWalker(rich, NodeFilter.SHOW_TEXT), runs: Text[] = [];
+      while (walk.nextNode()) if (walk.currentNode.textContent!.trim() !== '') runs.push(walk.currentNode as Text);
+      return {
+        pieces: runs.map((t) => {
+          const cs = getComputedStyle(t.parentElement!);
+          return { text: t.textContent!.trim(), weight: cs.fontWeight, style: cs.fontStyle === 'normal' ? '' : cs.fontStyle, decoration: cs.textDecorationLine === 'none' ? '' : cs.textDecorationLine, fill: cs.color };
+        }),
+        inside: runs.every((t) => { const range = document.createRange(); range.selectNodeContents(t); const r = range.getBoundingClientRect(); return r.left >= outline.left - 1 && r.right <= outline.right + 1 && r.top >= outline.top - 1 && r.bottom <= outline.bottom + 1; }),
+        bars: rich.querySelectorAll('mark').length,
+      };
+    }
     return {
       pieces: texts.map((t) => ({
         text: t.textContent ?? '', weight: t.getAttribute('font-weight') ?? '', style: t.getAttribute('font-style') ?? '',
@@ -971,6 +992,8 @@ const map = {
   vaultFiles: (): Record<string, number> => Object.fromEntries([...vault.files].map(([p, b]) => [p, b.length])),
   /** Puts a file in the vault (as if it were synced in). */
   vaultPut(p: string, bytes: number[]): void { vault.files.set(p, new Uint8Array(bytes)); },
+  /** A file of the vault is deleted, as from Obsidian's file list. */
+  vaultDelete: (p: string): Promise<void> => vault.trash(new TFile(p)),
   vaultBytes: (p: string): number[] | null => { const b = vault.files.get(p); return b ? [...b.slice(0, 16)] : null; },
   /** Every open dialog's buttons (data-action), and a way to press one. */
   dialogs: (): { text: string; actions: string[] }[] => [...openModals.map((d) => d.contentEl), ...plainDialogs()].map((el) => ({ text: el.textContent ?? '', actions: [...el.querySelectorAll('button')].map((b) => b.dataset.action ?? '') })),
@@ -1484,9 +1507,20 @@ const map = {
   },
   /** The pictures drawn among the words of Node titles: their Node, drawn size and the screen centre of each. */
   titlePictures(): { id: string; w: number; h: number; x: number; y: number }[] {
-    return [...document.querySelectorAll('image[data-forma="title-picture"]')].map((i) => {
+    return [...document.querySelectorAll<HTMLElement>('img[data-forma="title-picture"]')].map((i) => {
       const r = i.getBoundingClientRect();
-      return { id: (i.closest('g[data-id]') as SVGGElement).dataset.id!, w: Number(i.getAttribute('width')), h: Number(i.getAttribute('height')), x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      return { id: (i.closest('g[data-id]') as SVGGElement).dataset.id!, w: i.offsetWidth, h: i.offsetHeight, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+  },
+  /** The file cards drawn in the title of Node [id] (refactor step 4): what each says, where it is, and whether it is inside the Node's outline. */
+  titleCards(id: string): { name: string; detail: string; play: boolean; missing: boolean; x: number; y: number; inside: boolean }[] {
+    const g = document.querySelector(`g[data-id="${id}"]`), outline = g?.querySelector('rect')?.getBoundingClientRect();
+    return [...(g?.querySelectorAll<HTMLElement>('.fn-title :is(.fn-card, .fn-missing)') ?? [])].map((c) => {
+      const r = c.getBoundingClientRect();
+      return {
+        name: c.querySelector('.fn-cn')?.textContent ?? c.textContent ?? '', detail: c.querySelector('.fn-cd')?.textContent ?? '', play: c.hasAttribute('data-play'), missing: c.classList.contains('fn-missing'),
+        x: r.left + r.width / 2, y: r.top + r.height / 2, inside: !!outline && r.left >= outline.left - 1 && r.right <= outline.right + 1 && r.top >= outline.top - 1 && r.bottom <= outline.bottom + 1,
+      };
     });
   },
   /** The screen centre of a handle of the picked pictures in Node titles (nw, ne, sw, se; e on a phone), or null. */
@@ -2022,7 +2056,7 @@ const map = {
   linkWords: (id: string): string[] => [...document.querySelectorAll(`g[data-id="${id}"] a.fn-a`)].map((x) => x.textContent ?? ''),
   /** A link drawn in the title of Node [id] with words [text] (A3): its middle on screen, its address and the pointer over it; null when none is drawn. */
   titleLink(id: string, text: string): { x: number; y: number; href: string; cursor: string } | null {
-    const t = [...document.querySelectorAll(`g[data-id="${id}"] text[data-href]`)].find((x) => x.textContent === text);
+    const t = [...document.querySelectorAll(`g[data-id="${id}"] .fn-title a[data-href]`)].find((x) => x.textContent === text);
     if (!t) return null;
     const r = t.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, href: t.getAttribute('data-href') ?? '', cursor: getComputedStyle(t).cursor };

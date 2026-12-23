@@ -38,7 +38,7 @@ function make(over: Partial<LinksSurface> = {}, opts: { fitted?: boolean; drawn?
   let time = 10_000;
   const surface: LinksSurface = {
     files: {
-      resolve: () => null, isForma: () => true, has: async () => true, locate: async () => null, here: () => [], titleOf: async () => null,
+      resolve: () => null, named: () => null, isForma: () => true, has: async () => true, locate: async () => null, here: () => [], titleOf: async () => null,
     },
     filePath: () => 'Dir/Own.forma',
     root: () => root,
@@ -142,11 +142,11 @@ void (async () => {
   t.links.open(wikiHref('#^a'));
   await Promise.resolve();
   assert.ok(t.log.includes('select a'));
-  const u = make({ files: { resolve: () => ({ path: 'Other.forma' } as never), isForma: () => true, has: async () => true, locate: async () => null, here: () => [], titleOf: async () => null } });
+  const u = make({ files: { resolve: () => ({ path: 'Other.forma' } as never), named: () => null, isForma: () => true, has: async () => true, locate: async () => null, here: () => [], titleOf: async () => null } });
   u.links.open(wikiHref('Other.forma#^zz'), true);
   await new Promise((r) => setTimeout(r, 0));
   assert.ok(u.log.includes('file Other.forma zz true'), u.log.join('|'));
-  const v = make({ files: { resolve: () => null, isForma: () => true, has: async () => true, locate: async () => null, here: () => [], titleOf: async () => null } });
+  const v = make({ files: { resolve: () => null, named: () => null, isForma: () => true, has: async () => true, locate: async () => null, here: () => [], titleOf: async () => null } });
   v.links.open(wikiHref('Gone.forma#^zz'));
   await new Promise((r) => setTimeout(r, 0));
   assert.ok(v.log.includes('notice Forma: cannot find that note'), v.log.join('|'));
@@ -154,6 +154,11 @@ void (async () => {
   w.links.open(wikiHref('Plain note'));
   await Promise.resolve();
   assert.ok(w.log.includes('vault Plain note false'), 'a link without an id is a note of the vault');
+  const x = make({ files: { resolve: () => null, named: (n) => (n === 'RA' ? 'Areas/RA.forma' : null), isForma: () => true, has: async () => true, locate: async () => null, here: () => [], titleOf: async () => null } });
+  x.links.open(wikiHref('RA'));
+  x.links.open(wikiHref('RA#Plan'));
+  x.links.open(wikiHref('New note'));
+  assert.deepEqual(x.log.filter((l) => l.startsWith('vault')), ['vault Areas/RA.forma false', 'vault RA#Plan false', 'vault New note false'], 'a name with no note is the Forma file of that name');
 }
 
 // Arrival from another file: the note is shown when the file has a size; the way back is Obsidian's then.

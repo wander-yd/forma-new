@@ -713,6 +713,12 @@ export class Editing {
       if (this.titleLinkBox && to && this.titleLinkBox.contains(to)) return;
       finish(true);
     }, { signal: listeners.signal });
+    // A title with cards or pictures shrinks to its text here, so the mouse press the browser makes of the tap that
+    // opened it can land beside the text box; it must not take the focus from it. The next real press may.
+    const opening = new AbortController();
+    listeners.signal.addEventListener('abort', () => opening.abort());
+    container.addEventListener('mousedown', (e) => { if (e.target !== input) e.preventDefault(); }, { capture: true, signal: opening.signal });
+    container.addEventListener('pointerdown', () => opening.abort(), { capture: true, signal: opening.signal });
     host.finishEditing = finish;
     this.editingInput = input;
     this.editorNewline = insertNewline;

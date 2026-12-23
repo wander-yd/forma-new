@@ -18,8 +18,9 @@ import { addRowAfter, goToNextCell, isInTable } from 'prosemirror-tables';
 import { itemMarker } from '../markers';
 import { BlockSrc } from '../markdown';
 import { ordinalOf, Style } from '../source';
-import { hasDepth, marks, nodes } from './schema';
-import { wikiOf } from '../wikilink';
+import { hasDepth, marks, nodes, schema } from './schema';
+import { wikiHref, wikiOf } from '../wikilink';
+import { TYPED_LINK } from '../syntax/link';
 import { reshape } from './lineid';
 import { highlightLast } from './selection-tools';
 
@@ -511,8 +512,24 @@ export const markRules: InputRule[] = [
   markRule(/(^|[^`\\])`([^`]+)(`)$/, marks.code),
 ];
 
-/** What typing turns into formatting. [lines] false (a Node's title): only the words' marks, no lists or headings. */
-export const typingRules = (lines = true): ReturnType<typeof inputRules> => inputRules({ rules: [...(lines ? lineRules : []), ...markRules] });
+/**
+ * A link typed in a Node's title (syntax/link.ts TYPED_LINK) is one, as the same text is on a phone (it was kept as plain words,
+ * with its brackets escaped). Not after "!" (a picture's line).
+ */
+export const linkRule = new InputRule(TYPED_LINK, (state, match, start, end) => {
+  const from = start + match[1].length, target = match[2].trim();
+  if (target === '' || state.doc.resolve(from).parent.type.spec.code || state.doc.rangeHasMark(from, end, marks.code)) return null;
+  // Code being typed (its closing backtick is not there yet) keeps its brackets.
+  const before = state.doc.textBetween(state.doc.resolve(from).start(), from, undefined, '\ufffc');
+  if ((before.match(/`/g) ?? []).length % 2 === 1) return null;
+  const words = match[3]?.trim() || target;
+  // Bold that was on goes on after the link (the link itself takes no other mark, wikiPlain).
+  const on = (state.storedMarks ?? state.doc.resolve(end).marks()).filter((m) => m.type !== marks.link);
+  return state.tr.replaceWith(from, end, schema.text(words, [marks.link.create({ href: wikiHref(target) })])).setStoredMarks(on);
+});
+
+/** What typing turns into formatting. [lines] false (a Node's title): only the words' marks and links, no lists or headings. */
+export const typingRules = (lines = true): ReturnType<typeof inputRules> => inputRules({ rules: [...(lines ? lineRules : [linkRule]), ...markRules] });
 
 // ------------------------------------------------------------------ keys
 

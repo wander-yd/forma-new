@@ -151,6 +151,8 @@ Academic 里的 "RA" 和 RA 这个文件是**同一样东西**。今天它们是
 - **存法**：`formaDoor: { file, id, seen }`（`seen` = 门最后一次跟过的文件标题）。旧版本 Forma 只看到一个普通 Node。
 - **代码**：`src/door.ts`（只计算：读写字段、预览、往上的路），`src/space/doormark.ts`（药丸的位置和点中），`src/mapview/doors.ts`（读别的文件、打开、回上一层、做门和删门），`FormaIndex` 多记每个文件的预览和门（`note/linkindex.ts`）。测试 `src/door.test.ts`，smoke `smoke/doors.mjs`（桌面做门、进去、回来、Alt+↑/↓、删门；手机点门和回来；文件搬家后找回、找不到时变灰）。
 
+**只写一个链接的新 Node 自动是门（2026-12-23，主人 ok，合并卡）**：新建的 Node（还叫 Main Node / Child Node 时）里只打 `[[RA]]`，而且没有子项，就自动变成门；句子里的链接、旧的 Node 都不变。先存打的字，再变成门，各算一个撤销步骤，所以 Ctrl+Z 一次回到普通链接。代码：`door.ts` doorLink（标题是不是一个指向整个文件的链接）、`mapview/doors.ts` typed、`viewhost.ts` setTitle 之后通知。偏差写在 [decisions.md](../decisions.md) 2026-12-23。
+
 ## 11. LV3 做成了什么（2026-12-18）
 
 - **Move to its own file**：右键有子项的 Node ▸ More ▸ "Move to its own file"（手机 ⋮ 菜单一样）。Node 下面的分支搬进一个**新文件**，放在这个文件旁边，名字跟 Node 的标题（重名时加 " 1"），新文件是页面（2026-12-19 起；原来是导图），页面标题是 Node 的标题，每个分支是页面上的一个 Node。Node 自己留在原处变成门：它的 id、笔记、状态、标签都不动。搬过去的 Node 保留原来的 id，所以指向它们的链接靠 8b 的修复（按 id 在所有 Forma 文件里找）照样找得到。
