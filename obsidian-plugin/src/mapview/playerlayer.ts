@@ -3,8 +3,9 @@
 // a player in a plain HTML layer over the map, on top of the card. The layer follows the card while the map is moved
 // or zoomed, and goes when something else is pressed, on Escape, or when the card goes (note edited, deleted, off
 // screen). It never touches the map's own view: opening or closing it moves nothing.
-// A free video (data-video, its first frame on the space) plays where it is instead: exactly the size of the frame, with
-// no × (a press elsewhere or Escape stops it; the player's own fullscreen is for watching it bigger).
+// A video drawn as its first frame (data-video: a free one on the space, or one in a note or a Node's title) plays where it
+// is instead: exactly the size of the frame, with no × (a press elsewhere or Escape stops it; the player's own fullscreen
+// is for watching it bigger).
 
 import { playKind, playerSize } from '../attach/card';
 import { mediaPlayer } from '../attach/draw';
@@ -12,6 +13,8 @@ import { mediaPlayer } from '../attach/draw';
 export class PlayerLayer {
   private box: HTMLElement | null = null;
   private card: HTMLElement | null = null;
+  /** Finds the video again when the text it is in is drawn anew (a note whose other file just told its size). */
+  private again: (() => HTMLElement | null) | null = null;
   private off: (() => void) | null = null;
 
   /** [url]: where a file can be loaded from (null: the vault has none). */
@@ -34,12 +37,12 @@ export class PlayerLayer {
     if (inPlace) box.classList.add('fn-inplace');
     const media = mediaPlayer(doc, kind, src);
     // Its frame stays until the video has its own picture.
-    const frame = inPlace ? card.querySelector('image')?.getAttribute('href') : null;
+    const frame = inPlace ? card.dataset.poster ?? card.querySelector('image')?.getAttribute('href') : null;
     if (frame) (media as HTMLVideoElement).poster = frame;
     media.addEventListener('error', () => {
       const msg = doc.createElement('span');
       msg.className = 'fn-perr';
-      msg.textContent = `Cannot play ${card.querySelector('.fn-cn')?.textContent ?? target}`;
+      msg.textContent = `Cannot play ${card.querySelector('.fn-cn, .fn-vname')?.textContent ?? target}`;
       media.replaceWith(msg);
     });
     const close = doc.createElement('button');
@@ -60,6 +63,10 @@ export class PlayerLayer {
     this.contentEl.appendChild(box);
     this.box = box;
     this.card = card;
+    const owner = card.closest('g[data-id]')?.getAttribute('data-id');
+    this.again = inPlace && owner && !card.dataset.fid
+      ? () => this.contentEl.querySelector<HTMLElement>(`g[data-id="${CSS.escape(owner)}"] .fn-video[data-play="${CSS.escape(target)}"]`)
+      : null;
     // A press anywhere else on the map closes it (the press itself still does its own work).
     const away = (e: Event): void => { if (!box.contains(e.target as Node)) this.close(); };
     this.contentEl.addEventListener('pointerdown', away, true);
@@ -93,10 +100,13 @@ export class PlayerLayer {
       const now = this.contentEl.querySelector<HTMLElement>(`[data-fid="${CSS.escape(id)}"]`);
       if (!now) { this.close(); return; }
       this.card = card = now;
+    } else if (!card.isConnected) {
+      const now = this.again?.();
+      if (now) this.card = card = now;
     }
     const inPlace = box.classList.contains('fn-inplace');
     // (a free video's box is its first child: a long name in it must not widen the player)
-    const c = ((inPlace ? card.firstElementChild : null) ?? card).getBoundingClientRect();
+    const c = ((id && inPlace ? card.firstElementChild : null) ?? card).getBoundingClientRect();
     const hidden = !card.isConnected || (c.width === 0 && c.height === 0);
     const host = this.contentEl.getBoundingClientRect();
     // Off the screen: nothing to follow.
@@ -117,5 +127,6 @@ export class PlayerLayer {
     this.box?.remove();
     this.box = null;
     this.card = null;
+    this.again = null;
   }
 }

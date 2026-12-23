@@ -16,7 +16,7 @@ import { DOC_KEY, OPEN_KEY, docOf, openOf } from '../dockey';
 import { align } from '../core/align';
 import { newId } from '../edit';
 import { noteOf, setNote } from './model';
-import { SRC_KEY, srcOf } from './source';
+import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
 import { boxOf, saysWip, takesBox } from './checkbox';
 import { Status, TASK_KEY, TaskInfo, isLeafTask, rolledStatus, setStatus, taskOf, today } from '../board/model';
 
@@ -232,7 +232,9 @@ function moreOf(x: RawTopic, stays: boolean): Json | undefined {
   } else {
     // One whose .md is unfolded: its words are lines of this note now, a copy of the file's, so it does not show the file any more.
     const words = openOf(x) !== null;
-    for (const [k, v] of Object.entries(x)) if (!REMADE.has(k) && v !== undefined && k !== OPEN_KEY && !(words && k === DOC_KEY)) out[k] = clone(v);
+    // (Numbers on come back from the lines themselves, numbers.ts: only "off" has to be kept.)
+    const left = (k: string, v: unknown) => REMADE.has(k) || v === undefined || k === OPEN_KEY || (words && k === DOC_KEY) || (k === NUMBERS_KEY && v === true);
+    for (const [k, v] of Object.entries(x)) if (!left(k, v)) out[k] = clone(v);
     const lists = Object.entries(x.children ?? {}).filter(([k]) => k !== 'attached');
     if (lists.length) out.children = clone(Object.fromEntries(lists));
     // Xmind's rich copy of a note (realHTML): text cannot hold it, and it is only right while the note is unchanged.
@@ -527,6 +529,12 @@ export function unfoldKept(sheet: RawSheet, t: RawTopic, kept: Kept, tops: RawTo
     // A Node that was folded on its own: what it kept about itself (its manual status, its fold) goes with it.
     if (fold?.task) rest.task = { ...clone(fold.task), ...(rest.task ?? {}), ...(fold.task.manual !== undefined ? { manual: fold.task.manual } : {}) };
     if (fold?.more) rest.more = { ...clone(fold.more), ...(rest.more ?? {}) };
+    // A line that is gone is not brought back only because its numbers were off.
+    if (rest.more?.[NUMBERS_KEY] !== undefined) {
+      const { [NUMBERS_KEY]: _numbers, ...others } = rest.more;
+      if (Object.keys(others).length) rest.more = others;
+      else delete rest.more;
+    }
     if (rest.task || rest.more) rest.title ??= '';
     if (hasData(rest)) waiting.push({ ...rest, n: -1 });
     for (const o of fold?.orphans ?? []) wait(o);

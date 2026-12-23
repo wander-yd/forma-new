@@ -968,9 +968,9 @@ export class FileSaver implements Saver {
     const r = docs.adopt(this.editedAt, read);
     if (r.changed) store.shown();
     // Saves waiting from before have older texts: they are dropped, and the map as it is now is written.
-    const write = r.changed ? r.dirty || queued > 0 : r.dirty && queued === 0;
+    const write = r.dirty || (r.changed && queued > 0);
     if (r.changed && !write) this.places = placesOf(store.doc.sheets);
-    if (r.changed && queued > 0) this.generation++;
+    if (write && queued > 0) this.generation++;
     const { made, error } = await docs.writeCopies();
     this.tellCopies(made.filter((c) => !c.gone).map((c) => c.path));
     for (const c of made) if (c.gone) this.tell(this.path, `${nameOf(conflictOriginal(c.path) ?? c.path)} is not shown any more (the file it was in changed), and it lacked your last changes: they are in ${nameOf(c.path)}.`);

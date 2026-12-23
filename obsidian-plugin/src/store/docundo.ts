@@ -5,7 +5,7 @@
 
 import type { RawSheet, RawTopic } from '../xmind';
 import { clone } from '../core/ids';
-import { KEEP_KEY } from '../note/keep';
+import { KEEP_KEY, keptOf } from '../note/keep';
 import { DOC_KEY, OPEN_KEY, docName, docOf, openOf } from '../dockey';
 import { docTopics, under } from './fold';
 
@@ -40,6 +40,7 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
   const had = all(back);
   const kept = new Set<string>();
   const texts = new Set<string>(); // ids in the texts that stay
+  const cut = new Set<unknown>(); // the connections the step kept for ends that were not there
   for (const t of docTopics(back)) {
     const l = live.get(t.id);
     if (!l || !had.has(t.id)) continue;
@@ -47,6 +48,7 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
     const view = docOf(l)!.view;
     if (view === 'note') { if (!openOf(l)) t.title = l.title; } else if (t.title === docName(docOf(t)!.file)) t.title = docName(docOf(l)!.file);
     if (openOf(l)?.rev === openOf(t)?.rev) { t[DOC_KEY] = clone(l[DOC_KEY]); continue; } // (its path may be another now)
+    for (const l of keptOf(t)?.links ?? []) cut.add(l.id);
     for (const k of TEXT) {
       if (l[k] === undefined) delete t[k];
       else t[k] = clone(l[k]);
@@ -67,6 +69,24 @@ export function keepDocs(back: RawSheet[], now: RawSheet[]): void {
     kept.add(t.id);
   }
   if (kept.size === 0) return;
+  putMoved(back, now, had, texts, kept);
+  putLinks(back, now, cut);
+}
+
+/** Connections go with their ends: one whose end is not in the texts of now goes (what is kept for the file has it), one whose end is back stays as it is now. */
+function putLinks(back: RawSheet[], now: RawSheet[], cut: ReadonlySet<unknown>): void {
+  type Link = { id?: unknown; end1Id?: string; end2Id?: string };
+  back.forEach((s, i) => {
+    const ids = all([s]);
+    const ends = (l: Link): boolean => ids.has(l.end1Id ?? '') && ids.has(l.end2Id ?? '');
+    const old = (s.relationships as Link[] | undefined) ?? [];
+    const live = ((now.find((n) => n.id === s.id) ?? now[i])?.relationships as Link[] | undefined) ?? [];
+    const links = [...old.filter(ends), ...clone(live.filter((l) => cut.has(l.id) && ends(l) && !old.some((o) => o.id === l.id)))];
+    if (links.length !== old.length || !old.every(ends)) s.relationships = links;
+  });
+}
+
+function putMoved(back: RawSheet[], now: RawSheet[], had: ReadonlyMap<string, RawTopic>, texts: ReadonlySet<string>, kept: ReadonlySet<string>): void {
   // In the text as it is now, and in the map the step puts back too: the text keeps it.
   for (const s of back) if (!texts.has(s.rootTopic.id)) takeOut(s.rootTopic, texts, kept);
   // In the step's text (which is not put back) and in the map till now, so in neither: it stays where it was till now.

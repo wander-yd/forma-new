@@ -20,7 +20,7 @@ export interface MdUser {
 
 export interface MdOptions {
   now?: () => Date;
-  /** Waits (ms) before a write that did not land is tried again. Left out: no wait. */
+  /** Waits (ms) before a write that did not land is tried again. Left out: at once, and not again after the last of RETRY. */
   wait?: (ms: number) => Promise<void>;
 }
 
@@ -37,19 +37,23 @@ export type MdResult =
   /** The file holds the text (merged with what was changed elsewhere: MdFile.text says how). [copies]: where a side that lost a line is kept. */
   | { ok: true; copies: string[] }
   /** 'missing': there is no such file (it is never made again here). 'failed': it could not be written, or the write did not land. */
-  | { ok: false; why: 'missing' | 'failed'; copies: string[] };
+  | { ok: false; why: 'missing' | 'failed'; copies: string[]; /** It is tried again in a moment. */ soon?: boolean };
 
-/** How long to wait before each new try of a write that did not land: Obsidian's own save of a tab comes about 2 s after the last letter. */
+/**
+ * How long to wait before each new try of a write that did not land: Obsidian's own save of a tab comes about 2 s after
+ * the last letter. Nobody waits for them: the maps are told that it is time, and write again (till then the .forma has the text).
+ */
 export const RETRY = [300, 1000, 2000];
 /** How often a file that changes under the write is merged again before giving up. */
 const ROUNDS = 5;
 
-/**
- * After this many rounds of tries that did not go in, the same text is tried at most once in REST ms: when another
- * program puts the old text back each time, our own tries are what tells us to try again.
- */
-const AGAIN = 3;
+/** After the last of them the same text is tried once in REST ms (a file can stay locked for long). */
 const REST = 60_000;
+/**
+ * It is tried too when something was done to the file, but only so often before REST counts for that as well: when
+ * another program puts the old text back each time, our own tries are what tells us to try again.
+ */
+const TOUCHES = 3;
 
 const BOM = '\uFEFF';
 const bare = (s: string): string => (s.startsWith(BOM) ? s.slice(1) : s);
@@ -88,10 +92,21 @@ export class MdFile {
       if (this.resting(w.text)) return { ok: false, why: 'failed', copies: [] };
       const before = this.text;
       const r = await this.merged(w);
-      this.refused = r.ok || r.why === 'missing' ? null : { text: w.text, times: this.refused?.text === w.text ? this.refused.times + 1 : 1, at: this.time() };
+      const times = this.refused?.text === w.text ? this.refused.times + 1 : 1;
+      this.refused = r.ok || r.why === 'missing' ? null : { text: w.text, times, at: this.time() };
       if (this.text !== before) this.tell(by);
-      return r;
+      if (!this.refused) return r;
+      this.later(this.refused);
+      return { ...r, soon: times <= RETRY.length };
     });
+  }
+
+  /** The maps are told to write again after a while, unless something else was written meanwhile. */
+  private later(r: NonNullable<MdFile['refused']>): void {
+    const { wait } = this.options;
+    const ms = RETRY[r.times - 1];
+    if (wait) void wait(ms ?? REST).then(() => { if (this.refused === r && this.users.size > 0) void this.read(true); });
+    else if (ms !== undefined) void this.read(true);
   }
 
   /** Keeps [text] in a copy beside the file; the copy's path, or null when a copy made before has it. */
@@ -134,7 +149,7 @@ export class MdFile {
 
   private resting(text: string): boolean {
     const r = this.refused;
-    return r !== null && r.text === text && r.times >= AGAIN && this.time() - r.at < REST;
+    return r !== null && r.text === text && r.times > RETRY.length + TOUCHES && this.time() - r.at < REST - 1000;
   }
 
   private tell(but: MdUser | null): void {
@@ -196,29 +211,25 @@ export class MdFile {
    * that was written over.
    */
   private async put(text: string, disk: string): Promise<'landed' | 'changed' | 'failed'> {
-    for (const ms of [0, ...RETRY]) {
-      if (ms > 0) await this.options.wait?.(ms);
-      let other = false;
-      try {
-        await this.process((now) => {
-          other = !same(now, disk) && !same(now, text);
-          if (other || same(now, text)) return now;
-          return now.startsWith(BOM) && !text.startsWith(BOM) ? BOM + text : text;
-        });
-      } catch {
-        // looked at below: gone, locked by another program for a moment, or written after all
-      }
-      if (other) return 'changed';
-      let back: string;
-      try {
-        back = await this.files.read(this.path);
-      } catch {
-        return 'changed'; // gone: the next look says so
-      }
-      if (same(back, text)) return 'landed';
-      if (!same(back, disk)) return 'changed';
+    let other = false;
+    try {
+      await this.process((now) => {
+        other = !same(now, disk) && !same(now, text);
+        if (other || same(now, text)) return now;
+        return now.startsWith(BOM) && !text.startsWith(BOM) ? BOM + text : text;
+      });
+    } catch {
+      // looked at below: gone, locked by another program for a moment, or written after all
     }
-    return 'failed';
+    if (other) return 'changed';
+    let back: string;
+    try {
+      back = await this.files.read(this.path);
+    } catch {
+      return 'changed'; // gone: the next look says so
+    }
+    if (same(back, text)) return 'landed';
+    return same(back, disk) ? 'failed' : 'changed';
   }
 
   private async process(change: (now: string) => string): Promise<void> {

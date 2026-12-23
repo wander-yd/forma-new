@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import type { Pictures } from '../attach/shown';
 import { type HNode, htmlOf } from './htree';
-import { hasFiles, isRich, titleKey, titleTree, titleWords } from './titlehtml';
+import { hasFiles, isRich, noteTitleTree, titleKey, titleTree, titleWords } from './titlehtml';
 import { titlePictureCount } from './titletext';
 
 const pics: Pictures = {
@@ -84,3 +84,12 @@ assert.notEqual(titleKey('![[a.mp4]]', pics), titleKey('![[gone.mp4]]', pics), '
 assert.notEqual(titleKey('x ![[a.png]] y', pics), titleKey('x ![[wide.png]] y', pics), 'a picture whose size is learned, in the middle of a line too');
 
 console.log('ok - titles drawn by the note renderer');
+
+// A Node made from a note that holds a video too: its pictures can still be picked and resized.
+{
+  const framed: Pictures = { ...pics, frame: () => null };
+  const out = htmlOf(noteTitleTree('- milk\n![[wide.png]]\n![[clip.mp4]]', framed));
+  assert.ok(out.includes('fn-video'), 'the video is drawn');
+  assert.equal(out.split(`data-forma="title-picture"`).length - 1, 1, 'the picture is marked, the video is not');
+  console.log('ok - a picture beside a video in a Node made from a note can be picked');
+}

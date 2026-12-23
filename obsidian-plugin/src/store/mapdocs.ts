@@ -6,9 +6,9 @@
 
 import type { RawSheet, RawTopic } from '../xmind';
 import { clone } from '../core/ids';
-import { KEEP_KEY } from '../note/keep';
+import { KEEP_KEY, keptOf } from '../note/keep';
 import { type DocRef, docName, docOf, openOf, setDoc } from '../dockey';
-import { type FoldedDoc, docHolders, docTopics, expandDoc, foldDoc, foldSheets, relinkDocs } from './fold';
+import { type FoldedDoc, docHolders, docTopics, expandDoc, foldDoc, foldSheets, idsUnder, relinkDocs } from './fold';
 import { mergeLines } from './linemerge';
 import type { MdFile, MdFiles, MdUser } from './mdfile';
 import { canon } from './merge';
@@ -41,7 +41,7 @@ interface Lost {
 }
 
 /** A .md that could not be written, and why. */
-export interface NotWritten { doc: FoldedDoc; why: 'missing' | 'failed'; /** Not told yet. */ first: boolean }
+export interface NotWritten { doc: FoldedDoc; why: 'missing' | 'failed'; /** The person is to be told: not told yet, and not tried again in a moment. */ first: boolean }
 
 /**
  * Every text that comes into a map gets its own number, in any map: a branch moved to another map is never mistaken, nor
@@ -55,6 +55,14 @@ function newRev(base: string | null): number {
   bases.set(++revs, base);
   bases.delete(revs - BASES);
   return revs;
+}
+
+/** Are the lines [p] keeps something for all still there, in the same order, in [t] ([p] unfolded)? */
+function keptFits(t: RawTopic, p: RawTopic): boolean {
+  const lines = (keptOf(p)?.lines ?? []).map((r) => r.id).filter((id) => id !== p.id);
+  const known = new Set(lines);
+  const there = [...idsUnder(t)].filter((id) => known.has(id));
+  return there.length === lines.length && there.every((id, i) => id === lines[i]);
 }
 
 export class MapDocs implements MdUser {
@@ -300,6 +308,11 @@ export class MapDocs implements MdUser {
 
   /** Folds [sheets] (a copy of the map in memory) in place: what the .forma is to hold, and the texts. */
   fold(sheets: RawSheet[]): FoldedDoc[] {
+    // A Node that an undo put back under the name its file had before: the .forma gets the name of now.
+    for (const t of docTopics(sheets)) {
+      const { file } = docOf(t)!, now = this.mds.now(file);
+      if (now !== file) this.rename(t, now);
+    }
     const owner = new Map(this.shown(sheets).map((t) => [docOf(t)!.file, t.id]));
     return foldSheets(sheets, (file) => owner.get(file));
   }
@@ -322,9 +335,12 @@ export class MapDocs implements MdUser {
         const probe: RawTopic = { ...clone(p), id };
         const sheet = { id: '', rootTopic: { id: '', children: { attached: [probe] } } } as RawSheet;
         expandDoc(sheet, probe, text, 0);
+        // One that is gone, or moved, would be given to a line that comes later.
+        if (!keptFits(probe, p)) continue;
         foldDoc(sheet, probe);
         if (canon(probe[KEEP_KEY]) !== canon(t[KEEP_KEY])) continue;
-        t[KEEP_KEY] = clone(p[KEEP_KEY]);
+        if (p[KEEP_KEY] === undefined) delete t[KEEP_KEY];
+        else t[KEEP_KEY] = clone(p[KEEP_KEY]);
       }
       setDoc(t, { seen: old.seen });
     }
@@ -348,8 +364,8 @@ export class MapDocs implements MdUser {
       const r = await e.md.write({ text: d.text, base: e.base, at: strange ? 0 : Math.max(at, e.at) }, this);
       copies.push(...r.copies);
       if (r.ok) { e.base = d.text; e.told = false; e.at = 0; continue; }
-      failed.push({ doc: d, why: r.why, first: !e.told });
-      e.told = true;
+      failed.push({ doc: d, why: r.why, first: !e.told && !r.soon });
+      e.told ||= !r.soon;
       this.owing = true;
     }
     return { failed, copies };

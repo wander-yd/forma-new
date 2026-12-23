@@ -707,6 +707,98 @@ async function run(): Promise<void> {
     assert.equal(w.told.length, 1);
   }
 
+  // A file that is locked holds nothing else up: the map has its other edits, and the words, before the first wait.
+  {
+    const w = await world();
+    const disk = w.disk;
+    let go = (): void => {};
+    const told: string[] = [];
+    const stores = new MapStores(disk, (_p, m) => told.push(m), { now: () => new Date(clock), wait: () => new Promise((ok) => { go = ok; }) });
+    const store = await stores.open('Life.forma');
+    await stores.settled();
+    disk.drop = 2;
+    note(store, (t) => t.replace('one', 'ONE'));
+    retitle(store, 'A', 'A2');
+    await stores.settled();
+    assert.match(JSON.stringify(onDisk(disk)), /A2/);
+    assert.match(JSON.stringify(onDisk(disk)), /ONE/);
+    go();
+    await new Promise((ok) => setTimeout(ok));
+    await stores.settled();
+    assert.equal(disk.text('Note.md'), NOTE.replace('one', 'ONE'));
+    assert.doesNotMatch(JSON.stringify(onDisk(disk)), /ONE/);
+    assert.deepEqual(told, []);
+  }
+
+  // A board that is emptied: saved, and so is every edit after it.
+  {
+    const w = await world();
+    w.store.edit(() => { delete at(w.store, 'board').children; return true; });
+    await w.stores.settled();
+    retitle(w.store, 'A', 'A2');
+    await w.stores.settled();
+    assert.equal(w.disk.text('Board.md').trim(), '');
+    assert.equal(at((await reopened(w)).store, 'a').title, 'A2');
+  }
+
+  // What the .forma keeps for a line that is gone is not given to a line that comes later.
+  {
+    const w = await world();
+    move(w.store, 'Outline', 'board');
+    await w.stores.settled();
+    undo(w.store);
+    await w.stores.settled();
+    await outside(w, 'Board.md', `${w.disk.text('Board.md')}- [ ] New\n`);
+    const status = (s: MapStore) => statusOf(titled(s, 'New'));
+    assert.equal(status(w.store), 'backlog');
+    assert.equal(status((await reopened(w)).store), 'backlog');
+  }
+
+  // Deleted, its file renamed, and the delete undone: the .forma has the new name.
+  {
+    const w = await world();
+    w.store.edit(() => { const r = root(w.store); r.children!.detached = detachedOf(r).filter((t) => t.id !== 'board'); return true; });
+    await w.stores.settled();
+    w.disk.data.set('B2.md', w.disk.data.get('Board.md')!);
+    w.disk.data.delete('Board.md');
+    w.stores.rename('Board.md', 'B2.md');
+    await w.stores.settled();
+    undo(w.store);
+    await w.stores.settled();
+    assert.equal(docOf(at(w.store, 'board'))?.file, 'B2.md');
+    titled((await reopened(w)).store, 'Papers');
+  }
+
+  // Closed right after it was opened: the map is let go, with its files.
+  {
+    const w = await world();
+    const stores = new MapStores(w.disk, () => {}, { now: () => new Date(clock) });
+    stores.release(await stores.open('Life.forma'));
+    await stores.settled();
+    assert.equal(stores.size, 0);
+  }
+
+  // Undo gives back no connection to a card that is not in the file any more, and keeps one whose card came back.
+  {
+    const w = await world();
+    const links = (s: MapStore) => ((s.doc.sheets[0].relationships ?? []) as { id: string }[]).map((r) => r.id);
+    const board = w.disk.text('Board.md');
+    w.store.edit(() => { w.store.doc.sheets[0].relationships = [{ id: 'link', end1Id: 'a', end2Id: titled(w.store, 'Papers').id }]; return true; });
+    await w.stores.settled();
+    retitle(w.store, 'A', 'A2');
+    await w.stores.settled();
+    await outside(w, 'Board.md', board.replace('- [ ] Papers\n', ''));
+    assert.deepEqual(links(w.store), []);
+    undo(w.store);
+    await w.stores.settled();
+    assert.deepEqual(links(w.store), []);
+    await outside(w, 'Board.md', board);
+    const now = links(w.store);
+    retitle(w.store, 'B', 'B2');
+    undo(w.store);
+    assert.deepEqual(links(w.store), now);
+  }
+
   // Whoever opens a map without showing it (quick capture) waits for what its files hold.
   {
     const w = await world((d) => d.set('Other.forma', map((r) => { r.id = 'other'; })));
@@ -793,6 +885,7 @@ async function run(): Promise<void> {
     }
     w.view.typing = false;
     w.disk.drop = 0;
+    clock += 60_000; // (a file that did not take a text for long is tried once a minute)
     w.store.typingEnded();
     w.stores.changedOutside('Note.md');
     w.stores.changedOutside('Board.md');

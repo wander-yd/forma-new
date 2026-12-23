@@ -11,6 +11,9 @@ import { RawTopic } from '../xmind';
 
 export const SRC_KEY = 'formaSrc';
 
+/** On a parent whose children show numbers (numbers.ts): true shows them, false was turned off by hand. */
+export const NUMBERS_KEY = 'formaNumbers';
+
 /** How a list item is numbered or bulleted. 'plain' is an indented line with no marker. */
 export type Style = 'bullet' | 'bullet2' | 'bullet3' | 'num' | 'alpha' | 'ALPHA' | 'roman' | 'ROMAN' | 'plain';
 

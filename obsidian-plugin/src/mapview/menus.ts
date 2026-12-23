@@ -15,7 +15,7 @@ import { isPage } from '../page';
 import { childPicture } from '../attach/free';
 import { goesInNote } from '../attach/intonote';
 import { canFocusHere } from '../space/focus';
-import { laneItem, noteConversions, noteItems, noteTakeOut, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
+import { laneItem, noteConversions, noteItems, noteTakeOut, numbersItem, priorityMenu, referenceItem, statusMenu, tagsItem, takesLink } from '../viewmenu';
 import { canBeDoor, doorOf } from '../door';
 import { canMoveOut } from '../doormove';
 import { isBalanced } from '../sides';
@@ -195,7 +195,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
     [one && takesLink(root, t, box) && ADD_LINK, COPY_LINK, one && lineLink],
     // Move it, copy it elsewhere, or give it another form.
     [COPY_OUTLINE, !isRoot && MOVE_TO, into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }],
-    [...pins, ref],
+    [...pins, ref, !box.panel && numbersItem(root, selectedIds)],
     [selectOrBranch, { ...MORE_HEAD, sub: joined(add, clip, [st, pr, tags], rest) }],
   );
 }
@@ -279,6 +279,8 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
   if (pr) m.push(pr);
   const ref = t.id === root.id ? null : referenceItem(root, [t.id]);
   if (ref) m.push(ref);
+  const numbers = box?.panel ? null : numbersItem(root, [t.id]);
+  if (numbers) m.push(numbers);
   const tags = tagsItem(root, [t.id]);
   if (tags) m.push(tags);
   if (hasChildren(t) && !box?.panel) m.push(foldItem(t));

@@ -11,7 +11,7 @@
 
 import { RawTopic, attached } from '../xmind';
 import { noteOf } from './model';
-import { LineSrc, ORDERED, Style, isMadeRoot, markFor, srcOf } from './source';
+import { LineSrc, NUMBERS_KEY, ORDERED, Style, isMadeRoot, markFor, srcOf } from './source';
 import { boxOf, takesBox, withBox } from './checkbox';
 import { rolledStatus } from '../board/model';
 import { withLineId } from './syntax/lineid';
@@ -39,6 +39,22 @@ export function lead(t: RawTopic): { title: string; note: string } {
   if (more.length === 0) return { title, note };
   const rest = more.join('\n');
   return { title, note: note === '' ? rest : `${rest}\n${note}` };
+}
+
+const BOXED = /^\\*\[[ xX/]\]\s/;
+const HASHED = /(^|\s)(\\*#+)\s*$/;
+const isHead = (head: string): boolean => /^#{1,6}[ \t]/.test(head);
+
+/** [title] behind the marker [head] in an .md: words that would be read as a box, or as the end of a heading, get a "\". */
+function safeTitle(title: string, head: string): string {
+  const s = BOXED.test(title) ? `\\${title}` : title;
+  return isHead(head) ? s.replace(HASHED, '$1\\$2') : s;
+}
+
+/** A title read from an .md without the "\" of safeTitle. */
+export function plainTitle(title: string, head: string): string {
+  const s = title.startsWith('\\') && BOXED.test(title.slice(1)) ? title.slice(1) : title;
+  return isHead(head) ? s.replace(/(^|\s)\\(\\*#+)$/, '$1$2') : s;
 }
 
 /** [topics] as a numbered outline, one Out per line. [whole]: titles keep all their lines (see lead). */
@@ -123,6 +139,8 @@ interface Ctx {
   how?: ListHow;
   /** These children are written evenly (how.even). */
   evenly?: boolean;
+  /** The parent shows numbers, or did (numbers.ts; off only hides them): a topic with no line to copy is a numbered item. */
+  numbered?: boolean;
 }
 
 /** [s] with its leading [from] swapped for [to]. */
@@ -153,6 +171,10 @@ function templates(sibs: RawTopic[], ctx: Ctx): Tpl[] {
     for (let d = 1; d < sibs.length; d++) {
       const near = own[i - d] ?? own[i + d];
       if (near) return { ...near, own: undefined };
+    }
+    if (ctx.numbered) {
+      const deeper = ctx.parent ? ctx.parentIsItem : ctx.depth > 0;
+      return { indent: deeper ? `${ctx.toIndent}\t` : ctx.toIndent, head: '1. ', style: 'num', mark: '1', ord: 1 };
     }
     if (ctx.parent) {
       return { indent: ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent, head: '- ', style: 'bullet' };
@@ -260,19 +282,39 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     let line: string;
     if (s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
       line = s.line; // untouched: as typed, byte for byte
-    } else if (s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head)) {
+    } else if (s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head) && (!shown || isHead(s.head) === isHead(tp.head))) {
       line = tp.indent + tp.head + s.line.slice(s.indent.length + s.head.length);
     } else {
-      line = withLineId(tp.indent + tp.head + title, s?.lid); // an edited title keeps the line's id
+      line = withLineId(tp.indent + tp.head + (shown ? safeTitle(title, tp.head) : title), s?.lid); // an edited title keeps the line's id
     }
     out.push({ gap: s?.gap ?? [], line, id: t.id });
     const own = srcOf(t);
     if (!ctx.how?.silent.has(t.id)) noteLines(note, own, tp.indent, tp.style !== undefined, out);
     writeList(attached(t), {
       parent: own, fromIndent: own?.indent ?? tp.indent, toIndent: tp.indent,
-      parentIsItem: tp.style !== undefined, depth: ctx.depth + 1,
+      parentIsItem: tp.style !== undefined, depth: ctx.depth + 1, numbered: t[NUMBERS_KEY] !== undefined,
       ...(ctx.above === undefined ? {} : { above: hashes(tp) || ctx.above, how: ctx.how, evenly: ctx.how?.even.has(t.id) }),
     }, out);
+  });
+}
+
+/**
+ * For each child of [t], the line "Back to note" would give it: its list [style] (none: no list item), its marker,
+ * and its number [n] with the list counted up from its first one, as a note box shows "1. 1. 1." (null: not numbered).
+ * [numbered]: [t] shows numbers, or did (the writer's own rule).
+ */
+export function childLines(t: RawTopic, numbered: boolean): { style?: Style; head: string; n: number | null }[] {
+  const s = srcOf(t);
+  const indent = s?.indent ?? '';
+  const tpls = templates(attached(t), { parent: s, fromIndent: indent, toIndent: indent, parentIsItem: s?.style !== undefined, depth: 0, numbered });
+  renumber(tpls);
+  let n = 0;
+  return tpls.map((tp, i) => {
+    const out = { style: tp.style, head: tp.head, n: null as number | null };
+    if (!tp.style || !ORDERED.has(tp.style)) return out;
+    const before = tpls[i - 1];
+    out.n = n = before && before.style === tp.style && before.indent === tp.indent ? n + 1 : tp.ord ?? 1;
+    return out;
   });
 }
 
@@ -309,7 +351,7 @@ export function branchLines(all: RawTopic[], list = false, how?: ListHow): { tex
     noteLines(note, s, '', false, out);
     const kids: Out[] = [];
     writeList(attached(t), {
-      parent: s, fromIndent: s?.indent ?? '', toIndent: '', parentIsItem: false, depth: 0,
+      parent: s, fromIndent: s?.indent ?? '', toIndent: '', parentIsItem: false, depth: 0, numbered: t[NUMBERS_KEY] !== undefined,
     }, kids);
     // A topic's own note and its children's lines: a blank line between, as an outline has.
     if (!s && out.length > 1 && kids.length && kids[0].gap.length === 0) kids[0] = { ...kids[0], gap: [''] };

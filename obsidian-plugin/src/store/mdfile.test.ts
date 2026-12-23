@@ -63,17 +63,31 @@ async function run(): Promise<void> {
     mds.close(md, B);
     assert.equal(mds.size, 0);
   }
-  // A write that does not land and says nothing: seen by reading back, tried again after a wait.
+  // A write that does not land and says nothing: seen by reading back, and the maps are told to try again after a wait.
   {
     const files = new Texts({ 'N.md': 'a\n' });
     const waits: number[] = [];
-    const md = new MdFile(files, 'N.md', { wait: async (ms) => { waits.push(ms); } });
-    files.drop = 2;
+    let go = (): void => {}, now = 0;
+    const md = new MdFile(files, 'N.md', { now: () => new Date(now), wait: (ms) => { waits.push(ms); now += ms; return new Promise((ok) => { go = ok; }); } });
+    await md.read();
+    let told = 0;
+    md.users.add({ mdChanged() { told++; }, mdMoved() {} });
+    const again = async (): Promise<void> => { go(); await new Promise((ok) => setTimeout(ok)); await md.idle(); };
+    files.drop = 1;
+    assert.deepEqual(await md.write({ text: 'A\n', base: 'a\n', at: 200 }), { ok: false, why: 'failed', copies: [], soon: true });
+    assert.deepEqual([waits, told, md.text], [RETRY.slice(0, 1), 0, 'a\n']);
+    await again();
+    assert.equal(told, 1);
     assert.deepEqual(await md.write({ text: 'A\n', base: 'a\n', at: 200 }), { ok: true, copies: [] });
-    assert.deepEqual([files.data.get('N.md'), waits], ['A\n', RETRY.slice(0, 2)]);
-    // It never lands: said, and what is known of the file is what is there.
+    await again(); // (nothing waits any more)
+    assert.deepEqual([files.data.get('N.md'), waits.length, told], ['A\n', 1, 2]); // (told of the new text)
+    // It never lands: said after the last try, then tried once a minute, and what is known of the file is what is there.
     files.drop = 99;
-    assert.deepEqual(await md.write({ text: 'X\n', base: 'A\n', at: 200 }), { ok: false, why: 'failed', copies: [] });
+    waits.length = 0;
+    const soon: unknown[] = [];
+    for (let i = 0; i < 5; i++) { const r = await md.write({ text: 'X\n', base: 'A\n', at: 200 }); soon.push(r.ok || r.soon); await again(); }
+    assert.deepEqual(soon, [true, true, true, false, false]);
+    assert.deepEqual([waits, told], [[...RETRY, 60_000, 60_000], 7]);
     assert.equal(md.text, 'A\n');
     // The next write still works.
     files.drop = 0;

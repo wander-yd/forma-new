@@ -11,7 +11,7 @@
 // its own branch, growing away from the root (left of it grows left).
 
 import { RawTopic, attached, isFolded } from './xmind';
-import { checkOf, isNoteBox, noteOf, noteText, type Check } from './note';
+import { checkOf, drawnAsNote, isNoteBox, noteOf, noteText, type Check } from './note';
 import { tagsOf } from './tags';
 import type { TagRowBox } from './tagrow';
 import { doorOf } from './door';
@@ -33,6 +33,8 @@ export interface RichTitle {
   check?: Check;
   /** It shows an attachment (a picture, or the card of a video, a PDF or another file). */
   files?: true;
+  /** Drawn as a note box draws its text (note/model.ts drawnAsNote): typed in the note editor as a note is. */
+  asNote?: true;
 }
 
 /** A picture written among the words of a title: its file and where it sits (from the top-left corner of the words' area). */
@@ -110,8 +112,32 @@ export interface Box {
    * made, with no box ([depth] is PAGE_DEPTH). [textH]: how tall its words are; the line and the date are below them.
    */
   page?: { created: string; textH: number };
+  /** The number of a numbered list (note/numbers.ts), drawn before the title; [w] is the room it takes, part of the box. */
+  num?: TitleNumber;
   /** A floating Node whose branches are split on both sides by themselves (src/sides.ts): a drop reorders, as on the central Node. */
   balanced?: true;
+}
+
+export interface TitleNumber { text: string; w: number }
+
+/** Where the words of a title start in box [b]: after its padding and its number. */
+export const textLeft = (b: Pick<Box, 'x' | 'num'>, padX: number): number => b.x + padX + (b.num?.w ?? 0);
+
+/**
+ * [measure] with room for the numbers of [labels] (by Node id): the words of a numbered Node with a set width wrap
+ * that much earlier, so the width holds. [widthOf]: the room number [text] takes at [depth]. A table title shows none.
+ */
+export function withNumbers(measure: Measure, labels: ReadonlyMap<string, string>, widthOf: (depth: number, text: string) => number): Measure {
+  return (text, depth, customWidth, id, check) => {
+    const label = id === undefined ? undefined : labels.get(id);
+    if (label === undefined) return measure(text, depth, customWidth, id, check);
+    const room = widthOf(depth, label);
+    const m = measure(text, depth, customWidth === undefined ? undefined : Math.max(1, customWidth - room), id, check);
+    if (m.tableTitle) return measure(text, depth, customWidth, id, check);
+    // (A Node drawn as a note grows past its set width for a wider picture.)
+    const w = m.rich?.asNote ? Math.max(customWidth ?? 0, m.w + room) : customWidth ?? m.w + room;
+    return { ...m, w, num: { text: label, w: room } };
+  };
 }
 
 /** The depth a page's title is measured and drawn at (space/font.ts): not a Node of the map, so below the central Node's 0. */
@@ -170,12 +196,14 @@ export type MeasureNote = (text: string, customWidth?: number, id?: string) => {
  * Size of a topic's box and its wrapped lines. [customWidth]: the box
  * width the user set (Xmind's customWidth), or undefined for the default.
  */
-export type Measure = (text: string, depth: number, customWidth?: number, id?: string, check?: Check) => {
+export type Measure = (text: string, depth: number, customWidth?: number, id?: string, check?: Check, asNote?: boolean) => {
   w: number; h: number; lines?: string[]; rich?: RichTitle; tableTitle?: boolean; pictures?: TitlePicture[];
   /** Set by the layout, not the measuring: the Node's note icon is in [w]. */
   noteMark?: true;
   /** Set by the layout, not the measuring: the Node's door mark is in [w]. */
   doorMark?: true;
+  /** The number of a numbered list is in [w] (withNumbers). */
+  num?: TitleNumber;
 };
 
 /**
@@ -240,12 +268,14 @@ function sizedTopic(t: RawTopic, title: string, depth: number, cw: number | unde
   if (panel) return panel;
   const withNote = hasNote(t);
   const isDoor = doorOf(t) !== null;
-  if (!withNote && !isDoor) return measure(title, depth, cw, t.id, checkOf(t));
+  const asNote = drawnAsNote(t);
+  if (!withNote && !isDoor) return measure(title, depth, cw, t.id, checkOf(t), asNote);
   const reserve = (withNote ? NOTE_MARK.reserve : 0) + (isDoor ? DOOR_MARK.reserve : 0);
-  const m = measure(title, depth, cw === undefined ? undefined : Math.max(1, cw - reserve), t.id, checkOf(t));
-  if (m.tableTitle) return cw === undefined ? m : measure(title, depth, cw, t.id, checkOf(t));
+  const m = measure(title, depth, cw === undefined ? undefined : Math.max(1, cw - reserve), t.id, checkOf(t), asNote);
+  if (m.tableTitle) return cw === undefined ? m : measure(title, depth, cw, t.id, checkOf(t), asNote);
   // A set width holds whatever the measuring made of the shorter line (a long word, a least width).
-  const out: ReturnType<Measure> = { ...m, w: cw ?? m.w + reserve };
+  // (A Node drawn as a note grows past its set width for a wider picture, so the mark needs its room past that.)
+  const out: ReturnType<Measure> = { ...m, w: asNote ? Math.max(cw ?? 0, m.w + reserve) : cw ?? m.w + reserve };
   if (withNote) out.noteMark = true;
   if (isDoor) out.doorMark = true;
   return out;
@@ -280,6 +310,7 @@ function layoutBranch(top: RawTopic, topDepth: number, parentId: string | null, 
     if (tableTitle) box.tableTitle = true;
     if (sized.noteMark) box.noteMark = true;
     if (sized.doorMark) box.doorMark = true;
+    if (sized.num) box.num = sized.num;
     if (cw !== undefined) box.customWidth = cw;
     const first = boxes.length;
     boxes.push(box);

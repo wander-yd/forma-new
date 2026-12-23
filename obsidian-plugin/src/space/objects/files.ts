@@ -12,7 +12,7 @@
 // picture or video resizes; the cards have a fixed size. Only a picture is cropped.
 
 import type { Box, BranchPanels } from '../../layout';
-import { type FileBytes, FrameReader, type MissingCard, SizeReader, putAt, svgMissing, svgPicture, svgVideo } from '../../attach/draw';
+import { type FrameReader, type MissingCard, SizeReader, putAt, svgMissing, svgPicture, svgVideo } from '../../attach/draw';
 import { BLUE, gripAt, gripsFor, handleGroup, moveTo, pickFrame, roundHandle } from '../../attach/handles';
 import { cardBody } from '../../attach/markup';
 import { type Grip, type Rect, around, resizeRect, scaleGroup } from '../../attach/resize';
@@ -69,8 +69,8 @@ export interface FreeFileSurface {
   redraw(): void;
   /** A picture with no stored size has loaded and its own size is known: draw again. */
   learned(target: string, size: { w: number; h: number }): void;
-  /** How to read the vault file [target] means now, null when the vault has none. */
-  file(target: string): FileBytes | null;
+  /** The first frames of the videos (the view's, shared with notes and titles). */
+  frames: Pick<FrameReader, 'get'>;
   /** Shows picture [src] full screen (ui/pictureview.ts). */
   show(src: string, alt: string): void;
   /** Plays the video or audio file of [card] (an element with data-play) over it (mapview/playerlayer.ts). */
@@ -124,7 +124,6 @@ export class FreeFiles implements SpaceObject {
   /** Reads the own size of pictures whose line does not say it. */
   private readonly sizes: SizeReader;
   /** Reads the first frame of videos. */
-  private readonly frames: FrameReader;
   /** The resize that is running: the rectangle it shows now, so a draw in the middle of it shows the same. */
   private live: { id: string; rect: Rect; crop: Crop } | null = null;
   private stop: (() => void) | null = null;
@@ -141,7 +140,6 @@ export class FreeFiles implements SpaceObject {
 
   constructor(private readonly s: FreeFileSurface) {
     this.sizes = new SizeReader(s.pictures, (target, size) => s.learned(target, size));
-    this.frames = new FrameReader(s.pictures, (target) => s.file(target), (target, size) => s.learned(target, size));
   }
 
   /** Is Node [id] drawn as a free picture now? */
@@ -216,7 +214,7 @@ export class FreeFiles implements SpaceObject {
     const shown = shownAs(e, s.pictures);
     let face: SVGElement, view: SVGSVGElement | undefined, missing: MissingCard | undefined, card: HTMLElement | undefined;
     if (shown.kind === 'card' && isFreeVideo(e.target)) {
-      const video = svgVideo(doc, this.frames.get(e.target), shown.file, b);
+      const video = svgVideo(doc, this.s.frames.get(e.target), shown.file, b);
       // The player (PlayerLayer) finds the file by data-play and goes over this, at its size.
       video.dataset.play = e.target;
       video.dataset.fid = b.id;

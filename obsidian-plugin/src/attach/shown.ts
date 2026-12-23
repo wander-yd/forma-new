@@ -20,7 +20,14 @@ export interface Pictures {
   natural(target: string): { w: number; h: number } | null;
   /** The file's size in bytes, or null when the vault has no such file (the card of a video, audio, PDF or other file). */
   info?(target: string): { size: number } | null;
+  /**
+   * The first frame of a video, as a picture's address (null: none can be had), or the promise of it while it is read.
+   * Where this is here, a video in a note or a Node's title is drawn as its frame with a ▶; else as a card.
+   */
+  frame?: (target: string) => Frame;
 }
+
+export type Frame = string | null | Promise<string | null>;
 
 /** The attachments of the texts of the open file, and of another one ([of] its path; null: the open one). */
 export interface PicturesOf extends Pictures { of(path: string | null): Pictures }
@@ -59,6 +66,11 @@ export const missingText = (name: string): string => `Missing: ${name}`;
 export function shownKey(list: readonly Attached[], pics: Pictures | undefined): string {
   if (!pics) return '';
   return list.filter((e) => fileKind(e.target) !== 'note').map((e) => {
+    // A video drawn as its frame also takes its shape from the file.
+    if (pics.frame && fileKind(e.target) === 'video') {
+      const info = pics.info ? pics.info(e.target) : { size: null }, n = pics.natural(e.target);
+      return info === null ? '0' : `v:${info.size ?? ''}${n ? `:${n.w}x${n.h}` : ''}`;
+    }
     if (isCard(e.target)) {
       const info = pics.info ? pics.info(e.target) : { size: null };
       return info === null ? '0' : `1:${info.size ?? ''}`;

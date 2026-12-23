@@ -7,7 +7,7 @@ import { deleteTopics } from './edit';
 import { removeNote } from './newnote';
 import { speed } from './core/speedlog';
 import { duplicate, type PasteMode, type TextPasteMode } from './paste';
-import { foldedIds, isNoteAt, setNote, setNoteText, type NoteAction } from './note';
+import { canShowNumbers, foldedIds, isNoteAt, setNote, setNoteText, setNumbers, type NoteAction } from './note';
 import { topLevel } from './selection';
 import { type Status, isLeafDoor, isLeafTask, setLane, setManual, setReference, settleTasks, today } from './board/model';
 import { type Picked, applyPicked, canMarkReference, canSetLane, laneRuleAll, takesStatus } from './viewmenu';
@@ -31,6 +31,7 @@ export type Command =
   | { do: 'show-note'; id: string }
   /** Split by line on a board that came from a note, on or off (Kanban 6c, note/convert.ts splitBoard). */
   | { do: 'split-lines'; id: string; on: boolean }
+  | { do: 'numbers'; on: boolean }
   | { do: 'cut' | 'copy' | 'duplicate' | 'delete' | 'fold' | 'edit' | 'reset-width' | 'multi-select' }
   /** Move the selection to a branch picked by typing (src/branchpick.ts). */
   | { do: 'move-to' }
@@ -276,6 +277,7 @@ export class ViewHost implements StoreView {
       case 'auto': this.editSelected(t => (isLeafTask(t) && !isLeafDoor(t) ? false : setManual(t, null))); break;
       case 'lane': this.editSelected(t => setLane(t, c.on, laneRuleAll(this.doc!.sheets[0].rootTopic, t)), canSetLane); break;
       case 'reference': this.editSelected(t => setReference(t, c.on), canMarkReference); break;
+      case 'numbers': this.editSelected(t => setNumbers(t, c.on), (_root, t): t is RawTopic => canShowNumbers(t)); break;
       case 'priority': this.setPrioritySelected(c.priority); break;
       case 'sprint-pin': this.pinSelected(c.sprint); break;
       case 'sprint-new': this.effects.newSprint?.(c.pin, c.here); break;

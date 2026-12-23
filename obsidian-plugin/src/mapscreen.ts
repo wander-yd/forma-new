@@ -65,6 +65,7 @@ import { PasteTool } from './mapview/clipboard';
 import { LinkTitles } from './mapview/linktitles';
 import { AttachTool } from './mapview/attachtool';
 import { fileKind } from './attach/embed';
+import { FrameReader } from './attach/draw';
 import { firstPicture, pictureMime, titlePictureAt } from './attach/copyout';
 import { saverFor } from './vault/attachhost';
 import type { Dialogs, FileOut, FormaPlatform, MenuItem, MenuPoint, VaultPlatform } from './core/platform';
@@ -197,8 +198,8 @@ function backlinkBadgeUnder(target: EventTarget | null): HTMLElement | SVGElemen
 }
 
 /**
- * What a press that began on [target] would play: the video or audio card it is in (a drawn note or a Node's title), or
- * the free video whose ▶ it is on.
+ * What a press that began on [target] would play: the audio (or, without a frame, video) card it is in (a drawn note or a
+ * Node's title), or the video whose ▶ it is on (free, in a note or in a Node's title).
  */
 function playUnder(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Element)) return null;
@@ -322,6 +323,10 @@ export class MapScreen {
   private pictures = new VaultPictures(this.vaultPlatform, () => this.shell.file()?.path ?? '');
   /** Plays a note's video or audio over its card (mapview/playerlayer.ts). */
   private players = new PlayerLayer(this.contentEl, (t) => this.pictures.url(t));
+  /** The first frames of videos, on the space and in notes and titles (attach/draw.ts). */
+  private readonly frames = new FrameReader<VaultPictures>(this.pictures,
+    (target, pics) => { const path = pics.path(target); return path ? () => this.vaultPlatform.files.readBytes(path) : null; },
+    (target, size, pics) => { pics.learn(target, size); this.drawSoon(); });
   /** A note box opened as a sheet from the bottom of the view (phones, mapview/notepage.ts). */
   private notePage = this.makeNotePage();
   /** The note page was open when the shell was last told (pageChanged). */
@@ -495,7 +500,7 @@ export class MapScreen {
     sides: () => {
       const root = this.host.doc?.sheets[0].rootTopic;
       if (!root) return null;
-      const kids = this.measuring.together(() => layoutTree(root, this.measuring.title, this.measuring.note, undefined, this.measuring.tags)).filter(b => b.depth === 1 && !b.floating);
+      const kids = this.measuring.together(() => layoutTree(root, this.measuring.titles(root), this.measuring.note, undefined, this.measuring.tags)).filter(b => b.depth === 1 && !b.floating);
       return kids.length ? kids.filter(b => b.side === 1).length : null;
     },
     drawn: () => this.boxes,
@@ -617,7 +622,7 @@ export class MapScreen {
     mobile: () => this.shell.platform.isPhone,
     redraw: () => this.render(),
     learned: (target, size) => { this.pictures.learn(target, size); this.drawSoon(); },
-    file: (target) => { const path = this.pictures.path(target); return path ? () => this.vaultPlatform.files.readBytes(path) : null; },
+    frames: this.frames,
     show: (src, alt) => this.viewer.open(src, alt),
     play: (card) => this.players.open(card),
     openFile: (target) => this.openInVault(target, true),
@@ -731,7 +736,8 @@ export class MapScreen {
     revealSoon: () => this.revealSoon('navigate'),
     targets: {
       typing: typingIn,
-      textBox: (t) => t instanceof HTMLTextAreaElement,
+      // (The line with an attachment's link does not scroll: the wheel over it pans the map.)
+      textBox: (t) => t instanceof HTMLTextAreaElement && !t.classList.contains('fn-source'),
       inObject: (t, ctrl) => this.objects.ownsPress(t, ctrl) || this.titlePictures.ownsPress(t) || backlinkBadgeUnder(t) !== null,
       object: (t) => this.objects.tapAt(t),
       link: linkUnder,
@@ -994,6 +1000,7 @@ export class MapScreen {
     // Pictures: drawn again when a file comes, goes or is renamed (or Obsidian's link index catches up), and when a
     // picture with no stored size has loaded and its size is known.
     this.notes.setPictures(this.pictures, (target, size, from) => { if (this.pictures.of(from ?? null).learn(target, size)) this.drawSoon(); });
+    this.pictures.useFrames((target, pics) => this.frames.frame(target, pics));
     this.notes.onBuilt = (note) => this.links.mark(note);
     this.register(() => window.clearTimeout(this.drawFrame));
     // Only an attachment going or moving can change what a note or a Node's title shows; a file coming or the link index catching up, one it missed.

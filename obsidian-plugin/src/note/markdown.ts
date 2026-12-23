@@ -97,7 +97,7 @@ export const keyOf = (b: Block | Block[]): string => JSON.stringify(b, noSrc);
 // ------------------------------------------------------------------ blocks
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-// "# Title": closing #s go only after a space, so "# Learn C#" keeps its #. (parse.ts's HEADING drops them.)
+// "# Title": closing #s go only after a space, so "# Learn C#" keeps its #.
 const HEADING = /^(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/; // "##" alone is an empty heading
 // A checkbox after the marker; "- [ ]" with nothing after it is an empty to-do.
 const BOX = /^\[[ xX/]\](?:\s+|$)/;

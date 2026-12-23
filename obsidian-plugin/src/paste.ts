@@ -19,7 +19,7 @@ import { RawSheet, RawTopic, attached, findTopic } from './xmind';
 import { SIDE_KEY } from './sides';
 import { clone } from './core/ids';
 import { newId, parentOf, siblingsOf } from './edit';
-import { SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
+import { NOTE_FLAG, madeFromNote, SRC_KEY, isNoteAt, isNoteBox, noteOf, noteText, setNote, srcOf, textToNote, textToTree, treeToOutline, withRoot } from './note';
 import { centreFor, cornerOf } from './layout';
 import { readMarkdown } from './note/markdown';
 import { remapKept } from './note/keep';
@@ -142,10 +142,10 @@ export function materialize(clip: Clip, sheet?: RawSheet): Clip {
       ids.set(d.id, fresh);
       const wasNote = (clip.notes ?? []).includes(d.id);
       d.id = fresh;
-      // Only a note box has lines with ids (its first line is its title): other Nodes' titles are left as they are.
+      // Only a note box (and a Node made from one) has lines with ids: other Nodes' titles are left as they are.
       // A copy is a new branch: it takes the next unused colour, not the original's (a cut keeps it).
       if (!keep) delete d.formaColour;
-      if (!keep) { if (wasNote && d.title?.includes(' ^')) d.title = stripLineIds(d.title); dropLineIds(d); }
+      if (!keep) { if ((wasNote || d[NOTE_FLAG] === false) && d.title?.includes(' ^')) d.title = stripLineIds(d.title); dropLineIds(d); }
     }
     return t;
   });
@@ -295,7 +295,7 @@ export function duplicate(sheet: RawSheet, ids: string[], drawn?: (t: RawTopic) 
  */
 export function clipSourceText(clip: Clip): string {
   return clip.topics
-    .map((t) => (clipNote(clip, t) ? noteText(t) : clipToText({ topics: [t], relationships: [] })))
+    .map((t) => (clipNote(clip, t) || (madeFromNote(t) && attached(t).length === 0) ? noteText(t) : clipToText({ topics: [t], relationships: [] })))
     .join('\n\n\n');
 }
 
@@ -370,7 +370,8 @@ export function clipToPlain(clip: Clip): string {
   };
   const endLines = (): void => { if (lines.length) parts.push(lines.join('\n').trimEnd()); lines = []; };
   for (const t of clip.topics) {
-    if (clipNote(clip, t)) {
+    // (A Node made from a note, with nothing under it, is the note's lines: they stay lines.)
+    if (clipNote(clip, t) || (madeFromNote(t) && attached(t).length === 0)) {
       endLines();
       // A note shows a picture only on a line of its own (note/html.ts): that line goes, words around an embed stay as typed.
       let fenced = false;
@@ -531,7 +532,7 @@ export function outlineText(sheet: RawSheet, ids: string[]): string {
   const root = sheet.rootTopic;
   const topics = topLevelSelection(root, ids).map((t) => {
     const copy = clone(t);
-    wordsOnly(copy, isNoteAt(root, t.id));
+    wordsOnly(copy, isNoteAt(root, t.id) || (madeFromNote(t) && attached(t).length === 0));
     return copy;
   });
   return treeToOutline(topics);

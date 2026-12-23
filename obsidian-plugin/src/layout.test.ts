@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { RawTopic } from './xmind';
-import { type Box, layoutTree, preserveFloatingPositions, detached, NOTE_MARK, PAGE, PAGE_DEPTH } from './layout';
+import { type Box, layoutTree, preserveFloatingPositions, detached, NOTE_MARK, PAGE, PAGE_DEPTH, withNumbers } from './layout';
 
 const measure = (t: string): { w: number; h: number } => ({ w: 20 + t.length * 8, h: 30 });
 const root: RawTopic = {
@@ -457,4 +457,18 @@ console.log('ok - a branch of 300,000 Nodes is laid out');
   ] } }, measure).map((b) => [b.id, b]));
   assert.ok(['a', 'b', 'c', 'd'].some((id) => xm.get(id)!.side === -1), 'balanced splits even with a right-only structure on it');
   console.log('ok - both sides: review findings');
+}
+// A turned Node that is a door, with a set width and a picture wider than it: its box holds the picture.
+{
+  const wide = (): { w: number; h: number; rich: { w: number; h: number; asNote: true } } => ({ w: 516, h: 300, rich: { w: 500, h: 290, asNote: true } });
+  const door = { id: 'd', title: '- a list\n![[shot.png|500x250]]', formaNote: false, customWidth: 320, formaDoor: { file: 'RA.forma', id: 'x', seen: '' } } as RawTopic;
+  const box = layoutTree({ id: 'r', title: 'Root', children: { attached: [door] } }, (t) => (t === 'Root' ? { w: 60, h: 30 } : wide())).find((b) => b.id === 'd')!;
+  assert.ok(box.doorMark && box.w > 516, `the box holds the picture and the door's mark (${box.w})`);
+}
+// The same with a list's number before it: the number's room does not take the growth away.
+{
+  const made = { id: 'm', title: '- a list\n![[shot.png|500x250]]', formaNote: false, customWidth: 320 } as RawTopic;
+  const measure = withNumbers((t) => (t === 'Root' ? { w: 60, h: 30 } : { w: 516, h: 300, rich: { w: 500, h: 290, asNote: true } }), new Map([['m', '1.']]), () => 15);
+  const box = layoutTree({ id: 'r', title: 'Root', children: { attached: [made] } }, measure).find((b) => b.id === 'm')!;
+  assert.equal(box.w, 531, 'the number and the picture both fit');
 }

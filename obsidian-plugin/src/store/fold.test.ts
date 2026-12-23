@@ -328,6 +328,27 @@ for (const text of ['one\n', '\uFEFFone\n', '---\na: 1\n---\none\n']) {
   assert.deepEqual(attached(back).map((t) => [t.title, attached(t).map((c) => [c.title, attached(c).length])]), [['Writing', [['Papers #home', 0], ['Untitled', 2], ['Topic', 0]]], ['Untitled', [['Book', 0]]]]);
 }
 
+// Titles that look like Markdown come back as they were typed, whatever their line is, and give no Node a status.
+for (const text of ['- a\n- mid\n\t- c\n- z\n', '1. a\n2. mid\n\t1. c\n3. z\n', '## a\n\n## mid\n- c\n\n## z\n', 'a\n\nmid\n\nz\n']) {
+  for (const title of ['[x] b', '[ ] b', '[/] b', '\\[x] b', '\\\\[x] b', 'b #', 'b \\##', '#', 'C#', '[x] b #', '# b', '## b #', '- b', '1. b', '> b', '---', '```', '| b |', '\\- b', 'b\\']) {
+    const s = open(sheet(topic('d', 'branch')), { 'd.md': text });
+    const all = (t: RawTopic): unknown => [t.title, taskOf(t).status, attached(t).map(all)];
+    titled(at(s, 'd'), 'mid').title = title;
+    const was = all(at(s, 'd'));
+    const { sheet: disk, texts } = close(s);
+    assert.deepEqual(all(at(open(disk, texts), 'd')), was, `${JSON.stringify(title)} in ${JSON.stringify(text)}: ${JSON.stringify(texts['d.md'])}`);
+  }
+}
+
+// One Node renamed in a file that Forma writes another way (numbers right after bullets): the tree stays, and lines that can stay as they are do.
+{
+  const s = open(sheet(topic('d', 'branch')), { 'd.md': '- milk\n- eggs\n\n1. go\n2. pay\n3. eat\n' });
+  titled(at(s, 'd'), 'pay').title = 'pay cash';
+  const { sheet: disk, texts } = close(s);
+  assert.deepEqual(attached(at(open(disk, texts), 'd')).map((t) => [t.title, attached(t).length]), attached(at(s, 'd')).map((t) => [t.title, attached(t).length]));
+  assert.match(texts['d.md'], /pay cash/);
+}
+
 // Turned into a note, a branch has a copy of the words: the Nodes in it that showed a file do not any more.
 {
   const s = open(sheet({ id: 'p', title: 'P', children: { attached: [topic('d', 'branch')] } }), { 'd.md': '- a\n- b\n' });

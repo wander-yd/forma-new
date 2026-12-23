@@ -10,9 +10,9 @@ import { newId } from '../edit';
 import { NOTE_FLAG, noteOf, noteText, setNoteText } from '../note/model';
 import { textToTree } from '../note/parse';
 import { SRC_KEY, type LineSrc, srcOf } from '../note/source';
-import { branchLines, lead } from '../note/write';
+import { branchLines, lead, plainTitle } from '../note/write';
 import { foldKept, keptOf, keptRecords, relink, settleFolded, unfoldKept } from '../note/keep';
-import { readBoxes } from '../note/checkbox';
+import { boxOf, readBoxes } from '../note/checkbox';
 import { displayOf } from '../board/display';
 import { TASK_KEY, taskOf } from '../board/model';
 import { type DocOpen, type DocRef, DOC_KEY, OPEN_KEY, docName, docOf, openOf, setDoc } from '../dockey';
@@ -103,7 +103,7 @@ export function docHolders(sheets: readonly RawSheet[]): { id: string; holder: R
 }
 
 /** The ids of everything under [t] (not its own). */
-function idsUnder(t: RawTopic, out = new Set<string>()): Set<string> {
+export function idsUnder(t: RawTopic, out = new Set<string>()): Set<string> {
   for (const c of under(t)) { out.add(c.id); idsUnder(c, out); }
   return out;
 }
@@ -125,6 +125,12 @@ export function placesOf(sheets: readonly RawSheet[]): Map<string, string> {
 /** The Nodes a text gives, all of them right under the Node that shows it (its title is the file's name, no line of the text). */
 function partsOf(body: string, split: boolean): RawTopic[] {
   const parts = textToTree(body, true, split);
+  const plain = (t: RawTopic): void => {
+    const s = srcOf(t);
+    if (s) t.title = s.title = plainTitle(t.title ?? '', s.head);
+    attached(t).forEach(plain);
+  };
+  parts.forEach(plain);
   // One paragraph alone is read without its lines (parse.ts): it gets them here, so what is kept for it finds it again.
   if (parts.length === 1 && !srcOf(parts[0])) {
     const [line, ...rest] = body.replace(/\r\n?/g, '\n').split('\n');
@@ -164,11 +170,11 @@ const wordsOf = (note: string): string => note.split('\n').map((l) => l.trim()).
 
 /**
  * The first topic, from the top down, that is not read from [out] as it is: its note ([note]), or its children ('' for
- * the top), which are not under it. Null when all is well, or nothing is left to do about it ([even]: done already).
+ * the top), which are not under it or have other words. Null when all is well, or nothing is left to do about it ([even]: done already).
  */
 function misread(kids: RawTopic[], out: Lines, split: boolean, even: ReadonlySet<string>): { id: string; note: boolean } | null {
-  const read = new Map<number, { up: number; note: string }>();
-  const look = (t: RawTopic, up: number): void => { const { n } = srcOf(t)!; read.set(n, { up, note: noteOf(t) }); attached(t).forEach((c) => look(c, n)); };
+  const read = new Map<number, { up: number; title: string; note: string }>();
+  const look = (t: RawTopic, up: number): void => { const { n } = srcOf(t)!; read.set(n, { up, title: (t.title ?? '').trim(), note: noteOf(t) }); attached(t).forEach((c) => look(c, n)); };
   partsOf(out.text, split).forEach((t) => look(t, -1));
   const lineOf = (t: RawTopic): number => out.at.get(t.id) ?? -2;
   const walk = (list: RawTopic[], id: string, n: number): { id: string; note: boolean } | null => {
@@ -176,7 +182,11 @@ function misread(kids: RawTopic[], out: Lines, split: boolean, even: ReadonlySet
       const { note } = lead(t), there = read.get(lineOf(t));
       if (there && note !== '' && !out.silent.has(t.id) && wordsOf(note) !== wordsOf(there.note)) return { id: t.id, note: true };
     }
-    if (!even.has(id) && list.some((t) => read.get(lineOf(t))?.up !== n)) return { id, note: false };
+    const other = (t: RawTopic): boolean => {
+      const there = read.get(lineOf(t)), title = lead(t).title.trim();
+      return there?.up !== n || (title !== '' && title !== there.title);
+    };
+    if (!even.has(id) && list.some(other)) return { id, note: false };
     for (const t of list) { const r = walk(attached(t), t.id, lineOf(t)); if (r) return r; }
     return null;
   };
@@ -261,12 +271,25 @@ function lastDone(t: RawTopic): string | undefined {
 /** The whole text of the .md that [t] shows, as the topic has it now ([t] is unfolded). */
 export function docText(t: RawTopic): string {
   const open = openOf(t)!;
-  return fullText(open, bodyOf(t, docOf(t)!.view));
+  const { view } = docOf(t)!;
+  return fullText(open, bodyOf(t, view), view === 'note' ? null : splits(t));
 }
 
-function fullText(open: DocOpen, now: string): string {
-  // Where Forma writes the words another way than the file has them, only what was changed since is changed in the file.
-  const body = open.raw === undefined ? now : mergeLines(open.plain ?? '', now, open.raw, 'mine').text;
+/** The tree [body] is read as, to compare. */
+function shapeOf(body: string, split: boolean): string {
+  const shape = (t: RawTopic): unknown => [t.title, boxOf(srcOf(t)?.head ?? ''), wordsOf(noteOf(t)), attached(t).map(shape)];
+  return JSON.stringify(partsOf(body, split).map(shape));
+}
+
+/** [now]: the words as Forma writes them; [split]: how they are read as Nodes (false or true; null for a note's). */
+function fullText(open: DocOpen, now: string, split: boolean | null): string {
+  // Where Forma writes the words another way than the file has them, only what was changed since is changed in the file,
+  // unless its lines between the file's own would be read as another tree.
+  let body = now;
+  if (open.raw !== undefined) {
+    body = now === open.plain ? open.raw : mergeLines(open.plain ?? '', now, open.raw, 'mine').text;
+    if (split !== null && body !== open.raw && body !== now && shapeOf(body, split) !== shapeOf(now, split)) body = now;
+  }
   return joinDoc({ head: open.head ?? '', body, tail: open.tail ?? '', eol: open.eol });
 }
 
@@ -281,7 +304,7 @@ export function foldDoc(sheet: RawSheet, t: RawTopic): string {
     t[NOTE_FLAG] = true;
   } else {
     const { text: now, at, silent } = linesOf(t);
-    text = fullText(openOf(t)!, now);
+    text = fullText(openOf(t)!, now, splits(t));
     const kept = foldKept(sheet, [t], t, now, at, false, silent);
     for (const r of kept.lines ?? []) if (r.id === t.id) delete r.tl; // its title is no line of the text
     const done = lastDone(t);

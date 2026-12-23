@@ -26,6 +26,8 @@ import { PlannerSettings, SettingsHost } from './src/planner/settings';
 import { COMMIT_PHRASE, Category, EMPTY_TEMPLATE, NamedTemplate, Weekdays, Weeks, normalizeWeeks } from './src/planner/model';
 import { formaCommands } from './src/commands';
 import { registerCommands } from './src/obsidian/commands';
+import { FormaKeys } from './src/obsidian/keys';
+import type { SavedKeys } from './src/formakeys';
 import { followCapture, parsePrefs } from './src/prefs';
 import { setLinkTitles } from './src/linktitle';
 import { oldRootTitle, rootTitle } from './src/store/rootname';
@@ -51,6 +53,13 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   searchCopy = false;
   /** A pasted web address takes the page's title (src/linktitle.ts). */
   linkTitles = true;
+  /** Keys in Forma as saved: a command's own key, or null when cleared (src/formakeys.ts). */
+  formaKeys: SavedKeys = {};
+  /** Those keys at work: every Forma tab registers them, the settings change them. */
+  readonly keys = new FormaKeys(Platform.isMacOS, async (saved) => {
+    this.formaKeys = saved;
+    await this.store({ formaKeys: saved });
+  });
   plannerMode: Mode = 'single';
   plannerSplit: Split = 'ampm';
   plannerRules = '';
@@ -238,7 +247,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerEvent(this.app.workspace.on('window-close', this.flushSaves));
     // Quitting waits for what is written (Obsidian waits for the tasks it is given).
     this.registerEvent(this.app.workspace.on('quit', (tasks) => { this.flushSaves(); tasks.add(() => this.stores.settled()); }));
-    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes));
+    this.registerView(VIEW_TYPE, (leaf) => new XmindView(leaf, this.stores, this.deviceSizes, this.keys));
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
@@ -301,7 +310,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       );
     };
     // The commands are one list (src/commands.ts); this only registers them.
-    registerCommands((c) => this.addCommand(c), formaCommands({
+    const commands = formaCommands({
       activeMap: () => this.app.workspace.getActiveViewOfType(XmindView),
       newMap: () => this.newMindMap(),
       newCentreMap: () => this.newMindMap(undefined, true),
@@ -316,7 +325,9 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       rebuildSearchCopies: () => this.rebuildSearchCopies(),
       canOpenOutline: () => !Platform.isPhone,
       openOutline,
-    }));
+    });
+    registerCommands((c) => this.addCommand(c), commands);
+    this.keys.use(commands);
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (file instanceof TFolder) {
         menu.addItem((item) => item.setTitle(NEW_SPACE_LABEL).setIcon('file-plus').onClick(() => void this.newMindMap(file)));
@@ -334,6 +345,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // Saved settings: one list of fields (src/prefs.ts)
     Object.assign(this, parsePrefs(await this.loadData()));
     setCategoryStyles(this.plannerCategories);
+    this.keys.load(this.formaKeys);
 
     // The search copies follow from the moment the vault is known; the ones a sync left out of date while Obsidian was closed are made again then.
     this.app.workspace.onLayoutReady(() => {

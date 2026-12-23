@@ -127,10 +127,12 @@ export class MapStores {
     if (entry.holds > 0) return;
     store.verify(); // the last holder lets go: a snapshot a save was handed and that was never compared with the map is, now
     const drop = (): void => {
-      if (entry.holds === 0 && entry.saver.pending === 0 && this.entries.get(entry.saver.path) === entry) { this.entries.delete(entry.saver.path); letGo(entry); }
+      if (entry.holds > 0 || this.entries.get(entry.saver.path) !== entry) return;
+      if (entry.saver.pending > 0) { void store.idle().then(drop); return; } // (what it waited for can ask for more: an .md that was read just now)
+      this.entries.delete(entry.saver.path);
+      letGo(entry);
     };
-    if (entry.saver.pending === 0) drop();
-    else void store.idle().then(drop);
+    drop();
   }
 
   /**
