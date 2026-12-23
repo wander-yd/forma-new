@@ -85,6 +85,7 @@ Work already built, kept as written when each PR was made, grouped by area. Some
 - **Bring back keeps both notes:** 2026-12-23 · [PR #328](https://github.com/wander-yd/forma-new/pull/328). Bring back into this map no longer drops the file's own note when the door Node has one too.
 - **Paste while typing keeps the pictures:** 2026-12-23 · a Node or note box cut or copied with pictures and pasted into a note or title being typed (Ctrl+V or the editor's right-click Paste) lost the pictures.
 - **CI: apt only when the browser cannot start:** 2026-12-23 · [PR #333](https://github.com/wander-yd/forma-new/pull/333). Smoke jobs no longer download extra fonts from Ubuntu's mirror, which hung a check on PR 331. [design/ci-speed-2.md](design/ci-speed-2.md) section 11.
+- **Deleted attachments are told and put back:** 2026-12-23 · deleting a picture or file a Forma space still shows now says so, with a **Put back** button that copies it out of `.trash`; opening a space offers what it is missing, and the command **Put back missing attachments** asks again.
 
 ## Next, roughly in order
 
