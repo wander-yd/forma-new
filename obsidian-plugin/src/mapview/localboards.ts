@@ -254,7 +254,8 @@ export class LocalBoards implements SpaceObject<BoardDrop> {
     // Seen before anything handles the press, whatever button or finger. A press beside the drawing (a bar, an open card
     // editor) changes nothing: it acts on what is selected.
     fx.container.addEventListener('pointerdown', e => {
-      if (e.target instanceof Element && fx.onDrawing(e.target)) this.pressedIn = frameOf(e.target) ?? null;
+      const at = e.target as Element; // (a press inside the container is always on an element)
+      if (fx.onDrawing(at)) this.pressedIn = frameOf(at) ?? null;
     }, true);
     this.drag = new BoardDrag(fx.container, (id, to) => this.move(id, to), {
       // A subtask inside a card is carried as a card is (B1): let go in a cell, it is a card there.
