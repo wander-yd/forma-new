@@ -17,7 +17,7 @@ import type { Status } from '../board/model';
 import { isNoteAt } from '../note/model';
 import { turnIntoCard } from '../note/convert';
 import { restoreSheet } from '../board/objectcards';
-import { isSprintBox } from '../sprintboxkey';
+import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { openSprints, setSprint, sprintOf } from './model';
 
@@ -36,7 +36,7 @@ function pathTo(root: RawTopic, id: string): RawTopic[] | null {
 
 /** Is [t] drawn in a card's list of subtasks (sprint/cards.ts subsOf)? */
 const listed = (root: RawTopic, t: RawTopic): boolean =>
-  isTaskChild(t) && !taskOf(t).hidden && !isNoteAt(root, t.id) && !isSprintBox(t);
+  isTaskChild(t) && !taskOf(t).hidden && !isNoteAt(root, t.id) && !isViewBox(t);
 
 /**
  * Where Node [id] is drawn in the box of Sprint [sprint]: [card] is the index in [path] of the card that shows it (the
@@ -53,7 +53,7 @@ function placeOf(sheet: RawSheet, id: string, sprint: string): { path: RawTopic[
   if (card < 0) return null;
   for (let i = 1; i < path.length; i++) {
     const t = path[i];
-    if (isReference(t) || isSprintBox(t) || hasFileKey(t)) return null;
+    if (isReference(t) || isViewBox(t) || hasFileKey(t)) return null;
     if (i > card && !listed(root, t)) return null;
   }
   return { path, card };
@@ -154,7 +154,7 @@ export function canDropOnSprintCard(sheet: RawSheet, ids: string[], onto: string
   return found.every((t) => {
     if (!t || t === root || t === o || contains(t, onto) || attached(o).includes(t)) return false;
     if (found.some((u) => u && u !== t && contains(u, t.id))) return false;
-    return !isNoteAt(root, t.id) && !isReference(t) && !isSprintBox(t) && !hasFileKey(t) && !taskOf(t).hidden && !holdsBoard(t)
+    return !isNoteAt(root, t.id) && !isReference(t) && !isViewBox(t) && !hasFileKey(t) && !taskOf(t).hidden && !holdsBoard(t)
       && !pinnedElsewhere(t, sprint);
   });
 }

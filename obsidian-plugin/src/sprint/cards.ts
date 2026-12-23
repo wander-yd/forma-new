@@ -11,7 +11,7 @@ import { type Status, STATUSES, TASK_KEY, isLeafTask, isReference, isTaskChild, 
 import { type Display, splitDone } from '../board/display';
 import { type Priority, priorityOf } from '../board/priority';
 import { type Sprint, openSprints, pinMap, sprintOf } from './model';
-import { isSprintBox } from '../sprintboxkey';
+import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { type KeptLine, keptOf } from '../note/keep';
 import { tagsOf } from '../tags';
@@ -74,7 +74,7 @@ interface Visit { topic: RawTopic; above: RawTopic[]; order: number }
 function visits(root: RawTopic): Visit[] {
   const out: Visit[] = [];
   const walk = (t: RawTopic, above: RawTopic[]): void => {
-    if (isReference(t) || isSprintBox(t) || hasFileKey(t)) return;
+    if (isReference(t) || isViewBox(t) || hasFileKey(t)) return;
     out.push({ topic: t, above, order: out.length });
     for (const c of attached(t)) walk(c, [...above, t]);
   };
@@ -112,7 +112,7 @@ function titleOf(t: RawTopic): { title: string; written?: string } {
  * with its own. A task with none listed has the tick, even when it has hidden ones: its status is then set by hand.
  */
 function subsOf(root: RawTopic, t: RawTopic): SprintSub[] {
-  return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden && !isNoteAt(root, c.id) && !isSprintBox(c)).map((c) => {
+  return attached(t).filter((c) => isTaskChild(c) && !taskOf(c).hidden && !isNoteAt(root, c.id) && !isViewBox(c)).map((c) => {
     const subs = subsOf(root, c);
     return { id: c.id, ...titleOf(c), status: rolledStatus(c), leaf: subs.length === 0, tags: tagsOf(c), note: noteOf(c).trim() !== '', subs };
   });
@@ -212,7 +212,7 @@ export function sprintLayout(sheet: RawSheet, id: string, laneIds: readonly stri
     const columns: SprintColumns = { backlog: [], wip: [], done: [] };
     const above = [...(aboveOf.get(v.card.topic) ?? []), v.card.topic];
     for (const t of attached(v.card.topic)) {
-      if (!isTaskChild(t) || taskOf(t).hidden || isNoteAt(root, t.id) || isSprintBox(t)) continue;
+      if (!isTaskChild(t) || taskOf(t).hidden || isNoteAt(root, t.id) || isViewBox(t)) continue;
       // A task planned for another Sprint is a card of that one's box, not of this lane's row.
       const pin = sprintOf(t);
       if (pin !== null && pin !== id) continue;

@@ -10,7 +10,7 @@ import { PRIORITIES, priorityOf, setPriority, type Priority } from './board/prio
 import { addTag } from './tags';
 import type { Command, MenuEntry } from './viewhost';
 import type { MenuItem } from './core/platform';
-import { isSprintBox } from './sprintboxkey';
+import { isViewBox } from './viewbox';
 import { hasFileKey } from './filekey';
 import { isPage } from './page';
 import { childPicture } from './attach/free';
@@ -41,7 +41,7 @@ export function takesStatus(root: RawTopic, t: RawTopic | null, index?: TopicInd
  * multi-select that mixes both must not lose the item. Only the status stays out of reach there (takesStatus).
  */
 export function canMarkReference(root: RawTopic, t: RawTopic | null, index?: TopicIndex): t is RawTopic {
-  return !!t && t.id !== root.id && !isNoteAt(root, t.id, index) && !isSprintBox(t) && !hasFileKey(t);
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id, index) && !isViewBox(t) && !hasFileKey(t);
 }
 
 /** The Nodes of [ids] that [can] accept; with many ids the map is walked once, not once per id. */
@@ -116,7 +116,7 @@ export function laneMenu(root: RawTopic, ids: string[]): MenuEntry[] {
 
 /** Can topic [t] take a priority? Any but the central topic, a note box and a Sprint box. */
 export function takesPriority(root: RawTopic, t: RawTopic | null, index?: TopicIndex): t is RawTopic {
-  return !!t && t.id !== root.id && !isNoteAt(root, t.id, index) && !isSprintBox(t) && !hasFileKey(t);
+  return !!t && t.id !== root.id && !isNoteAt(root, t.id, index) && !isViewBox(t) && !hasFileKey(t);
 }
 
 /** A title that is a Markdown table (drawn as a table, not as words). */
@@ -130,7 +130,7 @@ const tableTitle = (t: RawTopic): boolean => {
  * has Ctrl+K and 🔗 while typed in), a board that is open, a Sprint box, a picture Node, or a title that is a table.
  */
 export function takesLink(root: RawTopic, t: RawTopic | null, box?: { panel?: boolean }): t is RawTopic {
-  return !!t && !box?.panel && !isNoteAt(root, t.id) && !isSprintBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+  return !!t && !box?.panel && !isNoteAt(root, t.id) && !isViewBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
 }
 
 /**
@@ -139,7 +139,7 @@ export function takesLink(root: RawTopic, t: RawTopic | null, box?: { panel?: bo
  * cannot see could not be found again to take away.
  */
 export function takesTags(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && !(t.id === root.id && isPage(root)) && !isSprintBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
+  return !!t && !(t.id === root.id && isPage(root)) && !isViewBox(t) && !hasFileKey(t) && !displayOf(t).open && childPicture(t) === null && !tableTitle(t);
 }
 
 /** What was picked from "#waiting" and "!1" while text was typed (src/tokenpick.ts). */

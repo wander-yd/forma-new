@@ -5,7 +5,7 @@
 // is only ever added, and a Forma that does not know it keeps it when it saves (xmind.ts keeps unknown fields).
 
 import { RawTopic, TopicIndex, attached, detachedOf } from '../xmind';
-import { isSprintBox } from '../sprintboxkey';
+import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { doorOf } from '../doorkey';
 
@@ -228,7 +228,7 @@ export function underReference(root: RawTopic, id: string, index?: TopicIndex): 
 
 /** Can [t] be turned into an in-place board? Not reference material, not anything under it, not a Sprint box: those are no tasks. */
 export function canBeBoard(root: RawTopic, t: RawTopic | null): t is RawTopic {
-  return !!t && !isReference(t) && !isSprintBox(t) && !hasFileKey(t) && !underReference(root, t.id);
+  return !!t && !isReference(t) && !isViewBox(t) && !hasFileKey(t) && !underReference(root, t.id);
 }
 
 /** The badge the map draws on a topic: null for Backlog, so a map nobody tagged looks exactly as before. */
