@@ -71,19 +71,24 @@ interface Rule {
 }
 const rules: Rule[] = [
   // The engine: plain TypeScript, imports nothing of the app.
-  { dir: 'core', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'viewhost.ts', 'mapview', 'space', 'cards', 'ui', 'note', 'board', 'sprint', 'planner', 'attach', 'obsidian'] },
+  { dir: 'core', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'cards', 'ui', 'note', 'board', 'sprint', 'planner', 'attach', 'obsidian'] },
   // The shared space: no Obsidian package at run time, nor the src/obsidian glue; not the view shell, the boards or Sprint views
   // or the map modules. It talks to the view through surfaces (type imports of the glue are fine).
-  { dir: 'space', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'cards', 'board/view.ts', 'sprint/view.ts', 'planner', 'mapview'], forbidValue: ['obsidian'] },
+  { dir: 'space', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'cards', 'board/view.ts', 'sprint/view.ts', 'planner', 'mapview'], forbidValue: ['obsidian'] },
   // Cards: drawing only; they never reach into the space, the view, the map modules or the Obsidian glue, nor the Board and Sprint tabs.
-  { dir: 'cards', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'viewhost.ts', 'mapview', 'space', 'ui', 'obsidian', 'planner', 'board/view.ts', 'sprint/view.ts'] },
+  { dir: 'cards', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'ui', 'obsidian', 'planner', 'board/view.ts', 'sprint/view.ts'] },
   // Shared UI helpers: no space, no cards, no view.
-  { dir: 'ui', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'viewhost.ts', 'mapview', 'space', 'cards', 'board', 'sprint', 'planner', 'obsidian'] },
+  { dir: 'ui', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'cards', 'board', 'sprint', 'planner', 'obsidian'] },
   // The vault side of links, pictures and attachments (S4): talks to the app only through the platform (core/platform.ts).
-  { dir: 'vault', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'viewhost.ts', 'mapview', 'space', 'cards', 'ui', 'board', 'sprint', 'planner', 'obsidian'] },
+  { dir: 'vault', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'screen', 'viewhost.ts', 'mapview', 'space', 'cards', 'ui', 'board', 'sprint', 'planner', 'obsidian'] },
   // The map screen (S5): the whole map with no Obsidian in it. It reaches the app only through its ScreenShell (src/view.ts
   // fills that in for Obsidian), so it imports neither the Obsidian glue nor the view.
   { dir: 'mapscreen.ts', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
+  // The parts of the map screen (refactor step 9): each sees the screen and the other parts only through ScreenParts
+  // (src/screen/parts.ts), never the screen itself.
+  { dir: 'screen', noObsidian: true, forbid: ['view.ts', 'mapscreen.ts', 'obsidian'] },
+  // The map modules get what they need from their host: they know neither the screen nor its parts.
+  { dir: 'mapview', forbid: ['view.ts', 'mapscreen.ts', 'screen'] },
   // The one grammar of links and cell marks: imports only itself and the two small helpers that know the cell marks' sizes.
   { dir: 'note/syntax', noObsidian: true, forbid: ['obsidian'], only: ['note/syntax', 'note/fill', 'note/tablesize'] },
   // The joined read of the master map (LV4a, docs/design/master-behind-doors.md §5) is never saved: the code that saves
@@ -110,6 +115,12 @@ for (const rule of rules) {
 }
 // No file under src/ may reach into a test file or into smoke/ (the bundle would carry it).
 for (const f of all) for (const d of deps(f)) assert.ok(!/\.test$|\/smoke\//.test(d.spec), `${f} imports ${d.spec}`);
+
+// A part of the map screen makes no other part: the screen makes them all, and a part finds another through ScreenParts.
+for (const f of under('screen')) for (const d of deps(f)) {
+  const to = target(f, d.spec);
+  if (f !== 'src/screen/parts.ts' && inDir(to, 'src/screen')) assert.ok(d.typeOnly && ['src/screen/parts', 'src/screen/shell'].includes(to), `${f} imports ${d.spec}: a part of the screen reaches another through ScreenParts (src/screen/parts.ts)`);
+}
 
 // ---------------------------------------------------------------- one attachment module (refactor step 3)
 

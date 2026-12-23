@@ -834,7 +834,7 @@ const map = {
     return g ? g.getAttribute('opacity') : null;
   },
   /** How many Nodes Hide Done and the filters hide now in the first tab. */
-  hiddenCount: (): number => (sc as unknown as { hiddenCount: number }).hiddenCount,
+  hiddenCount: (): number => (sc.look as { hiddenCount: number }).hiddenCount,
   /** The opacity of Node [id]'s group and line ('' when not set; null when it has no element). */
   opacityOf(id: string): { group: string | null; line: string | null } {
     const kids = [...(sc.world as SVGGElement).children] as SVGElement[];
@@ -1773,7 +1773,7 @@ const map = {
    */
   async reopenHere(): Promise<number> {
     const pan = (sc.viewport as Viewport).pan;
-    (sc.seen as { set(path: string, pan: unknown): void }).set('Map.forma', pan);
+    (sc.place as { seen: { set(path: string, pan: unknown): void } }).seen.set('Map.forma', pan);
     vault.files.set('Map.forma', writeMap(host.doc!, 'forma'));
     (sc.notes as { reset(): void }).reset();
     (sc.measuring as { reset?(): void }).reset?.();
@@ -2159,7 +2159,7 @@ const map = {
    */
   async timeOpen(): Promise<number> {
     window.localStorage.removeItem('forma-last-views');
-    (sc.seenPath as unknown) = null;
+    (sc.place as { path: string | null }).path = null;
     vault.files.set('Map.forma', writeMap(host.doc!, 'forma'));
     (sc.notes as { reset(): void }).reset();
     (sc.measuring as { reset?(): void }).reset?.(); // (the Node titles' sizes too: as if the page had just been opened)

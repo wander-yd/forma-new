@@ -333,6 +333,7 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
   // The map screen (src/mapscreen.ts; src/view.ts is only Obsidian's shell around it, S5) registers every kind once, in
   // one registry, and asks the registry, not a kind, what every kind is asked.
   const view = code('src/mapscreen.ts');
+  const parts = files.filter((p) => p.startsWith('src/screen/')).map(code).join('\n'); // the parts of the screen
   const made = files.filter((p) => /\bnew SpaceObjects\(/.test(code(p)));
   assert.deepEqual(made, ['src/mapscreen.ts'], 'one registry, made by the map screen');
   const list = view.slice(view.indexOf('new SpaceObjects(['), view.indexOf(']);', view.indexOf('new SpaceObjects([')));
@@ -341,8 +342,8 @@ const g = {} as SVGGElement, rect = {} as SVGRectElement;
     const field = view.match(new RegExp(`private readonly (\\w+) = new ${k.name}\\(`))?.[1];
     assert.ok(list.includes(`new ${k.name}(`) || (field !== undefined && list.includes(`this.${field},`)), `${k.name} is registered in the screen's SpaceObjects`);
   }
-  assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone|menuAt|staysOut|keyOn|owners|shows|cardAt|laneAt|boxOfCard|run|moreMenu|toggle|startCrop|resetSize|targetOf|canCrop|resizable)\(/.test(view),
-    'src/mapscreen.ts asks a kind what the registry answers for all of them');
+  assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|reset|cancelDrag|visibleSelection|reveal|edit|dropAt|endDrop|dropIn|ownsPress|owns|alone|menuAt|staysOut|keyOn|owners|shows|cardAt|laneAt|boxOfCard|run|moreMenu|toggle|startCrop|resetSize|targetOf|canCrop|resizable)\(/.test(view + parts),
+    'src/mapscreen.ts or src/screen/ asks a kind what the registry answers for all of them');
   assert.ok(!/\b(?:localBoards|sprintBoxes|freeFiles)\.(?:panels|draws?|run|moreMenu|menuAt|keyOn)\(|\bnew (?:LocalBoards|SprintBoxes|FreeFiles|SpaceObjects)\(/.test(code('src/view.ts')), 'src/view.ts is the shell only: no kind and no registry');
   // N7: the right-click menu builds no kind's menu itself (each kind builds its own, objects.menuAt).
   const menuStart = view.indexOf('private showDesktopMenu('), menuEnd = view.indexOf('\n  }\n', menuStart);

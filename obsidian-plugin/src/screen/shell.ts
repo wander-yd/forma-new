@@ -1,0 +1,73 @@
+// What the map screen needs of the app it runs in (Obsidian: src/view.ts; the web version: web/shell.ts), the file it is
+// given and the keys it takes. Types only.
+import type { FileOut, FormaPlatform, MenuItem, MenuPoint } from '../core/platform';
+import type { Files } from '../core/files';
+import type { FormaIndex } from '../note/linkindex';
+import type { DeviceSizes } from '../store/devicesizes';
+import type { KeyValue } from '../space/viewmemory';
+import type { LookOptions } from '../space/hide';
+
+/** The file a shell shows: its vault path, name ("Plan.forma") and extension ("forma"). */
+export interface ShownFile {
+  readonly path: string;
+  readonly name: string;
+  readonly extension: string;
+}
+
+/** A key the screen takes before the app's own keymap does: [mods] as Obsidian names them ('Mod' = Ctrl, or Cmd on a Mac). */
+export interface ScreenKey {
+  mods: ('Mod' | 'Ctrl' | 'Meta' | 'Shift' | 'Alt')[];
+  key: string;
+  /** Runs the key; false: it was used up (the app does nothing more with it). */
+  run(e: KeyboardEvent): boolean | void;
+}
+
+/** What the map screen needs from the app it runs in (Obsidian: src/view.ts). */
+export interface ScreenShell {
+  /** The files, the vault, links, notices, icons, phone or not (core/platform.ts). The dialogs are the screen's own (plain page, ui/dialogs.ts). */
+  readonly platform: Pick<FormaPlatform, 'files' | 'vault' | 'links' | 'notice' | 'icon' | 'isPhone' | 'fetchPage'> & {
+    out?: FileOut;
+    /** A notice with an Undo button that runs [undo] (a change to a card behind a door, LV4c); a plain notice when not given. */
+    undoNotice?(message: string, undo: () => void): void;
+  };
+  /** The app's one index of the vault's Forma files (links, who links here, search), the same for every screen, so a file is read once for all of them. Left out: this screen makes its own. */
+  readonly index?: FormaIndex;
+  /** Renaming (and moving), deleting a file the app's own way, and the vault's folders (the page list, page-tree.md §6, PT5). Left out: the list cannot rename, move or delete. */
+  readonly fileOps?: Pick<Files, 'rename' | 'remove' | 'folders'>;
+  /** The file shown now, or null. The same object while one file is shown (a load compares it). */
+  file(): ShownFile | null;
+  /** Shows menu [items] at a point of the page, or where mouse event [at] happened; [hidden] runs when it closes. */
+  menu(items: MenuItem[], at: MenuPoint | MouseEvent, hidden?: () => void): void;
+  /** How far the bars at the bottom keep above the edge of the screen (CSS length): an app's own bar may cover it. */
+  readonly liftBottom: string;
+  /** Tells [f] when the app's look changes (theme, font): notes are measured again. Returns the way to stop. */
+  onRestyle(f: () => void): () => void;
+  /** Tells [f] when the screen comes to the front again (its tab is picked). Returns the way to stop. */
+  onFront(f: () => void): () => void;
+  /** Box sizes kept on this device, per file (store/devicesizes.ts); notes use them so a first open measures fewer. Left out: every open measures. */
+  readonly sizes?: DeviceSizes;
+  /** Where each file was last seen is kept here (this device, not the file). Left out: kept only while the screen lives. */
+  readonly memory?: KeyValue;
+  /** The Node or note box [id] of the file shown was gone to: kept among the places visited lately (Quick switch). Left out: not kept. */
+  visited?(id: string, title: string): void;
+  /** A phone's note page opened or closed (the web version gives the Back gesture one step per page). Left out: nobody is told. */
+  pageChanged?(open: boolean): void;
+  /**
+   * This screen's tab, for an app that has tabs (Obsidian). The name the user gave it is kept by the app with the tab
+   * (never in the file), and the app is told when the automatic part of the title (the branch in view) changes.
+   */
+  readonly tab?: {
+    /** The name the user gave the tab; '' = none, the automatic one. */
+    name(): string;
+    /** Keeps [name] as the tab's name ('' = automatic). */
+    rename(name: string): void;
+    /** The branch in view changed: the title is read again. */
+    changed(): void;
+    /** The view was moved and came to rest: the tab's state (its place, tabView) is saved again. */
+    moved?(): void;
+    /** The Node whose branch alone this tab shows changed (null: all). The app keeps it with the tab, never in the file. */
+    focusChanged?(id: string | null): void;
+    /** The Display options of this tab changed (Hide Done, filters). The app saves the tab's state; never in the file. */
+    lookChanged?(o: LookOptions): void;
+  };
+}

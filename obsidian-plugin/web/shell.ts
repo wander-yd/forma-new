@@ -7,7 +7,8 @@
 
 import { MAP_EXTENSIONS, newForma, newFormaPage, readMap } from '../src/forma';
 import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from '../src/labels';
-import { MapScreen, type ScreenShell, type ShownFile } from '../src/mapscreen';
+import { MapScreen } from '../src/mapscreen';
+import type { ScreenShell, ShownFile } from '../src/screen/shell';
 import { MapStores } from '../src/store/registry';
 import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
 import { rootTitle } from '../src/store/rootname';
