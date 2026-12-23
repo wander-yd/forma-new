@@ -229,6 +229,18 @@ export function canBeLane(sheet: RawSheet, sprint: string, cardId: string): bool
   return pinnedCards(sheet, sprint).some((c) => c.topic.id === cardId && !c.folded);
 }
 
+/**
+ * What "Collapse all" / "Expand all" of a Sprint box does with [cards], the box's cards, and [folded], the ids folded now:
+ * [collapse] while any card that lists tasks is open, and [next] the folded ids after the press. Null: no card lists tasks.
+ * A card folded into a note has no Node to hold a fold.
+ */
+export function foldAll(cards: readonly SprintCard[], folded: readonly string[]): { collapse: boolean; next: string[] } | null {
+  const ids = cards.filter((c) => !c.folded && c.subs.length > 0).map((c) => c.topic.id);
+  if (ids.length === 0) return null;
+  const collapse = ids.some((id) => !folded.includes(id));
+  return { collapse, next: collapse ? [...new Set([...folded, ...ids])] : folded.filter((id) => !ids.includes(id)) };
+}
+
 /** One line under a card: a task, or the "N done" line that holds the done ones of a list. */
 export type SubRow =
   | { kind: 'sub'; sub: SprintSub; depth: number; /** It has tasks of its own: an arrow. */ arrow: boolean; /** Its tasks show. */ open: boolean }
