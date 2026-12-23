@@ -96,6 +96,65 @@ export async function searchChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('quick switch (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => map.putForma('Trips/Japan.forma', [{ id: 'jp1', title: 'Hotels' }, { id: 'jp2', text: 'Tokyo plan\nbook the ryokan' }]));
+    await m(() => map.focus());
+    await settle(page);
+    const list = () => m(() => [...document.querySelectorAll('.forma-picker-row')].map((r) => ({ path: r.dataset.path, id: r.dataset.id, text: r.textContent })));
+    const boxOpen = () => m(() => !!document.querySelector('.forma-quick'));
+
+    // Nothing visited yet: no rows, and the box says what to do.
+    await m(() => map.quickSwitch()); await settle(page);
+    ok(await m(() => document.activeElement?.classList.contains('forma-picker-input')), 'the box opens with the cursor in it');
+    same(await list(), [], 'nothing visited yet: no rows');
+    await m(() => map.quickSwitch()); await settle(page);
+    same(await m(() => document.querySelectorAll('.forma-quick').length), 1, 'asked again while open: still one box');
+    ok((await m(() => document.querySelector('.forma-picker-empty')?.textContent)) === 'Type a name to go to a space or Node', 'the empty box says what to type');
+
+    // A few letters of a Node in another file: Enter opens that file at the Node.
+    await page.keyboard.type('hote'); await settle(page);
+    same((await list()).map((r) => [r.path, r.id]), [['Trips/Japan.forma', 'jp1']], 'a Node of another file is found by its name');
+    await page.keyboard.press('Enter'); await settle(page);
+    ok(!(await boxOpen()), 'Enter closes the box');
+    same(await m(() => map.openedFiles().map(({ path, sub }) => ({ path, sub }))), [{ path: 'Trips/Japan.forma', sub: '#^jp1' }], 'its file is opened at the Node');
+    same(await m(() => map.selected()), ['Hotels'], 'the Node is selected there');
+
+    // The place just gone to is where we are: it is not offered. A second Node of this space: a jump in place, and Alt+← back.
+    await m(() => map.quickSwitch()); await settle(page);
+    same(await list(), [], 'the place you are at is not listed');
+    await page.keyboard.type('tokyo'); await settle(page);
+    await page.keyboard.press('Enter'); await settle(page);
+    same((await m(() => map.openedFiles())).length, 1, 'a place of the open space does not open a file');
+    await m(() => map.quickSwitch()); await settle(page);
+    same((await list()).map((r) => r.id), ['jp1'], 'nothing typed: the place visited before');
+    await page.keyboard.press('Enter'); await settle(page);
+    same(await m(() => map.selected()), ['Hotels'], 'Enter goes back to it');
+
+    // Escape closes and goes nowhere.
+    await m(() => map.quickSwitch()); await settle(page);
+    await page.keyboard.type('centr'); await settle(page);
+    ok((await list()).length > 0, 'the other space is found');
+    await page.keyboard.press('Escape'); await settle(page);
+    ok(!(await boxOpen()), 'Escape closes the box');
+    same((await m(() => map.openedFiles())).length, 1, 'nothing was opened');
+    await page.close();
+  });
+
+  await part('quick switch (phone)', async () => {
+    const { page, m } = await open(true);
+    await m(() => map.putForma('Trips/Japan.forma', [{ id: 'jp1', title: 'Hotels' }, { id: 'jp2', title: 'Hotel passes' }]));
+    await settle(page);
+    await m(() => map.quickSwitch()); await settle(page);
+    await page.keyboard.type('hotel'); await settle(page);
+    const rows = await m(() => [...document.querySelectorAll('.forma-picker-row')].map((r) => { const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, h: b.height, right: b.right, win: window.innerWidth }; }));
+    same(rows.length, 2, 'two Nodes have the word');
+    ok(rows.every((r) => r.h >= 44 && r.right <= r.win), `rows are 44 px tall or more and fit the screen (${JSON.stringify(rows)})`);
+    await page.touchscreen.tap(rows[1].x, rows[1].y); await settle(page);
+    same(await m(() => map.openedFiles().map(({ path, sub }) => ({ path, sub }))), [{ path: 'Trips/Japan.forma', sub: '#^jp2' }], 'a tap goes to the Node');
+    await page.close();
+  });
+
   await part('search (phone)', async () => {
     const { page, m } = await open(true);
     await m(() => map.addNotes([{ text: 'Packing list\nbring the rental voucher', x: 2000, y: 1200 }, { text: 'Hotel\nrental car pickup at the desk', x: 2000, y: 1500 }]));

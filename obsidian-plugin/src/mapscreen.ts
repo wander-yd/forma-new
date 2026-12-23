@@ -18,7 +18,7 @@ import { DoorJoin } from './doorjoin';
 import { today as todayDay } from './board/model';
 import type { DeviceSizes } from './store/devicesizes';
 import { Box, centreFor, drawnPlace, hasNote, layoutTree, NOTE } from './layout';
-import { keptProgress, lineStatuses, noteOf } from './note';
+import { isNoteAt, keptProgress, lineStatuses, noteOf } from './note';
 import { wikiHref } from './note/wikilink';
 import { plainTitle } from './note/words';
 import type { Status } from './board/model';
@@ -106,6 +106,8 @@ import type { FormaIndex } from './note/linkindex';
 import { MapCapture, capture, uncapture } from './capture';
 import { openSearch } from './mapview/searchbox';
 import { EntriesCache } from './search/cache';
+import type { SearchEntry } from './search/entries';
+import { linkTitle } from './note/linkcopy';
 import { openTagBox } from './mapview/tagbox';
 import { tagRows } from './tagpick';
 import { allTags, tagsOf, vaultNames } from './tags';
@@ -165,6 +167,8 @@ export interface ScreenShell {
   readonly sizes?: DeviceSizes;
   /** Where each file was last seen is kept here (this device, not the file). Left out: kept only while the screen lives. */
   readonly memory?: KeyValue;
+  /** The Node or note box [id] of the file shown was gone to: kept among the places visited lately (Quick switch). Left out: not kept. */
+  visited?(id: string, title: string): void;
   /** A phone's note page opened or closed (the web version gives the Back gesture one step per page). Left out: nobody is told. */
   pageChanged?(open: boolean): void;
   /**
@@ -296,7 +300,10 @@ export class MapScreen {
     render: () => this.render(),
     selected: () => this.host.selectedIds,
     select: (ids) => { this.host.selectedIds = ids; },
-    told: (id) => this.shell.tab?.focusChanged?.(id),
+    told: (id) => {
+      this.shell.tab?.focusChanged?.(id);
+      if (id !== null && id !== FLOATING_ID) this.visited(id); // a branch gone into is a place visited (Quick switch)
+    },
     titleSoon: () => this.readBranchSoon(),
     revealSoon: () => this.revealSoon('navigate'),
     fileUp: () => { void this.doors.up(); },
@@ -370,6 +377,7 @@ export class MapScreen {
     setNoteBody: (id, text) => this.host.setNoteBody(id, text),
     lineRect: (b, index) => this.lineRect(b, index),
     showLine: (id, index) => this.showLine(id, index),
+    visited: (id) => this.visited(id),
     revealLocal: (root, id) => { const left = this.where.leaveFor(id), shown = this.display.reveal(id); return this.objects.reveal(root, id) || left || shown; },
     openInVault: (link, newTab) => this.openInVault(link, newTab),
     openExternal: (href) => { window.open(href, '_blank'); },
@@ -1511,6 +1519,30 @@ export class MapScreen {
     let ok = false;
     this.host.change(() => { ok = uncapture(root, c); return ok ? '' : null; }, false, true);
     return ok;
+  }
+
+  /** The Node or note box [id] was gone to: the app keeps it among the places visited lately. */
+  private visited(id: string): void {
+    const root = this.host.doc?.sheets[0].rootTopic;
+    const t = root ? findTopic(root, id) : null;
+    if (!root || !t || !this.shell.visited) return;
+    // (a Node with tags and no words is named by them, as in the list)
+    const title = (isNoteAt(root, id) ? linkTitle(t) : plainTitle(t.title ?? '')) || tagsOf(t).map((x) => `#${x}`).join(' ');
+    if (title !== '') this.shell.visited(id, title);
+  }
+
+  /** What Quick switch reads of the open space: its Nodes as they are now (text still being typed is finished first) and the selected one. Null with nothing open. */
+  quickHere(): { selected: string | null; entries: SearchEntry[] } | null {
+    if (!this.host.doc) return null;
+    this.host.finishEditing?.(true);
+    return { selected: this.host.selected, entries: this.searchEntries.get(this.host.revision, this.host.doc.sheets[0].rootTopic) };
+  }
+
+  /** Goes to the Node or note box [id] of the open space, as a link does (Quick switch; Alt+← goes back). */
+  goToPlace(id: string): void {
+    this.notePage.close(); // (a phone's note page lies over the map)
+    if (!this.links.goTo(id)) this.shell.platform.notice('Forma: cannot find that');
+    this.contentEl.focus({ preventScroll: true });
   }
 
   /** Selects topic [id] and brings it on screen (the capture notice's Open). */
