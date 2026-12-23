@@ -666,6 +666,7 @@ export class MapScreen {
     updateChrome: () => this.updateChrome(),
     objects: this.objects,
     unpin: (id) => this.pins.drop(id),
+    keepCorner: (sheet, id, corner) => this.keepCorner(sheet, id, corner),
     // A board or Sprint box painted as its grey outline zoomed far out (G3): nothing lands in it.
     greyAt: (p) => {
       const grey = this.drawing.painted;
