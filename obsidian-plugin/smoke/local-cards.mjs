@@ -2213,6 +2213,83 @@ export async function localCardChecks({ part, open, same, ok, makePng }) {
     ok(!(await m(() => map.notices().join(' | '))).includes('is a door'), 'with no notice');
   });
 
+  // What a board shows and where it is drawn are two things (docs/design/add-view.md, V2): the branch stays on the map as
+  // Nodes and a floating Node draws the same tasks as a board. No menu makes one yet, so the page says which Node does.
+  await scenario('one branch on the map and in a board beside it', async ({ m, page, card, board, cell, cards, topic, saved, at, drag }) => {
+    const box = { id: 'boxv', title: 'View', position: { x: 2500, y: 1000 }, formaKanban: { grouping: 'all' } };
+    await m(([items]) => { map.addFloating(items); map.look(1560, 640, 0.8); map.viewBoard('boxv', 'project'); map.select([]); }, [[project, box]]);
+    const inBox = id => board('boxv').locator('[data-task="' + id + '"]');
+    const click = async (p, count = 1) => page.mouse.click(p.x, p.y, { clickCount: count });
+    // Brings a board's top-left corner on screen.
+    const show = async id => {
+      const b = await board(id).boundingBox(), v = await m(() => map.viewport());
+      await m(([tx, ty, sc]) => map.look(-tx / sc, -ty / sc, sc), [v.tx + 120 - b.x, v.ty + 60 - b.y, v.scale]);
+    };
+    same([await board('boxv').count(), await board('project').count()], [1, 0], 'the box is the board; the branch has none');
+    same(await board('boxv').locator('.fk-name').innerText(), 'Research Project', 'it is named after the branch it shows');
+    same(await cards('boxv', 'review', 'backlog'), ['read'], 'with the branch\'s tasks');
+    ok(await m(() => map.rect('Read papers').left > 0), 'and the branch is still drawn as Nodes');
+
+    // A Node pressed on the map is typed in on the map; its card, pressed in the box, in the box. The other one follows.
+    await click(await at('Read papers'));
+    await page.keyboard.press('F2');
+    same([await m(() => map.editing()), await page.locator('.fk-editor').count()], ['Read papers', 0], 'F2 on the Node opens the map\'s own title box');
+    await page.keyboard.press('Escape');
+    await inBox('read').locator('.fk-text').first().click();
+    same(await m(() => map.selected()), ['Read papers'], 'a click on its card selects the same Node');
+    await page.keyboard.press('F2');
+    const editor = await page.locator('.fk-editor').boundingBox(), there = await inBox('read').boundingBox();
+    ok(Math.abs(editor.x - there.x) < 12 && Math.abs(editor.y - there.y) < 12, 'F2 now opens the card editor, over the card');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText('Read five papers');
+    await page.keyboard.press('Escape');
+    same(await inBox('read').locator('.fk-text').first().innerText(), 'Read five papers', 'the card has the new title');
+    ok(await m(() => map.rect('Read five papers').left > 0), 'and so has the Node');
+
+    // A drag in the box changes the Node; a drag out of it does nothing.
+    const kids = async id => ((await topic(id)).children?.attached ?? []).map(t => t.id);
+    await drag(inBox('read').locator('.fk-text').first(), cell('boxv', 'review', 'done'));
+    same((await saved('read')).formaTask.status, 'done', 'a card dropped in Done makes the Node Done');
+    await page.keyboard.press('Control+z');
+    same((await topic('read')).formaTask, undefined, 'undo takes it back');
+    const text = await m(() => map.mapText());
+    const edge = await board('boxv').boundingBox();
+    await drag(inBox('read').locator('.fk-text').first(), { x: edge.x + 60, y: edge.y + edge.height + 60 });
+    same(await m(() => map.mapText()), text, 'a card let go beside the box stays where it is');
+
+    // + makes a Node of the branch, in the row of its lane or right under the branch.
+    await cell('boxv', 'write', 'wip').locator('.fk-add').click();
+    await page.keyboard.insertText('Methods');
+    await page.keyboard.press('Escape');
+    const made = (await topic('write')).children.attached.at(-1);
+    same([made.title, made.formaTask.status], ['Methods', 'wip'], 'a new card is a Node of the branch');
+    ok(await m(() => map.rect('Methods').left > 0), 'drawn on the map');
+
+    // The branch as a board in place too: each has its own Display, and a card is typed in where it was pressed.
+    await m(() => { map.select(['Research Project']); map.send({ do: 'toggle-kanban', id: 'project' }); });
+    same([await board('boxv').count(), await board('project').count()], [1, 1], 'in place and beside at once');
+    await show('boxv');
+    await disp(board('boxv'));
+    await board('boxv').getByRole('button', { name: 'None', exact: true }).first().click();
+    same([await board('boxv').locator('[data-lane-title]').count(), await board('project').locator('[data-lane-title]').count() > 0], [0, true], 'lanes off in the box only');
+    same([(await topic('boxv')).formaKanban.grouping, (await topic('project')).formaKanban.grouping ?? 'auto'], ['none', 'auto'], 'kept on the box');
+    await shut(board('boxv'));
+    for (const where of ['boxv', 'project']) {
+      await show(where);
+      const c = board(where).locator('[data-task="contact"]');
+      await c.locator('.fk-text').first().dblclick();
+      const e = await page.locator('.fk-editor').boundingBox(), r = await c.boundingBox();
+      ok(Math.abs(e.x - r.x) < 12 && Math.abs(e.y - r.y) < 12, 'a double click types over the card of ' + where);
+      await page.keyboard.press('Escape');
+    }
+    same(await kids('project'), ['review', 'write', 'contact'], 'the branch is as it was');
+
+    // Folded on the map: the box still shows its tasks.
+    await m(() => { map.select(['Research Project']); map.send({ do: 'toggle-kanban', id: 'project' }); map.send({ do: 'fold' }); });
+    same([await m(() => { try { map.laidOut('Methods'); return true; } catch { return false; } }), await inBox('contact').count()], [false, 1], 'a folded branch stays in its box');
+    same(await m(() => map.drawProblems()), [], 'the drawing is what a full draw would show');
+  });
+
   await part('phone: a door on a board lists its file\'s tasks, and a tick is written there', async () => {
     const { page, m } = await open(true);
     page.setDefaultTimeout(2500);

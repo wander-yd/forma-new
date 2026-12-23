@@ -22,6 +22,7 @@
     "src/board/cards.ts",
     "src/board/display.ts",
     "src/board/doorboard.ts",
+    "src/board/frame.ts",
     "src/board/level.ts",
     "src/board/model.ts",
     "src/board/objectcards.ts",
