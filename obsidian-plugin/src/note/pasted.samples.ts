@@ -259,3 +259,47 @@ export const ONENOTE_CONTAINERS = `<html xmlns:o="urn:schemas-microsoft-com:offi
 
 /** The same copy as plain text, as OneNote writes it: the containers one after the other. */
 export const ONENOTE_CONTAINERS_TEXT = 'Buy milk\r\n\r\neggs\r\nbread\r\n\r\nCall Sam\r\nabout the lease\r\n\r\nIdeas\r\n';
+
+/**
+ * OneNote desktop, containers that stand side by side (shape of the owner's real copy of 2026-12-23, words made up):
+ * The whole selection is one placed div; inside it, containers that stand side by side are in a table that only places
+ * them (its first row is a ruler of 1px cells in 1pt type), one container a cell. A heading and its list sit in a <ul>
+ * with no item of its own. No head: the browser's cleaned-up copy (what "Save clipboard formats" shows) drops it.
+ */
+const RULER = (widths: string[]): string => `<tr>${widths.map((w) => `<td valign="top" style="vertical-align:top;margin:0in;padding:0pt;width:${w};
+  height:1px;font-size:1pt"><p style="font-size:1pt"></p></td>`).join('')}</tr>`;
+const SPACE = '<td valign="top" style="vertical-align:top;margin:0in;padding:0pt;width:.7in;height:.4in;font-size:1pt"><p style="font-size:1pt">&nbsp;</p></td>';
+const CELL = (inner: string): string => `<td rowspan="2" valign="top" style="vertical-align:top;margin:0in;padding:0pt;width:1in;height:.6in">${inner}</td>`;
+const LIST = (title: string, items: string): string => `<h1 style="margin:0in;font-family:Aptos;font-size:16.0pt;color:#1E4E79">${title}</h1>
+<ol type="1" style="margin-top:0in">${items}</ol>`;
+const LI = (words: string): string => `<li style="margin-top:0"><span style="font-family:Aptos;font-size:11.0pt">${words}</span></li>`;
+
+export const ONENOTE_SIDE_BY_SIDE = `
+<div style="direction:ltr;border-width:100%">
+<div style="direction:ltr;margin-top:0in;margin-left:0in;width:14.5in">
+<table border="0" cellpadding="0" cellspacing="0" cols="3" valign="top" style="border-collapse:collapse;border-width:0pt;margin-left:1in;width:7in">
+ <tbody>${RULER(['1px', '1in', '.7in', '2in'])}
+ <tr>${SPACE}${CELL(LIST('Alpha', LI('one')))}${SPACE}${CELL(LIST('Beta', LI('two')))}</tr>
+ <tr>${SPACE}${SPACE}</tr>
+</tbody></table>
+<div style="direction:ltr;margin-top:1.4in;margin-left:1.1in;width:4.8in">
+<ul style="margin-top:0in">
+ <h1 style="margin:0in;font-family:Aptos;font-size:16.0pt;color:#1E4E79">Gamma</h1>
+ <ol type="1" style="margin-top:0in">
+  <li value="1"><span style="font-family:Aptos;font-size:11.0pt">first</span></li>
+  <ol type="a" style="margin-top:0in">
+   <li value="1"><span style="font-family:Aptos;font-size:11.0pt">under first</span></li>
+  </ol>
+  <li><span style="font-family:Aptos;font-size:11.0pt">second</span></li>
+ </ol>
+</ul>
+</div>
+<table border="0" cellpadding="0" cellspacing="0" cols="2" valign="top" style="border-collapse:collapse;border-width:0pt;margin-top:.4in;margin-left:0in;width:14.5in">
+ <tbody>${RULER(['1px', '7in', '6in'])}
+ <tr>${SPACE}${SPACE}${CELL(`<h1 style="margin:0in">Delta</h1><div style="direction:ltr"><table border="1" cellpadding="0" cellspacing="0" style="direction:ltr;border-collapse:collapse;border-width:1pt">
+<tr><td style="border-width:1pt;width:1in"><p style="margin:0in">Name</p></td><td style="border-width:1pt;width:1in"><p style="margin:0in">Price</p></td></tr>
+<tr><td style="border-width:1pt;width:1in"><p style="margin:0in">Tea</p></td><td style="border-width:1pt;width:1in"><p style="margin:0in">3</p></td></tr></table></div>`)}</tr>
+ <tr>${SPACE}${CELL(LIST('Epsilon', LI('three')))}</tr>
+</tbody></table>
+</div>
+</div>`;
