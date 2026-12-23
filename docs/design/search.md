@@ -55,3 +55,26 @@ Owner's choices (2026-12-23): typing **keeps only the matching cards in the box*
 
 Code: `src/sprint/find.ts` (which cards stay; test `find.test.ts`), `src/ui/findfield.ts` (the text box), `mapview/sprintboxes.ts`, `cards/addcards.ts`; smoke parts `desktop sprint box find a card` and `phone sprint box find a card`.
 
+## Quick switch (2026-12-23)
+
+A box that goes to any space, Node or note box by part of its name. Command **Quick switch**, **Ctrl+Shift+O** (Cmd+Shift+O on a Mac; the user can change it in Obsidian's Hotkeys), and a ribbon icon (a phone's menu). It works from anywhere, a Markdown note too. Nothing typed: the places visited lately. No `.forma` change.
+
+What it is beside the other three:
+
+| | finds | looks in | from |
+|---|---|---|---|
+| Quick switch | spaces, Nodes, note boxes **by name** | all Forma files | anywhere |
+| Search this space (Ctrl+F) | Nodes and note boxes by any words in them, with tag / priority / status filters | this space (a switch: all) | a space |
+| The `[[` list and Ctrl+K | the same names, to **write a link** | all Forma files and notes | a text being typed |
+| Obsidian's quick switcher (Ctrl+O) | files, Markdown notes too; nothing inside a `.forma` | the vault | anywhere |
+
+It reuses the search entries of the shared index (`FormaIndex.searchEntries`, a file read once per version), the open space's entries as they are now, the shared picker box, and `Links.goTo` / a `#^id` open to get there.
+
+**Rows.** A space: its name, "Space · folder". A Node or note box: its title, "file › Nodes above". Every typed word must be in the title, the Nodes above or the file's name, at least one in the title itself (so a file's name does not list every Node in it). Title start, then word start, then inside; the same fit: visited lately, then spaces, then Nodes (the open space's first). At most 50. The central Node that only repeats the file's name is left out.
+
+**Places visited** (`search/recent.ts`): a space opened or brought to the front (Obsidian's `file-open`), a Node gone to (link, search, Quick switch, outline) and a branch gone into (the top bar, Ctrl+;). Kept on this device in the app's local storage (`forma-recent-places`, at most 50), never in a file; a rename in the vault moves them, a delete removes them. The box does not offer the space and Node it was opened from, so Enter on an empty box goes back to where you were before.
+
+Code: `search/quick.ts` (what is listed; a calculation file, test `quick.test.ts`), `ui/quickswitch.ts` (the box), `obsidian/quickswitch.ts` (gathering and going), smoke parts `quick switch (desktop)` and `(phone)` in `smoke/search.mjs`.
+
+Not done: Markdown notes and other files (Obsidian's Ctrl+O has them), Ctrl+Enter for a new tab, the web version (it has no commands).
+

@@ -9,6 +9,10 @@ import { FileView, Menu, MenuItem, Scope, TFile, WorkspaceLeaf, Vault, deleteAns
 import { setLinkTitles } from '../src/linktitle';
 import type { Command, ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
+import { quickSwitch } from '../src/obsidian/quickswitch';
+import { restAWhile, sharedVaultIndex } from '../src/vault/linkfiles';
+import { obsidianVault } from '../src/obsidian/vault';
+import { RecentPlaces } from '../src/search/recent';
 import { OutlinePanel } from '../src/outline/panel';
 import { CapturePanel } from '../src/obsidian/capturepanel';
 import { newForma, newFormaPage, readMap, writeMap } from '../src/forma';
@@ -1456,6 +1460,11 @@ const map = {
   opened: (): string[] => [...opened],
   /** The debug note size report (command "Debug: copy note size report"). */
   noteReport: (): string => (view as unknown as { noteSizeReport(): string }).noteSizeReport(),
+  /** The command "Quick switch" (main.ts), with this view as the active tab. */
+  quickSwitch(): void {
+    const app = leaf.app as never;
+    quickSwitch(app, document, new RecentPlaces(localStore(app)), sharedVaultIndex(leaf.app.vault, new ObsidianFiles(vault as never), obsidianVault(app), restAWhile), view);
+  },
   /** Obsidian's css-change event (a theme, font or snippet changed). */
   cssChange(): void { for (const f of cssChange) f(); },
   /** Vault links opened from notes (Obsidian's openLinkText), in order. */

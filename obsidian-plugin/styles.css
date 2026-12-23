@@ -952,6 +952,8 @@ body {
 .forma-search-filters button.forma-search-chip { background: var(--forma-background-modifier-hover); font-weight: 600; }
 .forma-search-scope button { min-height: 44px; padding: 0 14px; border-radius: 999px; box-shadow: none; background: transparent; border: 1px solid var(--forma-background-modifier-border, rgba(128, 128, 128, 0.4)); }
 .forma-search-scope button.is-on { background: var(--forma-background-modifier-hover); font-weight: 600; }
+/* (Quick switch has nothing between its box and its list) */
+.forma-quick .forma-picker-extras { display: none; }
 .forma-picker-list.is-busy { opacity: 0.5; }
 .forma-picker-empty { padding: 8px; color: var(--forma-text-muted); }
 /* Search (docs/design/search.md): a row is the title, the line that matched and the nodes above it. */
