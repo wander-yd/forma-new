@@ -5,7 +5,7 @@ const shut = async (b) => { const d = b.getByRole('button', { name: 'Display', e
 const disp = async (b) => { const d = b.getByRole('button', { name: 'Display', exact: true }); if ((await d.getAttribute('aria-expanded')) !== 'true') await d.click(); };
 
 // Editing inside an in-place Kanban: true mouse and keyboard input on the desktop map.
-export async function localCardChecks({ part, open, same, ok }) {
+export async function localCardChecks({ part, open, same, ok, makePng }) {
   const project = {
     id: 'project', title: 'Research Project', position: { x: 1800, y: 1000 },
     children: { attached: [
@@ -2078,6 +2078,23 @@ export async function localCardChecks({ part, open, same, ok }) {
     // Its menu opens it in its own file.
     await card('drj').click({ button: 'right' });
     same((await m(() => map.menu())).map((i) => i.title), ['Open in RA'], 'a card behind a door has its file\'s place in its menu');
+  });
+
+  await scenario('a picture card behind a door shows its own file\'s picture', async ({ m, page, card }) => {
+    // Two pictures of one name: beside this map and beside RA. The card of RA shows RA's, the card of this map this one's.
+    const [mine, theirs] = [[...makePng(200, 100, [200, 70, 70])], [...makePng(80, 120, [70, 120, 200])]];
+    await m(([ra, a, b]) => {
+      map.vaultPut('shot.png', a); map.vaultPut('Areas/shot.png', b);
+      map.putForma(ra, [{ id: 'rap', title: '![[shot.png|80x120]]' }]);
+      map.editFile(ra, 'rap', { formaFile: {} });
+    }, [RA, mine, theirs]);
+    await m((b) => { map.addFloating([b]); map.look(1300, 500, 1); map.select([]); }, { ...doorBoard, children: { attached: [
+      { id: 'here', title: 'Here', children: { attached: [{ id: 'hp', title: '![[shot.png|200x100]]', formaFile: {} }] } }, doorBoard.children.attached[1],
+    ] } });
+    await page.waitForTimeout(450); await page.waitForTimeout(450);
+    const size = (id) => card(id).locator('img').evaluate(async (img) => { await img.decode(); return [img.naturalWidth, img.naturalHeight]; });
+    same(await size('hp'), [200, 100], 'the card of this map: the picture beside it');
+    same(await size('rap'), [80, 120], 'the card of RA: the picture beside RA');
   });
 
   await scenario('a door\'s own cards, its lane and its status by hand', async ({ m, page, board, card, cell, cards, drag, topic }) => {

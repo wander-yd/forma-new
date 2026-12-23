@@ -1,7 +1,8 @@
 // Links written [[#^id|text]] (src/note/wikilink.ts). Run with `npm test` (imported by xmind.test.ts).
 
 import assert from 'node:assert/strict';
-import { WIKI, boxText, copyLinkText, fromBox, isLocalTo, parseWiki, singleWiki, plainTitle, stripOwnFile, wikiHref, wikiOf } from './wikilink';
+import { WIKI, boxText, copyLinkText, fromBox, isLocalTo, parseWiki, singleWiki, stripOwnFile, wikiHref, wikiOf } from './wikilink';
+import { plainTitle } from './words';
 
 const ID = 'k3x9a7p2m5q8w1e4r6t0y2u3i4';
 

@@ -100,7 +100,7 @@ export class PasteTool {
     // A note takes the formatted text (Markdown); Nodes under a selected Node take the plain text, a line each.
     const toNote = !id || (isNoteAt(doc.sheets[0].rootTopic, id) && h.view.selectedIds.length <= 1);
     const text = toNote ? read.text : read.plain;
-    const { external, how, clip } = h.view.clipboard.decode(text, !id, split, mode);
+    const { external, how, clip } = h.view.clipboard.decode(text, !id, split, mode, read.boxes);
     if (!clip || clip.topics.length === 0) return;
     // A web address alone: it is pasted as it is, and takes its page's title when that comes (linktitles.ts).
     const url = loneAddress(text ?? '');

@@ -23,6 +23,7 @@
 | 跨两个文件的操作（把内容搬到另一个文件）怎么撤销 | 2026-12-19 | VS Code（维护者的测试计划和 issue）、Obsidian（Note composer 帮助页；论坛上的文件移动撤销请求）、Dynalist（官方论坛回答）、MindManager（官方博客：Send To New Linked Map）、XMind（New Sheet from Topic、Merge Xmind Files）、Logseq（issue）；Notion、Roam、Workflowy 没查到一手资料 | 用文件的工具没有一家把"搬到另一个文件"做成可靠的撤销（Dynalist 明说太复杂，撤销后变两份）；VS Code 只在所有文件都开着而且没再变过时才跨文件撤销，否则放弃；Forma 的搬动不进撤销，用明确的"搬回来"（主人 12-19 选定） | [2026-12-19-review.md](2026-12-19-review.md) 第 3 节 |
 | 层次的路径栏：一行路径、下拉、往上一层、手机上怎么放 | 2026-12-18 | Windows 文件管理器、Finder（Path Bar、Apple 设计指南）、VS Code（breadcrumbs）、Notion（同一层下拉）、Workflowy、Notebook Navigator、iPhone 长按返回；XMind、Logseq、Heptabase 用已有的 | 大家都是一行路径、点段就去、一个固定的“往上”；“这一层里有什么”放在段旁边的下拉里，没有一家做第二排标签；手机用长按返回出清单 | [../design/path-bar.md](../design/path-bar.md) |
 | 大图的层次和跳转，一样东西不维护两份（进入一层、门、镜像） | 2026-12-18 | Workflowy（放大、路径、Mirror）、Logseq（block embed 和 reference）、Roam、Obsidian（嵌入）、Notion（Synced block）、XMind（Drill Down）、MindManager（Send To New Linked Map、Map Roll-up）、Heptabase（子白板、同一张卡在几个白板） | 层之间走大家都是"进入一项 + 路径"；一份内容放几处分两派：门或链接（以文件为单位的 MindManager、XMind）和活的副本（一个数据库的 Workflowy、Logseq、Notion）；MindManager 没有内置副本，Roll-up 会重复计算 | [../design/map-levels.md](../design/map-levels.md) |
+| 门和链接能不能合并、一份内容几处出现时算哪一处 | 2026-12-23 | Tana（owner 和 reference）、Notion（Link to page 和 @）、Workflowy（Mirror）、OneNote（Loop 组件） | Tana 每个 Node 一个 owner，别处是 reference；Notion 整块链接像子页、句中提及像超链接；Forma 两扇门今天就只算一次 | [../design/map-levels.md](../design/map-levels.md) 第 12 节 |
 | 页面式 Forma space：左上角标题 = 文件名，没有中心 Node | 2026-12-18 | OneNote（支持文档）、Obsidian（inline title、社区插件页） | OneNote 每页左上标题 + 建立日期时间，无标题叫 Untitled page；Obsidian 标题就是文件名 | [../design/page-space.md](../design/page-space.md) |
 | 撤销和保存怎么不复制整份文档 | 2026-12-17 | Excalidraw（`store.d.ts` 的接口和注释）、tldraw（文档：History、Persistence）、TanStack Query（`replaceEqualDeep`）、Obsidian（`requestSave` 延后 2 秒）；Immer 没读到一手文档 | 没有一家每改一下就把整份文档转成文字：要么按记录存差，要么留一份快照、只克隆变了的部分、没变的沿用旧对象 | [../design/undo-save-shared.md](../design/undo-save-shared.md) 第 4 节 |
 | 改一下只重画改了的部分（增量重画） | 2026-12-17 | tldraw（文档：性能、signals）、simple-mind-map（更新记录、API）、tidy-tree（源码 `partial_layout`）、Excalidraw（`ShapeCache` 接口）；XMind、MindNode、OneNote 只看行为 | 大家按 id 留着元素，只更新钥匙或依赖变了的；树排版只重算从改动处到根的那条链；Excalidraw 的缓存怎么失效接口里没写 | [../design/incremental-redraw.md](../design/incremental-redraw.md) |
@@ -66,7 +67,7 @@
 | Dynalist | 跨文档搬动的撤销（每个文档自己的撤销，不撤另一个文档）；隐藏勾掉的项目（按文档或全局） | [2026-12-19-review.md](2026-12-19-review.md)、[../design/top-bar-display.md](../design/top-bar-display.md) |
 | VS Code | 跨文件撤销的条件（文件都开着、没再变过，否则只撤当前文件）；路径栏在 path-bar | [2026-12-19-review.md](2026-12-19-review.md) |
 | XMind | 标签、笔记标记、文件名、手机大纲、框选和多选、Show Branch Only、Outliner、一个分支换结构、topic 里的部分文字格式和 Ctrl+K 链接、选中 topic 后直接打字、Drill Down | tags、note-preview、file-name-follows-root、phone-experience、outline-view、node-title-editing（都在 `../design/`）；拆安装包的笔记没有公开，不在仓库里、ui-ux-review、map-levels |
-| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器、子页和页面顺序 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing、page-tree |
+| OneNote | 链接、手机笔记、附件、格式栏、高亮、分区标签、所有文字同一个编辑器、子页和页面顺序 | internal-links、phone-notes、attachments、top-toolbar、highlight-colours、outline-view、node-title-editing、page-tree、map-levels |
 | Obsidian（本体） | 搜索读哪些文件、Sync 规则和价格、手机启动时间、标签名、Canvas（含没有小地图）、Bases 看板、链接写法、标签、Canvas 的缩放键和快捷键帮助、嵌入 `![[...]]` | [architecture-routes.md](architecture-routes.md)、kanban、internal-links、tags、search-filters-research、phone-notes、outline-view、ui-ux-review、map-levels |
 | Obsidian Kanban 插件 | 存储（一个 `.md`）、每个文件一份状态、卡片界面 | [mature-apps-review.md](mature-apps-review.md)、file-sync、kanban、[kanban-ui-research.md](kanban-ui-research.md) |
 | Excalidraw 插件 | 保存和外部改动、`.excalidraw.md` 的利弊 | [mature-apps-review.md](mature-apps-review.md)、file-sync、[architecture-routes.md](architecture-routes.md) |
@@ -80,6 +81,7 @@
 | Roam | block embed、ref、别名 | internal-links、map-levels |
 | AFFiNE、Figma、AppFlowy、JSON Canvas | 文档模型和文件格式 | [mature-apps-review.md](mature-apps-review.md) |
 | Heptabase | 手机白板、反向链接、子白板、同一张卡在几个白板 | phone-notes、internal-links、map-levels |
+| Tana | 链接、Node 的 owner 和 reference | internal-links、map-levels |
 | Todoist | 快速添加的符号、筛选、标签、Display 面板 | typing-tags-priority、search-filters-research、tags、phone-experience、sprint-findings、top-bar-display |
 | Linear、Jira | Sprint、泳道、快捷键、卡片、一个 Sprint 跨几个项目（Jira）、看板里打字过滤（Linear） | search、sprint-findings、sprint-lanes、typing-tags-priority、kanban-card-display、master-behind-doors |
 | Notion | Sprint、看板、筛选、标签、手机、Synced block、路径上的同一层下拉、侧栏子页 | sprint-findings、kanban-card-display、search-filters-research、tags、phone-notes、map-levels、path-bar、page-tree |

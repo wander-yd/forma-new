@@ -5,7 +5,8 @@
 
 import assert from 'node:assert/strict';
 import { Block, MdDoc, inlineText, plainText, readMarkdown, writeMarkdown } from './markdown';
-import { htmlOf, noteTree } from './html';
+import { noteTree } from './html';
+import { htmlOf } from './htree';
 
 type Table = Extract<Block, { type: 'table' }>;
 const tableOf = (text: string): Table => readMarkdown(text).blocks.find((b): b is Table => b.type === 'table')!;

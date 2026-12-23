@@ -10,15 +10,21 @@
 // picture or video resizes; the other cards have a fixed size (and no crop: that is for pictures).
 
 import type { Box, BranchPanels } from '../../layout';
-import type { Pictures } from '../../note/html';
+import { type MissingCard, SizeReader, putAt, svgMissing, svgPicture } from '../../attach/draw';
+import { BLUE, gripAt, gripsFor, handleGroup, moveTo, pickFrame, roundHandle } from '../../attach/handles';
+import { cardBody } from '../../attach/markup';
+import { type Grip, type Rect, around, resizeRect, scaleGroup } from '../../attach/resize';
+import { type Pictures, shownAs } from '../../attach/shown';
+import { hasSize } from '../../attach/size';
+import { el as hel, toDom } from '../../note/htree';
 import { ensureNoteStyles } from '../../note/css';
 import type { ViewHost } from '../../viewhost';
 import { type RawTopic, attached, detachedOf, findTopic } from '../../xmind';
 import { baseName, fileKind } from '../../attach/embed';
-import { cardDetail, cardIcon, isCard, playKind } from '../../attach/card';
+import { isCard, playKind } from '../../attach/card';
 import {
-  type Crop, type CropEdge, type Embed, FILE_KEY, type Grip, MIN_CARD_WIDTH, NO_CROP, type Rect, canResize, childPicture, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
-  hasResetSize, isCropped, resizeRect, restoreCrop, scaleGroup, setPictureCrop, setPictureRect,
+  type Crop, type CropEdge, type Embed, FILE_KEY, MIN_CARD_WIDTH, NO_CROP, canResize, childPicture, cropEdge, cropOf, defaultFileRect, defaultRect, fileBox, freeFile,
+  hasResetSize, isCropped, restoreCrop, setPictureCrop, setPictureRect,
 } from '../../attach/free';
 import { dragResize } from '../../ui/resize-drag';
 import type { SpaceObject } from './object';
@@ -29,13 +35,10 @@ import type { FileOut } from '../../core/platform';
 import { pictureMenu, pictureMoreMenu } from './filemenu';
 
 const SVG = 'http://www.w3.org/2000/svg';
-const BLUE = '#2f80ed';
 /** The top-left corner is the position (like a Sprint box). */
 const CORNER = { w: 0, h: 0 };
 /** Two presses on a handle this close in time make the size the default again. */
 const DOUBLE_MS = 400;
-/** Screen px: a visible handle, and the touch area around it (the hit area is 12 px with a mouse, 44 px across with a finger). */
-const DOT_R = 5, HIT_R_MOUSE = 8, HIT_R_TOUCH = 22, PHONE_DOT_R = 7;
 /** Screen px of a crop bar on an edge: its length and thickness, and the thickness of the area that takes the press. */
 const BAR_LEN = 22, BAR_THICK = 6, BAR_HIT = 12;
 /** The same for a finger (the phone's crop mode): the press area is 44 px thick, half of it outside the picture. */
@@ -48,7 +51,7 @@ type Handle = Grip | CropEdge | 'done';
 const EDGES: CropEdge[] = ['left', 'right', 'top', 'bottom'];
 const isEdge = (h: Handle): h is CropEdge => (EDGES as string[]).includes(h);
 
-const CURSORS: Record<Handle, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', e: 'ew-resize', done: 'pointer', left: 'ew-resize', right: 'ew-resize', top: 'ns-resize', bottom: 'ns-resize' };
+const CURSORS: Record<CropEdge | 'done', string> = { done: 'pointer', left: 'ew-resize', right: 'ew-resize', top: 'ns-resize', bottom: 'ns-resize' };
 
 /** What the free pictures ask of the view. */
 export interface FreeFileSurface {
@@ -87,17 +90,16 @@ export interface FreeFileSurface {
 }
 
 /** What one drawn picture keeps, so that a resize drag can move it without drawing the map again. */
-interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; /** The window onto the picture: its viewBox is the part that is shown. */ view?: SVGSVGElement; label?: SVGTextElement; /** The card of a video, audio, PDF or other file. */ card?: HTMLElement; handles: { at: Handle; el: SVGGElement }[] }
+interface Drawn { frame: SVGRectElement; base: SVGRectElement; face: SVGElement; /** The window onto the picture: its viewBox is the part that is shown. */ view?: SVGSVGElement; /** The grey card of a file the vault does not have. */ missing?: MissingCard; /** The card of a video, audio, PDF or other file. */ card?: HTMLElement; handles: { at: Handle; el: SVGGElement }[] }
 
 /** Where handle [at] sits on rectangle [r]: a corner, or the middle of an edge (the phone's round one is at the right). */
 function handleAt(at: Handle, r: Rect): [number, number] {
   switch (at) {
-    case 'e': case 'right': return [r.x + r.w, r.y + r.h / 2];
+    case 'right': return gripAt('e', r);
     case 'left': return [r.x, r.y + r.h / 2];
-    case 'done': return [r.x + r.w / 2, r.y + r.h];
     case 'top': return [r.x + r.w / 2, r.y];
-    case 'bottom': return [r.x + r.w / 2, r.y + r.h];
-    default: return [r.x + (at.endsWith('e') ? r.w : 0), r.y + (at.startsWith('s') ? r.h : 0)];
+    case 'bottom': case 'done': return [r.x + r.w / 2, r.y + r.h];
+    default: return gripAt(at, r);
   }
 }
 
@@ -115,8 +117,8 @@ export class FreeFiles implements SpaceObject {
   /** The box each was drawn at last (a resize starts from it). */
   private readonly rects = new Map<string, Rect>();
   private readonly drawn = new Map<string, Drawn>();
-  /** Files whose own size is being read (once each). */
-  private readonly probing = new Set<string>();
+  /** Reads the own size of pictures whose line does not say it. */
+  private readonly sizes: SizeReader;
   /** The resize that is running: the rectangle it shows now, so a draw in the middle of it shows the same. */
   private live: { id: string; rect: Rect; crop: Crop } | null = null;
   private stop: (() => void) | null = null;
@@ -131,7 +133,9 @@ export class FreeFiles implements SpaceObject {
   /** The group resize that is running: the rectangle each picture shows now, so that a draw in the middle of it shows the same. */
   private groupLive: Map<string, Rect> | null = null;
 
-  constructor(private readonly s: FreeFileSurface) {}
+  constructor(private readonly s: FreeFileSurface) {
+    this.sizes = new SizeReader(s.pictures, (target, size) => s.learned(target, size));
+  }
 
   /** Is Node [id] drawn as a free picture now? */
   has(id: string | null | undefined): boolean {
@@ -202,48 +206,39 @@ export class FreeFiles implements SpaceObject {
     rect.setAttribute('fill', 'transparent');
     rect.setAttribute('stroke', 'none');
     rect.removeAttribute('stroke-width');
-    const url = s.pictures.url(e.target);
-    let face: SVGElement, view: SVGSVGElement | undefined, label: SVGTextElement | undefined, card: HTMLElement | undefined;
-    if (url && isCard(e.target)) {
-      // The card of a note: icon, name, type and size. Its presses are the map's (this is the hit area's job), so it takes none.
+    const shown = shownAs(e, s.pictures);
+    let face: SVGElement, view: SVGSVGElement | undefined, missing: MissingCard | undefined, card: HTMLElement | undefined;
+    if (shown.kind === 'card') {
+      // The card of a note, without a link: its presses are the map's (this is the hit area's job), so it takes none.
       ensureNoteStyles(doc);
       const fo = el('foreignObject');
       fo.setAttribute('class', 'fn-fo');
-      card = this.cardOf(doc, e, b.id);
+      // The player (PlayerLayer) finds the file by data-play; only a video or audio file has one.
+      card = toDom(hel('div', cardBody(shown), { class: 'fn-card', 'data-fid': b.id, ...(shown.play ? { 'data-play': e.target } : {}) }), doc) as HTMLElement;
       const wrap = doc.createElement('div');
       wrap.className = 'fn-note fn-free';
       wrap.appendChild(card);
       fo.appendChild(wrap);
       face = fo;
-    } else if (url) {
+    } else if (shown.kind === 'picture') {
       // The picture is one unit square in a window whose viewBox is the part shown: a crop only moves the viewBox.
       view = el('svg');
       view.setAttribute('preserveAspectRatio', 'none');
       view.setAttribute('overflow', 'hidden');
-      const img = el('image');
+      const img = svgPicture(doc, shown.url);
       img.setAttribute('width', '1');
       img.setAttribute('height', '1');
-      img.setAttribute('href', url);
-      img.setAttribute('preserveAspectRatio', 'none');
-      img.setAttribute('draggable', 'false');
       view.appendChild(img);
       face = view;
-      this.learn(e);
+      // A line with no stored size takes the file's own shape once it has loaded (kept for this session, not written to the file).
+      if (!hasSize(e)) this.sizes.read(e.target);
     } else {
-      // A file the vault does not have: a gray card as big as the picture (the line keeps its size).
-      const card = el('rect');
-      card.setAttribute('fill', '#d9d9d9');
-      card.setAttribute('stroke', '#bdbdbd');
-      face = card;
-      label = el('text');
-      label.setAttribute('font-size', '12');
-      label.setAttribute('font-family', 'sans-serif');
-      label.setAttribute('fill', '#555');
-      label.textContent = `Missing: ${baseName(e.target)}`;
+      missing = svgMissing(doc, shown.file);
+      face = missing.card;
     }
     face.dataset.forma = 'file-face';
     g.appendChild(face);
-    if (label) g.appendChild(label);
+    if (missing) g.appendChild(missing.label);
     const frame = el('rect');
     frame.setAttribute('fill', 'none');
     frame.setAttribute('pointer-events', 'none');
@@ -255,21 +250,14 @@ export class FreeFiles implements SpaceObject {
     // first (a corner wins where they meet). A phone's crop mode (startCrop) shows the bars, big enough for a finger, and Done.
     const lone = selected && s.host.selectedIds.length === 1 && canResize(e.target);
     const phone = s.mobile();
-    const cropMode = phone && lone && this.cropping === b.id && !!url && !card;
+    const cropMode = phone && lone && this.cropping === b.id && !!view;
     if (lone) {
-      const shape = (at: Handle, hit: SVGElement, dot: SVGElement, onPress: (ev: PointerEvent) => void = (ev) => this.press(ev, b.id, at)): void => {
-        const h = el('g');
-        h.dataset.forma = 'file-handle';
-        h.dataset.grip = at;
-        h.style.cursor = CURSORS[at];
-        hit.setAttribute('fill', 'transparent');
-        dot.setAttribute('pointer-events', 'none');
-        h.append(hit, dot);
+      const put = (at: Handle, h: SVGGElement, onPress: (ev: PointerEvent) => void = (ev) => this.press(ev, b.id, at)): void => {
         h.addEventListener('pointerdown', onPress);
         g.appendChild(h);
         handles.push({ at, el: h });
       };
-      if ((!phone && url && !card) || cropMode) {
+      if ((!phone && view) || cropMode) {
         const len0 = cropMode ? TOUCH_BAR_LEN : BAR_LEN, thick0 = cropMode ? TOUCH_BAR_THICK : BAR_THICK, hit0 = cropMode ? TOUCH_BAR_HIT : BAR_HIT;
         for (const edge of EDGES) {
           const across = edge === 'left' || edge === 'right';
@@ -288,7 +276,7 @@ export class FreeFiles implements SpaceObject {
           bar.setAttribute('fill', '#fff');
           bar.setAttribute('stroke', BLUE);
           bar.setAttribute('stroke-width', `${1.5 / scale}`);
-          shape(edge, hit, bar);
+          put(edge, handleGroup('file-handle', edge, CURSORS[edge], hit, bar));
         }
       }
       if (cropMode) {
@@ -305,20 +293,12 @@ export class FreeFiles implements SpaceObject {
         text.setAttribute('font-size', `${15 / scale}`); text.setAttribute('font-family', 'sans-serif'); text.setAttribute('fill', '#fff');
         text.textContent = 'Done';
         pill.append(back, text);
-        shape('done', hit, pill, (ev) => this.pressDone(ev, b.id));
+        put('done', handleGroup('file-handle', 'done', CURSORS.done, hit, pill), (ev) => this.pressDone(ev, b.id));
       } else {
-        for (const grip of (phone ? ['e'] : ['nw', 'ne', 'sw', 'se']) as Grip[]) {
-          const hit = el('circle'), dot = el('circle');
-          dot.setAttribute('r', `${(phone ? PHONE_DOT_R : DOT_R) / scale}`);
-          dot.setAttribute('fill', phone ? BLUE : '#fff');
-          dot.setAttribute('stroke', phone ? '#fff' : BLUE);
-          dot.setAttribute('stroke-width', `${(phone ? 1.5 : 2) / scale}`);
-          hit.setAttribute('r', `${(phone ? HIT_R_TOUCH : HIT_R_MOUSE) / scale}`);
-          shape(grip, hit, dot);
-        }
+        for (const grip of gripsFor(phone)) put(grip, roundHandle(doc, 'file-handle', grip, scale, phone));
       }
     }
-    const parts: Drawn = { frame, base: rect, face, view, label, card, handles };
+    const parts: Drawn = { frame, base: rect, face, view, missing, card, handles };
     this.drawn.set(b.id, parts);
     this.place(parts, this.live?.id === b.id ? this.live.rect : this.groupLive?.get(b.id) ?? b, this.live?.id === b.id ? this.live.crop : (this.crops.get(b.id) ?? NO_CROP));
     // Several pictures selected: one box around them with its own handles, drawn once, with the last of them.
@@ -349,33 +329,14 @@ export class FreeFiles implements SpaceObject {
   /** The box around the group and its handles: the four corners with a mouse, the round one at the right edge on a phone. */
   private drawGroup(g: SVGGElement, ids: string[]): void {
     const doc = g.ownerDocument, scale = this.s.scale(), phone = this.s.mobile();
-    const el = <K extends keyof SVGElementTagNameMap>(name: K): SVGElementTagNameMap[K] => doc.createElementNS(SVG, name);
-    const frame = el('rect');
-    frame.dataset.forma = 'file-group-frame';
-    frame.setAttribute('fill', 'none');
-    frame.setAttribute('pointer-events', 'none');
-    frame.setAttribute('stroke', BLUE);
-    frame.setAttribute('stroke-width', `${1 / scale}`);
-    frame.setAttribute('stroke-dasharray', `${4 / scale} ${3 / scale}`);
+    const frame = pickFrame(doc, 'file-group-frame', scale, true);
     g.appendChild(frame);
-    const handles: { at: Grip; el: SVGGElement }[] = [];
-    for (const grip of (phone ? ['e'] : ['nw', 'ne', 'sw', 'se']) as Grip[]) {
-      const h = el('g'), hit = el('circle'), dot = el('circle');
-      h.dataset.forma = 'file-group-handle';
-      h.dataset.grip = grip;
-      h.style.cursor = CURSORS[grip];
-      dot.setAttribute('r', `${(phone ? PHONE_DOT_R : DOT_R) / scale}`);
-      dot.setAttribute('fill', phone ? BLUE : '#fff');
-      dot.setAttribute('stroke', phone ? '#fff' : BLUE);
-      dot.setAttribute('stroke-width', `${(phone ? 1.5 : 2) / scale}`);
-      dot.setAttribute('pointer-events', 'none');
-      hit.setAttribute('r', `${(phone ? HIT_R_TOUCH : HIT_R_MOUSE) / scale}`);
-      hit.setAttribute('fill', 'transparent');
-      h.append(hit, dot);
-      h.addEventListener('pointerdown', (ev) => this.pressGroup(ev, ids, grip));
+    const handles = gripsFor(phone).map((at) => {
+      const h = roundHandle(doc, 'file-group-handle', at, scale, phone);
+      h.addEventListener('pointerdown', (ev) => this.pressGroup(ev, ids, at));
       g.appendChild(h);
-      handles.push({ at: grip, el: h });
-    }
+      return { at, el: h };
+    });
     this.group = { frame, handles };
     this.placeGroup(this.groupRects(ids).map((x) => x.rect));
   }
@@ -383,68 +344,17 @@ export class FreeFiles implements SpaceObject {
   /** Puts the group's box and handles around rectangles [rects]. */
   private placeGroup(rects: Rect[]): void {
     if (!this.group || rects.length === 0) return;
-    const x = Math.min(...rects.map((r) => r.x)), y = Math.min(...rects.map((r) => r.y));
-    const box: Rect = { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
-    for (const [k, v] of Object.entries({ x: box.x, y: box.y, width: box.w, height: box.h })) this.group.frame.setAttribute(k, `${v}`);
-    for (const h of this.group.handles) {
-      const [cx, cy] = handleAt(h.at, box);
-      h.el.setAttribute('transform', `translate(${cx},${cy})`);
-    }
+    const box = around(rects);
+    putAt(this.group.frame, box);
+    for (const h of this.group.handles) moveTo(h.el, gripAt(h.at, box));
   }
 
   /** Puts everything of one picture at rectangle [r], showing the part of the picture that [crop] leaves. */
   private place(d: Drawn, r: Rect, crop: Crop): void {
-    const at = (el: Element, x: number, y: number, w: number, h: number): void => {
-      el.setAttribute('x', `${x}`);
-      el.setAttribute('y', `${y}`);
-      el.setAttribute('width', `${w}`);
-      el.setAttribute('height', `${h}`);
-    };
-    at(d.base, r.x, r.y, r.w, r.h);
-    at(d.face, r.x, r.y, r.w, r.h);
-    at(d.frame, r.x, r.y, r.w, r.h);
-    d.label?.setAttribute('x', `${r.x + 8}`);
-    d.label?.setAttribute('y', `${r.y + 18}`);
+    for (const el of [d.base, d.face, d.frame]) putAt(el, r);
+    d.missing?.place(r);
     d.view?.setAttribute('viewBox', `${crop.l} ${crop.t} ${1 - crop.l - crop.r} ${1 - crop.t - crop.b}`);
-    for (const h of d.handles) {
-      const [cx, cy] = handleAt(h.at, r);
-      h.el.setAttribute('transform', `translate(${cx},${cy})`);
-    }
-  }
-
-  /** A line with no stored size takes the file's own shape once it has loaded (kept for this session, not written to the file). */
-  private learn(e: Embed): void {
-    if ((e.width !== undefined && e.height !== undefined) || this.s.pictures.natural(e.target) || this.probing.has(e.target)) return;
-    const url = this.s.pictures.url(e.target);
-    if (!url || typeof Image === 'undefined') return;
-    this.probing.add(e.target);
-    const img = new Image();
-    img.onload = () => { this.probing.delete(e.target); if (img.naturalWidth > 0) this.s.learned(e.target, { w: img.naturalWidth, h: img.naturalHeight }); };
-    img.onerror = () => { this.probing.delete(e.target); };
-    img.src = url;
-  }
-
-  /** The card of file [e] for Node [id]: the markup of a note's card (note/html.ts), without a link: a press selects it. */
-  private cardOf(doc: Document, e: Embed, id: string): HTMLElement {
-    const card = doc.createElement('div');
-    card.className = 'fn-card';
-    card.dataset.fid = id;
-    // The player (PlayerLayer) finds the file by data-play; only a video or audio file has one.
-    if (playKind(e.target)) card.setAttribute('data-play', e.target);
-    const icon = doc.createElement('span');
-    icon.className = 'fn-ic';
-    icon.textContent = cardIcon(e.target);
-    const body = doc.createElement('span');
-    body.className = 'fn-cb';
-    const name = doc.createElement('span');
-    name.className = 'fn-cn';
-    name.textContent = e.alias ?? baseName(e.target);
-    const detail = doc.createElement('span');
-    detail.className = 'fn-cd';
-    detail.textContent = cardDetail(e.target, this.s.pictures.info?.(e.target)?.size ?? null);
-    body.append(name, detail);
-    card.append(icon, body);
-    return card;
+    for (const h of d.handles) moveTo(h.el, handleAt(h.at, r));
   }
 
   // ------------------------------------------------------------- the map's questions
@@ -492,7 +402,6 @@ export class FreeFiles implements SpaceObject {
     this.crops.clear();
     this.rects.clear();
     this.drawn.clear();
-    this.probing.clear();
     this.lastPress = null;
     this.cropping = null;
     this.groupSeen.clear();
@@ -655,22 +564,10 @@ export class FreeFiles implements SpaceObject {
   async resetSize(id: string): Promise<boolean> {
     const e = this.items.get(id);
     if (!e || !hasResetSize(e)) return false;
-    const natural = isCard(e.target) ? null : this.s.pictures.natural(e.target) ?? await this.probe(e.target);
+    const natural = isCard(e.target) ? null : await this.sizes.ask(e.target);
     // The picture may have moved or gone while the file was read: its rectangle is read now.
     const r = this.rects.get(id);
     return !!r && this.items.has(id) && this.write(id, isCard(e.target) ? defaultFileRect(r) : defaultRect(r, natural, this.crops.get(id)));
-  }
-
-  /** The size of picture file [target], by loading it; null when it cannot be (the vault lacks it, or no image). */
-  private probe(target: string): Promise<{ w: number; h: number } | null> {
-    const url = this.s.pictures.url(target);
-    if (!url || typeof Image === 'undefined') return Promise.resolve(null);
-    return new Promise((done) => {
-      const img = new Image();
-      img.onload = () => done(img.naturalWidth > 0 ? { w: img.naturalWidth, h: img.naturalHeight } : null);
-      img.onerror = () => done(null);
-      img.src = url;
-    });
   }
 
   /** Writes [rect] (and [crop], when it changes) into picture [id] as one undo step. Whether anything changed. */

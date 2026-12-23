@@ -116,6 +116,18 @@ console.log('ok - how a door looks');
   assert.equal(followTitle({ id: 'p', title: 'x' }, 'y'), false, 'not a door');
   assert.equal(followTitle(t, ''), false, 'no title to take');
 }
+// A door that last saw the words as they used to be worked out: the file did not change, so nothing is taken over.
+{
+  const peek = peekOf({ id: 'home', title: 'Home ![[logo.png]]' });
+  assert.equal(peek.title, 'Home');
+  const typed: RawTopic = { id: 't', title: 'My home', [DOOR_KEY]: { file: 'B.forma', id: 'home', seen: peek.was } };
+  assert.equal(followTitle(typed, peek.title, peek.was), true, 'it remembers the new words');
+  assert.equal(typed.title, 'My home', 'a title typed on the door stays');
+  assert.equal(doorOf(typed)?.seen, 'Home');
+  const followed: RawTopic = { id: 'f', title: peek.was, [DOOR_KEY]: { file: 'B.forma', id: 'home', seen: peek.was } };
+  followTitle(followed, peek.title, peek.was);
+  assert.equal(followed.title, 'Home', 'a title that was the file\'s gets the clean words');
+}
 console.log('ok - the door\'s title follows its file');
 
 // The layout leaves room for the mark after the words (and after a note's page icon); the editor and the mark agree.

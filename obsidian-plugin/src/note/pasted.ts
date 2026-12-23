@@ -17,7 +17,7 @@ import { BASE, FILLS, Fill } from './fill';
 import { hlOf } from './syntax/highlight';
 import { ORDERED, Style, markFor, ordinalOf } from './source';
 import { ROMAN } from './markers';
-import { safeHref } from './html';
+import { safeHref } from './href';
 
 /** Clipboard HTML longer than this is not read (a whole page): the plain text is pasted. */
 export const MAX_HTML = 2_000_000;
@@ -56,22 +56,42 @@ export function pastedMarkdown(html: string | null | undefined, plain: string): 
   return writeMarkdown({ blocks }, { fresh: true });
 }
 
+/** The containers of a clipboard that holds several of OneNote's (one note each), or null (see oneNoteContainers). */
+export function pastedBoxes(html: string | null | undefined): string | null {
+  return !html || html.length > MAX_HTML || isOwnHtml(html) ? null : oneNoteContainers(html);
+}
+
 /**
  * OneNote writes each note container it copies as a div with its place on the page (margin-left, width) inside one outer
- * div. Copy several and paste them as separate notes: their text, a gap of two blank lines between (the gap "Paste as
- * separate notes" splits at, so a container's own empty line must not make one: three blank lines in a row close up).
+ * div. A selection of several can also be one placed div around them all, and containers that stand side by side come in
+ * a table that only places them (isPlacement), one a cell. Copy several and paste them as separate notes: their text, a gap of two blank lines between (the gap "Paste as separate notes"
+ * splits at, so a container's own empty line must not make one: three blank lines in a row close up).
  * Null for anything else: not OneNote's HTML, or fewer than two containers (nothing to tell apart).
  */
 export function oneNoteContainers(html: string): string | null {
   if (!isOneNote(html)) return null;
   const found: HEl[] = [];
   let stray = false; // words outside every container: something this reading would drop
+  const isPlaced = (el: HEl): boolean => {
+    const css = cssOf(el);
+    return el.tag === 'div' && css['margin-left'] !== undefined && css.width !== undefined;
+  };
+  /** A placed div or a cell of a placing table: a group when it holds only placed divs and placing tables, else one container. */
+  const container = (el: HEl): void => {
+    const kids = el.kids.filter((k) => typeof k !== 'string' || k.trim() !== '');
+    const group = kids.length > 0 && kids.every((k) => typeof k !== 'string' && (isPlaced(k) || isPlacement(k)));
+    if (!group) { found.push(el); return; }
+    for (const k of kids as HEl[]) (isPlacement(k) ? placed : container)(k);
+  };
+  const placed = (table: HEl): void => {
+    for (const row of rowsOf(table).slice(1)) for (const cell of row) if (textContent(cell).trim() !== '') container(cell);
+  };
   const find = (el: HEl): void => {
     for (const k of el.kids) {
       if (typeof k === 'string') { if (k.trim() !== '') stray = true; continue; }
       if (SKIP.has(k.tag)) continue;
-      const css = cssOf(k);
-      if (k.tag === 'div' && css['margin-left'] !== undefined && css.width !== undefined) found.push(k); // (the first such div down each branch is a container: what is inside it is its content)
+      if (isPlaced(k)) container(k); // (the first such div down each branch)
+      else if (isPlacement(k)) placed(k);
       else find(k);
     }
   };
@@ -181,8 +201,14 @@ export function nearestFill(c: [number, number, number] | null): Fill | null {
   return best;
 }
 
-/** OneNote's clipboard HTML names it in its head (ProgId OneNote.File, Generator Microsoft OneNote). */
-const isOneNote = (html: string): boolean => /<meta\b[^>]*\b(?:OneNote\.File|Microsoft OneNote)\b/i.test(html.slice(0, 20000));
+/**
+ * OneNote's clipboard HTML names it in its head (ProgId OneNote.File, Generator Microsoft OneNote). A clipboard read that
+ * cleans the HTML up drops the head; OneNote's outer div (its odd "border-width:100%") is still there.
+ */
+const isOneNote = (html: string): boolean => {
+  const top = html.slice(0, 20000);
+  return /<meta\b[^>]*\b(?:OneNote\.File|Microsoft OneNote)\b/i.test(top) || /<div style="direction:\s*ltr;\s*border-width:\s*100%/i.test(top);
+};
 
 /** A colour as a highlight keeps it ("#rrggbb", syntax/highlight.ts). */
 const hexOf = (c: [number, number, number]): string => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
@@ -342,6 +368,12 @@ function olStyle(type: string | undefined, css: Css): Style {
   return 'num';
 }
 
+/** A list that holds a heading and no item of its own. */
+function isHeadingWrapper(el: HEl): boolean {
+  const tags = el.kids.flatMap((k) => (typeof k === 'string' ? [] : [k.tag]));
+  return !tags.includes('li') && tags.some((t) => /^h[1-6]$/.test(t));
+}
+
 const posInt = (v: string | undefined, max = 100000): number | undefined => {
   const n = v === undefined ? NaN : parseInt(v, 10);
   return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : undefined;
@@ -372,6 +404,8 @@ class Reader {
     if (tag === 'pre' || (BLOCK.has(tag) && /^pre(-wrap)?$/.test(css['white-space'] ?? '') && MONO.test(css['font-family'] ?? ''))) { this.pre(n); return; }
     if (tag === 'ul' || tag === 'ol') {
       this.flush();
+      // OneNote puts a heading and its list in a <ul> with no item of its own: not a level (it broke the numbering).
+      if (c.onenote && isHeadingWrapper(n)) { this.kids(n, c); this.flush(); return; }
       this.lists.push({ style: tag === 'ol' ? olStyle(n.attrs.type, css) : 'bullet', first: true, start: posInt(n.attrs.start) });
       this.kids(n, c);
       this.flush();
@@ -599,12 +633,24 @@ const NOT_SIMPLE = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'pre
 const LINES = new Set(['p', 'div', 'br']);
 
 /**
+ * OneNote's table that only places containers side by side: its first row is a ruler, empty cells 1px high in 1pt type.
+ */
+function isPlacement(el: HEl): boolean {
+  if (el.tag !== 'table') return false;
+  const ruler = rowsOf(el)[0] ?? [];
+  return ruler.length > 1 && ruler.every((c) => {
+    const css = cssOf(c);
+    return css.height === '1px' && css['font-size'] === '1pt' && textContent(c).trim() === '';
+  });
+}
+
+/**
  * Is this a table of data, or a page's layout? Data: no table inside a cell, and either header cells or at least two
  * columns of short cells (a page's layout has long cells with headings, lists and pictures).
  */
 function isDataTable(table: HEl, grid: HEl[][]): boolean {
   const all = grid.flat();
-  if (all.length === 0 || all.some((c) => has(c, NESTED_TABLE))) return false;
+  if (all.length === 0 || isPlacement(table) || all.some((c) => has(c, NESTED_TABLE))) return false;
   const header = all.some((c) => c.tag === 'th') || table.kids.some((k) => typeof k !== 'string' && k.tag === 'thead');
   if (header) return true;
   const cols = Math.max(...grid.map((r) => r.reduce((n, c) => n + (posInt(c.attrs.colspan, 50) || 1), 0)));

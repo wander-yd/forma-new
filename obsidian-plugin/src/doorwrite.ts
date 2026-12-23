@@ -7,6 +7,7 @@
 // does not reach into the other file: the first Ctrl+Z after such a change only shows the notice again (owner chose A).
 // No page, no Obsidian.
 
+import { plainTitle } from './note/words';
 import type { RawSheet, XmindDoc } from './xmind';
 import { findTopic } from './xmind';
 import { type Joined, keepDoorStatus } from './joined';
@@ -54,7 +55,7 @@ interface Last {
   keyed: boolean;
 }
 
-const quote = (t: string | undefined): string => `"${(t ?? '').split('\n')[0].trim() || 'Untitled'}"`;
+const quote = (t: string | undefined): string => `"${plainTitle(t ?? '').split('\n')[0].trim() || 'Untitled'}"`;
 
 export class DoorWrites {
   private last: Last | null = null;

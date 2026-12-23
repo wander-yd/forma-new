@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import type { RawTopic } from '../xmind';
-import { TrashFile, attachmentsIn, isAttachment, linkPath, means, trashCopy } from './inuse';
+import { TrashFile, attachmentsIn, attachmentsOf, isAttachment, linkPath, means, trashCopy } from './inuse';
 
 const root: RawTopic = {
   id: 'r', title: 'Trip ![[cat.png|20x10]] and [[Plan]] and [[Other.forma]]',
@@ -13,6 +13,8 @@ const root: RawTopic = {
   },
 };
 assert.deepEqual(attachmentsIn([root]), ['cat.png', 'Pics/dog.jpg', 'tickets.pdf', 'clip.mp4', 'free.gif'], 'titles, notes, every Node; no notes or spaces; once each');
+// One text (a Markdown file's too): a picture in standard Markdown counts, a picture from the web does not.
+assert.deepEqual(attachmentsOf('# Oslo\nthe ![harbour](Pics/my%20cat.png) and ![[clip.mp4]]\n![logo](https://x.org/logo.png) ![[Plan.md]]'), ['clip.mp4', 'Pics/my cat.png']);
 
 assert.ok(means('cat.png', '3 Resources/Attachments/cat.png'));
 assert.ok(means('Attachments/Cat.png', '3 Resources/Attachments/cat.png'), 'the end of the path, any case');

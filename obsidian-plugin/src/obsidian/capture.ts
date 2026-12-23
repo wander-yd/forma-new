@@ -12,12 +12,11 @@ import { Captured, captureToFile, readBranches, readDoorBranches, undoCapture } 
 import { restAWhile, sharedVaultIndex } from '../vault/linkfiles';
 import { ObsidianFiles } from './files';
 import type { MapStores } from '../store/registry';
-import { attachHost } from '../vault/attachhost';
+import { saverFor } from '../vault/attachhost';
 import { VaultPictures } from '../vault/pictures';
 import { obsidianLinks, obsidianVault } from './vault';
 import { plainDialogs } from '../ui/dialogs';
 import { askLargeFiles } from '../ui/largefiles';
-import { saveAttachment } from '../attach/store';
 import { incomingFiles, linesFor } from '../attach/lines';
 import type { AttachServices } from '../attach/lines';
 import { CapturePanel } from './capturepanel';
@@ -134,20 +133,15 @@ export async function quickCapture(app: App, host: CaptureHost, text = ''): Prom
   // Pictures and files in the text (📷 🖼 📎, a pasted screenshot): saved in the attachment folder, next to the master map's own place.
   const vaultPlatform = { files, vault: obsidianVault(app), links: obsidianLinks(app, () => null) };
   const pictures = new VaultPictures(vaultPlatform, () => path);
-  const attachTarget = attachHost(vaultPlatform);
   const say = (m: string): void => { new Notice(m); };
   const svc: AttachServices = {
     state: () => (path.endsWith('.xmind') ? 'xmind' : 'ok'),
-    save: async (name, bytes) => {
-      const saved = await saveAttachment({ host: attachTarget, files }, name, bytes, path);
-      pictures.remember(saved.path);
-      return saved;
-    },
+    save: saverFor(vaultPlatform, pictures),
     askLarge: (fs) => askLargeFiles(plainDialogs(activeDocument), fs),
   };
   const panel = new CapturePanel(app, {
     items, recent: recentBranches(path), onSave: save, initial: text, key: path,
-    pictures, notice: say, pastePictures: (fs) => linesFor(svc, incomingFiles(fs, new Date()), say),
+    pictures, notice: say, pastePictures: (fs) => linesFor(svc, incomingFiles(fs, new Date()), path, say),
   });
   panel.open();
   // The branches of the files behind the master map's doors come a moment later (they are read from the vault), not before the panel.

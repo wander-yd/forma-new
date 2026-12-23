@@ -1,7 +1,7 @@
 // Clipboard content and commands shared by all modes. Placement and the options UI belong to the mode.
 import type { ViewHost } from './viewhost';
 import { type Clip, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
-import { MAX_HTML, htmlToMarkdown, ownText, pastedMarkdown } from './note/pasted';
+import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
 import { findTopic } from './xmind';
@@ -80,6 +80,8 @@ export interface Pasted {
   text: string | null;
   /** The plain text, for Nodes in a map (one line each: Markdown symbols would show in their titles). */
   plain: string | null;
+  /** [text] is several of OneNote's note containers: a plain paste on empty space makes a note of each. */
+  boxes?: boolean;
 }
 
 async function readClipboard(): Promise<Pasted> {
@@ -88,8 +90,9 @@ async function readClipboard(): Promise<Pasted> {
     if (rich) {
       const own = ownText(rich.html);
       if (own !== null) return { text: own, plain: own };
-      const text = pastedMarkdown(rich.html, rich.text) ?? (rich.text || (rich.html.length > MAX_HTML ? '' : htmlToMarkdown(rich.html)));
-      return { text, plain: rich.text || text };
+      const boxes = pastedBoxes(rich.html);
+      const text = boxes ?? pastedMarkdown(rich.html, rich.text) ?? (rich.text || (rich.html.length > MAX_HTML ? '' : htmlToMarkdown(rich.html)));
+      return { text, plain: rich.text || text, boxes: boxes !== null };
     }
   } catch {
     // No rich clipboard access: the plain text below.
@@ -108,8 +111,8 @@ export class ViewClipboard {
     private readonly host: ViewHost,
     private readonly notice: (message: string) => void,
     private readonly filePath: () => string | null = () => null,
-    /** The file a picture's link text means: its bytes and type (null when it is not there). */
-    private readonly pictureFile: (target: string) => Promise<{ bytes: Uint8Array; type: string } | null> = () => Promise.resolve(null),
+    /** The file a picture's link text means in the file at [from] (null: not saved yet): its bytes and type (null when it is not there). */
+    private readonly pictureFile: (target: string, from: string | null) => Promise<{ bytes: Uint8Array; type: string } | null> = () => Promise.resolve(null),
   ) {
     host.bus.on('command', (c) => {
       switch (c.do) {
@@ -143,7 +146,7 @@ export class ViewClipboard {
   private pictureOf(topics: RawTopic[]): Promise<Blob> | null {
     const pic = pictureToCopy(topics);
     if (!pic) return null;
-    return this.pictureFile(pic.target).then(async (file) => {
+    return this.pictureFile(pic.target, this.filePath()).then(async (file) => {
       const png = file ? await pictureBlob(file.bytes, file.type, pic.crop) : null;
       if (!png) throw new Error('no picture');
       return png;
@@ -159,7 +162,7 @@ export class ViewClipboard {
     const uses = pictureUses(clip);
     if (uses.length === 0) return copyHtml(clip);
     const loaded = new Map<string, OutPicture | null>();
-    const all = uses.map((u) => this.pictureFile(u.target)
+    const all = uses.map((u) => this.pictureFile(u.target, this.filePath())
       .then((file) => (file ? pictureDataUrl(file.bytes, file.type, u.crop) : null))
       .catch(() => null)
       .then((pic) => { loaded.set(useKey(u.target, u.crop), pic); }));
@@ -176,7 +179,7 @@ export class ViewClipboard {
     if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) { failed(); return; }
     // The write is asked for at once (a browser only allows it while the click that began the copy is fresh) and waits
     // for the picture inside the item.
-    const png = this.pictureFile(target).then(async (file) => {
+    const png = this.pictureFile(target, this.filePath()).then(async (file) => {
       const blob = file ? await pictureBlob(file.bytes, file.type, NO_CROP) : null;
       if (!blob) throw new Error('no picture');
       return blob;
@@ -283,9 +286,11 @@ export class ViewClipboard {
   }
 
   /** Decode once, leaving the destination and paste options to the caller. */
-  decode(text: string | null, blank: boolean, split = false, mode?: TextPasteMode) {
+  decode(text: string | null, blank: boolean, split = false, mode?: TextPasteMode, boxes = false) {
     const external = blank && !clipboard.isOwn(text) && !!text && text.trim() !== '';
-    const how: TextPasteMode = split ? 'separate' : mode ?? this.defaultMode();
+    // Several of OneNote's containers are a note each, unless the default paste is something other than "one note".
+    const usual = (): TextPasteMode => { const d = this.defaultMode(); return boxes && d === 'note' ? 'separate' : d; };
+    const how: TextPasteMode = split ? 'separate' : mode ?? usual();
     const clip = external ? textToClipAs(text!, how) : clipboard.get(text, blank, split);
     return { external, how, clip };
   }

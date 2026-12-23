@@ -11,17 +11,13 @@ import type { Box } from '../layout';
 import type { ViewHost } from '../viewhost';
 import { type RawTopic, findTopic } from '../xmind';
 import { resizeTitlePictures, titlePictureCount } from '../note/titletext';
-import type { Grip } from '../attach/free';
+import { putAt } from '../attach/draw';
+import { gripAt, gripsFor, moveTo, pickFrame, roundHandle } from '../attach/handles';
+import { type Grip, type Rect, around } from '../attach/resize';
 import { DEFAULT_WRAP } from '../wrap';
 import { dragResize } from '../ui/resize-drag';
 import { font } from './font';
 import { scaleTitlePictures, titleWidthFor } from './titlescale';
-
-const SVG = 'http://www.w3.org/2000/svg';
-const BLUE = '#2f80ed';
-/** Screen px: a visible handle, and the touch area around it (the hit area is 8 px with a mouse, 22 px around a finger's). */
-const DOT_R = 5, HIT_R_MOUSE = 8, HIT_R_TOUCH = 22, PHONE_DOT_R = 7;
-const CURSORS: Record<Grip, string> = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', e: 'ew-resize' };
 
 /** What the resize asks of the view. */
 export interface TitlePictureSurface {
@@ -40,7 +36,7 @@ export interface TitlePictureSurface {
 }
 
 /** A picked picture as drawn: its Node's box, its number in the title and where it is on the map. */
-interface Member { key: string; box: Box; index: number; rect: { x: number; y: number; w: number; h: number } }
+interface Member { key: string; box: Box; index: number; rect: Rect }
 
 export class TitlePictures {
   /** The pictures picked: "<Node id>:<number in its title>" and the file each was (a pick that no longer matches its picture is let go). */
@@ -150,33 +146,13 @@ export class TitlePictures {
 
   private drawHandles(g: SVGGElement, members: Member[], group: boolean): void {
     const doc = g.ownerDocument, scale = this.s.scale(), phone = this.s.mobile();
-    const el = <K extends keyof SVGElementTagNameMap>(name: K): SVGElementTagNameMap[K] => doc.createElementNS(SVG, name);
-    const x = Math.min(...members.map((m) => m.rect.x)), y = Math.min(...members.map((m) => m.rect.y));
-    const box = { x, y, w: Math.max(...members.map((m) => m.rect.x + m.rect.w)) - x, h: Math.max(...members.map((m) => m.rect.y + m.rect.h)) - y };
-    const frame = el('rect');
-    frame.dataset.forma = 'title-picture-frame';
-    for (const [k, v] of Object.entries({ x: box.x, y: box.y, width: box.w, height: box.h })) frame.setAttribute(k, `${v}`);
-    frame.setAttribute('fill', 'none');
-    frame.setAttribute('pointer-events', 'none');
-    frame.setAttribute('stroke', BLUE);
-    frame.setAttribute('stroke-width', `${(group ? 1 : 2) / scale}`);
-    if (group) frame.setAttribute('stroke-dasharray', `${4 / scale} ${3 / scale}`);
+    const box = around(members.map((m) => m.rect));
+    const frame = pickFrame(doc, 'title-picture-frame', scale, group);
+    putAt(frame, box);
     g.appendChild(frame);
-    for (const grip of (phone ? ['e'] : ['nw', 'ne', 'sw', 'se']) as Grip[]) {
-      const h = el('g'), hit = el('circle'), dot = el('circle');
-      h.dataset.forma = 'title-picture-handle';
-      h.dataset.grip = grip;
-      h.style.cursor = CURSORS[grip];
-      dot.setAttribute('r', `${(phone ? PHONE_DOT_R : DOT_R) / scale}`);
-      dot.setAttribute('fill', phone ? BLUE : '#fff');
-      dot.setAttribute('stroke', phone ? '#fff' : BLUE);
-      dot.setAttribute('stroke-width', `${(phone ? 1.5 : 2) / scale}`);
-      dot.setAttribute('pointer-events', 'none');
-      hit.setAttribute('r', `${(phone ? HIT_R_TOUCH : HIT_R_MOUSE) / scale}`);
-      hit.setAttribute('fill', 'transparent');
-      h.append(hit, dot);
-      const cx = box.x + (grip === 'nw' || grip === 'sw' ? 0 : box.w), cy = grip === 'e' ? box.y + box.h / 2 : box.y + (grip === 'nw' || grip === 'ne' ? 0 : box.h);
-      h.setAttribute('transform', `translate(${cx},${cy})`);
+    for (const grip of gripsFor(phone)) {
+      const h = roundHandle(doc, 'title-picture-handle', grip, scale, phone);
+      moveTo(h, gripAt(grip, box));
       h.addEventListener('pointerdown', (ev) => this.press(ev, grip));
       g.appendChild(h);
     }
