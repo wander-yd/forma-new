@@ -110,6 +110,12 @@ interface Ctx {
   /** Children of a list item go one tab further in; children of a heading or plain line stay at its margin. */
   parentIsItem: boolean;
   depth: number;
+  /** Set where the text must read back as the same tree (an .md that is shown): how many # the parent has (0: it is no heading). */
+  above?: number;
+  /** The topics whose children are written with bullets, a tab per level (their own markers read as another tree). */
+  even?: ReadonlySet<string>;
+  /** These children are. */
+  evenly?: boolean;
 }
 
 /** [s] with its leading [from] swapped for [to]. */
@@ -198,8 +204,42 @@ function noteLines(note: string, s: LineSrc | undefined, indent: string, deeper:
   for (const n of note.split('\n')) out.push({ gap: [], line: n.trim() === '' ? '' : at + n.replace(/\s+$/, '') });
 }
 
+const hashes = (t: Tpl): number => /^(#{1,6})[ \t]/.exec(t.head)?.[1].length ?? 0;
+
+/**
+ * Topics dragged about keep their marker, but a heading takes everything below it until the next one as high: a list
+ * item after its brother with a heading, or a heading inside a list item, would be read as another tree. Such a topic
+ * gets the marker its place needs.
+ */
+function placed(tpls: Tpl[], ctx: Ctx): void {
+  const above = ctx.above!;
+  let before = 0; // how many # the brother in front has
+  for (const t of tpls) {
+    const now = hashes(t);
+    const most = before || 6;
+    const want = ctx.parentIsItem ? 0 : before && !now ? before : now ? Math.min(most, Math.max(now, above + 1)) : 0;
+    if (want !== now) {
+      t.mark = t.ord = t.sync = undefined;
+      if (want) { t.head = `${'#'.repeat(want)} `; t.style = undefined; t.indent = ctx.toIndent; }
+      else { t.head = '- '; t.style = 'bullet'; t.indent = ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent; }
+    }
+    else if (ctx.evenly && !want) {
+      const box = boxOf(t.head);
+      t.mark = t.ord = undefined;
+      t.head = box === null ? '- ' : withBox('- [ ] ', box);
+      t.style = 'bullet';
+      t.indent = ctx.parentIsItem ? `${ctx.toIndent}\t` : ctx.toIndent;
+    }
+    // Under a list item only what is further in is its own (a heading's items stand at the margin).
+    else if (ctx.parentIsItem && t.indent.length <= ctx.toIndent.length) t.indent = `${ctx.toIndent}\t`;
+    before = want;
+  }
+}
+
 function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
   const tpls = templates(sibs, ctx);
+  const shown = ctx.above !== undefined; // (every box will be read as a status)
+  if (shown) placed(tpls, ctx);
   renumber(tpls);
   sibs.forEach((t, i) => {
     const tp = tpls[i];
@@ -207,7 +247,7 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     const { title, note } = lead(t);
     // A line that has a box shows its card's status (Kanban 6c, EM1): only that one character changes.
     const box = boxOf(tp.head);
-    if (tp.sync && box !== null && takesBox(t) && box !== rolledStatus(t)) tp.head = withBox(tp.head, rolledStatus(t));
+    if ((tp.sync || shown) && box !== null && (takesBox(t) || (shown && !s)) && box !== rolledStatus(t)) tp.head = withBox(tp.head, rolledStatus(t));
     let line: string;
     if (s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
       line = s.line; // untouched: as typed, byte for byte
@@ -222,6 +262,7 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     writeList(attached(t), {
       parent: own, fromIndent: own?.indent ?? tp.indent, toIndent: tp.indent,
       parentIsItem: tp.style !== undefined, depth: ctx.depth + 1,
+      ...(ctx.above === undefined ? {} : { above: hashes(tp) || ctx.above, even: ctx.even, evenly: ctx.even?.has(t.id) }),
     }, out);
   });
 }
@@ -238,19 +279,22 @@ export function branchText(all: RawTopic[]): string {
 
 /**
  * branchText, and the line of that text each topic stands on ([at], by topic id, counted from 0). A topic with
- * no line of its own (a made root that is left out) is not in [at].
+ * no line of its own (a made root that is left out) is not in [at]. [list]: the parts are what is under a Node, each
+ * with its marker, also when only one is left (a Node on its own else loses its marker: it becomes the title), and
+ * markers that would put a Node somewhere else when the text is read are changed. [even]: the topics whose children
+ * get bullets, whatever they had ('' for [all] themselves).
  */
-export function branchLines(all: RawTopic[]): { text: string; at: Map<string, number> } {
-  const parts = unrooted(all);
+export function branchLines(all: RawTopic[], list = false, even?: ReadonlySet<string>): { text: string; at: Map<string, number> } {
+  const parts = list ? all : unrooted(all);
   if (parts.length === 0) return { text: '', at: new Map() };
   const t = parts[0];
   const s = srcOf(t);
   let out: Out[] = [];
-  const plain = parts.length === 1 && !hasSource(t);
+  const plain = !list && parts.length === 1 && !hasSource(t);
   if (plain) {
     out = plainBranch(t);
-  } else if (parts.length > 1 || s?.up === -1) {
-    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0 }, out);
+  } else if (list || parts.length > 1 || s?.up === -1) {
+    writeList(parts, { fromIndent: '', toIndent: '', parentIsItem: false, depth: 0, ...(list ? { above: 0, even, evenly: even?.has('') } : {}) }, out);
   } else {
     const { title, note } = lead(t);
     out.push({ gap: [], line: withLineId(title, s?.lid), id: t.id });

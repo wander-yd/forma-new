@@ -10,6 +10,7 @@
 
 import { isTagList, mergeTagLists } from '../tags';
 import { doorOf } from '../doorkey';
+import { DOC_KEY } from '../dockey';
 import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
 
 /** Something both sides changed differently: the later side's value was kept. */
@@ -55,6 +56,18 @@ function pick<T>(base: T | undefined, mine: T | undefined, theirs: T | undefined
   if (m === t) return mine;
   if (m === b) return theirs;
   if (t === b) return mine;
+  clash();
+  return later === 'mine' ? mine : theirs;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** The .md a Node shows (dockey.ts), three ways. What each side last saw in the file (`seen`) is no clash: the file itself says what is in it. */
+function pickDoc(base: Record<string, unknown> | undefined, mine: Record<string, unknown>, theirs: Record<string, unknown>, later: Side, clash: () => void): Record<string, unknown> {
+  const rest = (v: Record<string, unknown> | undefined): string => canon(v ? { ...v, seen: undefined } : undefined);
+  if (rest(mine) === rest(theirs)) return pick(base, mine, theirs, later, () => {})!;
+  if (rest(mine) === rest(base)) return theirs;
+  if (rest(theirs) === rest(base)) return mine;
   clash();
   return later === 'mine' ? mine : theirs;
 }
@@ -203,7 +216,9 @@ function mergeTree(base: RawTopic | null, mine: RawTopic, theirs: RawTopic, late
       for (const k of keys) {
         // Tags (`labels`) changed on both sides: a set, so two devices that each added a tag keep both (no clash). Anything else: the usual way.
         const bl = b?.fields[k], ml = m!.fields[k], tl = t!.fields[k];
-        const v = k === 'labels' && isTagList(bl) && isTagList(ml) && isTagList(tl) && canon(ml) !== canon(bl) && canon(tl) !== canon(bl) && canon(ml) !== canon(tl)
+        const v = k === DOC_KEY && isObject(ml) && isObject(tl)
+          ? pickDoc(isObject(bl) ? bl : undefined, ml, tl, later, () => note(id, k))
+          : k === 'labels' && isTagList(bl) && isTagList(ml) && isTagList(tl) && canon(ml) !== canon(bl) && canon(tl) !== canon(bl) && canon(ml) !== canon(tl)
           ? mergeTagLists(bl, ml, tl, later) // both sides changed it; a list only one side changed is taken as it is, so nothing is reordered
           : pick(bl, ml, tl, later, () => note(id, k));
         if (v !== undefined) out[k] = v;

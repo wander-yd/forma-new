@@ -157,6 +157,18 @@ export function isConflictCopy(path: string): boolean {
   return syncOriginal(path) !== null || FORMA_COPY.test(path);
 }
 
+const two = (n: number): string => String(n).padStart(2, '0');
+
+/**
+ * Where Forma puts its own conflict copy of the file at [path] (FS9, N5): beside it, "Life (conflict 2026-12-15 1312).forma";
+ * [n] > 1 for a second copy made in the same minute.
+ */
+export function conflictPath(path: string, at: Date, n = 1): string {
+  const dot = path.lastIndexOf('.');
+  const stamp = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}${two(at.getMinutes())}`;
+  return `${path.slice(0, dot)} (conflict ${stamp})${n > 1 ? ` ${n}` : ''}${path.slice(dot)}`;
+}
+
 const SYNC_COPY = /^(.*)\.sync-conflict-\d{8}-\d{6}-[A-Za-z0-9]+(\.[^./]+)$/;
 const FORMA_COPY = / \(conflict \d{4}-\d{2}-\d{2} \d{4}\)( \d+)?\.[^./]+$/;
 

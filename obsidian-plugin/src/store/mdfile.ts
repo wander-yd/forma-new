@@ -1,0 +1,262 @@
+// The .md files that open maps show (docs/design/embedded-markdown.md §7.3, EM2): one MdFile per path for the whole
+// plugin, shared by every map that shows it, as MapStores has one store per map file. It reads the file, writes it only
+// over what it read, reads back what it wrote (Obsidian can drop a write without a word just after typing in a tab),
+// and merges by line when the file was changed elsewhere meanwhile. The only place a shown .md is written
+// (src/boundaries.test.ts). What the text looks like in the map is store/mapdocs.ts. No page, no Obsidian, no timers:
+// how to wait is handed in.
+
+import type { Files } from '../core/files';
+import type { Side } from './merge';
+import { mergeLines } from './linemerge';
+import { conflictPath, movedPath } from './saves';
+
+/** A map that shows the file. */
+export interface MdUser {
+  /** The file's text is another one now (or it is gone, or back): changed outside, or by another map. */
+  mdChanged(md: MdFile): void;
+  /** The file was renamed or moved: [from] is [to] now (the same object, unless a file at the new place was known already). */
+  mdMoved(from: MdFile, to: MdFile, path: string): void;
+}
+
+export interface MdOptions {
+  now?: () => Date;
+  /** Waits (ms) before a write that did not land is tried again. Left out: no wait. */
+  wait?: (ms: number) => Promise<void>;
+}
+
+/** What a map wants the file to hold. */
+export interface MdWrite {
+  text: string;
+  /** The file's text it was made from; null when that is not known. */
+  base: string | null;
+  /** When it was changed (ms): against the file's time, it says which side changed last. */
+  at: number;
+}
+
+export type MdResult =
+  /** The file holds the text (merged with what was changed elsewhere: MdFile.text says how). [copies]: where a side that lost a line is kept. */
+  | { ok: true; copies: string[] }
+  /** 'missing': there is no such file (it is never made again here). 'failed': it could not be written, or the write did not land. */
+  | { ok: false; why: 'missing' | 'failed'; copies: string[] };
+
+/** How long to wait before each new try of a write that did not land: Obsidian's own save of a tab comes about 2 s after the last letter. */
+export const RETRY = [300, 1000, 2000];
+/** How often a file that changes under the write is merged again before giving up. */
+const ROUNDS = 5;
+
+const BOM = '\uFEFF';
+const bare = (s: string): string => (s.startsWith(BOM) ? s.slice(1) : s);
+/** The same text (the mark some editors put at the start of a file is left out: not every way of reading gives it). */
+const same = (a: string, b: string): boolean => a === b || bare(a) === bare(b);
+
+export class MdFile {
+  /** The text as last read or written here; null: there is no such file; undefined: not read yet. */
+  text: string | null | undefined = undefined;
+  /** When the file was last changed, as far as known (ms). */
+  at = 0;
+  readonly users = new Set<MdUser>();
+  /** The last write did not go in: a map has words for it. */
+  private owed = false;
+  private tail: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly files: Files, public path: string, private readonly options: MdOptions = {}) {}
+
+  /**
+   * Looks at the file: the maps that show it are told when its text is another one than before. [touched]: something was
+   * done to it, so a map that could not write into it is told too (it tries again).
+   */
+  read(touched = false): Promise<void> {
+    return this.queue(async () => {
+      const before = this.text;
+      await this.look();
+      if (this.text !== before || (touched && this.owed)) this.tell(null);
+    });
+  }
+
+  /** Makes the file hold [w], merged with what was changed there since. [by]: the map that writes (it is not told). */
+  write(w: MdWrite, by: MdUser | null = null): Promise<MdResult> {
+    return this.queue(async () => {
+      const before = this.text;
+      const r = await this.merged(w);
+      this.owed = !r.ok;
+      if (this.text !== before) this.tell(by);
+      return r;
+    });
+  }
+
+  /** Keeps [text] in a copy beside the file; the copy's path. */
+  async keepCopy(text: string): Promise<string> {
+    const at = this.options.now?.() ?? new Date();
+    for (let n = 1; ; n++) {
+      const p = conflictPath(this.path, at, n);
+      if (await this.files.exists(p)) continue;
+      await this.files.writeBytes(p, new TextEncoder().encode(text));
+      return p;
+    }
+  }
+
+  /** The file is gone (the vault says so). */
+  gone(): void {
+    void this.queue(async () => {
+      if (this.text === null) return;
+      this.text = null;
+      this.tell(null);
+    });
+  }
+
+  /** Resolves once everything asked for so far is done. */
+  idle(): Promise<unknown> { return this.tail; }
+
+  private queue<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.tail.then(job);
+    this.tail = run.catch(() => {});
+    return run;
+  }
+
+  private tell(but: MdUser | null): void {
+    for (const u of [...this.users]) if (u !== but) u.mdChanged(this);
+  }
+
+  /** The text on disk now, or null when there is none. */
+  private async look(): Promise<string | null> {
+    try {
+      const now = await this.files.read(this.path);
+      // (The same words with or without the mark in front are no change.)
+      this.text = typeof this.text === 'string' && same(this.text, now) ? this.text : now;
+    } catch {
+      this.text = null;
+    }
+    if (this.text !== null) this.at = (await this.files.modified?.(this.path).catch(() => null)) ?? 0;
+    return this.text;
+  }
+
+  private async merged(w: MdWrite): Promise<MdResult> {
+    const copies: string[] = [];
+    let { text: mine, base } = w;
+    let disk = await this.look();
+    for (let round = 0; round < ROUNDS; round++) {
+      if (disk === null) return { ok: false, why: 'missing', copies };
+      const later: Side = w.at >= this.at ? 'mine' : 'theirs';
+      const r = mergeLines(base, mine, disk, later);
+      // Kept before anything is written over it.
+      if (r.lost) copies.push(await this.keepCopy(r.lost === 'mine' ? mine : disk));
+      if (same(r.text, disk)) return { ok: true, copies };
+      const now = await this.put(r.text, disk);
+      if (now === 'landed') {
+        this.text = r.text;
+        this.at = (await this.files.modified?.(this.path).catch(() => null)) ?? this.at;
+        return { ok: true, copies };
+      }
+      if (now === 'failed') return { ok: false, why: 'failed', copies };
+      // Changed under the write: what was to be written, made from what was read, is merged with what is there now.
+      base = disk;
+      mine = r.text;
+      disk = await this.look();
+    }
+    return { ok: false, why: 'failed', copies };
+  }
+
+  /**
+   * Writes [text] over [disk] and reads it back. 'changed': the file holds neither (someone else wrote it); nothing of
+   * that was written over.
+   */
+  private async put(text: string, disk: string): Promise<'landed' | 'changed' | 'failed'> {
+    for (const ms of [0, ...RETRY]) {
+      if (ms > 0) await this.options.wait?.(ms);
+      let other = false;
+      try {
+        await this.process((now) => {
+          other = !same(now, disk) && !same(now, text);
+          if (other || same(now, text)) return now;
+          return now.startsWith(BOM) && !text.startsWith(BOM) ? BOM + text : text;
+        });
+      } catch {
+        // looked at below: gone, locked by another program for a moment, or written after all
+      }
+      if (other) return 'changed';
+      let back: string;
+      try {
+        back = await this.files.read(this.path);
+      } catch {
+        return 'changed'; // gone: the next look says so
+      }
+      if (same(back, text)) return 'landed';
+      if (!same(back, disk)) return 'changed';
+    }
+    return 'failed';
+  }
+
+  private async process(change: (now: string) => string): Promise<void> {
+    if (this.files.process) { await this.files.process(this.path, change); return; }
+    const now = await this.files.read(this.path);
+    const next = change(now);
+    if (next !== now) await this.files.write(this.path, next);
+  }
+}
+
+/** Every .md that an open map shows, by path. */
+export class MdFiles {
+  private readonly byPath = new Map<string, MdFile>();
+  /** Where files went that were renamed while a map showed them: an undo step may still have the old name. */
+  private readonly went = new Map<string, string>();
+
+  constructor(private readonly files: Files, private readonly options: MdOptions = {}) {}
+
+  /** The file at [path], for [user]; every call is matched by one close (asking again gives the same one). */
+  open(path: string, user: MdUser): MdFile {
+    let md = this.byPath.get(path);
+    if (!md) this.byPath.set(path, (md = new MdFile(this.files, path, this.options)));
+    md.users.add(user);
+    return md;
+  }
+
+  close(md: MdFile, user: MdUser): void {
+    md.users.delete(user);
+    if (md.users.size === 0 && this.byPath.get(md.path) === md) this.byPath.delete(md.path);
+  }
+
+  /** Where the file once at [path] is now, when it was renamed while a map showed it; [path] itself otherwise. */
+  now(path: string): string {
+    const seen = new Set<string>();
+    for (let p = path; ; ) {
+      const next = this.went.get(p);
+      if (next === undefined || seen.has(p) || this.byPath.has(p)) return p;
+      seen.add(p);
+      p = next;
+    }
+  }
+
+  /** The vault says the file at [path] changed or was made. Whether a map shows it. */
+  changed(path: string): boolean {
+    const md = this.byPath.get(path);
+    if (md) void md.read(true);
+    return !!md;
+  }
+
+  /** The file (or a folder holding it) was deleted. */
+  deleted(path: string): void {
+    for (const md of [...this.byPath.values()]) if (movedPath(md.path, path, path) !== null) md.gone();
+  }
+
+  /** The file (or a folder holding it) moved: the maps that show it follow. */
+  renamed(from: string, to: string): void {
+    for (const md of [...this.byPath.values()]) {
+      const path = movedPath(md.path, from, to);
+      if (path === null || path === md.path) continue;
+      const old = md.path;
+      this.byPath.delete(old);
+      this.went.set(old, path);
+      this.went.delete(path);
+      const there = this.byPath.get(path);
+      if (!there) { md.path = path; this.byPath.set(path, md); }
+      for (const u of [...md.users]) u.mdMoved(md, there ?? md, old);
+    }
+    void this.byPath.get(to)?.read(); // a map waited for a file of this name, or it took the place of the one there
+  }
+
+  /** Resolves once everything asked for so far is done. */
+  async idle(): Promise<void> { await Promise.all([...this.byPath.values()].map((m) => m.idle())); }
+
+  /** How many files are held now (for tests). */
+  get size(): number { return this.byPath.size; }
+}

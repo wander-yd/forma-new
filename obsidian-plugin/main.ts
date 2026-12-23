@@ -98,6 +98,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       oldRootTitle,
       follow: () => this.fileFollowsRoot,
       frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2); flushed below
+      wait: (ms) => new Promise((done) => { window.setTimeout(done, ms); }), // before an .md write that did not land is tried again
     },
   );
 

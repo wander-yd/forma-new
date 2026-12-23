@@ -12,6 +12,8 @@
 
 import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { clone } from '../core/ids';
+import { docOf } from '../dockey';
+import { align } from '../core/align';
 import { newId } from '../edit';
 import { noteOf, setNote } from './model';
 import { SRC_KEY, srcOf } from './source';
@@ -293,7 +295,8 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
       delete more.position;
     }
     // What this topic keeps from a fold of its own.
-    const inner = x[KEEP_KEY] !== undefined ? keptOf(x) : null;
+    // (Not of one that shows an .md: what it keeps is for that file's lines, not for these. It goes along as it is.)
+    const inner = x[KEEP_KEY] !== undefined && (stays || !docOf(x)) ? keptOf(x) : null;
     if (inner) {
       if (more) delete more[KEEP_KEY];
       const self = inner.lines?.find((r) => r.id === x.id && r.n <= 0);
@@ -361,37 +364,6 @@ export function settleFolded(keep: RawTopic, kept: Kept): void {
 }
 
 // ------------------------------------------------------------------ unfold: a note into a map again
-
-/** The most cells the line table may have (a 2,000 by 2,000 edited middle): about 16 MB. */
-const ALIGN_LIMIT = 4_000_000;
-
-/** The longest run of pairs (i of [a], j of [b]) with equal values, in order: which old line is which new line. */
-function align(a: string[], b: string[]): { pairs: [number, number][]; whole: boolean } {
-  let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
-  let ea = a.length, eb = b.length;
-  while (ea > start && eb > start && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
-  const pairs: [number, number][] = [];
-  for (let i = 0; i < start; i++) pairs.push([i, i]);
-  const n = ea - start, m = eb - start;
-  // A huge edited middle gets no table (memory n*m): the later passes still pair lines by place and by title.
-  if (n > 0 && m > 0 && n * m <= ALIGN_LIMIT) {
-    const w = m + 1;
-    const len = new Uint32Array((n + 1) * w);
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) {
-        len[i * w + j] = a[start + i] === b[start + j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
-      }
-    }
-    for (let i = 0, j = 0; i < n && j < m;) {
-      if (a[start + i] === b[start + j]) pairs.push([start + i++, start + j++]);
-      else if (len[(i + 1) * w + j] >= len[i * w + j + 1]) i++;
-      else j++;
-    }
-  }
-  for (let i = ea, j = eb; i < a.length; i++, j++) pairs.push([i, j]);
-  return { pairs, whole: n === 0 || m === 0 || n * m <= ALIGN_LIMIT };
-}
 
 /**
  * Which record belongs to which topic now. In order:
@@ -604,6 +576,14 @@ function restoreLinks(sheet: RawSheet, links: Json[], ids: Set<string>): Json[] 
   }
   if (any) sheet.relationships = rels;
   return left;
+}
+
+/** Tries again the connections [t] keeps because an end was not there: the text that end is in may have come since. */
+export function relink(sheet: RawSheet, t: RawTopic): void {
+  const kept = keptOf(t);
+  if (!kept?.links?.length) return;
+  const links = restoreLinks(sheet, kept.links, everyId(sheet.rootTopic));
+  if (links.length !== kept.links.length) putKept(t, { ...kept, links });
 }
 
 /**

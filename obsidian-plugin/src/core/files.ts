@@ -21,6 +21,11 @@ export interface Files extends TextFiles {
   trash?(path: string): Promise<void>;
   /** Renames (moves) the file; links to it follow where the app can do that. Throws when it cannot (the name is taken, the path is too long). */
   rename?(from: string, to: string): Promise<void>;
+  /**
+   * Changes the text of the file at [path] in one step: [change] gets the text it has now and gives the new one (the
+   * same text: nothing is written). Left out where the app has no such step: the text is read and then written.
+   */
+  process?(path: string, change: (now: string) => string): Promise<void>;
   /** Every folder ('' for the top is left out), by path. */
   folders?(): string[];
   /**
