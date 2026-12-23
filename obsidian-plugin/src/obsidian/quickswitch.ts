@@ -11,6 +11,7 @@ import type { RecentPlaces } from '../search/recent';
 
 /** [map]: the Forma tab that has the focus, if one does; [doc]: the window's document to open the box in. */
 export function quickSwitch(app: App, doc: Document, recent: RecentPlaces, index: Pick<FormaIndex, 'searchEntries'>, map: XmindView | null): void {
+  if (doc.querySelector('.forma-quick')) return; // the key pressed again: the box is there already
   const path = map?.file?.path ?? null;
   const open = path === null ? null : map!.quickHere();
   openQuickSwitch(doc, {

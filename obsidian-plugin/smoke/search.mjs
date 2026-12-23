@@ -108,6 +108,8 @@ export async function searchChecks({ part, open, ok, same }) {
     await m(() => map.quickSwitch()); await settle(page);
     ok(await m(() => document.activeElement?.classList.contains('forma-picker-input')), 'the box opens with the cursor in it');
     same(await list(), [], 'nothing visited yet: no rows');
+    await m(() => map.quickSwitch()); await settle(page);
+    same(await m(() => document.querySelectorAll('.forma-quick').length), 1, 'asked again while open: still one box');
     ok((await m(() => document.querySelector('.forma-picker-empty')?.textContent)) === 'Type a name to go to a space or Node', 'the empty box says what to type');
 
     // A few letters of a Node in another file: Enter opens that file at the Node.

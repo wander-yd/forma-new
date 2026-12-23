@@ -1525,7 +1525,8 @@ export class MapScreen {
     const root = this.host.doc?.sheets[0].rootTopic;
     const t = root ? findTopic(root, id) : null;
     if (!root || !t || !this.shell.visited) return;
-    const title = isNoteAt(root, id) ? linkTitle(t) : plainTitle(t.title ?? '');
+    // (a Node with tags and no words is named by them, as in the list)
+    const title = (isNoteAt(root, id) ? linkTitle(t) : plainTitle(t.title ?? '')) || tagsOf(t).map((x) => `#${x}`).join(' ');
     if (title !== '') this.shell.visited(id, title);
   }
 

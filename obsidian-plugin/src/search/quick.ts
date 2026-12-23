@@ -44,8 +44,12 @@ const spaceRow = (path: string, marks: Span[] = []): QuickRow => {
   const folder = folderOf(path);
   return { path, title: spaceName(path), detail: folder === '' ? 'Space' : `Space · ${folder}`, titleMarks: marks };
 };
-const nodeRow = (path: string, id: string, title: string, trail: string, marks: Span[] = []): QuickRow =>
-  ({ path, id, title, detail: [spaceName(path), trail].filter((x) => x !== '').join(' › '), titleMarks: marks });
+function nodeRow(path: string, id: string, title: string, trail: string, marks: Span[] = []): QuickRow {
+  const name = spaceName(path);
+  const above = trail === '' ? [] : trail.split(' › ');
+  if (above.length > 0 && lower(above[0]) === lower(name)) above.shift(); // (the central Node says the file's name again)
+  return { path, id, title, detail: [name, ...above].join(' › '), titleMarks: marks };
+}
 
 /** Nothing typed: the places visited lately that are still there, under the names they have now where their file has been read. */
 function recentRows(src: QuickSources): QuickRow[] {

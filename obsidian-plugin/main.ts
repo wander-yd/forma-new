@@ -289,11 +289,16 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       }
       await ws.revealLeaf(leaf);
     };
-    const openSwitch = (): void => quickSwitch(
-      this.app, activeDocument, recent,
-      sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile),
-      this.app.workspace.getActiveViewOfType(XmindView),
-    );
+    const openSwitch = (): void => {
+      const ws = this.app.workspace;
+      // With a side panel focused (the outline), the space is the one last used in the middle.
+      const last = ws.getMostRecentLeaf(ws.rootSplit)?.view;
+      quickSwitch(
+        this.app, activeDocument, recent,
+        sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile),
+        ws.getActiveViewOfType(XmindView) ?? (last instanceof XmindView ? last : null),
+      );
+    };
     // The commands are one list (src/commands.ts); this only registers them.
     registerCommands((c) => this.addCommand(c), formaCommands({
       activeMap: () => this.app.workspace.getActiveViewOfType(XmindView),

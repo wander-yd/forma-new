@@ -24,7 +24,7 @@ assert.equal(spaceName('Old.xmind'), 'Old');
 assert.deepEqual(keys(quickRows('tri', src())), ['Travel/Trip.forma']); // the central Node repeats the file's name: one row
 assert.equal(quickRows('tri', src())[0].detail, 'Space · Travel');
 assert.deepEqual(keys(quickRows('HOTEL', src())), ['Travel/Trip.forma#h', 'Work.forma#p']);
-assert.equal(quickRows('hotel', src())[0].detail, 'Trip › Trip › Day one');
+assert.equal(quickRows('hotel', src())[0].detail, 'Trip › Day one', 'the file is not named twice');
 assert.deepEqual(quickRows('hotel', src())[0].titleMarks, [[0, 5]]);
 assert.deepEqual(keys(quickRows('酒店', src())), ['Work.forma#c']);
 assert.deepEqual(keys(quickRows('list', src())), ['Travel/Trip.forma#n'], 'a note box by its first line');
