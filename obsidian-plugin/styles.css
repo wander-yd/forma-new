@@ -1010,3 +1010,6 @@ body {
 @media (pointer: coarse) { .forma-inline-row { min-height: 44px; } }
 /* What was picked from @tag and !1 while a card or the phone's note page is typed in (src/note/pickchips.ts). */
 .forma-picks { margin-top: 6px; flex-wrap: wrap; }
+
+/* The "Put back" button on the notice about a deleted attachment: a press beside it closes the notice, so it is a full touch area. */
+.forma-putback { min-width: 44px; min-height: 44px; margin-left: 8px; }
