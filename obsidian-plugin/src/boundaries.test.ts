@@ -143,6 +143,15 @@ for (const f of all) {
   assert.ok(!text.includes('formaDocOpen') || f === 'src/dockey.ts', `${f} names formaDocOpen: use dockey.ts openOf`);
 }
 
+// ---------------------------------------------------------------- one place that counts days (planner A1)
+
+// Days are counted in src/core/days.ts only: four copies once did, some in UTC and some in local time.
+for (const f of all.filter((x) => x !== 'src/core/days.ts')) {
+  const text = comments(readFileSync(f, 'utf8'));
+  // (planner/clock.ts turns the moment now into the Daywheel's day, which starts at 06:00.)
+  assert.ok(!/\b(?:Date\.UTC|[gs]etUTC\w+|setDate|getDay)\(/.test(text) && (!/getDate\(\) *[-+]/.test(text) || f === 'src/planner/clock.ts'), `${f} counts days with Date: use core/days.ts`);
+}
+
 // ---------------------------------------------------------------- the calculation files
 // Files that only calculate (the data, the task rules, the Markdown and the layout): no page, no Obsidian at run time,
 // and they import only each other (a type import is exempt; core/ is allowed). The test finds them itself: a file

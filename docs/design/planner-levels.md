@@ -1,6 +1,6 @@
 # 时间层级、放进 Forma space 的 Daywheel、Gantt
 
-**状态（2026-12-23）：设计，还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
+**状态（2026-12-23）：A1（时间的计算和存法）写好了，看不到；其余还没有写代码。** 已确认：时间一层套一层（年 › 季 › 月 › 周 › 天），任务可以放在任何一层，上层看得到下层的全部，一路点到那一天就是 Daywheel，周一开始，一周算在星期四所在的月。4 个用法问题都已决定（第 9 节）。Andrew 2026-12-23 已同意按第 11 节的顺序全部做完，不用每步再等 go；从重构第 9 步合并之后开始，改文件格式的步骤合并前仍然给合并卡。
 
 > 仓库里的这份是正本。相关：[planner-views.md](planner-views.md)（12-14：一个 Node 一个日期段）、[year-view.md](year-view.md)（12-09：年视图）、[sprint-module.md](sprint-module.md)（Sprint 框）、[master-behind-doors.md](master-behind-doors.md)（门后面的文件算主图）。读的代码：`main` 6f7ac66。示意图在 [planner-levels/](planner-levels/)，源文件在 `planner-levels/source/`；图里的转盘是现在的代码（`planner/circle.ts`）画出来的。
 
@@ -137,17 +137,38 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 
 - `formaDate` 在 topic 上，两种写法：`{ start: "2027-08-09", end?: "2027-08-20" }`（12-14 的，不变），或者 `{ in: "2027" | "2027-Q3" | "2027-08" | "2027-W32" }`。周用 ISO 的周号，不会因为月份规则改了而变；界面写成 `Aug W2`。两种都有时 `start` 优先；读不懂就当没有时间。
 - 一段时间装在哪一层、父 Node 的跨度、有没有过期：都是算出来的，不存。
-- 新模块 `src/when.ts`（只计算）：段的开始和结束、上一层、下一层的列表、前后一段、一个日期属于哪一段、标签文字。
+- 新模块 `src/when.ts`（只计算）：段的开始和结束、上一层、下一层的列表、前后一段、一个日期属于哪一段、标签文字。**（A1 已做，见下。）**
 - 框：主图根上的一个浮动 topic，`formaDaywheel: { width?, height? }`。正在看哪一层、哪一段**不存进文件**，只记在这台设备上：翻页不该算改文件，也不该让两台设备冲突。打开时总是今天。
 - Gantt：`formaGantt: { open, scale? }`，和 `formaKanban` 一样在那个分支的 Node 上。
 - 小时连着 Node：`planner/日期.json` 的小时多一个可选的 `node: { file, id }`。
 - 两个新的框都是 `SpaceObject`：Daywheel 是 `floating`，Gantt 是 `in-place`；拖进来的 Node 用现有的 `dropAt` / `dropIn`。`space/` 不能引用 `planner/`（边界测试），所以框在 `mapview/daywheelbox.ts`，`DaywheelApp` 由外面传进来。
 
+### A1 做了什么，后面的步骤怎么用
+
+- **数日子只有一处：`src/core/days.ts`**（`dayOf`、`isDay`、`addDays`、`daysBetween`、`weekday`、`mondayOf`）。日子是文字，不碰时区；只有 `dayOf` 看时钟。Sprint、看板、Daywheel 原来的四份都改成用它，结果逐日比对过，一样。`boundaries.test.ts` 不让别的文件再用 `Date` 数日子。
+- **`src/when.ts`**：一段时间用它的文字称呼（`"2027-Q3"`、`"2027-W32"`、`"2027-08-09"`），和文件里写的一样。
+
+| 要什么 | 用什么 | 哪一步 |
+|---|---|---|
+| 读、写 Node 的时间 | `whenOf(t)`、`setWhen(t, when)`（`null` = No time；没有变就返回 false，不写） | A2 起 |
+| Today、This week、This quarter… | `periodAt(层, 今天)`；下一段是 `nextTo(段, 1)` | A2 |
+| 标签和菜单的字、路径的字 | `whenLabel(when, 今天)`（`Aug W2`、`Q3 2027`、`9 – 20 Aug`）、`periodLabel(段)`（`W2`、`Mon 9`） | A2、B2 |
+| 一页有哪几列，一张卡片在哪一列 | `childrenOf(段)`、`columnOf(when, 段)`（段自己 = “Any time in …”） | B2 |
+| 往上一层，一段的日期范围 | `parentOf(段)`、`spanOf(段)` | B2 |
+| 过了没有（第 5 条） | `isOver(when, 今天)` | B3 |
+| 父 Node 的跨度 | `branchDays(t)` | G1 |
+
+- **比这一页还大的时间**（打开 8 月，一个“2027 里随便什么时候”的任务）：`columnOf` 返回 `null`，也就是不在这一页。天那一层要显示“这周随便哪天”的（第 4 节），B2 用 `daysOf` 看有没有盖到，自己决定放在哪里。
+- **拖到另一列（第 6 条）和跑出上层时间（第 4 条）没有写**，留给用到它们的 B3、A2：各是一行，`addDays` / `holds`。
+- **折进 note box 或 `.md` 的 Node**：时间跟着它的记录存在 `.forma` 里（`formaKeep` 的 `more.formaDate`），`.md` 里没有时间。Sprint 框给折起来的卡片做的替身 Node 只带 `formaTask`；B2 要显示它们的时间，得从 `line.more` 读。
+- **A2 要决定谁没有时间**：中心 Node 不要给（和状态、Sprint 一样），因为 Bring back into this map 会丢掉那个文件中心 Node 的字段；Sprint 框、图片和文件也不要。
+- 今天是哪一天：画 Node 标签用 `dayOf()`；Daywheel 框里用它自己的 `planNow`（☀ / ☾ 时一天从 6 点开始，第 8 节）。
+
 ## 11. 分步计划（已同意，按顺序做）
 
 | 步 | 做什么 | 你看得到 | 模型 | 合并 |
 |---|---|---|---|---|
-| **A1** | 时间的计算和存法（`when.ts`），四份日期算法合成一份 | 看不到 | Opus 5.6 high | 合并卡（新字段） |
+| **A1** ✓ | 时间的计算和存法（`when.ts`），四份日期算法合成一份 | 看不到 | Opus 5.6 high | 合并卡（新字段） |
 | **A2** | When 菜单、手机的 When 表、Node 和卡片上的时间标签 | 能给时间 | Sonnet 5.6 high | 合并卡 |
 | **B1** | Daywheel 框（只有天这一层），和标签页共用当天的内容 | Daywheel 在 space 里 | Opus 5.6 high | 合并卡（新字段） |
 | **B2** | 年、季、月、周四层，路径，只看 | 从年点到天 | Opus 5.6 high | 自己合并 |
@@ -179,4 +200,6 @@ Sprint 是“我答应这一期做完”，时间是“什么时候做”。两�
 
 - 一周算在星期四的月，你说的是月；我让季和年也跟着整周走，不然同一周会被两季切开。
 - 菜单叫 **When**（一个新词）。没用 Date，因为“Q3”不是日期。
+- A1：数日子的部分放在 `src/core/days.ts`，不在 `when.ts` 里，这样 Daywheel 不用为了数日子带进导图的代码。
+- A1：`formaDate` 里写错的（结束早于开始、没有这一天、没有第 53 周）读成“就那一天”或者“没有时间”，文件里原样留着；新版本多写的字段换时间时保留。
 - 框就叫 **Daywheel**，不加 Planner 这个新词，虽然它也有年和季。
