@@ -218,6 +218,7 @@
     "src/vault/attachhost.ts",
     "src/vault/pictures.ts",
     "src/viewbox.ts",
+    "src/when.ts",
     "src/wrap.ts",
     "src/xmind.sample.ts",
     "src/xmind.ts",

@@ -4,6 +4,7 @@
 // record does not change when a Node is edited or pinned again later. A Sprint that is over shows no pins and has no board; it is read back with [recordOf] and copied with [recordText]. No view in here.
 
 import { type RawSheet, type RawTopic, attached } from '../xmind';
+import { addDays, daysBetween } from '../core/days';
 import { STATUS_TITLES, taskOf, TASK_KEY, type TaskInfo } from '../board/model';
 import { type Sprint, addSprint, currentSprint, nextSprint, nextSprintName, setSprint, sprintOf, sprintsOf } from './model';
 import { type SprintCard, pinnedCards, rangeText } from './cards';
@@ -39,19 +40,15 @@ export type EndResult = { ended: Sprint; next: Sprint | null } | { error: 'notcu
 
 // ------------------------------------------------------------------ days
 
-const parse = (day: string): number => Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10));
-const text = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-const DAY = 86_400_000;
-
 /**
  * The days of the Sprint that follows [s]: the same length, from the day after its end. Ended long after its end ([today]
  * is later than that Sprint would be over), it starts today instead, so the new Sprint is not over before it begins.
  */
 export function followingDates(s: Pick<Sprint, 'start' | 'end'>, today: string): { start: string; end: string } {
-  const length = Math.round((parse(s.end) - parse(s.start)) / DAY);
-  let start = parse(s.end) + DAY;
-  if (start + length * DAY < parse(today)) start = parse(today);
-  return { start: text(start), end: text(start + length * DAY) };
+  const length = daysBetween(s.start, s.end);
+  let start = addDays(s.end, 1);
+  if (addDays(start, length) < today) start = today;
+  return { start, end: addDays(start, length) };
 }
 
 /** The name of the Sprint that follows [s]: "Sprint 3" → "Sprint 4" (a name that ends in a number counts on, if that is free), else Sprint N. */
