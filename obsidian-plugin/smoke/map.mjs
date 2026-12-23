@@ -500,6 +500,25 @@ await part('desktop', async () => {
   await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
   await m(() => map.clearDefault());
 
+  // ---- OneNote with several note containers selected: a plain Ctrl+V makes a note of each (owner, 12-23) ----
+  const container = (left, words) => `<div style="direction:ltr;margin-top:0in;margin-left:${left}in;width:2in"><p style="margin:0in">${words}</p></div>`;
+  const oneNote = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta name=Generator content="Microsoft OneNote 15"></head><body><div style="direction:ltr;border-width:100%">${container(0, 'Left box')}${container(3, 'Right box')}</div></body></html>`;
+  await m(([h, t]) => map.setClipboardHtml(h, t), [oneNote, 'Left box\r\n\r\nRight box\r\n']);
+  await page.mouse.click(blank.x, blank.y); await settle();
+  await m(() => map.focus());
+  await m(() => map.key('Mod', 'V'));
+  await page.waitForFunction(() => map.tree().includes('note:Left box'), null, { timeout: 5000 }).catch(() => {});
+  const apart = 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk] [note:Left box] [note:Right box]';
+  same(await m(() => map.tree()), apart, 'OneNote containers paste as separate notes');
+  chip = await m(() => map.chip());
+  await page.mouse.click(chip.x, chip.y);
+  same((await m(() => map.pasteRow())).modes.filter((x) => x.selected).map((x) => x.mode), ['separate'], 'and the chip says separate notes');
+  await pickOption('note');
+  same((await m(() => map.tree())).split('[note:').length, 3, 'One note puts the containers back in one');
+  await m(() => map.focus());
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(50);
+  same(await m(() => map.tree()), 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]', 'one Ctrl+Z takes it away');
+
   // ---- a copy made inside Forma, pasted on empty space: the chip offers "Keep as copied" first ----
   await menuOn('note:Shopping'); await m(() => map.closeMenu()); await settle();
   await m(() => map.key('Mod', 'C'));
