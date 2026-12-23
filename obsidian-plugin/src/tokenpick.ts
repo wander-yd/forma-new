@@ -57,6 +57,8 @@ export class TokenPick {
   private others: string[] | null = null;
   /** Where a typed word starts that has no row yet (a "#" alone, before the other files' tags are read), else null. */
   private waiting: number | null = null;
+  /** The editor is gone: a late reply with the other files' tags must not open a list for it. */
+  private gone = false;
   private readonly list: InlineList<Row>;
 
   constructor(private readonly field: TokenField, private readonly s: TokenSurface, doc: Document) {
@@ -106,7 +108,10 @@ export class TokenPick {
   /** The text changed by hand or otherwise: a pick can no longer be taken back with Backspace. */
   forget(): void { this.last = null; }
 
-  destroy(): void { this.list.hide(); }
+  destroy(): void {
+    this.gone = true;
+    this.hide();
+  }
 
   /** Hides the list (the focus left). */
   hide(): void { this.found = null; this.waiting = null; this.list.hide(); }
@@ -120,6 +125,7 @@ export class TokenPick {
 
   /** Looks at the text at the caret. [typed]: it was typed by hand, so a list may open; else only an open one follows. */
   look(typed: boolean, composing = false): void {
+    if (this.gone) return;
     const r = this.field.read();
     let t = r ? findTrigger(r.text, r.caret, this.s.can) : null;
     // A phone's keyboard builds even English words as composed text, so the list follows them; but the letters of a word

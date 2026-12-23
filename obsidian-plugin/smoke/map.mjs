@@ -733,6 +733,23 @@ await part('quick capture (phone)', async () => {
   await click('.forma-capture-buttons button.mod-cta');
   same(await m(() => map.labels('Call Ann')), ['Waiting'], 'capture: the Node has the tag');
 
+  // An @ right after a line break (Shift+Enter) picks a branch too; a tag with only an empty to-do is still saved.
+  await m(() => map.openCapture());
+  await settle();
+  await page.keyboard.type('Tea');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('@b');
+  same((await panel()).rows[0], 'BCentral › B', 'capture: @ after Shift+Enter lists the branches');
+  await m(() => map.closeCapture());
+  await m(() => map.openCapture());
+  await settle();
+  await page.keyboard.press('Control+a'); await page.keyboard.press('Backspace');
+  await page.keyboard.type('[] #Home');
+  await page.keyboard.press('Enter');
+  same((await panel()).tags, ['Home'], 'capture: a tag picked in an empty to-do');
+  await click('.forma-capture-buttons button.mod-cta');
+  same([(await panel()).open, (await m(() => map.tree())).includes('#Home')], [false, true], 'capture: only tags and a bare mark: saved, the tag as words');
+
   // Enter on the @ list picks the first row; × on the chip goes back to Inbox.
   await m(() => map.openCapture(['a']));
   await settle();

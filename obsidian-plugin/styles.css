@@ -369,7 +369,7 @@ body {
 .pl-list-row.pl-list-qrow.is-sel > .pl-list-field.is-empty { outline: 1.5px dashed var(--pl-empty-line); }
 .pl-list-row.pl-list-qrow.is-sel input.pl-list-text { box-shadow: 0 0 0 2px var(--forma-interactive-accent); }
 
-/* Quick capture panel (src/obsidian/capturepanel.ts): branch chip, the # list, the text box, Save buttons. */
+/* Quick capture panel (src/obsidian/capturepanel.ts): branch chip, the @ list, the text box, Save buttons. */
 .forma-capture { display: flex; flex-direction: column; gap: 8px; position: relative; }
 .forma-capture-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
 .forma-capture-chip-label { background: var(--forma-interactive-accent); color: var(--forma-text-on-accent); border-radius: 999px; padding: 2px 10px; }

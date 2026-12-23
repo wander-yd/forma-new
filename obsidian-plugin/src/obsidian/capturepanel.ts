@@ -7,7 +7,7 @@
 import { Modal } from 'obsidian';
 import type { App } from 'obsidian';
 import { BranchItem, rankBranches } from '../branchpick';
-import { branchQuery } from '../capture';
+import { branchQuery, captureTopic } from '../capture';
 import { tagColour, tagKey } from '../tags';
 import { tagRows } from '../tagpick';
 import type { NoteTokenSurface } from '../note/pm/tokens';
@@ -228,7 +228,7 @@ export class CapturePanel extends Modal {
   private typeSign(editor: NoteEditor, sign: string): void {
     const { state } = editor.view;
     const { $from } = state.selection;
-    const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+    const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\n');
     const lead = before === '' || /\s$/.test(before) ? '' : ' ';
     editor.view.dispatch(state.tr.insertText(`${lead}${sign}`));
     editor.focus();
@@ -263,7 +263,7 @@ export class CapturePanel extends Modal {
   private branchAtCaret(): { query: string; from: number; to: number } | null {
     const sel = this.editor?.view.state.selection;
     if (!sel || !sel.empty || !sel.$from.parent.isTextblock) return null;
-    const before = sel.$from.parent.textBetween(0, sel.$from.parentOffset, undefined, '\ufffc'); // an inline atom counts as one character, as it does in positions
+    const before = sel.$from.parent.textBetween(0, sel.$from.parentOffset, undefined, '\n'); // a line break or other inline atom counts as one character, a blank: an @ after it starts a word
     const q = branchQuery(before, before.length);
     return q ? { query: q.query, from: sel.$from.start() + q.start, to: sel.from } : null;
   }
@@ -305,9 +305,9 @@ export class CapturePanel extends Modal {
       const { state } = editor.view;
       const para = state.selection.$from.parent;
       const start = state.selection.$from.start();
-      const beforeText = para.textBetween(0, q.from - start, undefined, '\ufffc'), afterText = para.textBetween(q.to - start, para.content.size, undefined, '\ufffc');
+      const beforeText = para.textBetween(0, q.from - start, undefined, '\n'), afterText = para.textBetween(q.to - start, para.content.size, undefined, '\n');
       let from = q.from, to = q.to;
-      if (afterText.startsWith(' ') && (beforeText === '' || beforeText.endsWith(' '))) to++;
+      if (afterText.startsWith(' ') && (beforeText === '' || /\s$/.test(beforeText))) to++;
       else if (afterText === '' && beforeText.endsWith(' ')) from--;
       editor.view.dispatch(state.tr.delete(from, to));
     }
@@ -348,7 +348,7 @@ export class CapturePanel extends Modal {
     let text = this.editor?.text ?? '';
     let tags = this.picked();
     // Only tags and no words: they stay as the words, so nothing typed is lost (as in a note box).
-    if (text.trim() === '' && tags.length > 0) { text = tags.map((name) => `#${name}`).join(' '); tags = []; }
+    if (tags.length > 0 && !captureTopic(text)) { text = tags.map((name) => `#${name}`).join(' '); tags = []; }
     if (this.busy || text.trim() === '') return;
     this.busy = true;
     try {
