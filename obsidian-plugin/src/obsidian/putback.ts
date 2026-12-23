@@ -26,14 +26,16 @@ export function obsidianPutBackHost(app: App, tell: PutBackHost['tell']): PutBac
     trashFiles: async () => (await adapter.exists(TRASH) ? below(TRASH) : []),
     stat: async (path) => { const s = await adapter.stat(path); return s ? { size: s.size, mtime: s.mtime } : null; },
     async restore(from, to) {
-      if (app.vault.getAbstractFileByPath(to)) return;
+      if (app.vault.getAbstractFileByPath(to)) return false;
       const parts = to.split('/').slice(0, -1);
       for (let i = 1; i <= parts.length; i++) {
         const folder = parts.slice(0, i).join('/');
         if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
       }
       await app.vault.createBinary(to, await adapter.readBinary(from));
+      return true;
     },
+    folderExists: (path) => app.vault.getFolderByPath(path) !== null,
     attachmentPath: (name, from) => app.fileManager.getAvailablePathForAttachment(name, from),
     tell,
     later: (job, ms) => { window.setTimeout(job, ms); },

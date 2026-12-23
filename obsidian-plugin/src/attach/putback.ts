@@ -4,7 +4,7 @@
 // No page, no Obsidian: the vault and the notice come in through PutBackHost.
 
 import type { RawTopic } from '../xmind';
-import { FileStamp, TrashFile, attachmentsIn, couldBeCopyOf, isAttachment, means, trashCopy } from './inuse';
+import { FileStamp, TrashFile, attachmentsIn, couldBeCopyOf, isAttachment, linkPath, means, trashCopy } from './inuse';
 
 export interface PutBackHost {
   /** The Forma files of the vault. */
@@ -16,8 +16,9 @@ export interface PutBackHost {
   /** The paths of the files in the vault's trash folder. */
   trashFiles(): Promise<string[]>;
   stat(path: string): Promise<FileStamp | null>;
-  /** Makes the file [to] a copy of [from] (in the trash, which keeps it); leaves a file that is there already. */
-  restore(from: string, to: string): Promise<void>;
+  /** Makes the file [to] a copy of [from] (in the trash, which keeps it); false, and nothing written, when [to] is there. */
+  restore(from: string, to: string): Promise<boolean>;
+  folderExists(path: string): boolean;
   /** Where Obsidian would put an attachment [name] of the space [from]. */
   attachmentPath(name: string, from: string): Promise<string>;
   tell(message: string, button: { label: string; run: () => void } | null): void;
@@ -36,6 +37,8 @@ const list = (names: string[]): string => (names.length <= 2 ? names.join(' and 
 export class PutBack {
   private gone = new Map<string, FileStamp>();
   private waiting = false;
+  /** What each space uses, read again only when the file changed. */
+  private readonly used = new Map<string, { version: string; targets: string[] }>();
   /** Spaces already looked at on opening, once each while Forma runs. */
   private readonly looked = new Set<string>();
 
@@ -57,12 +60,10 @@ export class PutBack {
     this.gone = new Map();
     const users = new Map<string, Set<string>>(); // deleted path -> the spaces that now show nothing
     for (const map of this.host.maps()) {
-      const roots = await this.host.roots(map);
-      if (!roots) continue;
-      for (const target of attachmentsIn(roots)) {
+      for (const target of (await this.targets(map)) ?? []) {
         if (this.host.resolve(target, map) !== null) continue;
         for (const path of gone.keys()) {
-          if (!means(target, path)) continue;
+          if (!means(linkPath(target, map), path)) continue;
           const found = users.get(path) ?? new Set<string>();
           users.set(path, found.add(map));
         }
@@ -92,21 +93,53 @@ export class PutBack {
    */
   async opened(map: string, asked = false): Promise<void> {
     if (!asked && this.looked.has(map)) return;
-    this.looked.add(map);
-    const roots = await this.host.roots(map);
-    const missing = roots ? attachmentsIn(roots).filter((t) => this.host.resolve(t, map) === null) : [];
-    const nothing = (): void => { if (asked) this.host.tell(missing.length === 0 ? `${spaceName(map)} has no missing attachment.` : `not found in this vault's .trash: ${list(missing.map(nameOf))}.`, null); };
-    if (missing.length === 0) { nothing(); return; }
-    const trash = await this.host.trashFiles();
-    const back: Back[] = [];
-    for (const target of missing) {
-      const from = trashCopy(await this.stamped(trash, target), target, null);
-      if (from === null) continue;
-      back.push({ from, to: target.includes('/') ? target.replace(/^\//, '') : await this.host.attachmentPath(target, map) });
+    const targets = await this.targets(map);
+    if (targets === null) { // not readable now (half synced): look again the next time
+      if (asked) this.host.tell(`could not read ${spaceName(map)}.`, null);
+      return;
     }
-    if (back.length === 0) { nothing(); return; }
+    this.looked.add(map);
+    const missing = targets.filter((t) => this.host.resolve(t, map) === null);
+    const back: Back[] = [];
+    if (missing.length > 0) {
+      const trash = await this.host.trashFiles();
+      for (const target of missing) {
+        const path = linkPath(target, map);
+        const from = trashCopy(await this.stamped(trash, path), path, null);
+        if (from === null) continue;
+        const to = await this.where(target, map);
+        if (to !== null) back.push({ from, to });
+      }
+    }
+    if (back.length === 0) {
+      if (asked) this.host.tell(missing.length === 0 ? `${spaceName(map)} has no missing attachment.` : `nothing in this vault's .trash can be taken for ${list(missing.map(nameOf))} for certain. Look in .trash.`, null);
+      return;
+    }
     const one = back.length === 1;
     this.offer(`${list(back.map((b) => nameOf(b.to)))}, shown in ${spaceName(map)}, ${one ? 'is' : 'are'} in the trash.`, back);
+  }
+
+  /** Where the missing file of the link [target] belongs, so that the link means it again (null: cannot be told). */
+  private async where(target: string, map: string): Promise<string | null> {
+    const path = linkPath(target, map);
+    const slash = path.lastIndexOf('/');
+    // A link with its folders: that place, when the folder is there (else the link may be only the end of a path).
+    if (slash >= 0 && this.host.folderExists(path.slice(0, slash))) return path;
+    const usual = await this.host.attachmentPath(nameOf(path), map);
+    return means(path, usual) ? usual : null;
+  }
+
+  /** The attachments the space [map] uses (null: it cannot be read). */
+  private async targets(map: string): Promise<string[] | null> {
+    const stamp = await this.host.stat(map);
+    const version = stamp ? `${stamp.mtime}:${stamp.size}` : '';
+    const hit = this.used.get(map);
+    if (hit && version !== '' && hit.version === version) return hit.targets;
+    const roots = await this.host.roots(map);
+    if (!roots) return null;
+    const targets = attachmentsIn(roots);
+    this.used.set(map, { version, targets });
+    return targets;
   }
 
   private async stamped(trash: string[], path: string): Promise<TrashFile[]> {
@@ -124,13 +157,14 @@ export class PutBack {
   }
 
   private async putBack(back: Back[]): Promise<void> {
-    const failed: string[] = [];
+    const done: string[] = [], there: string[] = [], failed: string[] = [];
     for (const { from, to } of back) {
-      try { await this.host.restore(from, to); } catch { failed.push(nameOf(to)); }
+      try { (await this.host.restore(from, to) ? done : there).push(nameOf(to)); } catch { failed.push(nameOf(to)); }
     }
-    const done = back.length - failed.length;
-    this.host.tell(failed.length === 0
-      ? `put back ${done === 1 ? nameOf(back[0].to) : `${done} files`}.`
-      : `could not put back ${list(failed)}. It is still in .trash.`, null);
+    const said: string[] = [];
+    if (done.length > 0) said.push(`put back ${done.length === 1 ? done[0] : `${done.length} files`}.`);
+    if (there.length > 0) said.push(`left alone, a file of that name is there already: ${list(there)}.`);
+    if (failed.length > 0) said.push(`could not put back ${list(failed)}. Look in .trash.`);
+    this.host.tell(said.join(' '), null);
   }
 }

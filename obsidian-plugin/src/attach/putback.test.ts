@@ -18,11 +18,12 @@ function world(spaces: Record<string, string>) {
   const restored: string[] = [];
   const host: PutBackHost = {
     maps: () => Object.keys(spaces),
-    roots: async (p): Promise<RawTopic[] | null> => (p in spaces ? [{ id: 'r', title: spaces[p] }] : null),
+    roots: async (p): Promise<RawTopic[] | null> => (p in spaces && spaces[p] !== 'unreadable' ? [{ id: 'r', title: spaces[p] }] : null),
     resolve: (target) => [...files.keys()].find((p) => !p.startsWith('.trash/') && (p === target || p.endsWith(`/${target}`))) ?? null,
     trashFiles: async () => [...files.keys()].filter((p) => p.startsWith('.trash/')),
     stat: async (p) => files.get(p) ?? null,
-    restore: async (from, to) => { restored.push(`${from} -> ${to}`); files.set(to, files.get(from)!); },
+    restore: async (from, to) => { if (files.has(to)) return false; restored.push(`${from} -> ${to}`); files.set(to, files.get(from)!); return true; },
+    folderExists: (dir) => [...files.keys()].some((p) => p.startsWith(`${dir}/`)),
     attachmentPath: async (name) => `Attachments/${name}`,
     tell: (message, button) => { told.push({ message, button }); },
     later: (job) => { jobs.push(job); },
@@ -110,12 +111,45 @@ async function main(): Promise<void> {
     await w.settle();
     assert.deepEqual(w.restored, ['.trash/cat.png -> Attachments/cat.png'], 'into the attachment folder');
     await w.putBack.opened('A.forma', true);
-    assert.equal(w.told[w.told.length - 1].message, 'not found in this vault\'s .trash: gone.png.');
+    assert.equal(w.told[w.told.length - 1].message, 'nothing in this vault\'s .trash can be taken for gone.png for certain. Look in .trash.');
     await w.putBack.opened('B.forma', true);
     assert.equal(w.told[w.told.length - 1].message, 'B has no missing attachment.');
     const before = w.told.length;
     await w.putBack.opened('B.forma');
     assert.equal(w.told.length, before, 'opening a space with nothing missing says nothing');
+  }
+  // Links with folders: a relative one goes where it says; one that is only the end of a path goes nowhere unsure.
+  {
+    const w = world({ 'Trips/A.forma': '![[../Pics/cat.png]]' });
+    w.files.set('Pics/cat.png', { size: 4, mtime: 9 });
+    w.files.set('Pics/other.png', { size: 1, mtime: 1 });
+    w.remove('Pics/cat.png');
+    await w.settle();
+    assert.equal(w.told[0].message, 'cat.png was deleted, but A still shows it.');
+    await w.putBack.opened('Trips/A.forma');
+    w.told[1].button!.run();
+    await w.settle();
+    assert.deepEqual(w.restored, ['.trash/cat.png -> Pics/cat.png']);
+    w.told[0].button!.run();
+    await w.settle();
+    assert.equal(w.told[w.told.length - 1].message, 'left alone, a file of that name is there already: cat.png.');
+  }
+  {
+    const w = world({ 'A.forma': '![[Sub/cat.png]]' });
+    w.files.set('.trash/cat.png', { size: 4, mtime: 9 });
+    await w.putBack.opened('A.forma', true);
+    assert.equal(w.told[0].button, null, 'no folder "Sub" is made up');
+  }
+  // A space that cannot be read yet is looked at again.
+  {
+    const spaces: Record<string, string> = { 'A.forma': 'unreadable' };
+    const w = world(spaces);
+    w.files.set('.trash/cat.png', { size: 4, mtime: 9 });
+    await w.putBack.opened('A.forma');
+    assert.deepEqual(w.told, []);
+    spaces['A.forma'] = '![[cat.png]]';
+    await w.putBack.opened('A.forma');
+    assert.equal(w.told.length, 1);
   }
   // Obsidian's side: the trash is listed through folders, and a file is copied out, its folder made first.
   {

@@ -72,7 +72,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     // Stays until it is pressed (a press anywhere on a notice closes it).
     new Notice(createFragment((f) => {
       f.createSpan({ text: `Forma: ${message} ` });
-      f.createEl('button', { text: button.label }).addEventListener('click', button.run);
+      f.createEl('button', { text: button.label, cls: 'forma-putback' }).addEventListener('click', button.run);
     }), 0);
   }));
 
